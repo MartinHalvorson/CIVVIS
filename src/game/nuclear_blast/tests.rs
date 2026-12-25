@@ -125,6 +125,8 @@ fn a_contaminated_center_trains_builders_alone() {
     assert_eq!(bought(&game), ["builder"]);
 
     game.turn = 110;
+    assert_eq!(units(&menu(&game)), [], "the ruin has to be repaired first");
+    game.cities.get_mut(&city).unwrap().center_pillaged = false;
     assert!(units(&menu(&game)).contains(&unit("warrior")), "it is over");
 }
 
@@ -260,4 +262,50 @@ fn the_eiffel_tower_waits_for_the_city_center() {
     assert!(!game.can_produce(0, city, &tower));
     assert!(game.complete_item(0, city, &repair("district", center)));
     assert!(game.can_produce(0, city, &tower));
+}
+
+#[test]
+fn a_blast_pillages_every_road_in_it_and_only_an_engineer_lays_a_new_one() {
+    let (mut game, city, _) = town(774_606);
+    let center = game.cities[&city].pos;
+    let beside = game.nbrs(center)[0];
+    let blast = game.wdisk(center, 1);
+    let outside = game.wdisk(center, 2);
+    let outside = *outside.iter().find(|pos| !blast.contains(pos)).unwrap();
+    for (level, pos) in [(4, center), (5, beside), (4, outside)] {
+        game.map.tiles.get_mut(&pos).unwrap().road = level;
+    }
+    let walker = game.spawn_unit("warrior", 0, beside);
+    assert_eq!(game.unit_step_cost(walker, beside, center), 0.5);
+
+    game.detonate(&blast, 110, None);
+    let roads = |game: &Game, pos: Pos| {
+        let tile = &game.map.tiles[&pos];
+        (tile.road, tile.pillaged_road)
+    };
+    assert_eq!(roads(&game, center), (0, 4));
+    assert_eq!(roads(&game, beside), (0, 5));
+    assert_eq!(roads(&game, outside), (4, 0));
+    let bare = game.wdisk(center, 1).into_iter();
+    let bare = bare.filter(|pos| roads(&game, *pos) == (0, 0)).count();
+    assert_eq!(bare, blast.len() - 2, "no road where there was none");
+    // The tile costs what its ground does.
+    let walker = game.spawn_unit("warrior", 0, outside);
+    let near = game.nbrs(outside);
+    let hit = *near.iter().find(|pos| blast.contains(pos)).unwrap();
+    assert_eq!(game.unit_step_cost(walker, outside, hit), 1.0);
+
+    // A second blast takes nothing more from it, and a new Railroad is whole.
+    game.detonate(&blast, 110, None);
+    assert_eq!(roads(&game, center), (0, 4));
+    game.players[0].techs.insert(crate::name!("steam_power"));
+    for metal in ["iron", "coal"] {
+        game.players[0]
+            .strategic_resources
+            .insert(Name::new(metal), 5.0);
+    }
+    let engineer = game.spawn_unit("military_engineer", 0, center);
+    game.current = 0;
+    game.do_build_railroad(0, engineer).unwrap();
+    assert_eq!(roads(&game, center), (5, 0));
 }

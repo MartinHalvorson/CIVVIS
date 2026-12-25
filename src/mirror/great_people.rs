@@ -51,11 +51,20 @@ pub(super) fn apply_great_person_points(
         }
         game.players[0].gpp = gpp;
     }
-    // The live recruit cost lands on CIVVIS's idea of the class's current
-    // person via `great_person_offer_costs`, which `gp_cost` consults before
-    // its market formula. The two games disagree about WHO is on offer, but
-    // the number that gates the recruit decision — cost minus banked points —
-    // is the live game's, which is the one the order will be judged by.
+    game.players[0].live_great_person_rival_points =
+        state.great_person_rival_points.as_ref().map(|rivals| {
+            rivals
+                .iter()
+                .filter_map(|(class, banks)| {
+                    let kind = class.strip_prefix("GREAT_PERSON_CLASS_")?;
+                    Some((kind.to_ascii_lowercase(), banks.clone()))
+                })
+                .collect()
+        });
+    // The live game says who is on offer and what they cost, and both go on
+    // the board, so the AI values and prices the person it would recruit. An
+    // older export without the names leaves the engine's own person at the live
+    // price: cost minus banked points is what gates the order.
     if let Some(costs) = state.great_person_costs.as_ref() {
         for (class, cost) in costs {
             let Some(kind) = class.strip_prefix("GREAT_PERSON_CLASS_") else {
@@ -66,12 +75,12 @@ pub(super) fn apply_great_person_points(
                 continue;
             };
             let kind = kind.to_ascii_lowercase();
-            let id = game
-                .current_great_person(&kind)
-                .map(|(id, _)| id.to_string());
-            if let Some(id) = id {
-                game.great_person_offer_costs.insert(id, *cost);
-            }
+            let person = state
+                .great_person_offers
+                .as_ref()
+                .and_then(|offers| offers.get(class))
+                .and_then(live_individual);
+            game.name_great_person_offer(&kind, person.as_deref(), *cost);
         }
     }
     // Which classes have nobody left to recruit anywhere on the host's
@@ -233,6 +242,21 @@ fn apply_live_great_person_activation_needs(
     game.players[0].live_great_person_activation_needs = needs;
 }
 
+/// The person a live offer names, as the roster spells them. Rembrandt is the
+/// one of its 202 people whom the two spell differently.
+fn live_individual(offer: &StateGreatPersonOffer) -> Option<String> {
+    let individual = offer.individual.as_deref()?.trim();
+    let name = individual
+        .strip_prefix("GREAT_PERSON_INDIVIDUAL_")
+        .unwrap_or(individual)
+        .to_ascii_lowercase();
+    match name.as_str() {
+        "" => None,
+        "rembrandt_van_rijn" => Some("rembrandt".to_string()),
+        _ => Some(name),
+    }
+}
+
 fn apply_live_great_person_offer_blockers(
     game: &mut crate::game::Game,
     state: &StateSnapshot,
@@ -264,18 +288,7 @@ fn apply_live_great_person_offer_blockers(
             continue;
         };
         offered_classes.insert(kind.clone());
-        if let Some(individual) = offer
-            .individual
-            .as_deref()
-            .map(str::trim)
-            .filter(|individual| !individual.is_empty())
-            .map(|individual| {
-                individual
-                    .strip_prefix("GREAT_PERSON_INDIVIDUAL_")
-                    .unwrap_or(individual)
-                    .to_ascii_lowercase()
-            })
-        {
+        if let Some(individual) = live_individual(offer) {
             individuals.insert(kind.clone(), individual);
         }
         let mut reasons = Vec::new();
@@ -460,6 +473,112 @@ mod missing_building_tests {
             game.live_great_person_offer_blocker(0, "engineer")
                 .is_some_and(|reason| reason.contains("BUILDING_CASTLE")),
             "when every city already has BUILDING_CASTLE, James of St. George is blocked"
+        );
+    }
+
+    /// The rivals' points reach the board under CIVVIS's class names, and an
+    /// export without them clears what an earlier frame said.
+    #[test]
+    fn the_rivals_points_are_carried_and_an_older_export_clears_them() {
+        let mut game = Game::new_full(2, 20, 12, 7, 200, 0, false);
+        let mut unmapped = Vec::new();
+        let banks = vec![[210.0, 8.0], [0.0, 2.5]];
+        let state = StateSnapshot {
+            great_person_rival_points: Some(BTreeMap::from([(
+                "GREAT_PERSON_CLASS_SCIENTIST".to_string(),
+                banks.clone(),
+            )])),
+            ..Default::default()
+        };
+        apply_great_person_points(&mut game, &state, &mut unmapped);
+        let carried = game.players[0].live_great_person_rival_points.clone();
+        assert_eq!(
+            carried,
+            Some(BTreeMap::from([("scientist".to_string(), banks)]))
+        );
+        apply_great_person_points(&mut game, &StateSnapshot::default(), &mut unmapped);
+        assert_eq!(game.players[0].live_great_person_rival_points, None);
+    }
+
+    #[test]
+    fn apply_great_person_points_places_live_named_offer_and_keeps_legacy_fallback() {
+        let mut game = Game::new_full(2, 16, 12, 9102, 250, 0, false);
+        let engine_scientist = game
+            .current_great_person("scientist")
+            .unwrap()
+            .0
+            .to_string();
+        let engine_engineer = game.current_great_person("engineer").unwrap().0.to_string();
+
+        let mut costs = BTreeMap::new();
+        costs.insert("GREAT_PERSON_CLASS_SCIENTIST".to_string(), 1_420.0);
+        costs.insert("GREAT_PERSON_CLASS_ENGINEER".to_string(), 310.0);
+        let mut offers = BTreeMap::new();
+        offers.insert(
+            "GREAT_PERSON_CLASS_SCIENTIST".to_string(),
+            StateGreatPersonOffer {
+                individual: Some("GREAT_PERSON_INDIVIDUAL_CARL_SAGAN".to_string()),
+                required_district: Some("DISTRICT_SPACEPORT".to_string()),
+                required_missing_building: None,
+                required_great_work: None,
+            },
+        );
+        // Engineer has no offer entry (older export): should price the engine's own draw.
+        let state = StateSnapshot {
+            turn: 180,
+            great_person_costs: Some(costs),
+            great_person_offers: Some(offers),
+            ..Default::default()
+        };
+        let mut unmapped = Vec::new();
+        apply_great_person_points(&mut game, &state, &mut unmapped);
+
+        assert_eq!(
+            game.current_great_person("scientist").map(|(id, _)| id),
+            Some("carl_sagan")
+        );
+        assert_eq!(game.gp_cost(0, "scientist"), 1_420.0);
+        assert!(
+            !game
+                .great_person_offer_costs
+                .contains_key(&engine_scientist),
+            "replacing the live Scientist offer must drop the engine's prior unretired draw"
+        );
+        assert_eq!(
+            game.current_great_person("engineer").map(|(id, _)| id),
+            Some(engine_engineer.as_str())
+        );
+        assert_eq!(game.gp_cost(0, "engineer"), 310.0);
+    }
+
+    /// Rembrandt was on offer in 17 of 60 recorded games.
+    #[test]
+    fn the_live_board_knows_rembrandt_by_the_games_name() {
+        let mut game = Game::new_full(2, 16, 12, 9103, 250, 0, false);
+        let artist = "GREAT_PERSON_CLASS_ARTIST".to_string();
+        let state = StateSnapshot {
+            turn: 120,
+            great_person_costs: Some(BTreeMap::from([(artist.clone(), 420.0)])),
+            great_person_offers: Some(BTreeMap::from([(
+                artist,
+                StateGreatPersonOffer {
+                    individual: Some("GREAT_PERSON_INDIVIDUAL_REMBRANDT_VAN_RIJN".to_string()),
+                    required_district: None,
+                    required_missing_building: None,
+                    required_great_work: None,
+                },
+            )])),
+            ..Default::default()
+        };
+        apply_great_person_points(&mut game, &state, &mut Vec::new());
+        assert_eq!(
+            game.current_great_person("artist").map(|(id, _)| id),
+            Some("rembrandt")
+        );
+        assert_eq!(game.gp_cost(0, "artist"), 420.0);
+        assert_eq!(
+            game.live_great_person_offer_individual(0, "artist"),
+            Some("rembrandt")
         );
     }
 }

@@ -153,6 +153,16 @@ def additions(tags: list[str], with_: list[str], without: list[str] = (),
     return added, notes
 
 
+def live_genome(defaults: list[str], lane: str = "", deploy: Path | None = None) -> list[str]:
+    """Every gene a live seat of this checkout plays: `defaults` (the deployment
+    genome), then `deploy/live-force-on.txt`, then what `lane` adds. The defaults
+    alone leave out about a fourth of it."""
+    deploy = deploy or LANE_FORCE_DIR.parent
+    forced = parse((deploy / "live-force-on.txt").read_text(encoding="utf-8"))
+    own = additions(read(lane, deploy / "lane-force-on"), forced)[0] if lane else []
+    return list(dict.fromkeys([*defaults, *forced, *own]))
+
+
 def armed(binary: Path, with_: list[str], without: list[str], adds: list[str],
           run=None) -> tuple[list[str], list[str]]:
     """`adds` less what the decider at `binary` refuses beside the run's own

@@ -126,6 +126,7 @@ TABLE_KEYS = {
     # `Features`. `Volcano` is the one the audit reads: it names the four
     # features that can go active and erupt.
     "Features_XP2": "FeatureType",
+    "Improvements_XP2": "ImprovementType",
     "Feature_YieldChanges": ("FeatureType", "YieldType"),
     "Feature_AdjacentYields": ("FeatureType", "YieldType"),
     "Resources": "ResourceType",
@@ -172,6 +173,7 @@ TABLE_KEYS = {
     "RandomEvents": "RandomEventType",
     "RandomEvent_Frequencies": ("RandomEventType", "RealismSettingType"),
     "RandomEvent_Damages": ("RandomEventType", "DamageType"),
+    "RandomEvent_PillagedImprovements": ("RandomEventType", "ImprovementType"),
     "Building_YieldChanges": ("BuildingType", "YieldType"),
     "Building_GreatPersonPoints": ("BuildingType", "GreatPersonClassType"),
     "Building_GreatWorks": ("BuildingType", "GreatWorkSlotType"),
@@ -979,6 +981,7 @@ def project_units(database: Database) -> dict[str, dict]:
         resource = slug(row.get("StrategicResource") or "", "RESOURCE_")
         material = materials.get(row["UnitType"], {}) if resource else {}
         entry = {
+            "major_civ_only": truthy(materials.get(row["UnitType"], {}).get("MajorCivOnly")),
             "requires_resource": resource,
             "resource_cost": number(material.get("ResourceCost")),
             "cost": number(row.get("Cost")),
@@ -1105,6 +1108,7 @@ def project_techs(database: Database) -> dict[str, dict]:
             "requires": set() if name in randomized else prereqs.get(name, set()),
             "random_prereqs": name in randomized,
             "random_costs": sorted(random_costs.get(name, [])) if name in future else [],
+            "barbarian_free": truthy(row.get("BarbarianFree")),
         }
     return projected
 
@@ -1291,6 +1295,15 @@ def project_features(database: Database) -> dict[str, dict]:
         for row in database.rows("Features_XP2")
         if truthy(row.get("Volcano"))
     }
+    # A district or a wonder goes over a feature that is `Removable`, and over
+    # the few that `Features_XP2` lets stay underneath. Nothing else is built on.
+    stays_under = {
+        FEATURE_ALIASES.get(
+            slug(row["FeatureType"], "FEATURE_"), slug(row["FeatureType"], "FEATURE_")
+        )
+        for row in database.rows("Features_XP2")
+        if truthy(row.get("ValidDistrictPlacement"))
+    }
     chops: dict[str, dict] = {}
     for row in database.rows("Feature_Removes"):
         yield_type = slug(row["YieldType"], "YIELD_")
@@ -1307,6 +1320,12 @@ def project_features(database: Database) -> dict[str, dict]:
             "impassable": truthy(row.get("Impassable")),
             "natural_wonder": truthy(row.get("NaturalWonder")),
             "volcano": name in volcanoes,
+            "stays_under_districts": name in stays_under,
+            "blocks_district": name not in stays_under
+            and not any(
+                truthy(row.get(column))
+                for column in ("Removable", "Impassable", "NaturalWonder")
+            ),
             "defense": number(row.get("DefenseModifier")),
             "sight_through": number(row.get("SightThroughModifier")),
             "chop": chops.get(name, {}),
@@ -1461,6 +1480,14 @@ def project_improvements(database: Database) -> dict[str, dict]:
     for row in database.rows("Improvement_ValidBuildUnits"):
         if row.get("UnitType") == "UNIT_BUILDER":
             builder_built.add(slug(row["ImprovementType"], "IMPROVEMENT_"))
+    built_from_beside, disaster_resistant = (
+        {
+            slug(row["ImprovementType"], "IMPROVEMENT_")
+            for row in database.rows("Improvements_XP2")
+            if truthy(row.get(column))
+        }
+        for column in ("BuildOnAdjacentPlot", "DisasterResistant")
+    )
     civvis_features = set(load_ours("features"))
     projected = {}
     # Culture is every other improvement's source, and CIVVIS pays it for any
@@ -1493,6 +1520,8 @@ def project_improvements(database: Database) -> dict[str, dict]:
             "resources": resources.get(name, set()),
             "builder_buildable": name in builder_built,
             "can_build_outside_territory": truthy(row.get("CanBuildOutsideTerritory")),
+            "build_on_adjacent_plot": name in built_from_beside,
+            "disaster_resistant": name in disaster_resistant,
             "requires_flat": flat_land and not hills and not mountain,
             "requires_hills": hills_only and not has_resources and not has_features,
             "hills_or_resource": hills_or_resource,
@@ -1808,7 +1837,7 @@ ENGINE_PARAMETERS = {
     # BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING (2) is shipped and not here: the
     # game added a camp on every one of the 466 logged turns that was short of
     # one, so the engine does not roll for it.
-    "BARBARIAN_CAMP_FIRST_TURN_PERCENT_OF_TARGET_TO_ADD": 33,  # game.rs new_with
+    "BARBARIAN_CAMP_FIRST_TURN_PERCENT_OF_TARGET_TO_ADD": 33,  # game/new_game.rs
     "BARBARIAN_TECH_PERCENT": 50,  # game/barbarians.rs barbarian_known_techs
     "BARBARIAN_NUM_RANDOM_UNIT_CHOICES": 3,
     # Verified against the engine during the 2026-07-26 tournament-rules sweep.
@@ -1820,6 +1849,7 @@ ENGINE_PARAMETERS = {
     "RELIGION_SPREAD_ADJACENT_PER_TURN_PRESSURE": 1,
     "RELIGION_SPREAD_HOLY_SITE_PRESSURE_MULTIPLIER": 2,
     "RELIGION_SPREAD_HOLY_CITY_PRESSURE_MULTIPLIER": 4,
+    "RELIGION_SPREAD_HOLY_CITY_PRESSURE_PER_POP": 200,  # game.rs do_found_religion
     "RELIGION_SPREAD_ATHEISM_PRESSURE_PER_POP": 50,  # starting_atheist_pressure
     # A Trade Route is directional: the city the Trader travels *to* takes
     # twice the pressure it sends back.
@@ -2063,7 +2093,7 @@ def project_random_events(database: Database) -> dict[str, dict]:
     damaged: dict[str, dict] = {}
     for row in database.rows("RandomEvent_Damages"):
         key = random_event_key(row.get("RandomEventType", ""))
-        if key is None or key.startswith("drought:"):
+        if key is None:
             continue
         fields = damaged.setdefault(
             key,
@@ -2073,7 +2103,8 @@ def project_random_events(database: Database) -> dict[str, dict]:
                 **{field: [0.0, 0.0, 0.0] for field in RANDOM_EVENT_WOUNDS.values()},
             },
         )
-        kind = row.get("DamageType", "")
+        # A drought's rows name the improvements it harms one by one.
+        kind = row.get("DamageType", "").removeprefix("SPECIFIC_")
         chance = number(row.get("Percentage")) / 100
         if kind in RANDOM_EVENT_DAMAGES:
             fields[RANDOM_EVENT_DAMAGES[kind]] = chance
@@ -2087,7 +2118,11 @@ def project_random_events(database: Database) -> dict[str, dict]:
             lowland = number(row.get("CoastalLowlandPercentage")) / 100
             fields["coastal_lowland_pillaged"] = max(fields["coastal_lowland_pillaged"], lowland)
     for key, fields in damaged.items():
-        projected.setdefault(key, {}).update(fields)
+        projected.setdefault(key, {}).update(fields, improvements=set())
+    for row in database.rows("RandomEvent_PillagedImprovements"):
+        key = random_event_key(row.get("RandomEventType", ""))
+        if key in projected:
+            projected[key]["improvements"].add(slug(row["ImprovementType"], "IMPROVEMENT_"))
     return projected
 
 
@@ -2099,7 +2134,7 @@ def ours_random_events() -> dict[str, dict]:
             continue
         tiers = entry.get("per_intensity_tiers", [])
         for severity in range(entry.get("severities", 1)):
-            row: dict = {}
+            row: dict = {"improvements": set(entry.get("improvements", []))}
             for index, setting in enumerate(RANDOM_EVENT_SETTINGS, start=1):
                 if index < len(tiers) and severity < len(tiers[index]):
                     row[f"per_game_{setting.lower()}"] = tiers[index][severity]
@@ -2588,6 +2623,7 @@ def project_districts(database: Database) -> dict[str, dict]:
 
 
 UNIT_DEFAULTS = {
+    "major_civ_only": False,
     "cost": 0,
     "maintenance": 0,
     "moves": 0,
@@ -2704,7 +2740,7 @@ def handicap_amount(argument: dict, ladder: list[str], rung: str) -> float:
 
     `LinearScaleFromDefaultHandicap` is `Value + Extra * distance`, the
     distance being the rung's steps above the origin: `SecondExtra` when the
-    row names one, Prince otherwise. King's +10% unit XP is 0 + 10 * 1 and
+    row names one, Prince otherwise. King's raw unit XP row gives 0 + 10 * 1 and
     Settler's +3 Combat Strength is 0 + (-1) * (0 - 3). The game pays one step
     more than this on the rows `projected_handicap_amount` calibrates.
     """
@@ -2729,6 +2765,11 @@ NATIVE_YIELD_STEPS = {"HIGH_DIFFICULTY_SCIENCE_SCALING": 8, "HIGH_DIFFICULTY_CUL
                       "HIGH_DIFFICULTY_GOLD_SCALING": 20}
 
 
+# Combat tests separate 10% steps by holding the base award at ten.
+# docs/fidelity/native-difficulty-xp-2026-12-25.json
+NATIVE_EXTRA_STEPS = {**NATIVE_YIELD_STEPS, "HIGH_DIFFICULTY_UNIT_XP_SCALING": 10}
+
+
 def projected_handicap_amount(modifier: str, argument: dict,
                               ladder: list[str], rung: str) -> float:
     """Keep raw scaling separate from a demonstrated native runtime result.
@@ -2737,8 +2778,8 @@ def projected_handicap_amount(modifier: str, argument: dict,
     Deity, but the native previews name +0, +1, +2, +3 and +4. See
     docs/fidelity/native-deity-combat-2026-11-05.json for Deity and
     docs/fidelity/native-difficulty-combat-2026-12-23.json for the five.
-    The five yield rows read one step high in the same way
-    (`NATIVE_YIELD_STEPS`).
+    Each yield row and combat experience also pay one extra step
+    (`NATIVE_EXTRA_STEPS`).
     Calibrate only those observed rungs and the unchanged source-row form.
     Other rungs, modifiers, explicit origins or changed arguments retain their
     raw projection; the readback does not establish their DLL interpretation.
@@ -2753,15 +2794,15 @@ def projected_handicap_amount(modifier: str, argument: dict,
             and ladder.index(rung) - ladder.index(DEFAULT_HANDICAP)
             == NATIVE_COMBAT_RUNGS[rung]):
         return float(NATIVE_COMBAT_RUNGS[rung])
-    if (modifier in NATIVE_YIELD_STEPS
+    if (modifier in NATIVE_EXTRA_STEPS
             and rung in NATIVE_COMBAT_RUNGS
             and argument.get("Type") == "LinearScaleFromDefaultHandicap"
             and number(argument.get("Value")) == 0
-            and number(argument.get("Extra")) == NATIVE_YIELD_STEPS[modifier]
+            and number(argument.get("Extra")) == NATIVE_EXTRA_STEPS[modifier]
             and not argument.get("SecondExtra")
             and ladder.index(rung) - ladder.index(DEFAULT_HANDICAP)
             == NATIVE_COMBAT_RUNGS[rung]):
-        return raw + NATIVE_YIELD_STEPS[modifier]
+        return raw + NATIVE_EXTRA_STEPS[modifier]
     return raw
 
 
@@ -3001,6 +3042,8 @@ def ours_tree(name: str, key: str) -> dict[str, dict]:
             "random_prereqs": entry.get("random_prereqs", False),
             "random_costs": sorted(entry.get("random_costs", [])),
         }
+        if name == "techs":
+            out[entry_name]["barbarian_free"] = entry.get("barbarian_free", False)
     return out
 
 
@@ -3031,6 +3074,8 @@ def ours_features() -> dict[str, dict]:
             "impassable": entry.get("impassable", False),
             "natural_wonder": entry.get("natural_wonder", False),
             "volcano": entry.get("volcano", False),
+            "stays_under_districts": entry.get("stays_under_districts", False),
+            "blocks_district": entry.get("blocks_district", False),
             "defense": entry.get("defense", 0),
             "sight_through": entry.get("sight_through", 0),
             "chop": entry.get("chop", {}),
@@ -3087,6 +3132,8 @@ def ours_improvements() -> dict[str, dict]:
             "builder_buildable": entry.get("builder_buildable", True)
             and not entry.get("unbuildable", False),
             "can_build_outside_territory": entry.get("can_build_outside_territory", False),
+            "build_on_adjacent_plot": entry.get("build_on_adjacent_plot", False),
+            "disaster_resistant": entry.get("disaster_resistant", False),
             "requires_flat": entry.get("requires_flat", False),
             "requires_hills": entry.get("requires_hills", False),
             "hills_or_resource": entry.get("hills_or_resource", False),
@@ -3412,7 +3459,9 @@ def report(results: list[dict], install: Path) -> str:
             "`docs/fidelity/native-deity-combat-2026-11-05.json`; its raw XML "
             "projection is one lower at each. The unchanged yield rows use the "
             "step more a computer player's recorded yields show "
-            "(`docs/fidelity/native-difficulty-yields-2026-12-24.json`)."
+            "(`docs/fidelity/native-difficulty-yields-2026-12-24.json`). "
+            "Combat experience has the same extra step, measured with ten-point awards "
+            "(`docs/fidelity/native-difficulty-xp-2026-12-25.json`)."
         )
         lines.append("")
     lines.append("| Table | Compared | Divergent | Waived | Only in CIVVIS | Only in Civ VI |")

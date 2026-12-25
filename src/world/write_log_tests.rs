@@ -149,3 +149,80 @@ fn two_whole_map_rewrites_of_one_grid_are_different_histories() {
     assert_eq!(seen.writes_since(explored.write_chain()), None);
     assert_ne!(grid().write_chain(), grid().write_chain());
 }
+
+/// A patch is told tile by tile to a reader who holds the grid as it was, and
+/// not at all to one who holds another patch of the same tiles: the chain
+/// cannot tell what was written there. A large patch is a whole-map write.
+#[test]
+fn a_patch_names_its_tiles_and_is_a_history_of_its_own() {
+    let mut trunk = WorldMap::new(40, 26);
+    let at = |index: usize| *TileGrid::new(40, 26).keys().nth(index).unwrap();
+    trunk.tiles.get_mut(&at(70)).unwrap().hills = true;
+    let (chain, state) = (trunk.tiles.write_chain(), trunk.tiles.state_id());
+    let patch = |map: &mut WorldMap, count: usize, road: u8| {
+        assert!(map.patch_tiles(|_, tiles, changed| {
+            for index in (0..count).map(|i| i * 3 + 3) {
+                tiles[index].road = road;
+                changed.push(index);
+            }
+        }));
+    };
+    let (mut one, mut other) = (trunk.clone(), trunk.clone());
+    patch(&mut one, 30, 1);
+    patch(&mut other, 30, 2);
+    let named = one
+        .tiles
+        .writes_since(chain)
+        .expect("a small patch is named");
+    assert_eq!(named.len(), 30);
+    assert_eq!(named[0], at(3));
+    assert_eq!(
+        one.tiles.single_writes_since_state(state).map(<[_]>::len),
+        Some(30)
+    );
+    assert_eq!(one.tiles.differing_positions(&trunk.tiles), Some(named));
+    assert_eq!(one.tiles.writes_since(other.tiles.write_chain()), None);
+    assert_eq!(other.tiles.writes_since(one.tiles.write_chain()), None);
+    assert_eq!(
+        one.tiles.differing_positions(&other.tiles).map(|d| d.len()),
+        Some(30),
+        "the tiles are compared, not only the histories"
+    );
+    let unwritten = one.tiles.write_chain();
+    patch(&mut one, 0, 0);
+    assert_eq!(one.tiles.write_chain(), unwritten);
+    patch(&mut one, NAMED_PATCH + 1, 3);
+    assert_eq!(one.tiles.writes_since(unwritten), None);
+    assert_eq!(
+        one.tiles.differing_positions(&other.tiles).map(|d| d.len()),
+        Some(NAMED_PATCH + 1)
+    );
+}
+
+/// Every state still in the log is told exactly what was written after it,
+/// and a state that is not there is told nothing, wherever its number falls.
+#[test]
+fn a_state_is_found_wherever_it_stands_in_the_log() {
+    let mut grid = grid();
+    let tiles: Vec<Pos> = grid.keys().copied().collect();
+    let mut other = grid.clone();
+    let mut states = vec![grid.state_id()];
+    let mut elsewhere = Vec::new();
+    for step in 0..WRITE_LOG + 40 {
+        grid.get_mut(&tiles[step % tiles.len()]);
+        states.push(grid.state_id());
+        if step % 7 == 0 {
+            other.get_mut(&tiles[0]);
+            elsewhere.push(other.state_id());
+        }
+    }
+    let kept = grid.writes.len();
+    assert!(kept < WRITE_LOG, "the log dropped its oldest half");
+    for (behind, &state) in states.iter().rev().enumerate() {
+        let written = grid.single_writes_since_state(state).map(<[_]>::len);
+        assert_eq!(written, (behind <= kept).then_some(behind));
+    }
+    for state in elsewhere.into_iter().chain([0, u64::MAX]) {
+        assert!(grid.single_writes_since_state(state).is_none());
+    }
+}

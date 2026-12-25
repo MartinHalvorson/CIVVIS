@@ -228,6 +228,54 @@ fn off_the_reserve_is_the_stock_value_and_on_it_is_a_defender() {
     assert!(reserve < 325.0, "far below the plan's 250 + 75 per city");
 }
 
+/// The price is searched among the units the empire has unlocked. It has to
+/// be the one a search through every land unit in the rules finds.
+#[test]
+fn the_defender_price_is_the_one_a_search_of_every_unit_finds() {
+    let (mut g, city) = board();
+    let ai = AdvancedAi::new();
+    let unfiltered = |g: &Game| {
+        let mut defenders: Vec<(bool, f64, Item)> = g
+            .rules
+            .units
+            .iter()
+            .filter(|(_, spec)| {
+                spec.class == "military" && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+            })
+            .map(|(name, spec)| {
+                let item = Item::Unit { unit: *name };
+                let price = g.item_cost_for(0, &item) * GOLD_PER_PRODUCTION;
+                (spec.has_ranged_attack(), price, item)
+            })
+            .collect();
+        defenders.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)));
+        defenders
+            .into_iter()
+            .find(|(_, _, item)| g.can_produce(0, city, item))
+            .map(|(_, price, _)| price)
+    };
+    let mut prices = std::collections::BTreeSet::new();
+    let mut check = |g: &Game, after: Name| {
+        let price = ai.emergency_defender_price(g, 0);
+        assert_eq!(price, unfiltered(g), "after {after}");
+        prices.insert(price.map(f64::to_bits));
+    };
+    let techs: Vec<Name> = g.rules.techs.keys().copied().collect();
+    let civics: Vec<Name> = g.rules.civics.keys().copied().collect();
+    for tech in techs {
+        g.players[0].techs.insert(tech);
+        check(&g, tech);
+    }
+    for civic in civics {
+        g.players[0].civics.insert(civic);
+        check(&g, civic);
+    }
+    assert!(
+        prices.len() >= 3,
+        "fixture: the dearest defender changes with what is known"
+    );
+}
+
 #[test]
 fn a_deficit_raises_the_working_reserve_by_ten_turns_of_it() {
     let (mut g, _city) = board();

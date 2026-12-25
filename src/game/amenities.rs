@@ -10,6 +10,7 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+use crate::small_list::SmallList;
 use std::cell::{Cell, RefCell};
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -1184,57 +1185,79 @@ struct EmpireLocalAmenityCtx {
     any_amenity_religion_belief: bool,
 }
 
-/// Give each copy to the cities with the lowest current surplus, breaking
-/// ties by city id. Carry the surplus with the city through each sort, so
-/// comparisons need no tree lookups. Each new copy sees all earlier grants.
-fn split_luxuries(
+/// A city's place in the queue for luxuries: its id, its surplus so far and
+/// the luxuries it has been given.
+type LuxuryTurn = (u32, i64, i64);
+
+/// Share out an empire's luxuries as Civ VI does. Each serves the `reach`
+/// cities with the lowest surplus, and the next one sees what it gave.
+///
+/// The queue starts in the order of the empire's cities and is put in order of
+/// surplus again for each luxury, so cities level with each other stay as the
+/// last luxury left them. Those that serve six cities go before those that
+/// serve four. (Both read off 330 recorded games, 2026-12-25; see FIDELITY.md.)
+fn deal_luxuries(ranked: &mut Vec<LuxuryTurn>, scratch: &mut Vec<LuxuryTurn>, reaches: &[usize]) {
+    let n = ranked.len();
+    if reaches.is_empty() || n == 0 {
+        return;
+    }
+    ranked.sort_by_key_shared(|&(id, surplus, _)| (surplus, id));
+    let wide = reaches.iter().filter(|reach| **reach > 4);
+    let rest = reaches.iter().filter(|reach| **reach <= 4);
+    for &reach in wide.chain(rest) {
+        let take = reach.min(n);
+        for (_, surplus, given) in ranked.iter_mut().take(take) {
+            *surplus += 1;
+            *given += 1;
+        }
+        if take == 0 || take == n || ranked[take - 1].1 <= ranked[take].1 {
+            continue;
+        }
+        // The served and the rest are each still in order of surplus: merge
+        // them in O(n), the served first where they are level.
+        scratch.clear();
+        scratch.reserve(n);
+        let (mut i, mut j) = (0, take);
+        while i < take && j < n {
+            if ranked[i].1 <= ranked[j].1 {
+                scratch.push(ranked[i]);
+                i += 1;
+            } else {
+                scratch.push(ranked[j]);
+                j += 1;
+            }
+        }
+        scratch.extend_from_slice(&ranked[i..take]);
+        scratch.extend_from_slice(&ranked[j..n]);
+        std::mem::swap(ranked, scratch);
+    }
+}
+
+/// Run [`deal_luxuries`] over `cities` and read the answer off the queue.
+fn with_luxuries_dealt<R>(
     cities: impl Iterator<Item = (u32, i64)>,
-    reaches: impl AsRef<[usize]>,
-) -> BTreeMap<u32, i64> {
-    let reaches = reaches.as_ref();
-    type SplitBufs = (Vec<(u32, i64, i64)>, Vec<(u32, i64, i64)>);
+    reaches: &[usize],
+    read: impl FnOnce(&[LuxuryTurn]) -> R,
+) -> R {
     thread_local! {
-        static SPLIT_BUFS: std::cell::RefCell<SplitBufs> =
-            const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
+        static SPLIT_BUFS: RefCell<(Vec<LuxuryTurn>, Vec<LuxuryTurn>)> =
+            const { RefCell::new((Vec::new(), Vec::new())) };
     }
     SPLIT_BUFS.with(|cell| {
         let (ranked, scratch) = &mut *cell.borrow_mut();
         ranked.clear();
         ranked.extend(cities.map(|(id, surplus)| (id, surplus, 0)));
-        let n = ranked.len();
-        if !reaches.is_empty() && n > 0 {
-            ranked.sort_by_key_shared(|&(id, surplus, _)| (surplus, id));
-            for &reach in reaches {
-                let take = reach.min(n);
-                for (_, surplus, given) in ranked.iter_mut().take(take) {
-                    *surplus += 1;
-                    *given += 1;
-                }
-                if take > 0
-                    && take < n
-                    && (ranked[take - 1].1, ranked[take - 1].0) > (ranked[take].1, ranked[take].0)
-                {
-                    // Both `ranked[..take]` and `ranked[take..]` remain strictly
-                    // sorted by `(surplus, id)`; merge them in O(n).
-                    scratch.clear();
-                    scratch.reserve(n);
-                    let mut i = 0;
-                    let mut j = take;
-                    while i < take && j < n {
-                        if (ranked[i].1, ranked[i].0) <= (ranked[j].1, ranked[j].0) {
-                            scratch.push(ranked[i]);
-                            i += 1;
-                        } else {
-                            scratch.push(ranked[j]);
-                            j += 1;
-                        }
-                    }
-                    scratch.extend_from_slice(&ranked[i..take]);
-                    scratch.extend_from_slice(&ranked[j..n]);
-                    std::mem::swap(ranked, scratch);
-                }
-            }
-        }
+        deal_luxuries(ranked, scratch, reaches);
+        read(ranked)
+    })
+}
+
+/// Every city's share of the luxuries.
+fn split_luxuries(
+    cities: impl Iterator<Item = (u32, i64)>,
+    reaches: impl AsRef<[usize]>,
+) -> BTreeMap<u32, i64> {
+    with_luxuries_dealt(cities, reaches.as_ref(), |ranked| {
         ranked.iter().map(|&(id, _, given)| (id, given)).collect()
     })
 }
@@ -1246,47 +1269,7 @@ fn split_luxuries_for(
     reaches: &[usize],
     target: u32,
 ) -> i64 {
-    type SplitBufs = (Vec<(u32, i64, i64)>, Vec<(u32, i64, i64)>);
-    thread_local! {
-        static SPLIT_FOR_BUFS: std::cell::RefCell<SplitBufs> =
-            const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
-    }
-    SPLIT_FOR_BUFS.with(|cell| {
-        let (ranked, scratch) = &mut *cell.borrow_mut();
-        ranked.clear();
-        ranked.extend(cities.map(|(id, surplus)| (id, surplus, 0)));
-        let n = ranked.len();
-        if !reaches.is_empty() && n > 0 {
-            ranked.sort_by_key_shared(|&(id, surplus, _)| (surplus, id));
-            for &reach in reaches {
-                let take = reach.min(n);
-                for (_, surplus, given) in ranked.iter_mut().take(take) {
-                    *surplus += 1;
-                    *given += 1;
-                }
-                if take > 0
-                    && take < n
-                    && (ranked[take - 1].1, ranked[take - 1].0) > (ranked[take].1, ranked[take].0)
-                {
-                    scratch.clear();
-                    scratch.reserve(n);
-                    let mut i = 0;
-                    let mut j = take;
-                    while i < take && j < n {
-                        if (ranked[i].1, ranked[i].0) <= (ranked[j].1, ranked[j].0) {
-                            scratch.push(ranked[i]);
-                            i += 1;
-                        } else {
-                            scratch.push(ranked[j]);
-                            j += 1;
-                        }
-                    }
-                    scratch.extend_from_slice(&ranked[i..take]);
-                    scratch.extend_from_slice(&ranked[j..n]);
-                    std::mem::swap(ranked, scratch);
-                }
-            }
-        }
+    with_luxuries_dealt(cities, reaches, |ranked| {
         ranked
             .iter()
             .find_map(|&(id, _, given)| (id == target).then_some(given))
@@ -1964,29 +1947,15 @@ impl Game {
         // city-state's patron twenty-odd times over.
         let can_cs = self.player_can_have_cs_bonus(pid);
         let owner_player = &self.players[pid];
-        let mut clients_stack = [0usize; 16];
-        let mut clients_len = 0usize;
-        let mut clients_overflow: Vec<usize> = Vec::new();
+        let mut clients = SmallList::<usize, 16>::new(0);
         if can_cs && (!owner_player.envoys.is_empty() || !owner_player.governor_roster.is_empty()) {
             for player in self.players.iter() {
                 if player.is_city_state() && self.suzerain_of(player.id) == Some(pid) {
-                    if clients_overflow.is_empty() && clients_len < clients_stack.len() {
-                        clients_stack[clients_len] = player.id;
-                        clients_len += 1;
-                    } else {
-                        if clients_overflow.is_empty() {
-                            clients_overflow.extend_from_slice(&clients_stack[..clients_len]);
-                        }
-                        clients_overflow.push(player.id);
-                    }
+                    clients.push(player.id);
                 }
             }
         }
-        let clients: &[usize] = if clients_overflow.is_empty() {
-            &clients_stack[..clients_len]
-        } else {
-            &clients_overflow
-        };
+        let clients: &[usize] = &clients;
         let amani_minor = if self.players[pid].governor_roster.is_empty() {
             None
         } else {
@@ -3795,34 +3764,16 @@ impl Game {
     }
 
     fn luxury_amenity_allocations_uncached_arc(&self, pid: usize) -> Arc<BTreeMap<u32, i64>> {
-        let mut cities_overflow: Vec<&City> = Vec::new();
-        let mut cities_stack_len = 0usize;
-        let mut cities_stack: Option<[&City; 32]> = None;
-        self.cities.with_ids_for_owner(pid, |cids| {
-            if let Some(first_cid) = cids.first() {
-                if cids.len() <= 32 {
-                    let first = &self.cities[first_cid];
-                    let mut buf = [first; 32];
-                    for (dst, cid) in buf[1..].iter_mut().zip(&cids[1..]) {
-                        *dst = &self.cities[cid];
-                    }
-                    cities_stack = Some(buf);
-                    cities_stack_len = cids.len();
-                } else {
-                    cities_overflow.reserve(cids.len());
-                    for cid in cids {
-                        cities_overflow.push(&self.cities[cid]);
-                    }
-                }
-            }
+        let cities = self.cities.with_ids_for_owner(pid, |cids| {
+            let first = &self.cities[cids.first()?];
+            let mut cities = SmallList::<&City, 32>::new(first);
+            cities.extend(cids.iter().map(|cid| &self.cities[cid]));
+            Some(cities)
         });
-        let cities: &[&City] = match cities_stack.as_ref() {
-            Some(buf) => &buf[..cities_stack_len],
-            None => &cities_overflow,
-        };
-        if cities.is_empty() {
+        let Some(cities) = cities else {
             return Arc::new(BTreeMap::new());
-        }
+        };
+        let cities: &[&City] = &cities;
         let has_luxury_congress = self
             .active_congress_effects
             .iter()
@@ -4080,9 +4031,7 @@ impl Game {
         has_congress: bool,
     ) -> (BTreeMap<u32, i64>, Vec<(u32, i64)>, bool) {
         let names = AmenityNames::get();
-        let mut reaches_stack = [0usize; 32];
-        let mut reaches_len = 0usize;
-        let mut reaches_overflow: Vec<usize> = Vec::new();
+        let mut reaches = SmallList::<usize, 32>::new(0);
         let tlatoani = self.has_ability(pid, "gifts_for_the_tlatoani");
         self.with_empire_luxury_names(pid, |luxuries| {
             for &luxury in luxuries {
@@ -4104,23 +4053,11 @@ impl Game {
                     4
                 };
                 for _ in 0..copies {
-                    if reaches_overflow.is_empty() && reaches_len < reaches_stack.len() {
-                        reaches_stack[reaches_len] = reach;
-                        reaches_len += 1;
-                    } else {
-                        if reaches_overflow.is_empty() {
-                            reaches_overflow.extend_from_slice(&reaches_stack[..reaches_len]);
-                        }
-                        reaches_overflow.push(reach);
-                    }
+                    reaches.push(reach);
                 }
             }
         });
-        let reaches: &[usize] = if reaches_overflow.is_empty() {
-            &reaches_stack[..reaches_len]
-        } else {
-            &reaches_overflow
-        };
+        let reaches: &[usize] = &reaches;
         // If every luxury reaches every city (including no luxuries at all),
         // need cannot affect the answer. Avoid valuing the whole empire just
         // to discover that every city receives the same supply.
@@ -4254,8 +4191,8 @@ impl Game {
     /// mirror derived (`observed_city_amenity_adjustments`), so the count a
     /// viewer reads beside `amenities_required` is the host's own count and
     /// not the model's — the two disagreed by up to three on live Rome
-    /// (host 3, model 6, run civvis-20260816T011314Z t151) because Firaxis
-    /// does not hand luxuries to the neediest city first the way CIVVIS does.
+    /// (host 3, model 6, run civvis-20260816T011314Z t151). The host shares its
+    /// luxuries out before the turn's growth, and holds some we cannot see.
     /// The surplus below reads through here, so the correction is applied
     /// exactly once.
     pub fn city_amenities(&self, city: &City) -> i64 {
@@ -4346,6 +4283,7 @@ impl Game {
             return None;
         }
         let is_palace = is_capital || existing_palace.is_none();
+        let leader_amenities = self.leader_amenities_once_founded(pid, site, is_palace)?;
         let site_idx = self.map.tiles.index_of(site)?;
         let tiles = self.map.tiles.values().as_slice();
         let site_tile = &tiles[site_idx];
@@ -4489,6 +4427,7 @@ impl Game {
             supply += wonder_amenities;
         }
         supply += feature_supply;
+        supply += leader_amenities;
         supply += self.gov_effects(pid).amenity;
         let player = &self.players[pid];
         if !player.policies.is_empty() || !player.attached_modifiers.is_empty() {

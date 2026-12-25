@@ -22,7 +22,7 @@ use crate::shared_sort::SharedSort;
 /// `CLASS_ANTI_AIR`. The Giant Death Robot shoots at aircraft too, but its one
 /// tag is its own.
 fn is_anti_air(spec: &crate::rules::UnitSpec) -> bool {
-    spec.anti_air_strength > 0.0 && spec.promotion_class != "melee"
+    spec.anti_air_strength > 0.0 && spec.promotion_class != "giant_death_robot"
 }
 
 impl Game {
@@ -155,6 +155,33 @@ impl Game {
             - self.enemy_beside_penalty(unit)
     }
 
+    /// The 17 a land unit's Ranged Strength loses against a city or an
+    /// Encampment (`GDR_SIEGE_LASER` ignores it). Bombard Strength and a ship's
+    /// guns lose nothing.
+    pub(in crate::game) fn ranged_district_penalty(&self, unit: &Unit) -> f64 {
+        let spec = &self.rules.units[unit.kind];
+        if spec.ranged_strength > 0.0
+            && spec.domain.as_deref() != Some("sea")
+            && !self.gdr_full_wall_damage(unit)
+        {
+            17.0
+        } else {
+            0.0
+        }
+    }
+
+    /// Which part of a shot's damage an outer wall takes: all of a Siege
+    /// unit's and of the robot's siege cannon's, half of any other.
+    pub(in crate::game) fn ranged_wall_share(&self, unit: &Unit) -> f64 {
+        if self.rules.units[unit.kind].siege || self.gdr_full_wall_damage(unit) {
+            1.0
+        } else {
+            0.5
+        }
+    }
+
+    /// Whether the robot has the Particle Beam Siege Cannon, whose shots at
+    /// cities and Encampments are fully effective.
     pub(in crate::game) fn gdr_full_wall_damage(&self, unit: &Unit) -> bool {
         unit.kind == "giant_death_robot"
             && self.unit_modifier_grants_promotion(unit, "gdr_siege_laser")
@@ -725,28 +752,21 @@ impl Game {
         }
         let attacker = self.units[&uid].clone();
         let spec = self.rules.units[attacker.kind].clone();
-        let mut attack_base = self.unit_ranged_attack_strength(&attacker)
+        let attack_base = self.unit_ranged_attack_strength(&attacker)
             + self.ground_strength(&attacker, target)
             + self.vs_bonus(pid, defender)
             + self.matchup_bonus_against_player(pid, defender)
             + self.promotion_effect(&attacker, crate::name!("ranged_vs_district"))
-            + self.siege_trait_bonus(&attacker);
-        if spec.ranged_strength > 0.0 && spec.domain.as_deref() != Some("sea") {
-            attack_base -= 17.0;
-        }
+            + self.siege_trait_bonus(&attacker)
+            - self.ranged_district_penalty(&attacker);
         let attack = effective_strength(attack_base, attacker.hp);
         let dealt = damage(
             attack,
             self.defending_district_strength(cid, target),
             &mut self.rng,
         );
-        self.defending_district_take_damage(
-            cid,
-            target,
-            dealt,
-            if spec.siege { 1.0 } else { 0.5 },
-            false,
-        );
+        let share = self.ranged_wall_share(&attacker);
+        self.defending_district_take_damage(cid, target, dealt, share, false);
         self.consume_unit_attack(uid);
         if self.defending_district_state(cid, target).unwrap().hp <= 0 {
             if spec.siege {
@@ -881,6 +901,7 @@ impl Game {
             let d_dead = self.units[&did].hp <= 0;
             let downer = self.units[&did].owner;
             self.record_emergency_combat(pid, downer, d_dead);
+            self.leave_a_battle(target, pid, downer, d_dead);
             if d_dead && self.has_ability(pid, "killer_of_cyrus") {
                 if let Some(mu) = self.units.get_mut(&uid) {
                     mu.hp = (mu.hp + 30).min(100); // Tomyris
@@ -942,6 +963,13 @@ impl Game {
             }
             if attacker_dead {
                 if self.units.contains_key(&uid) {
+                    if self
+                        .map
+                        .get(attacker.pos)
+                        .is_some_and(|tile| self.rules.is_water(tile))
+                    {
+                        self.leave_in_the_ground(attacker.pos, downer, Some(pid));
+                    }
                     self.note_underdog_kill(downer, &d, &attacker);
                     self.record_kill(downer, Some(&d.kind), &attacker);
                     self.remove_unit(uid);
@@ -1027,6 +1055,14 @@ impl Game {
             .and_then(|unit| unit.linked_to)
             .filter(|_| self.is_linked_leader(uid));
         self.resolve_entered_units(uid, pos);
+        // A civilian taken here fills the place of one that came along. The
+        // winner goes in all the same: all 22 with a unit linked to them did in
+        // 598 live games. The other stays behind, and the link ends.
+        if let Some(peer) = linked.filter(|peer| !self.can_stop(*peer, pos)) {
+            for unit in [uid, peer] {
+                self.units.get_mut(&unit).unwrap().linked_to = None;
+            }
+        }
         self.relocate(uid, pos);
         let linked = linked.filter(|peer| {
             self.units
@@ -1195,6 +1231,7 @@ impl Game {
                 attacker_killed: false,
             });
             self.record_emergency_combat(pid, downer, defender_dead);
+            self.leave_a_battle(target, pid, downer, defender_dead);
             self.award_unit_combat_xp(uid, &defender, true, true, defender_dead);
             if !defender_dead {
                 self.award_unit_combat_xp(did, &attacker, true, false, false);
@@ -1227,11 +1264,7 @@ impl Game {
             self.record_emergency_attack_on_city(pid, defender);
             let (att, cs) = self.ranged_city_strengths(uid, cid).unwrap();
             let dmg = damage_to_city(att, cs, &mut self.rng);
-            let mult = if spec.siege || self.gdr_full_wall_damage(&self.units[&uid]) {
-                1.0
-            } else {
-                0.5
-            };
+            let mult = self.ranged_wall_share(&self.units[&uid]);
             self.city_take_damage(pid, cid, dmg, mult, false);
             if starting_hp <= 0 {
                 // Shots after a Bombard attack has depleted the garrison
@@ -1592,11 +1625,7 @@ impl Game {
                     self.defending_district_strength(cid, target),
                     &mut self.rng,
                 );
-                let effectiveness = if spec.siege || self.gdr_full_wall_damage(&attacker) {
-                    1.0
-                } else {
-                    0.5
-                };
+                let effectiveness = if spec.siege { 1.0 } else { 0.5 };
                 self.defending_district_take_damage(cid, target, dealt, effectiveness, false);
                 if self.defending_district_state(cid, target).unwrap().hp <= 0 {
                     self.set_defending_district_hp(cid, target, 1);
@@ -1629,6 +1658,7 @@ impl Game {
             self.apply_unit_damage(uid, defender_id, dealt);
             let killed = self.units[&defender_id].hp <= 0;
             self.record_emergency_combat(pid, defender.owner, killed);
+            self.leave_a_battle(target, pid, defender.owner, killed);
             self.award_unit_combat_xp(uid, &defender, true, true, killed);
             if killed {
                 let weapon = self.units[&uid].kind;
@@ -2244,6 +2274,7 @@ impl Game {
         self.units.get_mut(&did).unwrap().hp -= dmg;
         let defender_dead = self.units[&did].hp <= 0;
         self.record_emergency_combat(pid, d.owner, defender_dead);
+        self.leave_a_battle(target, pid, d.owner, defender_dead);
         if !defender_dead {
             self.award_district_fire_xp(did);
         } else {
@@ -2282,16 +2313,13 @@ impl Game {
     pub fn ranged_city_strengths(&self, uid: u32, cid: u32) -> Option<(f64, f64)> {
         let shooter = self.units.get(&uid)?;
         let city = self.cities.get(&cid)?;
-        let spec = &self.rules.units[shooter.kind];
-        let mut attack = self.unit_ranged_attack_strength(shooter)
+        let attack = self.unit_ranged_attack_strength(shooter)
             + self.promotion_effect(shooter, crate::name!("ranged_vs_district"))
             + self.siege_trait_bonus(shooter)
             + self.ground_strength(shooter, city.pos)
             + self.vs_bonus(shooter.owner, city.owner)
-            + self.matchup_bonus_against_player(shooter.owner, city.owner);
-        if spec.ranged_strength > 0.0 && spec.domain.as_deref() != Some("sea") {
-            attack -= 17.0;
-        }
+            + self.matchup_bonus_against_player(shooter.owner, city.owner)
+            - self.ranged_district_penalty(shooter);
         Some((
             effective_strength(attack, shooter.hp),
             self.city_strength(cid),

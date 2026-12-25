@@ -601,7 +601,7 @@ impl CivPlannableTable {
 struct AdjRulesCache {
     /// `bit 0 = passable`, `bit 1 = unknown`.
     terrain_flags: Vec<u8>,
-    /// `bit 0 = impassable`, `bit 1 = natural_wonder`.
+    /// `bit 0 = impassable`, `bit 1` = nothing is ever built over it.
     feature_flags: Vec<u8>,
     /// True when the resource's class is neither `"bonus"` nor `"artifact"`.
     resource_blocks_district: Vec<bool>,
@@ -625,7 +625,8 @@ impl AdjRulesCache {
             if id >= feature_flags.len() {
                 feature_flags.resize(id + 1, 0);
             }
-            feature_flags[id] = u8::from(spec.impassable) | (u8::from(spec.natural_wonder) << 1);
+            feature_flags[id] = u8::from(spec.impassable)
+                | (u8::from(spec.natural_wonder || spec.blocks_district) << 1);
         }
         let mut resource_blocks_district = Vec::new();
         for (name, spec) in &rules.resources {
@@ -703,7 +704,7 @@ impl AdjRulesCache {
     }
 
     #[inline]
-    fn is_natural_wonder(&self, feature: Name) -> bool {
+    fn bars_a_district(&self, feature: Name) -> bool {
         (self
             .feature_flags
             .get(feature.id() as usize)
@@ -1634,12 +1635,7 @@ impl Game {
     ) {
         let names = AdjacencyNames::get();
         let tile = &tiles[tile_idx];
-        if !self.tile_could_hold_a_district_with_names_cached(
-            tile,
-            names,
-            adj_cache,
-            Some(rules_cache),
-        ) {
+        if !self.tile_could_hold_a_district_with_names_cached(tile, names, Some(rules_cache)) {
             plots.slots[tile_idx] = (gen, 0, 0);
             plots.slots_adj[tile_idx] = (gen, 0, 0);
             #[cfg(test)]
@@ -1851,7 +1847,7 @@ impl Game {
         visit: &mut impl FnMut(usize, Yields),
     ) {
         let names = AdjacencyNames::get();
-        if !self.tile_could_hold_a_district_with_names_cached(tile, names, adj_cache, rules_cache) {
+        if !self.tile_could_hold_a_district_with_names_cached(tile, names, rules_cache) {
             return;
         }
         let nslice = neighbor_indices.as_slice();
@@ -2084,7 +2080,7 @@ impl Game {
     }
 
     fn tile_could_hold_a_district(&self, tile: &crate::world::Tile) -> bool {
-        self.tile_could_hold_a_district_with_names_cached(tile, AdjacencyNames::get(), None, None)
+        self.tile_could_hold_a_district_with_names_cached(tile, AdjacencyNames::get(), None)
     }
 
     #[inline]
@@ -2092,12 +2088,11 @@ impl Game {
         &self,
         tile: &crate::world::Tile,
         names: &AdjacencyNames,
-        adj_cache: Option<&CachedDistrictAdj>,
         rules_cache: Option<&AdjRulesCache>,
     ) -> bool {
         if tile.flooded
             || tile.district.is_some()
-            || tile.district_foundation.is_some()
+            || tile.is_a_building_site()
             || tile.wonder.is_some()
             || tile.improvement == Some(names.national_park)
             || tile.owner_city.is_some()
@@ -2109,18 +2104,15 @@ impl Game {
         if !passable {
             return false;
         }
-        if tile.feature.is_some_and(|feature| {
-            if let Some(rc) = rules_cache {
-                rc.is_natural_wonder(feature)
-            } else if let Some(c) = adj_cache {
-                c.is_natural_wonder(feature)
-            } else {
-                self.rules
-                    .features
-                    .get_interned(feature)
-                    .is_some_and(|spec| spec.natural_wonder)
-            }
-        }) {
+        let nothing_goes_over = |feature: Name| match rules_cache {
+            Some(rules) => rules.bars_a_district(feature),
+            None => self
+                .rules
+                .features
+                .get_interned(feature)
+                .is_some_and(|spec| spec.natural_wonder || spec.blocks_district),
+        };
+        if tile.feature.is_some_and(nothing_goes_over) {
             return false;
         }
         // Deposits reserve their tile exactly as in `district_sites`; buried

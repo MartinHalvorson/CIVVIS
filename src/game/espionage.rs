@@ -887,7 +887,7 @@ impl Game {
         }
     }
 
-    fn steal_great_work(&mut self, attacker: usize, defender: usize, cid: u32) {
+    pub(super) fn steal_great_work(&mut self, attacker: usize, defender: usize, cid: u32) {
         let works = self
             .housed_great_works(defender)
             .get(&cid)
@@ -902,7 +902,19 @@ impl Game {
         let Some(kind) = kind else {
             return;
         };
-        self.move_great_work(defender, attacker, kind);
+        // The work taken is one this city houses, by its own artist and of its
+        // own era, and not whichever the defender made last.
+        let housed = self
+            .housed_great_work_pieces(defender)
+            .get(&cid)
+            .and_then(|pieces| pieces.iter().find(|piece| piece.kind == kind))
+            .and_then(|taken| {
+                self.players[defender]
+                    .great_work_pieces
+                    .iter()
+                    .position(|piece| piece == taken)
+            });
+        self.move_great_work(defender, attacker, kind, housed);
     }
 
     fn spawn_partisans(&mut self, cid: u32) {
@@ -1041,23 +1053,15 @@ impl Game {
             }
             "breach_dam" => {
                 self.map.tiles.get_mut(&mission.target).unwrap().pillaged = true;
-                let floodplains: Vec<Pos> = city
-                    .owned_tiles
-                    .iter()
-                    .copied()
-                    .filter(|position| {
-                        matches!(
-                            self.map.tiles[position].feature.as_deref(),
-                            Some("floodplains" | "grassland_floodplains" | "plains_floodplains")
-                        )
-                    })
-                    .collect();
+                // "Flooding the river valley containing a Dam."
+                let rivers = self.map.floodplains_at(mission.target);
+                let valley = rivers.first().map_or_else(Vec::new, |river| river.to_vec());
                 // A breached dam floods like the worst river flood.
                 let mut rng = self.disaster_rng(
                     "river_flood",
                     mission.target.0 as u64 ^ (mission.target.1 as u64) << 8,
                 );
-                self.resolve_flood(&floodplains, 3, &mut rng);
+                self.resolve_flood(&valley, 3, &mut rng);
             }
             "fabricate_scandal" => {
                 let victim = self
@@ -1192,15 +1196,20 @@ impl Game {
 
     /// Move one work of a kind between players (spy theft, trade deals),
     /// newest piece first, counters and pieces in lockstep.
-    pub(super) fn move_great_work(&mut self, from: usize, to: usize, kind: &str) {
+    /// Hand a work of `kind` from one player to another: the piece at `which`
+    /// among the giver's, or else the last of its kind they made.
+    pub(super) fn move_great_work(
+        &mut self,
+        from: usize,
+        to: usize,
+        kind: &str,
+        which: Option<usize>,
+    ) {
         let key = format!("great_work:{kind}");
         *self.players[from].counters.entry(key.clone()).or_insert(0) -= 1;
         *self.players[to].counters.entry(key).or_insert(0) += 1;
-        if let Some(index) = self.players[from]
-            .great_work_pieces
-            .iter()
-            .rposition(|piece| piece.kind == kind)
-        {
+        let pieces = &self.players[from].great_work_pieces;
+        if let Some(index) = which.or_else(|| pieces.iter().rposition(|piece| piece.kind == kind)) {
             let mut piece = self.players[from].great_work_pieces.remove(index);
             piece.in_art_museum = None;
             self.players[to].great_work_pieces.push(piece);

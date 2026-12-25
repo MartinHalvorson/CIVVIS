@@ -503,7 +503,8 @@
     "maintenance": 1,
     "moves": 2,
     "tech": "masonry",
-    "upgrade_to": "siege_tower"
+    "upgrade_to": "siege_tower",
+    "obsolete_civic": "civil_engineering"
   },
   "siege_tower": {
     "class": "support",
@@ -511,7 +512,8 @@
     "maintenance": 2,
     "moves": 2,
     "tech": "machinery",
-    "upgrade_to": "medic"
+    "upgrade_to": "medic",
+    "obsolete_civic": "civil_engineering"
   },
   "legion": {
     "class": "military",
@@ -1182,8 +1184,9 @@
     "class": "military", "cost": 1500, "maintenance": 15, "moves": 5, "strength": 130,
     "sight": 3,
     "ranged_strength": 120, "anti_air_strength": 90, "anti_air_range": 1, "range": 3, "tech": "robotics", "requires_resource": "uranium", "resource_cost": 1, "resource_maintenance": 3,
-    "promotion_class": "melee", "zone_of_control": true, "can_melee": true, "can_ranged": true,
+    "promotion_class": "giant_death_robot", "zone_of_control": true, "can_melee": true, "can_ranged": true,
     "can_formations": false, "can_combine": false, "earns_xp": false, "faith_purchasable": false,
+    "major_civ_only": true,
     "effects": {"wmd_blast_resistance": 50, "fallout_resistance": 100}
   },
   "warrior_monk": {

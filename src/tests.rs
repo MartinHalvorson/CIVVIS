@@ -28,8 +28,8 @@ fn the_difficulty_ladder_is_ordered_and_neutral_at_prince() {
     assert_eq!(prince.order, 3);
     assert_eq!(prince.ai_combat_strength, 0.0);
     assert_eq!(prince.human_combat_strength, 0.0);
-    // Prince pays the game's AI one step of yields and nothing else
-    // (docs/fidelity/native-difficulty-yields-2026-12-24.json).
+    // Civ VI pays its Prince AI one step of yields and combat XP.
+    assert_eq!(prince.ai_xp_pct, 10.0);
     assert_eq!(prince.ai_yield_pct.science, 8.0);
     assert_eq!(prince.ai_yield_pct.production, 20.0);
     assert!(prince.ai_bonus_units.is_empty());
@@ -91,7 +91,7 @@ fn deity_hands_its_bonuses_to_the_ai_seats() {
     assert_eq!(deity.handicap_yield_pct(1).production, 100.0);
     assert_eq!(prince.handicap_yield_pct(0), Default::default());
     assert_eq!(prince.handicap_yield_pct(1).production, 20.0);
-    assert_eq!(deity.handicap_xp_pct(1), 40.0);
+    assert_eq!(deity.handicap_xp_pct(1), 50.0);
     let extra_units = |g: &Game, pid: usize| g.player_unit_ids(pid).len();
     assert_eq!(extra_units(&prince, 1), extra_units(&prince, 0));
     assert_eq!(
@@ -109,12 +109,18 @@ fn deity_hands_its_bonuses_to_the_ai_seats() {
 fn a_prince_table_of_ai_seats_alone_plays_base_rules() {
     let field = Game::new_with(options("prince", "standard", &[]));
     assert_eq!(field.rung_yield_pct(), Default::default());
+    assert_eq!(field.handicap_xp_pct(1), 0.0);
+    let prince = Game::new_with(options("prince", "standard", &[0]));
+    assert_eq!(prince.handicap_xp_pct(0), 0.0);
+    assert_eq!(prince.handicap_xp_pct(1), 10.0);
     assert_eq!(field.handicap_yield_pct(1), Default::default());
     let mut exempt = options("prince", "standard", &[]);
     exempt.handicap_exempt = BTreeSet::from([0]);
     let exempt = Game::new_with(exempt);
     assert_eq!(exempt.handicap_yield_pct(0), Default::default());
     assert_eq!(exempt.handicap_yield_pct(1).science, 8.0);
+    assert_eq!(exempt.handicap_xp_pct(0), 0.0);
+    assert_eq!(exempt.handicap_xp_pct(1), 10.0);
     let king = Game::new_with(options("king", "standard", &[]));
     assert_eq!(king.handicap_yield_pct(1).production, 40.0);
 }
@@ -2072,6 +2078,7 @@ fn religion() {
         &Action::FoundReligion {
             follower: crate::name!("choral_music"),
             founder: crate::name!("tithe"),
+            city: None,
         },
     )
     .unwrap();

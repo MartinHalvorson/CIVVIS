@@ -245,6 +245,18 @@ fn mvemba_builds_no_holy_site_and_attracts_no_prophet() {
     assert!(sites("Kongo", Some("LEADER_NZINGA_MBANDE"), "holy_site") > 0);
     assert!(sites("Rome", None, "holy_site") > 0);
 
+    // The build menu asks by a road of its own.
+    let offered = |civ: &str, leader: Option<&str>| {
+        let (g, city) = seat(civ, leader);
+        let menu = g.producible_items(0, city);
+        assert!(menu.iter().all(|item| g.can_produce(0, city, item)));
+        menu.iter()
+            .any(|item| matches!(item, Item::District { district, .. } if *district == "holy_site"))
+    };
+    assert!(!offered("Kongo", None));
+    assert!(offered("Kongo", Some("LEADER_NZINGA_MBANDE")));
+    assert!(offered("Rome", None));
+
     let earns = |civ: &str, leader: Option<&str>, kind: &str| {
         let (g, _) = seat(civ, leader);
         g.great_person_class_earnable(0, kind)
@@ -330,4 +342,17 @@ fn a_persons_garrison_is_worth_what_the_difficulty_says() {
             assert_eq!(ceded, g.city_loyalty_per_turn(&g.cities[&taken]));
         }
     }
+}
+
+#[test]
+fn a_kept_loyalty_rate_follows_the_works_in_an_eleanors_court() {
+    let (mut g, [paris, egypt, _]) = board("France", Some("LEADER_ELEANOR_FRANCE"));
+    open_a_library(&mut g, paris);
+    let rate = |g: &Game| {
+        let view = g.player_decision_view(1);
+        view.city_loyalty_per_turn(&view.cities[&egypt])
+    };
+    let before = rate(&g);
+    hang_three_works(&mut g);
+    assert_eq!(rate(&g), before - 3.0);
 }

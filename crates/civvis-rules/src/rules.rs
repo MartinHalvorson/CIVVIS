@@ -368,8 +368,9 @@ pub struct FeatureSpec {
     /// came out of them and no Volcanic Soil was ever laid down around one.
     #[serde(default)]
     pub volcano: bool,
-    /// Civilization VI refuses a district on this feature and a Builder cannot
-    /// remove it: the Oasis is the shipped case. The rule was half-modelled —
+    /// Civilization VI refuses a district and a Wonder on this feature, and a
+    /// Builder cannot remove it: the Oasis, the Reef, the Geothermal Fissure,
+    /// and Woods and Rainforest that burn or have burnt. The rule was half-modelled —
     /// city founding knew it, district siting did not — so run
     /// civvis-20260811T230324Z asked the host for a Campus on one oasis tile
     /// 40 times and was refused every time.
@@ -614,6 +615,10 @@ pub struct ImprovementSpec {
     /// on neutral ground. Foreign owned land retains its existing rules.
     #[serde(default)]
     pub can_build_outside_territory: bool,
+    /// Firaxis `BuildOnAdjacentPlot`: the unit stands beside the tile and
+    /// never on it. The Ski Resort, the Mountain Tunnel and Qhapaq Ñan.
+    #[serde(default)]
+    pub build_on_adjacent_plot: bool,
     /// Features that may not occur on any adjacent tile. Rapa Nui's Moai
     /// cannot stand beside Woods or Rainforest.
     #[serde(default)]
@@ -642,10 +647,14 @@ pub struct ImprovementSpec {
     pub unbuildable: bool,
     #[serde(default = "default_true")]
     pub builder_buildable: bool,
-    /// Some improvements (Great Walls, Corporations, and National Parks) may
-    /// be damaged by disasters but cannot be pillaged by units.
+    /// False for what "cannot be pillaged": a Ski Resort and the mountain
+    /// portals. A Fort can be, though it pays no plunder.
     #[serde(default = "default_true")]
     pub unit_pillageable: bool,
+    /// Shipped `Improvements_XP2.DisasterResistant`: a disaster may pillage
+    /// it and never destroys it.
+    #[serde(default)]
+    pub disaster_resistant: bool,
     /// Ability-keyed extra spoils, currently Harald's improvement bonuses.
     #[serde(default)]
     pub bonus_pillage: BTreeMap<String, PillageReward>,
@@ -668,6 +677,9 @@ pub struct UnitSpec {
     /// Army/Armada, including the Giant Death Robot.
     #[serde(default = "default_true")]
     pub can_formations: bool,
+    /// Shipped `Units_XP2.MajorCivOnly`: no city-state builds or buys it.
+    #[serde(default)]
+    pub major_civ_only: bool,
     /// Whether two copies may be combined in the field. Aircraft Carriers are
     /// the Civ VI exception: formations can be trained or purchased directly,
     /// but existing carriers cannot merge.
@@ -768,6 +780,10 @@ pub struct UnitSpec {
     /// until they are upgraded.
     #[serde(default)]
     pub obsolete_tech: Option<Name>,
+    /// The shipped `ObsoleteCivic`, the same for a civic. Civil Engineering
+    /// takes the Battering Ram and the Siege Tower off the menu.
+    #[serde(default)]
+    pub obsolete_civic: Option<Name>,
     /// Data-driven auras and special unit rules. Support units currently use
     /// `adjacent_siege_range`, `adjacent_siege_bombard`, `adjacent_heal`, and
     /// `adjacent_movement`; unknown entries remain forward-compatible.
@@ -1392,6 +1408,9 @@ pub struct TechSpec {
     /// no civic tree, so their first column keeps every leaf.
     #[serde(default)]
     pub random_tree_root: bool,
+    /// Shipped `Technologies.BarbarianFree`: the Barbarians know it from the start.
+    #[serde(default)]
+    pub barbarian_free: bool,
     #[serde(default)]
     pub boost: Option<BoostSpec>,
     /// Indexed from the reverse gates in the rules catalog at load time.
@@ -3295,6 +3314,10 @@ pub struct DisasterSpec {
     /// shipped `RandomEvent_Damages` rows. See [`DisasterDamage`].
     #[serde(default)]
     pub damage: Vec<DisasterDamage>,
+    /// The only improvements it harms (`RandomEvent_PillagedImprovements`),
+    /// which is a drought's list. Empty for the classes that harm any.
+    #[serde(default)]
+    pub improvements: Vec<Name>,
     /// Chance an affected tile gains a permanent point of FOOD fertility.
     ///
     /// Taken from `RandomEvent_Yields` in `Expansion2_RandomEvents.xml`, whose

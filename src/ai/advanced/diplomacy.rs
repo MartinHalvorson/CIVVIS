@@ -225,10 +225,12 @@ impl AdvancedAi {
         // `faith-war-at-match-point-2`: never lock out a defensive faith war
         // behind a friendship or alliance with an imminent religious victor.
         // Likewise, never accept a friendship or alliance with a rival an
-        // active `city_campaign` plan already targets.
+        // active `city_campaign` plan already targets, nor with anybody where
+        // only conquest wins.
         if (deal.friendship || deal.alliance.is_some())
             && (self.faith_war_v2_bars_pact(g, pid, partner)
-                || self.campaign_bars_pact(g, pid, partner))
+                || self.campaign_bars_pact(g, pid, partner)
+                || self.conquest_bars_pacts(g, pid))
         {
             return -1_000.0;
         }
@@ -482,6 +484,9 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         denied_partner: Option<usize>,
     ) {
+        if self.conquest_bars_pacts(g, pid) {
+            return;
+        }
         // A level-one alliance generates one Favor on the next turn.  Nobel
         // Peace scores that stream while its host clock is live, so a fixed
         // twelve-turn proposal cadence can throw away up to eleven scoring
@@ -1639,6 +1644,9 @@ impl AdvancedAi {
                             // `advanced/open_city_objective.rs`.
                             || (deal.peace
                                 && self.open_city_keeps_the_war(g, pid, deal.from))
+                            // See `advanced/landing_siege_keeps_the_war.rs`.
+                            || (deal.peace
+                                && self.landing_siege_keeps_the_war(g, pid, deal.from))
                         );
                     // `edge-unit-rushes-from-the-capital`: the rush takes no
                     // friendship from the owner of its target (any major
@@ -1662,6 +1670,9 @@ impl AdvancedAi {
             }
             if peace && !accept && self.open_city_keeps_the_war(g, pid, from) {
                 self.journal_open_city_keeps_the_war(g, pid, from, true);
+            }
+            if peace && !accept && self.landing_siege_keeps_the_war(g, pid, from) {
+                self.journal_landing_siege(g, pid, from, true);
             }
             if self.journal().wants(crate::reasoning::Level::Decision) {
                 let who = g
@@ -1964,6 +1975,12 @@ impl AdvancedAi {
                 // `advanced/open_city_objective.rs`.
                 if !science_defensive_peace && self.open_city_keeps_the_war(g, pid, *other) {
                     self.journal_open_city_keeps_the_war(g, pid, *other, false);
+                    continue;
+                }
+                // Nor while a siege is forecast to take a city of theirs. See
+                // `advanced/landing_siege_keeps_the_war.rs`.
+                if !science_defensive_peace && self.landing_siege_keeps_the_war(g, pid, *other) {
+                    self.journal_landing_siege(g, pid, *other, false);
                     continue;
                 }
                 // `prey-war-is-kept`: no peace with prey unless our cities

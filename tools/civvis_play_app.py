@@ -51,6 +51,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE / "civ6_control"))
 
+import ai_bonuses  # noqa: E402
 import start_with_civ  # noqa: E402
 
 FROZEN = bool(getattr(sys, "frozen", False))
@@ -1097,10 +1098,9 @@ RESUME_LOBBY_STEPS = (
 #: A Single Player game, from the main menu.
 SINGLE_STEPS = (
     "In the main menu choose Single Player, then Create Game or Load Game.",
-    "Choose your leader, difficulty, map and rivals as you like. With CIVVIS AI fix from "
-    "Steam, Choose AI says which rivals CIVVIS plays and how.",
-    "Press Start Game. A game you had open already: save it and load it again, and CIVVIS "
-    "joins it.",
+    "With CIVVIS AI fix, use Choose AI to pick your rivals. For an Ancient Era start, "
+    "Advanced Setup lets you set CIVVIS bonuses separately.",
+    "Press Start Game. To join a game already in progress, save it and load it again.",
 )
 
 VICTORY_LABELS = {
@@ -1383,15 +1383,38 @@ def single_screen(snapshot: Snapshot, want: Want, stop: tuple[str, str]) -> View
                     primary=focus, secondary=stop, tone="warn")
     if now.get("phase") == "playing" and snapshot.civ_running:
         seats, turn = now.get("seats") or [], now.get("turn")
+        if now.get("all_defeated"):
+            return View("single_none", "All CIVVIS rivals have been defeated",
+                        "Keep this window open if you want CIVVIS to play any rival that returns to the game.",
+                        secondary=stop)
         if not seats:
             return View("single_none", "CIVVIS has no rival in this game",
                         "Choose AI gives this game's computer players to Civilization VI's own "
                         "AI. Start a game with another choice and CIVVIS joins it by itself.",
                         secondary=stop, tone="warn")
         rivals = "your computer rival" if len(seats) == 1 else f"your {len(seats)} computer rivals"
+        if now.get("bonus_error"):
+            return View("single_playing", "Check CIVVIS bonuses",
+                        f"Turn {turn}. CIVVIS plays {rivals}. The game could not apply all the selected "
+                        "bonuses. Use a new Ancient Era game with the standard starting rules.",
+                        secondary=stop, tone="warn")
+        levels = now.get("levels") or {}
+        level = levels.get(str(seats[0]))
+        requested = now.get("requested")
+        confirmed = ""
+        if (type(level) is int and 1 <= level <= len(ai_bonuses.PICKER_NAMES)
+                and all(levels.get(str(seat)) == level for seat in seats)):
+            confirmed = f" CIVVIS bonuses confirmed at {ai_bonuses.PICKER_NAMES[level - 1]}."
+        elif type(requested) is int and 1 <= requested <= len(ai_bonuses.PICKER_NAMES):
+            confirmed = f" Checking {ai_bonuses.PICKER_NAMES[requested - 1]} as each rival takes a turn."
+        if now.get("pending_units"):
+            return View("single_playing", "Waiting for room for bonus units",
+                        f"Turn {turn}. CIVVIS plays {rivals}.{confirmed} The game will retry "
+                        "each turn until there is space.",
+                        secondary=stop, tone="warn")
         return View("single_playing", "CIVVIS is playing your rivals",
-                    f"Turn {turn}. CIVVIS plays {rivals}. Play as you always do: save, load or "
-                    "start another game, and it follows. Keep this window open.",
+                    f"Turn {turn}. CIVVIS plays {rivals}.{confirmed} Keep this window open. "
+                    "Save, load or start another game as usual.",
                     secondary=stop, tone="good")
     return (starting_screen(snapshot, want, stop)
             or View("single_ready", "Start your Single Player game", "In Civilization VI:",

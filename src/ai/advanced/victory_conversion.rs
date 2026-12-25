@@ -263,7 +263,7 @@ impl AdvancedAi {
             || tile.submerged
             || tile.improvement.is_some()
             || tile.district.is_some()
-            || tile.district_foundation.is_some()
+            || tile.is_a_building_site()
             || tile.wonder.is_some()
             || g.city_at(pos).is_some()
         {

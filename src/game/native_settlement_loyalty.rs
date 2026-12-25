@@ -8,6 +8,7 @@ use super::player_view::{
 };
 use super::{City, Game};
 use crate::shared_sort::SharedSort;
+use crate::small_list::SmallList;
 use crate::Pos;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
@@ -259,15 +260,8 @@ impl Game {
         mix(u64::from(self.map.sphere().is_some()));
         mix(self.players.len() as u64);
 
-        let mut player_side = [0u8; 32];
-        let mut player_age = [1.0f64; 32];
-        let mut player_side_overflow: Vec<u8> = Vec::new();
-        let mut player_age_overflow: Vec<f64> = Vec::new();
-        let use_stack_players = self.players.len() <= 32;
-        if !use_stack_players {
-            player_side_overflow.resize(self.players.len(), 0);
-            player_age_overflow.resize(self.players.len(), 1.0);
-        }
+        let mut player_side = SmallList::<u8, 32>::filled(0, self.players.len());
+        let mut player_age = SmallList::<f64, 32>::filled(1.0, self.players.len());
         let pid_team = self.players[pid].team;
         let pid_has_alliances = !self.players[pid].alliances.is_empty();
         for (idx, player) in self.players.iter().enumerate() {
@@ -303,13 +297,8 @@ impl Game {
                     1 => 0.5,
                     _ => 1.0,
                 };
-                if use_stack_players {
-                    player_side[idx] = side;
-                    player_age[idx] = age;
-                } else {
-                    player_side_overflow[idx] = side;
-                    player_age_overflow[idx] = age;
-                }
+                player_side[idx] = side;
+                player_age[idx] = age;
             }
         }
         for (&partner, alliance) in &self.players[pid].alliances {
@@ -318,14 +307,8 @@ impl Game {
             }
         }
         let static_stamp = h;
-        let pid_age = if use_stack_players {
-            if player_side[pid] == 1 {
-                player_age[pid]
-            } else {
-                self.citizen_age_factor(pid)
-            }
-        } else if player_side_overflow[pid] == 1 {
-            player_age_overflow[pid]
+        let pid_age = if player_side[pid] == 1 {
+            player_age[pid]
         } else {
             self.citizen_age_factor(pid)
         };
@@ -337,19 +320,11 @@ impl Game {
             ch = ch.wrapping_mul(0x100000001b3);
         };
         for city in self.cities.values() {
-            let side_code = if use_stack_players {
-                player_side[city.owner]
-            } else {
-                player_side_overflow[city.owner]
-            };
+            let side_code = player_side[city.owner];
             if side_code == 0 {
                 continue;
             }
-            let mut per_citizen = if use_stack_players {
-                player_age[city.owner]
-            } else {
-                player_age_overflow[city.owner]
-            };
+            let mut per_citizen = player_age[city.owner];
             if matches!(city.queue.first(), Some(super::Item::Project { .. })) {
                 per_citizen += self.city_active_project_effect(city, "citizen_loyalty_pressure");
             }
@@ -1353,15 +1328,9 @@ impl Game {
             || (is_cylinder && map_width > 18);
         // Precompute each player's pressure side and age factor once rather
         // than repeating alliance/team/age checks for every city.
-        let mut player_side = [0u8; 32]; // 0 = skip, 1 = domestic, 2 = foreign
-        let mut player_age = [1.0f64; 32];
-        let mut player_side_overflow: Vec<u8> = Vec::new();
-        let mut player_age_overflow: Vec<f64> = Vec::new();
-        let use_stack_players = self.players.len() <= 32;
-        if !use_stack_players {
-            player_side_overflow.resize(self.players.len(), 0);
-            player_age_overflow.resize(self.players.len(), 1.0);
-        }
+        // 0 = skip, 1 = domestic, 2 = foreign
+        let mut player_side = SmallList::<u8, 32>::filled(0, self.players.len());
+        let mut player_age = SmallList::<f64, 32>::filled(1.0, self.players.len());
         for (idx, owner) in self.players.iter().enumerate() {
             if !owner.is_major() {
                 continue;
@@ -1383,22 +1352,13 @@ impl Game {
                     "dark" => 0.5,
                     _ => 1.0,
                 };
-                if use_stack_players {
-                    player_side[idx] = side;
-                    player_age[idx] = age;
-                } else {
-                    player_side_overflow[idx] = side;
-                    player_age_overflow[idx] = age;
-                }
+                player_side[idx] = side;
+                player_age[idx] = age;
             }
         }
         let has_observed_palaces = !self.observed_city_palaces.is_empty();
         for source in self.cities.values() {
-            let side_code = if use_stack_players {
-                player_side[source.owner]
-            } else {
-                player_side_overflow[source.owner]
-            };
+            let side_code = player_side[source.owner];
             if side_code == 0 {
                 continue;
             }
@@ -1408,11 +1368,7 @@ impl Game {
             {
                 continue;
             }
-            let mut per_citizen = if use_stack_players {
-                player_age[source.owner]
-            } else {
-                player_age_overflow[source.owner]
-            };
+            let mut per_citizen = player_age[source.owner];
             if matches!(source.queue.first(), Some(super::Item::Project { .. })) {
                 per_citizen += self.city_active_project_effect(source, "citizen_loyalty_pressure");
             }
@@ -1519,10 +1475,7 @@ impl Game {
                 }
             } else if is_sphere {
                 self.map
-                    .for_each_disk_with_distance(source.pos, 9, |pos, dist| {
-                        let Some(index) = self.map.tiles.index_of(pos) else {
-                            return;
-                        };
+                    .for_each_disk_tile(source.pos, 9, |index, pos, dist| {
                         if eligible_gen[index] != cur_gen {
                             return;
                         }
@@ -1560,14 +1513,8 @@ impl Game {
             }
         }
         // The new city's own first Citizen, at distance zero.
-        let pid_age = if use_stack_players {
-            if player_side[pid] == 1 {
-                player_age[pid]
-            } else {
-                self.citizen_age_factor(pid)
-            }
-        } else if player_side_overflow[pid] == 1 {
-            player_age_overflow[pid]
+        let pid_age = if player_side[pid] == 1 {
+            player_age[pid]
         } else {
             self.citizen_age_factor(pid)
         };

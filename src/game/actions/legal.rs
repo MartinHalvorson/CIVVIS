@@ -150,8 +150,9 @@ struct PurchaseUnitRule {
     tech_mask: u128,
     civic_mask: u128,
     obsolete_mask: u128,
+    obsolete_civic_mask: u128,
     exact_bits: bool,
-    has_obsolete_tech: bool,
+    goes_obsolete: bool,
     upgrade_to: Option<Name>,
     upgrade_target_buildable: bool,
     upgrade_target_tech_mask: u128,
@@ -241,6 +242,7 @@ impl PurchaseRuleTables {
             }
             if !spec.wonder
                 && !spec.purchase_only
+                && spec.worship_belief.is_none()
                 && spec.outer_defense == 0
                 && family != Some(names.government_plaza)
                 && spec
@@ -348,6 +350,8 @@ impl PurchaseRuleTables {
             let (tech_mask, tech_ok) = Self::bit_for_tech(rules, spec.tech);
             let (civic_mask, civic_ok) = Self::bit_for_civic(rules, spec.civic);
             let (obsolete_mask, obs_ok) = Self::bit_for_tech(rules, spec.obsolete_tech);
+            let (obsolete_civic_mask, obs_civic_ok) =
+                Self::bit_for_civic(rules, spec.obsolete_civic);
             let req_district_family = spec
                 .requires_district
                 .map(|d| Self::resolve_district_family(rules, d))
@@ -383,8 +387,9 @@ impl PurchaseRuleTables {
                 tech_mask,
                 civic_mask,
                 obsolete_mask,
-                exact_bits: tech_ok && civic_ok && obs_ok,
-                has_obsolete_tech: spec.obsolete_tech.is_some(),
+                obsolete_civic_mask,
+                exact_bits: tech_ok && civic_ok && obs_ok && obs_civic_ok,
+                goes_obsolete: spec.obsolete_tech.is_some() || spec.obsolete_civic.is_some(),
                 upgrade_to: spec.upgrade_to,
                 upgrade_target_buildable,
                 upgrade_target_tech_mask,
@@ -708,9 +713,7 @@ impl Game {
             && u.moves_left > 0.0
             && p.counters.get("inquisition").copied().unwrap_or(0) == 0
             && u.charges >= self.inquisition_launch_charges(pid)
-            && p.holy_city
-                .and_then(|cid| self.cities.get(&cid))
-                .is_some_and(|city| self.wdist(u.pos, city.pos) <= 1)
+            && self.is_an_inquisition_seat(pid, u.pos)
         {
             acts.push(Action::LaunchInquisition { unit: uid });
         }
@@ -1288,21 +1291,20 @@ impl Game {
                     if (flags & PU_SETTLER) != 0 && (p.is_minor || has_no_settling) {
                         continue;
                     }
-                    if row.has_obsolete_tech {
-                        let obsolete = if let Some((tb, _)) = tech_civic_bits {
-                            if row.exact_bits {
-                                (tb & row.obsolete_mask) != 0
-                            } else {
-                                let spec = self.rules.units.value_at(row.spec_idx).unwrap();
-                                spec.obsolete_tech.is_some_and(|tech| {
-                                    self.has_tech_with_bits(pid, tech_civic_bits, tech)
-                                })
-                            }
-                        } else {
+                    if row.goes_obsolete {
+                        let by_name = || {
                             let spec = self.rules.units.value_at(row.spec_idx).unwrap();
                             spec.obsolete_tech.is_some_and(|tech| {
                                 self.has_tech_with_bits(pid, tech_civic_bits, tech)
+                            }) || spec.obsolete_civic.is_some_and(|civic| {
+                                self.has_civic_with_bits(pid, tech_civic_bits, civic)
                             })
+                        };
+                        let obsolete = match tech_civic_bits {
+                            Some((tb, cb)) if row.exact_bits => {
+                                (tb & row.obsolete_mask) != 0 || (cb & row.obsolete_civic_mask) != 0
+                            }
+                            _ => by_name(),
                         };
                         if obsolete {
                             continue;
@@ -1451,6 +1453,12 @@ impl Game {
         }
     }
 
+    /// A bought Trader needs a Trade Route too, but not one that a Trader still
+    /// in training would take.
+    fn trader_is_for_sale(&self, pid: usize, cid: u32) -> bool {
+        self.has_trader_slot(pid, cid, super::super::city::TradersInTraining::Ignore)
+    }
+
     /// The inner purchase-menu sweep, optionally sharing price quotes with an
     /// enclosing read-only query.
     ///
@@ -1541,13 +1549,10 @@ impl Game {
         unit_purchase_ctx: &super::UnitPurchaseFastCtx,
         cache_unit_prices: bool,
         has_city_religion: bool,
-        city_owned: bool,
         formations_land: bool,
         formations_sea: bool,
-        coastal_cache: &mut Option<bool>,
         purchases: &mut Vec<Action>,
     ) {
-        let land_combat_slot_open = unit_purchase_ctx.land_combat_slot_open;
         for (&unit, spec) in &self.rules.units {
             if unit == names.spy {
                 continue;
@@ -1587,31 +1592,11 @@ impl Game {
                 if unit == names.settler && city.pop < 2 {
                     continue;
                 }
-                let is_land_military = spec.class == "military"
-                    && !matches!(spec.domain.as_deref(), Some("sea" | "air"));
-                if is_land_military && !land_combat_slot_open {
+                if !self.slot_open(&unit_purchase_ctx.slots, city, unit, spec) {
                     continue;
                 }
                 if !special_faith {
-                    let ok = if prefilter.fast_unit_production_gate && city_owned {
-                        let coastal_hint = (spec.domain.as_deref() == Some("sea")).then(|| {
-                            *coastal_cache.get_or_insert_with(|| self.city_is_coastal(city))
-                        });
-                        self.can_produce_unit_spec_with_bits(
-                            pid,
-                            cid,
-                            city,
-                            unit,
-                            spec,
-                            true,
-                            0.0,
-                            coastal_hint,
-                            prefilter.tech_civic_bits,
-                        )
-                    } else {
-                        self.can_produce(pid, cid, &Item::Unit { unit })
-                    };
-                    if !ok {
+                    if !self.can_supply(pid, cid, &Item::Unit { unit }) {
                         continue;
                     }
                     verified_unit_producible = true;
@@ -1900,7 +1885,6 @@ impl Game {
         let need_unit_ctx =
             host_menu || !prefilter.units.is_empty() || (!p.is_minor && has_city_religion);
         let unit_purchase_ctx = need_unit_ctx.then(|| {
-            let land_combat_slot_open = self.land_combat_purchase_slot_open(pid, city);
             let religious_unit_faith_discount_pct =
                 self.own_religion_effect(pid, names.religious_unit_faith_discount_pct);
             let ngazargamu_discount = if prefilter.has_ngazargamu && !city.buildings.is_empty() {
@@ -1934,7 +1918,7 @@ impl Game {
                 has_city_religion,
                 religious_unit_faith_discount_pct,
                 guru_wonder_discount: prefilter.guru_wonder_discount,
-                land_combat_slot_open,
+                slots: self.purchase_slots(city),
                 has_inquisition: prefilter.has_inquisition,
                 tech_civic_bits: prefilter.tech_civic_bits,
                 host_purchasable_empty: prefilter.host_purchasable_empty,
@@ -1963,7 +1947,7 @@ impl Game {
             && prefilter.any_sea_formation
             && !city.buildings.is_empty()
             && has_building_family_fast(names.seaport);
-        let mut coastal_cache: Option<bool> = None;
+        let mut ships_cache: Option<bool> = None;
         let city_owned = city.owner == pid;
         let has_strategic = !p.strategic_resources.is_empty();
         let mut stockpile_cache = [f64::NAN; 16];
@@ -1989,7 +1973,6 @@ impl Game {
 
         if !host_menu {
             if let Some(unit_purchase_ctx) = unit_purchase_ctx.as_ref() {
-                let land_combat_slot_open = unit_purchase_ctx.land_combat_slot_open;
                 for entry in &prefilter.units {
                     let unit = entry.unit;
                     let spec = entry.spec;
@@ -2005,7 +1988,7 @@ impl Game {
                         if unit == names.settler && city.pop < 2 {
                             continue;
                         }
-                        if entry.is_land_military && !land_combat_slot_open {
+                        if !self.slot_open(&unit_purchase_ctx.slots, city, unit, spec) {
                             continue;
                         }
                         if !special_faith {
@@ -2014,13 +1997,16 @@ impl Game {
                                     || !self.query_memo.policy_reads_on.get()
                                     || self.policy_effect(pid, names.no_settling) <= 0.0;
                                 let sea_ok = !entry.is_sea
-                                    || *coastal_cache
-                                        .get_or_insert_with(|| self.city_is_coastal(city));
+                                    || *ships_cache
+                                        .get_or_insert_with(|| self.city_launches_ships(city));
                                 let building_ok =
                                     spec.requires_building.is_none_or(has_built_family);
                                 let district_ok =
                                     entry.req_district_family.is_none_or(has_district_family);
+                                let trader_ok =
+                                    unit != names.trader || self.trader_is_for_sale(pid, cid);
                                 settler_ok
+                                    && trader_ok
                                     && sea_ok
                                     && building_ok
                                     && district_ok
@@ -2034,7 +2020,7 @@ impl Game {
                                                 >= resource_cost
                                     })
                             } else {
-                                self.can_produce(pid, cid, &Item::Unit { unit })
+                                self.can_supply(pid, cid, &Item::Unit { unit })
                             };
                             if !ok {
                                 continue;
@@ -2161,10 +2147,8 @@ impl Game {
                 unit_purchase_ctx,
                 cache_unit_prices,
                 has_city_religion,
-                city_owned,
                 formations_land,
                 formations_sea,
-                &mut coastal_cache,
                 &mut purchases,
             );
         }
@@ -2905,6 +2889,13 @@ impl Game {
                         improvement: Name::new(&imp),
                     });
                 }
+                for (pos, improvement) in self.improvements_beside(pid, uid) {
+                    acts.push(Action::ImproveBeside {
+                        unit: uid,
+                        improvement,
+                        pos,
+                    });
+                }
                 if u.kind == "builder" {
                     for operation in self.builder_operations(pid, u.pos) {
                         acts.push(Action::Improve {
@@ -2922,7 +2913,8 @@ impl Game {
                 }
             }
             if (u.kind == "military_engineer"
-                || (u.kind == "builder" && self.owns_civ_unique(pid, "Aztec")))
+                || (u.kind == "builder"
+                    && (self.owns_civ_unique(pid, "Aztec") || self.led_by_the_first_emperor(pid))))
                 && u.charges > 0
                 && u.moves_left > 0.0
             {
@@ -3235,13 +3227,10 @@ impl Game {
                 // host-refused at t25/t26 and the actual picker rightly
                 // proposed nothing. An action this enumeration offers
                 // must be one the engine would take.
-                for dest in self.cities.keys() {
-                    if !self.can_establish_trade_route(pid, origin, *dest) {
-                        continue;
-                    }
+                for dest in self.trade_route_destinations(pid, origin) {
                     acts.push(Action::TradeRoute {
                         unit: uid,
-                        city: *dest,
+                        city: dest,
                     });
                 }
             }
@@ -3439,6 +3428,12 @@ impl Game {
                     .iter()
                     .any(|o| o.religion_beliefs.iter().any(|x| x == b))
             };
+            // The Prophet founds where they stand: a choice of cities, or none.
+            let sites = self.founding_cities(pid);
+            let cities: Vec<Option<u32>> = match sites.len() {
+                0 | 1 => vec![None; sites.len()],
+                _ => sites.into_iter().map(Some).collect(),
+            };
             for fo in self.rules.beliefs.follower.keys().filter(|b| !taken(b)) {
                 let beliefs = &self.rules.beliefs;
                 for fu in beliefs
@@ -3448,10 +3443,11 @@ impl Game {
                     .chain(beliefs.worship.keys())
                     .filter(|b| !taken(b))
                 {
-                    acts.push(Action::FoundReligion {
+                    acts.extend(cities.iter().map(|city| Action::FoundReligion {
                         follower: *fo,
                         founder: *fu,
-                    });
+                        city: *city,
+                    }));
                 }
             }
         }

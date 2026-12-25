@@ -34,3 +34,17 @@ fn translates_adjacent_target_and_staging_in_host_coordinates() {
         Some(civvis::hex::axial_to_offset(step.0, step.1))
     );
 }
+
+#[test]
+fn a_mountain_the_plan_already_builds_on_gets_no_second_builder() {
+    let site = (9, 11);
+    let mut orders = vec![Order {
+        kind: "unit",
+        subject: Some(9371652),
+        verb: Some("IMPROVE:IMPROVEMENT_SKI_RESORT".into()),
+        pos: Some(civvis::hex::axial_to_offset(site.0, site.1)),
+    }];
+    let jobs = vec![(2, site, None), (2, site, Some((6, 10)))];
+    let hosts = BTreeMap::from([(2, 6553613)]);
+    assert_eq!(append_jobs(&hosts, jobs, &mut orders), 0);
+}

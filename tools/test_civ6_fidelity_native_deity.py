@@ -76,6 +76,30 @@ class NativeDeityCombat(unittest.TestCase):
                 self.assertTrue(any(line.startswith(f'+{amount} ') and 'due to difficulty' in line
                                     for line in text))
 
+    def test_combat_experience_matches_ten_point_awards_and_only_the_shipped_row(self):
+        evidence = json.loads((ROOT / 'docs/fidelity/native-difficulty-xp-2026-12-25.json').read_text())
+        ours = json.loads((ROOT / 'data/difficulties.json').read_text())
+        key = 'HIGH_DIFFICULTY_UNIT_XP_SCALING'
+        row = {**ARGUMENT, 'ModifierId': key, 'Value': '0', 'Extra': '10'}
+        self.assertEqual(set(evidence['rungs']), set(LADDER[2:]))
+        for n, rung in enumerate(LADDER[2:], 3):
+            samples = evidence['rungs'][rung]['warriors']
+            self.assertGreaterEqual(len(samples), 2)
+            expected = (n - 3) * 10
+            for sample in samples:
+                self.assertEqual(sample['after'] - sample['before'], 10 + expected // 10)
+            self.assertEqual(ours[rung.removeprefix("DIFFICULTY_").lower()].get('ai_xp_pct', 0), expected)
+            if n >= 4:
+                self.assertEqual(audit.projected_handicap_amount(key, row, LADDER, rung), expected)
+            else:
+                self.assertEqual(audit.projected_handicap_amount(key, row, LADDER, rung),
+                                 audit.handicap_amount(row, LADDER, rung))
+        for change in [{'Value': '1'}, {'Extra': '15'}, {'SecondExtra': 'DIFFICULTY_PRINCE'},
+                       {'Type': 'ARGTYPE_IDENTITY'}]:
+            other = {**row, **change}
+            self.assertEqual(audit.projected_handicap_amount(key, other, LADDER, LADDER[-1]),
+                             audit.handicap_amount(other, LADDER, LADDER[-1]))
+
     def test_the_yield_rows_carry_the_step_the_recorded_yields_show(self):
         evidence = json.loads(
             (ROOT / 'docs/fidelity/native-difficulty-yields-2026-12-24.json').read_text())

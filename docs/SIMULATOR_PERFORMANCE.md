@@ -5938,3 +5938,287 @@ from the saves of turns 76 and 126, and wrote the same games at the end.
 played game: as played, with everything researched, with formations, a religion,
 a golden theocracy, governors who open districts, refused items, a host's own
 menu and all of it together, each poor, comfortable and rich.
+
+## 2026-12-24 — cheap questions first in three planning steps
+
+Three steps of a major's turn worked out something dear and then threw it away
+because a cheap check said no.
+
+- `air_surge_open` asked whether a city of ours is threatened, which weighs
+  every enemy in sight against every city, before it asked whether Advanced
+  Flight is anywhere near. It asks that last now.
+- `silent_counters` worked out which rival the denial layer had chosen, and our
+  own best clock, before it looked whether any rival was urgent. It ranks the
+  rivals first and stops there when none is.
+- `queue_card_signature` listed every policy card on offer and then compared
+  each card's effects by name with the eighteen that only help production. The
+  policy catalog marks those cards once for a rule set, and
+  `available_queue_cards` leaves the others out before their dearer checks.
+
+Every check is a pure reading of the board, so the order does not change an
+answer. One thing can differ, in a late game: the note why no launcher war names
+a racer with two space projects landed is written once less a pass, because
+`silent_counters` no longer always asks. The denial step after it still writes it.
+
+### Evidence
+
+`site-bench`, instructions retired, against `main` at `69d4149472`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 12 seeds | -0.52% | -0.46% to -0.70% | yes |
+| flat, 6 players, 100 turns, 6 seeds | -0.11% | -0.04% to -0.31% | yes |
+
+## 2026-12-24 — two whole tables read for a handful of rows
+
+- `emergency_defender_price` priced and sorted every land unit in the rules,
+  later eras included, and then asked every city about each from the dearest
+  down. It drops what the empire has not unlocked or has outgrown first: no
+  city can build those.
+- `advanced_great_people` copied the class name of every Great Person into a
+  sorted set, on every pass, to learn the nine classes. The rules hold that list
+  already (`great_people_by_kind`, in the same order), and the legal-action list
+  reads it. The score sprint reads it now as well.
+
+### Evidence
+
+`site-bench`, instructions retired, against `main` at `d5ef9ed8bc`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 8 seeds | -0.73% | -0.68% to -0.93% | yes |
+| flat, 6 players, 100 turns, 4 seeds | -1.18% | -1.00% to -1.48% | yes |
+
+`the_defender_price_is_the_one_a_search_of_every_unit_finds` keeps the old
+search and compares the two after each technology and civic in the rules.
+
+## 2026-12-24 — a Trade Route's search queues each tile once a step
+
+A route's way pays by its water and Railroads (#9718) and is refilled at
+Trading Posts (#9704), so the search for the cities a Trader reaches carries
+more with it. The kept answers go whenever a city is founded, and a game of 100
+turns on the globe searches about 830 times. The two rules together with the
+others merged that hour had made `site-bench` 2.5% dearer.
+
+- Each Trader queued a copy of itself for every tile next to it, those it had
+  come past included, and the queue was sorted before most were passed over. A
+  tile is marked when a Trader is queued for it now, and the next one needs more
+  tiles left: they are taken best first, so it has nothing else to offer.
+- The player's Trading Posts are a bit on the tile, not a list to look through
+  at every step.
+- `trade_route_destinations` lists the cities open to a route from one origin and
+  looks up once what the player's Traders can do. The loops over every city use
+  it. A refusal nobody reads is no longer written out as a string.
+
+### Evidence
+
+`site-bench`, instructions retired, against `main` at `dde916abda`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 8 seeds | -1.47% | -1.22% to -2.53% | yes |
+| flat, 6 players, 100 turns, 4 seeds | -0.39% | -0.30% to -0.48% | yes |
+
+`the_search_finds_what_following_every_trader_finds` keeps the plain search and
+compares the two on random boards with water, canals, Railroads, portals and
+Trading Posts.
+
+## 2026-12-25 — the page's map skips land that has not changed
+
+Every frame described and hashed all 3,242 tiles of the globe to find the few
+that changed. Most of them belong to nobody, and nothing happens on them for
+whole ages.
+
+What such a tile's document says comes from the tile, the six around it and a
+few facts of the whole world: the rules, the era, and which resources somebody
+can see. `src/obs/still_ground.rs` keeps the last frame's marks and asks the
+map's own write log what was opened since. A tile keeps its mark when neither it
+nor a neighbour was opened, none of them is owned, and there is no fallout,
+planned district or Tourism on it. Any other tile is described as before.
+
+### Evidence
+
+`site-bench`, instructions retired, against `main` at `4bbbf44b13`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 8 seeds | -2.48% | -2.19% to -2.81% | yes |
+| flat, no frames drawn (`simulate`), 4 seeds | +0.07% | -0.02% to +0.11% | yes |
+
+A build with debug assertions describes every kept tile as well and stops at the
+first mark that differs. Three games of 160 turns (seeds 7, 12 and 21) ran
+through, and so does every test that draws a spectator's frame.
+
+### Where the processor waits
+
+Instruments' CPU Counters on the published browser engine (seed 7, 100 turns,
+main thread) give the share of its capacity:
+
+| useful work | waiting for data | waiting for code | wrong guesses |
+| ---: | ---: | ---: | ---: |
+| 24% | 22% | 38% | 16% |
+
+Of the 38%, 28 are misses of the instruction cache. They are spread over the
+whole turn, and V8's switches for inlining, loop unrolling, tiering and stack
+checks move nothing beyond noise. So there is no one place to arrange better:
+work that is not done is what saves time, and code that runs once a turn costs
+more than its instructions say.
+
+## 2026-12-25 — the standings' clocks add up each empire's income once a frame
+
+The victory clocks beside the standings are worked out for every seat, and each
+seat's Culture road reads the income of every rival, from two forecasts. Cities
+answer that once a frame (`Game::query_memo`); what an empire earns beside its
+cities was derived again each time, about 70 times a frame with six seats.
+`player_yield_extras` is kept in the same scope now.
+
+The Science road asks what research is still owed at each of up to five stages,
+each stage a few technologies more than the last. `ResearchOwed` reads the
+seat's costs once and grows by goal, where every stage had started afresh.
+
+### Evidence
+
+`site-bench`, instructions retired, against `main` at `cf435bc937`:
+
+| boards | change | pair by pair | same games and frames |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 8 seeds | -0.94% | -0.83% to -1.02% | yes |
+
+## 2026-12-25 — shelter is looked for nearby on the globe, sites only for a Settler
+
+Two answers of the basic AI, which also plays the city-states and Barbarians:
+
+- A wounded unit whose side has no city looks for shelter within twelve steps.
+  On a flat map it asks only which enemies reach that far (#8171). On a globe
+  it still asked what every enemy in the world reaches, although `ReachRuler`
+  has measured globes since. Both use the near question now.
+- The city step asked for a practical settle site before it looked for a
+  Settler, on foot or in a queue, that would use one. City-states never have
+  one and asked every turn.
+
+### Evidence
+
+`site-bench` on globes and `simulate` on flat maps, instructions retired,
+against `main` at `a7d65f61ab`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 8 seeds | -0.71% | -0.56% to -0.90% | yes |
+| flat, 100 turns, 4 seeds | -0.24% | -0.17% to -0.36% | yes |
+
+Counted alone on the globe: settle sites -0.30%, shelter -0.41%. Two more were
+tried and left out for saving under 0.3%: a distance check before a storm's
+forecast (-0.08%) and asking for a free district slot before the empire's Faith
+income (-0.03%: the cities' yields are only worked out later instead).
+
+## 2026-12-25 — a Trade Route's search ends where no city is left within range
+
+The search follows a Trader until its range is spent, 15 tiles by land and 30
+by water, and most of the last steps lead to no city at all. The fewest steps
+from each tile to a city are kept beside the ground now and change only with
+the cities. A Trader with less left than that is let go: it would find
+nothing, and nor would any it kept from the tile, which has less still.
+
+Stopping as soon as every city within the straight line was found as well
+saved nothing more: some city is nearly always near and out of reach.
+
+### Evidence
+
+Instructions retired, three rounds on globes and two on flat maps, against
+`main` at `79ed369e3e`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 12 seeds | -0.37% | -0.13% to -0.59% | yes |
+| flat, 100 turns, 4 seeds | -0.31% | -0.27% to -0.33% | yes |
+
+## 2026-12-25 — a view names the tiles that changed
+
+About thirty caches ask the tile grid which tiles were written since they last
+looked, and read only those again. A player's view is built by patching the
+last one, a few tiles at a time. When a patch revealed ground, which most do,
+it was logged as a write to the whole map, and every one of those caches began
+again, about 1,400 times in a hundred turns.
+
+`WorldMap::patch_tiles` logs the tiles that did change: the patched ones and
+the unknown ones whose guess (`assumed_traversable`, `assumed_navigable`) came
+out different. A patch is still a history of its own, as a whole-map write is:
+the log says where something was written, never what, and two views can patch
+the same tiles with different ground. Past 256 tiles, where most readers give
+up, it stays a whole-map write. Naming up to 900 saved nothing more.
+
+About 145 whole-map writes a game are left, one for each view built from
+nothing.
+
+### Evidence
+
+Instructions retired, against `main` at `928d965fb5`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 8 seeds | -2.62% | -2.28% to -2.82% | yes |
+| flat, 100 turns, 4 seeds | +0.01% | -0.15% to +0.15% | yes |
+
+Four globe games with all 25 `CIVVIS_*_AUDIT` switches on found no stale
+answer. With one patched tile in five left out of the log on purpose, all four
+stopped at the first comparison.
+
+## 2026-12-25 — a walk over a globe's disk hands out the tile
+
+Callers that walk a disk usually want the tiles on it. On a flat map they
+compute a tile's index as they go; on a globe they were handed positions and
+looked each one up again. The globe keeps its rings by cell number as well,
+and a globe's cells carry the same numbers as the grid's tiles while none is
+missing. `WorldMap::for_each_disk_tile` hands out index, position and distance
+from there.
+
+Whether a tile is missing is told once, when the map is built. Two readers
+asked `is_complete_dense`, which is never true of a globe, whose grid leaves
+corners empty by design: the check before a view is patched looked up every
+tile on the map again, and the kept border sight was dropped at every change
+of terrain. Both ask `is_whole` now.
+
+| part (globe, 8 seeds, one round) | change |
+| --- | ---: |
+| `is_whole` in both places | -0.32% |
+| loyalty around each city, nine tiles out | -0.32% |
+| tiles near a city, for Settler sites | -0.21% |
+| land around a Scout's goal | -0.10% |
+
+Left as they were, for saving nothing: sight lines, dropping kept site values
+around a changed tile, and shelter for a wounded unit. Up to three tiles out
+the walk by position is shorter and is still taken.
+
+Another idea that cost more than it saved: a view rebuilt from nothing, after
+a city changed hands or a resource was revealed, could keep the last view's
+history and name the tiles that differ. +0.46% on eight globes: the caches do
+better starting over there.
+
+### Evidence
+
+Instructions retired, two rounds, against `main` at `9ad056dee6`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 8 seeds | -0.88% | -0.81% to -0.96% | yes |
+| flat, 100 turns, 4 seeds | +0.01% | -0.05% to +0.14% | yes |
+
+## 2026-12-25 — a state is found in the write log by halves
+
+A cache that holds something of several players' maps asks each of them whether
+the map at hand came from it. Most did not, and to say so the log of up to
+1,024 writes was read from end to end: some 67,000 times in a hundred turns on
+a globe. The states in a log ascend, so `single_writes_since_state` halves its
+way to the answer.
+
+Tried beside it and left out: patching the mask of tiles next to a Natural
+Wonder where it is rebuilt (870 times a game). All of it is about 0.1%.
+
+### Evidence
+
+Instructions retired, against `main` at `d80b743222`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 8 seeds | -0.39% | -0.32% to -0.75% | yes |
+| flat, 100 turns, 4 seeds, two rounds | -0.37% | -0.27% to -0.45% | yes |

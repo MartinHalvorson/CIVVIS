@@ -1446,6 +1446,12 @@ fn island_colony_game(players: usize) -> (Game, Pos, Pos) {
     }
     g.map.tiles.get_mut(&source).unwrap().terrain = crate::name!("plains");
     g.map.tiles.get_mut(&target).unwrap().terrain = crate::name!("grassland");
+    // The first Warrior starts on a tile that is sea now.
+    for unit in g.player_unit_ids(0) {
+        if unit != founding_settler {
+            g.relocate(unit, source);
+        }
+    }
     g.apply(
         0,
         &Action::FoundCity {
@@ -4175,6 +4181,40 @@ fn a_settler_that_stops_walking_stops_blocking_the_next_one() {
     ai.refresh_settler_idle(&game, 0);
     assert_eq!(ai.stranded_settlers(&game, 0), 0);
     assert!(ai.settler_idle.is_empty(), "dead settlers are pruned");
+}
+
+/// The live bridge numbers every unit afresh on each board. A Settler that has
+/// stood still keeps its count of turns under its new number, or neither the
+/// stranded discount nor the backlog brake ever reaches its threshold there.
+#[test]
+fn a_settlers_idle_turns_follow_it_to_a_new_number() {
+    let mut game = Game::new_full(2, 32, 20, 91_336, 100, 0, false);
+    for unit in game.player_unit_ids(0) {
+        game.remove_unit(unit);
+    }
+    let parked = game
+        .map
+        .tiles
+        .iter()
+        .find(|(_, tile)| game.rules.is_passable(tile) && !game.rules.is_water(tile))
+        .map(|(position, _)| *position)
+        .unwrap();
+    let mut settler = game.spawn_unit("settler", 0, parked);
+    let mut ai = BasicAi::new();
+    ai.settler_backlog_brake = true;
+    for turn in 1..=BasicAi::SETTLER_BACKLOG_IDLE_TURNS + 1 {
+        game.turn = turn;
+        ai.refresh_settler_idle(&game, 0);
+        game.remove_unit(settler);
+        let renumbered = game.spawn_unit("settler", 0, parked);
+        assert_ne!(renumbered, settler);
+        ai.remap_unit_memory(&[(settler, renumbered)].into());
+        settler = renumbered;
+    }
+    assert_eq!(
+        ai.parked_settlers(&game, 0, BasicAi::SETTLER_BACKLOG_IDLE_TURNS),
+        1
+    );
 }
 
 /// The early Cities route: a two-city empire with a Settler walking and pop

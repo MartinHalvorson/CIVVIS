@@ -38,6 +38,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "civ6_control"))
+import ai_bonuses  # noqa: E402
 import civ6_env as env  # noqa: E402
 import civ6_give_up  # noqa: E402
 import civ6_switches  # noqa: E402
@@ -51,11 +52,9 @@ from civ6_control import (capture_budget, gamelock, host_health, launcher,
                           macos_capture, macos_input, macos_ocr, macos_window,
                           operator_retire, popup_clear, restart_handoff, vision,
                           watch)  # noqa: E402
-from civ6_control import live_pause, mirror_sync  # noqa: E402
+from civ6_control import live_pause, mirror_sync, operator_requests  # noqa: E402
 from civ6_control.orders import (orders_db_path, request_restart,  # noqa: E402
-                                 request_retire, reset_orders_db,
-                                 set_operator_pace,
-                                 set_operator_pause)
+                                 request_retire, reset_orders_db)
 from civ6_control import create_game_stall  # noqa: E402
 # The mod's sentinel for a readback it could not resolve, imported rather than
 # repeated: this harness and the ledger have to agree on what "unreadable"
@@ -432,7 +431,7 @@ GAME_PROCESS = popup_clear.GAME_PROCESS
 DESKTOP_RESCUE_BUDGET = capture_budget.CaptureBudget()
 
 
-class DesktopRescueQueue:
+class DesktopRescues:
     """Run desktop rescues on one worker so the event relay never waits on them.
 
     ★★★ THE RESCUE RAN INSIDE `record`, AND `record` IS THE RELAY. A desktop
@@ -453,7 +452,9 @@ class DesktopRescueQueue:
     wait for the worker first.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, run_dir: Path, state: dict) -> None:
+        self.run_dir = run_dir
+        self.state = state
         self._pool = ThreadPoolExecutor(max_workers=1,
                                         thread_name_prefix="desktop-rescue")
         self._lock = threading.Lock()
@@ -478,6 +479,13 @@ class DesktopRescueQueue:
         self._pool.submit(run)
         return True
 
+    def ask(self, kind: str, event: dict, turn: int) -> None:
+        """Queue the rescue one of the mod's `autoclose_*` events asks for."""
+        screen = event.get("screen")
+        if not self.submit(screen, lambda: self.rescue(kind, event, turn)):
+            print(f"[{kind}] {screen}: a desktop rescue is already queued; "
+                  "not queueing another")
+
     def drain(self, timeout_s: float) -> bool:
         """Wait until every queued rescue has run; False if ``timeout_s`` ran out."""
         try:
@@ -490,6 +498,133 @@ class DesktopRescueQueue:
         """Let a running rescue finish (bounded) and accept no more."""
         self.drain(timeout_s)
         self._pool.shutdown(wait=False)
+
+    def rescue(self, kind: str, event: dict, turn: int) -> None:
+        """One desktop rescue, on the queue's worker."""
+        # These shim requests can outlive their dialogue. On the live
+        # 20260909T150620Z run, t24 raised Civ VI over Chrome only to find
+        # an ordinary card. Defer optional requests before capture/budget
+        # work while the shared desktop is in use. The independent,
+        # confirmed-stall recovery below can still recover a blocked game.
+        # ★ The operator's Pause: a held game's screens are the operator's —
+        # they are looking around it — so nothing clicks or presses Escape.
+        # The mod's closer stands down too; this catches a request queued
+        # just before the hold.
+        if self.state.get("operator_held"):
+            print(f"[{kind}] the operator holds the game; leaving "
+                  f"{event.get('screen')} to them", flush=True)
+            return
+        if shared_desktop_in_use():
+            print(f"[{kind}] shared desktop in use; deferring optional "
+                  f"recovery for {event.get('screen')}")
+            return
+        # Every desktop request is pixel-classified before any click. A
+        # DiplomacyActionView context can remain technically visible while
+        # the ordinary map is in front; treating its counter alone as proof
+        # caused a live t68 fallback to sweep clicks across an uncovered map.
+        #
+        # `autoclose_stuck` means twenty close attempts failed. Photograph the
+        # exact variant before clicking: dialogue geometry has changed several
+        # times, and without the frame a miss cannot be repaired honestly.
+        #
+        # A leader conversation needs a dialogue option CHOSEN; everything
+        # else on this list just needs dismissing. Escape was tried for the
+        # conversation case and does nothing at all on it — verified by hand
+        # against a live stuck screen — so the two get different treatment.
+        screen = event.get("screen")
+        reason = (
+            "requested desktop help after"
+            if kind == "autoclose_desktop" else "gave up after"
+        )
+        # Capture availability is cheap to check. The visual rescue saves
+        # and classifies the same game-window frame: a separate diagnostic
+        # capture used to double the timeout cost on a degraded host.
+        #
+        # The budget still spends one real attempt per screen per minute so
+        # a genuinely stuck leader screen is rescued (see the module for why
+        # that path may never be removed); the asks in between cost 0.02 s.
+        #
+        # ⚠ ONLY THE PIXEL PATH IS RATIONED. `WorldCongressBetweenTurns`
+        # is dismissed by clicking its shipped close control at a computed
+        # rectangle and the rest by Escape; neither reads a frame, so
+        # neither may be delayed by a capture the host cannot take. Holding
+        # a blocking Congress screen for a minute over an unrelated capture
+        # service would be a new outage, not a saving.
+        needs_pixels = screen in ("DiplomacyActionView", "LeaderView",
+                                  "DiplomacyDealView")
+        try:
+            capture_state = popup_clear.capture_pause_reason()
+        except Exception as error:  # noqa: BLE001 - see below
+            # ⚠ AN EXCEPTION HERE WOULD LOSE THE RESCUE over a question that is
+            # only an optimisation. `capture_pause_reason` catches
+            # `CaptureUnavailable`, but `_native_binary()` beneath it can
+            # still raise `TimeoutExpired` if the Swift helper has to be
+            # recompiled. Unknown means "try it and find out", which is
+            # exactly the old behaviour.
+            capture_state = None
+            print(f"[{kind}] could not read capture availability ({error}); "
+                  "treating it as available", file=sys.stderr)
+        allowed, budget_note = DESKTOP_RESCUE_BUDGET.spend(screen, capture_state)
+        if needs_pixels and not allowed:
+            # The event is already in events.jsonl -- `record` writes it
+            # before this chain runs -- so returning here loses no history,
+            # only the capture.
+            print(f"[{kind}] {screen} {reason} {event.get('attempts')} "
+                  f"attempts; {budget_note}")
+            return
+        shot = self.run_dir / f"autoclose-stuck-turn-{turn}.png"
+        attempt_started = time.monotonic()
+        if allowed and not needs_pixels:
+            screenshot(shot)
+        print(f"[{kind}] {screen} {reason} "
+              f"{event.get('attempts')} attempts; "
+              + (f"diagnostic path {shot} ({budget_note})" if allowed
+                 else f"not photographed ({budget_note})"))
+        # ⚠⚠ ESCAPE WITH NOTHING TO CLOSE OPENS THE PAUSE MENU, AND THAT KILLS THE
+        # RUN. Photographed at the moment of a stall (run civvis-20260730T181327Z,
+        # turn 69, three healthy cities at loyalty 100): Civilization VI showing
+        # RETURN TO GAME / SAVE / OPTIONS / RETIRE / EXIT TO DESKTOP. A paused game
+        # advances no turns, so the harness then recorded its own keystroke as
+        # "stalled".
+        #
+        # The screens that had "given up" were TradeRouteChooser and
+        # TechCivicCompletedPopup, and the run had already reached turn 69 WITH them
+        # stuck — they were never blocking anything. The blind Escape was more
+        # dangerous than the screen it was aimed at.
+        #
+        # So the key is pressed only for screens known to hold the game. Everything
+        # else is reported and left alone, which is the honest response to "the shim
+        # gave up on a screen that is not stopping us".
+        BLOCKING = ("DiplomacyActionView", "LeaderView", "DiplomacyDealView",
+                    "WorldCongressBetweenTurns", "GreatWorkShowcase",
+                    "ChooseArtifact")
+        if screen in ("DiplomacyActionView", "LeaderView", "DiplomacyDealView"):
+            ok, how = dismiss_visually_confirmed_popup(diagnostic_path=shot)
+            # ★ THE PREFLIGHT IS A PREDICTION; THIS IS THE ANSWER.
+            # `capture_pause_reason()` says "systemstatusd is spinning"
+            # whenever that daemon is busy, and measured on this host the
+            # spin can be true while captures return in 0.07 s. Rationing a
+            # rescue that costs 70 ms saves nothing and delays the only
+            # thing that can dismiss a stuck leader screen, so an attempt
+            # that came back cheap -- or one whose click landed -- clears
+            # the schedule.
+            DESKTOP_RESCUE_BUDGET.record_attempt(
+                screen, time.monotonic() - attempt_started, dismissed=ok)
+        elif screen == "WorldCongressBetweenTurns":
+            ok = dismiss_world_congress_between_turns()
+            how = "World Congress close control"
+        elif screen in BLOCKING:
+            ok = press_escape()
+            how = "escape"
+        else:
+            ok = True
+            how = "left alone (not a blocking screen)"
+        safe_skip = not ok and how.startswith("no safe visible dialogue")
+        result = "sent" if ok else "skipped safely" if safe_skip else "FAILED"
+        print(f"[{kind}] {how} {result} for {screen}",
+              file=sys.stderr if not ok and not safe_skip else sys.stdout)
+
+
 # ★★★★★ THE LADDER'S OBJECTIVE, AND THE ONE PLACE IT IS STATED. Three
 # launchers forward `--victory` down one chain and each of them used to declare
 # its own default; `civ6_civvis_climb.py` and `civ6_brain.py` now import this
@@ -1037,6 +1172,36 @@ def state_export_enabled(args: argparse.Namespace) -> bool:
                 or getattr(args, "isolated_action_probes", False))
 
 
+def apply_opening_voyage(args, config: dict, binary: Path, *, deploy: Path | None = None, run=None) -> None:
+    """A direct bonus game has no supervisor to give Kupe the live ocean opening.
+
+    The gene acts only before the first city, when an embarked Settler cannot
+    find a site. A random leader or a loaded save can also be Kupe. Use the
+    installed game settings on attach. Leave every experimental arm intact.
+    """
+    if not args.civvis_decides or not ai_bonuses.asked(config):
+        return
+    own, off = args.civvis_with, args.civvis_without
+    explicit = [*own, *off, *live_screen.split(args.screen_gene)]
+    if any(lane_force.family(tag) == "founding-voyage" for tag in explicit):
+        return
+    path = (deploy or REPO_ROOT / "deploy") / "live-force-on.txt"
+    try:
+        live = lane_force.parse(path.read_text(encoding="utf-8"))
+    except OSError:
+        return
+    voyage = [tag for tag in live if lane_force.family(tag) == "founding-voyage"]
+    if len(voyage) != 1:
+        return
+    # A pinned binary can predate the voyage or already include it.
+    added, notes = lane_force.armed(binary, own, off, voyage, run)
+    for note in notes:
+        print(f"[bonuses] ocean start: {note}", flush=True)
+    if added:
+        args.civvis_with = [*own, *added]
+        print(f"[bonuses] ocean start: {added[0]} from {path.name}", flush=True)
+
+
 def supervised_brain_command(args: argparse.Namespace, run_dir: Path,
                              orders_db: Path, binary: Path) -> list[str]:
     """The decision worker's full command line — one builder, echoed whole by
@@ -1274,6 +1439,7 @@ def build_config(args: argparse.Namespace) -> dict:
     deal_sessions = getattr(args, "deal_sessions", None)
     if deal_sessions is None:
         deal_sessions = False
+    bonuses = ai_bonuses.config(args, requested_players(args) or 0)
     config = {
         "RunTag": args.tag,
         "AutoStart": True,
@@ -1298,7 +1464,7 @@ def build_config(args: argparse.Namespace) -> dict:
         # ALL the known ones are active (`RivalModIds`), so a stock-AI game
         # with one left on is caught as surely as a modded game without it.
         "RivalMods": list(getattr(args, "rival_mods", None) or []),
-        **({"SoloSeats": sorted({int(seat) for seat in args.solo_seats.split(",")}),
+        **({"SoloSeats": ai_bonuses.engine_seats(args.solo_seats, requested_players(args) or 0),
             "SoloSettings": (json.loads(args.solo_settings.read_text())
                              if getattr(args, "solo_settings", None) else {})}
            if getattr(args, "solo_seats", None) else {}),
@@ -1310,6 +1476,8 @@ def build_config(args: argparse.Namespace) -> dict:
         # `--rival-mods civvis-ai-fix-trial` puts this checkout's build there.
         "AiFixId": rival_mods.OWN_MOD_ID,
         **own_mod_config(args),
+        # `--cheat-level`, `--rival-cheat-level`: no key at all in any other game.
+        **bonuses,
         "Difficulty": args.difficulty,
         "GameSpeed": args.speed,
         # The seed rows are a diagnostic probe only. They are omitted from normal
@@ -1411,7 +1579,8 @@ def build_config(args: argparse.Namespace) -> dict:
         "GarrisonPerCity": args.garrison_per_city,
         # Mirror the board into the log once a turn so CIVVIS can be the engine
         # that decides. Off by default: it is the largest emit in the mod.
-        "ExportState": state_export_enabled(args),
+        # The board export also relays the gameplay script's seat_bonus events.
+        "ExportState": state_export_enabled(args) or bool(bonuses),
         "ActionTransitions": getattr(args, "action_transitions", False),
         "IsolatedActionProbes": getattr(args, "isolated_action_probes", False),
         # Ask every candidate inbound API what it holds, once a turn, and emit the
@@ -3786,7 +3955,7 @@ GAME_MODE_REF_WINDOW_PX = 1728.0
 GAME_MODE_TICKED_LUMA = 50.0
 
 
-def _game_mode_boxes(path: Path, bounds: tuple[int, int, int, int]
+def _game_mode_boxes(path: Path, bounds: tuple[int, int, int, int], ruleset: str | None = None
                      ) -> list[tuple[int, int, bool]] | None:
     """Every Game Modes checkbox as (screen x, screen y, ticked), or None
     when the row's label cannot be read."""
@@ -3806,10 +3975,13 @@ def _game_mode_boxes(path: Path, bounds: tuple[int, int, int, int]
     k = (bounds[2] * scale) / GAME_MODE_REF_WINDOW_PX
     # `k` is where to look first, not where the row is: the interface does not
     # grow with the window (see `locate_row`), so the row is found, not assumed.
+    # With the same DLC, Standard Rules exposes only the first row. Rise and
+    # Fall adds two boxes below it and Gathering Storm adds all three.
+    count = {"RULESET_STANDARD": 5, "RULESET_EXPANSION_1": 7}.get(ruleset, 8)
     found = locate_row(image, (label[0] * scale, label[1] * scale),
-                       GAME_MODE_BOX_OFFSETS, k)
+                       GAME_MODE_BOX_OFFSETS[:count], k)
     if found is None:
-        print(f"[setup] game modes: label read at {label}, but its eight "
+        print(f"[setup] game modes: label read at {label}, but its {count} "
               f"checkboxes were not all found below it", flush=True)
         return None
     boxes = []
@@ -3829,7 +4001,7 @@ def _game_mode_boxes(path: Path, bounds: tuple[int, int, int, int]
 
 
 def clear_game_modes(bounds: tuple[int, int, int, int], run_dir: Path,
-                     requested: list[str]) -> bool:
+                     requested: list[str], ruleset: str | None = None) -> bool:
     """Untick every Game Modes box on the Create Game panel; True once all
     read empty. A run that asks for a mode is left to its own setter."""
     if requested:
@@ -3838,7 +4010,7 @@ def clear_game_modes(bounds: tuple[int, int, int, int], run_dir: Path,
         shot = run_dir / f"game-modes-{attempt}.png"
         if not screenshot(shot) and not shot.is_file():
             continue
-        boxes = _game_mode_boxes(shot, bounds)
+        boxes = _game_mode_boxes(shot, bounds, ruleset)
         if boxes is None:
             print(f"[setup] game modes: row not read (capture {attempt})", flush=True)
             continue
@@ -4725,7 +4897,8 @@ def configure_and_start(bounds: tuple[int, int, int, int], args: argparse.Namesp
         if fault is not None:
             fault["step"] = "leader"
         return False
-    if not clear_game_modes(bounds, run_dir, list(getattr(args, "game_mode", []) or [])):
+    if not clear_game_modes(bounds, run_dir, list(getattr(args, "game_mode", []) or []),
+                            getattr(args, "ruleset", None)):
         print("[setup] a game mode is still on; refusing to start", flush=True)
         return False
     setup_shot = run_dir / "setup.png"
@@ -5835,8 +6008,12 @@ def bootstrap_saved_game(tail: watch.LogTail, on_event, run_dir: Path,
         def press(count: int) -> None:
             if count > 1:
                 print(f"[load] the Load Game panel is still up {LOAD_PRESS_SETTLE_S:.0f}s "
-                      f"after press {count - 1} ({panel_reads['what']}); pressing "
-                      "its button again", flush=True)
+                      f"after press {count - 1} ({panel_reads['what']}); selecting "
+                      "the save and pressing its button again", flush=True)
+                # The click on the row can be the one that was dropped: "No file currently
+                # selected" beside three good presses (bonus-reload-20261225T063611Z).
+                click_at(*save_target)
+                time.sleep(1.5)
             click_at(*action)
 
         def look(count: int) -> str:
@@ -5952,7 +6129,6 @@ ABANDON_RETIRE_WAIT_S = 12.0
 #: How often the abandon path re-reads Automation.log for that answer.
 ABANDON_RETIRE_POLL_S = 0.25
 
-OPERATOR_RETIRE_RETRY_S = 15.0
 OPERATOR_RETIRE_SETTLE_S = 0.8
 
 
@@ -6186,6 +6362,15 @@ def _attach_running_game(args: argparse.Namespace) -> int:
     # mod that started it, not a host policy edited for the next game.
     args.victories_off = config["VictoriesOff"] = installed.get("VictoriesOff") or []
     args.rival_mods = config["RivalMods"] = installed.get("RivalMods") or []
+    # The running mod owns the levels even when the attaching command omits them.
+    for key in ("HandicapSinglePlayer", "HandicapExact", "HotseatAgentCheatLevels", "HotseatFiraxisCheatLevels",
+                "AiFixBonuses", "AiFixExactDifficulty", "AiFixLineup", "AiFixStockBonuses",
+                "HandicapHumanDifficulty"):
+        if key in installed:
+            config[key] = installed[key]
+        else:
+            config.pop(key, None)
+    ai_bonuses.mark(run_dir, config)
     config.pop("AiFixTrial", None)
     config.update(own_mod_config(args))
 
@@ -6215,6 +6400,8 @@ def _attach_running_game(args: argparse.Namespace) -> int:
         "outcome": None,
         "seat": None,
         "configured": False,
+        # What the bonus script said it did (`seat_bonus`, ai_bonuses.py).
+        "bonuses": [],
         "modes": None,
         "mode_mismatch": False,
         "ruleset": None,
@@ -6233,8 +6420,6 @@ def _attach_running_game(args: argparse.Namespace) -> int:
         "operator_retired": None,
     }
     terminal = False
-    pending_identity = None
-    last_retire_attempt = 0.0
 
     def observe(event: dict) -> None:
         nonlocal terminal
@@ -6250,7 +6435,10 @@ def _attach_running_game(args: argparse.Namespace) -> int:
                 state["turn"] = max(state["turn"], turn)
         if kind == "state":
             record_development(state, event)
-        if kind == "seat":
+            ai_bonuses.observe_cities(state, event)
+        elif kind == "seat_bonus":
+            state["bonuses"].append(event)
+        elif kind == "seat":
             state["seat"] = event
             configured, modes_match, ruleset_match = seat_matches_requested(event, args)
             state["configured"] = configured
@@ -6321,6 +6509,7 @@ def _attach_running_game(args: argparse.Namespace) -> int:
               f"{state['outcome'].get('kind')} at turn {state['turn']}", flush=True)
         return 0
 
+    apply_opening_voyage(args, config, binary)
     brain_log = (run_dir / "brain.log").open("a", buffering=1)
     brain = None
     first_brain = True
@@ -6357,40 +6546,12 @@ def _attach_running_game(args: argparse.Namespace) -> int:
                 brain.wait(timeout=5)
         brain = None
 
-    def process_operator_retirement() -> None:
-        nonlocal pending_identity, last_retire_attempt
-        request = operator_retire.read_pending_request(run_dir, args.tag)
-        if request is None:
-            return
-        identity = (request.get("tag"), request.get("requested_utc"))
-        now = time.monotonic()
-        if (identity == pending_identity
-                and now - last_retire_attempt < OPERATOR_RETIRE_RETRY_S):
-            return
-        pending_identity = identity
-        last_retire_attempt = now
-        if state["turn"] < 0:
-            detail = "no current game turn is available for the native retire request"
-            sent = False
-        else:
-            sent = request_retire(
-                orders_db, args.tag, state["turn"],
-                str(request.get("reason") or "operator"),
-            )
-            detail = ("wrote native retire order; awaiting control-mod acknowledgement"
-                      if sent else "could not write the native retire order")
-        try:
-            operator_retire.record_attempt(run_dir, request, detail)
-        except OSError as error:
-            print(f"[attach] could not record retirement state: {error}",
-                  file=sys.stderr, flush=True)
-        print(f"[attach] {'requested' if sent else 'waiting'}: {detail}",
-              flush=True)
-
     # A brain's normal deadline is a maintenance boundary, not an in-game
     # outcome.  Restart it while the game is still alive so a long validation
     # session never loses its decision channel merely because a timer elapsed.
     brain = start_brain()
+    retirement = operator_requests.RetireRelay(run_dir, args.tag, orders_db,
+                                               speaker="attach", can_restart=False)
     last_heartbeat = 0.0
     last_focus = 0.0
     core_missing_since: float | None = None
@@ -6403,7 +6564,7 @@ def _attach_running_game(args: argparse.Namespace) -> int:
             copied = bridge.pump()
             if copied:
                 process_new_events()
-            process_operator_retirement()
+            retirement.pass_on(state["turn"])
             if brain.poll() is not None:
                 code = brain.returncode
                 print(f"[attach] decision worker exited ({code}); restarting "
@@ -6901,8 +7062,15 @@ def run_summary(args: argparse.Namespace, config: dict, state: dict,
     """
     decides = getattr(args, "civvis_decides", False)
     founds = sorted(state.get("founds") or [])
+    bonuses = ai_bonuses.readback(state.get("bonuses", ()), config,
+                                  founded=len(state["bonus_cities"]) if "bonus_cities" in state else None)
+    if bonuses and not bonuses["took"]:
+        print(f"⚠ [bonuses] asked for {bonuses['asked']} by seat, the game gave "
+              f"{bonuses['given']}: {bonuses.get('problems') or 'incomplete readback'}",
+              file=sys.stderr, flush=True)
     return {
         "tag": args.tag,
+        **({"ai_bonuses": bonuses} if bonuses else {}),
         "finished_utc": utc_stamp(),
         "difficulty": config["Difficulty"],
         "map_size": config["MapSize"],
@@ -7088,6 +7256,226 @@ def write_stopped_summary(args: argparse.Namespace, config: dict, state: dict,
         pass  # evidence is best effort; it must never fail a shutdown
 
 
+class GameWatch:
+    """A live game between its events: the host's upkeep, the operator's
+    requests, and the rescue of a game that went silent.
+
+    `watch.follow` owns the loop and its clocks; this is what it calls on every
+    pass, and what happens when it reports a stall.
+    """
+
+    def __init__(self, args: argparse.Namespace, run_dir: Path, state: dict,
+                 tail: watch.LogTail, *, record, finished, rescues: DesktopRescues,
+                 dead_deals) -> None:
+        self.args = args
+        self.run_dir = run_dir
+        self.state = state
+        self.tail = tail
+        self.record = record
+        self.finished = finished
+        self.rescues = rescues
+        self.dead_deals = dead_deals
+        orders_db = orders_db_path(run_dir, args.orders_db)
+        self.retirement = operator_requests.RetireRelay(run_dir, args.tag, orders_db)
+        self.hold = operator_requests.HoldRelay(args.tag, orders_db)
+        self.last_focus = 0.0
+        self.session_was_locked = False
+        self.load_noted = 0.0
+        self.began_wall = time.time()
+
+    # Unattended upkeep is optional on a shared desktop. Keep processing
+    # retirement and game events even when periodic GUI upkeep is disabled.
+    def upkeep(self) -> None:
+        self.pass_on_retirement()
+        self.note_host_load()
+        self.last_focus = maintain_game_focus(
+            self.args.focus_every, self.last_focus, place=True,
+        )
+
+    def pass_on_retirement(self) -> None:
+        request = self.retirement.pass_on(self.state.get("turn"))
+        if request is not None:
+            self.state["operator_retire_request"] = request
+
+    def note_host_load(self) -> None:
+        """The host's load, about every `HOST_LOAD_EVERY_S` while the game is
+        talking, in the game's own stream: a game that crashes or hangs can
+        then be set against the games that did not (see `native_crash_row`)."""
+        now = time.monotonic()
+        row = host_load_row(self.run_dir / "events.jsonl", now - self.load_noted)
+        if row is not None:
+            self.load_noted = now
+            RUN_CLOCK["loads"].append(row["load"][0])
+            nice = game_nice()
+            if nice is not None:
+                row["game_nice"] = nice
+            self.record(row)
+
+    def console_locked(self) -> bool:
+        locked = screen_locked()
+        if locked and not self.session_was_locked:
+            print("[session] macOS locked; GUI upkeep paused while the live "
+                  "event/decision loop continues", flush=True)
+        elif not locked and self.session_was_locked:
+            print("[session] macOS unlocked; refocusing Firaxis and continuing",
+                  flush=True)
+            self.last_focus = 0.0
+        self.session_was_locked = locked
+        return locked
+
+    # Once the mod SAYS it holds (`operator_paused`, relayed by `record`),
+    # `watch.follow` refunds every clock exactly as it does for a locked
+    # screen: a held game is not a wedged one.
+    #
+    # ⚠ Held, not merely requested. `each_poll` — the focus keeper — does not
+    # run while paused, and the press that asked for the pause just put Chrome
+    # in front. Standing the keeper down at the request would leave the rest of
+    # the current turn crawling in a throttled background app; standing it
+    # down while the request is still up after a resume would do the same to
+    # the mod that has to notice the resume. So the keeper is off exactly while
+    # the game is held AND still meant to be.
+    #
+    # `each_poll` also carries the retire request, so it is honoured from here
+    # while held: the mod polls for a retire before it checks the hold, and a
+    # paused game can still be retired.
+    def held_or_locked(self) -> bool:
+        held = self.hold.pass_on(self.state.get("turn")) and bool(self.state.get("operator_held"))
+        if held:
+            self.pass_on_retirement()
+        return self.console_locked() or held
+
+    # ⚠ THE POLL INTERVAL IS THE OUTBOUND LEG OF THE DECISION LOOP. With CIVVIS
+    # deciding, the mod holds its turn open until orders arrive, and orders cannot
+    # be computed until the board reaches `events.jsonl` through this tail. At the
+    # 2 s default the round trip lost the race against the mod's tick budget on 6
+    # of 10 turns of run `smoke-20260730T105241Z` — the brain had written every one
+    # of them in 0.00 s. Polling is cheap; a stalled decision loop is not.
+    def poll_seconds(self) -> tuple[float, float | None]:
+        """How often a pass does its upkeep, and how often it relays events."""
+        if self.state.get("firaxis_self_play") is not None:
+            # No decider waits on this relay, but the run's receipt stamps are
+            # read the way a lane game's are, so it relays at the lane's pace.
+            return 0.25, 0.05
+        if not self.args.civvis_decides:
+            return 2.0, None
+        # The board itself is relayed every 50 ms in between (`watch.follow`'s
+        # `read_s`): the upkeep above runs `ps` and `ioreg` and the focus keeper,
+        # which stretched each 0.25 s pass to 0.32 s of board-to-brain latency.
+        # `poll-20ms` (arm): 20 ms here and for the agent's orders peek. G104
+        # (2026-10-05, 699 frames) waited a median 0.095 s between the brain's
+        # orders being ready and the agent applying them -- pure polling, these two
+        # 50 ms waits -- 1.75 min of a 15.9 min game.
+        return 0.25, 0.02 if getattr(self.args, "poll_20ms", False) else 0.05
+
+    # ⚠ A STALLED RUN IS DEAD, AND WAITING TEN MINUTES FOR IT COSTS A WHOLE ATTEMPT.
+    # Run civvis-20260730T140023Z wedged at turn 87 and burned the full 600 s before the
+    # ladder could start the next game. The mod emits at least one event per turn and a
+    # turn takes a few seconds, so silence for a couple of minutes already means wedged.
+    # Shorter is only wrong if the machine is so loaded that turns take minutes — see
+    # the contention note — so it is a flag, not a constant.
+    # ⚠ THE WALL CLOCK ONLY EVER KILLS A HEALTHY RUN. `stall_s` and `frozen_s`
+    # between them catch every way a run dies -- silence, and a turn that stops
+    # moving while events keep arriving -- so anything still alive at `--timeout`
+    # is alive and merely SLOW. Three such runs died in the day to 2026-08-11 at
+    # turns 209, 197 and 189 of 250, on a host at load 53, and each wrote its
+    # partial score into the ladder as if it were a result. `finish_turn` lets
+    # the budget ask "can this still get there?" instead of "is the clock up?".
+    def follow(self) -> str:
+        """Follow the game until it ends or stalls; `watch.follow`'s reason."""
+        args = self.args
+        poll_s, read_s = self.poll_seconds()
+        return watch.follow(
+            self.tail, args.timeout, self.record, stop_when=self.finished,
+            each_poll=self.upkeep, poll_s=poll_s,
+            read_s=read_s,
+            stall_s=args.stall_seconds,
+            frozen_s=args.frozen_seconds,
+            pause_when=self.held_or_locked,
+            finish_turn=args.max_turns,
+            ceiling_s=(args.timeout_ceiling if args.timeout_ceiling is not None
+                       else args.timeout * 1.5),
+            ai_stall_s=args.ai_stall_seconds or None,
+            ai_stall_window=self.dead_deals)
+
+    # ★★★ PHOTOGRAPH A STALL BEFORE KILLING IT. Stalls are now the dominant way runs
+    # end — t87, t95, t106, t184 — and the event stream goes silent by definition, so
+    # it cannot say what is on screen. One screen (`DiplomacyDealView`) was already
+    # found and fixed this way; the rest are invisible without a picture. Every large
+    # bug in this project was found in the event stream or in a screenshot.
+    # ★★★★★ A STALL IS RECOVERABLE, AND GIVING UP ON THE FIRST ONE THROWS RUNS AWAY.
+    #
+    # `autoclose_stuck` fires ONCE per screen: the shim calls ClearUpdate and never
+    # retries. So the harness's dialogue-click rescue runs once too — and it WORKS,
+    # measured on run civvis-20260730T185710Z, where turns 112 and 113 followed
+    # immediately after "dialogue clicks sent". When the same leader screen returns
+    # later, nothing dismisses it, nobody reports it, and the run dies at turn 120 with
+    # three healthy cities.
+    #
+    # So on a stall: photograph it, try the rescue that already works, and keep
+    # watching. Bounded, because a rescue that never rescues must not loop forever.
+    # ⚠⚠ THE BUDGET IS CONSECUTIVE FAILURES, NOT RESCUES EVER. This counter used to
+    # run for the life of the game, so a rescue that WORKED at turn 60 still spent
+    # one of three, and an unrelated leader screen ninety turns later found the budget
+    # already gone. Both long runs of 2026-07-31 died that way with the game perfectly
+    # healthy: `civvis-20260731T040858Z` at t199 and `civvis-20260731T055749Z` at t179,
+    # each after three rescues spread across the whole game. stalled-3.png of the
+    # second is Hammurabi asking about barbarians with a single Goodbye button — a
+    # screen the column sweep covers and would have cleared, on the fourth try it was
+    # not allowed to make.
+    #
+    # `--stall-rescues` reads "times to try dismissing a blocking screen before giving
+    # up", and that is what it now means: give up on a screen the sweep cannot clear,
+    # not on a game that has been rescued before. The sign that a rescue worked is
+    # a new turn: `follow` only returns when the game ends or stalls again, so
+    # until 2026-12-25, when the count started over only for a game that had
+    # ended, it never did, and six recorded games were given up as before.
+    def to_the_end(self) -> str:
+        """Follow the game to its end, rescuing it from stalls; the reason."""
+        reason = self.follow()
+        consecutive = rescues = 0
+        while reason.startswith("stalled") and consecutive < self.args.stall_rescues:
+            consecutive += 1
+            rescues += 1
+            shot = self.run_dir / f"stalled-{rescues}.png"
+            screenshot(shot)
+            print(f"stalled — photographed to {shot}; rescue attempt {consecutive} "
+                  f"of {self.args.stall_rescues} on this screen ({rescues} this run)",
+                  flush=True)
+            if stall_screen_is_main_menu(shot, game_window()):
+                print("stalled at Civilization VI's main menu: the game session is "
+                      "gone and no dialogue rescue can recover it; ending the "
+                      "attempt so the climb restarts or reloads it", flush=True)
+                return "stalled: main menu"
+            # A rival's turn hung in the game core has no screen to dismiss, and
+            # the sweep's clicks would land on a live map. See `ai_stall_s` in
+            # `watch.follow`.
+            if reason.startswith(watch.AI_PHASE_STALL_REASON):
+                self.hand_over_hung_rival(reason)
+                return reason
+            # A queued desktop rescue may be driving the same screen right now.
+            self.rescues.drain(30.0)
+            dismiss_leader_dialogue()
+            stalled_at = self.state.get("turn")
+            reason = self.follow()
+            if not reason.startswith("stalled") or self.state.get("turn") != stalled_at:
+                print(f"recovered from stall after {consecutive} attempt(s)", flush=True)
+                consecutive = 0
+        return reason
+
+    def hand_over_hung_rival(self, reason: str) -> None:
+        """Leave the climb a written word that this game is to be reloaded."""
+        print("a rival's turn is hung in the game core: there is no "
+              "screen to dismiss, so the attempt ends here and the climb "
+              "reloads an autosave", flush=True)
+        # The climb reads an exit this soon after the last turn as a
+        # finished game unless the run says otherwise in writing.
+        try:
+            watch.write_stall_handoff(self.run_dir, self.args.tag, self.state.get("turn"), reason)
+        except OSError as error:
+            print(f"could not write the reload handoff ({error}); the climb "
+                  "has only its stale-turn clock", file=sys.stderr, flush=True)
+
+
 def _play(args: argparse.Namespace,
           rules: civ6_give_up.GiveUpRules = civ6_give_up.GiveUpRules()) -> int:
     # A Firaxis self-play run (`FIRAXIS_SELF_PLAY_PREFIX`): its own folder, and
@@ -7111,6 +7499,8 @@ def _play(args: argparse.Namespace,
     orders_db = orders_db_path(run_dir, args.orders_db)
     args.orders_db = str(orders_db)
     config = build_config(args)
+    if marked := ai_bonuses.mark(run_dir, config):
+        print(f"[bonuses] {marked['label']}; this game is off the record", flush=True)
     events_path = run_dir / "events.jsonl"
     events = events_path.open("a")
     # A GUI launch agent can drive an already installed game but lacks the
@@ -7173,6 +7563,7 @@ def _play(args: argparse.Namespace,
         if not binary.is_file():
             print(f"CIVVIS decision binary does not exist: {binary}", file=sys.stderr)
             return 4
+        apply_opening_voyage(args, config, binary)
         brain_log = (run_dir / "brain.log").open("a", buffering=1)
         command = supervised_brain_command(args, run_dir, orders_db, binary)
         brain = subprocess.Popen(
@@ -7303,6 +7694,8 @@ def _play(args: argparse.Namespace,
         "hosted": False, "seat": None, "turn": -1, "score": -1,
         "outcome": None, "last_progress": time.monotonic(), "configured": False,
         "modes": None, "mode_mismatch": False,
+        # What the bonus script said it did (`seat_bonus`, ai_bonuses.py).
+        "bonuses": [],
         # Three-way: True agreed, False disagreed, None never read back.
         "ruleset": None, "ruleset_match": None,
         # The host-side `civvis-games retire` request and the control mod's
@@ -7334,134 +7727,7 @@ def _play(args: argparse.Namespace,
     # A run stopped before it finished still leaves its record.
     atexit.register(write_stopped_summary, args, config, state, run_dir, self_play)
 
-    desktop_rescues = DesktopRescueQueue()
-
-    def desktop_rescue(kind: str, event: dict, turn: int) -> None:
-        """One desktop rescue, on `desktop_rescues`' worker (see that class)."""
-        # These shim requests can outlive their dialogue. On the live
-        # 20260909T150620Z run, t24 raised Civ VI over Chrome only to find
-        # an ordinary card. Defer optional requests before capture/budget
-        # work while the shared desktop is in use. The independent,
-        # confirmed-stall recovery below can still recover a blocked game.
-        # ★ The operator's Pause: a held game's screens are the operator's —
-        # they are looking around it — so nothing clicks or presses Escape.
-        # The mod's closer stands down too; this catches a request queued
-        # just before the hold.
-        if state.get("operator_held"):
-            print(f"[{kind}] the operator holds the game; leaving "
-                  f"{event.get('screen')} to them", flush=True)
-            return
-        if shared_desktop_in_use():
-            print(f"[{kind}] shared desktop in use; deferring optional "
-                  f"recovery for {event.get('screen')}")
-            return
-        # Every desktop request is pixel-classified before any click. A
-        # DiplomacyActionView context can remain technically visible while
-        # the ordinary map is in front; treating its counter alone as proof
-        # caused a live t68 fallback to sweep clicks across an uncovered map.
-        #
-        # `autoclose_stuck` means twenty close attempts failed. Photograph the
-        # exact variant before clicking: dialogue geometry has changed several
-        # times, and without the frame a miss cannot be repaired honestly.
-        #
-        # A leader conversation needs a dialogue option CHOSEN; everything
-        # else on this list just needs dismissing. Escape was tried for the
-        # conversation case and does nothing at all on it — verified by hand
-        # against a live stuck screen — so the two get different treatment.
-        screen = event.get("screen")
-        reason = (
-            "requested desktop help after"
-            if kind == "autoclose_desktop" else "gave up after"
-        )
-        # Capture availability is cheap to check. The visual rescue saves
-        # and classifies the same game-window frame: a separate diagnostic
-        # capture used to double the timeout cost on a degraded host.
-        #
-        # The budget still spends one real attempt per screen per minute so
-        # a genuinely stuck leader screen is rescued (see the module for why
-        # that path may never be removed); the asks in between cost 0.02 s.
-        #
-        # ⚠ ONLY THE PIXEL PATH IS RATIONED. `WorldCongressBetweenTurns`
-        # is dismissed by clicking its shipped close control at a computed
-        # rectangle and the rest by Escape; neither reads a frame, so
-        # neither may be delayed by a capture the host cannot take. Holding
-        # a blocking Congress screen for a minute over an unrelated capture
-        # service would be a new outage, not a saving.
-        needs_pixels = screen in ("DiplomacyActionView", "LeaderView",
-                                  "DiplomacyDealView")
-        try:
-            capture_state = popup_clear.capture_pause_reason()
-        except Exception as error:  # noqa: BLE001 - see below
-            # ⚠ THIS RUNS INSIDE `record`, WHICH DRIVES THE WHOLE GAME. An
-            # exception here would end the run over a question that is only
-            # an optimisation. `capture_pause_reason` catches
-            # `CaptureUnavailable`, but `_native_binary()` beneath it can
-            # still raise `TimeoutExpired` if the Swift helper has to be
-            # recompiled. Unknown means "try it and find out", which is
-            # exactly the old behaviour.
-            capture_state = None
-            print(f"[{kind}] could not read capture availability ({error}); "
-                  "treating it as available", file=sys.stderr)
-        allowed, budget_note = DESKTOP_RESCUE_BUDGET.spend(screen, capture_state)
-        if needs_pixels and not allowed:
-            # The event is already in events.jsonl -- `record` writes it
-            # before this chain runs -- so returning here loses no history,
-            # only the capture.
-            print(f"[{kind}] {screen} {reason} {event.get('attempts')} "
-                  f"attempts; {budget_note}")
-            return
-        shot = run_dir / f"autoclose-stuck-turn-{turn}.png"
-        attempt_started = time.monotonic()
-        if allowed and not needs_pixels:
-            screenshot(shot)
-        print(f"[{kind}] {screen} {reason} "
-              f"{event.get('attempts')} attempts; "
-              + (f"diagnostic path {shot} ({budget_note})" if allowed
-                 else f"not photographed ({budget_note})"))
-        # ⚠⚠ ESCAPE WITH NOTHING TO CLOSE OPENS THE PAUSE MENU, AND THAT KILLS THE
-        # RUN. Photographed at the moment of a stall (run civvis-20260730T181327Z,
-        # turn 69, three healthy cities at loyalty 100): Civilization VI showing
-        # RETURN TO GAME / SAVE / OPTIONS / RETIRE / EXIT TO DESKTOP. A paused game
-        # advances no turns, so the harness then recorded its own keystroke as
-        # "stalled".
-        #
-        # The screens that had "given up" were TradeRouteChooser and
-        # TechCivicCompletedPopup, and the run had already reached turn 69 WITH them
-        # stuck — they were never blocking anything. The blind Escape was more
-        # dangerous than the screen it was aimed at.
-        #
-        # So the key is pressed only for screens known to hold the game. Everything
-        # else is reported and left alone, which is the honest response to "the shim
-        # gave up on a screen that is not stopping us".
-        BLOCKING = ("DiplomacyActionView", "LeaderView", "DiplomacyDealView",
-                    "WorldCongressBetweenTurns", "GreatWorkShowcase",
-                    "ChooseArtifact")
-        if screen in ("DiplomacyActionView", "LeaderView", "DiplomacyDealView"):
-            ok, how = dismiss_visually_confirmed_popup(diagnostic_path=shot)
-            # ★ THE PREFLIGHT IS A PREDICTION; THIS IS THE ANSWER.
-            # `capture_pause_reason()` says "systemstatusd is spinning"
-            # whenever that daemon is busy, and measured on this host the
-            # spin can be true while captures return in 0.07 s. Rationing a
-            # rescue that costs 70 ms saves nothing and delays the only
-            # thing that can dismiss a stuck leader screen, so an attempt
-            # that came back cheap -- or one whose click landed -- clears
-            # the schedule.
-            DESKTOP_RESCUE_BUDGET.record_attempt(
-                screen, time.monotonic() - attempt_started, dismissed=ok)
-        elif screen == "WorldCongressBetweenTurns":
-            ok = dismiss_world_congress_between_turns()
-            how = "World Congress close control"
-        elif screen in BLOCKING:
-            ok = press_escape()
-            how = "escape"
-        else:
-            ok = True
-            how = "left alone (not a blocking screen)"
-        safe_skip = not ok and how.startswith("no safe visible dialogue")
-        result = "sent" if ok else "skipped safely" if safe_skip else "FAILED"
-        print(f"[{kind}] {how} {result} for {screen}",
-              file=sys.stderr if not ok and not safe_skip else sys.stdout)
-
+    desktop_rescues = DesktopRescues(run_dir, state)
     hung_rivals = watch.HungRivalSessions()
 
     def record(event: dict) -> None:
@@ -7501,6 +7767,7 @@ def _play(args: argparse.Namespace,
                   f"{event.get('held_s')}s", flush=True)
         if kind == "state" and event.get("ctx") == "agent":
             # Re-read every turn: see `victory_race_lead`.
+            ai_bonuses.observe_cities(state, event)
             state["race_lead"] = civ6_give_up.victory_race_lead(event)
         if kind == "host":
             state["hosted"] = bool(event.get("started"))
@@ -7511,6 +7778,9 @@ def _play(args: argparse.Namespace,
                   f"size={event.get('size')} speed={event.get('speed')} "
                   f"max_turns={event.get('max_turns')} humans={event.get('humans')} "
                   f"configured={event.get('configured')} {event.get('error') or ''}")
+        elif kind == "seat_bonus":
+            state["bonuses"].append(event)
+            print(f"[bonuses] {ai_bonuses.said(event)}", flush=True)
         elif kind == "turn_limit":
             print(f"[agent] turn limit asked={event.get('asked')} "
                   f"config={event.get('config')} game={event.get('game')}")
@@ -7618,13 +7888,8 @@ def _play(args: argparse.Namespace,
         elif kind in ("autoclose_desktop", "autoclose_stuck"):
             # Queued, never run here: this function is the event relay, and a
             # rescue can spend 12 s on a capture the host cannot take
-            # (`DesktopRescueQueue`).
-            screen = event.get("screen")
-            turn = state["turn"]
-            if not desktop_rescues.submit(
-                    screen, lambda: desktop_rescue(kind, event, turn)):
-                print(f"[{kind}] {screen}: a desktop rescue is already queued; "
-                      "not queueing another")
+            # (`DesktopRescues`).
+            desktop_rescues.ask(kind, event, state["turn"])
         elif kind == "retired":
             request = state.get("operator_retire_request")
             if request is None:
@@ -7865,275 +8130,14 @@ def _play(args: argparse.Namespace,
     if self_play is not None and (self_play.get("autoplay") or {}).get("lineup_error"):
         refused_at_seat = True
 
-    # Unattended upkeep is optional on a shared desktop. Keep processing
-    # retirement and game events even when periodic GUI upkeep is disabled.
-    last_focus = [0.0]
-    session_was_locked = [False]
-    retire_flow = {
-        "request": None,
-        "last_attempt": 0.0,
-    }
-
-    def console_locked() -> bool:
-        locked = screen_locked()
-        if locked and not session_was_locked[0]:
-            print("[session] macOS locked; GUI upkeep paused while the live "
-                  "event/decision loop continues", flush=True)
-        elif not locked and session_was_locked[0]:
-            print("[session] macOS unlocked; refocusing Firaxis and continuing",
-                  flush=True)
-            last_focus[0] = 0.0
-        session_was_locked[0] = locked
-        return locked
-
-    def process_operator_retirement() -> None:
-        """Turn one durable host request into the control mod's native action."""
-        request = operator_retire.read_pending_request(run_dir, args.tag)
-        if request is None:
-            return
-        state["operator_retire_request"] = request
-        identity = (request.get("tag"), request.get("requested_utc"))
-        if retire_flow["request"] != identity:
-            retire_flow.update({
-                "request": identity,
-                "last_attempt": 0.0,
-            })
-        now = time.monotonic()
-        if now - float(retire_flow["last_attempt"]) < OPERATOR_RETIRE_RETRY_S:
-            return
-        retire_flow["last_attempt"] = now
-        turn = state.get("turn")
-        if not isinstance(turn, int) or turn < 0:
-            sent = False
-            detail = "no in-run turn is available for the native retire request"
-        else:
-            sent = request_retire(
-                orders_db_path(run_dir, args.orders_db), args.tag, turn,
-                str(request.get("reason") or "operator"),
-                # Parked only while a restart mode is on; else the old retire.
-                restart=(bool(request.get("restart"))
-                         and restart_handoff.restart_mode() != restart_handoff.MODE_OFF),
-            )
-            detail = ("wrote native retire order; awaiting control-mod acknowledgement"
-                      if sent else "could not write the native retire order")
-        try:
-            operator_retire.record_attempt(run_dir, request, detail)
-        except OSError as error:
-            # The retirement request remains present, so a transient full disk
-            # or filesystem failure can be retried without falsely claiming an
-            # outcome. Never let reporting itself take a healthy game down.
-            print(f"[retire] could not record retirement state: {error}",
-                  file=sys.stderr, flush=True)
-        print(f"[retire] {'requested' if sent else 'waiting'}: {detail}", flush=True)
-
-    # The host's load, about every `HOST_LOAD_EVERY_S` while the game is
-    # talking, in the game's own stream: a game that crashes or hangs can
-    # then be set against the games that did not (see `native_crash_row`).
-    load_noted = [0.0]
-    watch_began_wall = time.time()
-
-    def note_host_load() -> None:
-        now = time.monotonic()
-        row = host_load_row(events_path, now - load_noted[0])
-        if row is not None:
-            load_noted[0] = now
-            RUN_CLOCK["loads"].append(row["load"][0])
-            nice = game_nice()
-            if nice is not None:
-                row["game_nice"] = nice
-            record(row)
-
-    def keep_foreground() -> None:
-        process_operator_retirement()
-        note_host_load()
-        last_focus[0] = maintain_game_focus(
-            args.focus_every, last_focus[0], place=True,
-        )
-
-    # ★ THE OPERATOR'S PAUSE — the CIVVIS page's Pause button, or
-    # `python3 -m civ6_control.live_pause pause`. The request is one host file;
-    # the mod hears it as a `pause` row in this run's orders channel and stops
-    # playing on the next tick of our turn (or at the next opening, if this
-    # turn's end is already sent), so Civilization VI itself waits on us. Once the mod SAYS it holds (`operator_paused`, relayed by
-    # `record`), `watch.follow` refunds every clock exactly as it does for a
-    # locked screen: a held game is not a wedged one.
-    #
-    # ⚠ Held, not merely requested. `each_poll` — the focus keeper — does not
-    # run while paused, and the press that asked for the pause just put Chrome
-    # in front. Standing the keeper down at the request would leave the rest of
-    # the current turn crawling in a throttled background app; standing it
-    # down while the request is still up after a resume would do the same to
-    # the mod that has to notice the resume. So the keeper is off exactly while
-    # the game is held AND still meant to be.
-    #
-    # `each_poll` also carries the retire request, so it is honoured from here
-    # while held: the mod polls for a retire before it checks the hold, and a
-    # paused game can still be retired.
-    pause_flow = {"synced": None, "attempt_at": 0.0}
-    # ★ THE WATCH PACE rides the same poll: the page's pace on the live mirror
-    # (`live_pause.requested_pace_ms`) becomes a `pace` row the mod holds each
-    # turn's opening to. Absent or Lightning is no row and no wait.
-    pace_flow = {"synced": None, "attempt_at": 0.0}
-
-    def sync_operator_pace(now: float) -> None:
-        pace = live_pause.requested_pace_ms()
-        if pace == pace_flow["synced"] or now - pace_flow["attempt_at"] < 1.0:
-            return
-        pace_flow["attempt_at"] = now
-        if set_operator_pace(orders_db_path(run_dir, args.orders_db), args.tag, pace):
-            if pace or pace_flow["synced"] is not None:
-                print(f"[pace] watch pace {pace} ms per turn" if pace
-                      else "[pace] watch pace lifted; the game plays at full speed",
-                      flush=True)
-            pace_flow["synced"] = pace
-
-    def operator_pause_requested() -> bool:
-        wanted = live_pause.requested()
-        now = time.monotonic()
-        sync_operator_pace(now)
-        if wanted != pause_flow["synced"] and now - pause_flow["attempt_at"] >= 1.0:
-            pause_flow["attempt_at"] = now
-            turn = state.get("turn")
-            if set_operator_pause(orders_db_path(run_dir, args.orders_db), args.tag,
-                                  turn if isinstance(turn, int) and turn >= 0 else None,
-                                  wanted):
-                if wanted or pause_flow["synced"] is not None:
-                    print("[pause] operator " + (
-                        "asked for a pause; the seat holds on its next tick of "
-                        "our turn" if wanted else "lifted the pause"), flush=True)
-                pause_flow["synced"] = wanted
-        return wanted
-
-    def held_or_locked() -> bool:
-        held = operator_pause_requested() and bool(state.get("operator_held"))
-        if held:
-            process_operator_retirement()
-        return console_locked() or held
-
-    # ⚠ THE POLL INTERVAL IS THE OUTBOUND LEG OF THE DECISION LOOP. With CIVVIS
-    # deciding, the mod holds its turn open until orders arrive, and orders cannot
-    # be computed until the board reaches `events.jsonl` through this tail. At the
-    # 2 s default the round trip lost the race against the mod's tick budget on 6
-    # of 10 turns of run `smoke-20260730T105241Z` — the brain had written every one
-    # of them in 0.00 s. Polling is cheap; a stalled decision loop is not.
-    poll_s = 0.25 if args.civvis_decides else 2.0
-    # The board itself is relayed every 50 ms in between (`watch.follow`'s
-    # `read_s`): the upkeep above runs `ps` and `ioreg` and the focus keeper,
-    # which stretched each 0.25 s pass to 0.32 s of board-to-brain latency.
-    # `poll-20ms` (arm): 20 ms here and for the agent's orders peek. G104
-    # (2026-10-05, 699 frames) waited a median 0.095 s between the brain's
-    # orders being ready and the agent applying them -- pure polling, these two
-    # 50 ms waits -- 1.75 min of a 15.9 min game.
-    read_s = (0.02 if getattr(args, "poll_20ms", False) else 0.05) if args.civvis_decides else None
-    if self_play is not None:
-        # No decider waits on this relay, but the run's receipt stamps are
-        # read the way a lane game's are, so it relays at the lane's pace.
-        poll_s, read_s = 0.25, 0.05
-    # ⚠ A STALLED RUN IS DEAD, AND WAITING TEN MINUTES FOR IT COSTS A WHOLE ATTEMPT.
-    # Run civvis-20260730T140023Z wedged at turn 87 and burned the full 600 s before the
-    # ladder could start the next game. The mod emits at least one event per turn and a
-    # turn takes a few seconds, so silence for a couple of minutes already means wedged.
-    # Shorter is only wrong if the machine is so loaded that turns take minutes — see
-    # the contention note — so it is a flag, not a constant.
-    # ⚠ THE WALL CLOCK ONLY EVER KILLS A HEALTHY RUN. `stall_s` and `frozen_s`
-    # between them catch every way a run dies -- silence, and a turn that stops
-    # moving while events keep arriving -- so anything still alive at `--timeout`
-    # is alive and merely SLOW. Three such runs died in the day to 2026-08-11 at
-    # turns 209, 197 and 189 of 250, on a host at load 53, and each wrote its
-    # partial score into the ladder as if it were a result. `finish_turn` lets
-    # the budget ask "can this still get there?" instead of "is the clock up?".
-    ceiling_s = (args.timeout_ceiling if args.timeout_ceiling is not None
-                 else args.timeout * 1.5)
+    game_watch = GameWatch(args, run_dir, state, tail, record=record, finished=finished,
+                           rescues=desktop_rescues, dead_deals=hung_rivals.window)
     if refused_at_seat:
         stop_mirror_sync()
-    reason = "stopped" if refused_at_seat else watch.follow(
-        tail, args.timeout, record, stop_when=finished,
-        each_poll=keep_foreground, poll_s=poll_s,
-        read_s=read_s,
-        stall_s=args.stall_seconds,
-        frozen_s=args.frozen_seconds,
-        pause_when=held_or_locked,
-        finish_turn=args.max_turns, ceiling_s=ceiling_s,
-        ai_stall_s=args.ai_stall_seconds or None,
-        ai_stall_window=hung_rivals.window)
-    # ★★★ PHOTOGRAPH A STALL BEFORE KILLING IT. Stalls are now the dominant way runs
-    # end — t87, t95, t106, t184 — and the event stream goes silent by definition, so
-    # it cannot say what is on screen. One screen (`DiplomacyDealView`) was already
-    # found and fixed this way; the rest are invisible without a picture. Every large
-    # bug in this project was found in the event stream or in a screenshot.
-    # ★★★★★ A STALL IS RECOVERABLE, AND GIVING UP ON THE FIRST ONE THROWS RUNS AWAY.
-    #
-    # `autoclose_stuck` fires ONCE per screen: the shim calls ClearUpdate and never
-    # retries. So the harness's dialogue-click rescue runs once too — and it WORKS,
-    # measured on run civvis-20260730T185710Z, where turns 112 and 113 followed
-    # immediately after "dialogue clicks sent". When the same leader screen returns
-    # later, nothing dismisses it, nobody reports it, and the run dies at turn 120 with
-    # three healthy cities.
-    #
-    # So on a stall: photograph it, try the rescue that already works, and keep
-    # watching. Bounded, because a rescue that never rescues must not loop forever.
-    # ⚠⚠ THE BUDGET IS CONSECUTIVE FAILURES, NOT RESCUES EVER. This counter used to
-    # run for the life of the game, so a rescue that WORKED at turn 60 still spent
-    # one of three, and an unrelated leader screen ninety turns later found the budget
-    # already gone. Both long runs of 2026-07-31 died that way with the game perfectly
-    # healthy: `civvis-20260731T040858Z` at t199 and `civvis-20260731T055749Z` at t179,
-    # each after three rescues spread across the whole game. stalled-3.png of the
-    # second is Hammurabi asking about barbarians with a single Goodbye button — a
-    # screen the column sweep covers and would have cleared, on the fourth try it was
-    # not allowed to make.
-    #
-    # `--stall-rescues` reads "times to try dismissing a blocking screen before giving
-    # up", and that is what it now means: give up on a screen the sweep cannot clear,
-    # not on a game that has been rescued before.
-    consecutive = 0
-    rescues = 0
-    while reason.startswith("stalled") and consecutive < args.stall_rescues:
-        consecutive += 1
-        rescues += 1
-        shot = run_dir / f"stalled-{rescues}.png"
-        screenshot(shot)
-        print(f"stalled — photographed to {shot}; rescue attempt {consecutive} "
-              f"of {args.stall_rescues} on this screen ({rescues} this run)",
-              flush=True)
-        if stall_screen_is_main_menu(shot, game_window()):
-            print("stalled at Civilization VI's main menu: the game session is "
-                  "gone and no dialogue rescue can recover it; ending the "
-                  "attempt so the climb restarts or reloads it", flush=True)
-            reason = "stalled: main menu"
-            break
-        # A rival's turn hung in the game core has no screen to dismiss, and
-        # the sweep's clicks would land on a live map. See `ai_stall_s` in
-        # `watch.follow`.
-        if reason.startswith(watch.AI_PHASE_STALL_REASON):
-            print("a rival's turn is hung in the game core: there is no "
-                  "screen to dismiss, so the attempt ends here and the climb "
-                  "reloads an autosave", flush=True)
-            # The climb reads an exit this soon after the last turn as a
-            # finished game unless the run says otherwise in writing.
-            try:
-                watch.write_stall_handoff(run_dir, args.tag, state.get("turn"), reason)
-            except OSError as error:
-                print(f"could not write the reload handoff ({error}); the climb "
-                      "has only its stale-turn clock", file=sys.stderr, flush=True)
-            break
-        # A queued desktop rescue may be driving the same screen right now.
-        desktop_rescues.drain(30.0)
-        dismiss_leader_dialogue()
-        reason = watch.follow(tail, args.timeout, record, stop_when=finished,
-                              each_poll=keep_foreground, poll_s=poll_s,
-                              read_s=read_s,
-                              stall_s=args.stall_seconds,
-                              frozen_s=args.frozen_seconds,
-                              pause_when=held_or_locked,
-                              finish_turn=args.max_turns, ceiling_s=ceiling_s,
-                              ai_stall_s=args.ai_stall_seconds or None,
-                              ai_stall_window=hung_rivals.window)
-        if not reason.startswith("stalled"):
-            print(f"recovered from stall after {consecutive} attempt(s)", flush=True)
-            consecutive = 0
+    reason = "stopped" if refused_at_seat else game_watch.to_the_end()
     stop_mirror_sync()
     if reason == "game exited":
-        crash = native_crash_row(events_path, watch_began_wall)
+        crash = native_crash_row(events_path, game_watch.began_wall)
         if crash is None:
             print(f"[crash] the game exited and macOS filed no crash report for it "
                   f"within {CRASH_REPORT_WAIT_S:.0f}s", flush=True)
@@ -8195,7 +8199,7 @@ def _play(args: argparse.Namespace,
     # before it, the first win to reach that code (civvis-20261110T065910Z)
     # raised `I/O operation on closed file` and lost both.
     events.close()
-    # No rescue may click into a game that is being quit (`DesktopRescueQueue`).
+    # No rescue may click into a game that is being quit (`DesktopRescues`).
     desktop_rescues.close(30.0)
     game_stopped = False
     if state.get("restart_parked") and env.game_pids():
@@ -8603,8 +8607,10 @@ def main(argv: list[str] | None = None) -> int:
         ap.error(str(exc))
     if getattr(args, "ai_fix_seats", None) and not firaxis_self_play(args):
         ap.error("--ai-fix-seats is for a --firaxis-self-play game")
-    if getattr(args, "ai_fix_lineup", None) and not getattr(args, "ai_fix_seats", None):
-        ap.error("--ai-fix-lineup needs --ai-fix-seats")
+    if args.ai_fix_lineup and not args.ai_fix_seats and not (args.ai_fix_difficulty or args.ai_fix_bonuses):
+        ap.error("--ai-fix-lineup needs --ai-fix-seats or an AI fix bonus setting")
+    if args.ai_fix_seats and args.ai_fix_lineup == "split":
+        ap.error("--ai-fix-seats already selects the CIVVIS seats in a strength test")
     if getattr(args, "ai_fix_trial", False) and not getattr(args, "ai_fix_seats", None):
         ap.error("--ai-fix-trial needs --ai-fix-seats")
     if getattr(args, "ai_fix_rest", None) == "published" and not getattr(args, "ai_fix_trial", False):
@@ -8632,6 +8638,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.players is not None and not 2 <= args.players <= MAP_SIZE_MAX_PLAYERS.get(args.map_size, 0):
         ap.error(f"--players {args.players} is outside 2..{MAP_SIZE_MAX_PLAYERS.get(args.map_size, '?')} "
                  f"for {args.map_size} (MapSizes.xml MaxPlayers)")
+    try:
+        bonuses = ai_bonuses.config(args, requested_players(args) or 0)
+    except ValueError as exc:
+        ap.error(str(exc))
+    if bonuses and firaxis_self_play(args):
+        ap.error("bonus settings require a controller game and cannot use --firaxis-self-play")
     global GAME_SIDE, GAME_FRACTION, GAME_VFRACTION
     GAME_SIDE, GAME_FRACTION = args.window_side, args.window_frac
     GAME_VFRACTION = args.window_vfrac
@@ -8669,8 +8681,8 @@ def build_parser() -> argparse.ArgumentParser:
     #
     # Civilization VI derives majors and city-states from the size — Duel 2, Tiny 4,
     # Small 6, Standard 8 — and the competitive lobby CIVVIS aims at pins "Firaxis
-    # default map size and city-states for the player count" (docs/COMPETITIVE.md,
-    # from cpl.gg/rules/in-game-rules). So a size IS a player count, and Duel was
+    # default map size and city-states for the player count" (docs/COMPETITIVE.md).
+    # So a size IS a player count, and Duel was
     # measuring a two-player game against rules written for six.
     #
     # Small is the six-player default. The `seat` event reads the size and the
@@ -8695,6 +8707,27 @@ def build_parser() -> argparse.ArgumentParser:
                          "Firaxis' own AI); fetched first with civ6_control/rival_mods.py. "
                          f"{rival_mods.OWN_NAME} = our own Workshop mod in every computer seat; "
                          f"{rival_mods.TRIAL_NAME} = this checkout's build of it")
+    controller = ap.add_mutually_exclusive_group()
+    controller.add_argument("--civvis-difficulty", type=int, choices=range(1, 9), metavar="1-8",
+                            help="give the controller in the human seat the AI bonuses of "
+                                 "1 Settler through 8 Deity. Off the record")
+    controller.add_argument("--cheat-level", type=ai_bonuses.read_level, default=None, metavar="0-6|match",
+                    help="the AI bonuses our own seat plays with: 1 King ... 4 Deity, 5 and 6 the "
+                         "two steps past it, or `match` for the highest opposing bonus level "
+                         "including explicit raises and RHAI's estimated step, capped at 6 "
+                         "(docs/CHEAT_SCALE.md). Such a game is off the record")
+    ap.add_argument("--rival-cheat-level", type=ai_bonuses.read_levels, default=None,
+                    metavar="0-6[,0-6...]",
+                    help="raise the computer players past the bonuses their difficulty gives them, "
+                         "whoever plays them (Civ VI, a mod, or CIVVIS with --solo-seats): one level "
+                         "for all or one each in seat order, 0 to leave one. Off the record too")
+    item = ap.add_mutually_exclusive_group()
+    item.add_argument("--ai-fix-difficulty", type=int, choices=range(1, 9), metavar="1-8",
+                      help=f"select CIVVIS bonuses with --rival-mods {ai_bonuses.OWN_MOD} or --solo-seats using "
+                           "the game's numbers, 1 Settler through 8 Deity. Off the record")
+    item.add_argument("--ai-fix-bonuses", type=int, choices=range(1, ai_bonuses.TOP + 1),
+                      help=f"raise --rival-mods {ai_bonuses.OWN_MOD} opponents using the original "
+                           "scale, 1 King to 4 Deity and 5 or 6 beyond it. Off the record")
     ap.add_argument("--victories-off", default=None, metavar="VICTORY_A,VICTORY_B",
                     help="victory types this game switches off (empty: every one on); "
                          "default: the policy file's CIVVIS_VICTORIES_OFF. The climb "
@@ -8875,7 +8908,8 @@ def build_parser() -> argparse.ArgumentParser:
                          "damage. Pass a large value to restore that behaviour "
                          "and withhold the fix.")
     ap.add_argument("--stall-rescues", type=int, default=3,
-                    help="times to try dismissing a blocking screen before giving up")
+                    help="times to try dismissing a blocking screen before giving up; "
+                         "a new turn starts the count over")
     # ⚠ A FALSE STALL IS NOT FREE. The rescue SWEEPS CLICKS across the game window,
     # which is safe only because a stall means a leader screen is up; on a live map a
     # click selects a unit and the next one orders it to move. Overnight on 2026-07-31
@@ -9149,9 +9183,9 @@ def build_parser() -> argparse.ArgumentParser:
                          "with CIVVIS AI fix, our Workshop mod, against the stock "
                          "AI in the others (tools/civ6_ai_fix_bench.py deals them)")
     ap.add_argument("--ai-fix-lineup", dest="ai_fix_lineup", default=None,
-                    choices=modinstall.AI_FIX_LINEUPS,
-                    help="with --ai-fix-seats: the mod's lineup (its setup option); "
-                         "without this the game's default")
+                    choices=(*modinstall.AI_FIX_LINEUPS, "split"),
+                    help="set Choose AI with an AI fix difficulty or --ai-fix-seats. "
+                         "Use split to alternate CIVVIS and Firaxis in a Single Player game")
     ap.add_argument("--ai-fix-trial", dest="ai_fix_trial", action="store_true",
                     help="with --ai-fix-seats: those seats play this checkout's "
                          "build of the mod, before it is published")

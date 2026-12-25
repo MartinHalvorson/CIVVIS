@@ -44,6 +44,8 @@ mod band_closed_hosts;
 mod band_concert_history;
 mod board;
 pub(crate) use board::*;
+mod board_menu;
+pub use board_menu::{board_menu, board_shop, MenuEntry};
 mod board_numbers;
 pub use board_numbers::{board_numbers, BoardNumber, BOARD_NUMBERS};
 mod capital_identity;
@@ -386,13 +388,10 @@ fn minus_one() -> i32 {
 /// 2 Medieval, 3 Industrial, 4 Modern, 5 Railroad (`world.rs`). A route the
 /// host names and this ladder does not know reads as the Ancient road — the
 /// honest floor for "there is a road here".
-pub fn route_level(name: Option<&str>, pillaged: bool) -> u8 {
+pub fn route_level(name: Option<&str>) -> u8 {
     let Some(name) = name.map(str::trim).filter(|name| !name.is_empty()) else {
         return 0;
     };
-    if pillaged {
-        return 0;
-    }
     match name {
         "ROUTE_ANCIENT_ROAD" => 1,
         "ROUTE_MEDIEVAL_ROAD" => 2,
@@ -3220,6 +3219,8 @@ const RIVAL_KEYS: &[&str] = &[
     // Hotseat: a person plays it, read as `Game::observed_person_rivals`.
     "person",
     "fellow_seat",
+    "cheat_level",
+    "bonus_difficulty",
     "techs",
     "civics",
     "cities",
@@ -3344,6 +3345,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "great_person_exhausted",
         "great_person_costs",
         "great_person_offers",
+        "great_person_rival_points",
         "governor_points",
         "governor_points_spent",
         // The age. `the_schema_allowlists_cover_every_declared_field` fails if a
@@ -3367,6 +3369,8 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         // if a new StateSnapshot field is missing here — this list is a second
         // copy of the struct's names and nothing keeps them in step automatically.
         "envoys_free",
+        "cheat_level",
+        "bonus_difficulty",
         // The hotseat deal board (`StateSnapshot::deals`), read by the trade
         // decider, not mirrored onto the game.
         "deals",
@@ -7960,10 +7964,12 @@ fn step_host_envoys(ctx: &mut HostStepCtx<'_>) {
 /// Who each met rival is fighting besides us. See [`apply_rival_wars`].
 /// And, on a hotseat board, which of them a person plays and which another
 /// CIVVIS seat plays: see [`apply_person_rivals`] and [`apply_fellow_seats`].
+/// And whom the control mod gave AI bonuses: see [`apply_cheat_levels`].
 fn step_rival_wars(ctx: &mut HostStepCtx<'_>) {
     apply_rival_wars(ctx.game, ctx.state, ctx.seat_of_host);
     apply_person_rivals(ctx.game, ctx.state, ctx.seat_of_host);
     apply_fellow_seats(ctx.game, ctx.state, ctx.seat_of_host);
+    apply_cheat_levels(ctx.game, ctx.state, ctx.seat_of_host);
 }
 
 fn step_host_war_types(ctx: &mut HostStepCtx<'_>) {

@@ -9,9 +9,29 @@ local levels = cfg.HotseatAgentCheatLevels or {};
 -- Deity AI with one or two more steps). Only the steps over its own are
 -- attached: the `RAISE_<its level>_TO_<level>` clones of CivvisHotseatHandicap.sql.
 local raised = cfg.HotseatFiraxisCheatLevels or {};
+-- The Steam item knows its seats only once the game has its players: "CIVVIS bonuses"
+-- on the setup screen names one level, and Choose AI who gets it (rivals/Bonuses.lua).
+local function raisedLevels()
+	if cfg.HandicapSeats ~= nil then
+		local seats = cfg.HandicapSeats();
+		if seats ~= nil then raised = seats; end
+	end
+	return raised;
+end
+-- `HandicapSinglePlayer`: a Single Player game (`civ6_play.py --cheat-level`,
+-- `--rival-cheat-level`). Our seat is the game's one human, and the rivals are
+-- computer players the game already pays, so the same two lists say it all. A
+-- rival the CIVVIS engine plays counts as a person's while its turn is open
+-- (CivvisSolo.lua), so there `IsHuman` does not say whose row it is.
+local single = cfg.HandicapSinglePlayer == true;
 -- The top of the scale of cheating: 4 is Deity, 5 and 6 are Lv 9 and Lv 10.
 local TOP_LEVEL = 6;
 local levelKey = "CivvisHandicapLevel";
+-- An explicit difficulty keeps Settler through Warlord separate even though
+-- none of those three grants AI bonuses. Never put negative steps in the
+-- legacy level property used by the app and old saves.
+local difficultyKey = "CivvisHandicapDifficulty";
+local stockKey = "CivvisHandicapStockLevel";
 local pendingKey = "CivvisHandicapOpeningWarriors";
 local required = {
 	"HIGH_DIFFICULTY_SCIENCE_SCALING", "HIGH_DIFFICULTY_CULTURE_SCALING",
@@ -20,8 +40,23 @@ local required = {
 	"HIGH_DIFFICULTY_COMBAT_SCALING",
 };
 local optional = { "HIGH_DIFFICULTY_FREE_TECH_BOOSTS", "HIGH_DIFFICULTY_FREE_CIVIC_BOOSTS" };
-local builder = "FERTILITY_RITES_BUILDER_MODIFIER";
-local settlers = "RELIGIOUS_SETTLEMENTS_SETTLER_MODIFIER";
+-- The extra Settlers and Builders at each level, from 1 (none at 0). The game gives them
+-- to its own AI one of each with every city it founds, until it has had them all
+-- (`MajorStartingUnits`, `OnDistrictCreated`: at Deity with the first and the second).
+-- Until 2026-12-24 a seat was to get them from clones of the pantheons' first-city units,
+-- and never did: attached before there is a city, that effect gives nothing (live,
+-- solo-20261225T062443Z). They are placed here now (`cityUnits`).
+local CITY_UNITS = {
+	{ "UNIT_SETTLER", "settlers", { 0, 1, 1, 2, 2, 3 } },
+	{ "UNIT_BUILDER", "builders", { 1, 1, 2, 2, 3, 3 } },
+};
+local citiesKey = "CivvisHandicapCities";
+local lastCityKey = "CivvisHandicapLastCity";
+local waitingKey = "CivvisHandicapWaitingCities";
+local baseKey = "CivvisHandicapBase";
+-- A property nobody set comes back as no value at all, not nil, and `tonumber()` raises
+-- (live 2026-12-24: every city-state's city). The brackets make it one value.
+local function number(player, key) return tonumber((player:GetProperty(key))); end
 
 -- What this script did, read back by the harness (`hotseat_handicap`). A
 -- gameplay script's `print` reaches no file on this build (no Lua.log) and its
@@ -64,13 +99,13 @@ end
 -- `base` is the level the game already gives the seat, nil for a Hot Seat human,
 -- which it gives nothing: the whole of `level` is attached. Over a Firaxis row's
 -- own level only the steps from there are (0 is Prince, whose AI has one step
--- of yields already), and a raise that adds no Builder or Settler has no clone
--- for one.
-local function apply(pid, player, level, base)
+-- of yields and experience already).
+local function apply(pid, player, level, base, stock)
 	local whole = base == nil;
 	local prefix = "CIVVIS_HANDICAP_" .. (whole and tostring(level)
 		or ("RAISE_" .. tostring(base) .. "_TO_" .. tostring(level))) .. "_";
 	local modifiers = {};
+	if stock then prefix = ""; end
 	for _, id in ipairs(required) do
 		modifiers[#modifiers + 1] = prefix .. id;
 	end
@@ -81,21 +116,9 @@ local function apply(pid, player, level, base)
 		end
 	end
 	for _, id in ipairs(optional) do
-		if GameInfo.Modifiers[prefix .. id] ~= nil then modifiers[#modifiers + 1] = prefix .. id; end
-	end
-	-- Pantheon first-city unit clones exist in Gathering Storm; keep them optional
-	-- so Base/Rise & Fall games still attach all yield, combat, and XP bonuses.
-	if whole then
-		if GameInfo.Modifiers[prefix .. builder] ~= nil then
-			modifiers[#modifiers + 1] = prefix .. builder;
-		end
-		if level >= 2 and GameInfo.Modifiers[prefix .. settlers] ~= nil then
-			modifiers[#modifiers + 1] = prefix .. settlers;
-		end
-	else
-		for _, id in ipairs({ builder, settlers }) do
-			if GameInfo.Modifiers[prefix .. id] ~= nil then modifiers[#modifiers + 1] = prefix .. id; end
-		end
+		-- The expansions keep the definitions but unlink the two boosts.
+		local enabled = stock and "CIVVIS_HANDICAP_0_" .. id or prefix .. id;
+		if GameInfo.Modifiers[enabled] ~= nil then modifiers[#modifiers + 1] = prefix .. id; end
 	end
 	-- Attach first, then stamp the save property so a failed attachment never
 	-- leaves a seat marked applied without its modifiers.
@@ -104,11 +127,16 @@ local function apply(pid, player, level, base)
 			error("modifier refused: " .. id);
 		end
 	end
-	player:SetProperty(levelKey, level);
+	player:SetProperty(stock and stockKey or levelKey, level);
+	if (cfg.HandicapExact and not stock) or (single and pid == 0 and cfg.HandicapHumanDifficulty) then
+		player:SetProperty(difficultyKey, level + 4);
+	end
 	-- One extra Warrior a step: the whole level's, or the steps of a raise.
 	player:SetProperty(pendingKey, level - (base or 0));
+	player:SetProperty(baseKey, base or 0);
+	player:SetProperty(citiesKey, 0);
 	said[pid] = true;
-	local fields = { { "level", tonumber(player:GetProperty(levelKey)) or level },
+	local fields = { { "level", number(player, levelKey) or level },
 		{ "attachments", #modifiers } };
 	if not whole then fields[#fields + 1] = { "base", base }; end
 	report(pid, "applied", fields);
@@ -116,7 +144,7 @@ local function apply(pid, player, level, base)
 end
 
 -- Resolve a civilization's unique replacement for UNIT_WARRIOR (e.g. Aztec Eagle
--- Warrior, Gaul Gaesatae, Babylon Sabum Kibittum) when the database exposes it.
+-- Warrior or Gaul Gaesatae) when the database exposes it.
 local function openingWarriorType(pid)
 	local unitType = "UNIT_WARRIOR";
 	pcall(function()
@@ -143,7 +171,7 @@ local function openingWarriorType(pid)
 end
 
 local function place(pid, player, opening)
-	local pending = tonumber(player:GetProperty(pendingKey)) or 0;
+	local pending = number(player, pendingKey) or 0;
 	if pending == 0 then return; end
 	local anchor = opening and player:GetStartingPlot() or player:GetCities():GetCapitalCity();
 	if anchor == nil then return; end
@@ -158,6 +186,83 @@ local function place(pid, player, opening)
 		player:SetProperty(pendingKey, pending - added);
 	end
 	report(pid, "warriors", { { "added", added }, { "pending", pending - added } });
+end
+
+-- One receipt for the whole grant, even if only one civilian fits at first.
+-- Keep the balance with the player, as PiratesScenario_StartScript.lua:147-163
+-- keeps a list of treasure maps. Both copies of the script see the same save.
+local function giveCivilians(pid, player, grant, x, y)
+	local left = grant.remaining;
+	local units = player:GetUnits();
+	for _, row in ipairs(CITY_UNITS) do
+		local name = row[2];
+		if left[name] == 1 and x ~= nil then
+			local before = units:GetCount();
+			for radius = 1, 3 do
+				UnitManager.InitUnitValidAdjacentHex(pid, row[1], x, y, radius);
+				if units:GetCount() > before then left[name] = 0; break; end
+			end
+		end
+	end
+	local done = left.settlers + left.builders == 0;
+	local totals = done and grant or left;
+	report(pid, done and "city_units" or "city_pending", { { "city", grant.city },
+		{ "settlers", totals.settlers }, { "builders", totals.builders } });
+	grant.turn = Game.GetCurrentGameTurn();
+	return done;
+end
+
+local function retryCivilians(pid, player)
+	local waiting = player:GetProperty(waitingKey);
+	if waiting == nil then return; end
+	local cities = player:GetCities();
+	local turn = Game.GetCurrentGameTurn();
+	for i = #waiting, 1, -1 do
+		local grant = waiting[i];
+		if grant.turn ~= turn then
+			-- If the city fell, keep the grant with its founder.
+			local city = cities:FindID(grant.id) or cities:GetCapitalCity();
+			if giveCivilians(pid, player, grant, city and city:GetX(), city and city:GetY()) then
+				table.remove(waiting, i);
+			end
+		end
+	end
+	player:SetProperty(waitingKey, #waiting > 0 and waiting or nil);
+end
+
+-- `pid` has founded a city: the Settler and the Builder that come with it. A raised
+-- computer player has those of its own level from the game, with its first cities, so
+-- what it gets here comes with the ones after them.
+local function cityUnits(pid, cityId, x, y)
+	local player = Players[pid];
+	local level = player ~= nil and (number(player, levelKey) or number(player, stockKey)) or 0;
+	local cities = level > 0 and number(player, citiesKey) or nil;
+	-- nil: a seat without bonuses, or a save from before these were counted.
+	if cities == nil then return; end
+	local owner = pid;
+	pcall(function() owner = player:GetCities():FindID(cityId):GetOriginalOwner(); end);
+	if owner ~= pid then return; end
+	-- Our control mod and the Steam mod each load this script, and both hear of the city.
+	-- Mark the first few origins individually. Interleaved callbacks for
+	-- an earlier foundation cannot consume the next city's grant.
+	local key = lastCityKey .. "_" .. tostring(cityId);
+	if number(player, lastCityKey) == cityId or number(player, key) then return; end
+	if cities < 3 then player:SetProperty(key, 1); end
+	player:SetProperty(lastCityKey, cityId);
+	cities = cities + 1;
+	player:SetProperty(citiesKey, cities);
+	local base = number(player, baseKey) or 0;
+	local grant = { city = cities, id = cityId, remaining = {} };
+	for _, row in ipairs(CITY_UNITS) do
+		local due = cities > (row[3][base] or 0) and cities <= (row[3][level] or 0);
+		grant[row[2]] = due and 1 or 0;
+		grant.remaining[row[2]] = grant[row[2]];
+	end
+	if grant.settlers + grant.builders > 0 and not giveCivilians(pid, player, grant, x, y) then
+		local waiting = player:GetProperty(waitingKey) or {};
+		waiting[#waiting + 1] = grant;
+		player:SetProperty(waitingKey, waiting);
+	end
 end
 
 -- A seat whose level is "row" (the quick game, `civ6_hotseat.py --quick-game`)
@@ -192,26 +297,44 @@ end
 -- from the game like a quick game's row (`rowLevel`). If the game will not
 -- say, the harness's own record of the row's Difficulty stands in
 -- (`HotseatFiraxisBaseLevel`). Returns the level, or nil and why not.
+-- Below Prince the game pays its AI nothing, not even Prince's initial yields and XP: `false`,
+-- and the seat gets a level's whole package.
+local UNPAID = { DIFFICULTY_SETTLER = true, DIFFICULTY_CHIEFTAIN = true, DIFFICULTY_WARLORD = true };
 local function stockLevel(pid)
-	local level = nil;
-	pcall(function() level = rowLevel(pid); end);
-	if level ~= nil then return level; end
+	local level, difficulty = nil, nil;
+	pcall(function() level, difficulty = rowLevel(pid); end);
+	if level ~= nil then return UNPAID[difficulty] == nil and level; end
 	local told = tonumber(cfg.HotseatFiraxisBaseLevel);
 	if told ~= nil and told >= 0 and told <= 4 and told % 1 == 0 then return told; end
 	return nil, "the game did not say the row's Difficulty";
 end
 
-local function turnStarted(pid)
+-- `newGame`: called as the game is made, before any turn (Single Player).
+local function turnStarted(pid, newGame)
 	local wanted = levels[tostring(pid)];
 	local firaxis = false;
 	if wanted == nil then
-		wanted = raised[tostring(pid)];
+		wanted = raisedLevels()[tostring(pid)];
 		firaxis = wanted ~= nil;
 	end
 	if wanted == nil then return; end
 	local player = Players[pid];
 	if player == nil then return; end
+	local exact = cfg.HandicapExact == true and firaxis;
+	local stock = exact and wanted == "stock";
 	local level = tonumber(wanted);
+	if exact then
+		if GlobalParameters == nil or tonumber(GlobalParameters.CIVVIS_EXACT_OPENING) ~= 1 then
+			reportOnce(pid, "refused", { { "why", "the game does not have the standard Ancient AI start" } });
+			return;
+		end
+		if stock then
+			local why;
+			level, why = stockLevel(pid);
+			if level == false then return; end
+			if not level then reportOnce(pid, "refused", { { "why", why } }); return; end
+		end
+	end
 	if wanted == "row" and not firaxis then
 		-- Only in a game the quick game set up (CivvisFrontLobby.lua stamps it):
 		-- a player who set the table up by hand chose every Difficulty for
@@ -228,15 +351,19 @@ local function turnStarted(pid)
 		end
 		if level == 0 then
 			-- Prince or below has no package here. (Civ VI's own AI gets one step
-			-- of yields at Prince and nothing below it.)
+			-- of yields and combat XP at Prince and nothing below it.)
 			reportOnce(pid, "none", { { "difficulty", difficulty } });
 			return;
 		end
 	end
-	if level == nil or level < 1 or level > TOP_LEVEL or level % 1 ~= 0 then return; end
+	-- Level 0 is nothing to a Hot Seat seat. A Single Player seat asked to match
+	-- the AI of a Prince game gets what that AI gets, one step of yields and combat XP.
+	local humanPick = single and not firaxis and pid == 0 and cfg.HandicapHumanDifficulty ~= nil;
+	local lowest = (exact or humanPick) and -3 or ((single and not firaxis) and 0 or 1);
+	if level == nil or level < lowest or level > TOP_LEVEL or level % 1 ~= 0 then return; end
 	local base = nil;
 	if firaxis then
-		if player:IsHuman() then
+		if player:IsHuman() and not single then
 			reportOnce(pid, "refused", { { "level", level },
 				{ "why", "the row is a Hot Seat human, not Civ VI's own AI" } });
 			return;
@@ -246,8 +373,12 @@ local function turnStarted(pid)
 			{ "why", "the row is not a Hot Seat human, so Civ VI's own AI plays it" } });
 		return;
 	end
-	local opening = Game.GetCurrentGameTurn() == GameConfiguration.GetStartTurn();
-	local saved = player:GetProperty(levelKey);
+	local opening = newGame == true or Game.GetCurrentGameTurn() == GameConfiguration.GetStartTurn();
+	local saved = player:GetProperty(stock and stockKey or levelKey);
+	if (exact and not stock) or humanPick then
+		local difficulty = number(player, difficultyKey);
+		if difficulty then saved = difficulty - 4; end
+	end
 	if saved == nil then
 		if not opening or cfg.HotseatAgentCheatNewGame ~= true then
 			reportOnce(pid, "refused", { { "level", level },
@@ -260,21 +391,28 @@ local function turnStarted(pid)
 				{ "why", "the AI bonuses currently need an Ancient Era start" } });
 			return;
 		end
-		if firaxis then
+		if level < 0 then
+			player:SetProperty(difficultyKey, level + 4);
+			reportOnce(pid, "applied", { { "level", level }, { "attachments", 0 } });
+			return;
+		end
+		if firaxis and not exact then
 			local why;
 			base, why = stockLevel(pid);
 			if base == nil then
 				reportOnce(pid, "refused", { { "level", level }, { "why", why } });
 				return;
 			end
-			if base >= level then
+			if base == false then
+				base = nil;
+			elseif base >= level then
 				reportOnce(pid, "refused", { { "level", level }, { "why",
 					"its row's Difficulty already gives Civ VI's AI level " .. tostring(base)
 					.. "; a Firaxis row can only be raised" } });
 				return;
 			end
 		end
-		if not apply(pid, player, level, base) then return; end
+		if not apply(pid, player, level, base, stock) then return; end
 	elseif saved ~= level then
 		reportOnce(pid, "kept", { { "saved", tonumber(saved) or -1 }, { "requested", level } });
 		return;
@@ -283,6 +421,7 @@ local function turnStarted(pid)
 		reportOnce(pid, "carried", { { "level", level } });
 	end
 	place(pid, player, opening);
+	retryCivilians(pid, player);
 end
 
 -- ★★ NOTHING HERE AT THE TOP LEVEL MAY RAISE. A gameplay script that raises
@@ -303,7 +442,7 @@ pcall(function()
 		hotseat = GameConfiguration.IsHotseat();
 	end
 end);
-if hotseat == false then return; end
+if hotseat == false and not single then return; end
 -- GameEvents belongs to the gameplay context, unlike the UI's Events.
 -- Report an unavailable hook rather than letting the script die at load.
 if GameEvents == nil or GameEvents.PlayerTurnStarted == nil then
@@ -319,5 +458,30 @@ end);
 if not hooked then
 	report(-1, "refused", { { "why", "the gameplay turn hook refused: " .. tostring(problem) } });
 	return;
+end
+-- As the shipped scenarios hear of a new city (BlackDeathScenario.lua:56).
+if GameEvents.CityBuilt ~= nil then
+	pcall(function()
+		GameEvents.CityBuilt.Add(function(pid, cityId, x, y)
+			local ok, why = pcall(cityUnits, pid, cityId, x, y);
+			if not ok then report(pid, "failed", { { "why", tostring(why) } }); end
+		end);
+	end);
+end
+-- A new Single Player game: every seat at once, before the first turn, as the shipped
+-- scenarios set their players up (AlexanderScenario.lua:250). The turn hook stays for
+-- what could not be placed, and for a loaded save.
+if single then
+	pcall(function()
+		LuaEvents.NewGameInitialized.Add(function()
+			for _, list in ipairs({ levels, raisedLevels() }) do
+				for seat in pairs(list) do
+					local pid = tonumber(seat);
+					local ok, why = pcall(turnStarted, pid, true);
+					if not ok then report(pid, "failed", { { "why", tostring(why) } }); end
+				end
+			end
+		end);
+	end);
 end
 report(-1, "loaded", {});

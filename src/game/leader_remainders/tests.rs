@@ -236,7 +236,7 @@ fn trajans_cities_have_a_monument_and_caesars_do_not() {
 fn only_pericles_is_surrounded_by_glory() {
     let culture = |leader: Option<&str>| {
         let (g, home, _) = seat("Greece", leader);
-        g.city_yields(home).culture
+        g.city_yields(home).culture + g.player_yield_extras(0).culture
     };
     let gorgo = culture(Some("LEADER_GORGO"));
     assert!(gorgo > 0.0);
@@ -244,4 +244,69 @@ fn only_pericles_is_surrounded_by_glory() {
         let share = culture(pericles) / gorgo;
         assert!((share - 1.05).abs() < 1e-9, "{pericles:?} {share}");
     }
+}
+
+/// Player 0's home builds `wonder` beside it and a Builder stands on the site,
+/// a desert plot where the Pyramids can stand.
+fn wonder_site(civ: &str, leader: Option<&str>, wonder: &str) -> (Game, u32, u32, Item) {
+    let (mut g, home, _) = seat(civ, leader);
+    let pos = beside(&g, HOME);
+    g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("desert");
+    g.players[0].techs.insert(crate::name!("masonry"));
+    let item = Item::Wonder {
+        wonder: Name::new(wonder),
+        pos,
+    };
+    g.cities.get_mut(&home).unwrap().queue = vec![item.clone()];
+    let builder = g.spawn_unit("builder", 0, pos);
+    (g, home, builder, item)
+}
+
+#[test]
+fn qins_builders_pay_for_ancient_and_classical_wonders_alone() {
+    for (civ, leader, wonder, pays) in [
+        ("China", None, "pyramids", true),
+        ("China", Some("LEADER_QIN"), "pyramids", true),
+        ("China", Some("LEADER_QIN"), "colosseum", true),
+        ("China", Some("LEADER_QIN"), "alhambra", false),
+        ("China", Some("LEADER_YONGLE"), "pyramids", false),
+        ("Rome", None, "pyramids", false),
+    ] {
+        let (g, city, unit, _) = wonder_site(civ, leader, wonder);
+        let action = Action::ContributeDistrict { unit, city };
+        let offered = g.legal_actions(0).contains(&action);
+        assert_eq!(offered, pays, "{civ} {leader:?} {wonder}");
+    }
+}
+
+#[test]
+fn a_charge_pays_fifteen_percent_and_the_last_one_finishes_the_wonder() {
+    let (mut g, city, unit, item) = wonder_site("China", None, "pyramids");
+    let action = Action::ContributeDistrict { unit, city };
+    let cost = g.item_cost_for_city(0, city, &item);
+    let charges = g.units[&unit].charges;
+    g.apply(0, &action).unwrap();
+    assert!((g.cities[&city].production - cost * 0.15).abs() < 1e-9);
+    assert_eq!(g.units[&unit].charges, charges - 1);
+    assert!(!g.legal_actions(0).contains(&action), "one charge a turn");
+
+    g.units.get_mut(&unit).unwrap().moves_left = 2.0;
+    g.cities.get_mut(&city).unwrap().production = cost - 1.0;
+    g.apply(0, &action).unwrap();
+    assert!(g.cities[&city]
+        .wonders
+        .contains_key(&crate::name!("pyramids")));
+    assert!((g.cities[&city].production - (cost * 0.15 - 1.0)).abs() < 1e-9);
+}
+
+#[test]
+fn only_qins_builders_have_the_fourth_charge() {
+    let charges = |civ: &str, leader: Option<&str>| {
+        let (g, ..) = seat(civ, leader);
+        g.builder_charges(0)
+    };
+    let ordinary = charges("Rome", None);
+    assert_eq!(charges("China", None), ordinary + 1);
+    assert_eq!(charges("China", Some("LEADER_QIN")), ordinary + 1);
+    assert_eq!(charges("China", Some("LEADER_WU_ZETIAN")), ordinary);
 }

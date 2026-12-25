@@ -98,6 +98,7 @@ from civ6_play import LADDER as DIFFICULTIES, RANDOM_LEADER  # noqa: E402
 from civ6_play import LEADER_PICKER_LABELS  # noqa: E402
 from civ6_play import OPTIONS as SETUP_OPTIONS  # noqa: E402
 from civ6_play import read_policy_value  # noqa: E402
+import ai_bonuses  # noqa: E402
 from civ6_play import FIRAXIS_SELF_PLAY_PREFIX, FIRAXIS_SELF_PLAY_ROOT  # noqa: E402
 from civ6_play import VICTORY_TYPES, victories_off_policy  # noqa: E402
 from civ6_difficulty_schedule import DifficultyBlocks, block_weights  # noqa: E402
@@ -1971,7 +1972,7 @@ def wait_watching_the_turn(play, tag: str, hard_timeout_s: float,
     ⚠ THE MOD APPENDS TO `events.jsonl` FROM INSIDE THE GAME, independently of
     whether the Python harness is executing. A file that keeps growing proves the
     GAME is alive, not the HARNESS. If `civ6_play`'s loop is blocked — in
-    `on_event`, in `keep_foreground`, in an AppleScript that never returns — the
+    `on_event`, in `GameWatch.upkeep`, in an AppleScript that never returns — the
     code that would fire its watchdog is not running. Only a watcher in ANOTHER
     process can see that, and the climb is already that process.
 
@@ -2424,6 +2425,7 @@ def play_command(args, tag: str, orders_db: Path, orders_bin: Path,
         # Read once per attempt (main); a reload must not read the NEXT game's.
         + ([f"--victories-off={','.join(args.victories_off)}"]
            if getattr(args, "victories_off", None) is not None else [])
+        + (["--cheat-level", str(args.cheat_level)] if getattr(args, "cheat_level", None) else [])
         + (["--load-save", str(load_save)] if load_save is not None else [])
         + [
          "--max-turns", str(args.max_turns),
@@ -3623,6 +3625,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--rival-mods", type=rival_mods.parse_opponents, default=[],
                     help="comma-separated AI mods the rivals play with (default none: "
                          "Firaxis' own AI); the policy's CIVVIS_SEAT_RIVAL_MODS sets it per game")
+    ap.add_argument("--cheat-level", type=ai_bonuses.read_level, default=None, metavar="0-6|match",
+                    help="the AI bonuses our seat plays with (civ6_play.py --cheat-level); default: "
+                         f"the policy file's {ai_bonuses.POLICY_KEY}, none when it names none. Such "
+                         "games are off the record")
     ap.add_argument("--speed", default=game_speed.DEFAULT_SPEED)
     # Absent, the speed's own Civ VI limit (`game_turn_limit`): Online 250,
     # Quick 330, Standard 500, Epic 750, Marathon 1500. It was a fixed 250, which
@@ -3911,6 +3917,11 @@ def settle_policy(args: argparse.Namespace) -> str:
     # Diplomatic off in four of them. Every `-contN` reload is handed the same
     # list (`play_command`; see `civ6_play.requested_victories_off`).
     args.victories_off = victories_off_policy()
+    # Read once a game for the same reason. A saved game keeps the bonuses it has.
+    if args.load_save:
+        args.cheat_level = None
+    elif args.cheat_level is None:
+        args.cheat_level = ai_bonuses.policy_level(read_policy_value(ai_bonuses.POLICY_KEY))
     # A lane whose victory is off is not played. A saved game's switches are its
     # own and not the policy's, so a diagnostic replay keeps the lane it names.
     lane_dealt = args.victory
@@ -3950,6 +3961,9 @@ class Attempt:
         self.difficulty_slot = difficulty_slot
         self.load_save = load_save
         self.diagnostic = diagnostic
+        # `civ6_play` keeps a game with AI bonuses out of the record; this keeps its row
+        # out of the attempts ledger, and its difficulty slot open for a real one.
+        self.off_record = diagnostic or ai_bonuses.marker(ai_bonuses.config(args, 0))
         self.run_tag = tag
         self.why: str | None = None
         self.record: dict = {}
@@ -4478,9 +4492,12 @@ class Batch:
         if self.started and not self.args.load_save:
             self.backfill = start_ladder_backfill(self.logs, self.backfill)
         self.started += 1
-        tag = f"{self.block_prefix or run_tag_prefix()}{stamp()}"
+        started = stamp()
+        tag = f"{self.block_prefix or run_tag_prefix()}{started}"
         code_rev = self.checked_revision()
         slot = self.reserve_slot(tag) if self.difficulty_blocks is not None else None
+        if ai_bonuses.marker(ai_bonuses.config(self.args, 0)):
+            tag = f"{ai_bonuses.TAG_PREFIX}{started}"
         decider = self.freeze_decider(tag)
         print(f"\n=== attempt {self.played + 1}/{self.args.attempts}  {tag}  code={code_rev} ===",
               flush=True)
@@ -4580,7 +4597,7 @@ class Batch:
         """Write the hole down, and give the batch up after too many in a row."""
         record["blocked"] = tail_of(self.logs / f"{attempt.tag}-play.log") or "no turn observed"
         record["attempt"] = None
-        write_attempt_record(record, attempt.diagnostic, attempt.tag)
+        write_attempt_record(record, attempt.off_record, attempt.tag)
         self.blocked_streak += 1
         print(f"  NO GAME — {record['blocked']}", flush=True)
         if attempt.diagnostic is not None:
@@ -4598,9 +4615,9 @@ class Batch:
         self.blocked_streak = 0
         self.outcomes[str(record.get("reason") or "unknown")] += 1
         record["attempt"] = self.played
-        write_attempt_record(record, attempt.diagnostic, attempt.tag)
+        write_attempt_record(record, attempt.off_record, attempt.tag)
 
-        if self.difficulty_blocks is not None:
+        if self.difficulty_blocks is not None and attempt.off_record is None:
             try:
                 settled = self.difficulty_blocks.settle(attempt.tag, attempt.run_tag, record)
             except OSError as exc:

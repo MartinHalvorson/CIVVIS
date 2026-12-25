@@ -39,15 +39,16 @@ CivvisK = {};
 -- `HotseatSeat` and run tag; UI contexts do not share globals, so each copy
 -- keeps its own state. `gate` wraps every engine and LuaEvents entry point, so
 -- outside its seat's turn a copy does nothing at all: no tick, no order, no
--- popup answer, no camera. `HotseatSeat` absent (every single-player run) makes
--- `gate` the identity and changes nothing.
-CivvisSeat = { seat = tonumber(cfg.HotseatSeat) };
+-- popup answer, no camera. A Single Player trial with full engine rivals
+-- also lends each rival the local seat to end its turn (CivvisSolo.lua).
+-- Keep the original controller on seat 0 in those games.
+CivvisSeat = { seat = tonumber(cfg.HotseatSeat), rivals = type(cfg.SoloSeats) == "table" and #cfg.SoloSeats > 0 };
 -- ...and not while that seat's hand-over screen is still up: PlayerChange.lua
 -- pauses the game for it (`SetPause(true)`, :121) until Start Turn (`OnOk`,
 -- :54). A turn ended under that screen was measured coming back to the same
 -- seat, its moves already spent.
 function CivvisSeat.mine()
-	if CivvisSeat.seat == nil then return true; end
+	if CivvisSeat.seat == nil then return not CivvisSeat.rivals or Game.GetLocalPlayer() == 0; end
 	local ok, pid = pcall(function() return Game.GetLocalPlayer(); end);
 	if not ok or pid ~= CivvisSeat.seat then return false; end
 	-- The person-facing install: only while its harness is live (`CivvisHarness`).
@@ -73,7 +74,7 @@ function CivvisSeat.mine()
 	return not held;
 end
 function CivvisSeat.gate(handler)
-	if CivvisSeat.seat == nil or type(handler) ~= "function" then return handler; end
+	if (CivvisSeat.seat == nil and not CivvisSeat.rivals) or type(handler) ~= "function" then return handler; end
 	return function(...)
 		if CivvisSeat.mine() then return handler(...); end
 	end;
@@ -117,21 +118,38 @@ end
 function CivvisHarness.dormant()
 	return cfg.RequireHarness == true and not CivvisHarness.hotseat();
 end
+-- UI contexts share the connection. Check its actual file once before an
+-- ATTACH. SQLite reports an absolute path with native separators on Windows.
+-- A stale alias cannot prove a new session is ready.
+function CivvisHarness.channel(path)
+	if CivvisHarness.attached then return true; end
+	local ok, rows = pcall(function() return DB.Query("PRAGMA database_list"); end);
+	if ok and type(rows) == "table" then
+		for _, row in ipairs(rows) do
+			if row.name == "civvis" then
+				local file = string.gsub(tostring(row.file or ""), "\\", "/");
+				return file == path;
+			end
+		end
+	end
+	return nil;
+end
 function CivvisHarness.read()
 	if not CivvisHarness.hotseat() then return false; end
 	local path = string.gsub(tostring(cfg.OrdersDb or ""), "['\\]", "");
 	local run = string.gsub(tostring(cfg.HarnessRun or ""), "['\\]", "");
 	if path == "" or run == "" then return false; end
-	if not CivvisHarness.attached then
-		-- One connection serves every context: a second ATTACH of the alias
-		-- fails, and the read below goes through whichever context's took.
+	local attached = CivvisHarness.channel(path);
+	if attached == false then return false; end
+	if not attached then
 		pcall(function() DB.Query("ATTACH DATABASE '" .. path .. "' AS civvis"); end);
 	end
 	local fresh = tonumber(cfg.HarnessFreshSeconds) or 20;
 	local live = false;
 	local rows = DB.Query("SELECT CAST(strftime('%s','now') AS INTEGER) - beat AS age"
 			.. " FROM civvis.harness WHERE run = '" .. run .. "'");
-	-- Attached once a read went through; until then each reading tries again.
+	-- Try again on the next reading if the database did not answer.
+	if type(rows) ~= "table" then return false; end
 	CivvisHarness.attached = true;
 	for _, row in ipairs(rows) do
 		local age = tonumber(row.age);
@@ -11132,6 +11150,10 @@ local function exportState(player, pid, turn, frame, eventKind)
 				-- threat readers pass a fellow seat over
 				-- (`Game::shares_the_win`). nil on every other install.
 				fellow_seat = CivvisFellowSeat(otherId),
+				-- The level of the AI's bonuses this mod raised the rival to
+				-- (CivvisHotseatHandicap.lua). nil in every game without them.
+				cheat_level = try(function() return other:GetProperty("CivvisHandicapLevel"); end, nil),
+				bonus_difficulty = try(function() return other:GetProperty("CivvisHandicapDifficulty"); end, nil),
 				-- Whether this rival currently grants OUR seat Open Borders —
 				-- the shipped overview's "received" direction
 				-- (DiplomacyActionView.lua:1429, HasOpenBordersFrom). The
@@ -12329,6 +12351,23 @@ local function exportState(player, pid, turn, frame, eventKind)
         holyCityObservation.religion_created = religionCreated;
     end
 	CivvisExportClock.mark("government_religion_policies");
+	-- What the bonus script did, once each (CivvisHotseatHandicap.lua; in a Hot Seat game
+	-- the hand-over screen says it). Our own seat's log hears about every seat; the log of
+	-- a computer player the engine plays, about that seat alone.
+	if cfg.Hotseat ~= true or cfg.SoloSeat == true then
+		pcall(function()
+			local reports = ExposedMembers.CivvisHandicapReports;
+			if type(reports) ~= "table" then return; end
+			for i = (CivvisK.bonusReportsSaid or 0) + 1, #reports do
+				CivvisK.bonusReportsSaid = i;
+				if cfg.SoloSeat ~= true or reports[i].seat == pid then
+					local entry = {};
+					for key, value in pairs(reports[i]) do entry[key] = value; end
+					emit("seat_bonus", entry);
+				end
+			end
+		end);
+	end
 	if eventKind == nil then
 		emit("settlement_loyalty", CivvisSettlementLoyalty(pid, turn, frame, units));
 	end
@@ -12340,6 +12379,10 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- 0 for the turn's opening board; N for the Nth mid-turn combat frame
 		-- (see CivvisFrames). The brain re-plans the same turn on a frame.
 		frame = frame or 0,
+		-- The level of the AI's bonuses this seat was given, read back from the game
+		-- (CivvisHotseatHandicap.lua). nil for a seat given none: every ranked game.
+		cheat_level = try(function() return player:GetProperty("CivvisHandicapLevel"); end, nil),
+		bonus_difficulty = try(function() return player:GetProperty("CivvisHandicapDifficulty"); end, nil),
 		techs = techs,
 		-- Completed one-time nuclear and space milestones. This stays separate
 		-- from the city's current production because completion is player-wide.
@@ -12903,6 +12946,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 			end
 			if not any then return nil; end
 			return out;
+		end, nil),
+		great_person_rival_points = try(function()
+			return CivvisLedger.rivalGreatPersonPoints(pid, aliveMajors);
 		end, nil),
 		-- ★★★★ THE CLASSES WITH NOBODY LEFT TO RECRUIT. Civilization VI pays
 		-- every Great Person point of such a class out again as Faith, one for
@@ -14413,22 +14459,23 @@ local function attachOrders()
 		ordersAttached = false;
 		return false;
 	end
-	local ok = CivvisK.attempt(function()
-		DB.Query("ATTACH DATABASE '" .. sqlSafe(path) .. "' AS civvis");
-	end);
-	-- Prove the attach by reading through it, not by the absence of a throw:
-	-- `applied = true` on a request the engine discarded is this project's
-	-- signature bug.
-	-- ⚠ A hotseat game runs one agent context per seat against ONE database
-	-- connection, so the second seat's ATTACH fails on the alias the first
-	-- seat already holds. There the read alone is the proof: it reaches the
-	-- same file, because every seat is installed with the same `OrdersDb`.
-	local shared = not ok and CivvisSeat.seat ~= nil;
+	path = sqlSafe(path);
+	local shared = CivvisHarness.channel(path);
+	local ok = shared;
+	if shared == nil then
+		ok = CivvisK.attempt(function()
+			DB.Query("ATTACH DATABASE '" .. path .. "' AS civvis");
+		end);
+		-- A build without the database list can still share an alias
+		-- first opened by another seat. Verify it with a real read.
+		shared = not ok and CivvisSeat.seat ~= nil;
+	end
 	local reads = false;
 	if ok or shared then
-		reads = pcall(function()
-			DB.Query("SELECT count(*) AS n FROM civvis.ready");
+		local queried, rows = pcall(function()
+			return DB.Query("SELECT count(*) AS n FROM civvis.ready");
 		end);
+		reads = queried and type(rows) == "table";
 	end
 	ordersAttached = (ok or shared) and reads;
 	emit("orders_channel", { attached = ordersAttached, path = tostring(path),
@@ -16067,6 +16114,12 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 	if pid == nil or pid < 0 or (fromPlayer ~= pid and toPlayer ~= pid) then return; end
 	local other = (fromPlayer == pid) and toPlayer or fromPlayer;
 	local trade = CivvisTrade;
+	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	-- DiplomacyActionView.lua:2745-2775 selects the active session here.
+	-- Incoming offers can reach us without an entry in our own ask ledger.
+	if type(kVariants) == "table" and kVariants.SessionID ~= nil then
+		trade.delivered = { id = kVariants.SessionID, pid = pid, other = other, turn = turn };
+	end
 	-- The rival whose answer we are holding the turn for has spoken.
 	local hold = trade.turnHold;
 	if hold ~= nil and fromPlayer == hold.target then
@@ -16078,7 +16131,6 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 	end
 	local session = trade.sessions[other];
 	if session == nil then return; end
-	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
 	-- Firaxis dispatches by StatementType and separates a MAKE_DEAL opening
 	-- acknowledgement from evaluation (DiplomacyActionView.lua:2547-2559,
 	-- 2757-2761). A greeting or another session must not consume this offer.
@@ -16377,6 +16429,9 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 end;
 
 CivvisOnDealSessionClosed = function(sessionID)
+	if CivvisTrade.delivered ~= nil and CivvisTrade.delivered.id == sessionID then
+		CivvisTrade.delivered = nil;
+	end
 	for subject, session in pairs(CivvisTrade.sessions) do
 		if session.sessionID == sessionID or (session.sessionID == nil and sessionID == nil) then
 			local pid = try(function() return Game.GetLocalPlayer(); end, -1);
@@ -18633,6 +18688,36 @@ end;
 -- The native GreatPeoplePopup.lua:728 asks CanRecruitPerson for every
 -- current timeline entry, including entries with a Claimant. A reserved but
 -- still recruitable person must remain visible to the planner and actuator.
+-- What every other living major has banked in each Great Person class, and
+-- what it earns a turn: { class = { { points, rate }, ... } }. The shipped
+-- Great People screen prints both for every major, met or not
+-- (GreatPeoplePopup.lua:785-814), so this is a number a person reads there.
+-- A passed person stays on offer until one of them claims her, and until
+-- then the class gives us nobody. ⚠ nil, never `{}`: see
+-- `great_person_points`.
+CivvisLedger.rivalGreatPersonPoints = function(pid, majors)
+	local out = {};
+	local any = false;
+	for _, otherId in ipairs(majors) do
+		local points = otherId ~= pid and try(function()
+			return Players[otherId]:GetGreatPeoplePoints();
+		end) or nil;
+		if points ~= nil then
+			for row in GameInfo.GreatPersonClasses() do
+				local total = try(function() return points:GetPointsTotal(row.Index); end, 0) or 0;
+				local rate = try(function() return points:GetPointsPerTurn(row.Index); end, 0) or 0;
+				if total > 0 or rate > 0 then
+					local class = row.GreatPersonClassType;
+					out[class] = out[class] or {};
+					out[class][#out[class] + 1] = { total, rate };
+					any = true;
+				end
+			end
+		end
+	end
+	if not any then return nil; end
+	return out;
+end;
 CivvisLedger.greatPersonAvailable = function(greatPeople, pid, entry)
 	if entry.Individual == nil then return false; end
 	if entry.Claimant == nil then return true; end
@@ -25027,10 +25112,30 @@ end
 -- buys the votes it has instead of none: the count is the 98%, not the
 -- threshold. civvis-20261118T055703Z t148 had 16 Favor after the claim and
 -- cast the free vote on a count of four; three votes were 12.
+--
+-- ★ A HOT SEAT TABLE AGAINST RHAI v5 HAS ITS OWN COUNTS (`hotseat`), for the
+-- Diplomatic seat. RHAI casts a median three votes and up to eight, not one,
+-- and `CivvisHotseatForecast` names another choice. Read from the 370 other
+-- resolutions of 38 finished Prince games (2026-12-17 to 12-25), the other
+-- seats' votes held fixed: the count whose next vote no longer wins a point
+-- for about 180 Favor. In Game 6 of the filmed series this seat held 208, 331
+-- and 361 Favor at t101, t121 and t141, spent 12, 84 and 12 of them, and
+-- matched 6 of 13. Replayed over the 38 games on that income, this table and
+-- the Public Relations choice take a seat from 3.9 to 5.5 matches a game.
+-- Here a short bank buys the votes it has, whatever the count.
 CivvisRacerResolutionVotes = function(rtype, favor, costs, config, cap)
 	config = type(config) == "table" and config or {};
 	if type(costs) ~= "table" then return 1, 0; end
-	local need = ({
+	local hotseat = config.Hotseat == true and config.HotseatForecastBallot == true
+		and CivvisDiploRacer(config) and ({
+			WC_RES_MERCENARY_COMPANIES = 3, WC_RES_PUBLIC_RELATIONS = 3,
+			WC_RES_HERITAGE_ORG = 3, WC_RES_GLOBAL_ENERGY_TREATY = 3,
+			WC_RES_MILITARY_ADVISORY = 4, WC_RES_LUXURY = 4,
+			WC_RES_PATRONAGE = 4, WC_RES_MIGRATION_TREATY = 4,
+			WC_RES_WORLD_RELIGION = 5, WC_RES_WORLD_IDEOLOGY = 5,
+			WC_RES_BORDER_CONTROL = 6,
+		})[tostring(rtype)] or nil;
+	local need = hotseat or ({
 		WC_RES_MERCENARY_COMPANIES = 2, WC_RES_WORLD_RELIGION = 2,
 		WC_RES_BORDER_CONTROL = 2, WC_RES_PUBLIC_RELATIONS = 3,
 		WC_RES_SOVEREIGNTY = 4, WC_RES_URBAN_DEVELOPMENT = 4,
@@ -25043,13 +25148,16 @@ CivvisRacerResolutionVotes = function(rtype, favor, costs, config, cap)
 	})[tostring(rtype)] or 4;
 	-- See `CivvisHeritageDenial`: a racer's tourism is worth nothing, so it
 	-- buys no Heritage votes on its own; the denial buys them on B.
-	if rtype == "WC_RES_HERITAGE_ORG" and config.HeritageDenial ~= false then return 1, 0; end
+	if rtype == "WC_RES_HERITAGE_ORG" and config.HeritageDenial ~= false
+			and hotseat == nil then
+		return 1, 0;
+	end
 	need = need + (tonumber(config.DiploRacerExtraVotes) or 0);
 	local maxVotes = tonumber(costs.MaxVotes) or 1;
 	if need > maxVotes then need = maxVotes; end
 	local price = tonumber(costs[need - 1]);
 	cap = tonumber(cap) or tonumber(config.DiploRacerResolutionCap) or 60;
-	while need > 2 and need <= 4 and price ~= nil
+	while need > 2 and (need <= 4 or hotseat ~= nil) and price ~= nil
 			and (price > cap or price > (tonumber(favor) or 0)) do
 		need = need - 1;
 		price = tonumber(costs[need - 1]);
@@ -25231,6 +25339,74 @@ CivvisRacerUsualWinner = function(rtype, targets, config, option, selection, lan
 		return 1, selection;
 	end
 	return option, selection;
+end
+
+-- ★★ IN HOT SEAT THE BALLOT NAMES WHAT RHAI v5 USUALLY VOTES FOR.
+--
+-- A Hot Seat ballot is cast blind: no rival's vote is read, in this session or
+-- to choose this vote. A resolution pays its Diplomatic Victory point only for
+-- the winning option AND target. Over 177 sessions of 37 Prince games against
+-- RHAI v5 (2026-12-17 to 12-24) our seats matched 24% of their ballots, RHAI's
+-- 42%: we cast choices it hardly ever casts. Border Control A on ourselves on
+-- every ballot, and B won 29 of 33; Sovereignty A on Scientific, and B won 19
+-- of 22; Mercenary Companies B on Production, and A on Faith won 17 of 29.
+-- So these six take RHAI's usual vote, learned from finished games.
+-- Replayed with RHAI's recorded votes held fixed, each game on the votes of
+-- the others: the points a seat won from the six went from 0.77 to 1.90 a
+-- game with one seat voting so on its free votes, and to 2.42 with all three.
+--   * Border Control: B on `leader`, the rival with the most Diplomatic
+--     Victory points, unless the ballot already takes B on a culture threat.
+--   * Heritage Organization: not a Culture seat, whose Tourism the winning B
+--     would cut; it has `CivvisHeritageCultureSeat`.
+--   * Public Relations: each RHAI seat votes B on itself (49 of 50 votes), so
+--     A on ourselves matched 1 of 51. B on the RHAI seat that entered with the
+--     most Favor wins 82% of 50 replayed ballots on the free vote and all of
+--     them with three. That Favor is on every player's own Congress screen
+--     (WorldCongressPopup.lua, `GetFavorEnteringCongress`); what a seat has
+--     left after voting is not read, for it would tell its vote. The RHAI
+--     seats are those that neither CIVVIS nor a person plays.
+-- Left alone: Patronage and Urban Development, where one seat on its own won
+-- nothing by it (B on the Holy Site also bans its buildings), and the kinds
+-- whose target RHAI spreads. The vote count is `CivvisRacerResolutionVotes`.
+-- `HotseatForecastBallot` is set by `civ6_hotseat.hotseat_config` at a table
+-- against RHAI v5. Returns `option, selection`, or nil to leave the ballot.
+-- Bare global: the main chunk is at the register cap.
+CivvisHotseatForecast = function(rtype, targets, config, option, leader, candidates)
+	if type(config) ~= "table" or config.Hotseat ~= true
+			or config.HotseatForecastBallot ~= true then
+		return nil;
+	end
+	if rtype == "WC_RES_BORDER_CONTROL" then
+		local on = option ~= 2 and CivvisCongressTargetIndex(targets, leader) or nil;
+		if on == nil then return nil; end
+		return 2, on;
+	end
+	if rtype == "WC_RES_PUBLIC_RELATIONS" then
+		local ours, on, most = {}, nil, nil;
+		for _, list in ipairs({ config.HotseatSeats or {}, config.HotseatHumanSeats or {} }) do
+			for _, seat in ipairs(list) do ours[tonumber(seat) or -1] = true; end
+		end
+		for _, c in ipairs(candidates or {}) do
+			local held = tonumber(c.favor_entering);
+			local idx = held ~= nil and not ours[c.id] and CivvisCongressTargetIndex(targets, c.id);
+			if idx and (most == nil or held > most) then on, most = idx, held; end
+		end
+		if on == nil then return nil; end
+		return 2, on;
+	end
+	if rtype == "WC_RES_HERITAGE_ORG" and config.VictoryLane == "culture" then return nil; end
+	local usual = ({
+		WC_RES_MERCENARY_COMPANIES = { 1, "LOC_YIELD_FAITH_NAME" },
+		WC_RES_MILITARY_ADVISORY = { 1, "LOC_PROMOTION_CLASS_MELEE_NAME" },
+		WC_RES_SOVEREIGNTY = { 2, "LOC_MINOR_CIV_SCIENTIFIC_TRAIT_NAME" },
+		WC_RES_HERITAGE_ORG = { 2, "LOC_GREAT_WORK_OBJECT_SCULPTURE_NAME" },
+		WC_RES_GLOBAL_ENERGY_TREATY = { 2, "LOC_BUILDING_COAL_POWER_PLANT_NAME" },
+	})[tostring(rtype)];
+	if usual == nil then return nil; end
+	for idx, target in pairs(type(targets) == "table" and targets or {}) do
+		if type(idx) == "number" and target == usual[2] then return usual[1], idx; end
+	end
+	return nil;
 end
 
 -- The government more rivals hold than any other, as the World Ideology
@@ -35042,11 +35218,19 @@ CivvisTrade.answerOrphanSessions = function(turn)
 	seen.at = now;
 	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
 	if pid == nil or pid < 0 then return; end
+	-- FindOpenSessionID also lists rivals waiting in the queue. At t106
+	-- three luxury replies arrived together. Refusing the waiting rival
+	-- before the active one left its AI turn stuck. While any are queued
+	-- answer only the session Civ has actually delivered to this seat.
+	local queued = try(function() return DiplomacyManager.HasQueuedSession(pid); end, false);
+	local delivered = trade.delivered;
 	for _, other in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
 		local sessionID = other ~= pid and try(function()
 			return DiplomacyManager.FindOpenSessionID(pid, other);
 		end, nil) or nil;
-		if sessionID ~= nil then
+		local active = delivered ~= nil and delivered.turn == turn and delivered.pid == pid
+			and delivered.other == other and delivered.id == sessionID;
+		if sessionID ~= nil and (not queued or active) then
 			local tries = (seen.sessions[sessionID] or 0) + 1;
 			seen.sessions[sessionID] = tries;
 			local owned = trade.sessions[other] ~= nil;
@@ -35069,18 +35253,20 @@ CivvisTrade.answerOrphanSessions = function(turn)
 			end
 			if how ~= nil then
 				local open = try(function() return DiplomacyManager.IsSessionIDOpen(sessionID); end, nil);
-				if owned and trade.sessions[other].peace_pending ~= nil then
+				if owned and trade.sessions[other] ~= nil and trade.sessions[other].peace_pending ~= nil then
 					trade.settlePeace(pid, other, "orphaned", true);
-				elseif owned then
+				elseif owned and trade.sessions[other] ~= nil then
 					trade.close(pid, other, "orphaned", true);
 				end
 				emit("orphan_session_answered", {
 					turn = turn, target = other, session = sessionID, owned = owned,
 					initiator = from, how = how, try = tries,
 					waited = math.floor(waited * 10 + 0.5) / 10, requests = w.requests,
-					still_open = open,
+					still_open = open, delivered = active, queued_before = queued,
 					queued = try(function() return DiplomacyManager.HasQueuedSession(pid); end, nil),
 				});
+				-- The next statement and close notification can arrive on a later tick.
+				return;
 			elseif tries == 4 then
 				emit("orphan_session_stuck", { turn = turn, target = other, session = sessionID });
 			end
@@ -36297,6 +36483,18 @@ local function tick()
 						option, selection = CivvisRacerUsualWinner(rtype, targets, cfg, option, selection,
 							CivvisRivalsGovernment(rtype, candidates, pid, cfg));
 					end
+					-- See `CivvisHotseatForecast`: RHAI's usual vote, at a Hot
+					-- Seat table against it. A choice already bought (the
+					-- Heritage denial) stands.
+					envoyTally.wc_forecast = nil;
+					if not racerSlowed and votes == 1 then
+						local fo, fs = CivvisHotseatForecast(rtype, targets, cfg, option, leader,
+							candidates);
+						if fo ~= nil then
+							option, selection = fo, fs;
+							envoyTally.wc_forecast = true;
+						end
+					end
 					-- See `CivvisParticipationDenialOption`: against a leader on
 					-- the denial floor, the option its own vote is predicted
 					-- not to take, with three votes when Favor allows. On a
@@ -36314,6 +36512,7 @@ local function tick()
 					end
 					if deny ~= nil and votes == 1 then
 						option = deny;
+						envoyTally.wc_forecast = nil;
 						if r.TargetType == "PlayerType" then
 							for idx, t in pairs(targets) do
 								if tonumber(t) == ((deny == 2) and leader or pid) then selection = idx; end
@@ -36326,8 +36525,10 @@ local function tick()
 							favor = favor - price;
 							spent = spent + price;
 						end
-					elseif option == 2 and tonumber(targets[selection]) == threat then
-						-- See `CivvisCultureEmbargoVotes`.
+					elseif option == 2 and tonumber(targets[selection]) == threat
+							and not (envoyTally.wc_forecast and CivvisCongressRacer(cfg)) then
+						-- See `CivvisCultureEmbargoVotes`. A racer's forecast
+						-- buys its own count below.
 						local want, price = CivvisCultureEmbargoVotes(rtype, threat, candidates,
 							favor, costs, reservePoints, envoyTally.wc_last_a, cfg);
 						if want > 1 then
@@ -36441,6 +36642,7 @@ local function tick()
 								and envoyTally.dv_prediction or nil,
 							wc_prediction = envoyTally.wc_prediction,
 							wc_cast_join = envoyTally.wc_cast_join,
+							hotseat_forecast = envoyTally.wc_forecast,
 						}));
 					end);
 					if not contextOK then

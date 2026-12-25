@@ -483,6 +483,14 @@ fn units(check: &mut Check) {
             &techs,
             "technology",
         );
+        let civics = check.rules.civics.clone();
+        check.reference(
+            &subject,
+            "obsolete_civic",
+            spec.obsolete_civic.as_ref(),
+            &civics,
+            "civic",
+        );
         if spec.upgrade_to.as_deref() == Some(id.as_str()) {
             check.error(&subject, "upgrades into itself");
         }

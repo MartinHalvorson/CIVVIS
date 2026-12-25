@@ -106,6 +106,15 @@ class AnEdgeThatIsDragged(unittest.TestCase):
         self.assertIn("paintMapOnceAfter(() => applyHudWidgetMetrics(gesture.name, next));", moved)
 
 
+class SafariMakesRoomForTheNumber(unittest.TestCase):
+    def test_the_turn_and_its_total_stand_in_a_row_and_not_in_a_grid(self):
+        """Safari left the grid's column as wide as the number before (2026-12-25)."""
+        rules = [b for sel, b in re.findall(r"([^{}]+)\{([^{}]*)\}", STYLE) if sel.strip() == ".turn-progress"]
+        self.assertEqual(len(rules), 1)
+        self.assertRegex(rules[0], r"display: flex;")
+        self.assertNotIn("grid", rules[0])
+
+
 class OnlyWhatReadsItIsRestyled(unittest.TestCase):
     def test_every_reader_of_a_kept_property_is_given_it(self):
         self.assertGreater(len(KEPT), 20)
@@ -133,6 +142,13 @@ class OnlyWhatReadsItIsRestyled(unittest.TestCase):
                         else:                       # made by a script: into the standings, whose rows ask
                             self.assertLessEqual({"#playerhud", ".player-standings", ".diplomacy-ribbon"}, given.get(name, set()), f"{names} is not in the page")
         self.assertGreater(reads, 90)
+
+    def test_safari_inherits_them_all(self):
+        """Safari lays an element that asks out by the measurement before (2026-12-25)."""
+        spared = re.search(r"@supports not \(font: -apple-system-body\) \{((?:\s*@property [^{}]*\{[^{}]*\})+)\s*\}", STYLE)
+        self.assertIsNotNone(spared, "the @property rules have lost the condition that spares Safari")
+        self.assertEqual(set(re.findall(r"@property (--[\w-]+)", spared[1])), KEPT)
+        self.assertEqual(STYLE.count("inherits: false;"), len(KEPT))
 
     def test_a_kept_property_is_written_only_where_its_readers_ask(self):
         for name in KEPT:

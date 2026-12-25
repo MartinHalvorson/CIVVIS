@@ -28,31 +28,6 @@ fn knob(args: &[String], flag: &str, default: i64, range: RangeInclusive<i64>) -
         .then(|| number(args, flag, default).clamp(*range.start(), *range.end()) as u32)
 }
 
-/// The flags of the paired designs, refused by name: each of them used to size
-/// or shape a batch, and skipping one in silence would run another screen.
-pub(super) fn refuse_retired(args: &[String]) {
-    for retired in [
-        "--pairs",
-        "--target-pairs",
-        "--anchor-pairs",
-        "--design",
-        "--single-seat",
-        "--field",
-        "--baseline",
-        "--p-helps",
-        "--p-hurts",
-        "--p-unresolved",
-    ] {
-        if present(args, retired) {
-            refuse(format!(
-                "{retired} belonged to the paired designs, which are gone: every seat now draws its own \
-                 genome independently. Size the batch with --games N (one game = {SCREEN_PLAYERS} seats at \
-                 the screen) and tune the draw with --p-on / --p-default-on."
-            ));
-        }
-    }
-}
-
 /// The genes this build knows, each with the state an unscreened seat plays it
 /// in: the deployment genome's, or under `--live-genome` the live seat's.
 ///
@@ -278,6 +253,7 @@ impl Profile {
             rival_contests_diplomacy: false,
             rival_apostle_attacks: None,
             rival_no_era_boosts: false,
+            seat_cheat_level: None,
             chair_tactics_census: false,
             seat_civ: None,
             rival_chairs: 1,
@@ -482,6 +458,16 @@ impl Profile {
             })
         });
         self.rival_no_era_boosts = present(args, "--rival-no-era-boosts");
+        self.seat_cheat_level = text(args, "--seat-cheat-level").map(|spec| {
+            spec.parse()
+                .ok()
+                .filter(|level| (1..=6).contains(level))
+                .unwrap_or_else(|| {
+                    refuse(format!(
+                        "--seat-cheat-level takes a level from 1 to 6 (Deity's own is 4); {spec:?} is not"
+                    ))
+                })
+        });
         self.seat_civ = text(args, "--seat-civ");
     }
 
@@ -576,6 +562,12 @@ impl Profile {
             refuse(
                 "--rival-no-era-boosts acts on the handicapped rival chairs, so it needs --rivals and \
                  --handicap rivals",
+            );
+        }
+        if self.seat_cheat_level.is_some() && !self.handicap_rivals {
+            refuse(
+                "--seat-cheat-level gives the exempt measured seats a level of their own, so it needs \
+                 --rivals and --handicap rivals",
             );
         }
         if (self.rival_host_tactics || self.chair_tactics_census) && !self.rivals {

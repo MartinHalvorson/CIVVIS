@@ -1,9 +1,11 @@
 //! `gold-buys-the-idle-trader`: while a trade route slot has no route and no
-//! Trader afield to answer it, no city of ours is threatened and no major is
-//! at war with us, the treasury buys the Trader for Gold above the purchase
-//! upkeep floor. A safe city one turn from finishing a Trader for the last
-//! slot keeps that work and the Gold. Otherwise the buyer prefers a city
-//! training one (its Production then goes to the next item), else the safe origin
+//! Trader afield to answer it and no city of ours is threatened, the treasury
+//! buys the Trader for Gold above the purchase upkeep floor. During a major
+//! war, only safe rear cities away from the front may sell and Gold needed for
+//! immediately legal military unit upgrades is reserved first. A safe city one
+//! turn from finishing a Trader for the last slot keeps that work and the
+//! Gold. Otherwise the buyer prefers a city training one (its Production then
+//! goes to the next item), else the safe origin
 //! (`BasicAi::safe_trade_origin_for_controller`) that sells it cheapest. One
 //! purchase a turn.
 //!
@@ -36,9 +38,6 @@ impl AdvancedAi {
             return false;
         }
         let at_major_war = g.at_war_with_a_major(pid);
-        if at_major_war {
-            return false;
-        }
         let capacity = g.trade_capacity(pid);
         let afield = g
             .player_unit_ids(pid)
@@ -49,14 +48,31 @@ impl AdvancedAi {
         if open_slots <= 0 {
             return false;
         }
+        let war_upgrade_reserve: f64 = if at_major_war {
+            g.player_unit_ids(pid)
+                .into_iter()
+                .filter(|uid| {
+                    g.rules
+                        .units
+                        .get(g.units[uid].kind)
+                        .is_some_and(|spec| spec.class == "military")
+                })
+                .filter_map(|uid| g.unit_gold_upgrade_offer(pid, uid))
+                .map(|(_, gold, _)| gold)
+                .sum()
+        } else {
+            0.0
+        };
         // `watched-capital-keeps-its-defender-gold`: the capital's missing
         // defenders keep their price in the bank. Zero with the gene off.
         let budget = g.players[pid].gold
             - self.purchase_upkeep_floor(g, pid, 0.0)
-            - self.watched_capital_defender_reserve(g, pid);
+            - self.watched_capital_defender_reserve(g, pid)
+            - war_upgrade_reserve;
         if budget <= 0.0 {
             return false;
         }
+        let rear = at_major_war.then(|| self.cities_away_from_the_front(g, pid, plan));
         let trader = Item::Unit {
             unit: crate::name!("trader"),
         };
@@ -64,6 +80,9 @@ impl AdvancedAi {
         // Trader first, then the cheapest, then the lowest id.
         let mut best: Option<(bool, i64, u32)> = None;
         for cid in g.player_city_ids(pid) {
+            if rear.as_ref().is_some_and(|set| !set.contains(&cid)) {
+                continue;
+            }
             let city = &g.cities[&cid];
             if (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
                 // `trader-braves-the-far-raid`: only a raid in reach holds

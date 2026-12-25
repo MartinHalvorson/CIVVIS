@@ -29,22 +29,31 @@ fn ranked_allocations(game: &Game, pid: usize) -> BTreeMap<u32, i64> {
         };
         supplied_luxuries.extend(std::iter::repeat_n(luxury, copies));
     }
-    for luxury in supplied_luxuries {
-        // Cinnamon and Cloves each provide six Amenities. The Aztec
-        // ability independently raises every ordinary Luxury to the same
-        // six-city reach.
-        let reach = if matches!(luxury.as_str(), "cinnamon" | "cloves")
-            || game.has_ability(pid, "gifts_for_the_tlatoani")
-        {
-            6
-        } else {
-            4
-        };
-        let mut neediest: Vec<u32> = cities.iter().map(|city| city.id).collect();
-        neediest.sort_by_key(|cid| (surplus[cid], *cid));
-        for cid in neediest.into_iter().take(reach) {
-            *allocations.get_mut(&cid).unwrap() += 1;
-            *surplus.get_mut(&cid).unwrap() += 1;
+    // Cinnamon and Cloves each provide six Amenities. The Aztec
+    // ability independently raises every ordinary Luxury to the same
+    // six-city reach.
+    let mut reaches: Vec<usize> = supplied_luxuries
+        .iter()
+        .map(|luxury| {
+            let wide = matches!(luxury.as_str(), "cinnamon" | "cloves")
+                || game.has_ability(pid, "gifts_for_the_tlatoani");
+            if wide {
+                6
+            } else {
+                4
+            }
+        })
+        .collect();
+    // The widest go first, down one queue that each luxury sorts again: cities
+    // level with each other stay as the last one left them.
+    reaches.sort_by_key(|reach| std::cmp::Reverse(*reach));
+    let mut queue: Vec<u32> = cities.iter().map(|city| city.id).collect();
+    queue.sort();
+    for reach in reaches {
+        queue.sort_by_key(|cid| surplus[cid]);
+        for cid in queue.iter().take(reach) {
+            *allocations.get_mut(cid).unwrap() += 1;
+            *surplus.get_mut(cid).unwrap() += 1;
         }
     }
     allocations

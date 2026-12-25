@@ -864,9 +864,7 @@ pub fn city_citizen(session: &mut Session, parsed: &Value) -> Value {
         let (workable, citizens) = {
             let held = &session.game.cities[&city];
             let open_ground = session.game.map.get(pos).is_some_and(|tile| {
-                tile.district.is_none()
-                    && tile.district_foundation.is_none()
-                    && tile.wonder.is_none()
+                tile.district.is_none() && !tile.is_a_building_site() && tile.wonder.is_none()
             });
             (
                 pos != held.pos && held.owned_tiles.contains(&pos) && open_ground,

@@ -544,14 +544,6 @@ fn the_last_side_can_be_a_team_and_ignores_city_states() {
     assert_eq!(game.winning_players(), vec![0, 1]);
 }
 
-/// The Civilization Players League publishes the lobby it plays
-/// (https://cpl.gg/rules/in-game-rules/), and `docs/COMPETITIVE.md` maps
-/// every line of it onto the setting that pins it here. This asserts the
-/// mapping still holds, because the failure mode of a tournament preset is
-/// silence: a setting the engine stops honouring produces a game that runs
-/// perfectly and is not the game that was set up. Two of these assertions
-/// are regressions — barbarians were unreachable from any lobby, and the
-/// New Frontier game modes ran in every game whatever the lobby said.
 #[test]
 fn civilizations_are_seated_on_the_starts_their_bias_asks_for() {
     // Shipped StartBias rows decide which start a civilization gets. Over a
@@ -589,6 +581,14 @@ fn civilizations_are_seated_on_the_starts_their_bias_asks_for() {
     );
 }
 
+/// The Civilization Players League publishes the lobby it plays, and
+/// `docs/COMPETITIVE.md` maps every line of it onto the setting that pins it
+/// here. This asserts the
+/// mapping still holds, because the failure mode of a tournament preset is
+/// silence: a setting the engine stops honouring produces a game that runs
+/// perfectly and is not the game that was set up. Two of these assertions
+/// are regressions — barbarians were unreachable from any lobby, and the
+/// New Frontier game modes ran in every game whatever the lobby said.
 #[test]
 fn the_published_tournament_lobby_still_sets_up_the_game_it_describes() {
     let rules = Rules::embedded();
@@ -602,7 +602,8 @@ fn the_published_tournament_lobby_still_sets_up_the_game_it_describes() {
     assert_eq!((size.id, size.width, size.height), ("standard", 84, 54));
     assert_eq!(size.default_city_states, 12);
 
-    // A 4v4 teamers lobby: barbarians off, no game modes, every victory on.
+    // A 4v4 lobby: no barbarians, disasters or game modes, every victory on,
+    // and a map of Balanced starts on a New world.
     let mut options = GameOptions::new(
         8,
         size.width,
@@ -623,9 +624,15 @@ fn the_published_tournament_lobby_still_sets_up_the_game_it_describes() {
         Some(1),
     ];
     options.barbarians = false;
+    options.disaster_intensity = 0;
+    options.start_position = StartPosition::Balanced;
+    options.world_age = WorldAge::New;
     let game = Game::new_with(options);
 
     assert_eq!(game.max_turns, 250);
+    assert_eq!(game.disaster_intensity, 0);
+    assert_eq!(game.start_position, StartPosition::Balanced);
+    assert_eq!(game.world_age, WorldAge::New);
     assert_eq!(game.map_size().id, "standard");
     assert_eq!(game.max_religions(), 5);
     assert_eq!(
@@ -1073,10 +1080,11 @@ fn science_requires_the_space_race_and_exoplanet_arrival() {
         .into_iter()
         .map(|city_id| g.city_yields(city_id).science)
         .sum::<f64>();
-    let culture_before = g.players[0].culture_lifetime;
+    let culture = |g: &Game| g.players[0].civic_progress + g.players[0].civic_overflow;
+    let culture_before = culture(&g);
     assert!(g.complete_item(0, cid, &moon));
     assert!(
-        (g.players[0].culture_lifetime - culture_before - 10.0 * science).abs() < 1e-9,
+        (culture(&g) - culture_before - 10.0 * science).abs() < 1e-9,
         "Moon Landing grants Culture equal to ten turns of Science"
     );
     assert!(!g.can_produce(0, cid, &exoplanet));
@@ -2453,6 +2461,36 @@ fn a_disabled_religious_victory_skips_the_sweep_and_crowns_nobody() {
     g.check_religious_victory();
     assert_eq!(g.winner, Some(0));
     assert_eq!(g.victory_type.as_deref(), Some("religious"));
+}
+
+/// Hot Seat `rhai5-ffa-20261225T042810Z` turn 160: a plan that converts the
+/// last city it knows of is not the end of the game, and must not refuse the
+/// rest of its own turn.
+#[test]
+fn a_seats_plan_or_a_mirrored_board_crowns_no_religious_winner() {
+    let mut g = game_with_capitals(2, 403, 300);
+    let religion = "Test Religion".to_string();
+    g.players[0].religion = Some(religion.clone());
+    let rival = g.player_city_ids(1)[0];
+    let pos = g.cities[&rival].pos;
+    g.cities
+        .get_mut(&rival)
+        .unwrap()
+        .pressure
+        .insert(religion, 100.0);
+
+    let mut plan = g.clone();
+    plan.set_planning_role(PlanningRole::Seat);
+    plan.check_religious_victory();
+    assert_eq!(plan.winner, None);
+
+    let mut mirrored = g.clone();
+    Arc::make_mut(&mut mirrored.host_observed).insert(pos);
+    mirrored.check_religious_victory();
+    assert_eq!(mirrored.winner, None);
+
+    g.check_religious_victory();
+    assert_eq!(g.winner, Some(0), "the real board still crowns");
 }
 
 #[test]
@@ -4073,6 +4111,7 @@ fn settlers_and_builders_scale_and_settlers_consume_population() {
 
     g.cities.get_mut(&cid).unwrap().pop = 2;
     g.players[0].gold = 1_000.0;
+    empty_the_center(&mut g, cid);
     g.do_buy(0, cid, "settler", "gold").unwrap();
     assert_eq!(g.cities[&cid].pop, 1);
     assert_eq!(g.players[0].gold, 560.0);
@@ -4135,10 +4174,13 @@ fn religions_convert_all_owned_holy_sites_and_temples_require_shrines() {
 
     g.players[0].prophet_pending = true;
     g.players[0].pantheon = Some("god_of_the_open_sky".into());
-    g.do_found_religion(0, "choral_music", "tithe").unwrap();
+    g.do_found_religion(0, "choral_music", "tithe", None)
+        .unwrap();
     let religion = g.players[0].religion.clone().unwrap();
-    assert_eq!(g.cities[&first].pressure[&religion], 1_000.0);
-    assert_eq!(g.cities[&second].pressure[&religion], 1_000.0);
+    for city in [first, second] {
+        let started = 200.0 * f64::from(g.cities[&city].pop);
+        assert_eq!(g.cities[&city].pressure[&religion], started);
+    }
 }
 
 /// Every Gathering Storm source of a Diplomatic Victory Point, and nothing

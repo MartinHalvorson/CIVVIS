@@ -51,6 +51,16 @@ pub(super) struct Before {
     specialty: BTreeMap<u32, usize>,
     routes: i64,
     pub(super) spies: usize,
+    accidents: i64,
+}
+
+/// Nuclear accidents so far, anybody's. One hurts whoever stands near.
+fn accidents(g: &Game) -> i64 {
+    let counters = g.players.iter().flat_map(|player| player.counters.iter());
+    counters
+        .filter(|(key, _)| key.starts_with("reactor_accident:"))
+        .map(|(_, count)| *count)
+        .sum()
 }
 
 fn suzerains(g: &Game) -> BTreeMap<usize, Option<usize>> {
@@ -116,6 +126,7 @@ impl Before {
                 .collect(),
             routes: g.active_routes(pid),
             spies: g.spy_agents(pid),
+            accidents: accidents(g),
         }
     }
 
@@ -130,6 +141,17 @@ impl Before {
             .get(&id)
             .filter(|was| was.owner == owner)
             .map(|was| was.pos)
+    }
+
+    /// The tiles the player ordered its unit `id` to, one after another.
+    pub(super) fn steps_of(&self, g: &Game, id: u32) -> Vec<Pos> {
+        let orders = g.log.since(self.orders);
+        orders
+            .filter_map(|(seat, order)| match order {
+                Action::Move { unit, to } if *seat == self.pid && *unit == id => Some(*to),
+                _ => None,
+            })
+            .collect()
     }
 }
 
@@ -171,9 +193,9 @@ pub(super) fn audit_player_turn(
     let civ = &g.players[pid].civ;
     let turn = before.turn;
     // The player whose upkeep closed this call, and whether the world's own
-    // systems ran in it.
+    // systems ran in it, or a reactor blew.
     let next = g.current;
-    let world_ran = g.turn != before.turn;
+    let world_ran = g.turn != before.turn || accidents(g) != before.accidents;
     let at_peace = |other: usize| {
         other != pid
             && !before.wars.contains(&other)
@@ -335,7 +357,14 @@ fn audit_growth(g: &Game, before: &Before, found: &mut Findings) {
             continue;
         };
         let has = g.city_specialty_district_count(city);
-        if has > had + 1 {
+        // Reyna's Contractor and Moksha's Divine Architect buy more at once.
+        let orders = g.log.since(before.orders);
+        let bought = orders
+            .filter(|(seat, order)| {
+                *seat == pid && matches!(order, Action::BuyDistrict { city, .. } if city == id)
+            })
+            .count();
+        if has > had + 1 + bought {
             found.violation(
                 "a city gained two specialty Districts in one turn",
                 format!("t{} {civ}: {} {had} to {has}", before.turn, city.name),
@@ -659,6 +688,10 @@ fn audit_board(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
             );
             continue;
         };
+        // The game stops on the winning blow, before the routes of its war end.
+        if g.is_finished() {
+            continue;
+        }
         if from.owner != route.owner || g.is_at_war(route.owner, to.owner) {
             reported.violation(
                 found,
@@ -772,6 +805,42 @@ mod tests {
             let ours = g.player_unit_ids(0)[0];
             g.units.get_mut(&ours).unwrap().pos = inside;
             assert_eq!(violations(&g, &before).contains(&crossed), !sent);
+        }
+    }
+
+    #[test]
+    fn a_units_route_is_read_from_this_turns_orders() {
+        let (mut g, _) = board();
+        let step = |g: &Game| {
+            let mut orders = g.legal_actions(0).into_iter();
+            orders.find_map(|order| match order {
+                Action::Move { unit, to } => Some((unit, to)),
+                _ => None,
+            })
+        };
+        let (unit, to) = step(&g).expect("a step to begin with");
+        let before = Before::read(&g, 0);
+        assert!(before.steps_of(&g, unit).is_empty());
+        g.apply(0, &Action::Move { unit, to }).unwrap();
+        assert_eq!(before.steps_of(&g, unit), [to]);
+        assert!(Before::read(&g, 0).steps_of(&g, unit).is_empty());
+    }
+
+    #[test]
+    fn harm_at_peace_is_a_reactors_or_reported() {
+        let hurt = "a unit was hurt at peace".to_string();
+        for accident in [false, true] {
+            let mut g = Game::new_with(GameOptions::new(3, 24, 16, 6_106, 250, 0));
+            let theirs = g.player_unit_ids(2)[0];
+            let before = Before::read(&g, 0);
+            g.current = 1;
+            g.units.get_mut(&theirs).unwrap().hp = 60;
+            if accident {
+                g.players[1]
+                    .counters
+                    .insert("reactor_accident:2".to_string(), 1);
+            }
+            assert_eq!(violations(&g, &before).contains(&hurt), !accident);
         }
     }
 

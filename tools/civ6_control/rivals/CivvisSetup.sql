@@ -1,12 +1,12 @@
 -- BasicGameOptions creates one picker in both Create Game and Advanced Setup.
 -- Keep the saved key and default for older games and Play Now. Civ VI owns
--- GameDifficulty, every Computer slot and the bonuses for those slots.
+-- GameDifficulty and every Computer slot. A separate pick is opt-in.
 INSERT INTO Parameters
   (ParameterId, Name, Description, Domain, DefaultValue, ConfigurationGroup,
    ConfigurationId, GroupId, SortIndex, SupportsLANMultiplayer, SupportsInternetMultiplayer,
    SupportsPlayByCloud)
 VALUES
-  ('CivvisLineup', 'Choose AI', 'Choose how computer opponents play. CIVVIS AI fix keeps the normal bonuses for your difficulty.',
+  ('CivvisLineup', 'Choose AI', 'Choose CIVVIS AI fix, the original Firaxis AI, or both. Set CIVVIS bonuses in Advanced Setup.',
    'CivvisLineups', 'mixed', 'Game', 'CIVVIS_LINEUP', 'BasicGameOptions', 45, 0, 0, 0),
   ('CivvisOpenBook', 'CIVVIS open playbooks', 'See how rivals you have met change plans in Reports. Leave off to keep their decisions secret.',
    'bool', 0, 'Game', 'CIVVIS_OPEN_BOOK', 'GameOptions', 216, 0, 0, 0);

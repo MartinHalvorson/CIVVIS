@@ -131,30 +131,27 @@ fn neighbor_fast_path_matches_the_generic_entry_gate_on_both_world_shapes() {
 // ---------------------------------------------------------------- T1, T2, T3
 
 #[test]
-fn passage_overrides_terrain_but_preserves_domains_and_frontier_priors() {
+fn no_improvement_opens_impassable_ground_or_changes_a_frontier_prior() {
     let (mut g, pos, _) = plain_board(6_107);
     Arc::make_mut(&mut g.rules).enable_unknown_terrain();
     let _memo = g.query_memo();
     let mut tile = g.map.tiles[&pos].clone();
-    for flags in 0..16 {
+    for flags in 0..8 {
         let class = TraversalClass {
             sea: flags & 1 != 0,
             embark: flags & 2 != 0,
             ocean: flags & 4 != 0,
-            mountain: flags & 8 != 0,
         };
-        for (name, spec) in &g.rules.improvements {
+        for name in g.rules.improvements.keys() {
             tile.improvement = Some(*name);
             for pillaged in [false, true] {
                 tile.pillaged = pillaged;
-                let passage =
-                    !pillaged && spec.effects.get("passage").copied().unwrap_or(0.0) > 0.0;
                 for (terrain, feature, expected) in [
                     ("plains", None, !class.sea),
-                    ("mountain", None, !class.sea && (class.mountain || passage)),
+                    ("mountain", None, false),
                     ("coast", None, class.sea || class.embark),
                     ("ocean", None, class.ocean && (class.sea || class.embark)),
-                    ("coast", Some("ice"), passage && (class.sea || class.embark)),
+                    ("coast", Some("ice"), false),
                 ] {
                     tile.terrain = Name::new(terrain);
                     tile.feature = feature.map(Name::new);
@@ -174,32 +171,6 @@ fn passage_overrides_terrain_but_preserves_domains_and_frontier_priors() {
             }
         }
     }
-}
-
-#[test]
-fn ordinary_improved_tiles_do_not_build_the_passage_table() {
-    let (g, pos, _) = plain_board(6_108);
-    let mut tile = g.map.tiles[&pos].clone();
-    let class = TraversalClass {
-        sea: false,
-        embark: false,
-        ocean: false,
-        mountain: false,
-    };
-    tile.improvement = Some(crate::name!("farm"));
-    {
-        let _memo = g.query_memo();
-        assert!(g.class_can_traverse(class, &tile));
-        assert!(g.query_memo.passage_improvements.borrow().is_none());
-        tile.terrain = crate::name!("mountain");
-        assert!(!g.class_can_traverse(class, &tile));
-        assert!(g.query_memo.passage_improvements.borrow().is_some());
-        tile.improvement = Some(crate::name!("mountain_tunnel"));
-        assert!(g.class_can_traverse(class, &tile));
-        tile.pillaged = true;
-        assert!(!g.class_can_traverse(class, &tile));
-    }
-    assert!(g.query_memo.passage_improvements.borrow().is_none());
 }
 
 /// **The rule.** A unit walks through a tile held by its own unit of the same
@@ -943,65 +914,30 @@ fn peaceful_transit_does_not_mask_a_hostile_occupant() {
     assert!(!g.can_pass(mover, start, middle));
 }
 
-/// `builders-route-around-mountains`: on the native board a Builder whose
-/// empire has the Ski Resort's civic may stand on a mountain. The host's move
-/// pathing never puts one there, so under the seat's observed rule the board
-/// closes mountains to Builders and routes them round; a Military Engineer
-/// and every other rule keep their passage.
+/// **The rule.** A mountain is impassable, whatever its owner may build on it
+/// or has built. The Ski Resort, the Mountain Tunnel and Qhapaq Ñan are built
+/// from the next tile (`BuildOnAdjacentPlot`), and a unit goes through a tunnel
+/// without ever standing on it (`movement/tunnels/tests.rs`).
 #[test]
-fn a_builder_stays_off_mountains_under_the_observed_rule() {
+fn no_unlock_lets_a_unit_climb_a_bare_mountain() {
     let (mut g, start, _) = plain_board(6_109);
-    let (middle, beyond) = straight_line(&g, start);
-    g.map.tiles.get_mut(&middle).unwrap().terrain = crate::name!("mountain");
-    g.players[0]
-        .civics
-        .insert(crate::name!("professional_sports"));
-    let builder = g.spawn_unit("builder", 0, start);
-    g.begin_turn(0);
-    assert!(
-        g.traversal_class(builder).mountain,
-        "native: the unlock opens mountains"
-    );
-    assert!(g.can_move(builder, middle));
-
-    g.observed_builders_avoid_mountains = true;
-    assert!(!g.traversal_class(builder).mountain);
-    assert!(
-        !g.can_move(builder, middle),
-        "the host never moves a Builder onto a mountain"
-    );
-    let step = g
-        .route_step(builder, beyond, 0)
-        .expect("a route round the mountain");
-    assert_ne!(step, middle, "the route goes round");
-    assert!(g.route_distance(builder, beyond, 0).is_some());
-}
-
-/// Foreign Trade unlocks Qhapaq Nan well before Ski Resorts. On an observed
-/// Incan seat the host rejected 24 moves by one Builder onto bare peaks.
-#[test]
-fn observed_incan_builders_route_around_bare_peaks_after_foreign_trade() {
-    let (mut g, start, _) = plain_board(6_110);
     let (peak, beyond) = straight_line(&g, start);
     g.map.tiles.get_mut(&peak).unwrap().terrain = crate::name!("mountain");
     g.players[0].civ = "Inca".to_string();
-    g.players[0].civics.insert(crate::name!("foreign_trade"));
-    let builder = g.spawn_unit("builder", 0, start);
-    g.begin_turn(0);
-    assert!(g.can_move(builder, peak));
-
-    g.observed_builders_avoid_mountains = true;
-    assert!(!g.can_move(builder, peak));
-    let step = g.route_step(builder, beyond, 0).expect("a way around");
-    assert_ne!(step, peak);
-
-    // The unlock lets an Engineer build a tunnel. A completed passage
-    // still serves a Builder that cannot walk onto bare mountains.
     g.players[0].techs.insert(crate::name!("chemistry"));
-    let engineer = g.spawn_unit("military_engineer", 0, beyond);
-    assert!(g.traversal_class(engineer).mountain);
+    for civic in ["foreign_trade", "professional_sports"] {
+        g.players[0].civics.insert(Name::new(civic));
+    }
+    let builder = g.spawn_unit("builder", 0, start);
+    let engineer = g.spawn_unit("military_engineer", 0, start);
+    g.begin_turn(0);
+    for unit in [builder, engineer] {
+        assert!(!g.can_move(unit, peak));
+        let step = g.route_step(unit, beyond, 0).expect("a way around");
+        assert_ne!(step, peak, "the route goes round");
+    }
     g.map.tiles.get_mut(&peak).unwrap().improvement = Some(crate::name!("qhapaq_nan"));
-    assert!(g.can_move(builder, peak));
+    assert!(!g.can_move(builder, peak));
 }
 
 /// Ground closed to the observing seat stops that seat's units and no one
@@ -1227,4 +1163,87 @@ fn a_supply_convoy_speeds_up_land_units_and_no_ship() {
     assert_eq!(after[0], before[0] + 1.0, "beside it on land");
     assert_eq!(after[1], before[1] + 1.0, "beside it at sea, embarked");
     assert_eq!(after[2], before[2], "a ship");
+}
+
+/// `plain_board` with the two players at war, and a city of the second one far
+/// off, so that losing its units does not end the game.
+fn war_board(seed: u64) -> (Game, Pos, Vec<Pos>) {
+    let (mut g, center, ring) = plain_board(seed);
+    let far = g.map.tiles.keys().copied();
+    let far = far.max_by_key(|pos| (g.wdist(*pos, center), *pos)).unwrap();
+    g.found_city_for(1, far, None);
+    g.at_war.insert((0, 1));
+    (g, center, ring)
+}
+
+#[test]
+fn a_captured_civilian_keeps_a_linked_one_off_its_tile() {
+    for guarded in [false, true] {
+        let (mut g, center, ring) = war_board(91_752);
+        let soldier = g.spawn_unit("swordsman", 0, ring[0]);
+        let settler = g.spawn_unit("settler", 0, ring[0]);
+        g.units.get_mut(&soldier).unwrap().linked_to = Some(settler);
+        g.units.get_mut(&settler).unwrap().linked_to = Some(soldier);
+        let victim = g.spawn_unit("warrior", 1, center);
+        g.units.get_mut(&victim).unwrap().hp = 1;
+        let builder = guarded.then(|| g.spawn_unit("builder", 1, center));
+        let attack = Action::Attack {
+            unit: soldier,
+            target: center,
+        };
+        g.apply(0, &attack).unwrap();
+        assert!(!g.units.contains_key(&victim));
+        assert_eq!(g.units[&soldier].pos, center);
+        if let Some(builder) = builder {
+            assert_eq!(
+                (g.units[&builder].owner, g.units[&builder].pos),
+                (0, center)
+            );
+            assert_eq!(g.units[&settler].pos, ring[0]);
+            assert_eq!(g.units[&soldier].linked_to, None);
+            assert_eq!(g.units[&settler].linked_to, None);
+        } else {
+            assert_eq!(g.units[&settler].pos, center);
+            assert_eq!(g.units[&soldier].linked_to, Some(settler));
+        }
+    }
+}
+
+#[test]
+fn a_death_robot_takes_civilians_at_sea_and_an_embarked_unit_does_not() {
+    for (kind, takes) in [("giant_death_robot", true), ("swordsman", false)] {
+        let (mut g, center, ring) = war_board(91_753);
+        g.map.tiles.get_mut(&center).unwrap().terrain = crate::name!("coast");
+        g.players[0].techs.insert(crate::name!("shipbuilding"));
+        let mover = g.spawn_unit(kind, 0, ring[0]);
+        assert!(g.can_move(mover, center), "{kind} crosses an empty coast");
+        let builder = g.spawn_unit("builder", 1, center);
+        assert_eq!(g.can_move(mover, center), takes, "{kind}");
+        // Each route search has the step's rule.
+        assert_eq!(g.path_to(mover, center).is_some(), takes, "{kind}");
+        let unit = &g.units[&mover];
+        let [from, to] = [ring[0], center].map(|pos| g.map.tiles.index_of(pos).unwrap());
+        let tiles = &g.map.tiles;
+        let passes = g.neighbor_passer_indexed_for(unit, false);
+        let (start, end) = (&tiles[&ring[0]], &tiles[&center]);
+        assert_eq!(passes(from, to, start, end), takes, "{kind}");
+        let reached = g.flow_past(mover, ring[0], 20.0, false);
+        let at_sea = reached.iter().any(|(pos, _)| *pos == center);
+        assert_eq!(at_sea, takes, "{kind}");
+        drop(passes);
+        if !takes {
+            continue;
+        }
+        let balloon = g.spawn_unit("observation_balloon", 1, center);
+        let ship = g.spawn_unit("galley", 1, center);
+        g.units.get_mut(&ship).unwrap().hp = 1;
+        let attack = Action::Attack {
+            unit: mover,
+            target: center,
+        };
+        g.apply(0, &attack).unwrap();
+        assert_eq!(g.units[&mover].pos, center);
+        assert_eq!(g.units[&builder].owner, 0);
+        assert!(!g.units.contains_key(&balloon) && !g.units.contains_key(&ship));
+    }
 }

@@ -16,7 +16,10 @@ fn a_stranded_scientist_is_passed_and_never_recruited() {
         gp("gp_patronize_faith", "GREAT_PERSON_CLASS_SCIENTIST"),
         gp("gp_recruit", "GREAT_PERSON_CLASS_ENGINEER"),
     ];
-    let decision = Some(("GREAT_PERSON_INDIVIDUAL_MARGARET_MEAD".to_string(), true));
+    let decision = Some((
+        "GREAT_PERSON_INDIVIDUAL_MARGARET_MEAD".to_string(),
+        UnwantedPerson::Pass,
+    ));
     assert_eq!(
         apply("GREAT_PERSON_CLASS_SCIENTIST", decision, &mut orders),
         (2, true)
@@ -40,7 +43,10 @@ fn a_stranded_scientist_is_passed_and_never_recruited() {
 #[test]
 fn a_pass_waits_for_the_claim_and_off_changes_nothing() {
     let mut orders = vec![gp("gp_patronize", "GREAT_PERSON_CLASS_SCIENTIST")];
-    let early = Some(("GREAT_PERSON_INDIVIDUAL_MARY_LEAKEY".to_string(), false));
+    let early = Some((
+        "GREAT_PERSON_INDIVIDUAL_MARY_LEAKEY".to_string(),
+        UnwantedPerson::Hold,
+    ));
     assert_eq!(
         apply("GREAT_PERSON_CLASS_SCIENTIST", early, &mut orders),
         (1, false)
@@ -63,7 +69,10 @@ fn an_engineer_pass_touches_only_the_engineer_class() {
         gp("gp_recruit", "GREAT_PERSON_CLASS_SCIENTIST"),
         gp("gp_recruit", "GREAT_PERSON_CLASS_ENGINEER"),
     ];
-    let decision = Some(("GREAT_PERSON_INDIVIDUAL_SERGEI_KOROLEV".to_string(), true));
+    let decision = Some((
+        "GREAT_PERSON_INDIVIDUAL_SERGEI_KOROLEV".to_string(),
+        UnwantedPerson::Pass,
+    ));
     assert_eq!(
         apply("GREAT_PERSON_CLASS_ENGINEER", decision, &mut orders),
         (1, true)
@@ -82,4 +91,19 @@ fn an_engineer_pass_touches_only_the_engineer_class() {
             ),
         ]
     );
+}
+
+/// Nobody else can take her: she is recruited, though the seat has no use.
+#[test]
+fn a_stranded_person_nobody_else_can_take_is_recruited() {
+    let mut orders = Vec::new();
+    let decision = Some((
+        "GREAT_PERSON_INDIVIDUAL_MARY_LEAKEY".to_string(),
+        UnwantedPerson::Claim,
+    ));
+    let class = "GREAT_PERSON_CLASS_SCIENTIST";
+    assert_eq!(apply(class, decision, &mut orders), (0, false));
+    assert_eq!(orders.len(), 1);
+    assert_eq!(orders[0].kind, "gp_recruit");
+    assert_eq!(orders[0].verb.as_deref(), Some(class));
 }

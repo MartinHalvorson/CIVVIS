@@ -70,10 +70,16 @@ LEFT_FREE = 10
 #: 3.3 for Deity games of 120 turns (#9654). The standard screen's games, which
 #: may run to turn 250, take as long.
 SECONDS_A_GAME = 3.5
+#: The turns that number is for. Deity games against five RHAI rivals asked to
+#: turn 150 took 3.9 to 4.9 seconds, and to turn 250 6.4 to 7.5 (2,200 games).
+TURNS_OF_A_GAME = 120
 CLOCK_SECONDS_A_GAME = 6.0
-#: What a runner is asked to play for, and the most it can before its job ends.
+#: What a runner is asked to play for, and the most it can before its job ends
+#: after an hour. Some runners are half again as slow as others: of five with 600
+#: games to turn 150 each, three were done after 40 to 50 minutes and two were
+#: stopped at 60 (2026-12-25).
 SECONDS_A_RUNNER = 180
-MOST_SECONDS_A_RUNNER = 40 * 60
+MOST_SECONDS_A_RUNNER = 35 * 60
 
 
 @dataclass(frozen=True)
@@ -132,6 +138,14 @@ def first_seed_of(args: Sequence[str], program: str) -> int | None:
     return int(seed)
 
 
+def is_a_file(word: str) -> bool:
+    try:
+        return Path(word).is_file()
+    except OSError:
+        # A list of eighty genes is longer than a file name may be.
+        return False
+
+
 def plan_of(runs: Sequence[Sequence[str]], program: str = "gene_screen") -> dict[str, Any]:
     """The runs without what is set on the runner, their files inside."""
     files: list[str] = []
@@ -151,7 +165,7 @@ def plan_of(runs: Sequence[Sequence[str]], program: str = "gene_screen") -> dict
                 skip -= 1
             elif word in SET_THERE:
                 skip = SET_THERE[word]
-            elif not word.startswith("--") and Path(word).is_file():
+            elif not word.startswith("--") and is_a_file(word):
                 text = Path(word).read_text(encoding="utf-8")
                 if text not in files:
                     files.append(text)
@@ -172,6 +186,13 @@ def packed(plan: dict[str, Any]) -> str:
 
 def unpacked(text: str) -> dict[str, Any]:
     return json.loads(zlib.decompress(base64.b64decode(text)))
+
+
+def seconds_of(args: Sequence[str], program: str) -> float:
+    """What one game of a run costs: more where `--turns` asks for a long one."""
+    turns = value_of(args, "--turns") or ""
+    longer = int(turns) / TURNS_OF_A_GAME if turns.isdigit() else 1.0
+    return PROGRAMS[program].seconds_a_game * max(1.0, longer)
 
 
 def runners_for(games: int, seconds_a_game: float = SECONDS_A_GAME) -> tuple[int, int]:
@@ -337,8 +358,8 @@ def check_flags(runs: Sequence[Sequence[str]], commit: str, program: str = "gene
 
     It refuses one itself, but when its turn comes: on 2026-12-25 a second arm
     with a flag of another branch cost the build, the first arm and five
-    runners. `gene_screen` takes the flags it knows from the same words in its
-    source (`unknown_flags`), and leaves out its tests, which this does not."""
+    runners. `gene_screen` knows the flags of its table (`gene_screen/flags.rs`),
+    where this finds them; the retired ones there pass here and stop the run."""
     known = set(git("grep", "-hoE", '"--[a-z0-9-]+', commit, "--",
                     *PROGRAMS[program].source).stdout.split())
     unknown = sorted({word for args in runs for word in args
@@ -417,7 +438,8 @@ def play_all(runs: Sequence[Sequence[str]], commit: str | None = None,
     commit = commit_to_play(commit, program)
     check_flags(runs, commit, program)
     my_turn()
-    count, least = runners_for(games, PROGRAMS[program].seconds_a_game)
+    seconds = sum(games_of(args) * seconds_of(args, program) for args in runs)
+    count, least = runners_for(games, seconds / games)
     if runners:
         count = max(1, min(runners, MOST_RUNNERS))
     # Each runner then has a game of the longest run, so none sends nothing.

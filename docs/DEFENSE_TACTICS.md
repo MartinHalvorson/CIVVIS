@@ -214,6 +214,25 @@ little. A gift is free, so this says where a better rule could pay, not that a r
 which buys the same thing will: `no-city-limit` buys 0.29 more cities at turn 80 on
 this field and leaves survival level (#9333).
 
+**From turn 90 only peace helps** (2026-12-25). The same question for the late game:
+one free gift from turn 90 on, whole games on the settings of `rhai-5-live-whole` after
+#9754, a Diplomacy seat on the live rules, the same 100 maps for each (seeds
+99200000+).
+
+| Gift from turn 90 | Wins | Maps gained / lost | z | Alive at the end | Cities lost |
+|---|---:|---:|---:|---:|---:|
+| none | 60 | | | 62 | 2.81 |
+| Peace with everyone, kept | **85** | 26 / 1 | **+4.8** | 93 | 0.90 |
+| Ancient and Medieval Walls in every city, Renaissance from 115 | 60 | 6 / 6 | 0.0 | 61 | 2.66 |
+| +30% Production in every city | 59 | 6 / 7 | -0.3 | 62 | 2.80 |
+| 40 Gold a turn | 57 | 5 / 8 | -0.8 | 61 | 2.79 |
+| Six Crossbowmen at turn 90 | 53 | 4 / 11 | -1.8 | 58 | 2.96 |
+
+So by turn 90 a seat has the strength it will be judged on, and no late spending on
+defence or growth is likely to show as wins. What is left is having fewer wars and
+shorter ones. A real peace cannot come before RHAI's ten turns, so the gift is the
+ceiling, not a target.
+
 Tried here and dropped, none with a gain: Machinery first (it came sooner on 3 of
 12 maps), the half-price upgrade card, and twenty live rules off as one group (300
 paired maps, alive at turn 100 50.0% with them and 49.3% without).
@@ -240,7 +259,7 @@ the summary of `civvis-t8-20261127T042704Z` (decider 760a9ab1), not from
 | Barb horde: capital safe, 2nd/3rd razed | No barbarian-horde reading | — | — | 1 of 65 cities lost to barbarians; the 9 city-state/Free City losses are loyalty flips after our capital fell |
 | Monitor neighbour military, power spikes | The capital watch (`capital-walls-before-the-surprise`: a met major's soldier within 8 tiles of the original capital in the last 10 turns, at 1.0x at Deity with `capital-walls-at-any-ratio`); `near-rival-deterrence` (live t30-80 only, trains toward parity, at most 2 queued, spares Holy Sites/Shrines/Temples and every project); `shooters-man-the-capital` | watch and deterrence live; `near-rival-deterrence-holds-late`, `-opens-early`, `surprise-watch-holds-its-ratio` off | The watch reads 20 turns ahead but after the walls stand it moves only production claims that a Settler, a Holy Site, Prayers or a Shrine outrank: 25% military in those 20 turns. The ratio is 3x for 20+ turns before the war: there is no spike to wait for | §1 *Warning* |
 | Enemy unique-unit peak | `unique-unit-preference` (ours), `decisive-window` (ours) | live | Nothing reads a rival's unique unit as a threat | 24 of 59 declarations had one in sight; early wars came without |
-| Walls are best defence | `capital-walls-before-the-surprise`, `capital-walls-at-any-ratio`, `frontier-walls-before-the-surprise`, `defenders-hold-the-walls`, `opening-yields-to-walls` | live | The walls arrive: 17 of 21 capitals were walled at the declaration and fell anyway, 7 turns later | §1 *What we had* |
+| Walls are best defence | `capital-walls-before-the-surprise`, `capital-walls-at-any-ratio`, `frontier-walls-before-the-surprise`, `frontier-walls-read-the-massing` (three soldiers of one peaceful rival within six tiles start the Walls at any power ratio), `defenders-hold-the-walls`, `opening-yields-to-walls` | live | The walls arrive: 17 of 21 capitals were walled at the declaration and fell anyway, 7 turns later | §1 *What we had* |
 | Archer in city is solid | `shooters-man-the-capital` (shooters home, a gun first), `every-shooter-at-the-walls`, `siege-at-the-walls-dies-first`, `city-strike-takes-the-gun`, `threatened-city-buys-its-defender-2`; `capital-archers-before-the-surprise(-2)`, `threatened-capital-trains-its-shooters` off | mostly live | **The archers are there and do not shoot**: a shooter sharing a centre is refused every target, and 408 of the 792 centre shooter-turns with a target were shared. Nothing moved the second one out; `shooters-man-the-capital` holds it there. **This change** | §1 table; Lisbon |
 | Encampments at elite levels | `encampment-seals-the-pass`, `wall-sortie-skips-the-encampment` | live | No Encampment stood at any of the 65 lost cities | §1 |
 | Chokepoints (mountains) | `advanced/chokepoints.rs`: `chokepoint-claim`, `pass-picket-2` live (the picket, and from 2026-12-12 the Scout that steps onto a pass a visible rival Settler is two tiles from); `chokepoint-siting`, `chokepoint-garrison` off | partly | Not measured here | — |

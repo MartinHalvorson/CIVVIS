@@ -311,15 +311,15 @@ fn special_improver_units_and_incan_mountain_roads_are_actionable() {
     game.players[0].civ = "Inca".to_string();
     game.players[0].civics.insert(crate::name!("foreign_trade"));
     prepare_improvement_site(&mut game, sites[2], "mountain", false);
-    let approach = game.spawn_test_unit("builder", 0, center);
+    let builder = game.spawn_test_unit("builder", 0, center);
     assert!(
-        game.can_enter(approach, center, sites[2]),
-        "Foreign Trade lets Incan Builders reach a Qhapaq Nan site"
+        !game.can_enter(builder, center, sites[2]),
+        "a Qhapaq Nan is built from beside its mountain"
     );
-    let builder = game.spawn_test_unit("builder", 0, sites[2]);
-    let road = Action::Improve {
+    let road = Action::ImproveBeside {
         unit: builder,
         improvement: crate::name!("qhapaq_nan"),
+        pos: sites[2],
     };
     assert!(game.legal_actions(0).contains(&road));
     game.apply(0, &road).unwrap();
@@ -1150,70 +1150,65 @@ fn no_city_state_seat_claims_a_suzerain_bonus_the_engine_does_not_have() {
     }
 }
 
-/// Valletta sells the city centre for Faith. It does not sell the walls.
-///
-/// This test used to assert `walls` cost 80 Faith and then buy them. The
-/// shipped ruleset disagrees: no base or expansion file gives any wall tier a
-/// `PurchaseYield`, so Civilization VI offers them for no currency, and
-/// Valletta's `ENABLE_BUILDING_FAITH_PURCHASE` changes the currency of a
-/// purchasable building rather than making an unpurchasable one buyable. The
-/// live seat issued 99 such purchases across the two Valletta runs and the host
-/// refused every one.
+/// Valletta sells every building of the City Center and the Encampment for
+/// Faith, the Walls at half price, and none of the Walls for Gold.
 #[test]
-fn valletta_purchases_city_center_and_encampment_buildings_but_never_the_walls() {
+fn valletta_sells_city_center_and_encampment_buildings_and_the_walls() {
     let (mut game, cities) = game_with_capitals(2, 89_006);
     let city = cities[0];
     let valletta = add_city_state(&mut game, "Valletta");
     make_suzerain(&mut game, 1, valletta);
     install_alliance(&mut game, 0, 1, "economic", 3);
     game.players[0].techs.extend(
-        ["pottery", "masonry", "bronze_working"]
+        ["pottery", "masonry", "bronze_working", "computers"]
             .into_iter()
             .map(Name::new),
     );
     game.players[0].faith = 1_000.0;
 
-    assert_eq!(
-        game.building_faith_purchase_cost(0, city, "granary"),
-        Some(130.0)
-    );
-    assert_eq!(game.building_faith_purchase_cost(0, city, "library"), None);
+    let price = |game: &Game, building| game.building_faith_purchase_cost(0, city, building);
+    assert_eq!(price(&game, "granary"), Some(130.0));
+    assert_eq!(price(&game, "library"), None);
+    assert_eq!(price(&game, "walls"), Some(80.0));
+    assert_eq!(price(&game, "medieval_walls"), None, "no Walls yet");
     // Theocracy takes 15% off and the price falls to a multiple of five:
-    // 110.5 here, and 65 for a Water Mill of 80 in the logged games.
+    // 110.5 here, and 65 for a Water Mill of 80 in the logged games. For the
+    // Walls it adds to the half: 56 of 160, and not 68.
     let government = game.players[0].government.replace("theocracy".to_string());
-    assert_eq!(
-        game.building_faith_purchase_cost(0, city, "granary"),
-        Some(110.0)
-    );
+    assert_eq!(price(&game, "granary"), Some(110.0));
+    assert_eq!(price(&game, "walls"), Some(55.0));
     game.players[0].government = government;
-    // A city defence is Production-only in both currencies, which is what
-    // `building_gold_purchase_cost` has always said and what this path used to
-    // contradict.
     for defence in ["walls", "medieval_walls", "renaissance_walls", "tsikhe"] {
-        assert_eq!(
-            game.building_faith_purchase_cost(0, city, defence),
-            None,
-            "{defence} has no PurchaseYield in the shipped ruleset, so no \
-             currency buys it -- not even a Valletta suzerain's Faith"
-        );
-        assert_eq!(
-            game.building_gold_purchase_cost(0, city, defence),
-            None,
-            "{defence} must stay Production-only for Gold too"
-        );
+        let gold = game.building_gold_purchase_cost(0, city, defence);
+        assert_eq!(gold, None, "{defence}");
     }
+    // A Flood Barrier over three lowland tiles, at the price of one.
+    let shore = game.cities[&city].owned_tiles.clone();
+    for tile in shore
+        .iter()
+        .filter(|tile| **tile != game.cities[&city].pos)
+        .take(3)
+    {
+        game.map.tiles.get_mut(tile).unwrap().coastal_lowland = 1;
+    }
+    let barrier = Item::Building {
+        building: crate::name!("flood_barrier"),
+    };
+    assert_eq!(game.item_cost_for_city(0, city, &barrier), 240.0);
+    assert_eq!(price(&game, "flood_barrier"), Some(160.0));
+
     let purchase = Action::BuyBuilding {
         city,
         building: crate::name!("walls"),
         currency: "faith".to_string(),
     };
-    assert!(
-        !game.legal_actions(0).contains(&purchase),
-        "buying walls with Faith must not be offered as a legal action"
-    );
-    assert!(!game.cities[&city]
+    assert!(game.legal_actions(0).contains(&purchase));
+    game.apply(0, &purchase).unwrap();
+    assert!(game.cities[&city]
         .buildings
         .contains(&crate::name!("walls")));
+    assert_eq!(game.players[0].faith, 920.0);
+    assert_eq!(price(&game, "walls"), None, "one is enough");
 
     install_district(&mut game, city, "encampment");
     assert_eq!(

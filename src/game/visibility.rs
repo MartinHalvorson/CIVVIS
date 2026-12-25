@@ -3083,12 +3083,12 @@ impl Game {
 
     /// Everything [`Self::standing_sight_uncached`] reads: this seat's borders
     /// and which spies of its stand established where. Border rings
-    /// are unconditional (independent of terrain blockers), so on a complete
-    /// dense map `geometry_stamp` is only folded when this seat actually has an
-    /// active established spy casting sight rays.
+    /// are unconditional (independent of terrain blockers), so on a map with
+    /// no tile missing `geometry_stamp` is only folded when this seat actually
+    /// has an active established spy casting sight rays.
     fn standing_sight_key(&self, pid: usize, geometry_stamp: u64) -> u64 {
         let city_stamps = self.cities.vision_stamps();
-        let dense = self.map.tiles.is_complete_dense();
+        let whole = self.map.is_whole();
         let topology = match self.map.topology {
             crate::world::Topology::Cylinder => 0,
             crate::world::Topology::Rectangle => 1,
@@ -3101,7 +3101,7 @@ impl Game {
                 .wrapping_mul(1 << 32)
                 .wrapping_add(frequency as i64 as u64),
         };
-        let mut key = if dense {
+        let mut key = if whole {
             vision_key(&[
                 0x73,
                 pid as u64,
@@ -3128,7 +3128,7 @@ impl Game {
                     key = vision_key(&[key, position.0 as i64 as u64, position.1 as i64 as u64]);
                 }
             }
-            if dense && has_active_spy {
+            if whole && has_active_spy {
                 key = vision_key(&[key, 6, geometry_stamp]);
             }
         }
@@ -5873,47 +5873,23 @@ impl Game {
         }
 
         let mut key_buf = [0u8; 48];
-        let mut has_founded_city: Option<bool> = None;
+        let mut new_continents: Vec<usize> = Vec::new();
         while continent_mask != 0 {
             let continent = continent_mask.trailing_zeros() as usize;
             continent_mask &= continent_mask - 1;
             let key_str = format_continent_key(&mut key_buf, continent);
-            if self.players[pid].counters.contains_key(key_str) {
-                continue;
-            }
-            self.players[pid].counters.insert(key_str.to_string(), 1);
-            let founded = *has_founded_city
-                .get_or_insert_with(|| self.cities.with_ids_for_owner(pid, |ids| !ids.is_empty()));
-            if founded {
-                self.first_historic_moment(
-                    pid,
-                    &format!("continent:{continent}"),
-                    None,
-                    Some("MOMENT_FIND_NEW_CONTINENT_FIRST_IN_WORLD"),
-                );
-                self.dedication_trigger(pid, "continent_or_wonder", 1);
+            if !self.players[pid].counters.contains_key(key_str) {
+                new_continents.push(continent);
             }
         }
-        if let Some(overflow) = continent_overflow {
-            for continent in overflow {
-                let key_str = format_continent_key(&mut key_buf, continent);
-                if self.players[pid].counters.contains_key(key_str) {
-                    continue;
-                }
-                self.players[pid].counters.insert(key_str.to_string(), 1);
-                let founded = *has_founded_city.get_or_insert_with(|| {
-                    self.cities.with_ids_for_owner(pid, |ids| !ids.is_empty())
-                });
-                if founded {
-                    self.first_historic_moment(
-                        pid,
-                        &format!("continent:{continent}"),
-                        None,
-                        Some("MOMENT_FIND_NEW_CONTINENT_FIRST_IN_WORLD"),
-                    );
-                    self.dedication_trigger(pid, "continent_or_wonder", 1);
-                }
+        for continent in continent_overflow.into_iter().flatten() {
+            let key_str = format_continent_key(&mut key_buf, continent);
+            if !self.players[pid].counters.contains_key(key_str) {
+                new_continents.push(continent);
             }
+        }
+        if !new_continents.is_empty() {
+            self.note_new_continents(pid, &new_continents);
         }
 
         // Only ground nobody had seen can close the ring, so this is asked on
@@ -5967,6 +5943,44 @@ impl Game {
             }
         }
         (true, seen_city_owners, remembered_a_new_city)
+    }
+
+    /// `pid` sees ground on `continents` for the first time.
+    ///
+    /// The one its people start on is theirs and earns nothing, and so nobody
+    /// is the first to find it later: of 259 homelands of rivals sighted in
+    /// logged games none paid. Any other pays whoever sees it first, from the
+    /// first turn on.
+    fn note_new_continents(&mut self, pid: usize, continents: &[usize]) {
+        let known = &self.players[pid].counters;
+        // ';' is the character after ':'.
+        let knows_one = known.has_rule_in_range("discovered_continent:", "discovered_continent;");
+        let home = if knows_one {
+            None
+        } else {
+            let stands_on = |uid: &u32| self.map.tiles[&self.units[uid].pos].continent;
+            let units = self.player_unit_ids(pid);
+            let settler = units.iter().find(|uid| self.units[uid].kind == "settler");
+            settler
+                .and_then(stands_on)
+                .or_else(|| units.iter().find_map(stands_on))
+                .or(continents.first().copied())
+        };
+        for &continent in continents {
+            self.players[pid]
+                .counters
+                .insert(format!("discovered_continent:{continent}"), 1);
+            let found = home != Some(continent);
+            self.first_historic_moment(
+                pid,
+                &format!("continent:{continent}"),
+                None,
+                found.then_some("MOMENT_FIND_NEW_CONTINENT_FIRST_IN_WORLD"),
+            );
+            if found {
+                self.dedication_trigger(pid, "continent_or_wonder", 1);
+            }
+        }
     }
 
     /// Take note of the longitudes this seat's knowledge now reaches, and of
@@ -6287,6 +6301,76 @@ impl Game {
         self.refresh_visibility_parallel(members, memory_world, pool);
     }
 
+    /// Show `pid` the ground in `shown` once, as it stands now. What it had not
+    /// explored it now has: its Natural Wonders and continents are found and the
+    /// owners of its land are met. Nothing of it stays in sight, and what was
+    /// explored before keeps the memory it had.
+    fn show_ground(&mut self, pid: usize, shown: impl Iterator<Item = Pos>) {
+        if self.visibility_suppressed {
+            return;
+        }
+        let explored = &self.players[pid].explored;
+        let mut fresh: Vec<(u32, Pos)> = shown
+            .filter(|pos| !explored.contains(pos))
+            .filter_map(|pos| Some((self.map.tiles.index_of(pos)? as u32, pos)))
+            .collect();
+        if fresh.is_empty() {
+            return;
+        }
+        fresh.sort_unstable();
+        let mut bits = TileBits::with_capacity(self.map.tiles.len());
+        for &(index, _) in &fresh {
+            bits.insert(index as usize);
+        }
+        let span = (0, bits.words().len());
+        self.record_contacts_in_sight_bounded(
+            pid,
+            &bits,
+            span,
+            None,
+            ContactRosterSource::None,
+            None,
+        );
+        let _ = self.refresh_visibility_snapshot_inner(pid, &bits, &fresh, false, None);
+        self.forget_last_snapshots();
+    }
+
+    /// The Earth Satellite "reveals the geography of any unexplored corner of
+    /// the world". That is no voyage around it: in 9 logged games a launch
+    /// uncovered the last longitudes and none paid for a circumnavigation, then
+    /// or later.
+    pub(super) fn show_the_world(&mut self, pid: usize) {
+        let world: Vec<Pos> = self.map.tiles.keys().copied().collect();
+        if !self.host_runs(pid) {
+            let player = &mut self.players[pid];
+            player.went_around = true;
+            player.lap_bands.clear();
+            self.show_ground(pid, world.iter().copied());
+        }
+        self.players[pid].explored.extend(world);
+    }
+
+    /// A city-state shows its Suzerain everything it has explored, and not only
+    /// what it sees now. One first met at war shares neither.
+    pub(super) fn show_city_state_map(&mut self, pid: usize, minor: usize) {
+        if self.host_runs(pid) || self.players[pid].met_at_war.contains(&minor) {
+            return;
+        }
+        let known = self.players[minor].explored.clone();
+        self.show_ground(pid, known.iter().copied());
+    }
+
+    /// The maps of every city-state that follows `pid` as its turn begins,
+    /// however it came to: a Governor makes a Suzerain too.
+    pub(super) fn show_city_state_maps(&mut self, pid: usize) {
+        if !self.may_be_a_suzerain(pid) {
+            return;
+        }
+        for minor in self.suzerained_minors(pid) {
+            self.show_city_state_map(pid, minor);
+        }
+    }
+
     /// Permanently exchange the newest last-seen map state among players who
     /// share explored-map knowledge. Current visibility is still calculated
     /// separately and units are deliberately never copied into memory.
@@ -6341,18 +6425,7 @@ impl Game {
                 }
             }
         }
-        // Memory just arrived from somewhere other than a sweep, so no seat's
-        // last snapshot can be assumed to still describe it.
-        self.remembered_under.iter_mut().for_each(|slot| {
-            let under = Arc::make_mut(slot);
-            under.stamp = 0;
-            under.tiles = 0;
-            under.turn_vis_flags = 0;
-            under.explored_only = false;
-            under.explored_state_id = 0;
-            under.city_owners_mask = 0;
-            under.city_world_stamp = 0;
-        });
+        self.forget_last_snapshots();
         // Allies pool what they know, and a ring closed between two of them is
         // still a closed ring: each side has sailed its half and the charts
         // agree where they meet. Shared memory is the one path that grows
@@ -6363,6 +6436,21 @@ impl Game {
         for member in members {
             self.update_world_lap(*member, &pooled);
         }
+    }
+
+    /// Memory just arrived from somewhere other than a sweep, so no seat's last
+    /// snapshot can be assumed to still describe it.
+    fn forget_last_snapshots(&mut self) {
+        self.remembered_under.iter_mut().for_each(|slot| {
+            let under = Arc::make_mut(slot);
+            under.stamp = 0;
+            under.tiles = 0;
+            under.turn_vis_flags = 0;
+            under.explored_only = false;
+            under.explored_state_id = 0;
+            under.city_owners_mask = 0;
+            under.city_world_stamp = 0;
+        });
     }
 
     pub(super) fn backfill_visibility_memory(&mut self) {

@@ -66,6 +66,14 @@ enum SetAppeal {
     None,
 }
 
+/// Whether nobody improved this tile. A National Park, an improvement here, is
+/// none in the game: its tiles read no improvement.
+#[inline]
+pub(super) fn is_unimproved(tile: &crate::world::Tile) -> bool {
+    tile.improvement
+        .is_none_or(|improvement| improvement == crate::name!("national_park"))
+}
+
 impl Game {
     /// What the ground itself says of a tile's Appeal, if it says anything.
     /// All other land is judged by its neighbours.
@@ -176,7 +184,7 @@ impl Game {
             }
             if city_gov_appeal != 0
                 && adjacent.owner_city == owner_city_id
-                && adjacent.improvement.is_none()
+                && is_unimproved(adjacent)
             {
                 appeal += city_gov_appeal;
             }
@@ -193,9 +201,11 @@ impl Game {
         if adjacent.wonder.is_some() {
             appeal += 1;
         }
+        // Pillage takes 1 and leaves what stands there its own.
         if adjacent.pillaged {
             appeal -= 1;
-        } else if let Some(improvement) = adjacent.improvement {
+        }
+        if let Some(improvement) = adjacent.improvement {
             if let Some(spec) = self.rules.improvements.get_interned(improvement) {
                 if !spec.effects.is_empty() {
                     if let Some(&v) = spec.effects.get("adjacent_appeal") {
@@ -363,7 +373,7 @@ impl Game {
                 || tile.submerged
                 || tile.improvement.is_some()
                 || tile.district.is_some()
-                || tile.district_foundation.is_some()
+                || tile.is_a_building_site()
                 || tile.wonder.is_some()
                 || self.city_at(pos).is_some()
             {
@@ -449,7 +459,7 @@ impl Game {
                 || first_tile.submerged
                 || first_tile.improvement.is_some()
                 || first_tile.district.is_some()
-                || first_tile.district_foundation.is_some()
+                || first_tile.is_a_building_site()
                 || first_tile.wonder.is_some()
             {
                 continue;

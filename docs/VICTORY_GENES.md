@@ -1510,6 +1510,40 @@ that does not change either. With Religion closed as well Culture won 48 of 64
 against 16 of 49. At King, with only Religion closed, it won 22 of 24 against 3
 of 19, and at Deity 15 of 16 against 4 of 22.
 
+### A Science seat that trails leaves for Culture (2026-12-25)
+
+At Prince a Culture victory lands around turn 156 of an Online game and a Science
+one around turn 175, so few seats assigned Science live to finish. Three ways of
+leaving for Culture were dealt at random among those seats, at tables that also
+seated Culture, Religion, Domination, Diplomacy and default seats (random
+civilizations, every victory open in half the games and Diplomacy closed in the
+other half; wins of the seats assigned Science):
+
+| Players | Stays | From turn 75 unless it leads | At turn 75, always | From turn 100 unless it leads |
+|---|---:|---:|---:|---:|
+| 4 | 8 of 138 | **30 of 160** | 40 of 129 | 13 of 147 |
+| 6 | 12 of 280 | **36 of 248** | 54 of 246 | 15 of 223 |
+
+"Leads" is more science a turn than any rival it has met. Technologies do not count:
+a native seat's view of a rival holds none, which was found after the table was
+played. With the count the game shows for each met rival, 95% of the seats left
+instead of 79% and won 58 of 343 against 41 of 346 (six players, 600 games, z +1.9;
+always leaving won 56 of 328). That is within chance and would leave next to no
+Science play, so the rule stands as it was measured.
+Bold is the rule now, at Prince and below with four civilizations or more. Leaving
+whatever the standing wins more, since even a seat a third ahead in science at
+turn 75 won more often by Culture (21 of 44 against 5 of 28 that stayed, four
+players). It was not taken because it leaves no strategy that plays Science.
+The seats already on Culture did not pay for it. With none, one and two or more
+leavers beside them they won 30%, 31% and 38% of their games with four players,
+and 20%, 19% and 21% with six. With six players 10 of the 36 wins under the new
+rule were still by Science.
+
+What did not make Science itself faster, in games where every seat played it:
+counting Science in full from turn 50 (172 of 800, against 418 of 1,600 as now), and
+industry alone to turn 75 (210 of 800). `science-multiplier-payoff` read +8.2
+points (z +3.6) as the best of 22 switches and -1.6 (z -0.4) on new maps.
+
 ### A duel is not lost to a Missionary (2026-12-24)
 
 A Religious Victory needs every other civilization to follow the faith. In a
@@ -1606,3 +1640,90 @@ city-states; wins of duels):
 
 Against the default seat itself Culture won 143 of 145. A live seat keeps its
 order: it plays without the bonus its rivals have.
+
+### Science alone is played for from the first turn (2026-12-25)
+
+With Culture, Diplomacy and Religion closed, a default seat opened on Science only
+if the Score victory was open and four or more civilizations played. Otherwise it
+opened on nothing and turned to Science at turn 120 (`production-first`). No
+measurement stood behind either condition. Default seats and seats assigned
+Science dealt at random (wins of seats; z compares the two inside each game):
+
+| Table, Science alone open | Default seat | Assigned Science | z |
+|---|---:|---:|---:|
+| 2 players, Prince | 45 of 116 | **75 of 124** | 3.9 |
+| 2 players, Immortal | 50 of 127 | **70 of 113** | 3.3 |
+| 3 players, Prince | 60 of 187 | 60 of 173 | 0.5 |
+| 3 players, Immortal | 34 of 184 | **86 of 176** | 6.7 |
+| 4 players, Prince | 53 of 229 | 67 of 251 | 0.7 |
+| 4 players, Immortal | 40 of 244 | **80 of 236** | 4.4 |
+| 6 players, Prince | 60 of 366 | 60 of 354 | 0.1 |
+| 6 players, Immortal | 35 of 365 | **85 of 355** | 5.4 |
+| 2 players, Prince, Score open too | 52 of 122 | **68 of 118** | 2.5 |
+| 2 players, Immortal, Score open too | 59 of 137 | **61 of 103** | 2.4 |
+
+So it now opens on Science there, at any size and level. A game from a
+Renaissance start on, a team and a live Civilization VI board keep what they had.
+
+### A small table far above Prince leaves the World Congress alone (2026-12-25)
+
+With three or four civilizations one computer seat played for Diplomacy. The
+higher the difficulty the sooner Culture ends the game, and from Emperor up that
+seat seldom got there. What an opponent at the same difficulty, on a plan drawn at
+random, wins against a table of default seats, and against one with Culture in
+place of Diplomacy (the same maps; Continents, every victory open):
+
+| Players, difficulty | Games | Against the split | Against Culture instead | z |
+|---|---:|---:|---:|---:|
+| 3, Emperor | 300 | 20.0% | **16.3%** | -1.7 |
+| 3, Immortal | 300 | 25.0% | **19.7%** | -2.4 |
+| 3, Deity | 200 | 29.0% | **21.5%** | -2.4 |
+| 4, King | 300 | 15.0% | 17.7% | 1.3 |
+| 4, Emperor | 300 | 12.3% | 13.3% | 0.5 |
+| 4, Immortal | 900 | 14.2% | **11.9%** | -2.1 |
+| 4, Deity | 300 | 17.3% | **12.3%** | -2.5 |
+| 6, Immortal | 250 | 6.8% | 10.0% | 1.4 |
+
+What it takes away is the opponent on Culture: 35 of 81 of its games to 21 at
+four and Deity. So three civilizations from Emperor up and four from Immortal up
+now play Culture and one Religion. Where Culture is closed, in a game from a
+Medieval start on and on a live Civilization VI board nothing changes.
+
+### Conquest alone is played for from the first turn (2026-12-25)
+
+With conquest the only victory open, a default seat opened on nothing. Seats dealt
+at random, default or assigned Domination, on Pangaea (44x26 with three
+city-states, or 60x38 with six):
+
+| Table, only Domination open | Games | Won by Domination seats | Won by default seats |
+|---|---:|---:|---:|
+| 2 players, Prince, one of each | 104 | **21** | 6 |
+| 2 players, Prince, both the same | 45 and 51 | 13 of 45 | 3 of 51 |
+| 2 players, Immortal, one of each | 111 | 8 | 6 |
+| 2 players, Immortal, both the same | 47 and 42 | 10 of 47 | 0 of 42 |
+| 4 players, Prince | 100 | 2 | 0 |
+
+So it now opens on Domination there. At Immortal the two were level against each
+other. Most of these games still ended with no winner, for the reason below.
+
+### And nobody is befriended there (2026-12-25)
+
+A friendship bars both sides from declaring war. `befriend-the-strongest` offers
+one to the strongest neighbour every third turn it has none, and any seat takes
+it. In twelve duels that only conquest could win, the two renewed theirs about
+every 24 turns to the end of the game. Every seat assigned Domination, the same
+maps with and without friendships and alliances (Pangaea, 250 turns):
+
+| Table, only Domination open | Games | Ended by conquest before | Ended by conquest now | Mean last turn |
+|---|---:|---:|---:|---:|
+| 2 players, Prince | 120 | 44 | **87** | 225, now 185 |
+| 2 players, Immortal | 120 | 34 | **70** | 219, now 177 |
+| 4 players, Prince | 60 | 1 | **16** | 250, now 236 |
+
+So where only conquest wins, a seat neither offers nor accepts either
+(`conquest_bars_pacts`). Each side of a duel gains alike: with one seat of the two
+refusing, 46 wins to 41 and 40 to 49. Lowering the odds
+`napoleon-reserves-every-chance` waits for, from 3 to 2 down to even late in the
+game, added nothing (92 of 120 games against 87). With every victory open in a
+duel it decided little: Domination seats won 72 of 160 and 67 without it. So
+those lobbies keep their friendships.
