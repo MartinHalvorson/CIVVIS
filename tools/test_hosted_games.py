@@ -106,7 +106,7 @@ class ThePlan(Folder):
             hosted.runners_for(1_000_000)
 
     def test_a_batch_gets_what_the_gate_leaves(self):
-        for busy, got in ((0, 10), (20, 10), (24, 6), (27, 3), (40, 2), (90, 2)):
+        for busy, got in ((0, 10), (20, 10), (24, 6), (27, 3), (29, 1), (40, 1), (90, 1)):
             with self.subTest(busy=busy):
                 self.assertEqual(hosted.share(10, 1, busy), got)
         self.assertEqual(hosted.share(10, 8, 90), 8, "never fewer than finish in time")
@@ -131,6 +131,18 @@ class ThePlan(Folder):
             with contextlib.redirect_stdout(said), mock.patch.object(hosted, "say"):
                 hosted.main(["share", "--asked", "[0, 1, 2]", "--least", "1"])
             self.assertEqual(json.loads(said.getvalue()), [0, 1, 2])
+
+    def test_a_count_that_fails_is_taken_for_a_busy_hour(self):
+        def api(path):
+            raise hosted.Refused("gh api: HTTP 403: API rate limit exceeded")
+
+        for least in (1, 2):
+            with self.subTest(least=least), mock.patch.object(hosted, "api", api), \
+                    mock.patch.object(hosted, "say") as told, \
+                    contextlib.redirect_stdout(io.StringIO()) as said:
+                hosted.main(["share", "--asked", "[0, 1, 2, 3, 4]", "--least", str(least)])
+                self.assertEqual(json.loads(said.getvalue()), list(range(least)))
+                self.assertIn("rate limit", told.call_args_list[0].args[0])
 
 
 class TheRows(Folder):

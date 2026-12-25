@@ -3129,8 +3129,9 @@ from the kinds that can be done, as the live ones are.
 draws from. In two games with five recorded players each, 22 draws can be tied to
 the one quest that appeared. The lists below have the logged length in all 22, and
 the quest asked for stands at the drawn place in 20. In the other two a District
-is one place off. That count leaves out what a leader may never have: Mvemba's
-Holy Site and Prophet, and the Maori Writer. CIVVIS does not bar those yet.
+is one place off. One of the ten players was Mvemba and one was the Maori, and
+their lists leave out what they may never have ("What Mvemba and the Maori never
+have").
 
 | List | Civilization VI | CIVVIS before |
 |---|---|---|
@@ -6744,6 +6745,32 @@ charged 10.
 price. The live board cannot tell a bought tile from a grown one, so there every
 tile past the founding seven counts, and its prices can be too high.
 
+## Which tile a city's borders take next (2026-12-24)
+
+Two recorded games name every tile a city owns at the start of each turn, for
+ten players. 1,350 tiles came alone between two turns, so Culture took them, and
+the board of the turn before gives every tile the city could have had instead.
+How often the tile it took is the cheapest, or tied for it:
+
+| Price | Cheapest | Tied tiles, by chance |
+|---|---:|---:|
+| The engine had: 100 a ring, resources worth 105 | 62.3% | 24.5% |
+| 200 a ring | 93.5% | 28.1% |
+| + water with a Resource is not charged for being water | 94.5% | 28.1% |
+| + a free tile beside any Resource counts, bonus ones too | 96.4% | 27.5% |
+| + no price for the kind of ground | 97.0% | 24.0% |
+| + such neighbours count to the fifth ring | 97.9% | 23.4% |
+| + what lies under Ice yields nothing | **98.6%** | 23.4% |
+
+- **A ring is 200:** `PLOT_INFLUENCE_DISTANCE_MULTIPLIER` 100 and
+  `PLOT_INFLUENCE_RING_COST` 100 both count, and the engine read one of them. So
+  a Resource (105) never outbids a free tile one ring nearer: 453 of 454 cities
+  with such a choice finished the ring.
+- **A Resource nobody can see yet does not count.** In 96 choices a strategic
+  Resource its owner had not revealed lay in the nearest ring; 22 were taken,
+  25.6 expected if they are plain ground.
+- The `Terrains.InfluenceCost` column makes the fit worse and is left out.
+
 ## What an unpaid fuel bill costs (2026-12-24)
 
 A unit that burns Coal, Oil, Aluminum or Uranium fights weaker when its owner
@@ -7560,9 +7587,14 @@ Mapuche with these rules; Kublai and Eleanor only play where a game names them.
   tile from La Rochelle, in our Golden Age. The city went from 100 to 82: 40
   off for the kill, 22 back that turn.
 
+- **Mvemba** (`single-20261224T214233Z`, a computer player). Six Theater Squares
+  were finished. The three in a city with a religion each brought an Apostle of
+  it on that turn (t92, t99 and t130), and the three in a city without one
+  brought nothing.
+
 **From the rows and the text alone:** the Loyalty that Eleanor's Great Works take
-(she had none in that game), Mvemba's Apostles, and Cyrus's 5 Loyalty for a
-garrison in an occupied city.
+(she had none in that game) and Cyrus's 5 Loyalty for a garrison in an occupied
+city.
 
 **Our readings where the text is short:** Eleanor takes a city if her Citizens
 press on it harder than any other civilization's, her Great Works not counted.
@@ -7571,6 +7603,24 @@ Encampment's strike does not shake the city it fell in.
 
 **Not modelled:** Mvemba's use of the beliefs of his cities' religion, and the
 experience a Mapuche Governor gives new units.
+
+## What Mvemba and the Maori never have (2026-12-24)
+
+`ExcludedDistricts` has one row and `ExcludedGreatPersonClasses` two, and CIVVIS
+read neither table: Mvemba a Nzinga could build Holy Sites and found a religion,
+and the Maori recruited Great Writers.
+
+| Never | Seen in a recorded game of 131 turns |
+|---|---|
+| Mvemba: a Holy Site | none in ten cities; a city-state's first District quest was drawn from 4, not 5 |
+| Mvemba: a Great Prophet | his 4 Prophet points a turn were paid as "+4 from excess Great Person points" at t40 and t60, with religions still free at t40 |
+| The Maori: a Great Writer | 771 Writer points and nobody recruited; the excess points paid 7, 12, 20, 27 and 27 Faith at t40, 60, 80, 100 and 120, which is their Prophet and Writer points together each time |
+
+So such a class behaves like one with nobody left: its points still come in and
+each is a Faith.
+
+A Kongo led by Nzinga Mbande is bound by neither, but a simulated Kongo is always
+Mvemba's.
 
 ## Caesar, the Varangian Harald and Victoria (2026-12-24)
 

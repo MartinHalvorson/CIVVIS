@@ -161,6 +161,7 @@ impl Game {
                 !matches!(name.as_str(), "government_plaza" | "diplomatic_quarter")
                     || self.quest_district_count(pid, name.as_str()) == 0
             })
+            .filter(|(name, _)| !self.leader_never_builds(pid, **name))
             .map(|(name, _)| *name)
             .collect()
     }
@@ -223,7 +224,7 @@ impl Game {
             .rules
             .great_people
             .values()
-            .filter(|spec| spec.era <= reach)
+            .filter(|spec| spec.era <= reach && !self.leader_never_attracts(pid, &spec.kind))
             .map(|spec| spec.kind.clone())
             .collect();
         kinds.sort_unstable();
@@ -816,6 +817,26 @@ mod tests {
         let districts = game.quest_district_candidates(0);
         assert_eq!(districts.len(), 11);
         assert!(districts.contains(&crate::name!("campus")));
+    }
+
+    #[test]
+    fn nobody_is_asked_for_what_their_leader_never_has() {
+        let lists = |civ: &str| {
+            let (mut game, _, _) = game_with_city_state(31_013);
+            game.players[0].civ = civ.to_string();
+            (
+                game.quest_district_candidates(0),
+                game.quest_great_person_candidates(0),
+            )
+        };
+        let (rome, kongo, maori) = (lists("Rome"), lists("Kongo"), lists("Maori"));
+        let holy_site = crate::name!("holy_site");
+        assert!(rome.0.contains(&holy_site) && !kongo.0.contains(&holy_site));
+        // Four, as in Mvemba's own logged draw on turn 5.
+        assert_eq!((rome.0.len(), kongo.0.len(), maori.0.len()), (5, 4, 5));
+        assert_eq!((rome.1.len(), kongo.1.len(), maori.1.len()), (6, 5, 5));
+        assert!(!kongo.1.iter().any(|kind| kind == "prophet"));
+        assert!(!maori.1.iter().any(|kind| kind == "writer"));
     }
 
     #[test]

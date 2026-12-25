@@ -6,6 +6,7 @@ from __future__ import annotations
 import io
 import ast
 import builtins
+import inspect
 import json
 import os
 import re
@@ -25,6 +26,7 @@ from unittest.mock import call, patch
 os.environ["CIVVIS_WINDOW_LAYOUT"] = "/nonexistent/civvis-window-layout.json"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import civ6_ladder
 import civ6_play
 
 # An earlier test module (the climb, the brain) can import `window_layout`
@@ -545,9 +547,7 @@ class AttachRetirementAuditTests(unittest.TestCase):
 class AttachSummaryTests(unittest.TestCase):
     """Capture-free completion must enter the same ledger as visual play."""
 
-    def test_attached_summary_preserves_actual_outcome_and_game_identity(self):
-        import civ6_ladder
-
+    def test_run_summary_preserves_actual_outcome_and_game_identity(self):
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp) / "civvis-attach-summary"
             run_dir.mkdir()
@@ -586,7 +586,7 @@ class AttachSummaryTests(unittest.TestCase):
                 "cities_at_60": 5,
             }
 
-            summary = civ6_play.attached_summary(
+            summary = civ6_play.run_summary(
                 args, config, state, run_dir, "completed")
 
         self.assertTrue(civ6_ladder.is_win(summary))
@@ -599,7 +599,7 @@ class AttachSummaryTests(unittest.TestCase):
         # No state frame in this run: the research gap stays absent, not zero.
         self.assertNotIn("tech_marks", summary)
 
-    def test_attached_summary_carries_the_research_gap_at_the_marks(self):
+    def test_run_summary_carries_the_research_gap_at_the_marks(self):
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp) / "civvis-attach-techs"
             run_dir.mkdir()
@@ -622,20 +622,20 @@ class AttachSummaryTests(unittest.TestCase):
             state = {"turn": 160, "score": 300, "outcome": None,
                      "configured": True, "modes": [],
                      "ruleset": "RULESET_EXPANSION_2"}
-            summary = civ6_play.attached_summary(
+            summary = civ6_play.run_summary(
                 args, config, state, run_dir, "completed")
         self.assertEqual(summary["tech_marks"],
                          {100: {"techs": 14, "rival_techs": 19},
                           150: {"techs": 31, "rival_techs": 47}})
 
-    def test_attached_summary_carries_the_culture_clock_to_the_ladder_row(self):
+    def test_run_summary_carries_the_culture_clock_to_the_ladder_row(self):
         """★ THE WHOLE PATH, NOT THE WIRING STRING.
 
-        `culture_marks` has unit tests and `attached_summary` was pinned by
+        `culture_marks` has unit tests and `run_summary` was pinned by
         asserting a source string. A source check passes even when the call
         lands in a branch that never runs, and until the halt lifts no live game
         can prove otherwise -- so this drives the real path end to end:
-        `events.jsonl` -> `attached_summary` -> `entry_from` -> the four flat
+        `events.jsonl` -> `run_summary` -> `entry_from` -> the four flat
         columns a reader actually queries.
 
         The board is the one the Emperor record keeps losing to: a rival whose
@@ -668,7 +668,7 @@ class AttachSummaryTests(unittest.TestCase):
             state = {"turn": 160, "score": 300, "outcome": None,
                      "configured": True, "modes": [],
                      "ruleset": "RULESET_EXPANSION_2"}
-            summary = civ6_play.attached_summary(
+            summary = civ6_play.run_summary(
                 args, config, state, run_dir, "completed")
 
         # The second rival draws FEWER tourists and is still closer, because its
@@ -684,14 +684,13 @@ class AttachSummaryTests(unittest.TestCase):
         self.assertEqual(summary["culture_marks"][150]["rival_percent"], 136.36)
 
         # And the columns a reader queries, from that same summary.
-        import civ6_ladder
         entry = civ6_ladder.entry_from(dict(summary, tag=run_dir.name))
         self.assertEqual(entry["rival_culture_at_100"], 125.0)
         self.assertEqual(entry["domestic_tourists_at_100"], 40)
         self.assertEqual(entry["rival_culture_at_150"], 136.36)
         self.assertEqual(entry["domestic_tourists_at_150"], 55)
 
-    def test_attached_summary_carries_the_space_race_to_the_last_board(self):
+    def test_run_summary_carries_the_space_race_to_the_last_board(self):
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp) / "civvis-attach-launches"
             run_dir.mkdir()
@@ -717,14 +716,14 @@ class AttachSummaryTests(unittest.TestCase):
             state = {"turn": 226, "score": 470, "outcome": None,
                      "configured": True, "modes": [],
                      "ruleset": "RULESET_EXPANSION_2"}
-            summary = civ6_play.attached_summary(
+            summary = civ6_play.run_summary(
                 args, config, state, run_dir, "completed")
         self.assertEqual(summary["launch_marks"],
                          {"spaceport_turn": 201, "launches_completed": 2,
                           "last_launch_turn": 219, "offworld_turn": None,
                           "flight_speed": None, "rival_flight_speed": None})
 
-    def test_attached_summary_carries_the_space_people(self):
+    def test_run_summary_carries_the_space_people(self):
         engineer = "GREAT_PERSON_CLASS_ENGINEER"
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp) / "civvis-attach-space-people"
@@ -756,13 +755,13 @@ class AttachSummaryTests(unittest.TestCase):
             state = {"turn": 226, "score": 470, "outcome": None,
                      "configured": True, "modes": [],
                      "ruleset": "RULESET_EXPANSION_2"}
-            summary = civ6_play.attached_summary(
+            summary = civ6_play.run_summary(
                 args, config, state, run_dir, "completed")
         marks = summary["space_person_marks"]
         self.assertEqual((marks["offered"], marks["ours"], marks["share"]), (1, 0, 50))
         self.assertEqual(marks["people"]["GREAT_PERSON_INDIVIDUAL_WERNHER_VON_BRAUN"]["gone"], 198)
 
-    def test_attached_summary_carries_the_progress_marks_to_the_ladder_row(self):
+    def test_run_summary_carries_the_progress_marks_to_the_ladder_row(self):
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp) / "civvis-attach-progress"
             run_dir.mkdir()
@@ -786,7 +785,7 @@ class AttachSummaryTests(unittest.TestCase):
             state = {"turn": 100, "score": 300, "outcome": None,
                      "configured": True, "modes": [],
                      "ruleset": "RULESET_EXPANSION_2"}
-            summary = civ6_play.attached_summary(
+            summary = civ6_play.run_summary(
                 args, config, state, run_dir, "completed")
         self.assertEqual(summary["economy_marks"]["100"]["population"], 40)
         self.assertEqual(summary["religion_marks"]["at"]["100"]["converted"], 1)
@@ -825,8 +824,6 @@ class AttachSummaryTests(unittest.TestCase):
                         source.index('"in a configured game; the agent holds the seat'))
 
     def test_write_attached_summary_indexes_the_run_after_writing_it(self):
-        import civ6_ladder
-
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp) / "civvis-attach-summary"
             run_dir.mkdir()
@@ -859,6 +856,9 @@ class AttachSummaryTests(unittest.TestCase):
                 "ruleset": "RULESET_EXPANSION_2",
                 "founds": [],
                 "cities_at_60": None,
+                "districts": 4,
+                "buildings": 9,
+                "developed_cities": 3,
             }
             with patch.object(civ6_ladder, "record_summary") as record, \
                  patch.object(civ6_ladder, "publish_run") as publish:
@@ -868,6 +868,7 @@ class AttachSummaryTests(unittest.TestCase):
             written = json.loads((run_dir / "summary.json").read_text())
 
         self.assertEqual(written["outcome"]["kind"], "victory")
+        self.assertEqual((written["districts"], written["buildings"], written["developed_cities"]), (4, 9, 3))
         record.assert_called_once_with(run_dir / "summary.json")
         publish.assert_called_once_with(run_dir.name, run_dir.parent)
 
@@ -902,7 +903,7 @@ class AttachSummaryTests(unittest.TestCase):
         self.assertIn("publish_run_in_background(run_dir)", tail)
         self.assertNotIn("civ6_ladder.publish_run(", tail)
 
-    def test_attached_summary_keeps_native_retirement_payload(self):
+    def test_run_summary_keeps_native_retirement_payload(self):
         args = SimpleNamespace(
             tag="civvis-attach-retirement",
             ruleset="RULESET_EXPANSION_2",
@@ -921,7 +922,7 @@ class AttachSummaryTests(unittest.TestCase):
             "MaxTurns": 250,
         }
         retirement = {"kind": "retired", "turn": 97, "reason": "operator"}
-        summary = civ6_play.attached_summary(
+        summary = civ6_play.run_summary(
             args, config,
             {"turn": 97, "score": 200, "outcome": retirement,
              "operator_retired": retirement, "operator_retire_event": retirement},
@@ -929,7 +930,7 @@ class AttachSummaryTests(unittest.TestCase):
 
         self.assertEqual(summary["operator_retire"], retirement)
 
-    def test_attached_summary_records_the_deal_switches(self):
+    def test_run_summary_records_the_deal_switches(self):
         # The live policy turns these on (`deploy/live-policy.txt`); the ledger
         # can only measure them if each run's summary says which it played.
         def summary_for(**switches):
@@ -939,7 +940,7 @@ class AttachSummaryTests(unittest.TestCase):
                 civvis_without=[], civvis_with=[], move_fallback=True, **switches)
             config = {"Difficulty": "DIFFICULTY_DEITY", "MapSize": "MAPSIZE_SMALL",
                       "GameSpeed": "GAMESPEED_ONLINE", "MapSeed": None, "MaxTurns": 250}
-            return civ6_play.attached_summary(
+            return civ6_play.run_summary(
                 args, config, {"turn": 10, "score": 20},
                 Path("/tmp/civvis-attach-deal-switches"), "ended")["mod_arms"]
 
@@ -4148,12 +4149,16 @@ class TheSummaryNamesTheObjective(unittest.TestCase):
     `docs/civ6_ladder.json` carried 307 rows and no lane on any of them.
     """
 
-    def test_the_builder_writes_the_lane_it_was_told_to_play(self):
-        source = (Path(__file__).resolve().parent / "civ6_play.py").read_text(
-            encoding="utf-8")
-        self.assertIn('"victory_target": args.civvis_victory if args.civvis_decides',
-                      source)
+    def _summary(self, *argv: str) -> dict:
+        args = civ6_play.build_parser().parse_args(["--tag", "civvis-x", *argv])
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
+            return civ6_play.run_summary(args, civ6_play.build_config(args), {}, Path(directory), "stopped")
 
+    def test_the_builder_writes_the_lane_it_was_told_to_play(self):
+        summary = self._summary("--civvis-decides", "--civvis-victory", "science",
+                                "--civvis-without", "a-rule")
+        self.assertEqual((summary["victory_target"], summary["withheld"], summary["forced"]),
+                         ("science", ["a-rule"], []))
     def test_the_summary_records_the_dealt_arm_of_a_live_screen(self):
         """`withheld`/`forced` say which words reached the decider; they cannot
         say that an unarmed run was the default arm of a screened gene. The
@@ -4162,7 +4167,7 @@ class TheSummaryNamesTheObjective(unittest.TestCase):
         PLAYED treatment lists lifted from the decider's genome line
         (docs/LIVE_SCREEN.md)."""
         source = (Path(__file__).resolve().parent / "civ6_play.py").read_text()
-        self.assertEqual(source.count("**screen_record(args),"), 2, "the diagnostic summary and the played one")
+        self.assertEqual(source.count("**screen_record(args),"), 1, "every summary is built in one place")
         args = civ6_play.build_parser().parse_args(
             ["--civvis-decides", "--screen-gene", "a-rule,b-rule", "--screen-arm", "off,on",
              "--screen-idle", "c-rule=it is on this host's force list, so = every game"])
@@ -4173,18 +4178,28 @@ class TheSummaryNamesTheObjective(unittest.TestCase):
         self.assertEqual(set(civ6_play.screen_record(args).values()), {None})
         plain = civ6_play.build_parser().parse_args(["--civvis-decides"])
         self.assertEqual(set(civ6_play.screen_record(plain).values()), {None})
-        self.assertIn('summary["genome_treatments"] = {', source)
-        for key in ("treatments", "production_on", "ledger_withheld", "forced"):
-            self.assertIn(f'"{key}"', source[source.index('summary["genome_treatments"]'):
-                                             source.index('summary["genome"] = genome')])
+
+    def test_the_genome_that_played_is_kept_beside_the_strategy_asked_for(self):
+        """`why.log` never reaches the ledger branch, so the lists the decider
+        played are lifted out of its genome line; a strategy its league snapshot
+        did not know is played as stock, and said."""
+        lists = {"treatments": ["a-rule"], "production_on": ["b-rule"], "ledger_withheld": [], "forced": None}
+        args = SimpleNamespace(civvis_strategy=" WildCard9 ")
+        with patch.object(civ6_ladder, "decider_genome",
+                          side_effect=lambda path: {"strategy": "stock", "source": "league", **lists}), \
+             contextlib.redirect_stderr(io.StringIO()) as said:
+            facts = civ6_play.facts_of_run(args, Path("no-such-run"))
+        self.assertEqual(facts, {"genome": {"strategy": "stock", "source": "league"},
+                                 "genome_treatments": lists, "strategy_requested": "WildCard9"})
+        self.assertIn("did not resolve", said.getvalue())
 
     def test_a_run_that_is_not_civvis_deciding_claims_no_lane(self):
         """The flag names what the CIVVIS worker plays for. A run the worker did
         not decide has no lane to report, and reporting one would file a Firaxis
         AI game under an objective CIVVIS never held."""
-        source = (Path(__file__).resolve().parent / "civ6_play.py").read_text(
-            encoding="utf-8")
-        self.assertIn("if args.civvis_decides else None", source)
+        summary = self._summary("--civvis-victory", "science")
+        for field in ("victory_target", "withheld", "forced", "lane_forced"):
+            self.assertIsNone(summary[field], field)
 
 
 class TheRulesetIsReadBackFromTheGame(unittest.TestCase):
@@ -4639,87 +4654,7 @@ class AnAbandonedGameIsRetiredSoItCounts(unittest.TestCase):
 
 
 class ScoreGapsRemainTelemetryForLiveVerification(unittest.TestCase):
-    """Full games retain score gaps instead of treating them as a loss call.
-
-    The former predicate stays tested below because the census uses it to show
-    what an early cutoff would have hidden, never to end a live game.
-    """
-
-    @staticmethod
-    def _turn(turn, score, rival, ctx="agent", kind="turn"):
-        return {"kind": kind, "ctx": ctx, "turn": turn, "score": score,
-                "rival_best": rival}
-
-    def test_live_default_is_disabled_but_the_historical_floor_is_stable(self):
-        self.assertEqual(civ6_play.DEFAULT_LEADER_SCORE_RATIO, 0.0)
-        self.assertEqual(civ6_play.LEADER_SCORE_MIN_TURN, 51)
-
-    def test_targeted_science_is_not_auto_retired_for_a_score_gap(self):
-        self.assertFalse(civ6_play.leader_score_stop_allowed(
-            civvis_decides=True, victory_target="science"))
-
-    def test_every_other_lane_also_plays_score_gaps_out(self):
-        for decides, target in ((False, "science"), (True, "civvis"),
-                                (True, "culture"), (True, None)):
-            with self.subTest(decides=decides, target=target):
-                self.assertFalse(civ6_play.leader_score_stop_allowed(
-                    civvis_decides=decides, victory_target=target))
-
-    def test_a_historical_reading_marks_where_the_former_line_would_have_fired(self):
-        state = {}
-        verdict = civ6_play.below_leader_score_reading(
-            state, self._turn(51, 49, 100), 0.50)
-        self.assertEqual(verdict, {
-            "rule": "below_leader_score", "turn": 51, "score": 49,
-            "rival_best": 100, "score_ratio": 0.49,
-            "score_ratio_ceiling": 0.50, "min_turn": 51,
-        })
-        self.assertEqual(state, {})
-
-    def test_nothing_fires_through_turn_50_however_far_behind(self):
-        state = {}
-        for turn in range(1, 51):
-            self.assertIsNone(civ6_play.below_leader_score_reading(
-                state, self._turn(turn, 10, 500), 0.50))
-        self.assertEqual(state, {})
-
-    def test_at_the_line_is_not_under_it_but_the_next_low_reading_ends_it(self):
-        state = {}
-        # Exactly half is not more than 50 % behind.
-        self.assertIsNone(civ6_play.below_leader_score_reading(
-            state, self._turn(51, 50, 100), 0.50))
-        self.assertEqual(civ6_play.below_leader_score_reading(
-            state, self._turn(52, 49, 100), 0.50)["turn"], 52)
-
-    def test_only_a_readable_agent_turn_is_a_termination_reading(self):
-        state = {}
-        # No standing is not a decision to abandon.
-        self.assertIsNone(civ6_play.below_leader_score_reading(
-            state, self._turn(171, 300, None), 0.50))
-        self.assertIsNone(civ6_play.below_leader_score_reading(
-            state, self._turn(172, 300, 0), 0.50))
-        self.assertIsNone(civ6_play.below_leader_score_reading(
-            state, self._turn(173, None, 500), 0.50))
-        # Other contexts and event kinds are not termination readings either.
-        # 100/500 is 20 %: it fires on an agent `turn` event and must stay
-        # silent on every other one.
-        self.assertIsNone(civ6_play.below_leader_score_reading(
-            state, self._turn(174, 100, 500, ctx="spectator"), 0.50))
-        self.assertIsNone(civ6_play.below_leader_score_reading(
-            state, self._turn(174, 100, 500, kind="state"), 0.50))
-        self.assertEqual(civ6_play.below_leader_score_reading(
-            state, self._turn(174, 100, 500), 0.50)["turn"], 174)
-        self.assertEqual(state, {})
-
-    def test_zero_or_an_invalid_line_has_no_historical_reading(self):
-        for ceiling in (civ6_play.DEFAULT_LEADER_SCORE_RATIO, 0, 0.0, -1,
-                        1.5, True, None, "0.6"):
-            with self.subTest(ceiling=ceiling):
-                state = {}
-                for turn in range(51, 190):
-                    self.assertIsNone(civ6_play.below_leader_score_reading(
-                        state, self._turn(turn, 10, 500), ceiling))
-                self.assertEqual(state, {})
+    """Full games retain score gaps instead of treating them as a loss call."""
 
     def test_a_historical_abandoned_game_keeps_its_original_reason(self):
         """Old records remain legible; new score gaps cannot create one."""
@@ -4741,16 +4676,8 @@ class ScoreGapsRemainTelemetryForLiveVerification(unittest.TestCase):
     def test_the_live_loop_keeps_score_telemetry_behind_the_full_game_policy(self):
         source = (Path(__file__).resolve().parent / "civ6_play.py").read_text(
             encoding="utf-8")
-        self.assertIn("below_leader_score_reading(\n"
-                      "            state, event, args.restart_below_leader_ratio", source)
-        self.assertIn("leader_score_stop_allowed(\n"
-                      "            civvis_decides=args.civvis_decides", source)
+        # Old launchers still pass it; `play` says that it is ignored.
         self.assertIn('"--restart-below-leader-ratio"', source)
-        self.assertIn("default=DEFAULT_LEADER_SCORE_RATIO", source)
-        self.assertIn("DEFAULT_LEADER_SCORE_RATIO = 0.0", source)
-        policy = source.split("def leader_score_stop_allowed", 1)[1].split(
-            "\ndef _nonnegative_metric", 1)[0]
-        self.assertIn("return False", policy)
         self.assertIn('"abandoned": state.get("abandoned"),', source)
         self.assertNotIn("LEADER_SCORE_PATIENCE", source)
         for scrapped in ("opening_city_target_reading(state",
@@ -4759,9 +4686,6 @@ class ScoreGapsRemainTelemetryForLiveVerification(unittest.TestCase):
                          "abandon_reading(state", "record_opening_settlers(",
                          "ABANDON_CELLS", 'add_argument("--abandon-below-win-rate"'):
             self.assertNotIn(scrapped, source, scrapped)
-        # The deal lane's tally rides the summary beside the orders totals.
-        self.assertIn('deals = civ6_ladder.deal_totals(run_dir / "events.jsonl")', source)
-        self.assertIn('summary["deals"] = deals', source)
 
 
 class AResumeStagesTheAutosaveWhereTheListShowsIt(unittest.TestCase):
@@ -5875,52 +5799,46 @@ class AStoppedRunStillLeavesARecord(unittest.TestCase):
         self.assertIsNone(row["last_turn"])
         self.assertIsNone(row["cities_at_60"])
 
-    def test_the_fallback_measures_the_research_gap_before_writing(self):
-        """A killed run is most of the record; its tech marks must be read
-        from events.jsonl inside the shutdown hook, and never fail it."""
-        source = (Path(__file__).resolve().parent
-                  / "civ6_play.py").read_text(encoding="utf-8")
-        block = source[source.index("def _partial_summary_if_stopped"):
-                       source.index("atexit.register(_partial_summary_if_stopped)")]
-        self.assertIn('civ6_ladder.tech_marks(run_dir / "events.jsonl")', block)
-        self.assertIn('partial["tech_marks"] = marks', block)
-        self.assertLess(block.index('partial["tech_marks"]'),
-                        block.index("path.write_text"))
+    def _stopped(self, run_dir: Path, **state) -> dict:
+        civ6_play.write_stopped_summary(SimpleNamespace(tag=run_dir.name), self._config(), state, run_dir)
+        return json.loads((run_dir / "summary.json").read_text())
 
-    def test_the_fallback_measures_the_space_race_before_writing(self):
-        """The deep Emperor games that get launches in are the ones the
-        harness ends by hand, so the shutdown hook must carry them too."""
-        source = (Path(__file__).resolve().parent
-                  / "civ6_play.py").read_text(encoding="utf-8")
-        block = source[source.index("def _partial_summary_if_stopped"):
-                       source.index("atexit.register(_partial_summary_if_stopped)")]
-        self.assertIn('civ6_ladder.launch_marks(run_dir / "events.jsonl")', block)
-        self.assertIn('partial["launch_marks"] = launches', block)
-        self.assertLess(block.index('partial["launch_marks"]'),
-                        block.index("path.write_text"))
+    def test_a_stopped_run_still_measures_how_the_game_stood(self):
+        """A killed run is most of the record, and the deep Emperor games that
+        get launches in are the ones the harness ends by hand: every clock a
+        finished game is read by is read from a stopped one too."""
+        marks = {field: {"100": {"read": field}} for field, _ in civ6_ladder.GAME_MARKS}
+        readers = tuple((field, lambda path, field=field: marks[field]) for field in marks)
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(civ6_ladder, "GAME_MARKS", readers):
+            stopped = self._stopped(Path(directory), turn=120)
+        self.assertEqual({field: stopped[field] for field in marks}, marks)
+        self.assertEqual(set(marks), {"tech_marks", "culture_marks", "launch_marks", "space_person_marks"})
+        self.assertEqual((stopped["last_turn"], stopped["partial"]), (120, True))
 
-    def test_the_fallback_reads_the_space_people_before_writing(self):
-        """A game the harness ends by hand still records whether we got the
-        space race's Great People."""
-        source = (Path(__file__).resolve().parent
-                  / "civ6_play.py").read_text(encoding="utf-8")
-        block = source[source.index("def _partial_summary_if_stopped"):
-                       source.index("atexit.register(_partial_summary_if_stopped)")]
-        self.assertIn('civ6_ladder.space_person_marks(run_dir / "events.jsonl")', block)
-        self.assertIn('partial["space_person_marks"] = space_people', block)
-        self.assertLess(block.index('partial["space_person_marks"]'),
-                        block.index("path.write_text"))
+    def test_a_reader_that_fails_costs_its_own_field_only(self):
+        def broken(path):
+            raise ValueError("a row nobody expected")
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stderr(io.StringIO()) as said, \
+             patch.object(civ6_ladder, "GAME_MARKS",
+                          (("tech_marks", broken), ("launch_marks", lambda path: {"launches_completed": 1}))):
+            stopped = self._stopped(Path(directory))
+        self.assertNotIn("tech_marks", stopped)
+        self.assertEqual(stopped["launch_marks"], {"launches_completed": 1})
+        self.assertIn("tech_marks unavailable: a row nobody expected", said.getvalue())
+
+    def test_a_stopped_run_without_a_log_still_leaves_its_record(self):
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stderr(io.StringIO()), \
+             patch.object(civ6_ladder, "game_marks", side_effect=OSError("disk")):
+            self.assertEqual(self._stopped(Path(directory), turn=9)["last_turn"], 9)
 
     def test_the_fallback_is_registered_and_never_overwrites(self):
-        source = (Path(__file__).resolve().parent
-                  / "civ6_play.py").read_text(encoding="utf-8")
-        self.assertIn("atexit.register(_partial_summary_if_stopped)", source)
-        block = source[source.index("def _partial_summary_if_stopped"):
-                       source.index("atexit.register(_partial_summary_if_stopped)")]
-        # It must bail out when a real summary is already on disk.
-        self.assertIn("if path.exists():", block)
-        self.assertLess(block.index("if path.exists():"),
-                        block.index("partial_summary("))
+        self.assertIn("atexit.register(write_stopped_summary, args, config, state, run_dir, self_play)",
+                      inspect.getsource(civ6_play._play))
+        with tempfile.TemporaryDirectory() as directory:
+            finished = Path(directory) / "summary.json"
+            finished.write_text('{"reason": "victory"}')
+            self.assertEqual(self._stopped(Path(directory), turn=9), {"reason": "victory"})
 
 
 class TheBottomStripRunsWhenTheHeadingHidesTheButton(unittest.TestCase):
@@ -6588,8 +6506,7 @@ class RestartInPlaceTests(unittest.TestCase):
         self.assertIn("could not call the restart", record["why"])
 
     def test_the_parked_runs_exit_leaves_the_game_and_its_mod_to_the_next_run(self):
-        source = Path(civ6_play.__file__).read_text(encoding="utf-8")
-        play = source.split("def _play(args: argparse.Namespace) -> int:")[1]
+        play = inspect.getsource(civ6_play._play)
         # Claimed before anything stops the game; a refusal falls back to the stop.
         self.assertLess(play.index("restart_handoff.claim(config, env.game_pids())"),
                         play.index("if handoff is None and not launcher.stop():"))
@@ -6608,8 +6525,7 @@ class RestartInPlaceTests(unittest.TestCase):
         self.assertRegex("[turn 19] parked for the next run's restart in place",
                          r"^\[turn [0-9]+\]")
         self.assertIn('[turn {max(1, int(state.get(\'turn\') or 1))}] parked for the ', parked)
-        outer = source.split("def play(args: argparse.Namespace) -> int:")[1].split(
-            "def _attach_running_game(")[0]
+        outer = inspect.getsource(civ6_play.play)
         self.assertIn("if not restart_handoff.parked_for(args.tag):\n"
                       "                launcher.stop()", outer)
         with patch.object(civ6_play.restart_handoff, "parked_for", return_value=True), \
@@ -6754,7 +6670,7 @@ class LaneForceTests(unittest.TestCase):
         self.assertEqual(added, ["first-pad-in-the-forge"])
         self.assertIn("research-tier-premium: it is this run's screen gene", said)
 
-    def test_main_applies_it_before_the_game_and_both_summaries_keep_it_apart(self) -> None:
+    def test_main_applies_it_before_the_game_and_the_summary_keeps_it_apart(self) -> None:
         with patch.object(civ6_play, "play", return_value=0) as play, \
              patch.object(civ6_play, "resolve_live_leader", return_value="LEADER_TRAJAN"), \
              patch.object(civ6_play, "apply_lane_force") as lane:
@@ -6762,9 +6678,8 @@ class LaneForceTests(unittest.TestCase):
                                              "--civvis-victory", "science"]), 0)
         lane.assert_called_once_with(play.call_args.args[0])
         source = Path(civ6_play.__file__).read_text(encoding="utf-8")
-        self.assertEqual(source.count('"forced": (sorted(run_forced(args))'), 1)
-        self.assertEqual(source.count('"forced": sorted(run_forced(args)) if args.civvis_decides else None,'), 1)
-        self.assertEqual(source.count('"lane_forced": (sorted(getattr(args, "civvis_lane_with", []) or [])'), 2)
+        self.assertEqual(source.count('"forced": sorted(run_forced(args)) if decides else None,'), 1)
+        self.assertEqual(source.count('"lane_forced": (sorted(getattr(args, "civvis_lane_with", []) or [])'), 1)
         self.assertNotIn('sorted(args.civvis_with)', source)
 
     def test_the_shipped_science_list_is_read_from_the_tree(self) -> None:

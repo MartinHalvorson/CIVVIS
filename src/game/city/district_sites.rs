@@ -589,7 +589,7 @@ impl Game {
     /// (`ai/advanced/district_planning.rs`).
     pub(crate) fn city_accepts_new_district_site(&self, city: &City, dname: Name) -> bool {
         let spec = &self.rules.districts[dname];
-        if !spec.buildable {
+        if !spec.buildable || self.leader_never_builds(city.owner, dname) {
             return false;
         }
         if let Some(limit) = spec.max_per_city {
