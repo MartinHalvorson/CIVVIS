@@ -1725,7 +1725,7 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-fn native_base_game(
+pub(crate) fn native_base_game(
     players: usize,
     width: i32,
     height: i32,
@@ -1755,6 +1755,8 @@ fn native_base_game(
             key.city_states,
         );
         Arc::make_mut(&mut game.rules).enable_unknown_terrain();
+        // The host holds the competitions.
+        game.native_competitions = false;
         let result = game.clone_for_native_rebuild();
         *cached = Some((key, game));
         result
@@ -2650,6 +2652,10 @@ pub struct Seat {
     pub leader: String,
     #[serde(default)]
     pub difficulty: String,
+    /// A computer player's seat in a person's game (`tools/civ6_solo.py`): the host pays
+    /// it the difficulty's bonuses. Every other seat we play is a person's.
+    #[serde(default)]
+    pub computer: bool,
     #[serde(default)]
     pub speed: String,
     #[serde(default)]
@@ -7612,7 +7618,14 @@ fn step_human_seat(ctx: &mut HostStepCtx<'_>) {
     // because food is never handicapped — in 288 of 299 persistent episodes.
     // The board's corrected totals hid it; every plan the seat priced on its
     // own model was priced in a currency 8–20 % richer than the host pays.
-    ctx.game.human_seats.insert(0);
+    //
+    // A computer player's seat (`Seat::computer`) is the other way round. At Deity the
+    // host paid the engine's rivals 2.0 times the Production and 1.4 times the Science
+    // and Culture this board showed, in all five seats from t10 to t50 of
+    // single-20261225T001615Z, so they planned as if they were half as rich.
+    if !ctx.state.seat.computer {
+        ctx.game.human_seats.insert(0);
+    }
 }
 
 fn step_map_script(ctx: &mut HostStepCtx<'_>) {

@@ -289,8 +289,8 @@ own. A native competition lives in `Game::competition`; a mirrored one in
 
 ### The mechanism
 
-`Game::native_competitions` runs them, and a native competition presents through
-the same accessor a mirrored one does — so the production catalog and the AI's
+`Game::native_competitions` runs them, in every game but the mirror of a live one,
+whose host runs its own. A native competition presents through the same accessor a mirrored one does — so the production catalog and the AI's
 valuation needed no change at all. A congress seats one
 (`EMERGENCY_TRIGGER_WORLD_CONGRESS`, not a clock of its own); a completed
 scoring project adds the `competition_score` it declares; the per-turn sources
@@ -427,10 +427,16 @@ games near 250 turns, not more games of any length.
 count with no window beside it is what four iterations of work on this lane were
 aimed at.
 
-### The census, and why the default stays off
+### The census, and why the default stayed off until 2026-12-24
 
-`soak` now takes the `--native-competitions` switch `simulate` already had,
-so the rule can be priced instead of argued about. Both arms run the standard
+**Every game holds them now.** Civilization VI has no game without its World
+Congress competitions and Aid Requests, and the rules it ships outrank the
+stability of recorded numbers. The rest of this section is the older census and
+the argument it was used for. Its votes, lockouts and members were not the
+shipped ones either ("Aid Requests are voted on", below).
+
+`soak` took a `--native-competitions` switch, as `simulate` did,
+so the rule could be priced instead of argued about. Both arms run the standard
 screen's own shape — 6 majors, 74×46 continents, nine city-states, Online
 speed, 250 turns — **on the same seeds**, so every pair of rows is one world
 played with and without the rule:
@@ -480,14 +486,11 @@ all — the congress resolution at ±2 from the Modern era does most of that wor
 The lane is not unreachable; it is short by about a third, and seven competitions
 close a small fraction of that gap rather than the whole of it.
 
-**So the flag ships off, with the census recorded.** Turning it on would move
+**So the flag shipped off, with the census recorded.** Turning it on would move
 every native number this repository has recorded — the frozen rating anchor, the
 gene ledger's columns, every screen filed against them — and it would buy a third
 of a Diplomatic Victory Point for the leader and no measurable change in what
-ends a game. That is not the trade a protocol event is for. What it does buy is
-available to anything that asks: `simulate --native-competitions`,
-`soak --native-competitions`, and one line in a screen that wants a contested
-field where a rival can actually pursue the lane.
+ends a game. That was judged not to be the trade a protocol event is for.
 
 ### The content sources are not the problem
 
@@ -1363,8 +1366,8 @@ never a ruined Palace (643). The board does not offer the Wonder's repair yet.
 
 `City::center_pillaged` holds the ruin. The live board sets it, and so does the
 simulator's own nuclear strike, with the city's health and walls at 0
-(`Game::detonate_tile`). It halves the population, where the middle city here
-lost a third, and leaves the Palace and Wonders working. Not known: what health
+(`Game::detonate`). It leaves the Palace and Wonders working. The citizens a
+strike takes are in "Who a nuclear strike kills". Not known: what health
 a city has the turn its center is repaired, since none ever was.
 
 ## The strength a city fights with (2026-12-23)
@@ -5983,20 +5986,26 @@ Not covered: the settlement scan does not count Appeal when it rates a site for
 Australia. Curtin's Production from being attacked and from liberating a city is
 in "The first ten turns of a leader's war".
 
-## What Ik-Kil and Paititi give the city beside them (2026-12-24)
+## What Natural Wonders give a city or its owner (2026-12-24)
 
-Three Natural Wonders have `GameModifiers` rows besides their yields and what
-they give units ("What Natural Wonders give the units that visit them"). Two are
-now in `src/game/city/natural_wonder_gifts.rs`, for whichever civilization is
-there:
+Besides their yields, and besides what they give units ("What Natural Wonders give
+the units that visit them"). `src/game/city/natural_wonder_gifts.rs` has them, for
+whichever civilization is there; Pamukkale's Amenities are in `amenities.rs`.
 
-- `IKKIL_PRODUCTION_DISTRICT` and `IKKIL_PRODUCTION_WONDER`, 50: a district or a
-  Wonder on a tile beside Ik-Kil is built with 50% more Production.
-- `PAITITI_GOLD_FROM_INTERNATIONAL_TRADE_ROUTES`, 4 Gold: each Trade Route abroad
-  from a city that owns a tile of Paititi.
+| Wonder | Shipped row | Effect |
+| --- | --- | --- |
+| Ik-Kil | `IKKIL_PRODUCTION_DISTRICT`, `IKKIL_PRODUCTION_WONDER`, 50 | a district or a Wonder on a tile beside it is built with 50% more Production |
+| Paititi | `PAITITI_GOLD_FROM_INTERNATIONAL_TRADE_ROUTES`, 4 | 4 Gold on each Trade Route abroad from a city that owns a tile of it |
+| Torres del Paine | `Features.DoubleAdjacentTerrainYield` | the ground beside it pays twice: terrain and Hills, not the feature, resource or improvement on it |
+| Eye of the Sahara | `EYESAHARA_PRODUCTION_ATOMIC` 1, `EYESAHARA_SCIENCE_ATOMIC` 3 | its own tiles pay 3 Production and 4 Science from the Atomic Era of the game |
+| Zhangye Danxia | `GREAT_GENERAL_ZHANGYE`, `GREAT_MERCHANT_ZHANGYE`, 2 | 2 Great General and 2 Great Merchant points a turn to an owner of any of its tiles |
 
-The third, `BERMUDA_TRIANGLE_TELEPORT`, moves a ship that enters the Bermuda
-Triangle to another part of the ocean and is not modelled.
+The last three are new. Torres del Paine used to pay 1 Food and 1 Production for each
+of its tiles that touched. Live, level Grassland beside it reads 4 Food, Plains 2 Food
+and 2 Production, Grassland Hills 4 and 2, and Plains with Rainforest 3 and 2. A tile
+that touches both of its tiles reads no more than one that touches one. The Eye's tiles
+read 2 Production and 1 Science before the Atomic Era and 3 and 4 after. Zhangye
+Danxia's points are from the rows alone.
 
 ## Kongo's and Poland's own traits (2026-12-23)
 
@@ -6923,8 +6932,15 @@ major compete in it, and ran nothing else beside it.
 A Gold gift counts for the request of the civilization it went to, and a finished Send Aid
 project for every request its owner takes part in.
 
-🟡 Calling a request costs 30 Favor in the game, and it is the caller's choice. Here every
-request is put, for nothing.
+**A request waits until somebody calls a Special Session for it**, for 30 Favor
+(`FAVOR_COST_FOR_EMERGENCY`; the live menu asks 30 for every kind, aid as well, though
+`FAVOR_COST_FOR_REQUEST` is 20). Aid is its target's to ask for. A hostile request is
+anybody's who is asked to join, one for each target in a call. The session opens at the end
+of the turn, and others may add their requests until then. Calls are blocked from the last
+special session's result until 15 turns after it (`WC_PROPOSAL_BLOCKER_CONGRESS_LOCKOUT`).
+In 149 live games our own seat, which calls nothing, had a request for aid waiting for
+tens of turns. The engine put every request, for nothing. 🟡 The AI calls whatever it
+would vote for and can pay.
 
 **The Congress's own competitions are voted on in a regular session**, and those who vote
 for one take part in it. Live: 2,908 passed, 229 refused. The engine opened one without a
@@ -7040,6 +7056,76 @@ them for promises the rival had made to us. They are what it asked of us, and ou
 controller answers every request with a refusal. `src/mirror/rivals.rs` now books
 them as such. 🟡 No computer player asks for a promise in CIVVIS yet, so between
 them a caught Spy costs nothing. That is a choice for its strategy, not a rule.
+
+## Friends and allies share the Grievances of a war only (2026-12-24)
+
+`SHARE_WAR_GRIEVANCES_ALLY` 50 and `SHARE_WAR_GRIEVANCES_DECLARED_FRIENDS` 25 are the
+share of an offence that the victim's allies and Declared Friends feel. The engine
+applied them to denouncements and to refused and broken promises as well, after the
+Civilopedia's "a percentage of those Grievances". The rows are named for wars, and
+the only text for a share is the one about a declaration ("one of your friends or
+allies").
+
+In 1,500 live games, what every other civilization at peace with us gained in the turn
+one of them gained at least 20:
+
+| The turn's event | Readings | A quarter (within 1.5) | A half (within 1.5) |
+|---|---:|---:|---:|
+| we denounced it | about 2,200 | 5 | 0 |
+| any at peace: a denouncement, a promise refused or broken | about 9,500 | 20 | 1 |
+| a war: a city taken, razed or ceded | about 900 | 7 | 11 |
+
+Now a denouncement and a promise are between the two. A declaration, a captured or
+razed city and a cession at peace are shared as before.
+
+## Who a nuclear strike kills, and what fallout stops (2026-12-24)
+
+**Citizens.** The engine halved a city whose center was in the blast and spared every
+other. The Civilopedia (`NUKES_2`) says "Citizens "working" the affected tiles are
+eliminated". Since 2026-12-23 the live board carries each contaminated plot, and eight
+strikes on our cities since then show who died. Each citizen counts once, on its tile
+or in its specialist's district:
+
+| City | Citizens before and after | Lost | At work in the blast |
+|---|---:|---:|---:|
+| Helsingborg | 4, 2 | 2 | 2 |
+| Pella | 13, 10 | 3 | 4 |
+| Methone | 9, 4 | 5 | 5 |
+| Pydna | 9, 5 | 4 | 5 |
+| Alexandroupoli | 8, 7 | 1 | 1 |
+| Alexandria by the Latmus | 8, 2 | 6 | 6 |
+| Methone again | 4, 3 | 1 | 1 |
+| Amphipolis | 1, 1 | 0 | 0 |
+
+Six agree and two are one short, which a citizen grown on the same turn explains. Half
+was right for two of the seven that lost anybody. `Game::detonate` counts
+them before the first tile is hit, in every city whose land is in the blast. A city
+keeps its last citizen.
+
+**Work.** `CITY_CENTER_TRAIN_WHEN_CONTAMINATED` is 0, and `NUKES_3` says "Production
+cannot be applied to anything in tiles containing contamination". Here only repairs of
+walls and of the center waited. Five live games list the menus of our cities, 132 of
+them with a contaminated center:
+
+| On the menu | Center contaminated | Center clean |
+|---|---:|---:|
+| Builder | 123 | yes |
+| any other unit | 0 | yes |
+| a City Center building | 0 | 221 |
+| Repair Outer Defenses, or the center's own repair | 0 | 41 |
+| a Wonder | 72 | 82 |
+| a building or project of a clean district | 54 | 141 |
+
+No building or project of a contaminated district was offered (0 of 195), and no new
+district had a contaminated plot (0 of 543). Of the units offered for Gold with the
+center contaminated, all 34 were Builders. `Game::contamination_stops` holds this for
+Production, purchases and sites. A city drops the work a strike or an accident stops
+and keeps what was paid into it, as the live cities did.
+
+Read off texts alone: a contaminated Aerodrome trains no aircraft
+(`LOC_UNIT_TRAIN_REQUIRED_DISTRICT_CONTAMINATED`), and Wonders are kept off
+contaminated plots.
+
 
 ## Four leaders' missing rows (2026-12-24)
 

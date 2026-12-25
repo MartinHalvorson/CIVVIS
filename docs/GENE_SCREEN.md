@@ -3767,8 +3767,25 @@ seat never has, so rules about Amenities look weaker here than in Civ VI.
 **What it does** (`GameOptions::ai_luxury_sale_pct`,
 `src/game/rival_luxury_sales.rs`). The measured seat may buy a luxury from a
 rival chair only while one of its cities is short of Amenities, as the live
-order does. The rival agrees on PCT percent of the seat's trade turns, and none
-offers a luxury unasked. Sales by our seat are not touched.
+order does. The rival agrees on PCT percent of the seat's trade turns. Sales by
+our seat are not touched.
+
+**No rival calls our seat with a deal of any kind.** The simulator settles a
+rival's quote without asking the other side. In 48 RHAI games rivals charged our
+seat for Open Borders 12 times a game by turn 90, and for a Great Work, Horses,
+Iron or Niter about 3 times. By turn 80 its deals cost it 22 Gold a turn. All 285
+deals the live seat signed by turn 101 were its own asks (87 six-player Deity
+games, 2026-12-20 to 12-24): it answers no trade offer a rival opens. Our seat
+against RHAI on 96 maps to turn 100, with 60, among seats still alive:
+
+| Turn 40 / 60 / 80 / 100 | Net Gold a turn | Production | Science |
+|---|---|---|---|
+| **Real games** | 9.0 / 10.1 / 15.4 / 37.6 | | |
+| Open market | 4.6 / 5.2 / 2.5 / 14.1 | 27 / 43 / 71 / 91 | 9 / 21 / 44 / 58 |
+| With 60 | 6.2 / 8.0 / 10.9 / 18.2 | 28 / 42 / 60 / 83 | 9 / 20 / 36 / 52 |
+
+At turn 80 the changes are z 4.6 for Gold, −3.3 for Production and −3.3 for
+Science. ⚠ Gold is still short of a live seat's from turn 80 on.
 
 **Use 60 against RHAI and 40 against the unmodded AI:** the share of our asks
 each accepted from turn 80 to 125 in the ledger's games of 2026-12-20 to 12-24.
@@ -3776,7 +3793,8 @@ Nothing else was tuned. Our seat at Deity, in the trace as `luxuries_bought`,
 `luxuries` and `amenity_balance` (its cities' Amenities over what they need,
 summed). The real rows are 27 games against RHAI and 17 against the others; the
 others are the unmodded AI and CIVVIS AI fix. The field rows are 60 maps, the
-open RHAI one 90. The RHAI rows were made without `--rival-live-yields`:
+open RHAI one 90. They predate the rule on rivals' calls; the 96 maps above read
+0.4 / 0.5 / 0.6 bought at turns 60 / 80 / 100 with it. The RHAI rows were made without `--rival-live-yields`:
 
 | Turn 60 / 80 / 100 / 125 | Bought | Kinds held | Amenity balance |
 |---|---|---|---|
