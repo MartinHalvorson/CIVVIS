@@ -1,7 +1,9 @@
 -- A strict stand-in for Civilization VI, for `play.py`. Two rivals and a human player
 -- on the rules of a real ruleset. What the scripts ask must make sense there and what
 -- they order must be allowed, or it is a problem. The pace is invented: an order is
--- done on the next turn, or in every other game after what it costs. Wars, sieges, launches, religions and debts come and go by seed.
+-- done on the next turn, or in every other game after what it costs. In every third game the
+-- rival's own AI takes a city back the turn after an order, as in Civ VI. Wars, sieges, launches,
+-- religions and debts come and go by seed.
 local tables, options = ...
 local problems, counts, turn = {}, {}, 0
 local said = {}
@@ -303,17 +305,29 @@ local function newCity(me)
         for own in pairs(list) do if own == name or replaces[own] == name then return true end end
         return false
     end
-    local standing = {}
-    local function addDistrict(name)
+    -- An ordered district lies on its tile from that turn on, and keeps it. It stands, and
+    -- counts for anything else, once it is finished.
+    local standing, placed = {}, {}
+    local function place(name, x, y)
         local row = tables.Districts.names[name]
-        standing[name] = true
-        city.districts[#city.districts+1] = {id = 100 * id + #city.districts, GetType = constant(row.Index),
-            IsComplete = constant(true), IsPillaged = function() return now.pillaged and not row.CityCenter end,
+        placed[name] = {id = 100 * id + #city.districts, GetType = constant(row.Index), x = x, y = y,
+            IsComplete = function() return standing[name] == true end,
+            IsPillaged = function() return now.pillaged and standing[name] == true and not row.CityCenter end,
             IsUnderSiege = function() return now.siege end, GetDamage = function() return now.damage end,
-            GetX = city.GetX, GetY = city.GetY,
+            GetX = constant(x), GetY = constant(y),
             GetAdjacencyYield = function(_, yield) byIndex("Yields", yield, "GetAdjacencyYield") return 3 end}
+        city.districts[#city.districts+1] = placed[name]
     end
-    addDistrict("DISTRICT_CITY_CENTER")
+    function city:places(name, x, y)
+        local found = placed[name]
+        if not found then
+            assert(x and y, "a district without a tile")
+            return place(name, x, y)
+        end
+        assert(not x and not y or x == found.x and y == found.y, "a second tile for a district")
+    end
+    place("DISTRICT_CITY_CENTER", city:GetX(), city:GetY())
+    standing.DISTRICT_CITY_CENTER = true
     city.GetDistrictID = constant(city.districts[1].id)
     city.GetDistricts = constant(group(city.districts))
     city.GetBuildings = constant({IsPillaged = constant(false), HasBuilding = function(_, index)
@@ -343,7 +357,8 @@ local function newCity(me)
     -- A turn's work: true when that finishes it. The pace is three times Civ VI's, for these
     -- games are short, and what is put aside keeps its progress.
     function city:works()
-        if options.seed % 2 == 0 then
+        -- Not by odd and even: only games with an even seed load a save on the way.
+        if options.seed % 4 < 2 then
             self.left = self.left - 1
             return self.left < 0
         end
@@ -352,7 +367,11 @@ local function newCity(me)
         self.done[self.making] = nil
         return true
     end
-    local queue = {GetSize = function() return city.making ~= 0 and 1 or 0 end, HasBeenPlaced = constant(false),
+    local queue = {GetSize = function() return city.making ~= 0 and 1 or 0 end,
+        HasBeenPlaced = function(_, hash)
+            local district = tables.Districts.hashes[hash]
+            return district ~= nil and placed[district.DistrictType] ~= nil and not standing[district.DistrictType]
+        end,
         GetCurrentProductionTypeHash = function() return city.making end}
     city.GetBuildQueue = constant(queue)
     for what, kind in pairs({Unit = "Units", Building = "Buildings", District = "Districts", Project = "Projects"}) do
@@ -400,7 +419,7 @@ local function newCity(me)
         local building, district = tables.Buildings.hashes[hash], tables.Districts.hashes[hash]
         local project, unit = tables.Projects.hashes[hash], tables.Units.hashes[hash]
         if building then self.buildings[building.BuildingType] = true
-        elseif district then addDistrict(district.DistrictType)
+        elseif district then standing[district.DistrictType] = true
         elseif project then
             me.projects[project.Index] = (me.projects[project.Index] or 0) + 1
             if project.SpaceRace then count("launch") end
@@ -419,7 +438,10 @@ local function newCity(me)
             if row.UnitType ~= "UNIT_SETTLER" and not row.SpaceRace and queue:CanProduce(kind == "Units"
                 and {UnitType = row.Hash, MilitaryFormationType = FORMATION} or row.Hash) then all[#all+1] = row end
         end
-        if #all > 0 then self.making, self.left = all[chance(#all) + 1].Hash, 1 + chance(5) end
+        if #all == 0 then return end
+        local row = all[chance(#all) + 1]
+        self.making, self.left = row.Hash, 1 + chance(5)
+        if row.DistrictType and not placed[row.DistrictType] then place(row.DistrictType, self:GetX() + 2, self:GetY()) end
     end
     me.cities[id] = city
     return city
@@ -447,6 +469,8 @@ local function newPlot(x, y)
         end}
 end
 local function near(city, step) return 100 * city:GetY() + city:GetX() + step end
+-- The scripts order these every turn on purpose, so that Civ VI's AI does not drop them.
+local repeated = {DISTRICT_CAMPUS = true, BUILDING_LIBRARY = true, BUILDING_UNIVERSITY = true}
 local function event()
     local handlers = {}
     return setmetatable({Add = function(handler) handlers[#handlers+1] = handler end}, {__call = function(_, ...)
@@ -528,13 +552,15 @@ local game = setmetatable({
             end
             assert(kind == operation.BUILD and row and order.mode == "replace" and order.place == 0, "a malformed order")
             assert(city.asked ~= turn, "two orders for one city in a turn")
-            assert(not order.district or order.x and order.y, "a district without a tile")
+            if order.district then city:places(row.DistrictType, order.x, order.y) end
             if city.making == city.given and city.given ~= 0 then
                 -- Two rules that disagree send a city back and forth.
                 local name = row.BuildingType or row.DistrictType or row.ProjectType or row.UnitType
-                if row.Hash == city.making then problem("an order for what the city builds already: " .. name) end
+                if row.Hash == city.making and not repeated[replaces[name] or name] then
+                    problem("an order for what the city builds already: " .. name)
+                end
                 if city.dropped[row.Hash] then problem("a city goes back to what it was just taken off: " .. name) end
-                city.dropped[city.making] = true
+                if row.Hash ~= city.making then city.dropped[city.making] = true end
             else city.dropped = {} end
             city.given = row.Hash
             assert(city:GetBuildQueue():CanProduce(unit and {UnitType = row.Hash, MilitaryFormationType = FORMATION}
@@ -639,6 +665,12 @@ for current = 1, options.turns do
             problem("a CIVVIS rival got no strategy")
         end
         for _, city in ipairs(me.cities) do
+            -- In the game, the AI cancels its plan for a city the turn after an order and picks
+            -- something else. Here it does so in every third game.
+            if options.seed % 3 == 0 and city.making ~= 0 and city.making == city.given and city.asked ~= turn then
+                count("taken")
+                city.making, city.given = 0, 0
+            end
             if city.making == 0 then city:choose() end
             if city.torn() then problem("a city is left to favor two yields") end
         end

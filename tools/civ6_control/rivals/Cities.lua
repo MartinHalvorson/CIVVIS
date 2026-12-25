@@ -62,6 +62,26 @@ local function buildOrder(row, kind)
         [CityOperationTypes.PARAM_QUEUE_DESTINATION_LOCATION] = 0}
 end
 
+-- Civ VI's own AI drops its plan for a city the turn after an order of ours and picks
+-- something new. In eight recorded games 58% of our orders were left unfinished, most of
+-- them after a single turn. So a school, once begun, is ordered every turn until it stands.
+local begun = {}
+local standing = {"DISTRICT_CAMPUS", "BUILDING_LIBRARY", "BUILDING_UNIVERSITY"}
+local function school(hash)
+    if not hash or hash == 0 then return nil end
+    for _, name in ipairs(standing) do
+        for _, choice in ipairs(cityChoices[name] or {}) do
+            if choice.row.Hash == hash then return choice end
+        end
+    end
+end
+
+local function give(player, city, order)
+    local choice = school(order[CityOperationTypes.PARAM_BUILDING_TYPE] or order[CityOperationTypes.PARAM_DISTRICT_TYPE])
+    if choice then begun[player:GetID() .. "," .. city:GetID()] = {kind = choice.kind, row = choice.row, ours = true} end
+    CityManager.RequestOperation(city, CityOperationTypes.BUILD, order)
+end
+
 -- Gathering Storm's coastal warning, available on a player's own plots
 -- (SettlerWarningIconManager.lua:65-72). A higher band floods later. A dry
 -- or protected site is preferable to any of them for a Spaceport.
@@ -410,7 +430,7 @@ local function firstTemple(player, taken, atWar)
     end
     if best then
         taken[best:GetID()] = true
-        CityManager.RequestOperation(best, CityOperationTypes.BUILD, order)
+        give(player, best, order)
     end
 end
 
@@ -465,7 +485,7 @@ local function governmentPlaza(player, taken, ports, atWar, lane)
                 or districtOrder(player, pending, plaza)
             if order then
                 taken[pending:GetID()] = true
-                CityManager.RequestOperation(pending, CityOperationTypes.BUILD, order)
+                give(player, pending, order)
             end
         end
         return
@@ -502,7 +522,7 @@ local function governmentPlaza(player, taken, ports, atWar, lane)
                     local row = GameInfo.Buildings[name]
                     if row and canMake(queue, row) then
                         taken[plazaCity:GetID()] = true
-                        CityManager.RequestOperation(plazaCity, CityOperationTypes.BUILD, buildOrder(row, "BUILDING"))
+                        give(player, plazaCity, buildOrder(row, "BUILDING"))
                         return
                     end
                 end
@@ -528,7 +548,7 @@ local function governmentPlaza(player, taken, ports, atWar, lane)
     end
     if best then
         taken[best:GetID()] = true
-        CityManager.RequestOperation(best, CityOperationTypes.BUILD, bestOrder)
+        give(player, best, bestOrder)
     end
 end
 
@@ -670,6 +690,46 @@ local function launchSite(player)
     return launchSites[id]
 end
 
+-- The order that takes a city back to the school it has begun, or keeps it there. A school
+-- Civ VI chose itself needs none until Civ VI leaves it. Only a Settler may come between.
+local function goOn(id, city, queue, current)
+    local key = id .. "," .. city:GetID()
+    local choice = begun[key]
+    if not (choice and choice.ours) then
+        local now = school(current)
+        if now then
+            choice = {kind = now.kind, row = now.row}
+            begun[key] = choice
+        end
+    end
+    if not choice then return nil end
+    -- A Spaceport or a launch comes first. The school waits until it is done.
+    local port, launch = GameInfo.Districts.DISTRICT_SPACEPORT, current and GameInfo.Projects[current]
+    if port and current == port.Hash or launch and launch.SpaceRace then return nil end
+    local there = current == choice.row.Hash
+    if there and not choice.ours then return nil end
+    local order
+    if choice.kind == "BUILDING" then
+        if canMake(queue, choice.row) then order = buildOrder(choice.row, "BUILDING") end
+    else
+        for _, district in city:GetDistricts():Members() do
+            if district:GetType() == choice.row.Index and not read(district, "IsComplete", true) and read(district, "GetX") then
+                order = buildOrder(choice.row, "DISTRICT")
+                order[CityOperationTypes.PARAM_X], order[CityOperationTypes.PARAM_Y] = district:GetX(), district:GetY()
+            end
+        end
+    end
+    if not order then
+        -- It stands, or the game no longer allows it.
+        if not there then begun[key] = nil end
+        return nil
+    end
+    local settler = GameInfo.Units.UNIT_SETTLER
+    if settler and current == settler.Hash then return nil end
+    choice.ours = true
+    return order
+end
+
 local function directCities(id, lane, job, support)
     local player = Players[id]
     if not eligible(player) or not (CityManager and CityManager.RequestOperation) then return end
@@ -712,6 +772,7 @@ local function directCities(id, lane, job, support)
                 if row and canMake(queue, row) then order = buildOrder(row, "PROJECT") break end
             end
         end
+        if not order and not guard and not taken[city:GetID()] then order = goOn(id, city, queue, current) end
         local here = city:GetID() == site
         local unit = here and current and GameInfo.Units[current]
         local others = unit and (unit.UnitType == "UNIT_BUILDER" or unit.UnitType == "UNIT_MILITARY_ENGINEER")
@@ -726,6 +787,6 @@ local function directCities(id, lane, job, support)
             if science and canMake(queue, campus) then order = buildOrder(campus, "PROJECT")
             elseif engineer and canMake(queue, zone) then order = buildOrder(zone, "PROJECT") end
         end
-        if order then CityManager.RequestOperation(city, CityOperationTypes.BUILD, order) end
+        if order then give(player, city, order) end
     end
 end

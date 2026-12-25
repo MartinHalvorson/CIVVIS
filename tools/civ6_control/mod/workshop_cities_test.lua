@@ -314,6 +314,69 @@ end
 gets({now = "UNIT_WARRIOR", can = {LIBRARY}}, {war = 2}, nil)
 gets({now = WALLS, can = {LIBRARY}}, {war = 2}, LIBRARY)
 
+-- Civ VI's own AI cancels its plan for a city the turn after an order. A school we ordered is
+-- ordered again every turn until it stands, whatever that AI has put in its place.
+local match
+local function turn(spec, want, options)
+    options = options or {}
+    options.match = match
+    gets(spec, options, want)
+end
+match = {}
+turn({can = {LIBRARY, "BUILDING_GRANARY"}}, LIBRARY)
+turn({now = LIBRARY, can = {LIBRARY}}, LIBRARY)
+turn({now = "BUILDING_GRANARY", can = {LIBRARY}}, LIBRARY)
+turn({now = UNIVERSITY, can = {LIBRARY}}, LIBRARY)
+turn({now = "UNIT_BUILDER", can = {LIBRARY}}, LIBRARY)
+turn({now = LIBRARY, can = {LIBRARY}}, LIBRARY, {war = 2})
+-- A Settler, the space race and a city's defense may come between, and then it goes on.
+turn({now = "UNIT_SETTLER", can = {LIBRARY}}, nil)
+turn({now = "DISTRICT_SPACEPORT", can = {LIBRARY}}, nil)
+turn({now = "PROJECT_LAUNCH_EARTH_SATELLITE", can = {LIBRARY}}, nil)
+turn({now = "BUILDING_GRANARY", can = {LIBRARY}}, nil, {support = "GUARD"})
+turn({now = "BUILDING_GRANARY", can = {LIBRARY}}, LIBRARY)
+-- It stands: the next order is for something else, and nothing is ordered twice.
+turn({now = "BUILDING_GRANARY", built = {LIBRARY}, can = {UNIVERSITY}}, nil)
+turn({now = "BUILDING_GRANARY", built = {LIBRARY}, can = {UNIVERSITY}}, nil)
+turn({built = {LIBRARY}, can = {UNIVERSITY}}, UNIVERSITY)
+-- And it is forgotten, so that a school which that AI begins next is looked after as well.
+match = {}
+turn({can = {LIBRARY}}, LIBRARY)
+turn({now = "BUILDING_GRANARY", built = {LIBRARY}, can = {UNIVERSITY}}, nil)
+turn({now = UNIVERSITY, built = {LIBRARY}, can = {UNIVERSITY}}, nil)
+turn({now = "BUILDING_GRANARY", built = {LIBRARY}, can = {UNIVERSITY}}, UNIVERSITY)
+-- A Campus lies on its tile from the first order on and goes on there.
+match = {}
+turn({can = {CAMPUS}, tiles = {1, 2}}, CAMPUS .. " 2")
+local dug = {has = {CAMPUS}, open = true, site = 2, tiles = {3}, can = {CAMPUS}}
+for _, now in ipairs({CAMPUS, "BUILDING_GRANARY", "DISTRICT_HARBOR"}) do dug.now = now turn(dug, CAMPUS .. " 2") end
+turn({now = "BUILDING_GRANARY", has = {CAMPUS}, site = 2, can = {LIBRARY}}, nil)
+turn({now = WALLS, has = {CAMPUS}, site = 2, can = {LIBRARY}}, LIBRARY)
+-- A school that AI began itself needs no order until it leaves it, also before the fourth
+-- city, and after a save was loaded, when this script has forgotten what it ordered.
+for _, early in ipairs({{}, {count = 2, turn = 20}}) do
+    match = {}
+    local function later(spec, want) turn(spec, want, {count = early.count, turn = early.turn}) end
+    later({now = LIBRARY, can = {LIBRARY}}, nil)
+    later({now = LIBRARY, can = {LIBRARY}}, nil)
+    later({now = "BUILDING_GRANARY", can = {LIBRARY}}, LIBRARY)
+    later({now = LIBRARY, can = {LIBRARY}}, LIBRARY)
+end
+-- A people's own version is that school. Anything else is not repeated.
+match = {}
+turn({can = {"BUILDING_MADRASA"}}, "BUILDING_MADRASA")
+turn({now = "BUILDING_GRANARY", can = {"BUILDING_MADRASA"}}, "BUILDING_MADRASA")
+match = {}
+turn({can = {"BUILDING_WORKSHOP"}}, "BUILDING_WORKSHOP")
+turn({now = "BUILDING_GRANARY", can = {"BUILDING_WORKSHOP"}}, nil)
+-- Each city keeps its own, beside what the whole empire needs.
+match = {}
+local pair = direct({{can = {LIBRARY}}, {can = {CAMPUS}, tiles = {3}}}, {count = 5, match = match})
+assert(pair[1] == LIBRARY and pair[2] == CAMPUS .. " 3")
+pair = direct({{now = "BUILDING_GRANARY", can = {LIBRARY}},
+    {now = "BUILDING_GRANARY", has = {CAMPUS}, open = true, site = 3, can = {CAMPUS}}}, {count = 5, match = match})
+assert(pair[1] == LIBRARY and pair[2] == CAMPUS .. " 3", "each city goes back to its own school")
+
 -- A rival that must defend itself, and any seat that is not a rival, is left alone.
 gets({can = {LIBRARY}}, {support = "GUARD"}, nil)
 gets({can = {LIBRARY}}, {support = "SETTLE"}, LIBRARY)

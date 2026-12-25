@@ -111,6 +111,11 @@ construction, choose an available district site or use a faster city for
 a space project. A founder can pursue Theology and build a Temple so it
 can buy Apostles. Civ VI handles unit movement and combat.
 
+Civ VI's AI drops its plan for a city the turn after such an order and
+picks something else. A city that has begun a Campus, Library or
+University is therefore sent back to it every turn until it stands.
+Settlers, the space race and the city's own defense may come between.
+
 A rival can choose an unlocked government when the switch would cause
 no anarchy. While a switch is pending it leaves policy cards alone.
 A free policy change needs a complete set of legal cards. The rival can
@@ -251,7 +256,9 @@ So does a CIVVIS rival without a strategy, or an order, a strategy or a note for
 rival that belongs to the original AI: in an online game, in a game set to Firaxis
 and in every second slot of a mixed one. In every other game a city needs as long as
 its work costs. There, two rules that disagree show as a city sent back to what it was
-just taken off. The pace is invented, so it says nothing about strength.
+just taken off. In every third game the rival's own AI takes a city back the turn after an
+order, as Civ VI does, so an order that must last has to be repeated. The pace is invented,
+so it says nothing about strength.
 
 Steam updates the mod in the middle of a campaign. Add `--after BUILD` with the
 published build's `content` folder to save each of those games with that build

@@ -158,7 +158,7 @@ class WholeGames(unittest.TestCase):
                 (content / name).write_text(text, encoding="utf-8")
 
     def test_rules_that_disagree_about_a_city_show(self) -> None:
-        some, right = play.games, "        if order then CityManager.RequestOperation(city, CityOperationTypes.BUILD, order) end\n"
+        some, right = play.games, "        if order then give(player, city, order) end\n"
         with tempfile.TemporaryDirectory() as stage, \
                 patch.object(play, "games", lambda *given, **more: some(*given, **more)[::25]):
             script = workshop.build_item(Path(stage) / "content") / "CivvisReport.lua"
