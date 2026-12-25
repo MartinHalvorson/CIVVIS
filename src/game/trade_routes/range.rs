@@ -4,7 +4,8 @@
 //! `TRADE_ROUTE_BASE_RANGE` 15 from a city's land and twice that from its
 //! shore, once Traders can embark. It changes between land and water only at a
 //! City Center or a Harbor, and it lands with 15 tiles at the most. A Trading
-//! Post in one of the route owner's own cities on the way fills it up again:
+//! Post of the route owner's on the way, in any city but an enemy's, fills it
+//! up again:
 //! `TRADE_ROUTE_LAND_RANGE_REFUEL` 15, `TRADE_ROUTE_WATER_RANGE_REFUEL` 30.
 //! `docs/FIDELITY.md`, "How far a Trade Route reaches", has the live counts.
 
@@ -22,7 +23,7 @@ const PORTUGUESE_WATER_RANGE: u8 = 15;
 struct TraderRange {
     /// Tiles on water from a shore or a post; none before Traders embark.
     water: Option<u8>,
-    /// The player's own cities that hold a Trading Post of the player's.
+    /// The cities that hold a Trading Post of the player's, an enemy's left out.
     posts: Vec<u32>,
 }
 
@@ -132,7 +133,8 @@ impl Game {
                 "trading_post_city;",
                 |key, _| {
                     let id = key["trading_post_city:".len()..].parse().unwrap_or(0);
-                    if self.cities.get(&id).is_some_and(|city| city.owner == pid) {
+                    let open = |city: &City| !self.is_at_war(pid, city.owner);
+                    if self.cities.get(&id).is_some_and(open) {
                         posts.push(id);
                     }
                 },
