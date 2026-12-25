@@ -72,7 +72,7 @@ impl AdvancedAi {
                     || g.rules
                         .buildings
                         .get(building)
-                        .is_none_or(|spec| spec.outer_defense > 0 || spec.wonder)
+                        .is_none_or(|spec| spec.outer_defense > 0)
             }
             Item::District { district, .. } => {
                 let family = g.district_family(*district);

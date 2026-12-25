@@ -258,7 +258,8 @@ fn world_age(args: &[String]) -> WorldAge {
 fn base_ruleset(args: &[String]) -> BaseRuleset {
     let id = arg_text(args, "--ruleset", BaseRuleset::default().id());
     BaseRuleset::from_id(&id).unwrap_or_else(|| {
-        eprintln!("unknown ruleset {id:?}; this build models civ6");
+        let known = setup::BASE_RULESETS.map(|spec| spec.id).join(", ");
+        eprintln!("unknown ruleset {id:?}; choose one of: {known}");
         std::process::exit(2);
     })
 }
@@ -2259,7 +2260,7 @@ fn usage() -> &'static str {
               [--human-seats 0,1] [--teams 0,0,1,1] [--mods path/to/mod,path/to/other] \
               [--victories science,culture,religious,diplomatic,domination,score] \
               [--start-era ancient|classical|medieval|renaissance|industrial|modern|atomic|information|future|random] \
-              [--future-era classic|modified] [--ruleset civ6] \
+              [--future-era classic|modified] [--ruleset civ6|bbg] \
               [--civs Rome,Egypt (the seats in order; --civ is the same)] \
               [--cheat-levels 5 or 0,5,-,6 (every AI seat, or seat by seat)] \
               [--tactics-cities N] [--tactics-production N] [--tactics-gold N] [--tactics-turns-per-tech N] \

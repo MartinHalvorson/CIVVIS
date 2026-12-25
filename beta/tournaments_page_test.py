@@ -423,6 +423,13 @@ class TournamentsPage(unittest.TestCase):
         self.assertEqual(tournaments_page.chance(0, 3, 0, 4), 1.0)
         self.assertAlmostEqual(tournaments_page.chance(3, 3, 0, 3), 0.1)
         self.assertEqual(tournaments_page.kinds([], {}), [])
+        # The tournament's games that no kind has are counted, less another
+        # level's and those against a mod; one with none is not listed.
+        lost = played("lost", "12-07", 0, 15, {})
+        whole = later + lost + played("level", "12-07", 1, 1, off, difficulty="DIFFICULTY_PRINCE")
+        mods = {key for key, _ in later if key.startswith("modded")}
+        self.assertEqual(tournaments_page.unplaced([(whole, "Tournament 8")], kinds, mods), [{"of": "Tournament 8", "games": 15}])
+        self.assertEqual(tournaments_page.unplaced([(later, "Tournament 8")], kinds, mods), [])
         # A kind the record does not name reads as every victory on.
         self.assertEqual(tournaments_page.rule({}), "every victory")
         self.assertEqual(tournaments_page.rule({"diplomatic": False, "religious": False}), "Diplomatic and Religious off")
@@ -523,11 +530,11 @@ class TournamentsPage(unittest.TestCase):
         # Operator 2026-12-04: "Start a new indefinite tournament ... Level, Victory Type & ELO
         # Benchmarking" (T11): an indefinite definition, not the benchmark, so it is Tournament 8.
         self.assertEqual(defined["descriptions"]["8"],
-                         "Level, Victory Type & ELO Benchmarking (T11): Lv 4-8, four victory kinds, 2P duels")
+                         "Level, Victory Type & ELO Benchmarking: Lv 4-8, four victory kinds, 2P duels")
         # Operator 2026-12-06 (T13): "a tournament testing the top noncheating mods". T12 has
         # no definition, so T13 is Tournament 9.
         self.assertEqual(defined["descriptions"]["9"],
-                         "Top Non-Cheating AI Mods (T13), wins by player")
+                         "Top Non-Cheating AI Mods, wins by player")
         self.assertNotIn("10", defined["descriptions"])
         # One game in each committed tournament's range (51 in the fourth
         # definition's, so it is Tournaments 4 and 5) and one benchmark game.
@@ -1158,8 +1165,8 @@ class TournamentsPage(unittest.TestCase):
             "5": "Repeat 50 game series but with 2/6 CIVVIS AI Agents (2nd half no Diplo allowed)",
             "6": "Benchmarking across levels: 5 games at each level (no Diplo allowed)",
             "7": "100 Lv 8 Deity games, no Diplo allowed",
-            "8": "Level, Victory Type & ELO Benchmarking (T11): Lv 4-8, four victory kinds, 2P duels",
-            "9": "Top Non-Cheating AI Mods (T13), wins by player",
+            "8": "Level, Victory Type & ELO Benchmarking: Lv 4-8, four victory kinds, 2P duels",
+            "9": "Top Non-Cheating AI Mods, wins by player",
         })
         self.assertEqual(list(defined["descriptions"]), [str(n) for n in range(1, len(defined["descriptions"]) + 1)])
         tournaments = [spec for spec in defined["tournaments"] if not spec.get("benchmark")]
@@ -1230,7 +1237,7 @@ class TournamentsPage(unittest.TestCase):
         self.assertEqual({hp[n]["Game speed"] for n in hp} | {hp[n]["Turn limit"] for n in hp}, {"Online", "250"})
         self.assertIn("all but Diplomatic", hp["5"]["Victory types"])
         self.assertTrue(hp["6"]["Victory types"].startswith("All but Diplomatic"))
-        self.assertIn("hotseat for games 1-7", hp["6"]["Played in"])
+        self.assertIn("Hot Seat for games 1-7", hp["6"]["Played in"])
         self.assertIn("Lv 8 Deity 1 game in 2", hp["benchmark"]["AI level"])
         self.assertEqual((hp["third"]["AI level"], hp["third"]["Victory types"]),
                          ("Lv 8 Deity", "Science, Culture, Domination and Score; Diplomatic and Religious off"))
@@ -1830,7 +1837,9 @@ class Drawn(unittest.TestCase):
         self.assertEqual(self.dev.evaluate("document.querySelectorAll('.tour-kind-news').length"), 0)   # nothing to say
         self.assertEqual(self.dev.console, [])
         # A kind that moved by more than chance is said, in words.
+        self.assertEqual(self.dev.evaluate("document.querySelectorAll('.tour-kind-out').length"), 0)   # every game is on a line
         moved = copy.deepcopy(self.record)
+        moved["kinds"]["unplaced"] = [{"of": "Tournament 8", "games": 15}, {"of": "Tournament 9", "games": 1}]
         moved["kinds"]["kinds"][1].update(moved=True, periods=[
             {"of": "Benchmark", "card": None, "from": "2026-11-22", "to": "2026-12-04", "wins": 5, "games": 134, "range": [2, 8]},
             {"of": "Tournament 8", "card": 0, "from": "2026-12-04", "to": "2026-12-16", "wins": 8, "games": 53, "range": [8, 27]}])
@@ -1839,6 +1848,9 @@ class Drawn(unittest.TestCase):
         self.rows(1500, page.as_uri())
         self.assertEqual(self.dev.evaluate("[...document.querySelectorAll('.tour-kind-news')].map((line) => line.textContent)"),
                          ["6P Continents, Diplomatic and Religious off: up from 3.7% to 15%, more than chance would give."])
+        self.assertEqual(self.dev.evaluate("[...document.querySelectorAll('.tour-kind-out')].map((line) => line.textContent)"),
+                         ["15 more Lv 8 games of Tournament 8 are on no line: their records do not say which victories were allowed.",
+                          "1 more Lv 8 game of Tournament 9 is on no line: its record does not say which victories were allowed."])
 
     def test_a_tournament_the_agents_have_left_is_paused_and_not_being_played(self):
         # An indefinite tournament has no end, so having none does not say it

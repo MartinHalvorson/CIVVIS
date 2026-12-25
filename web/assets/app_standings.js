@@ -183,7 +183,19 @@ function averageRow(key, label, value, name, signed = true, extra = "") {
 // while the pointer rests there or the heading has focus (operator
 // 2026-11-26: "we might need to have expand on hover explanations. keep the
 // explanations short and simple though").
+//
+// The headings before the figures have one too: START 25, NOW 74 and score-82
+// say nothing to whoever has not met them, nor that the first two are per cent.
 const PLAYER_HUD_HEAD_EXPLAIN = {
+  player:"The level whose AI bonuses it gets, who made it, its name and its version's date. Lv 4 (Prince) has no bonuses.",
+  elo:"How strong the player is, from rated games before this one. Lv 4 (Prince) is 1000.",
+  elo_delta:"What its position now is worth in Elo, against the civs still in the game.",
+  win_start:"Its chance of winning when the game began, in %.",
+  win_delta:"Its chance of winning since the start: ↗ up, ↘ down, → about the same.",
+  win:"Its chance of winning now, in %, from its player's strength and how it stands on the board.",
+  closest_victory:"The victory it is nearest to and about how many turns away: score-82 is a Score victory in about 82 turns.",
+  plan:"The victory its AI is playing for now.",
+  age:"Its age this era, as in Civ 6: Dark, Normal, Golden or Heroic.",
   cities:"How many cities this civ holds. ✕ means it lost its capital.",
   loyalty:"Average change in its cities' loyalty per turn. Below 0, cities slide toward breaking away.",
   population:"Citizens across all its cities.",
@@ -223,7 +235,7 @@ function showHudExplain(head) {
   box.style.left = `${Math.max(6, Math.min(at.left, innerWidth - width - 6))}px`;
   box.style.top = `${at.bottom + 4}px`;
 }
-const hudExplainHead = event => event.target?.closest?.("#playerhud .hud-head-stat[data-hud-col]");
+const hudExplainHead = event => event.target?.closest?.("#playerhud .hud-head-cell[data-hud-col]");
 document.addEventListener("pointerover", event => {
   const head = hudExplainHead(event);
   if (!head || head.contains(event.relatedTarget)) return;
@@ -327,6 +339,24 @@ function markNextAction() {
 // or the server's own stepper. The page keeps the choice in this browser,
 // tells a server process that has not heard it, and after that shows what the
 // server says, so two people watching one server see one setting.
+// While it is chosen, by the button or by Always on, NUK is on the standings
+// (operator, 2026-12-25: "if last civ standing is selected (manually or by
+// default) we should have nukes showing as a col in the player hud"). It is
+// among the first columns a narrow table gives up, so it joins the ones no
+// layout takes out (PLAYER_HUD_ALWAYS_SHOWN_COLUMNS, app.js) until the choice
+// ends. A viewer who has unticked it finds it unticked again after that.
+function lastCivStandingChosen() {
+  return state?.decided?.mode === "last_civ_standing" || Boolean(SPEC && alwaysPlayOn);
+}
+// True when the column's place changed, which needs a repaint.
+function holdNukesColumn() {
+  const hold = lastCivStandingChosen();
+  if (hold === PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.has("nukes")) return false;
+  if (hold) PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.add("nukes");
+  else PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.delete("nukes");
+  renderHudColumnList();
+  return true;
+}
 const ALWAYS_PLAY_ON_KEY = "civvis-always-one-more-turn";
 let alwaysPlayOn = false;
 try { alwaysPlayOn = localStorage.getItem(ALWAYS_PLAY_ON_KEY) === "1"; } catch (e) {}
@@ -347,6 +377,7 @@ function chooseAlwaysPlayOn(on) {
     else localStorage.removeItem(ALWAYS_PLAY_ON_KEY);
   } catch (e) {}
   markNextAction();
+  if (holdNukesColumn()) drawPlayerHud();
   paintExhibitionCountdown();
   return tellAlwaysPlayOn();
 }
@@ -369,6 +400,7 @@ function syncAlwaysPlayOn(st) {
   const box = document.getElementById("always-one-more-turn");
   if (box) box.checked = alwaysPlayOn;
   markNextAction();
+  if (holdNukesColumn()) drawPlayerHud();
 }
 
 // The figures of the standings the table carries, in its order, each under
