@@ -10,6 +10,7 @@
 //! the rules moved, only the text.  See `docs/VERSION_CONTROL.md`.
 
 use super::*;
+use crate::small_list::SmallList;
 
 type ImprovementFilter<'a> = &'a dyn Fn(Name, Option<&crate::rules::ImprovementSpec>) -> bool;
 
@@ -2178,9 +2179,7 @@ fn test_bit_128(bits: u128, bit: u8) -> bool {
 
 struct OwnerTileYieldCtx {
     locked_mask: u64,
-    locked_stack: [Option<Name>; 16],
-    locked_len: usize,
-    locked_overflow: Vec<Name>,
+    locked: SmallList<Option<Name>, 16>,
     reeds_production: f64,
     volcanic_geothermal_faith: f64,
     breathtaking_faith: f64,
@@ -2197,9 +2196,7 @@ struct OwnerTileYieldCtx {
 pub(super) struct CityTileYieldContext {
     adj_mask: Option<Arc<AdjYieldNeighborMask>>,
     locked_mask: u64,
-    locked_stack: [Option<Name>; 16],
-    locked_len: usize,
-    locked_overflow: Vec<Name>,
+    locked: SmallList<Option<Name>, 16>,
     imp_tree: std::cell::OnceCell<CityImpTreeBonuses>,
     reeds_production: f64,
     volcanic_geothermal_faith: f64,
@@ -2959,9 +2956,7 @@ impl Game {
     ) -> OwnerTileYieldCtx {
         let mut out = OwnerTileYieldCtx {
             locked_mask: 0,
-            locked_stack: [None; 16],
-            locked_len: 0,
-            locked_overflow: Vec::new(),
+            locked: SmallList::new(None),
             reeds_production: 0.0,
             volcanic_geothermal_faith: 0.0,
             breathtaking_faith: 0.0,
@@ -3011,12 +3006,7 @@ impl Game {
             };
             if !unlocked {
                 out.locked_mask |= 1u64 << (name.id() & 63);
-                if out.locked_len < out.locked_stack.len() {
-                    out.locked_stack[out.locked_len] = Some(name);
-                    out.locked_len += 1;
-                } else {
-                    out.locked_overflow.push(name);
-                }
+                out.locked.push(Some(name));
             }
         }
         if player.pantheon.is_some() {
@@ -3071,11 +3061,7 @@ impl Game {
         };
         let apply_owner = |o: &OwnerTileYieldCtx, ctx: &mut CityTileYieldContext| {
             ctx.locked_mask = o.locked_mask;
-            ctx.locked_stack = o.locked_stack;
-            ctx.locked_len = o.locked_len;
-            if !o.locked_overflow.is_empty() {
-                ctx.locked_overflow = o.locked_overflow.clone();
-            }
+            ctx.locked = o.locked.clone();
             ctx.reeds_production = o.reeds_production;
             ctx.volcanic_geothermal_faith = o.volcanic_geothermal_faith;
             ctx.breathtaking_faith = o.breathtaking_faith;
@@ -3583,9 +3569,7 @@ impl Game {
                     let id = resource.id() as usize;
                     !tables.known_resources.get(id).copied().unwrap_or(false)
                         || ((ctx.locked_mask & (1u64 << (id & 63))) != 0
-                            && (ctx.locked_stack[..ctx.locked_len].contains(&Some(resource))
-                                || (!ctx.locked_overflow.is_empty()
-                                    && ctx.locked_overflow.contains(&resource))))
+                            && ctx.locked.contains(&Some(resource)))
                 }
                 None => !self.resource_visible_to(pid, resource),
             };
@@ -7193,9 +7177,7 @@ impl Game {
     #[cold]
     #[inline(never)]
     fn add_johannesburg_production(&self, city: &City, names: &CityYieldNames, ys: &mut Yields) {
-        let mut seen = [names.mine; 16];
-        let mut seen_len = 0usize;
-        let mut seen_overflow: Vec<Name> = Vec::new();
+        let mut seen = SmallList::<Name, 16>::new(names.mine);
         let map_tiles = self.map.tiles.values().as_slice();
         for &position in &city.owned_tiles {
             let Some(idx) = self.map.tiles.index_of(position) else {
@@ -7210,25 +7192,14 @@ impl Game {
             if !self.tile_connects_resource(tile, resource, false) {
                 continue;
             }
-            if seen[..seen_len].contains(&resource)
-                || (!seen_overflow.is_empty() && seen_overflow.contains(&resource))
-            {
-                continue;
-            }
-            if seen_len < seen.len() {
-                seen[seen_len] = resource;
-                seen_len += 1;
-            } else {
-                seen_overflow.push(resource);
-            }
+            seen.push_new(resource);
         }
-        let unique_count = seen_len + seen_overflow.len();
         let per_resource = if self.has_tech(city.owner, names.industrialization) {
             2.0
         } else {
             1.0
         };
-        ys.production += per_resource * unique_count as f64;
+        ys.production += per_resource * seen.len() as f64;
     }
 
     #[cold]
@@ -7801,9 +7772,7 @@ impl Game {
         if (cs_mask & CS_BONUS_TARUGA) != 0 {
             // +5% Science per *different* improved Strategic resource the
             // city has, so two Iron mines are one resource, not two.
-            let mut seen = [names.mine; 8];
-            let mut seen_len = 0usize;
-            let mut seen_overflow: Vec<Name> = Vec::new();
+            let mut seen = SmallList::<Name, 8>::new(names.mine);
             let map_tiles = self.map.tiles.values().as_slice();
             let res_classes = &tables.resource_class;
             for &position in &city.owned_tiles {
@@ -7825,9 +7794,7 @@ impl Game {
                 {
                     continue;
                 }
-                if seen[..seen_len].contains(&resource)
-                    || (!seen_overflow.is_empty() && seen_overflow.contains(&resource))
-                {
+                if seen.contains(&resource) {
                     continue;
                 }
                 let Some(spec) = self.rules.resources.get_interned(resource) else {
@@ -7846,15 +7813,10 @@ impl Game {
                             })
                 });
                 if improved {
-                    if seen_len < seen.len() {
-                        seen[seen_len] = resource;
-                        seen_len += 1;
-                    } else {
-                        seen_overflow.push(resource);
-                    }
+                    seen.push(resource);
                 }
             }
-            pct.science += 5.0 * (seen_len + seen_overflow.len()) as f64;
+            pct.science += 5.0 * seen.len() as f64;
         }
     }
 

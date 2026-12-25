@@ -178,6 +178,26 @@ class GameModeBoxesTests(unittest.TestCase):
                  patch.object(civ6_play, "_observed_label_point", return_value=(452, 384)):
                 self.assertIsNone(civ6_play._game_mode_boxes(capture, (0, 33, 905, 613)))
 
+    def test_standard_and_rise_and_fall_have_shorter_rows(self):
+        for ruleset, count in (("RULESET_STANDARD", 5), ("RULESET_EXPANSION_1", 7)):
+            with self.subTest(ruleset=ruleset), tempfile.TemporaryDirectory() as raw:
+                image = Image.new("RGB", (3456, 2234), (12, 20, 25))
+                with Image.open(Path(__file__).parent / "fixtures/game_modes_scaled.png") as crop:
+                    image.paste(crop, (740, 785))
+                draw = ImageDraw.Draw(image)
+                # Remove unavailable DLC boxes. Mark one of the remaining ones.
+                draw.rectangle((740 if count == 5 else 890, 870, 1100, 940), fill=(12, 20, 25))
+                draw.line((779, 831, 783, 835, 788, 827), fill=(200, 190, 150), width=3)
+                capture = Path(raw) / "game-modes.png"
+                image.save(capture)
+                with patch.object(civ6_play, "desktop_size", return_value=(1728, 1117)), \
+                     patch.object(civ6_play, "_observed_label_point", return_value=(452, 384)):
+                    bounds = (0, 33, 905, 613)
+                    boxes = civ6_play._game_mode_boxes(capture, bounds, ruleset)
+                    self.assertIsNotNone(boxes)
+                    self.assertEqual([b[2] for b in boxes], [True] + [False] * (count - 1))
+                    self.assertIsNone(civ6_play._game_mode_boxes(capture, bounds))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -75,7 +75,9 @@ local function world(mode, multiplayer, hotseat)
         if key == "CIVVIS_LINEUP" then return h.mode end
         if key == "GAME_MODE" then return hotseat and 208129763 or multiplayer and -1 or 3915931367 end
         if key == "CIVVIS_OPEN_BOOK" then return h.open end
+        if key == "CIVVIS_BONUSES" then return h.bonuses end
         if key == "GAME_HANDICAP" then return h.difficulty end
+        if key == "RULESET" then return h.ruleset end
         return 0
     end
     local info = {
@@ -1375,6 +1377,7 @@ local function reportUI(row)
         function c:IsHidden() return self.hidden end
         function c:SetText(t) self.text=t end
         function c:SetToolTipString(t) self.tip=t end
+        function c:SetTruncateWidth(w) self.truncate=w end
         function c:RegisterCallback(_,fn) buttons[id]=fn end
         function c:ChangeParent(p) self.parent=p end
         controls[id]=c
@@ -1475,8 +1478,42 @@ local function screen()
     local given=row.players[1].GetProperty
     row.players[1].GetProperty=function(self,key) if key=="CivvisHandicapLevel" then return 5 end return given(self,key) end
     buttons.Next()
-    assert(controls.Bonuses.text=="Bonuses: Lv 9 (Deity+1)", controls.Bonuses.text)
+    assert(controls.Bonuses.text=="AI   /   Lv 9 (Deity+1)", controls.Bonuses.text)
+    assert(controls.Bonuses.tip:find("+120%%") and controls.Title.truncate==292)
     row.players[1].GetProperty=given
+    buttons.Previous()
+    assert(controls.Bonuses.tip=="" and controls.Title.truncate==475)
+    row.bonuses="ai1"
+    buttons.Next()
+    assert(controls.Bonuses.text=="AI level unconfirmed")
+    buttons.Previous()
+    row.bonuses=nil
+    row.ruleset="RULESET_STANDARD"
+    for n=1,8 do
+        row.players[1].GetProperty=function(self,key)
+            if key=="CivvisHandicapDifficulty" then return n end
+            return given(self,key)
+        end
+        buttons.Next()
+        assert(controls.Bonuses.text:find("Lv "..n.." ",1,true),controls.Bonuses.text)
+        if n < 4 then assert(controls.Bonuses.tip:find("No extra yields")) end
+        if n >= 4 then assert(controls.Bonuses.tip:find("+"..((n-3)*10).."% unit XP",1,true)) end
+        if n >= 4 then
+            assert(controls.Bonuses.tip:find("Technology boosts  "..(n-3).."    Civic boosts  "..(n-3),1,true))
+        else
+            assert(not controls.Bonuses.tip:find("boosts"))
+        end
+        if n == 8 then assert(controls.Bonuses.tip:find("+100%%") and controls.Bonuses.tip:find("Settlers  2")) end
+        buttons.Previous()
+        row.ruleset="RULESET_EXPANSION_1"
+        buttons.Next()
+        assert(not controls.Bonuses.tip:find("boosts"))
+        buttons.Previous()
+        row.ruleset="RULESET_STANDARD"
+    end
+    row.ruleset=nil
+    row.players[1].GetProperty=given
+    buttons.Next()
     buttons.Previous()
     assert(controls.Bonuses.text=="" and controls.Title.text=="Victory pace")
     assert(not row:active(0,"STAGE") and not row:active(1,"CAMPUS"))

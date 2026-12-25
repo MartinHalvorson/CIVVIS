@@ -10,6 +10,7 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+use crate::small_list::SmallList;
 use std::sync::OnceLock;
 
 use super::*;
@@ -950,23 +951,13 @@ impl Game {
                 offered.as_ref().map_or(&[], |way| &way.tiles)
             }
         };
-        let mut seen = [0u32; 8];
-        let mut seen_len = 0usize;
-        let mut seen_overflow: Vec<u32> = Vec::new();
+        let mut seen = SmallList::<u32, 8>::new(0);
         for pos in way.iter().copied().chain(std::iter::once(dest_city.pos)) {
             let Some(cid) = self.city_at(pos) else {
                 continue;
             };
-            if seen[..seen_len].contains(&cid)
-                || (!seen_overflow.is_empty() && seen_overflow.contains(&cid))
-            {
+            if !seen.push_new(cid) {
                 continue;
-            }
-            if seen_len < seen.len() {
-                seen[seen_len] = cid;
-                seen_len += 1;
-            } else {
-                seen_overflow.push(cid);
             }
             let Some(city) = self.cities.get(&cid) else {
                 continue;

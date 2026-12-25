@@ -1342,7 +1342,7 @@ pub(super) struct SeatRequest<'a> {
 }
 
 /// The end of map generation, once the terrain is final: choose every start,
-/// top up the strategic resources and artifacts around them, and retire any
+/// top up the strategic resources around them, and retire any
 /// feature a later pass left invalid.
 pub(super) fn place_starts_and_finish(
     mut wm: WorldMap,
@@ -1910,11 +1910,6 @@ pub(super) fn place_starts_and_finish(
             tile.feature = None;
             tile.resource = None;
         }
-    }
-    // Antiquity Sites and Shipwrecks are counted out per civilization once
-    // the seats are known. Nothing after this draws from the stream.
-    if !script.is_battlefield() {
-        place_artifact_quotas(rules, &mut wm, num_major_spawns, &occupied, rng);
     }
 
     // An Oasis is rolled where nothing stands beside it
