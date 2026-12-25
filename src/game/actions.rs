@@ -10,6 +10,7 @@
 //! This is the same inherent `impl Game`, in a child module: nothing about
 //! the rules moved, only the text.  See `docs/VERSION_CONTROL.md`.
 
+use super::experience::MAX_LEVEL;
 use super::*;
 use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
@@ -165,7 +166,7 @@ struct UnitPurchaseFastCtx {
     has_city_religion: bool,
     religious_unit_faith_discount_pct: f64,
     guru_wonder_discount: f64,
-    land_combat_slot_open: bool,
+    slots: completion::training::PurchaseSlots,
     has_inquisition: bool,
     tech_civic_bits: Option<(u128, u128)>,
     host_purchasable_empty: bool,
@@ -424,9 +425,7 @@ impl Game {
             {
                 continue;
             }
-            if other_layer_occupied
-                || self.shares_stacking_layer(&self.rules.units[unit.kind], spec)
-            {
+            if other_layer_occupied || self.shares_stacking_layer(unit.kind, peer.kind) {
                 return true;
             }
             other_layer_occupied = true;
@@ -526,6 +525,14 @@ impl Game {
     }
 
     pub fn apply(&mut self, pid: usize, action: &Action) -> Result<(), String> {
+        let result = self.apply_bracketed(pid, action);
+        if self.query_memo.audits_rival_yields.get() {
+            self.audit_kept_after(action);
+        }
+        result
+    }
+
+    fn apply_bracketed(&mut self, pid: usize, action: &Action) -> Result<(), String> {
         // Bracketed rather than cleared on success: a refused action has
         // usually changed nothing, but "usually" is the word every stale
         // cache in this file's history was built on. See
@@ -667,7 +674,7 @@ impl Game {
                 }
                 self.query_memo.action_begins(ActionReach::OwnCities);
                 let result = self.apply_unbracketed(pid, action);
-                self.query_memo.action_ends(ActionReach::OwnCities);
+                self.own_cities_action_ends(pid);
                 return result;
             }
             Action::Fortify { .. }
@@ -703,7 +710,7 @@ impl Game {
             {
                 self.query_memo.action_begins(ActionReach::OwnCities);
                 let result = self.apply_unbracketed(pid, action);
-                self.query_memo.action_ends(ActionReach::OwnCities);
+                self.own_cities_action_ends(pid);
                 return result;
             }
             Action::AppointGovernor { governor, .. }
@@ -713,7 +720,7 @@ impl Game {
             {
                 self.query_memo.action_begins(ActionReach::OwnCities);
                 let result = self.apply_unbracketed(pid, action);
-                self.query_memo.action_ends(ActionReach::OwnCities);
+                self.own_cities_action_ends(pid);
                 return result;
             }
             Action::EndTurn
@@ -750,6 +757,8 @@ impl Game {
                             epoch_before,
                             epoch_after,
                         );
+                        // `nxt` may have learned something as its turn began.
+                        self.forget_route_partners(nxt);
                     } else {
                         self.query_memo.action_ends(ActionReach::Board);
                     }
@@ -873,6 +882,30 @@ impl Game {
             && tile.improvement != Some(crate::name!("feitoria"))
     }
 
+    /// An action that reached no city but `pid`'s own is over.
+    fn own_cities_action_ends(&self, pid: usize) {
+        self.query_memo.action_ends(ActionReach::OwnCities);
+        self.forget_route_partners(pid);
+    }
+
+    /// Drop what is kept about the cities of others that a Trade Route joins to
+    /// one of `pid`'s. A route is how one empire's affairs reach another's city:
+    /// Democracy feeds the ally's city it trades with, and Peter's Grand Embassy
+    /// pays by how far the other side's technologies are ahead.
+    fn forget_route_partners(&self, pid: usize) {
+        if !self.query_memo.keeps_rival_yields.get() {
+            return;
+        }
+        for route in &self.routes {
+            let theirs = |cid: u32| self.cities.owner_of(cid) != Some(pid);
+            match (theirs(route.origin), theirs(route.dest)) {
+                (true, false) => self.query_memo.forget_kept_city(route.origin),
+                (false, true) => self.query_memo.forget_kept_city(route.dest),
+                _ => {}
+            }
+        }
+    }
+
     /// True when every tile written since `chain_before` leaves every other
     /// player's `city_yields`, citizen plans, and luxury splits untouched:
     /// owned by `owner` (or unowned), carrying no wonder/district/resource/
@@ -909,8 +942,8 @@ impl Game {
     }
 
     /// Split `(rival_hash, own_hash)` snapshot around combat actions so field
-    /// skirmishes that touch no tiles, cities, garrisons, war weariness,
-    /// contacts, or counters preserve kept city yields.
+    /// skirmishes that touch no tiles, cities, garrisons, religious pressure,
+    /// war weariness, contacts, or counters preserve kept city yields.
     fn combat_yield_watch(&self, pid: usize) -> (u64, u64) {
         const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
         let mix = |hash: u64, value: u64| {
@@ -969,6 +1002,10 @@ impl Game {
                 ch,
                 u64::from(c.encampment_pillaged) | (u64::from(c.center_pillaged) << 1),
             );
+            // Byzantium's Taxis: a kill presses its Religion on the cities about.
+            for &val in c.pressure.values() {
+                ch = mix(ch, val.to_bits());
+            }
             let occ = if dense_cyl && c.pos.1 >= 0 && c.pos.1 < map_height {
                 let mut col = c.pos.0 + (c.pos.1 >> 1);
                 if col < 0 {
@@ -2272,7 +2309,6 @@ impl Game {
     fn retreat_destination_for_captured_unit(&self, uid: u32, captor_pos: Pos) -> Option<Pos> {
         let unit = self.units.get(&uid)?;
         let owner = unit.owner;
-        let spec = &self.rules.units[unit.kind];
         let can_land = |pos: Pos| -> bool {
             if pos == captor_pos
                 || !self.map.tiles.contains_key(&pos)
@@ -2304,7 +2340,7 @@ impl Game {
                 if other.owner != owner {
                     return false;
                 }
-                !self.shares_stacking_layer(spec, other_spec)
+                !self.shares_stacking_layer(unit.kind, other.kind)
             })
         };
         let mut friendly_cities: Vec<(i32, u32, Pos)> = self
@@ -4901,31 +4937,6 @@ impl Game {
         Self::round_purchase_cost(base * 2.0)
     }
 
-    /// Firaxis buys ordinary land-combat units into the City Center's combat
-    /// layer. Unlike production completion, purchase does not search adjacent
-    /// tiles: an existing land-combat unit, or one completing from the active
-    /// queue, makes the purchase button refuse with "Too many units of the
-    /// same class in this location." Keep this deliberately scoped to the
-    /// live-proven layer; civilian, religious, naval, and air purchases use
-    /// different placement rules and districts.
-    pub(super) fn land_combat_purchase_slot_open(&self, pid: usize, city: &City) -> bool {
-        let is_land_combat = |unit: &Name| {
-            self.rules.units.get(unit).is_some_and(|spec| {
-                spec.class == "military" && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-            })
-        };
-        if self.unit_ids_at(city.pos).iter().any(|uid| {
-            let other = &self.units[uid];
-            other.owner != pid || is_land_combat(&other.kind)
-        }) {
-            return false;
-        }
-        !city.queue.first().is_some_and(|item| match item {
-            Item::Unit { unit } | Item::Formation { unit, .. } => is_land_combat(unit),
-            _ => false,
-        })
-    }
-
     /// Warrior Monks are a religious-unit unlock attached to the player's
     /// founded religion, not a generic faith discount for military units.
     /// Keeping this separate from the Theocracy/Masonry faith-purchase gate
@@ -5067,7 +5078,7 @@ impl Game {
         }
         let is_land_military =
             spec.class == "military" && !matches!(spec.domain.as_deref(), Some("sea" | "air"));
-        if !nihang && is_land_military && !ctx.land_combat_slot_open {
+        if !nihang && !self.slot_open(&ctx.slots, city, unit_name, spec) {
             return None;
         }
         if rock_band || naturalist {
@@ -5235,11 +5246,7 @@ impl Game {
         if formation > 0 && (religious || warrior_monk || rock_band || naturalist) {
             return None;
         }
-        if !nihang
-            && spec.class == "military"
-            && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-            && !self.land_combat_purchase_slot_open(pid, city)
-        {
+        if !nihang && !self.purchase_slot_open(city, *unit_name) {
             return None;
         }
         if rock_band || naturalist {
@@ -5621,7 +5628,6 @@ impl Game {
         {
             return Err("insufficient strategic resources".into());
         }
-        let pos = self.cities[&cid].pos;
         // Native purchases prefer the Holy Site itself; an occupied site
         // falls back to the city center, not to the site's neighboring tiles.
         let religious_site = if religious {
@@ -5643,7 +5649,7 @@ impl Game {
         };
         let placed = religious_site
             .map(|site| self.spawn_unit(unit, pid, site))
-            .or_else(|| self.place_new_unit(unit, pid, pos))
+            .or_else(|| self.place_city_unit(cid, Name::new(unit)))
             .ok_or_else(|| "no space to place unit".to_string())?;
         if religious && units::carries_spread_charges(&self.rules.units[unit], unit) {
             // spawn_unit applies a building bonus only at a city center.
@@ -5866,16 +5872,8 @@ impl Game {
             && self.buys_commercial_buildings_with_faith(pid)
             && self.can_produce(pid, cid, &item);
         let religion = self.city_religion(city);
-        let worship = religion.is_some_and(|religion| {
-            spec.worship_belief.as_ref().is_some_and(|belief| {
-                self.religion_founder(religion).is_some_and(|founder| {
-                    self.players[founder]
-                        .religion_beliefs
-                        .iter()
-                        .any(|chosen| chosen == belief)
-                })
-            })
-        });
+        let worship = matches!(item, Item::Building { building }
+            if spec.worship_belief.is_some() && self.worship_house_is_open(cid, city, building));
         // Jesuit Education used to bypass the technology, civilization,
         // society and exclusion checks. Georgia could buy both a Madrasa
         // and an Alchemical Society in the same Campus.
@@ -5956,6 +5954,9 @@ impl Game {
             Err(settled) => return settled,
         };
         if spec.wonder
+            // The nine worship buildings are the only ones the game sells for
+            // Faith and not for Gold (`PurchaseYield="YIELD_FAITH"`).
+            || spec.worship_belief.is_some()
             || district == "government_plaza"
             || spec
                 .effects
@@ -6359,7 +6360,7 @@ impl Game {
                 // new band at level 1.
                 unit.xp = 0;
             } else {
-                unit.level = (unit.level + 1).min(8);
+                unit.level = (unit.level + 1).min(MAX_LEVEL);
                 if extra_first_promotion {
                     unit.xp = unit.xp.max(Self::promotion_threshold(unit.level));
                 }

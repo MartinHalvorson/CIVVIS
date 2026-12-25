@@ -3691,7 +3691,7 @@ impl Game {
                 Some((_, ctx)) => ctx.fresh_water_tile_food != 0.0,
                 None => tile.owner_city.is_some(),
             };
-        let need_preserve = tile.improvement.is_none()
+        let need_preserve = parks::is_unimproved(tile)
             && tile.district.is_none()
             && tile.wonder.is_none()
             && match city_ctx {
@@ -4025,7 +4025,7 @@ impl Game {
 
             if !tile.pillaged && ctx.has_established_governor {
                 if ctx.unimproved_feature_gold != 0.0
-                    && tile.improvement.is_none()
+                    && parks::is_unimproved(tile)
                     && tile.feature.is_some()
                 {
                     yields.gold += ctx.unimproved_feature_gold;
@@ -4061,7 +4061,7 @@ impl Game {
                 if is_coast_or_lake {
                     yields.food += ctx.coast_tile_food;
                     yields.gold += ctx.coast_tile_gold;
-                    if tile.improvement.is_none() {
+                    if parks::is_unimproved(tile) {
                         yields.production += ctx.unimproved_coast_production;
                     }
                 }
@@ -5218,7 +5218,7 @@ impl Game {
             && !player.governor_roster.is_empty()
             && self.city_has_established_governor(pid, city.id)
         {
-            if tile.improvement.is_none() && tile.feature.is_some() {
+            if parks::is_unimproved(tile) && tile.feature.is_some() {
                 yields.gold +=
                     self.governor_effect(pid, city.id, crate::name!("unimproved_feature_gold"));
             }
@@ -5276,7 +5276,7 @@ impl Game {
             if is_coast_or_lake {
                 yields.food += self.city_building_effect(city, crate::name!("coast_tile_food"));
                 yields.gold += self.city_building_effect(city, crate::name!("coast_tile_gold"));
-                if tile.improvement.is_none() {
+                if parks::is_unimproved(tile) {
                     yields.production += self
                         .city_building_effect(city, crate::name!("unimproved_coast_production"));
                 }
@@ -5587,7 +5587,6 @@ impl Game {
             }
         });
         *q.air_patrols.borrow_mut() = None;
-        *q.passage_improvements.borrow_mut() = None;
     }
 
     #[inline(never)]
@@ -6042,11 +6041,7 @@ impl Game {
         {
             self.cities.with_ids_for_owner(owner, |cids| {
                 for cid in cids {
-                    rival.yields.remove(cid);
-                    rival.plans.remove(cid);
-                    rival.housing.remove(cid);
-                    rival.local_amenities.remove(cid);
-                    rival.district_yields.remove(cid);
+                    rival.forget_city(*cid);
                 }
             });
             rival.luxuries.remove(&owner);
@@ -6086,8 +6081,8 @@ impl Game {
         result
     }
 
-    /// Derive every reused yield again and panic if the two differ. An
-    /// instrument for tests and `civvis site-bench --audit-kept-yields`: it
+    /// Derive every reused yield again, and every kept one after each action,
+    /// and panic if the two differ. An instrument for tests and `civvis site-bench --audit-kept-yields`: it
     /// costs more than keeping nothing would.
     pub fn audit_rival_yields(&mut self, on: bool) {
         self.query_memo.audits_rival_yields.set(on);
@@ -6199,25 +6194,59 @@ impl Game {
         memo.rival_yields_reused
             .set(memo.rival_yields_reused.get() + 1);
         if memo.audits_rival_yields.get() {
-            // Nothing kept may answer inside the comparison, or a stale
-            // neighbour would vouch for a stale city.
-            memo.auditing_rival_yields.set(true);
-            let fresh = {
-                let _memo = self.query_memo();
-                self.city_yields_uncached(cid)
-            };
-            memo.auditing_rival_yields.set(false);
-            assert!(
-                fresh == kept,
-                "a kept city yield went stale: city {cid} of seat {} on turn {} while seat {} \
-                 acts. Kept {kept:?}, the board now gives {fresh:?}. Something wrote the board \
-                 without an action, a tile write or `Game::board_written`.",
-                self.cities[&cid].owner,
-                self.turn,
-                self.current,
+            self.assert_still_derived(
+                cid,
+                kept,
+                "Something wrote the board without an action, a tile write or \
+                 `Game::board_written`.",
             );
         }
         Some(kept)
+    }
+
+    /// With the audit on, every yield still kept once `action` is over must be
+    /// what the board gives, whether or not anybody goes on to read it.
+    pub(in crate::game) fn audit_kept_after(&self, action: &Action) {
+        let memo = &self.query_memo;
+        if !memo.keeps_rival_yields.get()
+            || memo.acting.get() != 0
+            || memo.rival_yields_epoch.get() != self.map.tiles.epoch()
+        {
+            return;
+        }
+        let own = memo.own_yields_stamp.get() == self.own_settings_stamp();
+        for held in [Some(&memo.rival_yields), own.then_some(&memo.own_yields)]
+            .into_iter()
+            .flatten()
+        {
+            let kept = held.borrow().yields.clone();
+            for (cid, kept) in kept {
+                if self.cities.contains_key(&cid) {
+                    self.assert_still_derived(cid, kept, &format!("{action:?} left it so."));
+                }
+            }
+        }
+    }
+
+    /// Derive `cid`'s yields again and panic, giving `why`, unless they are
+    /// `kept`. Nothing kept may answer inside the comparison, or a stale
+    /// neighbour would vouch for a stale city.
+    fn assert_still_derived(&self, cid: u32, kept: Yields, why: &str) {
+        let memo = &self.query_memo;
+        memo.auditing_rival_yields.set(true);
+        let fresh = {
+            let _memo = self.query_memo();
+            self.city_yields_uncached(cid)
+        };
+        memo.auditing_rival_yields.set(false);
+        assert!(
+            fresh == kept,
+            "a kept city yield went stale: city {cid} of seat {} on turn {} while seat {} \
+             acts. Kept {kept:?}, the board now gives {fresh:?}. {why}",
+            self.cities[&cid].owner,
+            self.turn,
+            self.current,
+        );
     }
 
     /// The citizen plan kept for this city, if one is and may answer.

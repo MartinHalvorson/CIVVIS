@@ -30,8 +30,8 @@ use crate::rules::{
 use crate::specmap::SpecMap;
 
 use crate::setup::{
-    BaseRuleset, FutureEra, GameSpeed, MapPoles, MapScript, MapSize, MapTopology, TacticsRules,
-    TurnStructure,
+    BaseRuleset, FutureEra, GameSpeed, MapPoles, MapScript, MapSize, MapTopology, StartPosition,
+    TacticsRules, TurnStructure,
 };
 use crate::world::{
     DistrictFoundation, RememberedTile, SharedSight, Tile, TileBits, TileMemory, WorldMap,
@@ -469,6 +469,15 @@ pub(crate) fn install_test_district(game: &mut Game, city: u32, district: &str) 
     position
 }
 
+/// Take every unit out of the City Center, where one keeps the city from buying another
+/// of its kind.
+#[cfg(test)]
+pub(crate) fn empty_the_center(game: &mut Game, city: u32) {
+    for unit in game.units_at(game.cities[&city].pos) {
+        game.remove_unit(unit);
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn vacate_land_combat_purchase_slot(game: &mut Game, player: usize, city: u32) {
     let center = game.cities[&city].pos;
@@ -751,6 +760,9 @@ mod war_weariness;
 /// What Natural Wonders give the units that visit them. See
 /// `game/wonder_visits.rs`.
 mod wonder_visits;
+/// Which worship building a city may take, and that it holds one at most. See
+/// `game/worship_house.rs`.
+mod worship_house;
 /// Zones of control for units and escorted formations. See
 /// `game/zone_of_control.rs`.
 mod zone_of_control;
@@ -1461,12 +1473,8 @@ pub struct GreatWorkPiece {
 ///
 /// The killer decides; the victim's domain does not enter into it, so a
 /// Crossbowman that sinks a Galley earns General points. Air units, carriers
-/// and the Giant Death Robot (`CLASS_GIANT_DEATH_ROBOT` alone) are on neither
-/// list, and CIVVIS files the Robot under `melee`, so it is named here.
-fn wolin_great_person_class(kind: &str, spec: &crate::rules::UnitSpec) -> Option<&'static str> {
-    if kind == "giant_death_robot" {
-        return None;
-    }
+/// and the Giant Death Robot are on neither list.
+fn wolin_great_person_class(spec: &crate::rules::UnitSpec) -> Option<&'static str> {
     match spec.promotion_class.as_str() {
         "melee" | "ranged" | "anti_cavalry" | "heavy_cavalry" | "light_cavalry" | "recon"
         | "siege" | "warrior_monk" | "nihang" => Some("general"),
@@ -2792,15 +2800,6 @@ pub struct QueryCache {
     /// always empty: a patrol needs a fighter, and Flight is deep enough
     /// that most games never see one.
     air_patrols: std::cell::RefCell<Option<AirPatrols>>,
-    /// Which improvements let a unit pass, indexed by [`Name::id`].
-    ///
-    /// ★★★★ A RULESET FACT ASKED PER TILE, BY STRING. `class_can_traverse`
-    /// read `improvements[name].effects["passage"]` — a `BTreeMap<String,
-    /// f64>` descent, so `memcmp` per level — for every tile of every
-    /// movement flood. The rules do not change inside a game, let alone
-    /// inside a query, so the answer is a table built once per memo scope
-    /// and read with one array index.
-    passage_improvements: std::cell::RefCell<Option<PassageTable>>,
     /// What each unit's movement costs before the tile is even named.
     ///
     /// ★★★★ A UNIT-WIDE FACT ASKED PER NEIGHBOUR, BY STRING. `flow_past`
@@ -2827,11 +2826,10 @@ pub struct QueryCache {
     // for every unit kind in the ruleset, at all three formations and both
     // currencies, and `legal_actions_within`'s purchase family repeats the
     // same sweep, none of the asks sharing an answer. The price reads live
-    // unit occupancy (`land_combat_purchase_slot_open`) and the production
-    // queue head, both of which a caller can change without going through
-    // `Game::apply` — `relocate` and a direct queue edit are `pub(crate)`,
-    // and `land_combat_purchase_requires_an_unreserved_city_center_combat_layer`
-    // exercises exactly that from a test. So this is scoped like `appeal` and
+    // unit occupancy (`purchase_slot_open`), which a caller can change without
+    // going through `Game::apply` — `relocate` is `pub(crate)`, and
+    // `a_soldier_is_bought_into_a_city_with_room_for_one` exercises exactly
+    // that from a test. So this is scoped like `appeal` and
     // `movement`, not like `producible`: cached only for the life of one
     // `QueryMemo` guard, which is also the only span the codebase already
     // guarantees nothing mutates the world out from under a `&self` query.
@@ -3238,12 +3236,22 @@ impl KeptDerivations {
         self.luxury_names.clear();
         self.district_yields.clear();
     }
+
+    /// Drop what is kept about one city. Its empire's luxury split stands.
+    pub(crate) fn forget_city(&mut self, cid: u32) {
+        self.yields.remove(&cid);
+        self.plans.remove(&cid);
+        self.housing.remove(&cid);
+        self.local_amenities.remove(&cid);
+        self.district_yields.remove(&cid);
+    }
 }
 
 /// How far an action reaches into the yields `Game::keep_rival_yields` holds.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ActionReach {
-    /// Only the acting seat's own cities can read differently afterwards.
+    /// Only the acting seat's own cities can read differently afterwards, and
+    /// the cities a Trade Route joins to them (`Game::forget_route_partners`).
     OwnCities,
     /// Anything can.
     Board,
@@ -3292,11 +3300,7 @@ impl QueryCache {
         }
         if let ActionReach::OwnCity(cid) = reach {
             let mut own = self.own_yields.borrow_mut();
-            own.yields.remove(&cid);
-            own.plans.remove(&cid);
-            own.housing.remove(&cid);
-            own.local_amenities.remove(&cid);
-            own.district_yields.remove(&cid);
+            own.forget_city(cid);
             own.luxuries.clear();
             own.luxury_names.clear();
             return;
@@ -3305,6 +3309,12 @@ impl QueryCache {
         if reach == ActionReach::Board {
             self.rival_yields.borrow_mut().clear();
         }
+    }
+
+    /// Drop what is kept about one city, whoever's it is.
+    fn forget_kept_city(&self, cid: u32) {
+        self.own_yields.borrow_mut().forget_city(cid);
+        self.rival_yields.borrow_mut().forget_city(cid);
     }
 
     /// Finish an own-city local tile action (`Improve`, `RepairImprovement`,
@@ -3444,9 +3454,6 @@ impl YieldsCsBonusMaskEntry {
     };
 }
 
-/// `true` at `Name::id` for improvements that grant passage — see
-/// `Game::passage_improvements`.
-type PassageTable = Arc<Vec<bool>>;
 /// Per-`(pid, water)` pre-filtered builder improvements — see
 /// `Game::builder_improvement_candidates`.
 type BuilderCandidatesByPlayer = crate::fast_map::FastMap<(usize, bool), Arc<Vec<(Name, usize)>>>;
@@ -3898,7 +3905,6 @@ impl QueryMemo<'_> {
         });
         q.alternate_production.set(None);
         *q.air_patrols.borrow_mut() = None;
-        *q.passage_improvements.borrow_mut() = None;
         q.city_state_names.set(None);
         q.war_mask_last.set(None);
     }
@@ -10786,6 +10792,9 @@ pub struct GameOptions {
     /// and the extremes end in tundra, snow and sea ice; without them the
     /// world is warm from edge to edge.
     pub map_poles: MapPoles,
+    /// The lobby's Start Position: Balanced, Standard or Legendary. Read once,
+    /// while the world is made.
+    pub start_position: StartPosition,
     pub difficulty: String,
     /// The difficulty the BARBARIAN seat plays by — its raid band and spawn
     /// cadence — independent of `difficulty`. See
@@ -11031,6 +11040,7 @@ impl GameOptions {
             map_script: MapScript::Pangaea,
             map_topology: MapTopology::default(),
             map_poles: MapPoles::default(),
+            start_position: StartPosition::default(),
             difficulty: default_difficulty(),
             barbarian_difficulty: default_barbarian_difficulty(),
             speed: default_speed(),
@@ -17805,8 +17815,7 @@ impl Game {
             return Err("a linked unit cannot swap".into());
         }
         let (mover_kind, peer_kind) = (self.units[&uid].kind, self.units[&other].kind);
-        if !self.shares_stacking_layer(&self.rules.units[mover_kind], &self.rules.units[peer_kind])
-        {
+        if !self.shares_stacking_layer(mover_kind, peer_kind) {
             // Nothing to exchange: units on different layers already share a
             // tile, so the mover may simply move.
             return Err("those units do not share a stacking layer".into());
@@ -19425,7 +19434,7 @@ impl Game {
                 self.rules
                     .units
                     .get(kind)
-                    .and_then(|spec| wolin_great_person_class(kind, spec))
+                    .and_then(wolin_great_person_class)
             });
             if let Some(point_kind) = point_kind {
                 *self.players[pid]
@@ -19476,6 +19485,8 @@ mod production_catalog_tests;
 
 #[cfg(test)]
 mod kept_yields_moves_tests;
+#[cfg(test)]
+mod kept_yields_reach_tests;
 #[cfg(test)]
 mod produce_reach_tests;
 #[cfg(test)]

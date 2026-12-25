@@ -738,9 +738,9 @@ fn named_merchants_annex_tiles_and_apply_exact_trade_and_oil_effects() {
         .values()
         .find(|unit| unit.owner == 0 && unit.kind == "trader")
         .unwrap();
-    assert_ne!(
+    assert_eq!(
         free_trader.pos, game.cities[&merchant_city].pos,
-        "the free Trader must obey civilian stacking around the activation city"
+        "a Trader shares the city with whoever stands there"
     );
     assert!((game.city_yields(foreign_city).gold - foreign_origin_gold - 2.0).abs() < 1e-9);
     assert!((game.city_yields(merchant_city).gold - merchant_destination_gold - 2.0).abs() < 1e-9);

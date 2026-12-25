@@ -54,6 +54,7 @@ intermediate tile remains forbidden.
 | A walk never leaves two of one player's units contending for a tile, however it ends | `Game::do_move_to` | `a_walk_never_leaves_two_units_stacked` |
 | Two adjacent friendly units of one layer may **swap**, and both pay the entry cost of the tile they take | `Game::do_swap` | `adjacent_friendly_units_swap_and_both_pay_the_step` and the three refusals beside it |
 | A bare mountain is closed to every unit, whatever its owner may build on it; the Ski Resort, Mountain Tunnel and Qhapaq Ñan are built from the next tile | `TraversalClass`, `Game::do_improve_beside` | `no_unlock_lets_a_unit_climb_a_bare_mountain`, `a_ski_resort_is_built_from_the_tile_beside_its_mountain` |
+| A Mountain Tunnel or Qhapaq Ñan is a portal: one step takes a unit from beside one to beside any other of the same range, and nobody stands on it | `game/movement/tunnels.rs` | `a_trip_is_one_step_to_the_other_side_of_the_range`, `a_trip_costs_the_road_in_and_nothing_onto_a_road` and those beside them |
 | The threat/attack envelopes read through *everything* and are a reading, never a permission | `Game::threat_reach`, `Game::attack_reach` | `the_threat_reading_still_passes_everything` |
 
 All of these live in `src/game/movement_rule_tests.rs`.
@@ -73,6 +74,9 @@ how this defect comes back:
 
 Consequences a caller has to know:
 
+- **A step is not always to a tile next door.** Where portals join two tiles, one
+  `Action::Move` crosses the range, and `path_to`, `route_step` and `reachable`
+  give the far side as the next tile.
 - **`Game::reachable` is not the flood's key set.** The flood
   (`flow`/`flow_past`) returns every tile the movement can occupy *or cross*;
   `reachable` filters it by `can_stop`. Anything that offers a destination to a

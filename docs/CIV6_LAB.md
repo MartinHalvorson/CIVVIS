@@ -2,7 +2,7 @@
 
 `tools/civ6_lab.py` plays computer-only games of the real Civilization VI side by
 side on one Mac, to test changes to CIVVIS AI fix ([CIV6_WORKSHOP.md](CIV6_WORKSHOP.md)).
-An 18-core Mac plays six to eight at a time, 100 to 150 games to turn 100 an hour.
+An 18-core Mac plays eight to ten at a time, about 135 games to turn 142 an hour.
 `tools/civ6_ai_fix_bench.py` plays one at a time.
 
 ```sh
@@ -62,8 +62,22 @@ Builds, saves, logs and results are in `~/civvis-civ6-lab` (`CIVVIS_CIV6_LAB`).
   first game to its last, so none of them starts in between, and it waits while one of
   them has it. For a long list, agree on who plays when. A game opened by hand always
   goes first: while a run only waits for it, the lock is free.
-- A game starts only while 24% of the processors are idle and two others at most are
-  loading, so the Mac as a whole stays under 90%.
+- A game starts only while 25% of the processors are idle and two others at most are
+  loading, so the Mac as a whole stays under 90%. More games at once do not play more
+  an hour: on a full Mac each takes up to twice as much processor time.
+- **What a game costs** was measured on 25 December 2026 (one save to turn 61, processor time,
+  the same moves in every row; the setting is in `APP_OPTIONS`):
+
+  | Engine threads | Pause between frames | Processor time | Time |
+  |---|---|---:|---:|
+  | the game decides | none | 2:37 | 76 s |
+  | 1 | none | 1:56 | 87 s |
+  | 2 | none | 2:00 | 88 s |
+  | the game decides | 5 ms | 2:04 | 79 s |
+  | **1** | **5 ms** | **1:31** | 86 s |
+
+  The helper threads mostly wait by spinning, and without a pause the game draws as fast as it
+  can. A pause of 10 ms makes each turn longer, for a turn goes on only from frame to frame.
 - Ctrl-C ends the run and its games. A line `stop` in the list, or the operator's halt
   (`gamelock.py --halt-status`), ends it after the games that are on.
 

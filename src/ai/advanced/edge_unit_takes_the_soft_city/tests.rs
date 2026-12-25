@@ -522,19 +522,13 @@ fn gold_is_held_for_the_next_war_cart_and_buys_it() {
         .expect("a Gold price");
     let mut ai = rush_on(VictoryTarget::Score);
     ai.maintain_edge_unit_window(&mut g, 0);
-    // The capital trains one: the host buys a land soldier into the City
-    // Center, so a city with one at the head of its queue quotes no price
-    // and nothing is held.
+    // The capital trains one, which takes no room in the city: the price is
+    // quoted all the same, and short of it the Gold is held back from every
+    // other purchase.
     assert_eq!(
         g.cities[&capital].queue.first(),
         Some(&Item::Unit { unit: war_cart() })
     );
-    assert_eq!(ai.edge_upgrade_gold_held(&g, 0), 0.0);
-    // With the queue on something else the price is quoted, and short of
-    // it the Gold is held back from every other purchase.
-    g.cities.get_mut(&capital).unwrap().queue = vec![Item::Unit {
-        unit: crate::name!("settler"),
-    }];
     assert_eq!(ai.edge_upgrade_gold_held(&g, 0), price);
     assert!(ai.purchase_upkeep_floor(&g, 0, 0.0) >= price);
     assert_eq!(counter(&g, "bought"), 0);

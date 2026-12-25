@@ -773,7 +773,7 @@ impl Game {
             } else {
                 0.0
             };
-            if !self.can_produce_unit(pid, cid, target, false, refundable_credit) {
+            if !self.can_take_over_order(pid, cid, target, refundable_credit) {
                 return;
             }
             let target_cost = self.unit_resource_cost(cid, &target_item);

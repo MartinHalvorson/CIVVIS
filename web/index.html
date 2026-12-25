@@ -1576,7 +1576,9 @@
      plus the strip that restores them. The corner ✕ collapses the standings,
      so it goes with them. */
   #playerhud.standings-collapsed {
-    right: auto; width: auto;
+    /* In every arrangement: those of a narrow window place both its edges,
+       and left an empty panel beside the turn box until 2026-12-25. */
+    right: auto !important; width: auto;
     grid-template-columns: var(--turn-plate-width, 164px) min-content !important;
   }
   #playerhud.standings-collapsed > .player-standings,
@@ -3298,7 +3300,9 @@
   @container final-standings (max-width: 936px) {
     .final-standings tr > :is(:first-child, :last-child) { position: sticky; z-index: 1; background: #0d1011; }
     .final-standings tr > :first-child { left: 0; }
-    .final-standings tr > :last-child { right: 0; border-left: 1px solid #d7b66a55; }
+    /* A pixel past the edge: at a part of a pixel the held column is painted
+       short of it, and what passes under showed there as slivers of figures. */
+    .final-standings tr > :last-child { right: -1px; border-left: 1px solid #d7b66a55; }
     .final-standings thead tr > :is(:first-child, :last-child) { z-index: 2; }
     /* Square, or the cells passing under show at the box's round corners. */
     .final-standings tr.final-winner > :is(:first-child, :last-child) { border-radius: 0; background: #221e13; }
@@ -3317,6 +3321,21 @@
     }
     .final-standings thead th { vertical-align: bottom; }
     .final-standings thead .final-closest { white-space: normal; }
+    /* The turns may go under the road's name, in a row three lines tall as it
+       is. On one line the held Score covered the end of it: "Diplomatic -13"
+       read "Diplomatic -1", another figure. */
+    .final-standings td.final-closest { white-space: normal; }
+  }
+  /* An upright phone has no room for the name's end either: the version, which
+     is every row's. The narrowest have none for the Elo. This leaves the
+     closest victory whole beside "Gran Colombia" and in a wide typeface (a
+     phone's own, not the one a page is tried in). */
+  @container final-standings (max-width: 420px) {
+    .final-name { max-width: min(17em, 34cqi); }
+    .final-standings th, .final-standings td { padding-inline: 1.5px; }
+  }
+  @container final-standings (max-width: 300px) {
+    .final-standings :is(th, td).elo { display: none; }
   }
   .reign {
     display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; width: 100%;
@@ -7063,7 +7082,7 @@
      reliably. So the world has the whole screen. One strip over it says the
      turn and who leads, and holds Pause; one bar under it opens the deck, or
      one of the three panels, which rises over the map and does not resize it. */
-  #phonebar, .phone-button { display: none; }
+  #phonebar, .phone-button, #phone-name { display: none; }
   /* A finger pinches to zoom, and the tag covered half of the bar. */
   html.phone #zin, html.phone #zout, html.phone #buildmark { display: none; }
   html.phone #zoomctl button, html.phone #skynav button { min-width: 44px; height: 44px; }
@@ -7097,6 +7116,31 @@
   @media (max-width: 359px) { #phone-odds-word { display: none; } }
   #phone-pause { flex: 0 0 56px; padding: 0; border-left: 1px solid #ffffff14; font-size: 18px; }
   #phone-pause[hidden] { display: none; }
+  /* What the page is, in the left panel's own three lines (`.tagline`): that
+     panel is closed when a phone opens, and nothing on the screen named the
+     site or the game until 2026-12-25. It stands on the sky over the globe,
+     under every panel, and a finger on the map takes it away for good
+     (`phone-touched`), so it is never over a world somebody moved. */
+  html.phone-stage body.sidebar-hidden:not(.playing-solo) #phone-name {
+    position: absolute; z-index: 3; top: calc(var(--phone-top) + var(--phone-strip) + 18px); left: 14px; right: 14px;
+    display: block; margin: 0; color: #f0f2ee; font: 600 15px/1.36 var(--font-ui); text-align: center;
+    text-shadow: 0 1px 4px #000, 0 0 12px #000; pointer-events: none; transition: opacity .4s ease, visibility .4s;
+  }
+  html.phone-touched #phone-name { opacity: 0; visibility: hidden; }
+  #phone-name > span { display: block; white-space: nowrap; }
+  #phone-name b { display: block; margin-bottom: 6px; font: 650 30px/.95 "Iowan Old Style", "Palatino Linotype", Georgia, serif; letter-spacing: .08em; }
+  #phone-name b small { font-size: .58em; letter-spacing: .025em; }
+  #phone-name .tagline-note { margin-top: 3px; font-size: 11px; }
+  /* A short screen has a thin sky: the name alone and smaller, and on its
+     side beside the globe. */
+  @media (max-height: 700px) {
+    html.phone-stage body.sidebar-hidden:not(.playing-solo) #phone-name { top: calc(var(--phone-top) + var(--phone-strip) + 9px); font-size: 13px; line-height: 1.25; }
+    #phone-name b { margin-bottom: 4px; font-size: 22px; }
+    #phone-name .tagline-note { display: none; }
+  }
+  @media (orientation: landscape) {
+    html.phone-stage body.sidebar-hidden:not(.playing-solo) #phone-name { left: calc(var(--phone-left) + 12px); right: auto; text-align: left; }
+  }
 
   html.phone-stage body:not(.playing-solo) #maparea #map-controls-dock {
     left: var(--phone-left); right: var(--phone-right); bottom: var(--phone-bottom);
@@ -7359,6 +7403,7 @@
     </button>
     <button id="phone-pause" type="button" aria-label="Pause simulation">⏸</button>
   </div>
+  <p id="phone-name"><b>CIVVIS<small>.ai</small></b><span>A <i>Civilization VI</i> Simulator</span><span>for fixing the Civ AI</span><span class="tagline-note">(fan project, open source, free)</span></p>
   <div id="map-controls-dock">
     <!-- Primary row: collapse the deck, set the map area, face north, zoom in,
          zoom out, let the world turn, and dismiss. The spin sits past the zoom

@@ -1475,10 +1475,7 @@ impl Game {
                 }
             } else if is_sphere {
                 self.map
-                    .for_each_disk_with_distance(source.pos, 9, |pos, dist| {
-                        let Some(index) = self.map.tiles.index_of(pos) else {
-                            return;
-                        };
+                    .for_each_disk_tile(source.pos, 9, |index, pos, dist| {
                         if eligible_gen[index] != cur_gen {
                             return;
                         }
