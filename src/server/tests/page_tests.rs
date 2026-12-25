@@ -966,6 +966,13 @@ fn teams_and_climate_are_settings_of_the_world() {
     assert!(EMBEDDED_INDEX.contains("data-custom-civ"));
     assert!(EMBEDDED_INDEX.contains("id=\"game-mod-settings\""));
     assert!(EMBEDDED_INDEX.contains("id=\"game-mod-summary\""));
+    // The box and the ruleset select are one setting, stock unless asked for,
+    // and the league's button asks for it.
+    assert!(EMBEDDED_INDEX.contains("<input type=\"checkbox\" id=\"bbgmod\"><span>"));
+    assert!(EMBEDDED_INDEX.contains("event.target.checked ? \"bbg\" : \"civ6\""));
+    assert!(EMBEDDED_INDEX.contains("  baseruleset: \"bbg\",\n"));
+    // A new world's costs are drawn from its own rules.
+    assert!(EMBEDDED_INDEX.contains("if (next.base_ruleset !== state?.base_ruleset) await adoptWorldRules(next);\n    render(next);"));
     assert!(EMBEDDED_INDEX.contains("teamRuleFromArray(st.teams)"));
     assert!(EMBEDDED_INDEX.contains("teamRuleFromArray(settings.teams)"));
     // Heat is a setting about climate, not about whether two ice caps

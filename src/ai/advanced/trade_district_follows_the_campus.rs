@@ -598,10 +598,6 @@ impl AdvancedAi {
             Item::Building { building } => {
                 kind == TradeClaim::Building
                     && !TRADE_CLAIM_KEPT_BUILDINGS.contains(&building.as_str())
-                    && g.rules
-                        .buildings
-                        .get(building)
-                        .is_some_and(|spec| !spec.wonder)
             }
             _ => false,
         }

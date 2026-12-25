@@ -96,3 +96,24 @@ fn grievances_cost_favor_only_past_two_hundred() {
         assert_eq!(game.grievance_favor_penalty(0), penalty, "{held} held");
     }
 }
+
+/// `civvis-t12-20261224T012734Z`, turns 98, 100 and 114: what we hold against
+/// others is taken off first.
+#[test]
+fn grievances_of_our_own_offset_the_favor_others_cost_us() {
+    let (mut game, _) = three_majors(774_603);
+    for (held, ours, penalty) in [
+        (561.0, 0.0, 7.0),
+        (561.0, 43.0, 6.0),
+        (561.0, 343.0, 0.0),
+        (570.0, 294.0, 1.0),
+    ] {
+        game.players[1].grievances.insert(0, held);
+        game.players[0].grievances.insert(2, ours);
+        assert_eq!(
+            game.grievance_favor_penalty(0),
+            penalty,
+            "{held} against us, {ours} ours"
+        );
+    }
+}

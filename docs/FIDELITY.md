@@ -3225,11 +3225,94 @@ disagreements. Heavy cavalry was 1 of the 1,186. All 113 camps seen were clear
 of resources, on open ground or on the Forest, Jungle, Marsh and Floodplains
 that `Improvement_ValidFeatures` allows, so camp placement now requires both.
 
-Still not modelled, because the rules live in the compiled game:
+**Which tribe a camp gets (2026-12-25).** The game's own library asks the three
+rows in turn when a camp is founded, rolls nothing, and never asks again
+(`Game::founding_tribe`):
 
-- `CityAttackBoldness` (25), and with it the *Attack* bands of
-  `BarbarianAttackForces` and the `Barbarian City Assault` operation. Rare live:
-  5 siege units and 3 Battering Rams among the 1,186.
+1. Naval on a landmass of fewer than 15 tiles, inland too. Elsewhere, Naval on a
+   tile with more than three water neighbours that a ship can enter (Sea Ice is
+   none), at least one of them not a lake.
+2. Cavalry with Horses within 3 tiles that nobody owns.
+3. Melee otherwise.
+
+CIVVIS rolled one in six for any camp beside water, the shipped
+`BARBARIAN_CAMP_COASTAL_SPAWN_ROLL`, which the choice does not read. It also counted
+Horses that had an owner. The 831 camps in 330 logged games, by the units first seen
+within 2 tiles of them (142 showed only guards and Scouts, or units of two tribes, and 4
+stood on land only partly seen):
+
+| Ground | Naval | Cavalry | Melee |
+|---|---:|---:|---:|
+| Landmass under 15 tiles | 6 | 0 | 0 |
+| More than three open waters, one of them sea | 129 | 0 | 3 |
+| Fewer, with Horses nobody owns | 1 | 65 | 2 |
+| Fewer, all Horses owned | 0 | 1 | 3 |
+| Fewer, no Horses | 2 | 3 | 470 |
+
+`CityAttackBoldness`, the *Attack* bands of `BarbarianAttackForces` and the
+`Barbarian City Assault` operation follow in the next section.
+
+## What a Barbarian camp does with a report (2026-12-25)
+
+`BehaviorTrees.xml`, `Operations.xml` and `Barbarians.xml` say what a raid and an
+assault are, and the game's own library says when a camp starts one. Both were
+read here. The code is `src/game/barbarians/scout_reports.rs` and `raids.rs`.
+
+**The Scout.**
+
+| Rule | The engine before |
+|---|---|
+| It reports land of a full civilization's city that holds an improvement or a district, and the city is what gets raided | the nearest city, Settler or lone unit it saw, and the raid went there |
+| A Settler, a Builder or a soldier is no news, wherever it stands | each was |
+| A civilization it has seen is not reported again, by any camp, for `BARBARIAN_MAX_THROTTLE_PER_RAID` 18 turns less `BARBARIAN_LOWER_THROTTLE_PER_DIFFICULTY` 3 for each level: 9 at Prince, 3 at Emperor, none from Immortal | no pause |
+| Its report waits on the camp's list until the camp can act on it, the last one first | the Scout waited beside its camp |
+| A camp without a Scout raises one on the fifth turn it waits, at any speed, up to two tiles away | a roll of one in five each turn, beside the camp |
+
+**The camp.** Its boldness is as the section on raids says. A camp with nobody out
+looks at two lists each turn:
+
+1. Cities a raid has come home from. At a boldness of 25 (`CityAttackBoldness`) it
+   sends an assault to the last of them. A camp that is not that bold does nothing,
+   even with other cities to raid.
+2. Cities its Scout has reported. At 10 (`RaidingBoldness`) it sends a raid.
+
+A city that has changed hands since is struck off.
+
+**The party.**
+
+| | Raid | Assault | The engine before |
+|---|---|---|---|
+| Tree | "Raid City" | "Barbarian City Attack" | raids only |
+| Melee, ranged, siege, support: to Chieftain | 1, 0, 0, 0 | 2, 1, 1, 0 | |
+| Warlord to Emperor | 2, 1, 0, 0 | 3, 2, 1, 1 | |
+| from Immortal | 3, 2, 0, 0 | 4, 3, 2, 1 | |
+| Time to raise it, at Standard speed | 10 turns | 15 | |
+| Who goes | exactly these; the camp's spare soldiers fill places and the others stay | the same | every soldier the camp had |
+| At the city | until more than 10 turns have passed, at any speed, or until it has pillaged twice (each scores 5, "Barbarian Raid Check" wants 10) | until it or the city falls | 10 turns |
+| Then | walks home; once one of them is beside the camp and all are within 4 tiles, the city goes on the first list | | ended at the city |
+
+The siege place is a Catapult or its successors for a Melee tribe, heavy cavalry for
+a Cavalry one and a ranged ship for a Naval one. Only the Melee tribe has a support
+unit, the Battering Ram. A class the Barbarians have no unit of yet is left out.
+
+Different Barbarian units one seat has seen, live / simulated: 196 logged games on six-player
+maps, one seat each, against 24 simulated ones on the same setting (144 seats,
+Continents, Online, Deity):
+
+| By turn | Land soldiers | Ships | Scouts and their successors | Seats that met siege, support or heavy cavalry |
+|---|---:|---:|---:|---:|
+| 20 | 1.8 / 2.5 | 0.3 / 0.3 | 1.3 / 2.3 | 0% / 0% |
+| 60 | 9.0 / 10.5 | 2.0 / 1.4 | 3.0 / 5.6 | 4% / 6% |
+| 100 | 14.6 / 16.0 | 3.8 / 3.7 | 4.2 / 7.9 | 12% / 8% |
+| 150 | 22.9 / 21.0 | 6.3 / 7.9 | 5.6 / 10.0 | 24% / 13% |
+
+🟡 Our seats meet nearly twice the Scouts. Why is not settled. Ours walk straight at
+the nearest city from their first turn.
+
+Two things are ours. A party still on the road, or still on its way home, after 15
+turns is given up, because the trees set no limit. And the pause between two reports
+follows the Barbarians' own level (`barbarian_difficulty`, as their party sizes do),
+where the library takes that of the player reported.
 
 ## Closed: Barbarian camps are as sparse, and raids as small, as in live games
 
@@ -3266,13 +3349,14 @@ counts, because the shipped rules live in the compiled game:
   search on for a legal plot, which kept 17.8 camps standing.
 - One Scout's report raises one party. A camp used to replace its dead raiders
   for the whole fifteen-turn alert.
-- A camp without a Scout raises another, one turn in a few
-  (`BARBARIAN_SCOUT_REPLACEMENT_ODDS`). It used to go without for good.
+- A camp without a Scout raises another, one turn in a few. It used to go without
+  for good.
 
 The "After" column is two draws and one turn in eight, with raids that had no
 end. The next section gives raids theirs and sets six draws and one in five.
 Since then the game's own logs have given the rule for new camps, and the draws
-are gone: "Barbarian camps and soldiers, as logged".
+are gone: "Barbarian camps and soldiers, as logged". A new Scout comes on the
+fifth turn, by the library: "What a Barbarian camp does with a report".
 
 ## Closed: a Barbarian raid ends
 
@@ -3280,7 +3364,8 @@ A raid that nobody called home kept a raider near our cities for 9.0 turns, live
 5.4. The shipped raid is one operation with an end. `BehaviorTrees.xml`, "Raid
 City", runs in this order: the party recruits at the camp (`Turn Limiter` 10),
 marches while fighting what it meets, pillages at the target for at least 10
-turns, goes home, and tells its owner it is over.
+turns, goes home, and tells its owner it is over. What the camp makes of that is
+in "What a Barbarian camp does with a report", with when a raid leaves early.
 
 | Rule | Shipped source | Where |
 |---|---|---|
@@ -8607,6 +8692,49 @@ number, and 53% did.
 - A live board hears only whom our own seat has met, so there two rivals pass for acquainted.
 - Not known: whether anyone can be culturally dominant over a city-state or a Free City.
   CIVVIS says no.
+
+## A civilization hands out only the tourists it has (2026-12-25)
+
+Items 4, 7, 12 and 13 of issue #9962, read in the logged games.
+
+**The cap.** What every rival would draw from a civilization is added up, and past the
+tourists its Culture has made each share is cut to fit. CIVVIS gave every rival its full
+count. In 17 logged duels our own home tourists ran out for eight turns or more. Until the
+end of those stretches the rival gained:
+
+| | Visitors |
+|---|---:|
+| in the game | 808 |
+| our Culture for each 100, Inspirations left out | 645 |
+| what its Tourism would have drawn at the rate from before | 2,529 |
+
+The host's count of home tourists then reads 0, and now and then -1 or -2.
+
+**A Trade Route either way** brings both civilizations the Tourism bonus. CIVVIS counted
+only the source's own routes. A rival's visitors from us, in logged duels, against 400
+Tourism a visitor less what differing late governments cost:
+
+| Routes between us | Turns | Visitors | Due without the bonus |
+|---|---:|---:|---:|
+| none | 13,341 | 3,976 | 3,594 |
+| ours only | 2,350 | 1,235 | 711 |
+| its own only | 860 | 413 | 210 |
+| both | 2,205 | 2,065 | 1,047 |
+
+The first row shows how far that estimate runs low, about a tenth. Even so scaled, 786 were
+due with only our route. More than the 25% came with a route of either kind: policy cards and Great People that pay
+for trade partners add to it, and a log does not name a rival's.
+
+**The Favor penalty is for net Grievances**: those held against us less those we hold
+against other civilizations. It fits all 239 turns with more than 150 held against us, in a
+sample of 134 logged games; the total CIVVIS used fits 124. At 561 against us and 343 of our
+own the game charged nothing, and CIVVIS 7 Favor a turn.
+
+- Open: whether the Enlightenment's and another religion's halves of religious Tourism
+  multiply, as the issue says, or add up to nothing, as here; and whether "another
+  religion" means the one most of the other's cities follow, as it says, or the one the
+  other founded. No logged game tells. From #10017 on, a live game records the host's own
+  account of each rival's tourists (`tourists_sources`), which will.
 
 ## What Pingala's Grants doubles (2026-12-25)
 
