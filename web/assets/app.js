@@ -1898,6 +1898,8 @@ let renderOwesMapPaint = false;
 function repaintMap() {
   if (mapPaintHold) { mapPaintHold.owed = true; return; }
   if (!renderOwesMapPaint) { draw(); if (state) drawMini(); }
+  // The turn's own painting serves, if it paints all of the ground.
+  else if (typeof flatChart !== "undefined") flatChart.tiles = null;
 }
 // Work that lays the page out in steps, each of which moves the map's box or
 // its camera: the map is painted once, for the last of them. `fits` says the
@@ -8137,7 +8139,7 @@ let answerOwed = false, turnStoodAside = false, handDragAt = -Infinity;
 for (const kind of ["pointerdown", "click", "keydown", "change"])
   addEventListener(kind, () => { answerOwed = true; }, {capture:true, passive:true});
 // A panel's edge, a seam or a slider under a pressed pointer is a hand like the
-// camera's: turns take a third of the time at most until it rests.
+// camera's: turns take a seventh of the time until it rests (`HAND_TURN_WAIT`).
 addEventListener("pointermove", event => { if (event.buttons) handDragAt = performance.now(); }, {capture:true, passive:true});
 // A turn is drawn in two pictures, its map in one and its panels in the next,
 // and the globe turns in both. In one picture it held the page for as long as
@@ -11525,6 +11527,7 @@ function drawFlatTileYieldOverlay(tiles, worked, turnVisible) {
     if (t.district || t.wonder) continue;
     if (cityTiles && !cityTiles.has(key(t.pos))) continue;
     const [x, yy] = hexXY(t.pos[0], t.pos[1]);
+    if ((Math.abs(x) - 2 * S) * cam.scale > MAPW / 2) continue;   // a kept ground names the whole world
     cx.save();
     if (!turnVisible.has(key(t.pos))) cx.globalAlpha = .42;
     drawTileYields(t, x, yy - elev(t), worked.has(key(t.pos)));
@@ -14943,11 +14946,12 @@ function drawStrategicUnitHealth(x, y, r, hp, now, style = null, scale = undefin
   cx.fill();
   if (healthFigureLegible(cx, bh * .76, scale)) { // app_setup.js: a smaller figure is a smudge
     cx.textAlign = "center"; cx.textBaseline = "middle";
-    cx.font = `900 ${bh * .76}px "Arial Narrow",Inter,sans-serif`;
-    cx.lineWidth = Math.max(.65, bh * .14);
+    const grown = inOneFont(cx, HEALTH_FIGURE_FONT, bh * .76, x, by + bh / 2); // app_setup.js
+    cx.lineWidth = Math.max(.65, bh * .14) / grown;
     cx.strokeStyle = "#10151d"; cx.fillStyle = "#fff";
     cx.strokeText(String(health), x, by + bh / 2);
-    cx.fillText(String(health), x, by + bh / 2); }
+    cx.fillText(String(health), x, by + bh / 2);
+    cx.restore(); }
   if (frac <= 0.25) { // low health pulses for attention without growing outward
     cx.globalAlpha = 0.35 + 0.3 * Math.sin(now / 160);
     cx.strokeStyle = "#ff7060"; cx.lineWidth = Math.min(1, frame);
@@ -25754,7 +25758,7 @@ function strokeUnitTrail(points, color, trim, alpha) {
   const edge = trailRamp(points, trim, "00", "e0");
   cx.save();
   cx.globalAlpha = alpha;
-  cx.lineCap = "round";
+  cx.lineCap = "round"; cx.lineJoin = "round";
   cx.strokeStyle = edge; cx.lineWidth = 5.4;   // the jersey trim, proud of the fill
   cx.beginPath();
   points.forEach(([px, py], index) => index ? cx.lineTo(px, py + 7) : cx.moveTo(px, py + 7));
@@ -25856,6 +25860,7 @@ function drawUnitMovementTails(unitAlpha) {
   if (UNIT_TAIL_TURNS <= 0) return;
   const trails = state.unit_move_trails;
   if (!Array.isArray(trails) || !trails.length) return;
+  const unseen = typeof flatPathUnseenTest === "function" ? flatPathUnseenTest() : null;
   for (const trail of trails) {
     const age = state.turn - trail.turn;
     if (age < 0 || age >= UNIT_TAIL_TURNS) continue;
@@ -25869,6 +25874,7 @@ function drawUnitMovementTails(unitAlpha) {
       nearX = point.x; nearY = point.y;
       return mapPointToView(point);
     });
+    if (unseen?.(points)) continue;
     strokeUnitTailRoute(points, pcol(trail.owner), pcol2(trail.owner),
                         unitAlpha * 0.6 * (1 - age / UNIT_TAIL_TURNS));
   }
@@ -25890,8 +25896,14 @@ function drawScene() {
 // units walk or the camera glides, one painting serves many frames (`flatGroundFor`, app_setup.js).
 function drawFlatGround(now0) {
   cx.setTransform(1, 0, 0, 1, 0, 0);
-  cx.fillStyle = "#0a0e14";
-  cx.fillRect(0, 0, cx.canvas.width, cx.canvas.height);
+  // The kept picture of a whole world is clear where it has no ground: it is
+  // shown a second time past its seam (`flatChart`).
+  const kept = typeof flatChart !== "undefined" ? flatChart.near : null;
+  if (kept) cx.clearRect(0, 0, cx.canvas.width, cx.canvas.height);
+  else {
+    cx.fillStyle = "#0a0e14";
+    cx.fillRect(0, 0, cx.canvas.width, cx.canvas.height);
+  }
   // The strategic renderer already supplies its dimetric geometry. Pitch is a
   // second, camera-owned transform around the ground plane, so every painted
   // landmark and command token recedes with its tile instead of remaining a
@@ -25917,13 +25929,14 @@ function drawFlatGround(now0) {
   drawHiddenMapParchment(hiddenMap);
   drawHiddenMapMonsters(hiddenMap);
   // painter's order by view depth (changes as the camera rotates)
-  const onscreen = typeof collectFlatOnscreenTiles === "function"
+  const inView = typeof collectFlatOnscreenTiles === "function"
     ? collectFlatOnscreenTiles(halfW, topY, botY)
     : state.map.tiles.reduce((acc, t) => {
         const [x, y] = hexXY(t.pos[0], t.pos[1]);
         if (x >= -halfW && x <= halfW && y >= topY && y <= botY) acc.push([y, x, t]);
         return acc;
       }, []);
+  const onscreen = kept ? inView.filter(kept) : typeof uncoveredFlatTiles === "function" ? uncoveredFlatTiles(inView) : inView;
   onscreen.sort((a, b) => a[0] - b[0]);
   const tiles = onscreen.map(v => v[2]);
   const naturalWonderPlacements = buildNaturalWonderPlacements(tiles);
@@ -26059,7 +26072,7 @@ function drawFlatGround(now0) {
   // A single colour would also dissolve into terrain sharing its hue — green
   // borders into grassland, gold into desert; whichever of the pair the ground
   // steals, the other still draws the line.
-  for (const [owner, segs] of borderSegs) {
+  for (const [owner, segs] of [...borderSegs].sort((a, b) => a[0] - b[0])) {
     const [dark, light] = jerseyLanes(owner);
     const cityState = ownerIsCityState(owner);
     const presence = cityState ? MAP_CIV_HIERARCHY.frontierCityState : 1;
@@ -26159,6 +26172,8 @@ function drawFlatGround(now0) {
   cx.globalAlpha = 1; cx.lineCap = "butt"; cx.lineJoin = "miter";
   // --- decorations
   cx.textAlign = "center"; cx.textBaseline = "middle";
+  const marks = flatMarkStamper(cityTiles, campSet, districtBuildings);
+  marks?.ready(onscreen);
   for (const [yy, x, t] of onscreen) {
     const y = yy - elev(t);
     const k = key(t.pos);
@@ -26177,34 +26192,7 @@ function drawFlatGround(now0) {
       }
       continue;
     }
-    if (t.feature === "volcano") {
-      drawFlatStrategicTerrainMark(t, x, y);
-      drawFeatureEffects(t, x, y);
-      continue;
-    }
-    if (t.terrain === "mountain") {
-      drawFlatStrategicTerrainMark(t, x, y);
-      continue;
-    }
-    const hillSeated = hillSeatsLow(t, k, cityTiles);
-    if (t.hills || STRATEGIC_FEATURE_MARKS.has(t.feature))
-      drawFlatStrategicTerrainMark(t, x, y, hillSeated);
-    if (["floodplains", "grassland_floodplains", "plains_floodplains"].includes(t.feature))
-      drawFlatStrategicFloodplains(t, x, y);
-    drawFeatureEffects(t, x, y);
-    if (t.improvement === "barbarian_camp" || campSet.has(k)) {
-      drawBarbarianCamp(x, y);
-    } else if (t.improvement) {
-      drawImprovement(t, x, y);
-    }
-    // Resources are terrain information. Their low tile seat is painted here
-    // beneath districts, cities, and the resource-aware top-layer unit token.
-    if (resourceMarkerVisible(t)) drawResourceBadge(t, x, y);
-    // Built ground takes the upper three quarters; its hill keeps the quarter
-    // below, seated by the terrain pass above.
-    const built = hillSeated ? HILL_SEATED_SYMBOL_LIFT : 0;
-    if (t.district) drawDistrict(t, x, y - built, districtBuildings.get(k));
-    if (t.wonder) drawWorldWonderMarker(t.wonder, x, y - built);
+    if (!marks?.stamp(t, x, y)) drawFlatTileMarks(t, k, x, y, cityTiles, campSet, districtBuildings);
   }
   for (const [yy, x, t] of onscreen) if (t.fallout_until) drawFalloutSign(t, x, yy - elev(t));
   // Lens passes replace or grade the finished ground while leaving the map's
@@ -26217,6 +26205,38 @@ function drawFlatGround(now0) {
   else if (mapLens) drawThematicLensFlat(tiles);
   drawNaturalWonderPerimeters(tiles);
   return {hiddenMap, onscreen, tiles, visible, visSet, workedSet};
+}
+// All that stands on one tile of a flat map and keeps still. It is painted here, or on
+// a sheet for `flatMarkStamper`: whatever else it comes to read belongs in that key.
+function drawFlatTileMarks(t, k, x, y, cityTiles, campSet, districtBuildings) {
+  if (t.feature === "volcano") {
+    drawFlatStrategicTerrainMark(t, x, y);
+    drawFeatureEffects(t, x, y);
+    return;
+  }
+  if (t.terrain === "mountain") {
+    drawFlatStrategicTerrainMark(t, x, y);
+    return;
+  }
+  const hillSeated = hillSeatsLow(t, k, cityTiles);
+  if (t.hills || STRATEGIC_FEATURE_MARKS.has(t.feature))
+    drawFlatStrategicTerrainMark(t, x, y, hillSeated);
+  if (["floodplains", "grassland_floodplains", "plains_floodplains"].includes(t.feature))
+    drawFlatStrategicFloodplains(t, x, y);
+  drawFeatureEffects(t, x, y);
+  if (t.improvement === "barbarian_camp" || campSet.has(k)) {
+    drawBarbarianCamp(x, y);
+  } else if (t.improvement) {
+    drawImprovement(t, x, y);
+  }
+  // Resources are terrain information. Their low tile seat is painted here
+  // beneath districts, cities, and the resource-aware top-layer unit token.
+  if (resourceMarkerVisible(t)) drawResourceBadge(t, x, y);
+  // Built ground takes the upper three quarters; its hill keeps the quarter
+  // below, seated by the terrain pass above.
+  const built = hillSeated ? HILL_SEATED_SYMBOL_LIFT : 0;
+  if (t.district) drawDistrict(t, x, y - built, districtBuildings.get(k));
+  if (t.wonder) drawWorldWonderMarker(t.wonder, x, y - built);
 }
 // Everything over that ground which moves, or answers to a selection.
 function drawFlatOverGround(ground, now0) {
@@ -26338,6 +26358,8 @@ function drawFlatOverGround(ground, now0) {
     cx.fillText("📍", x, yy - (tt ? elev(tt) : 0) - 6);
   }
   // --- cities
+  const cityHidden = typeof flatCityHidden === "function" ? flatCityHidden() : null;
+  const towns = typeof flatTownStamper === "function" ? flatTownStamper() : null;
   for (const c of [...state.cities].sort((a, b) =>
       hexXY(a.pos[0], a.pos[1])[1] - hexXY(b.pos[0], b.pos[1])[1])) {
     const ct = TMAP.get(key(c.pos));
@@ -26347,6 +26369,8 @@ function drawFlatOverGround(ground, now0) {
     // production medallion, faith badge and keyhole all travel with it.
     const y = yy - (ct ? elev(ct) : 0)
               - (ct?.hills ? HILL_SEATED_SYMBOL_LIFT : 0);
+    if (cityHidden?.(x, y)) continue;
+    cx.lineJoin = "miter";  // not whatever the city before it left
     const cityState = ownerIsCityState(c.owner);
     if (cityState) {
       cx.save();
@@ -26387,7 +26411,7 @@ function drawFlatOverGround(ground, now0) {
       cx.globalAlpha = 1;
       cx.font = "700 " + (11 * k).toFixed(1) + "px system-ui, sans-serif";
       cx.textAlign = "center"; cx.textBaseline = "middle";
-      cx.strokeStyle = "#10151d"; cx.lineWidth = 3;
+      cx.strokeStyle = "#10151d"; cx.lineWidth = 3; cx.lineJoin = "round";
       // below the ring, not above it: above is where the nameplate lives and
       // the number simply vanished behind it
       // an amenity deficit reads as a negative number, loyalty as a bare one,
@@ -26398,7 +26422,7 @@ function drawFlatOverGround(ground, now0) {
       cx.fillText(label, x, ly);
       cx.restore();
     }
-    drawSettlement(c, x, y);
+    if (!towns?.stamp(c, x, y)) drawSettlement(c, x, y);
     // The settlement scales with the map so it can become a real town up
     // close; this badge has a bounded screen size so every city remains
     // unmistakable while surveying an empire.
@@ -26435,6 +26459,7 @@ function drawFlatOverGround(ground, now0) {
     }
     if (cityState) cx.restore();
   }
+  towns?.made();
   // --- espionage in progress. A spy is the only piece on the board with no
   // presence on it at all: it sits inside a city, runs a mission with a known
   // target and a known end turn, and the map showed nothing whatsoever. A
@@ -26470,7 +26495,7 @@ function drawFlatOverGround(ground, now0) {
     if (left > 0) {
       cx.font = "700 " + (10 * k).toFixed(1) + "px system-ui, sans-serif";
       cx.textAlign = "center"; cx.textBaseline = "middle";
-      cx.strokeStyle = "#10151d"; cx.lineWidth = 2.6;
+      cx.strokeStyle = "#10151d"; cx.lineWidth = 2.6; cx.lineJoin = "round";
       cx.strokeText(left + "t", bx, by + 11 * k);
       cx.fillStyle = "#e6dfcd"; cx.fillText(left + "t", bx, by + 11 * k);
     }
@@ -26484,8 +26509,12 @@ function drawFlatOverGround(ground, now0) {
   const strategicUnitStacks = strategicUnitStackSlots(drawnUnits, now);
   const unitAlpha = mapLens === "settler" ? SETTLER_LENS_UNIT_ALPHA : 1;
   if (mapLens !== "empire") drawUnitMovementTails(unitAlpha);
+  const unitHidden = typeof flatUnseenTest === "function" ? flatUnseenTest(FLAT_COVER_TILE * S) : null;
+  const pathUnseen = typeof flatPathUnseenTest === "function" ? flatPathUnseenTest() : null;
   for (const u of sorted) {
     const [tileX, tileY] = worldXY(u.pos);
+    if (unitHidden?.(tileX, tileY) && !anim.moves.has(u.id) && anim.strike?.id !== u.id) continue;
+    cx.lineJoin = "miter";
     let x = tileX, y = tileY;
     let moving = false;
     let moveSample = null, trailPoints = null;
@@ -26501,6 +26530,7 @@ function drawFlatOverGround(ground, now0) {
       mv.mapX = moveSample.x; mv.mapY = moveSample.y; mv.mapLift = moveSample.lift;
       mv.e = moveSample.e;
       moving = true;
+      if (pathUnseen?.(trailPoints) && anim.strike?.id !== u.id) continue;
     }
     // A comet tail behind anything on the move. Watching a turn resolve, the
     // eye can otherwise only catch whichever unit it happened to be pointed
@@ -26609,7 +26639,7 @@ function drawFlatOverGround(ground, now0) {
     cx.stroke();
     cx.globalAlpha = 1;
   }
-  cx.font = "bold 13px sans-serif"; cx.textAlign = "center";
+  cx.font = "bold 13px sans-serif"; cx.textAlign = "center"; cx.lineJoin = "round";
   for (let i = anim.floats.length - 1; i >= 0; i--) {
     const f = anim.floats[i];
     const e = (now - f.t0) / 700;
@@ -27335,13 +27365,14 @@ function drawMini() {
     }
     try {
       mx2.setTransform(DPR, 0, 0, DPR, 0, 0);
-      mx2.fillStyle = "#000"; mx2.fillRect(0, 0, miniWidth, miniHeight);
+      const looked = canCacheBg && typeof flatMiniLooked === "function" && flatMiniLooked(tiles, layout, visible, chart, miniWidth, miniHeight);
+      if (!looked) { mx2.fillStyle = "#000"; mx2.fillRect(0, 0, miniWidth, miniHeight); }
       if (chart) {
         mx2.translate(miniWidth / 2, miniHeight / 2);
         mx2.rotate(chart);
         mx2.translate(-miniWidth / 2, -miniHeight / 2);
       }
-      drawFlatMiniTiles(tiles, layout, visible);
+      if (!looked) drawFlatMiniTiles(tiles, layout, visible);
       drawMiniNaturalWonderPerimeters(tiles, layout);
     } finally { mx2 = mainMx; }
     if (canCacheBg) { bg.tiles = tiles; bg.visible = visible; bg.key = bgKey; }
@@ -30584,6 +30615,12 @@ function empireGovernment() {
   // silently dropped; the engine, not this layout, is the authority.
   for (const policy of held) frames.push({kind: policySlotOf(policy), policy});
   const unslot = new Map(legalFor("unslot_policy").map(a => [a.policy, a]));
+  // Between civics the engine sells the change; one payment opens the deck
+  // for the rest of the turn.
+  const deckPrice = Math.round(me.policy_change_cost || 0);
+  const deckNote = deckPrice
+    ? ` · changing cards costs ${deckPrice} Gold, free when a civic is finished` : "";
+  const priced = label => deckPrice ? `${label} · ${deckPrice} Gold` : label;
   // What each slotted card is worth this turn, and the deck together.
   const ledger = currentPolicyLedger();
   const worthOf = new Map(((ledger && ledger.cards) || []).map(card => [card.policy, card.worth]));
@@ -30600,7 +30637,7 @@ function empireGovernment() {
       cls: `filled empire-slot-${frame.kind}`,
       note: (spec.note || "") + (ledger
         ? `<div class="policy-worth">Worth now ${worth || `<span class="pw none">nothing measurable</span>`}</div>` : ""),
-      actions: drop ? [empireAct(drop, "✕ Remove")] : [],
+      actions: drop ? [empireAct(drop, priced("✕ Remove"))] : [],
     });
   });
 
@@ -30609,14 +30646,14 @@ function empireGovernment() {
     return empireCard({
       title: titleCase(a.policy), kind: `${policySlotOf(a.policy)} card`,
       cls: `empire-slot-${policySlotOf(a.policy)}`, note: spec.note || "",
-      actions: [empireAct(a, "Slot it", "primary")],
+      actions: [empireAct(a, priced("Slot it"), "primary")],
     });
   });
 
   return empireGroup("Government", current, empireGrid(govs, "No other government is unlocked yet.")) +
     empireGroup("Policy slots", `${emptyPolicySlots()} empty of ${frames.length}` +
         (ledger && (me.policies || []).length
-          ? ` · net effect ${ledger.anarchy ? "suspended in Anarchy" : policyWorthHtml(ledger.net) || "nothing measurable"}` : ""),
+          ? ` · net effect ${ledger.anarchy ? "suspended in Anarchy" : policyWorthHtml(ledger.net) || "nothing measurable"}` : "") + deckNote,
       empireGrid(frameCards, "This government provides no policy slots.")) +
     empireGroup("Cards in hand", `${slottable.length} available`,
       empireGrid(slottable, "Every unlocked card is already slotted."));
@@ -31079,7 +31116,7 @@ function dealWords(action) {
     const target = state.players[action.joint_war_target] || {};
     parts.push(`a Joint War against ${target.civ || "a rival"}`);
   }
-  if (action.promise) parts.push(`a promise of ${titleCase(action.promise)}`);
+  if (action.promise) parts.push(`"${PROMISE_WORDS[action.promise] || titleCase(action.promise)}"`);
   if (action.demand) parts.push("a Gold demand");
   if (action.open_borders) parts.push("open borders");
   if (action.give_gold > 0) parts.push(`${Math.round(action.give_gold)} Gold from you`);
@@ -31176,11 +31213,12 @@ function drawDiplomacy() {
             "If accepted, both signatories declare on the named target for 30 turns");
         }))
         .concat((promises.get(player.id) || []).map(action =>
-          diploButton(action, `⌁ Request ${titleCase(action.promise)} promise`, "",
-            "A refusal or breach creates grievances and can support a Retribution War")))
+          diploButton(action, `⌁ ${PROMISE_WORDS[action.promise] || titleCase(action.promise)}`, "",
+            "Costs 30 Diplomatic Favor, returned if they refuse. Refusing costs them 25 Grievances, " +
+            "doing it again 25 more, and breaking the promise 100")))
         .concat((demands.get(player.id) || []).map(action =>
           diploButton(action, `💰 Demand ${Math.round(action.gold)} Gold`, "",
-            "They may reject the demand; refusing creates grievances")))
+            "They may refuse")))
         .concat((peace.get(player.id) || []).map(action =>
           diploButton(action, "🕊 Make peace", "primary", "End the war on the current terms")))
         .concat((proposals.get(player.id) || []).map(action =>
@@ -32353,6 +32391,34 @@ function governorStatus(governor) {
   if (governor.status === "establishing")
     return `Establishing${turns ? ` · ${turns} turn${turns === 1 ? "" : "s"}` : ""}`;
   return "Established";
+}
+// `LOC_DIPLO_CHOICE_DEMAND_PROMISE_*`.
+const PROMISE_WORDS = {
+  no_spying: "Promise Not to Spy on Me",
+  no_settling: "Promise Not to Settle Too Near My Cities",
+  no_conversion: "Promise Not to Convert My Cities",
+  no_excavating: "Promise Not to Dig Up My Artifacts",
+};
+const COMPETITION_NAMES = {
+  EMERGENCY_WORLDS_FAIR: "World's Fair", EMERGENCY_WORLD_GAMES: "World Games",
+  EMERGENCY_CLIMATE_ACCORDS: "Climate Accords", EMERGENCY_SPACE_STATION: "Space Station",
+  EMERGENCY_NOBEL_PRIZE_PEACE: "Nobel Peace Prize",
+  EMERGENCY_SEND_AID: "Aid Request", EMERGENCY_SEND_MILITARY_AID: "Military Aid Request",
+};
+const REQUEST_NAMES = {
+  military: "Military Emergency", city_state: "City-State Emergency", religious: "Religious Emergency",
+  nuclear: "Nuclear Emergency", betrayal: "Betrayal Emergency", send_aid: "Aid", send_military_aid: "Military Aid",
+};
+// A World Congress vote in words: the resolution's own title, whom a request
+// is about, and Support or Oppose where that is the question.
+function congressVoteLabel(vote) {
+  const resolution = (state.congress?.resolutions || []).find(r => r.id === vote.resolution);
+  const request = (state.pending_emergencies || []).find(e => vote.resolution === `emergency:${e.id}`);
+  const about = request ? ` (${state.players[request.target]?.civ || `player ${request.target}`})` : "";
+  const [side, target] = vote.choice.split(":");
+  const choice = { "A:support": "Support", "B:oppose": "Oppose" }[vote.choice] ||
+    (state.players[target] ? `${side}: ${state.players[target].civ}` : titleCase(vote.choice));
+  return `${resolution?.title || titleCase(vote.resolution)}${about}: ${choice}`;
 }
 function titleCase(n) { return (n || "").replaceAll("_", " ").replace(/\b\w/g, c => c.toUpperCase()); }
 // How a finished game's result is denoted. An ordinary result is named by its
@@ -34239,9 +34305,11 @@ function drawSide(force = true) {
   const govs = noGov ? [] : legalFor("government"), dedications = noGov ? [] : legalFor("choose_dedication");
   const societies = noGov ? [] : legalFor("choose_secret_society"), congressVotes = noGov ? [] : legalFor("congress_vote");
   const aidActions = noGov ? [] : legalFor("send_aid"), activeEmergencies = noGov ? [] : (state.active_emergencies || []);
+  const competitions = noGov ? [] : (state.competitions || []);
+  const sessionCalls = noGov ? [] : legalFor("call_special_session");
   const levies = noGov ? [] : legalFor("levy_military");
   const dealReplies = noGov ? [] : state.legal_actions.filter(a => a.type === "accept_deal" || a.type === "reject_deal");
-  if (!fullMapSpectator && !watchingBattlefield() && (SPEC || govs.length || me.government || dedications.length || societies.length || congressVotes.length || aidActions.length || activeEmergencies.length || levies.length || dealReplies.length)) {
+  if (!fullMapSpectator && !watchingBattlefield() && (SPEC || govs.length || me.government || dedications.length || societies.length || congressVotes.length || aidActions.length || activeEmergencies.length || competitions.length || sessionCalls.length || levies.length || dealReplies.length)) {
     if (gs.style.display !== "block") gs.style.display = "block";
     const anarchy = me.anarchy_turns || 0;
     const current = anarchy
@@ -34259,14 +34327,26 @@ function drawSide(force = true) {
         const target = state.players[emergency.target]?.civ || `player ${emergency.target}`;
         const turns = Math.max(0, emergency.ends - state.turn);
         const contribution = emergency.contributions?.[me.id] ?? 0;
-        const progress = emergency.kind === "religious"
-          ? ` · ${emergency.member_progress || 0}/16 vs ${emergency.target_progress || 0}/16 turns`
-          : ((emergency.kind === "aid" || emergency.kind === "military_aid")
-            ? ` · your score ${compactStat(contribution)}` : "");
+        const progress = (emergency.kind === "religious"
+          ? ` · held off ${emergency.turns_held || 0} of ${Math.floor((emergency.ends - emergency.started) / 2)} turns` : "") +
+          (emergency.members?.includes(me.id) ? ` · your score ${compactStat(contribution)}` : "");
         return `<div class="row"><span class="muted">${titleCase(emergency.kind)}</span>` +
           `<b>${target} · ${turns}t${progress}</b></div>`;
       }).join("");
     }
+    politics += competitions.map(running => {
+      const scores = running.scores || {}, turns = Math.max(0, running.ends - state.turn);
+      const [leader, best] = Object.entries(scores).sort((a, b) => b[1] - a[1])[0] || [];
+      const ours = running.target === me.id ? "your request"
+        : running.members?.length && !running.members.includes(me.id) ? "you take no part"
+        : `your score ${compactStat(scores[me.id] || 0)}`;
+      const ahead = best > 0 && Number(leader) !== me.id
+        ? ` · ${state.players[leader]?.civ || `player ${leader}`} leads with ${compactStat(best)}` : "";
+      const asker = Number.isInteger(running.target) && running.target !== me.id
+        ? ` for ${state.players[running.target]?.civ || `player ${running.target}`}` : "";
+      return `<div class="row"><span class="muted">${COMPETITION_NAMES[running.kind] || titleCase(running.kind)}${asker}</span>` +
+        `<b>${ours}${ahead} · ${turns}t</b></div>`;
+    }).join("");
     if (!SPEC && dedications.length) {
       politics += `<div class="row"><span class="muted">Age dedication</span><b>${titleCase(me.age)}</b></div>` +
         dedications.map(a => `<button onclick='send(${JSON.stringify(a)})'>✦ ${titleCase(a.dedication)}</button>`).join("");
@@ -34279,7 +34359,15 @@ function drawSide(force = true) {
       const onePerResolution = congressVotes.filter((vote, index, votes) =>
         votes.findIndex(other => other.resolution === vote.resolution && other.choice === vote.choice) === index);
       politics += `<div class="row"><span class="muted">World Congress</span><b>${compactStat(me.diplomatic_favor)} Favor</b></div>` +
-        onePerResolution.map(a => `<button onclick='send(${JSON.stringify(a)})'>⚖ ${titleCase(a.resolution)}: ${titleCase(a.choice)} (${a.votes})</button>`).join("");
+        onePerResolution.map(a => `<button onclick='send(${JSON.stringify(a)})'>⚖ ${congressVoteLabel(a)} (${a.votes})</button>`).join("");
+    }
+    if (!SPEC && sessionCalls.length) {
+      politics += `<div class="row"><span class="muted">Call a Special Session</span><b>30 Favor each</b></div>` +
+        sessionCalls.map(a => {
+          const request = (state.pending_emergencies || []).find(e => e.id === a.request) || {};
+          const target = state.players[request.target]?.civ || `player ${request.target}`;
+          return `<button onclick='send(${JSON.stringify(a)})'>⚖ ${request.target === me.id ? "Ask for" : `${target}:`} ${REQUEST_NAMES[request.kind] || titleCase(request.kind)}</button>`;
+        }).join("");
     }
     if (!SPEC && aidActions.length) {
       const requests = new Map((state.active_emergencies || [])
@@ -38333,7 +38421,7 @@ function actionOptionsFor(next) {
     const votes = legalFor("congress_vote").filter((vote, index, all) =>
       all.findIndex(other => other.resolution === vote.resolution && other.choice === vote.choice) === index);
     return votes.slice(0, ACTION_OPTION_CAP).map(action => actionOption({icon: "⚖",
-      name: `${escapeAttr(titleCase(action.resolution))}: ${escapeAttr(titleCase(action.choice))}`,
+      name: escapeAttr(congressVoteLabel(action)),
       note: `${action.votes} vote${action.votes === 1 ? "" : "s"}`,
       onclick: `send(${JSON.stringify(action)})`})).join("") +
       actionMore(votes.length, `openEmpire("government")`, "Government");
@@ -39430,10 +39518,11 @@ const MAX_SPINNING_PAINT_SHARE = .75;
 // A hand on the camera (a drag, a wheel, a pinch, a throw still gliding) feels
 // every picture it does not get. While it is there the camera may use the
 // thread for every refresh, and a turn that is ready waits in `specFrame`
-// until the last one has been paid for twice over, so turns take a third of
-// the time at most: otherwise a slow computer paints turn after turn, and the globe
-// only moves under the hand when a turn does (docs/VIEWER_SMOOTHNESS.md).
-const HAND_TURN_WAIT = 2, HAND_TURN_WAIT_MS = 400, HAND_ON_CAMERA_MS = 150;
+// until the last one has been paid for six times over, so turns take a seventh of
+// the time, more only if a turn takes over a sixth of a second: otherwise a slow
+// computer paints turn after turn, and the globe only moves under the hand when a
+// turn does (docs/VIEWER_SMOOTHNESS.md).
+const HAND_TURN_WAIT = 6, HAND_TURN_WAIT_MS = 1000, HAND_ON_CAMERA_MS = 150;
 let cameraHandAt = -Infinity, turnGivesWayUntil = 0;
 function handOnCamera(now) { return now - cameraHandAt < HAND_ON_CAMERA_MS; }
 function animationPaintInterval(now, spinning, gpuOverlay = false) {

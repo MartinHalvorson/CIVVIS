@@ -323,11 +323,11 @@ impl AdvancedAi {
                             .min(affordable)
                             .max(1)
                     })
-            } else if g
-                .emergency_proposal_for_resolution(&resolution.id)
-                .is_some()
+            } else if Game::competition_voted_on(&resolution.id).is_some()
+                || g.emergency_proposal_for_resolution(&resolution.id)
+                    .is_some()
             {
-                // Emergency proposals award no DVP prediction; cast 1 free vote.
+                // Competitions and emergency proposals award no DVP prediction; cast 1 free vote.
                 1
             } else {
                 let budget = g.players[pid].diplomatic_favor / left.max(1) as f64;

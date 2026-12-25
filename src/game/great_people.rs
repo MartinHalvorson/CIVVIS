@@ -1132,6 +1132,22 @@ impl Game {
         earn
     }
 
+    /// The Oracle has one row for each district, with one class each: the
+    /// Theater Square's is `ORACLE_GREATWRITERPOINTS`, not its Artist or
+    /// Musician.
+    fn oracle_adds_to(&self, district: Name, kind: &str) -> bool {
+        matches!(
+            (self.district_family(district).as_str(), kind),
+            ("campus", "scientist")
+                | ("commercial_hub", "merchant")
+                | ("encampment", "general")
+                | ("harbor", "admiral")
+                | ("holy_site", "prophet")
+                | ("industrial_zone", "engineer")
+                | ("theater_square", "writer")
+        )
+    }
+
     fn great_person_points_per_turn_slots(
         &self,
         pid: usize,
@@ -1332,7 +1348,7 @@ impl Game {
                                 if cultural_route {
                                     add_city(slot_opt, kind.as_str(), 1.0);
                                 }
-                                if has_oracle {
+                                if has_oracle && self.oracle_adds_to(*d, kind.as_str()) {
                                     add_city(slot_opt, kind.as_str(), oracle_district_gpp);
                                 }
                             }
@@ -1363,7 +1379,7 @@ impl Game {
                                 if cultural_route {
                                     add_city(None, kind.as_str(), 1.0);
                                 }
-                                if has_oracle {
+                                if has_oracle && self.oracle_adds_to(*d, kind.as_str()) {
                                     add_city(None, kind.as_str(), oracle_district_gpp);
                                 }
                             }
@@ -1621,6 +1637,12 @@ impl Game {
             && self.dedication_active(pid, "exodus_of_the_evangelists")
         {
             add_total_slot(6, 4.0);
+        }
+        // `GREAT_GENERAL_ZHANGYE` and `GREAT_MERCHANT_ZHANGYE`.
+        let zhangye = self.zhangye_danxia_points(pid);
+        if zhangye > 0.0 {
+            add_total_slot(3, zhangye);
+            add_total_slot(4, zhangye);
         }
         let divine_spark = if player.pantheon.is_some() {
             self.pantheon_effect(pid, crate::name!("district_gpp"))

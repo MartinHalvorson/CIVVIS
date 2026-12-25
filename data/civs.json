@@ -47,13 +47,11 @@
     ],
     "start_bias": {
       "terrain": [
-        "desert",
-        "grassland",
-        "plains",
-        "tundra"
-      ],
-      "terrain_hills": true,
-      "terrain_tier": 3
+        {"terrain": "desert", "hills": true, "tier": 3},
+        {"terrain": "grassland", "hills": true, "tier": 3},
+        {"terrain": "plains", "hills": true, "tier": 3},
+        {"terrain": "tundra", "hills": true, "tier": 3}
+      ]
     }
   },
   "China": {
@@ -106,9 +104,8 @@
     ],
     "start_bias": {
       "terrain": [
-        "desert"
+        {"terrain": "desert", "tier": 2}
       ],
-      "terrain_tier": 2,
       "resource": [
         "aluminum",
         "coal",
@@ -136,10 +133,9 @@
     ],
     "start_bias": {
       "terrain": [
-        "grassland",
-        "plains"
+        {"terrain": "grassland", "hills": false, "tier": 5},
+        {"terrain": "plains", "hills": false, "tier": 5}
       ],
-      "terrain_tier": 5,
       "resource": [
         "horses"
       ],
@@ -160,9 +156,8 @@
     },
     "start_bias": {
       "terrain": [
-        "coast"
+        {"terrain": "coast", "tier": 3}
       ],
-      "terrain_tier": 3,
       "resource": [
         "coal",
         "iron"
@@ -193,9 +188,8 @@
     ],
     "start_bias": {
       "terrain": [
-        "tundra"
-      ],
-      "terrain_tier": 2
+        {"terrain": "tundra", "tier": 2}
+      ]
     }
   },
   "Korea": {
@@ -208,13 +202,11 @@
     ],
     "start_bias": {
       "terrain": [
-        "desert",
-        "grassland",
-        "plains",
-        "tundra"
-      ],
-      "terrain_hills": true,
-      "terrain_tier": 3
+        {"terrain": "desert", "hills": true, "tier": 3},
+        {"terrain": "grassland", "hills": true, "tier": 3},
+        {"terrain": "plains", "hills": true, "tier": 3},
+        {"terrain": "tundra", "hills": true, "tier": 3}
+      ]
     }
   },
   "Maya": {
@@ -227,10 +219,12 @@
     ],
     "start_bias": {
       "terrain": [
-        "grassland",
-        "plains"
+        {"terrain": "grassland", "tier": 1},
+        {"terrain": "plains", "tier": 1},
+        {"terrain": "desert", "tier": 3},
+        {"terrain": "snow", "tier": 3},
+        {"terrain": "tundra", "tier": 3}
       ],
-      "terrain_tier": 1,
       "resource": [
         "citrus",
         "cocoa",
@@ -262,9 +256,8 @@
     },
     "start_bias": {
       "terrain": [
-        "desert"
+        {"terrain": "desert", "tier": 1}
       ],
-      "terrain_tier": 1,
       "resource": [
         "aluminum",
         "coal",
@@ -296,9 +289,8 @@
     ],
     "start_bias": {
       "terrain": [
-        "coast"
-      ],
-      "terrain_tier": 2
+        {"terrain": "coast", "tier": 2}
+      ]
     }
   },
   "Byzantium": {
@@ -410,7 +402,7 @@
     "leader": "Catherine de Medici",
     "ability": "grand_tour",
     "agenda": "black_queen",
-    "note": "Grand Tour: +20% production toward Medieval, Renaissance and Industrial wonders. Court of Love (Eleanor): each Great Work of hers takes 1 Loyalty a turn from foreign cities within 9 tiles, and a city that falls to her is never a Free City",
+    "note": "Grand Tour: +20% production toward Medieval, Renaissance and Industrial wonders. Flying Squadron (Catherine): one level of visibility more with everybody she has met, a Spy and a place for it with Castles, and a promotion for every new Spy. Court of Love (Eleanor): each Great Work of hers takes 1 Loyalty a turn from foreign cities within 9 tiles, and a city that falls to her is never a Free City",
     "contextual_modifiers": [
       "unique_leader_add_spy_capacity"
     ],
@@ -428,7 +420,7 @@
     "effects": {
       "naval_formation_civic_mercantilism": 1
     },
-    "note": "Treasure Fleet: Fleets and Armadas at Mercantilism, +25% production toward districts off the Capital's continent, plus current trade-economy bonuses",
+    "note": "Treasure Fleet: Fleets and Armadas at Mercantilism, +25% production toward districts off the Capital's continent, plus current trade-economy bonuses. El Escorial: Inquisitors have one more charge and remove all of the other religions",
     "traits": [
       "religious_major_civ"
     ],
@@ -453,9 +445,8 @@
     ],
     "start_bias": {
       "terrain": [
-        "coast"
-      ],
-      "terrain_tier": 1
+        {"terrain": "coast", "tier": 1}
+      ]
     }
   },
   "Netherlands": {
@@ -465,15 +456,14 @@
     "effects": {
       "dam_district_production_pct": 50
     },
-    "note": "Grootscheepsvaart: +50% production toward Dams and Flood Barriers",
+    "note": "Grootscheepsvaart: +50% production toward Dams and Flood Barriers, and a Harbor claims the land around it",
     "traits": [
       "pursue_diplomatic_victory"
     ],
     "start_bias": {
       "terrain": [
-        "coast"
+        {"terrain": "coast", "tier": 4}
       ],
-      "terrain_tier": 4,
       "river_tier": 2
     }
   },
@@ -499,9 +489,8 @@
     ],
     "start_bias": {
       "terrain": [
-        "coast"
+        {"terrain": "coast", "tier": 3}
       ],
-      "terrain_tier": 3,
       "feature": [
         "forest"
       ],
@@ -526,7 +515,7 @@
     "ability": "golden_liberty",
     "unique_unit": "winged_hussar",
     "agenda": "lithuanian_union",
-    "note": "Golden Liberty: one Military policy slot is a Wildcard slot, and Encampments and Forts claim the unowned land around them. Lithuanian Union: Relics pay +2 Culture, +2 Faith and +4 Gold; taking a city's religion with its land is not modelled yet; the Sukiennice is",
+    "note": "Golden Liberty: one Military policy slot is a Wildcard slot, and Encampments and Forts claim the land around them. Lithuanian Union: Relics pay +2 Culture, +2 Faith and +4 Gold; taking a city's religion with its land is not modelled yet; the Sukiennice is",
     "traits": [
       "religious_major_civ"
     ]
@@ -539,7 +528,7 @@
       "levied_unit_combat_strength": 5,
       "levied_unit_movement": 2
     },
-    "note": "Pearl of the Danube: +50% production toward districts across a river from the City Center and the buildings in them. Raven King: levied units gain +2 movement and +5 combat strength.",
+    "note": "Pearl of the Danube: +50% production toward districts across a river from the City Center and the buildings in them. Raven King: levied units gain +2 movement and +5 combat strength and cost 75% less to upgrade, and a levy brings 2 Envoys.",
     "traits": [
       "aggressive_military"
     ],
@@ -849,7 +838,7 @@
     "leader": "Suleiman",
     "ability": "great_bombard",
     "agenda": "lawgiver",
-    "note": "Great Turkish Bombard: siege units +5 combat strength against districts and +50% production toward them. Cities the Ottomans did not found get +1 Amenity and +4 Loyalty a turn, and lose nobody when conquered. Suleiman: a Governor title with Gunpowder",
+    "note": "Great Turkish Bombard: siege units +5 combat strength against districts and +50% production toward them. Cities the Ottomans did not found get +1 Amenity and +4 Loyalty a turn, and lose nobody when conquered. Suleiman: a Governor title with Gunpowder, and a Janissary costs the city that trains it a citizen",
     "traits": [
       "aggressive_military"
     ],
@@ -902,7 +891,7 @@
       "golden_dedication_era_score": 1,
       "same_religion_envoy_bonus": 1
     },
-    "note": "Strength is in Unity: +50% production toward defensive buildings, and Golden or Heroic Age Dedications also grant their Normal Age Era Score bonuses",
+    "note": "Strength is in Unity: +50% production toward defensive buildings, and Golden or Heroic Age Dedications also grant their Normal Age Era Score bonuses. Glory of the World, Kingdom and Faith: a unit's kill pays Faith worth 50% of the dead unit's strength",
     "traits": [
       "religious_major_civ"
     ]
@@ -955,13 +944,11 @@
     ],
     "start_bias": {
       "terrain": [
-        "desert",
-        "grassland",
-        "plains",
-        "tundra"
-      ],
-      "terrain_hills": true,
-      "terrain_tier": 2
+        {"terrain": "desert", "hills": true, "tier": 2},
+        {"terrain": "grassland", "hills": true, "tier": 2},
+        {"terrain": "plains", "hills": true, "tier": 2},
+        {"terrain": "tundra", "hills": true, "tier": 2}
+      ]
     }
   },
   "Axum": {
@@ -1147,9 +1134,8 @@
     ],
     "start_bias": {
       "terrain": [
-        "coast"
-      ],
-      "terrain_tier": 3
+        {"terrain": "coast", "tier": 3}
+      ]
     }
   },
   "Mongolia": {
@@ -1248,7 +1234,7 @@
     "leader": "Jayavarman VII",
     "ability": "baray",
     "agenda": "temple_builder",
-    "note": "Baray: Aqueducts give +1 Amenity and a Faith a citizen, Holy Sites on a river +2 Housing, and Farms +2 Food beside an Aqueduct and +1 Faith beside a Holy Site; the Prasat is modelled",
+    "note": "Baray: Aqueducts give +1 Amenity and a Faith a citizen, Holy Sites on a river +2 Housing, and Farms +2 Food beside an Aqueduct and +1 Faith beside a Holy Site; a Holy Site claims the land around it; the Prasat is modelled",
     "traits": [
       "religious_major_civ"
     ],
@@ -1317,24 +1303,23 @@
     ],
     "start_bias": {
       "terrain": [
-        "mountain"
-      ],
-      "terrain_tier": 3
+        {"terrain": "mountain", "tier": 3}
+      ]
     }
   },
   "Canada": {
     "leader": "Wilfrid Laurier",
     "ability": "last_best_west",
     "agenda": "honest_broker",
-    "note": "Last Best West: Farms stand on Tundra, and on Tundra and Snow Farms and Camps make 2 more Food, Mines and Lumber Mills 2 more Production",
+    "note": "Last Best West: Farms stand on Tundra, and on Tundra and Snow Farms and Camps make 2 more Food, Mines and Lumber Mills 2 more Production. Four Faces of Peace: no surprise war by Canada or on it, and twice the Favor from Emergencies and scored competitions",
     "traits": [
       "pursue_diplomatic_victory"
     ],
     "start_bias": {
       "terrain": [
-        "tundra"
-      ],
-      "terrain_tier": 1
+        {"terrain": "tundra", "tier": 1},
+        {"terrain": "snow", "tier": 5}
+      ]
     }
   },
   "Pueblo": {
@@ -1386,9 +1371,8 @@
     ],
     "start_bias": {
       "terrain": [
-        "mountain"
-      ],
-      "terrain_tier": 2
+        {"terrain": "mountain", "tier": 2}
+      ]
     }
   },
   "Muisca": {
@@ -1414,9 +1398,8 @@
     ],
     "start_bias": {
       "terrain": [
-        "mountain"
-      ],
-      "terrain_tier": 3
+        {"terrain": "mountain", "tier": 3}
+      ]
     }
   },
   "Argentina": {
@@ -1442,9 +1425,8 @@
     ],
     "start_bias": {
       "terrain": [
-        "coast"
+        {"terrain": "coast", "tier": 2}
       ],
-      "terrain_tier": 2,
       "resource": [
         "cattle",
         "horses",
@@ -1458,7 +1440,7 @@
     "ability": "mana",
     "unique_unit": "toa",
     "agenda": "kaitiakitanga",
-    "note": "Mana: units embark and cross Ocean from the first turn, unimproved Woods and Rainforest pay +1 Production (+2 with Mercantilism, +4 with Conservation), Fishing Boats pay +1 Food, and resources cannot be harvested. Kupe's Voyage: the Palace gives +3 Housing and +1 Amenity; its head start before the first city is not modelled yet",
+    "note": "Mana: units embark and cross Ocean from the first turn, unimproved Woods and Rainforest pay +1 Production (+2 with Mercantilism, +4 with Conservation), Fishing Boats pay +1 Food, and resources cannot be harvested. Kupe's Voyage: the Palace gives +3 Housing and +1 Amenity; he starts with Sailing and Shipbuilding, and units on a Pa heal after acting",
     "traits": [
       "cultural_major_civ"
     ]
@@ -1515,9 +1497,8 @@
     ],
     "start_bias": {
       "terrain": [
-        "coast"
-      ],
-      "terrain_tier": 2
+        {"terrain": "coast", "tier": 2}
+      ]
     }
   },
   "Macedon": {

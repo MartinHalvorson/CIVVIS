@@ -54,6 +54,9 @@ impl TrainingClass {
     }
 }
 
+/// `WONDER_FREE_TILES_UPON_COMPLETION`.
+const WONDER_FREE_TILES: usize = 2;
+
 impl Game {
     pub(super) fn apply_wonder_completion_effects(
         &mut self,
@@ -359,7 +362,9 @@ impl Game {
             })
     }
 
-    fn grant_spy(&mut self, pid: usize, cid: u32) {
+    pub(super) fn grant_spy(&mut self, pid: usize, cid: u32) {
+        // Catherine's "start as Agents with a free promotion".
+        let level = i64::from(self.has_flying_squadron(pid));
         let copies = self.previous_spies(pid) + 1;
         self.players[pid]
             .counters
@@ -371,7 +376,7 @@ impl Game {
             Spy {
                 id,
                 owner: pid,
-                level: 0,
+                level,
                 promotions: BTreeSet::new(),
                 city: Some(cid),
                 ready_turn: self.turn,
@@ -431,6 +436,7 @@ impl Game {
                     .strategic_resource_commitments
                     .remove(&Self::item_progress_key(item));
                 self.apply_training_district_effects(cid, placed);
+                self.janissary_takes_a_citizen(pid, cid, unit);
                 self.pay_for_a_trained_unit(pid, cid, item);
                 if self.arsenal_copies(pid, *unit) {
                     if let Some(second) = self.place_new_unit(unit, pid, pos) {
@@ -469,6 +475,7 @@ impl Game {
                 if unit == "settler" && self.settler_consumes_population(pid, cid) {
                     self.cities.get_mut(&cid).unwrap().pop -= 1;
                 }
+                self.janissary_takes_a_citizen(pid, cid, unit);
                 bump(&mut self.players[pid], &format!("trained:{unit}"));
                 if matches!(
                     self.rules.units[unit].class.as_str(),
@@ -499,9 +506,7 @@ impl Game {
                 }
                 let spec = self.rules.buildings[building].clone();
                 if spec.wonder && self.wonder_built(building) {
-                    // wonder race lost: drop the item, keep banked production
-                    let city = self.cities.get_mut(&cid).unwrap();
-                    city.queue.clear();
+                    self.give_up_a_lost_wonder(cid);
                     return false;
                 }
                 let city = self.cities.get_mut(&cid).unwrap();
@@ -648,9 +653,6 @@ impl Game {
                 }
                 self.note_district_completed_moments(pid, district, *pos);
                 self.launch_from_dockyard(pid, district, *pos);
-                if self.district_is_family(district, crate::name!("aerodrome")) {
-                    self.dedication_trigger(pid, "aerodrome", 1);
-                }
                 if self.district_has_defenses(*district) {
                     let max_wall = self.city_max_wall_hp(&self.cities[&cid]);
                     self.set_defending_district_state(
@@ -715,10 +717,10 @@ impl Game {
                     || sinan_bomb
                     || self.leader_claims_land_around(pid, district)
                 {
-                    self.culture_bomb(cid, *pos);
+                    self.culture_bomb(cid, *pos, true);
                 }
                 if self.congress_effect_active("border_control_treaty", "A", &pid.to_string()) {
-                    self.culture_bomb(cid, *pos);
+                    self.culture_bomb(cid, *pos, true);
                 }
                 if spec
                     .effects
@@ -734,7 +736,7 @@ impl Game {
             }
             Item::Wonder { wonder, pos } => {
                 if self.wonder_built(wonder) {
-                    self.cities.get_mut(&cid).unwrap().queue.clear();
+                    self.give_up_a_lost_wonder(cid);
                     return false;
                 }
                 if !self.wonder_sites(cid, wonder).contains(pos) {
@@ -777,6 +779,9 @@ impl Game {
                 }
                 self.apply_wonder_completion_effects(pid, cid, wonder, *pos, &spec);
                 self.wonder_teaches_china(pid, wonder);
+                for _ in 0..WONDER_FREE_TILES {
+                    self.expand_borders(cid);
+                }
                 true
             }
             Item::Repair { repair, pos } => {
@@ -830,18 +835,7 @@ impl Game {
                 // The score the project declares only means something while a
                 // competition CIVVIS runs itself is open; a mirrored one is
                 // counted by the host and must not be counted twice.
-                if spec.competition_score > 0.0 && self.victory_eligible(pid) {
-                    if let Some(running) = self.competition.as_mut() {
-                        if running.ends > self.turn
-                            && running.target != Some(pid)
-                            && spec
-                                .host_competition_kinds()
-                                .any(|kind| kind == running.kind)
-                        {
-                            *running.scores.entry(pid).or_insert(0.0) += spec.competition_score;
-                        }
-                    }
-                }
+                self.score_competition_project(pid, &spec);
                 if !spec.repeatable
                     && self.players[pid]
                         .science_projects
@@ -1103,6 +1097,8 @@ impl Game {
         }
     }
 
+    /// The unit a Hippodrome or a building in one brings. It needs no strategic
+    /// resource to maintain (`ABILITY_FREE_RESOURCE_MAITENANCE_HIPPODROME`).
     pub(super) fn grant_heavy_cavalry(&mut self, pid: usize, cid: u32) {
         let mut candidates: Vec<Name> = self
             .rules
@@ -1128,6 +1124,9 @@ impl Game {
         if let Some(kind) = candidates.first() {
             if let Some(unit) = self.place_new_unit(kind, pid, self.cities[&cid].pos) {
                 self.apply_training_district_effects(cid, unit);
+                if let Some(unit) = self.units.get_mut(&unit) {
+                    unit.free_upkeep = true;
+                }
             }
         }
     }

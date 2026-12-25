@@ -236,13 +236,13 @@ import datetime
 import functools
 import json
 import math
-import os
 import pathlib
 import re
 import statistics
 import subprocess
 import sys
 
+import fill_cache
 import home_rankings as ranks
 import page_slot
 import research_page
@@ -405,8 +405,8 @@ MODS_LISTED = ("rhai", "rhai-5", "real-strategy")
 #: The mods with a row at Prince, rated yet or not, and elsewhere where rated:
 #: both RHAI versions with what they hand only their AI players taken out
 #: (operator 2026-12-24: "yes non cheating RHAI should be on the table";
-#: `tools/civ6_control/rival_fair.py`). At Prince nobody has a bonus, so these are
-#: the RHAI rows of the Non-cheating table.
+#: `tools/civ6_control/rival_fair.py`). At Prince the scale of cheating reads 0, so
+#: these are the RHAI rows of the Non-cheating table.
 MODS_AT_PRINCE = ("rhai-fair", "rhai-5-fair")
 #: Scale of Cheating levels (0–6, `docs/CHEAT_SCALE.md`) for AI mods that grant
 #: AI-only rules changes on top of Civilization VI's difficulty ladder. Any mod
@@ -434,24 +434,24 @@ MOD_CHEAT_LEVELS: dict[str, dict[int, int]] = {
 #: Short Firaxis difficulty handicap summary per rung (Lv 4–8), used in mod
 #: cheat-star hover explanations (`docs/CHEAT_SCALE.md`).
 _FIRAXIS_RUNG_HINTS: dict[int, str] = {
-    4: "Prince (0): no Firaxis AI bonuses",
-    5: "King (1): +8% Sci/Cul/Faith, +20% Prod/Gold, +1 CS, +10% XP, +1 Warrior, +1 Builder",
-    6: "Emperor (2): +16% Sci/Cul/Faith, +40% Prod/Gold, +2 CS, +20% XP, +2 Warriors, +1 Builder, +1 Settler",
-    7: "Immortal (3): +24% Sci/Cul/Faith, +60% Prod/Gold, +3 CS, +30% XP, +3 Warriors, +2 Builders, +1 Settler",
-    8: "Deity (4): +32% Sci/Cul/Faith, +80% Prod/Gold, +4 CS, +40% XP, +4 Warriors, +2 Builders, +2 Settlers",
+    4: "Prince (0): +8% Sci/Cul/Faith, +20% Prod/Gold",
+    5: "King (1): +16% Sci/Cul/Faith, +40% Prod/Gold, +1 CS, +10% XP, +1 Warrior, +1 Builder",
+    6: "Emperor (2): +24% Sci/Cul/Faith, +60% Prod/Gold, +2 CS, +20% XP, +2 Warriors, +1 Builder, +1 Settler",
+    7: "Immortal (3): +32% Sci/Cul/Faith, +80% Prod/Gold, +3 CS, +30% XP, +3 Warriors, +2 Builders, +1 Settler",
+    8: "Deity (4): +40% Sci/Cul/Faith, +100% Prod/Gold, +4 CS, +40% XP, +4 Warriors, +2 Builders, +2 Settlers",
 }
 #: Hover explanations for every rated AI mod on the Scale of Cheating: any rules
 #: changes that alter AI performance beyond the base rules everyone plays by.
 MOD_CHEAT_NOTES: dict[str, dict[int, str]] = {
     "real-strategy": {
-        4: "Base Prince rules; Real Strategy v2.3.1 makes no AI-only rules changes or cheats (AI preference lists, strategies and Great Work activation under normal rules only).",
+        4: f"{_FIRAXIS_RUNG_HINTS[4]}. Real Strategy v2.3.1 makes no AI-only rules changes or cheats (AI preference lists, strategies and Great Work activation under normal rules only).",
         5: f"{_FIRAXIS_RUNG_HINTS[5]}. Real Strategy v2.3.1 adds no extra AI-only rules changes or cheats (AI preference lists and Great Work activation only).",
         6: f"{_FIRAXIS_RUNG_HINTS[6]}. Real Strategy v2.3.1 adds no extra AI-only rules changes or cheats (AI preference lists and Great Work activation only).",
         7: f"{_FIRAXIS_RUNG_HINTS[7]}. Real Strategy v2.3.1 adds no extra AI-only rules changes or cheats (AI preference lists and Great Work activation only).",
         8: f"{_FIRAXIS_RUNG_HINTS[8]}. Real Strategy v2.3.1 adds no extra AI-only rules changes or cheats (AI preference lists and Great Work activation only).",
     },
     "ai-plus": {
-        4: "Base Prince rules (no AI-only yield, unit or combat bonuses). AI+ tweaks shared diplomacy rules for all players (130% warmonger decay, +12 peace cap, war/peace thresholds) plus AI behavior trees.",
+        4: f"{_FIRAXIS_RUNG_HINTS[4]}. AI+ adds no AI-only bonuses. It tweaks shared diplomacy rules for all players (130% warmonger decay, +12 peace cap, war/peace thresholds) plus AI behavior trees.",
         5: f"{_FIRAXIS_RUNG_HINTS[5]}. AI+ adds no extra AI-only bonuses; shared diplomacy/warmonger threshold tweaks apply to all players.",
         6: f"{_FIRAXIS_RUNG_HINTS[6]}. AI+ adds no extra AI-only bonuses; shared diplomacy/warmonger threshold tweaks apply to all players.",
         7: f"{_FIRAXIS_RUNG_HINTS[7]}. AI+ adds no extra AI-only bonuses; shared diplomacy/warmonger threshold tweaks apply to all players.",
@@ -2066,27 +2066,6 @@ def for_page(data: dict | None, page: str) -> dict | None:
     return out or data
 
 
-def _cached_record(source: pathlib.Path) -> dict | None:
-    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
-    if cache_dir:
-        cache_path = pathlib.Path(cache_dir) / "elo_page.json"
-        if cache_path.is_file():
-            try:
-                return json.loads(cache_path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                pass
-        data = record(source)
-        try:
-            cache_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = cache_path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-            tmp.replace(cache_path)
-        except OSError:
-            pass
-        return data
-    return record(source)
-
-
 #: The site's one Elo table: its rules, markup and script, and the line of a
 #: page each of them takes the place of.
 TABLE_PARTS = {
@@ -2136,7 +2115,7 @@ def main(argv: list[str]) -> int:
     if not SLOT.search(text):
         print(f"elo_page: {page} has no elo slot; left as it is", file=sys.stderr)
         return 0
-    data = _cached_record(pathlib.Path(argv[1]))
+    data = fill_cache.kept(fill_cache.place("elo_page"), lambda: record(pathlib.Path(argv[1])))
     filled = fill(text, for_page(data, text))
     if filled is None:
         print(f"elo_page: {page} has no elo slot; left as it is", file=sys.stderr)

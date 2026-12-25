@@ -3064,6 +3064,9 @@ class AReadFromGitHubIsAskedAgain(unittest.TestCase):
             claims = collab.existing_pr_claims(Path("/repo"))
         self.assertEqual(run.call_count, 2)
         self.assertEqual([claim["number"] for claim in claims], [3])
+        asked = list(run.call_args.args[0])
+        self.assertGreaterEqual(int(asked[asked.index("--limit") + 1]), 1000,
+                                "`gh` cuts the list there and does not say so")
 
     def test_only_reads_go_through_the_helper_that_asks_again(self):
         """A request that changes something must not be sent twice by a helper
@@ -5519,6 +5522,51 @@ class EveryManagedServiceIsRepairedOnEveryTask(unittest.TestCase):
             for _name, function, _absent in collab.MANAGED_SERVICES:
                 with self.subTest(function=function):
                     self.assertTrue(collab.managed_service_label(function, Path("/repo")).startswith("com.civvis."))
+
+    PROGRAMS = ("tools/civvis_collab.py", "tools/civ6_ladder.py", "tools/spectator_supervisor.py", "tools/ops/memguard.py",
+                "tools/ops/ladder_watchdog.py", "tools/ops/civvis-game-supervisor.sh", "tools/ops/civvis_cache_prune.py",
+                "tools/ops/civvis-spectator-runner.sh")
+
+    def test_no_service_is_installed_from_the_task_that_repaired_it(self):
+        """`start` is often run in a task worktree, and those are deleted. By
+        2026-12-25 a memory guard had been installed from 19 of them, and had
+        not run for 18 hours in all."""
+        loaded, real = set(), collab.run
+
+        def run(args, *rest, **options):
+            if args[0] != "launchctl":
+                return real(args, *rest, **options)
+            label = Path(args[-1]).stem if args[1] == "bootstrap" else args[-1].split("/")[-1]
+            there = label in loaded
+            {"bootstrap": loaded.add, "bootout": loaded.discard}.get(args[1], str)(label)
+            return subprocess.CompletedProcess(args, int(args[1] == "print" and not there), stdout="", stderr="")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve()
+            clone, task = home / "CIVVIS", home / "civvis-a-task-0a1b"
+            for name in self.PROGRAMS:
+                (clone / name).parent.mkdir(parents=True, exist_ok=True)
+                (clone / name).write_text("#\n", encoding="utf-8")
+            (home / "civvis-civ6-runs").mkdir()
+            for command in (("init", "-q", "-b", "main"), ("add", "."),
+                            ("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "all"),
+                            ("worktree", "add", "-q", "-b", "agent/a-task", str(task)),
+                            ("worktree", "add", "-q", "--detach", str(home / "civvis-spectator-src"))):
+                subprocess.run(["git", *command], cwd=clone, check=True, capture_output=True)
+            with mock.patch.object(collab.Path, "home", staticmethod(lambda: home)), \
+                    mock.patch.object(collab.sys, "platform", "darwin"), \
+                    mock.patch.object(collab.os, "getuid", return_value=501, create=True), \
+                    mock.patch.object(collab, "disabled_services", return_value=frozenset()), \
+                    mock.patch.object(collab, "run", run):
+                collab.install_managed_services(task)
+                labels = {collab.managed_service_label(function, task) for _name, function, _absent in collab.MANAGED_SERVICES}
+            agents = {path.stem: path.read_text(encoding="utf-8") for path in (home / "Library" / "LaunchAgents").glob("*.plist")}
+            self.assertEqual(set(agents), labels, "a service this test did not get installed is one it does not hold")
+            for label, text in agents.items():
+                with self.subTest(label):
+                    self.assertIn(str(clone), text)
+                    self.assertNotIn(str(task), text)
+        self.assertEqual(loaded, labels)
 
     def test_start_repairs_the_services_and_not_one_of_them(self):
         """`start` used to call `install_freshness_service` directly, which is
@@ -8751,6 +8799,32 @@ class TheLadderKeeperIsInstalledSomewhereItSurvives(unittest.TestCase):
         self.assertFalse(collab.ephemeral_service_source(
             home / "civvis-main/tools/ops/ladder_watchdog.py"))
 
+    def test_nor_is_a_temporary_folder(self):
+        # Services were found naming clones in a temporary folder twice.
+        with mock.patch.object(collab.Path, "home", staticmethod(lambda: Path("/Users/civvis"))):
+            for root in (tempfile.gettempdir(), "/private/tmp", "/tmp"):
+                self.assertTrue(collab.ephemeral_service_source(Path(root) / "scratch/CIVVIS/tools/ops/memguard.py"), root)
+            self.assertFalse(collab.ephemeral_service_source(Path("/Users/civvis/tmp/CIVVIS/tools/ops/memguard.py")))
+
+    def test_a_scratch_clone_leaves_a_durable_memory_guard_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve()
+            path = home / "Library" / "LaunchAgents" / f"{collab.MEMGUARD_LABEL}.plist"
+            path.parent.mkdir(parents=True)
+            scratch = home / ".civvis-gene-batch" / "repo"
+            for tree in (home / "CIVVIS", scratch):
+                (tree / "tools" / "ops").mkdir(parents=True)
+                (tree / "tools" / "ops" / "memguard.py").write_text("#\n", encoding="utf-8")
+            path.write_bytes(collab.macos_memguard_plist(home / "CIVVIS" / "tools" / "ops" / "memguard.py"))
+            before = path.read_bytes()
+            with mock.patch.object(collab.Path, "home", staticmethod(lambda: home)), \
+                    mock.patch.object(collab, "main_worktree", return_value=scratch), \
+                    mock.patch.object(collab.sys, "platform", "darwin"), \
+                    mock.patch.object(collab, "run") as launchd:
+                self.assertEqual(collab.install_memory_guard(scratch), path)
+            self.assertEqual(path.read_bytes(), before)
+            launchd.assert_not_called()
+
     def test_a_durable_keeper_is_recognised_and_an_ephemeral_one_is_not(self):
         with tempfile.TemporaryDirectory() as tmp:
             durable = Path(tmp) / "durable.plist"
@@ -9125,7 +9199,7 @@ class FleetDiskHygieneTests(unittest.TestCase):
             self.assertFalse(cooled["ran"])
             self.assertIn("cooldown window", cooled["skipped"])
 
-    def test_scheduled_refresh_heals_cache_prune_service_on_macos(self):
+    def test_scheduled_refresh_heals_the_cache_pruner_and_the_memory_guard_on_macos(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             origin = base / "origin.git"
@@ -9136,7 +9210,8 @@ class FleetDiskHygieneTests(unittest.TestCase):
             subprocess.run(["git", "-C", str(seed), "config", "user.name", "Test"], check=True)
             subprocess.run(["git", "-C", str(seed), "config", "user.email", "t@example.invalid"], check=True)
             (seed / "tools" / "ops").mkdir(parents=True)
-            (seed / "tools" / "ops" / "civvis_cache_prune.py").write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+            for name in ("civvis_cache_prune.py", "memguard.py"):
+                (seed / "tools" / "ops" / name).write_text("#!/usr/bin/env python3\n", encoding="utf-8")
             (seed / "tools" / "civvis_collab.py").write_text(f"# {collab.FRESHNESS_MARKER}\n", encoding="utf-8")
             subprocess.run(["git", "-C", str(seed), "add", "tools"], check=True)
             subprocess.run(["git", "-C", str(seed), "commit", "-q", "-m", "init"], check=True)
@@ -9144,12 +9219,222 @@ class FleetDiskHygieneTests(unittest.TestCase):
             subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True)
 
             with mock.patch.object(collab.sys, "platform", "darwin"), \
+                    mock.patch.object(collab, "disabled_services", return_value=frozenset()) as disabled, \
                     mock.patch.object(collab, "install_cache_prune_service") as install_cp, \
+                    mock.patch.object(collab, "install_memory_guard") as install_guard, \
                     mock.patch.object(collab, "install_push_guard"):
                 collab.refresh_repository(clone, scheduled=False)
                 install_cp.assert_not_called()
+                install_guard.assert_not_called()
                 collab.refresh_repository(clone, scheduled=True)
                 install_cp.assert_called_once()
+                install_guard.assert_called_once()
+                # One switched off by hand stays off.
+                disabled.return_value = frozenset({collab.CACHE_PRUNE_LABEL, collab.MEMGUARD_LABEL})
+                collab.refresh_repository(clone, scheduled=True)
+                install_cp.assert_called_once()
+                install_guard.assert_called_once()
+
+
+
+class AuditTests(unittest.TestCase):
+    """`audit`: every check adds to one report, and none silences the others."""
+
+    TASK = "agent/mbp-m5-max-128/claude-x/{}-20261224T215112Z-715b"
+    BODY = (
+        "## Ownership claim\n\n- Machine ID: `mbp-m5-max-128`\n"
+        "- Agent/session ID: `claude-x`\n- Task: a task\n"
+        "- Claimed paths: `{path}`\n- Coordinated with: none\n"
+        "- Related issue/request: a request\n"
+    )
+    PROTECTION = {
+        "required_status_checks": {"contexts": ["cargo-test", "collaboration-policy"]},
+        "required_conversation_resolution": {"enabled": True},
+    }
+
+    def setUp(self):
+        """A repository and a computer with nothing wrong."""
+        self.repo = {"delete_branch_on_merge": True, "permissions": {"admin": True}}
+        self.protection = (0, self.PROTECTION)
+        self.workflows = [{"path": path, "state": "active"}
+                          for path in collab.Audit.REQUIRED_WORKFLOWS]
+        self.prs = {7: self.pr("seven", "src/seven.rs"), 8: self.pr("eight", "src/eight.rs")}
+        self.compare = {7: {"status": "ahead"}, 8: {"status": "identical"}}
+        self.heads = {"main": "m", "ledger": "l", **{pr["headRefName"]: "h" for pr in self.prs.values()}}
+        self.worktrees = [{"worktree": "/gone/main", "branch": "refs/heads/main"}]
+        self.synced = {"worktrees": [{"branch": "main", "behind": 0}]}
+        self.programs = {"gh"}
+        self.status = ""
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.home = Path(home.name)
+
+    def pr(self, task, path):
+        return {"headRefName": self.TASK.format(task), "headRefOid": f"head-{task}", "isDraft": True,
+                "body": self.BODY.format(path=path), "files": [{"path": path}], "commits": []}
+
+    def ask_github(self, args, *, cwd=None):
+        if args[:2] == ("pr", "view"):
+            return {"number": int(args[2]), **self.prs[int(args[2])]}
+        if args[0] == "workflow":
+            # As `gh` does: 50 rows unless it is asked for more.
+            limit = int(args[args.index("--limit") + 1]) if "--limit" in args else 50
+            return self.workflows[:limit]
+        for number, pr in self.prs.items():
+            if args[1].endswith(f"compare/m...{pr['headRefOid']}"):
+                if isinstance(self.compare[number], Exception):
+                    raise self.compare[number]
+                return self.compare[number]
+        return self.repo
+
+    def audit(self, *, platform="darwin", errors=None):
+        errors = errors or {}
+        with patch.multiple(
+            collab,
+            gh_json=self.ask_github,
+            gh_api_optional=lambda path: (0, []) if path.endswith("rulesets") else self.protection,
+            remote_heads=lambda root: self.heads,
+            existing_pr_claims=lambda root: [
+                {"number": number, "headRefName": pr["headRefName"]} for number, pr in self.prs.items()],
+            gh_pr_file_ranges=lambda number, cwd=None: {
+                row["path"]: [(1, 9)] for row in self.prs[number]["files"]},
+            git=lambda *args, **kwargs: self.status,
+            parse_worktrees=lambda text: self.worktrees,
+            push_guard_error=lambda root: errors.get("guard"),
+            freshness_service_error=lambda root: errors.get("service"),
+            freshness_state_error=lambda root, main: errors.get("state"),
+            read_freshness_state=lambda root: self.synced,
+        ), patch.object(collab.shutil, "which", lambda name: name if name in self.programs else None), \
+                patch.object(collab.sys, "platform", platform), \
+                patch.object(Path, "home", return_value=self.home):
+            return collab.audit_repo(Path("/repo"))
+
+    def test_nothing_wrong_is_said_check_by_check(self):
+        found = self.audit()
+        self.assertEqual((found["errors"], found["warnings"]), ([], []))
+        self.assertEqual(found["ok"], [
+            "squash is the only enabled merge method",
+            "merged branches are deleted automatically",
+            "GitHub protects main",
+            "main requires cargo-test and collaboration-policy checks",
+            "test and collaboration-policy workflows are active",
+            "all 2 open PR claim(s) satisfy policy",
+            "inspected 1 local worktree registration(s)",
+            "shared local pre-push guard is installed and current",
+            "automatic Git main synchronization service is installed and enabled",
+            "this computer synchronized its management checkout to GitHub main recently",
+            "no unmanaged mutating CIVVIS launch agent is installed",
+        ])
+
+    def test_a_pr_github_will_not_compare_does_not_silence_the_rest(self):
+        """It once raised out of the loop, and `audit` printed nothing at all."""
+        self.prs[7]["isDraft"] = self.prs[8]["isDraft"] = False
+        self.compare = {7: collab.CommandError("gh failed (404): not found"), 8: {"status": "behind"}}
+        self.heads["feature/x"] = "h"
+        found = self.audit()
+        self.assertEqual(len(found["warnings"]), 2)
+        self.assertRegex(found["warnings"][0], r"^PR #7: could not compare .*404.*freshness unverified$")
+        self.assertRegex(found["warnings"][1], r"^PR #8: behind current main")
+        self.assertIn("nonconforming remote development branch: feature/x", found["errors"])
+        self.assertIn("inspected 1 local worktree registration(s)", found["ok"])
+
+    def test_two_prs_on_the_same_lines_are_told_of_each_other(self):
+        self.prs[8] = self.pr("eight", "src/seven.rs")
+        for number in self.prs:
+            self.prs[number]["isDraft"] = False
+        found = self.audit()
+        collisions = [line.split(" on the same lines")[0] for line in found["errors"] if "collide" in line]
+        self.assertEqual(collisions, ["PR #7: edits collide with PR #8", "PR #8: edits collide with PR #7"])
+        self.assertFalse([line for line in found["ok"] if "satisfy policy" in line])
+
+    def test_no_open_pr_is_not_praised_for_its_claims(self):
+        self.prs, self.heads = {}, {"main": "m"}
+        found = self.audit()
+        self.assertEqual(found["errors"], [])
+        self.assertFalse([line for line in found["ok"] if "satisfy policy" in line])
+
+    def test_only_main_must_be_clean(self):
+        self.status = " M src/lib.rs"
+        task = self.TASK.format("seven")
+        self.worktrees = [{"worktree": str(self.home), "branch": f"refs/heads/{branch}"}
+                          for branch in ("main", task, "legacy")]
+        found = self.audit()
+        self.assertEqual(found["errors"], [f"main worktree is dirty: {self.home}"])
+        self.assertEqual(found["warnings"], [
+            f"legacy/nonconforming dirty worktree branch legacy: {self.home}"])
+
+    def test_a_synchronization_that_failed_says_nothing_of_the_worktrees(self):
+        """Its last report is old, so the distances in it are too."""
+        self.synced = {"worktrees": [{"branch": "main", "behind": 3, "path": "/repo"}]}
+        self.assertEqual(self.audit(errors={"state": "last synchronized 9 hours ago"})["errors"],
+                         ["last synchronized 9 hours ago"])
+
+    def test_a_workflow_far_down_the_list_is_still_found(self):
+        """GitHub keeps listing old experiments, and `tests.yml` sorts after them."""
+        self.workflows = [{"path": f".github/workflows/exp-{n}.yml", "state": "active"}
+                          for n in range(300)] + self.workflows
+        self.assertEqual(self.audit()["errors"], [])
+
+    def test_what_github_must_enforce(self):
+        self.repo = {"allow_rebase_merge": True}
+        self.workflows = self.workflows[:1]
+        self.protection = (0, {
+            "required_status_checks": {"contexts": ["cargo-test"], "strict": True},
+            "enforce_admins": {"enabled": True},
+            "allow_force_pushes": {"enabled": True}, "allow_deletions": {"enabled": True}})
+        missing, = collab.Audit.REQUIRED_WORKFLOWS - {self.workflows[0]["path"]}
+        found = self.audit()
+        self.assertEqual(found["errors"], [
+            "repository permits non-squash merge methods",
+            "merged branches are not deleted automatically",
+            "main does not require both cargo-test and collaboration-policy",
+            "main does not require conversation resolution",
+            "main permits force pushes",
+            "main permits deletion",
+            f"required workflows are not active: {missing}",
+        ])
+        self.assertEqual([line.split(";")[0] for line in found["warnings"]], [
+            "main requires up-to-date PR heads", "main holds admins to the required checks"])
+
+    def test_protection_only_an_owner_can_see_is_unknown_to_anyone_else(self):
+        self.protection = (1, None)
+        self.assertIn("no active GitHub ruleset or branch protection protects main", self.audit()["errors"])
+        self.repo["permissions"] = {"admin": False}
+        found = self.audit()
+        self.assertEqual(found["errors"], [])
+        self.assertIn("rerun the audit with owner credentials", found["warnings"][0])
+
+    def test_every_task_branch_needs_an_open_pr(self):
+        orphan = self.TASK.format("orphan")
+        self.heads.update({orphan: "h", "feature/x": "h"})
+        self.assertEqual(self.audit()["errors"], [
+            f"remote task branch has no open PR claim: {orphan}",
+            "nonconforming remote development branch: feature/x"])
+
+    def test_this_computer_is_checked_without_the_github_cli(self):
+        self.programs = {"systemctl"}
+        self.worktrees = [{"worktree": "/gone", "prunable": "gone"},
+                          {"worktree": "/old", "branch": "refs/heads/legacy"}]
+        self.synced = {"worktrees": [{"branch": "main", "behind": 3, "path": "/repo"},
+                                     {"behind": 2, "path": "/other"}]}
+        with patch.object(collab, "run", return_value=subprocess.CompletedProcess((), 0)):
+            found = self.audit(platform="linux", errors={"guard": "the push guard is missing"})
+        self.assertEqual(found["errors"], [
+            "GitHub CLI is unavailable; remote enforcement cannot be audited",
+            "the push guard is missing",
+            "local worktree main is 3 commit(s) behind main: /repo",
+            "unmanaged mutating CIVVIS systemd timer remains enabled"])
+        self.assertEqual(found["warnings"], [
+            "prunable worktree registration: /gone",
+            "legacy/nonconforming clean worktree branch legacy: /old",
+            "local worktree detached is 2 commit(s) behind main: /other"])
+
+    def test_an_old_synchronization_job_is_still_an_error(self):
+        agents = self.home / "Library" / "LaunchAgents"
+        agents.mkdir(parents=True)
+        (agents / "com.civvis.autosync.plist").write_text("")
+        self.assertEqual(self.audit()["errors"], [
+            f"unmanaged mutating CIVVIS launch agents remain installed: {agents / 'com.civvis.autosync.plist'}"])
 
 
 if __name__ == "__main__":

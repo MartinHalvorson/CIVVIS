@@ -1,5 +1,6 @@
 //! Gathering Storm score formula, per the Civilopedia Score/Time rules:
-//! 3/civic, 5/city, 2/district (4 unique), 1/building, 1/Citizen,
+//! 3/civic, 5/city, 2/district that takes a population slot (4 unique),
+//! 1/building with wonders among them, 1/Citizen,
 //! 5/Great Person, 10 founding a religion + 2 per foreign follower city,
 //! 2/technology, 15/wonder, plus Era Score.
 use super::{Action, Game};
@@ -49,48 +50,41 @@ fn score_uses_the_gathering_storm_category_values() {
 }
 
 #[test]
-fn wonders_score_fifteen_and_unique_districts_score_double() {
+fn a_wonder_scores_fifteen_and_counts_as_a_building_too() {
     let (mut game, city) = one_city_game();
     let before = game.score(0);
     let pos = game.cities[&city].pos;
-    game.cities
-        .get_mut(&city)
-        .unwrap()
-        .wonders
-        .insert(crate::name!("pyramids"), pos);
-    assert_eq!(game.score(0) - before, 15, "15 points per wonder");
+    let city = game.cities.get_mut(&city).unwrap();
+    city.wonders.insert(crate::name!("pyramids"), pos);
+    assert_eq!(game.score(0) - before, 16);
+}
 
-    let ordinary = game
-        .rules
-        .districts
-        .iter()
-        .find(|(_, spec)| spec.unique_to.is_none())
-        .map(|(name, _)| *name)
-        .unwrap();
-    let unique = game
-        .rules
-        .districts
-        .iter()
-        .find(|(_, spec)| spec.unique_to.is_some())
-        .map(|(name, _)| *name)
-        .unwrap();
-    let after_wonder = game.score(0);
-    game.cities
-        .get_mut(&city)
-        .unwrap()
-        .districts
-        .insert(ordinary, pos);
-    assert_eq!(game.score(0) - after_wonder, 2, "2 points per district");
-    game.cities
-        .get_mut(&city)
-        .unwrap()
-        .districts
-        .insert(unique, pos);
-    assert_eq!(
-        game.score(0) - after_wonder,
-        6,
-        "a unique district scores 4"
-    );
+#[test]
+fn a_district_scores_by_the_population_slot_it_takes() {
+    let (mut game, city) = one_city_game();
+    game.cities.get_mut(&city).unwrap().districts.clear();
+    let before = game.score(0);
+    let pos = game.cities[&city].pos;
+    for (district, points) in [
+        ("campus", 2),
+        ("aerodrome", 2),
+        ("government_plaza", 2),
+        ("aqueduct", 0),
+        ("dam", 0),
+        ("canal", 0),
+        ("spaceport", 0),
+        ("neighborhood", 0),
+        // Unique ones: 2 more where the district they replace takes a slot.
+        ("royal_navy_dockyard", 4),
+        ("street_carnival", 4),
+        ("thanh", 2),
+        ("bath", 0),
+    ] {
+        let mut game = game.clone();
+        let city = game.cities.get_mut(&city).unwrap();
+        city.districts.insert(crate::name::Name::new(district), pos);
+        assert_eq!(game.score(0) - before, points, "{district}");
+    }
 }
 
 #[test]
@@ -98,7 +92,8 @@ fn religion_scores_the_founding_bonus_and_foreign_followers() {
     let (mut game, _city) = one_city_game();
     let before = game.score(0);
     game.players[0].religion = Some("Home Faith".to_string());
-    assert_eq!(game.score(0) - before, 10, "10 points for founding");
+    game.players[0].religion_beliefs = vec!["feed_the_world".into(), "tithe".into()];
+    assert_eq!(game.score(0) - before, 10, "5 for each of two beliefs");
 
     let rival = game.player_city_ids(1)[0];
     game.cities

@@ -6292,7 +6292,11 @@ fn host_resolutions_translate_into_the_models_congress_vocabulary() {
     );
     assert_eq!(
         map("WC_RES_HERITAGE_ORG", 2, "GREATWORKOBJECT_SCULPTURE"),
-        Some(("heritage_organization".into(), "B".into(), "art".into()))
+        Some((
+            "heritage_organization".into(),
+            "B".into(),
+            "sculpture".into()
+        ))
     );
     assert_eq!(
         map("WC_RES_MILITARY_ADVISORY", 1, "PROMOTION_CLASS_APOSTLE"),
@@ -11749,17 +11753,20 @@ fn host_missions_promises_visibility_and_our_grant_cross_both_ways() {
         "their Delegation at ours"
     );
     assert!(
-        game.players[0]
+        game.players[1]
             .promises
-            .get(&1)
+            .get(&0)
             .is_some_and(|book| book.contains_key("no_settling")),
-        "a promise WE made sits on our ledger under their seat, as the engine kind"
+        "what we asked of them sits on their ledger under our seat, as the engine kind"
     );
-    let theirs = game.players[1]
-        .promises
-        .get(&0)
-        .expect("their promises to us");
-    assert!(theirs.contains_key("no_spying") && theirs.contains_key("no_conversion"));
+    let asked = &game.players[1].diplomatic_incidents[&0];
+    for kind in ["no_spying", "no_conversion"] {
+        assert!(
+            asked[kind].refused_until > 50,
+            "what they asked and we refused"
+        );
+    }
+    assert!(game.players[0].promises.is_empty());
     assert_eq!(
         game.diplomatic_visibility(0, 1),
         2.0,
@@ -11791,8 +11798,8 @@ fn host_missions_promises_visibility_and_our_grant_cross_both_ways() {
     let game = &mirror.game;
     assert!(game.diplomatic_mission_to(0, 1).is_none());
     assert!(game.diplomatic_mission_to(1, 0).is_none());
-    assert!(!game.players[0].promises.contains_key(&1));
     assert!(!game.players[1].promises.contains_key(&0));
+    assert!(!game.players[1].diplomatic_incidents.contains_key(&0));
     assert!(
         !game.players[0].observed_visibility.contains_key(&1),
         "a reading the host would not give falls back to the derivation"
@@ -12571,6 +12578,21 @@ fn the_mirrored_seat_is_the_human_and_takes_no_ai_handicap() {
     assert!(
         theirs.production > 0.0 && theirs.science > 0.0,
         "the rival seats keep the AI bonus the host pays them, got {theirs:?}"
+    );
+
+    // The engine in a computer player's seat of a person's game is paid that bonus too.
+    // The person it plays against is not.
+    state.seat.computer = true;
+    state.rivals.push(StateRival {
+        player: 0,
+        person: Some(true),
+        ..StateRival::default()
+    });
+    let rival = rebuild_from_state(&snapshot, &state, 4, 1, 250, 0).game;
+    assert_eq!(
+        [0, 1, 2].map(|seat| rival.handicap_yield_pct(seat).production),
+        [theirs.production, theirs.production, 0.0],
+        "our computer seat, another one, the person"
     );
 }
 
@@ -14666,12 +14688,11 @@ fn top_level_host_state_effects(source: &str, signature: &str, indent: usize) ->
 /// therefore never reached the board at all: not in `dropped_units`, not in
 /// `unmapped`, simply absent.
 ///
-/// A unit the mirror cannot see is a unit no veto can refuse to shoot.
-/// Measured 2026-08-29: `civvis-20260827T145140Z` t52 struck the plot
-/// Bologna's TRADER stood on and `civvis-20260829T022207Z` t66 the plot
-/// Kumasi's did — both a surprise war on the host, neither visible to
-/// `Game::peaceful_foreign_unit_at`. `rebuild_from_state` has always planted
-/// minors through the same `plant_unit` as rivals; `sync` was the odd one out.
+/// `civvis-20260827T145140Z` t52 struck the plot Bologna's TRADER stood on and
+/// `civvis-20260829T022207Z` t66 the plot Kumasi's did, and neither Trader was
+/// on our board. (Neither blow touched them or began a war: the host hit the
+/// enemy soldier.) `rebuild_from_state` has always planted minors through the
+/// same `plant_unit` as rivals; `sync` was the odd one out.
 #[test]
 fn a_minors_unit_is_planted_on_a_plot_a_barbarian_already_holds() {
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
@@ -14753,8 +14774,8 @@ fn a_minors_unit_is_planted_on_a_plot_a_barbarian_already_holds() {
         "and we are at peace with its owner"
     );
     assert!(
-        mirror.game.peaceful_foreign_unit_at(0, pos),
-        "so the strike veto can see it"
+        !mirror.game.peaceful_foreign_unit_at(0, pos),
+        "a blow there still falls on the barbarian"
     );
 }
 

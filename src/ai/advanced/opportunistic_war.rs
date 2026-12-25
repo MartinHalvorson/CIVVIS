@@ -100,6 +100,20 @@ pub(crate) struct RaidWar {
     pub(crate) pillage_tiles: usize,
 }
 
+impl RaidWar {
+    /// Whether the war this raid declared never started. A declaration is an
+    /// order to the live host, which can drop it: at turn 105 of
+    /// rhai5-ffa-20261224T213307Z the host answered `not_at_war`, the raid
+    /// took the calm for a signed peace, and fifteen soldiers stood outside
+    /// an open city until the stand-down ran out on turn 116. No peace can be
+    /// signed inside the engine's minimum war length, so calm that early is a
+    /// war that never was. In self-play a declaration always lands.
+    fn never_began(&self, g: &Game, pid: usize) -> bool {
+        !g.is_at_war(pid, self.target)
+            && g.turn.saturating_sub(self.declared) < g.standard_duration(RAID_PEACE_EARLIEST)
+    }
+}
+
 /// One of our land soldiers as the raid sees it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct RaidStriker {
@@ -533,6 +547,21 @@ impl AdvancedAi {
             return false;
         }
         if let Some(raid) = self.raid_war.clone() {
+            if g.players[raid.target].alive && raid.never_began(g, pid) {
+                // The host did not carry the declaration out. No war was
+                // fought, so none of the peace below has been earned: free
+                // the raid and let next turn's reading ask again. On the turn
+                // it was sent the request may still be on its way.
+                if g.turn > raid.declared {
+                    think!(self.journal(), Diplomacy, Decision,
+                           "The war on {} never began", g.players[raid.target].civ;
+                           "declared on turn {} and still at peace, before any peace could be signed; no stand-down is owed",
+                           raid.declared);
+                    self.raid_war = None;
+                    self.major_war_since = None;
+                }
+                return false;
+            }
             if !g.is_at_war(pid, raid.target) || !g.players[raid.target].alive {
                 // Peace was concluded (by either side) or the target is gone.
                 // The stand-down mirrors an accepted peace offer's: no fresh
@@ -789,7 +818,24 @@ impl AdvancedAi {
             && g.pillageable_at(pid, unit.pos);
         if on_prize {
             if !g.can_unit_pillage(pid, &unit) {
-                return None;
+                // The host asks for three movement, or a full turn's from a
+                // slower unit, so a soldier that walked onto its prize pays
+                // for it next turn. Handed back to the unit loop, it was
+                // marched off again: of 143 raider steps onto a prize in the
+                // live raids of 2026-12-13..24 that ended without a pillage,
+                // 16 walked over the tile and 36 left it the turn after. It
+                // stays, unless the visible return fire would kill it there.
+                let incoming =
+                    super::battle_planner::DangerField::new(g, pid).danger(unit.pos, uid);
+                if incoming >= f64::from(unit.hp) {
+                    return None;
+                }
+                let kind = unit.kind.as_str();
+                think!(self.journal(), Military, Decision,
+                       "{kind} {uid} waits on a raid prize";
+                       "it has {:.1} movement left and pillages with a fresh turn's ({incoming:.1} damage expected against {} health)", unit.moves_left, unit.hp;
+                       unit.pos);
+                return Some(self.base.fortify_or_stop(g, pid, uid));
             }
             let kind = unit.kind.as_str();
             think!(self.journal(), Military, Decision,

@@ -25,7 +25,7 @@ local function game(refuse, set, X0)
 		g.tables[key] = g.tables[key] or {}
 		return g.tables[key]
 	end
-	local hooks = { started = {}, complete = {}, fought = {}, activated = {}, deactivated = {}, peek = {}, over = {}, begin = {}, loaded = {}, enacted = {}, shut = {}, said = {}, plays = {} }
+	local hooks = { started = {}, complete = {}, fought = {}, CivvisSoloPressed = {}, CivvisSoloWar = {}, activated = {}, deactivated = {}, peek = {}, over = {}, begin = {}, loaded = {}, enacted = {}, shut = {}, said = {}, plays = {} }
 	-- What the interface asks waits while the game is busy (`busy`, in seconds).
 	local queue = {}
 	local function core(f) if (g.busy or 0) > 0 then queue[#queue + 1] = f else f() end end
@@ -71,8 +71,14 @@ local function game(refuse, set, X0)
 		Automation = { Log = function(t) g.log[#g.log + 1] = t end, GetTime = function() return g.now or 0 end },
 		SlotStatus = { SS_TAKEN = 3, SS_COMPUTER = 1 },
 		ActionTypes = { ACTION_ENDTURN = "end" }, InterfaceModeTypes = { SELECTION = "selection" },
+		GameInfo = set and set.info,
 		PlayerConfigurations = setmetatable({}, { __index = function(_, id)
 			return { SetSlotStatus = function(_, s) g.slot[id] = s end, GetSlotStatus = function() return g.slot[id] end,
+				GetCivilizationTypeName = function() return id == 2 and "CIVILIZATION_KONGO" or "CIVILIZATION_ROME" end,
+				GetLeaderTypeName = function()
+					if id == 2 then return set and set.leader end
+					return "LEADER_TRAJAN"
+				end,
 				GetCivilizationShortDescription = function() return "Civ " .. id end }
 		end }),
 		DiplomacyActionTypes = { DENOUNCE = "denounces", DECLARE_FRIEND = "befriends" },
@@ -151,11 +157,19 @@ local function game(refuse, set, X0)
 			REJECTED = "rejected", REJECTED_PERMANENT = "never", INSPECT = "inspect" },
 		collectgarbage = function(what) assert(what == "collect"); g.cleared = (g.cleared or 0) + 1 end,
 		UnitManager = { FinishMoves = function() g.finished = g.finished + 1 end, GetUnit = function() return nil end },
-		Game = { GetCurrentGameTurn = function() return g.turn or 7 end, GetMaxGameTurns = function() return 250 end, GetLocalPlayer = function() return g.localPlayer end,
+		Game = { GetCurrentGameTurn = function() return g.turn or 7 end, GetMaxGameTurns = function() return 250 end,
+			IsVictoryEnabled = function(name) assert(not g.odd); return name ~= "VICTORY_CULTURE" end, GetLocalPlayer = function() return g.localPlayer end,
 			GetLocalObserver = function() return g.localPlayer end },
 		GameConfiguration = { IsHotseat = function() return false end, IsAnyMultiplayer = function() return set ~= nil and set.online == true end,
 			GetValue = function(key) if key == "CIVVIS_LINEUP" then return set and set.lineup end return "shipped" end },
-		UI = { RequestAction = function(action)
+		PlayerOperations = { EXECUTE_SCRIPT = "script" },
+		UI = { IsGameCoreBusy = function() return (g.busy or 0) > 0 end,
+		-- Only the core runs these scripts, and only for a seat whose turn it is.
+		RequestPlayerOperation = function(id, operation, order)
+			assert(operation == "script" and hooks[order.OnStart])
+			if g.shut then return end
+			core(function() if g.active == id then g.core = true; fire(hooks[order.OnStart], id, order); g.core = nil end end)
+		end, RequestAction = function(action)
 			if g.unheard then
 				g.woken = (g.woken or 0) + 1
 				if not g.deaf then local from = g.unheard; g.unheard = nil; fire(hooks.said, from, 0) end
@@ -167,7 +181,8 @@ local function game(refuse, set, X0)
 			if g.localPlayer == g.active then g.over = true end
 		end, HasSentTurnComplete = function() return true end, GetInterfaceMode = function() return "move" end },
 		GameEvents = { PlayerTurnStarted = event(hooks.started), PlayerTurnStartComplete = event(hooks.complete),
-			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays) },
+			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays),
+			CivvisSoloPressed = event(hooks.CivvisSoloPressed), CivvisSoloWar = event(hooks.CivvisSoloWar) },
 		Events = { PlayerTurnActivated = event(hooks.activated), PlayerTurnDeactivated = event(hooks.deactivated),
 			LocalPlayerTurnEnd = event(hooks.over), LocalPlayerTurnBegin = event(hooks.begin), LoadGameViewStateDone = event(hooks.loaded), LoadScreenClose = event(hooks.loaded),
 			DiplomacyDealEnacted = event(hooks.enacted), DiplomacySessionClosed = event(hooks.shut),
@@ -287,6 +302,30 @@ assert(a.Game.GetLocalPlayer() == 0, "and the agent stands down")
 assert(a.CivvisControlConfig.OrphanSessionSeconds == math.huge, "a person may read an offer for as long as they like")
 assert(g.slot[3] == 3, "seat 3 is marked during seat 2's turn")
 
+-- What changes the game is only done by the core, once it is through with the seat's orders:
+-- from the interface's thread it wrote the same lists as a core still at work, and Civ VI
+-- stopped (single-20261225T001615Z t124). One End Turn at a time, however long that takes.
+do
+	local h = game(); h.toFirst(); h.frame(0.01)
+	local finish, me, war = h.shared.UnitManager.FinishMoves, h.shared.PlayerManager.SetLocalPlayerAndObserver, nil
+	h.shared.UnitManager.FinishMoves = function() assert(h.core, "not on the interface's thread"); finish() end
+	h.shared.PlayerManager.SetLocalPlayerAndObserver = function(id) assert(h.core); me(id) end
+	h.busy = 8
+	h.agent.DiplomacyManager.RequestSession(1, 4, "DECLARE_SURPRISE_WAR")
+	h.agent.UI.RequestAction("end")
+	for _ = 1, 78 do h.frame(0.1); assert(#h.sent == 0 and h.finished == 0 and h.war == nil) end
+	for _ = 1, 4 do h.frame(0.1) end
+	assert(h.war == "1>4 surprise true" and #h.sent == 1 and h.finished == 2 and h.X.CivvisSoloOpen.presses == 1 and h.over)
+	-- It takes no order for a seat whose turn is over. That seat is let go of all the same.
+	h = game(); h.toFirst(); h.frame(0.01); h.shut = true
+	h.agent.UI.RequestAction("end")
+	for _ = 1, 40 do h.frame(0.1) end
+	assert(#h.sent == 0 and h.X.CivvisSoloOpen ~= nil)
+	h.active = nil
+	for _ = 1, 20 do h.frame(0.1) end
+	assert(h.X.CivvisSoloOpen == nil and h.slot[1] == 1 and h.finished == 0)
+end
+
 -- A refused End Turn is pressed again. A deal left waiting holds the turn for good, and
 -- is turned down in a session from the other side; so is the person's, but later, for
 -- they see it as a refusal.
@@ -304,6 +343,26 @@ do
 	h.pending = "0>1"; h.active = 0; h.close(0); h.active = 0; fire(h.hooks.begin); fire(h.hooks.begin); frames(h, 60)
 	assert(h.pending == nil and #h.talks == 1 and h.talks[1] == "0>1 MAKE_DEAL", h.talks[1])
 	assert(#h.deals == 1 and next(h.sessions) == nil, "and the talk is closed again")
+end
+-- An offer of a seat's that never came up on the person's screen is turned down for them,
+-- in their own turn and in one Civ VI's AI plays for the seat. Not while they talk to
+-- somebody, not one that is gone by itself, and not before it had the time to come up.
+for _, turn in ipairs({ 0, 3 }) do
+	local h = game(0, { age = 1, lineup = "mixed" }); fire(h.hooks.loaded); h.open(0); frames(h, 40)
+	if turn == 3 then h.pending = "3>0"; h.close(0); h.slot[3] = 1; h.open(3); assert(h.X.CivvisSoloOpen == nil) end
+	h.pending = "3>0"; frames(h, 40); assert(#h.talks == 0, "it may still come up")
+	h.pending = nil; frames(h, 60); assert(#h.talks == 0 and #h.deals == 0)
+	h.pending = "3>0"; h.sessions["4>0"] = 90; frames(h, 90); assert(#h.talks == 0, "the person is talking")
+	h.sessions = {}; frames(h, 80)
+	assert(h.pending == nil and #h.talks == 1 and h.talks[1] == "0>3 MAKE_DEAL", h.talks[1])
+	assert(#h.deals == 1 and h.deals[1]:find("^3>0 rejected") and next(h.sessions) == nil, h.deals[1])
+end
+-- A seat of ours that Civ VI's AI played does not cost the next one its engine.
+do
+	local h = game(0, { age = 1, lineup = "mixed" }); fire(h.hooks.loaded); h.toFirst(); h.frame(0.01)
+	h.close(1); h.slot[2] = 1; h.open(2)
+	assert(h.X.CivvisSoloOpen == nil and h.slot[3] == 3, "seat 3 is marked behind it")
+	h.close(2); h.open(3); assert(h.X.CivvisSoloOpen.seat == 3)
 end
 g = game(6); g.toFirst(); g.frame(0.01)
 g.agent.UI.RequestAction("end"); frames(g, 60)
@@ -436,7 +495,7 @@ for i, busy in ipairs({ 0.3, 2, 30, 0.3, 2, 30 }) do
 	g.X.CivvisSoloMail["2:1"] = { turn = 7, items = {} }
 	put(g, g.agent, 1, 2, "accepted", 50); g.busy = busy
 	local shut = false; g.hooks.shut[#g.hooks.shut + 1] = function() shut = true end
-	for _ = 1, 400 do
+	for _ = 1, 800 do
 		g.frame(0.05); assert(not g.over)
 		assert(shut or busy == 30 or #g.sent == 0, "End Turn waits until the session is closed")
 		assert(busy ~= 2 or not g.busy or #g.closed == 0, "closed only once the deal is made")
@@ -580,6 +639,19 @@ two.DiplomacyManager.RequestSession(2, 1, "DECLARE_FRIEND"); assert(#g.acts == 0
 g.turn = 17; two.DiplomacyManager.RequestSession(2, 1, "DECLARE_FRIEND"); assert(#g.acts == 0)
 two.UI.RequestAction("end"); frames(g, 6)
 assert(table.concat(g.acts, ",") == "2>1 befriends" and #g.talks == 0)
+-- The next game of the same evening: nothing asked for in the last one counts in it, and
+-- the first turn says and closes nothing for a rival of that one, even if it begins
+-- before the interface has loaded.
+local last = game(0, person); fire(last.hooks.loaded); last.toFirst()
+last.agent.DiplomacyManager.RequestSession(1, 2, "DECLARE_FRIEND")
+last.X.CivvisSoloAsks = { [1] = { { to = 0, kind = "DENOUNCE", turn = 40 } } }
+g = game(0, person, last.X); g.turn = 1
+g.open(0); g.frame(0.01)
+assert(#g.talks == 0 and g.told == nil and g.X.CivvisSoloOpen == nil)
+g.turn = 7; fire(g.hooks.loaded); two = g.other(2); g.close(0); g.open(1); g.frame(0.01)
+g.agent.UI.RequestAction("end"); frames(g, 6); g.close(1); g.open(2); g.frame(0.01)
+two.DiplomacyManager.RequestSession(2, 1, "DECLARE_FRIEND"); two.UI.RequestAction("end"); frames(g, 6)
+assert(#g.acts == 0 and #g.talks == 0, "seat 1 of this game has asked for no friendship")
 -- The person may take as long as they like over a leader's screen, but one with nothing
 -- left on it to press is closed.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
@@ -632,6 +704,43 @@ assert(g.slot[4] == 1, "a mark left in a save comes off")
 assert(g.X.CivvisSoloSeats[1] and g.X.CivvisSoloSeats[5] and not g.X.CivvisSoloSeats[0])
 assert(g.X.CivvisAiFixRest == ",")
 assert(table.concat(g.log):find('"seats":[1,2,3,4,5],"lineup":"mixed","person":0', 1, true))
+assert(table.concat(g.log):find('"max_turns":250,"seed":"shipped","open":["technology","religious","diplomatic","conquest"],"no_religion":[2]}', 1, true))
+do
+	local function one(row)
+		return function()
+			local left = true
+			return function() if left then left = false; return row end end
+		end
+	end
+	local function check(leader, info, expected)
+		local tableGame = game(0, { age = 1, lineup = "mixed", leader = leader, info = info })
+		fire(tableGame.hooks.loaded)
+		local log = table.concat(tableGame.log)
+		assert(log:find('"seed":"shipped"', 1, true))
+		assert(log:find('"no_religion":[' .. expected .. ']', 1, true), leader)
+	end
+	local rules = {
+		LeaderTraits = one({ LeaderType = "LEADER_MVEMBA", TraitType = "TRAIT_LEADER_RELIGIOUS_CONVERT" }),
+		CivilizationTraits = one({ CivilizationType = "CIVILIZATION_KONGO", TraitType = "TRAIT_CIVILIZATION_NKISI" }),
+		ExcludedGreatPersonClasses = one({ GreatPersonClassType = "GREAT_PERSON_CLASS_PROPHET",
+			TraitType = "TRAIT_LEADER_RELIGIOUS_CONVERT" }),
+	}
+	check("LEADER_NZINGA_MBANDE", rules, "")
+	check("LEADER_MVEMBA", rules, "2")
+	check("", rules, "2")
+	check("LEADER_MVEMBA", nil, "2")
+	check("LEADER_NZINGA_MBANDE", nil, "")
+	rules.LeaderTraits = one({ LeaderType = "LEADER_TRAJAN", TraitType = "TRAIT_LEADER_RELIGIOUS_CONVERT" })
+	check("LEADER_NZINGA_MBANDE", rules, "1,3,4,5")
+	rules.ExcludedGreatPersonClasses = one({ GreatPersonClassType = "GREAT_PERSON_CLASS_ENGINEER",
+		TraitType = "TRAIT_LEADER_RELIGIOUS_CONVERT" })
+	check("LEADER_NZINGA_MBANDE", rules, "")
+	rules.ExcludedGreatPersonClasses = one({ GreatPersonClassType = "GREAT_PERSON_CLASS_PROPHET",
+		TraitType = "TRAIT_CIVILIZATION_NKISI" })
+	check("LEADER_NZINGA_MBANDE", rules, "2")
+end
+g = game(0, { age = 1, lineup = "mixed" }); g.odd = true; fire(g.hooks.loaded)
+assert(table.concat(g.log):find('"max_turns":250}', 1, true), "the seats are named whatever else the game answers")
 g.toFirst(); assert(g.X.CivvisSoloOpen.seat == 1)
 g = game(0, { age = 1, lineup = "split" }); fire(g.hooks.loaded)
 assert(g.X.CivvisSoloSeats[1] and not g.X.CivvisSoloSeats[2] and g.X.CivvisSoloSeats[3] and g.X.CivvisAiFixRest == ",2,4,")

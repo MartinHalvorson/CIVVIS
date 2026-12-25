@@ -454,10 +454,24 @@ impl Game {
         }
     }
 
+    /// `GARRISON_PLOT_REQUIREMENTS`: a district, or an improvement with a
+    /// defense of its own (a Fort, a Great Wall), unless it is pillaged. (Ten
+    /// logged shots from a pillaged district went without the Garrison
+    /// promotion, 1,014 from others had it.)
+    pub(super) fn gives_garrison_cover(&self, tile: &crate::world::Tile) -> bool {
+        !tile.pillaged
+            && (tile.district.is_some()
+                || tile.improvement.is_some_and(|improvement| {
+                    self.rules
+                        .improvements
+                        .get_interned(improvement)
+                        .and_then(|spec| spec.effects.get("defense"))
+                        .is_some_and(|defense| *defense > 0.0)
+                }))
+    }
+
     /// What a shooter has of itself: its leader's trait, a general or admiral
-    /// beside it, its own ability, and the Garrison
-    /// promotion while it stands in a district that is not pillaged. (Ten logged
-    /// shots from a pillaged one went without it, 1,014 from others had it.)
+    /// beside it, its own ability, and the Garrison promotion under cover.
     fn shooter_position_strength(&self, u: &Unit) -> f64 {
         self.leader_unit_strength(u)
             + self.commander_strength(u)
@@ -468,7 +482,7 @@ impl Game {
                     || self
                         .map
                         .get(u.pos)
-                        .is_some_and(|tile| tile.district.is_some() && !tile.pillaged))
+                        .is_some_and(|tile| self.gives_garrison_cover(tile)))
             {
                 self.promotion_effect(u, crate::name!("district_defense"))
             } else {
@@ -735,10 +749,10 @@ impl Game {
                 format!("{} dropped a slug from the Moon", self.civ_name(pid)),
                 Some(target),
             );
+            // Throwing rocks at people from orbit is not free at home either,
+            // though it is nothing like the price of a detonation.
+            self.weary_of_slug(pid, owner);
         }
-        // Throwing rocks at people from orbit is not free at home either,
-        // though it is nothing like the price of a detonation.
-        self.weary_of_slug(pid);
         self.lost_among(stood);
         Ok(())
     }
@@ -1655,17 +1669,27 @@ impl Game {
         positions
     }
 
-    /// Combat is a stock Emergency contribution even when the attacker never
-    /// finishes a turn inside the target's territory. One point records the
-    /// attack and a second records a kill; rewards only require a positive
-    /// contribution, while the score remains useful for observation/replays.
+    /// `*_EMERGENCY_SCORE_KILLED_ENEMY`, 5: a unit of the target killed. A blow
+    /// that leaves it standing has no row.
     pub(super) fn record_emergency_combat(&mut self, member: usize, target: usize, killed: bool) {
+        if killed {
+            self.score_in_emergencies(member, target, 5);
+        }
+    }
+
+    /// `*_EMERGENCY_SCORE_ATTACK_CITY`, 5: an attack on any city of the target.
+    pub(super) fn record_emergency_attack_on_city(&mut self, member: usize, target: usize) {
+        self.score_in_emergencies(member, target, 5);
+    }
+
+    fn score_in_emergencies(&mut self, member: usize, target: usize, points: i64) {
         for emergency in &mut self.active_emergencies {
             if emergency.ends > self.turn
+                && emergency.is_a_war()
                 && emergency.target == target
                 && emergency.members.contains(&member)
             {
-                *emergency.contributions.entry(member).or_insert(0) += 1 + i64::from(killed);
+                *emergency.contributions.entry(member).or_insert(0) += points;
             }
         }
     }

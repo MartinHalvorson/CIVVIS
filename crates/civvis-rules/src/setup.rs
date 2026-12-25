@@ -2140,6 +2140,18 @@ impl GameSpeed {
         }
     }
 
+    /// `GameSpeeds.CivicUnlockMaxCost`, `CivicUnlockPerTurnDrop` and
+    /// `CivicUnlockMinCost`: Gold to change policy cards between civics.
+    pub const fn policy_unlock_gold(self) -> (u32, u32, u32) {
+        match self {
+            Self::Online => (50, 5, 10),
+            Self::Quick => (75, 10, 15),
+            Self::Standard => (100, 10, 20),
+            Self::Epic => (150, 15, 30),
+            Self::Marathon => (300, 30, 60),
+        }
+    }
+
     pub const fn turn_limit(self) -> u32 {
         match self {
             Self::Online => 250,
@@ -2152,6 +2164,25 @@ impl GameSpeed {
 
     pub fn scale(self, standard: f64) -> f64 {
         standard * self.cost_percent() as f64 / 100.0
+    }
+
+    /// A whole number scaled as costs are and cut to a whole number, as the
+    /// game's `AdjustForGameSpeed` does. Some lengths of time go this way and
+    /// not through [`Self::scale_turns`]: a levy, an era, an alliance's points.
+    pub const fn scale_whole(self, standard: u32) -> u32 {
+        standard * self.cost_percent() / 100
+    }
+
+    /// `GameSpeed_Scalings` `SCALING_SLIGHT`, the gentlest of the shipped
+    /// curves, which the era-score thresholds follow.
+    pub const fn slight_percent(self) -> u32 {
+        match self {
+            Self::Online => 80,
+            Self::Quick => 90,
+            Self::Standard => 100,
+            Self::Epic => 110,
+            Self::Marathon => 120,
+        }
     }
 
     /// Percentage a turn *duration* scales by, which is not the cost curve.

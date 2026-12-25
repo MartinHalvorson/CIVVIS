@@ -2886,6 +2886,10 @@ pub struct BasicAi {
     /// while fewer stand. Lent by the Advanced gene to a Culture seat's
     /// delegated call; zero (off) by default.
     pub(crate) dig_museums_wanted: usize,
+    /// The spare project that feeds the victory this seat plays for. Lent by
+    /// the Advanced seat for its delegated call; `None` by default. See
+    /// `AdvancedAi::goal_project`.
+    pub(crate) goal_project: Option<&'static str>,
     /// `pingala-runway-reads-the-rate`: the spared Governor's runway
     /// (`pingala_loyalty_runway`) is compared with the turns until the city
     /// flips at its measured Loyalty rate, where [`Self::loyalty_emergency`]
@@ -4243,6 +4247,7 @@ impl BasicAi {
             launch_pad_resumes_its_foundation: false,
             digs_one_museum: false,
             dig_museums_wanted: 0,
+            goal_project: None,
             pingala_runway_reads_the_rate: false,
             pressed_site_sends_the_governor: false,
             founder_takes_the_faith_beliefs: false,
@@ -5364,7 +5369,9 @@ impl BasicAi {
             let diplomatic_liberation = can_liberate
                 && (prefer_diplomacy
                     || g.active_emergencies.iter().any(|emergency| {
-                        emergency.city == cid && emergency.members.contains(&pid)
+                        emergency.is_a_war()
+                            && emergency.city == cid
+                            && emergency.members.contains(&pid)
                     })
                     || g.players[founder].is_minor
                     || !g.players[founder].alive
@@ -7421,25 +7428,21 @@ impl BasicAi {
             has_sphere: bool,
             entries: Vec<(usize, crate::world::TileBits)>,
         }
-        struct DryRulesEntry {
-            rules: std::sync::Weak<crate::rules::Rules>,
-            dry_by_id: Vec<bool>,
-        }
         struct LandmassScratch {
             frontier: Vec<usize>,
             visited_gen: u32,
             visited: Vec<u32>,
-            dry_slots: [Option<DryRulesEntry>; 4],
             caches: [Option<LandmassBoardCache>; 4],
         }
         thread_local! {
+            static DRY_TERRAINS: crate::per_rules::PerRules<std::rc::Rc<Vec<bool>>> =
+                const { crate::per_rules::PerRules::new() };
             static LANDMASS_SCRATCH: std::cell::RefCell<LandmassScratch> =
                 const {
                     std::cell::RefCell::new(LandmassScratch {
                         frontier: Vec::new(),
                         visited_gen: 0,
                         visited: Vec::new(),
-                        dry_slots: [None, None, None, None],
                         caches: [None, None, None, None],
                     })
                 };
@@ -7470,43 +7473,23 @@ impl BasicAi {
                     }
                 }
             }
-            let dry_idx = if let Some(pos) = scratch.dry_slots.iter().position(|slot| {
-                slot.as_ref().is_some_and(|entry| {
-                    std::ptr::eq(entry.rules.as_ptr(), rules_ptr) && entry.rules.strong_count() > 0
+            let dry_by_id = DRY_TERRAINS.with(|kept| {
+                kept.get(&g.rules, |rules| {
+                    let ids = rules.terrains.iter().map(|(name, _)| name.id() as usize);
+                    let mut dry = vec![false; ids.max().unwrap_or(0) + 1];
+                    for (name, spec) in &rules.terrains {
+                        dry[name.id() as usize] = !spec.unknown && !spec.water;
+                    }
+                    std::rc::Rc::new(dry)
                 })
-            }) {
-                if pos != 0 {
-                    scratch.dry_slots[..=pos].rotate_right(1);
-                }
-                0
-            } else {
-                let mut max_id = 0usize;
-                for (name, _) in &g.rules.terrains {
-                    max_id = max_id.max(name.id() as usize);
-                }
-                let mut dry_by_id = vec![false; max_id + 1];
-                for (name, spec) in &g.rules.terrains {
-                    dry_by_id[name.id() as usize] = !spec.unknown && !spec.water;
-                }
-                scratch.dry_slots.rotate_right(1);
-                scratch.dry_slots[0] = Some(DryRulesEntry {
-                    rules: std::sync::Arc::downgrade(&g.rules),
-                    dry_by_id,
-                });
-                0
-            };
+            });
             let mut landmass = crate::world::TileBits::with_capacity(tiles.len());
             let LandmassScratch {
                 frontier,
                 visited_gen,
                 visited,
-                dry_slots,
                 caches,
             } = &mut *scratch;
-            let dry_by_id = &dry_slots[dry_idx]
-                .as_ref()
-                .expect("dry_slots initialized")
-                .dry_by_id;
             if visited.len() < tiles.len() {
                 visited.resize(tiles.len(), 0);
             }
@@ -7803,11 +7786,12 @@ impl BasicAi {
     /// the stock tour).
     fn rock_band_ranked_venues(&self, g: &Game, pid: usize, uid: u32) -> Vec<Pos> {
         let ranked = self.rock_band_scored_venues(g, pid, uid);
-        if self.band_plays_at_level_three {
+        let ranked = if self.band_plays_at_level_three {
             Self::rock_band_level_three_first(g, pid, uid, ranked)
         } else {
             ranked
-        }
+        };
+        Self::rock_band_enemy_land_last(g, pid, uid, ranked)
     }
 
     fn rock_band_scored_venues(&self, g: &Game, pid: usize, uid: u32) -> Vec<Pos> {

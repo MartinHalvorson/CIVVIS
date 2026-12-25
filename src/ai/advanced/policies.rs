@@ -14,21 +14,19 @@
 //! the code is otherwise unchanged.
 
 use super::*;
+use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
-use std::cell::RefCell;
-use std::sync::{Arc, Weak};
+use std::rc::Rc;
+use std::sync::Arc;
 
 const SLOT_OTHER: u8 = 0;
 const SLOT_MILITARY: u8 = 1;
 const SLOT_ECONOMIC: u8 = 2;
 const SLOT_DIPLOMATIC: u8 = 3;
 
-/// Per-`Rules` lookup tables for `AdvancedAi::strategic_policies`, keyed in a
-/// 4-slot MRU TLS ring by `Weak<Rules>` so alternating live and redacted views
-/// never thrash or rescan all 150+ policies on every turn.
+/// Per-`Rules` lookup tables for `AdvancedAi::strategic_policies`, which would
+/// otherwise scan all 150+ policies every turn.
 struct PolicyRulesTable {
-    rules_ptr: usize,
-    rules_weak: Weak<crate::rules::Rules>,
     /// Indexed by `policy_name.id()`: civic requirements (`None` = always
     /// unlocked) of successor policies that replace this card.
     replaced_by: Vec<Vec<Option<Name>>>,
@@ -43,7 +41,7 @@ struct PolicyRulesTable {
 }
 
 impl PolicyRulesTable {
-    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+    fn build(rules: &crate::rules::Rules) -> Self {
         let mut max_id = 0usize;
         for (&name, spec) in &rules.policies {
             max_id = max_id.max(name.id() as usize + 1);
@@ -91,8 +89,6 @@ impl PolicyRulesTable {
         }
 
         Self {
-            rules_ptr: Arc::as_ptr(rules) as usize,
-            rules_weak: Arc::downgrade(rules),
             replaced_by,
             direct_favor_policies: direct_favor_policies.into_boxed_slice(),
             slot_code,
@@ -103,29 +99,9 @@ impl PolicyRulesTable {
 
     fn with_rules<R>(rules: &Arc<crate::rules::Rules>, f: impl FnOnce(&Self) -> R) -> R {
         thread_local! {
-            static CACHE: RefCell<[Option<PolicyRulesTable>; 4]> =
-                const { RefCell::new([None, None, None, None]) };
+            static TABLES: PerRules<Rc<PolicyRulesTable>> = const { PerRules::new() };
         }
-        let rules_ptr = Arc::as_ptr(rules) as usize;
-        CACHE.with(|cell| {
-            {
-                let mut slots = cell.borrow_mut();
-                if let Some(pos) = slots.iter().position(|slot| {
-                    slot.as_ref().is_some_and(|cached| {
-                        cached.rules_ptr == rules_ptr && cached.rules_weak.strong_count() > 0
-                    })
-                }) {
-                    if pos != 0 {
-                        slots[..=pos].rotate_right(1);
-                    }
-                } else {
-                    slots.rotate_right(1);
-                    slots[0] = Some(Self::build(rules));
-                }
-            }
-            let slots = cell.borrow();
-            f(slots[0].as_ref().expect("policy rules table initialized"))
-        })
+        f(&TABLES.with(|kept| kept.get(rules, |rules| Rc::new(Self::build(rules)))))
     }
 
     #[inline]
@@ -597,7 +573,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn strategic_policies(&self, g: &mut Game, pid: usize, strategy: GrandStrategy) {
-        if g.host_policy_change_blocked(pid) {
+        if g.policy_deck_closed(pid) {
             return;
         }
         let objective = self.decision_objective(strategy);
@@ -952,6 +928,13 @@ impl AdvancedAi {
                 || (domination_target && self.relief_outruns_income(g, pid, military)))
             && (g.players[pid].gold_per_turn < -0.5 || retained_domination_relief)
             || upgrade_funding_relief;
+        // A walled city can need the first stronger ranged unit before
+        // the empire runs a deficit. Keep the existing emergencies first.
+        // Bastions may still be waiting for its slot later in this pass.
+        let fund_strike = !maintenance_emergency
+            && self.city_strike_needs_income(g, pid)
+            && (!self.walls_for_the_war_front || Self::bastions_window(g, pid).is_none());
+        let maintenance_emergency = maintenance_emergency || fund_strike;
         if maintenance_emergency {
             desired.retain(|card| !matches!(*card, "conscription" | "levee_en_masse"));
             desired.splice(0..0, ["levee_en_masse", "conscription"]);
@@ -1698,6 +1681,11 @@ impl AdvancedAi {
                     let drain_borrows_a_wildcard =
                         drain_cards.iter().any(|(gold_card, _)| *gold_card == card)
                             && g.rules.policies[current].slot != "military";
+                    if fund_strike && matches!(card, "conscription" | "levee_en_masse") {
+                        return !culture_defense_cards.contains(&current.as_str())
+                            && builder_window_card != Some(current.as_str())
+                            && Self::may_fund_city_strike_with(g, pid, current.as_str());
+                    }
                     if (upgrade_funding_relief
                         || (self.policy_deck_hysteresis_2 && maintenance_emergency))
                         && matches!(card, "conscription" | "levee_en_masse")

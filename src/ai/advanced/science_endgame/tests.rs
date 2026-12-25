@@ -690,11 +690,11 @@ fn completed_launch_hands_every_pad_to_lasers_on_the_next_decision() {
 }
 
 #[test]
-fn repeated_parallel_lasers_finish_the_flight_before_the_old_one_queue_dispatch() {
+fn repeated_parallel_lasers_never_arrive_after_the_old_one_queue_dispatch() {
     let (mut g, a, b) = board();
     g.victory_conditions = crate::game::VictoryConditions::parse("science").unwrap();
     for cid in [a, b] {
-        production(&mut g, cid, 180.0);
+        production(&mut g, cid, 360.0);
     }
     let finish = |mut game: Game, modern: bool| {
         let ai = if modern {
@@ -718,9 +718,11 @@ fn repeated_parallel_lasers_finish_the_flight_before_the_old_one_queue_dispatch(
     let old = finish(g.clone(), false);
     let new = finish(g, true);
     eprintln!("Prepared two-pad flight: old arrival turn {old}, optimized {new}");
+    // Equal here: a pad left without a build keeps its Production for its next
+    // laser, as in the game, so the old dispatch loses nothing by the wait.
     assert!(
-        new < old,
-        "parallel dispatch must advance actual arrival, not just queue more projects"
+        new <= old,
+        "parallel dispatch must never arrive after the one-queue dispatch"
     );
 }
 

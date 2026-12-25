@@ -1918,6 +1918,20 @@ def gh_json(args: Sequence[str], *, cwd: Optional[Path] = None) -> Any:
     raise CommandError(f"{' '.join(command)} failed ({result.returncode}): {detail}")
 
 
+#: Rows to ask `gh ... list` for. It stops at 30 or 50 unless it is told a
+#: number, and says nothing of the rest: with 70 workflows registered, `audit`
+#: reported that `tests.yml` was not active.
+LIST_LIMIT = "1000"
+
+
+def open_prs(fields: str, *, cwd: Path) -> List[Dict[str, Any]]:
+    """Every open pull request, with these comma-separated fields."""
+    return list(gh_json(
+        ("pr", "list", "--repo", REPOSITORY, "--state", "open",
+         "--limit", LIST_LIMIT, "--json", fields), cwd=cwd,
+    ))
+
+
 def gh_pr_file_ranges(
     number: int, *, cwd: Optional[Path] = None
 ) -> Dict[str, Optional[List[Tuple[int, int]]]]:
@@ -2653,10 +2667,7 @@ def registry_turn_blocker(
     if not own_heads[head]:
         return None
     if time.monotonic() >= cache.get("expires", 0.0):
-        rows = gh_json(
-            ("pr", "list", "--repo", REPOSITORY, "--state", "open", "--limit", "100",
-             "--json", "number,state,isDraft,updatedAt,headRefOid"), cwd=repo
-        )
+        rows = open_prs("number,state,isDraft,updatedAt,headRefOid", cwd=repo)
         candidates = []
         registry_heads = cache.setdefault("registry_heads", {})
         now = dt.datetime.now(dt.timezone.utc)
@@ -4145,22 +4156,7 @@ def ship_task(args: argparse.Namespace) -> int:
 
 
 def existing_pr_claims(repo: Path) -> List[Dict[str, Any]]:
-    rows = gh_json(
-        (
-            "pr",
-            "list",
-            "--repo",
-            REPOSITORY,
-            "--state",
-            "open",
-            "--limit",
-            "100",
-            "--json",
-            "number,body,headRefName,title",
-        ),
-        cwd=repo,
-    )
-    return list(rows)
+    return open_prs("number,body,headRefName,title", cwd=repo)
 
 
 def parse_remote_heads(raw: str) -> Dict[str, str]:
@@ -6354,6 +6350,14 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
                     install_ledger_publish_service(root)
                 except CommandError as error:
                     report["ledger_publish_service_error"] = str(error)
+            # And the memory guard, which a task may have installed from a
+            # worktree that is gone (see `service_source`).
+            if (scheduled and sys.platform == "darwin" and MEMGUARD_LABEL not in disabled
+                    and memguard_source(root).is_file()):
+                try:
+                    install_memory_guard(root)
+                except CommandError as error:
+                    report["memory_guard_error"] = str(error)
             if (scheduled and sys.platform == "darwin" and CACHE_PRUNE_LABEL not in disabled
                     and cache_prune_source(root).is_file()):
                 try:
@@ -6648,8 +6652,30 @@ MEMGUARD_SOFT_GB = "16"
 MEMGUARD_PRESSURE_PCT = "12"
 
 
+def service_source(repo: Path, *parts: str) -> Path:
+    """The program of a managed service, in the tree that outlives the task.
+
+    `start` repairs the services from wherever it is run, which is often a task
+    worktree, and `ship` and the hourly prune delete those. The program is the
+    clone's `main` worktree's, and the caller's own only where there is none.
+
+    Every installer has to ask here. The ledger publisher and the cache pruner
+    each had this rule to themselves; the memory guard and the ladder watchdog
+    did not have it. By 2026-12-25 one computer's guard had been installed from
+    19 worktrees that were then deleted, and its log held 6,392 starts, one
+    every ten seconds, that found no program: 18 hours without a guard.
+    """
+    try:
+        source = main_worktree(repo).joinpath(*parts)
+        if source.is_file():
+            return source
+    except CommandError:
+        pass
+    return repo_root(repo).joinpath(*parts)
+
+
 def memguard_source(repo: Path) -> Path:
-    return repo_root(repo) / "tools" / "ops" / "memguard.py"
+    return service_source(repo, "tools", "ops", "memguard.py")
 
 
 def macos_memguard_plist(guard: Path) -> bytes:
@@ -6725,11 +6751,11 @@ CACHE_PRUNE_INTERVAL_SECONDS = 7200
 
 
 def ladder_supervisor_source(repo: Path) -> Path:
-    return repo_root(repo) / "tools" / "ops" / "civvis-game-supervisor.sh"
+    return service_source(repo, "tools", "ops", "civvis-game-supervisor.sh")
 
 
 def ladder_watchdog_source(repo: Path) -> Path:
-    return repo_root(repo) / "tools" / "ops" / "ladder_watchdog.py"
+    return service_source(repo, "tools", "ops", "ladder_watchdog.py")
 
 
 #: The operator's own launch wrapper, if this host has one. Only its EXISTENCE
@@ -6751,28 +6777,40 @@ def ephemeral_service_source(path: Path) -> bool:
     own restart loop could not recover either.
 
     Every one of these roots is a `.civvis-*` state directory in $HOME that some
-    other job creates, rotates and deletes. A tracked checkout is not.
+    other job creates, rotates and deletes. A tracked checkout is not. A clone in
+    a temporary folder goes the same way, at the latest with the next restart.
     """
-    return any(part.startswith(".civvis-") for part in Path(path).parts)
+    path = Path(path)
+    if any(part.startswith(".civvis-") for part in path.parts):
+        return True
+    # macOS spells its temporary folder /var and /private/var.
+    if {Path.home(), Path.home().resolve()} & set(path.parents):
+        return False
+    return any(Path(root) in path.parents for root in (
+        tempfile.gettempdir(), "/tmp", "/private/tmp", "/var/folders", "/private/var/folders"))
 
 
-def installed_keeper_is_durable(path: Path) -> bool:
-    """Whether a ladder keeper is already installed from a tree that will last.
+def installed_program_is_durable(path: Path, program: str) -> bool:
+    """Whether the LaunchAgent at `path` already runs `program` from a tree that
+    will last.
 
-    Read as text rather than parsed: this only has to answer whether some
-    `ladder_watchdog.py` in the plist's arguments sits outside a `.civvis-*`
-    state directory, and an unreadable or absent file answers "no" so the
-    caller installs one.
+    Read as text rather than parsed: an unreadable or absent file answers "no",
+    so the caller installs one.
     """
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return False
     return any(
-        candidate.endswith("ladder_watchdog.py")
+        candidate.endswith(program)
         and not ephemeral_service_source(Path(candidate))
         for candidate in re.findall(r"<string>([^<]*)</string>", text)
     )
+
+
+def installed_keeper_is_durable(path: Path) -> bool:
+    """Whether a ladder keeper is already installed from a tree that will last."""
+    return installed_program_is_durable(path, "ladder_watchdog.py")
 
 
 def host_plays_civ6(runs: Optional[Path] = None) -> bool:
@@ -6947,30 +6985,12 @@ def install_ladder_supervisor(repo: Path) -> List[Path]:
 
 
 def ledger_publisher_source(repo: Path) -> Path:
-    """Durable `tools/civ6_ladder.py` path, preferring the clone's `main`
-    worktree so a service installed during a task never points at a task
-    worktree that `ship` will delete."""
-    try:
-        owner = main_worktree(repo)
-    except CommandError:
-        owner = repo_root(repo)
-    candidate = owner / "tools" / "civ6_ladder.py"
-    if candidate.is_file():
-        return candidate
-    return repo_root(repo) / "tools" / "civ6_ladder.py"
+    return service_source(repo, "tools", "civ6_ladder.py")
 
 
 def installed_ledger_publisher_is_durable(path: Path) -> bool:
     """Whether an installed ledger publisher already names a durable tree."""
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return False
-    return any(
-        candidate.endswith("civ6_ladder.py")
-        and not ephemeral_service_source(Path(candidate))
-        for candidate in re.findall(r"<string>([^<]*)</string>", text)
-    )
+    return installed_program_is_durable(path, "civ6_ladder.py")
 
 
 def ledger_publish_command(ladder: Path) -> List[str]:
@@ -7236,17 +7256,15 @@ def install_memory_guard(repo: Path) -> Optional[Path]:
     if sys.platform != "darwin":
         return None
     path = Path.home() / "Library" / "LaunchAgents" / f"{MEMGUARD_LABEL}.plist"
+    if ephemeral_service_source(guard) and installed_program_is_durable(path, "memguard.py"):
+        return path
     domain = f"gui/{os.getuid()}"
     changed = write_managed_service(path, macos_memguard_plist(guard))
     loaded = not run(
         ("launchctl", "print", f"{domain}/{MEMGUARD_LABEL}"), check=False
     ).returncode
-    if loaded and not changed:
-        return path
-    if loaded:
-        run(("launchctl", "bootout", f"{domain}/{MEMGUARD_LABEL}"), check=False)
-    run(("launchctl", "bootstrap", domain, str(path)), check=False)
-    run(("launchctl", "kickstart", f"{domain}/{MEMGUARD_LABEL}"), check=False)
+    if changed or not loaded:
+        load_managed_job(MEMGUARD_LABEL, path)
     return path
 
 
@@ -7271,28 +7289,12 @@ def install_memory_guard(repo: Path) -> Optional[Path]:
 #: a hand-written list of things to repair is complete on the day it is written
 #: and silently shrinks afterwards.
 def cache_prune_source(repo: Path) -> Path:
-    """Durable `tools/ops/civvis_cache_prune.py` path, preferring the main worktree."""
-    try:
-        owner = main_worktree(repo)
-    except CommandError:
-        owner = repo_root(repo)
-    candidate = owner / "tools" / "ops" / "civvis_cache_prune.py"
-    if candidate.is_file():
-        return candidate
-    return repo_root(repo) / "tools" / "ops" / "civvis_cache_prune.py"
+    return service_source(repo, "tools", "ops", "civvis_cache_prune.py")
 
 
 def installed_cache_prune_is_durable(path: Path) -> bool:
     """Whether an installed cache-prune LaunchAgent already names a durable tree."""
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return False
-    return any(
-        candidate.endswith("civvis_cache_prune.py")
-        and not ephemeral_service_source(Path(candidate))
-        for candidate in re.findall(r"<string>([^<]*)</string>", text)
-    )
+    return installed_program_is_durable(path, "civvis_cache_prune.py")
 
 
 def macos_cache_prune_plist(pruner: Path) -> bytes:
@@ -7689,92 +7691,156 @@ def enforce_github_command(args: argparse.Namespace) -> int:
     return audit_command(argparse.Namespace(json=False))
 
 
-def audit_repo(root: Path) -> Dict[str, List[str]]:
-    findings: Dict[str, List[str]] = {"errors": [], "warnings": [], "ok": []}
-    errors, warnings, ok = findings["errors"], findings["warnings"], findings["ok"]
-    remote_main = ""
+class Audit:
+    """The repository held to its own rules, and this computer with it.
 
-    if shutil.which("gh"):
-        repo = gh_json(("api", f"repos/{REPOSITORY}"), cwd=root)
-        heads = remote_heads(root)
-        main_sha = heads.get(DEFAULT_BRANCH, "")
-        remote_main = main_sha
-        if repo.get("allow_merge_commit") or repo.get("allow_rebase_merge"):
-            errors.append("repository permits non-squash merge methods")
-        else:
-            ok.append("squash is the only enabled merge method")
-        if not repo.get("delete_branch_on_merge"):
-            errors.append("merged branches are not deleted automatically")
-        else:
-            ok.append("merged branches are deleted automatically")
+    GitHub's settings, the open pull requests and their branches, then the
+    worktrees, the push guard and the synchronization service here. Each check
+    adds what it found to `errors`, `warnings` or `ok`, and none stops the ones
+    after it."""
 
+    REQUIRED_CHECKS = {"cargo-test", "collaboration-policy"}
+    REQUIRED_WORKFLOWS = {
+        ".github/workflows/tests.yml",
+        ".github/workflows/collaboration-policy.yml",
+    }
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.errors: List[str] = []
+        self.warnings: List[str] = []
+        self.ok: List[str] = []
+        #: GitHub's `main`, or "" when it could not be asked.
+        self.main_sha = ""
+
+    def run(self) -> Dict[str, List[str]]:
+        if shutil.which("gh"):
+            self.check_github()
+        else:
+            self.errors.append(
+                "GitHub CLI is unavailable; remote enforcement cannot be audited"
+            )
+        self.check_worktrees()
+        self.settle(
+            push_guard_error(self.root),
+            "shared local pre-push guard is installed and current",
+        )
+        self.settle(
+            freshness_service_error(self.root),
+            "automatic Git main synchronization service is installed and enabled",
+        )
+        if self.settle(
+            freshness_state_error(self.root, self.main_sha),
+            "this computer synchronized its management checkout to GitHub main recently",
+        ):
+            self.check_worktrees_are_current()
+        self.check_old_autosync()
+        return {"errors": self.errors, "warnings": self.warnings, "ok": self.ok}
+
+    def settle(self, error: Optional[str], ok: str) -> bool:
+        """Note the error if there is one, else that all is well."""
+        if error:
+            self.errors.append(error)
+        else:
+            self.ok.append(ok)
+        return not error
+
+    # ------------------------------------------------------------- GitHub
+    def check_github(self) -> None:
+        repo = gh_json(("api", f"repos/{REPOSITORY}"), cwd=self.root)
+        heads = remote_heads(self.root)
+        self.main_sha = heads.get(DEFAULT_BRANCH, "")
+        self.settle(
+            "repository permits non-squash merge methods"
+            if repo.get("allow_merge_commit") or repo.get("allow_rebase_merge")
+            else None,
+            "squash is the only enabled merge method",
+        )
+        self.settle(
+            None
+            if repo.get("delete_branch_on_merge")
+            else "merged branches are not deleted automatically",
+            "merged branches are deleted automatically",
+        )
+        self.check_protection(
+            is_admin=bool((repo.get("permissions") or {}).get("admin"))
+        )
+        self.check_workflows()
+        prs = existing_pr_claims(self.root)
+        self.check_pull_requests([int(pr["number"]) for pr in prs])
+        self.check_branches(
+            heads, claimed={str(pr.get("headRefName") or "") for pr in prs}
+        )
+
+    def check_protection(self, *, is_admin: bool) -> None:
         _, rulesets = gh_api_optional(f"repos/{REPOSITORY}/rulesets")
         active = [row for row in (rulesets or []) if row.get("enforcement") == "active"]
-        protection_code, protection = gh_api_optional(
+        refused, protection = gh_api_optional(
             f"repos/{REPOSITORY}/branches/{DEFAULT_BRANCH}/protection"
         )
-        is_admin = bool((repo.get("permissions") or {}).get("admin"))
-        if not active and protection_code and is_admin:
-            errors.append("no active GitHub ruleset or branch protection protects main")
-        elif not active and protection_code:
-            warnings.append(
+        if not active and refused and not is_admin:
+            self.warnings.append(
                 "non-admin GitHub account cannot inspect main branch protection; "
                 "rerun the audit with owner credentials for authoritative verification"
             )
         else:
-            ok.append("GitHub protects main")
+            self.settle(
+                "no active GitHub ruleset or branch protection protects main"
+                if not active and refused
+                else None,
+                "GitHub protects main",
+            )
         if protection:
-            checks = set((protection.get("required_status_checks") or {}).get("contexts") or [])
-            required = {"cargo-test", "collaboration-policy"}
-            if not required.issubset(checks):
-                errors.append("main does not require both cargo-test and collaboration-policy")
-            else:
-                ok.append("main requires cargo-test and collaboration-policy checks")
-            # `strict` and `enforce_admins` are deliberately off; see
-            # personal_repository_protection_payload(). Requiring up-to-date heads
-            # serialises the queue behind one merge per CI round, and holding
-            # admins to the checks left main unmergeable for hours on 2026-07-25
-            # when Actions could not start a single job. Flag the old settings as
-            # warnings so the audit agrees with what enforce-github writes.
-            if (protection.get("required_status_checks") or {}).get("strict"):
-                warnings.append(
-                    "main requires up-to-date PR heads; this serialises the merge queue"
-                )
-            if (protection.get("enforce_admins") or {}).get("enabled"):
-                warnings.append(
-                    "main holds admins to the required checks; a CI outage can hard-block main"
-                )
-            if not (protection.get("required_conversation_resolution") or {}).get("enabled"):
-                errors.append("main does not require conversation resolution")
-            if (protection.get("allow_force_pushes") or {}).get("enabled"):
-                errors.append("main permits force pushes")
-            if (protection.get("allow_deletions") or {}).get("enabled"):
-                errors.append("main permits deletion")
+            self.check_protection_rules(protection)
 
-        workflows = gh_json(
-            ("workflow", "list", "--repo", REPOSITORY, "--json", "name,path,state"),
-            cwd=root,
+    def check_protection_rules(self, protection: Dict[str, Any]) -> None:
+        def enabled(rule: str) -> bool:
+            return bool((protection.get(rule) or {}).get("enabled"))
+
+        status_checks = protection.get("required_status_checks") or {}
+        self.settle(
+            None
+            if self.REQUIRED_CHECKS <= set(status_checks.get("contexts") or [])
+            else "main does not require both cargo-test and collaboration-policy",
+            "main requires cargo-test and collaboration-policy checks",
         )
-        active_paths = {
-            row["path"] for row in (workflows or []) if row.get("state") == "active"
-        }
-        required_workflows = {
-            ".github/workflows/tests.yml",
-            ".github/workflows/collaboration-policy.yml",
-        }
-        missing = sorted(required_workflows - active_paths)
-        if missing:
-            errors.append("required workflows are not active: " + ", ".join(missing))
-        else:
-            ok.append("test and collaboration-policy workflows are active")
+        # `strict` and `enforce_admins` are deliberately off; see
+        # personal_repository_protection_payload(). Requiring up-to-date heads
+        # serialises the queue behind one merge per CI round, and holding
+        # admins to the checks left main unmergeable for hours on 2026-07-25
+        # when Actions could not start a single job. Flag the old settings as
+        # warnings so the audit agrees with what enforce-github writes.
+        if status_checks.get("strict"):
+            self.warnings.append(
+                "main requires up-to-date PR heads; this serialises the merge queue"
+            )
+        if enabled("enforce_admins"):
+            self.warnings.append(
+                "main holds admins to the required checks; a CI outage can hard-block main"
+            )
+        if not enabled("required_conversation_resolution"):
+            self.errors.append("main does not require conversation resolution")
+        if enabled("allow_force_pushes"):
+            self.errors.append("main permits force pushes")
+        if enabled("allow_deletions"):
+            self.errors.append("main permits deletion")
 
-        prs = existing_pr_claims(root)
-        open_heads = {str(pr.get("headRefName") or "") for pr in prs}
-        pr_views: Dict[int, Dict[str, Any]] = {}
-        pr_changed: Dict[int, Set[str]] = {}
-        for pr in prs:
-            number = int(pr["number"])
-            view = gh_json(
+    def check_workflows(self) -> None:
+        rows = gh_json(
+            ("workflow", "list", "--repo", REPOSITORY,
+             "--limit", LIST_LIMIT, "--json", "name,path,state"),
+            cwd=self.root,
+        )
+        active = {row["path"] for row in (rows or []) if row.get("state") == "active"}
+        missing = sorted(self.REQUIRED_WORKFLOWS - active)
+        self.settle(
+            "required workflows are not active: " + ", ".join(missing) if missing else None,
+            "test and collaboration-policy workflows are active",
+        )
+
+    def check_pull_requests(self, numbers: Sequence[int]) -> None:
+        views = {
+            number: gh_json(
                 (
                     "pr",
                     "view",
@@ -7784,153 +7850,142 @@ def audit_repo(root: Path) -> Dict[str, List[str]]:
                     "--json",
                     "files,commits,isDraft,body,headRefName,headRefOid,number",
                 ),
-                cwd=root,
+                cwd=self.root,
             )
-            pr_views[number] = view
-            pr_changed[number] = {row["path"] for row in view.get("files", [])}
+            for number in numbers
+        }
         # `gh pr view` reports paths without patches, which would force the
         # whole-file fallback and report collisions CI does not. Fetch the same
         # hunk ranges check-pr uses so the audit and the gate always agree.
-        pr_ranges: Dict[int, Dict[str, Optional[List[Tuple[int, int]]]]] = {
-            number: gh_pr_file_ranges(number, cwd=root) for number in pr_views
+        ranges = {number: gh_pr_file_ranges(number, cwd=self.root) for number in views}
+        coordination = {
+            number: split_coordination(
+                parse_claims(str(view.get("body") or "")).get("coordinated", "")
+            )
+            for number, view in views.items()
         }
-        for number, view in pr_views.items():
-            files = sorted(pr_changed[number])
-            subjects = [row["messageHeadline"] for row in view.get("commits", [])]
+        faults = 0
+        for number, view in views.items():
             others = {
-                key: value
-                for key, value in pr_ranges.items()
-                if key != number and set(value) & set(pr_ranges[number])
-            }
-            other_coordination = {
-                key: split_coordination(
-                    parse_claims(str(pr_views[key].get("body") or "")).get(
-                        "coordinated", ""
-                    )
-                )
-                for key in others
+                other: paths
+                for other, paths in ranges.items()
+                if other != number and set(paths) & set(ranges[number])
             }
             violations = validate_pr(
                 view,
-                files=files,
-                commit_subjects=subjects,
-                ranges=pr_ranges[number],
+                files=sorted({row["path"] for row in view.get("files", [])}),
+                commit_subjects=[row["messageHeadline"] for row in view.get("commits", [])],
+                ranges=ranges[number],
                 other_ranges=others,
-                other_coordination=other_coordination,
+                other_coordination={other: coordination[other] for other in others},
             )
-            for violation in violations:
-                errors.append(f"PR #{number}: {violation}")
-            if not view.get("isDraft") and main_sha:
-                head_sha = str(view.get("headRefOid") or "")
-                if head_sha:
-                    comparison, unmeasured = comparison_or_reason(
-                        lambda: gh_json(
-                            (
-                                "api",
-                                f"repos/{REPOSITORY}/compare/"
-                                f"{main_sha}...{head_sha}",
-                            ),
-                            cwd=root,
-                        )
-                    )
-                    if comparison is None:
-                        # ⚠ THIS IS THE CALL THAT KILLED THE WHOLE AUDIT. One
-                        # PR GitHub would not compare raised out of the loop
-                        # and `audit` printed no findings at all — not the
-                        # other PRs' violations, not the branch checks below,
-                        # nothing. A report that reports nothing when one row
-                        # is awkward is worse than the row.
-                        warnings.append(
-                            f"PR #{number}: could not compare against main "
-                            f"({unmeasured}); freshness unverified"
-                        )
-                    elif not compare_status_is_current(
-                        str(comparison.get("status") or "")
-                    ):
-                        # Transient, and enforced by GitHub at merge time. See
-                        # the note in check_pr_action.
-                        warnings.append(
-                            f"PR #{number}: behind current main; GitHub will "
-                            "require an update before it can merge"
-                        )
-        if prs and not any(item.startswith("PR #") for item in errors):
-            ok.append(f"all {len(prs)} open PR claim(s) satisfy policy")
+            faults += len(violations)
+            self.errors.extend(f"PR #{number}: {violation}" for violation in violations)
+            if not view.get("isDraft"):
+                self.check_freshness(number, str(view.get("headRefOid") or ""))
+        if views and not faults:
+            self.ok.append(f"all {len(numbers)} open PR claim(s) satisfy policy")
 
+    def check_freshness(self, number: int, head_sha: str) -> None:
+        """Warn of a ready PR that trails main, or that cannot be measured."""
+        if not self.main_sha or not head_sha:
+            return
+        comparison, unmeasured = comparison_or_reason(
+            lambda: gh_json(
+                ("api", f"repos/{REPOSITORY}/compare/{self.main_sha}...{head_sha}"),
+                cwd=self.root,
+            )
+        )
+        if comparison is None:
+            # ⚠ THIS IS THE CALL THAT KILLED THE WHOLE AUDIT. One PR GitHub
+            # would not compare raised out of the loop and `audit` printed no
+            # findings at all — not the other PRs' violations, not the branch
+            # checks after them, nothing. A report that reports nothing when
+            # one row is awkward is worse than the row.
+            self.warnings.append(
+                f"PR #{number}: could not compare against main "
+                f"({unmeasured}); freshness unverified"
+            )
+        elif not compare_status_is_current(str(comparison.get("status") or "")):
+            # Transient, and enforced by GitHub at merge time. See the note in
+            # check_pr_action.
+            self.warnings.append(
+                f"PR #{number}: behind current main; GitHub will "
+                "require an update before it can merge"
+            )
+
+    def check_branches(self, heads: Iterable[str], *, claimed: Set[str]) -> None:
         for branch in sorted(heads):
             if branch == DEFAULT_BRANCH or branch in DATA_BRANCHES:
                 continue
             if not BRANCH_RE.fullmatch(branch):
-                errors.append(f"nonconforming remote development branch: {branch}")
-            elif branch not in open_heads:
-                errors.append(f"remote task branch has no open PR claim: {branch}")
-    else:
-        errors.append("GitHub CLI is unavailable; remote enforcement cannot be audited")
+                self.errors.append(f"nonconforming remote development branch: {branch}")
+            elif branch not in claimed:
+                self.errors.append(f"remote task branch has no open PR claim: {branch}")
 
-    worktrees = parse_worktrees(git(root, "worktree", "list", "--porcelain"))
-    for row in worktrees:
-        path_text = row.get("worktree", "")
-        branch = row.get("branch", "").removeprefix("refs/heads/")
-        if "prunable" in row:
-            warnings.append(f"prunable worktree registration: {path_text}")
-            continue
-        path = Path(path_text)
-        status = git(path, "status", "--porcelain", check=False) if path.exists() else ""
-        if branch == DEFAULT_BRANCH and status:
-            errors.append(f"main worktree is dirty: {path}")
-        elif branch and branch != DEFAULT_BRANCH and not BRANCH_RE.fullmatch(branch):
-            label = "dirty" if status else "clean"
-            warnings.append(f"legacy/nonconforming {label} worktree branch {branch}: {path}")
-    ok.append(f"inspected {len(worktrees)} local worktree registration(s)")
-
-    hook_error = push_guard_error(root)
-    if hook_error:
-        errors.append(hook_error)
-    else:
-        ok.append("shared local pre-push guard is installed and current")
-
-    service_error = freshness_service_error(root)
-    if service_error:
-        errors.append(service_error)
-    else:
-        ok.append("automatic Git main synchronization service is installed and enabled")
-    state_error = freshness_state_error(root, remote_main)
-    if state_error:
-        errors.append(state_error)
-    else:
-        ok.append("this computer synchronized its management checkout to GitHub main recently")
-        state = read_freshness_state(root) or {}
-        for row in state.get("worktrees", []):
-            behind = int(row.get("behind", 0))
-            if behind:
-                message = (
-                    f"local worktree {row.get('branch', 'detached')} is "
-                    f"{behind} commit(s) behind main: {row.get('path', '')}"
+    # ------------------------------------------------------- this computer
+    def check_worktrees(self) -> None:
+        rows = parse_worktrees(git(self.root, "worktree", "list", "--porcelain"))
+        for row in rows:
+            path = Path(row.get("worktree", ""))
+            branch = row.get("branch", "").removeprefix("refs/heads/")
+            if "prunable" in row:
+                self.warnings.append(
+                    f"prunable worktree registration: {row.get('worktree', '')}"
                 )
-                if row.get("branch") == DEFAULT_BRANCH:
-                    errors.append(message)
-                else:
-                    warnings.append(message)
+                continue
+            status = git(path, "status", "--porcelain", check=False) if path.exists() else ""
+            if branch == DEFAULT_BRANCH and status:
+                self.errors.append(f"main worktree is dirty: {path}")
+            elif branch and branch != DEFAULT_BRANCH and not BRANCH_RE.fullmatch(branch):
+                label = "dirty" if status else "clean"
+                self.warnings.append(
+                    f"legacy/nonconforming {label} worktree branch {branch}: {path}"
+                )
+        self.ok.append(f"inspected {len(rows)} local worktree registration(s)")
 
-    if sys.platform == "darwin":
-        agents = Path.home() / "Library" / "LaunchAgents"
-        active = sorted(agents.glob("*civvis*autosync*.plist")) if agents.exists() else []
-        if active:
-            errors.append(
+    def check_worktrees_are_current(self) -> None:
+        """What the last synchronization said of each worktree's distance."""
+        for row in (read_freshness_state(self.root) or {}).get("worktrees", []):
+            behind = int(row.get("behind", 0))
+            if not behind:
+                continue
+            found = self.errors if row.get("branch") == DEFAULT_BRANCH else self.warnings
+            found.append(
+                f"local worktree {row.get('branch', 'detached')} is "
+                f"{behind} commit(s) behind main: {row.get('path', '')}"
+            )
+
+    def check_old_autosync(self) -> None:
+        """The jobs that rewrote checkouts before the managed service did."""
+        if sys.platform == "darwin":
+            agents = Path.home() / "Library" / "LaunchAgents"
+            active = sorted(agents.glob("*civvis*autosync*.plist")) if agents.exists() else []
+            self.settle(
                 "unmanaged mutating CIVVIS launch agents remain installed: "
                 + ", ".join(map(str, active))
+                if active
+                else None,
+                "no unmanaged mutating CIVVIS launch agent is installed",
             )
-        else:
-            ok.append("no unmanaged mutating CIVVIS launch agent is installed")
-    elif os.name == "nt" and shutil.which("schtasks"):
-        result = run(("schtasks", "/Query", "/TN", "CIVVIS Git Autosync"), check=False)
-        if result.returncode == 0:
-            errors.append("unmanaged mutating CIVVIS scheduled task remains installed")
-    elif shutil.which("systemctl"):
-        result = run(("systemctl", "--user", "is-enabled", "civvis-autosync.timer"), check=False)
-        if result.returncode == 0:
-            errors.append("unmanaged mutating CIVVIS systemd timer remains enabled")
+        elif os.name == "nt" and shutil.which("schtasks"):
+            result = run(("schtasks", "/Query", "/TN", "CIVVIS Git Autosync"), check=False)
+            if result.returncode == 0:
+                self.errors.append(
+                    "unmanaged mutating CIVVIS scheduled task remains installed"
+                )
+        elif shutil.which("systemctl"):
+            result = run(
+                ("systemctl", "--user", "is-enabled", "civvis-autosync.timer"), check=False
+            )
+            if result.returncode == 0:
+                self.errors.append(
+                    "unmanaged mutating CIVVIS systemd timer remains enabled"
+                )
 
-    return findings
+
+def audit_repo(root: Path) -> Dict[str, List[str]]:
+    return Audit(root).run()
 
 
 def print_findings(findings: Dict[str, List[str]], *, as_json: bool = False) -> None:

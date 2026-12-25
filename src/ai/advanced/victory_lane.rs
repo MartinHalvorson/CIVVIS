@@ -122,6 +122,11 @@ use crate::game::Game;
 /// even when the adaptive posture is temporarily occupied elsewhere.
 const ADAPTIVE_CULTURE_SPENDING_SCORE: i32 = 60;
 
+/// The Faith a Culture seat on the Recovery plan keeps for Missionaries and
+/// Inquisitors: about three at the live prices of 85 to 300. The military pass
+/// opens at the same bank (`military_faith_spending`).
+const RECOVERY_RELIGIOUS_FAITH: f64 = 600.0;
+
 /// What one Diplomatic Victory Point is worth to a Diplomacy lane, in the
 /// units `production_value` ranks in. The same number
 /// `strategic_wonder_value` pays for the Statue of Liberty's four points —
@@ -221,26 +226,44 @@ impl AdvancedAi {
             && (culture_focus || self.adaptive_culture_spending_signal(g, pid))
     }
 
-    fn recovery_faith_has_only_culture_units(g: &Game, pid: usize) -> bool {
-        let cities = g.player_city_ids(pid);
-        let mut culture_offer = false;
-        for city in cities {
+    /// Whether a Culture seat on the Recovery plan may still buy its culture
+    /// units: the complete host menus offer one for Faith and no soldier, and
+    /// what the defence of the faith may need stays in the bank.
+    ///
+    /// Any religious unit on the menu used to close this, and a seat with a
+    /// religion always has one. Live Deity 20261224T214233Z: a Culture seat
+    /// at war from turn 104 bought no Rock Band until turn 126. Its Faith went
+    /// from 705 to 7,164 at a price of 800, and it had 121 of the 257 visitors
+    /// it needed. The other Culture seat had 229.
+    fn recovery_faith_is_spare(g: &Game, pid: usize) -> bool {
+        let mut culture_offer: Option<f64> = None;
+        let mut religious_offer = false;
+        for city in g.player_city_ids(pid) {
             let Some(menu) = g.host_purchasable.get(&city) else {
                 return false;
             };
             for (item, quote) in menu {
-                if quote.faith.is_none() {
+                let (Some(price), Some(unit)) = (quote.faith, item.strip_prefix("unit:")) else {
                     continue;
-                }
-                if let Some(unit) = item.strip_prefix("unit:") {
-                    match unit {
-                        "naturalist" | "rock_band" => culture_offer = true,
-                        _ => return false,
-                    }
+                };
+                if matches!(unit, "naturalist" | "rock_band") {
+                    // The dearest, so that either purchase leaves the reserve.
+                    culture_offer = Some(culture_offer.map_or(price, |other| other.max(price)));
+                } else if g
+                    .rules
+                    .units
+                    .get(unit)
+                    .is_some_and(|spec| spec.class == "religious")
+                {
+                    religious_offer = true;
+                } else {
+                    return false;
                 }
             }
         }
-        culture_offer
+        culture_offer.is_some_and(|price| {
+            !religious_offer || g.players[pid].faith >= price + RECOVERY_RELIGIOUS_FAITH
+        })
     }
 
     pub(super) fn culture_lane_spends(&self, g: &Game, pid: usize, plan: &StrategicPlan) -> bool {
@@ -249,10 +272,10 @@ impl AdvancedAi {
         let _memo = g.query_memo();
         let culture_focus = self.victory_focus(g, pid).strategy == GrandStrategy::Culture;
         // Recovery keeps its reserve unless complete host menus confirm that
-        // the named Culture seat cannot spend Faith on any other unit.
+        // the named Culture seat has Faith its defence has no use for.
         let named_culture = self.active_victory_target(g) == Some(VictoryTarget::Culture);
         (plan.strategy != GrandStrategy::Recovery
-            || named_culture && Self::recovery_faith_has_only_culture_units(g, pid))
+            || named_culture && Self::recovery_faith_is_spare(g, pid))
             && (named_culture || self.adaptive_culture_lane_spends(g, pid, plan, culture_focus))
     }
 
@@ -597,31 +620,18 @@ mod tests {
         assert_eq!(Game::competition_victory_points("not_a_competition"), 0);
     }
 
-    /// ★★★ THE GENE IS INERT IN A DEFAULT NATIVE GAME, AND THAT IS A
-    /// PROPERTY OF THE RULES, NOT OF THE GENE.
-    ///
-    /// `Game::native_competitions` ships **off** — its own doc says so and
-    /// why: turning it on changes what every participant faces and moves the
-    /// frozen rating anchor, so it is an arm to be priced (`--native-competitions`,
-    /// `docs/ELO_REPINS.md`), not a silent rules change. With it off,
-    /// `open_native_competition` returns immediately and no scored competition
-    /// is ever seated, so `gene_screen`'s native games cannot price this gene
-    /// — it reads exactly +0.0 there, which is what an unreachable branch
-    /// reads. The two regimes it IS live in are the `--native-competitions`
-    /// arm and the live Civilization VI bridge, whose mirror supplies real
-    /// Gathering Storm competitions in `Game::host_competitions`.
-    ///
-    /// This test seats one the way both of those do, so the branch is proved
-    /// rather than assumed.
+    /// Every game runs its competitions; the live bridge's mirror supplies
+    /// the host's in `Game::host_competitions`. This test seats one, so the
+    /// branch is proved rather than assumed.
     #[test]
     fn an_open_competition_pays_its_points_to_a_diplomacy_racer() {
         let mut g = game();
-        g.native_competitions = true;
         g.competition = Some(crate::game::Competition {
             kind: "EMERGENCY_CLIMATE_ACCORDS".to_string(),
             ends: g.turn + 30,
             target: None,
             scores: BTreeMap::new(),
+            members: Default::default(),
         });
         let plan = StrategicPlan {
             strategy: GrandStrategy::Diplomacy,
@@ -737,6 +747,26 @@ mod tests {
             .get_mut(&city)
             .unwrap()
             .remove("unit:warrior");
+        // A religious unit is offered to every seat with a religion. It holds
+        // back what the defence of the faith may cost, not the whole bank.
+        Arc::make_mut(&mut g.host_purchasable)
+            .get_mut(&city)
+            .unwrap()
+            .insert(
+                "unit:missionary".to_string(),
+                crate::game::HostPurchaseEntry {
+                    gold: None,
+                    faith: Some(200.0),
+                },
+            );
+        assert!(!ai.culture_lane_spends(&g, 0, &plan), "500 Faith");
+        g.players[0].faith = 300.0 + RECOVERY_RELIGIOUS_FAITH;
+        assert!(ai.culture_lane_spends(&g, 0, &plan), "900 Faith");
+        g.players[0].faith = 500.0;
+        Arc::make_mut(&mut g.host_purchasable)
+            .get_mut(&city)
+            .unwrap()
+            .remove("unit:missionary");
         assert!(!AdvancedAi::new().culture_lane_spends(&g, 0, &plan));
         assert!(!AdvancedAi::targeting(VictoryTarget::Science).culture_lane_spends(&g, 0, &plan));
         let second = g

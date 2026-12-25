@@ -595,8 +595,63 @@ sees what that rival can see, and saves are ordinary Single Player saves.
    what it sees to the game's log, and its engine answers with orders.
 4. The turn is ended for it, with the next rival's seat marked first.
 
+**Each rival gets a goal of its own** (`share_out` in `tools/civ6_solo.py`). Asked to
+choose, every engine at a Civ VI table took the others for strangers and opened on
+Diplomacy: all twelve engine rivals of our first four Deity games did, and took each
+other's votes. Now one plays for Culture, one for Religion, one for Science, one for
+Diplomacy, one for conquest, and any others for Science. The game's seed decides who has which, so opponents differ from game
+to game and a loaded save goes on with the same ones. The mix skips disabled victories.
+With at least two engine rivals and both Culture and Religion open, the mix reserves
+the only eligible founder for Religion if just one rival can recruit a Great Prophet.
+Kongo can found a religion under Nzinga Mbande. Mvemba a Nzinga cannot.
+In **CIVVIS + Firaxis** the engine skips Religion. Choosing a specialty in **Choose AI**
+still gives every rival that one. In the simulator, six seats
+with Deity's bonuses on a small map with continents, Online speed (150 maps, default
+genome with the live lists):
+
+| Every seat's goal | First win, median turn | Won by |
+|---|---:|---|
+| Diplomacy, as before | 141 | Science 141, Diplomacy 9 |
+| Science | 128 | Science |
+| Culture | 121 | Culture |
+| One Diplomacy, one Religion, the rest Culture | **119** | Culture 90, Religion 54, Diplomacy 6 |
+
+The first row is the real game's too: engine rivals won there on Science at turns 138 and
+140.
+
+Only one seat plays for Culture, although the simulator likes several. That victory needs
+more visitors than any rival keeps tourists at home, and in the real game a second Culture
+seat raised that bar for the first from about 147 to 364 at turn 131
+(`single-20261224T214233Z`). In 1,200 further simulated games with goals drawn at random, a
+seat alone in its race won 44% of the time on Culture, 32% on Religion, 30% on Science and
+8% on Diplomacy. A second Religion seat left almost nothing for either (1% each); Science
+bears a second one best (24% each, 48% together).
+
+The conqueror is there for the wars. Without one, five rivals played 129 turns in the
+real game and fought none (`single-20261224T225040Z`). In 315 simulated games of six
+seats with Deity's bonuses and goals drawn from the same mix:
+
+| Conquerors at the table | Games | First win, median turn | Cities a conqueror took | Cities each other seat lost |
+|---:|---:|---:|---:|---:|
+| 0 | 65 | 126 | | 0.13 |
+| 1 | 118 | **125** | 2.9 | 0.55 |
+| 2 | 73 | 129 | 2.9 | 1.00 |
+| 3 or more | 59 | 136 or later | 3.2 | 2.2 |
+
+One makes the table no slower, two do. It rarely wins by conquest (3%) and changes over
+when another victory is nearer. In the real game (`single-20261225T001615Z`, Deity,
+Online) it declared war on two rivals (t84, t91), took two city-states, had the most
+cities (14) and won the game on Science at turn 137.
+
 Release the app first and the item second: the Workshop page sends players to a download
 that must already have **Single Player** in it.
+
+**What stays on a player's disk.** Each session of the program has a folder of its own in
+`~/civvis-civ6-runs/hotseat`, with one log a rival: 65 to 85 MB each for a whole game. The
+packaged program packs the logs of earlier sessions as it starts (to about a seventh, in a
+second or less each) and keeps the newest five
+(`civ6_solo.tidy`). A session started with a `--tag` of your own, one from a checkout and
+every Hot Seat game stay as they are; `tools/civ6_events.py` reads both kinds.
 
 Rivals played by the engine trade and make peace with each other through a mailbox: Civ
 VI answers no offer in their place, and a deal is made only after both engines agreed.

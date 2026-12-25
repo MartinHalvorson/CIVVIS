@@ -3295,17 +3295,102 @@ The engine before this change measures **17,096 decisions /
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
 
-## v99 (2026-12-24) — a disaster takes the citizen working the tile
+## v99 (2026-12-24) — seven groups of rules read from the live game
 
-A rules correction (`src/game/disasters.rs`, `src/game/fires.rs`,
-`data/disasters.json`). Each struck tile loses the citizen working it at the
-odds of the game's `POPULATION_LOSS` row, not a fixed number at a struck City
-Center, and floods and eruptions wound a City Center and its walls. The live
-counts are in `docs/FIDELITY.md`. The anchor's cities lose citizens on other
-turns.
+Rules corrections, landed as one because each moves the anchor. The rows and the
+counts from live games are in `docs/FIDELITY.md`, under the names given here.
+
+- "What a step costs": an Ancient road no longer bridges a river, and a City
+  Center waives the crossing at its edge and costs 1 on Hills.
+- "What scales with the game speed, and how": costs follow
+  `GameSpeeds.CostMultiplier`, durations their own rows, an age's bases
+  `SCALING_SLIGHT`. Every civilization opens with its start era's Gold.
+- "What a city-state asks, and when": one quest a world era, in the player's era.
+- "Who may declare which war, and how long agreements last".
+- "What a city gets when it is founded and when it builds": a finished Wonder
+  moves its border by two tiles, and a Culture Bomb takes owned land.
+- "How far a Trade Route reaches": as far as its Trader can walk.
+- Changing policy cards between civics costs Gold (`src/game/policy_unlock.rs`).
+  A seat with no named host window changes its cards free on a civic's turn or
+  while a slot is empty. The controllers do not pay, so the anchor's seats wait
+  for a free turn.
 
 The engine before this change measures **16,995 decisions /
-`0xc7ee_b520_14ad_4bd4`**. The corrected engine measures **16,386 decisions /
-`0x6e12_d8a0_c3e3_4c46`**. The legacy planning configuration and the five anchor
+`0xc7ee_b520_14ad_4bd4`**. The corrected engine measures **17,308 decisions /
+`0x5ed4_8024_21cb_759b`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v100 (2026-12-24) — combat, religion and research rules taken from their own rows
+
+`docs/FIDELITY.md`, four sections. "Combat rules taken from their own rows":
+combat and unit rules, among them how Corps form, where allied land heals and
+what Battlecry counts against. "A blow passes over a peaceful civilian". "The
+last city is the end": a Settler no longer keeps a civilization that has lost its
+last city. "Culture and religion rules taken from their own rows": eighteen more,
+among them contact for the Writing Eureka, a Pantheon before a Religion, unspent
+Apostles, and a technology or civic that may be left for another and keeps its
+progress. "Four leaders' missing rows": Canada and surprise wars, Catherine's
+Spies, Mali's districts and the line of the Great Wall.
+
+The engine before this change measures **17,308 decisions /
+`0x5ed4_8024_21cb_759b`**. The corrected engine measures
+**17,212 decisions / `0xc2e2_e121_32aa_c5a6`**. The legacy planning configuration
+and the five anchor profiles are unchanged. This re-pin records a rules boundary
+and does not establish stronger play.
+
+## v101 (2026-12-24) — war weariness is counted enemy by enemy
+
+A rules correction. Weariness from a fight counts against the enemy it was
+fought with and is halved or cleared enemy by enemy, as the game's own
+`Player_WarWeariness.csv` shows; the counts are in `docs/FIDELITY.md`. A few of
+the anchor's cities have another Amenity on some turns of war.
+
+The engine before this change measures **17,212 decisions /
+`0xc2e2_e121_32aa_c5a6`**. The corrected engine measures **17,215 decisions /
+`0x3389_93f7_5516_a0fb`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v102 (2026-12-24) — leftover Production is carried once
+
+A rules correction (`src/game/turn.rs`, `Game::production_left_over`). A finished
+build passes on the work paid before the turn plus the city's plain Production,
+less its cost, as the game's own `City_BuildQueue.csv` shows; the counts are in
+`docs/FIDELITY.md`. The anchor's cities keep less and finish some builds later. A
+city without a build now keeps its turns for the next one, and a Wonder finished
+elsewhere leaves half its work.
+
+The engine before this change measures **17,215 decisions /
+`0x3389_93f7_5516_a0fb`**. The corrected engine measures **17,697 decisions /
+`0xedf4_f723_9b1b_fed5`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v103 (2026-12-24) — worlds drawn by the shipped map scripts
+
+`docs/FIDELITY.md`, the sections on natural wonder sites, start positions, start
+biases and floodplains. Natural wonders stand where `NaturalWonderGenerator.lua`
+puts them, starts are drawn by the ground they stand on and dealt by bias, and
+floodplains follow their rivers. The same seed now draws another world, so the
+anchor's games are other games.
+
+The engine before this change measures **17,697 decisions /
+`0xedf4_f723_9b1b_fed5`**. The corrected engine measures
+**16,241 decisions /
+`0x5837_08e9_e79b_952f`**. The legacy planning configuration
+and the five anchor profiles are unchanged. This re-pin records a rules boundary
+and does not establish stronger play.
+
+## v104 (2026-12-24) — Barbarian camps and soldiers as the game logs them
+
+A rules correction (`src/game/barbarians.rs`, `src/game/barbarians/camp_recruits.rs`,
+`src/game/barbarians/raids.rs`). How many camps the world wants, where a new one
+stands, when a camp raises a soldier and how a raid gathers now follow the game's
+own logs. The counts are in `docs/FIDELITY.md`.
+
+The engine before this change measures **16,241 decisions /
+`0x5837_08e9_e79b_952f`**. The corrected engine measures **16,634 decisions /
+`0xd9fe_6f0e_174a_64e2`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.

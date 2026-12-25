@@ -43,8 +43,8 @@ local function exists(id)
 	if id:find("BOOSTS") then return false end
 	local base, level = id:match("^CIVVIS_HANDICAP_RAISE_(%d)_TO_(%d)_");
 	if base == nil then return id:match("^CIVVIS_HANDICAP_%d_") ~= nil end
-	if id:find("BUILDER") then return ({ ["4>5"] = true, ["4>6"] = true, ["2>6"] = true })[base .. ">" .. level] == true end
-	if id:find("SETTLER") then return ({ ["4>6"] = true, ["2>6"] = true })[base .. ">" .. level] == true end
+	if id:find("BUILDER") then return ({ ["0>5"] = true, ["4>5"] = true, ["4>6"] = true, ["2>6"] = true })[base .. ">" .. level] == true end
+	if id:find("SETTLER") then return ({ ["0>5"] = true, ["4>6"] = true, ["2>6"] = true })[base .. ">" .. level] == true end
 	return true;
 end
 local readable = true;
@@ -122,11 +122,11 @@ eq(Players[3].count, 2 + 2);
 eq(Players[4].mods[1], "CIVVIS_HANDICAP_RAISE_2_TO_6_HIGH_DIFFICULTY_SCIENCE_SCALING");
 eq(Players[4].count, 2 + 4);
 eq(last(4).base, 2);
--- A Prince AI has nothing of its own, so it takes the whole level.
-eq(Players[5].mods[1], "CIVVIS_HANDICAP_5_HIGH_DIFFICULTY_SCIENCE_SCALING");
+-- A Prince AI has one step of yields of its own, so it takes the raise from 0.
+eq(Players[5].mods[1], "CIVVIS_HANDICAP_RAISE_0_TO_5_HIGH_DIFFICULTY_SCIENCE_SCALING");
 eq(#Players[5].mods, 9);
 eq(Players[5].count, 2 + 5);
-eq(last(5).base, nil);
+eq(last(5).base, 0);
 -- A Hot Seat human is not a Firaxis row.
 eq(#Players[6].mods, 0);
 eq(last(6).status, "refused");

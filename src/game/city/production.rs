@@ -1279,7 +1279,6 @@ struct ProductionNames {
     requires_voidsingers: Name,
     repair_outer_defenses: Name,
     repair_encampment: Name,
-    encampment: Name,
     spaceport: Name,
     flood_barrier: Name,
     corps_fleets: Name,
@@ -1327,7 +1326,6 @@ impl ProductionNames {
             requires_voidsingers: crate::name!("requires_voidsingers"),
             repair_outer_defenses: crate::name!("repair_outer_defenses"),
             repair_encampment: crate::name!("repair_encampment"),
-            encampment: crate::name!("encampment"),
             spaceport: crate::name!("spaceport"),
             flood_barrier: crate::name!("flood_barrier"),
             corps_fleets: crate::name!("corps_fleets"),
@@ -1367,7 +1365,9 @@ mod urban_defense_tests;
 
 impl Game {
     pub fn item_cost(&self, item: &Item) -> f64 {
-        self.game_speed.scale(self.base_item_cost(item))
+        // `AdjustForGameSpeed` hands back a whole number, cut off: a Granary
+        // is 32 at Online and a Workshop 97.
+        self.game_speed.scale(self.base_item_cost(item)).floor()
     }
 
     pub(in crate::game) fn base_item_cost(&self, item: &Item) -> f64 {
@@ -1470,7 +1470,7 @@ impl Game {
                 let standard = standard * self.space_project_cost_scale(pid, project.as_str());
                 let maximum = self.rules.projects[project].cost_progression_max_pct;
                 if maximum <= 0.0 {
-                    self.game_speed.scale(standard)
+                    self.game_speed.scale(standard).floor()
                 } else {
                     // GAME_PROGRESS linearly interpolates from the base to
                     // Param1 percent of base; 1500 therefore caps at 15x.
@@ -1594,7 +1594,7 @@ impl Game {
             };
             if per_lowland > 0.0 {
                 let units = self.flood_barrier_units(&self.cities[&cid]).max(1.0);
-                return self.game_speed.scale(per_lowland * units);
+                return self.game_speed.scale(per_lowland * units).floor();
             }
         }
         let mut cost = match item {
@@ -1631,6 +1631,20 @@ impl Game {
             }
         }
         cost
+    }
+
+    /// The cost a building's purchase price is worked out from, before the cut
+    /// to a whole number. At Online a Granary takes 32 Production and sells for
+    /// 130 Gold, four times 32.5; a Workshop takes 97 and sells for 390. A unit
+    /// is priced from its whole cost: a Spearman takes 32 and sells for 125.
+    pub(in crate::game) fn building_price_basis(&self, pid: usize, cid: u32, item: &Item) -> f64 {
+        let whole = self.item_cost_for_city(pid, cid, item);
+        let uncut = self.game_speed.scale(self.base_item_cost(item));
+        if whole == uncut.floor() {
+            uncut
+        } else {
+            whole
+        }
     }
 
     /// Work already assigned to this exact item, including a paused build.
@@ -1706,6 +1720,47 @@ impl Game {
         }
     }
 
+    /// What the last build left over and no turn has used yet.
+    pub(crate) fn leftover_production(city: &City) -> f64 {
+        city.leftover_production.min(city.production)
+    }
+
+    /// What finishing a build leaves for the next one: the work paid into it
+    /// before this turn and the city's plain Production, less its cost. What
+    /// the build before left over and the Production that only this kind of
+    /// build gets both help to finish it, and are lost when it needs neither.
+    /// Two live Online games, 3,408 builds finished by cities of ours: 2,962
+    /// as logged, 85,559 Production in all where the host logged 85,660
+    /// (docs/FIDELITY.md, "What a finished build leaves over").
+    pub(crate) fn production_left_over(paid: f64, plain: f64, cost: f64) -> f64 {
+        (paid + plain - cost).max(0.0)
+    }
+
+    /// Take a Wonder that now stands elsewhere off the head of `cid`'s queue.
+    /// Half of the work in it is left over for the next build: 13 of 14 lost in
+    /// two live Online games (docs/FIDELITY.md, "What a finished build leaves
+    /// over").
+    pub(in crate::game) fn give_up_a_lost_wonder(&mut self, cid: u32) {
+        let lost = match self.cities[&cid].queue.first() {
+            Some(Item::Wonder { wonder, .. }) => self.wonder_built(wonder),
+            Some(Item::Building { building }) => {
+                self.rules.buildings[building].wonder && self.wonder_built(building)
+            }
+            _ => false,
+        };
+        if !lost {
+            return;
+        }
+        let city = self.cities.get_mut(&cid).unwrap();
+        let leftover = Self::leftover_production(city);
+        city.queue.remove(0);
+        city.leftover_production = leftover + (city.production - leftover) / 2.0;
+        city.production = city.leftover_production;
+        if let Some(next) = city.queue.first().cloned() {
+            city.production += Self::take_saved_item_progress(city, &next);
+        }
+    }
+
     /// Pause a city's queue while keeping its paid work on the current item.
     /// A replacement may resume its own saved work, but cannot spend this
     /// item's progress as overflow. An already empty queue keeps its overflow.
@@ -1720,11 +1775,12 @@ impl Game {
         };
         let key = Self::item_progress_key(&item);
         let city = self.cities.get_mut(&cid).unwrap();
-        let paid = Self::take_saved_item_progress(city, &item) + city.production;
+        let leftover = Self::leftover_production(city);
+        let paid = Self::take_saved_item_progress(city, &item) + city.production - leftover;
         if paid > 0.0 {
             city.production_progress.insert(key, paid);
         }
-        city.production = 0.0;
+        city.production = leftover;
         city.queue.clear();
         true
     }
@@ -2103,6 +2159,9 @@ impl Game {
             }
         }
         let names = ProductionNames::get();
+        if city.pop < 2 && unit != names.settler && self.unit_needs_two_citizens(unit) {
+            return false;
+        }
         if unit == names.settler
             && (player.is_minor
                 || city.pop < 2
@@ -2440,6 +2499,9 @@ impl Game {
                     return false;
                 }
             }
+            if city.pop < 2 && unit != names.settler && self.unit_needs_two_citizens(unit) {
+                return false;
+            }
             // A city-state is permanently one city. This is an engine rule rather
             // than an AI preference so captured, granted, and externally commanded
             // minor Settlers cannot turn it into an ordinary empire.
@@ -2771,6 +2833,13 @@ impl Game {
     /// was re-bought in the same city on turns 114, 117, 121, 122, 123 and 128 of
     /// live run `civvis-20260804T091315Z`, 8 of that game's 9 purchases refused.
     pub(crate) fn purchase_is_blocked(&self, cid: u32, item: &Item) -> bool {
+        if self
+            .cities
+            .get(&cid)
+            .is_some_and(|city| self.city_has_fallout(city) && self.contamination_stops(city, item))
+        {
+            return true;
+        }
         if self.blocked_purchases.is_empty() {
             return false;
         }
@@ -3615,6 +3684,9 @@ impl Game {
             return false;
         }
         let city = &self.cities[&cid];
+        if self.city_has_fallout(city) && self.contamination_stops(city, item) {
+            return false;
+        }
         match item {
             Item::Formation { unit, formation } => {
                 self.can_produce_formation(pid, cid, city, item, *unit, *formation)
@@ -3868,10 +3940,9 @@ impl Game {
                 }
             }
         }
-        if let Some(comp) = self
-            .competition
-            .as_ref()
-            .filter(|c| c.ends > self.turn && c.target != Some(pid))
+        for comp in self
+            .running_competitions()
+            .filter(|running| running.admits(pid))
         {
             mix(&mut sig, 0x636f_6d70);
             mix_str(&mut sig, &comp.kind);
@@ -4454,6 +4525,7 @@ impl Game {
             || !self.game_modes.is_empty()
             || !self.active_congress_effects.is_empty()
             || self.competition.is_some()
+            || !self.aid_requests.is_empty()
             || !self.observed_city_max_wall_hp.is_empty()
             || !self.observed_leader_types.is_empty()
             || self.query_memo.policy_reads_on.get()
@@ -4758,6 +4830,17 @@ impl Game {
                 .borrow_mut()
                 .insert((pid, cid), Vec::new());
             return Vec::new();
+        }
+        // The caches below do not know which ground is contaminated.
+        if self.city_has_fallout(&self.cities[&cid]) {
+            let mut items = with_production_rule_tables(&self.rules, |tables| {
+                self.producible_items_with_tables(pid, cid, is_arena, tables)
+            });
+            items.retain(|item| !self.contamination_stops(&self.cities[&cid], item));
+            let menu = (pid, cid);
+            let mut memo = self.query_memo.producible.borrow_mut();
+            memo.insert(menu, items.clone());
+            return items;
         }
         let fast_key = if !is_arena {
             self.producible_fast_key(pid, cid)

@@ -1253,6 +1253,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                 .collect::<Vec<_>>(),
             "policies": p.policies,
             "policy_slots": g.gov_slots(pid),
+            "policy_change_cost": g.policy_change_cost(pid),
             "available_policies": g.available_policies(pid),
             "boosted_techs": p.boosted_techs,
             "boosted_civics": p.boosted_civics,
@@ -1273,6 +1274,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
         "active_congress_effects": g.active_congress_effects,
         "pending_emergencies": g.pending_emergencies,
         "active_emergencies": g.active_emergencies,
+        "competitions": g.running_competitions().collect::<Vec<_>>(),
         "barbarian_alerts": g.barb_alerted_until.iter()
             .filter(|(camp, _)| {
                 if omniscient {

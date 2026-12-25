@@ -3125,11 +3125,19 @@ fn finishing_survival_policy_keeps_a_safe_reserve() {
 fn finishing_survival_policy_prices_the_whole_volley_after_its_kill() {
     let (snapshot, mut state) = local_barbarian_defense_board();
     state.units[0].hp = 30.0;
-    let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 4, 14, 250, 0);
-    let mut old = mirror.game.clone();
-    let old_volley = finish_live_war_units(&mut old, 0, &mirror.civ6_of);
-    assert!(old_volley.actions.len() > 1);
-    assert_eq!(old_volley.reserves, 1);
+    // Blows land at their mean here, so the defender's health decides how many
+    // the kill takes: the first health that two blows end on their mean and
+    // might survive on their lowest rolls holds a third back.
+    let (mirror, old_volley) = (30..100)
+        .map(|hp| {
+            state.hostiles[0].hp = f64::from(hp);
+            let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+            let mut old = mirror.game.clone();
+            let volley = finish_live_war_units(&mut old, 0, &mirror.civ6_of);
+            (mirror, volley)
+        })
+        .find(|(_, volley)| volley.reserves == 1 && volley.actions.len() > 2)
+        .expect("one of seventy defenders needs a reserve");
     let primary = &old_volley.actions[..old_volley.actions.len() - old_volley.reserves];
     let mut ai = civvis::ai::AdvancedAi::new();
     ai.enable_doomed_blow_veto_2();

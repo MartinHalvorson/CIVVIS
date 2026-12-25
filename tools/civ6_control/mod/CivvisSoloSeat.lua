@@ -191,8 +191,13 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				-- its own second deal of a turn while it waited for this one.
 				CivvisSolo.asking[to] = { beats = 0 };
 				CivvisSolo.answer();
-			elseif (not war or ExposedMembers.CivvisSoloWar(from, to, kind)) and to == CivvisSolo.person() then
-				CivvisSolo.say(to, kind);
+			else
+				-- Behind the orders already asked for (CivvisSolo.lua, `CivvisSoloWar`).
+				if war then
+					UI.RequestPlayerOperation(from, PlayerOperations.EXECUTE_SCRIPT,
+						{ OnStart = "CivvisSoloWar", Target = to, Statement = kind });
+				end
+				if to == CivvisSolo.person() then CivvisSolo.say(to, kind); end
 			end
 		end,
 		CloseSession = function(session)

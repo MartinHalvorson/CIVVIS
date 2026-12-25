@@ -397,7 +397,9 @@ impl Game {
         if !owner.is_minor && self.city_has_palace(source) {
             pressure_per_citizen += 1.0;
         }
-        Some((pressure_per_citizen, side))
+        // `NUCLEAR_EMERGENCY_TARGET_CULTURAL_IDENTITY_REWARD`.
+        pressure_per_citizen -= owner.emergency_marks.loyalty_pressure_lost as f64;
+        Some((pressure_per_citizen.max(0.0), side))
     }
 
     pub(super) fn loyalty_change_for_city(&self, pid: usize, cid: u32) -> LoyaltyChange {
@@ -916,7 +918,10 @@ impl Game {
             .unwrap_or(!self.active_emergencies.is_empty());
         if check_emergencies
             && self.active_emergencies.iter().any(|emergency| {
-                emergency.ends > self.turn && emergency.target == pid && emergency.city == cid
+                emergency.ends > self.turn
+                    && emergency.is_a_war()
+                    && emergency.target == pid
+                    && emergency.city == cid
             })
         {
             delta += 20.0;
@@ -1179,7 +1184,7 @@ impl Game {
 
         // Post-starvation terms for a freshly founded city (no governor,
         // no occupation, no districts, no wonders, optional Trajan monument).
-        let has_trajan_monument = !is_minor && self.has_ability(pid, "trajans_column");
+        let has_trajan_monument = !is_minor && self.founds_with_a_monument(pid);
         delta += ctx.no_gov_loyalty;
         if has_trajan_monument {
             let monument = crate::name!("monument");
@@ -1332,7 +1337,10 @@ impl Game {
         delta += ctx.congress_delta;
         if ctx.has_active_emergency
             && self.active_emergencies.iter().any(|emergency| {
-                emergency.ends > self.turn && emergency.target == pid && emergency.city == next_id
+                emergency.ends > self.turn
+                    && emergency.is_a_war()
+                    && emergency.target == pid
+                    && emergency.city == next_id
             })
         {
             delta += 20.0;
@@ -1464,7 +1472,7 @@ impl Game {
                 .cities
                 .values()
                 .any(|c| c.original_owner == pid && c.is_capital);
-        let has_trajan_monument = !is_minor && self.has_ability(pid, "trajans_column");
+        let has_trajan_monument = !is_minor && self.founds_with_a_monument(pid);
         let surplus = self.speculative_new_city_amenity_surplus(
             pid,
             site,
@@ -1502,6 +1510,7 @@ impl Game {
             food: 0.0,
             production: 0.0,
             production_progress: BTreeMap::new(),
+            leftover_production: 0.0,
             strategic_resource_commitments: BTreeMap::new(),
             border_culture: 0.0,
             border_tiles_grown: 0,
@@ -1537,6 +1546,7 @@ impl Game {
             religion_next_seen: None,
             occupied_from: None,
             occupation_grievance: None,
+            won_in_war: false,
             reactor_age: 0,
             great_person_foreign_route_gold: 0.0,
             keepsakes: Default::default(),
@@ -1565,7 +1575,7 @@ impl Game {
                 }
             }
         }
-        if self.has_ability(pid, "trajans_column") && !is_minor {
+        if !is_minor && self.founds_with_a_monument(pid) {
             city.buildings.push(crate::name!("monument"));
             city.building_eras
                 .insert(crate::name!("monument"), self.world_era);

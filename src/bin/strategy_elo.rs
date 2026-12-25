@@ -301,12 +301,10 @@ impl OneSeat {
 
     /// What Civilization VI gives the live seat's game and the simulator
     /// leaves off: the host's own moves with its ballots, once the rivals
-    /// have cast theirs (`Game::congress_host_joiners`), and the World
-    /// Congress's scored competitions.
+    /// have cast theirs (`Game::congress_host_joiners`).
     fn join_as_live(game: &mut Game, plan: &Plan) {
         game.congress_host_joiners
             .extend(plan.challengers.iter().copied());
-        game.native_competitions = true;
     }
 }
 
@@ -1243,10 +1241,9 @@ mod tests {
         });
         let plan = one_seat_plan(&options, 0, "king", "moonshot", 2);
         let mut game = Game::new_with(table_setup(&options, &plan));
-        assert!(game.congress_host_joiners.is_empty() && !game.native_competitions);
+        assert!(game.congress_host_joiners.is_empty());
         OneSeat::join_as_live(&mut game, &plan);
         assert!(game.congress_host_joiners.iter().copied().eq([2]));
-        assert!(game.native_competitions);
         game.congress = Some(civvis::game::CongressSession {
             convened: game.turn,
             closes: game.turn + 5,

@@ -801,6 +801,8 @@ impl Game {
             }) as u8 as f64
             + self.are_allied(source, target) as u8 as f64
             + self.trading_post_visibility(source, target)
+            // `UNIQUE_LEADER_ADD_VISIBILITY`: Catherine starts one level up.
+            + (self.has_flying_squadron(source) && self.has_met(source, target)) as u8 as f64
             + self
                 .spies
                 .values()
@@ -6445,7 +6447,11 @@ impl Game {
 
     pub(super) fn share_emergency_visibility(&mut self) {
         for emergency in self.active_emergencies.clone() {
-            self.share_visibility_memories(&emergency.members.iter().copied().collect::<Vec<_>>());
+            if emergency.is_a_war() {
+                self.share_visibility_memories(
+                    &emergency.members.iter().copied().collect::<Vec<_>>(),
+                );
+            }
         }
     }
 }

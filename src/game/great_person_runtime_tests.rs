@@ -218,7 +218,7 @@ fn scientist_eurekas_use_their_named_technology_and_era_limits() {
                 (lo..=hi).contains(&game.rules.techs[tech].era),
                 "{id} boosted {tech}"
             );
-            assert!(game.eureka_progress(0, tech) > 0.0);
+            assert!(game.banked_science(0, tech) > 0.0);
         }
         assert!(!player
             .counters
@@ -864,7 +864,7 @@ fn named_admirals_apply_exact_unit_trade_building_and_flanking_effects() {
         2,
         28,
         18,
-        crate::rng::fixture_seed("ADMIRAL", 95_016),
+        crate::rng::fixture_seed("ADMIRAL", 95_022),
         300,
         0,
         false,

@@ -329,6 +329,7 @@ fn stonehenge_is_a_holy_site_for_founding_and_alhambra_is_a_fort() {
         .insert(crate::name!("stonehenge"), position);
     game.map.tiles.get_mut(&position).unwrap().wonder = Some(crate::name!("stonehenge"));
     game.players[0].prophet_pending = true;
+    game.players[0].pantheon = Some("divine_spark".to_string());
     let follower = *game.rules.beliefs.follower.keys().next().unwrap();
     let founder = *game.rules.beliefs.founder.keys().next().unwrap();
     game.do_found_religion(0, &follower, &founder).unwrap();
@@ -1643,6 +1644,7 @@ fn concert_promotions_apply_gold_loyalty_religion_and_nearby_tourism() {
         .map(Name::new),
     );
 
+    let gold = game.players[0].gold;
     game.apply(0, &Action::PerformConcert { unit: band })
         .unwrap();
     let host_tourism = game.players[0].targeted_tourism[&host_rival];
@@ -1651,7 +1653,7 @@ fn concert_promotions_apply_gold_loyalty_religion_and_nearby_tourism() {
         game.players[0].targeted_tourism[&nearby_rival],
         host_tourism * 0.5
     );
-    assert_eq!(game.players[0].gold, host_tourism * 0.25);
+    assert_eq!(game.players[0].gold, gold + host_tourism * 0.25);
     assert_eq!(game.cities[&host_city].loyalty, 60.0);
     assert_eq!(
         game.city_religion(&game.cities[&host_city]),

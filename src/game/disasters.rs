@@ -721,7 +721,7 @@ impl Game {
         let killed = (before - city.pop).max(0) as u32;
         if city.pop < before {
             self.tally_disaster_loss(owner, |losses| losses.citizens += killed);
-            self.open_native_aid_request(
+            self.ask_for_aid(
                 owner,
                 NativeCompetitionTrigger::RandomDisasterPopulationLoss,
             );
@@ -916,10 +916,16 @@ impl Game {
         self.droughts.push(Drought {
             tiles,
             severity,
-            ends: self.turn + spec.duration(severity).max(1),
+            ends: self.turn + self.drought_turns(spec.duration(severity)),
         });
         self.tally_disaster("drought");
         self.note_disaster(source, "a drought set in".to_string());
+    }
+
+    /// `RandomEvents.Duration`, which only a drought runs by the cost scale:
+    /// 5 and 10 turns are 2 and 5 at Online, 15 and 30 at Marathon.
+    pub(super) fn drought_turns(&self, standard: u32) -> u32 {
+        (self.game_speed.scale(f64::from(standard)).floor() as u32).max(1)
     }
 
     /// Lift every drought whose turn has come and give the land its Food back.
@@ -1096,11 +1102,13 @@ impl Game {
         {
             return total.max(0.0);
         }
-        self.players
+        let emitted = self
+            .players
             .iter()
             .map(|player| player.co2_emissions)
             .sum::<f64>()
-            .max(0.0)
+            .max(0.0);
+        emitted * (1.0 + self.co2_surcharge_pct() / 100.0)
     }
 
     pub(super) fn co2_per_climate_point(&self) -> f64 {
@@ -1169,7 +1177,12 @@ impl Game {
     /// the drowned tile itself, and a building whose District stood there and
     /// has no other of its kind left in the city. Called once the District is
     /// off the city's books.
-    fn drop_drowned_work(&mut self, city_id: u32, position: Pos, foundation: Option<Name>) {
+    pub(super) fn drop_drowned_work(
+        &mut self,
+        city_id: u32,
+        position: Pos,
+        foundation: Option<Name>,
+    ) {
         let city = &self.cities[&city_id];
         let mut drowned: Vec<Item> = city
             .queue

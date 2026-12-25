@@ -1263,6 +1263,47 @@ class LikeWithLike(VictoriesRead):
         self.assertEqual(seen(address + "?hidden")[1], after)
         self.assertLess(dev.evaluate("""(() => { const drawn = performance.getEntriesByName("drawn")[0]; return drawn ? drawn.startTime - performance.timing.domContentLoadedEventEnd + performance.timeOrigin : 1e9; })()"""), 5000)
 
+    def test_the_last_charts_wait_for_the_page_too(self):
+        """The leaders' names, Win Analytics' charts and CIVVIS Performance's,
+        3,600 to 15,000 px down: each read how wide its plot was while the
+        page was being read, and the browser laid out all of it to say."""
+        import performance_page
+        import research_page
+        known = {"all": [20.0, 35.0], "fewest": 50, "met": 77, "rows": [["Canada", "Canada, X", 128, [0, 0, 8], [49, 41, 57], [1, 1]], ["Rome", "Rome, Y", 90, [60, 50, 70], [5, 2, 9], [1, 1]]]}
+        page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-last-")) / "index.html"
+        self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
+        text = json.dumps({**self.record(), "rival_leaders": known})
+        filled = re.sub(r'(<script type="application/json" id="civ-data">).*?(</script>)', lambda m: m[1] + text + m[2], PAGE, count=1, flags=re.S)
+        page.write_text(performance_page.fill(research_page.fill(filled, VictoryTiming.endings()), GameTimes.times(True)), encoding="utf-8")
+        dev = pages_draw_test.browser(self)
+        dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": """window.look = () => { const count = (all) => document.querySelectorAll(all).length;
+            return { names: [...document.querySelectorAll("#civ-leaders-plot .who-name")].filter((name) => name.style.transform).length, panels: count("#res-timing .res-panel"), ends: count("#res-summary tbody tr"),
+              spans: count("#perf-spans-plot svg"), batches: count("#perf-batches-plot svg"), builds: count("#perf-batches-table tbody tr") }; };
+          window.jumps = () => ["civ-leaders", "res-each", "res-table", "rnd-perf-spans", "perf-batches"].filter((id) => document.querySelector(`#rnd-toc a[href="#${id}"]`));
+          addEventListener("DOMContentLoaded", () => { if (!document.getElementById("rnd-toc")) return; window.shown = look(); window.links = jumps(); requestAnimationFrame(() => setTimeout(() => { window.first = look(); }));
+            if (location.search === "?press") { document.querySelector("#res-span button[aria-pressed=false]").click(); window.pressed = look(); } });"""})
+        address = page.as_uri()
+
+        def seen(at: str) -> tuple:
+            dev.call("Page.navigate", {"url": "about:blank"})
+            pages_draw_test.opened(dev, at, 1280)
+            return dev.evaluate("window.shown"), dev.evaluate("look()")
+
+        none = {"names": 0, "panels": 0, "ends": 0, "spans": 0, "batches": 0, "builds": 0}
+        shown, after = seen(address)
+        self.assertEqual(shown, none)
+        self.assertGreater(min(after.values()), 0, after)
+        # Nor in the first picture: on a timer alone they came before it.
+        self.assertEqual(dev.evaluate("window.first"), none)
+        # The list of charts at the page's top is whole from the start: grown
+        # later, it would push the page down.
+        self.assertEqual(dev.evaluate("window.links"), ["civ-leaders", "res-each", "res-table", "rnd-perf-spans", "perf-batches"])
+        # A link to the last of them lands where it will stay.
+        self.assertEqual(seen(address + "#perf-batches"), (after, after))
+        # A press draws the charts it changes there and then, and no others.
+        self.assertEqual(seen(address + "?press"), (none, after))
+        self.assertEqual(dev.evaluate("window.pressed"), {**none, "panels": after["panels"], "ends": after["ends"]})
+
     def test_the_clock_says_by_which_turn_a_win_comes_in_time(self):
         # Rivals win from turn 170 to 200, by Science but for every fourth.
         games = [(170 + i % 31, False, 2 if i % 4 == 0 else 1) for i in range(310)]

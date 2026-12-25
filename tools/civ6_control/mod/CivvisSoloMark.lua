@@ -80,13 +80,29 @@ end
 local function released(dt)
 	if stuck == nil then return false; end
 	stuck.wait = stuck.wait + dt;
-	if stuck.wait >= 0.05 then
+	if stuck.wait >= (stuck.after or 0.05) then
 		local seat, other = stuck.seat, stuck.other;
 		stuck = nil;
 		pcall(DealManager.SendWorkingDeal, DealProposalAction.REJECTED, seat, other);
 		local session = DiplomacyManager.FindOpenSessionID(seat, other);
 		if session ~= nil then DiplomacyManager.CloseSession(session); end
 	end
+	return true;
+end
+
+-- Have the open seat's End Turn pressed, on the game core's thread (CivvisSolo.lua,
+-- `CivvisSoloPressed`). One at a time. The core takes no order for a seat whose turn is
+-- over, so one it has not come to after `LATE` seconds with nothing else to do is done here.
+local LATE = 5;
+local function press(open, waking)
+	if open.asked ~= nil then return; end
+	open.asked, open.waking = 0, waking;
+	UI.RequestPlayerOperation(open.seat, PlayerOperations.EXECUTE_SCRIPT, { OnStart = "CivvisSoloPressed" });
+end
+local function pressing(open, dt)
+	if open.asked == nil then return false; end
+	open.asked = open.asked + dt;
+	if open.asked >= LATE and not UI.IsGameCoreBusy() then X.CivvisSoloPress(); end
 	return true;
 end
 
@@ -125,7 +141,6 @@ end
 -- So is a leader's screen with nothing on it to press: Civ VI takes its trade screen away
 -- with the person's answer, ignores Escape until the next statement comes, and once none
 -- came (single-20261224T165033Z t58).
-local LATE = 5;
 local unseen, woken = 0, 0;
 local function blank()
 	for _, part in ipairs({ "ConversationContainer", "OverviewContainer", "VoiceoverTextContainer" }) do
@@ -151,10 +166,7 @@ local function waitForPerson(open, dt)
 			DiplomacyManager.CloseSession(session);
 		elseif woken >= 0.5 then
 			woken = 0;
-			if ready(open) then return true; end
-			local presses = open.presses;
-			X.CivvisSoloPress();
-			open.presses = presses;
+			if not ready(open) then press(open, true); end
 		end
 	end
 	return true;
@@ -281,7 +293,10 @@ local function word(seat, me, turn)
 		if turn - list[i].turn > 1 then table.remove(list, i); end
 	end
 	for i, ask in ipairs(list) do
-		if ask.to == me then return table.remove(list, i); end
+		-- The game may have refused the war it is about.
+		if ask.to == me and (not string.find(ask.kind, "WAR") or Players[seat]:GetDiplomacy():IsAtWarWith(me)) then
+			return table.remove(list, i);
+		end
 	end
 	return nil;
 end
@@ -316,6 +331,32 @@ local function unheard(dt)
 			if session ~= nil then DiplomacyManager.CloseSession(session); end
 		end
 	end
+end
+
+-- An offer to the person can be left with no screen at all: Civ VI had a remark of its own
+-- for them from the same rival, showed that one, and never came back to the offer. Its
+-- seat then went unmarked, and Civ VI's AI, playing it, waited for the answer for good
+-- (single-20261224T222026Z t136, where this set the game going again after two minutes).
+-- Turned down for the person as above, once nothing has been on their screen for `LATE`
+-- seconds. Not in the middle of an open seat's turn, which has its own way (`release`).
+local unshown, looked = 0, 0;
+local function unseenOffer(dt)
+	looked = looked + dt;
+	if looked < 0.5 then return; end
+	local passed, me = looked, Game.GetLocalPlayer();
+	looked = 0;
+	if talking() == nil and not shows("DiplomacyActionView") and not shows("DiplomacyDealView") then
+		for seat in pairs(X.CivvisSoloSeats or {}) do
+			if DealManager.HasPendingDeal(seat, me) == true then
+				unshown = unshown + passed;
+				if unshown < LATE then return; end
+				stuck = { seat = seat, other = me, wait = 0, after = 1 };
+				DiplomacyManager.RequestSession(me, seat, "MAKE_DEAL");
+				break;
+			end
+		end
+	end
+	unshown = 0;
 end
 
 -- A deal the person put to a seat while it was marked waits for an answer nobody gives,
@@ -400,7 +441,7 @@ local function finish(open, dt)
 	-- The next seat stays marked however often End Turn is refused: the turn can still
 	-- pass a moment after (solo-20261224T081825Z t15 took its mark off just then).
 	if (open.presses or 0) > 0 and open.presses % 4 == 0 then closeSessions(open); end
-	X.CivvisSoloPress();
+	press(open);
 	open.ending = -0.35;
 	if open.presses == 120 then pcall(warn, open); end
 end
@@ -443,6 +484,7 @@ ContextPtr:SetUpdate(function(dt)
 		since, seat = nil, nil;
 		pcall(unheard, dt);
 		pcall(unanswered, dt);
+		if not busy then pcall(unseenOffer, dt); end
 		return;
 	end
 	-- Civ VI stands still behind the end of the game, in the middle of the winner's turn,
@@ -455,8 +497,9 @@ ContextPtr:SetUpdate(function(dt)
 		if not ok then deal = nil; end
 		busy = ok and trading;
 	end
-	if open.close ~= nil and not waitForPerson(open, dt) and not busy then
-		if not pcall(finish, open, dt) then X.CivvisSoloPress(); end
+	if open.close ~= nil then
+		local asked = pressing(open, dt);
+		if not waitForPerson(open, dt) and not asked and not busy and not pcall(finish, open, dt) then press(open); end
 	end
 	peeked, pulsed = peeked + dt, pulsed + dt;
 	if peeked >= 0.02 then
@@ -526,12 +569,53 @@ local function rivals()
 	end
 	return found, list, others, lineup;
 end
--- One line for the CIVVIS program: which seats it is to play in this game.
+
+-- Use the same Prophet exclusions as AI fix (CivvisRivals.lua). Mvemba
+-- cannot recruit one, but Nzinga Mbande can, despite both leading Kongo.
+local function prophetExclusions()
+	local traits, leaders, civs = {}, {}, {};
+	for row in GameInfo.ExcludedGreatPersonClasses() do
+		if row.GreatPersonClassType == "GREAT_PERSON_CLASS_PROPHET" then traits[row.TraitType] = true; end
+	end
+	for row in GameInfo.LeaderTraits() do
+		if traits[row.TraitType] then leaders[row.LeaderType] = true; end
+	end
+	for row in GameInfo.CivilizationTraits() do
+		if traits[row.TraitType] then civs[row.CivilizationType] = true; end
+	end
+	return leaders, civs;
+end
+
+-- One line for the CIVVIS program: which seats it is to play in this game, and what it
+-- needs to share the races out between them (civ6_solo.py, `share_out`). The seed names
+-- the game, so a save goes on with the goals it had. Without these the seats still play.
 local function announce(list, lineup)
+	local races = "";
+	pcall(function()
+		local open, barred = {}, {};
+		for _, victory in ipairs({ "TECHNOLOGY", "CULTURE", "RELIGIOUS", "DIPLOMATIC", "CONQUEST" }) do
+			if Game.IsVictoryEnabled("VICTORY_" .. victory) then open[#open + 1] = '"' .. victory:lower() .. '"'; end
+		end
+		-- Some game contexts lack rule tables. Keep the seed and victories
+		-- even there, and use the Kongo fallback only for an unknown leader.
+		local ok, leaders, civs = pcall(prophetExclusions);
+		if not ok then leaders, civs = { LEADER_MVEMBA = true }, {}; end
+		for _, id in ipairs(list) do
+			local config = PlayerConfigurations[id];
+			local civ = config:GetCivilizationTypeName();
+			local known, leader = pcall(config.GetLeaderTypeName, config);
+			local unknown = not known or not leader or leader == "";
+			if civs[civ] or leaders[leader] or (unknown and civ == "CIVILIZATION_KONGO") then
+				barred[#barred + 1] = id;
+			end
+		end
+		races = string.format(',"seed":"%s","open":[%s],"no_religion":[%s]',
+			tostring(GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED")), table.concat(open, ","), table.concat(barred, ","));
+	end);
 	pcall(function()
 		Automation.Log(string.format('CIVVISJSON {"ctx":"solo","kind":"solo_game","run":"%s","turn":%d,"seats":[%s],'
-			.. '"lineup":"%s","person":%d,"max_turns":%d}\n', tostring(cfg.RunTag), Game.GetCurrentGameTurn(),
-			table.concat(list, ","), tostring(lineup or ""), Game.GetLocalPlayer(), Game.GetMaxGameTurns() or 0));
+			.. '"lineup":"%s","person":%d,"max_turns":%d%s}\n', tostring(cfg.RunTag), Game.GetCurrentGameTurn(),
+			table.concat(list, ","), tostring(lineup or ""), Game.GetLocalPlayer(), Game.GetMaxGameTurns() or 0, races));
 		Automation.Log("CIVVIS_SOLO .\n");
 	end);
 end
@@ -539,6 +623,7 @@ local function start()
 	-- An earlier game may have been left in the middle of a rival's turn.
 	X.CivvisSoloSeats, X.CivvisAiFixRest, X.CivvisSoloOpen = {}, nil, nil;
 	X.CivvisSoloAsks, X.CivvisSoloMail, X.CivvisSoloFights = nil, {}, nil;
+	X.CivvisSoloFriends = nil;
 	if GameConfiguration.IsAnyMultiplayer() then return; end
 	local found, list, others, lineup = rivals();
 	-- The seats' agents load only beside the program (CivvisSoloAgent{seat}.lua). It

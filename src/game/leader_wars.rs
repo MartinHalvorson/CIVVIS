@@ -10,6 +10,10 @@
 //! - **John Curtin**, `TRAIT_CITADELCIVILIZATION_*`: twice the Production after
 //!   somebody declares war on him, and after he frees a city.
 //!
+//! And what a war of the first two is counted as: Cyrus's Surprise War weighs no
+//! more than a Formal War, and Chandragupta can declare a War of Territorial
+//! Expansion with Military Training.
+//!
 //! `docs/FIDELITY.md`, "The first ten turns of a leader's war", has what the
 //! logged games showed.
 
@@ -48,6 +52,35 @@ impl Game {
             .get(&pid)
             .map_or(by_default, |observed| observed == leader);
         (plays && self.uses_civ6_content(pid)).then_some(row)
+    }
+
+    /// What a war under `profile` counts as for `pid`, in Grievances and in War
+    /// Weariness. `TRAIT_FALLBABYLON_WARMONGER_MAX` holds Cyrus to 100 percent,
+    /// a Formal War's; of the rows only a Surprise War's is above that.
+    pub(super) fn war_profile_of(
+        &self,
+        pid: usize,
+        profile: CasusBelliProfile,
+    ) -> CasusBelliProfile {
+        if profile.id != "surprise_war" || self.war_leader(pid) != Some(WarLeader::Cyrus) {
+            return profile;
+        }
+        CasusBelliProfile {
+            declaration_multiplier: 1.0,
+            capture_multiplier: 1.0,
+            raze_multiplier: 1.0,
+            ..profile
+        }
+    }
+
+    /// The civic a War of Territorial Expansion waits for:
+    /// `TRAIT_TERRITORIAL_WAR_PREREQ_OVERRIDE` is Chandragupta's.
+    pub(super) fn territorial_war_civic(&self, pid: usize) -> Name {
+        if self.war_leader(pid) == Some(WarLeader::Chandragupta) {
+            crate::name!("military_training")
+        } else {
+            crate::name!("mobilization")
+        }
     }
 
     /// `declarer` chose a war of this kind on a major civilization. The two

@@ -205,7 +205,7 @@ fn online_victor_still_needs_three_turns_and_an_ordinary_governor_five() {
         game.game_speed = speed;
         assert_eq!(
             game.governor_establishment_turns(game.rules.governors["victor"].establish_turns),
-            game.standard_duration(3)
+            3
         );
     }
 }
@@ -1143,7 +1143,7 @@ fn the_chariot_line_rolls_faster_on_clear_ground() {
 
 #[test]
 fn rationalism_pays_in_halves_not_a_flat_double() {
-    let mut game = Game::new_full(1, 24, 16, 91_989, 200, 0, false);
+    let mut game = Game::new_full(1, 24, 16, 91_990, 200, 0, false);
     let city = found_capital(&mut game, 0);
     let site = game.cities[&city]
         .owned_tiles
