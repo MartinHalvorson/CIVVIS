@@ -225,7 +225,7 @@ fn noise_cell(wm: &WorldMap, pos: Pos) -> (i32, i32) {
 /// Ludicrous averages about 1.6 degrees to a tile, so the source out-resolves
 /// even that by three to one, and anything finer would be bytes no sampler
 /// could see.
-const EARTH_SURFACE: &str = include_str!("../data/earth_surface.txt");
+const EARTH_SURFACE: &str = include_str!("../../../data/earth_surface.txt");
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]

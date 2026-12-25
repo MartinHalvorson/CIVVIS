@@ -90,6 +90,7 @@ fn require_n_turn_limit_crowns_the_most_banked_types() {
 fn mercy_rule_ends_the_game_the_moment_the_bar_is_met() {
     let mut game = game_with_capitals(2, 91_503, 50);
     game.mercy_rule = Some(0.0);
+    game.set_mercy_evaluator(Some(crate::odds::mercy_leader));
     play_to_the_end(&mut game);
     assert_eq!(game.victory_type.as_deref(), Some("mercy"));
     assert!(game.winner.is_some());
@@ -217,6 +218,7 @@ fn the_leading_lanes_are_the_open_races_tied_at_the_front() {
 fn a_mercy_ending_is_denoted_by_the_lane_it_ended_on() {
     let mut game = game_with_capitals(2, 91_507, 50);
     game.mercy_rule = Some(0.0);
+    game.set_mercy_evaluator(Some(crate::odds::mercy_leader));
     play_to_the_end(&mut game);
 
     // The recorded type is unchanged — the engine still answers "mercy",
@@ -287,6 +289,7 @@ fn played_out_mercy_endings_are_all_well_formed_notations() {
     for seed in 0..12u64 {
         let mut game = game_with_capitals(3, 91_600 + seed, 120);
         game.mercy_rule = Some(0.3);
+        game.set_mercy_evaluator(Some(crate::odds::mercy_leader));
         play_to_the_end(&mut game);
         if game.victory_type.as_deref() != Some(MERCY_VICTORY) {
             continue;

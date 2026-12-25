@@ -1253,7 +1253,7 @@ impl Game {
         // ⭐ `--rival-host-tactics` (`host_tactics.rs`): set only while a
         // harness-governed rival chair plays its turn; never otherwise.
         if self.host_gate.is_some() {
-            if let Some(reason) = crate::host_tactics::gate_refuses(self, pid, action) {
+            if let Some(reason) = self.check_host_gate(pid, action) {
                 return Err(reason.into());
             }
         }
