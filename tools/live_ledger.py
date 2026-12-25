@@ -479,9 +479,16 @@ def join_game(segments: list[dict]) -> dict:
 
 def games(root: Path, *, last: int | None = None, difficulty: str | None = None,
           lane: str | None = None, since: str | None = None) -> list[dict]:
-    """Every game under `root` as `join_game` reads it, oldest first."""
+    """Every game under `root` as `join_game` reads it, oldest first.
+
+    An experiment is on the branch like any run, with `diagnostic` in its
+    summary: a game with the AI's bonuses for one side, a saved board played
+    on. It says nothing about how often we win, so it is no game here, as it
+    has no line in the results (`civ6_ladder.results_entry`)."""
     by_stem: dict[str, list[dict]] = {}
     for body in summaries(root):
+        if "diagnostic" in body:
+            continue
         tag = str(body.get("tag") or body["_dir"].name)
         body["tag"] = tag
         by_stem.setdefault(game_stem(tag), []).append(body)
