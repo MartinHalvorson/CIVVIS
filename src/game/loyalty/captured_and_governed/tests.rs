@@ -282,7 +282,7 @@ fn wilhelminas_routes_home_steady_the_city_they_leave() {
             shown
         };
         let before = (rate(&g, home), rate(&g, second));
-        let mut send = |g: &mut Game, dest: u32| {
+        let send = |g: &mut Game, dest: u32| {
             g.routes.push(TradeRoute {
                 origin: second,
                 dest,
