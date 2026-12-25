@@ -77,6 +77,18 @@ mod tests {
         let barbarian = game.barb_pid.unwrap();
         let camp = *game.barb_camps.keys().next().expect("opening camp");
         game.barb_camps.retain(|other, _| *other == camp);
+        // Soldiers stand beside their camp: room for all of them, whatever the
+        // map put there.
+        for beside in game.nbrs(camp) {
+            for unit in game.unit_ids_at(beside).to_vec() {
+                game.remove_unit(unit);
+            }
+            let tile = game.map.tiles.get_mut(&beside).unwrap();
+            tile.terrain = Name::new("plains");
+            tile.feature = None;
+            tile.hills = false;
+        }
+        game.barb_naval_camps.remove(&camp);
         (game, barbarian, camp)
     }
 
