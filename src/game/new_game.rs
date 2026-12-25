@@ -314,6 +314,8 @@ impl GameOptions {
             barb_camp_targets: CowMap::new(),
             barb_alerted_until: CowMap::new(),
             barb_raid_stages: CowMap::new(),
+            barb_plans: CowMap::new(),
+            barb_report_pause: CowMap::new(),
             barb_boldness: CowMap::new(),
             barb_next_recruit: CowMap::new(),
             barb_camp_sites: CowMap::new(),
@@ -528,24 +530,14 @@ impl Game {
         }
     }
 
-    /// Seats the barbarians, with a third of the camps they will want.
+    /// Seats the Barbarians. They found their first camps on their own first
+    /// turn, when everybody else has moved (`Game::found_barbarian_camps`).
     fn loose_the_barbarians(&mut self) {
         let pid = self.players.len();
         let mut barbarians = Player::new(pid, "Barbarians", true);
         barbarians.is_barbarian = true;
         self.players.push(barbarians);
         self.barb_pid = Some(pid);
-        // BARBARIAN_CAMP_FIRST_TURN_PERCENT_OF_TARGET_TO_ADD: a third of
-        // the world's camp target is already on the map when the game
-        // opens, rather than a flat pair regardless of player count. Every
-        // one of them lands in the dark beyond the starting positions —
-        // nothing has moved yet, so the world's sight is worked out once
-        // and the whole opening is placed against it.
-        let watched = self.watched_by_the_majors();
-        let opening = self.barbarian_camps_wanted(&watched) * 33 / 100;
-        for _ in 0..opening.max(1) {
-            self.spawn_camp_unwatched(&watched);
-        }
     }
 
     /// Give a city the completed buildings the shipped `StartingBuildings`
