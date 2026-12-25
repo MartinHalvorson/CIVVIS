@@ -83,6 +83,7 @@ fn reason(
         | Action::AirStrike { unit, .. }
         | Action::AirPillage { unit, .. }
         | Action::AirRebase { unit, .. }
+        | Action::Paradrop { unit, .. }
         | Action::AirPatrol { unit, .. }
         | Action::FoundCity { unit }
         | Action::Improve { unit, .. }

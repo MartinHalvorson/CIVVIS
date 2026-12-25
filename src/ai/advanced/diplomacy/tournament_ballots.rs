@@ -254,8 +254,9 @@ fn heritage_organization_votes_outcome_b_against_culture_threat_on_non_culture_s
                 era: 3,
                 creator: format!("Artist {i}"),
                 object: None,
-                in_art_museum: None,
+                kept_in: None,
                 doubles_tourism: false,
+                made: 0,
             });
     }
 
