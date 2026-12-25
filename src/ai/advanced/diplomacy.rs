@@ -693,6 +693,24 @@ impl AdvancedAi {
             .map(|player| player.id)
     }
 
+    /// The type of art `pid` holds most of: the Heritage Organization names a
+    /// single one of the four.
+    fn most_held_art(g: &Game, pid: usize) -> Option<&'static str> {
+        ["sculpture", "portrait", "landscape", "religious"]
+            .into_iter()
+            .map(|object| {
+                let held = g.players[pid]
+                    .great_work_pieces
+                    .iter()
+                    .filter(|piece| piece.object.as_deref() == Some(object))
+                    .count();
+                (held, object)
+            })
+            .filter(|(held, _)| *held > 0)
+            .max_by_key(|(held, object)| (*held, std::cmp::Reverse(*object)))
+            .map(|(_, object)| object)
+    }
+
     pub(super) fn congress_choice(
         &self,
         g: &Game,
@@ -795,7 +813,7 @@ impl AdvancedAi {
             GrandStrategy::Diplomacy | GrandStrategy::Expansion => "merchant",
         };
         let preferred_work = match strategy {
-            GrandStrategy::Culture => "art",
+            GrandStrategy::Culture => Self::most_held_art(g, pid).unwrap_or("writing"),
             GrandStrategy::Religion => "relic",
             _ => "writing",
         };
@@ -1454,7 +1472,7 @@ impl AdvancedAi {
         // later writer replaces it. See `diplomacy/host_world_leader.rs`.
         self.cast_host_world_leader_ballot(g, pid);
         self.cast_modeled_match_point_veto(g, pid);
-        if let Some(session) = g.congress.clone() {
+        if let Some(session) = g.congress_session_for(pid) {
             if self.diplomat_budgets_congress_active(g, strategy) {
                 self.diplomat_budget_congress_votes(g, pid, strategy, &session);
                 return;

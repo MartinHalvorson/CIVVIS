@@ -38,6 +38,54 @@ random stream. Use `--replay-game` with the original worker's first seed and
 game count to reconstruct an archived game. This optional benchmark leaves
 the standard paired-cost gate and its absolute timing ledger unchanged.
 
+## 2026-12-24: gold spending asks the cheap questions first
+
+The default rules spend more of the treasury since #9531, which made `main`
+3.7% dearer. Three steps on the way worked out dear answers and threw them
+away: a district plan for a city that is already building something (version 3
+buys ground for idle cities only), every city's yields to rank them before
+asking whether one can pay, and `can_produce` for every unit in every city when
+only the dearest that can be built is wanted. The cheap question comes first in
+each now. **-1.4%** of instructions on the globe (-1.0% to -1.8% on seven
+seeds), every game the same.
+
+## 2026-12-24: a Trade Route's reach is kept until its ground changes
+
+Between 13:30 and 15:30 this day `main` became 13% dearer over 100 turns of
+`civvis site-bench` (twelve seeds, 21.8 to 24.6 billion instructions) with the
+same size of empires. Four builds along the way put 10% on #9490, and samples
+of the builds before and after it put that on one function: how far a Trade
+Route reaches (`game/trade_routes/range.rs`). It kept its answers by the tile
+grid's epoch, which nearly every order moves, so each view of the board
+searched the map again from every city of its seat.
+
+All the search reads of a tile is four bits: a city, water, a place where land
+and water meet, passable. They are kept for the whole map now, the tiles
+written since are read again, and the reaches are dropped only when a bit
+differs. The search runs over that table by tile index instead of over hash
+maps. **-8.0%** of instructions on the globe (-4.2% to -12.2% on seven seeds)
+and -4.5% on flat maps, every game the same.
+
+`tools/speed_ab.py` passes a merge that costs up to 8%, and one of its runs is
+no finer than a percent or two. To find a slowdown that got through: count a
+few seeds with `/usr/bin/time -l` at several commits, then compare
+`/usr/bin/sample` of the two builds beside the step.
+## 2026-12-24: a Builder's jobs are measured from each other once
+
+A Builder's next job is the first of the best run among its twelve best jobs,
+and the search for that run asked the map for the distance between two jobs at
+every step, up to 1,452 times for at most 66 distances. They are laid out
+beforehand now (`best_run`, `ai/advanced/production_first/crews.rs`):
+**-0.85%** of instructions over 100 turns of `civvis site-bench` (-0.65% to
+-1.20% on seven seeds) and nothing beyond the spread on flat maps, where a
+distance is a subtraction. Every game the same. The table has a fixed size on
+the stack: as a vector of vectors, filled both ways, it saved 0.51%.
+
+⚠ Built beside it and dropped: ending the Builder's walk search once every job
+had its price. The search is 1.7% of a browser's samples and the change saved
+0.02%, for a hundred lines. So did skipping the list of an empire's actions
+for a seat with no nuclear device to launch: 0.34% of samples, 0.03% saved.
+
 ## 2026-12-24: tables worked out from the rules are kept for every seat
 
 Since #8251 each major civilization plans on its own copy of the rules, with

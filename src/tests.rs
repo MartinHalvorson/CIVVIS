@@ -28,7 +28,10 @@ fn the_difficulty_ladder_is_ordered_and_neutral_at_prince() {
     assert_eq!(prince.order, 3);
     assert_eq!(prince.ai_combat_strength, 0.0);
     assert_eq!(prince.human_combat_strength, 0.0);
-    assert_eq!(prince.ai_yield_pct.science, 0.0);
+    // Prince pays the game's AI one step of yields and nothing else
+    // (docs/fidelity/native-difficulty-yields-2026-12-24.json).
+    assert_eq!(prince.ai_yield_pct.science, 8.0);
+    assert_eq!(prince.ai_yield_pct.production, 20.0);
     assert!(prince.ai_bonus_units.is_empty());
     for pair in levels.windows(2) {
         let (lower, higher) = (pair[0], pair[1]);
@@ -85,7 +88,9 @@ fn deity_hands_its_bonuses_to_the_ai_seats() {
     // Captured source: docs/fidelity/native-deity-combat-2026-11-05.json.
     assert_eq!(deity.handicap_combat_strength(1), 4.0);
     assert_eq!(deity.handicap_yield_pct(0).science, 0.0);
-    assert_eq!(deity.handicap_yield_pct(1).production, 80.0);
+    assert_eq!(deity.handicap_yield_pct(1).production, 100.0);
+    assert_eq!(prince.handicap_yield_pct(0), Default::default());
+    assert_eq!(prince.handicap_yield_pct(1).production, 20.0);
     assert_eq!(deity.handicap_xp_pct(1), 40.0);
     let extra_units = |g: &Game, pid: usize| g.player_unit_ids(pid).len();
     assert_eq!(extra_units(&prince, 1), extra_units(&prince, 0));
@@ -94,6 +99,23 @@ fn deity_hands_its_bonuses_to_the_ai_seats() {
         // MajorStartingUnits at Deity: 4 Warriors, 2 Builders, 2 Settlers.
         extra_units(&deity, 0) + 8,
     );
+}
+
+/// A Prince table where nobody is outside the bargain is the project's
+/// base-rules table and pays no seat; a person or an exempt seat makes it the
+/// game's own Prince, whose AI is paid one step. King pays every AI either way.
+#[test]
+fn a_prince_table_of_ai_seats_alone_plays_base_rules() {
+    let field = Game::new_with(options("prince", "standard", &[]));
+    assert_eq!(field.rung_yield_pct(), Default::default());
+    assert_eq!(field.handicap_yield_pct(1), Default::default());
+    let mut exempt = options("prince", "standard", &[]);
+    exempt.handicap_exempt = BTreeSet::from([0]);
+    let exempt = Game::new_with(exempt);
+    assert_eq!(exempt.handicap_yield_pct(0), Default::default());
+    assert_eq!(exempt.handicap_yield_pct(1).science, 8.0);
+    let king = Game::new_with(options("king", "standard", &[]));
+    assert_eq!(king.handicap_yield_pct(1).production, 40.0);
 }
 
 /// Below Prince the same machinery runs the other way, and the bonuses
@@ -309,9 +331,12 @@ fn handicaps_reach_city_yields_and_unit_strength() {
         let cid = g.player_city_ids(1)[0];
         g.city_yields(cid)
     };
-    let (boosted, stock) = (ai_city(&deity), ai_city(&prince));
-    assert!((boosted.production - stock.production * 1.8).abs() < 1e-6);
-    assert!((boosted.science - stock.science * 1.32).abs() < 1e-6);
+    let (boosted, one_step) = (ai_city(&deity), ai_city(&prince));
+    prince.human_seats.insert(1);
+    let stock = ai_city(&prince);
+    assert!((one_step.production - stock.production * 1.2).abs() < 1e-6);
+    assert!((boosted.production - stock.production * 2.0).abs() < 1e-6);
+    assert!((boosted.science - stock.science * 1.4).abs() < 1e-6);
     assert_eq!(boosted.food, stock.food, "growth stays honest");
     let warrior = |g: &Game, pid: usize| {
         let uid = g

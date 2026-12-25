@@ -21,10 +21,11 @@ fn units(g: &Game, pid: usize, kind: &str) -> usize {
 }
 
 /// The scale is the ladder's own steps over Prince, 0 to 4, and then two
-/// steps past Deity that carry each shipped per-step amount on: the yields,
-/// experience, era boosts and Warriors by one King step a level, Combat
-/// Strength by one a level from Deity's measured 4, and the Builders and
-/// Settlers on the half-step pattern the shipped start table truncates to.
+/// steps past Deity that carry each shipped per-step amount on: the yields by
+/// Prince's one step a level, experience, era boosts and Warriors by one King
+/// step a level, Combat Strength by one a level from Deity's measured 4, and
+/// the Builders and Settlers on the half-step pattern the shipped start table
+/// truncates to.
 #[test]
 fn the_scale_of_cheating_runs_prince_to_deity_and_two_steps_past_it() {
     let rules = Rules::embedded();
@@ -45,19 +46,19 @@ fn the_scale_of_cheating_runs_prince_to_deity_and_two_steps_past_it() {
     assert!(!rules.difficulties.contains_key("lv9"));
     let step = &rules.difficulties["king"];
     let deity = &rules.difficulties["deity"];
+    let yields = rules.difficulties["prince"].ai_yield_pct;
     for (level, name) in [(5usize, "Lv 9"), (6, "Lv 10")] {
         let rung = rules.cheat_rung(level).unwrap();
         let steps = level as f64;
         assert_eq!(rung.name, name);
         assert_eq!(rung.order, rules.difficulties["prince"].order + level);
-        assert_eq!(rung.ai_yield_pct.science, steps * step.ai_yield_pct.science);
-        assert_eq!(rung.ai_yield_pct.culture, steps * step.ai_yield_pct.culture);
-        assert_eq!(rung.ai_yield_pct.faith, steps * step.ai_yield_pct.faith);
-        assert_eq!(
-            rung.ai_yield_pct.production,
-            steps * step.ai_yield_pct.production
-        );
-        assert_eq!(rung.ai_yield_pct.gold, steps * step.ai_yield_pct.gold);
+        // Prince's AI already has one step of yields.
+        let paid = steps + 1.0;
+        assert_eq!(rung.ai_yield_pct.science, paid * yields.science);
+        assert_eq!(rung.ai_yield_pct.culture, paid * yields.culture);
+        assert_eq!(rung.ai_yield_pct.faith, paid * yields.faith);
+        assert_eq!(rung.ai_yield_pct.production, paid * yields.production);
+        assert_eq!(rung.ai_yield_pct.gold, paid * yields.gold);
         assert_eq!(rung.ai_yield_pct.food, 0.0, "food is never handicapped");
         assert_eq!(rung.ai_xp_pct, steps * step.ai_xp_pct);
         assert_eq!(rung.ai_era_boosts, 0);
@@ -87,14 +88,15 @@ fn the_scale_of_cheating_runs_prince_to_deity_and_two_steps_past_it() {
 }
 
 /// Any seat can be dealt any level, whatever the game's rung: at Prince,
-/// where the game hands nobody anything, seat 1 plays as a Deity AI, seat 2
+/// on a table with no person at it, seat 1 plays as a Deity AI, seat 2
 /// as a Lv 9 AI and seat 3 as a Lv 10 AI, in yields, Combat Strength,
 /// experience and start units alike, and seat 0 plays with nothing.
 #[test]
 fn any_seat_plays_its_own_cheat_level_whatever_the_games_rung() {
     let g = table("prince", &[(1, 4), (2, 5), (3, 6)]);
     assert_eq!(g.seat_cheat_level(0), None);
-    // An undealt seat reads the game's rung, and Prince's hands out nothing.
+    // An undealt seat reads the game's rung, and Prince's hands out nothing
+    // where every seat is an AI's (`Game::rung_yield_pct`).
     assert_eq!(g.ai_handicap_spec(0).unwrap().name, "Prince");
     assert_eq!(g.handicap_yield_pct(0), Default::default());
     assert_eq!(g.handicap_combat_strength(0), 0.0);
@@ -115,8 +117,8 @@ fn any_seat_plays_its_own_cheat_level_whatever_the_games_rung() {
         );
         assert_eq!(units(&g, seat, "builder"), rung.ai_bonus_units["builder"]);
     }
-    assert_eq!(g.handicap_yield_pct(2).production, 100.0);
-    assert_eq!(g.handicap_yield_pct(3).science, 48.0);
+    assert_eq!(g.handicap_yield_pct(2).production, 120.0);
+    assert_eq!(g.handicap_yield_pct(3).science, 56.0);
     assert_eq!(g.handicap_combat_strength(3), 6.0);
     assert_eq!((units(&g, 0, "warrior"), units(&g, 0, "settler")), (1, 1));
     // The pregame odds price each seat on its own level.
