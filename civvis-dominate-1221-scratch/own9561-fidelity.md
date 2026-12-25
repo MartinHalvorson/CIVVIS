@@ -2,7 +2,7 @@
 
 Reference: `/Users/civvis/Library/Application Support/Steam/steamapps/common/Sid Meier's Civilization VI/Civ6.app/Contents/Assets` (Gathering Storm load order, checked against 5 expansion sentinels).
 
-Difficulty projection: the unchanged combat scaling row uses the native readbacks of +0 to +4 from Prince to Deity in `docs/fidelity/native-difficulty-combat-2026-12-23.json` and `docs/fidelity/native-deity-combat-2026-11-05.json`; its raw XML projection is one lower at each.
+Difficulty projection: the unchanged combat scaling row uses the native readbacks of +0 to +4 from Prince to Deity in `docs/fidelity/native-difficulty-combat-2026-12-23.json` and `docs/fidelity/native-deity-combat-2026-11-05.json`; its raw XML projection is one lower at each. The unchanged yield rows use the step more a computer player's recorded yields show (`docs/fidelity/native-difficulty-yields-2026-12-24.json`).
 
 | Table | Compared | Divergent | Waived | Only in CIVVIS | Only in Civ VI |
 |---|---:|---:|---:|---:|---:|
@@ -31,7 +31,7 @@ Difficulty projection: the unchanged combat scaling row uses the native readback
 | Improvements | 59 | 0 | 0 | 17 | 0 |
 | ImprovementUpgrades | 20 | 0 | 0 | 0 | 5 |
 | Wonders | 53 | 0 | 0 | 0 | 0 |
-| Policies | 139 | 0 | 0 | 0 | 1 |
+| Policies | 138 | 0 | 0 | 0 | 0 |
 | Governments | 13 | 0 | 0 | 0 | 0 |
 | Beliefs | 59 | 0 | 0 | 0 | 0 |
 | Promotions | 136 | 0 | 0 | 7 | 9 |

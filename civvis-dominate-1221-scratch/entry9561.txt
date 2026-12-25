@@ -3,7 +3,9 @@
 A rules correction (`src/game/turn.rs`, `Game::production_left_over`). A finished
 build passes on the work paid before the turn plus the city's plain Production,
 less its cost, as the game's own `City_BuildQueue.csv` shows; the counts are in
-`docs/FIDELITY.md`. The anchor's cities keep less and finish some builds later.
+`docs/FIDELITY.md`. The anchor's cities keep less and finish some builds later. A
+city without a build now keeps its turns for the next one, and a Wonder finished
+elsewhere leaves half its work.
 
 The engine before this change measures **{OLD_DEC} decisions /
 `{OLD_FP}`**. The corrected engine measures **{NEW_DEC} decisions /

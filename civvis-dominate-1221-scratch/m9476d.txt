@@ -1,0 +1,6 @@
+The fidelity tool reads "none" as no plunder
+
+An Oppidum is written that way since #9512, and the tool took it for a pay.
+
+Computer: mbp-m5-max-128
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
