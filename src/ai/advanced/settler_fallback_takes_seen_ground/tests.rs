@@ -46,77 +46,92 @@ fn fog(g: &mut Game, pos: Pos) {
     tile.assumed_traversable = true;
 }
 
-#[test]
-fn only_an_unknown_extension_of_land_without_visible_water_qualifies() {
-    let (mut g, _) = board();
-    let site = (4, 7);
-    let n = g.nbrs(site);
-    let edge = super::Ground::LandEdge;
-    assert!(!edge.accepts(&g, site));
-    fog(&mut g, site);
-    for &p in &n {
-        fog(&mut g, p);
-    }
-    assert!(!edge.accepts(&g, site));
-    for &p in n.iter().take(2) {
-        let tile = g.map.tiles.get_mut(&p).unwrap();
-        tile.terrain = crate::name!("grassland");
+/// Give the plots `reach` tiles from `site` these terrains, in turn.
+fn ring(g: &mut Game, site: Pos, reach: i32, terrains: &[&str]) {
+    for (at, pos) in g.wring(site, reach).into_iter().enumerate() {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = terrains[at % terrains.len()].into();
+        tile.assumed_traversable = tile.terrain == "unknown";
         tile.feature = None;
-        assert!(edge.accepts(&g, site));
-    }
-    for terrain in [crate::name!("coast"), crate::name!("ocean")] {
-        g.map.tiles.get_mut(&n[2]).unwrap().terrain = terrain;
-        assert!(!edge.accepts(&g, site));
     }
 }
 
 #[test]
-fn an_ocean_guess_yields_only_to_a_usable_nearby_land_frontier() {
-    let (mut g, uid) = board();
-    let home = g.units[&uid].pos;
-    let ai = agent(true);
-    let edge = ai.exhaustion_legal_site(&g, 0, uid, 6, None, true).unwrap();
-    let destination = g
+fn fog_is_sea_when_the_nearest_ground_seen_is() {
+    let (mut g, _) = board();
+    let site = g
         .map
         .tiles
         .keys()
         .copied()
-        .find(|&p| g.wdist(home, p) == 7 && g.wdist(edge, p) > 5)
+        .find(|&pos| g.wdisk(pos, 4).len() == 61)
         .unwrap();
-    let n = g.nbrs(destination);
-    let sea = n[0];
-    // The fog around the proposed site can itself touch the land frontier.
-    // Keep the test's alternate site unique even as the coast changes.
-    Arc::make_mut(&mut g.blocked_city_sites).extend(n.iter().copied());
-    for &p in &n {
-        fog(&mut g, p);
+    assert!(!AdvancedAi::fog_is_sea(&g, site), "a seen plot is no fog");
+    fog(&mut g, site);
+    let cases: [(i32, &[&str], bool); 13] = [
+        (1, &["coast"], true),
+        (1, &["coast", "unknown", "unknown"], true),
+        (1, &["ocean", "unknown"], true),
+        (1, &["grassland", "coast"], false),
+        // Ocean never touches land.
+        (1, &["grassland", "ocean"], true),
+        (1, &["grassland", "unknown"], false),
+        // Deeper fog is read by the nearest ring with anything seen in it.
+        (2, &["coast"], true),
+        (2, &["grassland", "ocean"], false),
+        (3, &["ocean", "unknown"], true),
+        (3, &["grassland"], false),
+        (3, &["grassland", "coast"], false),
+        // Four tiles off says nothing about it.
+        (4, &["ocean"], false),
+        (4, &["grassland"], false),
+    ];
+    for (reach, terrains, sea) in cases {
+        for nearer in 1..reach {
+            ring(&mut g, site, nearer, &["unknown"]);
+        }
+        ring(&mut g, site, reach, terrains);
+        assert_eq!(
+            AdvancedAi::fog_is_sea(&g, site),
+            sea,
+            "{reach}: {terrains:?}"
+        );
     }
-    fog(&mut g, destination);
-    fog(&mut g, edge);
-    for p in g.nbrs(edge) {
-        let tile = g.map.tiles.get_mut(&p).unwrap();
-        tile.terrain = crate::name!("grassland");
-        tile.feature = None;
-    }
-    let choose = |ai: &AdvancedAi, g: &Game, avoid| {
-        ai.reconsider_ocean_site(g, 0, uid, destination, avoid, &mut Default::default())
+}
+
+#[test]
+fn a_settler_is_not_sent_to_fog_that_is_sea() {
+    let (mut g, uid) = board();
+    // One legal site in reach, and it is fog.
+    let site = agent(true)
+        .exhaustion_legal_site(&g, 0, uid, 6, None, true)
+        .unwrap();
+    let others: Vec<Pos> = g.map.tiles.keys().copied().filter(|p| *p != site).collect();
+    Arc::make_mut(&mut g.blocked_city_sites).extend(others);
+    fog(&mut g, site);
+    let named = |g: &Game, ground| {
+        agent(true).exhaustion_legal_site_with_cache(
+            g,
+            0,
+            uid,
+            6,
+            None,
+            ground,
+            &mut Default::default(),
+        )
     };
-    g.map.tiles.get_mut(&sea).unwrap().terrain = crate::name!("ocean");
-    assert_eq!(choose(&ai, &g, None), destination);
-    Arc::make_mut(&mut g.host_observed).insert(home);
-    g.difficulty = "king".to_owned();
-    assert_eq!(choose(&agent(false), &g, None), destination);
-    assert_eq!(choose(&ai, &g, None), edge);
-    assert_eq!(choose(&ai, &g, Some(edge)), destination);
-    g.map.tiles.get_mut(&sea).unwrap().terrain = crate::name!("coast");
-    assert_eq!(choose(&ai, &g, None), destination);
-    g.map.tiles.get_mut(&n[1]).unwrap().terrain = crate::name!("coast");
-    assert_eq!(choose(&ai, &g, None), edge);
-    g.map.tiles.get_mut(&n[2]).unwrap().terrain = crate::name!("grassland");
-    assert_eq!(choose(&ai, &g, None), destination);
-    g.map.tiles.get_mut(&sea).unwrap().terrain = crate::name!("ocean");
-    g.cities.clear();
-    assert_eq!(choose(&ai, &g, None), destination);
+    ring(&mut g, site, 1, &["grassland"]);
+    assert_eq!(named(&g, super::Ground::NotSea), Some(site));
+    ring(&mut g, site, 1, &["grassland", "ocean"]);
+    assert_eq!(named(&g, super::Ground::Any), Some(site));
+    assert_eq!(named(&g, super::Ground::NotSea), None);
+
+    let mut ranked = vec![(site, 50.0)];
+    let fogged = agent(true).exhaustion_fog_set_aside(&g, 0, &mut ranked);
+    assert!(ranked.is_empty() && fogged.is_empty());
+    let mut untouched = vec![(site, 50.0)];
+    agent(false).exhaustion_fog_set_aside(&g, 0, &mut untouched);
+    assert_eq!(untouched, vec![(site, 50.0)]);
 }
 
 #[test]

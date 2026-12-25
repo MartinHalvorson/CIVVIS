@@ -510,6 +510,7 @@ fn gp_kind_index(rules: &Arc<crate::rules::Rules>) -> Option<&GpKindIndex> {
 #[derive(Clone, Copy)]
 enum GpActivationBlocker<'a> {
     Live(&'a str),
+    LeaderNeverAttracts,
     NeedsCampus(&'static str),
     NeedsIndustrialZone(&'static str),
     NeedsSpaceport,
@@ -533,6 +534,9 @@ impl GpActivationBlocker<'_> {
     fn into_message(self) -> String {
         match self {
             Self::Live(blocker) => blocker.to_string(),
+            Self::LeaderNeverAttracts => {
+                "this leader never attracts a Great Person of this class".into()
+            }
             Self::NeedsCampus(role) => format!("this Great {role} requires an active Campus"),
             Self::NeedsIndustrialZone(role) => {
                 format!("this Great {role} requires an active Industrial Zone")
@@ -583,7 +587,7 @@ impl GpActivationBlocker<'_> {
 
 /// What a Great Person leaves on the whole empire for good, and the counter
 /// that keeps it.
-const LASTING_EFFECTS: [(&str, &str); 22] = [
+const LASTING_EFFECTS: [(&str, &str); 23] = [
     ("campus_tourism", "great_person:campus_tourism"),
     (
         "industrial_zone_tourism",
@@ -629,6 +633,10 @@ const LASTING_EFFECTS: [(&str, &str); 22] = [
     (
         "naval_combat_strength",
         "great_person:naval_combat_strength",
+    ),
+    (
+        "naval_trade_plunder_pct",
+        "great_person:naval_trade_plunder_pct",
     ),
     (
         "war_weariness_reduction_pct",
@@ -1029,9 +1037,13 @@ impl Game {
     /// founded), and any other class once the last named individual anywhere
     /// has been claimed. On a mirrored seat the host's own timeline is the
     /// authority for the latter (`live_great_person_exhausted`); headless
-    /// games ask CIVVIS's roster. What such a class earns is not lost — see
+    /// games ask CIVVIS's roster. Two leaders never attract a class at all
+    /// ([`Self::leader_never_attracts`]). What such a class earns is not lost — see
     /// [`Self::unused_great_person_faith`].
     pub fn great_person_class_earnable(&self, pid: usize, kind: &str) -> bool {
+        if self.leader_never_attracts(pid, kind) {
+            return false;
+        }
         if kind == "prophet" {
             let player = &self.players[pid];
             if player.religion.is_some() || player.prophet_pending {
@@ -1638,6 +1650,12 @@ impl Game {
         {
             add_total_slot(6, 4.0);
         }
+        // `GREAT_GENERAL_ZHANGYE` and `GREAT_MERCHANT_ZHANGYE`.
+        let zhangye = self.zhangye_danxia_points(pid);
+        if zhangye > 0.0 {
+            add_total_slot(3, zhangye);
+            add_total_slot(4, zhangye);
+        }
         let divine_spark = if player.pantheon.is_some() {
             self.pantheon_effect(pid, crate::name!("district_gpp"))
         } else {
@@ -1855,6 +1873,9 @@ impl Game {
     ) -> Result<(), GpActivationBlocker<'a>> {
         if let Some(blocker) = self.live_great_person_offer_blocker(pid, kind) {
             return Err(GpActivationBlocker::Live(blocker));
+        }
+        if self.leader_never_attracts(pid, kind) {
+            return Err(GpActivationBlocker::LeaderNeverAttracts);
         }
         // The live named offer is authoritative. Its exported blocker above
         // carries the host's actual district requirement; applying CIVVIS's

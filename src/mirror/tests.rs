@@ -6292,7 +6292,11 @@ fn host_resolutions_translate_into_the_models_congress_vocabulary() {
     );
     assert_eq!(
         map("WC_RES_HERITAGE_ORG", 2, "GREATWORKOBJECT_SCULPTURE"),
-        Some(("heritage_organization".into(), "B".into(), "art".into()))
+        Some((
+            "heritage_organization".into(),
+            "B".into(),
+            "sculpture".into()
+        ))
     );
     assert_eq!(
         map("WC_RES_MILITARY_ADVISORY", 1, "PROMOTION_CLASS_APOSTLE"),
@@ -11749,17 +11753,20 @@ fn host_missions_promises_visibility_and_our_grant_cross_both_ways() {
         "their Delegation at ours"
     );
     assert!(
-        game.players[0]
+        game.players[1]
             .promises
-            .get(&1)
+            .get(&0)
             .is_some_and(|book| book.contains_key("no_settling")),
-        "a promise WE made sits on our ledger under their seat, as the engine kind"
+        "what we asked of them sits on their ledger under our seat, as the engine kind"
     );
-    let theirs = game.players[1]
-        .promises
-        .get(&0)
-        .expect("their promises to us");
-    assert!(theirs.contains_key("no_spying") && theirs.contains_key("no_conversion"));
+    let asked = &game.players[1].diplomatic_incidents[&0];
+    for kind in ["no_spying", "no_conversion"] {
+        assert!(
+            asked[kind].refused_until > 50,
+            "what they asked and we refused"
+        );
+    }
+    assert!(game.players[0].promises.is_empty());
     assert_eq!(
         game.diplomatic_visibility(0, 1),
         2.0,
@@ -11791,8 +11798,8 @@ fn host_missions_promises_visibility_and_our_grant_cross_both_ways() {
     let game = &mirror.game;
     assert!(game.diplomatic_mission_to(0, 1).is_none());
     assert!(game.diplomatic_mission_to(1, 0).is_none());
-    assert!(!game.players[0].promises.contains_key(&1));
     assert!(!game.players[1].promises.contains_key(&0));
+    assert!(!game.players[1].diplomatic_incidents.contains_key(&0));
     assert!(
         !game.players[0].observed_visibility.contains_key(&1),
         "a reading the host would not give falls back to the derivation"
@@ -12572,6 +12579,82 @@ fn the_mirrored_seat_is_the_human_and_takes_no_ai_handicap() {
         theirs.production > 0.0 && theirs.science > 0.0,
         "the rival seats keep the AI bonus the host pays them, got {theirs:?}"
     );
+
+    // The engine in a computer player's seat of a person's game is paid that bonus too.
+    // The person it plays against is not.
+    state.seat.computer = true;
+    state.rivals.push(StateRival {
+        player: 0,
+        person: Some(true),
+        ..StateRival::default()
+    });
+    let rival = rebuild_from_state(&snapshot, &state, 4, 1, 250, 0).game;
+    assert_eq!(
+        [0, 1, 2].map(|seat| rival.handicap_yield_pct(seat).production),
+        [theirs.production, theirs.production, 0.0],
+        "our computer seat, another one, the person"
+    );
+}
+
+/// `--cheat-level` and `--rival-cheat-level`: the bonuses the control mod gives a seat
+/// itself are on the board, for the yields and for the fights, on both passes.
+#[test]
+fn a_seat_given_the_ai_bonuses_plans_with_them() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 10,
+        width: 20,
+        height: 20,
+        chunk: 1,
+        plots: vec![plot(5, 5, "TERRAIN_GRASS")],
+    }]);
+    let board = |difficulty: &str, ours: Option<usize>, theirs: Option<usize>| {
+        let mut state = StateSnapshot {
+            turn: 10,
+            cheat_level: ours,
+            ..StateSnapshot::default()
+        };
+        state.seat.difficulty = difficulty.to_string();
+        state.cities.push(StateCity {
+            id: 1,
+            name: "Roma".to_string(),
+            x: 5,
+            y: 5,
+            pop: 2,
+            ..StateCity::default()
+        });
+        for (player, cheat_level) in [(3, theirs), (4, None)] {
+            state.rivals.push(StateRival {
+                player,
+                cheat_level,
+                ..StateRival::default()
+            });
+        }
+        rebuild_from_state(&snapshot, &state, 4, 1, 250, 0).game
+    };
+    let paid = |game: &crate::game::Game| {
+        [0, 1, 2].map(|seat| {
+            let pct = game.handicap_yield_pct(seat);
+            (
+                pct.production,
+                pct.science,
+                game.handicap_combat_strength(seat),
+            )
+        })
+    };
+    let exported = serde_json::json!({"cheat_level": 4, "rivals": [{"cheat_level": 5}]});
+    assert_eq!(state_schema_gaps(&exported), Vec::<String>::new());
+    let deity = (100.0, 40.0, 4.0);
+    // A ranked game: the rivals have Deity's bonuses and we have none.
+    let ranked = board("DIFFICULTY_DEITY", None, None);
+    assert_eq!(paid(&ranked), [(0.0, 0.0, 0.0), deity, deity]);
+    assert!(ranked.seat_cheat_levels.is_empty());
+    // Ours too, and one rival a step past Deity.
+    let even = board("DIFFICULTY_DEITY", Some(4), Some(5));
+    assert_eq!(paid(&even), [deity, (120.0, 48.0, 5.0), deity]);
+    assert_eq!(crate::strategies::seat_level(&even, 0), Some(8));
+    // As much as Prince's AI gets, which is one step of yields.
+    let prince = board("DIFFICULTY_PRINCE", Some(0), None);
+    assert_eq!(paid(&prince), [(20.0, 8.0, 0.0); 3]);
 }
 
 /// `live_divergence::combat_pairs` resolves BOTH sides of a `combat` event
@@ -13442,7 +13525,7 @@ fn the_hosts_embarked_flag_wins_over_the_tile_while_the_unit_stands_there() {
     );
 }
 
-/// Replays a recorded live run at one turn and prints seat 0's delegation at
+/// Replays a recorded live run at one turn and prints the local delegation at
 /// every met city-state beside the host's, so the Amani correction can be read
 /// off a real export rather than a fixture. Ignored by default; run it as
 ///
@@ -13490,7 +13573,8 @@ fn replay_city_state_envoys_against_the_host() {
                  suzerain host={} board={board_suzerain:?}",
             state.turn, minor.civ, minor.suzerain
         );
-        if board != host || (board_suzerain == Some(0)) != (minor.suzerain == 0) {
+        let host_ours = minor.suzerain >= 0 && minor.suzerain == state.seat.local_player;
+        if board != host || (board_suzerain == Some(0)) != host_ours {
             mismatches.push(minor.civ.clone());
         }
     }
@@ -14666,12 +14750,11 @@ fn top_level_host_state_effects(source: &str, signature: &str, indent: usize) ->
 /// therefore never reached the board at all: not in `dropped_units`, not in
 /// `unmapped`, simply absent.
 ///
-/// A unit the mirror cannot see is a unit no veto can refuse to shoot.
-/// Measured 2026-08-29: `civvis-20260827T145140Z` t52 struck the plot
-/// Bologna's TRADER stood on and `civvis-20260829T022207Z` t66 the plot
-/// Kumasi's did — both a surprise war on the host, neither visible to
-/// `Game::peaceful_foreign_unit_at`. `rebuild_from_state` has always planted
-/// minors through the same `plant_unit` as rivals; `sync` was the odd one out.
+/// `civvis-20260827T145140Z` t52 struck the plot Bologna's TRADER stood on and
+/// `civvis-20260829T022207Z` t66 the plot Kumasi's did, and neither Trader was
+/// on our board. (Neither blow touched them or began a war: the host hit the
+/// enemy soldier.) `rebuild_from_state` has always planted minors through the
+/// same `plant_unit` as rivals; `sync` was the odd one out.
 #[test]
 fn a_minors_unit_is_planted_on_a_plot_a_barbarian_already_holds() {
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
@@ -14753,8 +14836,8 @@ fn a_minors_unit_is_planted_on_a_plot_a_barbarian_already_holds() {
         "and we are at peace with its owner"
     );
     assert!(
-        mirror.game.peaceful_foreign_unit_at(0, pos),
-        "so the strike veto can see it"
+        !mirror.game.peaceful_foreign_unit_at(0, pos),
+        "a blow there still falls on the barbarian"
     );
 }
 
@@ -15719,6 +15802,25 @@ fn captives_of_ours_cross_as_a_count() {
         let state = state_from_json(&format!(r#"{{"turn":150,"rivals":[{raw}]}}"#)).unwrap();
         assert!(state.schema_gaps.is_empty(), "{:?}", state.schema_gaps);
         assert_eq!(state.rivals[0].captives_of_ours, expected);
+    }
+}
+
+/// The host can offer or refuse Embrasure. An older roster says neither.
+#[test]
+fn victors_offer_crosses_without_a_schema_gap() {
+    for (fields, expected) in [
+        (r#","can_earn_embrasure":true"#, Some(true)),
+        (r#","can_earn_embrasure":false"#, Some(false)),
+        ("", None),
+    ] {
+        let state = state_from_json(&format!(
+            r#"{{"turn":71,"governors":[{{"type":"GOVERNOR_THE_DEFENDER"{fields}}}]}}"#
+        ))
+        .unwrap();
+        let victor = &state.governors.as_ref().unwrap()[0];
+        assert_eq!(victor.kind, "GOVERNOR_THE_DEFENDER");
+        assert_eq!(victor.can_earn_embrasure, expected);
+        assert!(state.schema_gaps.is_empty(), "{:?}", state.schema_gaps);
     }
 }
 

@@ -17,14 +17,19 @@ struct Board {
     climate: Option<StateClimate>,
 }
 
-/// What the rivals emitted between two climates.
+/// What the rivals emitted between two climates. The surcharge is on the whole
+/// total, so each total is freed of its own: when it goes from 30% to 50% the
+/// total leaps, and nobody burned a thing for it.
 fn rivals_since(then: &StateClimate, now: &StateClimate) -> Option<f64> {
-    let world = now.co2_total? - then.co2_total?;
+    let emitted = |climate: &StateClimate| {
+        let surcharge = climate.co2_surcharge_pct.or(now.co2_surcharge_pct);
+        Some(climate.co2_total? / (1.0 + surcharge.unwrap_or(0.0) / 100.0))
+    };
+    let world = emitted(now)? - emitted(then)?;
     let ours = now.co2_ours? - then.co2_ours?;
-    let lift = 1.0 + now.co2_surcharge_pct.unwrap_or(0.0) / 100.0;
     // Carbon Recapture takes from the total, and a rival that recaptures still
     // emits no less than nothing.
-    Some((world / lift - ours).max(0.0)).filter(|value| value.is_finite())
+    Some((world - ours).max(0.0)).filter(|value| value.is_finite())
 }
 
 /// Give `state` the rivals' rate since the board of `turn` that read `before`.

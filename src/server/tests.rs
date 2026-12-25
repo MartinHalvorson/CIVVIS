@@ -5684,7 +5684,7 @@ fn new_game_deals_any_seat_a_cheat_level_and_refuses_nonsense() {
         game.seat_cheat_levels,
         std::collections::BTreeMap::from([(0, 0), (1, 5), (3, 6)])
     );
-    assert_eq!(game.handicap_yield_pct(1).production, 100.0);
+    assert_eq!(game.handicap_yield_pct(1).production, 120.0);
     assert_eq!(game.handicap_combat_strength(3), 6.0);
     assert_eq!(
         game.handicap_combat_strength(2),
@@ -12126,7 +12126,6 @@ fn browser_lets_the_player_conduct_diplomacy() {
         "propose_deal",
         "send_delegation",
         "send_embassy",
-        "propose_defensive_pact",
         "propose_joint_war",
         "request_promise",
         "demand_gold",

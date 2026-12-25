@@ -1439,10 +1439,10 @@ alwaysPlayOn = false;
 const table = finalStandingsMarkup(st, [0]);
 const rows = table.split("<tr").slice(2).map(row => row.replace(/<[^>]+>/g, "|"));
 // A name in full stands on two lines, in its column and under its civ on a
-// phone: on one the live card cut "Lv 4 (Prince) CIVVIS SwingVote 26-12-24"
+// phone: on one the live card cut "Lv 4 (Prince) CIVVIS SwingVote 20261224"
 // off after "SwingV" (2026-12-24), before the AI and its version.
-const twoLines = playerNameLines("Lv 4 (Prince) CIVVIS SwingVote 26-12-24");
-check(twoLines === '<span class="player-line player-level">Lv 4 (Prince) CIVVIS </span><span class="player-line">SwingVote 26-12-24</span>', `two lines: ${twoLines}`);
+const twoLines = playerNameLines("Lv 4 (Prince) CIVVIS SwingVote 20261224");
+check(twoLines === '<span class="player-line player-level">Lv 4 (Prince) CIVVIS </span><span class="player-line">SwingVote 20261224</span>', `two lines: ${twoLines}`);
 check(playerNameLines("Lv 6 (Emperor) Firaxis").endsWith('<span class="player-line">Firaxis</span>') && playerNameLines("Ada <b>") === "Ada &lt;b&gt;", "a level's own AI, and a name with no level");
 check(rows.length === 4, `four majors, got ${rows.length}`);
 check(["Korea", "Egypt", "Rome", "Nubia"].every((civ, at) => rows[at].includes(`|${civ}|`)), "rows stand in the order of the final score");

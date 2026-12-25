@@ -804,7 +804,7 @@ def decider_lane(run_dir):
 
     `civvis_orders` opens `why.log` with a `{"kind": "genome", ...}` line whose
     `victory` is the lane it was launched on. The page prints it as our seat's
-    player ("CIVVIS Diplomatic"): the operator asked that a seat we control
+    player ("CIVVIS SwingVote"): the operator asked that a seat we control
     names the strategy actually being played (2026-11-13). Read from the
     decider's own first record, not from the supervisor's arguments, for the
     reason `civ6_ladder.decider_genome` gives: what was asked for is not

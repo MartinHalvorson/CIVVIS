@@ -9,48 +9,49 @@
 -- and Lv 10, the two steps past Deity the game has no difficulty for: each
 -- shipped per-step amount carried on (data/cheat_scale.json holds the same
 -- numbers for the simulator; HandicapSQLTest holds this file to both).
+-- Yields alone count one step more: the game pays its AI +8% and +20% at
+-- Prince already, and +40% and +100% at Deity
+-- (docs/fidelity/native-difficulty-yields-2026-12-24.json).
 CREATE TEMP TABLE CivvisHandicapLadder
-    (Level INTEGER, Combat INTEGER, Builders INTEGER, Settlers INTEGER);
-INSERT INTO CivvisHandicapLadder VALUES
-    (0, 0, 0, 0), (1, 1, 1, 0), (2, 2, 1, 1), (3, 3, 2, 1), (4, 4, 2, 2),
-    (5, 5, 3, 2), (6, 6, 3, 3);
+    (Level INTEGER, Combat INTEGER);
+INSERT INTO CivvisHandicapLadder VALUES (0, 0), (1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 6);
 
 -- A family is one set of clones. `4` is a level's whole package, for a seat
--- the game gives nothing (a Hot Seat human, or Civ VI's AI at Prince).
+-- the game gives nothing (a Hot Seat human), Prince's step of yields included.
 -- `RAISE_4_TO_5` is only the steps from the level Civ VI already gives its
--- own AI at its row's Difficulty (Deity is 4) up to a higher level: what
--- makes a Deity AI a Lv 9 AI. The game ships no rung past Deity, so the base
--- stops at 4.
+-- own AI at its row's Difficulty (Prince is 0, Deity 4) up to a higher level:
+-- what makes a Deity AI a Lv 9 AI. The game ships no rung past Deity, so the
+-- base stops at 4.
 CREATE TEMP TABLE CivvisHandicapFamilies
-    (Family TEXT, Steps INTEGER, Combat INTEGER, Builders INTEGER, Settlers INTEGER);
+    (Family TEXT, YieldSteps INTEGER, Steps INTEGER, Combat INTEGER);
+-- `0` is what the game pays its AI at Prince, one step of yields and nothing
+-- else: only a Single Player seat that is to match such an AI takes it.
 INSERT INTO CivvisHandicapFamilies
-SELECT CASE WHEN Base.Level = 0 THEN '' || Top.Level
-        ELSE 'RAISE_' || Base.Level || '_TO_' || Top.Level END,
-    Top.Level - Base.Level, Top.Combat - Base.Combat,
-    Top.Builders - Base.Builders, Top.Settlers - Base.Settlers
+SELECT '' || Level, Level + 1, Level, Combat
+FROM CivvisHandicapLadder;
+INSERT INTO CivvisHandicapFamilies
+SELECT 'RAISE_' || Base.Level || '_TO_' || Top.Level,
+    Top.Level - Base.Level, Top.Level - Base.Level, Top.Combat - Base.Combat
 FROM CivvisHandicapLadder AS Top JOIN CivvisHandicapLadder AS Base
     ON Base.Level < Top.Level AND Base.Level <= 4;
 
 CREATE TEMP TABLE CivvisHandicapEffects (Family TEXT, StockId TEXT, Amount INTEGER);
-WITH Effects(Suffix, PerStep) AS (VALUES
-    ('SCIENCE_SCALING', 8), ('CULTURE_SCALING', 8), ('FAITH_SCALING', 8),
-    ('PRODUCTION_SCALING', 20), ('GOLD_SCALING', 20), ('UNIT_XP_SCALING', 10),
-    ('FREE_TECH_BOOSTS', 1), ('FREE_CIVIC_BOOSTS', 1), ('COMBAT_SCALING', 0))
+WITH Effects(Suffix, PerYieldStep, PerStep) AS (VALUES
+    ('SCIENCE_SCALING', 8, 0), ('CULTURE_SCALING', 8, 0), ('FAITH_SCALING', 8, 0),
+    ('PRODUCTION_SCALING', 20, 0), ('GOLD_SCALING', 20, 0), ('UNIT_XP_SCALING', 0, 10),
+    ('FREE_TECH_BOOSTS', 0, 1), ('FREE_CIVIC_BOOSTS', 0, 1), ('COMBAT_SCALING', 0, 0))
 INSERT INTO CivvisHandicapEffects
-SELECT Family, ModifierId, CASE WHEN PerStep = 0 THEN Combat ELSE Steps * PerStep END
+SELECT Family, ModifierId, CASE WHEN PerYieldStep = 0 AND PerStep = 0 THEN Combat
+    ELSE YieldSteps * PerYieldStep + Steps * PerStep END
 FROM CivvisHandicapFamilies CROSS JOIN Effects
 JOIN TraitModifiers ON TraitType = 'TRAIT_LEADER_MAJOR_CIV'
     AND ModifierId = 'HIGH_DIFFICULTY_' || Suffix;
 
--- Settlers and builders arrive in the first city, just like MajorStartingUnits
--- OnDistrictCreated. Use the game's own first-city grants (pantheons). A
--- family that adds none of a unit has no clone for it.
-INSERT INTO CivvisHandicapEffects
-SELECT Family, 'FERTILITY_RITES_BUILDER_MODIFIER', Builders
-FROM CivvisHandicapFamilies WHERE Builders > 0;
-INSERT INTO CivvisHandicapEffects
-SELECT Family, 'RELIGIOUS_SETTLEMENTS_SETTLER_MODIFIER', Settlers
-FROM CivvisHandicapFamilies WHERE Settlers > 0;
+-- Control and AI fix can both load this file in one game. Exclude already
+-- installed effects from all three inserts without masking other SQL errors.
+DELETE FROM CivvisHandicapEffects
+WHERE EXISTS (SELECT 1 FROM Modifiers
+    WHERE ModifierId = 'CIVVIS_HANDICAP_' || Family || '_' || StockId);
 
 INSERT INTO Modifiers
     (ModifierId, ModifierType, RunOnce, Permanent, SubjectRequirementSetId)

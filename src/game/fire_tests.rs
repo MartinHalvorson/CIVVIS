@@ -72,8 +72,14 @@ fn fires_break_out_at_the_shipped_counts_per_intensity() {
             })
             .collect();
         // `RandomEvent_Frequencies`: Light 4, Moderate 6, Heavy 10,
-        // Hyperreal 15; CIVVIS's 0 is its own "no disasters".
-        assert_eq!(counts, vec![0.0, 4.0, 6.0, 10.0, 15.0], "{class}");
+        // Hyperreal 15; CIVVIS's 0 is its own "no disasters". They are for a
+        // Standard map's tiles, and this board has fewer. A slice is a whole
+        // number of the wheel's marks, ten to a fire.
+        let share = game.map.tiles.len() as f64 / 4536.0;
+        for (count, shipped) in counts.iter().zip([0.0, 4.0, 6.0, 10.0, 15.0]) {
+            let marks = (10.0 * shipped * share).floor();
+            assert!((count - marks / 10.0).abs() < 1e-9, "{class}: {counts:?}");
+        }
     }
     let mut arena = Game::new_with(GameOptions {
         map_script: MapScript::Battlefield,

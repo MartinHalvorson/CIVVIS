@@ -162,36 +162,24 @@ fn native_quote(g: &mut Game, city: u32, item: &Item, turns: f64) {
 }
 
 #[test]
-fn native_sprint_credits_the_specialty_family_and_the_specialty_replacement() {
-    let (mut g, _, _, _) = close_host_duel();
+fn a_district_pays_for_its_slot_and_a_unique_one_for_the_slot_it_replaces() {
+    let (g, _, _, _) = close_host_duel();
     for (name, points) in [
-        ("campus", 2.0),
-        ("cothon", 4.0),
-        ("thanh", 2.0),
-        ("aqueduct", 0.0),
-        ("bath", 0.0),
-        ("canal", 0.0),
-        ("dam", 0.0),
-        ("neighborhood", 0.0),
-        ("mbanza", 0.0),
-        ("spaceport", 0.0),
+        ("campus", 2),
+        ("cothon", 4),
+        ("thanh", 2),
+        ("aqueduct", 0),
+        ("bath", 0),
+        ("canal", 0),
+        ("dam", 0),
+        ("neighborhood", 0),
+        ("mbanza", 0),
+        ("spaceport", 0),
     ] {
         let district = Name::new(name);
         assert!(g.rules.districts.contains_key(district), "{name}");
-        assert_eq!(
-            AdvancedAi::score_sprint_district_points(&g, 0, district),
-            points,
-            "{name}"
-        );
+        assert_eq!(g.district_score(district), points, "{name}");
     }
-    let bath = crate::name!("bath");
-    assert_eq!(AdvancedAi::score_sprint_district_points(&g, 1, bath), 4.0);
-    g.host_observed = Default::default();
-    assert_eq!(AdvancedAi::score_sprint_district_points(&g, 0, bath), 4.0);
-    assert_eq!(
-        AdvancedAi::score_sprint_district_points(&g, 0, crate::name!("neighborhood")),
-        2.0
-    );
 }
 
 #[test]

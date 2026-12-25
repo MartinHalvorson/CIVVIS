@@ -249,6 +249,33 @@ class ManifestLoadOrderIsHonored(unittest.TestCase):
                 database.tables["Units"][("UNIT_TEST",)]["Maintenance"], "3"
             )
 
+    def test_a_file_that_only_a_game_mode_loads_is_left_out(self):
+        """Dramatic Ages retires a card in a file whose name shows no mode."""
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data = root / "Data"
+            data.mkdir()
+            for name in ("Demo_RemoveData_Expansion1.xml", "Demo_Policies.xml"):
+                (data / name).write_text("<GameInfo/>", encoding="utf-8")
+            (root / "Demo.modinfo").write_text(
+                "<Mod><ActionCriteria>"
+                "<Criteria id='Demo_Mode'><ConfigurationValueMatches>"
+                "<ConfigurationId>GAMEMODE_DEMO</ConfigurationId><Value>1</Value>"
+                "</ConfigurationValueMatches></Criteria>"
+                "<Criteria id='Demo_XP2'><RuleSetInUse>RULESET_EXPANSION_2"
+                "</RuleSetInUse></Criteria></ActionCriteria><InGameActions>"
+                "<UpdateDatabase id='mode' criteria='Demo_Mode'>"
+                "<File>Data/Demo_RemoveData_Expansion1.xml</File></UpdateDatabase>"
+                "<UpdateDatabase id='xp2' criteria='Demo_XP2'>"
+                "<File>Data/Demo_Policies.xml</File></UpdateDatabase>"
+                "</InGameActions></Mod>",
+                encoding="utf-8",
+            )
+            paths = civ6_fidelity.content_pack_database_files(root)
+            self.assertEqual([path.name for path in paths], ["Demo_Policies.xml"])
+
     def test_an_expansion_overlay_stays_before_later_core_content(self):
         """The shipped Expansion 1 manifest makes this order intentional."""
         import tempfile
@@ -713,9 +740,9 @@ class TheDifficultyLadderIsProjected(unittest.TestCase):
 
     def test_a_handicap_scales_linearly_off_prince(self):
         projected = civ6_fidelity.project_difficulties(self.ladder_database())
-        self.assertEqual(projected["prince"]["ai_science_pct"], 0)
-        self.assertEqual(projected["king"]["ai_science_pct"], 8)
-        self.assertEqual(projected["deity"]["ai_science_pct"], 32)
+        self.assertEqual(projected["prince"]["ai_science_pct"], 8)
+        self.assertEqual(projected["king"]["ai_science_pct"], 16)
+        self.assertEqual(projected["deity"]["ai_science_pct"], 40)
         # Below the requirement's floor the modifier is not attached at all.
         self.assertEqual(projected["warlord"]["ai_science_pct"], 0)
 
@@ -793,7 +820,7 @@ class EngineConstantsAreDiscovered(unittest.TestCase):
     def test_a_constant_under_a_shipped_name_is_found_in_the_engine(self):
         found = civ6_fidelity.ours_engine_constants()
         self.assertEqual(found["BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY"], {"value": 4})
-        self.assertIn("BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING", found)
+        self.assertIn("BARBARIAN_CAMP_COASTAL_SPAWN_ROLL", found)
 
     def test_only_shared_names_are_audited(self):
         database = database_with({"GlobalParameters": [
@@ -924,6 +951,27 @@ class RandomEventsAreAudited(unittest.TestCase):
         self.assertEqual(row["coastal_lowland_pillaged"], 1.0)
         self.assertEqual(row["naval_units"], [0.6, 40.0, 60.0])
         self.assertEqual(row["land_units"], [0.0, 0.0, 0.0])
+
+    def test_a_flood_projects_what_it_takes_from_a_city(self):
+        event = "RANDOM_EVENT_FLOOD_MAJOR"
+        db = database_with(
+            {
+                "RandomEvent_Damages": [
+                    {"RandomEventType": event, "DamageType": "POPULATION_LOSS", "Percentage": "15"},
+                    {
+                        "RandomEventType": event,
+                        "DamageType": "CITY_GARRISON",
+                        "Percentage": "100",
+                        "MinHP": "30",
+                        "MaxHP": "50",
+                    },
+                ],
+            }
+        )
+        row = civ6_fidelity.project_random_events(db)["river_flood:2"]
+        self.assertEqual(row["citizen_killed"], 0.15)
+        self.assertEqual(row["city_garrison"], [1.0, 30.0, 50.0])
+        self.assertEqual(row["city_walls"], [0.0, 0.0, 0.0])
 
     def test_the_random_events_file_is_loaded(self):
         self.assertIsNotNone(civ6_fidelity.FILE_PATTERN.match("Expansion2_RandomEvents.xml"))

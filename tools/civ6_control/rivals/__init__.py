@@ -44,7 +44,7 @@ The default lineup deals different specialties to your rivals. Race HolyRoller t
 
 After a CIVVIS turn, open Reports → Global → CIVVIS AI fix. The connection indicator shows when the game has received a strategy. Compare your pace to CIVVIS tournaments and learn to counter each playbook. Advanced Setup lets you pick a style or see how opponents you have met change course.
 
-Adapted from the CIVVIS simulator. Civ VI still executes the moves and applies your chosen difficulty. This item adds no units, yields or difficulty bonuses. Use one major AI overhaul at a time. Keep the mod enabled when continuing a save."""
+Adapted from the CIVVIS simulator. Civ VI still executes the moves and applies your chosen difficulty. This item adds no units, yields or bonuses unless you pick a higher level under CIVVIS bonuses in Advanced Setup. Use one major AI overhaul at a time. Keep the mod enabled when continuing a save."""
 
 
 def ratings(data: Path = DATA) -> dict:
@@ -127,14 +127,52 @@ def own_ai() -> dict[str, str]:
     return payload
 
 
+#: What the setup screen's "CIVVIS bonuses" can be set to past the difficulty's own.
+BONUS_LEVELS = tuple(f"lv{level}" for level in range(5, 11))
+
+
+def bonuses() -> dict[str, str]:
+    """The AI's bonuses past the difficulty's own, for the CIVVIS opponents of a player who
+    asks for them on the setup screen: the control mod's rows and script (docs/CHEAT_SCALE.md),
+    told by `Bonuses.lua` who gets them."""
+    def source(folder, name):
+        return (folder / name).read_text(encoding="utf-8")
+
+    shared = install.HOTSEAT_HANDICAP
+    return {"CivvisBonuses.sql": source(install.MOD_SOURCE, f"{shared}.sql"),
+            "CivvisBonuses.lua": (source(SOURCE, "Observe.lua") + source(SOURCE, "Bonuses.lua")
+                                  + install.installed_lua(source(install.MOD_SOURCE, f"{shared}.lua")))}
+
+
+def bonus_criteria() -> str:
+    """A game nobody asked for bonuses in loads neither file."""
+    matches = "".join("      <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_BONUSES"
+                      f"</ConfigurationId><Value>{level}</Value></ConfigurationValueMatches>\n"
+                      for level in BONUS_LEVELS)
+    return f'    <Criteria id="CivvisBonusesPicked" any="1">\n{matches}    </Criteria>\n'
+
+
+BONUS_ACTIONS = """    <UpdateDatabase id="CivvisBonusesModifiers" criteria="CivvisBonusesPicked">
+      <Properties><LoadOrder>100000</LoadOrder></Properties>
+      <File>CivvisBonuses.sql</File>
+    </UpdateDatabase>
+    <AddGameplayScripts id="CivvisBonusesScript" criteria="CivvisBonusesPicked">
+      <File>CivvisBonuses.lua</File>
+    </AddGameplayScripts>
+"""
+
+
 def files() -> dict[str, str]:
-    """The exact portable payload: the item's own AI, and the full engine's half
-    (`civ6_control/solo.py`), asleep unless the CIVVIS app runs beside the game. Then the
-    item's own AI leaves the engine's seats alone."""
-    payload = {**own_ai(), **solo.payload()}
+    """The exact portable payload: the item's own AI, the bonuses a player can add, and the
+    full engine's half (`civ6_control/solo.py`), asleep unless the CIVVIS app runs beside the
+    game. Then the item's own AI leaves the engine's seats alone."""
+    extra = bonuses()
+    payload = {**own_ai(), **extra, **solo.payload()}
+    listed = "".join(f"    <File>{name}</File>\n" for name in extra) + solo.listed()
     payload[MANIFEST] = payload[MANIFEST].replace(
-        "  </InGameActions>\n", solo.actions() + "  </InGameActions>\n").replace(
-        "  </Files>\n", solo.listed() + "  </Files>\n")
+        "  </ActionCriteria>\n", bonus_criteria() + "  </ActionCriteria>\n").replace(
+        "  </InGameActions>\n", BONUS_ACTIONS + solo.actions() + "  </InGameActions>\n").replace(
+        "  </Files>\n", listed + "  </Files>\n")
     info = ET.fromstring(payload[MANIFEST])
     if info.get("id") != MOD_ID or {f.text for f in info.iter("File")} != payload.keys() - {MANIFEST}:
         raise ValueError("AI fix manifest and payload disagree")

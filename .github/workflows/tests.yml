@@ -339,7 +339,9 @@ jobs:
       # 349 at 1, and the tests themselves 45, 45 and 51 s. Every test passed
       # at every level. `main` builds the same tests at 3 in the step below, the
       # level the program ships at, so a test that could tell the two apart
-      # would still be found, some minutes after the merge.
+      # would still be found, some minutes after the merge. Of that level's
+      # passes a pull request runs a short list, which builds a share in 183 s
+      # where all of them take 261 (`tools/rustc_threads.sh`).
       - name: Run the library's unit tests
         if: github.event_name == 'pull_request' && steps.scope.outputs.rust_gate == 'true'
         env:

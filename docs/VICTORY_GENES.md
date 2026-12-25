@@ -197,21 +197,15 @@ since #2379. `host_competition_score_value` prices the competition's own *score*
 its deadline and the lead swing — and prices the victory points **at zero**,
 at the same rate for a Conquest seat as for a Diplomacy one.
 
-⚠ **This gene is inert in a default native game, and that is a property of
-the rules rather than of the gene.** `Game::native_competitions` ships **off**
-— its own doc says why: turning it on changes what every participant faces and
-moves the frozen rating anchor, so it is an arm to be priced
-(`--native-competitions`, `docs/ELO_REPINS.md`), not a silent rules change.
-With it off, `open_native_competition` returns immediately and no competition
-is ever seated, so **`gene_screen` cannot price this gene** — it would read
-exactly +0.0, which is what an unreachable branch reads. Its two live regimes
-are the `--native-competitions` arm and the **live Civilization VI bridge**,
-whose mirror supplies real Gathering Storm competitions in
-`Game::host_competitions` — and the live ladder is where the diplomatic lane
+⚠ **This gene was inert in a default native game until 2026-12-24**, when
+`Game::native_competitions` still shipped off and no competition was ever
+seated: every screen of it from before then reads exactly +0.0, which is what
+an unreachable branch reads. Every game holds its competitions now, and the
+**live Civilization VI bridge** supplies the host's in
+`Game::host_competitions`. The live ladder is where the diplomatic lane
 matters most (`docs/CIV6_LADDER.md`: index 6 is the commonest terminal event
 in 199 recorded games). `an_open_competition_pays_its_points_to_a_diplomacy_racer`
-seats one the way both regimes do, so the branch is proved rather than
-assumed.
+seats one, so the branch is proved rather than assumed.
 
 This is the same absence `strategic_wonder_value` closed for wonders in #2061,
 in the other half of the same lane, and it is closed the same way and with the
@@ -293,7 +287,7 @@ Two paired instruments, both on the same seeds with and without one gene:
 | `lane-culture-spending` | 0/4 | **5/36** at 250 turns | fires, and only where it was supposed to |
 | `lane-great-people` | 0/4 | 0/36 Expansion-scoped → **19/36** at the war scope | the scope was chosen by this row; see below |
 | `lane-space-race` | 0/4 at 250 turns, 0/4 at its own 1,300-turn clock | 0/36 at 250 turns → **13/24** at 600 turns | live exactly where the space race can finish |
-| `competition-victory-points` | 0/4 | not applicable | `Game::native_competitions` ships off, so no competition is ever seated |
+| `competition-victory-points` | 0/4 | not applicable | `Game::native_competitions` was off, so no competition was ever seated |
 
 Three of those rows are findings in their own right.
 
@@ -322,8 +316,8 @@ where science victories land at turns 254 and 260, and it moves **13 of 24**
 seat-pairs. The gene is live exactly in the games its lane can win, and the
 deployment profile is not one of them.
 
-**`competition-victory-points` is inert in a default native game**, and that is
-a property of the rules rather than of the gene — see the section above.
+**`competition-victory-points` was inert in a default native game** until
+2026-12-24 — see the section above.
 
 ## 8. First readings — under-powered, and recorded as such
 
@@ -1077,7 +1071,7 @@ Staying in a contested race was tried too: on 55 four-player maps the seat won
 A seat that chose Religion left a lost or contested race and an assigned one
 played it to the end. About 70 in 100 assigned six-player seats at Prince ended
 with fewer than three rivals on their faith, and 1 in 100 of those won. At Prince
-and below, with five or more civilizations, no teams and Culture open, an
+and below, with three or more civilizations, no teams and Culture open, an
 assigned seat now leaves on the same reading, always for Culture.
 
 Each seat drew the rule at random (wins of seats, Prince, Religion open):
@@ -1086,10 +1080,39 @@ Each seat drew the rule at random (wins of seats, Prince, Religion open):
 |---|---:|---:|
 | 6 players, the default table | 13 of 348 | **54 of 376** |
 | 8 players | 3 of 263 | **36 of 275** |
-| 4 players | 56 of 210 | 50 of 195 |
+| 4 players | 21 of 328 | **58 of 346** |
+| 3 players | 36 of 208 | **64 of 189** |
 
-With four players it makes no difference, so those seats play the race out, and
-so do seats in duels, in teams, above Prince and on a live Civilization VI board.
+The rule began at five players. With four it made no difference (50 of 195
+against 56 of 210) while the other seats let a crusade through. Since #9506 they
+defend their cities against conversion, a seat that stays wins far less, and the
+three- and four-player rows were played after that.
+
+Above Prince it takes five civilizations, and Culture and Diplomacy both open. Six
+players, every victory open:
+
+| Difficulty | Stays | May leave |
+|---|---:|---:|
+| Immortal | 15 of 359 | **39 of 340** |
+| Deity | 29 of 317 | **49 of 338** |
+
+Both were played before computer players were paid one step more (#9562). At
+Deity as it is now it makes no difference: 47 of 236 against 49 of 260. A first,
+smaller set at Emperor, Immortal and Deity, also from before, read like the table
+(40 of 265 against 65 of 293). In its games with Diplomacy closed the seat left
+for Science and won no more, so there it stays. Five and eight players were not
+played above Prince. Seats in teams and on a live Civilization VI board still play
+the race out.
+
+**A duel at Prince or below is left for Diplomacy**, when that is open (later the
+same day). Duels on Pangaea with every victory open, wins of assigned seats:
+
+| Difficulty | Stays | May leave for Culture | May leave for Diplomacy |
+|---|---:|---:|---:|
+| Prince | 34 of 119 | 51 of 132 | **100 of 151** |
+| Immortal | 65 of 127 | 55 of 132 | 69 of 134 |
+
+Above Prince and with Diplomacy closed such a seat still plays the race out.
 
 ### The order again, once votes stay where they are cast (2026-12-24)
 
@@ -1373,6 +1396,32 @@ game reports which AI mods its seats run (`rival_mods` in the seat event), so a
 board whose rivals play RHAI v5 (`Game::rivals_play_rhai_5`) keeps the order from
 before: Diplomacy, or Science with it closed.
 
+### A live seat above Prince opens on Culture when Religion and Diplomacy are closed (2026-12-24)
+
+With both closed the same seat opened on Science. Our seat assigned each victory,
+on the same maps, six players, Science, Culture, Domination and Score open, rivals
+held to real ones' yields and pace (`--rival-rung -2 --rival-live-yields
+--rival-war-pace 100 --rival-space-floor 57 --rival-victory-pace 700 --rival-lanes
+science:100`):
+
+| Difficulty | Culture | Science | Won by one only |
+|---|---:|---:|---:|
+| Emperor | **66 of 117** | 39 of 117 | 39 and 12 (z 3.8) |
+| Immortal | **70 of 231** | 27 of 231 | 56 and 13 (z 5.2) |
+| Deity | **25 of 128** | 6 of 128 | 22 and 3 (z 3.8) |
+
+It wins sooner as well: at a median turn 189, 186 and 176, against 204, 198 and
+193. Real games with both closed are too few to settle it: since 12-12, King to
+Immortal and no RHAI, a Culture seat won 6 of 9 and a Science seat 7 of 16. At
+Deity a Science seat won 1 of 12, and no Culture seat has played there.
+
+What this does not show: each assigned seat played with its own lane's extra rules
+(`deploy/lane-force-on/`), which a free seat does not get; King was not played;
+and rivals' visitors come a little early in the simulator at Emperor, which helps
+Culture. Against RHAI v5 the two were level (Prince 42 and 33 of 81, King 18 and 18
+of 79, all races but Diplomacy open), so that board keeps Science. A table of three
+opens on nothing there, as before.
+
 ### A Domination seat with no war going leaves conquest (2026-12-24)
 
 A seat assigned Domination expanded until turn 125 of an Online game. Then
@@ -1430,7 +1479,65 @@ at turn 75 for Culture won 19 of 157 at Emperor, 16 of 216 at Immortal and 10 of
 165 at Deity, where Science won 17 of 155, 25 of 209 and 19 of 163. King
 follows the same rule and was not played.
 
-In duels, in teams and on a live Civilization VI board nothing changes.
+These games were played before every difficulty from Prince up began to pay
+computer players one step more (#9562). At Deity as it is now, 18 of 245
+six-player seats won with the rule and none of 239 with the one it replaced.
+
+In teams and on a live Civilization VI board nothing changes.
+
+**In a duel such a seat leaves at turn 75 as well** (later the same day): for
+Culture when Religion is closed, at any difficulty, and for Diplomacy at Prince
+and below when it is open. Duels at Prince, Pangaea, wins of assigned seats:
+
+| Goes to | Every victory open | Religion closed |
+|---|---:|---:|
+| Science, at turn 125 (the old rule) | 33 of 94 | 12 of 105 |
+| Science, from turn 75 | 36 of 115 | 13 of 110 |
+| Culture, from turn 75 | 53 of 98 | **91 of 122** |
+| Diplomacy, from turn 75 | **73 of 97** | 63 of 115 |
+
+At Immortal nothing beat the old rule with every victory open, so there it stays:
+
+| Goes to | Every victory open | Religion closed |
+|---|---:|---:|
+| Science, at turn 125 (the old rule) | 34 of 77 | 20 of 78 |
+| Science, from turn 75 | 31 of 77 | 20 of 69 |
+| Culture, from turn 75 | 36 of 81 | **63 of 73** |
+| Diplomacy, from turn 75 | 35 of 74 | 37 of 72 |
+
+With Diplomacy closed at Prince, Culture won 33 of 60 and the old rule 27 of 51, so
+that does not change either. With Religion closed as well Culture won 48 of 64
+against 16 of 49. At King, with only Religion closed, it won 22 of 24 against 3
+of 19, and at Deity 15 of 16 against 4 of 22.
+
+### A Science seat that trails leaves for Culture (2026-12-25)
+
+At Prince a Culture victory lands around turn 156 of an Online game and a Science
+one around turn 175, so few seats assigned Science live to finish. Three ways of
+leaving for Culture were dealt at random among those seats, at tables that also
+seated Culture, Religion, Domination, Diplomacy and default seats (random
+civilizations, every victory open in half the games and Diplomacy closed in the
+other half; wins of the seats assigned Science):
+
+| Players | Stays | From turn 75 unless it leads | At turn 75, always | From turn 100 unless it leads |
+|---|---:|---:|---:|---:|
+| 4 | 8 of 138 | **30 of 160** | 40 of 129 | 13 of 147 |
+| 6 | 12 of 280 | **36 of 248** | 54 of 246 | 15 of 223 |
+
+"Leads" is more science a turn than any rival and at least as many technologies.
+Bold is the rule now, at Prince and below with four civilizations or more. Leaving
+whatever the standing wins more, since even a seat a third ahead in science at
+turn 75 won more often by Culture (21 of 44 against 5 of 28 that stayed, four
+players). It was not taken because it leaves no strategy that plays Science.
+The seats already on Culture did not pay for it. With none, one and two or more
+leavers beside them they won 30%, 31% and 38% of their games with four players,
+and 20%, 19% and 21% with six. With six players 10 of the 36 wins under the new
+rule were still by Science.
+
+What did not make Science itself faster, in games where every seat played it:
+counting Science in full from turn 50 (172 of 800, against 418 of 1,600 as now), and
+industry alone to turn 75 (210 of 800). `science-multiplier-payoff` read +8.2
+points (z +3.6) as the best of 22 switches and -1.6 (z -0.4) on new maps.
 
 ### A duel is not lost to a Missionary (2026-12-24)
 
@@ -1509,3 +1616,22 @@ leaving a contested race.
 
 A live Civilization VI seat still opens a duel on Religion: its rival is the
 host's player.
+
+### And without Religion on Culture, at any level (2026-12-25)
+
+Above Prince the default seat opened such a duel on Diplomacy, and on nothing
+with Diplomacy closed as well. The rows that rule came from were a seat without
+the difficulty bonus against a rival with it, where neither plan won. Two
+computer players share the bonus. Seats dealt at random (44x26, three
+city-states; wins of duels):
+
+| Lobby, Religion closed | Default seat | Assigned Culture | Assigned Diplomacy | Assigned Science |
+|---|---:|---:|---:|---:|
+| Pangaea, King | 46 of 106 | **91 of 109** | 48 of 116 | 27 of 93 |
+| Pangaea, Immortal | 55 of 139 | **128 of 148** | 59 of 148 | 58 of 165 |
+| Pangaea, Deity | 52 of 162 | **137 of 159** | 50 of 150 | 61 of 129 |
+| Continents, Immortal | 24 of 65 | **52 of 60** | 19 of 53 | 25 of 62 |
+| Pangaea, Immortal, Diplomacy closed too | 13 of 71 | **54 of 71** | | 40 of 72 |
+
+Against the default seat itself Culture won 143 of 145. A live seat keeps its
+order: it plays without the bonus its rivals have.

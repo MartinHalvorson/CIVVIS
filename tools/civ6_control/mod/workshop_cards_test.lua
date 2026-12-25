@@ -22,7 +22,7 @@ local ECO, MIL, DIP, WILD = 1, 2, 3, 4
 local slotNames = {"SLOT_ECONOMIC", "SLOT_MILITARY", "SLOT_DIPLOMATIC", "SLOT_WILDCARD"}
 local policies = {}
 for _, name in ipairs({"NATURAL_PHILOSOPHY", "FIVE_YEAR_PLAN", "RATIONALISM", "AESTHETICS", "GRAND_OPERA", "URBAN_PLANNING",
-    "CIVIL_PRESTIGE", "LIBERALISM", "ISOLATIONISM", "LIMES", "DIPLOMATIC_LEAGUE"}) do
+    "CIVIL_PRESTIGE", "LIBERALISM", "ISOLATIONISM", "LIMES", "DIPLOMATIC_LEAGUE", "COLONIZATION"}) do
     policies[#policies+1] = {PolicyType = "POLICY_" .. name, GovernmentSlotType =
         name == "LIMES" and "SLOT_MILITARY" or name == "DIPLOMATIC_LEAGUE" and "SLOT_DIPLOMATIC"
         or name == "ISOLATIONISM" and "SLOT_WILDCARD" or "SLOT_ECONOMIC"}
@@ -38,6 +38,8 @@ for _, name in ipairs({"HERITAGE_TOURISM", "SATELLITE_BROADCASTS"}) do
 end
 policies[#policies+1] = {PolicyType = "POLICY_FUTURE_VICTORY_SCIENCE", GovernmentSlotType = "SLOT_WILDCARD"}
 local info = {
+    Units = {UNIT_SETTLER = {Hash = -502}},
+    Technologies = named("TechnologyType", {{TechnologyType = "TECH_MASONRY"}, {TechnologyType = "TECH_WRITING"}}),
     Projects = {PROJECT_LAUNCH_MARS_BASE = {Index = 44}},
     Policies = named("PolicyType", policies),
     GovernmentSlots = {},
@@ -54,7 +56,8 @@ local info = {
 }
 for i, name in ipairs(slotNames) do info.GovernmentSlots[i] = {GovernmentSlotType = name} end
 info.Buildings[-200] = {BuildingType = "BUILDING_TSIKHE", OuterDefenseHitPoints = 200}
-info.Buildings[350] = {BuildingType = "BUILDING_WALLS", OuterDefenseHitPoints = 100}
+info.Buildings[350] = {BuildingType = "BUILDING_WALLS", OuterDefenseHitPoints = 100, PrereqTech = "TECH_MASONRY"}
+info.Buildings.BUILDING_WALLS = info.Buildings[350]
 local YIELD = {DISTRICT_CAMPUS = 11, DISTRICT_SEOWON = 11, DISTRICT_THEATER = 12, DISTRICT_INDUSTRIAL_ZONE = 13, DISTRICT_HARBOR = 11}
 
 -- A city: {pop=, CAMPUS=neighbors' yield, ..., has={"LIBRARY"}, open=true for a district under construction}.
@@ -93,6 +96,12 @@ local function choose(slots, cities, options)
     local cityList = {}
     for i, spec in ipairs(cities) do cityList[i] = city(spec) end
     local player = {GetCulture = constant(culture), GetCities = constant({Members = function() return ipairs(cityList) end})}
+    if options.research then
+        player.GetTechs = constant({GetResearchingTech = constant(options.research), HasTech = function(_, index)
+            assert(index == info.Technologies.TECH_MASONRY.Index)
+            return options.masonry
+        end})
+    end
     if options.mars then
         player.GetStats = constant({GetNumProjectsAdvanced = function(_, index)
             assert(index == 44, "use the index of the Mars Colony project")
@@ -365,6 +374,47 @@ for _, active in ipairs({{current = 350}, {current = -200}, {current = -710, sie
     {current = -710, size = 2}, {current = -710, missing = true}, {current = 0}, {}}) do
     assert(not choose(walls, {quiet[1], active}, deficit()))
     assert(not choose(wildLimes, {campus[1], active}, surplus))
+end
+-- Classical Republic has no military slot. Limes can occupy its wildcard
+-- before the rival even knows Masonry. Only that slot can help a Settler.
+do
+    local republic = {{ECO, "URBAN_PLANNING"}, {ECO, "NATURAL_PHILOSOPHY"}, {DIP, "DIPLOMATIC_LEAGUE"}, {WILD, "LIMES"}}
+    local train = {current = info.Units.UNIT_SETTLER.Hash}
+    local function expansion(changes)
+        local o = {known = {"COLONIZATION"}, research = info.Technologies.TECH_WRITING.Index,
+            masonry = false, treasury = surplus.treasury}
+        for k, v in pairs(changes or {}) do o[k] = v end
+        return o
+    end
+    same(choose(republic, {quiet[1], train}, expansion({changed = true})),
+        {"URBAN_PLANNING", "NATURAL_PHILOSOPHY", "DIPLOMATIC_LEAGUE", "COLONIZATION"})
+    same(choose(wildLimes, {train, train}, expansion()), {"COLONIZATION"})
+    assert(not choose(walls, {train}, expansion()))
+    assert(not choose({{ECO, "COLONIZATION"}, {WILD, "LIMES"}}, {train}, expansion()))
+    assert(not choose(wildLimes, quiet, expansion()))
+    assert(not choose(wildLimes, {{size = 0, current = train.current}}, expansion()))
+    for _, city in ipairs({{current = 350}, {current = -200}, {current = -710, siege = true},
+        {current = train.current, size = 2}, {current = 0, size = 1}, {missing = true}, {}}) do
+        assert(not choose(wildLimes, {train, city}, expansion()))
+    end
+    for _, block in ipairs({{masonry = true}, {research = info.Technologies.TECH_MASONRY.Index}, {research = -1},
+        {research = 99999}, {research = false}, {eligible = false}, {government = true}, {permission = false}, {cost = 1}, {civic = false},
+        {known = {}}, {banned = "COLONIZATION"}, {obsolete = "COLONIZATION"}, {unfit = "COLONIZATION"},
+        {treasury = deficit().treasury}}) do
+        assert(not choose(wildLimes, {train}, expansion(block)))
+    end
+    local unknown = expansion()
+    unknown.masonry = nil
+    assert(not choose(wildLimes, {train}, unknown))
+    info.Buildings.BUILDING_WALLS.PrereqTech = "TECH_WRITING"
+    assert(not choose(wildLimes, {train}, expansion()))
+    info.Buildings.BUILDING_WALLS.PrereqTech = "TECH_MASONRY"
+    -- An existing card upgrade or an urgent cut to upkeep still comes first.
+    same(choose(wildLimes, {train, campus[1]}, expansion({known = {"NATURAL_PHILOSOPHY", "COLONIZATION"}})),
+        {"NATURAL_PHILOSOPHY"})
+    same(choose({{ECO, "CIVIL_PRESTIGE"}, {WILD, "LIMES"}}, {train, campus[1]},
+        expansion({known = {"NATURAL_PHILOSOPHY", "COLONIZATION"}})), {"NATURAL_PHILOSOPHY", "LIMES"})
+    same(choose(wildLimes, {train}, expansion({known = {early, "COLONIZATION"}, treasury = deficit().treasury})), {early})
 end
 for _, block in ipairs({{eligible = false}, {government = true}, {permission = false}, {cost = 1}, {civic = false},
     {known = {}}, {banned = early}, {obsolete = early}, {unfit = early}}) do

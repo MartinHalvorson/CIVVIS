@@ -17,12 +17,8 @@
 //! losing exchanges, which dealt 786 and took 1,338 with no kill. Rival
 //! Apostles carry +4 for difficulty and usually +3 or +6 Intel, so an Apostle
 //! duel the model reads as an exact tie, which passes `dealt >= received`,
-//! really runs 7 or more points against us. The gene reads the fight with
-//! those two terms; the rule itself does not change.
-//!
-//! The model also gave an attacker Holy Ground, which the host gives to the
-//! defender only (79 defenders and no attacker in 346 previews), so the
-//! gene's reading leaves it off the attacker.
+//! really runs 7 or more points against us. Since 2026-12-24 the rule itself has
+//! both terms, and no Holy Ground for an attacker, so this gene changes nothing.
 
 use super::AdvancedAi;
 use crate::game::Game;
@@ -36,12 +32,8 @@ impl AdvancedAi {
         let Some(unit) = g.units.get(&uid) else {
             return false;
         };
-        let reading = if self.theology_fights_count_the_host_edge {
-            g.theological_exchange_with_host_edge(uid, target)
-        } else {
-            g.theological_exchange_preview(uid, target)
-        };
-        let Some((dealt, received, defender_hp)) = reading else {
+        let Some((dealt, received, defender_hp)) = g.theological_exchange_preview(uid, target)
+        else {
             return false;
         };
         // `corps-comes-home-alive`: see `advanced/apostle_army.rs`.

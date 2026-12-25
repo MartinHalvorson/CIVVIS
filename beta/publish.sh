@@ -1230,6 +1230,9 @@ if [ "${CIVVIS_MINIFY:-1}" != "0" ] && command -v npx >/dev/null; then
   echo "   shim + worker $(printf "%'d" "$shim_before") -> $(printf "%'d" "$(cat "$out/shim.js" "$out/worker.js" | wc -c | tr -d ' ')") bytes minified"
 fi
 
+# What a chat shows for a link to a page: its name, its words and a picture.
+python3 "$repo_root/beta/link_preview.py" "$out"
+
 # Browser caches cannot be purged by a deployment. Give every JS, WASM, and
 # atlas dependency a URL derived from its actual bytes, so fresh HTML always
 # asks for fresh content while unchanged files remain reusable across builds.

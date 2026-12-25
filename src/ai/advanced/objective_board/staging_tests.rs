@@ -1,4 +1,4 @@
-use super::super::siege_train::Siege;
+use super::super::siege_train::{Siege, SiegeStage};
 use super::tests::{at, conquest, flat_board, on, war};
 use super::*;
 

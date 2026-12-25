@@ -586,14 +586,47 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: a flood's fertility is rated for each of the three
     // Floodplains, as `RandomEvent_Yields` does, not by their average, and a
     // Dam or the Great Bath halves it (`MitigatedYieldReduction`).
+    // 2026-12-24: a disaster kills the citizen working the tile it strikes, at
+    // the odds of its `POPULATION_LOSS` row, and wounds a City Center and its
+    // walls (`CITY_GARRISON`, `CITY_WALLS`).
     // 2026-12-24: the notes of the Netherlands, Khmer and the leaders whose new
     // cities start with a gift say what the engine now does.
     // 2026-12-24: Shipbuilding embarks Traders and Builders too (`EmbarkAll`).
     // 2026-12-24: notes only. Georgia, Hungary, Spain, the Ottomans and the
     // Māori say what `game/leader_remainders.rs` gives them.
+    // 2026-12-24: a city of one trains no Janissary, a Barbary Corsair raids
+    // for no Movement, the Minas Geraes shoots at aircraft, an Oppidum pays no
+    // plunder and a Polder slows whoever enters it.
+    // 2026-12-24: Cross-Cultural Dialogue counts every follower, Reliquaries
+    // pays three times a Relic and not four, the Inquisition card launches for
+    // one charge, and Sky and Stars scores Aerodrome buildings.
+    // 2026-12-24: the notes of France and Canada say what Catherine and the Four
+    // Faces of Peace give, and Catherine's Spy place is hers alone.
+    // 2026-12-24: the yields a computer player is paid went up one step at every
+    // level from Prince, as real games pay them.
+    // 2026-12-24: Twilight Valor joins the Dark Age cards.
+    // 2026-12-24: Natural Wonders. Three of them are lakes, those the game
+    // gives fresh water give it here, and the ones its script lays out in a
+    // shape of their own name that shape.
+    // 2026-12-24: start biases carry every terrain row with its own tier, and
+    // Nan Madol, Nazca and Rapa Nui have theirs.
+    // 2026-12-24: Torres del Paine doubles the ground beside it, and no longer
+    // pays 1 Food and 1 Production for each of its tiles.
+    //
+    // 2026-12-24, plundered Trade Routes: Total War pays half as much again for
+    // one, and Francis Drake's and Ching Shih's ships 50% and 60% more. Biremes
+    // and Mandekalu Cavalry keep the Traders within four tiles safe.
+    // 2026-12-24: Vilnius says what it does (its Theater Squares, by Alliance
+    // level), which is what the rules already gave it.
+    //
+    // 2026-12-24: disasters carry `ChanceIncreasePerDegree`, `Movement` and
+    // `Hexes`, and the three volcanic Natural Wonders their own rows. Hurricanes
+    // form on deep Ocean alone, droughts on Grassland and Plains.
+    // 2026-12-25: the Golden Gate Bridge and the Panama Canal are portals on a
+    // Trade Route's way, worth 15, and do not double its Gold outright.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:b0ecddb270843381"
+        "fnv1a64:e04639300dc92553"
     );
 }
 
@@ -1588,9 +1621,9 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     );
     assert_eq!(astronauts.competition_score, 30.0);
     assert!(astronauts.repeatable);
-    // The 118 civic unlocks, eleven Dark Age cards and nine legacy cards.
+    // The 118 civic unlocks, twelve Dark Age cards and nine legacy cards.
     // An ungated new card must not quietly join every government's menu.
-    assert_eq!(rules.policies.len(), 138);
+    assert_eq!(rules.policies.len(), 139);
     assert_eq!(
         rules
             .policies
@@ -1612,7 +1645,7 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     );
     assert_eq!(
         rules.policies.values().filter(|spec| spec.dark_age).count(),
-        11
+        12
     );
     assert_eq!(rules.governments.len(), 13);
 
@@ -2227,16 +2260,16 @@ fn every_natural_wonder_has_its_shipped_shape_and_constraints() {
             ("crater_lake", "tiles=1;shape=single;terrain=plains,tundra;mountain=;hills=flat;water=0;adjacent=;not_adjacent=coast;adjacent_feature=;avoid=;bare=false;no_river=true;land="),
             ("pantanal", "tiles=4;shape=diamond;terrain=grassland,plains;mountain=;hills=flat;water=0;adjacent=;not_adjacent=coast,snow;adjacent_feature=;avoid=;bare=false;no_river=true;land="),
             ("uluru", "tiles=1;shape=single;terrain=desert;mountain=;hills=either;water=0;adjacent=;not_adjacent=coast,grassland,plains,tundra,snow,mountain;adjacent_feature=;avoid=;bare=false;no_river=true;land="),
-            ("yosemite", "tiles=2;shape=adjacent;terrain=plains,tundra;mountain=;hills=flat;water=0;adjacent=;not_adjacent=coast,mountain;adjacent_feature=forest;avoid=;bare=false;no_river=true;land="),
+            ("yosemite", "tiles=2;shape=east_west;terrain=plains,tundra;mountain=;hills=flat;water=0;adjacent=;not_adjacent=coast,mountain;adjacent_feature=forest;avoid=;bare=false;no_river=true;land="),
             ("dead_sea", "tiles=2;shape=adjacent;terrain=grassland,desert;mountain=;hills=flat;water=0;adjacent=;not_adjacent=coast,mountain;adjacent_feature=;avoid=;bare=true;no_river=true;land="),
             ("mount_everest", "tiles=3;shape=triangle;terrain=mountain;mountain=grassland,plains,desert,tundra;hills=either;water=0;adjacent=grassland,plains,desert,snow,tundra;not_adjacent=coast;adjacent_feature=;avoid=;bare=false;no_river=true;land="),
             ("pamukkale", "tiles=2;shape=adjacent;terrain=grassland,plains,desert;mountain=;hills=either;water=0;adjacent=;not_adjacent=coast;adjacent_feature=;avoid=;bare=false;no_river=true;land="),
-            ("torres_del_paine", "tiles=2;shape=adjacent;terrain=grassland,plains,tundra;mountain=;hills=either;water=0;adjacent=;not_adjacent=coast,desert,snow,mountain;adjacent_feature=;avoid=;bare=false;no_river=true;land="),
+            ("torres_del_paine", "tiles=2;shape=east_west;terrain=grassland,plains,tundra;mountain=;hills=either;water=0;adjacent=;not_adjacent=coast,desert,snow,mountain;adjacent_feature=;avoid=;bare=false;no_river=true;land="),
             ("eye_of_the_sahara", "tiles=3;shape=triangle;terrain=desert;mountain=;hills=either;water=0;adjacent=;not_adjacent=coast;adjacent_feature=;avoid=;bare=false;no_river=true;land="),
             ("zhangye_danxia", "tiles=3;shape=straight;terrain=mountain;mountain=grassland,plains,desert,tundra,snow;hills=either;water=0;adjacent=;not_adjacent=coast;adjacent_feature=;avoid=;bare=false;no_river=true;land="),
             ("ha_long_bay", "tiles=2;shape=adjacent;terrain=coast;mountain=;hills=either;water=0;adjacent=;not_adjacent=;adjacent_feature=;avoid=ice;bare=false;no_river=false;land=1,1"),
-            ("cliffs_of_dover", "tiles=2;shape=adjacent;terrain=grassland,plains;mountain=;hills=hills;water=0;adjacent=coast;not_adjacent=;adjacent_feature=;avoid=;bare=false;no_river=true;land="),
-            ("giants_causeway", "tiles=2;shape=adjacent;terrain=grassland,plains;mountain=;hills=flat;water=1;adjacent=coast;not_adjacent=;adjacent_feature=;avoid=;bare=false;no_river=true;land="),
+            ("cliffs_of_dover", "tiles=2;shape=shore;terrain=grassland,plains;mountain=;hills=hills;water=0;adjacent=coast;not_adjacent=;adjacent_feature=;avoid=;bare=false;no_river=true;land="),
+            ("giants_causeway", "tiles=2;shape=causeway;terrain=grassland,plains;mountain=;hills=flat;water=1;adjacent=coast;not_adjacent=;adjacent_feature=;avoid=;bare=false;no_river=true;land="),
             ("galapagos_islands", "tiles=2;shape=adjacent;terrain=coast;mountain=;hills=either;water=0;adjacent=;not_adjacent=;adjacent_feature=;avoid=ice;bare=false;no_river=true;land=2,3"),
             ("matterhorn", "tiles=1;shape=single;terrain=mountain;mountain=grassland,plains;hills=either;water=0;adjacent=grassland,plains,desert,snow,tundra;not_adjacent=coast;adjacent_feature=;avoid=;bare=false;no_river=true;land="),
             ("kilimanjaro", "tiles=1;shape=single;terrain=mountain;mountain=grassland,plains,desert,tundra;hills=either;water=0;adjacent=;not_adjacent=coast,mountain;adjacent_feature=;avoid=;bare=false;no_river=true;land="),
@@ -2250,10 +2283,10 @@ fn every_natural_wonder_has_its_shipped_shape_and_constraints() {
             ("vesuvius", "tiles=1;shape=single;terrain=mountain;mountain=grassland,plains;hills=either;water=0;adjacent=grassland,plains,desert,snow,tundra;not_adjacent=;adjacent_feature=;avoid=;bare=false;no_river=true;land="),
             ("lake_retba", "tiles=2;shape=adjacent;terrain=grassland,plains;mountain=;hills=flat;water=0;adjacent=;not_adjacent=coast;adjacent_feature=;avoid=;bare=false;no_river=true;land="),
             ("bermuda_triangle", "tiles=3;shape=triangle;terrain=ocean;mountain=;hills=either;water=0;adjacent=;not_adjacent=coast;adjacent_feature=;avoid=ice;bare=false;no_river=true;land="),
-            ("eyjafjallajokull", "tiles=2;shape=adjacent;terrain=snow,tundra;mountain=;hills=either;water=0;adjacent=snow,tundra;not_adjacent=coast;adjacent_feature=;avoid=;bare=false;no_river=true;land="),
+            ("eyjafjallajokull", "tiles=2;shape=east_west;terrain=snow,tundra;mountain=;hills=either;water=0;adjacent=snow,tundra;not_adjacent=coast;adjacent_feature=;avoid=;bare=false;no_river=true;land="),
             ("fountain_of_youth", "tiles=1;shape=single;terrain=grassland,plains,desert;mountain=;hills=either;water=0;adjacent=;not_adjacent=coast;adjacent_feature=;avoid=;bare=false;no_river=true;land="),
             ("lysefjord", "tiles=3;shape=coastal_triangle;terrain=plains,tundra;mountain=;hills=either;water=0;adjacent=;not_adjacent=;adjacent_feature=;avoid=;bare=true;no_river=true;land="),
-            ("paititi", "tiles=3;shape=triangle;terrain=grassland,plains,desert;mountain=;hills=either;water=0;adjacent=;not_adjacent=coast;adjacent_feature=;avoid=;bare=false;no_river=true;land="),
+            ("paititi", "tiles=3;shape=pointing_up;terrain=grassland,plains,desert;mountain=;hills=either;water=0;adjacent=;not_adjacent=coast;adjacent_feature=;avoid=;bare=false;no_river=true;land="),
             ("mount_roraima", "tiles=4;shape=roraima;terrain=grassland,plains,mountain;mountain=grassland,plains;hills=either;water=0;adjacent=;not_adjacent=coast;adjacent_feature=;avoid=;bare=false;no_river=true;land="),
             ("tsingy_de_bemaraha", "tiles=1;shape=single;terrain=grassland,plains,tundra;mountain=;hills=either;water=0;adjacent=;not_adjacent=coast,mountain;adjacent_feature=;avoid=;bare=false;no_river=true;land="),
             ("sahara_el_beyda", "tiles=4;shape=diamond;terrain=desert,mountain;mountain=desert;hills=either;water=0;adjacent=;not_adjacent=coast;adjacent_feature=;avoid=;bare=false;no_river=true;land="),
@@ -2626,4 +2659,24 @@ fn the_rocketry_path_is_rocketry_and_everything_before_it() {
     shorter.techs.get_mut("rocketry").unwrap().requires.clear();
     shorter.index_tech_ancestors();
     assert_eq!(shorter.rocketry_path, vec![Name::new("rocketry")]);
+    let rocketry = shorter.techs.position_str("rocketry").unwrap();
+    assert_eq!(shorter.tech_paths[rocketry], vec![rocketry as u16]);
+}
+
+#[test]
+fn a_technology_path_is_the_technology_and_everything_before_it() {
+    let future = Rules::for_game(7, None, crate::setup::FutureEra::Classic);
+    for rules in [Rules::shared(), future] {
+        assert_eq!(rules.tech_paths.len(), rules.techs.len());
+        for (path, tech) in rules.tech_paths.iter().zip(rules.techs.keys()) {
+            let mut before = rules.tech_ancestors[tech.as_str()].clone();
+            before.insert(tech.to_string());
+            let named: BTreeSet<String> = path
+                .iter()
+                .map(|&at| rules.techs.keys().nth(usize::from(at)).unwrap().to_string())
+                .collect();
+            assert_eq!(named, before, "the path to {tech}");
+            assert_eq!(path.len(), before.len(), "each once");
+        }
+    }
 }

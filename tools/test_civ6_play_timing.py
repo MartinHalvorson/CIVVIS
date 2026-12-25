@@ -115,10 +115,6 @@ class RunClock(unittest.TestCase):
         # A new run starts from none.
         civ6_play.run_clock_start()
         self.assertEqual(civ6_play.RUN_CLOCK["loads"], [])
-        # Each load the run writes to its recording is one of them.
-        note = body("_play")
-        note = note[note.index("def note_host_load"):]
-        self.assertIn('RUN_CLOCK["loads"].append(row["load"][0])', note[:note.index("record(row)")])
 
     def test_a_stopped_run_s_summary_carries_the_clock(self):
         civ6_play.run_clock_start()

@@ -6,7 +6,9 @@ description: >-
 # `tools/rustc_threads.sh` has the figures, and why `main` is left out. Its
 # option is unstable, so a new stable compiler may call it something else; it is
 # tried on an empty crate first, and where it is refused the job compiles as it
-# did before, with a notice and not a failure.
+# did before, with a notice and not a failure. The list of LLVM's passes that
+# the unit tests are built with is tried the same way, on a crate with one
+# function, for LLVM may rename a pass.
 
 inputs:
   variable:
@@ -27,6 +29,12 @@ runs:
         wrapper="$GITHUB_WORKSPACE/tools/rustc_threads.sh"
         if "$wrapper" rustc --crate-name probe --crate-type lib --emit metadata -o "$RUNNER_TEMP/probe.rmeta" - < /dev/null; then
           echo "$VARIABLE=$wrapper" >> "$GITHUB_ENV"
+          if echo 'pub fn probe(a: &[u8]) -> usize { a.iter().filter(|b| **b > 1).count() }' |
+             CIVVIS_SHORT_PASSES=1 "$wrapper" rustc --crate-name probe --crate-type lib -C opt-level=1 --emit obj -o "$RUNNER_TEMP/probe.o" -; then
+            echo "CIVVIS_SHORT_PASSES=1" >> "$GITHUB_ENV"
+          else
+            echo "::notice title=Every LLVM pass::this Rust does not take the list of passes in tools/rustc_threads.sh, so the unit tests are built with all of opt-level 1"
+          fi
         else
           echo "::notice title=One compiler thread::this Rust does not take the options of tools/rustc_threads.sh, so the crate is read on one core"
         fi

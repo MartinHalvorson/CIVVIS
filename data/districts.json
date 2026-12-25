@@ -482,6 +482,7 @@
       "government_plaza": {"production": 1}
     },
     "great_person_points": {"engineer": 1},
+    "plunder_type": "none",
     "defense": 10,
     "appeal": -1,
     "effects": {"unlock_apprenticeship": 1, "zone_of_control": 1}

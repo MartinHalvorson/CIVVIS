@@ -624,9 +624,9 @@ class TournamentsPage(unittest.TestCase):
         self.assertEqual([(p["name"], p["kind"], p["wins"], p["games"], p["seats"], p["share"])
                           for p in view["players"]["players"]], [
             ("Lv 4 (Prince) Real Strategy", "ai", 2, 2, 8, 25.0),
-            ("Lv 4 (Prince) CIVVIS TouristTrap 26-12-8", "civvis", 1, 1, 1, 100.0),
-            ("Lv 4 (Prince) CIVVIS HolyRoller 26-12-8", "civvis", 0, 3, 3, 0.0),
-            ("Lv 4 (Prince) CIVVIS SiegeTheDay 26-12-8", "civvis", 0, 2, 2, 0.0),
+            ("Lv 4 (Prince) CIVVIS TouristTrap 20261208", "civvis", 1, 1, 1, 100.0),
+            ("Lv 4 (Prince) CIVVIS HolyRoller 20261208", "civvis", 0, 3, 3, 0.0),
+            ("Lv 4 (Prince) CIVVIS SiegeTheDay 20261208", "civvis", 0, 2, 2, 0.0),
             ("Lv 4 (Prince) Firaxis", "ai", 0, 1, 4, 0.0),
         ])
         self.assertEqual(len(asked), 1, "every table's players are read in one pass")

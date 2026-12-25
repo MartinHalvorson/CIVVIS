@@ -97,10 +97,7 @@ impl AdvancedAi {
         let held_for = g.turn.saturating_sub(since);
         if held_for >= limit {
             self.stalled_settler_locks.remove(&uid);
-            self.settler_dead_sites.entry(uid).or_default().insert(
-                site,
-                g.turn + g.standard_duration(SETTLER_DEAD_SITE_AVOID_TURNS),
-            );
+            self.retire_settler_site(g, uid, site);
             think!(self.journal(), Expansion, Detail,
                    "Stalled settler releases {site:?}";
                    "stalled-settler-keeps-its-safe-site: held {held_for} turns against a \
