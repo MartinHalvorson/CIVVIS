@@ -6409,6 +6409,7 @@ fn a_captured_citys_disposition_crosses_as_keep_raze_or_liberate() {
         (Action::KeepCity { city: rome }, "KEEP"),
         (Action::RazeCity { city: rome }, "RAZE"),
         (Action::LiberateCity { city: rome }, "LIBERATE"),
+        (Action::RestoreCity { city: rome }, "RESTORE"),
     ] {
         let order = translate(&action, &mirror, &state).expect("the disposition crosses");
         assert_eq!(

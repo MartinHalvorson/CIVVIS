@@ -190,16 +190,12 @@ impl Game {
                 if can_raze {
                     actions.push(Action::RazeCity { city: city.id });
                 }
-                if !self.players[pid].is_minor
-                    && city.original_owner != pid
-                    && city.captured_from != Some(city.original_owner)
-                    && self
-                        .players
-                        .get(city.original_owner)
-                        .is_some_and(|founder| !founder.is_barbarian)
-                    && !self.stays_out(city.original_owner)
-                {
+                let [founder, holder] = self.liberation_offers(pid, city);
+                if founder.is_some() {
                     actions.push(Action::LiberateCity { city: city.id });
+                }
+                if holder.is_some() {
+                    actions.push(Action::RestoreCity { city: city.id });
                 }
             }
         });
@@ -1637,6 +1633,7 @@ impl Game {
             Action::KeepCity { city } => self.do_keep_city(pid, *city),
             Action::RazeCity { city } => self.do_raze_city(pid, *city),
             Action::LiberateCity { city } => self.do_liberate_city(pid, *city),
+            Action::RestoreCity { city } => self.do_restore_city(pid, *city),
             Action::EndTurn => {
                 self.do_end_turn();
                 Ok(())
@@ -1712,6 +1709,7 @@ impl Game {
                     | Action::KeepCity { .. }
                     | Action::RazeCity { .. }
                     | Action::LiberateCity { .. }
+                    | Action::RestoreCity { .. }
             ) {
                 // Mid-turn freshness for the spectator's war infobox only;
                 // headless rollouts switch it off and rely on the
@@ -2589,6 +2587,8 @@ impl Game {
             occupied_from: None,
             occupation_grievance: None,
             won_in_war: false,
+            held_before: None,
+            freed_by: None,
             reactor_age: 0,
             great_person_foreign_route_gold: 0.0,
             keepsakes: Default::default(),

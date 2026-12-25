@@ -5699,14 +5699,17 @@ fn verify_city_disposition(
             }
             Some(_) => failed("not_razed"),
         },
-        "LIBERATE" => {
+        "LIBERATE" | "RESTORE" => {
             let Some(plot) = plot else {
                 return failed("no_plot");
             };
             if now.is_some() {
                 return failed("not_liberated");
             }
-            let founder = was.and_then(|w| w.original_owner);
+            // The order does not say whom a restored city goes to.
+            let founder = was
+                .and_then(|w| w.original_owner)
+                .filter(|_| verb == "LIBERATE");
             match foreign_city_owner_at(after, plot) {
                 Some(owner) if founder.is_none_or(|f| f == owner) => Verdict::Verified,
                 Some(_) => failed("liberated_to_another"),
