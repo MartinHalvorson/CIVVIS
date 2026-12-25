@@ -4,7 +4,8 @@
 A world in one of Doctor Strange's two large boxes has its standings and its
 victory tracker over its map (`flatCoverTest`, web/assets/app_setup.js). What may
 go wrong is ink missing that somebody can see: beside a panel, after a panel has
-moved or shrunk, or on a sheet that a glide brings out from under it.
+moved or shrunk, or on a sheet that a glide brings out from under it. The same of
+cities, units and their trails past an edge of the map (`flatUnseenTest`).
 """
 from __future__ import annotations
 
@@ -121,13 +122,34 @@ cam.scale = 8; tilt = 1; out.close = flatCoverTest(33) === null;
 
     def test_a_city_is_left_out_only_with_its_nameplate_and_the_glow_round_it(self):
         out = self.page("""
-draw(); told(); const spans = () => { const hidden = flatCityHidden(), across = [], down = []; for (let n = -400; n <= 400; n++) { if (hidden(n, -200)) across.push(n); if (hidden(0, n)) down.push(n); } return [across[0], across.at(-1), down[0], down.findLast(n => n < 0)]; };
+MAPW = 4000; MAPH = 2000; page.map = box(0, 100, 4000, 2100); page.playerhud = box(1806, 6, 2194, 960); cv.width = MAPW; cv.height = MAPH;
+draw(); told(); const spans = () => { const hidden = flatCityHidden(), across = [], down = []; for (let n = -400; n <= 400; n++) { if (hidden(n, -380)) across.push(n); if (hidden(0, n)) down.push(n); } return [across[0], across.at(-1), down[0], down.findLast(n => n < 0)]; };
 out.near = spans(); cam.scale = .5; out.far = spans();
 """)
-        # The panel is 6..394 of 400 and ends at 60 of 200. A plate is five hex sides of 10 each
-        # way and two up, and its glow 8 pixels more at any zoom, which are 16 units at half size.
-        self.assertEqual(out["near"], [-194 + 59, 193 - 58, -400, -40 - 29])
-        self.assertEqual(out["far"], [-388 + 67, 387 - 66, -400, -80 - 37])
+        # The panel is 194 to either side of the middle and ends 140 above it. A plate is five hex
+        # sides of 10 each way and two up, and its glow 8 pixels more at any zoom: 16 units at half size.
+        self.assertEqual(out["near"], [-194 + 59, 194 - 59, -400, -140 - 29])
+        self.assertEqual(out["far"], [-388 + 67, 388 - 67, -400, -280 - 37])
+
+    def test_what_stands_past_an_edge_is_left_out_with_or_without_panels(self):
+        out = self.page("""
+const spans = hidden => { const across = [], down = []; for (let n = -900; n <= 900; n++) { if (!hidden(n, 0)) across.push(n); if (!hidden(0, n)) down.push(n); } return [across[0], across.at(-1), down[0], down.at(-1)]; };
+strangePaneHudsOn = false; out.unit = spans(flatUnseenTest(33)); out.city = spans(flatCityHidden());
+cam.scale = .5; tilt = .8; out.far = spans(flatUnseenTest(33)); out.farCity = spans(flatCityHidden()); cam.scale = 4; tilt = 1; out.close = spans(flatUnseenTest(33)); cam.scale = 1;
+// A unit under a panel is unseen as well.
+strangePaneHudsOn = true; draw(); told(); const unseen = flatUnseenTest(33); out.panel = [unseen(0, -80), unseen(0, -60), unseen(0, -140)];
+// A trail is seen wherever the box round it is, so one that crosses the view is with both its ends outside.
+const path = flatPathUnseenTest(); out.paths = [[[-300, 0], [300, 0]], [[0, -200], [0, 200]], [[-300, -200], [300, 200]], [[230, 0], [260, 0]], [[-230, 5], [-900, 0]], [[0, 130], [9, 300]]].map(path);
+out.past = [[[234, 0], [500, 0]], [[-234, 0], [-500, 9]], [[0, 134], [0, 300]], [[0, -134], [90, -300]]].map(path); out.one = [path([[0, 0]]), path([[900, 0]])];
+cam.scale = .5; tilt = .8; const farther = flatPathUnseenTest(); out.farther = [farther([[430, 0], [900, 0]]), farther([[434, 0], [900, 0]]), farther([[0, 280], [0, 900]]), farther([[0, 284], [0, 900]])];
+""")
+        # The view is 200 to either side and 100 up and down; a token reaches 33 and a plate 58 by 28.
+        self.assertEqual((out["unit"], out["city"]), ([-233, 233, -133, 133], [-258, 258, -128, 128]))
+        self.assertEqual((out["far"], out["farCity"]), ([-433, 433, -283, 283], [-466, 466, -286, 286]))
+        self.assertEqual(out["close"], [-83, 83, -58, 58])
+        self.assertEqual(out["panel"], [True, False, True])
+        self.assertEqual((out["paths"], out["past"], out["one"]), ([False] * 6, [True] * 4, [False, True]))
+        self.assertEqual(out["farther"], [False, True, False, True])
 
     def test_a_natural_wonder_is_always_drawn(self):
         out = self.page("draw(); told(); out.drawn = draw([at(0, 50), at(0, 50, 'wonder'), at(0, -20)]);")
@@ -141,8 +163,17 @@ out.near = spans(); cam.scale = .5; out.far = spans();
         over = source[source.index("\nfunction drawFlatOverGround("):]
         over = over[:over.index("\n}\n")]
         self.assertIn("if (cityHidden?.(x, y)) continue;", over)
-        # One that walks or strikes is drawn: its trail comes out from under a panel.
+        # One that walks or strikes is drawn unless all its way is out of view: its trail comes out from under a panel.
         self.assertIn("if (unitHidden?.(tileX, tileY) && !anim.moves.has(u.id) && anim.strike?.id !== u.id) continue;", over)
+        self.assertIn("if (pathUnseen?.(trailPoints) && anim.strike?.id !== u.id) continue;", over)
+        # Where a unit has got to is written down whether or not it is drawn: a planet and a turned map go by it.
+        self.assertLess(over.index("mv.e = moveSample.e;"), over.index("pathUnseen?.("))
+        tails = source[source.index("\nfunction drawUnitMovementTails("):]
+        self.assertIn("if (unseen?.(points)) continue;", tails[:tails.index("\n}\n")])
+        # The mark that is left out must not have been what set the next one's corners.
+        for skip in ("if (cityHidden?.(x, y)) continue;", "anim.strike?.id !== u.id) continue;"):
+            self.assertRegex(over[over.index(skip) + len(skip):], r"^\s*cx\.lineJoin = \"miter\";")
+        self.assertIn('cx.textAlign = "center"; cx.lineJoin = "round";\n  for (let i = anim.floats.length', over)
 
 
 if __name__ == "__main__":

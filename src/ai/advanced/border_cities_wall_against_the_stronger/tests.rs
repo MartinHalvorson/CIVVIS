@@ -4,7 +4,7 @@ use super::*;
 /// `gap` tiles east of it, at peace and met; the second city trains a
 /// Builder.
 fn border(gap: i32, theirs: f64) -> (Game, u32, u32) {
-    let mut game = Game::new_full(2, 48, 24, 4063, 650, 0, false);
+    let mut game = Game::new_full(2, 48, 24, 4065, 650, 0, false);
     for unit in game.units.keys().copied().collect::<Vec<_>>() {
         game.remove_unit(unit);
     }

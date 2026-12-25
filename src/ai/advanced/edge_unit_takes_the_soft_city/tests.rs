@@ -215,7 +215,7 @@ fn war_cart() -> Name {
 /// no Gold; the rival's one city stands eight tiles east, met and explored,
 /// with no soldier.
 fn rush_fixture() -> (Game, u32) {
-    let mut g = Game::new_full(2, 30, 20, 5_267_001, 300, 0, false);
+    let mut g = Game::new_full(2, 30, 20, 5_267_007, 300, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {
         g.remove_unit(uid);
     }

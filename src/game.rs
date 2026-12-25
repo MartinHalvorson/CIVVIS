@@ -622,9 +622,14 @@ pub use fires::{Fire, FireKind};
 /// Black swans: events nothing in the world saw coming, struck by hand, and
 /// what of them goes on turn after turn. See `game/black_swan.rs`.
 mod black_swan;
+/// The Religious, Nuclear and Betrayal Emergencies. See
+/// `game/emergencies.rs`.
+mod emergencies;
 /// The follower beliefs India gains from religions that are not a city's
 /// majority. See `game/follower_beliefs.rs`.
 mod follower_beliefs;
+pub use emergencies::EmergencyMarks;
+pub(crate) use emergencies::{emergency_is_a_war, emergency_is_aid};
 /// What a nuclear detonation does to one tile of ground. See
 /// `game/nuclear_blast.rs`.
 mod nuclear_blast;
@@ -8286,11 +8291,16 @@ pub struct EmergencyProposal {
     pub original_owner: usize,
     pub eligible: BTreeSet<usize>,
     pub requested: u32,
+    /// The faith a Religious Emergency's Holy City was turned to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub religion: Option<String>,
 }
 
-/// A passed Military or City-State Emergency. Contributions are deterministic
-/// participation points earned by maintaining military units in the target's
-/// territory, attacking or killing its units, and liberating the objective.
+/// A passed Emergency. A member's contributions are its score
+/// (`EmergencyScoreSources`): 1 a turn for each military unit in the target's
+/// land, 5 for an attack on a city of the target and 5 for a unit of it
+/// killed; in a Religious Emergency, 1 a turn for each religious unit in the
+/// land of the Holy City.
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 pub struct Emergency {
     pub id: u32,
@@ -8302,17 +8312,12 @@ pub struct Emergency {
     pub contributions: BTreeMap<usize, i64>,
     pub started: u32,
     pub ends: u32,
-}
-
-impl Emergency {
-    /// Whether the crisis gives its members Movement in the target's land and
-    /// takes Combat Strength off the target. `EmergencyBuffs` has the
-    /// `*_MEMBER_MOVEMENT_BUFF` and `*_MEMBER_COMBAT_STRENGTH_*` rows for the
-    /// Military, Nuclear and Betrayal Emergencies. The City-State Emergency's
-    /// one row is `EMERGENCY_PREVENT_FREE_CITY_BUFF`, the city's Loyalty.
-    pub(crate) fn arms_its_members(&self) -> bool {
-        self.kind != "city_state"
-    }
+    /// The faith a Religious Emergency's Holy City was turned to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub religion: Option<String>,
+    /// Turns that city has been off that faith since.
+    #[serde(default, skip_serializing_if = "is_unset_turn")]
+    pub turns_held: u32,
 }
 
 /// A scored World Congress competition observed from the live Civilization VI
@@ -8476,6 +8481,17 @@ pub struct Competition {
     pub target: Option<usize>,
     /// Score by player id. A seat that has scored nothing is absent.
     pub scores: BTreeMap<usize, f64>,
+    /// Who takes part: those who voted for an Aid Request. Empty for the
+    /// Congress's own competitions, which every major is in.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub members: BTreeSet<usize>,
+}
+
+impl Competition {
+    /// Whether `pid` may score in it.
+    pub fn admits(&self, pid: usize) -> bool {
+        self.target != Some(pid) && (self.members.is_empty() || self.members.contains(&pid))
+    }
 }
 
 /// Every blow that has landed on a city this game.
@@ -10013,6 +10029,9 @@ pub struct Player {
     /// kept apart loads with none.
     #[serde(default)]
     pub war_weariness_by_enemy: CowMap<usize, f64>,
+    /// What finished Emergencies left it with (`game/emergencies.rs`).
+    #[serde(default, skip_serializing_if = "EmergencyMarks::is_empty")]
+    pub emergency_marks: EmergencyMarks,
     /// Ages already lived through. `THRESHOLD_SHIFT_PER_PAST_DARK_AGE` is -5
     /// and `_PER_PAST_GOLDEN_AGE` is +5, so a civilization that has struggled
     /// finds the next Normal Age easier to reach and one that has prospered
@@ -10218,6 +10237,7 @@ impl Player {
             broken_promises_until: CowMap::new(),
             diplomatic_favor: 0.0,
             war_weariness_by_enemy: CowMap::new(),
+            emergency_marks: EmergencyMarks::default(),
             past_dark_ages: 0,
             past_golden_ages: 0,
             dvp: 0,
@@ -12629,12 +12649,13 @@ pub struct Game {
     /// `native_competitions` is set. See [`Competition`].
     #[serde(default)]
     pub competition: Option<Competition>,
-    /// First turn each competition kind may be seated again.
-    ///
-    /// ⚠ Per kind, because the shipped `LockoutTime` is a column on the
-    /// emergency row rather than a global clock. A single lockout let one
-    /// competition block every other for sixty turns, and a 250-turn game
-    /// seated two.
+    /// The Aid Requests that passed their vote. They run beside the Congress's
+    /// competition, and beside each other when two civilizations asked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aid_requests: Vec<Competition>,
+    /// First turn each kind may run again: `LockoutTime`, which counts real
+    /// turns at every speed. By kind for the Congress's competitions, and by
+    /// kind and target for Aid Requests and Religious Emergencies.
     #[serde(default)]
     pub competition_lockout_until: CowMap<String, u32>,
     /// Whether this game runs its own scored competitions.
@@ -13082,6 +13103,8 @@ struct GameSer {
     host_competitions: Vec<HostCompetition>,
     #[serde(default)]
     competition: Option<Competition>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    aid_requests: Vec<Competition>,
     #[serde(default)]
     competition_lockout_until: BTreeMap<String, u32>,
     #[serde(default)]
@@ -13250,6 +13273,7 @@ impl From<GameSer> for Game {
             next_regular_congress: s.next_regular_congress,
             active_congress_effects: s.active_congress_effects,
             competition: s.competition,
+            aid_requests: s.aid_requests,
             competition_lockout_until: s.competition_lockout_until.into(),
             native_competitions: s.native_competitions,
             last_special_session: s.last_special_session,
@@ -13638,6 +13662,7 @@ impl From<Game> for GameSer {
             active_congress_effects: g.active_congress_effects,
             host_competitions: Arc::unwrap_or_clone(host.host_competitions),
             competition: g.competition,
+            aid_requests: g.aid_requests,
             competition_lockout_until: g.competition_lockout_until.into_inner(),
             native_competitions: g.native_competitions,
             last_special_session: g.last_special_session,
@@ -14128,6 +14153,7 @@ impl Game {
             next_regular_congress: None,
             active_congress_effects: Vec::new(),
             competition: None,
+            aid_requests: Vec::new(),
             competition_lockout_until: CowMap::new(),
             native_competitions: false,
             last_special_session: 0,
@@ -14241,7 +14267,11 @@ impl Game {
         // fleet has no terrain preference to bias toward anyway.
         let mut spawns = spawns;
         if map_script != MapScript::TrueStartEarth && !map_script.is_scenario() {
-            mapgen::assign_starts_by_bias(&g.rules, &g.map, &mut spawns[..num_players], &seated);
+            // On a copy of the stream, so the game that follows draws what it
+            // would have drawn whoever asked for a start.
+            let mut rng = g.rng.clone();
+            let majors = &mut spawns[..num_players];
+            mapgen::assign_starts_by_bias(&g.rules, &g.map, majors, &seated, &mut rng);
         }
         for (i, civ) in seated.iter().take(num_players).enumerate() {
             let mut player = Player::new(i, civ, false);
@@ -14357,6 +14387,11 @@ impl Game {
         // every modeled city-state carries its own Suzerain bonus, and two
         // seats sharing a name would share that bonus.
         let wanted = num_city_states.min(seating.len());
+        if map_script != MapScript::TrueStartEarth && !map_script.is_scenario() {
+            let mut rng = g.rng.clone();
+            let minors = &mut spawns[num_players..];
+            mapgen::assign_city_states_by_bias(&g.rules, &g.map, minors, &seating, &mut rng);
+        }
         for pos in spawns.iter().skip(num_players) {
             if g.players.len() - num_players >= wanted {
                 break;
@@ -17092,6 +17127,7 @@ impl Game {
                 }
             }
             self.break_promises_on_conversion(pid, target_owner);
+            self.call_religious_emergency(pid, cid, &religion);
             if self.grants_city_state_unique_bonus(pid, "Fez")
                 && self.players[pid].religion.as_deref() == Some(religion.as_str())
             {
@@ -19393,6 +19429,7 @@ impl Game {
     pub(crate) fn emergency_war_pair(&self, first: usize, second: usize) -> bool {
         self.active_emergencies.iter().any(|emergency| {
             emergency.ends > self.turn
+                && emergency.is_a_war()
                 && ((emergency.target == first && emergency.members.contains(&second))
                     || (emergency.target == second && emergency.members.contains(&first)))
         })
@@ -19401,16 +19438,19 @@ impl Game {
     fn emergency_coalition_pair(&self, first: usize, second: usize) -> bool {
         self.active_emergencies.iter().any(|emergency| {
             emergency.ends > self.turn
+                && emergency.is_a_war()
                 && emergency.members.contains(&first)
                 && emergency.members.contains(&second)
         })
     }
 
+    /// The city an Emergency wants `member` to take from its target.
     pub(crate) fn emergency_objective(&self, member: usize) -> Option<&Emergency> {
         self.active_emergencies
             .iter()
             .filter(|emergency| {
                 emergency.ends > self.turn
+                    && emergency.is_a_war()
                     && emergency.members.contains(&member)
                     && self
                         .cities
@@ -19423,14 +19463,17 @@ impl Game {
     /// Seat the oldest still-valid queued Emergency, if a Special Session is
     /// allowed to open at all. A queued proposal simply waits its turn rather
     /// than being dropped, because the crisis has not gone away.
+    /// Open a Special Session on every request that still stands. Of 3,198 in
+    /// live games 449 heard more than one, up to seven.
     fn convene_pending_emergency(&mut self) {
-        if self.last_special_session > 0
-            && self.turn < self.last_special_session + SPECIAL_SESSION_SPACING
+        if self.congress.is_some()
+            || self.last_special_session > 0
+                && self.turn < self.last_special_session + SPECIAL_SESSION_SPACING
         {
             return;
         }
-        while self.congress.is_none() && !self.pending_emergencies.is_empty() {
-            let mut proposal = self.pending_emergencies[0].clone();
+        let mut heard = Vec::new();
+        for mut proposal in std::mem::take(&mut self.pending_emergencies) {
             proposal.eligible.retain(|player| {
                 self.players
                     .get(*player)
@@ -19441,38 +19484,34 @@ impl Game {
                     .players
                     .get(proposal.target)
                     .is_some_and(|target| target.alive && target.is_major())
-                && self
-                    .cities
-                    .get(&proposal.city)
-                    .is_some_and(|city| city.owner == proposal.target);
-            if !valid {
-                self.pending_emergencies.remove(0);
-                continue;
+                && self.emergency_still_stands(&proposal);
+            if valid {
+                heard.push(proposal);
             }
-            self.pending_emergencies[0].eligible = proposal.eligible;
-            self.last_special_session = self.turn;
-            let title = if proposal.kind == "city_state" {
-                "City-State Emergency"
-            } else {
-                "Military Emergency"
-            };
-            self.congress = Some(CongressSession {
-                convened: self.turn,
-                closes: self.congress_vote_deadline(),
-                resolutions: vec![CongressResolution {
+        }
+        self.pending_emergencies = heard;
+        if self.pending_emergencies.is_empty() {
+            return;
+        }
+        self.last_special_session = self.turn;
+        self.congress = Some(CongressSession {
+            convened: self.turn,
+            closes: self.congress_vote_deadline(),
+            resolutions: self
+                .pending_emergencies
+                .iter()
+                .map(|proposal| CongressResolution {
                     id: Self::emergency_resolution_id(proposal.id),
-                    title: title.to_string(),
+                    title: emergencies::emergency_title(&proposal.kind).to_string(),
                     choices: vec!["A:support".to_string(), "B:oppose".to_string()],
                     ballots: BTreeMap::new(),
-                }],
-            });
-        }
+                })
+                .collect(),
+        });
     }
 
     fn request_city_capture_emergency(&mut self, target: usize, city: u32, defeated: usize) {
-        if self.is_arena()
-            || self.world_era < 2
-            || !self.players[target].is_major()
+        if !self.emergencies_are_heard_against(target)
             || self
                 .pending_emergencies
                 .iter()
@@ -19486,16 +19525,8 @@ impl Game {
         }
 
         let city_state = self.players[defeated].is_city_state();
-        if !city_state {
-            let leading_score = self
-                .players
-                .iter()
-                .filter(|player| player.alive && player.is_major())
-                .map(|player| self.score(player.id))
-                .max();
-            if leading_score != Some(self.score(target)) {
-                return;
-            }
+        if !city_state && !self.leads_a_victory(target) {
+            return;
         }
 
         let eligible: BTreeSet<usize> = self
@@ -19509,11 +19540,14 @@ impl Game {
                     && !self.are_allied(player.id, target)
             })
             .filter(|player| {
-                !city_state
-                    || player
+                if city_state {
+                    player
                         .envoys
                         .iter()
                         .any(|(minor, count)| *minor == defeated && *count > 0)
+                } else {
+                    self.has_a_city_on_the_continent_of(player.id, city)
+                }
             })
             .map(|player| player.id)
             .collect();
@@ -19531,6 +19565,7 @@ impl Game {
             original_owner: self.cities[&city].original_owner,
             eligible,
             requested: self.turn,
+            religion: None,
         });
         // A one-round ballot has to start before the first player acts.
         // Earlier players would miss a session opened during this capture, so
@@ -19547,12 +19582,17 @@ impl Game {
                     .units
                     .values()
                     .filter(|unit| {
+                        let land = self.map.tiles[&unit.pos].owner_city;
+                        let class = self.rules.units[unit.kind].class.as_str();
                         unit.owner == member
-                            && self.rules.units[unit.kind].class == "military"
-                            && self.map.tiles[&unit.pos]
-                                .owner_city
-                                .and_then(|city| self.cities.get(&city))
-                                .is_some_and(|city| city.owner == emergency.target)
+                            && if emergency.is_a_war() {
+                                class == "military"
+                                    && land
+                                        .and_then(|city| self.cities.get(&city))
+                                        .is_some_and(|city| city.owner == emergency.target)
+                            } else {
+                                class == "religious" && land == Some(emergency.city)
+                            }
                     })
                     .count() as i64;
                 (emergency.id, count)
@@ -19579,6 +19619,7 @@ impl Game {
             return;
         };
         let emergency = self.active_emergencies.remove(index);
+        self.lock_out_emergency(&emergency);
         if success {
             for member in emergency.members.iter().filter(|member| {
                 emergency
@@ -19587,13 +19628,15 @@ impl Game {
                     .is_some_and(|points| *points > 0)
             }) {
                 self.players[*member].diplomatic_favor += self.emergency_favor(*member, 100.0);
-                let key = if emergency.kind == "city_state" {
-                    "emergency_gold_per_envoy".to_string()
-                } else {
-                    format!("emergency_heal_in:{}", emergency.target)
+                let reward = match emergency.kind.as_str() {
+                    "city_state" => Some(("emergency_gold_per_envoy".to_string(), 1)),
+                    "military" => Some((format!("emergency_heal_in:{}", emergency.target), 5)),
+                    _ => None,
                 };
-                *self.players[*member].counters.entry(key).or_insert(0) +=
-                    if emergency.kind == "city_state" { 1 } else { 5 };
+                if let Some((key, amount)) = reward {
+                    *self.players[*member].counters.entry(key).or_insert(0) += amount;
+                }
+                self.reward_emergency_member(&emergency, *member);
                 self.add_historic_moment(*member, "MOMENT_EMERGENCY_WON_AS_MEMBER");
             }
         } else {
@@ -19604,6 +19647,8 @@ impl Game {
                     .counters
                     .entry("emergency_city_state_route_gold".to_string())
                     .or_insert(0) += 2;
+            } else if emergency.kind != "military" {
+                self.reward_emergency_target(&emergency);
             } else {
                 for member in emergency.members {
                     *self.players[emergency.target]
@@ -19621,15 +19666,13 @@ impl Game {
             return;
         }
         self.share_emergency_visibility();
-        let expired: Vec<(u32, bool)> = self
-            .active_emergencies
-            .iter()
-            .filter_map(|emergency| {
-                (self.turn >= emergency.ends || !self.cities.contains_key(&emergency.city))
-                    .then_some((emergency.id, false))
-            })
-            .collect();
-        for (id, success) in expired {
+        let mut settled = self.settle_religious_emergencies();
+        settled.extend(self.active_emergencies.iter().filter_map(|emergency| {
+            (self.turn >= emergency.ends || !self.cities.contains_key(&emergency.city))
+                .then_some((emergency.id, false))
+        }));
+        // One already settled above is gone when its second entry comes up.
+        for (id, success) in settled {
             self.resolve_emergency(id, success);
         }
     }

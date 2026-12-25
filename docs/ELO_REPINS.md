@@ -3366,3 +3366,18 @@ The engine before this change measures **17,215 decisions /
 `0xedf4_f723_9b1b_fed5`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v103 (2026-12-24) — worlds drawn by the shipped map scripts
+
+`docs/FIDELITY.md`, the sections on natural wonder sites, start positions, start
+biases and floodplains. Natural wonders stand where `NaturalWonderGenerator.lua`
+puts them, starts are drawn by the ground they stand on and dealt by bias, and
+floodplains follow their rivers. The same seed now draws another world, so the
+anchor's games are other games.
+
+The engine before this change measures **17,697 decisions /
+`0xedf4_f723_9b1b_fed5`**. The corrected engine measures
+**16,241 decisions /
+`0x5837_08e9_e79b_952f`**. The legacy planning configuration
+and the five anchor profiles are unchanged. This re-pin records a rules boundary
+and does not establish stronger play.

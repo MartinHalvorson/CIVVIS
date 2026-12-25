@@ -715,12 +715,30 @@ impl AdvancedAi {
         resolution: &CongressResolution,
         strategy: GrandStrategy,
     ) -> Option<String> {
+        // Those who vote for a competition take part in it.
+        if Game::competition_voted_on(&resolution.id).is_some() {
+            return Some("A:support".to_string());
+        }
         if let Some(proposal) = g.emergency_proposal_for_resolution(&resolution.id) {
+            let is_aid = crate::game::emergency_is_aid(&proposal.kind);
             if proposal.target == pid {
-                return Some("B:oppose".to_string());
+                return Some(if is_aid { "A:support" } else { "B:oppose" }.to_string());
             }
             if !proposal.eligible.contains(&pid) {
                 return None;
+            }
+            // Those who vote for a request compete for its points. War with
+            // the one that asks costs a member its score every turn.
+            if is_aid && g.is_at_war(pid, proposal.target) {
+                return Some("B:oppose".to_string());
+            }
+            // A Religious Emergency is no war and can only gain a member
+            // something. A Betrayal Emergency also asks the target's friends.
+            if !crate::game::emergency_is_a_war(&proposal.kind) {
+                return Some("A:support".to_string());
+            }
+            if g.are_friends(pid, proposal.target) || g.are_allied(pid, proposal.target) {
+                return Some("B:oppose".to_string());
             }
             let grievance = g.players[pid]
                 .grievances
@@ -1486,6 +1504,7 @@ impl AdvancedAi {
                 // predict a result, even when pursuing another victory.
                 let free_vote = self.victory_target.is_some()
                     && self.victory_target != Some(VictoryTarget::Diplomacy)
+                    && Game::competition_voted_on(&resolution.id).is_none()
                     && g.emergency_proposal_for_resolution(&resolution.id)
                         .is_none();
                 let wr_v2_native = resolution.id == "world_religion"
