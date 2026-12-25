@@ -202,6 +202,23 @@ fn a_purchase_needs_room_for_its_kind_alone() {
     assert_eq!(sold(&game), [false, false, false, true, false]);
 }
 
+/// Someone else's Trader rests in our cities on its way. Of the units of others
+/// it alone is in nobody's way.
+#[test]
+fn a_foreign_trader_leaves_the_center_free() {
+    let (mut game, city) = world();
+    let kinds = ["archer", "settler", "builder", "trader", "battering_ram"];
+    let sold = |game: &Game| kinds.map(|kind| sells(game, city, kind));
+    game.spawn_unit("trader", 1, CENTER);
+    assert_eq!(sold(&game), [true; 5]);
+    assert_eq!(train(&mut game, city, "archer"), CENTER);
+    assert_eq!(sold(&game), [false, true, true, true, true]);
+
+    let (mut game, city) = world();
+    game.spawn_unit("builder", 1, CENTER);
+    assert!(!sells(&game, city, "archer"));
+}
+
 #[test]
 fn a_ruined_center_trains_through_its_districts_alone() {
     let (mut game, city) = world();

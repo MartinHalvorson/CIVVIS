@@ -890,7 +890,8 @@ fn compare_turn(
     for pair in movement_pairs(prev, &mirror) {
         out.push(("unit_movement", pair));
     }
-    let menu = mirror::board_menu(prev, &mirror);
+    let mut menu = mirror::board_menu(prev, &mirror);
+    menu.extend(mirror::board_shop(prev, &mirror));
     out.extend(board_yield_pairs(prev, &mirror));
     out.extend(
         mirror::board_numbers(prev, &mirror)

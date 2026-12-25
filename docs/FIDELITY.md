@@ -9238,6 +9238,11 @@ cannot share a tile with:
 | a Builder or Settler | a civilian or Great Person | 4 | 4,919 |
 | a Naturalist or Rock Band | a civilian or Great Person | 2 | 2,822 |
 
+A Trader of somebody else's that rests in the City Center on its way takes no room
+either. In 40 games the host listed 898 soldiers, 198 civilians and 66 religious units
+in cities with one, all refused by the simulator. Other foreign units are too rare to
+say (5 games of 240), and still take the room.
+
 Traders and religious units are in nobody's way, and a Trader can be bought into
 any city. A Trader shares its tile with every civilian, another Trader included:
 the logs hold 5,468 pairs of Traders on one tile and 2,906 of a Trader and a
@@ -9264,6 +9269,45 @@ unit at all. Contamination of the center does not stop the districts.
 The checks are `Game::training_places` and `Game::purchase_slot_open`
 (`src/game/completion/training.rs`), which every menu asks; the tests beside them
 hold the tables.
+
+## What a city can buy, compared with the game's own list (2026-12-25)
+
+`live_divergence` now compares purchases as well (`buy:gold:…`, `buy:faith:…` in
+`menus`): what the game lists for a city against what our rules would sell there,
+plots included. The game lists only what its owner can pay for, so the engine shops
+with a full purse and the price is left to `board_gold_price` and
+`board_faith_price`. Settlers and Builders are priced from the game's own cost: a
+board does not know how many were trained. The same 40 games before and after:
+
+| Readings | Both sell | The game alone | The engine alone |
+|---|---|---|---|
+| Units for Gold | 61,066 → 62,263 | 1,649 → 452 | 367 → 379 |
+| Units for Faith | 19,439 → 19,542 | 146 → 43 | 129 |
+| Buildings for Gold | 11,372 | 0 | 96 |
+| Buildings for Faith | 516 → 575 | 60 → 1 | 0 |
+| Districts | 124 | 1 | 0 |
+| Plots | 306,188 | 48 | 417 |
+
+Most of the 452 are Traders whose Trade Routes come from Great Merchants, which one
+turn of the log does not show, and Builders in ruined cities on contaminated ground,
+which these logs do not show either. Most of the 417 plots and the 96 buildings last one
+reading: something was bought in the middle of the turn.
+
+**Valletta sells Walls.** Its Suzerain buys every building of the City Center and
+the Encampment for Faith, those without a `PurchaseYield` included: on 2,062
+readings in 13 of 240 games Walls, Medieval Walls or Renaissance Walls were on the
+list, and 69 were bought. The simulator refused them since August, when two games
+had refused 99 orders. They cost half of what other buildings do: 40 Faith for Walls
+of 40 Production. Theocracy's 15% adds to that half and does not follow it (25 Faith
+for the same Walls, 75 for Medieval Walls of 110). A Flood Barrier costs 80 Faith at
+Online speed on all 94 readings, however many tiles it guards. One game lost the
+whole bonus from turn 102 on, and the Walls went with it (265 readings).
+
+**A rebuilt board is not a new city.** The live board places our cities anew when it
+is built. Victoria's first city on each foreign continent brings a melee unit, and it
+came every time: in one of the 40 games a soldier who did not exist stood in
+Manchester on 44 turns, and the seat could count on him. `Game::place_city` now places a city without what
+founding one brings.
 
 ## Where a district and a Wonder may stand (2026-12-25)
 
