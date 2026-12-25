@@ -2547,6 +2547,7 @@ impl Game {
             food: 0.0,
             production: 0.0,
             production_progress: BTreeMap::new(),
+            leftover_production: 0.0,
             strategic_resource_commitments: BTreeMap::new(),
             border_culture: 0.0,
             border_tiles_grown: 0,
@@ -4777,8 +4778,10 @@ impl Game {
             // `Game::saved_item_progress`).
             if !Self::same_item_work(&old_item, item) {
                 let old_key = Self::item_progress_key(&old_item);
-                city.production_progress.insert(old_key, city.production);
-                city.production = 0.0;
+                let leftover = Self::leftover_production(city);
+                let paid = city.production - leftover;
+                city.production_progress.insert(old_key, paid);
+                city.production = leftover;
             }
             city.production += Self::take_saved_item_progress(city, item);
         } else {
