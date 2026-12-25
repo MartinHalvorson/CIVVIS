@@ -265,6 +265,9 @@ fn rolled_majors_pass_the_scripts_tests() {
         MapScript::Islands,
         MapScript::InlandSea,
         MapScript::Lakes,
+        MapScript::SevenSeas,
+        MapScript::ContinentsIslands,
+        MapScript::Primordial,
     ] {
         for seed in 0..6 {
             let (wm, spawns) = generate_with_script(
