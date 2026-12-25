@@ -18,7 +18,9 @@ impl Game {
     /// unit can enter, but victory and elimination are deferred until the
     /// conqueror chooses the city's fate.
     pub(super) fn capture_city(&mut self, cid: u32, new_owner: usize) {
+        let old = self.cities[&cid].owner;
         self.transfer_city(cid, new_owner, true);
+        self.win_emergency_by_capture(cid, old, new_owner);
         // A battlefield puts no verdict to the captor. There is no reason to
         // raze the objective and nobody to liberate it for, so the city is
         // kept the moment it falls and the battle goes on — or ends, if that
@@ -26,6 +28,30 @@ impl Game {
         // stopping the turn.
         if self.is_arena() {
             let _ = self.do_keep_city(new_owner, cid);
+        }
+    }
+
+    /// A Military Emergency asks its members to capture the city, whatever they
+    /// do with it then (`GoalTrigger` `EMERGENCY_TRIGGER_TAKE_CITY`,
+    /// `LOC_EMERGENCY_GOAL_CAPTURE_SPECIFIC_CITY`). The City-State Emergency
+    /// asks for its freedom, so that one waits for `do_liberate_city`.
+    fn win_emergency_by_capture(&mut self, cid: u32, target: usize, captor: usize) {
+        let won: Vec<u32> = self
+            .active_emergencies
+            .iter_mut()
+            .filter(|emergency| {
+                emergency.kind == "military"
+                    && emergency.city == cid
+                    && emergency.target == target
+                    && emergency.members.contains(&captor)
+            })
+            .map(|emergency| {
+                *emergency.contributions.entry(captor).or_insert(0) += 1;
+                emergency.id
+            })
+            .collect();
+        for emergency in won {
+            self.resolve_emergency(emergency, true);
         }
     }
 

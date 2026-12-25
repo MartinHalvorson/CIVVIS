@@ -200,7 +200,7 @@ impl BasicAi {
             };
             let _ = g.apply(pid, &action);
         }
-        if let Some(session) = g.congress.clone() {
+        if let Some(session) = g.congress_session_for(pid) {
             for resolution in session.resolutions {
                 if resolution.ballots.contains_key(&pid) {
                     continue;
