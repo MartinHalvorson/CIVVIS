@@ -3672,7 +3672,11 @@ the 24 columns of an empty table over rows of 20, and the minimap stood 29 px to
 low. Nobody saw it for two days: the 66 arrangements were compared in Chrome only.
 Compare in WebKit too when a style rule changes. On a Mac a `WKWebView` in a small
 Swift program is enough: set `scroll-margin-top: inherit` on an element, which
-makes WebKit work its style out again, and see whether its box moves.
+makes WebKit work its style out again, and see whether its box moves. For the
+whole page at once: note every element's box, take `body` out of the layout and
+put it back (`display: none`, read `offsetWidth`, `display: ""`), and compare.
+Chrome moves none of 2,348. That found the turn number too: a grid with `auto`
+columns kept the width of the number before, in Safari only, so it is a flex row.
 
 `beta/press_shows_first_test.py` drives the frame loop, and looks every reader of
 every such property up in the page: one the rule does not reach fails there.

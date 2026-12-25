@@ -544,14 +544,6 @@ fn the_last_side_can_be_a_team_and_ignores_city_states() {
     assert_eq!(game.winning_players(), vec![0, 1]);
 }
 
-/// The Civilization Players League publishes the lobby it plays
-/// (https://cpl.gg/rules/in-game-rules/), and `docs/COMPETITIVE.md` maps
-/// every line of it onto the setting that pins it here. This asserts the
-/// mapping still holds, because the failure mode of a tournament preset is
-/// silence: a setting the engine stops honouring produces a game that runs
-/// perfectly and is not the game that was set up. Two of these assertions
-/// are regressions — barbarians were unreachable from any lobby, and the
-/// New Frontier game modes ran in every game whatever the lobby said.
 #[test]
 fn civilizations_are_seated_on_the_starts_their_bias_asks_for() {
     // Shipped StartBias rows decide which start a civilization gets. Over a
@@ -589,6 +581,14 @@ fn civilizations_are_seated_on_the_starts_their_bias_asks_for() {
     );
 }
 
+/// The Civilization Players League publishes the lobby it plays, and
+/// `docs/COMPETITIVE.md` maps every line of it onto the setting that pins it
+/// here. This asserts the
+/// mapping still holds, because the failure mode of a tournament preset is
+/// silence: a setting the engine stops honouring produces a game that runs
+/// perfectly and is not the game that was set up. Two of these assertions
+/// are regressions — barbarians were unreachable from any lobby, and the
+/// New Frontier game modes ran in every game whatever the lobby said.
 #[test]
 fn the_published_tournament_lobby_still_sets_up_the_game_it_describes() {
     let rules = Rules::embedded();
@@ -602,7 +602,8 @@ fn the_published_tournament_lobby_still_sets_up_the_game_it_describes() {
     assert_eq!((size.id, size.width, size.height), ("standard", 84, 54));
     assert_eq!(size.default_city_states, 12);
 
-    // A 4v4 teamers lobby: barbarians off, no game modes, every victory on.
+    // A 4v4 lobby: no barbarians, disasters or game modes, every victory on,
+    // and a map of Balanced starts on a New world.
     let mut options = GameOptions::new(
         8,
         size.width,
@@ -623,9 +624,15 @@ fn the_published_tournament_lobby_still_sets_up_the_game_it_describes() {
         Some(1),
     ];
     options.barbarians = false;
+    options.disaster_intensity = 0;
+    options.start_position = StartPosition::Balanced;
+    options.world_age = WorldAge::New;
     let game = Game::new_with(options);
 
     assert_eq!(game.max_turns, 250);
+    assert_eq!(game.disaster_intensity, 0);
+    assert_eq!(game.start_position, StartPosition::Balanced);
+    assert_eq!(game.world_age, WorldAge::New);
     assert_eq!(game.map_size().id, "standard");
     assert_eq!(game.max_religions(), 5);
     assert_eq!(
