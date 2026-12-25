@@ -588,7 +588,7 @@ impl AdvancedAi {
                     .filter(|src| src.source != "adjacency_bonus")
                     .map(|src| src.yields.science)
                     .sum();
-                raw_sci >= super::CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD
+                raw_sci >= g.rules.abilities.requires_campus_has_high_adjacency
             })
             .count()
     }

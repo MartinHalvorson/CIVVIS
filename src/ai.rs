@@ -3290,7 +3290,7 @@ impl BasicAi {
         {
             10.0
         } else if spec.promotion_class == "melee" && other.promotion_class == "anti_cavalry" {
-            5.0
+            g.rules.abilities.anti_spear
         } else {
             0.0
         }

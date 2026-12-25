@@ -8,8 +8,10 @@ use crate::specmap::SpecMap;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
+mod abilities;
 mod future_technology;
 mod parameters;
+pub use abilities::Abilities;
 pub use parameters::{HappinessBand, Parameters};
 
 fn default_true() -> bool {
@@ -2534,6 +2536,7 @@ pub struct Rules {
     pub speeds: SpecMap<SpeedSpec>,
     /// Constants of the game that a rules mod may change.
     pub parameters: Parameters,
+    pub abilities: Abilities,
     /// Tribal village reward tables, the shipped seven categories.
     pub goody_huts: SpecMap<BTreeMap<String, GoodyRewardSpec>>,
     /// Per-era constants from the shipped Eras table, keyed by ERA_NAMES.
@@ -3665,7 +3668,7 @@ pub struct CityStateRoster {
 /// `wasm32` build embeds whitespace-minified copies from `build.rs` whose
 /// parsed values and `source_fingerprint()` are identical.
 #[cfg(not(target_arch = "wasm32"))]
-pub const DATA_FILES: [(&str, &str); 32] = [
+pub const DATA_FILES: [(&str, &str); 33] = [
     ("terrains", include_str!("../../../data/terrains.json")),
     ("features", include_str!("../../../data/features.json")),
     ("resources", include_str!("../../../data/resources.json")),
@@ -3725,10 +3728,11 @@ pub const DATA_FILES: [(&str, &str); 32] = [
         include_str!("../../../data/city_states.json"),
     ),
     ("parameters", include_str!("../../../data/parameters.json")),
+    ("abilities", include_str!("../../../data/abilities.json")),
 ];
 
 #[cfg(target_arch = "wasm32")]
-pub const DATA_FILES: [(&str, &str); 32] = [
+pub const DATA_FILES: [(&str, &str); 33] = [
     (
         "terrains",
         include_str!(concat!(env!("OUT_DIR"), "/data/terrains.json")),
@@ -3856,6 +3860,10 @@ pub const DATA_FILES: [(&str, &str); 32] = [
     (
         "parameters",
         include_str!(concat!(env!("OUT_DIR"), "/data/parameters.json")),
+    ),
+    (
+        "abilities",
+        include_str!(concat!(env!("OUT_DIR"), "/data/abilities.json")),
     ),
 ];
 
@@ -4033,7 +4041,15 @@ pub const FUTURE_ERA_MODIFIED_FILES: [(&str, &str); 2] = [
 /// The numbers of Better Balanced Game, embedded from
 /// `mods/better-balanced-game/` the same way: `tools/civ6_bbg_overlay.py`
 /// writes that folder.
-pub const BETTER_BALANCED_GAME_FILES: [(&str, &str); 19] = [
+pub const BETTER_BALANCED_GAME_FILES: [(&str, &str); 24] = [
+    (
+        "abilities",
+        include_str!("../../../mods/better-balanced-game/abilities.json"),
+    ),
+    (
+        "beliefs",
+        include_str!("../../../mods/better-balanced-game/beliefs.json"),
+    ),
     (
         "buildings",
         include_str!("../../../mods/better-balanced-game/buildings.json"),
@@ -4041,6 +4057,10 @@ pub const BETTER_BALANCED_GAME_FILES: [(&str, &str); 19] = [
     (
         "civics",
         include_str!("../../../mods/better-balanced-game/civics.json"),
+    ),
+    (
+        "civs",
+        include_str!("../../../mods/better-balanced-game/civs.json"),
     ),
     (
         "disasters",
@@ -4063,12 +4083,20 @@ pub const BETTER_BALANCED_GAME_FILES: [(&str, &str); 19] = [
         include_str!("../../../mods/better-balanced-game/governments.json"),
     ),
     (
+        "governors",
+        include_str!("../../../mods/better-balanced-game/governors.json"),
+    ),
+    (
         "great_people",
         include_str!("../../../mods/better-balanced-game/great_people.json"),
     ),
     (
         "improvements",
         include_str!("../../../mods/better-balanced-game/improvements.json"),
+    ),
+    (
+        "modifiers",
+        include_str!("../../../mods/better-balanced-game/modifiers.json"),
     ),
     (
         "parameters",
@@ -4452,6 +4480,7 @@ impl Rules {
             },
             speeds: take(&mut files, "speeds")?,
             parameters: take(&mut files, "parameters")?,
+            abilities: take(&mut files, "abilities")?,
             goody_huts: take(&mut files, "goody_huts")?,
             eras: take(&mut files, "eras")?,
             wmds: take(&mut files, "wmds")?,

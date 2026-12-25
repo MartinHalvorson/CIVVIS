@@ -1533,7 +1533,6 @@ impl Game {
         unpowered: Yields,
         mut powered: Yields,
     ) -> Yields {
-        const ENGLAND_POWERED_YIELD: f64 = 4.0;
         if self.players[owner].civ == "England" {
             for (paid, before) in [
                 (&mut powered.food, unpowered.food),
@@ -1543,7 +1542,7 @@ impl Game {
                 (&mut powered.culture, unpowered.culture),
             ] {
                 if *paid > before {
-                    *paid += ENGLAND_POWERED_YIELD;
+                    *paid += self.rules.abilities.trait_powered_buildings_more_production;
                 }
             }
         }

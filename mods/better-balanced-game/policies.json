@@ -1,4 +1,10 @@
 {
+  "bastions": {
+    "effects": {
+      "city_ranged": null
+    },
+    "note": "+6 City Defense."
+  },
   "collectivization": {
     "civic": "ideology",
     "only_under": null
@@ -6,8 +12,18 @@
   "colonial_taxes": {
     "replaces": "colonial_offices"
   },
+  "communications_office": {
+    "effects": {
+      "governor_loyalty": 2
+    }
+  },
   "defense_of_motherland": {
     "civic": "mass_media",
+    "effects": {
+      "home_war_weariness_reduction_pct": null,
+      "support_production_pct": 50
+    },
+    "note": "+50% late support-unit Production.",
     "only_under": null,
     "slot": "military"
   },
@@ -17,6 +33,24 @@
   "finest_hour": null,
   "force_modernization": {
     "civic": "ideology"
+  },
+  "free_market": {
+    "effects": {
+      "commercial_building_gold_pct": 200
+    },
+    "note": "Paid in two halves: +100% Gold from Commercial Hub buildings in a city of 13 Population, and +100% where the Commercial Hub earns 4 Gold from its own adjacency. The effect value is the sum; city_yields splits it (src/game/city/yield_sources.rs)."
+  },
+  "gov_communism": {
+    "legacy_effects": {
+      "governor_production_per_pop": 1
+    },
+    "note": "Communist Legacy gives +1 Production per citizen in cities with a Governor, after leaving Communism."
+  },
+  "grand_opera": {
+    "effects": {
+      "theater_building_culture_pct": 200
+    },
+    "note": "Paid in two halves: +100% Culture from Theater Square buildings in a city of 13 Population, and +100% where the Theater Square earns 3 Culture from its own adjacency. The effect value is the sum; city_yields splits it (src/game/city/yield_sources.rs)."
   },
   "gunboat_diplomacy": {
     "replaces": [
@@ -37,13 +71,41 @@
       "wars_of_religion"
     ]
   },
+  "limes": {
+    "effects": {
+      "wall_production_pct": 50
+    },
+    "note": "+50% Production toward defensive buildings."
+  },
+  "martial_law": {
+    "effects": {
+      "garrison_loyalty": 10,
+      "war_weariness_reduction_pct": -50
+    },
+    "note": "50% more war weariness and +10 garrison Loyalty."
+  },
   "military_first": {
     "civic": "ideology"
   },
   "new_deal": {
     "slot": "wildcard"
   },
+  "professional_army": {
+    "effects": {
+      "upgrade_gold_discount_pct": 40
+    },
+    "note": "40% Gold discount on unit upgrades."
+  },
+  "rationalism": {
+    "note": "Paid in two halves: +50% Science from Campus buildings in a city of 13 Population, and +50% where the Campus earns 3 Science from its own adjacency. The effect value is the sum; city_yields splits it (src/game/city/yield_sources.rs)."
+  },
   "revelation": {
     "requires_great_person": null
+  },
+  "simultaneum": {
+    "effects": {
+      "holy_site_building_faith_pct": 200
+    },
+    "note": "Paid in two halves: +100% Faith from Holy Site buildings in a city of 13 Population, and +100% where the Holy Site earns 3 Faith from its own adjacency. The effect value is the sum; city_yields splits it (src/game/city/yield_sources.rs)."
   }
 }
