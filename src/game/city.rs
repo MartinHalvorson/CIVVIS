@@ -9438,12 +9438,20 @@ impl Game {
     /// COST_PROGRESSION_GAME_PROGRESS and district scaling both use the
     /// civilization's farther-advanced tree, truncated to a whole percent.
     pub(super) fn game_progress_ratio(&self, pid: usize) -> f64 {
-        let researched_techs = self.players[pid]
+        self.player_fast_progress(pid)
+            .unwrap_or_else(|| self.count_progress(&self.players[pid]))
+    }
+
+    /// [`Self::game_progress_ratio`], counted. Every plot price and district
+    /// cost asks for it, so it is kept with what else is read off a seat's
+    /// technologies and civics.
+    pub(super) fn count_progress(&self, player: &Player) -> f64 {
+        let researched_techs = player
             .techs
             .iter()
             .filter(|technology| self.rules.techs.contains_name(**technology))
             .count();
-        let researched_civics = self.players[pid]
+        let researched_civics = player
             .civics
             .iter()
             .filter(|civic| self.rules.civics.contains_name(**civic))
