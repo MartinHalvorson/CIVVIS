@@ -535,6 +535,9 @@ impl AdvancedAi {
         /// Opt-in gene `faith-war-at-match-point-2`; see
         /// `advanced/faith_war_at_match_point_2.rs`.
         faith_war_at_match_point_2 => enable_faith_war_at_match_point_2, disable_faith_war_at_match_point_2;
+        /// `frontier-walls-read-the-massing`: see
+        /// `advanced/frontier_walls_before_the_surprise.rs`.
+        frontier_walls_read_the_massing => enable_frontier_walls_read_the_massing, disable_frontier_walls_read_the_massing;
         // ---- append: g-k --------------------------------------------
         /// Opt-in gene `heritage-tourism-takes-the-held-art`; see
         /// `advanced/heritage_tourism_takes_the_held_art.rs`.
