@@ -38,6 +38,17 @@ random stream. Use `--replay-game` with the original worker's first seed and
 game count to reconstruct an archived game. This optional benchmark leaves
 the standard paired-cost gate and its absolute timing ledger unchanged.
 
+## 2026-12-24: gold spending asks the cheap questions first
+
+The default rules spend more of the treasury since #9531, which made `main`
+3.7% dearer. Three steps on the way worked out dear answers and threw them
+away: a district plan for a city that is already building something (version 3
+buys ground for idle cities only), every city's yields to rank them before
+asking whether one can pay, and `can_produce` for every unit in every city when
+only the dearest that can be built is wanted. The cheap question comes first in
+each now. **-1.4%** of instructions on the globe (-1.0% to -1.8% on seven
+seeds), every game the same.
+
 ## 2026-12-24: a Trade Route's reach is kept until its ground changes
 
 Between 13:30 and 15:30 this day `main` became 13% dearer over 100 turns of
