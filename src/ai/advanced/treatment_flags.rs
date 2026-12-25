@@ -747,9 +747,6 @@ impl AdvancedAi {
         /// `advanced/outgunned_seat_opens_armed.rs`.
         outgunned_seat_opens_armed => enable_outgunned_seat_opens_armed, disable_outgunned_seat_opens_armed;
         // ---- append: p-r --------------------------------------------
-        /// `science-seat-appoints-pingala-first`: see
-        /// `advanced/culture_pingala_first.rs`.
-        science_seat_appoints_pingala_first => enable_science_seat_appoints_pingala_first, disable_science_seat_appoints_pingala_first;
         /// Opt-in gene `royal-society-feeds-the-launch`; see
         /// `advanced/royal_society_feeds_the_launch.rs`.
         royal_society_feeds_the_launch => enable_royal_society_feeds_the_launch, disable_royal_society_feeds_the_launch;
@@ -882,6 +879,9 @@ impl AdvancedAi {
         /// then play for Science. See `advanced/production_first.rs`.
         production_first => enable_production_first, disable_production_first;
         // ---- append: s-s --------------------------------------------
+        /// `science-seat-appoints-pingala-first`: see
+        /// `advanced/culture_pingala_first.rs`.
+        science_seat_appoints_pingala_first => enable_science_seat_appoints_pingala_first, disable_science_seat_appoints_pingala_first;
         /// Opt-in gene `space-person-is-worth-the-wait`; see
         /// `advanced/space_person_is_worth_the_wait.rs`.
         space_person_is_worth_the_wait => enable_space_person_is_worth_the_wait, disable_space_person_is_worth_the_wait;

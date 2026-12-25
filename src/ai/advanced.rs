@@ -7423,10 +7423,6 @@ pub struct AdvancedAi {
     /// `advanced/outgunned_seat_opens_armed.rs`. Off by default.
     outgunned_seat_opens_armed: bool,
     // ---- append: p-r ------------------------------------------------
-    /// `science-seat-appoints-pingala-first`: a Science target gives its first
-    /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
-    /// Off by default.
-    science_seat_appoints_pingala_first: bool,
     /// Opt-in gene `royal-society-feeds-the-launch`: claims the Government
     /// Plaza chain through Royal Society for Science-committed seats, reserves
     /// Builder `ContributeProject` for Space Race launches and Laser Stations,
@@ -7998,6 +7994,10 @@ pub struct AdvancedAi {
     /// read on, dropped when one is done.
     production_first_jobs: Option<(u32, Vec<production_first::Job>)>,
     // ---- append: s-s ------------------------------------------------
+    /// `science-seat-appoints-pingala-first`: a Science target gives its first
+    /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
+    /// Off by default.
+    science_seat_appoints_pingala_first: bool,
     /// Opt-in gene `space-person-is-worth-the-wait`: a Science seat passes on
     /// a non-space Atomic or Information era Engineer or Scientist while a
     /// space-race person of the class is still to come. See

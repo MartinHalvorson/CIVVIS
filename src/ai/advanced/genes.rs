@@ -4701,10 +4701,6 @@ pub const GENES: &[Gene] = &[
     // see `advanced/outgunned_seat_opens_armed.rs`.
     Gene { tag: "outgunned-seat-opens-armed", field: "outgunned_seat_opens_armed", kind: Kind::OptIn, enable: AdvancedAi::enable_outgunned_seat_opens_armed, disable: AdvancedAi::disable_outgunned_seat_opens_armed },
     // ---- append: p-r ------------------------------------------------
-    // Live six-player games of 2026-12-12..24: Science seats gave their first
-    // three titles to Magnus in 20 of 22 games. Opt-in; see
-    // `advanced/culture_pingala_first.rs`.
-    Gene { tag: "science-seat-appoints-pingala-first", field: "science_seat_appoints_pingala_first", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_appoints_pingala_first, disable: AdvancedAi::disable_science_seat_appoints_pingala_first },
     // `royal-society-feeds-the-launch`: claims the Government Plaza chain
     // through Royal Society for Science-committed seats, reserves Builder
     // `ContributeProject` for Space Race launches and Laser Stations, and
@@ -4977,6 +4973,10 @@ pub const GENES: &[Gene] = &[
     // See `advanced/production_first.rs`.
     Gene { tag: "production-first", field: "production_first", kind: Kind::OptIn, enable: AdvancedAi::enable_production_first, disable: AdvancedAi::disable_production_first },
     // ---- append: s-s ------------------------------------------------
+    // Live six-player games of 2026-12-12..24: Science seats gave their first
+    // three titles to Magnus in 20 of 22 games. Opt-in; see
+    // `advanced/culture_pingala_first.rs`.
+    Gene { tag: "science-seat-appoints-pingala-first", field: "science_seat_appoints_pingala_first", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_appoints_pingala_first, disable: AdvancedAi::disable_science_seat_appoints_pingala_first },
     // `space-person-is-worth-the-wait`: the four space-race people were offered
     // 104 times in T11/T12 2026-12-05..08 and we took 31; holding their cost
     // when they appeared took 5 of 5, under a quarter 9 of 48. 26 times we had
