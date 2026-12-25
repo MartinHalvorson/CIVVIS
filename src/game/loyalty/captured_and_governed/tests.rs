@@ -135,3 +135,25 @@ fn gunpowder_brings_suleiman_a_governor_title() {
     assert_eq!(titles("Ottomans", Some("LEADER_SULEIMAN_ALT")), 0);
     assert_eq!(titles("Rome", None), 0);
 }
+
+/// A player's view keeps each city's Loyalty rate until something it is made
+/// of changes, and a Mapuche Governor nearby is one of those things.
+#[test]
+fn a_kept_rate_follows_a_mapuche_governor_across_the_border() {
+    let (mut g, _, second, abroad) = three_cities("Mapuche");
+    let rate = |g: &Game| {
+        let view = g.player_decision_view(1);
+        let shown = view.city_loyalty_per_turn(&view.cities[&abroad]);
+        assert_eq!(shown, g.city_loyalty_per_turn(&g.cities[&abroad]));
+        shown
+    };
+    let before = rate(&g);
+    assign(&mut g, second);
+    assert_eq!(rate(&g), before - 4.0);
+    g.players[0]
+        .governor_roster
+        .get_mut("pingala")
+        .unwrap()
+        .disabled_until = 60;
+    assert_eq!(rate(&g), before);
+}

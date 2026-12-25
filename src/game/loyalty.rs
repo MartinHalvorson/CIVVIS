@@ -1009,15 +1009,7 @@ impl Game {
             delta += 10.0;
         }
         delta += Self::happiness_loyalty_delta(self.city_amenity_surplus(city));
-        // Every non-arena city center floors its own Food at 2.0 and stock
-        // rules carry no negative Food modifiers, so a size-1 city without
-        // host yield adjustments, runtime attachments, or Monopolies mode
-        // cannot starve (`food >= 2.0 == 2.0 * pop`).
-        let cannot_starve = city.pop <= 1
-            && !self.is_arena()
-            && self.observed_city_yield_adjustments.is_empty()
-            && self.players[pid].attached_modifiers.is_empty()
-            && (self.game_modes.is_empty() || !self.game_mode("monopolies"));
+        let cannot_starve = city.pop <= 1 && self.a_lone_citizen_is_fed(pid, cpos);
         if !cannot_starve && self.city_yields(cid).food + f64::EPSILON < 2.0 * city.pop as f64 {
             delta -= 4.0;
         }
@@ -1028,6 +1020,17 @@ impl Game {
             foreign_pressure: pressure_by_civ,
             locked: false,
         }
+    }
+
+    /// Whether a city of `pid`'s at `at` surely has the two Food its first
+    /// Citizen eats. A City Center brings them, and no shipped rule takes from
+    /// them but a leader's own for how far off a city lies.
+    pub(super) fn a_lone_citizen_is_fed(&self, pid: usize, at: Pos) -> bool {
+        !self.is_arena()
+            && self.observed_city_yield_adjustments.is_empty()
+            && self.players[pid].attached_modifiers.is_empty()
+            && (self.game_modes.is_empty() || !self.game_mode("monopolies"))
+            && !self.pays_for_its_distance(pid, at)
     }
 
     /// Per-turn Loyalty step for [`Self::process_loyalty`]. For a non-Free-City
@@ -1449,8 +1452,11 @@ impl Game {
             return None;
         }
         // Guarantee a freshly founded pop-1 city cannot starve: its city center
-        // floors food at 2.0, `pct.food == 0.0`, and every additive food term
+        // floors food at 2.0, `pct.food >= 0.0`, and every additive food term
         // is non-negative when these guards hold.
+        if self.pays_for_its_distance(pid, site) {
+            return None;
+        }
         if !is_minor
             && !player.is_barbarian
             && self
@@ -1810,6 +1816,51 @@ impl Game {
 #[cfg(test)]
 mod speculative_loyalty_tests {
     use super::*;
+
+    /// What a leader's own rules bring a new city, or take from it, is in the
+    /// estimate made before there is one.
+    #[test]
+    fn a_planned_city_is_judged_by_its_leaders_own_rules() {
+        let rates = |civ: &str, leader: Option<&str>| {
+            let mut g = Game::new_full(2, 44, 24, 86_941, 200, 0, false);
+            for pid in 0..2 {
+                for unit in g.player_unit_ids(pid) {
+                    g.remove_unit(unit);
+                }
+            }
+            let everywhere: Vec<Pos> = g.map.tiles.keys().copied().collect();
+            for pos in everywhere {
+                let mut tile = crate::world::Tile::new(pos);
+                tile.terrain = crate::name!("desert");
+                tile.continent = Some(1 + usize::from(pos.0 >= 16));
+                *g.map.tiles.get_mut(&pos).unwrap() = tile;
+            }
+            g.place_city(0, (8, 12), None);
+            g.players[0].civ = civ.to_string();
+            g.players[1].civ = "Rome".to_string();
+            if let Some(leader) = leader {
+                Arc::make_mut(&mut Arc::make_mut(&mut g.host).observed_leader_types)
+                    .insert(0, leader.to_string());
+            }
+            // Four tiles from the capital; the same beside a luxury; far off.
+            let sites = [(12, 12), (8, 16), (20, 12)];
+            let beside = g.nbrs(sites[1])[0];
+            g.map.tiles.get_mut(&beside).unwrap().resource = Some(crate::name!("cocoa"));
+            sites.map(|site| {
+                let planned = g.speculative_settlement_loyalty_per_turn(0, site, None);
+                let mut founded = g.speculative_clone();
+                let cid = founded.found_city_for(0, site, None);
+                let real = founded.settlement_loyalty_per_turn(&founded.cities[&cid]);
+                assert_eq!(planned.to_bits(), real.to_bits(), "{civ} at {site:?}");
+                planned
+            })
+        };
+        let [near, luxury, far] = rates("Egypt", None);
+        assert_eq!(rates("Maya", None), [near, luxury + 3.0, far - 4.0]);
+        let nzinga = rates("Kongo", Some("LEADER_NZINGA_MBANDE"));
+        assert_eq!(nzinga, [near, luxury, far - 4.0]);
+        assert_eq!(rates("Kongo", None), [near, luxury, far]);
+    }
 
     #[test]
     fn speculative_loyalty_per_turn_and_bounds_match_full_founding() {
