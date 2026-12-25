@@ -7407,6 +7407,13 @@ pub struct AdvancedAi {
     /// opening holds four Archers. See
     /// `advanced/outgunned_seat_opens_armed.rs`. Off by default.
     outgunned_seat_opens_armed: bool,
+    /// `lane-takes-the-weak-neighbour`: see
+    /// `advanced/lane_takes_the_weak_neighbour.rs`. Off by default.
+    lane_takes_the_weak_neighbour: bool,
+    /// The neighbour's cities the seat has left its own victory for.
+    neighbour_campaign: Option<lane_takes_the_weak_neighbour::NeighbourCampaign>,
+    /// The turn from which it may leave again.
+    neighbour_campaign_rests_until: u32,
     // ---- append: p-r ------------------------------------------------
     /// Opt-in gene `royal-society-feeds-the-launch`: claims the Government
     /// Plaza chain through Royal Society for Science-committed seats, reserves
@@ -10014,6 +10021,9 @@ mod apostle_evasion;
 mod friendship_asks_the_neutral;
 /// `lane-delegates-production-2`; see `advanced/lane_delegates_production.rs`.
 mod lane_delegates_production;
+/// `lane-takes-the-weak-neighbour`: see
+/// `advanced/lane_takes_the_weak_neighbour.rs`.
+mod lane_takes_the_weak_neighbour;
 /// `losing-war-skips-expansion`: see `advanced/losing_war_skips_expansion.rs`.
 mod losing_war_skips_expansion;
 /// A Military Alliance with the empire fighting our enemy or the neighbour
@@ -23918,6 +23928,9 @@ impl AdvancedAi {
         // `domination-charts-every-capital`: the same read for a lane charting
         // gene's own gap.
         self.base.lane_charting_gap = self.lane_charts_the_water(g, pid);
+        // `lane-takes-the-weak-neighbour`: see
+        // `advanced/lane_takes_the_weak_neighbour.rs`.
+        self.take_the_weak_neighbour(g, pid);
         // `stalled-conquest-takes-science`: see
         // `advanced/stalled_conquest_takes_science.rs`.
         self.hand_over_a_stalled_conquest(g, pid);
