@@ -145,6 +145,18 @@ GameEvents.CivvisSoloWar.Add(function(pid, order)
 	local diplomacy = Players[pid]:GetDiplomacy();
 	if war ~= nil and diplomacy:CanDeclareWarOn(order.Target) then diplomacy:DeclareWarOn(order.Target, war, true); end
 end);
+-- Two CIVVIS rivals become friends or allies: one engine asked, the other had said it
+-- would accept, and the game had offered it (CivvisSoloSeat.lua, `CivvisSolo.pact`).
+GameEvents.CivvisSoloPact.Add(function(pid, order)
+	local diplomacy = Players[pid]:GetDiplomacy();
+	if not diplomacy:HasMet(order.Target) or diplomacy:IsAtWarWith(order.Target) then return; end
+	if order.Alliance == nil then
+		diplomacy:SetHasDeclaredFriendship(order.Target, true);
+	else
+		-- The kind, not a yes: the game's own code reads a number here, and -1 is none.
+		diplomacy:SetHasAllied(order.Target, GameInfo.Alliances[order.Alliance].Index);
+	end
+end);
 
 -- The seat's turn is played (its agent's End Turn, or the watchdog). The game may
 -- refuse the end for now: a unit is still walking, or a deal is open (seat 3
