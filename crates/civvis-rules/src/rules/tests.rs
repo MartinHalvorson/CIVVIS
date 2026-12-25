@@ -659,11 +659,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // move out of the engine's code.
     // 2026-12-25: the Prasat's Tourism at 20 Citizens is its own row, 10, which adds
     // to the row for 10 Citizens.
+    // 2026-12-25: Finest Hour and Global Coalition have a key each: the first
+    // counts from beside the border too, the second on friendly land only.
     // 2026-12-25: `abilities.json`: 42 amounts of `ModifierArguments` move out of
     // the engine's code, at the same values.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:ecc37d972f968b07"
+        "fnv1a64:f528487372909fd4"
     );
 }
 

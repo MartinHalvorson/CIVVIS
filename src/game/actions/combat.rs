@@ -1462,6 +1462,7 @@ impl Game {
                     * 5.0;
                 fighters.push((
                     self.unit_unembarked_strength(unit)
+                        + self.home_ground_cards(unit, target)
                         + self.air_matchup_bonus(unit, &attacker)
                         + support,
                     unit.id,
@@ -1506,7 +1507,8 @@ impl Game {
             let interceptor = self.units[&interceptor_id].clone();
             self.record_war_unit_participation(&current_attacker, interceptor.owner);
             self.record_war_unit_participation(&interceptor, current_attacker.owner);
-            let mut defense = self.unit_unembarked_strength(&current_attacker);
+            let mut defense = self.unit_unembarked_strength(&current_attacker)
+                + self.home_ground_cards(&current_attacker, target);
             if air_interceptor {
                 defense += self
                     .promotion_effect(&current_attacker, crate::name!("defend_air_fighter"))
@@ -1531,8 +1533,10 @@ impl Game {
             {
                 fighter_engaged = true;
                 let counter_strength = self.unit_unembarked_strength(&current_attacker)
+                    + self.home_ground_cards(&current_attacker, target)
                     + self.air_matchup_bonus(&current_attacker, &interceptor);
                 let interceptor_defense = self.unit_unembarked_strength(&interceptor)
+                    + self.home_ground_cards(&interceptor, target)
                     + self.air_matchup_bonus(&interceptor, &current_attacker);
                 let counter = damage(
                     effective_strength(counter_strength, current_attacker.hp),

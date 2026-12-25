@@ -141,7 +141,11 @@ const ROWS: &[(&str, &str, &str, Setup, Quotes)] = &[
     // The city is never on its attacker's land.
     ("digger", "infantry", "own land", own_land, [0.0, 0.0, 0.0, 5.0]),
     ("cossack", "cavalry", "own land", own_land, [5.0, 5.0, 5.0, 0.0]),
-    ("cossack", "cavalry", "own land beside", own_land_beside, [5.0, 5.0, 5.0, 0.0]),
+    // From beside its land it has it against anything.
+    ("cossack", "cavalry", "own land beside", own_land_beside, [5.0; 4]),
+    ("cossack", "cavalry", "own land under the foe", own_land_under_the_foe, [5.0; 4]),
+    // Striking out of its land it has nothing.
+    ("cossack", "cavalry", "own land under it", own_land_under_it, [0.0, 5.0, 5.0, 0.0]),
     ("cossack", "cavalry", "own land two off", own_land_two_off, [0.0; 4]),
     ("malon_raider", "cavalry", "own land four off", own_land_four_off, [5.0, 5.0, 5.0, 0.0]),
     ("malon_raider", "cavalry", "own land five off", own_land_five_off, [0.0; 4]),
@@ -173,13 +177,17 @@ const ROWS: &[(&str, &str, &str, Setup, Quotes)] = &[
     ("llanero", "cavalry", "two others beside", two_beside, [0.0; 4]),
     ("jong", "frigate", "in formation", in_formation, [5.0; 4]),
     ("jong", "frigate", "alone", open, [0.0; 4]),
-    ("mountie", "cavalry", "park two off", park_two_off, [5.0, 5.0, 5.0, 0.0]),
-    ("mountie", "cavalry", "own park two off", own_park_two_off, [10.0, 10.0, 10.0, 0.0]),
+    // Off the Mountie's own tile, whatever it attacks.
+    ("mountie", "cavalry", "park two off", park_two_off, [5.0; 4]),
+    ("mountie", "cavalry", "own park two off", own_park_two_off, [10.0; 4]),
     ("mountie", "cavalry", "park three off", park_three_off, [0.0; 4]),
-    ("hetairoi", "horseman", "Great General beside", general_beside, [5.0; 4]),
+    // Off the tile under attack: one on the Hetairoi's tile is beside its foe,
+    // and one behind it is not.
+    ("hetairoi", "horseman", "Great General on it", general_on_it, [5.0, 5.0, 5.0, 0.0]),
+    ("hetairoi", "horseman", "Great General behind", general_behind, [0.0, 5.0, 5.0, 0.0]),
     // Its aura is two tiles, the Hetairoi's own requirement one.
     ("hetairoi", "horseman", "Great General two off", general_two_off, [0.0; 4]),
-    ("hetairoi", "horseman", "Comandante beside", comandante_beside, [0.0; 4]),
+    ("hetairoi", "horseman", "Comandante on it", comandante_on_it, [0.0; 4]),
 ];
 
 /// What Better Balanced Game, the league's rules mod, makes of them.
@@ -260,6 +268,14 @@ fn owning(game: &mut Game, land: &[Pos]) {
 
 fn own_land(game: &mut Game, _: u32, _: [u32; 2]) {
     owning(game, &[OURS, THEIRS]);
+}
+
+fn own_land_under_the_foe(game: &mut Game, _: u32, _: [u32; 2]) {
+    owning(game, &[THEIRS]);
+}
+
+fn own_land_under_it(game: &mut Game, _: u32, _: [u32; 2]) {
+    owning(game, &[OURS]);
 }
 
 /// Owns two tiles `off` from the tile each side fights over, `OURS` for one
@@ -431,7 +447,11 @@ fn commander(game: &mut Game, leads: Leads, pos: Pos) {
     Arc::make_mut(&mut game.great_commanders).push(commander);
 }
 
-fn general_beside(game: &mut Game, _: u32, _: [u32; 2]) {
+fn general_on_it(game: &mut Game, _: u32, _: [u32; 2]) {
+    commander(game, Leads::Land(1), OURS);
+}
+
+fn general_behind(game: &mut Game, _: u32, _: [u32; 2]) {
     commander(game, Leads::Land(1), BESIDE);
 }
 
@@ -439,8 +459,8 @@ fn general_two_off(game: &mut Game, _: u32, _: [u32; 2]) {
     commander(game, Leads::Land(1), TWO_OFF);
 }
 
-fn comandante_beside(game: &mut Game, _: u32, _: [u32; 2]) {
-    commander(game, Leads::EveryLandUnit, BESIDE);
+fn comandante_on_it(game: &mut Game, _: u32, _: [u32; 2]) {
+    commander(game, Leads::EveryLandUnit, OURS);
 }
 
 #[test]
@@ -503,7 +523,7 @@ fn a_plain_unit_has_nothing_from_any_of_it() {
     two_allies(&mut game, warrior, [foe, foe]);
     two_levied(&mut game, warrior, [foe, foe]);
     in_formation(&mut game, warrior, [foe, foe]);
-    general_beside(&mut game, warrior, [foe, foe]);
+    general_on_it(&mut game, warrior, [foe, foe]);
     let unit = &game.units[&warrior];
     let enemy = &game.units[&foe];
     for (what, strength) in [
@@ -538,6 +558,130 @@ fn the_ground_is_the_tile_under_attack_for_either_side() {
     assert_eq!(on(THEIRS)[1..3], flat[1..3]);
 }
 
+/// The land of seat 1, which is seat 0's ally here and not its foe.
+#[test]
+fn an_allys_land_and_units_are_friendly_and_another_players_are_not() {
+    let mut game = board();
+    game.at_war.clear();
+    let theirs = game.city_at(CITY).unwrap();
+    let raider = game.spawn_test_unit("malon_raider", 0, OURS);
+    let conquistador = game.spawn_test_unit("conquistador", 0, OURS);
+    let cossack = game.spawn_test_unit("cossack", 0, OURS);
+    game.spawn_test_unit("apostle", 1, BESIDE);
+    let far = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|pos| game.wdist(*pos, THEIRS) == 4 && game.wdist(*pos, OURS) > 4)
+        .unwrap();
+    set(&mut game, &[far], |tile| tile.owner_city = Some(theirs));
+    let has = |game: &Game| {
+        [
+            game.ability_ground_strength(&game.units[&raider], THEIRS),
+            game.ability_ground_strength(&game.units[&raider], OURS),
+            game.ability_strength(&game.units[&conquistador]),
+        ]
+    };
+    assert_eq!(has(&game), [0.0; 3]);
+    allied(&mut game, &[1], 1_000);
+    assert_eq!(has(&game), [5.0, 0.0, 10.0]);
+    // A Cossack's own territory is its owner's alone.
+    set(&mut game, &[THEIRS], |tile| tile.owner_city = Some(theirs));
+    assert_eq!(
+        game.ability_ground_strength(&game.units[&cossack], THEIRS),
+        0.0
+    );
+}
+
+/// Finest Hour has the Cossack's rule and Global Coalition its own, for a
+/// shot as for a blow.
+#[test]
+fn the_two_home_ground_cards_ask_about_different_tiles() {
+    let gained = |card: &str, setup: Setup, ally: bool| {
+        let with = |held: bool, kind: &str| {
+            quotes(kind, &|game: &mut Game, ours, foes| {
+                setup(game, ours, foes);
+                if held {
+                    game.players[0].policies.insert(Name::new(card));
+                }
+                if ally {
+                    let city = game.city_at(CITY).unwrap();
+                    set(game, &[THEIRS], |tile| tile.owner_city = Some(city));
+                    allied(game, &[1], 1_000);
+                }
+            })
+        };
+        ["warrior", "archer", "catapult"].map(|kind| {
+            let (held, bare) = (with(true, kind), with(false, kind));
+            std::array::from_fn::<f64, 4, _>(|i| held[i] - bare[i])
+        })
+    };
+    for (card, setup, ally, expected) in [
+        (
+            "finest_hour",
+            own_land as Setup,
+            false,
+            [5.0, 5.0, 5.0, 0.0],
+        ),
+        (
+            "finest_hour",
+            own_land_under_it,
+            false,
+            [0.0, 5.0, 5.0, 0.0],
+        ),
+        ("finest_hour", own_land_under_the_foe, false, [5.0; 4]),
+        ("finest_hour", own_land_beside, false, [5.0; 4]),
+        ("finest_hour", own_land_two_off, false, [0.0; 4]),
+        ("finest_hour", open, true, [0.0; 4]),
+        (
+            "future_counter_domination",
+            own_land,
+            false,
+            [7.0, 7.0, 7.0, 0.0],
+        ),
+        (
+            "future_counter_domination",
+            own_land_under_it,
+            false,
+            [0.0, 7.0, 7.0, 0.0],
+        ),
+        (
+            "future_counter_domination",
+            own_land_under_the_foe,
+            false,
+            [7.0, 0.0, 0.0, 0.0],
+        ),
+        (
+            "future_counter_domination",
+            own_land_beside,
+            false,
+            [0.0; 4],
+        ),
+        // An ally's land is friendly, its City Center too.
+        (
+            "future_counter_domination",
+            open,
+            true,
+            [7.0, 0.0, 0.0, 7.0],
+        ),
+    ] {
+        assert_eq!(gained(card, setup, ally), [expected; 3], "{card}");
+    }
+}
+
+#[test]
+fn an_allys_balloon_spots_for_a_siege_gun() {
+    let mut game = board();
+    let gun = game.spawn_test_unit("bombard", 0, OURS);
+    let range = game.unit_attack_range(gun);
+    game.spawn_test_unit("observation_balloon", 1, BESIDE);
+    assert_eq!(game.unit_attack_range(gun), range);
+    game.at_war.clear();
+    allied(&mut game, &[1], 1_000);
+    assert_eq!(game.unit_attack_range(gun), range + 1);
+}
+
 #[test]
 fn a_unit_caught_at_sea_has_no_ability() {
     for (kind, setup) in [
@@ -546,6 +690,7 @@ fn a_unit_caught_at_sea_has_no_ability() {
         ("carolean", some_movement),
         ("redcoat", abroad),
         ("digger", open),
+        ("cossack", own_land),
     ] {
         let mut game = board();
         let ours = game.spawn_test_unit(kind, 0, OURS);

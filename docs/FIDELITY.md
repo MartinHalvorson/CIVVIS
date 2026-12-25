@@ -1243,7 +1243,7 @@ real traits are in `src/game/leader_combat.rs`:
 | Gorgo | +1 for each Military policy slotted | yes |
 | Philip II | +5 against players of another religion | yes |
 | Lautaro | +10 against civilizations in a Golden Age, and Free Cities | yes |
-| Hojo Tokimune | +5 over land beside the Coast, and for ships over Coast | no, database only |
+| Hojo Tokimune | +5 over land beside the Coast and over shallow water, for land units and ships | yes (2026-12-25): 1 of 1 strike at coastal land, and none of 7 inland |
 | Theodore Roosevelt (Rough Rider) | +5 over the Capital's continent | no, database only |
 | Suleiman the Magnificent | +4 outside Golden Ages against civilizations outside them | no, database only |
 | Nader Shah | +5 attacking a unit at full health | no, database only |
@@ -1932,9 +1932,9 @@ an `effects` key in `data/units.json`.
 | Rough Rider | +10 on Hills; a kill on its Capital's continent pays half the loser's strength in Culture | `ROUGH_RIDER_BONUS_ON_HILLS`, `ROUGH_RIDER_POST_COMBAT_CULTURE` |
 | Redcoat | +10 off its Capital's continent | `REDCOAT_FOREIGN_COMBAT` |
 | Garde Impériale | +10 on it | `GARDE_CONTINENT_COMBAT` |
-| Digger | +10 on coastal land, and +5 outside its own territory | `DIGGER_BONUS_ON_COAST`, `DIGGER_NON_DOMESTIC_BONUS` |
-| Cossack | +5 in its own territory or beside it; moves after attacking | `COSSACK_LOCAL_COMBAT`, `COSSACK_MOVE_AND_ATTACK` |
-| Malón Raider | +5 within 4 tiles of its own territory | `MALON_RAIDER_TERRITORY_COMBAT_BONUS` |
+| Digger | +10 on coastal land and against a ship in shallow water, and +5 outside its own territory | `DIGGER_BONUS_ON_COAST`, `DIGGER_NON_DOMESTIC_BONUS` |
+| Cossack | +5 against a unit in its own territory, or from beside that territory; moves after attacking | `COSSACK_LOCAL_COMBAT`, `COSSACK_MOVE_AND_ATTACK` |
+| Malón Raider | +5 within 4 tiles of friendly territory | `MALON_RAIDER_TERRITORY_COMBAT_BONUS` |
 | U-Boat | +10 on Ocean | `UBOAT_OCEAN_COMBAT` |
 | Mountie | +5 within 2 tiles of a National Park, and 5 more if it is its own; founds two National Parks and stays a soldier | `ALL_PARK_COMBAT_BONUS`, `OWNER_PARK_COMBAT_BONUS`; `Units.ParkCharges` 2 |
 | Berserker | +10 attacking, -5 under a melee blow | `UNIT_STRONG_WHEN_ATTACKING`, `UNIT_WEAK_WHEN_DEFENDING` |
@@ -1945,12 +1945,12 @@ an `effects` key in `data/units.json`.
 | Hypaspist | +5 attacking a city or an Encampment, +50% Support | `HYPASPIST_SIEGE_BONUS`, `HYPASPIST_SUPPORT_BONUS` |
 | De Zeven Provinciën | +7 attacking a city or an Encampment | `ZEVEN_PROVINCIEN_BONUS_VS_DEF_DISTRICTS` |
 | Carolean | +3 for each point of Movement it has not used | `CAROLEAN_UNUSED_MOVEMENT_COMBAT` |
-| Conquistador | +10 with its owner's religious unit on its tile or beside it | `CONQUISTADOR_SPECIFIC_UNIT_COMBAT` |
+| Conquistador | +10 with a friendly religious unit on its tile or beside it | `CONQUISTADOR_SPECIFIC_UNIT_COMBAT` |
 | Huszár | +3 for each Alliance in force | `HUSZAR_ALLIES_COMBAT_BONUS` |
 | Black Army | +3 for each levied unit beside it | `BLACK_ARMY_ADJACENT_LEVY` |
 | Llanero | +2 for each Llanero beside it | `LLANERO_ADJACENCY_STRENGTH` |
 | Jong | +5 in a formation | `JONG_BONUS_IN_FORMATION` |
-| Hetairoi | +5 with a Great General on its tile or beside it; a free promotion | `HETAIROI_GREAT_GENERAL_COMBAT_BONUS`, `HETAIROI_FREE_PROMOTION` |
+| Hetairoi | +5 with a friendly Great General on the tile under attack or beside it; a free promotion | `HETAIROI_GREAT_GENERAL_COMBAT_BONUS`, `HETAIROI_FREE_PROMOTION` |
 | Toa | an enemy beside it has 5 less, as beside a Varu | `TOA_NEGATIVE_COMBAT_MODIFIER` |
 | Samurai | its wounds take nothing from its strength | `SAMURAI_NO_REDUCTION_DAMAGE` |
 | Impi | twice the Flanking bonus, +25% experience | `IMPI_INCREASED_FLANKING_BONUS`, `IMPI_FASTER_COMBAT_XP` |
@@ -1961,12 +1961,10 @@ an `effects` key in `data/units.json`.
 
 How each is read:
 
-- **The ground is the tile under attack, for the attacker too.** That is what
-  the host's previews say of every plot requirement ("What the host's combat
-  previews say"). It is applied here to Hills, Woods, coast, Ocean, continent,
-  territory and parks. No log has a preview of one of these units.
-- **Neighbors are counted from the unit's own tile**, as a Hoplite's are. No
-  log says otherwise.
+- **The ground is the tile under attack, for the attacker too**: Hills, Woods,
+  coast, Ocean, continent and territory. Parks, the border a Cossack stands
+  beside and most neighbors are the unit's own tile's. "Whose tile a combat row
+  asks about" has the list and how each was read.
 - **An embarked unit defends with none of it**, as it does without Oligarchy's.
 - **A Carolean fights by the Movement it has before the blow**, so the strengths
   of a melee attack are read before the attack is paid for. Fortifying takes a
@@ -1987,6 +1985,69 @@ the Malón Raider's cheaper pillaging, the Jong's shared Movement, the
 Conquistador's conversion of a captured city, the Impi's cheaper Corps and
 Armies, the Mandekalu Cavalry's guard over Traders, and a free promotion for a
 unit upgraded into one of the four.
+
+## Whose tile a combat row asks about (2026-12-25)
+
+A modifier's requirements are tested on its owner, the unit that has it, or on
+its subject, and in a fight the subject is the tile under attack. Which of the
+two a requirement asks is in the installed library, one test a requirement. We
+had asked the tile under attack of nearly all of them.
+
+| asks the tile under attack | asks the unit's own tile |
+|---|---|
+| `UNIT_IN_OWNER_TERRITORY` | `UNIT_ADJACENT_TO_OWNER_TERRITORY`, which its owner's own land fails |
+| `UNIT_ON_HOME_CONTINENT` | `NEAR_RELIGIOUS_CITY` |
+| `UNIT_ON_COAST` | `UNIT_PLOT_HAS_NATIONAL_PARK` |
+| terrain, feature and Hills | `UNIT_IN_ENEMY_TERRITORY` |
+| `PLOT_ADJACENT_FRIENDLY_TERRITORY` | `UNIT_IN_FORMATION` |
+| `PLOT_ADJACENT_FRIENDLY_UNIT_TYPE_MATCHES` | `PLOT_ADJACENT_FRIENDLY_UNIT_TAG_MATCHES` |
+
+*Friendly* territory and units are the player's, its allies' and those of the
+city-states it is Suzerain of. *Owner* is the player alone.
+
+What the logged previews of our own strikes say, by the tile the unit stood on
+when it was ordered to strike and the tile it struck:
+
+| strikes | stood on | struck | bonus |
+|---|---|---|---|
+| Cossack, 3 | own land | own land | +5 |
+| Cossack, 4 | own land | off it | none |
+| Cossack, 1 | beside own land | off it | +5 |
+| Cossack, 21 | farther out | off it | none |
+| Finest Hour, 2 | own land | own land | +5 |
+| Finest Hour, 1 | own land | off it | none |
+| Digger, 19 | own land or not | off it | +5 |
+| Digger, 2 | own land or beside it | own land | none |
+
+A Digger had its +10 in 49 of 49 previews of a fight on coastal land, 41 of them
+struck, and in none of 39 farther inland or beside a lake. The 7 struck while
+embarked had no bonus of any kind. Defender of the Faith was in 163 strikes from
+its owner's land, 62 of them at targets off it.
+
+What changed:
+
+- **A Cossack that strikes out of its own land has nothing**, and one standing
+  just outside the border has its 5 against anything. We gave both by the tile
+  struck and its neighbors.
+- **Finest Hour is the Cossack's rule** (`border_combat`), and now counts for
+  Ranged and Bombard Strength too, where it was in melee strength only.
+- **Global Coalition is another rule** (`friendly_ground_combat`): its row allows
+  a distance of 0, so the tile struck must itself be friendly land. We paid it a
+  tile beyond the border and left out allies and city-states.
+- **A Malón Raider** counts an ally's and a client city-state's land, **a
+  Conquistador** their religious units, and **a siege gun** their Observation
+  Balloons and Drones.
+- **A Mountie's park** is within 2 of the Mountie. **A Hetairoi's Great General**
+  is within 1 of the tile struck.
+- **Coast is one test for every unit**: a Digger or a land unit of Hojo's has its
+  bonus against a ship in shallow water, and his ships against a unit ashore.
+- **Crusade and Defender of the Faith** ask whether the city is the unit's
+  owner's. An ally's, a declared friend's or a client's city is foreign: Crusade
+  counts there, as in the 4 logged fights on a city-state's land, and Defender of
+  the Faith does not. We had both the other way round.
+
+Not seen in a log, and from the library alone: a Mountie beside a park, a
+Hetairoi with a general near, an ally's land or Balloon, and Global Coalition.
 
 ## Mother Russia (2026-12-23)
 

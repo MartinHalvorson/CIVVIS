@@ -574,6 +574,9 @@ mod comandantes;
 /// and promotions. See `game/combat.rs`.
 mod combat;
 mod combat_forecast;
+/// Whose land, and whose tile, a combat row asks about. See
+/// `game/friendly_ground.rs`.
+mod friendly_ground;
 /// Combat Strength lost to an unpaid fuel bill. See `game/fuel_shortage.rs`.
 mod fuel_shortage;
 /// The generals and admirals of a live board. See `game/great_commanders.rs`.
@@ -16839,6 +16842,25 @@ impl Game {
     /// handles a Medic beside a Supply Convoy or a Balloon beside a Drone.
     fn adjacent_support_effect(&self, unit: &Unit, effect: &str) -> f64 {
         self.adjacent_support_effect_at(unit.owner, unit.pos, effect)
+    }
+
+    /// What an Observation Balloon or a Drone beside `unit` gives it. The
+    /// requirement (`PLOT_ADJACENT_FRIENDLY_UNIT_TAG_MATCHES`) counts an ally's
+    /// and a client city-state's as its own.
+    fn adjacent_spotter_effect(&self, unit: &Unit, effect: Name) -> f64 {
+        if self.units.support_owners_mask(&self.rules) == 0 {
+            return 0.0;
+        }
+        std::iter::once(unit.pos)
+            .chain(self.nbrs(unit.pos))
+            .flat_map(|position| self.unit_ids_at(position))
+            .filter_map(|other| {
+                let other = &self.units[other];
+                let gives = self.rules.units[other.kind].effects.get_name(effect)?;
+                self.is_friendly_player(unit.owner, other.owner)
+                    .then_some(gives)
+            })
+            .fold(0.0, f64::max)
     }
 
     pub(super) fn adjacent_support_effect_at(&self, owner: usize, pos: Pos, effect: &str) -> f64 {
