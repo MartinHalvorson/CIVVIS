@@ -27,9 +27,9 @@
 //!
 //! A war can also end up with nobody to fight: a seat acts on what it has
 //! seen, and a city taken out of its sight stays in its memory under the old
-//! owner. Soldiers go and look for those. Played on for up to 800 turns, 60
-//! worlds of 60 now reach a last civilization, 55 of them within 300; before,
-//! one of 12 never did.
+//! owner. Soldiers go and look for those. When they first did (#8969), 60
+//! worlds of 60 played on for up to 800 turns reached a last civilization;
+//! before, one of 12 never did.
 
 use super::*;
 
