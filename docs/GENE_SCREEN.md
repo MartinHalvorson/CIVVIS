@@ -258,6 +258,11 @@ gene_screen --rivals oldguard --handicap rivals --rival-chairs 5 --difficulty de
   --games 120 --start-seed 71600000 --trace --out rows.jsonl
 ```
 
+⚠ `--live-genome` is the seat's whole genome. `deploy/live-force-on.txt` is an
+addition to the ledger's defaults, so on its own it switches off every default it
+does not repeat, 195 rules on 2026-12-24. A live seat plays both together, and
+`gene_screen` warns when a list leaves more than 40 defaults out.
+
 120 games a level, against the live record of the last seven UTC days
 (`live_status.py`, read 2026-12-16):
 

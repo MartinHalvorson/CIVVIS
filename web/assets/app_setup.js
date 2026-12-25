@@ -2333,13 +2333,17 @@ function* planetMiniLookMap(index) {
   }
   index.look = map;
 }
-const PLANET_MINI_LOOK_SLICE_MS = 4, PLANET_MINI_LOOK_WAIT_MS = 2000;
+// ★★ A SLOW COMPUTER'S PAGE IS NEVER IDLE while a game runs, so there the wait is what
+// each slice takes. At two seconds the map was not there 102 turns into a game, and
+// their minimaps cost 25 ms each, not 11 (2026-12-25, docs/VIEWER_SMOOTHNESS.md).
+const PLANET_MINI_LOOK_SLICE_MS = 4;
+const PLANET_MINI_LOOK_WAIT_MS = 50;
 function planetMiniLookSoon(index, projection, width, height) {
   if (index.lookFor) { index.lookFor = [projection, width, height]; return; }
   index.lookFor = [projection, width, height];
   const drawnUp = planetMiniLookMap(index);
   const ask = () => typeof requestIdleCallback === "function"
-    ? requestIdleCallback(some, {timeout:PLANET_MINI_LOOK_WAIT_MS}) : setTimeout(some, 50);
+    ? requestIdleCallback(some, {timeout:PLANET_MINI_LOOK_WAIT_MS}) : setTimeout(some, PLANET_MINI_LOOK_WAIT_MS);
   const some = () => {
     if (PLANET_MINI_INDEX !== index) return;                // of a world that has gone
     const until = performance.now() + PLANET_MINI_LOOK_SLICE_MS;
