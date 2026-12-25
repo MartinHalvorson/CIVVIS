@@ -1,0 +1,14 @@
+{
+  "communism": {
+    "slots": {
+      "military": 2,
+      "wildcard": 2
+    }
+  },
+  "merchant_republic": {
+    "slots": {
+      "diplomatic": 1,
+      "wildcard": 2
+    }
+  }
+}
