@@ -7942,7 +7942,7 @@ faster than live ones to turn 60. Without research of their own the count fits
 better, but Strength at turn 60 is 37 and every city-state of a game knows the
 same; live, two of one game differ by 2 to 4 technologies. So they keep it.
 Simulated rivals conquered 8 in 60 games; live RHAI v5 rivals at Deity had taken
-a quarter to a third of those we had met by turn 150.
+a third of those we had met by turn 150.
 
 **A city-state never revolts.** One outweighed by its neighbours went to the Free
 Cities here: 129 of the 131 that changed hands in 20 simulated Deity games, most
@@ -7952,4 +7952,3 @@ in the Free Cities' hands, 23 unknown. `IDENTITY_PER_TURN_FROM_CITY_STATES` 20
 cancels the most the neighbours can press (-20), but not hunger or unrest on top
 of it, and the rows do not say what does. So its Loyalty is held at 100
 (`Game::loyalty_change_for_city_with_ctx`).
-||||||| a62079e33
