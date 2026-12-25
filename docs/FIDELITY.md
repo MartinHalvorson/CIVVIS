@@ -1968,10 +1968,19 @@ Eight rows, all of them unique-district or unique-civilization projects.
 
 ### Policies
 
-Two rows remain, the Dark Age cards Twilight Valor and Letters of Marque. The
-file that deletes them loads only in the Dramatic Ages mode
+One row remains, the Dark Age card Letters of Marque. The file that deletes it
+and Twilight Valor loads only in the Dramatic Ages mode
 (`DramaticAges_Expansion2_Mode` in `Byzantium_Gaul.modinfo`), so an ordinary Dark
-Age offers both: 54 and 43 of 241 logged seats had them on the menu.
+Age offers both: 43 and 54 of 241 logged seats had them on the menu.
+
+**Twilight Valor** has its rules since 2026-12-24
+(`Game::attack_card_strength`, `Game::unit_heal_rate`). It gives +5 Combat
+Strength to melee, anti-cavalry, cavalry, naval melee and recon units, and to the
+Nihang, when they attack, whatever they attack. The War Cart carries none of
+these class tags and gets nothing. Its owner's units do not heal outside their
+own territory. The game's text says "your territory" and its two modifiers name
+foreign and neutral land; that a suzerain's units do not heal in the land of
+their city-state either is our reading and has not been seen in a game.
 
 ## Running the audit without an install
 
@@ -4263,8 +4272,9 @@ Forces (+100% unit experience, +2 Gold per military unit) and Robber Barons
 (+50% Gold with a Stock Exchange, +25% Production with a Factory, -2 Amenities
 everywhere). They are offered only while the civilization is actually in a Dark
 Age and inside the card's own eras, and an age change takes them back out of
-their slot. Twilight Valor and Letters of Marque are not modelled yet. An
-ordinary game offers them; only the Dramatic Ages mode deletes them.
+their slot. Twilight Valor (+5 when a melee, cavalry or recon unit attacks, no
+healing abroad) is modelled too. Letters of Marque is not yet. An ordinary game
+offers both; only the Dramatic Ages mode deletes them.
 
 ### Next inside phase 1
 
@@ -6732,6 +6742,40 @@ the city.
 Still missing: the Religious, Nuclear and Betrayal Emergencies, more than one
 request in a Special Session, and the 30 Favor it costs to call one.
 
+
+
+## Promises and refusals (2026-12-24)
+
+`DiplomaticActions_XP2` has four rows a leader can be asked to promise, all with
+the same prices: 30 Favor to ask, 25 Grievances for a refusal and 25 for each time
+it is done after one. The live log keeps which stand with each rival and the
+balance of Grievances: 736 of them in 361 games.
+
+| | The game | The engine had |
+|---|---|---|
+| What can be asked | not to spy, settle too near, convert cities or dig up Artifacts | attacking city-states in place of Artifacts |
+| Asking | 30 Favor, returned on a refusal | free |
+| Refusing | 25, each time | 25, 50, 75 |
+| Doing it again after refusing | 25 each time, for 30 turns | nothing |
+| Not answering | the same as refusing | nothing |
+| Breaking a promise | 100, each time | 100, 125, 150 |
+| How long either stands | 30 turns at every speed | 20 on Online |
+| Settling too near | within 8 hexes (`CITY_MIN_DISTANCE_FOR_INCURSION`) | 9 |
+| Spying | a Spy caught or killed | any mission, from its first turn |
+| At war with the one who asked | nothing counts | counted |
+| A refused demand for Gold | no Grievances | 25, 50, 75 |
+
+A Spy lost in peacetime no longer costs 25 by itself. Of 211 of ours that were
+caught 117 drew a request at once, and the 25 came with our refusal. Of 150 that
+got away 2 did. A third of the cities we founded within 8 hexes of a rival drew
+one (131 of 386), and 1 of 80 at 9 hexes.
+
+**The live seat.** The export calls these `promises_received`, and the mirror took
+them for promises the rival had made to us. They are what it asked of us, and our
+controller answers every request with a refusal. `src/mirror/rivals.rs` now books
+them as such. 🟡 No computer player asks for a promise in CIVVIS yet, so between
+them a caught Spy costs nothing. That is a choice for its strategy, not a rule.
+
 ## Four leaders' missing rows (2026-12-24)
 
 `game/leader_grants.rs`, and where the last column says.
@@ -7180,6 +7224,54 @@ What is left is mostly in the reading:
   on all the Production banked that turn, what the last item left over included,
   and shows it a turn later. Solikamsk banked 20 of Holy Site Prayers with 14
   Production and was paid 2.9, then 2.0 a turn. We pay on the 14.
+
+## What a finished build leaves over (2026-12-24)
+
+`City_BuildQueue.csv`, a log the game writes itself, has one row a turn for each
+city: the Production added, what the build has now, what it needs and what it
+leaves over. In two Online games with six computer seats
+(`single-20261224T214233Z`, `single-20261224T225040Z`), 3,408 builds were
+finished by cities whose own Production our export also gives.
+
+The leftover is the work paid in before this turn, plus the city's plain
+Production, less the cost. So two things help to finish a build and are never
+passed on:
+
+- **The leftover of the build before.** El Mirador brought 18.8 into a Shrine of
+  35 on turn 102 and added 135.7: it kept 100.7, not 119.5. Of 1,119 builds
+  finished in one turn with a leftover brought in, 899 kept exactly the excess
+  without it, and 8 the whole excess.
+- **Production only that kind of build gets** (a card, a Governor, a leader), in
+  full. We had divided the excess by the bonus instead.
+
+| | Builds as logged | Left over in all |
+|---|---|---|
+| The game | 3,408 | 85,660 |
+| This rule | 2,962 | 85,559 |
+| Before | 1,545 | 123,427 |
+
+A build counts as logged when it is within 0.6 (our export rounds a city's
+Production down) or, for this rule, between what the city's Production on that
+turn and on the turn before would leave. The extra 37,800 was 5.7% of all the
+Production those cities made.
+
+A leftover belongs to the city and not to the build in hand: choosing another
+build takes it along. Once a turn has gone into a longer build it is work like
+any other.
+
+Two more things are left over for the next build, and are lost the same way when
+it does not need them:
+
+- **The turns of a city without a build.** We threw them away. Mbamba had nothing
+  in hand on turn 93 and put 136 into a Museum on turn 94, two turns of 68.
+  City-states bank for as long as they have nothing to build.
+- **Half of the work in a Wonder that another city finished.** We kept all of it,
+  and only when our own work would have been done. Uruk had 299.5 in Chichen
+  Itza: 273.4 went into the next build, half of that and two turns of 61.8.
+
+Of 41 pauses in our cities (without a city-state that shares its name with one of
+them), 31 come within 6% of this. Of the other ten, one had set its Wonder aside
+and not lost it, and most had an item's own bonus on the last turn.
 
 ## What is in sight (2026-12-24)
 
