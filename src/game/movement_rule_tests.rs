@@ -916,8 +916,8 @@ fn peaceful_transit_does_not_mask_a_hostile_occupant() {
 
 /// **The rule.** A mountain is impassable, whatever its owner may build on it
 /// or has built. The Ski Resort, the Mountain Tunnel and Qhapaq Ñan are built
-/// from the next tile (`BuildOnAdjacentPlot`), and a unit goes through a portal
-/// without ever standing on it (`movement/portals/tests.rs`).
+/// from the next tile (`BuildOnAdjacentPlot`), and a unit goes through a tunnel
+/// without ever standing on it (`movement/tunnels/tests.rs`).
 #[test]
 fn no_unlock_lets_a_unit_climb_a_bare_mountain() {
     let (mut g, start, _) = plain_board(6_109);

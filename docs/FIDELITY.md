@@ -8042,7 +8042,7 @@ What a finished tunnel does is the next section's.
 
 ## Mountain Tunnels are portals (2026-12-25)
 
-`game/movement/portals.rs`. The Mountain Tunnel and Qhapaq Ñan "act as a
+`game/movement/tunnels.rs`. The Mountain Tunnel and Qhapaq Ñan "act as a
 movement portal on a mountain range, allowing units to move into it and exit
 from another portal at the cost of 2 Movement"
 (`LOC_IMPROVEMENT_MOUNTAIN_TUNNEL_DESCRIPTION`; `MOVEMENT_PORTAL_COST` 2). Here

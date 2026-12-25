@@ -162,7 +162,7 @@ pub(crate) struct MovementTables {
     feature_move_cost: Vec<f64>,
     /// `Improvements.MovementChange`, which only the Polder has.
     improvement_move_cost: Vec<(Name, f64)>,
-    portal_improvement: Vec<bool>,
+    tunnel_improvement: Vec<bool>,
     district_flags: Vec<u8>,
     wonder_naval_passage: Vec<bool>,
     unit_class_flags: Vec<u16>,
@@ -265,14 +265,14 @@ impl MovementTables {
             }
         }
 
-        let mut portal_improvement = Vec::new();
+        let mut tunnel_improvement = Vec::new();
         for (&name, spec) in &rules.improvements {
             let id = name.id() as usize;
-            if id >= portal_improvement.len() {
-                portal_improvement.resize(id + 1, false);
+            if id >= tunnel_improvement.len() {
+                tunnel_improvement.resize(id + 1, false);
             }
             if spec.effects.get("passage").copied().unwrap_or(0.0) > 0.0 {
-                portal_improvement[id] = true;
+                tunnel_improvement[id] = true;
             }
         }
 
@@ -580,7 +580,7 @@ impl MovementTables {
                     Some((name, change))
                 })
                 .collect(),
-            portal_improvement,
+            tunnel_improvement,
             district_flags,
             wonder_naval_passage,
             unit_class_flags,
@@ -1255,8 +1255,8 @@ fn movement_names() -> &'static MovementNames {
 #[cfg(test)]
 mod flood_tests;
 
-mod portals;
-pub(crate) use portals::Portals;
+mod tunnels;
+pub(crate) use tunnels::Tunnels;
 
 #[cfg(test)]
 mod step_price_tests;
@@ -2043,7 +2043,7 @@ impl Game {
             Some(idx) => &tiles_slice[idx],
             None => &self.map.tiles[&to],
         };
-        if self.wdist_capped(from, to, 1) > 1 && self.portals_join(unit, from, to) {
+        if self.wdist_capped(from, to, 1) > 1 && self.tunnels_join(unit, from, to) {
             return self.trip_price(&self.step_terms(unit), from_tile, to_tile);
         }
         let cached_terms = self
@@ -2993,7 +2993,7 @@ impl Game {
     }
 
     /// Check whether `uid` may take one step to `pos`, beside it or a trip
-    /// through the mountains away (`movement/portals.rs`), and return its
+    /// through the mountains away (`movement/tunnels.rs`), and return its
     /// exact step cost (`Game::unit_step_cost`) when admitted. `zoc_checked`
     /// skips the `formation_movement_locked_by_zoc_for` test when the caller
     /// already verified it on the unchanged board.
@@ -3024,7 +3024,7 @@ impl Game {
             return None;
         }
         let trip = self.wdist_capped(u.pos, pos, 1) != 1;
-        if trip && !self.portals_join(u, u.pos, pos) {
+        if trip && !self.tunnels_join(u, u.pos, pos) {
             return None;
         }
         if !zoc_checked && self.formation_movement_locked_by_zoc_for(u) {
@@ -3074,7 +3074,7 @@ impl Game {
             let peer_unit = &self.units[&peer];
             let peer_pos = peer_unit.pos;
             if self.wdist_capped(peer_pos, pos, 1) != 1
-                && !self.portals_join(peer_unit, peer_pos, pos)
+                && !self.tunnels_join(peer_unit, peer_pos, pos)
             {
                 return None;
             }
@@ -4106,7 +4106,7 @@ impl Game {
     /// that is not theirs: how far can that thing reach, given that whatever
     /// is parked in front of it can walk away or die before it matters.
     pub(super) fn entry_at(&self, uid: u32, from: Pos, pos: Pos, through_units: bool) -> Entry {
-        if self.wdist(from, pos) != 1 && !self.portals_join(&self.units[&uid], from, pos) {
+        if self.wdist(from, pos) != 1 && !self.tunnels_join(&self.units[&uid], from, pos) {
             return Entry::Blocked;
         }
         self.entry_at_neighbor(uid, from, pos, through_units)

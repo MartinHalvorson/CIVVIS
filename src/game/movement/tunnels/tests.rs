@@ -78,7 +78,7 @@ fn a_trip_is_one_step_to_the_other_side_of_the_range() {
 }
 
 #[test]
-fn without_a_portal_the_range_is_closed() {
+fn without_a_tunnel_the_range_is_closed() {
     let g = {
         let mut g = walled(&[]);
         let here = beside(&g, NORTH, 3);
@@ -86,7 +86,7 @@ fn without_a_portal_the_range_is_closed() {
         g.begin_turn(0);
         g
     };
-    assert!(g.portals().is_none());
+    assert!(g.tunnels().is_none());
     let horse = *g.units.keys().next().unwrap();
     let there = beside(&g, SOUTH, 6);
     let goals = HashSet::from([there]);
@@ -97,9 +97,9 @@ fn without_a_portal_the_range_is_closed() {
     assert!(g.reachable(horse).iter().all(|pos| pos.1 < 4));
 }
 
-/// 7 of 81 live trips went in and came out by the same portal.
+/// 7 of 81 live trips went in and came out by the same tunnel.
 #[test]
-fn one_portal_is_enough_where_the_range_is_one_mountain_thick() {
+fn one_tunnel_is_enough_where_the_range_is_one_mountain_thick() {
     let mut g = walled(&[NORTH]);
     for (pos, tile) in &mut g.map.tiles {
         if pos.1 == 5 {
@@ -142,7 +142,7 @@ fn a_trip_costs_the_road_in_and_nothing_onto_a_road() {
 }
 
 #[test]
-fn only_mountains_that_touch_join_two_portals() {
+fn only_mountains_that_touch_join_two_tunnels() {
     let (mut g, horse, _, there) = at_the_north_hole("horseman");
     assert!(g.can_move(horse, there));
     // A gap on either side of the southern hole cuts its mountains off.
@@ -151,7 +151,7 @@ fn only_mountains_that_touch_join_two_portals() {
             g.map.tiles.get_mut(&(x, y)).unwrap().terrain = crate::name!("plains");
         }
     }
-    assert_eq!(g.portals().unwrap().ranges.len(), 1, "kept from before");
+    assert_eq!(g.tunnels().unwrap().ranges.len(), 1, "kept from before");
     let g = {
         // Mountains do not come and go in a game: a new board reads them anew.
         let mut other = walled(&[NORTH, SOUTH]);
@@ -163,11 +163,11 @@ fn only_mountains_that_touch_join_two_portals() {
         other
     };
     KEPT.with(|kept| kept.borrow_mut().clear());
-    assert_eq!(g.portals().unwrap().ranges.len(), 2);
+    assert_eq!(g.tunnels().unwrap().ranges.len(), 2);
 }
 
 #[test]
-fn a_portal_built_later_opens_the_way() {
+fn a_tunnel_built_later_opens_the_way() {
     let mut g = walled(&[]);
     let (here, there) = (beside(&g, NORTH, 3), beside(&g, SOUTH, 6));
     let horse = g.spawn_unit("horseman", 0, here);
@@ -228,10 +228,10 @@ fn ships_and_embarked_units_do_not_go_through() {
     assert!(!g.can_move(galley, there));
 }
 
-/// The plain flood is the one a board with portals has: without a trip in it,
+/// The plain flood is the one a board with tunnels has: without a trip in it,
 /// it must answer as the ordinary one does.
 #[test]
-fn a_portal_nobody_is_near_changes_no_flood() {
+fn a_tunnel_nobody_is_near_changes_no_flood() {
     for seed in 0..6 {
         let mut g = Game::new_full(3, 30, 18, 7_400 + seed, 40, 2, false);
         let uids: Vec<u32> = g.units.keys().copied().collect();
@@ -244,7 +244,7 @@ fn a_portal_nobody_is_near_changes_no_flood() {
             };
             uids.iter().map(one).collect()
         };
-        assert!(g.portals().is_none());
+        assert!(g.tunnels().is_none());
         let before = floods(&g);
         let far = |pos: &Pos| uids.iter().all(|uid| g.wdist(g.units[uid].pos, *pos) > 7);
         let Some(hole) = g.map.tiles.keys().copied().find(far) else {
@@ -253,7 +253,7 @@ fn a_portal_nobody_is_near_changes_no_flood() {
         let tile = g.map.tiles.get_mut(&hole).unwrap();
         (tile.terrain, tile.feature) = (crate::name!("mountain"), None);
         tile.improvement = Some(crate::name!("mountain_tunnel"));
-        assert!(g.portals().is_some());
+        assert!(g.tunnels().is_some());
         assert_eq!(floods(&g), before, "seed {seed}");
     }
 }

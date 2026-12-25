@@ -378,7 +378,7 @@ fn a_globes_tile_is_given_every_enemy_the_whole_table_names() {
 /// on a reach has to cover it, and a kept reach has to hear of a tunnel dug at
 /// the far end of the range and of a unit that comes to stand there.
 #[test]
-fn a_reach_through_a_portal_is_bounded_and_kept_exactly() {
+fn a_reach_through_a_tunnel_is_bounded_and_kept_exactly() {
     let (mut g, warrior, ours) = board();
     g.remove_unit(warrior);
     for (pos, tile) in &mut g.map.tiles {

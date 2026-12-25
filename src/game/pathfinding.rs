@@ -22,7 +22,7 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
-use super::movement::Portals;
+use super::movement::Tunnels;
 use super::*;
 use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
@@ -1512,8 +1512,8 @@ impl Game {
         const NO_PARENT_16: u16 = u16::MAX;
         let _memo = self.movement_query_memo();
         let tile_count = self.map.tiles.len();
-        let portals = self.portals();
-        if tile_count >= usize::from(u16::MAX) || portals.is_some() {
+        let tunnels = self.tunnels();
+        if tile_count >= usize::from(u16::MAX) || tunnels.is_some() {
             return self.route_step_and_len_fallback(
                 uid,
                 unit,
@@ -1526,7 +1526,7 @@ impl Game {
                 territory_access.as_slice(),
                 &traversal_zones,
                 neg_key,
-                portals.as_deref(),
+                tunnels.as_deref(),
                 reachable_component,
             );
         }
@@ -1544,7 +1544,7 @@ impl Game {
                     territory_access.as_slice(),
                     &traversal_zones,
                     neg_key,
-                    portals.as_deref(),
+                    tunnels.as_deref(),
                     reachable_component,
                 );
             };
@@ -2351,16 +2351,16 @@ impl Game {
         territory_access: &[bool],
         traversal_zones: &Arc<Vec<u32>>,
         neg_key: Option<UnreachableComponentKey>,
-        portals: Option<&Portals>,
+        tunnels: Option<&Tunnels>,
         reachable_component: Option<&mut Option<TileBits>>,
     ) -> Option<(Pos, usize)> {
         const UNREACHED: i32 = i32::MAX;
         const NO_PARENT: u32 = u32::MAX;
         // A trip through the mountains is one step however long it is, so
-        // where there are portals no distance says how many steps are left.
+        // where there are tunnels no distance says how many steps are left.
         // What a search did not reach is kept by what lies beside what it did.
-        let farthest = if portals.is_some() { 1 } else { i32::MAX };
-        let neg_key = neg_key.filter(|_| portals.is_none());
+        let farthest = if tunnels.is_some() { 1 } else { i32::MAX };
+        let neg_key = neg_key.filter(|_| tunnels.is_none());
         let map_tiles = self.map.tiles.values().as_slice();
         let tile_count = map_tiles.len();
         let mut game_guard = self.route_scratch.borrow_mut();
@@ -2417,8 +2417,8 @@ impl Game {
             }
             let next_distance = traveled + 1;
             let neighbors = self.map.neighbor_indices(cur_index);
-            let ways = portals.map_or_else(Vec::new, |portals| {
-                self.ways_through(portals, unit, cur_index)
+            let ways = tunnels.map_or_else(Vec::new, |tunnels| {
+                self.ways_through(tunnels, unit, cur_index)
             });
             let next = neighbors.as_slice().iter().map(|&index| index as usize);
             let next = next.chain(ways);
@@ -3220,7 +3220,7 @@ impl Game {
         }
 
         // The plain search is the one that takes the ways through mountains.
-        if self.portals().is_some() {
+        if self.tunnels().is_some() {
             return self.first_route_step(uid, |position| goals.contains(&position));
         }
 
@@ -3277,7 +3277,7 @@ impl Game {
         }
         let _memo = self.query_memo();
         let territory_access = self.unit_territory_access(unit);
-        let portals = self.portals();
+        let tunnels = self.tunnels();
 
         // Same breadth-first walk in the same neighbour order, but the map
         // already numbers its tiles, so the frontier's bookkeeping is two
@@ -3313,8 +3313,8 @@ impl Game {
         let mut goal = None;
         'search: while let Some((cur, cur_index)) = scratch.bfs_frontier.pop_front() {
             let neighbors = self.map.neighbor_indices(cur_index);
-            let ways = portals.as_deref().map_or_else(Vec::new, |portals| {
-                self.ways_through(portals, unit, cur_index)
+            let ways = tunnels.as_deref().map_or_else(Vec::new, |tunnels| {
+                self.ways_through(tunnels, unit, cur_index)
             });
             let next = neighbors.as_slice().iter().map(|&index| index as usize);
             for index in next.chain(ways) {
@@ -3391,7 +3391,7 @@ impl Game {
         let _memo = self.query_memo();
         let zones = self.routing_zones(self.traversal_class(uid));
         let start_zone = zones[start_index];
-        if start_zone == 0 || max_depth == 0 || self.portals().is_some() {
+        if start_zone == 0 || max_depth == 0 || self.tunnels().is_some() {
             return None;
         }
         let territory_access = self.unit_territory_access(unit);
@@ -3690,7 +3690,7 @@ impl Game {
         let map_tiles = self.map.tiles.values().as_slice();
         let start_embarked = position(&map_tiles[start_index]).embarked;
         let fast_ordinary = self.flood_ordinary_allowance_for(unit, max_moves, start_embarked);
-        if let Some(portals) = self.portals() {
+        if let Some(tunnels) = self.tunnels() {
             return self.relax_movement_indexed_reentrant::<V, P, R, O, MAX_FIRST>(
                 unit,
                 start_index,
@@ -3711,7 +3711,7 @@ impl Game {
                 &mut record_parent_index,
                 output,
                 ring1_out,
-                Some(&portals),
+                Some(&tunnels),
             );
         }
         #[cfg(not(test))]
@@ -5507,7 +5507,7 @@ impl Game {
     ) -> Option<R> {
         // Which units a flood read is worked out from the ground around it,
         // and a trip ends far from there.
-        if self.portals().is_some() {
+        if self.tunnels().is_some() {
             return None;
         }
         let mut kept = self.query_memo.threat_reaches.borrow_mut();
@@ -5549,7 +5549,7 @@ impl Game {
     /// Keep a flood just taken under the board's stamp, taking the stamp
     /// first if nothing is kept.
     fn keep_flood(&self, uid: u32, kind: KeptFloodKind, entry: Option<KeptThreatReach>) {
-        if self.portals().is_some() {
+        if self.tunnels().is_some() {
             return; // see `kept_flood_read`
         }
         let mut kept = self.query_memo.threat_reaches.borrow_mut();
@@ -5767,7 +5767,7 @@ impl Game {
         let _memo = self.query_memo();
         let best = self.flow(uid, start, moves);
         let mut steps = Vec::new();
-        let portals = self.portals();
+        let tunnels = self.tunnels();
         for &(from, rem) in &best {
             if rem <= 0.0 {
                 continue;
@@ -5783,8 +5783,8 @@ impl Game {
             };
             let neighbors = self.map.neighbor_indices(from_index);
             let map_tiles = self.map.tiles.values().as_slice();
-            let ways = portals.as_deref().map_or_else(Vec::new, |portals| {
-                self.ways_through(portals, &self.units[&uid], from_index)
+            let ways = tunnels.as_deref().map_or_else(Vec::new, |tunnels| {
+                self.ways_through(tunnels, &self.units[&uid], from_index)
             });
             let next = neighbors.as_slice().iter().map(|&index| index as usize);
             for index in next.chain(ways) {
@@ -5838,8 +5838,8 @@ impl Game {
         }
         // Built outside the borrow: the flood only reads map and rules.
         let mut zones = self.kept_routing_zones(class);
-        if let Some(portals) = self.portals().filter(|_| !class.sea) {
-            zones = Arc::new(portals.join(&zones));
+        if let Some(tunnels) = self.tunnels().filter(|_| !class.sea) {
+            zones = Arc::new(tunnels.join(&zones));
         }
         let mut cache = self.routing.borrow_mut();
         if cache.stamp == stamp && !cache.zones.iter().any(|(c, _)| *c == class) {
@@ -6710,7 +6710,7 @@ impl Game {
         let map_tiles = self.map.tiles.values().as_slice();
         let unit = &self.units[&uid];
         let owner = unit.owner;
-        let portals = self.portals();
+        let tunnels = self.tunnels();
         let city_slots = self.city_by_pos.slots().as_slice();
         let any_territory_denied = territory_access.iter().any(|&ok| !ok);
         let (city_bits_fit, denied_city_bits, foreign_city_bits, blocked_tile_bits) =
@@ -6725,9 +6725,9 @@ impl Game {
         while !frontier.is_empty() {
             let next_distance = distance[frontier[0]].saturating_add(1);
             // A way through the mountains leads back as it leads there.
-            let ways: Vec<usize> = portals.as_deref().map_or_else(Vec::new, |portals| {
+            let ways: Vec<usize> = tunnels.as_deref().map_or_else(Vec::new, |tunnels| {
                 let from = frontier.iter();
-                from.flat_map(|&at| self.ways_through(portals, unit, at))
+                from.flat_map(|&at| self.ways_through(tunnels, unit, at))
                     .collect()
             });
             // Finish the layer even after discovering a legal first step.
@@ -6938,7 +6938,7 @@ impl Game {
     }
 
     /// The same relaxation in its plain form: for a flood asked inside a
-    /// flood, and for a board with portals, whose trips are more neighbours.
+    /// flood, and for a board with tunnels, whose trips are more neighbours.
     #[cold]
     #[inline(never)]
     #[allow(clippy::too_many_arguments)]
@@ -6963,7 +6963,7 @@ impl Game {
         record_parent_index: &mut R,
         output: &mut O,
         mut ring1_out: Option<&mut Vec<u32>>,
-        portals: Option<&Portals>,
+        tunnels: Option<&Tunnels>,
     ) where
         V: FloodArrival,
         P: Fn(usize, usize, &Tile, &Tile) -> bool,
@@ -7035,8 +7035,8 @@ impl Game {
             let mut cur_embark_fac: Option<bool> = None;
             let fresh = cur_index == start_index && rem >= max_moves;
             let neighbors = self.map.neighbor_indices(cur_index);
-            let ways = portals.map_or_else(Vec::new, |portals| {
-                self.ways_through(portals, unit, cur_index)
+            let ways = tunnels.map_or_else(Vec::new, |tunnels| {
+                self.ways_through(tunnels, unit, cur_index)
             });
             let beside = neighbors.as_slice().iter();
             let beside = beside.map(|&index| (index as usize, false));

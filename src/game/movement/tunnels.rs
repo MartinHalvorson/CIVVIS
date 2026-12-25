@@ -1,7 +1,9 @@
-//! Ways through the mountains: the Mountain Tunnel and the Qhapaq Ñan.
+//! Ways through the mountains: the Mountain Tunnel and the Qhapaq Ñan, which
+//! the game calls portals and which are both a tunnel here. The gates of the
+//! Portals map (`mapgen/portals.rs`) have nothing to do with them.
 //!
-//! A mountain is closed to every unit, portal or not. A unit beside a portal
-//! goes in and comes out beside that one or any other portal of the same
+//! A mountain is closed to every unit, tunnel or not. A unit beside a tunnel
+//! goes in and comes out beside that one or any other tunnel of the same
 //! mountain range, which is as far as mountains touch mountains, and the whole
 //! trip is one step. Going in costs what a road under the unit does, or
 //! `MOVEMENT_PORTAL_COST` 2 where there is none; the way inside costs nothing;
@@ -10,41 +12,41 @@
 //!
 //! A search reads a trip as one more neighbour of the tile it starts from, so
 //! borders, stacking and zones of control are asked as for any other step. A
-//! board without a portal, which is most, pays one lookup a search.
+//! board without a tunnel, which is most, pays one lookup a search.
 
 use super::*;
 
 /// `MOVEMENT_PORTAL_COST`, for a unit that goes in from ground without a road.
 const PORTAL_COST: f64 = 2.0;
-/// How many boards keep their portals: a seat plans on a few at a time.
+/// How many boards keep their tunnels: a seat plans on a few at a time.
 const KEPT_BOARDS: usize = 8;
 
-/// A mountain range that has a portal.
+/// A mountain range that has a tunnel.
 struct Range {
     /// Its mountains, by tile index.
     peaks: Vec<u32>,
-    /// Each tile beside one of its portals, with that portal, in map order.
+    /// Each tile beside one of its tunnels, with that tunnel, in map order.
     doors: Vec<(u32, u32)>,
 }
 
-/// The portals of a board and what they join.
-pub(crate) struct Portals {
-    /// The portals themselves, in map order.
+/// The tunnels of a board and what they join.
+pub(crate) struct Tunnels {
+    /// The tunnels themselves, in map order.
     holes: Vec<u32>,
     ranges: Vec<Range>,
-    /// By a tile beside a portal: the portal, and its range.
+    /// By a tile beside a tunnel: the tunnel, and its range.
     beside: BTreeMap<u32, Vec<(u32, usize)>>,
     /// No trip is longer than this, in tiles.
     longest: i32,
 }
 
-struct KeptPortals {
+struct KeptTunnels {
     grid: crate::world::TileGridWeak,
-    portals: Option<Arc<Portals>>,
+    tunnels: Option<Arc<Tunnels>>,
 }
 
 thread_local! {
-    static KEPT: std::cell::RefCell<Vec<KeptPortals>> =
+    static KEPT: std::cell::RefCell<Vec<KeptTunnels>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -56,34 +58,34 @@ impl MovementTables {
             .is_some_and(|flags| flags & (MOV_T_UNKNOWN | MOV_T_PASSABLE | MOV_T_WATER) == 0)
     }
 
-    fn is_portal(&self, tile: &Tile) -> bool {
+    fn is_tunnel(&self, tile: &Tile) -> bool {
         tile.improvement.is_some_and(|improvement| {
-            self.portal_improvement
+            self.tunnel_improvement
                 .get(improvement.id() as usize)
-                .is_some_and(|portal| *portal)
+                .is_some_and(|tunnel| *tunnel)
         }) && self.is_peak(tile)
     }
 }
 
-impl Portals {
+impl Tunnels {
     fn of(game: &Game) -> Option<Self> {
         let tables = movement_tables(&game.rules);
         let tiles = game.map.tiles.values().as_slice();
         let holes: Vec<u32> = (0..tiles.len())
-            .filter(|&at| tables.is_portal(&tiles[at]))
+            .filter(|&at| tables.is_tunnel(&tiles[at]))
             .map(|at| at as u32)
             .collect();
         if holes.is_empty() {
             return None;
         }
-        let mut portals = Self {
+        let mut tunnels = Self {
             holes,
             ranges: Vec::new(),
             beside: BTreeMap::new(),
             longest: 0,
         };
         let mut seen = vec![false; tiles.len()];
-        for &hole in &portals.holes {
+        for &hole in &tunnels.holes {
             if std::mem::replace(&mut seen[hole as usize], true) {
                 continue;
             }
@@ -94,7 +96,7 @@ impl Portals {
             let mut asked = 0;
             while let Some(&peak) = range.peaks.get(asked) {
                 asked += 1;
-                let is_hole = tables.is_portal(&tiles[peak as usize]);
+                let is_hole = tables.is_tunnel(&tiles[peak as usize]);
                 for &near in game.map.neighbor_indices(peak as usize).as_slice() {
                     if !tables.is_peak(&tiles[near as usize]) {
                         if is_hole {
@@ -106,20 +108,20 @@ impl Portals {
                 }
             }
             range.doors.sort_unstable();
-            let number = portals.ranges.len();
+            let number = tunnels.ranges.len();
             for &(door, hole) in &range.doors {
-                portals.beside.entry(door).or_default().push((hole, number));
+                tunnels.beside.entry(door).or_default().push((hole, number));
             }
             // Twice the way from one door to the farthest is no less than the
             // way between any two.
             let pos = |&(door, _): &(u32, u32)| tiles[door as usize].pos;
             if let Some(first) = range.doors.first().map(pos) {
                 let away = range.doors.iter().map(|door| game.wdist(first, pos(door)));
-                portals.longest = portals.longest.max(2 * away.max().unwrap_or(0));
+                tunnels.longest = tunnels.longest.max(2 * away.max().unwrap_or(0));
             }
-            portals.ranges.push(range);
+            tunnels.ranges.push(range);
         }
-        Some(portals)
+        Some(tunnels)
     }
 
     /// No trip is longer than this, in tiles.
@@ -127,8 +129,8 @@ impl Portals {
         self.longest
     }
 
-    /// Every tile that decides where the portals lead: the mountains of each
-    /// range that has one, and the tiles beside the portals.
+    /// Every tile that decides where the tunnels lead: the mountains of each
+    /// range that has one, and the tiles beside the tunnels.
     pub(crate) fn tiles(&self) -> impl Iterator<Item = u32> + '_ {
         let doors = |range: &Range| {
             range
@@ -142,9 +144,9 @@ impl Portals {
             .flat_map(move |range| range.peaks.iter().copied().chain(doors(range)))
     }
 
-    /// The zones of `zones` with every two that a portal joins made one, for
+    /// The zones of `zones` with every two that a tunnel joins made one, for
     /// units that walk. `zones` numbers the tiles a unit can cross without a
-    /// portal, 0 for those it cannot.
+    /// tunnel, 0 for those it cannot.
     pub(in crate::game) fn join(&self, zones: &[u32]) -> Vec<u32> {
         let mut into: BTreeMap<u32, u32> = BTreeMap::new();
         let root = |into: &BTreeMap<u32, u32>, mut zone: u32| {
@@ -173,47 +175,47 @@ impl Portals {
 }
 
 impl Game {
-    /// This board's portals; `None` where there are none.
-    pub(crate) fn portals(&self) -> Option<Arc<Portals>> {
+    /// This board's tunnels; `None` where there are none.
+    pub(crate) fn tunnels(&self) -> Option<Arc<Tunnels>> {
         let grid = &self.map.tiles;
         KEPT.with(|kept| {
             let mut kept = kept.borrow_mut();
             if let Some(at) = kept.iter().position(|board| board.grid.matches(grid)) {
                 kept[..=at].rotate_right(1);
-                return kept[0].portals.clone();
+                return kept[0].tunnels.clone();
             }
             let tables = movement_tables(&self.rules);
             let tiles = grid.values().as_slice();
             // What was found a few writes ago holds if none of them made or
-            // unmade a portal. Mountains themselves do not come and go.
-            let still = |board: &KeptPortals| {
+            // unmade a tunnel. Mountains themselves do not come and go.
+            let still = |board: &KeptTunnels| {
                 board.grid.same_shape(grid)
                     && grid
                         .single_writes_since_state(board.grid.state_id())
                         .is_some_and(|writes| {
                             writes.iter().all(|&(_, _, pos)| {
                                 pos.and_then(|pos| grid.index_of(pos)).is_some_and(|at| {
-                                    let was = board.portals.as_ref().is_some_and(|portals| {
-                                        portals.holes.binary_search(&(at as u32)).is_ok()
+                                    let was = board.tunnels.as_ref().is_some_and(|tunnels| {
+                                        tunnels.holes.binary_search(&(at as u32)).is_ok()
                                     });
-                                    tables.is_portal(&tiles[at]) == was
+                                    tables.is_tunnel(&tiles[at]) == was
                                 })
                             })
                         })
             };
-            let portals = match kept.iter().position(still) {
-                Some(at) => kept[at].portals.clone(),
-                None => Portals::of(self).map(Arc::new),
+            let tunnels = match kept.iter().position(still) {
+                Some(at) => kept[at].tunnels.clone(),
+                None => Tunnels::of(self).map(Arc::new),
             };
             kept.truncate(KEPT_BOARDS - 1);
             kept.insert(
                 0,
-                KeptPortals {
+                KeptTunnels {
                     grid: grid.weak_token(),
-                    portals: portals.clone(),
+                    tunnels: tunnels.clone(),
                 },
             );
-            portals
+            tunnels
         })
     }
 
@@ -221,16 +223,16 @@ impl Game {
     /// map order. It says nothing of what stands there: ask that as of a
     /// neighbour. A tile right beside `from` is left to the ordinary step.
     ///
-    /// Only the borders on the portals themselves are read, not those on the
+    /// Only the borders on the tunnels themselves are read, not those on the
     /// mountains between. Nobody goes in from the water or comes out on it: of
     /// 81 trips in 71 live games none did.
     pub(in crate::game) fn ways_through(
         &self,
-        portals: &Portals,
+        tunnels: &Tunnels,
         unit: &Unit,
         from: usize,
     ) -> Vec<usize> {
-        let Some(holes) = portals.beside.get(&(from as u32)) else {
+        let Some(holes) = tunnels.beside.get(&(from as u32)) else {
             return Vec::new();
         };
         let tables = movement_tables(&self.rules);
@@ -250,7 +252,7 @@ impl Game {
                 continue;
             }
             entered.push(range);
-            for &(door, hole) in &portals.ranges[range].doors {
+            for &(door, hole) in &tunnels.ranges[range].doors {
                 let to = door as usize;
                 if to != from
                     && !ways.contains(&to)
@@ -267,18 +269,18 @@ impl Game {
     }
 
     /// Whether one trip takes `unit` from `from` to `to`, whatever is there.
-    pub(super) fn portals_join(&self, unit: &Unit, from: Pos, to: Pos) -> bool {
+    pub(super) fn tunnels_join(&self, unit: &Unit, from: Pos, to: Pos) -> bool {
         let index = |pos: Pos| self.map.tiles.index_of(pos);
-        self.portals().is_some_and(|portals| {
+        self.tunnels().is_some_and(|tunnels| {
             index(from).zip(index(to)).is_some_and(|(from, to)| {
-                self.ways_through(&portals, unit, from)
+                self.ways_through(&tunnels, unit, from)
                     .binary_search(&to)
                     .is_ok()
             })
         })
     }
 
-    /// What a trip between two tiles that portals join costs.
+    /// What a trip between two tiles that tunnels join costs.
     pub(in crate::game) fn trip_price(&self, terms: &StepTerms, from: &Tile, to: &Tile) -> f64 {
         let into = if from.road > 0 {
             road_price(from.road)
