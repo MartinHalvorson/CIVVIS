@@ -203,11 +203,13 @@ drawPlanetVisibilityPerimeter([at(2, 84, ["i", "j", "k", "1,0", "l", "m"])], new
         self.assertEqual([page["said"][1], page["said"][3]], [["#050a0f", 3, .68, "round"], ["#d5f4ff", 1.15, .94, "round"]])
         self.assertEqual(lanes, [["#050a0f", 3, .68], ["#d5f4ff", 1.15, .94]])
 
-    def marks(self, selected: str, on: str = "true") -> dict:
+    def marks(self, selected: str, on: str = "true", mode: str = "null") -> dict:
         body = cut("app.js", "  const highlighted = new Map();\n  if (sel) {", "  // How far round the world a thing standing on it can be")
-        return node(STATE.replace("ON", on) + HEXES + "const gpuOverlay = ON, REACH_WASH = 'wash', REACH_TILE_EDGE = 'edge', state = {legal_actions: [{unit: 1, type: 'attack', target: [3, 0]}, {unit: 2, type: 'attack', target: [4, 0]}]};".replace("ON", on) +
+        return node(STATE.replace("ON", on) + HEXES + "const gpuOverlay = ON, REACH_WASH = 'wash', REACH_TILE_EDGE = 'edge', state = {legal_actions: [{unit: 1, type: 'attack', target: [3, 0]}, {unit: 2, type: 'attack', target: [4, 0]}, "
+                    "{unit: 1, type: 'move', to: [1, 0]}, {unit: 1, type: 'move', to: [4, 0]}, {unit: 1, type: 'paradrop', to: [2, 0]}, {unit: 2, type: 'paradrop', to: [1, 0]}]};".replace("ON", on) +
                     "let painted = 0; const cx = {fill() {}, stroke() { painted++; }}, planetPath = () => {};"
-                    "const cells = [0, 1, 2, 3, 4].map(q => ({tile: {pos: [q, 0]}, ...hex(100 * q, 50)})), sel = " + selected + ";" + body +
+                    "const cells = [0, 1, 2, 3, 4].map(q => ({tile: {pos: [q, 0]}, ...hex(100 * q, 50)})), sel = " + selected + ", interfaceMode = " + mode + ";" +
+                    "const whexDist = (a, b) => Math.abs(a[0] - b[0]);" + function("app.js", "flightOrders") + function("app.js", "reachTiles") + body +
                     "const s = planetGpuOverlayState.ink; console.log(JSON.stringify({painted, tiles: s.filter((_, i) => i % 4 === 0).map((left, i) => Math.round((left + s[i * 4 + 2]) / 200)), size: s.slice(0, 4)}));")
 
     def test_the_tiles_a_selected_unit_may_go_to_or_strike_say_where_they_are(self):
@@ -216,6 +218,12 @@ drawPlanetVisibilityPerimeter([at(2, 84, ["i", "j", "k", "1,0", "l", "m"])], new
         self.assertEqual([out["painted"], out["tiles"]], [3, [0, 1, 2, 3]])
         for got, want in zip(out["size"], (-10.66, 38, 10.66, 62), strict=True):
             self.assertAlmostEqual(got, want, places=2)
+
+    def test_an_armed_flight_lights_where_it_lands_and_not_where_the_unit_walks(self):
+        unit = "{id: 1, pos: [0, 0], reachable: [[1, 0]]}"
+        # Its own tile and what it may strike stay; a move of one tile is a walk.
+        for mode, tiles in (("null", [0, 1, 3]), ("'airlift'", [0, 3, 4]), ("'paradrop'", [0, 2, 3])):
+            self.assertEqual(self.marks(unit, mode=mode)["tiles"], tiles, mode)
 
     def test_with_nowhere_to_go_or_no_overlay_nothing_is_said(self):
         self.assertEqual(self.marks("null")["tiles"], [])

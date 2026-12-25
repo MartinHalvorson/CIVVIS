@@ -1666,6 +1666,7 @@ impl Game {
                         to: destination,
                     });
                 }
+                acts.extend(self.paradrop_actions(pid, uid));
                 if spec.class == "military" {
                     if !embarked
                         && spec.has_ranged_attack()

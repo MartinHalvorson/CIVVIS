@@ -294,7 +294,7 @@ impl Game {
     }
 
     /// Whether one trip takes `unit` from `from` to `to`, whatever is there.
-    pub(super) fn tunnels_join(&self, unit: &Unit, from: Pos, to: Pos) -> bool {
+    pub(in crate::game) fn tunnels_join(&self, unit: &Unit, from: Pos, to: Pos) -> bool {
         let index = |pos: Pos| self.map.tiles.index_of(pos);
         self.tunnels().is_some_and(|tunnels| {
             index(from).zip(index(to)).is_some_and(|(from, to)| {
