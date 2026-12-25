@@ -1,0 +1,143 @@
+//! Focused tests for the Spy that guards our own Spaceport.
+
+use super::*;
+
+/// A Science seat with a Spaceport in its second city, a rival, and one idle
+/// Spy of ours in each city named.
+fn board(posts: &[usize]) -> (Game, AdvancedAi, StrategicPlan, [u32; 3], Vec<u32>) {
+    let mut g = Game::new_full(2, 40, 24, 414_400, 300, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    g.barb_camps.clear();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.resource = None;
+        tile.hills = false;
+    }
+    let home = g.found_city_for(0, (3, 8), None);
+    let pad = g.found_city_for(0, (8, 8), None);
+    let rival = g.found_city_for(1, (14, 8), None);
+    g.current = 0;
+    g.turn = 130;
+    g.record_contact(0, 1);
+    for cid in [home, pad, rival] {
+        g.players[0].explored.insert(g.cities[&cid].pos);
+    }
+    spaceport(&mut g, pad, (9, 8));
+    let cities = [home, pad, rival];
+    let spies = posts
+        .iter()
+        .map(|post| spy(&mut g, cities[*post]))
+        .collect();
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 2,
+        assessed_turn: g.turn,
+    };
+    (g, ai, plan, cities, spies)
+}
+
+fn spaceport(g: &mut Game, city: u32, pos: Pos) {
+    let tile = g.map.tiles.get_mut(&pos).unwrap();
+    tile.owner_city = Some(city);
+    tile.district = Some(crate::name!("spaceport"));
+    g.cities
+        .get_mut(&city)
+        .unwrap()
+        .districts
+        .insert(crate::name!("spaceport"), pos);
+}
+
+fn spy(g: &mut Game, city: u32) -> u32 {
+    let id = g.next_id;
+    g.next_id += 1;
+    g.spies.insert(
+        id,
+        crate::game::Spy {
+            id,
+            owner: 0,
+            level: 0,
+            promotions: BTreeSet::new(),
+            city: Some(city),
+            ready_turn: g.turn,
+            mission: None,
+            sources_city: None,
+            sources_until: 0,
+            captured_by: None,
+        },
+    );
+    id
+}
+
+const HOME: usize = 0;
+const PAD: usize = 1;
+const RIVAL: usize = 2;
+
+#[test]
+fn an_idle_spy_at_home_goes_before_one_abroad() {
+    let (g, ai, plan, cities, spies) = board(&[RIVAL, HOME]);
+    let post = ai.spaceport_guard_post(&g, 0, &plan, &BTreeSet::new());
+    assert_eq!(post, Some((spies[1], cities[PAD])));
+    let (g, ai, plan, cities, spies) = board(&[RIVAL]);
+    let post = ai.spaceport_guard_post(&g, 0, &plan, &BTreeSet::new());
+    assert_eq!(post, Some((spies[0], cities[PAD])));
+}
+
+#[test]
+fn nobody_goes_when_the_pad_is_held_or_there_is_none() {
+    let none = BTreeSet::new();
+    let (g, ai, plan, ..) = board(&[HOME, PAD]);
+    assert_eq!(ai.spaceport_guard_post(&g, 0, &plan, &none), None);
+    let (mut g, ai, plan, cities, _) = board(&[HOME]);
+    g.cities
+        .get_mut(&cities[PAD])
+        .unwrap()
+        .districts
+        .remove(&crate::name!("spaceport"));
+    assert_eq!(ai.spaceport_guard_post(&g, 0, &plan, &none), None);
+}
+
+#[test]
+fn a_busy_spy_a_racers_spy_and_another_lane_stay() {
+    let none = BTreeSet::new();
+    let (mut g, ai, mut plan, _, spies) = board(&[HOME]);
+    plan.strategy = GrandStrategy::Culture;
+    assert_eq!(ai.spaceport_guard_post(&g, 0, &plan, &none), None);
+    plan.strategy = GrandStrategy::Science;
+    g.spies.get_mut(&spies[0]).unwrap().ready_turn = g.turn + 3;
+    assert_eq!(ai.spaceport_guard_post(&g, 0, &plan, &none), None);
+    let (g, ai, plan, ..) = board(&[RIVAL]);
+    let racers = BTreeSet::from([1]);
+    assert_eq!(ai.spaceport_guard_post(&g, 0, &plan, &racers), None);
+}
+
+#[test]
+fn the_pad_building_for_the_race_comes_first() {
+    let (mut g, ai, plan, cities, spies) = board(&[RIVAL]);
+    spaceport(&mut g, cities[HOME], (3, 9));
+    g.cities.get_mut(&cities[PAD]).unwrap().pop = 9;
+    g.cities.get_mut(&cities[HOME]).unwrap().queue = vec![Item::Project {
+        project: crate::name!("launch_moon_landing"),
+    }];
+    let post = ai.spaceport_guard_post(&g, 0, &plan, &BTreeSet::new());
+    assert_eq!(post, Some((spies[0], cities[HOME])));
+}
+
+#[test]
+fn the_guard_travels_and_then_stands_on_the_pad() {
+    let (mut g, mut ai, plan, cities, spies) = board(&[HOME]);
+    ai.advanced_spies(&mut g, 0, &plan);
+    assert_eq!(g.spies[&spies[0]].city, Some(cities[PAD]));
+    g.turn = g.spies[&spies[0]].ready_turn.max(g.turn + 1);
+    ai.spy_orders_until.clear();
+    ai.advanced_spies(&mut g, 0, &plan);
+    let mission = g.spies[&spies[0]].mission.as_ref().expect("on guard");
+    assert_eq!(mission.kind, "counterspy");
+    assert_eq!(mission.target, (9, 8));
+}
