@@ -459,7 +459,9 @@
     if (PANE !== null) return Promise.resolve(null);
     if (OPENING_PRESET === null) return Promise.resolve(null);
     if (openingPresetStarted === null) {
-      openingPresetStarted = ask("POST", "/new", JSON.stringify(OPENING_PRESET))
+      // Only whether it was refused is read, so the engine answers no more
+      // than that (`state`, src/wasm.rs): the world is the page's next read.
+      openingPresetStarted = ask("POST", "/new", JSON.stringify({ ...OPENING_PRESET, state: false }))
         .then((answer) => {
           if (answer && answer.error) report.presetError = String(answer.error);
           return null;
@@ -476,9 +478,9 @@
       // world so: the engine is told whose before any read of the page's
       // reaches it, which is where `bake_openings.mjs` told its own. The
       // page finds the view it would have asked for already taken and asks
-      // for none. The answer is a whole state nobody reads.
+      // for none.
       if (baked && baked.view !== null) {
-        ask("POST", "/view", JSON.stringify({ player: baked.view }), true).catch(() => {});
+        ask("POST", "/view", JSON.stringify({ player: baked.view, state: false }), true).catch(() => {});
       }
     }
     return openingPresetStarted;
