@@ -8198,6 +8198,10 @@ A robot does garrison the city it stands in: Salamanca read 137 with one inside,
 two others of that empire 96. `UnitSpec::arms_cities` is the one place that says which units
 count; the engine, the live board's history of rivals and the AI ask it.
 
+In `civvis-t12-20261222T202908Z`, 52 turns with a robot, `live_divergence` had the strike
+wrong on all 580 readings by 30 to 50 and now has all 580 right. Of 612 readings of the
+defence it had 16 right and now has 439; 171 of the others are 10 too low.
+
 ## Promotions of Apostles, Spies and Rock Bands come from a deck (2026-12-25)
 
 Civ VI offers these units three promotions. CIVVIS drew the three evenly each time (a
