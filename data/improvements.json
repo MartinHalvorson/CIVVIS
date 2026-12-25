@@ -489,6 +489,7 @@
   }
  },
  "ski_resort": {
+  "build_on_adjacent_plot": true,
   "civic": "professional_sports",
   "same_adjacent_valid": false,
   "yields": {},
@@ -578,6 +579,7 @@
   ]
  },
  "mountain_tunnel": {
+  "build_on_adjacent_plot": true,
   "can_build_outside_territory": true,
   "tech": "chemistry",
   "builder_buildable": false,
@@ -1175,6 +1177,7 @@
   }
  },
  "qhapaq_nan": {
+  "build_on_adjacent_plot": true,
   "can_build_outside_territory": true,
   "civic": "foreign_trade",
   "unique_to": "Inca",

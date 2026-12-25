@@ -31,8 +31,19 @@ fn append_jobs(
     jobs: Vec<(u32, civvis::Pos, Option<civvis::Pos>)>,
     orders: &mut Vec<Order>,
 ) -> usize {
+    // A mountain this turn's plan already builds on needs no second Builder.
+    let taken: BTreeSet<_> = orders
+        .iter()
+        .filter(|o| {
+            o.kind == "unit" && o.verb.as_deref().is_some_and(|v| v.starts_with("IMPROVE:"))
+        })
+        .filter_map(|o| o.pos)
+        .collect();
     let mut added = 0;
     for (uid, site, next) in jobs {
+        if taken.contains(&civvis::hex::axial_to_offset(site.0, site.1)) {
+            continue;
+        }
         let Some(&host) = host_ids.get(&uid) else {
             continue;
         };
