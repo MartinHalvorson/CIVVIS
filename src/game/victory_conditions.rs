@@ -2609,6 +2609,8 @@ fn cristo_only_cancels_enlightenments_religious_tourism_reduction() {
 
     g.players[0].tourism_lifetime = 4_000.0;
     g.players[0].religious_tourism_lifetime = 4_000.0;
+    // A rival can send abroad only the tourists its Culture has made.
+    g.players[1].culture_lifetime = 1_000.0;
     g.players[1]
         .civics
         .insert(crate::name!("the_enlightenment"));
