@@ -2,9 +2,9 @@
 """Draw the worlds Civilization VI's own map scripts draw, for the Rust port
 to be held to.
 
-``src/mapgen/shipped`` is a port of nine shipped map scripts (Continents,
+``src/mapgen/shipped`` is a port of ten shipped map scripts (Continents,
 Pangaea, Small Continents, Island Plates, Inland Sea, Lakes, Seven Seas,
-Continents & Islands and Primordial) and of the three utilities they share. A port is a claim, and this is the check: it loads
+Continents & Islands, Primordial and Tilted Axis) and of the three utilities they share. A port is a claim, and this is the check: it loads
 the game's own Lua, unmodified, from the install on this machine, runs each
 script as far as ``ApplyBaseTerrain`` under Lua 5.1, and writes down the world
 it drew. ``src/mapgen/shipped/tests.rs`` then requires the port to draw the
@@ -71,7 +71,12 @@ SCRIPTS = {
     "seven_seas": "Seven_Seas",
     "continents_islands": "Continents_Islands",
     "primordial": "Primordial",
+    "tilted_axis": "Tilted_Axis",
 }
+
+#: The scripts that ask for a map with four edges (`GetMapInitData` returns
+#: ``WrapX = false``).
+BOUNDED = {"InlandSea", "Tilted_Axis"}
 
 #: ``MapConfiguration.GetValue("world_age")`` for each of the lobby's World
 #: Ages, and the ending a fixture's name takes when it is not Standard.
@@ -380,6 +385,12 @@ function Map.GetAdjacentPlot(x, y, d)
   if WRAP then nx = nx % W elseif nx < 0 or nx >= W then return nil end
   return plots[ny * W + nx]
 end
+-- Hexes between two plots. Only a script whose map does not wrap asks.
+function Map.GetPlotDistance(x1, y1, x2, y2)
+  local dq = (x2 - (y2 - y2 % 2) / 2) - (x1 - (y1 - y1 % 2) / 2)
+  local dr = y2 - y1
+  return math.max(math.abs(dq), math.abs(dr), math.abs(dq + dr))
+end
 TerrainBuilder = {}
 function TerrainBuilder.GetRandomNumber(n, label) return py_roll(n) end
 function TerrainBuilder.GetFractalFlags() if WRAP then return {FRAC_WRAP_X = true} else return {} end end
@@ -511,8 +522,7 @@ def draw(assets: Path, name: str, width: int, height: int, seed: int, world_age:
     fractals: list[Fractal] = []
     lua = lua51.LuaRuntime(unpack_returned_tuples=True)
     env = lua.globals()
-    # Inland Sea is the one script that asks for a map with four edges.
-    env.W, env.H, env.WRAP = width, height, script != "InlandSea"
+    env.W, env.H, env.WRAP = width, height, script not in BOUNDED
     env.WORLD_AGE = WORLD_AGES[world_age]
 
     def roll(sides):

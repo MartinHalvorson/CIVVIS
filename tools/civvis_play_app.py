@@ -2347,9 +2347,8 @@ def with_civ(on: bool) -> str:
 
 
 def remove_mod(closing: bool = False) -> str:
-    """Take the control mod out of the game; what happened, for a person. When the window
-    is only `closing`, an engine that starts by itself with Civ VI keeps its switch and
-    the Single Player mod it plays through: nobody asked for that to end."""
+    """On window close, keep auto-start and the bonus rules needed by old saves.
+    The Remove button explicitly removes the helper and turns off auto-start."""
     env, hotseat, _launcher, modinstall = backend()
     if env.game_pids():
         return "Quit Civilization VI first: the game is using the mod."
@@ -2361,7 +2360,7 @@ def remove_mod(closing: bool = False) -> str:
         single = False
         if not (closing and start_with_civ.agent().is_file()):
             start_with_civ.turn_off()
-            single = solo.remove()
+            single = solo.remove(keep_bonuses=closing)
         return ("CIVVIS is removed from Civilization VI." if modinstall.uninstall() or single
                 else "CIVVIS is not in Civilization VI: there is nothing to remove.")
     except SystemExit as missing:
@@ -3757,9 +3756,8 @@ class App:
             pass
 
     def close(self) -> None:
-        """Closing the window stops CIVVIS (never the game), and takes the mod
-        back out when the game is not running — off the Tk thread so the window
-        never freezes."""
+        """Stop CIVVIS and clean up temporary mods after Civ VI exits.
+        Work off the Tk thread so the window stays responsive."""
         from tkinter import messagebox  # noqa: PLC0415
 
         if self._closing_in_progress:

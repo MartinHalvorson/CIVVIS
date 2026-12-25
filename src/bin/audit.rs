@@ -118,7 +118,7 @@ fn text(args: &[String], flag: &str, default: &str) -> String {
 /// The worlds a batch is spread over: every map type that is no battle, and the
 /// live games' Continents twice. Their number shares no factor with that of the
 /// shapes, so counting through both meets every pair.
-const MAPS: [MapScript; 24] = [
+const MAPS: [MapScript; 25] = [
     MapScript::Pangaea,
     MapScript::Continents,
     MapScript::SmallContinents,
@@ -129,6 +129,7 @@ const MAPS: [MapScript; 24] = [
     MapScript::SevenSeas,
     MapScript::ContinentsIslands,
     MapScript::Primordial,
+    MapScript::TiltedAxis,
     MapScript::Fjords,
     MapScript::WaterWorld,
     MapScript::LandOnly,
