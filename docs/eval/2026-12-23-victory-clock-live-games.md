@@ -1780,32 +1780,40 @@ are the list of turn limits a mirrored game is read with
 the tables the mirror's fit is published at, the ones their own few games
 carry among them (`the_tables_published_to_are_the_records`).
 
-**A build against its record.** A build of main at `bef6c7c0d7`, the
-commit that carries the fit of three to a setup, played 90 games only
-conquest can win (seeds 20270115000000 on): three majors as dealt, at
-Chieftain, at Immortal and at Quick speed, with a start three and eight
-eras late, a limit two and three tenths short, a map one size larger, the
-Mercy Rule, a later start with a shorter limit (one, two and five eras
-late), a later start under the Mercy Rule, and duels as dealt and with two
-things set. It
-shows 328 fitted conquest clocks, each the record's arithmetic on the
-build's own readings to 0.005 of a turn, 263 of them at a table of three;
-the forecaster's own 27 times where the record keeps it (Immortal, a
-start eight eras late, a larger map, a later start under the Mercy Rule);
-1,227 clocks held to the game's last turn; none wrong. A later start with
-a shorter limit at three majors, which no build read by a fit before,
-shows 79 fitted clocks over the eighteen games with a start two eras late
-and a limit one tenth short.
+**A build against its record.** Each time the reach of a fit moved, a
+build of main was played against the record it was built from. The build
+at `0ae116d145`, the commit that carries the fit of three to every
+difficulty, a larger map and three things at once, played 97 games only
+conquest can win (seeds 20270116000000 on): three majors as dealt, at
+Chieftain, at Immortal and at Chieftain at Quick speed, on a map one, two
+and three sizes larger, with a start eight eras late, a limit three tenths
+short, the Mercy Rule, each pair of a later start, a shorter limit and a
+larger map, the three together, a shorter limit under the Mercy Rule, a
+later start on a map two sizes larger, and duels as dealt and with three
+things set. It shows 306 fitted conquest clocks, each the record's
+arithmetic on the build's own readings to 0.005 of a turn, 219 of them at
+a table of three in the kinds the fit of three is carried to; the
+forecaster's own 17 times where the record keeps it (a start eight eras
+late, a shorter limit under the Mercy Rule, a later start on a map two
+sizes larger); 1,548 clocks held to the game's last turn; none wrong. At
+Immortal, which no build read by the fit of three before, it shows 22
+fitted clocks in eight games; with a later start, a shorter limit and a
+larger map together, 15 in six.
 
-The same build replayed 38 recorded games of Civilization VI, every
-recorded Immortal and Emperor game at six majors among them: 12,280 fitted readings are
-the record's arithmetic to 0.005 of a turn, and it shows 7,363 fitted
-clocks, 421 of the forecaster's and 1,279 held to the last turn, none
-wrong. The nine Immortal games as recorded show the mirror's fit (2,691
-clocks) where they showed the forecaster's, and so do the five with a
-turn limit of their own that the fit reads (2,235); the three cut at turn
-120 are held to that turn, and Emperor and the mirrored duels show the
-forecaster's as the record says.
+The build before it, at `bef6c7c0d7`, played 90 games of the kinds that
+commit carried (seeds 20270115000000 on): 328 fitted conquest clocks to
+0.005 of a turn, the forecaster's own 27 times, 1,227 held to the last
+turn, none wrong.
+
+Both builds replayed the same 38 recorded games of Civilization VI, every
+recorded Immortal and Emperor game at six majors among them, and show the
+same: 12,280 fitted readings are the record's arithmetic to 0.005 of a
+turn, with 7,363 fitted clocks shown, 421 of the forecaster's and 1,279
+held to the last turn, none wrong. The nine Immortal games as recorded
+show the mirror's fit (2,691 clocks) where they showed the forecaster's,
+and so do the five with a turn limit of their own that the fit reads
+(2,235); the three cut at turn 120 are held to that turn, and Emperor and
+the mirrored duels show the forecaster's as the record says.
 
 ### The stock table's age
 

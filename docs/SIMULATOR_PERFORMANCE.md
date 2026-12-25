@@ -59,6 +59,32 @@ when an alliance or a trade deal changes although nine in ten come out the
 same: leaving an ally's government out of what they are kept by (-0.11%), and
 going by the net goods traded, not by each deal (-0.06%).
 
+## 2026-12-24: land areas are kept while a view only reveals more ground
+
+Which tiles share a landmass decides how close two cities may stand. Every
+seat's view asked afresh, about 790 times in 100 turns of the site's game, and
+each time every tile was read and the whole globe flooded. The answer went with
+the view.
+
+The last sixteen divisions are kept on each thread now, and a view is compared
+with them (`src/game/city/founding_range.rs`). About four in ten ask about land
+already divided. The rest differ from a kept one only where hidden ground was
+revealed:
+
+- Hidden ground counts as a bridge, so ground that turns out to be land changes
+  no area.
+- Ground that turns out to be water can only split its area when the ground
+  around it no longer touches, which its neighbors show. Then, and when water
+  becomes ground, the map is flooded again: about 115 times a game.
+
+**A globe leaves cells of its grid empty, and "is every cell filled" is not the
+question to ask of a cache.** The cache of routing zones asked it, and so never
+held a globe. Both now ask whether the layout is the very same one.
+
+`civvis site-bench` does **1.65%** less over 100 turns (seven globes, -1.28 to
+-1.77%), every game and document the same, and flat maps read +0.05%. A
+stopwatch in the function read 23 ms a game before and 10 ms after.
+
 ## 2026-12-24: a city site keeps its value unless ground it reads has changed
 
 A seat keeps what it worked out for each city site and drops it when the ground

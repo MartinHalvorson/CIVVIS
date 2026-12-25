@@ -194,6 +194,7 @@ impl HeldPoliciesSnapshot {
 mod bastions;
 #[path = "native_duel_limes.rs"]
 mod native_duel_limes;
+mod victor;
 
 #[cfg(test)]
 #[path = "policies/rationalism_tests.rs"]
@@ -2366,7 +2367,7 @@ impl AdvancedAi {
                 .unwrap_or(0);
             if primary_promotions < 2 {
                 if let Some(promotion) =
-                    self.preferred_governor_promotion(g, pid, strategy, primary)
+                    self.governor_promotion_for_board(g, pid, strategy, primary)
                 {
                     if g.apply(
                         pid,
@@ -2410,7 +2411,7 @@ impl AdvancedAi {
                 }
             }
 
-            if let Some(promotion) = self.preferred_governor_promotion(g, pid, strategy, primary) {
+            if let Some(promotion) = self.governor_promotion_for_board(g, pid, strategy, primary) {
                 if g.apply(
                     pid,
                     &Action::PromoteGovernor {
@@ -2451,7 +2452,7 @@ impl AdvancedAi {
             }
 
             let next_promotion = priority.iter().find_map(|governor| {
-                self.preferred_governor_promotion(g, pid, strategy, governor)
+                self.governor_promotion_for_board(g, pid, strategy, governor)
                     .map(|promotion| ((*governor).to_string(), promotion))
             });
             if let Some((governor, promotion)) = next_promotion {

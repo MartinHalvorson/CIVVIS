@@ -347,6 +347,10 @@ pub struct StateGreatWork {
 /// event predates this contract. `Some([])` means the player has appointed none.
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub struct StateGovernor {
+    /// Firaxis's CanEarnPromotion for Victor on this frame. Missing on
+    /// older boards and whenever the host did not answer.
+    #[serde(default)]
+    pub can_earn_embrasure: Option<bool>,
     #[serde(default, rename = "type")]
     pub kind: String,
     #[serde(default = "minus_one_i64")]

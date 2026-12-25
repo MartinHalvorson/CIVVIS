@@ -129,13 +129,19 @@ def load_states(run: str) -> dict:
     """Every `state` record by turn. A later record for the same turn wins,
     which is what the decider itself sees."""
     states = {}
+    seat = None
     with open(os.path.join(run, "events.jsonl"), encoding="utf-8") as handle:
         for line in handle:
             try:
                 record = json.loads(line)
             except ValueError:
                 continue
+            if record.get("kind") == "seat":
+                # Keep the identity with the boards it described, including after a reload.
+                seat = {"local_player": record.get("local_player", -1)}
             if record.get("kind") == "state" and isinstance(record.get("turn"), int):
+                if seat is not None:
+                    record["seat"] = seat
                 states[record["turn"]] = record
     return states
 
@@ -221,7 +227,10 @@ SUZERAIN_CARDS = {
 
 def host_city_yields(state: dict, yields: dict) -> dict:
     """A host city's yields with its share of the empire-wide Suzerain cards."""
-    suzerain = sum(1 for m in state.get("minors") or [] if m.get("suzerain") == 0)
+    # Older runs without a seat event used player zero. A -1 Suzerain is unclaimed.
+    player = (state.get("seat") or {}).get("local_player", 0)
+    suzerain = sum(1 for m in state.get("minors") or []
+                   if type(player) is int and player >= 0 and m.get("suzerain") == player)
     out = dict(yields)
     for card, key in SUZERAIN_CARDS.items():
         if card in (state.get("policies") or []) and isinstance(out.get(key), (int, float)):

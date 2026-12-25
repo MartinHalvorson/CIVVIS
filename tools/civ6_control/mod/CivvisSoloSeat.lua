@@ -218,6 +218,31 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			end
 		end
 	end
+	-- A friendship offered to the person, on the leader's screen. A no is an answer: after
+	-- the first question fifteen turns pass, after the second thirty, and so on. Only one
+	-- that came up on their screen counts (CivvisSoloMark.lua, `wooed`): of all the
+	-- rivals together one asks a turn, and the others ask again.
+	function CivvisSolo.befriend(to)
+		local turn = CivvisSolo.shipped.Game.GetCurrentGameTurn();
+		local diplomacy = Players[CivvisSolo.seat]:GetDiplomacy();
+		local wooed = ExposedMembers.CivvisSoloWooed or {};
+		local last = wooed[CivvisSolo.seat];
+		-- They said yes to that one: once it has run out, the asking begins anew.
+		if last ~= nil and (diplomacy:GetDeclaredFriendshipTurn(to) or -1) >= last.turn then
+			wooed[CivvisSolo.seat], last = nil, nil;
+		end
+		if last ~= nil and turn >= last.turn and turn - last.turn < 15 * last.times then
+			return false, "friendship_cooldown";
+		end
+		if diplomacy:IsDiplomaticActionValid("DIPLOACTION_DECLARE_FRIENDSHIP", to, true) ~= true then
+			return false, "friendship_not_offered";
+		end
+		for _, ask in ipairs((ExposedMembers.CivvisSoloAsks or {})[CivvisSolo.seat] or {}) do
+			if ask.kind == "DECLARE_FRIEND" and ask.turn == turn then return false, "friendship_cooldown"; end
+		end
+		CivvisSolo.say(to, "DECLARE_FRIEND");
+		return true, "friendship_asked";
+	end
 	DiplomacyManager = CivvisSolo.over(DiplomacyManager, {
 		RequestSession = function(from, to, kind, ...)
 			if from ~= CivvisSolo.seat or not CivvisSolo.open() then

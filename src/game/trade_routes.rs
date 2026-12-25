@@ -494,7 +494,7 @@ impl Game {
         {
             return Err("host rejected that trade route".into());
         }
-        if !self.active_congress_effects.is_empty() && origin_city.owner != dc.owner {
+        if !self.active_congress_effects.is_empty() && self.trade_ban_covers(pid, dc.owner) {
             let mut pid_buf = [0u8; 20];
             let mut dest_buf = [0u8; 20];
             if self.congress_effect_active("trade_policy", "B", fmt_usize_stack(pid, &mut pid_buf))
@@ -1227,6 +1227,13 @@ impl Game {
                 Some("MOMENT_TRADING_POST_CONSTRUCTED_IN_EVERY_CIV_FIRST_IN_WORLD"),
             );
         }
+    }
+
+    /// Whether a Trade Policy ban on either owner reaches a route between them:
+    /// `INTERNATIONAL_MAJOR_TRADE_ROUTES_DISABLED` leaves routes at home and to
+    /// city-states alone.
+    pub(super) fn trade_ban_covers(&self, sender: usize, host: usize) -> bool {
+        sender != host && self.players[sender].is_major() && self.players[host].is_major()
     }
 
     /// Cancel routes without destroying their Traders. Normal completion,
