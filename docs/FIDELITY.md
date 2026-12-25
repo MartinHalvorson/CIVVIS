@@ -556,7 +556,7 @@ database with a cell whose text begins `DIFFICULTY_`.
 | `HIGH_DIFFICULTY_{SCIENCE,CULTURE,FAITH}_SCALING` | `LinearScaleFromDefaultHandicap` +8/rung; real games pay one rung more than the row reads from Prince up | `ai_yield_pct` 8/16/24/32/40, Prince to Deity ✅ since 2026-12-24 ([readings](fidelity/native-difficulty-yields-2026-12-24.json)); one rung low before |
 | `HIGH_DIFFICULTY_{PRODUCTION,GOLD}_SCALING` | +20/rung, likewise | `ai_yield_pct` 20/40/60/80/100 ✅ since 2026-12-24 |
 | `HIGH_DIFFICULTY_COMBAT_SCALING` | base −1, +1/rung in XML; native previews +1 to +4 | `ai_combat_strength` 1/2/3/4 ✅ logged |
-| `HIGH_DIFFICULTY_UNIT_XP_SCALING` | +10/rung | `ai_xp_pct` 10/20/30/40, King to Deity ⚠ as the row reads; the extra rung of the yields is not measured here |
+| `HIGH_DIFFICULTY_UNIT_XP_SCALING` | +10% per step from Prince inclusive | `ai_xp_pct` 10/20/30/40/50 [measured in combat](fidelity/native-difficulty-xp-2026-12-25.json) |
 | `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS` | base game only: both expansions delete the `TraitModifiers` rows (`DLC/Expansion2/Data/Expansion1_Leaders.xml:136-137`) | none ✅ since 2026-12-23; `ai_era_boosts` was 1/2/3/4 before |
 | `LOW_DIFFICULTY_COMBAT_SCALING` | −1/rung below Prince | `human_combat_strength` 1/2/3 ⚠ see below |
 | `LOW_DIFFICULTY_UNIT_XP_SCALING` | −15/rung | `human_xp_pct` 15/30/45 ⚠ |
@@ -6967,6 +6967,18 @@ Two things are taken, not measured: the ring around a shown city is seen with
 it, and every seat accepts the offer. Our live seat declines to show a guest its
 own city, so a rival that meets it there may know less than the engine says. A
 contact the World Congress makes shows nothing.
+
+## Combat experience by difficulty (2026-12-25)
+
+To separate 40% from 50% after rounding, a local test raised the base award
+for a Warrior fighting another Warrior to ten points, removed the extra
+point for initiating combat and raised both caps. Only the test games used
+those changes. The AI difficulty modifiers were untouched. The first
+nonlethal fights paid 11 through 15 XP from Prince through Deity. The
+[recorded deltas](fidelity/native-difficulty-xp-2026-12-25.json) include the
+control below Prince. In the simulator the base-rules Prince table with
+only computer seats still plays without a bonus. A live Prince opponent,
+or a controller explicitly matching one, receives the measured 10%.
 
 ## Experience: how an award rounds, and where it stops (2026-12-24)
 
