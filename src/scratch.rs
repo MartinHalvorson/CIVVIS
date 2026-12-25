@@ -186,3 +186,15 @@ pub fn vic() -> Option<(bool, u32)> {
         Some((kind == "free", from.parse().ok()?))
     })
 }
+
+/// `CIVVIS_RICH=percent`: our seat's cities make that much more Production all game.
+pub fn rich() -> Option<f64> {
+    static ON: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("CIVVIS_RICH").ok()?.parse().ok())
+}
+
+/// `CIVVIS_SETTLER=turn`: our seat gets one Settler for nothing in its capital then.
+pub fn settler() -> Option<u32> {
+    static ON: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("CIVVIS_SETTLER").ok()?.parse().ok())
+}

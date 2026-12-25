@@ -8283,6 +8283,11 @@ impl Game {
         // The difficulty handicap is one more term of the same sum.
         let handicap = self.handicap_yield_pct(city.owner);
         pct.production += handicap.production;
+        if let Some(gift) = crate::scratch::rich() {
+            if self.handicap_exempt.contains(&city.owner) {
+                pct.production += gift;
+            }
+        }
         pct.gold += handicap.gold;
         pct.science += handicap.science;
         pct.culture += handicap.culture;

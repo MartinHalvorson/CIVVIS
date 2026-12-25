@@ -924,7 +924,30 @@ impl Game {
         }
     }
 
+    /// SCRATCH: `CIVVIS_SETTLER`: one Settler for nothing, on the first turn from then
+    /// on that no other civilian stands in the capital.
+    fn scratch_settler(&mut self, pid: usize) {
+        let Some(from) = crate::scratch::settler() else { return };
+        if self.turn < from
+            || self.turn > from + 10
+            || self.planning_role != PlanningRole::Off
+            || !self.handicap_exempt.contains(&pid)
+            || !self.players[pid].alive
+            || crate::scratch::pals(self.seed).iter().any(|&(who, _, _)| who == 999)
+        {
+            return;
+        }
+        let Some(at) = self.player_city_ids(pid).into_iter().next().map(|cid| self.cities[&cid].pos) else { return };
+        let taken = self.units.values().any(|unit| unit.pos == at && self.rules.units[&unit.kind].class != "military");
+        if !taken {
+            self.spawn_unit("settler", pid, at);
+            crate::scratch::new_pal(self.seed, (999, 0.0, self.turn));
+            crate::scratch::note(self.seed, format!("SET t{} given", self.turn));
+        }
+    }
+
     pub(super) fn begin_turn(&mut self, pid: usize) {
+        self.scratch_settler(pid);
         self.scratch_victor(pid);
         self.scratch_camp(pid);
         self.scratch_meetpal(pid);
