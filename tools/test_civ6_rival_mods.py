@@ -495,6 +495,8 @@ class SubscriptionBonusTest(unittest.TestCase):
         with patch.object(rival_mods, "own_subscribed", return_value=None):
             install.install(self.config)
             self.assertFalse(temporary.exists())
+            install.install({**self.config, "AiFixBonuses": {}})
+            self.assertFalse(temporary.exists(), "a default game must also use the manual install")
             temporary.mkdir()
             (temporary / rivals.MANIFEST).write_text("<Mod/>")
             install.install(self.config)

@@ -751,6 +751,9 @@ mod war_weariness;
 /// What Natural Wonders give the units that visit them. See
 /// `game/wonder_visits.rs`.
 mod wonder_visits;
+/// Which worship building a city may take, and that it holds one at most. See
+/// `game/worship_house.rs`.
+mod worship_house;
 /// Zones of control for units and escorted formations. See
 /// `game/zone_of_control.rs`.
 mod zone_of_control;
@@ -3238,12 +3241,22 @@ impl KeptDerivations {
         self.luxury_names.clear();
         self.district_yields.clear();
     }
+
+    /// Drop what is kept about one city. Its empire's luxury split stands.
+    pub(crate) fn forget_city(&mut self, cid: u32) {
+        self.yields.remove(&cid);
+        self.plans.remove(&cid);
+        self.housing.remove(&cid);
+        self.local_amenities.remove(&cid);
+        self.district_yields.remove(&cid);
+    }
 }
 
 /// How far an action reaches into the yields `Game::keep_rival_yields` holds.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ActionReach {
-    /// Only the acting seat's own cities can read differently afterwards.
+    /// Only the acting seat's own cities can read differently afterwards, and
+    /// the cities a Trade Route joins to them (`Game::forget_route_partners`).
     OwnCities,
     /// Anything can.
     Board,
@@ -3292,11 +3305,7 @@ impl QueryCache {
         }
         if let ActionReach::OwnCity(cid) = reach {
             let mut own = self.own_yields.borrow_mut();
-            own.yields.remove(&cid);
-            own.plans.remove(&cid);
-            own.housing.remove(&cid);
-            own.local_amenities.remove(&cid);
-            own.district_yields.remove(&cid);
+            own.forget_city(cid);
             own.luxuries.clear();
             own.luxury_names.clear();
             return;
@@ -3305,6 +3314,12 @@ impl QueryCache {
         if reach == ActionReach::Board {
             self.rival_yields.borrow_mut().clear();
         }
+    }
+
+    /// Drop what is kept about one city, whoever's it is.
+    fn forget_kept_city(&self, cid: u32) {
+        self.own_yields.borrow_mut().forget_city(cid);
+        self.rival_yields.borrow_mut().forget_city(cid);
     }
 
     /// Finish an own-city local tile action (`Improve`, `RepairImprovement`,
@@ -19476,6 +19491,8 @@ mod production_catalog_tests;
 
 #[cfg(test)]
 mod kept_yields_moves_tests;
+#[cfg(test)]
+mod kept_yields_reach_tests;
 #[cfg(test)]
 mod produce_reach_tests;
 #[cfg(test)]

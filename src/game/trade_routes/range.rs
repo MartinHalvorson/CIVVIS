@@ -260,7 +260,11 @@ impl Game {
             .collect();
         drop(reaches);
         for (index, share) in shares {
-            self.route_ways[index].share = share;
+            let way = &mut self.route_ways[index];
+            if way.share != share {
+                way.share = share;
+                self.query_memo.forget_kept_city(way.origin);
+            }
         }
     }
 
