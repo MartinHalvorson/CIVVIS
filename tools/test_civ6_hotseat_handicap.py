@@ -204,12 +204,13 @@ class HandicapSQLTest(unittest.TestCase):
         # adds no Builder or Settler has no clone for one.
         def amounts_of(spec):
             want = {id_: spec["ai_yield_pct"][kind] for id_, kind in zip(traits, yields)}
-            want.update({traits[5]: spec["ai_combat_strength"], traits[6]: spec["ai_xp_pct"],
-                         builder: spec["ai_bonus_units"].get("builder", 0),
-                         settler: spec["ai_bonus_units"].get("settler", 0)})
+            units = spec.get("ai_bonus_units") or {}
+            want.update({traits[5]: spec.get("ai_combat_strength", 0),
+                         traits[6]: spec.get("ai_xp_pct", 0),
+                         builder: units.get("builder", 0), settler: units.get("settler", 0)})
             return want
         raises = 0
-        for base in range(1, 5):
+        for base in range(5):
             for level in range(base + 1, 7):
                 raises += 1
                 low, high = (amounts_of(ladders[hotseat.CHEAT_RUNGS[at]]) for at in (base, level))
@@ -221,16 +222,22 @@ class HandicapSQLTest(unittest.TestCase):
                     "AND ModifierId LIKE ? AND Type = 'ARGTYPE_IDENTITY'", (prefix + "%",))}
                 self.assertEqual(amounts, want, prefix)
                 self.assertTrue(all(amount > 0 for amount in amounts.values()), prefix)
-        self.assertEqual(raises, 14)
+        self.assertEqual(raises, 20)
         raised = {id_[len("CIVVIS_HANDICAP_RAISE_4_TO_5_"):]: int(value) for id_, value in db.execute(
             "SELECT ModifierId, Value FROM ModifierArguments WHERE Name = 'Amount' "
             "AND ModifierId LIKE 'CIVVIS_HANDICAP_RAISE_4_TO_5_%'")}
         self.assertEqual(raised, {**{id_: 8 for id_ in traits[:3]}, traits[3]: 20, traits[4]: 20,
                                   traits[5]: 1, traits[6]: 10, builder: 1})
-        # No raise starts past Deity (the game ships no such rung) or at Prince
-        # (that is the whole level).
+        # A Hot Seat human has none of Prince's own step of yields, so its whole
+        # level is the raise from Prince and that step.
+        human, prince = (dict(db.execute(
+            "SELECT replace(ModifierId, ?, ''), CAST(Value AS INTEGER) FROM ModifierArguments "
+            "WHERE Name = 'Amount' AND ModifierId LIKE ?", (prefix, prefix + "%")))
+            for prefix in ("CIVVIS_HANDICAP_4_", "CIVVIS_HANDICAP_RAISE_0_TO_4_"))
+        self.assertEqual({id_: human[id_] - prince[id_] for id_ in human if human[id_] != prince[id_]},
+                         {**{id_: 8 for id_ in traits[:3]}, traits[3]: 20, traits[4]: 20})
+        # No raise starts past Deity (the game ships no such rung).
         self.assertEqual(db.execute("SELECT count(*) FROM Modifiers WHERE ModifierId LIKE "
-                                    "'CIVVIS_HANDICAP_RAISE_0%' OR ModifierId LIKE "
                                     "'CIVVIS_HANDICAP_RAISE_5%'").fetchone(), (0,))
         self.assertEqual(db.execute("SELECT count(*) FROM TraitModifiers").fetchone(), (len(traits),))
         # The stock row, and one clone of it per whole level and per raise.
@@ -260,16 +267,16 @@ class HandicapReadbackTest(unittest.TestCase):
 
     def test_the_summary_is_the_tested_ladder(self):
         self.assertEqual(hotseat.cheat_summary(4),
-                         "Deity: +32% Science, Culture and Faith, +80% Production and Gold, "
+                         "Deity: +40% Science, Culture and Faith, +100% Production and Gold, "
                          "+40% unit XP, +4 Combat Strength; 4 extra Warriors, 2 Builders and "
                          "2 Settlers in its first city")
         # The sentence joins yields the ladder must keep equal.
         self.assertEqual(hotseat.cheat_summary(5),
-                         "Lv 9: +40% Science, Culture and Faith, +100% Production and Gold, "
+                         "Lv 9: +48% Science, Culture and Faith, +120% Production and Gold, "
                          "+50% unit XP, +5 Combat Strength; 5 extra Warriors, 3 Builders and "
                          "2 Settlers in its first city")
         self.assertEqual(hotseat.cheat_summary(6),
-                         "Lv 10: +48% Science, Culture and Faith, +120% Production and Gold, "
+                         "Lv 10: +56% Science, Culture and Faith, +140% Production and Gold, "
                          "+60% unit XP, +6 Combat Strength; 6 extra Warriors, 3 Builders and "
                          "3 Settlers in its first city")
         ladders = hotseat.cheat_ladder()
@@ -296,7 +303,7 @@ class HandicapReadbackTest(unittest.TestCase):
         self.assertEqual(lines[0], "CIVVIS HolyRoller (seat 1): AI bonuses on (9 effects), "
                                    + hotseat.cheat_summary(4))
         self.assertEqual(lines[1], "CIVVIS HolyRoller (seat 1): 4 extra Warriors placed")
-        self.assertTrue(lines[2].startswith("CIVVIS JackOfAllTrades (seat 2): AI bonuses on (8 effects), King: +8%"),
+        self.assertTrue(lines[2].startswith("CIVVIS JackOfAllTrades (seat 2): AI bonuses on (8 effects), King: +16%"),
                         lines[2])
         self.assertEqual(lines[3:], ["CIVVIS JackOfAllTrades (seat 2): 1 more once it has a capital",
                                      "CIVVIS JackOfAllTrades (seat 2): 1 extra Warrior placed"])

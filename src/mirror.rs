@@ -2422,18 +2422,7 @@ fn civvis_congress_effect(
             },
         ),
         "WC_RES_ESPIONAGE_PACT" => ("espionage_pact", suffix("UNITOPERATION_SPY_")?),
-        // The engine keys the visual-art objects — sculpture, portrait,
-        // landscape, religious art — as one "art" class.
-        "WC_RES_HERITAGE_ORG" => (
-            "heritage_organization",
-            match target {
-                "GREATWORKOBJECT_SCULPTURE"
-                | "GREATWORKOBJECT_PORTRAIT"
-                | "GREATWORKOBJECT_LANDSCAPE"
-                | "GREATWORKOBJECT_RELIGIOUS" => "art".to_string(),
-                _ => suffix("GREATWORKOBJECT_")?,
-            },
-        ),
+        "WC_RES_HERITAGE_ORG" => ("heritage_organization", suffix("GREATWORKOBJECT_")?),
         "WC_RES_WORLD_IDEOLOGY" => (
             "world_ideology",
             civvis_node_name(&rules.governments, target, "GOVERNMENT_")?,
@@ -7618,7 +7607,8 @@ fn step_human_seat(ctx: &mut HostStepCtx<'_>) {
     // board paid seat 0 King's own AI bonus: measured over the 150 turns of
     // run civvis-20260826T184456Z with `tools/civ6_yield_drift.py`, the
     // model's city production, gold read exactly 1.20× the host's and science,
-    // culture and faith 1.08× — `ai_yield_pct` to the digit, food untouched
+    // culture and faith 1.08× — the `ai_yield_pct` King had then (one step
+    // short of what the game pays; data corrected 2026-12-24), food untouched
     // because food is never handicapped — in 288 of 299 persistent episodes.
     // The board's corrected totals hid it; every plan the seat priced on its
     // own model was priced in a currency 8–20 % richer than the host pays.
