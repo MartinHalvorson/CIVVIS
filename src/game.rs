@@ -10174,7 +10174,8 @@ pub enum Action {
         unit: u32,
         city: u32,
     },
-    /// Spend one charge for 20% of an active district for an Aztec Builder.
+    /// Spend one charge for 20% of an active district for an Aztec Builder, or
+    /// for 15% of an Ancient or Classical Wonder for one of Qin's.
     /// Military Engineers can contribute to Aqueducts, Dams, and Canals
     /// (20%, or 40% for England's Workshop of the World).
     ContributeDistrict {
