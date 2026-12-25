@@ -3,6 +3,7 @@ use crate::shared_sort::SharedSort;
 use serde::{Deserialize, Serialize};
 
 use crate::name::Name;
+use crate::name_set::NameSet;
 use crate::rng::Rng;
 use crate::specmap::SpecMap;
 use std::collections::{BTreeMap, BTreeSet};
@@ -1931,7 +1932,7 @@ impl ModifierRequirement {
         fn same_bool(expected: Option<bool>, actual: Option<bool>) -> bool {
             expected.is_none_or(|expected| actual == Some(expected))
         }
-        fn contains(expected: Option<&String>, actual: Option<&BTreeSet<Name>>) -> bool {
+        fn contains(expected: Option<&String>, actual: Option<&NameSet>) -> bool {
             expected.is_none_or(|expected| {
                 actual.is_some_and(|actual| actual.contains(&Name::new(expected)))
             })
@@ -1999,9 +2000,9 @@ pub struct ModifierContext<'a> {
     pub pantheon: Option<&'a str>,
     pub secret_society: Option<&'a str>,
     pub age: Option<&'a str>,
-    pub policies: Option<&'a BTreeSet<Name>>,
-    pub technologies: Option<&'a BTreeSet<Name>>,
-    pub civics: Option<&'a BTreeSet<Name>>,
+    pub policies: Option<&'a NameSet>,
+    pub technologies: Option<&'a NameSet>,
+    pub civics: Option<&'a NameSet>,
     pub unit_embarked: Option<bool>,
     pub unit_wounded: Option<bool>,
     pub unit_kind: Option<&'a str>,

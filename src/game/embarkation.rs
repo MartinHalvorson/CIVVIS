@@ -480,7 +480,7 @@ impl EmbarkUnitTables {
     }
 
     #[inline]
-    fn policy_sum(cards: &[(Name, f64)], policies: &BTreeSet<Name>) -> f64 {
+    fn policy_sum(cards: &[(Name, f64)], policies: &NameSet) -> f64 {
         // Scanning `policies` compares interned `u16` IDs directly inside the
         // small BTree leaf without calling `Name::cmp` (which reads global text
         // slots) or indexing a sparse table.

@@ -400,7 +400,7 @@ impl CachedDistrictAdj {
     }
 
     #[inline(always)]
-    fn policy_adj_sum(&self, policies: &BTreeSet<Name>, slot: usize) -> f64 {
+    fn policy_adj_sum(&self, policies: &NameSet, slot: usize) -> f64 {
         let mask = self.policy_adj_mask[slot];
         if mask == 0 || policies.is_empty() {
             return 0.0;

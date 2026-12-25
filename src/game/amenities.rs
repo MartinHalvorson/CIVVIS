@@ -891,7 +891,7 @@ impl AmenityRuleTables {
     }
 
     #[inline]
-    fn sum_policy_amenities(&self, policies: &BTreeSet<Name>) -> [f64; 8] {
+    fn sum_policy_amenities(&self, policies: &NameSet) -> [f64; 8] {
         let mut sums = [0.0f64; 8];
         if self.policy_amenity_cards.is_empty() {
             return sums;
@@ -925,7 +925,7 @@ impl AmenityRuleTables {
     }
 
     #[inline]
-    pub(super) fn sum_policy_housing(&self, policies: &BTreeSet<Name>) -> [f64; 5] {
+    pub(super) fn sum_policy_housing(&self, policies: &NameSet) -> [f64; 5] {
         let mut sums = [0.0f64; 5];
         if self.policy_housing_cards.is_empty() {
             return sums;
