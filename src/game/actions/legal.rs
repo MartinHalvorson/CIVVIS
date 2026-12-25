@@ -241,6 +241,7 @@ impl PurchaseRuleTables {
             }
             if !spec.wonder
                 && !spec.purchase_only
+                && spec.worship_belief.is_none()
                 && spec.outer_defense == 0
                 && family != Some(names.government_plaza)
                 && spec
@@ -2896,6 +2897,13 @@ impl Game {
                     acts.push(Action::Improve {
                         unit: uid,
                         improvement: Name::new(&imp),
+                    });
+                }
+                for (pos, improvement) in self.improvements_beside(pid, uid) {
+                    acts.push(Action::ImproveBeside {
+                        unit: uid,
+                        improvement,
+                        pos,
                     });
                 }
                 if u.kind == "builder" {

@@ -2500,7 +2500,8 @@ pub const GENES: &[Gene] = &[
     // Sports at turn 148 the board routed each Builder sent to it across the
     // mountain at (42, 19), the host refused all 13 moves, and the job was
     // retired as forgotten three times. No Builder of ours stood on a
-    // mountain in 984 Builder-turns after the unlock over two games.
+    // mountain in 984 Builder-turns after the unlock over two games. The rule
+    // is the engine's since #9831, so this gene decides nothing any more.
     Gene { tag: "builders-route-around-mountains", field: "builders_route_around_mountains", kind: Kind::OptIn, enable: AdvancedAi::enable_builders_route_around_mountains, disable: AdvancedAi::disable_builders_route_around_mountains },
     // Over the 15 strong Immortal games of 10-12/13 the decisive siege opened
     // 7-44 turns after its target had Urban Defenses (400 walls) in 8 of 13,

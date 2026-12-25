@@ -211,6 +211,7 @@ local function game(refuse, set, X0)
 	end }) end
 	run("CivvisSolo.lua", context())
 	run("CivvisSoloMark.lua", context({ ContextPtr = { SetUpdate = function(_, f) g.frame = function(dt) g.talked = g.asked; f(dt); g.work(dt) end end, SetHide = function(_, hide) g.hidden = hide end,
+		SetShutdown = function(_, f) g.shutdown = f end,
 		-- A leader's screen is up while the person hears one out.
 		LookUpControl = function(_, path) return (path:find("Action") or path:find("EndGame")) and { IsHidden = function()
 			if path:find("Container$") then return g.blank == true or not path:find("Conversation") end
@@ -865,6 +866,25 @@ set = { age = 1, lineup = "mixed" }
 g = game(0, set); fire(g.hooks.loaded); g.toFirst()
 g = game(0, set, g.X); fire(g.hooks.loaded); g.frame(0.1); g.close(0)
 assert(g.X.CivvisSoloOpen == nil and g.slot[1] == 3)
+
+-- A reload can keep ExposedMembers alive even when the next game uses
+-- the default difficulty and no bonus script runs. Leave reports for
+-- both scripts available until the old game has actually closed.
+local grants = { { seat = 0, status = "applied" }, { seat = 1, status = "warriors" } }
+local same = { CivvisHandicapReports = grants, CivvisHandicapRelayed = 2 }
+g = game(0, set, same)
+fire(g.hooks.loaded)
+assert(g.X.CivvisHandicapReports == grants)
+g.shutdown()
+assert(same.CivvisHandicapReports == nil and same.CivvisHandicapRelayed == nil)
+local after = game(0, set, same)
+fire(after.hooks.loaded)
+assert(after.X.CivvisHandicapReports == nil)
+same.CivvisHandicapReports = { { seat = 1, status = "carried" } }
+g.shutdown()
+assert(same.CivvisHandicapReports[1].status == "carried", "a late shutdown belongs to the old game")
+after.shutdown()
+assert(same.CivvisHandicapReports == nil)
 
 -- In Single Player, load the agent for a full seat or a seat whose roster
 -- details have yet to arrive. The game mode is already known.

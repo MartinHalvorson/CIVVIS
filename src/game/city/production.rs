@@ -36,6 +36,7 @@ const BX_COMPLEX_REQS: u8 = 1 << 1;
 const BX_OUTER_DEFENSE: u8 = 1 << 2;
 const BX_WONDER: u8 = 1 << 3;
 const BX_COASTAL: u8 = 1 << 4;
+const BX_WORSHIP: u8 = 1 << 5;
 
 const U_BUILDABLE: u8 = 1 << 0;
 const U_RELIGIOUS: u8 = 1 << 1;
@@ -370,6 +371,7 @@ struct ProducibleFastKey {
     enemy_district_mask: u64,
     spy_existing: usize,
     unavailable_wonders_sig: u64,
+    worship_houses_sig: u64,
 }
 
 struct ProducibleFastEntry {
@@ -661,6 +663,9 @@ impl ProductionRuleTables {
                 }
                 if spec.coastal {
                     extra_flags |= BX_COASTAL;
+                }
+                if spec.worship_belief.is_some() {
+                    extra_flags |= BX_WORSHIP;
                 }
                 let unique_to_civ_idx = spec
                     .unique_to
@@ -3154,6 +3159,10 @@ impl Game {
         if (meta.extra_flags & BX_COASTAL) != 0 && !self.city_is_coastal(city) {
             return false;
         }
+        if (meta.extra_flags & BX_WORSHIP) != 0 && !self.worship_house_is_open(cid, city, building)
+        {
+            return false;
+        }
         if (flags & B_REQUIRES_RIVER_CITY) != 0 && !self.map.tiles[&city.pos].has_river() {
             return false;
         }
@@ -3290,7 +3299,7 @@ impl Game {
                 return false;
             }
         }
-        if ((meta.extra_flags & (BX_OUTER_DEFENSE | BX_WONDER | BX_COASTAL)) != 0
+        if ((meta.extra_flags & (BX_OUTER_DEFENSE | BX_WONDER | BX_COASTAL | BX_WORSHIP)) != 0
             || (flags & (B_PROTECT_COASTAL_LOWLANDS | B_REQUIRES_RIVER_CITY)) != 0
             || !self.active_congress_effects.is_empty())
             && !self.can_produce_building_special_checks(pid, cid, city, item, meta)
@@ -4005,6 +4014,7 @@ impl Game {
         // turn counters in favor of the exact boolean thresholds read by
         // `producible_items`).
         mix(&mut sig, city.owner as u64);
+        mix(&mut sig, self.worship_houses_sig(city));
         mix(
             &mut sig,
             ((city.pos.0 as i64 as u64) << 32) | (city.pos.1 as u32 as u64),
@@ -4661,6 +4671,7 @@ impl Game {
             enemy_district_mask,
             spy_existing,
             unavailable_wonders_sig,
+            worship_houses_sig: self.worship_houses_sig(city),
         };
         Some((key, cities_owners_arc))
     }
@@ -5992,6 +6003,9 @@ impl Game {
                     if (bx & BX_COASTAL) != 0 && !is_coastal() {
                         return;
                     }
+                    if (bx & BX_WORSHIP) != 0 && !self.worship_house_is_open(cid, city, name) {
+                        return;
+                    }
                     if (flags & B_REQUIRES_RIVER_CITY) != 0 && !city_has_river {
                         return;
                     }
@@ -6056,6 +6070,10 @@ impl Game {
                         return;
                     }
                     if !spec.buildable && Self::building_required_society(spec) != player_society {
+                        return;
+                    }
+                    if spec.worship_belief.is_some() && !self.worship_house_is_open(cid, city, name)
+                    {
                         return;
                     }
                     let bflags =

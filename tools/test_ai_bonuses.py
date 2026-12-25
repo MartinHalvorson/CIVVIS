@@ -150,7 +150,8 @@ class GameTest(unittest.TestCase):
             target = Path(folder)
             install._write_mod(target, play.build_config(game("--solo-seats", "1,3", "--rival-cheat-level", "5")))
             names = {path.name for path in target.iterdir()}
-            self.assertLessEqual({"CivvisSolo.lua", "CivvisHotseatHandicap.lua", "CivvisHotseatHandicap.sql"}, names)
+            self.assertLessEqual({"CivvisControlSolo.lua", "CivvisHotseatHandicap.lua",
+                                  "CivvisHotseatHandicap.sql"}, names)
 
     def test_our_steam_mod_gives_them_by_its_own_setting(self):
         """`--ai-fix-bonuses`: the option a player picks, not the control mod's script."""
@@ -251,6 +252,91 @@ class GameTest(unittest.TestCase):
             self.assertIn("'ai5'", sql)
         with self.assertRaises(ValueError):
             play.build_config(game(*flags, "--players", "2"))
+
+    def test_engine_seats_can_take_each_exact_package_beside_stock_opponents(self):
+        for host, expected in (("SETTLER", 1), ("WARLORD", 3), ("PRINCE", 4), ("DEITY", 8)):
+            for n in range(1, 9):
+                flags = ["--difficulty", "DIFFICULTY_" + host, "--players", "5",
+                         "--solo-seats", "4,2", "--ai-fix-difficulty", str(n)]
+                table = play.build_config(game(*flags, "--cheat-level", "match"))
+                self.assertEqual(ai_bonuses.asked(table), {0: max(n, expected) - 4, 2: n - 4, 4: n - 4})
+                stock = {"1": expected - 4, "3": expected - 4} if expected >= 4 else {}
+                self.assertEqual(table.get("AiFixStockBonuses", {}), stock)
+                self.assertIn("players 2, 4 set to", ai_bonuses.marker(table)["label"])
+                self.assertNotIn("AiFixBonuses", table)
+                self.assertEqual(table["AiFixSeats"], "")
+                self.assertTrue(table["HandicapExact"])
+                self.assertEqual(table["SoloSeats"], [2, 4])
+                logs = [{"seat": k, "status": "carried", "level": v}
+                        for k, v in ai_bonuses.asked(table).items()]
+                self.assertEqual(ai_bonuses.readback(logs, table)["took"], not stock)
+                logs.extend({"seat": int(k), "status": "carried", "level": v} for k, v in stock.items())
+                self.assertTrue(ai_bonuses.readback(logs, table)["took"])
+
+    def test_engine_game_writes_one_opening_and_one_bonus_script(self):
+        flags = ["--solo-seats", "2,4", "--ai-fix-difficulty", "1"]
+        config = play.build_config(game(*flags))
+        self.assertEqual(ai_bonuses.asked(config), {2: -3, 4: -3})
+        self.assertTrue(config["ExportState"])
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder)
+            install._write_mod(target, config)
+            doc = ElementTree.parse(target / "CivvisControl.modinfo")
+            actions = doc.findall("InGameActions/UpdateDatabase")
+            self.assertEqual([(a.findtext("File"), a.findtext("Properties/LoadOrder")) for a in actions
+                              if a.findtext("File") in ("CivvisHotseatHandicap.sql", "CivvisOpening.sql")],
+                             [("CivvisHotseatHandicap.sql", "100000"), ("CivvisOpening.sql", "100001")])
+            self.assertEqual(len(doc.findall("Files/File[.='CivvisOpening.sql']")), 1)
+            self.assertEqual((target / "CivvisOpening.sql").read_text(),
+                             (HERE / "civ6_control/rivals/CivvisOpening.sql").read_text())
+            script = (target / "CivvisHotseatHandicap.lua").read_text()
+            for key in ('HandicapExact = true', '["1"] = "stock"', '["2"] = -3', '["3"] = "stock"',
+                        '["4"] = -3', '["5"] = "stock"'):
+                self.assertIn(key, script)
+            self.assertNotIn("BARBARIAN_CAMP_GOLD_SCALING", (target / "CivvisHotseatHandicap.sql").read_text())
+            self.assertFalse((target / "CivvisBenchBonuses.sql").exists())
+        saved = play.build_config(game(*flags, "--load-save", "earlier.Civ6Save", "--civvis-difficulty", "5"))
+        self.assertFalse(saved["HotseatAgentCheatNewGame"])
+        self.assertEqual(ai_bonuses.asked(saved), {0: 1, 2: -3, 4: -3})
+        all_seats = play.build_config(game(*flags, "--solo-seats", "1,2", "--players", "3",
+                                           "--cheat-level", "match"))
+        self.assertEqual(ai_bonuses.asked(all_seats), {0: -3, 1: -3, 2: -3})
+        self.assertNotIn("AiFixStockBonuses", all_seats)
+
+    def test_idle_workshop_install_cannot_clear_an_engine_seat(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder)
+            config = play.build_config(game("--solo-seats", "2,4", "--ai-fix-difficulty", "8"))
+            install._write_mod(target, {**config, "RunTag": "CivvisSoloTest"})
+            doc = ElementTree.parse(target / "CivvisControl.modinfo")
+            names = [e.text for e in doc.findall("Files/File")]
+            self.assertFalse(any(n.startswith("CivvisSolo") for n in names))
+            for row in doc.findall("InGameActions/*/File"):
+                self.assertIn(row.text, names)
+                self.assertTrue((target / row.text).is_file())
+            for name in ("CivvisControlSolo", "CivvisControlSoloMark",
+                         "CivvisControlSoloAgent2", "CivvisControlSoloAgent4"):
+                self.assertIn(name + ".lua", names)
+            agent = (target / "CivvisControlSoloAgent2.lua").read_text()
+            self.assertIn("CivvisSoloTest-p2", agent, "leave run tags alone")
+            self.assertIn("ExposedMembers.CivvisControlSoloOpen", agent)
+            self.assertIn("function CivvisSolo.open()", agent, "the adapter table is local to this UI context")
+            self.assertTrue(agent.endswith(install.installed_lua((install.MOD_SOURCE / "CivvisControlAgent.lua").read_text())))
+            turns = (target / "CivvisControlSolo.lua").read_text()
+            sql = (target / "CivvisControlSolo.sql").read_text()
+            self.assertIn("GameEvents.CivvisControlSoloPlays.Add", turns)
+            self.assertIn("CivvisControlSoloPlays", sql)
+            self.assertNotIn("CIVVIS_ENGINE_SEAT", sql)
+            self.assertNotIn("X.CivvisSolo", turns)
+
+    def test_never_assign_two_drivers_or_a_nonexistent_seat(self):
+        for extra in (["--rival-mods", "civvis-ai-fix"], ["--rival-mods", "rhai-5"],
+                      ["--rival-cheat-level", "5"], ["--ai-fix-lineup", "split"],
+                      ["--solo-seats", "0,2"], ["--solo-seats", "4"], ["--solo-seats", "x"]):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                play.build_config(game("--solo-seats", "1", "--players", "4", "--ai-fix-difficulty", "8", *extra))
+        with self.assertRaisesRegex(ValueError, "already runs"):
+            play.build_config(game("--solo-seats", "1", "--rival-mods", "civvis-ai-fix"))
 
     def test_reattaching_uses_the_installed_level_and_keeps_the_run_unranked(self):
         with tempfile.TemporaryDirectory() as folder:

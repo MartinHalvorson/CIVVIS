@@ -5,8 +5,11 @@
 //! (around turn 156 against turn 175 Online), so a Science seat that is not
 //! even ahead in science has no race to win. From [`FROM_PERCENT`] to
 //! [`UNTIL_PERCENT`] of the clock, turns 75 to 125, it leaves on the first turn
-//! it does not lead outright: more science than any rival, and as many
-//! technologies. One that keeps its lead plays Science to the end.
+//! a rival it has met makes as much science a turn. One that keeps its lead plays
+//! Science to the end. The technologies in `leads_outright` do not count here: a
+//! native seat's view holds none of a rival's. Counting the number the game shows
+//! for each met rival sent 95% of the seats to Culture instead of 79% and won 58
+//! of 343 against 41 of 346, within chance (z +1.9).
 //!
 //! Leaving at turn 75 whatever the standing won more still, and would have made
 //! the strategy another Culture one. Waiting for turn 100 gained nothing.

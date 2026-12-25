@@ -29668,7 +29668,7 @@ function civDossier(p, rank, relation) {
         ? `${plan.target_city.name}${plan.target_civ ? ` (${plan.target_civ})` : ""}`
         : plan.target_civ || "None",
         plan.target_city
-          ? `Working towards ${plan.target_city.name}, a ${plan.target_city.owner_civ} city at ${plan.target_city.pos?.[0]},${plan.target_city.pos?.[1]}`
+          ? `Working towards ${plan.target_city.name}, ${boostArticle(plan.target_city.owner_civ)} ${plan.target_city.owner_civ} city at ${plan.target_city.pos?.[0]},${plan.target_city.pos?.[1]}`
           : plan.target_civ ? `${plan.target_civ} is the civilization this plan is measured against` : "") +
       row("Defending", plan.threatened_city ? plan.threatened_city.name : "Nothing under threat",
         plan.threatened_city
@@ -31217,7 +31217,7 @@ function dealWords(action) {
   const parts = [];
   if (action.peace) parts.push("peace");
   if (action.friendship) parts.push("a declaration of friendship");
-  if (action.alliance) parts.push(`a ${titleCase(action.alliance)} alliance`);
+  if (action.alliance) parts.push(`${boostArticle(action.alliance)} ${titleCase(action.alliance)} alliance`);
   if (action.joint_war_target !== undefined && action.joint_war_target !== null) {
     const target = state.players[action.joint_war_target] || {};
     parts.push(`a Joint War against ${target.civ || "a rival"}`);
@@ -32292,6 +32292,8 @@ function drawUbar() {
       h += `<button onclick='send({type:"found_city",unit:${u.id}})'>🏛 Found city</button>`;
     if (a.type === "improve")
       h += `<button onclick='send({type:"improve",unit:${u.id},improvement:"${a.improvement}"})'>⚒ ${a.improvement.replaceAll("_"," ")}</button>`;
+    if (a.type === "improve_beside")
+      h += `<button onclick='send(${JSON.stringify(a)})'>⚒ ${a.improvement.replaceAll("_"," ")} @ ${a.pos.join(",")}</button>`;
     if (a.type === "contribute_project") {
       const city = state.cities.find(candidate => candidate.id === a.city);
       h += `<button class="primary" onclick='send(${JSON.stringify(a)})'>🚀 Contribute to ${city ? city.name : "project"}</button>`;
@@ -34673,7 +34675,7 @@ function boostRequirement(spec) {
   }
   if (trigger.startsWith("unit_and_improve:")) {
     const [unit, resource] = trigger.slice("unit_and_improve:".length).split(":");
-    return `Train a ${titleCase(unit)} and improve ${titleCase(resource)}`;
+    return `Train ${boostArticle(unit)} ${titleCase(unit)} and improve ${titleCase(resource)}`;
   }
   return `${titleCase(trigger)}${count > 1 ? ` · ${count}` : ""}`;
 }

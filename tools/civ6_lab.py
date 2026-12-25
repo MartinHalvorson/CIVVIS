@@ -66,12 +66,12 @@ OPTIONS = f"{SUPPORT}/{CIV}/Firaxis Games/{CIV}"
 DOCUMENTS = f"{SUPPORT}/{CIV}/{CIV}"
 #: The name of the copied save in every home.
 SAVE = "civvis-lab"
-#: Games that may load their map at the same time. That takes four or five cores for half a
-#: minute, playing takes about two.
-LOADING = 2
+#: Games that may load their map at the same time, for 35 to 50 seconds each.
+LOADING = 3
 #: Percent of the processors that must be idle before a game starts, so that everything on the
-#: Mac together stays under 90%. The user may be working on it.
-ROOM = 24.0
+#: Mac together stays under 90%. The user may be working on it. A game takes more of them late than
+#: early, and on a full Mac every game costs up to twice as much processor time.
+ROOM = 25.0
 TURN_LIMIT_S = 180
 #: Set when the run is broken off: no other game starts.
 BROKEN_OFF = threading.Event()
@@ -79,8 +79,11 @@ BROKEN_OFF = threading.Event()
 SEAT = "civ6-lab"
 
 #: Nobody watches these games: no sound, small windows, nothing drawn but the interface.
+#: One engine thread and a pause of 5 ms between frames: the engine's helper threads mostly wait by
+#: spinning, and without a pause the game draws as fast as it can. The moves stay the same. A pause of
+#: 10 ms makes a turn take longer, for the game goes on with a turn only from frame to frame.
 APP_OPTIONS = {"RenderWidth": 1280, "RenderHeight": 800, "FullScreen": 0, "EnableAudio": 0, "PlayIntroVideo": 0,
-               "TickIntervalInMS": 0, "LoadGameTickIntervalInMS": 0, "InactiveTickIntervalInMS": 0,
+               "MaxJobThreads": 1, "TickIntervalInMS": 5, "LoadGameTickIntervalInMS": 0, "InactiveTickIntervalInMS": 5,
                "ThrottleWhileInactive": 0, "EnableBugCollection": 0, "EnableDumpCollection": 0,
                "SuppressInfoPopups": 1, "EnableTuner": 0}
 GRAPHICS_OPTIONS = {"VSync": 0, "EnableShadows": 0, "EnableCloudShadows": 0, "EnableBloom": 0,

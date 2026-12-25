@@ -4455,8 +4455,10 @@ pub struct AdvancedAi {
     /// `advanced/astrology_before_the_second_city.rs`. Off by default.
     astrology_before_the_second_city: bool,
     /// `builders-route-around-mountains`: our Builders route as the host moves
-    /// them, never onto a mountain. See
-    /// `Game::observed_builders_avoid_mountains`.
+    /// them, never onto a mountain. That is the engine's own rule for every
+    /// unit since #9831 (`game/built_from_beside.rs`), so the flag decides
+    /// nothing; the tag stays while `deploy/live-force-on.txt` names it.
+    #[allow(dead_code)]
     builders_route_around_mountains: bool,
     /// `backlog-builder-takes-the-queue`: while the worked backlog runs
     /// ahead of the Builder charges, the city that trains a Builder soonest
@@ -10678,6 +10680,8 @@ mod parity_upgrades_before_it_buys;
 /// `paused-district-finishes`: a foundation the host quotes at two turns or
 /// less finishes first at full health. See `advanced/paused_district_finish.rs`.
 mod paused_district_finish;
+#[cfg(test)]
+mod picker_takes_the_art_museum_tests;
 /// `pillaged-districts-repair-first`: see `advanced/pillaged_repairs_first.rs`.
 mod pillaged_repairs_first;
 /// `plant-reads-the-grid`: a fuel plant is worth every city it can fuel in
@@ -21323,6 +21327,13 @@ impl AdvancedAi {
                         + wartime_infrastructure_debt
                         + self.culture_floor_building_bonus(g, pid, spec)
                         + self.dig_museum_bonus(g, pid, *building)
+                        + self.base.wrong_museum_tiebreak(
+                            g,
+                            pid,
+                            cid,
+                            *building,
+                            self.dig_museum_bonus(g, pid, *building) > 0.0,
+                        )
                         + if building == "monument" && g.turn < 120 {
                             240.0
                         } else {

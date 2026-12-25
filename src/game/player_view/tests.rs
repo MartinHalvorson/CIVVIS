@@ -677,6 +677,51 @@ fn the_frontier_table_marks_what_the_ordered_set_marked_and_moves_the_epoch_as_f
     assert_eq!(built.0, frontier_reading(&again, base).0);
 }
 
+/// A view built from the seat's last one names the tiles that changed, the
+/// fog's guesses included, and names no others. What is worked out on one
+/// view is kept on the next wherever nothing was named, so a tile left out
+/// would leave a stale answer.
+#[test]
+fn a_view_names_the_tiles_that_differ_from_the_last_one() {
+    let mut game = Game::new_with(GameOptions::new(4, 32, 22, 90_002, 400, 4));
+    let mut ais = crate::ai::AdvancedAi::fleet(&game);
+    let mut last: Vec<Option<crate::world::TileGrid>> = vec![None; game.players.len()];
+    let (mut named, mut revealed, mut guessed) = (0, 0, 0);
+    while game.turn < 30 && game.winner.is_none() {
+        let pid = game.current;
+        let now = game.player_decision_view(pid).map.tiles;
+        if let Some(before) = last[pid].replace(now.clone()) {
+            if let Some(writes) = now.single_writes_since_state(before.state_id()) {
+                let written: BTreeSet<Pos> = writes.iter().filter_map(|&(_, _, at)| at).collect();
+                let mut differing = BTreeSet::new();
+                for (was, is) in before.values().zip(now.values()) {
+                    if was.same_contents(is) {
+                        continue;
+                    }
+                    differing.insert(is.pos);
+                    if was.terrain == "unknown" {
+                        *(if is.terrain == "unknown" {
+                            &mut guessed
+                        } else {
+                            &mut revealed
+                        }) += 1;
+                    }
+                }
+                assert_eq!(written, differing, "seat {pid} on turn {}", game.turn);
+                named += 1;
+            }
+        }
+        crate::ai::Ai::take_turn(&mut ais[pid], &mut game, pid);
+        if game.winner.is_none() && game.current == pid {
+            let _ = game.apply(pid, &Action::EndTurn);
+        }
+    }
+    assert!(
+        named > 50 && revealed > 50 && guessed > 50,
+        "views that revealed nothing prove nothing: {named} {revealed} {guessed}"
+    );
+}
+
 /// A map whose grid holds a tile outside its own rectangle has no slot for
 /// it, and a save can carry one. The flood must still treat it as the
 /// ordered set did.

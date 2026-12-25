@@ -373,3 +373,49 @@ fn a_globes_tile_is_given_every_enemy_the_whole_table_names() {
         all.len()
     );
 }
+
+/// A trip through the mountains is one step however long it is, so the bound
+/// on a reach has to cover it, and a kept reach has to hear of a tunnel dug at
+/// the far end of the range and of a unit that comes to stand there.
+#[test]
+fn a_reach_through_a_tunnel_is_bounded_and_kept_exactly() {
+    let (mut g, warrior, ours) = board();
+    g.remove_unit(warrior);
+    for (pos, tile) in &mut g.map.tiles {
+        if pos.1 == 6 || pos.1 == 7 {
+            tile.terrain = crate::name!("mountain");
+        }
+    }
+    let (north, south) = ((4, 6), (12, 7));
+    let below = |g: &Game| g.nbrs(south).into_iter().find(|pos| pos.1 == 8).unwrap();
+    let above = g.nbrs(north).into_iter().find(|pos| pos.1 == 5).unwrap();
+    let out = below(&g);
+    let horse = g.spawn_test_unit("horseman", 1, above);
+    g.relocate(ours, (12, 14));
+    let ai = BasicAi::new();
+    let check = |g: &Game, through: bool, what: &str| {
+        let fresh = EnvelopeReach::from_tiles(g.attack_reach(horse));
+        let table = ai.enemy_attack_envelopes(g, 0);
+        let (_, kept) = table.iter().find(|(id, _)| *id == horse).unwrap();
+        assert_eq!(**kept, fresh, "{what}");
+        let reach = g.attack_reach(horse);
+        assert_eq!(reach.contains(&out), through, "{what}");
+        let (origin, bound) = BasicAi::single_unit_reach_bound(g, &g.units[&horse]).unwrap();
+        for tile in reach {
+            assert!(g.wdist(origin, tile) <= bound, "{what}: {tile:?}");
+        }
+    };
+    check(&g, false, "a wall");
+    for (hole, through) in [(north, false), (south, true)] {
+        let tile = g.map.tiles.get_mut(&hole).unwrap();
+        tile.improvement = Some(crate::name!("mountain_tunnel"));
+        check(&g, through, "a tunnel");
+    }
+    g.map.tiles.get_mut(&above).unwrap().road = 5;
+    check(&g, true, "a road in");
+    for tile in g.nbrs(south).into_iter().filter(|pos| pos.1 == 8) {
+        g.spawn_test_unit("warrior", 0, tile);
+    }
+    // A reach reads through whoever stands in the way.
+    check(&g, true, "the way out held");
+}
