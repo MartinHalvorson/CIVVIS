@@ -96,7 +96,7 @@ index fdef9c6b03..c83fb1ccf5 100644
                  g.spawn_camp_unwatched(&watched);
              }
 diff --git a/src/game/barbarians.rs b/src/game/barbarians.rs
-index 1b5e713945..6558ac637b 100644
+index 1b5e713945..4fc6240302 100644
 --- a/src/game/barbarians.rs
 +++ b/src/game/barbarians.rs
 @@ -15,6 +15,7 @@ use super::*;
@@ -107,7 +107,7 @@ index 1b5e713945..6558ac637b 100644
  
  /// `TRIBE_CAVALRY`'s `ResourceRange` in `Barbarians.xml`.
  const BARBARIAN_CAVALRY_RESOURCE_RANGE: i32 = 3;
-@@ -76,66 +77,99 @@ impl Game {
+@@ -76,66 +77,101 @@ impl Game {
          }
      }
  
@@ -134,7 +134,11 @@ index 1b5e713945..6558ac637b 100644
 +            land += 1;
 +            dark += usize::from(!watched.contains(index));
 +        }
-+        self.barbarian_camp_target() * dark / land.max(1)
++        Self::camps_for_the_dark(self.barbarian_camp_target(), dark, land)
++    }
++
++    fn camps_for_the_dark(most: usize, dark: usize, land: usize) -> usize {
++        most * dark / land.max(1)
 +    }
 +
 +    /// Everything a full civilization can currently see: what the game's
@@ -147,10 +151,9 @@ index 1b5e713945..6558ac637b 100644
 -    /// within one state of the world the per-unit answers come back from the
 -    /// vision cache the turn already filled.
 -    pub(super) fn watched_by_the_living(&self) -> TileBits {
-+    /// pair of eyes, and within one state of the world the per-unit answers
-+    /// come back from the vision cache the turn already filled.
+-        let mut heights = self.height_field();
++    /// pair of eyes. Asked on nearly every turn, so it reads the cached frames.
 +    pub(super) fn watched_by_the_majors(&self) -> TileBits {
-         let mut heights = self.height_field();
          let mut watched = TileBits::with_capacity(self.map.tiles.len());
 -        for pid in 0..self.players.len() {
 -            if Some(pid) == self.barb_pid {
@@ -158,7 +161,7 @@ index 1b5e713945..6558ac637b 100644
 -            }
 -            watched.union_with(&self.player_vision(&mut heights, pid));
 +        for player in self.players.iter().filter(|player| player.is_major()) {
-+            watched.union_with(&self.player_vision(&mut heights, player.id));
++            watched.union_with(&self.player_vision_frame(player.id));
          }
          watched
      }
@@ -250,7 +253,7 @@ index 1b5e713945..6558ac637b 100644
      }
  
      /// `Improvement_ValidFeatures` for the camp, which has no
-@@ -197,7 +231,12 @@ impl Game {
+@@ -197,7 +233,12 @@ impl Game {
          let tile_count = tiles.len();
          let mut blocked = TileBits::with_capacity(tile_count);
          blocked.union_with(watched);
@@ -264,7 +267,7 @@ index 1b5e713945..6558ac637b 100644
              self.map
                  .for_each_disk(city.pos, BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY - 1, |pos| {
                      if let Some(idx) = self.map.tiles.index_of(pos) {
-@@ -308,6 +347,8 @@ impl Game {
+@@ -308,6 +349,8 @@ impl Game {
              self.barb_naval_camps.insert(pos);
          }
          self.barb_camps.insert(pos, self.turn + 2);
@@ -273,7 +276,48 @@ index 1b5e713945..6558ac637b 100644
          self.spawn_barbarian_camp_units(pos);
      }
  
-@@ -815,19 +856,14 @@ impl Game {
+@@ -432,9 +475,7 @@ impl Game {
+                     self.barb_scout_targets.remove(&unit);
+                     continue;
+                 }
+-                if let Some(step) = self.route_step(unit, home, 1) {
+-                    self.relocate(unit, step);
+-                }
++                self.barbarian_scout_walks(unit, home, 1);
+                 continue;
+             }
+ 
+@@ -450,9 +491,27 @@ impl Game {
+                 })
+                 .min_by_key(|city| (self.wdist(position, city.pos), city.id))
+                 .map(|city| city.pos);
+-            if let Some(step) = nearest.and_then(|target| self.route_step(unit, target, sight)) {
+-                self.relocate(unit, step);
++            if let Some(target) = nearest {
++                self.barbarian_scout_walks(unit, target, sight);
++            }
++        }
++    }
++
++    /// A Scout walks toward `to` for its whole turn, not one tile of it: live
++    /// Scouts cover two or three tiles on 39% of the turns they are watched.
++    fn barbarian_scout_walks(&mut self, scout: u32, to: Pos, stop_range: i32) {
++        let mut left = self.unit_max_moves(scout);
++        let mut first = true;
++        while let Some(step) = self.route_step(scout, to, stop_range) {
++            let cost = self.unit_step_cost(scout, self.units[&scout].pos, step);
++            // The first step is always allowed, as for any unit with its full
++            // movement. One that costs nothing would never end the turn.
++            if !first && (cost > left || cost <= 0.0) {
++                return;
+             }
++            self.relocate(scout, step);
++            left -= cost;
++            first = false;
+         }
+     }
+ 
+@@ -815,19 +874,14 @@ impl Game {
                      .is_some_and(|raider| raider.owner == bpid)
          });
          self.barbarian_scout_phase(bpid);
@@ -301,7 +345,7 @@ index 1b5e713945..6558ac637b 100644
          }
          // A reported camp raises exactly its own party. The old global cap
          // let distant, unrelated camps consume the slots that a Scout had just
-@@ -835,7 +871,9 @@ impl Game {
+@@ -835,7 +889,9 @@ impl Game {
          // units after the party was already complete.
          let force_size = self.barbarian_raid_force_size();
          let ranged_size = self.barbarian_raid_ranged_size();
@@ -312,7 +356,7 @@ index 1b5e713945..6558ac637b 100644
          let camps: Vec<(Pos, u32)> = self.barb_camps.iter().map(|(p, n)| (*p, *n)).collect();
          self.replace_barbarian_scouts(bpid, &camps);
          for (pos, nxt) in camps {
-@@ -866,11 +904,9 @@ impl Game {
+@@ -866,11 +922,9 @@ impl Game {
              };
              if let Some(unit) = self.place_new_unit(utype.as_str(), bpid, pos) {
                  self.barb_raider_homes.insert(unit, pos);
@@ -327,8 +371,16 @@ index 1b5e713945..6558ac637b 100644
              }
          }
      }
+@@ -1008,3 +1062,7 @@ impl Game {
+ 
+ #[cfg(test)]
+ mod scout_prize_tests;
++
++#[cfg(test)]
++#[path = "barbarians/camp_tests.rs"]
++mod camp_tests;
 diff --git a/src/game/barbarians/camp_recruits.rs b/src/game/barbarians/camp_recruits.rs
-index 51063e8be0..64a5bbeff3 100644
+index 51063e8be0..7ac64a8026 100644
 --- a/src/game/barbarians/camp_recruits.rs
 +++ b/src/game/barbarians/camp_recruits.rs
 @@ -1,47 +1,64 @@
@@ -408,7 +460,15 @@ index 51063e8be0..64a5bbeff3 100644
                  .and_then(|kind| self.place_new_unit(&kind, barbarian, camp))
              {
                  self.barb_raider_homes.insert(soldier, camp);
-@@ -65,7 +82,7 @@ mod tests {
+@@ -53,6 +70,7 @@ impl Game {
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    use crate::setup::GameSpeed;
+ 
+     fn camp_board() -> (Game, usize, Pos) {
+         let mut game = Game::new_full(2, 44, 30, 88_103, 100, 0, true);
+@@ -65,7 +83,7 @@ mod tests {
      #[test]
      fn a_camp_left_alone_raises_a_soldier_on_its_tribes_clock() {
          let (mut game, barbarian, camp) = camp_board();
@@ -417,6 +477,224 @@ index 51063e8be0..64a5bbeff3 100644
          game.wind_the_recruit_clock(camp);
          for _ in 1..period {
              game.turn += 1;
+@@ -83,15 +101,63 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn spare_soldiers_stop_at_the_size_of_a_party() {
++    fn five_spare_soldiers_are_the_most_at_every_level() {
++        for difficulty in ["prince", "deity"] {
++            let (mut game, barbarian, camp) = camp_board();
++            game.set_barbarian_difficulty(difficulty).unwrap();
++            for _ in 0..200 {
++                game.turn += 1;
++                game.barbarian_camps_recruit(barbarian);
++            }
++            let party = game.barbarian_party(camp);
++            assert_eq!(party.len(), 5, "{difficulty}");
++            // One dies, and the camp raises another.
++            game.remove_unit(party[0]);
++            for _ in 0..30 {
++                game.turn += 1;
++                game.barbarian_camps_recruit(barbarian);
++            }
++            assert_eq!(game.barbarian_party(camp).len(), 5, "{difficulty}");
++        }
++    }
++
++    #[test]
++    fn the_games_speed_sets_the_clock_and_a_new_camp_is_a_turn_early() {
++        let (mut game, _, camp) = camp_board();
++        for (speed, turns) in [
++            (GameSpeed::Standard, [10, 15, 25]),
++            (GameSpeed::Online, [5, 7, 12]),
++        ] {
++            game.game_speed = speed;
++            let tribes = [
++                BarbarianTribe::Naval,
++                BarbarianTribe::Melee,
++                BarbarianTribe::Cavalry,
++            ];
++            assert_eq!(
++                tribes.map(|tribe| game.turns_to_warrior_spawn(tribe)),
++                turns
++            );
++        }
++        let period = game.turns_to_warrior_spawn(game.barbarian_camp_tribe(camp));
++        game.wind_the_first_recruit_clock(camp);
++        assert_eq!(game.barb_next_recruit[&camp], game.turn + period - 1);
++    }
++
++    #[test]
++    fn about_one_spare_soldier_in_four_is_ranged() {
+         let (mut game, barbarian, camp) = camp_board();
+-        for _ in 0..200 {
+-            game.turn += 1;
++        let (mut ranged, raised) = (0, 400);
++        for _ in 0..raised {
++            game.barb_next_recruit.insert(camp, game.turn);
+             game.barbarian_camps_recruit(barbarian);
++            for soldier in game.barbarian_party(camp) {
++                let kind = game.units[&soldier].kind;
++                ranged += usize::from(game.rules.units[kind].has_ranged_attack());
++                game.remove_unit(soldier);
++            }
+         }
+-        assert_eq!(
+-            game.barbarian_party(camp).len(),
+-            game.barbarian_raid_force_size()
+-        );
++        // The game's logged share is 25 in 100; three standard errors is 6.5.
++        assert!((74..=126).contains(&ranged), "{ranged} of {raised}");
+     }
+ }
+diff --git a/src/game/barbarians/camp_tests.rs b/src/game/barbarians/camp_tests.rs
+new file mode 100644
+index 0000000000..1ab7a1dda4
+--- /dev/null
++++ b/src/game/barbarians/camp_tests.rs
+@@ -0,0 +1,141 @@
++//! How many camps the world wants, and where a new one stands.
++
++use super::*;
++
++/// Turns of four logged games (`Barbarians.csv`): camps standing before the
++/// turn, the most the world wants, land plots no full civilization saw, land
++/// plots, and whether a camp was added. Each stands at the limit or one short.
++const LOGGED: &[(usize, usize, usize, usize, bool)] = &[
++    (11, 18, 831, 1169, true),
++    (12, 18, 818, 1169, false),
++    (9, 18, 672, 1169, true),
++    (1, 18, 111, 1147, false),
++    (11, 18, 820, 1195, true),
++    (12, 18, 807, 1195, false),
++    (10, 18, 784, 1195, true),
++    (11, 18, 744, 1195, false),
++    (10, 18, 764, 1206, true),
++    (10, 18, 699, 1206, false),
++    (6, 18, 491, 1206, true),
++    (6, 18, 425, 1206, false),
++    (13, 18, 847, 1080, true),
++    (13, 18, 838, 1080, false),
++    (11, 18, 776, 1080, true),
++    (11, 18, 699, 1080, false),
++];
++
++#[test]
++fn a_camp_is_added_on_the_logged_turns_and_no_others() {
++    for &(standing, most, dark, land, added) in LOGGED {
++        let wanted = Game::camps_for_the_dark(most, dark, land);
++        assert_eq!(
++            standing < wanted,
++            added,
++            "{standing} standing, {wanted} wanted, {dark} of {land} plots dark"
++        );
++    }
++}
++
++#[test]
++fn a_running_world_gets_a_camp_a_turn_until_it_has_what_it_wants() {
++    let mut game = Game::new_full(6, 74, 46, 4_171, 500, 0, true);
++    let mut full = 0;
++    for _ in 0..20 {
++        let before = game.barb_camps.len();
++        let wanted = game.barbarian_camps_wanted(&game.watched_by_the_majors());
++        game.turn += 1;
++        game.barbarian_phase();
++        assert_eq!(game.barb_camps.len(), before + usize::from(before < wanted));
++        full += usize::from(before >= wanted);
++    }
++    assert!(full > 0, "twenty turns fill the world");
++}
++
++#[test]
++fn a_new_camp_stands_as_far_as_it_can_from_every_camp_there_has_been() {
++    let mut game = Game::new_full(2, 44, 30, 88_103, 100, 0, true);
++    // Cleared camps are remembered.
++    for camp in game.barb_camps.keys().copied().collect::<Vec<_>>() {
++        game.remove_barbarian_camp(camp);
++    }
++    let sites: Vec<Pos> = game.barb_camp_sites.keys().copied().collect();
++    assert!(!sites.is_empty());
++    let watched = game.watched_by_the_majors();
++    let far = |game: &Game, at: Pos| sites.iter().map(|site| game.wdist(*site, at)).min();
++    let best = game
++        .barbarian_camp_plots(&watched)
++        .into_iter()
++        .filter(|at| Game::barbarian_camp_can_stand_on(&game.map.tiles[at]))
++        .filter_map(|at| far(&game, at))
++        .max();
++    game.spawn_camp(&watched);
++    let camp = *game.barb_camps.keys().next().expect("a new camp");
++    assert_eq!(far(&game, camp), best);
++    assert!(game.barb_camp_sites.contains_key(&camp));
++}
++
++#[test]
++fn a_camp_keeps_off_a_major_city_and_not_off_a_city_state() {
++    let mut game = Game::new_full(2, 44, 30, 88_104, 100, 1, true);
++    let nobody = TileBits::with_capacity(game.map.tiles.len());
++    let near = |game: &Game, city: Pos| {
++        game.barbarian_camp_plots(&nobody)
++            .into_iter()
++            .any(|at| game.wdist(at, city) < BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY)
++    };
++    for tile in game.map.tiles.values_mut() {
++        tile.terrain = Name::new("plains");
++        tile.feature = None;
++        tile.improvement = None;
++        tile.resource = None;
++    }
++    game.barb_camps.clear();
++    let of = |game: &Game, state: bool| {
++        game.cities
++            .values()
++            .find(|city| game.players[city.owner].is_city_state() == state)
++            .map(|city| city.pos)
++    };
++    let settler = game
++        .player_unit_ids(0)
++        .into_iter()
++        .find(|unit| game.units[unit].kind == "settler")
++        .expect("opening Settler");
++    let home = game.units[&settler].pos;
++    game.found_city_for(0, home, None);
++    assert!(!near(&game, home));
++    assert!(near(&game, of(&game, true).expect("a city-state")));
++}
++
++/// How far a camp's Scout gets in one turn on its way to a city eight tiles
++/// off, over open land or over hills.
++fn scout_day(hills: bool) -> i32 {
++    let mut game = Game::new_full(1, 44, 30, 88_111, 100, 0, true);
++    let barbarian = game.barb_pid.expect("barbarian-enabled fixture");
++    let home = *game.barb_camps.keys().next().expect("opening camp");
++    for tile in game.map.tiles.values_mut() {
++        tile.terrain = Name::new("plains");
++        tile.feature = None;
++        tile.hills = hills;
++        tile.river_edges = Default::default();
++    }
++    for unit in game.units.keys().copied().collect::<Vec<_>>() {
++        game.remove_unit(unit);
++    }
++    let start = (12, 14);
++    let scout = game.spawn_unit("scout", barbarian, start);
++    game.barb_scout_homes.insert(scout, home);
++    game.barb_scout_targets.clear();
++    game.barbarian_scout_walks(scout, (24, 14), 1);
++    game.wdist(game.units[&scout].pos, start)
++}
++
++#[test]
++fn a_scout_spends_its_whole_movement() {
++    assert_eq!(scout_day(false), 3, "three open tiles");
++    assert_eq!(
++        scout_day(true),
++        1,
++        "two for a hill leave one, too few for another"
++    );
++}
 diff --git a/src/game/barbarians/raids.rs b/src/game/barbarians/raids.rs
 index 09e2db7e15..bc145be744 100644
 --- a/src/game/barbarians/raids.rs
@@ -453,6 +731,130 @@ index 09e2db7e15..bc145be744 100644
          );
          self.barb_camps.insert(camp, self.turn + 1);
      }
+diff --git a/src/game/belief_runtime_tests.rs b/src/game/belief_runtime_tests.rs
+index 823ebb4ee2..c76168436f 100644
+--- a/src/game/belief_runtime_tests.rs
++++ b/src/game/belief_runtime_tests.rs
+@@ -87,10 +87,11 @@ fn the_world_aims_for_three_barbarian_camps_per_major_civilization() {
+             "{players} majors should aim for three camps each"
+         );
+         let opening = g.barb_camps.len();
++        let wanted = g.barbarian_camps_wanted(&g.watched_by_the_majors());
+         assert_eq!(
+             opening,
+-            (3 * players * 33 / 100).max(1),
+-            "{players} majors should open against a third of the target"
++            (wanted * 33 / 100).max(1),
++            "{players} majors should open against a third of what the world wants"
+         );
+         assert!(
+             opening < g.barbarian_camp_target(),
+@@ -99,37 +100,6 @@ fn the_world_aims_for_three_barbarian_camps_per_major_civilization() {
+     }
+ }
+ 
+-#[test]
+-fn a_running_world_draws_plots_for_a_camp_and_stays_well_under_its_ceiling() {
+-    // BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING is 2, rolled every turn, and a
+-    // roll that lands draws six plots from the whole map. Most draws are water,
+-    // watched, owned or too near something, so camps trickle in: a world that
+-    // searched on for a legal plot stood at its ceiling by turn 30, where the
+-    // live game shows a third as many camps for the land it has explored.
+-    let mut grown = 0;
+-    let mut standing = 0;
+-    let worlds = 8;
+-    for seed in 0..worlds {
+-        let mut game = Game::new_full(6, 74, 46, 4_171 + seed, 500, 0, true);
+-        let opening = game.barb_camps.len();
+-        for _ in 0..40 {
+-            game.turn += 1;
+-            game.barbarian_phase();
+-        }
+-        grown += game.barb_camps.len() - opening;
+-        standing += game.barb_camps.len();
+-        eprintln!("seed {seed}: {opening} > {}", game.barb_camps.len());
+-        assert!(
+-            game.barb_camps.len() < game.barbarian_camp_target(),
+-            "seed {seed} filled the world with camps in forty turns"
+-        );
+-    }
+-    let worlds = worlds as f64;
+-    let (grown, standing) = (grown as f64 / worlds, standing as f64 / worlds);
+-    assert!(grown >= 1.0, "forty turns averaged {grown:.1} new camps");
+-    assert!(standing <= 15.0, "turn forty averaged {standing:.1} camps");
+-}
+-
+ /// A camp that lost its Scout gets another. (One party a report:
+ /// `barbarians/raid_tests.rs`.)
+ #[test]
+@@ -280,14 +250,16 @@ fn the_top_difficulties_also_spawn_barbarians_twice_as_often() {
+         );
+     }
+ 
+-    // And it reaches the map: a Scout report starts a raid, and its camp
+-    // waits half as long to raise the next party member at Deity as it does
+-    // at Prince. An idle camp has no raid to raise at all.
+-    let rearm = |difficulty: &str| {
++    // It does not reach the map. The game's own log gives every raid "spawn
++    // rate 2", at King and at Deity, and the speed of the game shortens it: a
++    // unit every second turn at Standard and one a turn on Online.
++    use crate::setup::GameSpeed;
++    let rearm = |difficulty: &str, speed: GameSpeed| {
+         let mut game = Game::new_full(2, 40, 26, 4_172, 200, 0, true);
+         // The barbarian seat's own rung (2026-08-24): the majors' rung no
+         // longer reaches the camp.
+         game.set_barbarian_difficulty(difficulty).unwrap();
++        game.game_speed = speed;
+         let camp = *game.barb_camps.keys().next().unwrap();
+         let settler = game
+             .player_unit_ids(0)
+@@ -300,14 +272,12 @@ fn the_top_difficulties_also_spawn_barbarians_twice_as_often() {
+         game.open_barbarian_raid(camp);
+         game.barb_camps.insert(camp, game.turn);
+         game.barbarian_phase();
+-        game.barb_camps[&camp]
++        game.barb_camps[&camp] - game.turn
+     };
+-    let deity = rearm("deity");
+-    let prince = rearm("prince");
+-    assert!(
+-        deity < prince,
+-        "Deity re-arms sooner than Prince ({deity} vs {prince})"
+-    );
++    for difficulty in ["prince", "deity"] {
++        assert_eq!(rearm(difficulty, GameSpeed::Standard), 2, "{difficulty}");
++        assert_eq!(rearm(difficulty, GameSpeed::Online), 1, "{difficulty}");
++    }
+ }
+ 
+ #[test]
+diff --git a/src/game/district_mechanics.rs b/src/game/district_mechanics.rs
+index 9a7ef5b9dd..310b94a305 100644
+--- a/src/game/district_mechanics.rs
++++ b/src/game/district_mechanics.rs
+@@ -2103,13 +2103,15 @@ fn a_scout_report_raises_one_finite_home_bound_raiding_party() {
+         game.turn += 1;
+         game.barbarian_phase();
+     }
+-    assert_eq!(
+-        game.barb_raider_homes
+-            .values()
+-            .filter(|camp| **camp == home)
+-            .count(),
+-        raised,
+-        "an unalerted camp does not turn one report into an endless army"
++    let after = game
++        .barb_raider_homes
++        .values()
++        .filter(|camp| **camp == home)
++        .count();
++    assert!(
++        (raised..=raised + 1).contains(&after),
++        "an unalerted camp raises one spare soldier on its own clock, \
++         not an endless army: {after} from {raised}"
+     );
+ }
+ 
 diff --git a/src/game/player_view.rs b/src/game/player_view.rs
 index dab29f4489..a0ff3ff05a 100644
 --- a/src/game/player_view.rs
@@ -465,3 +867,18 @@ index dab29f4489..a0ff3ff05a 100644
              routes: self
                  .routes
                  .iter()
+diff --git a/src/server/debugger_tests.rs b/src/server/debugger_tests.rs
+index 1205d3a6f8..6e89ff7baa 100644
+--- a/src/server/debugger_tests.rs
++++ b/src/server/debugger_tests.rs
+@@ -2524,7 +2524,9 @@ fn a_walk_back_seats_the_agent_that_was_sitting_then() {
+ #[test]
+ fn a_half_of_a_split_seats_new_agents_until_it_is_kept() {
+     let minded = |session: &Session| matches!(session.debugger.marks.last(), Some(mark) if mark.minds.is_some());
+-    let mut session = played();
++    // The counting agent leaves its Settler in the open. On the smallest world
++    // a camp's Scout takes it, and the game is over, inside six turns.
++    let mut session = played_on(34, 22);
+     let said = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+     session.ais[1] = Box::new(Counting {
+         taken: 0,
