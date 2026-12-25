@@ -371,12 +371,38 @@ pub(crate) const CONQUEST_GOLDEN_DEDICATIONS: [&str; 12] = [
     "exodus_of_the_evangelists",
 ];
 
+/// Total Production per turn that Golden Age `heartbeat_of_steam` adds across
+/// `pid`'s active Campuses (`COMMEMORATION_INUDSTRIAL_GA_CAMPUS_MODIFIER`:
+/// Campus Science adjacency also provides Production; mirrors
+/// `Game::city_yields` in `src/game/city.rs`).
+fn heartbeat_of_steam_production(g: &Game, pid: usize) -> f64 {
+    let campus = crate::name!("campus");
+    let mut bonus = 0.0;
+    for cid in g.player_city_ids(pid) {
+        let city = &g.cities[&cid];
+        for (&district, &pos) in &city.districts {
+            if g.district_family(district) != campus {
+                continue;
+            }
+            if g.map.get(pos).is_some_and(|t| t.pillaged) {
+                continue;
+            }
+            let base_science = g.rules.districts[&district].yields.science;
+            let total = g.district_yields(district, pos);
+            bonus += (total.science - base_science).max(0.0);
+        }
+    }
+    bonus
+}
+
 /// `golden-dedication-serves-the-conquest`: in a Golden or Heroic Age, take
 /// the offered Dedications in [`CONQUEST_GOLDEN_DEDICATIONS`] order (a name
-/// the list does not carry goes after it, alphabetically). In an age that
-/// banks Era Score, defer to [`choose_dedications`] with `fallback`, so that
-/// choice is unchanged. Returns the Dedications this call chose by the
-/// conquest order.
+/// the list does not carry goes after it, alphabetically), promoting
+/// `heartbeat_of_steam` to first when active Campus Science adjacency adds at
+/// least 8 Production per turn at peace (or 18 while at war with a major). In
+/// an age that banks Era Score, defer to [`choose_dedications`] with
+/// `fallback`, so that choice is unchanged. Returns the Dedications this call
+/// chose.
 pub(crate) fn choose_conquest_dedications(
     g: &mut Game,
     pid: usize,
@@ -398,7 +424,19 @@ pub(crate) fn choose_conquest_dedications(
         if offered.is_empty() {
             return chosen;
         }
-        offered.sort_by_shared(|left, right| place(left).cmp(&place(right)).then(left.cmp(right)));
+        let steam = crate::name!("heartbeat_of_steam");
+        let steam_wins = offered.contains(&steam) && {
+            let prod = heartbeat_of_steam_production(g, pid);
+            prod >= 8.0 && (!g.at_war_with_a_major(pid) || prod >= 18.0)
+        };
+        offered.sort_by_shared(|left, right| {
+            let left_first = usize::from(!(steam_wins && *left == steam));
+            let right_first = usize::from(!(steam_wins && *right == steam));
+            left_first
+                .cmp(&right_first)
+                .then_with(|| place(left).cmp(&place(right)))
+                .then_with(|| left.cmp(right))
+        });
         let Some(dedication) = offered.into_iter().find(|dedication| {
             g.apply(
                 pid,
@@ -1751,5 +1789,68 @@ mod shared_memo_tests {
                 (compiled.1, &compiled.2, compiled.3)
             );
         }
+    }
+
+    fn place_campus_with_mountains(g: &mut Game, cid: u32, site: (i32, i32), mountains: usize) {
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .districts
+            .insert(crate::name!("campus"), site);
+        g.map.tiles.get_mut(&site).unwrap().district = Some(crate::name!("campus"));
+        for (i, n) in crate::hex::neighbors(site).into_iter().enumerate() {
+            if let Some(tile) = g.map.tiles.get_mut(&n) {
+                tile.terrain = if i < mountains {
+                    crate::name!("mountain")
+                } else {
+                    crate::name!("grassland")
+                };
+                tile.feature = None;
+            }
+        }
+        g.board_written();
+    }
+
+    #[test]
+    fn heartbeat_of_steam_outranks_to_arms_when_campus_adjacency_pays() {
+        let mut g = Game::new_full(2, 32, 20, 42_016, 250, 0, false);
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+        }
+        let c1 = g.found_city_for(0, crate::hex::offset_to_axial(6, 6), None);
+        let c2 = g.found_city_for(0, crate::hex::offset_to_axial(14, 6), None);
+        g.found_city_for(1, crate::hex::offset_to_axial(25, 10), None);
+        place_campus_with_mountains(&mut g, c1, crate::hex::offset_to_axial(7, 6), 4);
+        place_campus_with_mountains(&mut g, c2, crate::hex::offset_to_axial(15, 6), 4);
+        g.world_era = 4;
+        g.players[0].age = "golden".to_string();
+        g.players[0].dedication_choices = 1;
+
+        assert!(heartbeat_of_steam_production(&g, 0) >= 8.0);
+
+        // At peace with >= 8 Campus adjacency Production, Heartbeat of Steam beats To Arms!.
+        let mut peace = g.clone();
+        choose_conquest_dedications(&mut peace, 0, DedicationChoice::Banking);
+        assert!(peace.players[0].dedications.contains("heartbeat_of_steam"));
+
+        // During a major war with 8..17 Campus adjacency Production, keep To Arms!.
+        let mut war = g.clone();
+        war.at_war.insert((0, 1));
+        choose_conquest_dedications(&mut war, 0, DedicationChoice::Banking);
+        assert!(war.players[0].dedications.contains("to_arms"));
+
+        // Pillaging a Campus drops active production below 8, restoring To Arms!.
+        let mut pillaged = g.clone();
+        pillaged
+            .map
+            .tiles
+            .get_mut(&crate::hex::offset_to_axial(7, 6))
+            .unwrap()
+            .pillaged = true;
+        assert!(heartbeat_of_steam_production(&pillaged, 0) < 8.0);
+        choose_conquest_dedications(&mut pillaged, 0, DedicationChoice::Banking);
+        assert!(pillaged.players[0].dedications.contains("to_arms"));
     }
 }
