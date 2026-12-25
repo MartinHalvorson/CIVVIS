@@ -39,6 +39,14 @@ def stand_in(command, **_):
         "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
 
 
+def clock_stand_in(command, stdout, **_):
+    """A `clock_export` that plays nothing: a row a game on standard output,
+    told apart by the seed alone, the later games first."""
+    games, start = (int(hosted.value_of(command, flag)) for flag in ("--games", "--start-seed"))
+    assert "--out" not in command and "--slice" not in command
+    stdout.writelines(json.dumps({"seed": start + game}) + "\n" for game in reversed(range(games)))
+
+
 class Folder(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -51,12 +59,17 @@ class Folder(unittest.TestCase):
         return ["--trace", "--live-genome", str(path), "--games", str(games), "--start-seed",
                 "700", "--jobs", "4", "--out", str(self.root / f"{name}.jsonl"), "--quiet"]
 
-    def on_runners(self, plan: str, runners: int) -> Path:
+    def clocks(self, name: str, games: int, seed: int) -> list[str]:
+        return ["--field", "site", "--games", str(games), "--start-seed", str(seed),
+                "--out", str(self.root / f"{name}.jsonl")]
+
+    def on_runners(self, plan: str, runners: int, program: str = "gene_screen") -> Path:
         """What `gh run download` leaves after the workflow played `plan`."""
+        play = {"gene_screen": stand_in, "clock_export": clock_stand_in}[program]
         for index in range(runners):
             with contextlib.redirect_stdout(io.StringIO()):
-                hosted.play_slice(hosted.unpacked(plan), index, runners, "gene_screen",
-                                  self.root / "download" / f"games-{index}", run=stand_in)
+                hosted.play_slice(hosted.unpacked(plan), index, runners, program,
+                                  self.root / "download" / f"games-{index}", run=play)
         return self.root / "download"
 
 
@@ -148,6 +161,59 @@ class TheRows(Folder):
                 hosted.joined(parts, 2, "arm")
 
 
+class GamesToldApartBySeed(Folder):
+    """`clock_export`: a part is a range of seeds, and there is no header."""
+
+    def test_the_parts_are_every_seed_once_and_near_equal(self):
+        for games, of in ((10, 3), (3, 3), (2, 5), (1, 1), (97, 10)):
+            parts = [hosted.part_by_seed(self.clocks("a", games, 700), part, of) for part in range(of)]
+            ranges = [(int(hosted.value_of(args, "--start-seed")), hosted.games_of(args))
+                      for args in parts if args]
+            with self.subTest(games=games, of=of):
+                self.assertEqual([seed + game for seed, count in ranges for game in range(count)],
+                                 list(range(700, 700 + games)))
+                sizes = [count for _, count in ranges]
+                self.assertLessEqual(max(sizes) - min(sizes), 1)
+
+    def test_a_run_without_a_first_seed_or_that_times_the_clocks_is_refused(self):
+        args = self.clocks("a", 4, 700)
+        with self.assertRaisesRegex(hosted.Refused, "--time-clocks"):
+            hosted.plan_of([[*args, "--time-clocks", "yes"]], "clock_export")
+        del args[args.index("--start-seed"):args.index("--start-seed") + 2]
+        with self.assertRaisesRegex(hosted.Refused, "--start-seed"):
+            hosted.plan_of([args], "clock_export")
+
+    def test_rows_of_other_seeds_are_not_taken_for_the_runs(self):
+        part = self.root / "part"
+        part.write_text('{"seed": 700}\n{"seed": 702}\n', encoding="utf-8")
+        with self.assertRaisesRegex(hosted.Refused, "1 of 2 games did not come back"):
+            hosted.joined([part], 2, "a", 700)
+
+    def test_a_list_of_runs_is_one_batch_and_can_be_fetched_again(self):
+        listed = self.root / "runs.txt"
+        listed.write_text("# two shapes\n\n" + "".join(
+            " ".join(self.clocks(name, games, seed)) + "\n"
+            for name, games, seed in (("a", 70, 1000), ("b", 3, 5000))), encoding="utf-8")
+        with FakeGitHub(self) as github:
+            self.assertEqual(hosted.main(
+                ["play", "--program", "clock_export", "--runs", str(listed)]), 0)
+            self.assertEqual(github.sent["inputs"]["program"], "clock_export")
+            self.assertGreater(len(json.loads(github.sent["inputs"]["runners"])), 1)
+            seeds = lambda name: [json.loads(line)["seed"] for line in
+                                  (self.root / f"{name}.jsonl").read_text().splitlines()]
+            self.assertEqual(seeds("a"), list(range(1000, 1070)))
+            self.assertEqual(seeds("b"), [5000, 5001, 5002])
+            (self.root / "b.jsonl").unlink()
+            self.assertEqual(hosted.main(["fetch", str(self.root / "hosted-run-5.json")]), 0)
+            self.assertEqual(seeds("b"), [5000, 5001, 5002])
+
+    def test_nothing_to_play_is_refused(self):
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            self.assertEqual(hosted.main(["play", "--program", "clock_export"]), 1)
+        self.assertIn("--runs FILE", said.getvalue())
+
+
 class FakeGitHub:
     """The API as the tool uses it, over the stand-in."""
 
@@ -167,7 +233,8 @@ class FakeGitHub:
 
     def gh(self, *args, stdin=None):
         inputs = self.sent["inputs"]
-        folder = self.case.on_runners(inputs["plan"], len(json.loads(inputs["runners"])))
+        folder = self.case.on_runners(inputs["plan"], len(json.loads(inputs["runners"])),
+                                      inputs["program"])
         folder.rename(Path(args[args.index("--dir") + 1]) / "all")
         for part in (Path(args[args.index("--dir") + 1]) / "all").iterdir():
             part.rename(part.parent.parent / part.name)
@@ -177,7 +244,7 @@ class FakeGitHub:
         self.patches = [mock.patch.object(hosted, "api", self.api),
                         mock.patch.object(hosted, "gh", self.gh),
                         mock.patch.object(hosted, "say"),
-                        mock.patch.object(hosted, "commit_to_play", lambda asked: "HEAD"),
+                        mock.patch.object(hosted, "commit_to_play", lambda asked, program: "HEAD"),
                         mock.patch.object(hosted.time, "sleep")]
         for patch in self.patches:
             patch.start()
@@ -252,6 +319,10 @@ class TheCommit(unittest.TestCase):
         hosted.check_flags([known], "HEAD")
         with self.assertRaisesRegex(hosted.Refused, "does not read --nor-this --not-a-flag$"):
             hosted.check_flags([known, [*known, "--not-a-flag", "--nor-this", "5"]], "HEAD")
+        clocks = ["--field", "site", "--start-seed", "7", "--games", "4", "--out", "rows.jsonl"]
+        hosted.check_flags([clocks], "HEAD", "clock_export")
+        with self.assertRaisesRegex(hosted.Refused, "clock_export at HEAD does not read --trace$"):
+            hosted.check_flags([[*clocks, "--trace"]], "HEAD", "clock_export")
 
     def test_a_commit_that_is_named_plays_whatever_lies_here(self):
         with self.answers(dirty=" M src/ai.rs\n"), mock.patch.object(hosted, "api"):
@@ -262,7 +333,8 @@ class TheWorkflow(unittest.TestCase):
     def test_it_takes_the_inputs_that_are_sent_and_calls_what_is_there(self):
         text = WORKFLOW.read_text(encoding="utf-8")
         inputs = text.split("    inputs:\n", 1)[1].split("\npermissions:", 1)[0]
-        self.assertEqual(re.findall(r"(?m)^      (\w+):$", inputs), ["batch", "commit", "runners", "least", "plan"])
+        self.assertEqual(re.findall(r"(?m)^      (\w+):$", inputs), ["batch", "commit", "program", "runners", "least", "plan"])
+        self.assertIn(f"        options: [{', '.join(hosted.PROGRAMS)}]\n", text)
         self.assertIn("run-name: games ${{ inputs.batch }}\n", text)
         self.assertIn("name: games-${{ matrix.runner }}\n", text)
         for flag in ("--index", "--of", "--binary", "--out", "--asked", "--least"):

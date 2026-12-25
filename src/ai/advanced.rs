@@ -22917,7 +22917,7 @@ impl AdvancedAi {
                 break;
             }
             let mut best: BTreeMap<(u32, Pos), (f64, Pos, Action)> = BTreeMap::new();
-            for action in g.legal_actions_within(pid, ActionFamilies::CORE) {
+            for action in g.legal_actions_within(pid, ActionFamilies::STRIKES) {
                 let (city, source, target) = match action {
                     Action::EncampmentStrike { city, target } => {
                         let Some(source) = g.city_district_family_position(
@@ -22963,7 +22963,7 @@ impl AdvancedAi {
     fn advanced_city_strikes(&self, g: &mut Game, pid: usize) {
         loop {
             let candidates: Vec<Action> = g
-                .legal_actions_within(pid, ActionFamilies::CORE)
+                .legal_actions_within(pid, ActionFamilies::STRIKES)
                 .into_iter()
                 .filter(|action| matches!(action, Action::CityStrike { .. }))
                 .collect();

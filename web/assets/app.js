@@ -3020,7 +3020,7 @@ let ratedPlayerFloorKey = "";
 // first table is seated by these: without them it was built with two columns too
 // many and built again as soon as it was measured, on every visit (2026-12-25).
 // Where the names are wider, or the system's own face is, it still is.
-const RATED_PLAYER_FLOORS_OPEN = {"--hud-player-min":"137px", "--hud-elo-min":"48px"};
+const RATED_PLAYER_FLOORS_OPEN = {"--hud-player-min":"143px", "--hud-elo-min":"48px"};
 function openRatedPlayerFloors(hud) {
   if (ratedPlayerFloorKey || !namedTableInPlay()) return;
   ratedPlayerFloorKey = "to be measured";

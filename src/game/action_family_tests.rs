@@ -471,3 +471,66 @@ fn surgical_legal_helpers_cover_religious_and_empire_branches() {
         labels(&expected_gov)
     );
 }
+
+/// `STRIKES` is the shots of `CORE` in their order, and nothing else.
+#[test]
+fn strikes_alone_are_the_shots_the_core_lists() {
+    let mut game = Game::new_full(2, 24, 16, 7_961, 300, 0, false);
+    for pid in 0..2 {
+        let settler = game
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .expect("every major starts with a settler");
+        game.found_city_for(pid, game.units[&settler].pos, None);
+        game.remove_unit(settler);
+    }
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    game.record_contact(0, 1);
+    game.at_war.insert((0, 1));
+    let cid = game.player_city_ids(0)[0];
+    let camp = install_test_district(&mut game, cid, "encampment");
+    let city = game.cities.get_mut(&cid).unwrap();
+    city.wall_hp = 100;
+    city.encampment_hp = 100;
+    city.encampment_wall_hp = 100;
+    let capital = city.pos;
+    let near = game
+        .wdisk(capital, 2)
+        .into_iter()
+        .find(|pos| {
+            *pos != capital
+                && *pos != camp
+                && game.wdist(*pos, camp) <= 2
+                && game.unit_ids_at(*pos).is_empty()
+        })
+        .expect("a tile both can hit");
+    game.spawn_test_unit("warrior", 1, near);
+
+    let shots = |families| {
+        let mut listed = game.legal_actions_within(0, families);
+        listed.retain(|action| {
+            matches!(
+                action,
+                Action::CityStrike { .. }
+                    | Action::EncampmentStrike { .. }
+                    | Action::DistrictStrike { .. }
+            )
+        });
+        labels(&listed)
+    };
+    let strikes = shots(ActionFamilies::STRIKES);
+    assert_eq!(strikes.len(), 2, "the city and its Encampment: {strikes:?}");
+    assert_eq!(strikes, shots(ActionFamilies::CORE));
+    assert_eq!(strikes, shots(ActionFamilies::ALL));
+    let mut alone = strikes;
+    alone.push("EndTurn".to_string());
+    assert_eq!(
+        labels(&game.legal_actions_within(0, ActionFamilies::STRIKES)),
+        alone
+    );
+}
