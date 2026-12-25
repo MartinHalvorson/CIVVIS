@@ -1648,7 +1648,7 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     );
     assert_eq!(
         rules.policies.values().filter(|spec| spec.dark_age).count(),
-        12
+        13
     );
     assert_eq!(rules.governments.len(), 13);
 
