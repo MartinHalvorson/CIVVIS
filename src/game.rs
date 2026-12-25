@@ -644,6 +644,7 @@ mod black_swan;
 /// `game/emergencies.rs`.
 mod emergencies;
 mod empire_percent;
+mod enkidu;
 /// The follower beliefs India gains from religions that are not a city's
 /// majority. See `game/follower_beliefs.rs`.
 mod follower_beliefs;
@@ -705,6 +706,7 @@ pub(crate) use power::terrestrial_laser_key;
 pub use power::TERRESTRIAL_LASER_POWER;
 /// Religion: pantheons, founding, beliefs, followers, theological combat.
 /// See `game/religion.rs`.
+mod outright_conversion;
 mod religion;
 pub use religion::ObservedCityFaith;
 /// Antiquity Sites, Shipwrecks and what is dug up there. See
