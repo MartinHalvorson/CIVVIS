@@ -140,13 +140,14 @@ impl Game {
     }
 
     /// The Citizens left in a city of `pop` that `conqueror` has just taken.
-    /// Gathering Storm removes approximately one quarter of the population,
-    /// retaining the ceiling of 75%, unless the Ottomans took it.
+    /// `CITY_POPULATION_LOSS_TO_CONQUEST_PERCENTAGE` is a quarter, and what is
+    /// left rounds down: in the logged games 62 cities of 7 kept 5 and none
+    /// kept 6. The Ottomans take none.
     pub(in crate::game) fn population_after_conquest(&self, conqueror: usize, pop: i32) -> i32 {
         if self.owns_civ_unique(conqueror, "Ottomans") {
             pop.max(1)
         } else {
-            ((pop * 3 + 3) / 4).max(1)
+            (pop * 3 / 4).max(1)
         }
     }
 

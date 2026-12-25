@@ -2494,6 +2494,7 @@ impl Game {
 
     pub(crate) fn found_city_for(&mut self, pid: usize, pos: Pos, name: Option<String>) -> u32 {
         let (cid, for_the_crown) = self.raise_city(pid, pos, name);
+        self.recount_districts_at_a_founding(pid);
         if for_the_crown {
             self.grant_strongest(pid, pos, |class| class == "melee");
         }
