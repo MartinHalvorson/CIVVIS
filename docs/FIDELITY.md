@@ -1362,9 +1362,8 @@ yields forecast exactly:
 `City::ruined` holds them, apart from `pillaged_buildings`, whose readers look
 every name up among the ordinary buildings. The host does offer a ruined Wonder
 for repair, at its whole price with nothing in the bank (1,872 readings), and
-never a ruined Palace (643). The board
-offers the Wonder's repair since 2026-12-24 ("What a strike ruins, and the way
-back").
+never a ruined Palace (643). The board offers the Wonder's repair since 2026-12-24
+("What a strike ruins, and the way back").
 
 `City::center_pillaged` holds the ruin. The live board sets it, and so does the
 simulator's own nuclear strike, with the city's health and walls at 0
@@ -7161,6 +7160,10 @@ containing contamination") is not known. CIVVIS follows the menu.
 
 The controllers weigh the repair as they would the Wonder itself, for it costs the
 same. It is not one of the cheap repairs that go before everything else.
+
+The shipped panel orders the repair with no plot, because the city "already has the
+building" (`BuildBuilding` in `ProductionPanel.lua`). The control mod looked for
+ground instead and would have refused its own order; it asks the city first now.
 
 ## Four leaders' missing rows (2026-12-24)
 
