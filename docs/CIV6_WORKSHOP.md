@@ -643,6 +643,17 @@ when another victory is nearer. In the real game (`single-20261225T001615Z`, Dei
 Online) it declared war on two rivals (t84, t91), took two city-states, had the most
 cities (14) and won the game on Science at turn 137.
 
+**A city left open is taken, by you or by anyone else.** A rival on Science, Culture or
+Diplomacy builds no army for a war, but it has soldiers, and it uses them on a neighbour's
+city of three or more citizens that they can take as they stand
+(`idle-army-takes-the-open-city`, armed in `deploy/hotseat-force-on.txt`). As a rule it
+denounces the owner first and declares war about five turns later, so there is time for
+Walls. It leaves friends and allies alone, and an owner whose army is the larger. In
+the first real game with the rule (`single-20261225T052542Z`, Deity, Online) a Culture
+rival denounced the person at turn 69, declared war at turn 75 and took their only city at
+turn 101; before it, about 45 games had seen one war on the person. A Religion seat does
+without the rule: it won 24 of 120 simulated games with it and 52 of 120 without.
+
 Release the app first and the item second: the Workshop page sends players to a download
 that must already have **Single Player** in it.
 

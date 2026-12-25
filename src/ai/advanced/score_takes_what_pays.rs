@@ -128,7 +128,7 @@
 //!
 //! **Against equals it is worth nothing, and it costs a Religion seat half
 //! its wins.** 240 simulated tables of six live seats at Deity on 20 maps,
-//! goals dealt as in Single Player, the gene on half the seats of each:
+//! goals in Single Player's proportions, the gene on half the seats of each:
 //!
 //! | Lane | Won with | Won without |
 //! |---|---:|---:|
@@ -137,9 +137,9 @@
 //! | Science | 27 of 240 | 25 of 240 |
 //! | Diplomacy | 7 of 120 | 6 of 120 |
 //!
-//! Hence no Religion seat, which wins by converting the neighbour it would
-//! fight. The other rivals wall their cities by turn 60 and are seldom on
-//! the board; the gene is there for the neighbour who does not.
+//! Hence no Religion seat (why it loses by these wars was not looked into).
+//! The other rivals wall their cities by turn 60 and are seldom on the board;
+//! the gene is there for the neighbour who does not.
 
 use super::open_city_objective::open_city_take_turns;
 use super::soft_city_window::SOFT_CITY_GARRISON_BONUS;

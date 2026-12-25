@@ -330,7 +330,10 @@ fn an_idle_army_takes_the_open_city_on_three_lanes() {
     }
     for (target, why) in [
         (VictoryTarget::Domination, "a conqueror plans its own wars"),
-        (VictoryTarget::Religion, "a war bars its Missionaries"),
+        (
+            VictoryTarget::Religion,
+            "it lost half its wins to these wars",
+        ),
     ] {
         assert_eq!(
             idle_army(target).score_take_pick(&game, 0, false),
