@@ -47,9 +47,8 @@ settings); it is safe to delete.
   short list of LLVM's passes, and `--cap-lints allow` added to `RUSTFLAGS`
   (a helper that only a switched-off test calls is unused in this build;
   `cargo check --all-targets` is where warnings are read).
-* This is for the loop while you work. What a pull request's checklist asks
-  for is still the whole suite, and the gate runs every test whatever you
-  ran.
+* The gate runs every test whatever you ran, so a pull request's checklist
+  asks for `--changed` and not for the whole suite.
 
 THE TESTS OF WHAT YOUR BRANCH CHANGED. `--changed` is `--only` with the
 paths worked out for you: every file of the library that differs from where
