@@ -681,6 +681,7 @@ impl Game {
             | Action::UnlinkUnits { .. }
             | Action::Promote { .. }
             | Action::CongressVote { .. }
+            | Action::CallSpecialSession { .. }
             | Action::AssignSpy { .. }
             | Action::PromoteSpy { .. }
             | Action::RejectDeal { .. }
@@ -1540,6 +1541,7 @@ impl Game {
                 choice,
                 votes,
             } => self.do_congress_vote(pid, resolution, choice, *votes),
+            Action::CallSpecialSession { request } => self.do_call_special_session(pid, *request),
             Action::AssignSpy { spy, city } => self.do_assign_spy(pid, *spy, *city),
             Action::SpyMission {
                 spy,
@@ -2489,6 +2491,7 @@ impl Game {
         }
         self.new_city_gifts(pid, cid);
         self.remove_unit(uid);
+        self.start_units_with_a_city(pid, self.cities[&cid].pos);
         self.grant_nihithaw_trader(pid);
         Ok(())
     }

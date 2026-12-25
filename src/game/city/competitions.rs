@@ -437,6 +437,7 @@ impl Game {
             eligible,
             requested: self.turn,
             religion: None,
+            called_by: None,
         });
     }
 

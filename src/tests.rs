@@ -77,7 +77,7 @@ fn barbarians_play_at_their_own_difficulty() {
 }
 
 /// Above Prince the handicaps land on the AI seats: better yields, a
-/// stronger army, and extra units already on the map at turn one.
+/// stronger army, and extra soldiers already on the map at turn one.
 #[test]
 fn deity_hands_its_bonuses_to_the_ai_seats() {
     let deity = Game::new_with(options("deity", "standard", &[0]));
@@ -96,8 +96,9 @@ fn deity_hands_its_bonuses_to_the_ai_seats() {
     assert_eq!(extra_units(&prince, 1), extra_units(&prince, 0));
     assert_eq!(
         extra_units(&deity, 1),
-        // MajorStartingUnits at Deity: 4 Warriors, 2 Builders, 2 Settlers.
-        extra_units(&deity, 0) + 8,
+        // MajorStartingUnits at Deity: 4 Warriors now. 2 Builders and 2
+        // Settlers come with its first two cities.
+        extra_units(&deity, 0) + 4,
     );
 }
 
@@ -150,7 +151,8 @@ fn an_exempt_seat_plays_the_rung_without_its_handicap() {
     assert_eq!(g.handicap_combat_strength(1), spec.ai_combat_strength);
     assert_eq!(g.handicap_xp_pct(0), 0.0);
     assert_eq!(g.handicap_xp_pct(1), spec.ai_xp_pct);
-    let bonus: usize = spec.ai_bonus_units.values().sum();
+    // Its Settlers and Builders come later, with its cities.
+    let bonus = spec.ai_bonus_units["warrior"];
     assert!(bonus > 0, "Emperor hands the AI extra start units");
     assert_eq!(
         g.player_unit_ids(1).len(),
@@ -191,7 +193,7 @@ fn a_yield_rung_moves_the_ai_percentage_and_keeps_the_rungs_grants() {
     assert_eq!(g.handicap_xp_pct(1), immortal.ai_xp_pct);
     assert_eq!(g.handicap_yield_pct(0), Default::default());
     // The rival still opens with Immortal's bonus start units.
-    let bonus: usize = immortal.ai_bonus_units.values().sum();
+    let bonus = immortal.ai_bonus_units["warrior"];
     assert!(bonus > 0);
     assert_eq!(
         g.player_unit_ids(1).len(),

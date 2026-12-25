@@ -567,6 +567,7 @@ fn action_cannot_explore(action: &Action) -> bool {
             | Action::AppointGovernor { .. }
             | Action::PromoteGovernor { .. }
             | Action::CongressVote { .. }
+            | Action::CallSpecialSession { .. }
             | Action::ProposeDeal { .. }
             | Action::RejectDeal { .. }
             | Action::Denounce { .. }

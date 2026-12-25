@@ -558,7 +558,7 @@ database with a cell whose text begins `DIFFICULTY_`.
 | `LOW_DIFFICULTY_COMBAT_SCALING` | −1/rung below Prince | `human_combat_strength` 1/2/3 ⚠ see below |
 | `LOW_DIFFICULTY_UNIT_XP_SCALING` | −15/rung | `human_xp_pct` 15/30/45 ⚠ |
 | `BARBARIAN_CAMP_GOLD_SCALING` | −5/rung | `human_camp_gold` 5/10/15 ⚠ below Prince; −5 to −20 from King to Deity ✅ logged |
-| `MajorStartingUnits` (25 gated rows) | Warriors +1/rung from King, Builders +0.5, Settlers +0.5 from Emperor | `ai_bonus_units` ✅ exact, truncation and all |
+| `MajorStartingUnits` (25 gated rows) | Warriors +1/rung from King, Builders +0.5, Settlers +0.5 from Emperor | `ai_bonus_units` ✅ exact, truncation and all; since 2026-12-24 the Builders and Settlers come [with the cities](#extra-settlers-and-builders-come-with-the-cities-2026-12-24) |
 | `BonusMinorStartingUnits` (8 gated rows) | 2 Warriors, +1/rung from Emperor | ✅ exact, but **in code**, not in the ladder |
 | `BarbarianAttackForces` (12 gated rows) | three bands, split at Chieftain/Warlord and Emperor/Immortal | `barb_force_scale`, `barb_spawn_scale` — bands exact, sizes approximated |
 | `StartingBuildings` (1 gated row) | city-states get Ancient Walls from Immortal | **was the gap; now `starting_buildings`** |
@@ -6923,8 +6923,15 @@ major compete in it, and ran nothing else beside it.
 A Gold gift counts for the request of the civilization it went to, and a finished Send Aid
 project for every request its owner takes part in.
 
-🟡 Calling a request costs 30 Favor in the game, and it is the caller's choice. Here every
-request is put, for nothing.
+**A request waits until somebody calls a Special Session for it**, for 30 Favor
+(`FAVOR_COST_FOR_EMERGENCY`; the live menu asks 30 for every kind, aid as well, though
+`FAVOR_COST_FOR_REQUEST` is 20). Aid is its target's to ask for. A hostile request is
+anybody's who is asked to join, one for each target in a call. The session opens at the end
+of the turn, and others may add their requests until then. Calls are blocked from the last
+special session's result until 15 turns after it (`WC_PROPOSAL_BLOCKER_CONGRESS_LOCKOUT`).
+In 149 live games our own seat, which calls nothing, had a request for aid waiting for
+tens of turns. The engine put every request, for nothing. 🟡 The AI calls whatever it
+would vote for and can pay.
 
 **The Congress's own competitions are voted on in a regular session**, and those who vote
 for one take part in it. Live: 2,908 passed, 229 refused. The engine opened one without a
@@ -7764,3 +7771,28 @@ In simulated games at Prince against the Firaxis stand-in, 40% of ground pillage
 had been made with too little Movement (435 seats). With the price, 420 seats
 pillaged 0.54 times each, against 0.57, and won 18.6%, against 18.2%. The runs were
 stopped early, so that is no measure of strength.
+
+## Extra Settlers and Builders come with the cities (2026-12-24)
+
+`MajorStartingUnits` marks a computer player's extra Settlers and Builders
+`OnDistrictCreated`. The engine put them all on the map before turn 1. The game
+hands out one of each when the player founds a city, until it has had as many as
+its level gives. Foundings up to turn 30 by seats that opened with five
+Warriors, in the hotseat games logged on 2026-12-24:
+
+| City founded | What came with it | Foundings that fit |
+|---|---|---|
+| first | a Settler and a Builder | 85 of 88 |
+| second | a Settler and a Builder | 77 of 86 |
+| third and later | nothing | 202 of 250 |
+
+The rest differ by a unit or two, which a city can also train, buy or use up on
+that turn. The Settler stands in the new city and the Builder nearly always on a
+tile beside it, and neither moves on the turn it comes. So a Deity player still
+gets three Settlers, but the third only once its second city stands. The extra
+Warriors are on the map before turn 1, as before. At King (five seats) the first
+city brought a Builder four times, and two second cities brought nothing.
+Emperor and Immortal follow from the same rows and are not measured.
+
+`src/game/start_units.rs`: `Game::deal_start_units` notes what is owed at setup,
+`Game::start_units_with_a_city` hands it out.
