@@ -92,7 +92,7 @@ def own_ai() -> dict[str, str]:
     ])
     payload = {
         MANIFEST: source(MANIFEST),
-        "CivvisSetup.sql": source("CivvisSetup.sql"),
+        "CivvisSetup.sql": source("CivvisSetup.sql") + "\n" + source("CivvisBonusOptions.sql"),
         "CivvisPriorities.sql": priorities.sql(),
         "CivvisVotes.sql": source("CivvisVotes.sql"),
         "CivvisRivals.lua": game,
