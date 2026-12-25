@@ -23,8 +23,8 @@ builds in one game. `-` as the arm is the original AI in every seat. The name of
 map is its seed too: the same name with the same setup gives the same map and the same
 opponents. It takes any value of the setup, such as `GameSpeed=GAMESPEED_STANDARD`,
 `GAMEMODE_SECRETSOCIETIES=true` or `VICTORY_TECHNOLOGY=false`, and with `UNTIL=110` it
-is played to that turn instead of being saved. A line `stop` ends the run after the games that are on. A list can
-grow while it is played: append before it runs out.
+is played to that turn instead of being saved. A line `stop` ends the run after the
+games that are on. A list can grow while it is played: append before it runs out.
 
 How it works, and the rules it keeps, are in docs/CIV6_LAB.md. In short: every game
 gets a home of its own (`HOME` and `CFFIXED_USER_HOME`) under `~/civvis-civ6-lab`,
