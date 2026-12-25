@@ -64,6 +64,12 @@ class DownloadTest(unittest.TestCase):
             self.assertIsNone(steam_workshop.subscribed(5))
             self.assertIs(session.call_args.kwargs["lock"], steam_workshop._GameLock)
 
+    def test_reading_the_state_without_a_game_install_cannot_exit_the_harness(self) -> None:
+        with mock.patch.object(steam_workshop.env, "install_dir", side_effect=SystemExit("no game")):
+            with self.assertRaisesRegex(RuntimeError, "no game"):
+                steam_workshop._session([5], game_pids=lambda: [], state_only=True)
+            self.assertIsNone(steam_workshop.subscribed(5))
+
     def test_subscription_child_asks_for_state_only(self) -> None:
         runner = Runner(json.dumps({"items": {"5": {"state": 4}}}))
         got = steam_workshop._session([5], game_pids=lambda: [], runner=runner, library=self.library,

@@ -304,7 +304,12 @@ def _session(item_ids, *, state_only: bool = False, timeout_s: float = SESSION_S
     if game_pids():
         raise RuntimeError("a Civilization VI game is running; a Workshop download "
                            "speaks to Steam as the game, so it waits for no game")
-    library = library or steam_library()
+    try:
+        library = library or steam_library()
+    except SystemExit as exc:
+        # civ6_env.install_dir reports a missing installation as a CLI
+        # error. An optional subscription check must be able to fall back.
+        raise RuntimeError(str(exc)) from exc
     if not library.is_file():
         raise RuntimeError(f"no Steam API library at {library}")
     ids = [str(int(item)) for item in item_ids]
