@@ -7276,6 +7276,24 @@ whose Science the tenth is taken from is read off the modifier's name
 
 The controllers do not yet count the allies who would answer when they choose a war.
 
+## A starved city grows back at once (2026-12-24)
+
+When a city's Food ran out CIVVIS took a citizen and left the bank empty, so the
+citizen cost a whole growth to win back. In 330 logged games our own cities ran out
+and lost one citizen 862 times. In 830 of them the bank then held the growth cost of
+the smaller size less that turn's deficit: 16 - 1 = 15 at three citizens, 89 - 11 = 78
+at fifteen. In 22 more it was a whole number of Food short of that cost, so the
+deficit had changed since the last reading. What was left in the bank is lost. All 41
+cities that came to exactly 0 Food kept their citizens, but for one whose deficit
+changed too.
+
+So a city that can feed five and not six is five and six by turns. Live city-states
+do that: their capitals shrink about 10 times in 1,000 turns, and about half are back
+within two turns. Ours shrank 0 to 5 times in 1,000 turns, over two games.
+
+No log shows a lone citizen starving; here it stays. Only Online was measured, and
+the other speeds use their own growth costs.
+
 ## Four leaders' missing rows (2026-12-24)
 
 `game/leader_grants.rs`, and where the last column says.
