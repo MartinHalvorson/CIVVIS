@@ -150,6 +150,62 @@ built(1, 11, 21, 18);
 eq(Players[1].count, count + 4);
 eq(Players[1]:GetProperty("CivvisHandicapCities"), 2);
 UnitManager.InitUnitValidAdjacentHex = original;
+
+-- The first city fits only the Settler. The second fits neither. Two
+-- scripts, a reload and another city cannot duplicate either grant.
+game("split", "ai8", "DIFFICULTY_PRINCE");
+local p, calls, grants = Players[1], 0, {};
+local function waiting() return p:GetProperty("CivvisHandicapWaitingCities") end
+local function origin(x)
+	return { GetX=function() return x end, GetY=function() return 18 end,
+		GetOriginalOwner=function() return 1 end };
+end
+function p:GetCities()
+	return { FindID=function(_, id) if id == 11 then return origin(21) end end,
+		GetCapitalCity=function() return origin(30) end };
+end
+UnitManager.InitUnitValidAdjacentHex = function(id, kind, x, y, radius)
+	calls = calls + 1;
+	if turn == 1 and (kind == "UNIT_BUILDER" or x ~= 21) then return; end
+	if turn == 2 and x == 30 then return; end
+	grants[#grants + 1] = x .. ":" .. kind;
+	original(id);
+end
+local first, onTurn = built, activate;
+built(1, 11, 21, 18);
+built(1, 12, 24, 19);
+eq(#waiting(), 2);
+eq(#grants, 1);
+eq(calls, 10);
+turn = 2;
+script();
+activate(1);
+onTurn(1);
+first(1, 11, 21, 18);
+built(1, 12, 24, 19);
+eq(#waiting(), 1);
+eq(calls, 17); -- one Builder placed, the other pair waits until next turn
+turn = 3;
+onTurn(1);
+activate(1);
+eq(waiting(), nil);
+eq(p:GetProperty("CivvisHandicapCities"), 2);
+eq(table.concat(grants, " "), "21:UNIT_SETTLER 21:UNIT_BUILDER 30:UNIT_SETTLER 30:UNIT_BUILDER");
+local complete, delayed = 0, 0;
+for _, event in ipairs(ExposedMembers.CivvisHandicapReports) do
+	if event.status == "city_units" then
+		complete = complete + 1;
+		eq(event.settlers, 1);
+		eq(event.builders, 1);
+	elseif event.status == "city_pending" then
+		delayed = delayed + 1;
+		eq(event.settlers, event.city - 1);
+		eq(event.builders, 1);
+	end
+end
+eq(complete, 2);
+eq(delayed, 3);
+UnitManager.InitUnitValidAdjacentHex = original;
 game("split", "ai8", "DIFFICULTY_SETTLER");
 eq(warriors(1), 4);
 eq(#Players[2].mods, 0);

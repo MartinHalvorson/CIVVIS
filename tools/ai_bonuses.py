@@ -276,6 +276,9 @@ def said(event: dict) -> str:
     if status == "city_units":
         return (f"{who}: city {event.get('city')} brought {event.get('settlers')} extra Settler, "
                 f"{event.get('builders')} extra Builder")
+    if status == "city_pending":
+        return (f"{who}: city {event.get('city')} is waiting for room "
+                f"({event.get('settlers')} Settler, {event.get('builders')} Builder)")
     if status == "carried":
         return f"{who}: AI bonuses of {named}, from the save"
     return f"⚠ {who}: no AI bonuses ({status}): {event.get('why') or event}"
@@ -304,6 +307,7 @@ def readback(events, settings: dict, *, founded: int | None = None) -> dict | No
     warriors = {}
     placed = {}
     grants = {}
+    waiting = {}
     bases = {}
     for event in events:
         if event.get("status") in ("applied", "carried") and event.get("level") is not None:
@@ -320,8 +324,11 @@ def readback(events, settings: dict, *, founded: int | None = None) -> dict | No
                 count = event.get("attachments")
                 if count is not None and count not in ((0,) if level < 0 else (7, 8, 9)):
                     problems.append(f"seat {seat} reported {count} effects at level {level + 4}")
+        elif event.get("status") == "city_pending":
+            waiting[event["seat"], event["city"]] = event
         elif event.get("status") == "city_units":
             key = (event["seat"], event["city"])
+            waiting.pop(key, None)
             if key in grants:
                 problems.append(f"duplicate grant for seat {key[0]}, city {key[1]}")
             grants[key] = (event.get("settlers"), event.get("builders"))
@@ -332,6 +339,7 @@ def readback(events, settings: dict, *, founded: int | None = None) -> dict | No
         elif event.get("status") != "loaded":
             problems.append(said(event))
     problems.extend(said(event) for event in warriors.values() if event.get("pending"))
+    problems.extend(said(event) for event in waiting.values())
     for seat, base in bases.items():
         expected = max(levels.get(seat, 0), 0) - base
         if placed.get(seat, 0) != expected:
@@ -341,7 +349,7 @@ def readback(events, settings: dict, *, founded: int | None = None) -> dict | No
     # city count, so never infer missing grants from the cities it opens with.
     if founded is not None and 0 in bases:
         for city in range(1, min(founded, (levels.get(0, 0) + 1) // 2) + 1):
-            if (0, city) not in grants:
+            if (0, city) not in grants and (0, city) not in waiting:
                 problems.append(f"no unit report for our city {city}")
     for (seat, city), actual in grants.items():
         if seat not in bases:
