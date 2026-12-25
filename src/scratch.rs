@@ -89,6 +89,17 @@ pub fn wave(part: char) -> bool {
     ON.get_or_init(|| std::env::var("CIVVIS_WAVE").unwrap_or_default()).contains(part)
 }
 
+/// `CIVVIS_LUX=spare:gold:percent`: twice in six turns our seat asks for a Luxury it lacks
+/// while a city holds fewer than `spare` Amenities over its need.
+pub fn lux() -> Option<(i64, f64, u64)> {
+    static ON: std::sync::OnceLock<Option<(i64, f64, u64)>> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let word = std::env::var("CIVVIS_LUX").ok()?;
+        let mut bits = word.split(':');
+        Some((bits.next()?.parse().ok()?, bits.next()?.parse().ok()?, bits.next()?.parse().ok()?))
+    })
+}
+
 /// `CIVVIS_PAY=1`: the city pays for its improvements what a Builder's charge costs.
 pub fn pays() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

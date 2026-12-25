@@ -23805,6 +23805,40 @@ impl AdvancedAi {
             let known = |name: &str| g.players[pid].civics.iter().any(|c| *c == name);
             crate::scratch::note(0, format!("WAVE t{} feudalism {} serfdom {} charges {} cards {:?}", g.turn, known("feudalism"), g.has_policy(pid, "serfdom"), g.builder_charges(pid), g.players[pid].policies));
         }
+        if let Some((spare, gold, percent)) = crate::scratch::lux().filter(|_| g.turn % 3 == 1) {
+            let mut sellers: Vec<usize> = (0..g.players.len())
+                .filter(|&p| p != pid && g.players[p].alive && !g.players[p].is_minor && !g.players[p].is_barbarian)
+                .filter(|&p| g.has_met(pid, p) && !g.is_at_war(pid, p))
+                .collect();
+            sellers.sort_by(|a, b| g.players[*b].gold.total_cmp(&g.players[*a].gold));
+            let kinds: Vec<Name> = g.rules.resources.iter().filter(|(_, r)| r.class == "luxury").map(|(n, _)| Name::new(n.as_str())).collect();
+            for seller in sellers {
+                let cities = g.player_city_ids(pid);
+                let short = cities.iter().filter(|c| g.city_amenity_surplus(&g.cities[*c]) < spare).count();
+                if short == 0 || g.players[pid].gold < gold + 60.0 {
+                    break;
+                }
+                let mut draw = g.seed ^ (u64::from(g.turn) << 32) ^ ((seller as u64) << 16) ^ 0x1c55;
+                draw = (draw ^ (draw >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+                draw = (draw ^ (draw >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+                draw ^= draw >> 31;
+                if draw % 100 >= percent {
+                    continue;
+                }
+                for kind in &kinds {
+                    if g.resource_access_count(pid, kind.as_str()) > 0 || g.resource_access_count(seller, kind.as_str()) < 2 {
+                        continue;
+                    }
+                    let offer = crate::game::DealItems { gold, ..Default::default() };
+                    let mut request = crate::game::DealItems::default();
+                    request.resources.insert(kind.to_string(), 1);
+                    if g.apply(pid, &Action::Trade { player: seller, offer: Box::new(offer), request: Box::new(request) }).is_ok() {
+                        crate::scratch::note(0, format!("LUX t{} {kind} from {seller} short {short} of {}", g.turn, cities.len()));
+                        break;
+                    }
+                }
+            }
+        }
         // What every Builder did this turn: where it stands, its charges, how
         // far the nearest bare worked tile and the nearest job are, and the
         // nearest enemy soldier.
