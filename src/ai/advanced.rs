@@ -8535,6 +8535,10 @@ pub struct AdvancedAi {
     /// horizon at the live seat's own curve (`rival_pace::seat_capped`).
     /// `false` everywhere but a measured harness seat under the flag.
     seat_city_pace: bool,
+    /// `gene_screen --assigned-lanes-stay`: this seat keeps the victory it was
+    /// assigned, as a live seat does. See
+    /// [`AdvancedAi::set_keeps_its_assignment`].
+    keeps_its_assignment: bool,
     /// `science-drive-leads-beside-the-lane`: from Online turn 140 a seat
     /// assigned another lane opens the science drive on its own outright
     /// lead, without waiting for a rival's launch. See
@@ -12017,6 +12021,14 @@ impl AdvancedAi {
     /// the live seat's own curve; see `advanced/rival_pace.rs`.
     pub fn set_seat_city_pace(&mut self) {
         self.seat_city_pace = true;
+    }
+
+    /// `gene_screen --assigned-lanes-stay`: a seat assigned Religion or Science
+    /// never leaves it for a race that looks better, which a live board already
+    /// rules out (`advanced/adaptive_early_victory.rs`,
+    /// `advanced/science_leaves_for_culture.rs`).
+    pub fn set_keeps_its_assignment(&mut self) {
+        self.keeps_its_assignment = true;
     }
 
     pub fn retarget(&mut self, target: VictoryTarget) {

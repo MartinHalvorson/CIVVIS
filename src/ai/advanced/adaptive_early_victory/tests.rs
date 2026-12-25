@@ -409,6 +409,11 @@ fn an_assigned_crusade_is_left_for_culture_or_in_a_duel_diplomacy() {
         g.victory_conditions.culture = false;
         assert_eq!(after(&g), VictoryTarget::Religion, "Culture is closed");
         let mut g = table(players, "prince");
+        let mut kept = adaptive();
+        kept.retarget(VictoryTarget::Religion);
+        kept.set_keeps_its_assignment();
+        kept.choose_early_victory(&g, 0);
+        assert_eq!(kept.victory_target(), Some(VictoryTarget::Religion));
         g.host_observed = Arc::new([(0, 0)].into());
         assert_eq!(after(&g), VictoryTarget::Religion, "a live board");
     }
