@@ -1814,10 +1814,12 @@ fn only_where_priced(g: &Game) -> bool {
 ///
 /// A board mirrored from a game of Civilization VI is read by a fit of its
 /// own ([`Fit::Mirrored`]), made on recorded games of Civilization VI and
-/// published at the shapes of [`MIRROR_TABLES`] by the same rule
-/// (`docs/eval/2026-12-23-victory-clock-every-table.md`), and at the shapes
-/// of [`MIRROR_BORROWED_TABLES`] by the fit of the engine's own games, which
-/// was the closer on the mirrored games recorded there
+/// published at the shapes of [`MIRROR_TABLES`]: by the same rule
+/// (`docs/eval/2026-12-23-victory-clock-every-table.md`), and at a table
+/// with too few games for it where the table's own games read closer by
+/// the fit beyond chance. At the shapes of [`MIRROR_BORROWED_TABLES`] it is
+/// read by the fit of the engine's own games, which was the closer on the
+/// mirrored games recorded there
 /// (`docs/eval/2026-12-23-victory-clock-live-games.md`).
 pub(super) fn fitted_for(g: &Game) -> bool {
     read_by_a_fit(g) || conquest_fitted(g)

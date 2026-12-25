@@ -11,7 +11,9 @@
 //! the rules moved, only the text.  See `docs/VERSION_CONTROL.md`.
 
 use super::*;
+use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
+use std::rc::Rc;
 
 /// Combat actions: attack, ranged, air, WMD and city strikes, pillage. See
 /// `game/actions/combat.rs`.
@@ -215,39 +217,34 @@ impl Game {
             && !self.are_allied(pid, city.original_owner)
     }
 
-    /// Whether a unit belonging to a player we are NOT at war with stands on
-    /// `pos`. Barbarians and Free Cities read as at war through
-    /// [`Game::is_at_war`], so only a real peace — or a teammate — vetoes.
+    /// Whether a unit we are at peace with spares this plot from a blow.
     ///
-    /// ★★★★★ A STRIKE IS ADDRESSED TO A PLOT, NOT TO A UNIT, AND THE HOST
-    /// PICKS THE DEFENDER.
-    ///
-    /// `civvis_orders` emits `Attack` and `RANGE_ATTACK` as coordinates, so
-    /// every plot-addressed strike is a bet that the defender Civ 6 chooses
-    /// is the one we aimed at. The gates below were all existential
-    /// (`.any()`): ONE at-war military unit standing there made the whole
-    /// plot legal, and a unit we are at peace with beside it never got a
-    /// vote. When the host then resolves the blow against THAT unit, the
-    /// engine starts a war nobody declared and books 150 grievances.
-    ///
-    /// Measured 2026-08-29 over 95 live runs: of 3,832 deduped
-    /// plot-addressed strikes, 24 were aimed at a plot whose own state frame
-    /// showed a foreign unit we were at peace with — 19 a major's, 5 a
-    /// minor's, and every one of them a civilian (TRADER, MISSIONARY,
-    /// APOSTLE, BUILDER) stacked with or replacing a barbarian.
-    /// `civvis-20260827T183146Z` t53 shot (56,35), a Brazilian MISSIONARY on
-    /// a barbarian WARRIOR; `civvis-20260827T191140Z` t57 shot (56,30), a
-    /// Maya TRADER with a barbarian SCOUT; `civvis-20260828T142735Z` t58
-    /// shot (70,23), a Mongolian TRADER with a barbarian WARRIOR.
-    ///
-    /// There is no way to aim a plot order past the bystander, so the cure
-    /// is to not send it. This is the veto every plot-addressed strike gate
-    /// asks first.
+    /// The host resolves a blow at the soldier we are at war with, whoever
+    /// else stands there: in the live games of August 24 to October 15, 2026
+    /// ours fell some 200 times on a plot that a peaceful Trader, Builder or
+    /// religious unit shared with one, and no bystander lost a hit point or
+    /// brought its owner into a war. So
+    /// such a unit spares a plot only where no enemy soldier stands. A
+    /// peaceful soldier always does: which of the two the host would pick is
+    /// not known.
     pub(crate) fn peaceful_foreign_unit_at(&self, pid: usize, pos: Pos) -> bool {
-        self.unit_ids_at(pos).iter().any(|oid| {
+        let (mut bystander, mut enemy_soldier) = (false, false);
+        for oid in self.unit_ids_at(pos) {
             let unit = &self.units[oid];
-            unit.owner != pid && !self.is_at_war(pid, unit.owner)
-        })
+            if unit.owner == pid {
+                continue;
+            }
+            let spec = &self.rules.units[unit.kind];
+            let soldier = spec.class == "military" && spec.domain.as_deref() != Some("air");
+            if self.is_at_war(pid, unit.owner) {
+                enemy_soldier |= soldier;
+            } else if soldier {
+                return true;
+            } else {
+                bystander = true;
+            }
+        }
+        bystander && !enemy_soldier
     }
 
     pub(super) fn enemy_combat_target_at(&self, pid: usize, pos: Pos) -> bool {
@@ -279,10 +276,9 @@ impl Game {
     }
 
     pub(super) fn unit_has_priority_target(&self, unit: &Unit) -> bool {
-        matches!(
-            unit.kind.as_str(),
-            "spec_ops" | "jet_fighter" | "jet_bomber"
-        )
+        // `ABILITY_BYPASS_COMBAT_UNIT`: `CLASS_AIRCRAFT` and `CLASS_SNIPER`.
+        unit.kind == crate::name!("spec_ops")
+            || self.rules.units[unit.kind].domain.as_deref() == Some("air")
     }
 
     pub(crate) fn priority_support_target_at(&self, pid: usize, pos: Pos) -> Option<u32> {
@@ -1988,8 +1984,35 @@ impl Game {
         }
         self.maybe_clear_camp(uid);
         self.maybe_goody_hut(uid);
+        self.collect_pilgrim_charges(uid);
         self.record_move_step_adjacent(pid, uid, from, to);
         Ok(())
+    }
+
+    /// Pilgrim: "Gains 3 extra spreads when moving adjacent to a natural
+    /// wonder for the first time." Until then the promotion is worth nothing.
+    fn collect_pilgrim_charges(&mut self, uid: u32) {
+        let Some(unit) = self
+            .units
+            .get(&uid)
+            .filter(|unit| unit.religion.is_some() && !unit.promotions.is_empty())
+        else {
+            return;
+        };
+        let charges = self.promotion_effect(unit, crate::name!("natural_wonder_charges"));
+        if charges <= 0.0
+            || !self
+                .nbrs(unit.pos)
+                .into_iter()
+                .filter_map(|pos| self.map.get(pos))
+                .any(|tile| self.tile_is_natural_wonder(tile))
+        {
+            return;
+        }
+        let (owner, key) = (unit.owner, format!("pilgrim_charges:{uid}"));
+        if self.players[owner].counters.insert(key, 1).is_none() {
+            self.units.get_mut(&uid).unwrap().charges += charges as i32;
+        }
     }
 
     /// Chain one executed step onto the walked-route ledger. Consecutive steps
@@ -2032,92 +2055,55 @@ impl Game {
 
     pub(crate) fn tile_defense_bonus(&self, pos: Pos) -> f64 {
         struct TileDefenseRules {
-            rules_ptr: usize,
-            rules_weak: std::sync::Weak<crate::rules::Rules>,
-            feature_defense: Box<[f64]>,
-            wonder_defense: Box<[f64]>,
-            improvement_defense: Box<[f64]>,
+            feature: Vec<f64>,
+            wonder: Vec<f64>,
+            improvement: Vec<f64>,
         }
         thread_local! {
-            static TILE_DEFENSE_RULES_TLS: std::cell::RefCell<Box<[Option<TileDefenseRules>; 4]>> =
-                std::cell::RefCell::new(Box::new([None, None, None, None]));
+            static TABLES: PerRules<Rc<TileDefenseRules>> = const { PerRules::new() };
+        }
+        /// What each name adds, by its id, as far as the last that adds any.
+        fn by_id(defenses: impl Iterator<Item = (Name, f64)>) -> Vec<f64> {
+            let mut table = Vec::new();
+            for (name, defense) in defenses.filter(|(_, defense)| *defense != 0.0) {
+                let id = name.id() as usize;
+                if id >= table.len() {
+                    table.resize(id + 1, 0.0);
+                }
+                table[id] = defense;
+            }
+            table
         }
         let t = &self.map.tiles[&pos];
         let mut bonus = if t.hills { 3.0 } else { 0.0 };
         let imp = if t.pillaged { None } else { t.improvement };
         if t.feature.is_some() || t.wonder.is_some() || imp.is_some() {
-            let ptr = std::sync::Arc::as_ptr(&self.rules) as usize;
-            let (feat_def, wonder_def, imp_def) = TILE_DEFENSE_RULES_TLS.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                let slot_idx = if let Some(pos) = slots.iter().position(|slot| {
-                    slot.as_ref()
-                        .is_some_and(|e| e.rules_ptr == ptr && e.rules_weak.strong_count() > 0)
-                }) {
-                    if pos != 0 {
-                        slots[..=pos].rotate_right(1);
-                    }
-                    0
-                } else {
-                    let mut feature_defense = Vec::new();
-                    for (&name, spec) in &self.rules.features {
-                        if spec.defense != 0.0 {
-                            let id = name.id() as usize;
-                            if id >= feature_defense.len() {
-                                feature_defense.resize(id + 1, 0.0);
-                            }
-                            feature_defense[id] = spec.defense;
-                        }
-                    }
-                    let mut wonder_defense = Vec::new();
-                    for (&name, spec) in &self.rules.wonders {
-                        if let Some(val) = spec.effects.get_name(crate::name!("defense")) {
-                            let id = name.id() as usize;
-                            if id >= wonder_defense.len() {
-                                wonder_defense.resize(id + 1, 0.0);
-                            }
-                            wonder_defense[id] = val;
-                        }
-                    }
-                    let mut improvement_defense = Vec::new();
-                    for (&name, spec) in &self.rules.improvements {
-                        if let Some(&val) = spec.effects.get("defense") {
-                            if val != 0.0 {
-                                let id = name.id() as usize;
-                                if id >= improvement_defense.len() {
-                                    improvement_defense.resize(id + 1, 0.0);
-                                }
-                                improvement_defense[id] = val;
-                            }
-                        }
-                    }
-                    slots.rotate_right(1);
-                    slots[0] = Some(TileDefenseRules {
-                        rules_ptr: ptr,
-                        rules_weak: std::sync::Arc::downgrade(&self.rules),
-                        feature_defense: feature_defense.into_boxed_slice(),
-                        wonder_defense: wonder_defense.into_boxed_slice(),
-                        improvement_defense: improvement_defense.into_boxed_slice(),
-                    });
-                    0
-                };
-                let tbl = slots[slot_idx].as_ref().unwrap();
-                let feat_def = t
-                    .feature
-                    .and_then(|f| tbl.feature_defense.get(f.id() as usize).copied())
-                    .unwrap_or(0.0);
-                let wonder_def = t
-                    .wonder
-                    .and_then(|w| tbl.wonder_defense.get(w.id() as usize).copied())
-                    .unwrap_or(0.0);
-                let imp_def = imp
-                    .and_then(|i| tbl.improvement_defense.get(i.id() as usize).copied())
-                    .unwrap_or(0.0);
-                (feat_def, wonder_def, imp_def)
-            });
-            bonus += feat_def;
+            let table =
+                TABLES.with(|kept| {
+                    kept.get(&self.rules, |rules| {
+                        let wonder = crate::name!("defense");
+                        Rc::new(TileDefenseRules {
+                            feature: by_id(rules.features.iter().map(|(n, s)| (*n, s.defense))),
+                            wonder: by_id(
+                                rules
+                                    .wonders
+                                    .iter()
+                                    .map(|(n, s)| (*n, s.effects.get_name(wonder).unwrap_or(0.0))),
+                            ),
+                            improvement: by_id(rules.improvements.iter().map(|(n, s)| {
+                                (*n, s.effects.get("defense").copied().unwrap_or(0.0))
+                            })),
+                        })
+                    })
+                });
+            let of = |table: &[f64], name: Option<Name>| {
+                name.and_then(|name| table.get(name.id() as usize).copied())
+                    .unwrap_or(0.0)
+            };
+            bonus += of(&table.feature, t.feature);
             // The Alhambra and Mont St. Michel serve as Forts.
-            bonus += wonder_def;
-            bonus += imp_def;
+            bonus += of(&table.wonder, t.wonder);
+            bonus += of(&table.improvement, imp);
         }
         #[cfg(debug_assertions)]
         {
@@ -2596,6 +2582,7 @@ impl Game {
             religion_next_seen: None,
             occupied_from: None,
             occupation_grievance: None,
+            won_in_war: false,
             reactor_age: 0,
             great_person_foreign_route_gold: 0.0,
             keepsakes: Default::default(),
@@ -3995,6 +3982,28 @@ impl Game {
                 self.add_targeted_tourism(pid, target, tourism * nearby_pct);
             }
         }
+        // Flower Power: `EFFECT_ADJUST_UNIT_ROCK_BAND_TOURISM_BOMB_VALUE_PEACE`.
+        // Every civilization the band's owner is at peace with receives half
+        // the concert's Tourism as well.
+        let peace_pct =
+            self.policy_effect(pid, crate::name!("rock_band_concert_tourism_pct")) / 100.0;
+        if peace_pct > 0.0 && tourism > 0.0 {
+            let at_peace: Vec<usize> = self
+                .players
+                .iter()
+                .filter(|other| {
+                    other.id != pid
+                        && other.id != host
+                        && other.alive
+                        && other.is_major()
+                        && !self.is_at_war(pid, other.id)
+                })
+                .map(|other| other.id)
+                .collect();
+            for target in at_peace {
+                self.add_targeted_tourism(pid, target, tourism * peace_pct);
+            }
+        }
         self.players[pid].gold +=
             tourism * self.promotion_effect(&band, crate::name!("rock_gold_pct")) / 100.0;
         let loyalty_loss = self.promotion_effect(&band, crate::name!("rock_loyalty_loss"));
@@ -4184,8 +4193,14 @@ impl Game {
                 spec.bonus_pillage.clone(),
             )
         } else {
-            let family = self.district_family(Name::new(source));
-            let spec = &self.rules.districts[family];
+            // An Oppidum pays nothing where its Industrial Zone would.
+            let source = Name::new(source);
+            let own = &self.rules.districts[source];
+            let spec = if own.plunder_type.is_some() {
+                own
+            } else {
+                &self.rules.districts[self.district_family(source)]
+            };
             (
                 spec.plunder_type.clone().unwrap_or_default(),
                 spec.plunder_amount,
@@ -4338,7 +4353,10 @@ impl Game {
     pub(crate) fn can_clear_contamination(&self, pid: usize, uid: u32) -> bool {
         self.units.get(&uid).is_some_and(|unit| {
             unit.owner == pid
-                && matches!(unit.kind.as_str(), "builder" | "military_engineer")
+                && matches!(
+                    unit.kind.as_str(),
+                    "builder" | "military_engineer" | "legion"
+                )
                 && unit.charges > 0
                 && unit.moves_left > 0.0
                 && self.fallout_at(unit.pos)
@@ -4355,7 +4373,9 @@ impl Game {
         unit.charges -= 1;
         unit.moves_left = 0.0;
         unit.acted = true;
-        if unit.charges <= 0 {
+        // A Legion out of charges is still a Legion.
+        let spent = unit.charges <= 0 && self.rules.units[unit.kind].class != "military";
+        if spent {
             self.remove_unit(uid);
         }
         Ok(())
@@ -4378,9 +4398,15 @@ impl Game {
         {
             return Err("unit cannot coastal raid that tile".into());
         }
+        // `CORSAIR_LESS_MOVEMENT_RAID`, `COASTAL_RAID_ADVANCED_MOVEMENT_COST` 0.
+        let advanced = self.rules.units[unit.kind]
+            .effects
+            .get_name(crate::name!("advanced_coastal_raid"))
+            .unwrap_or(0.0);
+        let movement = if advanced > 0.0 { 0.0 } else { 3.0 };
         self.pillage_tile(pid, uid, target, true, true)?;
         let unit = self.units.get_mut(&uid).unwrap();
-        unit.moves_left = (unit.moves_left - 3.0).max(0.0);
+        unit.moves_left = (unit.moves_left - movement).max(0.0);
         unit.acted = true;
         Ok(())
     }
@@ -4945,8 +4971,8 @@ impl Game {
                 return host.filter(|_| !self.purchase_is_blocked(cid, &plain));
             }
         }
-        if unit == "settler"
-            && (city.pop < 2 || self.policy_effect(pid, crate::name!("no_settling")) > 0.0)
+        if (unit == "settler" && self.policy_effect(pid, crate::name!("no_settling")) > 0.0)
+            || (city.pop < 2 && self.unit_needs_two_citizens(unit_name))
         {
             return None;
         }
@@ -5112,8 +5138,8 @@ impl Game {
                 return host.filter(|_| !self.purchase_is_blocked(cid, &plain));
             }
         }
-        if unit == "settler"
-            && (city.pop < 2 || self.policy_effect(pid, crate::name!("no_settling")) > 0.0)
+        if (unit == "settler" && self.policy_effect(pid, crate::name!("no_settling")) > 0.0)
+            || (city.pop < 2 && self.unit_needs_two_citizens(*unit_name))
         {
             return None;
         }
@@ -5212,12 +5238,8 @@ impl Game {
             // `HOLY_ORDER_APOSTLE_DISCOUNT_MODIFIER` target only Missionaries
             // and Apostles, not Inquisitors or Gurus.
             if matches!(unit, "missionary" | "apostle") {
-                if let Some(religion) = self.city_religion(city) {
-                    purchase_discount += self.religion_belief_effect(
-                        religion,
-                        crate::name!("religious_unit_faith_discount_pct"),
-                    );
-                }
+                purchase_discount += self
+                    .own_religion_effect(pid, crate::name!("religious_unit_faith_discount_pct"));
             }
             if unit == "guru" && self.cities.player_has_any_wonder(pid) {
                 purchase_discount +=
@@ -5309,8 +5331,11 @@ impl Game {
                 }
             }
             Action::BuyDistrict {
-                district, currency, ..
-            } => Some(self.district_purchase_cost(pid, district, currency)),
+                city,
+                district,
+                currency,
+                ..
+            } => Some(self.district_purchase_cost(pid, *city, district, currency)),
             Action::BuyPlot { cost, .. } => Some(*cost),
             _ => None,
         }
@@ -5479,8 +5504,8 @@ impl Game {
                 }
             }
         }
-        if unit == "settler" && self.cities[&cid].pop < 2 {
-            return Err("city too small for settler".into());
+        if self.cities[&cid].pop < 2 && self.unit_needs_two_citizens(Name::new(unit)) {
+            return Err(format!("city too small for {unit}"));
         }
         let item = if formation == 0 {
             Item::Unit {
@@ -5891,13 +5916,22 @@ impl Game {
     /// What a whole district costs in `currency`, the same for the menu, the
     /// quote and the purchase. `GOLD_PURCHASE_MULTIPLIER` is Gold's alone, as
     /// for a unit, and `GetDistrictPurchaseCost` ends on a multiple of
-    /// `PURCHASE_DIVISOR`.
-    pub(super) fn district_purchase_cost(&self, pid: usize, district: &str, currency: &str) -> f64 {
-        let (per_production, discount) = if currency == "faith" {
+    /// `PURCHASE_DIVISOR`. A Suguba takes a fifth off here too
+    /// (`SUGUBA_CHEAPER_DISTRICT_PURCHASE`).
+    pub(super) fn district_purchase_cost(
+        &self,
+        pid: usize,
+        cid: u32,
+        district: &str,
+        currency: &str,
+    ) -> f64 {
+        let (per_production, government) = if currency == "faith" {
             (2.0, 0.0)
         } else {
             (4.0, self.gov_effects(pid).gold_purchase_discount_pct)
         };
+        let discount = government
+            + self.city_district_effect(&self.cities[&cid], "gold_faith_purchase_discount_pct");
         Self::round_purchase_cost(
             self.game_speed
                 .scale(self.district_cost_for_placement(pid, district, true))
@@ -5937,7 +5971,7 @@ impl Game {
         if self.map.tiles[&pos].district_foundation.is_some() {
             return Err("a placed district must be completed with production".into());
         }
-        let cost = self.district_purchase_cost(pid, district, currency);
+        let cost = self.district_purchase_cost(pid, cid, district, currency);
         let bank = if currency == "faith" {
             self.players[pid].faith
         } else {
@@ -6001,26 +6035,37 @@ impl Game {
         if self.is_arena() {
             return Err("an arena researches on its own".into());
         }
-        if self.players[pid].research.is_some() {
+        let current = self.players[pid].research.as_deref().map(Name::new);
+        if current.is_some() && self.host_research_quotes.contains_key(&pid) {
             return self.switch_host_research(pid, tech);
+        }
+        if current.is_some_and(|current| current == tech) {
+            return Err("already researching this technology".into());
         }
         if !self.available_techs(pid).iter().any(|t| t == tech) {
             return Err("tech unavailable".into());
+        }
+        if let Some(current) = current {
+            // "Any research progress on a technology is not lost": it waits on
+            // the node (TechTree.lua:1114 reads GetResearchProgress for each).
+            let player = &mut self.players[pid];
+            let worked = std::mem::take(&mut player.research_progress);
+            player.banked_eurekas.insert(current, worked);
         }
         self.begin_research(pid, tech);
         Ok(())
     }
 
     /// Put a technology under study: banked overflow and any eureka the
-    /// side has earned go on the new node. The caller has checked that
-    /// nothing is being studied and that the technology is open.
+    /// side has earned go on the new node. The caller has banked what was
+    /// under study and checked that the technology is open.
     pub(super) fn begin_research(&mut self, pid: usize, tech: &str) {
         let node = Name::new(tech);
         // TechTree.lua:1114 includes both partial research and earned
         // Eurekas, even when no node is currently under study.
         let progress = self
             .host_research_progress(pid, node)
-            .unwrap_or_else(|| self.eureka_progress(pid, node));
+            .unwrap_or_else(|| self.banked_science(pid, node));
         let p = &mut self.players[pid];
         p.banked_eurekas.remove(&node);
         p.research = Some(tech.to_string());
@@ -6033,14 +6078,21 @@ impl Game {
         if self.is_arena() {
             return Err("an arena has no civics tree".into());
         }
-        if self.players[pid].civic.is_some() {
-            return Err("already working a civic".into());
+        let current = self.players[pid].civic.as_deref().map(Name::new);
+        if current.is_some_and(|current| current == civic) {
+            return Err("already working on this civic".into());
         }
         if !self.available_civics(pid).iter().any(|c| c == civic) {
             return Err("civic unavailable".into());
         }
+        if let Some(current) = current {
+            // CivicsTree.lua:1289 reads GetCulturalProgress for each node.
+            let player = &mut self.players[pid];
+            let worked = std::mem::take(&mut player.civic_progress);
+            player.banked_inspirations.insert(current, worked);
+        }
         let node = Name::new(civic);
-        let progress = self.inspiration_progress(pid, node);
+        let progress = self.banked_culture(pid, node);
         let p = &mut self.players[pid];
         p.banked_inspirations.remove(&node);
         p.civic = Some(civic.to_string());
@@ -6209,12 +6261,7 @@ impl Game {
             .effects
             .get("religious_charges")
             .copied()
-            .unwrap_or(0.0)
-            + self.rules.promotions[promotion]
-                .effects
-                .get("natural_wonder_charges")
-                .copied()
-                .unwrap_or(0.0);
+            .unwrap_or(0.0);
         let rock_band = unit_kind == crate::name!("rock_band");
         let promotion_keeps_moves =
             self.civ_effect(pid, crate::name!("promote_no_finish_moves")) > 0.0;
@@ -6283,12 +6330,8 @@ impl Game {
     /// Return the resulting formation size if these two units may combine.
     pub(crate) fn can_combine_units(&self, pid: usize, a: u32, b: u32) -> Option<u8> {
         let (a, b) = (self.units.get(&a)?, self.units.get(&b)?);
-        // Firaxis treats two combat units stacked on one host plot as
-        // separate units that must unstack before consolidating. The native
-        // archive contains 112 same-plot refusals and no verified combines
-        // there. The standalone simulation keeps its existing rule.
-        let native_stack =
-            a.pos == b.pos && pid == super::MIRRORED_SEAT && !self.host_observed.is_empty();
+        // Two combat units on one plot have to unstack before they combine: the
+        // live archive has 112 refusals there and no combine.
         if a.owner != pid
             || b.owner != pid
             || a.id == b.id
@@ -6300,8 +6343,7 @@ impl Game {
             || b.linked_to.is_some()
             || a.moves_left <= 0.0
             || b.moves_left <= 0.0
-            || native_stack
-            || self.wdist(a.pos, b.pos) > 1
+            || self.wdist(a.pos, b.pos) != 1
             || self.rules.units[a.kind].class != "military"
             || self.rules.units[a.kind].domain.as_deref() == Some("air")
             || !self.rules.units[a.kind].can_formations
@@ -6322,45 +6364,23 @@ impl Game {
             .ok_or_else(|| "units cannot form a Corps or Army".to_string())?;
         let ua = self.units[&a].clone();
         let ub = self.units[&b].clone();
-        let native = pid == super::MIRRORED_SEAT && !self.host_observed.is_empty();
-        let a_key = (ua.xp, ua.level, ua.promotions.len(), Reverse(ua.id));
-        let b_key = (ub.xp, ub.level, ub.promotions.len(), Reverse(ub.id));
-        // On all 473 archived native Corps/Army combines with two distinct
-        // starting plots and no movement callback, Firaxis kept the command's
-        // actor on its own plot, including when the consumed partner had more
-        // XP. At Ulundi t111 the old target-plot projection invented a garrison.
-        // The standalone resolver keeps its older veteran and target plot.
-        let (survivor, consumed, destination) = if native {
-            (a, b, ua.pos)
-        } else if a_key >= b_key {
-            (a, b, ub.pos)
-        } else {
-            (b, a, ub.pos)
-        };
-        let hp = if native {
-            // All 453 same-turn native readbacks use the two current HP
-            // values, not constituent weights, and round a half upward.
-            (ua.hp + ub.hp + 1) / 2
-        } else {
-            let a_constituents = ua.formation as i32 + 1;
-            let b_constituents = ub.formation as i32 + 1;
-            (ua.hp * a_constituents + ub.hp * b_constituents) / (a_constituents + b_constituents)
-        };
+        // On all 473 archived Corps and Army combines of live games with two
+        // distinct starting plots and no movement callback, the command's actor
+        // stayed on its own plot, also when the consumed partner had more XP.
+        // All 453 same-turn readbacks average the two current HP values, not
+        // the constituents', and round a half upward.
+        let (survivor, consumed) = (a, b);
+        let hp = (ua.hp + ub.hp + 1) / 2;
         let promotions = ua.promotions.union(&ub.promotions).cloned().collect();
         let xp_bonus_pct = ua.xp_bonus_pct.max(ub.xp_bonus_pct);
         let damage_dealt = ua.damage_dealt.saturating_add(ub.damage_dealt);
         let production_cost = self.unit_accounting_cost(&ua) + self.unit_accounting_cost(&ub);
         self.remove_combined_unit(consumed);
-        if self.units[&survivor].pos != destination {
-            self.relocate(survivor, destination);
-        }
         let unit = self.units.get_mut(&survivor).unwrap();
         unit.formation = formation;
-        if native {
-            // Veteran experience transfers even though the actor's ID lives on.
-            unit.xp = ua.xp.max(ub.xp);
-            unit.level = ua.level.max(ub.level);
-        }
+        // Veteran experience transfers even though the actor's ID lives on.
+        unit.xp = ua.xp.max(ub.xp);
+        unit.level = ua.level.max(ub.level);
         unit.damage_dealt = damage_dealt;
         unit.production_cost = production_cost;
         unit.hp = hp;

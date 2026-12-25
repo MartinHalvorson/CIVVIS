@@ -28,6 +28,7 @@ fn g186_turn_48() -> (Game, AdvancedAi, u32) {
         .pressure
         .insert("Hinduism".into(), 600.0);
     g.players[0].prophet_pending = true;
+    g.players[0].pantheon = Some("divine_spark".to_string());
     g.players[0].faith = 1_000.0;
     g.current = 0;
     g.turn = 48;

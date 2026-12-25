@@ -5310,6 +5310,16 @@ fn adaptive_turn_uses_live_victory_focus_for_mandatory_city_disposition() {
         .unwrap()
         .id;
     let city = game.player_city_ids(minor)[0];
+    // Neither side may be down to the city in dispute: the last one ends it.
+    for pid in 0..2 {
+        let settler = game
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        let home = game.units[&settler].pos;
+        game.found_city_for(pid, home, None);
+    }
     {
         let captured = game.cities.get_mut(&city).unwrap();
         captured.owner = 0;

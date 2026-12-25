@@ -1028,8 +1028,8 @@ impl Game {
             match city.queue.first() {
                 Some(Item::Project { project }) if project == "repair_outer_defenses" => None,
                 Some(item) => {
-                    let stalled =
-                        matches!(item, Item::Unit { unit } if unit == "settler") && city.pop < 2;
+                    let stalled = matches!(item, Item::Unit { unit } if self.unit_needs_two_citizens(*unit))
+                        && city.pop < 2;
                     if stalled {
                         None
                     } else {

@@ -605,10 +605,11 @@ impl Game {
             + self.standard_duration(spec.map(|competition| competition.lockout).unwrap_or(60));
         if let Some(spec) = spec {
             for (pid, tier) in competition_tiers(&running.scores) {
-                self.players[pid].diplomatic_favor += match tier {
+                let favor = match tier {
                     CompetitionTier::Gold | CompetitionTier::Silver => spec.top_tier_favor,
                     CompetitionTier::Bronze => spec.bottom_tier_favor,
                 };
+                self.players[pid].diplomatic_favor += self.emergency_favor(pid, favor);
                 if kind == "EMERGENCY_WORLDS_FAIR" {
                     self.award_worlds_fair(pid, tier);
                 }
