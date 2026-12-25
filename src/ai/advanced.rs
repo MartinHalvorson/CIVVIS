@@ -5804,6 +5804,10 @@ pub struct AdvancedAi {
     /// The seat chose `victory_target` itself (`choose_early_victory`); no
     /// one assigned it. Read by `production-first`.
     chose_its_lane: bool,
+    /// `charge-spent-at-the-gate`: a Religion seat's spreader beside a rival
+    /// city it still owes spends a charge there first. See
+    /// `advanced/charge_spent_at_the_gate.rs`. Off by default.
+    charge_spent_at_the_gate: bool,
     // ---- append: e-f ------------------------------------------------
     /// `friend-gift-grants-borders`: the live bridge's gift to a cold rival
     /// grants our Open Borders too. See
@@ -8669,10 +8673,6 @@ pub struct AdvancedAi {
     /// which a Settler has been out with no city founded, and the city count
     /// then. Keyed to no unit, so a remapped id cannot restart it.
     settlers_out_since: Option<(u32, usize)>,
-    /// `charge-spent-at-the-gate`: a Religion seat's spreader beside a rival
-    /// city it still owes spends a charge there first. See
-    /// `advanced/charge_spent_at_the_gate.rs`. Off by default.
-    charge_spent_at_the_gate: bool,
     /// `spreaders-spread-before-they-chart`: a spreader held short of a
     /// city it can still reach waits for it instead of charting, and the
     /// corps' scouts leave the under-charted rivals to their seekers. See

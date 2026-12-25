@@ -440,6 +440,9 @@ impl AdvancedAi {
         /// seat takes Science on its first turn; see
         /// `advanced/deity_culture_lane_takes_science.rs`.
         deity_culture_lane_takes_science => enable_deity_culture_lane_takes_science, disable_deity_culture_lane_takes_science;
+        /// `charge-spent-at-the-gate`: see
+        /// `advanced/charge_spent_at_the_gate.rs`.
+        charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
         // ---- append: e-f --------------------------------------------
         /// Opt-in gene `friend-gift-grants-borders`: the gift that warms a
         /// cold rival grants our Open Borders too; see
@@ -971,9 +974,6 @@ impl AdvancedAi {
         /// Opt-in gene `spreaders-spread-before-they-chart`; see
         /// `advanced/spreaders_spread_before_they_chart.rs`.
         spreaders_spread_before_they_chart => enable_spreaders_spread_before_they_chart, disable_spreaders_spread_before_they_chart;
-        /// `charge-spent-at-the-gate`: see
-        /// `advanced/charge_spent_at_the_gate.rs`.
-        charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
         /// Opt-in gene `stacked-shooter-steps-out`: a crowded City Center keeps
         /// one shooter and steps our other soldiers beside it, so the shooters
         /// can fire; see `advanced/stacked_shooter_steps_out.rs`.
