@@ -15308,17 +15308,11 @@ impl AdvancedAi {
         // enumerated what the data held on the day it was written, so every
         // later addition was legal, offered by `Game::legal_actions`, and never
         // once bought. The list never lost a class, which is precisely why it
-        // would have gone unnoticed. `legal_actions` derives the same set from
-        // `rules.great_people`; so does this now. Iteration order does not
-        // matter here — the winner is chosen by `max_by` with an explicit
-        // `(kind, currency)` tie-break below.
-        let classes: std::collections::BTreeSet<String> = g
-            .rules
-            .great_people
-            .values()
-            .map(|person| person.kind.clone())
-            .collect();
-        for kind in &classes {
+        // would have gone unnoticed. `legal_actions` reads the classes the
+        // rules list from `rules.great_people`; so does this now. Iteration
+        // order does not matter here — the winner is chosen by `max_by` with
+        // an explicit `(kind, currency)` tie-break below.
+        for kind in g.rules.great_people_by_kind.keys() {
             let kind = kind.as_str();
             let Some((_, person)) = g.current_great_person(kind) else {
                 continue;
