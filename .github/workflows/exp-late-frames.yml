@@ -1,0 +1,114 @@
+name: exp-late-frames
+
+# An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
+# runner"): why are frames of Three Fronts late?
+
+on:
+  pull_request:
+    paths: ['.github/workflows/exp-late-frames.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exp-late-frames-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: windows-11-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: beta
+      - name: Measure
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+          WITHOUT: 'its panel=>document.getElementById("fronts").style.display="none"'
+        run: |
+          cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
+          """What two published pages do while their game plays: how far apart their frames are, what the page's thread runs, and what every other thread does. Files from this machine's own server, one browser at a time."""
+          import collections, http.server, json, os, pathlib, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+          sys.path.insert(0, os.environ.get("BETA", "beta")); import headless
+          SITE, EDGE = "https://www.civvis.ai", next(p for p in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p))
+          kept, lock, PAGES = {}, threading.Lock(), os.environ.get("PAGES", ",?mode=fronts").split(",")
+          class Site(http.server.BaseHTTPRequestHandler):
+              protocol_version = "HTTP/1.1"
+              def log_message(self, *_): pass
+              def do_POST(self): self.rfile.read(int(self.headers.get("Content-Length") or 0)); self.send_response(204); self.send_header("Content-Length", "0"); self.end_headers()
+              def do_GET(self):
+                  with lock:
+                      if self.path not in kept:
+                          try: r = urllib.request.urlopen(urllib.request.Request(SITE + self.path, headers={"User-Agent": "Mozilla/5.0"}), timeout=90); kept[self.path] = r.status, r.headers.get("Content-Type", ""), r.read()
+                          except urllib.error.HTTPError as e: kept[self.path] = e.code, "text/plain", b""
+                  status, kind, body = kept[self.path]
+                  try: self.send_response(status); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body))); self.send_header("Cache-Control", "no-cache"); self.end_headers(); self.wfile.write(body)
+                  except OSError: pass
+          class Server(http.server.ThreadingHTTPServer):
+              daemon_threads = True
+              def handle_error(self, *_): pass
+          class Dev(headless.Devtools):
+              def _listen(self):
+                  self.trace, self.done = [], threading.Event()
+                  while self.alive:
+                      m = json.loads(self.ws.recv())
+                      if "id" in m:
+                          with self.lock: waiting = self.answers.pop(m["id"], None)
+                          if waiting: waiting.put(m)
+                      elif m.get("method") == "Tracing.dataCollected": self.trace += m["params"]["value"]
+                      elif m.get("method") == "Tracing.tracingComplete": self.done.set()
+          site = Server(("127.0.0.1", 0), Site); threading.Thread(target=site.serve_forever, daemon=True).start(); base = f"http://127.0.0.1:{site.server_address[1]}"
+          FRAMES = """new Promise(done => { const t = [], from = state?.turn; let last = 0; const end = performance.now() + MS; const step = now => { if (last) t.push(now - last); last = now; if (now < end) requestAnimationFrame(step); else { t.sort((a, b) => a - b); const part = (a, b) => t.filter(x => x >= a && x < b).length; done({frames: t.length, median: +t[t.length >> 1].toFixed(1), p90: +t[Math.floor(t.length * .9)].toFixed(1), p99: +t[Math.floor(t.length * .99)].toFixed(1), worst: Math.round(t.at(-1)), late: Math.round(t.filter(x => x > 50).reduce((a, x) => a + x, 0)), 'under 20': part(0, 20), '20 to 35': part(20, 35), '35 to 51': part(35, 51), over: part(51, 1e9), turns: state?.turn - from, turn: state?.turn}); } }; requestAnimationFrame(step); })"""
+          METRICS = ("TaskDuration", "ScriptDuration", "LayoutDuration", "RecalcStyleDuration", "LayoutCount", "RecalcStyleCount")
+          def metrics(dev): return {m["name"]: m["value"] for m in dev.call("Performance.getMetrics")["metrics"]}
+          def cpu(dev, seconds):
+              dev.call("Profiler.enable"); dev.call("Profiler.setSamplingInterval", {"interval": 500}); dev.call("Profiler.start"); time.sleep(seconds); prof = dev.call("Profiler.stop")["profile"]
+              nodes, own, parent = {n["id"]: n for n in prof["nodes"]}, collections.Counter(), {}
+              for n in prof["nodes"]:
+                  for c in n.get("children", []): parent[c] = n["id"]
+              for i, d in zip(prof["samples"], prof["timeDeltas"]): own[i] += d / 1000
+              name = lambda n: f"{n['callFrame']['functionName'] or '?'}:{n['callFrame']['url'].split('/')[-1].split('?')[0]}:{n['callFrame']['lineNumber'] + 1}:{n['callFrame']['columnNumber']}"
+              flat, whole = collections.Counter(), collections.Counter()
+              for i, ms in own.items():
+                  flat[name(nodes[i])] += ms; seen = set(); at = i
+                  while at is not None: seen.add(name(nodes[at])); at = parent.get(at)
+                  for k in seen: whole[k] += ms
+              per = 1000 * seconds
+              print("  own time, ms a second: " + "; ".join(f"{k} {v / seconds:.1f}" for k, v in flat.most_common(45))); print("  with what it calls, ms a second: " + "; ".join(f"{k} {v / seconds:.1f}" for k, v in whole.most_common(75)), flush=True)
+          def traced(dev, seconds):
+              dev.trace.clear(); dev.done.clear(); dev.call("Tracing.start", {"categories": "-*,toplevel,blink,cc,gpu,viz,devtools.timeline,v8", "transferMode": "ReportEvents"}); time.sleep(seconds); dev.call("Tracing.end"); dev.done.wait(60)
+              names, procs, busy, own, stacks, count = {}, {}, collections.Counter(), collections.defaultdict(collections.Counter), {}, collections.Counter()
+              for e in dev.trace:
+                  if e.get("name") == "thread_name": names[e["pid"], e["tid"]] = e["args"]["name"]
+                  if e.get("name") == "process_name": procs[e["pid"]] = e["args"]["name"]
+              for e in sorted((e for e in dev.trace if e.get("ph") == "X"), key=lambda e: (e["ts"], -e.get("dur", 0))):
+                  k = e["pid"], e["tid"]; label = f"{procs.get(e['pid'], '?')}/{names.get(k, '?')}"; st = stacks.setdefault(k, []); d = e.get("dur", 0) / 1000
+                  while st and st[-1][0] <= e["ts"]: st.pop()
+                  if st: own[label][st[-1][1]] -= d
+                  else: busy[label] += e.get("tdur", e.get("dur", 0)) / 1000
+                  own[label][e["name"]] += d; count[label, e["name"]] += 1; st.append((e["ts"] + e.get("dur", 0), e["name"]))
+              for label, ms in busy.most_common(9): print(f"  {label}: {ms / seconds:.0f} ms a second on the processor; " + ", ".join(f"{k} {v / seconds:.0f} (x{count[label, k] / seconds:.0f})" for k, v in own[label].most_common(14) if v / seconds >= 1.5), flush=True)
+          for page_ in PAGES:
+              prof = tempfile.mkdtemp(prefix="exp-"); port = 9471
+              run = subprocess.Popen([EDGE, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", "--window-size=1366,720", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              try:
+                  for _ in range(60):
+                      try: page = next(t for t in json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=5).read()) if t["type"] == "page"); break
+                      except (OSError, StopIteration): time.sleep(.5)
+                  dev = Dev(page["webSocketDebuggerUrl"]); dev.call("Page.enable"); dev.call("Performance.enable"); dev.call("Page.navigate", {"url": base + "/test/" + page_}); start = time.time()
+                  while time.time() - start < 60:
+                      time.sleep(.5)
+                      try:
+                          if (dev.evaluate("typeof state === 'object' && state?.turn") or 0) >= 12: break
+                      except RuntimeError: pass
+                  print(f"\n== {page_ or 'front page'}", dev.evaluate("""(() => { const gl = document.createElement('canvas').getContext('webgl'), x = gl?.getExtension('WEBGL_debug_renderer_info'); return JSON.stringify({gl: x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : !!gl, cores: navigator.hardwareConcurrency, memory: navigator.deviceMemory, tiles: state.map?.tiles?.length, players: state.players?.length, html: document.documentElement.className, canvases: [...document.querySelectorAll('canvas')].map(c => `${c.id || c.className} ${c.width}x${c.height} ${c.getClientRects().length ? 'shown' : 'hidden'}`), elements: document.querySelectorAll('*').length}); })()"""), flush=True)
+                  for k in range(2):
+                      a = metrics(dev); got = dev.evaluate(FRAMES.replace("MS", "5000")); b = metrics(dev); print("  frames in 5 s:", json.dumps(got), "| a second:", ", ".join(f"{m} {(b[m] - a[m]) / 5 * (1 if m.endswith('Count') else 1000):.0f}" for m in METRICS), flush=True)
+                  cpu(dev, 5); traced(dev, 3)
+                  for what, js in [x.split("=>", 1) for x in os.environ.get("WITHOUT", "").split("||") if x]:
+                      print(f"  without {what}:", dev.evaluate(f"(() => {{ {js} }})(), true") and json.dumps(dev.evaluate("new Promise(r => setTimeout(r, 400)).then(() => " + FRAMES.replace("MS", "4000") + ")")), flush=True)
+              finally: subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], capture_output=True); time.sleep(1.5); shutil.rmtree(prof, ignore_errors=True)
+          EOF_PY
+          python "$(cygpath -m "$RUNNER_TEMP")/exp.py" 
