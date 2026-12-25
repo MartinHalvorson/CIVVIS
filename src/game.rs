@@ -11824,7 +11824,7 @@ pub struct HostMirror {
     /// another unit of the same kind may legitimately take the promotion this one
     /// cannot.
     pub blocked_promotions: Arc<BTreeMap<u32, BTreeSet<Name>>>,
-    /// Current native Rock Band promotion offers; absent means unobserved.
+    /// Current native unit promotion offers, excluding Spies. Absent means unobserved.
     pub host_band_promotions: Arc<BTreeMap<u32, HostBandPromotions>>,
     /// ★★★ STRIKES THE HOST REFUSED THIS TURN, so a later frame of the same
     /// turn does not propose the identical shot again.

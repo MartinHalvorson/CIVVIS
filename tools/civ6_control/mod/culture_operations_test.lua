@@ -120,28 +120,44 @@ GameInfo.UnitCommands.UNITCOMMAND_PROMOTE = { Hash = 602 }
 GameInfo.UnitPromotions = {
     [1] = { UnitPromotionType = 'PROMOTION_GOES_TO' },
     [2] = { UnitPromotionType = 'PROMOTION_POP' },
+    [3] = { UnitPromotionType = 'PROMOTION_GARRISON' },
+    [4] = { UnitPromotionType = 'PROMOTION_VOLLEY' },
 }
 UnitCommandResults = { PROMOTIONS = 'choices' }
-local promotionCan, promotionChoices = true, {1, 2}
+local promotionCan, promotionChoices, menuReads = true, {1, 2}, 0
 UnitManager.CanStartCommand = function(u, command, visible, results)
     assert(u == unit and command == 602 and visible == true and results == true)
+    menuReads = menuReads + 1
     return promotionCan, { choices = promotionChoices }
 end
-local choices = CivvisRockBandPromotionChoices(unit, 'UNIT_ROCK_BAND')
+local choices = CivvisPromotionChoices(unit, 'UNIT_ROCK_BAND')
 assert(#choices == 2 and choices[1] == 'PROMOTION_GOES_TO' and choices[2] == 'PROMOTION_POP')
-assert(CivvisRockBandPromotionChoices(unit, 'UNIT_WARRIOR') == nil)
-local spyChoices = CivvisRockBandPromotionChoices(unit, 'UNIT_SPY')
+assert(CivvisPromotionChoices(unit, 'UNIT_WARRIOR') == nil)
+local spyChoices = CivvisPromotionChoices(unit, 'UNIT_SPY')
 assert(#spyChoices == 2 and spyChoices[1] == 'PROMOTION_GOES_TO')
-local apostleChoices = CivvisRockBandPromotionChoices(unit, 'UNIT_APOSTLE')
+local apostleChoices = CivvisPromotionChoices(unit, 'UNIT_APOSTLE')
 assert(#apostleChoices == 2 and apostleChoices[1] == 'PROMOTION_GOES_TO')
+-- A defender can be at its XP cap even if the command is unavailable
+-- for a frame. Read the menu again when the game next exports the unit.
+unit.GetExperience = function() return { GetExperienceForNextLevel = function() return 45 end } end
+local reads = menuReads
+assert(CivvisPromotionChoices(unit, 'UNIT_ARCHER', 44, 2) == nil)
+assert(CivvisPromotionChoices(unit, 'UNIT_ARCHER', 45, 0) == nil)
+assert(menuReads == reads, 'skip the menu before the threshold and after the unit acted')
+promotionChoices = {4, 3}
+local archer = CivvisPromotionChoices(unit, 'UNIT_ARCHER', 45, 2)
+assert(archer and table.concat(archer, ',') == 'PROMOTION_GARRISON,PROMOTION_VOLLEY')
 promotionCan = false
-assert(#CivvisRockBandPromotionChoices(unit, 'UNIT_SPY') == 0)
-assert(#CivvisRockBandPromotionChoices(unit, 'UNIT_APOSTLE') == 0)
-assert(#CivvisRockBandPromotionChoices(unit, 'UNIT_ROCK_BAND') == 0)
+assert(#CivvisPromotionChoices(unit, 'UNIT_ARCHER', 45, 2) == 0)
+unit.GetExperience = function() error('unavailable') end
+assert(CivvisPromotionChoices(unit, 'UNIT_ARCHER', 45, 2) == nil)
+assert(#CivvisPromotionChoices(unit, 'UNIT_SPY') == 0)
+assert(#CivvisPromotionChoices(unit, 'UNIT_APOSTLE') == 0)
+assert(#CivvisPromotionChoices(unit, 'UNIT_ROCK_BAND') == 0)
 promotionCan, promotionChoices = true, nil
-assert(CivvisRockBandPromotionChoices(unit, 'UNIT_ROCK_BAND') == nil)
+assert(CivvisPromotionChoices(unit, 'UNIT_ROCK_BAND') == nil)
 promotionChoices = {99}
-assert(CivvisRockBandPromotionChoices(unit, 'UNIT_ROCK_BAND') == nil)
+assert(CivvisPromotionChoices(unit, 'UNIT_ROCK_BAND') == nil)
 UnitManager.CanStartCommand = function() error('unreadable') end
-assert(CivvisRockBandPromotionChoices(unit, 'UNIT_ROCK_BAND') == nil)
+assert(CivvisPromotionChoices(unit, 'UNIT_ROCK_BAND') == nil)
 print('Rock Band promotions: native offers, denial and unreadable menus passed')
