@@ -126,7 +126,7 @@ struct Menu<'a> {
     unit_replacements: SmallList<(Name, Name), 4>,
     stockpiles: [Cell<f64>; 16],
     uses_civ6: OnceCell<bool>,
-    is_coastal: OnceCell<bool>,
+    launches_ships: OnceCell<bool>,
     site_scan: OnceCell<CitySiteScan>,
 }
 
@@ -202,7 +202,7 @@ impl<'a> Menu<'a> {
             unit_replacements: SmallList::new((names.city_center, names.city_center)),
             stockpiles: [const { Cell::new(f64::NAN) }; 16],
             uses_civ6: OnceCell::new(),
-            is_coastal: OnceCell::new(),
+            launches_ships: OnceCell::new(),
             site_scan: OnceCell::new(),
         };
         menu.read_city();
@@ -296,11 +296,16 @@ impl<'a> Menu<'a> {
         unique_to.is_none() || (unique_to == self.civ && self.uses_civ6())
     }
 
+    /// Whether the city has a place to train the unit (`Game::training_places`).
     #[inline]
-    fn is_coastal(&self) -> bool {
-        *self
-            .is_coastal
-            .get_or_init(|| self.game.city_is_coastal(self.city))
+    fn has_a_place_for(&self, unit: &UnitFastMeta) -> bool {
+        if self.city.center_pillaged {
+            return self.game.has_training_place(self.city, unit.name);
+        }
+        unit.flags & U_SEA == 0
+            || *self
+                .launches_ships
+                .get_or_init(|| self.game.city_launches_ships(self.city))
     }
 
     #[inline]
@@ -347,7 +352,7 @@ impl<'a> Menu<'a> {
             let spec = &self.game.rules.units[unit.name];
             (spec.tech, spec.civic)
         });
-        if !unlocked {
+        if !unlocked || !self.has_a_place_for(unit) {
             return;
         }
         let may_train = self.may_train(unit);
@@ -417,7 +422,7 @@ impl<'a> Menu<'a> {
         }
     }
 
-    /// Whether the city may train an unlocked unit on its own.
+    /// Whether the city may train an unlocked unit it has a place for on its own.
     fn may_train(&self, unit: &UnitFastMeta) -> bool {
         let name = unit.name;
         let item = Item::Unit { unit: name };
@@ -430,7 +435,6 @@ impl<'a> Menu<'a> {
             && !(self.city.pop < 2 && self.game.unit_needs_two_citizens(name))
             && (!self.is_arena || self.game.arena_allows_production(&item))
             && self.host_allows(&item)
-            && !(unit.flags & U_SEA != 0 && !self.is_coastal())
             && unit
                 .requires_building
                 .is_none_or(|building| self.built.contains(building))

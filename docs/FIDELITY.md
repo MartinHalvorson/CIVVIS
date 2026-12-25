@@ -9057,6 +9057,78 @@ a Gaesatae in 15 of 15. The engine gave both an ordinary Warrior.
 `Game::place_start_soldier`. If fewer than five tiles are free, the engine looks
 two and three tiles away; no log shows what the game does then.
 
+## Where a new unit starts, and what a city can buy (2026-12-25)
+
+Counted in 200 logged games of the last week, from the host's own menus and the
+board a turn later. The simulator put every new unit in the City Center, built
+ships in coastal cities alone, sold civilians and ships without looking for room,
+and let a city whose center was in ruins train anybody.
+
+**Where it stands first.** A ship lies in the Harbor, a land soldier stands in the
+Encampment (or the district a civilization has in its place), and everybody else
+in the City Center:
+
+| New unit | The district | It appears in | Turns |
+|---|---|---|---|
+| Ship | free | the Harbor | 145 of 145 |
+| Ship | busy, pillaged, unfinished or none | the City Center | 466 of 466 |
+| Land soldier | free | the Encampment | 136 of 137 |
+| Land soldier | busy, and the Center free | the City Center | 13 of 13 |
+| Land soldier | busy, and the Center too | the Encampment | 18 of 18 |
+| Land soldier | none | the City Center | 4,374 |
+| Support unit | any | the City Center | 28 of 28 |
+
+A trained unit appears on its tile even when another of its kind stands there, and
+its owner has to move one of them. The simulator never holds two on a tile, so
+there it starts on a free tile beside the first place.
+
+**An inland city with a working Harbor builds ships** (1,677 of 1,717 readings).
+With the Harbor unfinished or pillaged it builds none (0 of 337). One reading in
+800 of an inland city with no Harbor lists a ship all the same; that is not
+explained yet.
+
+**A purchase needs room.** The host refuses with "Too many units of the same class
+in this location" when every place the city could start the unit in holds one it
+cannot share a tile with:
+
+| Buying | The City Center holds | Sold | Not sold |
+|---|---|---|---|
+| a land soldier | a land soldier, and there is no Encampment | 247 | 12,372 |
+| a land soldier | a land soldier, and the Encampment is free | 262 | 6 |
+| a land soldier | a land soldier, and so does the Encampment | 0 | 88 |
+| a ship | a ship, and there is no Harbor | 0 | 344 |
+| a ship | a ship, and the Harbor is free | 70 | 2 |
+| a support unit | a support unit | 0 | 423 |
+| a Builder or Settler | a civilian or Great Person | 4 | 4,919 |
+| a Naturalist or Rock Band | a civilian or Great Person | 2 | 2,822 |
+
+Traders and religious units are in nobody's way, and a Trader can be bought into
+any city. A Trader shares its tile with every civilian, another Trader included:
+the logs hold 5,468 pairs of Traders on one tile and 2,906 of a Trader and a
+Builder. The simulator kept them apart.
+
+**What the city is working on does not matter.** One refused Scout, on a turn when
+a Warrior was due, had been read as a rule that a soldier in the queue takes the
+room. With a soldier in the making and the City Center free the host sells one on
+4,977 readings of 5,056.
+
+**A city whose center is in ruins** ("A ruined City Center" above; 5,619
+readings) trains and sells through its districts alone:
+
+| | With the working district | Without |
+|---|---|---|
+| Land soldiers and Military Engineers | 693 of 693 | 0 of 4,926 |
+| Ships | 760 of 787 | 0 of 4,832 |
+| Aircraft | 55 of 55 | 0 of 5,564 |
+
+It trains Builders exactly while its ground is contaminated (4,133 readings, and
+none of the 1,486 after), and no Settler, Trader, Spy, support unit or religious
+unit at all. Contamination of the center does not stop the districts.
+
+The checks are `Game::training_places` and `Game::purchase_slot_open`
+(`src/game/completion/training.rs`), which every menu asks; the tests beside them
+hold the tables.
+
 ## Barbarian camps and soldiers, as logged (2026-12-24)
 
 Civ VI writes what its Barbarians do to `Barbarians.csv` (camps wanted, standing

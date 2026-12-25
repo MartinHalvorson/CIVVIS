@@ -688,6 +688,10 @@ fn audit_board(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
             );
             continue;
         };
+        // The game stops on the winning blow, before the routes of its war end.
+        if g.is_finished() {
+            continue;
+        }
         if from.owner != route.owner || g.is_at_war(route.owner, to.owner) {
             reported.violation(
                 found,
