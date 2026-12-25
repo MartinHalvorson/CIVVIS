@@ -10525,6 +10525,9 @@ mod science_gold_buys_the_library;
 /// `science-lane-outlasts-the-futile-counter`: see
 /// `advanced/science_lane_outlasts_the_futile_counter.rs`.
 mod science_lane_outlasts_the_futile_counter;
+/// A trailing Science seat leaves for Culture on level terms: see
+/// `advanced/science_leaves_for_culture.rs`.
+mod science_leaves_for_culture;
 mod science_power_fuel;
 mod science_suppression_pads;
 mod science_threat_denial;

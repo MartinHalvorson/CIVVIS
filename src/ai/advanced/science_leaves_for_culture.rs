@@ -1,0 +1,58 @@
+//! A seat assigned Science that trails in the race plays Culture instead
+//! (2026-12-25). MoonshotMaxxer is the strategy this is for.
+//!
+//! On level terms a Culture victory lands about 20 turns before a Science one
+//! (around turn 156 against turn 175 Online), so a Science seat that is not
+//! even ahead in science has no race to win. From [`FROM_PERCENT`] to
+//! [`UNTIL_PERCENT`] of the clock, turns 75 to 125, it leaves on the first turn
+//! it does not lead outright: more science than any rival, and as many
+//! technologies. One that keeps its lead plays Science to the end.
+//!
+//! Leaving at turn 75 whatever the standing won more still, and would have made
+//! the strategy another Culture one. Waiting for turn 100 gained nothing.
+//! `docs/VICTORY_GENES.md`, section 12, has the tables.
+//!
+//! Only at Prince and below: above it Science holds its own against Culture.
+//! In teams, against fewer than [`FEWEST_RIVALS`] rivals and on a live board
+//! nothing changes.
+
+use super::*;
+
+/// The shares of the clock between which a trailing seat may leave.
+const FROM_PERCENT: u32 = 30;
+const UNTIL_PERCENT: u32 = 50;
+/// The smallest table this was played at has four civilizations.
+const FEWEST_RIVALS: usize = 3;
+
+impl AdvancedAi {
+    pub(super) fn leave_a_trailing_science_race(&mut self, g: &Game, pid: usize) {
+        if self.victory_target != Some(VictoryTarget::Science)
+            || self.chose_its_lane
+            // ProdMaxxer names its victory at turn 120 and keeps it.
+            || self.plays_industry_first
+            || !g.victory_conditions.culture
+            || !Self::on_level_terms(g)
+            || Self::rivals_without_teams(g, pid).is_none_or(|rivals| rivals < FEWEST_RIVALS)
+            || super::battle_planner::mirrored_board(g, pid)
+        {
+            return;
+        }
+        let clock = g.game_speed.turn_limit();
+        if !(FROM_PERCENT * clock..=UNTIL_PERCENT * clock).contains(&(100 * g.turn)) {
+            return;
+        }
+        let standing = Self::science_standing(g, pid);
+        if standing.leads_outright() {
+            return;
+        }
+        think!(self.journal(), Strategy, Strategy,
+               "Leaving the Science race for Culture";
+               "turn {}: {:.0} science a turn against the field's {:.0}, {} techs against {}",
+               g.turn, standing.own_science, standing.best_rival_science,
+               standing.own_techs, standing.best_rival_techs);
+        self.retarget(VictoryTarget::Culture);
+    }
+}
+
+#[cfg(test)]
+mod tests;
