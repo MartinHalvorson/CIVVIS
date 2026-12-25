@@ -143,7 +143,7 @@ impl Game {
             Item::Building { building } => {
                 let spec = &self.rules.buildings[building];
                 match row {
-                    LeaderProduction::Georgia if spec.outer_defense > 0 => 50.0,
+                    LeaderProduction::Georgia if spec.is_wall() => 50.0,
                     LeaderProduction::Netherlands if building == "flood_barrier" => 50.0,
                     LeaderProduction::Hungary
                         if spec.district.is_some_and(|wanted| {

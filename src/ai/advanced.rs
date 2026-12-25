@@ -17480,10 +17480,7 @@ impl AdvancedAi {
                 project.as_str(),
                 "repair_outer_defenses" | "repair_encampment"
             ),
-            Item::Building { building } => matches!(
-                building.as_str(),
-                "walls" | "medieval_walls" | "renaissance_walls"
-            ),
+            Item::Building { building } => g.rules.is_wall(*building),
             Item::Unit { unit } | Item::Formation { unit, .. } => {
                 let spec = &g.rules.units[unit];
                 spec.class == "military"

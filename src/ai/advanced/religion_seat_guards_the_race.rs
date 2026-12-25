@@ -167,11 +167,7 @@ impl AdvancedAi {
         match city.queue.first() {
             Some(Item::Repair { .. }) => return None,
             Some(Item::Building { building })
-                if building.as_str() == "walls"
-                    || g.rules
-                        .buildings
-                        .get(building)
-                        .is_some_and(|spec| spec.outer_defense > 0) =>
+                if building.as_str() == "walls" || g.rules.is_wall(*building) =>
             {
                 return None;
             }

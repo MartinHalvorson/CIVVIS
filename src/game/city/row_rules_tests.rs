@@ -52,6 +52,31 @@ fn a_palgum_needs_a_river() {
     assert!(game.can_produce(0, city, &palgum));
 }
 
+/// `BuildingPrereqs`: a wall stands on the one below it, and the Tsikhe is Georgia's last.
+#[test]
+fn a_city_builds_its_walls_one_tier_at_a_time() {
+    let tiers = |civ: &str| {
+        let mut game = board();
+        game.players[0].civ = civ.to_string();
+        let city = found(&mut game, 0, 10, 10);
+        assert_eq!(game.next_wall(0, city), None, "no Masonry yet");
+        for tech in ["masonry", "castles", "siege_tactics"] {
+            game.players[0].techs.insert(Name::new(tech));
+        }
+        let mut built = Vec::new();
+        while let Some(Item::Building { building }) = game.next_wall(0, city) {
+            game.cities.get_mut(&city).unwrap().buildings.push(building);
+            built.push(building);
+        }
+        built
+    };
+    assert_eq!(
+        tiers("Rome"),
+        ["walls", "medieval_walls", "renaissance_walls"]
+    );
+    assert_eq!(tiers("Georgia"), ["walls", "medieval_walls", "tsikhe"]);
+}
+
 /// `HALICARNASSUS_MAUSOLEUM_YIELD_MODIFIER`: `TERRAIN_COAST`, and no lake.
 #[test]
 fn the_mausoleum_pays_on_the_coast_and_not_on_a_lake() {

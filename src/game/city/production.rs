@@ -564,7 +564,7 @@ impl ProductionRuleTables {
                 }
                 None
             };
-            if spec.outer_defense > 0 {
+            if spec.is_wall() {
                 extra_flags |= BX_OUTER_DEFENSE;
             }
             if spec.worship_belief.is_some() {
@@ -920,7 +920,7 @@ impl ProductionRuleTables {
         let outer_defense_buildings: Box<[(Name, String)]> = rules
             .buildings
             .iter()
-            .filter(|(_, spec)| spec.outer_defense > 0)
+            .filter(|(_, spec)| spec.is_wall())
             .map(|(&bname, _)| {
                 (
                     bname,
@@ -2223,6 +2223,19 @@ impl Game {
     /// AI production choice and every client menu asks this.
     pub fn can_produce(&self, pid: usize, cid: u32, item: &Item) -> bool {
         !(self.is_arena() && self.tactics.production == 0) && Menu::of(self, pid, cid).offers(item)
+    }
+
+    /// The wall the city could build now. Each tier stands on the one below it, so there
+    /// is never a choice of two.
+    pub(crate) fn next_wall(&self, pid: usize, cid: u32) -> Option<Item> {
+        let walls = self
+            .rules
+            .buildings
+            .iter()
+            .filter(|(_, spec)| spec.is_wall());
+        walls
+            .map(|(&building, _)| Item::Building { building })
+            .find(|wall| self.can_produce(pid, cid, wall))
     }
 
     /// [`Self::can_produce`] for something bought rather than built. An arena that grants

@@ -632,8 +632,7 @@ fn same_turn_wall_handoff(
     let fortification = |host: &str| {
         civvis::mirror::host_production_key(&rules, host, None).is_some_and(|key| {
             key.strip_prefix("building:")
-                .and_then(|name| rules.buildings.get(name))
-                .is_some_and(|building| building.outer_defense > 0)
+                .is_some_and(|name| rules.is_wall(civvis::name::Name::new(name)))
         })
     };
     fortification(requested) && !fortification(&first.verb)

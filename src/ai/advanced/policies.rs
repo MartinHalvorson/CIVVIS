@@ -457,7 +457,7 @@ impl AdvancedAi {
                     matches!(
                         item,
                         Item::Building { building }
-                            if g.rules.buildings.get(building).is_some_and(|b| b.outer_defense > 0)
+                            if g.rules.is_wall(*building)
                     ) && (held || {
                         let prod = g.city_yields(cid).production.max(0.1);
                         let rem = g.item_remaining_cost_for_city(pid, cid, item);
@@ -505,12 +505,7 @@ impl AdvancedAi {
                 for cid in g.player_city_ids(pid) {
                     let prod = g.city_yields(cid).production;
                     match g.cities[&cid].queue.first() {
-                        Some(Item::Building { building })
-                            if g.rules
-                                .buildings
-                                .get(building)
-                                .is_some_and(|b| b.outer_defense > 0) =>
-                        {
+                        Some(Item::Building { building }) if g.rules.is_wall(*building) => {
                             wall_gain += prod;
                         }
                         Some(Item::Unit { unit }) => {
