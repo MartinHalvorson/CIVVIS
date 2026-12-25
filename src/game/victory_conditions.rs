@@ -441,7 +441,7 @@ fn one_more_turn_plays_on_until_one_civ_remains() {
     game.players[0].friends_until.insert(1, 500);
     game.players[1].friends_until.insert(0, 500);
     game.players[0].open_borders_until.insert(2, 500);
-    game.players[1].defensive_pacts.insert(2, 500);
+    install_alliance(&mut game, 1, 2);
     game.peace_treaties.insert((0, 2), 500);
     assert!(game.set_winner(1, "diplomatic"));
 
@@ -461,7 +461,7 @@ fn one_more_turn_plays_on_until_one_civ_remains() {
             .is_err());
     }
     assert!(!game.are_friends(0, 1));
-    assert!(!game.has_defensive_pact(1, 2));
+    assert!(!game.are_allied(1, 2));
     assert!(game.peace_treaties.is_empty());
     assert!(game.players[0].open_borders_until.is_empty());
 

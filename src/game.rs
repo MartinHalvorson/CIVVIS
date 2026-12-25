@@ -8023,10 +8023,6 @@ pub struct DiplomaticDeal {
     pub friendship: bool,
     pub peace: bool,
     pub alliance: Option<String>,
-    /// A Mobilization-era defensive pact proposal.  It uses the ordinary
-    /// proposal/accept/reject lifecycle so neither party is silently bound.
-    #[serde(default)]
-    pub defensive_pact: bool,
     /// The third party a Foreign Trade joint-war offer would immediately
     /// declare against when the invited partner accepts.
     #[serde(default)]
@@ -9848,10 +9844,6 @@ pub struct Player {
     /// received them.
     #[serde(default)]
     pub diplomatic_missions: CowMap<usize, DiplomaticMission>,
-    /// Bilateral Defensive Pact expiry turns.  The same state is written on
-    /// both signatories so save/load and unilateral expiry stay deterministic.
-    #[serde(default)]
-    pub defensive_pacts: CowMap<usize, u32>,
     /// Promises this civilization made, grouped by the civilization that
     /// asked for them and then by promise kind.
     #[serde(default)]
@@ -10078,7 +10070,6 @@ impl Player {
             open_borders_until: CowMap::new(),
             alliances: CowMap::new(),
             diplomatic_missions: CowMap::new(),
-            defensive_pacts: CowMap::new(),
             promises: CowMap::new(),
             diplomatic_incidents: CowMap::new(),
             broken_promises_until: CowMap::new(),
@@ -10290,7 +10281,9 @@ pub enum Action {
     SendEmbassy {
         player: usize,
     },
-    /// Ask an existing ally to sign the Mobilization-era Defensive Pact.
+    /// Always refused: Gathering Storm deletes `DIPLOACTION_DEFENSIVE_PACT`, for
+    /// an Alliance is one. Saved games hold every order given, and those of
+    /// before 2026-12-24 can hold this one.
     ProposeDefensivePact {
         player: usize,
     },
