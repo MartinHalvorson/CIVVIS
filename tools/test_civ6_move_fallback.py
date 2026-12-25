@@ -147,7 +147,7 @@ class MoveFallbackLuaTests(unittest.TestCase):
         orders = orders[:200]
         self.assertIn("move_noop = CivvisBoard.stats.move_noop,", orders)
         self.assertIn("move_fallback = CivvisBoard.stats.move_fallback,", orders)
-        rust = (ROOT / "src/bin/civvis_orders.rs").read_text(encoding="utf-8")
+        rust = (ROOT / "src/bin/civvis_orders/host_log.rs").read_text(encoding="utf-8")
         kinds = rust[rust.index("const EVIDENCE_KINDS: &[&str] = &["):]
         kinds = kinds[: kinds.index("];")]
         self.assertIn('"move_noop"', kinds)

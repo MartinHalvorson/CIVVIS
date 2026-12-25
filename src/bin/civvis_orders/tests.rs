@@ -3695,14 +3695,14 @@ fn condemn_verification_requires_the_native_target_removal() {
         pos: None,
     };
     let verdict = |after: &civvis::mirror::StateSnapshot, evidence: &[serde_json::Value]| {
-        verify_unit_order(
+        verify_order_later(
             &order,
             30,
             &before,
             after,
             &tiles,
             evidence,
-            LaterFrames::default(),
+            Later::default(),
         )
     };
     assert!(EVIDENCE_KINDS.contains(&"condemn_removed"));
@@ -3756,15 +3756,7 @@ fn a_great_work_proves_the_activation_that_made_it() {
         pos: None,
     };
     let verdict = |before: &StateSnapshot, after: &StateSnapshot| {
-        verify_unit_order(
-            &order,
-            30,
-            before,
-            after,
-            &tiles,
-            &[],
-            LaterFrames::default(),
-        )
+        verify_order_later(&order, 30, before, after, &tiles, &[], Later::default())
     };
     let with_work_by = |creator: &str| {
         let mut after = before.clone();
@@ -3810,14 +3802,14 @@ fn a_refused_strike_verifies_with_the_hosts_reason() {
             verb: Some(verb.to_string()),
             pos: Some((5, 4)),
         };
-        verify_unit_order(
+        verify_order_later(
             &order,
             30,
             &before,
             &after,
             &tiles,
             evidence,
-            LaterFrames::default(),
+            Later::default(),
         )
     };
     let event = |json: &str| serde_json::from_str::<serde_json::Value>(json).unwrap();
@@ -3862,26 +3854,26 @@ fn a_refused_strike_verifies_with_the_hosts_reason() {
         pos: Some((5, 4)),
     };
     assert!(matches!(
-        verify_unit_order(
+        verify_order_later(
             &collateral_order,
             30,
             &before,
             &collateral,
             &tiles,
             std::slice::from_ref(&collateral_combat),
-            LaterFrames::default(),
+            Later::default(),
         ),
         Verdict::Failed(reason) if reason == "attacker_unproven"
     ));
     assert!(matches!(
-        verify_unit_order(
+        verify_order_later(
             &collateral_order,
             30,
             &before,
             &collateral,
             &tiles,
             &[wordless.clone(), collateral_combat],
-            LaterFrames::default(),
+            Later::default(),
         ),
         Verdict::Failed(reason) if reason == "host_refused_strike"
     ));
@@ -3997,15 +3989,7 @@ fn a_pillage_is_verified_on_the_plot_the_unit_ends_on() {
     raider.x = 7;
     raider.y = 5;
     let verdict = |tiles: &Snapshot| {
-        verify_unit_order(
-            &order,
-            30,
-            &before,
-            &walked,
-            tiles,
-            &[],
-            LaterFrames::default(),
-        )
+        verify_order_later(&order, 30, &before, &walked, tiles, &[], Later::default())
     };
     assert!(matches!(verdict(&board(Some((7, 5)))), Verdict::Verified));
     assert!(matches!(verdict(&board(Some((5, 5)))), Verdict::Verified));
@@ -4040,36 +4024,20 @@ fn a_capture_is_verified_by_arrival_or_by_the_civilian_gone() {
     warrior.x = 5;
     warrior.y = 4;
     assert!(matches!(
-        verify_unit_order(
-            &order,
-            30,
-            &before,
-            &arrived,
-            &tiles,
-            &[],
-            LaterFrames::default()
-        ),
+        verify_order_later(&order, 30, &before, &arrived, &tiles, &[], Later::default()),
         Verdict::Verified
     ));
 
     let mut gone = before.clone();
     gone.hostiles.clear();
     assert!(matches!(
-        verify_unit_order(
-            &order,
-            30,
-            &before,
-            &gone,
-            &tiles,
-            &[],
-            LaterFrames::default()
-        ),
+        verify_order_later(&order, 30, &before, &gone, &tiles, &[], Later::default()),
         Verdict::Verified
     ));
 
     let stood = before.clone();
     assert!(matches!(
-        verify_unit_order(&order, 30, &before, &stood, &tiles, &[], LaterFrames::default()),
+        verify_order_later(&order, 30, &before, &stood, &tiles, &[], Later::default()),
         Verdict::Failed(reason) if reason == "not_captured"
     ));
 }
@@ -4217,15 +4185,7 @@ fn a_swap_is_verified_by_either_unit_standing_on_the_others_tile() {
         pos: Some((4, 5)),
     };
     let verdict = |after: &StateSnapshot| {
-        verify_unit_order(
-            &order,
-            30,
-            &before,
-            after,
-            &tiles,
-            &[],
-            LaterFrames::default(),
-        )
+        verify_order_later(&order, 30, &before, after, &tiles, &[], Later::default())
     };
 
     let mut swapped = before.clone();
@@ -4337,15 +4297,7 @@ fn an_air_attack_is_verified_by_the_harmed_target() {
         pos: Some((5, 4)),
     };
     let verdict = |after: &StateSnapshot| {
-        verify_unit_order(
-            &order,
-            30,
-            &before,
-            after,
-            &tiles,
-            &[],
-            LaterFrames::default(),
-        )
+        verify_order_later(&order, 30, &before, after, &tiles, &[], Later::default())
     };
     let mut harmed = before.clone();
     harmed.hostiles[0].hp = 30.0;
@@ -4373,15 +4325,7 @@ fn a_rebase_is_verified_on_the_base_plot_and_a_patrol_is_unverifiable() {
         pos: Some((4, 4)),
     };
     let verdict = |order: &IssuedOrder, after: &StateSnapshot| {
-        verify_unit_order(
-            order,
-            30,
-            &before,
-            after,
-            &tiles,
-            &[],
-            LaterFrames::default(),
-        )
+        verify_order_later(order, 30, &before, after, &tiles, &[], Later::default())
     };
     let mut rebased = before.clone();
     let aircraft = rebased.units.iter_mut().find(|u| u.id == 100).unwrap();
@@ -6409,6 +6353,7 @@ fn a_captured_citys_disposition_crosses_as_keep_raze_or_liberate() {
         (Action::KeepCity { city: rome }, "KEEP"),
         (Action::RazeCity { city: rome }, "RAZE"),
         (Action::LiberateCity { city: rome }, "LIBERATE"),
+        (Action::RestoreCity { city: rome }, "RESTORE"),
     ] {
         let order = translate(&action, &mirror, &state).expect("the disposition crosses");
         assert_eq!(
@@ -10029,7 +9974,7 @@ fn a_levy_needs_a_new_native_lease_from_the_requested_city_state() {
     let tiles = Snapshot::from_chunks(&[]);
     let receipt = |frame: u32, target: i64| serde_json::json!({"kind":"levy","source":"civvis","target":target,"turn":102,"frame":frame});
     let check = |before: &StateSnapshot, after: &StateSnapshot, evidence: &[serde_json::Value]| {
-        verification::verify_order(&order, 102, before, after, &tiles, evidence)
+        super::verify_order(&order, 102, before, after, &tiles, evidence)
     };
     assert_eq!(check(&before, &after, &[receipt(0, 2)]), Verdict::Verified);
     assert_eq!(check(&before, &after, &[]), Verdict::Unverifiable);
@@ -10062,18 +10007,14 @@ fn a_levy_needs_a_new_native_lease_from_the_requested_city_state() {
     };
     let observed_then_lost = [after.clone()];
     let check_later = |states: &[StateSnapshot], evidence: &[serde_json::Value]| {
-        verify_orders_with_later_fortifications(
+        judge_alone(
             &pending,
             &next_turn,
             &tiles,
             evidence,
             &[],
-            LaterOrderEvidence {
-                states,
-                fortified: &Default::default(),
-                moved: &Default::default(),
-                policy_deck: false,
-            },
+            states,
+            LaterFrames::default(),
         )[0]
         .verdict
         .clone()

@@ -333,12 +333,22 @@ fn amani_executes_messenger_resources_puppeteer_and_emissary() {
         .unwrap()
         .promotions
         .remove("emissary");
+    let mut freed = [with_emissary.clone(), without_emissary.clone()].map(|mut game| {
+        game.cities.get_mut(&target).unwrap().freed_by = Some(0);
+        game
+    });
     with_emissary.process_loyalty(1);
     without_emissary.process_loyalty(1);
     assert_eq!(
         with_emissary.cities[&target].loyalty - without_emissary.cities[&target].loyalty,
         -2.0
     );
+    // Not on a city her own civilization gave back.
+    let [with, without] = freed.each_mut().map(|game| {
+        game.process_loyalty(1);
+        game.cities[&target].loyalty
+    });
+    assert_eq!(with, without);
 }
 
 #[test]

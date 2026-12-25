@@ -3451,3 +3451,43 @@ The engine before this change measures **16,398 decisions /
 `0xc5a4_892c_c864_5a97`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v109 (2026-12-24) — routes to a new enemy end, and garrisons fall with their city
+
+Rules corrections the self-play checker asked for (#9666). A Trade Route to a
+city-state ends when the city-state follows its Suzerain into a war against the
+route's owner (`docs/FIDELITY.md`, "A route to an enemy ends"). A levied garrison
+falls with its city or Encampment. A linked pair whose walk is cut short goes back
+together, a ship leaves a razed port, and a village no longer promotes a Rock Band.
+
+The engine before this change measures **16,339 decisions /
+`0xc5a4_892c_c864_5a97`**. The corrected engine measures **16,235 decisions /
+`0x9038_2d5b_8a91_9b0b`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v110 (2026-12-24) — Delegations end, visibility has a top, and Envoys go to a Suzerain's city-states
+
+Rules corrections (`src/game/actions.rs`, `src/game/visibility.rs`,
+`src/game/trade_routes.rs`). A Delegation ends with its sender's Diplomatic
+Service, neither mission goes to a rival after a denouncement, Diplomatic
+Visibility stops at four levels, and a city-state its Suzerain brought into a war
+still takes Envoys. Which of these moved the anchor was not traced.
+
+The engine before this change measures **16,235 decisions /
+`0x9038_2d5b_8a91_9b0b`**. The corrected engine measures **MEASURED**. The
+legacy planning configuration and the five anchor profiles are unchanged. This
+re-pin records a rules boundary and does not establish stronger play.
+
+## v111 (2026-12-24) — religious units fight with the terms the game counts
+
+A rules correction (`src/game/religion.rs`, `src/game/leader_combat.rs`). In a
+fight between two religious units only the defender has Holy Ground, worth 15 or
+5, and Flanking, Support, visibility, difficulty, alliances and two leaders'
+traits count as in the host's 2,366 logged previews. The anchor's Missionaries,
+Apostles and Inquisitors win and lose other fights.
+
+The engine before this change measures **BEFORE**. The corrected engine measures
+**MEASURED**. The legacy planning configuration and the five anchor profiles are
+unchanged. This re-pin records a rules boundary and does not establish stronger
+play.
