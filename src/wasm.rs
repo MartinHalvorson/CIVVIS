@@ -555,6 +555,13 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
                 PAUSED.with(|held| held.set(paused));
             }
             with_session(|session| {
+                // A page that says `"state": false` reads no answer (the
+                // opening's, `sendOpeningSettings` in beta/shim.js), and a
+                // state is megabytes built ahead of the first turn.
+                if parsed["state"].as_bool() == Some(false) {
+                    crate::routes::set_pace(session, &parsed);
+                    return Value::Null;
+                }
                 let mut out = crate::routes::pace(session, &parsed);
                 decorate_browser(&mut out);
                 out
