@@ -51,11 +51,10 @@ pub(super) fn apply_great_person_points(
         }
         game.players[0].gpp = gpp;
     }
-    // The live recruit cost lands on CIVVIS's idea of the class's current
-    // person via `great_person_offer_costs`, which `gp_cost` consults before
-    // its market formula. The two games disagree about WHO is on offer, but
-    // the number that gates the recruit decision — cost minus banked points —
-    // is the live game's, which is the one the order will be judged by.
+    // The live game says who is on offer and what they cost, and both go on
+    // the board, so the AI values and prices the person it would recruit. An
+    // older export without the names leaves the engine's own person at the live
+    // price: cost minus banked points is what gates the order.
     if let Some(costs) = state.great_person_costs.as_ref() {
         for (class, cost) in costs {
             let Some(kind) = class.strip_prefix("GREAT_PERSON_CLASS_") else {
@@ -66,12 +65,12 @@ pub(super) fn apply_great_person_points(
                 continue;
             };
             let kind = kind.to_ascii_lowercase();
-            let id = game
-                .current_great_person(&kind)
-                .map(|(id, _)| id.to_string());
-            if let Some(id) = id {
-                game.great_person_offer_costs.insert(id, *cost);
-            }
+            let person = state
+                .great_person_offers
+                .as_ref()
+                .and_then(|offers| offers.get(class))
+                .and_then(live_individual);
+            game.name_great_person_offer(&kind, person.as_deref(), *cost);
         }
     }
     // Which classes have nobody left to recruit anywhere on the host's
@@ -233,6 +232,17 @@ fn apply_live_great_person_activation_needs(
     game.players[0].live_great_person_activation_needs = needs;
 }
 
+/// The person a live offer names, as the roster spells them.
+fn live_individual(offer: &StateGreatPersonOffer) -> Option<String> {
+    let individual = offer.individual.as_deref()?.trim();
+    (!individual.is_empty()).then(|| {
+        individual
+            .strip_prefix("GREAT_PERSON_INDIVIDUAL_")
+            .unwrap_or(individual)
+            .to_ascii_lowercase()
+    })
+}
+
 fn apply_live_great_person_offer_blockers(
     game: &mut crate::game::Game,
     state: &StateSnapshot,
@@ -264,18 +274,7 @@ fn apply_live_great_person_offer_blockers(
             continue;
         };
         offered_classes.insert(kind.clone());
-        if let Some(individual) = offer
-            .individual
-            .as_deref()
-            .map(str::trim)
-            .filter(|individual| !individual.is_empty())
-            .map(|individual| {
-                individual
-                    .strip_prefix("GREAT_PERSON_INDIVIDUAL_")
-                    .unwrap_or(individual)
-                    .to_ascii_lowercase()
-            })
-        {
+        if let Some(individual) = live_individual(offer) {
             individuals.insert(kind.clone(), individual);
         }
         let mut reasons = Vec::new();
