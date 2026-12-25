@@ -933,7 +933,7 @@ class TournamentsPage(unittest.TestCase):
         # page, the list is a row across the top, over the title (operator
         # 2026-11-24: "try putting the vertical menu from home... civ across
         # the top instead"; from 2026-11-21 it stood to the left of the
-        # title), and Charts/ drops its pages down.
+        # title), and Other drops its pages down.
         self.assertRegex(PAGE, r'<header class=\"shell site-header\">\s*<!--[\s\S]*?-->\s*<nav class=\"site-nav\"[^>]*>[\s\S]*?</nav>\s*<script data-site-folder>[\s\S]*?</script>\s*<div class=\"site-brand\">\s*<div class=\"site-lockup\">')
         self.assertRegex(LANDING, r'<header class=\"shell site-header\">\s*<!--[\s\S]*?-->\s*<nav class=\"site-nav\"[^>]*>[\s\S]*?</nav>\s*<script data-site-folder>[\s\S]*?</script>\s*<div class=\"site-brand\">\s*<div class=\"site-lockup\">')
         # Tournaments stood second, before Charts/, from 2026-11-28 (operator:
@@ -943,23 +943,24 @@ class TournamentsPage(unittest.TestCase):
         # under charts/. please reorder: general, elo rankings, tournaments,
         # win analytics, civ analytics, civvis ai interpretability, civvis
         # performance, project chronology, less refined gen ai charts").
-        # Since 2026-12-22 Charts/ itself stands after Civ 6 (operator:
-        # "lets reorder to: home, civvis, ai debugger, battle civvis..., civ
-        # 6, charts/, thought exercises/").
+        # Since 2026-12-25 Charts/ is named Other and ends the row, with the
+        # thought exercises at its foot, and Civ 6's link is gone (operator:
+        # "lets change charts/ to Other and lets move thought exercises to
+        # the bottom of other. lets remove civ 6 link too", then "first lets
+        # have battle civvis... then civvis, then ai debugger, then home,
+        # then other").
         self.assertIn(
             '<nav class="site-nav" aria-label="CIVVIS sites">\n'
-            '      <a class="site-link" href="../../home/">Home</a>\n'
-            '      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>\n'
-            '      <a class="site-link" href="../../debugger" '
-            'title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>\n'
             '      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" '
             'title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">'
             'Battle CIVVIS AI in Civ 6 ⚔️</a>\n'
-            '      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" '
-            'target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>\n'
+            '      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>\n'
+            '      <a class="site-link" href="../../debugger" '
+            'title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>\n'
+            '      <a class="site-link" href="../../home/">Home</a>\n'
             '      <div class="site-folder">\n'
             '        <a class="site-link" href="../general/" '
-            'title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>\n'
+            'title="Charts read off the CIVVIS AI agents&#8217; games, and the thought exercises played on the simulator.">Other</a>\n'
             '        <div class="site-menu">\n',
             PAGE,
         )
@@ -971,16 +972,11 @@ class TournamentsPage(unittest.TestCase):
         )
         nav = PAGE[PAGE.index('<nav class="site-nav"'):PAGE.index("</nav>")]
         self.assertEqual(nav.count('aria-current="page"'), 1)
-        # After Charts/, last, the folder of the three games
-        # (operator 2026-11-28: "move our minigames into a new folder:
-        # minigames/ that can sit below civ 6 in the list. the order in the
-        # minigames should be edge ..., doc...., moneyball...").
+        # At the foot of Other, last, the three games under their caption,
+        # in the order asked on 2026-11-28 ("the order in the minigames
+        # should be edge ..., doc...., moneyball...").
         self.assertIn(
-            '      </div>\n'
-            '      <div class="site-folder game-folder">\n'
-            '        <a class="site-link" href="../../edge-of-tomorrow" '
-            'title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Thought exercises/</a>\n'
-            '        <div class="site-menu">\n'
+            '          <span class="site-group">Thought exercises</span>\n'
             '          <a class="site-link sub-link" href="../../edge-of-tomorrow" '
             'title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>\n'
             '          <a class="site-link sub-link" href="../../doctor-strange" '
@@ -1007,35 +1003,29 @@ class TournamentsPage(unittest.TestCase):
         for page in (PAGE, LANDING):
             self.assertNotIn("min-content", page)
         # The home page and the viewer list the same names in the same order
-        # (2026-12-22, above), each in its own markup, with the
-        # folder of the three games last (2026-11-28: "move our minigames
-        # into a new folder: minigames/ that can sit below civ 6 in the
-        # list"; CIVVIS: Moneyball stood right below Charts/ earlier that
-        # day, and the other two after it).
+        # (2026-12-25, above), each in its own markup, with the three games
+        # last.
         for page, pattern in (
-            (LANDING, r'aria-current="page">Home</a>'
+            (LANDING, r'>Battle CIVVIS AI in Civ 6 ⚔️</a>'
                       r'\s*<a class="site-link" href="\.\./"[^>]*>CIVVIS</a>'
                       r'\s*<a class="site-link" href="\.\./debugger"[^>]*>AI Debugger</a>'
-                      r'\s*<a class="site-link" [^>]*>Battle CIVVIS AI in Civ 6 ⚔️</a>'
-                      r'\s*<a class="site-link" href="https://store\.steampowered\.com/[^>]*>Civ 6</a>'
-                      r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./charts/general/"[^>]*>Charts/</a>'
+                      r'\s*<a class="site-link" href="\./" aria-current="page">Home</a>'
+                      r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./charts/general/"[^>]*>Other</a>'
                       r'[\s\S]*?>ELO Rankings</a>\s*<a class="site-link sub-link" href="\.\./charts/tournaments/"[^>]*>Tournaments</a>'
-                      r'[\s\S]*?</div>\s*</div>'
-                      r'\s*<div class="site-folder game-folder">\s*<a class="site-link" href="\.\./edge-of-tomorrow"[^>]*>Thought exercises/</a>'
-                      r'\s*<div class="site-menu">\s*<a class="site-link sub-link" href="\.\./edge-of-tomorrow"[^>]*>CIVVIS: Edge of Tomorrow</a>'
+                      r'[\s\S]*?<span class="site-group">Thought exercises</span>'
+                      r'\s*<a class="site-link sub-link" href="\.\./edge-of-tomorrow"[^>]*>CIVVIS: Edge of Tomorrow</a>'
                       r'\s*<a class="site-link sub-link" href="\.\./doctor-strange"[^>]*>[^<]*</a>'
                       r'\s*<a class="site-link sub-link" href="\.\./moneyball"[^>]*>CIVVIS: Moneyball</a>'
                       r'\s*</div>\s*</div>\s*</nav>'),
-            (VIEWER, r'id="homelink" href="/home" target="_top">Home</a>\s*'
+            (VIEWER, r'id="civ6betalink" [^>]*>Battle CIVVIS AI\n'
+                     r'<span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span></a>\s*'
                      r'<a class="home-link" id="watchlink" href="\./" target="_top">CIVVIS</a>\s*'
                      r'<a class="home-link" id="playlink" href="debugger" target="_top">AI Debugger</a>\s*'
-                     r'<a class="home-link" id="civ6betalink" [^>]*>Battle CIVVIS AI\n'
-                     r'<span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span></a>\s*'
-                     r'<a class="home-link" id="civ6link" [^>]*>Civ 6</a>\s*'
-                     r'<a class="home-link" id="chartslink" href="/charts/general" target="_top">Charts/</a>\s*'
-                     r'<div class="home-folder" id="gamesfolder">\s*'
-                     r'<a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top"[^>]*>Thought exercises/</a>\s*'
-                     r'<div class="home-menu">\s*'
+                     r'<a class="home-link" id="homelink" href="/home" target="_top">Home</a>\s*'
+                     r'<div class="home-folder" id="otherfolder">\s*'
+                     r'<a class="home-link" id="otherlink" href="/charts/general" target="_top"[^>]*>Other</a>\s*'
+                     r'<div class="home-menu">[\s\S]*?<a class="home-link" href="/charts/tournaments" target="_top">Tournaments</a>'
+                     r'[\s\S]*?<span class="home-group">Thought exercises</span>\s*'
                      r'<a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top">[^<]*</a>\s*'
                      r'<a class="home-link" id="strangelink" href="doctor-strange" target="_top">[^<]*</a>\s*'
                      r'<a class="home-link" id="moneyballlink" href="moneyball" target="_top">[^<]*</a>\s*'
@@ -1049,12 +1039,11 @@ class TournamentsPage(unittest.TestCase):
             # 2026-11-26, or linked at the address it had.
             self.assertNotIn(">Experiments</a>", page)
             self.assertEqual(re.findall(r'href="[./]*/?experiments/?"', page), [])
-        # The viewer no longer links the page: it lists no page of Charts/,
-        # the folder it keeps folded, and Tournaments is one since
-        # 2026-12-20. Its links are root-absolute as written and
+        # The viewer lists the page in the folder Other, as every page does,
+        # since 2026-12-25. Its links are root-absolute as written and
         # lane-relative as published: `publish.sh` turns a root link to any
         # page the lane carries into the lane's own.
-        self.assertNotIn("tournaments", VIEWER[VIEWER.index('<nav class="head-links"'):VIEWER.index("</nav>", VIEWER.index('<nav class="head-links"'))])
+        self.assertIn('href="/charts/tournaments"', VIEWER)
         self.assertIn('href="/charts/general"', VIEWER)
         self.assertIn("""needle, replacement = f'href="/{address}"', f'href="{address}/"'""", PUBLISH)
 
