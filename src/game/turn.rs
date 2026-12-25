@@ -841,6 +841,24 @@ impl Game {
         }
     }
 
+    /// SCRATCH: enemies within four tiles of our city, plus 10 if it was struck in the
+    /// last three turns; `None` when it is not ours.
+    fn scratch_city_danger(&self, pid: usize, cid: u32) -> Option<i32> {
+        let city = self.cities.get(&cid).filter(|city| city.owner == pid)?;
+        let near = self
+            .units
+            .values()
+            .filter(|unit| {
+                self.players[unit.owner].is_major()
+                    && self.is_at_war(pid, unit.owner)
+                    && self.rules.units[&unit.kind].strength > 0.0
+                    && self.wdist(unit.pos, city.pos) <= 4
+            })
+            .count() as i32;
+        let struck = city.last_attacked > 0 && self.turn.saturating_sub(city.last_attacked) <= 3;
+        Some(near.min(9) + if struck { 10 } else { 0 })
+    }
+
     /// SCRATCH: `CIVVIS_VIC`: where Victor should stand: a city struck in the last
     /// three turns or with the most enemies within four tiles, else the one nearest
     /// a met rival. The first number is 0 when nothing threatens it.
@@ -855,18 +873,7 @@ impl Game {
             .into_iter()
             .map(|cid| {
                 let city = &self.cities[&cid];
-                let near = self
-                    .units
-                    .values()
-                    .filter(|unit| {
-                        self.players[unit.owner].is_major()
-                            && self.is_at_war(pid, unit.owner)
-                            && self.rules.units[&unit.kind].strength > 0.0
-                            && self.wdist(unit.pos, city.pos) <= 4
-                    })
-                    .count() as i32;
-                let struck = city.last_attacked > 0 && self.turn.saturating_sub(city.last_attacked) <= 3;
-                let danger = near.min(9) + if struck { 10 } else { 0 };
+                let danger = self.scratch_city_danger(pid, cid).unwrap_or(0);
                 let far = foes.iter().map(|&foe| self.wdist(city.pos, foe)).min().unwrap_or(99);
                 (danger, -far, std::cmp::Reverse(cid))
             })
@@ -886,6 +893,11 @@ impl Game {
         }
         let Some((danger, post)) = self.scratch_victor_post(pid) else { return };
         let name = crate::name!("victor");
+        if matches!(self.turn, 40 | 60 | 80 | 100) {
+            let roster = &self.players[pid].governor_roster;
+            let all: Vec<String> = roster.iter().map(|(who, state)| format!("{who}{}", state.promotions.len())).collect();
+            crate::scratch::note(self.seed, format!("ROS t{} {}", self.turn, all.join(" ")));
+        }
         let Some(state) = self.players[pid].governor_roster.get(&name).cloned() else {
             if free {
                 let state = GovernorState {
@@ -902,12 +914,12 @@ impl Game {
         if state.city == Some(post) || state.disabled_until > self.turn {
             return;
         }
-        let quiet = state.city.is_none_or(|at| {
-            self.cities.get(&at).is_none_or(|city| {
-                city.owner != pid || self.turn.saturating_sub(city.last_attacked) > 3 || city.last_attacked == 0
-            })
-        });
-        if quiet && (danger > 0 || state.city.is_none()) && self.do_reassign_governor(pid, "victor", post).is_ok() {
+        let own = state.city.and_then(|at| self.scratch_city_danger(pid, at));
+        let moves = match own {
+            None => true,
+            Some(own) => own < 10 && danger > own && (own == 0 || danger >= 10),
+        };
+        if moves && self.do_reassign_governor(pid, "victor", post).is_ok() {
             crate::scratch::note(self.seed, format!("VIC t{} moved to {post} danger {danger}", self.turn));
         }
     }
