@@ -20,7 +20,7 @@ fn board() -> (Game, AdvancedAi, Pos) {
     g.turn = 100;
     power(&mut g, [200.0, 100.0]);
     let pos = g.cities[&g.player_city_ids(1)[0]].pos;
-    let mut ai = AdvancedAi::default();
+    let mut ai = AdvancedAi::new();
     ai.enable_siege_goes_on_the_forecast();
     ai.note_landing_siege(100, pos);
     (g, ai, pos)
