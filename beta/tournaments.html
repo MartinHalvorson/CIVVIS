@@ -836,6 +836,7 @@
      the figures. A line opens on the card of the games it counts. */
   .tour-kinds { display: grid; gap: 0; padding: 12px 0 2px; border-top: 1px solid var(--border); }
   .tour-kinds > .tour-legend { margin: 0 0 6px; }
+  .tour-kinds > .tour-kind-out { margin: 10px 0 0; }
   .tour-kind { display: grid; grid-template-columns: minmax(0, 1fr) minmax(90px, 34%) 148px; gap: 4px 14px; align-items: center; padding: 4px 0 4px 18px; font-size: 13px; line-height: 1.35; }
   summary.tour-kind { position: relative; cursor: pointer; list-style: none; }
   summary.tour-kind::-webkit-details-marker { display: none; }
@@ -1749,6 +1750,11 @@
           });
           box.append(more);
         }
+      }
+      // Games no line has, so a tournament's own record is not these added up.
+      for (const u of list(compared.unplaced)) {
+        box.append(el("p", "tour-legend tour-kind-out", plural(u.games, "more Lv " + compared.level + " game", "more Lv " + compared.level + " games")
+          + " of " + u.of + (u.games === 1 ? " is" : " are") + " on no line: " + (u.games === 1 ? "its record does" : "their records do") + " not say which victories were allowed."));
       }
       benchBox.querySelector("[data-cards]").append(box);
       benchBox.hidden = false;

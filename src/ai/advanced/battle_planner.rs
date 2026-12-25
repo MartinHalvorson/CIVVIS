@@ -2906,7 +2906,9 @@ impl AdvancedAi {
                 "return damage plus the danger at every stand reaches their hit points; \
                  the rotation takes them as exposed and the ladder leaves them alone");
         }
-        let rotations = self.rotate_wounded(g, pid, &mut field, &strikers, &doomed);
+        let (rotations, covering_fire) =
+            self.rotate_wounded(g, pid, &mut field, &strikers, &doomed);
+        struck |= covering_fire;
         self.credit_orders(g, OrderStep::Rotation);
         self.census.battle_plan_rotations += rotations;
         // `battle-planner-2` (and three): the positions plan, on a force
@@ -3914,7 +3916,7 @@ impl AdvancedAi {
     }
 
     /// Pull the wounded and the exposed out of reach and fortify them.
-    /// Returns how many actually moved or swapped.
+    /// Returns how many moved or swapped and whether one fired from cover.
     pub(super) fn rotate_wounded(
         &mut self,
         g: &mut Game,
@@ -3922,16 +3924,18 @@ impl AdvancedAi {
         field: &mut DangerField,
         strikers: &BTreeSet<u32>,
         doomed: &BTreeSet<u32>,
-    ) -> u32 {
+    ) -> (u32, bool) {
         let heals = !g.is_arena() || g.tactics.heal;
         let mut ids = g.player_unit_ids(pid);
         ids.sort_unstable();
         let mut rotations = 0u32;
+        let mut fired = false;
         for uid in ids {
             let Some(unit) = g.units.get(&uid).cloned() else {
                 continue;
             };
             let spec = &g.rules.units[unit.kind];
+            let shooter = spec.has_ranged_attack();
             if strikers.contains(&uid)
                 || self.battle_planner_ordered.contains(&uid)
                 || spec.class != "military"
@@ -4197,6 +4201,15 @@ impl AdvancedAi {
             }
             if !moved {
                 let stand = match safe.first() {
+                    Some(&(_, _, best))
+                        if best != unit.pos
+                            && self.battle_planner_3
+                            && self.free_shot_is_taken
+                            && shooter =>
+                    {
+                        self.retreat_with_line_of_fire(g, pid, uid, &safe)
+                            .or(Some(best))
+                    }
                     Some(&(_, _, best)) => Some(best),
                     // `safest-stand`: no tile out of reach — the least
                     // dangerous one, or nothing.
@@ -4222,7 +4235,24 @@ impl AdvancedAi {
             if fell_back {
                 self.census.battle_plan_fallbacks += 1;
             }
-            self.base.fortify_or_stop(g, pid, uid);
+            // The withdrawal chose the safest healing tile first. If the
+            // shooter got there with movement left, a shot need not delay
+            // recovery. Refresh the reply after a hit before the next unit
+            // chooses where to stand.
+            if self.battle_planner_3
+                && moved
+                && self.free_shot_is_taken
+                && shooter
+                && self.fire_after_rotation(g, pid, uid, fell_back)
+            {
+                fired = true;
+                *field = self.danger_field(g, pid, self.strike_reach);
+                if self.shared_danger {
+                    field.share(g);
+                }
+            } else {
+                self.base.fortify_or_stop(g, pid, uid);
+            }
             self.claim_recovery_formation(g, uid);
             if heals {
                 self.battle_planner_recovering.insert(uid);
@@ -4241,7 +4271,7 @@ impl AdvancedAi {
                     if fell_back { "; no tile in reach is out of reach" } else { "" });
             }
         }
-        rotations
+        (rotations, fired)
     }
 
     /// `safest-stand`: the least dangerous tile a unit with no zero-danger

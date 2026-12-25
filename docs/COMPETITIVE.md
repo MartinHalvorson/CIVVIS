@@ -23,8 +23,8 @@ CIVVIS treats "tournament rules" as two distinct layers:
 - Headless agent tournaments, paired-seat evaluation, and replayable action
   logs.
 - Ruleset overlays through `--mods`, with reference validation before play, and
-  the league's rules mod as one of them: its numbers, not yet its abilities
-  ([Better Balanced Game](#better-balanced-game)).
+  the league's rules mod as a ruleset a game can be started on: its numbers, not
+  yet its abilities ([Better Balanced Game](#better-balanced-game)).
 - The Gathering Storm world systems a tournament lobby actually configures:
   Ages with both halves of every Dedication, climate change and sea-level
   rise, and random natural disasters on the five-step intensity slider
@@ -159,14 +159,20 @@ and Science won 7 of them where it had won 20.
 
 ## Better Balanced Game
 
-`--mods mods/better-balanced-game` plays with the numbers of BBG 7.5.1, the
-version the rulebook names:
+`--ruleset bbg` plays with the numbers of BBG 7.5.1, the version the rulebook
+names:
 
 ```sh
 civvis play --players 8 --teams 0,0,0,0,1,1,1,1 --map lakes --speed online \
     --disasters 0 --barbarians off --start-position balanced --world-age new \
-    --mods mods/better-balanced-game
+    --ruleset bbg
 ```
+
+It is a setting of the game, like its map: the save records it, and one server
+can play a stock game and then a league one. On the setup page it is the "Better
+Balanced Game" box under Mods, off unless asked for, and "8P League 4v4" turns
+it on. The numbers are built in from `mods/better-balanced-game/`, which
+`--mods` loads as well.
 
 The overlay is written by `tools/civ6_bbg_overlay.py`. It runs the mod's 4,277
 SQL statements on a copy of the game's own database, in the order the mod's
@@ -186,9 +192,6 @@ except the ones below.
 The mod's options (victory speed, City Center yields, settler capture) are at
 their defaults. The computer players still weigh a fight by the game's own die,
 whose mean is 29.5 where BBG's blow is 30, and by its two steps of fortifying.
-
-The setup page does not load the overlay: its "Better Balanced Game" box is saved
-for a later loader.
 
 ## Remaining tournament-specific gaps
 

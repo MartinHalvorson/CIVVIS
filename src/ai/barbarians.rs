@@ -583,16 +583,21 @@ impl BasicAi {
     /// A camp's reported city is a stronger objective than an arbitrary
     /// nearest city. The fallback is deliberately absent: before a Scout has
     /// reported, a raider holds near its camp instead of gaining clairvoyant
-    /// knowledge of the map. So does one whose party is still gathering, and
-    /// one whose raid is over walks back to it.
+    /// knowledge of the map. So does one whose party is still gathering or left
+    /// without it, and one whose raid is over walks back to it.
     pub(super) fn barbarian_assigned_target(g: &Game, uid: u32) -> Option<Pos> {
         let home = Self::barbarian_home(g, uid)?;
-        g.barbarian_raid_objective(home)
+        g.is_on_a_barbarian_operation(uid, home)
+            .then(|| g.barbarian_raid_objective(home))
+            .flatten()
     }
 
     pub(super) fn barbarian_target_allowed(g: &Game, uid: u32, target: Pos) -> bool {
-        Self::barbarian_home(g, uid)
-            .is_some_and(|home| g.wdist(home, target) <= BARBARIAN_RAID_RADIUS)
+        // The operation of a camp has no limit of distance, so a party fights
+        // as freely round its target as round its camp.
+        let near = |place: Pos| g.wdist(place, target) <= BARBARIAN_RAID_RADIUS;
+        Self::barbarian_home(g, uid).is_some_and(near)
+            || Self::barbarian_assigned_target(g, uid).is_some_and(near)
     }
 
     pub(super) fn barbarian_target_allowed_for_controller(
@@ -780,10 +785,11 @@ impl BasicAi {
         let Some(barb_pid) = g.barb_pid else {
             return false;
         };
+        let ruler = g.map.ruler(city.pos);
         let camp_in_reach = g
             .barb_camps
             .keys()
-            .any(|camp| g.wdist(*camp, city.pos) <= BARBARIAN_TRADE_RISK_RADIUS);
+            .any(|camp| ruler.reaches(*camp, BARBARIAN_TRADE_RISK_RADIUS));
         if camp_in_reach {
             return true;
         }
@@ -791,7 +797,7 @@ impl BasicAi {
         g.units.with_owner_ids(barb_pid, |uids| {
             for &uid in uids {
                 let unit = &g.units[&uid];
-                if g.wdist_capped(unit.pos, city.pos, HOME_THREAT_RADIUS) <= HOME_THREAT_RADIUS
+                if ruler.reaches(unit.pos, HOME_THREAT_RADIUS)
                     && Self::is_barbarian_raider(g, unit)
                     && (!naval_threat_triage
                         || Self::naval_raider_can_deal_serious_damage(g, pid, unit))

@@ -107,6 +107,14 @@ fn a_turned_holy_city_calls_on_those_who_founded_a_religion() {
     }
     assert!(!game.players[1].open_borders_until.contains_key(&2));
     assert_eq!(game.emergency_strength_against_units(0, 1), 0.0);
+    // `ShareVis` is 0 as well, and 1 for those that are a war.
+    let elsewhere = game.cities[&game.player_city_ids(2)[0]].pos;
+    assert_eq!(game.visibility_viewers(1), BTreeSet::from([1]));
+    assert!(!game.player_visibility(1).contains(&elsewhere));
+    game.active_emergencies[0].kind = "military".to_string();
+    game.turn += 1;
+    assert_eq!(game.visibility_viewers(1), BTreeSet::from([1, 2]));
+    assert!(game.player_visibility(1).contains(&elsewhere));
 }
 
 #[test]

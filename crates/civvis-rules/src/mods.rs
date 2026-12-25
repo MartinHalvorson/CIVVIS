@@ -345,6 +345,28 @@ mod tests {
         assert_eq!((free(&shipped), free(&rules)), (0.0, 1.0));
         assert_eq!(shipped.buildings["palace"].amenity, 2.0);
         assert_eq!(rules.buildings["palace"].amenity, 1.0);
+
+        // The lobby's ruleset embeds the same bytes, every file of them.
+        let embedded = crate::rules::Rules::better_balanced_game();
+        assert_eq!(embedded.source_fingerprint(), rules.source_fingerprint());
+        assert_eq!(
+            crate::rules::BETTER_BALANCED_GAME_FILES.map(|(file, _)| file),
+            loaded[0].files[..]
+        );
+        let errors: Vec<_> = crate::validate::validate(&embedded)
+            .into_iter()
+            .filter(|finding| finding.severity == crate::validate::Severity::Error)
+            .collect();
+        assert!(errors.is_empty(), "{errors:?}");
+        // With both lobby settings on, a game has both.
+        let both = crate::rules::Rules::for_game(
+            7,
+            None,
+            crate::setup::BaseRuleset::Bbg,
+            crate::setup::FutureEra::Modified,
+        );
+        assert_eq!(both.units["warrior"].strength, 24.0);
+        assert!(both.projects.contains_key("mass_driver"));
     }
 
     /// The Modified Future Era ships as a mod folder as well as a lobby

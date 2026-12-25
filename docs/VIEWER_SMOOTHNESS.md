@@ -3682,8 +3682,43 @@ left; there the ground's painting falls in turns 3 to 5. The one long frame is t
 one in which the ground takes over: 45 ms of the page's own script, and the first
 picture the browser is handed whole. Every run is in #9971.
 
-Still open: the vector fill takes 13 to 15 ms a picture for its first second on that
-runner, and about 1 once the browser has compiled it a second time.
+The vector fill takes 9 to 11 ms a picture here and about 1.2 on the front page. That
+is no slow start, as this section first said: the globe of Three Fronts covers 527,000
+pixels of that window and the front page's 56,000, and a pixel costs the same 17 to 23
+billionths of a second on both, from the second picture on. A small fill at load, to
+have the browser compile it earlier, changed nothing.
+
+### The grain over the page (2026-12-25)
+
+Asked layer by layer and style by style what the browser's own thread spends on putting
+a frame together (`viz`, headless Edge on the same runner, 1366x720), the front page
+answered 10 to 12 ms a frame, and 2.9 without `mix-blend-mode`. There was one: the film
+grain, `body::after`, noise at 3.5% in soft light over the whole window. A blend has the
+window composed apart and then blended, for every picture of the map.
+
+A standing page was photographed with the grain and without. One pixel in twenty to
+twenty-five differed, by one step of 255. The same page photographed twice did not
+differ. So it is gone from every page, not from the lean one alone. The launch buttons
+and the build tag, which always stand over the map too, have a denser ground instead of
+their blur, as the other panels have had since the day before.
+
+By turns inside one game, 4 seconds each, `?fx=full` on both sides:
+
+| page, window | processors | frames a second, before | after | graphics process, share of one processor, before | after |
+| --- | --- | --- | --- | --- | --- |
+| front page, 1920x1080 | 4 | 21.1 | 38.2 | 79% | 16% |
+| front page, 1920x1080 | 2 | 19.1 | 32.5 | 78% | 16% |
+| Three Fronts, 1920x1080 | 4 | 30.0 | 37.8 | 41% | 12% |
+| Three Fronts, 1920x1080 | 2 | 23.3 | 35.7 | 49% | 12% |
+| front page, 1366x720 | 4 | 57.8 | 59.3 | 71% | 18% |
+| front page, 1366x720 | 2 | 44.4 | 56.4 | 56% | 17% |
+| Three Fronts, 1366x720 | 4 | 51.9 | 56.0 | 45% | 10% |
+| Three Fronts, 1366x720 | 2 | 50.0 | 56.5 | 47% | 12% |
+
+(8 stretches each way in the large window, 6 in the small one, where "after" had no blur
+anywhere.) That is without a graphics processor. With one the same pass is drawn by it;
+how much of a frame that is on a computer that was not on the lean page already has not
+been measured. Every run is in #9971.
 ## Safari copies the whole canvas (2026-12-23)
 
 Every measurement above this one was made in Chrome. The first ones in WebKit (27.2,

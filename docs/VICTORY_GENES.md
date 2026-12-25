@@ -1541,6 +1541,25 @@ counting Science in full from turn 50 (172 of 800, against 418 of 1,600 as now),
 industry alone to turn 75 (210 of 800). `science-multiplier-payoff` read +8.2
 points (z +3.6) as the best of 22 switches and -1.6 (z -0.4) on new maps.
 
+**In a duel at Prince or below it leaves on the same reading** (later the same day),
+for the victory a stalled conquest takes there: Diplomacy with every victory open,
+Culture with Religion closed. Duels on Pangaea (44x26, three city-states, random
+civilizations), wins of the seats assigned Science, all from turn 75:
+
+| Closed | Stays | Culture unless it leads | Diplomacy unless it leads | Always |
+|---|---:|---:|---:|---:|
+| nothing | 37 of 137 | 38 of 137 | **67 of 139** | 68 of 133 |
+| Religion | 13 of 95 | **43 of 98** | 18 of 88 | 71 of 93 |
+| Religion and Diplomacy | 0 of 61 | **25 of 51** | | 44 of 55 |
+| Diplomacy | **32 of 55** | 20 of 57 | | 22 of 47 |
+
+"Always" went for Diplomacy in the first row and for Culture in the others. Bold is
+the rule. With only Diplomacy closed the seat stays: Science and conquest won it
+half of those duels. With Religion closed a lead in science at turn 75 won little,
+and leaving whatever the standing won most. It was not taken, for the reason above:
+it leaves no strategy that plays Science there. Against a difficulty bonus and with
+three civilizations nothing changes.
+
 ### A duel is not lost to a Missionary (2026-12-24)
 
 A Religious Victory needs every other civilization to follow the faith. In a

@@ -12497,6 +12497,7 @@ fn filter_live_fortify_orders_drops_swapped_target_and_move_exhausted_fortifies(
             mk(12, "UNIT_WARRIOR", 2, 2, 2.0),  // upgrades then fortifies
             mk(13, "UNIT_HORSEMAN", 7, 7, 4.0), // moves 1 flat tile (leaves 3 moves) then fortifies
             mk(14, "UNIT_WARRIOR", 7, 2, 1.0),  // moves 1 flat tile (leaves 0 moves) then fortifies
+            mk(15, "UNIT_WARRIOR", 1, 8, 2.0),  // stationary unit: keeps FORTIFY
         ],
         ..StateSnapshot::default()
     };
@@ -12538,11 +12539,12 @@ fn filter_live_fortify_orders_drops_swapped_target_and_move_exhausted_fortifies(
         unit_order(13, "FORTIFY", None),
         unit_order(14, "MOVE_TO", Some((8, 2))),
         unit_order(14, "FORTIFY", None),
+        unit_order(15, "FORTIFY", None),
     ];
     let dropped = filter_live_fortify_orders(&mut orders, &mirror, &planned, begin, &state);
     assert_eq!(
-        dropped, 3,
-        "swapped target, upgraded unit, and 0-move post-move fortify drop"
+        dropped, 4,
+        "swapped target, upgraded unit, and all post-move fortifies drop"
     );
     let fortified_units: Vec<i64> = orders
         .iter()
@@ -12551,8 +12553,8 @@ fn filter_live_fortify_orders_drops_swapped_target_and_move_exhausted_fortifies(
         .collect();
     assert_eq!(
         fortified_units,
-        vec![13],
-        "unit with remaining movement after its move keeps FORTIFY"
+        vec![15],
+        "stationary unit keeps FORTIFY while post-move unit drops it"
     );
 }
 

@@ -460,6 +460,9 @@ function selectedSimulationSummary(settings = null) {
     .find(option => option.value && !option.disabled)?.value;
   const future = futureEra && futureEra !== stockFuture
     ? chosenText("futureera", futureEra) : "";
+  const baseRuleset = settings ? settings.base_ruleset : readSetting("baseruleset");
+  const ruleset = baseRuleset && baseRuleset !== "civ6"
+    ? chosenText("baseruleset", baseRuleset) : "";
   // Free-for-all is what you get by choosing nothing, so only a real division
   // is worth a clause — and it is named by its split, which is the part that
   // depends on a size this line has already reported.
@@ -469,7 +472,7 @@ function selectedSimulationSummary(settings = null) {
     ? teamRuleFromArray(settings.teams)
     : document.getElementById("teams")?.value;
   const teams = teamRule && teamRule !== "ffa" ? teamPhrase(players, teamRule) : "";
-  return [mode, arena, size, map, speed, era, future, teams].filter(Boolean).join(" · ");
+  return [mode, arena, size, map, speed, ruleset, era, future, teams].filter(Boolean).join(" · ");
 }
 function simulationSettingsKey(settings) {
   return JSON.stringify(settings);
@@ -516,6 +519,7 @@ function applyQueuedSimulationSettings(settings) {
   syncLeaderPool();
   syncCustomLeaderSelection();
   document.getElementById("baseruleset").value = settings.base_ruleset || "civ6";
+  syncModSummary();
   if (settings.start_era) document.getElementById("startera").value = settings.start_era;
   if (settings.future_era) document.getElementById("futureera").value = settings.future_era;
   const victories = new Set(settings.victories || []);
@@ -1404,6 +1408,9 @@ async function startNewSimulation(restartSource = "manual") {
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify(payload) });
     if (next.error) throw new Error(next.error);
+    // Another ruleset's costs come before the picture: nothing would draw them
+    // again until a person ends the first turn. The same ruleset's can follow.
+    if (next.base_ruleset !== state?.base_ruleset) await adoptWorldRules(next);
     render(next);
     setPace({paused: wasPaused});
     reportSpecStatus();
@@ -1491,6 +1498,7 @@ const LEAGUE_MAPS = ["lakes", "pangaea", "seven_seas", "continents_islands", "pr
 const LEAGUE_LOBBY = {
   np: "8", gamespeed: "online", startera: "ancient", teams: "2", leaderselection: "automatic",
   startposition: "balanced", worldage: "new", disasters: "0", barbarians: "off",
+  baseruleset: "bbg",
   mercyrule: "", requiredvictories: "1",
 };
 function startLeagueGame() {
@@ -1502,6 +1510,7 @@ function startLeagueGame() {
     if (id === "np") syncTeams();
   }
   for (const track of VICTORY_TRACKS) document.getElementById(`victory-${track.id}`).checked = true;
+  syncModSummary();
   syncCustomLeaderSelection();
   startPresetGame(8, LEAGUE_MAPS[Math.floor(Math.random() * LEAGUE_MAPS.length)], "flat");
 }
@@ -2959,14 +2968,13 @@ function planetGpuOverlayFlush() {
 
 // ---- A page that cannot hold its frame rate sheds what the reader barely sees
 //
-// Two things on the page are paid for again on every frame the map under them
-// moves: the grain over the whole window (`body::after`, one blend of every
-// pixel at 3.5%) and the blur behind a panel (`backdrop-filter`, a second
-// drawing of whatever is under a panel that is nine tenths opaque itself; the
-// panels that always stand over the map no longer have one).
-// On a fast graphics processor neither is noticed. On a slow one they are
-// half of a frame (index.html has the measurement), and the page cannot see
-// it: its own work is done in a few milliseconds and the rest is the
+// The blur behind a panel (`backdrop-filter`) is paid for again on every frame
+// the map under it moves: a second drawing of whatever is under a panel that is
+// nine tenths opaque itself. What always stands over the map no longer has one,
+// and the grain that lay over the whole window is gone from every page.
+// On a fast graphics processor it is not noticed. On a slow one such passes
+// were half of a frame (index.html has the measurement), and the page cannot
+// see it: its own work is done in a few milliseconds and the rest is the
 // browser's, in another process.
 //
 // So the page reads the one thing it can, how often it is given a frame. A
@@ -2975,7 +2983,7 @@ function planetGpuOverlayFlush() {
 // when `LEAN_FX_LATE_SHARE` of them are: a page at 36 to 50 pictures a second,
 // which stayed as it was while a slower computer went lean and passed it. Slow
 // stretches running that come to `LEAN_FX_SLOW_ENOUGH` put `lean-fx` on the
-// page (index.html has the two rules) and write the day down, so the visits
+// page (index.html has the rules) and write the day down, so the visits
 // of the next week open lean (the head script reads it). A long frame now and
 // then does not count. A stretch with the tab hidden in it, or with a frame
 // over a second (a sleeping computer, a stopped debugger), is not a

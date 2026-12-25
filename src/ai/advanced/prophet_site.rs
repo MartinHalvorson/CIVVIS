@@ -229,14 +229,6 @@ impl AdvancedAi {
                     Some(item @ Item::District { .. }) | Some(item @ Item::Wonder { .. }) => {
                         g.item_invested_production(*cid, item) <= 0.0
                     }
-                    Some(Item::Building { building })
-                        if g.rules
-                            .buildings
-                            .get(building)
-                            .is_some_and(|spec| spec.wonder) =>
-                    {
-                        false
-                    }
                     Some(item) => {
                         g.item_cost_for_city(pid, *cid, item)
                             - g.item_invested_production(*cid, item)

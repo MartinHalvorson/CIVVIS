@@ -191,7 +191,7 @@ impl AdvancedAi {
         }
         let mut best: Option<(f64, Name)> = None;
         for spec in g.rules.buildings.values() {
-            if spec.wonder || spec.yields.science <= 0.0 {
+            if spec.yields.science <= 0.0 {
                 continue;
             }
             if spec.district.map(|d| g.district_family(d)) != Some(campus) {
