@@ -134,9 +134,10 @@ fn a_lost_scout_is_replaced() {
     // Not on a tile where somebody's Builder stands.
     game.remove_unit(scouts(&game)[0]);
     let builders: Vec<u32> = game
-        .nbrs(camp)
+        .wdisk(camp, 2)
         .into_iter()
-        .map(|beside| game.spawn_unit("builder", 0, beside))
+        .filter(|near| *near != camp)
+        .map(|near| game.spawn_unit("builder", 0, near))
         .collect();
     for _ in 0..100 {
         game.turn += 1;
