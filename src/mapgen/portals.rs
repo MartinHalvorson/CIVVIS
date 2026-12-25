@@ -56,7 +56,6 @@ pub(super) fn generate(
         tile.feature = None;
         tile.resource = None;
     }
-    place_artifact_quotas(rules, &mut home, 1, &sites.iter().copied().collect(), rng);
     starts::add_goodies(rules, &mut home, &sites, &mut rng.clone());
     let (world, centers) = WorldMap::repeat_zone(&home, count, radius);
     let mut starts = centers[..majors].to_vec();

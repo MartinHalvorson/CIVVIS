@@ -54,6 +54,13 @@ impl Game {
         g.maori_know_the_sea();
         g.open_age_thresholds();
         g.pay_start_era();
+        let known = crate::name!("natural_history");
+        if g.players
+            .iter()
+            .any(|p| p.is_major() && p.civics.contains(&known))
+        {
+            g.lay_antiquities();
+        }
         // Each side of an arena is studying something from its first turn:
         // the arena chooses its own research, identically for both — after
         // the start era has dealt the techs the choice is made from.
@@ -300,6 +307,8 @@ impl GameOptions {
             barb_boldness: CowMap::new(),
             barb_next_recruit: CowMap::new(),
             barb_camp_sites: CowMap::new(),
+            antiquities: CowMap::new(),
+            antiquities_laid: false,
             routes: Vec::new(),
             route_ways: Vec::new(),
             world_era: self.start_era,

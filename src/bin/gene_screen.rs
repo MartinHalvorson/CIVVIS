@@ -8396,7 +8396,7 @@ fn usage() -> ! {
          the rival trajectories: [--trace] writes every major's economy (cities, population, yields, tourism, \
          tourists, techs, civics, wonders, districts) at turns 10..100 by tens, 125, 150, 175, 200, 225 onto its \
          row as `trace`; rows are unchanged without it; [--journal SEED[,SEED]] writes those seeds' \
-         measured and pinned seats' reasoning (strategy, war, diplomacy, research and city decisions) to \
+         measured and pinned seats' reasoning (every decision, with its topic) to \
          <out>.journal.<seed>.txt\n       \
          [--slice I/N] plays game I of the batch and every N-th after it, so N processes with the same \
          flags (each its own --out) play the batch between them, game for game what one process plays\n       \
@@ -8653,7 +8653,7 @@ mod tests {
     }
 
     #[test]
-    fn journal_keeps_research_decisions_and_advances_past_filtered_detail() {
+    fn journal_keeps_the_decisions_of_every_topic_and_advances_past_detail() {
         let journal = Journal::recording();
         journal.begin_turn(123, 4);
         journal.note(
@@ -8670,17 +8670,27 @@ mod tests {
             String::new(),
             None,
         );
+        journal.note(
+            Topic::Policies,
+            Level::Decision,
+            "Slotted bastions".into(),
+            String::new(),
+            None,
+        );
         let mut lines = Vec::new();
         let cursor = drain_journal(&journal, 0, &mut lines);
         assert_eq!(
             lines,
-            ["t123 p4 Research Researching satellites | the next launch technology"]
+            [
+                "t123 p4 Research Researching satellites | the next launch technology",
+                "t123 p4 Policies Slotted bastions",
+            ]
         );
-        assert_eq!(cursor, 2, "the cursor also passes filtered detail");
+        assert_eq!(cursor, 3, "the cursor also passes filtered detail");
         assert_eq!(drain_journal(&journal, cursor, &mut lines), cursor);
         assert_eq!(
             lines.len(),
-            1,
+            2,
             "the next drain must not duplicate a decision"
         );
     }

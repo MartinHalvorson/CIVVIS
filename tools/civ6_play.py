@@ -1172,6 +1172,36 @@ def state_export_enabled(args: argparse.Namespace) -> bool:
                 or getattr(args, "isolated_action_probes", False))
 
 
+def apply_opening_voyage(args, config: dict, binary: Path, *, deploy: Path | None = None, run=None) -> None:
+    """A direct bonus game has no supervisor to give Kupe the live ocean opening.
+
+    The gene acts only before the first city, when an embarked Settler cannot
+    find a site. A random leader or a loaded save can also be Kupe. Use the
+    installed game settings on attach. Leave every experimental arm intact.
+    """
+    if not args.civvis_decides or not ai_bonuses.asked(config):
+        return
+    own, off = args.civvis_with, args.civvis_without
+    explicit = [*own, *off, *live_screen.split(args.screen_gene)]
+    if any(lane_force.family(tag) == "founding-voyage" for tag in explicit):
+        return
+    path = (deploy or REPO_ROOT / "deploy") / "live-force-on.txt"
+    try:
+        live = lane_force.parse(path.read_text(encoding="utf-8"))
+    except OSError:
+        return
+    voyage = [tag for tag in live if lane_force.family(tag) == "founding-voyage"]
+    if len(voyage) != 1:
+        return
+    # A pinned binary can predate the voyage or already include it.
+    added, notes = lane_force.armed(binary, own, off, voyage, run)
+    for note in notes:
+        print(f"[bonuses] ocean start: {note}", flush=True)
+    if added:
+        args.civvis_with = [*own, *added]
+        print(f"[bonuses] ocean start: {added[0]} from {path.name}", flush=True)
+
+
 def supervised_brain_command(args: argparse.Namespace, run_dir: Path,
                              orders_db: Path, binary: Path) -> list[str]:
     """The decision worker's full command line — one builder, echoed whole by
@@ -3925,7 +3955,7 @@ GAME_MODE_REF_WINDOW_PX = 1728.0
 GAME_MODE_TICKED_LUMA = 50.0
 
 
-def _game_mode_boxes(path: Path, bounds: tuple[int, int, int, int]
+def _game_mode_boxes(path: Path, bounds: tuple[int, int, int, int], ruleset: str | None = None
                      ) -> list[tuple[int, int, bool]] | None:
     """Every Game Modes checkbox as (screen x, screen y, ticked), or None
     when the row's label cannot be read."""
@@ -3945,10 +3975,13 @@ def _game_mode_boxes(path: Path, bounds: tuple[int, int, int, int]
     k = (bounds[2] * scale) / GAME_MODE_REF_WINDOW_PX
     # `k` is where to look first, not where the row is: the interface does not
     # grow with the window (see `locate_row`), so the row is found, not assumed.
+    # With the same DLC, Standard Rules exposes only the first row. Rise and
+    # Fall adds two boxes below it and Gathering Storm adds all three.
+    count = {"RULESET_STANDARD": 5, "RULESET_EXPANSION_1": 7}.get(ruleset, 8)
     found = locate_row(image, (label[0] * scale, label[1] * scale),
-                       GAME_MODE_BOX_OFFSETS, k)
+                       GAME_MODE_BOX_OFFSETS[:count], k)
     if found is None:
-        print(f"[setup] game modes: label read at {label}, but its eight "
+        print(f"[setup] game modes: label read at {label}, but its {count} "
               f"checkboxes were not all found below it", flush=True)
         return None
     boxes = []
@@ -3968,7 +4001,7 @@ def _game_mode_boxes(path: Path, bounds: tuple[int, int, int, int]
 
 
 def clear_game_modes(bounds: tuple[int, int, int, int], run_dir: Path,
-                     requested: list[str]) -> bool:
+                     requested: list[str], ruleset: str | None = None) -> bool:
     """Untick every Game Modes box on the Create Game panel; True once all
     read empty. A run that asks for a mode is left to its own setter."""
     if requested:
@@ -3977,7 +4010,7 @@ def clear_game_modes(bounds: tuple[int, int, int, int], run_dir: Path,
         shot = run_dir / f"game-modes-{attempt}.png"
         if not screenshot(shot) and not shot.is_file():
             continue
-        boxes = _game_mode_boxes(shot, bounds)
+        boxes = _game_mode_boxes(shot, bounds, ruleset)
         if boxes is None:
             print(f"[setup] game modes: row not read (capture {attempt})", flush=True)
             continue
@@ -4864,7 +4897,8 @@ def configure_and_start(bounds: tuple[int, int, int, int], args: argparse.Namesp
         if fault is not None:
             fault["step"] = "leader"
         return False
-    if not clear_game_modes(bounds, run_dir, list(getattr(args, "game_mode", []) or [])):
+    if not clear_game_modes(bounds, run_dir, list(getattr(args, "game_mode", []) or []),
+                            getattr(args, "ruleset", None)):
         print("[setup] a game mode is still on; refusing to start", flush=True)
         return False
     setup_shot = run_dir / "setup.png"
@@ -6330,7 +6364,8 @@ def _attach_running_game(args: argparse.Namespace) -> int:
     args.rival_mods = config["RivalMods"] = installed.get("RivalMods") or []
     # The running mod owns the levels even when the attaching command omits them.
     for key in ("HandicapSinglePlayer", "HotseatAgentCheatLevels", "HotseatFiraxisCheatLevels",
-                "AiFixBonuses"):
+                "AiFixBonuses", "AiFixExactDifficulty", "AiFixLineup", "AiFixStockBonuses",
+                "HandicapHumanDifficulty"):
         if key in installed:
             config[key] = installed[key]
         else:
@@ -6474,6 +6509,7 @@ def _attach_running_game(args: argparse.Namespace) -> int:
               f"{state['outcome'].get('kind')} at turn {state['turn']}", flush=True)
         return 0
 
+    apply_opening_voyage(args, config, binary)
     brain_log = (run_dir / "brain.log").open("a", buffering=1)
     brain = None
     first_brain = True
@@ -7527,6 +7563,7 @@ def _play(args: argparse.Namespace,
         if not binary.is_file():
             print(f"CIVVIS decision binary does not exist: {binary}", file=sys.stderr)
             return 4
+        apply_opening_voyage(args, config, binary)
         brain_log = (run_dir / "brain.log").open("a", buffering=1)
         command = supervised_brain_command(args, run_dir, orders_db, binary)
         brain = subprocess.Popen(
@@ -8570,8 +8607,10 @@ def main(argv: list[str] | None = None) -> int:
         ap.error(str(exc))
     if getattr(args, "ai_fix_seats", None) and not firaxis_self_play(args):
         ap.error("--ai-fix-seats is for a --firaxis-self-play game")
-    if getattr(args, "ai_fix_lineup", None) and not getattr(args, "ai_fix_seats", None):
-        ap.error("--ai-fix-lineup needs --ai-fix-seats")
+    if args.ai_fix_lineup and not args.ai_fix_seats and not (args.ai_fix_difficulty or args.ai_fix_bonuses):
+        ap.error("--ai-fix-lineup needs --ai-fix-seats or an AI fix bonus setting")
+    if args.ai_fix_seats and args.ai_fix_lineup == "split":
+        ap.error("--ai-fix-seats already selects the CIVVIS seats in a strength test")
     if getattr(args, "ai_fix_trial", False) and not getattr(args, "ai_fix_seats", None):
         ap.error("--ai-fix-trial needs --ai-fix-seats")
     if getattr(args, "ai_fix_rest", None) == "published" and not getattr(args, "ai_fix_trial", False):
@@ -8604,8 +8643,7 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         ap.error(str(exc))
     if bonuses and firaxis_self_play(args):
-        ap.error("--cheat-level and --rival-cheat-level are for a game of ours, not a "
-                 "--firaxis-self-play one")
+        ap.error("bonus settings require a controller game and cannot use --firaxis-self-play")
     global GAME_SIDE, GAME_FRACTION, GAME_VFRACTION
     GAME_SIDE, GAME_FRACTION = args.window_side, args.window_frac
     GAME_VFRACTION = args.window_vfrac
@@ -8669,7 +8707,11 @@ def build_parser() -> argparse.ArgumentParser:
                          "Firaxis' own AI); fetched first with civ6_control/rival_mods.py. "
                          f"{rival_mods.OWN_NAME} = our own Workshop mod in every computer seat; "
                          f"{rival_mods.TRIAL_NAME} = this checkout's build of it")
-    ap.add_argument("--cheat-level", type=ai_bonuses.read_level, default=None, metavar="0-6|match",
+    controller = ap.add_mutually_exclusive_group()
+    controller.add_argument("--civvis-difficulty", type=int, choices=range(1, 9), metavar="1-8",
+                            help="give the controller in the human seat the AI bonuses of "
+                                 "1 Settler through 8 Deity. Off the record")
+    controller.add_argument("--cheat-level", type=ai_bonuses.read_level, default=None, metavar="0-6|match",
                     help="the AI bonuses our own seat plays with: 1 King ... 4 Deity, 5 and 6 the "
                          "two steps past it, or `match` for the highest opposing bonus level "
                          "including explicit raises and RHAI's estimated step, capped at 6 "
@@ -8679,9 +8721,13 @@ def build_parser() -> argparse.ArgumentParser:
                     help="raise the computer players past the bonuses their difficulty gives them, "
                          "whoever plays them (Civ VI, a mod, or CIVVIS with --solo-seats): one level "
                          "for all or one each in seat order, 0 to leave one. Off the record too")
-    ap.add_argument("--ai-fix-bonuses", type=int, choices=range(1, ai_bonuses.TOP + 1), default=None,
-                    help=f"with --rival-mods {ai_bonuses.OWN_MOD}: that mod's own \"CIVVIS bonuses\" "
-                         "setting, picked on the setup screen as a player would. Off the record")
+    item = ap.add_mutually_exclusive_group()
+    item.add_argument("--ai-fix-difficulty", type=int, choices=range(1, 9), metavar="1-8",
+                      help=f"select CIVVIS bonuses with --rival-mods {ai_bonuses.OWN_MOD} using "
+                           "the game's numbers, 1 Settler through 8 Deity. Off the record")
+    item.add_argument("--ai-fix-bonuses", type=int, choices=range(1, ai_bonuses.TOP + 1),
+                      help=f"raise --rival-mods {ai_bonuses.OWN_MOD} opponents using the original "
+                           "scale, 1 King to 4 Deity and 5 or 6 beyond it. Off the record")
     ap.add_argument("--victories-off", default=None, metavar="VICTORY_A,VICTORY_B",
                     help="victory types this game switches off (empty: every one on); "
                          "default: the policy file's CIVVIS_VICTORIES_OFF. The climb "
@@ -9137,9 +9183,9 @@ def build_parser() -> argparse.ArgumentParser:
                          "with CIVVIS AI fix, our Workshop mod, against the stock "
                          "AI in the others (tools/civ6_ai_fix_bench.py deals them)")
     ap.add_argument("--ai-fix-lineup", dest="ai_fix_lineup", default=None,
-                    choices=modinstall.AI_FIX_LINEUPS,
-                    help="with --ai-fix-seats: the mod's lineup (its setup option); "
-                         "without this the game's default")
+                    choices=(*modinstall.AI_FIX_LINEUPS, "split"),
+                    help="set Choose AI with an AI fix difficulty or --ai-fix-seats. "
+                         "Use split to alternate CIVVIS and Firaxis in a Single Player game")
     ap.add_argument("--ai-fix-trial", dest="ai_fix_trial", action="store_true",
                     help="with --ai-fix-seats: those seats play this checkout's "
                          "build of the mod, before it is published")

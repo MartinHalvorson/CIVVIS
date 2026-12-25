@@ -329,6 +329,14 @@ impl AdvancedAi {
             ) {
                 targets[..=index].rotate_right(1);
             }
+            // `spare-charges-hold-the-majority`: this spreader's own city
+            // leads its list, a won rival's thin majority included.
+            if let Some(site) = self.corps_errand(g, pid, uid, &religion) {
+                match targets.iter().position(|(_, _, _, pos)| *pos == site) {
+                    Some(index) => targets[..=index].rotate_right(1),
+                    None => targets.insert(0, (false, 0, std::cmp::Reverse(0), site)),
+                }
+            }
         }
         // `missionary_last_charge_explores*`: the third charge is the unit's
         // life, and the fog is worth more than a third pass at the same city.
