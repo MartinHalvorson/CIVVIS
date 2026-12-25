@@ -1371,7 +1371,9 @@ impl Game {
             treaty_terms: None,
             visibility_batch: self.visibility_batch.clone(),
             visibility_suppressed: self.visibility_suppressed,
-            rng: Rng::new(seed),
+            // A view plans and never plays, so a blow on it lands at its mean, as
+            // on the board a live decision plans on (`mirror::native_base_game`).
+            rng: Rng::new(seed).with_mean_blows(),
             seed,
             difficulty: self.difficulty.clone(),
             barbarian_difficulty: self.barbarian_difficulty.clone(),
@@ -8115,6 +8117,8 @@ fn public_city(c: &RememberedCity) -> City {
         occupied_from: c.occupied_from,
         occupation_grievance: None,
         won_in_war: false,
+        held_before: None,
+        freed_by: None,
         reactor_age: 0,
         great_person_foreign_route_gold: 0.0,
         keepsakes: Default::default(),

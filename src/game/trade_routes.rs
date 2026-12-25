@@ -231,7 +231,8 @@ impl Game {
         if new <= old {
             return;
         }
-        for route in &mut self.routes {
+        let mut routes = std::mem::take(&mut self.routes);
+        for route in &mut routes {
             if route.ends <= self.turn {
                 continue;
             }
@@ -239,7 +240,7 @@ impl Game {
             else {
                 continue;
             };
-            let steps = self.map.distance(a.pos, b.pos).max(1) as u32;
+            let steps = self.trader_steps(a.pos, b.pos);
             let before = Self::round_trip_duration(steps, old);
             // A mirrored route has a placeholder deadline beyond the game.
             if route.ends - self.turn > before {
@@ -248,6 +249,7 @@ impl Game {
             let after = Self::round_trip_duration(steps, new);
             route.ends = route.ends.saturating_add(after - before);
         }
+        self.routes = routes;
     }
 
     /// Origin yields from the destination's districts and governor.
@@ -492,7 +494,7 @@ impl Game {
         {
             return Err("host rejected that trade route".into());
         }
-        if !self.active_congress_effects.is_empty() && origin_city.owner != dc.owner {
+        if !self.active_congress_effects.is_empty() && self.trade_ban_covers(pid, dc.owner) {
             let mut pid_buf = [0u8; 20];
             let mut dest_buf = [0u8; 20];
             if self.congress_effect_active("trade_policy", "B", fmt_usize_stack(pid, &mut pid_buf))
@@ -605,12 +607,10 @@ impl Game {
             self.build_road(self.cities[&origin].pos, self.cities[&dest].pos, level);
         }
         self.claim_nihithaw_land(pid, self.cities[&origin].pos, self.cities[&dest].pos);
-        let distance = self
-            .wdist(self.cities[&origin].pos, self.cities[&dest].pos)
-            .max(1) as u32;
+        let steps = self.trader_steps(self.cities[&origin].pos, self.cities[&dest].pos);
         let ends = self
             .turn
-            .saturating_add(self.trade_route_duration(distance, self.world_era));
+            .saturating_add(self.trade_route_duration(steps, self.world_era));
         self.routes.push(TradeRoute {
             origin,
             dest,
@@ -1229,6 +1229,13 @@ impl Game {
         }
     }
 
+    /// Whether a Trade Policy ban on either owner reaches a route between them:
+    /// `INTERNATIONAL_MAJOR_TRADE_ROUTES_DISABLED` leaves routes at home and to
+    /// city-states alone.
+    pub(super) fn trade_ban_covers(&self, sender: usize, host: usize) -> bool {
+        sender != host && self.players[sender].is_major() && self.players[host].is_major()
+    }
+
     /// Cancel routes without destroying their Traders. Normal completion,
     /// war, an embargo, and a city ownership change all return each Trader to
     /// its origin when possible, or another city still owned by that player.
@@ -1260,6 +1267,21 @@ impl Game {
             })
             .cloned()
             .collect();
+        self.recall_trade_routes(recalled);
+    }
+
+    /// End the routes to cities at war with the route's owner. A declaration
+    /// ends those between its own two sides; a city-state follows its Suzerain
+    /// into a war, or takes a new one, without any.
+    pub(super) fn recall_routes_to_enemies(&mut self) {
+        if self.at_war.is_empty() {
+            return;
+        }
+        let to_an_enemy = |route: &&TradeRoute| {
+            let dest = self.cities.get(&route.dest);
+            dest.is_some_and(|city| self.is_at_war(route.owner, city.owner))
+        };
+        let recalled: Vec<TradeRoute> = self.routes.iter().filter(to_an_enemy).cloned().collect();
         self.recall_trade_routes(recalled);
     }
 
@@ -1322,6 +1344,7 @@ impl Game {
 
 mod leader_routes;
 mod nihithaw;
+mod plunder;
 mod range;
 pub(super) use range::TradeReaches;
 #[cfg(test)]

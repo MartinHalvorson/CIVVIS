@@ -66,12 +66,12 @@ const FRONT_ARRIVAL_MARGIN: u32 = 2;
 /// army is built wherever a queue is free.
 const FRONT_FLOOR_SHARE: f64 = 0.75;
 
-/// The gates of `BasicAi::pick_item`'s Settler step; see
-/// `BasicAi::settler_gates`.
 /// Turns between one city's `journal_settler_hold` lines: a sample of every
 /// game for the census without a line per city per turn.
 const SETTLER_HOLD_JOURNAL_STRIDE: u32 = 3;
 
+/// The gates of the Settler step, `NextBuild::settler`; see
+/// `BasicAi::settler_gates`.
 struct SettlerGates {
     room: bool,
     stranded: usize,
@@ -482,6 +482,7 @@ mod settlers;
 mod siege_support;
 #[cfg(test)]
 mod spreader_march_tests;
+mod trade_raids;
 
 /// The baseline controller's unit turn: `military_step`, tactics, retreat and
 /// healing, barbarians, exploration and villages. See `ai/unit_turn.rs`.
@@ -546,10 +547,10 @@ const DISTRICT_PRIORITY: [&str; 4] = ["campus", "commercial_hub", "holy_site", "
 
 /// The Amenity deficit from which the repair district outranks a city's lane
 /// whatever the city holds: the ×0.80 band, not the ×0.90 one. See the
-/// `amenity_districts` push in `pick_item`.
+/// `NextBuild::amenity_district`.
 const AMENITY_DISTRICT_FIRST_BAND: f64 = 2.0;
 /// Specialty districts a city must already hold before a one-Amenity shortfall
-/// outranks its lane. See the `amenity_districts` push in `pick_item`.
+/// outranks its lane. See `NextBuild::amenity_district`.
 const AMENITY_DISTRICT_LANE_SERVED: usize = 2;
 
 /// The population at which Civilization VI lets a city start a Settler. See
@@ -2821,6 +2822,10 @@ pub struct BasicAi {
     /// rating experiment does not move. Operator directive 2026-08-24; the
     /// victim's seat counts it as `religious_lost_to_barbarians`.
     pub(crate) barbarian_heretic_hunt: bool,
+    /// Combat units plunder the enemy Trade Routes they can reach. See
+    /// `ai/trade_raids.rs`. On in every current controller; off on the frozen
+    /// anchor (`AdvancedAi::legacy`), as the religious hunt is.
+    pub(crate) plunders_trade_routes: bool,
     /// A Settler is due only in a city that can train one. See
     /// [`BasicAi::city_trains_settlers`]. Default-ON in every current
     /// controller; OFF on the frozen anchor (`AdvancedAi::legacy`).
@@ -4228,6 +4233,7 @@ impl BasicAi {
             legacy_movement: false,
             fog_honest_targets: false,
             barbarian_heretic_hunt: true,
+            plunders_trade_routes: true,
             settler_due_asks_the_city: true,
             deals_for_our_gain: false,
             deals_at_the_ceiling: false,
@@ -8239,7 +8245,7 @@ impl BasicAi {
     /// Whether an Amenity shortfall of `deficit` in a city holding `specialty`
     /// specialty districts asks for the repair district ahead of the lane: the
     /// deeper band, or a merely displeased city whose lane has been served.
-    /// See the `amenity_districts` push in `pick_item`.
+    /// See `NextBuild::amenity_district`.
     pub(crate) fn amenity_repair_outranks_lane(deficit: f64, specialty: usize) -> bool {
         deficit >= AMENITY_DISTRICT_FIRST_BAND
             || (deficit > 0.0 && specialty >= AMENITY_DISTRICT_LANE_SERVED)

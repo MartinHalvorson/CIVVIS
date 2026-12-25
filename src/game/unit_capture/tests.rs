@@ -45,6 +45,9 @@ fn an_eagle_warrior_makes_builders_and_can_be_made_one() {
     let (mut g, uid, foe, _) = face_off(eagle, ("Rome", "warrior"));
     g.players[1].is_barbarian = true;
     assert_eq!(g.prisoner_odds(&g.units[&uid], &g.units[&foe]), None);
+    // Free Cities have both marks.
+    g.players[1].is_free_city = true;
+    assert!(g.prisoner_odds(&g.units[&uid], &g.units[&foe]).is_some());
 }
 
 /// The previews of nine games of Genghis Khan's.
@@ -118,4 +121,54 @@ fn a_sea_dog_takes_ships_and_can_be_taken_by_one() {
     );
     assert_eq!(odds(dog, ("Rome", "frigate")), whole("frigate", 75.0));
     assert_eq!(odds(("Rome", "frigate"), ("Rome", "caravel")), None);
+}
+
+/// Units by owner and kind.
+type Named = Vec<(usize, String)>;
+
+/// What stands on `target` and beside it, but for our attacker.
+fn around(g: &Game, uid: u32, target: Pos) -> (Named, Named) {
+    let named = |on: bool| {
+        let units = g.units.values();
+        let mut named: Named = units
+            .filter(|unit| unit.id != uid && (unit.pos == target) == on)
+            .map(|unit| (unit.owner, unit.kind.to_string()))
+            .collect();
+        named.sort();
+        named
+    };
+    (named(true), named(false))
+}
+
+#[test]
+fn no_captured_unit_shares_its_tile_with_an_enemy() {
+    let ours = |kind: &str| (0, kind.to_string());
+
+    // The captured Cavalry has the Settler it stood guard over.
+    let (mut g, uid, foe, target) = face_off(("Mongolia", "tank"), ("Rome", "cavalry"));
+    g.spawn_unit("settler", 1, target);
+    g.units.get_mut(&foe).unwrap().hp = 1;
+    g.do_attack(0, uid, target).unwrap();
+    let (on, beside) = around(&g, uid, target);
+    assert_eq!(on, [ours("cavalry"), ours("settler")]);
+    assert!(beside.is_empty());
+
+    // A shot leaves the Settler where it is, and the Builder stands beside it.
+    let (mut g, uid, foe, target) = face_off(("Khmer", "field_cannon"), ("Aztec", "eagle_warrior"));
+    g.spawn_unit("settler", 1, target);
+    g.units.get_mut(&foe).unwrap().hp = 1;
+    g.do_ranged(0, uid, target).unwrap();
+    let (on, beside) = around(&g, uid, target);
+    assert_eq!(on, [(1, "settler".to_string())]);
+    assert_eq!(beside, [ours("builder")]);
+
+    // One that moves in takes the Settler, and does not stack it on the Builder.
+    let (mut g, uid, foe, target) = face_off(("Khmer", "tank"), ("Aztec", "eagle_warrior"));
+    g.spawn_unit("settler", 1, target);
+    g.units.get_mut(&foe).unwrap().hp = 1;
+    g.do_attack(0, uid, target).unwrap();
+    assert_eq!(g.units[&uid].pos, target);
+    let (on, beside) = around(&g, uid, target);
+    assert_eq!(on, [ours("settler")]);
+    assert_eq!(beside, [ours("builder")]);
 }

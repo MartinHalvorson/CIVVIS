@@ -3409,3 +3409,73 @@ The engine before this change measures **16,634 decisions /
 `0xe356_ee95_9d48_14bb`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v106 (2026-12-24) — Trade Routes last as long as the walk, and can be plundered
+
+`docs/FIDELITY.md`, "Plundered Trade Routes". A route lasts whole return trips of
+the tiles its Trader walks, where it counted the straight distance. A combat unit
+at war that stands on a Trader's tile can plunder it. The frozen controller never
+gives that order, but the Barbarians and city-states of its games do.
+
+The engine before this change measures **16,379 decisions /
+`0xe356_ee95_9d48_14bb`**. The corrected engine measures
+**16,458 decisions /
+`0xf8f5_7623_0c86_d4db`**. The legacy planning configuration
+and the five anchor profiles are unchanged. This re-pin records a rules boundary
+and does not establish stronger play.
+
+## v107 (2026-12-24) — city-states keep up with the majors and never revolt
+
+A rules correction in three parts, counted on live games in `docs/FIDELITY.md`
+("city-states learn what half of the majors know, and never revolt"). Each turn a
+city-state gets one technology and one civic that at least half of the living
+majors know (`Game::city_state_learns`); its units need no strategic resources; and
+its Loyalty stays at 100. The anchor's city-states now defend with the units and
+Walls of the age and keep their cities, so every profile with one plays on.
+
+The engine before this change measures **16,458 decisions /
+`0xf8f5_7623_0c86_d4db`**. The corrected engine measures **16,398 decisions /
+`0x4ee9_87e1_65fe_2e50`**. The legacy planning configuration and the five anchor profiles are
+unchanged. This re-pin records a rules boundary and does not establish stronger
+play.
+
+## v108 (2026-12-24) — a Barbarian Scout takes the Builder it walks onto
+
+A rules correction (`src/game/barbarians.rs`). Since v104 a Barbarian Scout walks
+its whole turn, and its second step could end on a Builder or a Settler without
+taking it, with two players' units on one tile. It takes the unit now, as every
+other unit does, and stops there. The anchor's games lose a few civilians this way.
+
+The engine before this change measures **16,398 decisions /
+`0x4ee9_87e1_65fe_2e50`**. The corrected engine measures **16,339 decisions /
+`0xc5a4_892c_c864_5a97`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v109 (2026-12-24) — routes to a new enemy end, and garrisons fall with their city
+
+Rules corrections the self-play checker asked for (#9666). A Trade Route to a
+city-state ends when the city-state follows its Suzerain into a war against the
+route's owner (`docs/FIDELITY.md`, "A route to an enemy ends"). A levied garrison
+falls with its city or Encampment. A linked pair whose walk is cut short goes back
+together, a ship leaves a razed port, and a village no longer promotes a Rock Band.
+
+The engine before this change measures **16,339 decisions /
+`0xc5a4_892c_c864_5a97`**. The corrected engine measures **16,235 decisions /
+`0x9038_2d5b_8a91_9b0b`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v110 (2026-12-24) — Delegations end, visibility has a top, and Envoys go to a Suzerain's city-states
+
+Rules corrections (`src/game/actions.rs`, `src/game/visibility.rs`,
+`src/game/trade_routes.rs`). A Delegation ends with its sender's Diplomatic
+Service, neither mission goes to a rival after a denouncement, Diplomatic
+Visibility stops at four levels, and a city-state its Suzerain brought into a war
+still takes Envoys. Which of these moved the anchor was not traced.
+
+The engine before this change measures **16,235 decisions /
+`0x9038_2d5b_8a91_9b0b`**. The corrected engine measures **16,235 decisions /
+`0xb0d1_04c5_705c_7ed7`**. The
+legacy planning configuration and the five anchor profiles are unchanged. This
+re-pin records a rules boundary and does not establish stronger play.

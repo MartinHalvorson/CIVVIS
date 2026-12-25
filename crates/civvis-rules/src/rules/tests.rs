@@ -612,9 +612,15 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Nan Madol, Nazca and Rapa Nui have theirs.
     // 2026-12-24: Torres del Paine doubles the ground beside it, and no longer
     // pays 1 Food and 1 Production for each of its tiles.
+    //
+    // 2026-12-24, plundered Trade Routes: Total War pays half as much again for
+    // one, and Francis Drake's and Ching Shih's ships 50% and 60% more. Biremes
+    // and Mandekalu Cavalry keep the Traders within four tiles safe.
+    // 2026-12-24: Vilnius says what it does (its Theater Squares, by Alliance
+    // level), which is what the rules already gave it.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:9f042196cf1b4a54"
+        "fnv1a64:c89c8475e92d240f"
     );
 }
 

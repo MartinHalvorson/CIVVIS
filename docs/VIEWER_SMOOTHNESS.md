@@ -1406,6 +1406,10 @@ the same to the last pixel, and the other seven differ by at most 5 levels of
 255, because the old light came out a little differently on a page of another
 height. It is now one light on all of them.
 
+Counted over all the browser's processes, opening Unreviewed takes 1.75 s of
+processor where it took 6.84, and one scroll down Home paints 170 ms of tiles
+and not 907.
+
 **One scroll down Home started six YouTube players.** The videos play by
 themselves, each from the moment half of it is on screen, so a scroll that
 stopped at none of them started every one, and a computer that says it has
@@ -2440,6 +2444,65 @@ dark margin above the world. A growth past 4 px, a new world, a resize or a
 hand-set area fits afresh as before. `beta/frame_budget_test.py`
 (`FittedMapTop`) runs the rule in node.
 
+## The icons had no font of their own (2026-12-24)
+
+**The browser searched the computer's fonts 46 times to open the page.** The
+game page shows some 40 icons that are characters: ◆ ⚔ ▸ ⋮ ◎ ⠿ ⚑. Windows'
+interface font has few of them, and for each of the others the browser asks
+every font of the list, at that size and weight, and then the system for any
+font that would do. It got ▸ and ◆ from Cambria Math, ⓘ from a Japanese font
+and the zoom button's wide ＋ from a Chinese one, and had to load each. One
+such character costs 5 to 17 ms the first time a page shows it, and the first
+of them come before the first picture: a script at the top of the page that
+reads one width took 86 and 94 ms, and takes 53 and 63.
+
+The page names the font now: a rule that hands the arrows, signs, shapes and
+dingbats to Windows' own Segoe UI Symbol and fetches nothing. The characters a
+browser draws in colour (⚡ ⚓ and 58 more) are left out of the rule's range,
+so they stay in colour, and so does a ⚙ that is followed by the mark that asks
+for it. The zoom button has a plain +. Three searches are left, the only long
+one for the emoji font itself.
+
+| medians of 5 warm visits in turns, the engine held back, a 4 GB Windows on ARM laptop | before | after |
+| --- | --- | --- |
+| work on text | 316 ms | 140 ms |
+| first picture | 340 ms | 292 ms |
+| page read | 1,430 ms | 1,302 ms |
+| long tasks, together | 1,167 ms | 1,049 ms |
+
+Of the page's 2,347 boxes nine differ, all of them an icon's own, by 1.7 px at
+most. Of 167 such characters in the
+page and its scripts, 40 changed font. A computer without Segoe UI Symbol (a
+Mac, a phone) finds nothing under that name and goes on as before.
+
+## The first plain canvas waited for the globe's surface (2026-12-24)
+
+**Clearing an empty canvas took 82 to 118 ms, in 13 visits of 14.** The first
+use of an ordinary canvas in a page has the browser open a channel to the
+graphics process and wait for its answer (`GpuChannel::CreateCommandBuffer`,
+from the page's own thread). The game page's first such canvas was the one the
+globe's faces are painted on, right after the globe's own surface was made, and
+the graphics process was at that for 110 to 123 ms. The page stood still for
+nearly all of it, in the middle of its longest task.
+
+The page's first script uses one pixel of a plain canvas now, before it asks
+for the early surface (`PLANET_GPU_EARLY`): the graphics process is idle then
+and the channel is open in 2 or 3 ms.
+
+| medians of 9 warm visits in turns, each from another site, the engine held back, a 4 GB Windows on ARM laptop | before | after |
+| --- | --- | --- |
+| the page's thread waits for the graphics process | 111 ms | 19 ms |
+| the first world is seen | 1,517 ms | 1,442 ms |
+| page read | 1,328 ms | 1,261 ms |
+
+A first visit in a new browser had that wait in one of three before; in the
+others something had opened the channel already, and nothing is won.
+
+Tried on the same page and left, because the first world came no sooner: the
+second whole fit of the standings, the map drawn again when a sheet of pictures
+arrives, the build marker placed before the world. A CPU profile is no measure
+of such a wait: it put it on another function.
+
 ## The minimap projected each corner three times (2026-12-08)
 
 In 45 s of play on the 4 GB laptop (a CPU profile of the live `/test/`), the
@@ -3039,6 +3102,40 @@ before / after:
   corners, sharp or round, from whichever city or unit had been drawn before them. Each sets its own now, and
   no pixel differs by more than 8 of 255.
 
+## Between two turns a flat map drew all that stood still (2026-12-25)
+
+A watched flat world is never at rest: it drifts by a pixel or so from picture to picture, and some units
+walk. The ground is a picture that moves along, but every city, nameplate and unit was drawn again on top,
+in two or three pictures a turn: 14 ms each at an eighth of full speed, though no city and only three units
+in five had moved. A lean page now keeps the turn's own picture as it is when all that rests is drawn and nothing that
+moves is (`flatStand` in `app_setup.js`). The pictures up to the next turn show that, moved by the pixels the
+ground has moved, and the units that walk, strike or flash on top: 7 ms.
+
+Before and after, lean page at 1366 by 768, slowed from the load on, both at the same moment. The processor's
+time is of all the browser's processes, so work that only moved to another of them would show:
+
+| | pictures a second | turns a second | processor, ms a turn |
+| --- | --- | --- | --- |
+| 1/8 speed, 74 by 46 tiles | 17.0 / 19.0 | 5.7 / 6.3 | 267 / 251 (less in 5 of 5) |
+| 1/8 speed, another world | 21.0 / 23.1 | 7.6 / 8.2 | 199 / 194 (4 of 5) |
+| 1/4 speed | 32.6 / 37.4 | 11.0 / 11.8 | 193 / 186 (5 of 5) |
+| 1/2 speed | 59.3 / 59.5 | 18.5 / 18.6 | 154 / 145 (4 of 4) |
+
+- **What it costs to look at.** The rings of land that changes hands and of camps on the alert lie under the
+  cities. There are 35 to 50 of them open at most times, and they go on in steps now: with every turn, or
+  after 150 ms (`FLAT_STAND_MS`). A walking unit is drawn over one that stands. Pages with every effect are
+  as they were.
+- **Only the animation loop is shown it**, as with the ground's own pictures: a click, a lens, a switch or a
+  new turn is painted from the state. A picked unit or city, sites to pick and a dragged order do without.
+- **At most 12 pixels** (`FLAT_STAND_FAR`): the strip that drifts into view has its ground at once and its
+  marks with the next turn. A hand moves the map further than that in a picture, and then none is kept.
+- **The same picture**: with the clock held still, 9 pictures in 9 moved by whole pixels had at most 2 of a half
+  million or so pixels that differed by more than 32 of 255. Moved by a part of a pixel, marks lie up to half of
+  one beside where they would.
+
+`beta/flat_stand_test.py` holds that every unit is in a picture once, where the picture lies, and every reason
+not to show it.
+
 ## The flat map's ground was painted again on every frame (2026-12-22)
 
 A civilization that has not been round its world sees a flat chart, and so does
@@ -3592,6 +3689,34 @@ layer passes come at every picture of a page that stands still.
 **Measured and left:** locking the unseen worlds' frames altogether
 (`content-visibility: hidden`) took 5% more off the paused page, and has the
 browser skip work those pages may be waiting on.
+
+## The type fitter measured what it knew (2026-12-25)
+
+Watching at an eighth of full speed, the fitter of the masthead's type took 12.5
+ms of a turn, and in 38 turns not one size it measured came out other than it was.
+With no fitter at all the page drew 4 to 6 pictures in a hundred more: that is all
+there was to win. Why it measured, and what became of it:
+
+| why | now |
+|---|---|
+| The stopwatch's row was new words every second, and the whole turn plate was measured with it | Its figures are as wide as each other, as the turn count's are: a tick holds |
+| A figure was measured for each number of digits and each look of its cell | One alone in its cell fits where a longer one stood at full size (`hudFigureShape`), and the wash behind a column's leader takes no room |
+| A column of names knew its last set of cells only, and a mark that came and went had it measured twice | It knows the last 24 sets, and takes one back if that set had the size the column wears now |
+| A cell that came to lead its column lost the hairline at its left: a pixel wider inside, so its box had changed and every box was gone over a second time | The parent's width is part of a box only for the rule that measures against it |
+| After words of a known size all 140 boxes were read, and the first had the page laid out ahead of the layout its picture needs | Words in a cell move nothing outside it: a turn whose sizes are all known reads nothing |
+
+Three turns in four now measure and read nothing; the fitter takes 4.2 ms of a turn.
+
+| watching, before and after | an eighth of full speed | a quarter |
+|---|---|---|
+| pictures a second | 21.6, 22.0 (5 of 6 pairs) | 52.3, 53.0 (5 of 6) |
+| nine waits in ten under | 66 ms, 59 ms | 30 ms, 29 ms |
+
+As no box is read, a change of the table's own width has to say so:
+`noteStandingsWidth`, from the watcher the table had. Its width did not change in
+any game looked at. The sizes were checked through 12 games in windows 860 to 1440
+pixels wide: every ten turns or so all of them were fitted again from nothing, and
+of 18,522 none was another.
 
 ## The needle and the clock dirtied every picture of a zoom (2026-12-25)
 
@@ -4637,6 +4762,33 @@ browser, or another graphics processor.
 
 `beta/minimap_look_test.py` and `beta/city_badge_sheet_test.py` hold the canvas, and all
 that is laid on it, to be in memory.
+
+### A slow page never had the map of directions (2026-12-25)
+
+The map of directions was drawn up in idle moments, a slice of 4 ms at a time, or one every
+two seconds if there were none. A page an eighth as fast has none while a game runs. After
+14 seconds and 102 turns the map was still not there, and each of those minimaps had been
+painted, at 25 ms, where a looked-up one takes 11: the computers it was made for were the
+ones that did not get it. A slice waits for 50 ms at most now (`PLANET_MINI_LOOK_WAIT_MS`).
+All of it takes 33 ms at that speed, which two or three turns with it win back.
+
+Watching, slowed from the load on, before and after:
+
+| | map there after | pictures a second | turns a second |
+|---|---|---|---|
+| lean page, an eighth of full speed | more than 14 s, 2.0 s | 23.6, 25.7 (5 of 5 pairs) | 7.9, 8.6 |
+| every effect, an eighth | more than 8 s, less than 8 s | 21.4, 22.3 (4 of 4) | 7.0, 7.4 |
+| lean page, a quarter | 1.5 s, .5 s | | |
+
+With the whole browser on the slow cores no difference was seen in 7 s (7.0 and 7.0).
+
+- **Slow the page before it loads.** The benches here slowed it from turn 20 or 45 on, when
+  the map had long been drawn up at full speed. That is a computer nobody has, and it hid this.
+- **Tried and taken out: the minimap's ground filled in the lean page's ground worker.** With
+  the page alone slowed it drew 5 to 8 pictures in a hundred more. But that leaves the worker
+  at full speed. With the whole browser on the slow cores the globe had turned by 2 degrees
+  when an answer came. Held to a pixel, six answers of eight were thrown away and the page was
+  slower (0 of 5 pairs better); held to six, it was no better than without (3 of 6).
 
 ## A flat world's minimap was 3,404 shapes (2026-12-25)
 

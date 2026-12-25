@@ -149,6 +149,12 @@ python3 tools/deity_gene_screen.py run \
   --json /tmp/deity_rhai_screen/report.json \
   --markdown /tmp/deity_rhai_screen/report.md
 
+# The same kind of test with its games on GitHub's runners, for this checkout's pushed commit
+# (docs/VERSION_CONTROL.md, "A strategy test's games on idle runners")
+python3 tools/deity_gene_screen.py run --hosted \
+  --profile rhai-5-live --mode paired --genes settle-sooner \
+  --games 300 --start-seed 93500000 --work-dir ~/deity_settle
+
 # Single-gene paired counterfactuals against shared baseline on Deity (no Diplo/Religion)
 python3 tools/deity_gene_screen.py run \
   --profile deity-no-diplo-religion --mode paired \

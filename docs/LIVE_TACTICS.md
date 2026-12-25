@@ -1310,8 +1310,8 @@ for the three sea rows and take the shipped sea mover unchanged. The
 **The army is short, not restless** (live runs of 2026-09-10/11). Of every
 FORTIFY that read `not_fortified` (n = 2,507), 64.6 % were units the decider
 moved again on the next turn, 29.2 % fortified on a later frame and 6.2 %
-neither; about 1 % was a host refusal (`later_moved_units` in
-`src/bin/civvis_orders.rs`). Civilization VI pays fortification +3 after one
+neither; about 1 % was a host refusal (`LaterFrames` in
+`src/bin/civvis_orders/verification.rs`). Civilization VI pays fortification +3 after one
 turn and +6 after two, and a unit that moves loses it, so the bonus is almost
 never collected. The moves are a shuffle: of 2,008 such units with a position
 two turns later, 14.1 % stood on the tile they started from and about seven

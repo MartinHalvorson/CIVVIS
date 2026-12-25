@@ -308,10 +308,15 @@ impl Game {
             crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
         ) && self.map.sphere().is_none()
             && self.map.folded(cpos) == cpos;
+        // "This city will be immune to Loyalty pressure from your cities and
+        // governors" (`LOC_RAZE_CITY_LIBERATE_EXPLANATION`).
+        let freed_by = own
+            .and_then(|cid| self.cities.get(&cid))
+            .and_then(|city| city.freed_by);
         for source in self.cities.values() {
             if Some(source.id) != own {
                 let owner = &self.players[source.owner];
-                if !owner.is_major() {
+                if !owner.is_major() || freed_by == Some(source.owner) {
                     continue;
                 }
             }
@@ -744,6 +749,9 @@ impl Game {
                 })
                 .sum::<f64>();
         }
+        if let Some(liberator) = city.freed_by.filter(|liberator| *liberator != pid) {
+            delta -= self.governor_loyalty_abroad(liberator, cpos);
+        }
         delta += match ctx {
             Some(c) => self.toqui_loyalty(&c.toqui, cpos),
             None => self.toqui_loyalty(&self.toqui_reaches(pid), cpos),
@@ -929,6 +937,19 @@ impl Game {
         delta
     }
 
+    /// What `diplomat`'s Amani puts on a foreign city at `cpos`.
+    fn governor_loyalty_abroad(&self, diplomat: usize, cpos: Pos) -> f64 {
+        let names = loyalty_names();
+        self.established_governor_city(diplomat, names.amani)
+            .filter(|seat| {
+                let seat = self.cities.get(seat);
+                seat.is_some_and(|seat| self.wdist_capped(seat.pos, cpos, 9) <= 9)
+            })
+            .map_or(0.0, |seat| {
+                self.governor_effect(diplomat, seat, names.foreign_city_loyalty)
+            })
+    }
+
     fn loyalty_change_for_city_inner(
         &self,
         pid: usize,
@@ -957,6 +978,7 @@ impl Game {
         let cpos = city.pos;
         if self.loyalty_is_wonder_protected(pid, cpos, ctx)
             || self.is_loyal_colony(pid, city.original_owner, cpos)
+            || self.players[pid].is_city_state()
         {
             return LoyaltyChange {
                 delta: 100.0 - city.loyalty,
@@ -981,14 +1003,10 @@ impl Game {
                 );
                 (pop_delta, pressure_by_civ)
             };
-        // `IDENTITY_PER_TURN_FROM_FREE_CITIES` 10 and
-        // `IDENTITY_PER_TURN_FROM_CITY_STATES` 20 — a Free City's desire for
-        // independence and a city-state's base strength as itself. The Free
-        // Cities seat is also a minor, so it answers first.
+        // `IDENTITY_PER_TURN_FROM_FREE_CITIES`: a Free City's desire for
+        // independence.
         if self.players[pid].is_free_city {
             delta += 10.0;
-        } else if self.players[pid].is_minor {
-            delta += 20.0;
         }
         delta += Self::happiness_loyalty_delta(self.city_amenity_surplus(city));
         // Every non-arena city center floors its own Food at 2.0 and stock
@@ -1032,6 +1050,7 @@ impl Game {
         let cpos = city.pos;
         if self.loyalty_is_wonder_protected(pid, cpos, ctx)
             || self.is_loyal_colony(pid, city.original_owner, cpos)
+            || self.players[pid].is_city_state()
         {
             return LoyaltyChange {
                 delta: 100.0 - city.loyalty,
@@ -1044,11 +1063,7 @@ impl Game {
         let pop_delta = (10.0 * (domestic_pressure - foreign_pressure)
             / (domestic_pressure.min(foreign_pressure) + 0.5))
             .clamp(-20.0, 20.0);
-        let mut base = pop_delta;
-        if self.players[pid].is_minor {
-            base += 20.0;
-        }
-        let cheap_total = self.loyalty_post_starvation_terms(pid, cid, city, cpos, base, ctx);
+        let cheap_total = self.loyalty_post_starvation_terms(pid, cid, city, cpos, pop_delta, ctx);
         if cheap_total >= 10.1 {
             return LoyaltyChange {
                 delta: 0.0,
@@ -1547,6 +1562,8 @@ impl Game {
             occupied_from: None,
             occupation_grievance: None,
             won_in_war: false,
+            held_before: None,
+            freed_by: None,
             reactor_age: 0,
             great_person_foreign_route_gold: 0.0,
             keepsakes: Default::default(),
@@ -1644,13 +1661,14 @@ impl Game {
     /// City at zero then joins the living major that accumulated the greatest
     /// population pressure during its independence.
     ///
-    /// A city-state runs the same rules as anybody else. It is not exempt —
-    /// what keeps it in place is the +20 base strength it carries and the fact
-    /// that its own Citizens are the whole domestic side of its balance. An
-    /// overwhelmed city-state revolts into a Free City like a major's city
-    /// does. Barbarians hold no Loyalty at all — but the Free Cities seat is
-    /// flagged as one so that everybody is at war with it, so it is named
-    /// apart from them.
+    /// A city-state never revolts. Of 171 that lost their city in 141 live games
+    /// (165,536 city-state turns), 147 were conquered and one was seen in the
+    /// Free Cities' hands. The shipped +20 a turn
+    /// (`IDENTITY_PER_TURN_FROM_CITY_STATES`) covers the most its neighbours
+    /// can press, and nothing here tells what covers the rest, so its Loyalty
+    /// is held at 100. Barbarians hold no Loyalty at all — but the Free Cities
+    /// seat is flagged as one so that everybody is at war with it, so it is
+    /// named apart from them.
     pub(super) fn process_loyalty(&mut self, pid: usize) {
         let player = &self.players[pid];
         if player.is_barbarian && !player.is_free_city {

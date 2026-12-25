@@ -161,9 +161,7 @@ impl BasicAi {
                         .get(&deal.from)
                         .copied()
                         .unwrap_or(0.0);
-                    let special_accept = if deal.defensive_pact {
-                        grievance < 75.0 && partner_power < g.military_power(pid) * 1.8 + 20.0
-                    } else if let Some(target) = deal.joint_war_target {
+                    let special_accept = if let Some(target) = deal.joint_war_target {
                         let joint_power = g.military_power(pid) + partner_power;
                         let target_power = g.military_power(target);
                         g.players[pid]
@@ -351,6 +349,8 @@ impl BasicAi {
                 .filter(|other| {
                     !g.players[*other].is_minor
                         && !g.is_at_war(pid, *other)
+                        && !g.denounced_active(pid, *other)
+                        && !g.denounced_active(*other, pid)
                         && g.players[pid].grievances.get(other).copied().unwrap_or(0.0) < 50.0
                 })
                 .min_by(|first, second| {
@@ -432,23 +432,6 @@ impl BasicAi {
                         alliance,
                     },
                 );
-            }
-        }
-        // A Defensive Pact is deliberately separate from an Alliance. Once
-        // an allied partner is in place, offer the explicit 30-turn treaty
-        // instead of treating every Alliance as an automatic call to war.
-        if g.turn % 15 == pid as u32 % 15 {
-            if let Some(partner) = others.iter().copied().find(|other| {
-                !g.players[*other].is_minor
-                    && g.are_allied(pid, *other)
-                    && g.defensive_pact_until(pid, *other).is_none()
-                    && !g.pending_deals.iter().any(|deal| {
-                        deal.defensive_pact
-                            && ((deal.from == pid && deal.to == *other)
-                                || (deal.from == *other && deal.to == pid))
-                    })
-            }) {
-                let _ = g.apply(pid, &Action::ProposeDefensivePact { player: partner });
             }
         }
         let at_war = others.iter().any(|o| g.is_at_war(pid, *o));

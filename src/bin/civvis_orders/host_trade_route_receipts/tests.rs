@@ -1,6 +1,5 @@
 use super::super::*;
 use civvis::mirror::{Seat, Snapshot, StateSnapshot, StateTradeRoute, StateUnit};
-use std::collections::BTreeSet;
 
 const TRADER: i64 = 1310721;
 const KTY: (i32, i32) = (42, 37);
@@ -60,18 +59,14 @@ fn route(turn: u32, frame: u32) -> StateSnapshot {
 }
 
 fn check(p: &PendingOrders, later: &[StateSnapshot], after: &StateSnapshot) -> Vec<Verdict> {
-    verify_orders_with_later_fortifications(
+    judge_alone(
         p,
         after,
         &Snapshot::from_chunks(&[]),
         &[],
         &p.orders,
-        LaterOrderEvidence {
-            states: later,
-            fortified: &BTreeSet::new(),
-            moved: &BTreeSet::new(),
-            policy_deck: false,
-        },
+        later,
+        LaterFrames::default(),
     )
     .into_iter()
     .map(|check| check.verdict)
