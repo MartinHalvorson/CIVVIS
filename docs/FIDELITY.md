@@ -3306,13 +3306,35 @@ Continents, Online, Deity):
 | 100 | 14.6 / 16.0 | 3.8 / 3.7 | 4.2 / 7.9 | 12% / 8% |
 | 150 | 22.9 / 21.0 | 6.3 / 7.9 | 5.6 / 10.0 | 24% / 13% |
 
-🟡 Our seats meet nearly twice the Scouts. Why is not settled. Ours walk straight at
-the nearest city from their first turn.
+SCOUTTABLE
 
 Two things are ours. A party still on the road, or still on its way home, after 15
 turns is given up, because the trees set no limit. And the pause between two reports
 follows the Barbarians' own level (`barbarian_difficulty`, as their party sizes do),
 where the library takes that of the player reported.
+
+## How a Barbarian Scout looks for cities (2026-12-25)
+
+The Scouting tree of `BarbarianTribes` only takes a Scout home with its news. Until
+it has any, it moves by the exploring every computer player's units share, which is
+compiled and was read in the game's own library. CIVVIS sent it straight to the
+nearest city of a full civilization, wherever that was. The code is
+`src/game/barbarians/scouting.rs`.
+
+- It weighs the tiles it can stop on this turn, and takes the one from which it would
+  see the most tiles no Barbarian has seen. A tile that overlooks a road goes before
+  the first that does not. If it has movement left it chooses again, three times at
+  most.
+- It never stops on a player's land, because Barbarians are at war with every owner.
+  Nor does it stop where a unit it sees could attack next turn, within reach of
+  standing walls it sees, or where another Scout is going.
+- With nothing new in reach it makes for the nearest tile no Barbarian has seen.
+- With more than half its health gone it stays where it is.
+
+🟡 The game looks for that nearest tile region by region, its own first. Here it is
+the nearest of the landmass, or of the sea for a Galley.
+
+SCOUTMOVES
 
 ## Where a Barbarian camp stands (2026-12-25)
 
