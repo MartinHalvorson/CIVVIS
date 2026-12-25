@@ -7885,6 +7885,8 @@ pub struct AdvancedAi {
     /// lead. Live across frames, so a seeker stays one. See
     /// `advanced/religion_seat_seeks_the_unseen_rival.rs`.
     rival_seekers: RefCell<BTreeMap<u32, (Pos, bool)>>,
+    /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
+    corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
     /// `religion-seat-second-city-first`: a one-city Religion seat's capital
     /// builds its first Settler once it can, ahead of the Holy Site chain and
     /// routine work, unless one religion slot is left (never for Arabia). See
@@ -8816,6 +8818,10 @@ pub struct AdvancedAi {
     /// city of the leader with a Spaceport we have seen standing. See
     /// `advanced/spies_mass_on_the_leading_racer.rs`. Opt-in.
     spies_mass_on_the_leading_racer: bool,
+    /// `spare-charges-hold-the-majority`: a Religion seat's spreaders each work
+    /// on one city, and the charges to spare widen the majorities already won.
+    /// See `advanced/spare_charges_hold_the_majority.rs`. Off by default.
+    spare_charges_hold_the_majority: bool,
     // ---- append: t-z ------------------------------------------------
     /// A Builder prices a unique improvement at what its plot will pay
     /// (`Game::unique_improvement_clauses`). On in every current controller and
@@ -10552,6 +10558,9 @@ mod spaceport_above_sea;
 mod spaceports;
 /// `spared-soldiers-come-to-the-capital`: see
 /// `advanced/spared_soldiers_come_to_the_capital.rs`.
+/// `spare-charges-hold-the-majority`: see
+/// `advanced/spare_charges_hold_the_majority.rs`.
+mod spare_charges_hold_the_majority;
 mod spared_soldiers_come_to_the_capital;
 mod spears_answer_the_horse;
 mod spies_price_the_science_head;

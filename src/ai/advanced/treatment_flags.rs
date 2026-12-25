@@ -1083,6 +1083,9 @@ impl AdvancedAi {
         /// Opt-in gene `spies-mass-on-the-leading-racer`; see
         /// `advanced/spies_mass_on_the_leading_racer.rs`.
         spies_mass_on_the_leading_racer => enable_spies_mass_on_the_leading_racer, disable_spies_mass_on_the_leading_racer;
+        /// `spare-charges-hold-the-majority`: see
+        /// `advanced/spare_charges_hold_the_majority.rs`.
+        spare_charges_hold_the_majority => enable_spare_charges_hold_the_majority, disable_spare_charges_hold_the_majority;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
