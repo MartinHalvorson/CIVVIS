@@ -2002,7 +2002,7 @@ of 2026-12-23, Russia under Peter:
 - **Peter's routes.** Over 5,182 changes of lead or pay from one turn to the next,
   a part of three counted as three explains 5,154; rounding down, 1,786.
 
-Not modelled: the Blizzard rows of Gathering Storm.
+The Blizzard rows of Gathering Storm are in "Whose units a storm leaves alone".
 
 ## Fallout on the live board (2026-12-23)
 
@@ -10430,3 +10430,17 @@ offers fall back to the first eligible person in `next_in_class`. On a live
 board, `apply_great_person_points` calls `Game::name_great_person_offer` so the
 engine holds and values the individual the live host names rather than its own
 draw (`src/game/great_people.rs`, `src/mirror/great_people.rs`).
+
+## Whose units a storm leaves alone (2026-12-25)
+
+- `TRAIT_BLIZZARD_PREVENTION_SIGNIFICANT` and `_CRIPPLING`, Russia's, and
+  `TRAIT_HURRICANE_PREVENTION_CAT_4` and `_CAT_5`, Hojo Tokimune's: no unit of
+  theirs is hurt or killed in a blizzard, or in a hurricane, wherever it stands.
+- `TRAIT_BLIZZARD_DOUBLE_DAMAGE_*` and `TRAIT_HURRICANE_DOUBLE_DAMAGE_*`, 100: a
+  unit whose civilization is at war with them loses twice as much to that storm
+  while it stands in their territory.
+
+The game's text for both abilities says the same and speaks of units alone:
+improvements, districts and buildings are struck as anybody's. The effect of a
+storm on a unit is not in the logs, which do not name storms, so this rests on the
+shipped rows and that text. The simulator had neither rule.
