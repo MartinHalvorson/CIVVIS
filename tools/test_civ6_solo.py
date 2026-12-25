@@ -263,6 +263,70 @@ class InPlace(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "a different mod"):
             solo.solo.remove()
 
+    def test_a_library_listed_twice_is_one_subscription(self) -> None:
+        item = rivals.build(self.root / "steam" / rivals.PUBLIC_ITEM)
+        try:
+            (self.root / "other").symlink_to(self.root / "steam", target_is_directory=True)
+        except OSError as error:
+            self.skipTest(str(error))
+        self.assertEqual(solo.mod_in_place(lambda _: None), (item, False))
+
+    def test_a_foreign_file_is_rejected_before_reading_its_contents(self) -> None:
+        helper, _ = solo.mod_in_place(lambda _: None)
+        (helper / "notes").touch()
+        with mock.patch.object(Path, "read_bytes", side_effect=AssertionError("read before checking ownership")):
+            with self.assertRaisesRegex(SystemExit, "notes"):
+                solo.mod_in_place(print)
+
+    def test_keep_the_helper_until_the_whole_item_is_installed(self) -> None:
+        helper, _ = solo.mod_in_place(lambda _: None)
+        item = rivals.build(self.root / "other" / rivals.PUBLIC_ITEM)
+        manifest = item / rivals.MANIFEST
+        original = manifest.read_text(encoding="utf-8")
+        for name in ("CivvisPriorities.sql", "CivvisRivals.lua", "CivvisReport.lua", "CivvisSoloAgent11.xml"):
+            with self.subTest(name=name):
+                path = item / name
+                data = path.read_bytes()
+                path.write_bytes(b"")
+                with self.assertRaisesRegex(SystemExit, name):
+                    solo.mod_in_place(print)
+                path.write_bytes(data)
+        for where in ("Files/File[.='CivvisSolo.lua']", "FrontEndActions/UpdateDatabase",
+                      "InGameActions/AddGameplayScripts/File[.='CivvisRivals.lua']",
+                      "InGameActions/AddUserInterfaces/File[.='CivvisSoloAgent7.xml']",
+                      "InGameActions/ImportFiles/File[.='CivvisSoloBody.lua']",
+                      "ActionCriteria/Criteria[@id='CivvisRivalsOpponents']",
+                      "ActionCriteria/Criteria[@id='CivvisExactOpening']/ConfigurationValueMatches[Value='ai1']",
+                      "ActionCriteria/Criteria[@id='CivvisBonusesPicked']/ConfigurationValueMatches[Value='ai6']"):
+            with self.subTest(where=where):
+                root = ET.fromstring(original)
+                node = root.find(where)
+                self.assertIsNotNone(node)
+                root.find(where + "/..").remove(node)
+                ET.ElementTree(root).write(manifest, encoding="utf-8")
+                with self.assertRaisesRegex(SystemExit, "updating"):
+                    solo.mod_in_place(print)
+        self.assertTrue((helper / solo.solo.MANIFEST).is_file())
+        manifest.write_text(original, encoding="utf-8")
+        setup = item / "CivvisSetup.sql"
+        options = setup.read_bytes()
+        setup.write_bytes(options.replace(b"'ai2'", b"'missing'"))
+        with self.assertRaisesRegex(SystemExit, "ai2"):
+            solo.mod_in_place(print)
+        setup.write_bytes(options)
+        # A newer version can add files and organize its existing actions differently.
+        root = ET.fromstring(original)
+        actions = root.find("InGameActions")
+        actions[:] = list(reversed(actions))
+        ET.SubElement(root.find("Files"), "File").text = "New.lua"
+        extra = ET.Element("File")
+        extra.text = "New.lua"
+        actions.find("AddGameplayScripts[@id='CivvisBonusesScript']").insert(0, extra)
+        (item / "New.lua").write_text("-- future version", encoding="utf-8")
+        ET.ElementTree(root).write(manifest, encoding="utf-8")
+        self.assertEqual(solo.mod_in_place(lambda _: None), (item, True))
+        self.assertFalse(helper.exists())
+
 
 class Said(unittest.TestCase):
     def test_the_window_checks_each_rival_through_the_same_relay_as_a_game(self) -> None:
@@ -324,6 +388,42 @@ class Said(unittest.TestCase):
             send(1, kind="turn", turn=8)
             self.assertFalse(status.now["bonus_error"])
             relay.close()
+
+    def test_defeat_and_liberation_change_only_whose_bonuses_the_window_checks(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            status = solo.Status(Path(folder))
+            game = dict(seats=[1, 3, 5], lineup="split", turn=90, requested_difficulty=8)
+            status.load(dict(game, alive_seats=[3, 5]))
+            self.assertEqual(status.now["seats"], [3, 5])
+            self.assertEqual(game["seats"], [1, 3, 5])
+            status.hear(dict(kind="seat_bonus", seat=5, status="carried", level=4), 5)
+            status.hear(dict(kind="seat_bonus", seat=3, status="city_pending", city=1), 3)
+            status.hear(dict(kind="turn", turn=91), 3)
+            self.assertTrue(status.now["bonus_error"])
+            status.alive([5, 2])
+            self.assertEqual(status.now["seats"], [5])
+            self.assertEqual(status.now["levels"], {"5": 8})
+            self.assertFalse(status.now["bonus_error"])
+            self.assertEqual(status.now["pending_units"], [])
+            status.alive([])
+            self.assertTrue(status.now["all_defeated"])
+            status.alive([1, 5])
+            self.assertFalse(status.now["all_defeated"])
+            self.assertEqual(status.now["seats"], [1, 5])
+            status.hear(dict(kind="seat_bonus", seat=1, status="carried", level=4), 1)
+            self.assertEqual(status.now["levels"], {"1": 8, "5": 8})
+            status.alive([1, 3, 5])
+            self.assertEqual(status.now["pending_units"], ["3/1"])
+            self.assertTrue(status.now["bonus_error"])
+            status.load(dict(game, alive_seats=[]))
+            self.assertTrue(status.now["all_defeated"])
+            self.assertEqual(status.now["seats"], [])
+            status.load(game)
+            self.assertEqual(status.now["seats"], [1, 3, 5], "older script with no alive list")
+            self.assertFalse(status.now["all_defeated"])
+            self.assertFalse(status.now["bonus_error"])
+            self.assertEqual(status.now["levels"], {})
+            self.assertEqual(status.now["pending_units"], [])
 
     def test_the_window_reads_the_game_and_its_turn(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
