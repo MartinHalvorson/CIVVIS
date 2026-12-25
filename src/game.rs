@@ -1464,10 +1464,10 @@ pub struct GreatWorkPiece {
     /// piece. An Art Museum is themed by three of one type.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub object: Option<Name>,
-    /// Whether the host keeps this work in an Art Museum. `None` where the
-    /// model decides which slot it takes.
+    /// The building or Wonder in which the host keeps this work of art. `None`
+    /// where the model decides which slot it takes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub in_art_museum: Option<bool>,
+    pub kept_in: Option<Name>,
     /// Works by a few people carry twice the Tourism of their kind.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub doubles_tourism: bool,

@@ -130,6 +130,17 @@ fn great_works_obey_typed_and_universal_slots() {
     game.players[0].counters.remove("great_work:writing");
     assert!(!game.can_house_additional_great_work(0, "writing"));
     assert!(game.can_house_additional_great_work(0, "artifact"));
+
+    // The Palace takes any work but an Artifact.
+    game.players[0].counters.remove("great_work:relic");
+    let artifacts = "great_work:artifact".to_string();
+    game.players[0].counters.insert(artifacts.clone(), 3);
+    assert!(game.can_house_additional_great_work(0, "writing"));
+    assert!(!game.can_house_additional_great_work(0, "artifact"));
+    game.players[0].counters.insert(artifacts, 4);
+    game.query_memo.housed_works.borrow_mut().take();
+    assert_eq!(game.housed_great_works(0)[&city].get("artifact"), Some(&3));
+    assert!(game.can_house_additional_great_work(0, "writing"));
 }
 
 /// `Unit_BuildingPrereqs.NumSupported` 1 (docs/FIDELITY.md, "One Archaeologist for

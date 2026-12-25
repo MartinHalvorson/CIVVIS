@@ -134,7 +134,7 @@ fn repeats_go_to_the_citys_other_slots_and_the_host_overrides_that() {
 
     // The host keeps all three in the museum.
     for piece in &mut game.players[0].great_work_pieces {
-        piece.in_art_museum = Some(true);
+        piece.kept_in = Some(crate::name!("art_museum"));
     }
     let pieces = game.players[0].great_work_pieces.clone();
     assert_eq!(
@@ -350,4 +350,62 @@ fn the_empires_museums_pay_for_the_theme_and_the_hosts_housing_stands() {
     let housing = game.housed_great_works(0).as_ref().clone();
     game.observed_great_work_housing = Some(Arc::new(housing));
     assert_eq!(themed(&game), 0);
+}
+
+/// The host's own line for each hall, a second work by one artist: 1 in the
+/// Palace, 0 in a Bank; and in full for a writer or a musician anywhere.
+#[test]
+fn a_repeated_artist_pays_what_the_hall_says() {
+    let (mut game, city) = museum_city();
+    let mut kept = |kind: &str, creator: &str, hall: &str| {
+        game.players[0].great_work_pieces.clear();
+        for _ in 0..2 {
+            game.grant_great_work(0, kind, 3, creator);
+        }
+        for piece in &mut game.players[0].great_work_pieces {
+            piece.kept_in = Some(Name::new(hall));
+        }
+        let pieces = game.players[0].great_work_pieces.clone();
+        game.great_work_extras(0, city, &pieces)
+    };
+    for (hall, culture, tourism) in [
+        ("art_museum", -2.0, -1.0),
+        ("palace", -2.0, -1.0),
+        ("apadana", -2.0, -1.0),
+        ("bank", -3.0, -2.0),
+        ("national_history_museum", -3.0, -2.0),
+        ("hermitage", 0.0, 0.0),
+        ("queens_bibliotheque", 0.0, 0.0),
+    ] {
+        let paid = paid(0, culture, tourism);
+        assert_eq!(kept("art", "Donatello", hall), paid, "{hall}");
+        assert_eq!(kept("music", "Bach", hall), GreatWorkExtras::default());
+        assert_eq!(kept("writing", "Homer", hall), GreatWorkExtras::default());
+    }
+}
+
+/// Three works by one artist and no museum: a new artist hangs in the National
+/// History Museum, which pays a repeat nothing, and the repeat in the Palace.
+#[test]
+fn slots_for_any_work_take_a_new_artist_before_a_repeat() {
+    let (mut game, city) = museum_city();
+    let built = game.cities.get_mut(&city).unwrap();
+    built
+        .buildings
+        .retain(|building| *building != crate::name!("art_museum"));
+    built
+        .buildings
+        .push(crate::name!("national_history_museum"));
+    for _ in 0..2 {
+        game.grant_great_work(0, "art", 3, "Donatello");
+    }
+    let pay = |game: &Game| {
+        let pieces = game.players[0].great_work_pieces.clone();
+        game.great_work_extras(0, city, &pieces)
+    };
+    assert_eq!(pay(&game), paid(0, 0.0, 0.0));
+    game.grant_great_work(0, "art", 3, "Donatello");
+    assert_eq!(pay(&game), paid(0, -3.0, -2.0));
+    game.grant_great_work(0, "art", 3, "Claude Monet");
+    assert_eq!(pay(&game), paid(0, -3.0, -2.0));
 }

@@ -7845,7 +7845,8 @@ impl Game {
 
     /// Whether the receiver can house the post-trade inventory. Typed slots
     /// are exclusive except that Art and Religious Art share museum slots;
-    /// universal slots absorb only the remaining overflow.
+    /// universal slots absorb only the remaining overflow, artifacts excepted
+    /// (`GreatWork_ValidSubTypes`).
     pub(super) fn great_work_receipts_fit(
         &self,
         receiver: usize,
@@ -7878,7 +7879,11 @@ impl Game {
             if count < 0 {
                 return false;
             }
-            overflow += (count - typed.get(kind).copied().unwrap_or(0)).max(0);
+            let over = (count - typed.get(kind).copied().unwrap_or(0)).max(0);
+            if kind == "artifact" && over > 0 {
+                return false;
+            }
+            overflow += over;
         }
         overflow <= any
     }

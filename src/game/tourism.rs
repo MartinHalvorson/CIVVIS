@@ -1344,7 +1344,8 @@ impl Game {
         }
         // Standard placement fills compatible typed slots first (religious art
         // takes a Cathedral's slot and then any slot for art; other art never
-        // enters a Cathedral), then places overflow into `"any"` slots.
+        // enters a Cathedral), then places overflow into `"any"` slots, which
+        // take every kind but artifacts (`GreatWork_ValidSubTypes`).
         // Multipliers choose which slot gets a work, never total capacity.
         let [s_relic, s_music, s_art, s_artifact, s_writing, s_any, s_religious] =
             if let Ok(guard) = self.query_memo.gw_slots.try_borrow() {
@@ -1374,9 +1375,8 @@ impl Game {
                 + w[2].min(s_music)
                 + in_cathedrals
                 + (w[0] + w[4] - in_cathedrals).min(s_art)
-                + w[1].min(s_artifact)
                 + w[5].min(s_writing);
-            total.min(typed + s_any)
+            (total - w[1]).min(typed + s_any) + w[1].min(s_artifact)
         };
         let before = total_housed(counts, named_total);
         let mut after_counts = counts;
@@ -1404,7 +1404,7 @@ impl Game {
     }
 
     /// Whether the Bank Giovanni de' Medici gave a city is open for his works.
-    fn bank_holds_works(&self, city: &City) -> bool {
+    pub(in crate::game) fn bank_holds_works(&self, city: &City) -> bool {
         city.buildings.iter().any(|bank| {
             self.building_is_family(*bank, crate::name!("bank"))
                 && !city.pillaged_buildings.contains(bank)
@@ -1721,6 +1721,15 @@ impl Game {
                 }
                 if remaining == 0 {
                     return housed;
+                }
+
+                // The other artifacts have nowhere to go: a slot for any work
+                // takes every kind but theirs (`GreatWork_ValidSubTypes`).
+                if let Ok(artifacts) = available.binary_search_by_key(&"artifact", |(k, _)| *k) {
+                    remaining -= std::mem::take(&mut available[artifacts].1);
+                    if remaining == 0 {
+                        return housed;
+                    }
                 }
 
                 any_slots.clear();
