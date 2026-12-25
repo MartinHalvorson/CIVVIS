@@ -90,6 +90,22 @@ local function released(dt)
 	return true;
 end
 
+-- Have the open seat's End Turn pressed, on the game core's thread (CivvisSolo.lua,
+-- `CivvisSoloPressed`). One at a time. The core takes no order for a seat whose turn is
+-- over, so one it has not come to after `LATE` seconds with nothing else to do is done here.
+local LATE = 5;
+local function press(open, waking)
+	if open.asked ~= nil then return; end
+	open.asked, open.waking = 0, waking;
+	UI.RequestPlayerOperation(open.seat, PlayerOperations.EXECUTE_SCRIPT, { OnStart = "CivvisSoloPressed" });
+end
+local function pressing(open, dt)
+	if open.asked == nil then return false; end
+	open.asked = open.asked + dt;
+	if open.asked >= LATE and not UI.IsGameCoreBusy() then X.CivvisSoloPress(); end
+	return true;
+end
+
 -- The person is in a leader's screen: that rival's session, or nil. Everybody
 -- waits for them, as in any game of Civ VI. With nobody in the seat (a game between
 -- the rivals only) it is closed after a while.
@@ -125,7 +141,6 @@ end
 -- So is a leader's screen with nothing on it to press: Civ VI takes its trade screen away
 -- with the person's answer, ignores Escape until the next statement comes, and once none
 -- came (single-20261224T165033Z t58).
-local LATE = 5;
 local unseen, woken = 0, 0;
 local function blank()
 	for _, part in ipairs({ "ConversationContainer", "OverviewContainer", "VoiceoverTextContainer" }) do
@@ -151,10 +166,7 @@ local function waitForPerson(open, dt)
 			DiplomacyManager.CloseSession(session);
 		elseif woken >= 0.5 then
 			woken = 0;
-			if ready(open) then return true; end
-			local presses = open.presses;
-			X.CivvisSoloPress();
-			open.presses = presses;
+			if not ready(open) then press(open, true); end
 		end
 	end
 	return true;
@@ -281,7 +293,10 @@ local function word(seat, me, turn)
 		if turn - list[i].turn > 1 then table.remove(list, i); end
 	end
 	for i, ask in ipairs(list) do
-		if ask.to == me then return table.remove(list, i); end
+		-- The game may have refused the war it is about.
+		if ask.to == me and (not string.find(ask.kind, "WAR") or Players[seat]:GetDiplomacy():IsAtWarWith(me)) then
+			return table.remove(list, i);
+		end
 	end
 	return nil;
 end
@@ -426,7 +441,7 @@ local function finish(open, dt)
 	-- The next seat stays marked however often End Turn is refused: the turn can still
 	-- pass a moment after (solo-20261224T081825Z t15 took its mark off just then).
 	if (open.presses or 0) > 0 and open.presses % 4 == 0 then closeSessions(open); end
-	X.CivvisSoloPress();
+	press(open);
 	open.ending = -0.35;
 	if open.presses == 120 then pcall(warn, open); end
 end
@@ -482,8 +497,9 @@ ContextPtr:SetUpdate(function(dt)
 		if not ok then deal = nil; end
 		busy = ok and trading;
 	end
-	if open.close ~= nil and not waitForPerson(open, dt) and not busy then
-		if not pcall(finish, open, dt) then X.CivvisSoloPress(); end
+	if open.close ~= nil then
+		local asked = pressing(open, dt);
+		if not waitForPerson(open, dt) and not asked and not busy and not pcall(finish, open, dt) then press(open); end
 	end
 	peeked, pulsed = peeked + dt, pulsed + dt;
 	if peeked >= 0.02 then
