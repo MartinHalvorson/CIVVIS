@@ -143,6 +143,23 @@ pub(super) fn citizen_pressure_at(pop: i32, distance: i32, per_citizen: f64) -> 
     pop as f64 * (10.0 - distance as f64) * per_citizen
 }
 
+/// The Loyalty a turn that two sides' Citizen pressures come to: ten for each
+/// time over the greater outweighs the lesser, at most twenty.
+pub(super) fn pressure_balance(domestic: f64, foreign: f64) -> f64 {
+    let (more, less, sign) = if domestic >= foreign {
+        (domestic, foreign, 1.0)
+    } else {
+        (foreign, domestic, -1.0)
+    };
+    if more <= less {
+        0.0
+    } else if less <= 0.0 {
+        20.0 * sign
+    } else {
+        (10.0 * (more / less - 1.0)).min(20.0) * sign
+    }
+}
+
 impl Game {
     pub(super) fn ensure_free_city_player(&mut self) -> usize {
         if let Some(player) = self.players.iter().find(|player| player.is_free_city) {
@@ -402,28 +419,7 @@ impl Game {
         if (owner.is_minor || owner.is_free_city) && Some(source.id) != own {
             return None;
         }
-        let side = if source.owner == pid {
-            PressureSide::Domestic
-        } else if self.same_team(pid, source.owner) {
-            // Team cities are neutral rather than one population-pressure
-            // empire, matching their permanent-alliance semantics.
-            return None;
-        } else if self
-            .alliance_with(pid, source.owner)
-            .is_some_and(|alliance| alliance.kind == "cultural")
-        {
-            return None;
-        } else if self.vizier_effect_on(
-            pid,
-            source.owner,
-            crate::name!("host_loyalty_pressure_ignored"),
-        ) > 0.0
-        {
-            // `GRAND_VIZIER_ADJUST_IGNORE_CULTURAL_IDENTITY`.
-            return None;
-        } else {
-            PressureSide::Foreign
-        };
+        let (side, weight) = self.who_presses(pid, source.owner)?;
         // "Each Citizen exerts a base pressure of 1, but it can be
         // modified. For example, Citizens in a Capital city exert an
         // additional 1 pressure." Every per-citizen modifier stacks onto
@@ -441,7 +437,45 @@ impl Game {
         }
         // `NUCLEAR_EMERGENCY_TARGET_CULTURAL_IDENTITY_REWARD`.
         pressure_per_citizen -= owner.emergency_marks.loyalty_pressure_lost as f64;
-        Some((pressure_per_citizen.max(0.0), side))
+        Some((pressure_per_citizen.max(0.0) * weight, side))
+    }
+
+    /// On which side of a city of `pid`'s balance the Citizens of `owner`'s
+    /// cities weigh, and how many times their usual weight; `None` when they
+    /// weigh nothing there: a team mate's, a cultural ally's, those a Grand
+    /// Vizier keeps out, and those of a civilization that has not met `pid`.
+    ///
+    /// `CITIZEN_IDENTITY_PRESSURE_MOD_CULTURAL_DOMINANCE` is 25 percent.
+    pub(super) fn who_presses(&self, pid: usize, owner: usize) -> Option<(PressureSide, f64)> {
+        if owner == pid {
+            return Some((PressureSide::Domestic, 1.0));
+        }
+        // Team cities are neutral rather than one population-pressure empire,
+        // matching their permanent-alliance semantics.
+        if self.same_team(pid, owner)
+            || self
+                .alliance_with(pid, owner)
+                .is_some_and(|alliance| alliance.kind == "cultural")
+            // `GRAND_VIZIER_ADJUST_IGNORE_CULTURAL_IDENTITY`.
+            || self.vizier_effect_on(pid, owner, crate::name!("host_loyalty_pressure_ignored"))
+                > 0.0
+            || self.known_strangers(owner, pid)
+        {
+            return None;
+        }
+        let weight = if self.culturally_dominates(owner, pid) {
+            1.25
+        } else {
+            1.0
+        };
+        Some((PressureSide::Foreign, weight))
+    }
+
+    /// Whether `one` is known not to have met `other`. A live board hears only
+    /// whom its own seat has met, so two rivals on it pass for acquainted.
+    fn known_strangers(&self, one: usize, other: usize) -> bool {
+        !self.has_met(one, other)
+            && (self.observed_leader_types.is_empty() || one == 0 || other == 0)
     }
 
     pub(super) fn loyalty_change_for_city(&self, pid: usize, cid: u32) -> LoyaltyChange {
@@ -1037,11 +1071,8 @@ impl Game {
             } else {
                 let (domestic_pressure, foreign_pressure, pressure_by_civ) =
                     self.citizen_pressures_inner(pid, cpos, Some(cid), need_foreign_pressure);
-                let pop_delta = population_pressure.unwrap_or(
-                    (10.0 * (domestic_pressure - foreign_pressure)
-                        / (domestic_pressure.min(foreign_pressure) + 0.5))
-                        .clamp(-20.0, 20.0),
-                );
+                let pop_delta = population_pressure
+                    .unwrap_or(pressure_balance(domestic_pressure, foreign_pressure));
                 (pop_delta, pressure_by_civ)
             };
         // `IDENTITY_PER_TURN_FROM_FREE_CITIES`: a Free City's desire for
@@ -1104,9 +1135,7 @@ impl Game {
         }
         let (domestic_pressure, foreign_pressure, _) =
             self.citizen_pressures_inner(pid, cpos, Some(cid), false);
-        let pop_delta = (10.0 * (domestic_pressure - foreign_pressure)
-            / (domestic_pressure.min(foreign_pressure) + 0.5))
-            .clamp(-20.0, 20.0);
+        let pop_delta = pressure_balance(domestic_pressure, foreign_pressure);
         let cheap_total = self.loyalty_post_starvation_terms(pid, cid, city, cpos, pop_delta, ctx);
         if cheap_total >= 10.1 {
             return LoyaltyChange {
@@ -1229,7 +1258,7 @@ impl Game {
                 }
                 domestic += citizen_pressure_at(pop, 0, per_citizen);
             }
-            (10.0 * (domestic - foreign) / (domestic.min(foreign) + 0.5)).clamp(-20.0, 20.0)
+            pressure_balance(domestic, foreign)
         };
 
         if is_free_city {
@@ -1855,6 +1884,8 @@ impl Game {
 
 #[cfg(test)]
 mod founder_grievances_tests;
+#[cfg(test)]
+mod who_presses_tests;
 
 #[cfg(test)]
 mod speculative_loyalty_tests {
