@@ -119,26 +119,81 @@ fn the_same_connected_copy_can_come_from_amani_or_suzerainty() {
     assert!(!check_luxuries(&game, 0).contains(&resource));
 }
 
+/// A separate reference: one list, sorted again (and stably) for each luxury,
+/// the ones that serve six cities first.
 #[test]
-fn each_luxury_ranks_updated_need_then_city_id() {
-    // A separate reference keeps the original surplus fixed, adding each
-    // city's running allocation only when it ranks the next copy.
+fn each_luxury_goes_down_the_queue_the_last_one_left() {
     for n in 1..=12 {
         let cities: Vec<_> = (1..=n)
             .rev()
             .map(|id| (id * 7, i64::from(id % 3) - 1))
             .collect();
-        for reaches in [vec![], vec![4], vec![6, 4, 4, 6], vec![4; 12]] {
+        for reaches in [vec![], vec![4], vec![4, 6, 4, 6], vec![4; 12]] {
+            let mut queue: Vec<(u32, i64)> = cities.clone();
+            queue.sort_by_key(|&(id, _)| id);
             let mut expected: BTreeMap<_, _> = cities.iter().map(|&(id, _)| (id, 0)).collect();
-            for &reach in &reaches {
-                let mut ranked = cities.clone();
-                ranked.sort_by_key(|&(id, initial)| (initial + expected[&id], id));
-                for &(id, _) in ranked.iter().take(reach) {
-                    *expected.get_mut(&id).unwrap() += 1;
+            let mut widest_first = reaches.clone();
+            widest_first.sort_by_key(|reach| std::cmp::Reverse(*reach));
+            for reach in widest_first {
+                queue.sort_by_key(|&(_, surplus)| surplus);
+                for (id, surplus) in queue.iter_mut().take(reach) {
+                    *surplus += 1;
+                    *expected.get_mut(id).unwrap() += 1;
                 }
             }
-            assert_eq!(split_luxuries(cities.iter().copied(), reaches), expected);
+            let dealt = split_luxuries(cities.iter().copied(), &reaches);
+            assert_eq!(dealt, expected, "{n} cities, {reaches:?}");
+            for (&id, &share) in &expected {
+                let alone = split_luxuries_for(cities.iter().copied(), &reaches, id);
+                assert_eq!(alone, share, "city {id} of {n}, {reaches:?}");
+            }
         }
+    }
+}
+
+/// Splits the live game settled on: what each city had without luxuries, in the
+/// order of the empire's list, and the luxuries it then held.
+#[test]
+fn luxuries_go_where_the_recorded_games_sent_them() {
+    let recorded: [(&[i64], &[usize], &[i64]); 6] = [
+        (
+            &[-3, -3, -5, -4, -2, -3, -1],
+            &[4, 4, 4, 4],
+            &[2, 2, 4, 4, 1, 3, 0],
+        ),
+        (
+            &[-1, -2, -3, -2, -2, -1, -1],
+            &[4, 4, 4, 4],
+            &[2, 2, 4, 2, 2, 2, 2],
+        ),
+        (
+            &[-6, -2, -3, -3, -2, -2, -1, -2],
+            &[4, 4, 4],
+            &[3, 1, 3, 2, 1, 1, 0, 1],
+        ),
+        (
+            &[-1, -4, -1, -2, -4, -1, -1],
+            &[4, 4, 4, 4],
+            &[1, 4, 1, 2, 4, 2, 2],
+        ),
+        (
+            &[8, 2, -3, -2, 2, -1, 4, -6, 2, -3, 8, -5, 3, -4, 2, 0, -3],
+            &[4, 4, 4, 4, 4, 4, 6],
+            &[0, 0, 3, 2, 0, 1, 0, 7, 0, 4, 0, 5, 0, 5, 0, 0, 3],
+        ),
+        (
+            &[
+                1, 2, -3, -4, -6, -2, -6, 2, 1, -2, -5, 4, -1, 0, -4, -3, 0, -1, -2,
+            ],
+            &[4, 4, 4, 4, 4, 4, 6],
+            &[0, 0, 3, 4, 5, 2, 5, 0, 0, 1, 4, 0, 0, 0, 3, 2, 0, 0, 1],
+        ),
+    ];
+    for (surpluses, reaches, held) in recorded {
+        let cities = (0u32..).zip(surpluses.iter().copied());
+        let dealt = split_luxuries(cities, reaches);
+        let dealt: Vec<i64> = dealt.into_values().collect();
+        assert_eq!(dealt, held, "{surpluses:?} with {reaches:?}");
     }
 }
 
