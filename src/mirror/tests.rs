@@ -12668,7 +12668,7 @@ fn a_seat_given_the_ai_bonuses_plans_with_them() {
         assert_eq!(paid(&game), [expected, expected, deity], "difficulty {n}");
         for seat in 0..2 {
             assert_eq!(crate::strategies::seat_level(&game, seat), Some(n));
-            assert_eq!(game.handicap_xp_pct(seat), 10.0 * steps);
+            assert_eq!(game.handicap_xp_pct(seat), 10.0 * yields);
         }
         assert_eq!(crate::strategies::seat_level(&game, 2), Some(8));
     }
