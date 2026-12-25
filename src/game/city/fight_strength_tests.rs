@@ -226,3 +226,32 @@ fn a_unit_brings_its_intelligence_to_a_city() {
         "the city"
     );
 }
+
+#[test]
+fn aircraft_and_robots_arm_no_city_but_a_robot_garrisons_its_own() {
+    let (mut game, city, pos) = rival_city("prince");
+    let field = game.nbrs(pos)[0];
+    game.spawn_test_unit("machine_gun", 1, field);
+    game.spawn_test_unit("infantry", 1, field);
+    let (defence, strike) = (
+        game.city_banner_strength(city),
+        game.city_printed_ranged_strength(city),
+    );
+    assert_eq!(strike, 85.0);
+    for kind in ["jet_fighter", "giant_death_robot"] {
+        let unit = game.spawn_test_unit(kind, 1, field);
+        let own = game.rules.units[kind].clone();
+        assert!(own.strength > defence && own.ranged_strength > strike);
+        // With the counters, and from the units alone.
+        for _ in 0..2 {
+            assert_eq!(game.city_banner_strength(city), defence, "{kind}");
+            assert_eq!(game.city_printed_ranged_strength(city), strike, "{kind}");
+            game.players[1].counters.remove("strongest_unit_built");
+            game.players[1].counters.remove("strongest_ranged_built");
+        }
+        game.remove_unit(unit);
+    }
+    game.spawn_test_unit("giant_death_robot", 1, pos);
+    assert!(game.city_banner_strength(city) >= 130.0);
+    assert_eq!(game.city_printed_ranged_strength(city), strike);
+}

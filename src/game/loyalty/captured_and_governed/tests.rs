@@ -118,6 +118,34 @@ fn an_ottoman_conquest_keeps_its_people_and_steadies() {
     assert_eq!(taken("Rome"), (6, 0.0));
 }
 
+/// `TOQUI_GOVERNOR_UNIT_EXPERIENCE` and its `_NOT_FOUNDED` twin.
+#[test]
+fn a_mapuche_governor_teaches_the_units_his_city_trains() {
+    for (civ, taught, abroad) in [("Mapuche", 10.0, 30.0), ("Rome", 0.0, 0.0)] {
+        let (mut g, home, second, _) = three_cities(civ);
+        assign(&mut g, second);
+        let learns = |g: &mut Game, cid: u32, kind: &str| {
+            let at = g.cities[&cid].pos;
+            let unit = g.spawn_unit(kind, 0, at);
+            g.apply_training_district_effects(cid, unit);
+            let pct = g.units[&unit].xp_bonus_pct;
+            g.remove_unit(unit);
+            pct
+        };
+        assert_eq!(learns(&mut g, second, "warrior"), 0.0, "on his way");
+        g.turn += 10;
+        for kind in ["warrior", "scout", "archer", "catapult", "knight", "bomber"] {
+            assert_eq!(learns(&mut g, second, kind), taught, "{civ} {kind}");
+        }
+        for kind in ["builder", "warrior_monk", "giant_death_robot"] {
+            assert_eq!(learns(&mut g, second, kind), 0.0, "{civ} {kind}");
+        }
+        assert_eq!(learns(&mut g, home, "warrior"), 0.0, "no Governor there");
+        g.cities.get_mut(&second).unwrap().original_owner = 1;
+        assert_eq!(learns(&mut g, second, "warrior"), abroad, "{civ}");
+    }
+}
+
 #[test]
 fn gunpowder_brings_suleiman_a_governor_title() {
     let titles = |civ: &str, leader: Option<&str>| {

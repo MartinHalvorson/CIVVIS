@@ -1010,11 +1010,27 @@ impl AdvancedAi {
             // a diplomatic seat from a wanted card ranked after it.
             deck.merchant_takes_a_seat = self.merchant_confederation_earns_its_slot_2;
             deck.leave_out("merchant_confederation");
+            let skip_isa = self.victory_planning
+                && now.objective == GrandStrategy::Science
+                && (player
+                    .policies
+                    .contains(&crate::name!("international_space_agency"))
+                    || g.policy_available(now.pid, crate::name!("international_space_agency")))
+                && g.players
+                    .iter()
+                    .filter(|other| {
+                        other.alive
+                            && other.is_city_state()
+                            && g.suzerain_of(other.id) == Some(now.pid)
+                    })
+                    .count()
+                    >= 2;
             let at = deck
                 .cards
                 .iter()
                 .position(|card| {
                     *card != "praetorium"
+                        && !(skip_isa && *card == "international_space_agency")
                         && g.rules
                             .policies
                             .get(card)

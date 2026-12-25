@@ -7,6 +7,9 @@
 //!   Governor gain +4 Loyalty per turn towards your civilization." The city
 //!   with the Governor is one of them, and it starts when the Governor is
 //!   assigned, not when they are established.
+//!   `TOQUI_GOVERNOR_UNIT_EXPERIENCE` 10 and `_NOT_FOUNDED` 30: units trained in
+//!   a city with an established Governor earn that much more experience, the
+//!   second in a city another player founded.
 //! - **Great Turkish Bombard** (Ottomans), `TRAIT_CAPTURED_LOYALTY` 4: a city
 //!   they did not found gains 4 Loyalty a turn.
 //!   `TRAIT_CAPTURED_NO_POPULATION_LOSS` 100: a conquered city keeps its
@@ -71,6 +74,41 @@ impl Game {
             .sum()
     }
 
+    /// The percentage more experience a unit of `spec` trained in `city` will
+    /// earn for Toqui: `ABILITY_TOQUI_XP_FROM_GOVERNOR` and its twin, whose
+    /// classes leave out carriers, robots, monks and the Nihang.
+    pub(in crate::game) fn toqui_experience_pct(
+        &self,
+        city: &City,
+        spec: &crate::rules::UnitSpec,
+    ) -> f64 {
+        let taught = matches!(
+            spec.promotion_class.as_str(),
+            "recon"
+                | "melee"
+                | "ranged"
+                | "siege"
+                | "heavy_cavalry"
+                | "light_cavalry"
+                | "anti_cavalry"
+                | "naval_melee"
+                | "naval_ranged"
+                | "naval_raider"
+                | "air_fighter"
+                | "air_bomber"
+        );
+        if !taught
+            || !self.owns_civ_unique(city.owner, "Mapuche")
+            || self.city_governor_titles(city) == 0
+        {
+            0.0
+        } else if city.original_owner == city.owner {
+            10.0
+        } else {
+            30.0
+        }
+    }
+
     /// `TRAIT_CAPTURED_LOYALTY`.
     pub(super) fn captured_city_loyalty(&self, pid: usize, city: &City) -> f64 {
         if city.original_owner != pid && self.owns_civ_unique(pid, "Ottomans") {
@@ -94,14 +132,7 @@ impl Game {
     /// `SULEIMAN_GOVERNOR_POINTS`: the titles `technology` brings for the
     /// leader's own trait.
     pub(in crate::game) fn leader_governor_titles(&self, pid: usize, technology: &str) -> i64 {
-        i64::from(
-            technology == "gunpowder"
-                && self.owns_civ_unique(pid, "Ottomans")
-                && self
-                    .observed_leader_types
-                    .get(&pid)
-                    .is_none_or(|leader| leader == "LEADER_SULEIMAN"),
-        )
+        i64::from(technology == "gunpowder" && self.suleiman_leads(pid))
     }
 }
 

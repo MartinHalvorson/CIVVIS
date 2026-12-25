@@ -134,7 +134,7 @@ pub const MAPS: [MapSpec; 15] = [
     MapSpec {
         id: "Tilted_Axis.lua",
         name: "Tilted Axis",
-        civvis: None,
+        civvis: Some("tilted_axis"),
     },
 ];
 

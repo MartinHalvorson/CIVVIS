@@ -10,6 +10,17 @@
       "puppeteer":{"tier":3,"requires":["local_informants","foreign_investor"],"effects":{"city_state_envoys_multiplier":2}}
     }
   },
+  "ibrahim": {
+    "name":"Ibrahim", "title":"The Grand Vizier", "unique_to":"Ottomans", "establish_turns":3,
+    "effects":{"loyalty":8,"military_unit_production_pct":20},
+    "promotions":{
+      "head_falconer":{"tier":1,"effects":{"city_unit_defense":5}},
+      "serasker":{"tier":1,"effects":{"district_attack_strength_nearby":10}},
+      "khass_oda_bashi":{"tier":2,"requires":["head_falconer"],"effects":{"host_alliance_points":0.5}},
+      "capou_agha":{"tier":2,"requires":["serasker"],"effects":{"host_grievance_fade":1}},
+      "grand_vizier":{"tier":3,"requires":["khass_oda_bashi","capou_agha"],"effects":{"host_loyalty_pressure_ignored":1}}
+    }
+  },
   "liang": {
     "name":"Liang", "title":"The Surveyor", "establish_turns":5,
     "effects":{"loyalty":8,"builder_charges":1},

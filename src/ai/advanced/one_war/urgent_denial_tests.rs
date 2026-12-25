@@ -222,6 +222,10 @@ fn a_peace_from_strength_asks_for_a_town_under_the_gene() {
 fn version_two_names_a_capital_prey_at_peace() {
     let (mut g, mut ai) = two_fronts();
     g.at_war.clear();
+    // Gold counts as strength, and a village inside new borders may pay some.
+    for player in g.players.iter_mut() {
+        player.gold = 0.0;
+    }
     ai.enable_capital_prey_opens_a_front();
     assert_eq!(
         ai.capital_prey_beside_the_front(&g, 0, None).0,

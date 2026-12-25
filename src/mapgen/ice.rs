@@ -74,6 +74,28 @@ fn target_tiles(wm: &WorldMap, rows: Rows, more: f64) -> f64 {
         .count() as f64
 }
 
+/// `AddIceToMap` in `Tilted_Axis.lua`: the ice no rise melts, scattered over
+/// the open water within four plots of the pole in the middle of the map.
+///
+/// The radius is the map size's `PlateValue`, looked up as the scripts look it
+/// up for their plates, which misses on every size and leaves four.
+///
+/// The script goes on to the layers the shared rule lays, and lays none of
+/// them. It never sets the plot it means to freeze (`kPlotDetails.PlotIndex =
+/// i`, where there is no `i`), so no water beside the ice is ever chosen.
+pub(super) fn add_ice_round_the_pole(wm: &mut WorldMap, rows: Rows, rng: &mut Rng) {
+    const RADIUS: i32 = 4;
+    let target = wm.tiles.len() as f64 * ICE_TILES_PERCENT / 100.0 / 2.0;
+    let permanent = target * (100.0 - ICE_LOSS[ICE_LOSS.len() - 1]) / 100.0;
+    let percent = 25.0 * permanent / f64::from(RADIUS * RADIUS);
+    for pos in rows.west_to_east(wm) {
+        let near = rows.plots_to_pole(pos).is_some_and(|plots| plots <= RADIUS);
+        if near && can_freeze(&wm.tiles[&pos]) && rng.below(65) as f64 <= percent {
+            freeze(wm, pos);
+        }
+    }
+}
+
 pub(super) fn add_ice(wm: &mut WorldMap, rows: Rows, more: f64, rng: &mut Rng) {
     let target = target_tiles(wm, rows, more);
     let order = rows.south_to_north(wm);

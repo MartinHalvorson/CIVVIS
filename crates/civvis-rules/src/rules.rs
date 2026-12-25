@@ -820,6 +820,17 @@ impl UnitSpec {
         self.siege || self.field_setup
     }
 
+    /// Whether the strongest of these its owner ever had sets what all its
+    /// cities defend and strike with. Aircraft and the Giant Death Robot do
+    /// not, though a robot still garrisons the city it stands in
+    /// (`docs/FIDELITY.md`, "Units that arm no city").
+    #[inline]
+    pub fn arms_cities(&self) -> bool {
+        self.class == "military"
+            && self.domain.as_deref() != Some("air")
+            && self.promotion_class != "giant_death_robot"
+    }
+
     #[inline]
     pub fn has_ranged_attack(&self) -> bool {
         self.can_ranged
@@ -1318,6 +1329,10 @@ pub struct GovernorPromotionSpec {
 pub struct GovernorSpec {
     pub name: String,
     pub title: String,
+    /// The civilization whose leader's trait brings this Governor; `None` for
+    /// one that every player may appoint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unique_to: Option<String>,
     pub establish_turns: u32,
     #[serde(default)]
     pub effects: crate::effect_map::EffectMap,

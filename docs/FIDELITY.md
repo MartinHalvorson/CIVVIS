@@ -839,9 +839,15 @@ the first two eras when it is built. `GREATLIBRARY_BOOST_SCIENTIST`
 class Scientist, `TechBoost` 1, `OtherPlayers` 1) gives its holder a random
 Eureka each time another player recruits a Great Scientist, and was missing
 until 2026-12-24 (`src/game/great_people/great_library.rs`). It follows the
-Wonder, so whoever takes the city takes the news with it. The row names no era;
-the simulator draws from every technology still to be learned and boosted. On a
-live board the host pays it.
+Wonder, so whoever takes the city takes the news with it. On a live board the
+host pays it.
+
+The row names no era, and until 2026-12-25 the simulator drew from every
+technology still to be learned and boosted. The game draws from the earliest era
+with one left, as for a village. `RandCalls.csv` logs each such draw with the
+length of its list and no player. In 12 recordings there are 87 from turn 60 on,
+82 of them on the turn of a Great Scientist or the next. No list is longer than 8,
+and in one game they run 6, 4, 3, 2, 1, 2, 1, 5, 3, 2, one Scientist after another.
 
 ### Two Information Era merchants grant Tourism
 
@@ -2850,6 +2856,40 @@ script at New and Old as well.
 On a globe the polar caps of all three are open sea. Seven Seas is the one where
 that is a choice: two plots in five of its first and last rows are land.
 
+## Tilted Axis (2026-12-25)
+
+`Tilted_Axis.lua` draws a flat map with four edges and a pole in its middle.
+CIVVIS builds it flat whatever shape is asked for: a globe tipped over is the
+globe it was. The script brings its own copies of most shared passes, and each
+measures from the middle plot instead of from the middle row
+(`src/mapgen/shipped`, `Rows::round_a_pole`). `H` is the map's height:
+
+| | Tilted Axis | Shared |
+|---|---|---|
+| Open sea | within `H / 8` of the pole, but for small islands | the first and last rows |
+| Equator | the ring `H / 2` from the pole; cold inside it, and again in the corners | the middle row |
+| Rainforest | within `H / 9` of that ring, 42% of the ground there | the same reach of the middle row, 40% |
+| Woods, Marsh | 20%, 2% of the land | 18%, 3% |
+| Reefs | 8% of shallow water, thinning out away from the pole | 9%, thinning out away from the equator |
+| Ice | open water within four plots of the pole; none of it melts | a band along both edges, in eight layers |
+| Oases, Geothermal Fissures | none | by the land |
+| Starts | on any row but the first | not in the 15% of rows at each edge |
+
+Two of those rows are slips in the script, ported as they run. It counts the land
+in a variable of its own, so the shared pass that lays Oases and Fissures by that
+count finds none. And in the seven layers of ice that would melt it never sets
+which plot to freeze. What the engine does with the empty number cannot be read;
+if it takes it for zero, the south-west corner plot freezes, and CIVVIS leaves
+that out.
+
+Over 20 Small worlds at Standard World Age, as the script hands them over: land
+46% of the map (Continents 35%), Hills 27% of the land (24%), Mountains 6% (7%),
+Snow and Tundra 20% (13%). Volcanoes, lakes, rivers, cliffs, coastal lowlands and
+resources are the shared passes'.
+
+The shipped Lua drew five fixtures and 36 further worlds, over four sizes and the
+three World Ages, and the port drew each of them plot for plot.
+
 ## World Age (2026-12-25)
 
 CIVVIS rolled every world at Civ VI's Standard World Age. `--world-age
@@ -2858,7 +2898,7 @@ new|standard|old` now gives each script the number its own file gives it:
 | | New | Standard | Old |
 |---|---:|---:|---:|
 | Island Plates | 3 | 2 | 1 |
-| Continents, Pangaea, Small Continents, Inland Sea, Lakes, Seven Seas, Continents & Islands | 5 | 3 | 2 |
+| Continents, Pangaea, Small Continents, Inland Sea, Lakes, Seven Seas, Continents & Islands, Tilted Axis | 5 | 3 | 2 |
 | Primordial | 7 | 5 | 3 |
 
 What that number does was already here (`src/mapgen/shipped/mod.rs`), held at the
@@ -2968,6 +3008,14 @@ and all 20 pairs of ranges follow from these rules:
 | No healing for a healthy finder | kind Military out of 75, not 100 |
 | No Trader without a free Trade Route slot | kind Survivors out of 75 for two players whose one route was running |
 | A village swallowed by borders has no finder | kind Military out of 20, no Survivors |
+
+**No strategic resources before one is revealed** (2026-12-25). The two columns of
+`GoodyHutSubTypes_XP2` are `CityState`, set for the Envoy, and `StrategicResources`,
+set for the resources. We had the first and rolled the second for a player with
+nothing revealed, who then got nothing. 🟡 The logs lean this way and do not prove
+it: in 306 villages of 330 games the state one turn later shows nothing gained in 4
+of the 106 found before any was revealed, where about 8 would show nothing if the
+roll were wasted on them; and Horses came in 5 of the 200 found after.
 
 How far the halving goes is not known: no logged kind weighs less than 200.
 The Epic Quest's reward for a cleared camp is taken to count like a village.
@@ -3508,6 +3556,12 @@ have").
 
 A Warrior quest pays an Envoy for a unit everybody builds anyway, and an Artist
 quest in the Ancient era cannot be done for a hundred turns.
+
+**Every game has its own draw (2026-12-25).** The order was made from the player,
+the city-state and the era, without the game's seed. So the same two seats asked
+for the same things in every simulated game, and over 432 such pairs and eras a
+District came first 27 times where the other kinds did 51 to 66 times. The seed is
+in it now, and all eight kinds come first equally often.
 
 ## What a city's religion exerts each turn (2026-12-24)
 
@@ -7442,11 +7496,16 @@ by piece (`src/game/art_museum.rs`).
 
 **The draw.** Two resolutions come up in a session. In 7,481 pairs of sessions, one
 right after the other, 1,380 share one resolution and none share both. A free draw
-from 8 to 14 candidates would share in about a third. So the engine takes the first from those the last session did not have, and
-the second from all the others, which gives 439 repeats over 2,377 pairs whose era
-is known, where the game shows 429. 🟡 The game's own rule is in compiled code. In
-the first session after an era has taken one of the two out of the pool, the other
-comes back less often than this gives.
+from 8 to 14 candidates would share in about a third.
+
+`RandCalls.csv` shows how (2026-12-25). The game draws three, without putting any
+back, from the candidates in the order of their table. The first two sit. If the
+last session had the first one, it is dropped and the second and third sit. So a
+repeat only ever sits second. This gives both resolutions of all 24 sessions that
+could be read, and lists of the logged length (10, 10, 12, 14 and 13 as the eras
+pass). With `n` candidates a session repeats one with odds of 2 in `n - 1`, or 1 in
+`n` when an era has taken the other out of the pool. The engine had the first odds
+right and gave 1 in `n - 1` for the second.
 
 **Special Sessions** stand 17 turns apart at every speed.
 `WORLD_CONGRESS_MIN_TIME_BETWEEN_SPECIAL_SESSIONS` is 15, with no row in
@@ -7950,6 +8009,58 @@ log does not say who held a city before.
 
 
 
+## What a city keeps when it changes hands (2026-12-25)
+
+Read off the frame each city first appears in as ours, 158 of them in 330 logged
+games: 110 that joined and 48 taken in war.
+
+| What | Live | CIVVIS before |
+|---|---|---|
+| Walls of a city that joins | 36 of the 70 that Loyalty brought had theirs, three with a Castle and a Star Fort | gone at every change of owner |
+| Walls of a conquered city | none, 48 of 48 (`CaptureRemovesCityDefenses`) | the same |
+| a district its new owner cannot build yet | stays, 8 of 8: Neighborhoods, a Harbor, a Holy Site, an Industrial Zone | removed, with its buildings |
+| an improvement its new owner cannot build yet | stays, 14 of 15 | removed |
+| another civilization's unique improvement | stays, 60 of 60 | removed |
+| City Center buildings of a conquered city | pillaged, 27 of 27 | the same |
+| Encampment buildings of a conquered city | whole, 11 of 11 | the same |
+
+Two districts have `CaptureRemovesDistrict`: the Government Plaza and the
+Diplomatic Quarter. No log shows either change hands, and the engine takes them out
+of a city that joins as well 🟡.
+
+**The damage the Walls had** depends on whether the new owner has Steel. The last
+reading before the change against the first one after it:
+
+| | the new owner has no Steel | has Steel |
+|---|---|---|
+| a city that rebels (71 with Walls) | whole, all 18 that were damaged | the same damage, all 17 |
+| a city that joins | whole, all 11 | the same damage, 10 of 11; the other one took more that turn |
+| a conquered city | no Walls | the same damage or a little more, 23 of 26 |
+
+So Walls that were down, 100 of 100, are at 300 of 400 for a conqueror with Steel,
+and a city that never had any stands at 400. The engine left a conqueror 100, and
+nothing when the loser had Steel too. The last three of the 26 read as undamaged,
+and nothing in the log says why 🟡. An Encampment follows the same rule: 7 of 100
+became 7 of 400, and a pillaged one that had lost 288 of 400 still had. The city's
+own hit points stay as they were, except in a conquest.
+
+**The city asks.** The game puts "Keep or Free City" to its new owner
+(`ENDTURN_BLOCKING_CONSIDER_DISLOYAL_CITY`), and only the end of the turn waits for
+the answer. CIVVIS never asked. A refused city "will remain a Free City. This city
+will be immune to Loyalty pressure from your cities and governors, and will not ask
+to join your civilization again. It could still be won over by a different"
+civilization (`LOC_DISLOYAL_CITY_CHOOSER_REFUSE_EXPLANATION`).
+
+Our seat was asked on 66 logged turns and never answered. The city stayed, and
+`MOMENT_CITY_TRANSFERRED_DISLOYAL_FREE_CITY` came with the next turn in 63 of them,
+so the moment is for keeping the city and not for its arrival. CIVVIS does the same:
+a turn that ends without an answer keeps it. The AIs never refuse one, and neither
+does the live seat.
+
+No log shows a refusal. The engine sends the city back as it does any that rebels,
+with two defenders 🟡, and the refusal holds until that civilization takes the city
+itself 🟡.
+
 ## Joining a war that is already running (2026-12-24)
 
 `DiplomaticActions` has two agreements to fight a third civilization together:
@@ -8182,6 +8293,53 @@ which is not the same for a captured city.
 
 `deal_luxuries` in `src/game/amenities.rs`, and
 `luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
+
+## What Pingala's Grants doubles (2026-12-25)
+
+Grants doubles the Great Person points of the city Pingala is in
+(`EFFECT_ADJUST_CITY_GREAT_PERSON_POINTS_MODIFIER`, 100). CIVVIS doubled every point a
+building or district there earns. The game keeps two kinds apart by effect type:
+
+| Effect type | Where it adds | Rows | Doubled |
+|---|---|---|---|
+| the tables of districts and buildings | the city | all | yes |
+| `ADJUST_DISTRICT_GREAT_PERSON_POINTS` | the city | Oracle, Divine Spark for a Holy Site, Taxis, a level 2 Cultural Alliance | yes |
+| `ADJUST_GREAT_PERSON_POINTS` | the empire | Divine Spark for a Library and an Amphitheater, cards that name a building, Stockholm, Bologna, the Nobel Prize, the Lavra's | no |
+
+| `board_great_person_points` in 40 games, 18,311 readings | Before | After |
+|---|---|---|
+| right | 15,193 | 15,572 |
+| ours a turn early or late: the game reports what it paid last turn | 2,184 | 2,305 |
+| 15 or more apart, as when a district's project pays | 353 | 360 |
+| wrong | 581 | 74 |
+
+The wrong ones were a point too many in every class for a Suzerain of Bologna, one for
+Divine Spark, and six for the Nobel Prize card's 2 and 4 (University and Research Lab,
+Factory and Power Plant).
+
+Scotland's points for happy cities have an effect type of their own, no logged game
+shows them in Pingala's city, and they stay doubled. The Dark Age card Collectivism has
+Grants' effect type with -50. CIVVIS takes it off the whole total, and no logged game
+of these 40 held it.
+
+## Units that arm no city (2026-12-25)
+
+Every city defends with the strongest unit its owner ever had, less 10, and strikes
+with the strongest ranged one. Two kinds of unit do not count. CIVVIS left aircraft out
+of the defence alone, and counted a robot for both.
+
+| Unit | Strike | Defence |
+|---|---|---|
+| Giant Death Robot (130, ranged 120) | never 120, in 59 games with one | the other cities' did not rise when one came: of 2,240 readings 1,997 did not move and 2 rose by 20 or more |
+| Aircraft (Biplane, Fighter, Jet Fighter) | never the aircraft's, on 163 turns of 4 games where it was the strongest | known before, "Aircraft do not count toward a city's Strength" |
+
+A robot does garrison the city it stands in: Salamanca read 137 with one inside, and
+two others of that empire 96. `UnitSpec::arms_cities` is the one place that says which units
+count; the engine, the live board's history of rivals and the AI ask it.
+
+In `civvis-t12-20261222T202908Z`, 52 turns with a robot, `live_divergence` had the strike
+wrong on all 580 readings by 30 to 50 and now has all 580 right. Of 612 readings of the
+defence it had 16 right and now has 439; 171 of the others are 10 too low.
 
 ## Promotions of Apostles, Spies and Rock Bands come from a deck (2026-12-25)
 
@@ -8612,8 +8770,7 @@ press on it harder than any other civilization's, her Great Works not counted.
 A city-state still becomes a Free City first. A kill by a city's or an
 Encampment's strike does not shake the city it fell in.
 
-**Not modelled:** Mvemba's use of the beliefs of his cities' religion, and the
-experience a Mapuche Governor gives new units.
+**Not modelled:** Mvemba's use of the beliefs of his cities' religion.
 
 ## What Mvemba and the Maori never have (2026-12-24)
 
@@ -8632,6 +8789,14 @@ each is a Faith.
 
 A Kongo led by Nzinga Mbande is bound by neither, but a simulated Kongo is always
 Mvemba's.
+
+**His founder beliefs pay nothing.** The text gives him the beliefs of a religion
+that a majority of his cities follows
+(`TRAIT_GAINS_FOUNDER_BELIEF_MAJORITY_RELIGION`). In that game six of his ten
+cities followed Buddhism from t119 to the end at t131. Its founder belief was
+Pilgrimage, 2 Faith for each city that follows it: the founder's own Faith reads
+"+76 from Beliefs" for 38 cities at t119, and Mvemba's has no such line on any
+turn. So the engine pays him nothing either.
 
 ## Caesar, the Varangian Harald and Victoria (2026-12-24)
 
@@ -8694,9 +8859,50 @@ brought none.
 Philosophy in both Persian games, Cyrus on t45 and Nader Shah on t37, with no
 Market or Lighthouse.
 
-Not modelled: the experience Mapuche units get from a Governor, and Ibrahim. The
-AI's own forecast of what a captured
-city will weigh still takes a quarter of its Citizens off for the Ottomans.
+**The Mapuche also teach their units** (2026-12-25): one trained in a city with an
+established Governor earns 10% more experience, or 30% if another player founded
+the city (`TOQUI_GOVERNOR_UNIT_EXPERIENCE` and its `_NOT_FOUNDED` twin). Carriers,
+robots, monks and the Nihang are not on the rows' lists.
+
+Not modelled: the AI's own forecast of what a captured city will weigh still takes
+a quarter of its Citizens off for the Ottomans.
+
+## The Grand Vizier (2026-12-25)
+
+Suleiman's trait brings an eighth Governor, Ibrahim (`TRAIT_LEADER_SULEIMAN_GOVERNOR`),
+whom we did not have. He is in `data/governors.json`, `unique_to` the Ottomans; the
+Suleiman of the second persona goes without him. He settles in three turns, as
+Victor does (`TransitionStrength` 150).
+
+| Title | What the row says | Where |
+|---|---|---|
+| Pasha (his first) | +20% Production toward military units | his city |
+| Head Falconer | +5 Combat Strength | the player's units fighting in his city's territory |
+| Serasker | +10 Combat Strength attacking a City Center or an Encampment | the player's units within ten tiles of his city |
+| Khass-Oda-Bashi | half an Alliance Point more a turn | posted in an ally's Capital |
+| Capou Agha | the host's Grievances fall by one more a turn | posted in a foreign Capital |
+| Grand Vizier | none of the host's cities press on the player's Loyalty | posted in a foreign Capital |
+
+**Who may be sent where** is one rule now, `Game::may_post_governor`
+(`src/game/governor_posts.rs`). `AssignCityState` is Amani's and Ibrahim's,
+`AssignToMajor` Ibrahim's, for a Capital. The game's own chooser
+(`GovernorAssignmentChooser.lua`) lists only players that have been met, and a city
+that is not revealed is refused (`LOC_GOVERNOR_CANNOT_ASSIGN_TO_UNREVEALED_CITY`).
+Two things were wrong before:
+
+- Amani could be sent to a city-state the player had not met or seen, and the AIs'
+  own list held those too. They now choose among the ones the rule allows.
+- The list of actions held a player's own cities alone, so on the page she could
+  not be sent to a city-state at all. It now holds every city the rule allows.
+
+"All Governors appointed" counts those a player may have: seven, and eight for
+Suleiman.
+
+🟡 Not known, and no logged game shows it: what becomes of him when war breaks out
+with his host (he stays, as Amani does, and may not be sent there anew); whether
+Head Falconer works in the land of a foreign Capital (here it does not); whether his
+8 Loyalty does anything abroad (here nothing). The AIs do not appoint him: which
+titles they take is a matter for the tested genes.
 
 ## Macedon's conquests and Arabia's Prophet
 
@@ -8706,11 +8912,12 @@ measured against a live game except where it says so.
 **Macedon**, `TRAIT_CIVILIZATION_HELLENISTIC_FUSION`. Conquering a city that is
 not a Free City brings a Eureka each for its Encampment and its Campus and an
 Inspiration each for its Holy Site and its Theater Square. A replacement
-district counts as the one it replaces, and one the conqueror has not unlocked
-counts for nothing, because the city loses it as it falls. Which boost comes is
-random, as with every other random boost of the engine. Not seen live: Alexander
-conquered no city in the logged games of 2026-12-22. (The city with a Campus he
-regained on t109 of `civvis-t11-20261222T204318Z` came back through Loyalty,
+district counts as the one it replaces, and one the conqueror cannot build yet
+counts too, because the city keeps it. The rows have the
+effect of a tribal village (`EFFECT_ADJUST_PLAYER_RANDOM_*_BOOST_GOODY_HUT`), so
+each boost is a random one of the earliest era with any left. Not seen live:
+Alexander conquered no city in the logged games of 2026-12-22. (The city with a
+Campus he regained on t109 of `civvis-t11-20261222T204318Z` came back through Loyalty,
 undamaged.)
 
 **To World's End** (Alexander). `TRAIT_TOWORLDSEND_NO_WAR_WEARINESS` is -100%
@@ -9978,6 +10185,34 @@ civilization" (`LOC_DIPLOACTION_INVALID_REASON_YOU_HAVE_THIS_ALLIANCE`). The
 engine asked that when an alliance was offered and not when it was signed, so two
 offers of one kind that crossed were both signed. It asks both times now
 (`Game::alliance_still_open`).
+
+Two players have one Alliance between them, too: `GetAllianceType` answers with a
+single kind. Offers of two kinds that crossed were both signed, and the second
+replaced the first. The second is refused now.
+
+## A team's alliances, and the friend who keeps it from war (2026-12-25)
+
+Teammates "share a permanent diplomatic alliance" (Civilopedia, Teams). It is one
+without a kind, and they may sign one that has a kind on top of it:
+`DiplomaticStateActions` lists all five under `DIPLO_STATE_ALLIED` with
+`TeamOnly="true"`, from Civil Service like any other. The engine took such an
+offer but never listed it among the legal actions, so a person could not make it.
+The computer players could, and hold nearly three at a time in a 4v4. The panel
+also hid the ones they had.
+
+A team goes to war as one, so one pact across the two sides stops all of it:
+"Some member of your team is a friend or ally of a member of this player's team"
+(`LOC_DIPLOMACY_ACTION_FAILURE_REASON_FRIENDLY_TEAM_MEMBERS`). The engine asked
+only the two who were named, then tore up the friendships of the rest. In 24
+league 4v4 games between computer players that happened 24 times, in 14 of the
+games. `Game::pact_bars_war` asks every pair, for a surprise war, a justified one
+and a Joint War, and a seat is shown its teammates' pacts so that it knows. The
+same 24 games after it: never, and 46 fronts opened a game where there had been
+62.
+
+Not ported: teammates may also renew an alliance before it ends
+(`DIPLOACTION_RENEW_ALLIANCE`, `RequiresAllianceSoonToEnd`). How soon is in the
+game's code and not in its data, so here they sign again once it has run out.
 
 ## A Winged Hussar pushes a pair back as one (2026-12-25)
 

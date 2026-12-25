@@ -31,6 +31,7 @@ assert(ran, "CivvisControlAgent.lua raised at chunk load: " .. tostring(runtimeE
 local applyOrder = rawget(_G, "CivvisApplyOrder")
 assert(type(applyOrder) == "function",
 	"CivvisControlAgent.lua did not export CivvisApplyOrder")
+local realTrade = rawget(_G, "CivvisTrade")
 
 local failures = 0
 local function check(name, got, want)
@@ -96,7 +97,8 @@ local function fixture(opts)
 			return { IsMajor = function() return opts.major ~= false end }
 		end,
 	})
-	CivvisTrade = { pending = opts.tradePending and { [11] = { turn = 9 } } or {}, asked = {} }
+	CivvisTrade = { pending = opts.tradePending and { [11] = { turn = opts.tradePending } } or {}, asked = {},
+		awaitsAnswer = realTrade.awaitsAnswer, abandon = function() end }
 	DealManager = {
 		HasPendingDeal = function(pid, subject)
 			state.pendingArgs = { pid, subject }
@@ -207,11 +209,15 @@ check("host pending gift is not rebuilt", submitted, false)
 check("host pending reason", reason, "pending")
 check("host pending does not clear", pending.clearArgs, nil)
 
-local trading, tradingPlayer = fixture({ tradePending = true })
+local trading, tradingPlayer = fixture({ tradePending = 19 })
 submitted, reason = aidOrder(7, 11, tradingPlayer, 20, 151)
 check("equalize work blocks gift", submitted, false)
 check("equalize work reason", reason, "aid_gift_trade_pending")
 check("equalize work does not clear", trading.clearArgs, nil)
+-- An offer the rival left unanswered for `TradeResponseTurns` holds nothing back.
+local _, oldPlayer = fixture({ tradePending = 9 })
+submitted, reason = aidOrder(7, 11, oldPlayer, 20, 151)
+check("an old offer does not block the gift", submitted, true)
 
 for _, unsafe in ipairs({
 	{ name = "unmet", opts = { met = false }, reason = "aid_gift_not_met" },
