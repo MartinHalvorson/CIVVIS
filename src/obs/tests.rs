@@ -283,6 +283,38 @@ fn map_search_finds_rival_buildings_only_on_revealed_ground_of_met_empires() {
             "the frame sent to a seat must not carry a rival's {private}"
         );
     }
+
+    // `Visibilities_XP2`: Secret opens the Capital, Top Secret every city.
+    let details = |game: &Game| {
+        let sight = [centre].into_iter().collect();
+        let city = live_city_json(game, 0, &game.cities[&rival], false, &sight);
+        let told: Vec<bool> = ["buildings", "queue", "yields", "citizens"]
+            .into_iter()
+            .map(|field| city.get(field).is_some())
+            .collect();
+        told
+    };
+    for (level, capital, open) in [
+        (2.0, true, false),
+        (3.0, true, true),
+        (3.0, false, false),
+        (4.0, false, true),
+    ] {
+        let access = &mut game.players[0].observed_visibility;
+        access.insert(1, level);
+        game.cities.get_mut(&rival).unwrap().is_capital = capital;
+        // How its owner has told the Citizens to work stays with the owner.
+        assert_eq!(
+            details(&game),
+            [open, open, open, false],
+            "{level} {capital}"
+        );
+    }
+    game.players[0].met.remove(&1);
+    assert_eq!(details(&game), [false; 4], "nobody unmet");
+    game.players[0].met.insert(1);
+    game.players[0].observed_visibility.clear();
+
     let seen_by_owner = live_city_json(
         &game,
         1,
@@ -307,6 +339,24 @@ fn map_search_finds_rival_buildings_only_on_revealed_ground_of_met_empires() {
         repaired.get("pillaged_buildings").is_none(),
         "an empty list costs every city every frame, so it is left out"
     );
+
+    // Access opens a city nobody of ours stands in sight of, as it is today.
+    for unit in game.player_unit_ids(0) {
+        game.remove_unit(unit);
+    }
+    let memory = game.remember_city(&game.cities[&rival]);
+    game.players[0].remembered_cities.insert(rival, memory);
+    game.cities.get_mut(&rival).unwrap().pop = 7;
+    let mut from_afar = |level: f64| {
+        game.players[0].observed_visibility.insert(1, level);
+        let frame = observation(&game, 0);
+        let cities = frame["cities"].as_array().unwrap();
+        let city = cities.iter().find(|city| city["id"] == json!(rival));
+        let city = city.expect("a remembered city");
+        (city["pop"].as_i64(), city.get("yields").is_some())
+    };
+    assert_eq!(from_afar(3.0), (Some(1), false));
+    assert_eq!(from_afar(4.0), (Some(7), true));
 }
 
 #[test]

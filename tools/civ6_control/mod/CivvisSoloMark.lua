@@ -754,11 +754,30 @@ local function prophetExclusions()
 	return leaders, civs;
 end
 
+-- Keep every original rival in the lineup for the opening rotation and
+-- possible liberation. Only living rivals can take a turn to confirm bonuses.
+local function aliveSeats(list)
+	local alive = {};
+	for _, id in ipairs(list) do
+		if Players[id] and Players[id]:IsAlive() then alive[#alive + 1] = id; end
+	end
+	return table.concat(alive, ",");
+end
+
 -- One line for the CIVVIS program: which seats it is to play in this game, and what it
 -- needs to share the races out between them (civ6_solo.py, `share_out`). The seed names
 -- the game, so a save goes on with the goals it had. Without these the seats still play.
 local function announce(list, lineup)
 	local races = "";
+	-- In brackets: a save from before the setting has no value at all for it, not nil,
+	-- and `tostring()` of that is an error (single-20261225T164154Z t64).
+	local bonuses = tostring((GameConfiguration.GetValue("CIVVIS_BONUSES")));
+	-- Announce the request separately. Each rival reports what the game
+	-- actually gave it when it takes its turn.
+	local requested = tonumber((bonuses:match("^ai([1-8])$") or bonuses:match("^lv(%d+)$")));
+	if requested and requested >= 1 and requested <= 10 then
+		races = string.format(',"requested_difficulty":%d', requested);
+	end
 	pcall(function()
 		local open, barred = {}, {};
 		for _, victory in ipairs({ "TECHNOLOGY", "CULTURE", "RELIGIOUS", "DIPLOMATIC", "CONQUEST" }) do
@@ -777,14 +796,30 @@ local function announce(list, lineup)
 				barred[#barred + 1] = id;
 			end
 		end
-		races = string.format(',"seed":"%s","open":[%s],"no_religion":[%s]',
+		races = races .. string.format(',"seed":"%s","open":[%s],"no_religion":[%s]',
 			tostring(GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED")), table.concat(open, ","), table.concat(barred, ","));
 	end);
 	pcall(function()
-		Automation.Log(string.format('CIVVISJSON {"ctx":"solo","kind":"solo_game","run":"%s","turn":%d,"seats":[%s],'
+		local ok, alive = pcall(aliveSeats, list);
+		if not ok then alive = table.concat(list, ","); end
+		Automation.Log(string.format('CIVVISJSON {"ctx":"solo","kind":"solo_game","run":"%s","turn":%d,"alive_seats":[%s],"seats":[%s],'
 			.. '"lineup":"%s","person":%d,"max_turns":%d%s}\n', tostring(cfg.RunTag), Game.GetCurrentGameTurn(),
-			table.concat(list, ","), tostring(lineup or ""), Game.GetLocalPlayer(), Game.GetMaxGameTurns() or 0, races));
+			alive, table.concat(list, ","), tostring(lineup or ""), Game.GetLocalPlayer(), Game.GetMaxGameTurns() or 0, races));
 		Automation.Log("CIVVIS_SOLO .\n");
+		if #list == 0 then return; end
+		-- DiplomacyRibbon.lua:938-939 rebuilds the living roster on both
+		-- events. A new solo_game here would restart the decision workers.
+		local function changed()
+			if X.CivvisSoloMark ~= thisMark then return; end
+			local read, current = pcall(aliveSeats, list);
+			if not read or current == alive then return; end
+			alive = current;
+			Automation.Log(string.format('CIVVISJSON {"ctx":"solo","kind":"solo_alive","run":"%s","alive_seats":[%s]}\n',
+				tostring(cfg.RunTag), alive));
+			Automation.Log("CIVVIS_SOLO .\n");
+		end
+		Events.PlayerDefeat.Add(changed);
+		Events.PlayerRestored.Add(changed);
 	end);
 end
 local function start()
@@ -804,9 +839,22 @@ local function start()
 	return #list > 0;
 end
 -- Our own trial games name their seats beforehand; a person's game is looked at once.
+--
+-- Should the look fail, the seats are nobody's: Civ VI and the mod's own AI play them,
+-- and the next event looks again. Named already, they were marked with this context
+-- still hidden, and the first rival's turn never ended (single-20261225T164154Z t64).
 local playing = nil;
 local function show()
-	if playing == nil then playing = cfg.RequireHarness ~= true or start() == true; end
+	if playing == nil and cfg.RequireHarness ~= true then playing = true; end
+	if playing == nil then
+		local ok, found = pcall(start);
+		if ok then
+			playing = found == true;
+		else
+			X.CivvisSoloSeats, X.CivvisAiFixRest, rest = {}, nil, nil;
+			pcall(function() Automation.Log("CIVVIS_SOLO start failed: " .. tostring(found) .. "\n"); Automation.Log("CIVVIS_SOLO .\n"); end);
+		end
+	end
 	if playing then ContextPtr:SetHide(false); end
 end
 Events.LoadGameViewStateDone.Add(show);

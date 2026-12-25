@@ -2,16 +2,6 @@
 //! first stands (docs/FIDELITY.md, "Where a new unit starts").
 use super::*;
 
-/// Which layers of a city still have room for a bought unit
-/// ([`Game::purchase_slot_open`]), read once for a whole menu.
-pub(in crate::game) struct PurchaseSlots {
-    soldier: bool,
-    civilian: bool,
-    support: bool,
-    /// The City Center is in ruins or contaminated, and each kind has its own answer.
-    ask_each: bool,
-}
-
 impl Game {
     /// The places where `city` can train a `kind`, in the order it uses them: a ship in the
     /// Harbor and a soldier in the Encampment, each before the City Center, and everyone
@@ -65,39 +55,6 @@ impl Game {
                 .into_iter()
                 .flatten()
                 .any(|pos| spec.class == "religious" || self.may_start_at(kind, city.owner, pos))
-    }
-
-    pub(in crate::game) fn purchase_slots(&self, city: &City) -> PurchaseSlots {
-        let ask_each = city.center_pillaged || self.fallout_at(city.pos);
-        let quiet = !ask_each
-            && self.unit_ids_at(city.pos).is_empty()
-            && !self.great_person_plots.contains_key(&city.pos);
-        let open = |kind: Name| quiet || self.purchase_slot_open(city, kind);
-        PurchaseSlots {
-            soldier: open(crate::name!("warrior")),
-            civilian: open(crate::name!("builder")),
-            support: open(crate::name!("medic")),
-            ask_each,
-        }
-    }
-
-    /// [`Game::purchase_slot_open`] with the menu's reading of the common layers.
-    pub(in crate::game) fn slot_open(
-        &self,
-        slots: &PurchaseSlots,
-        city: &City,
-        kind: Name,
-        spec: &crate::rules::UnitSpec,
-    ) -> bool {
-        if slots.ask_each || matches!(spec.domain.as_deref(), Some("sea" | "air")) {
-            return self.purchase_slot_open(city, kind);
-        }
-        match spec.class.as_str() {
-            "military" => slots.soldier,
-            "support" => slots.support,
-            "civilian" => slots.civilian || kind == crate::name!("trader"),
-            _ => true,
-        }
     }
 
     /// Whether a new `kind` of `owner`'s may first stand on `pos`: ground it can stand on, or
@@ -157,6 +114,10 @@ impl Game {
         if places.is_empty() {
             places.push(center);
         }
-        self.start_near(kind, owner, &places)
+        let unit = self.start_near(kind, owner, &places)?;
+        if kind == crate::name!("archaeologist") {
+            self.units.get_mut(&unit)?.home_museum = Some(cid);
+        }
+        Some(unit)
     }
 }

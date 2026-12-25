@@ -43,9 +43,18 @@
 //! The shipped war machinery does the rest: the staging march, the capture
 //! forecast before a declaration, the siege. It goes back to its lane when the
 //! war ends, when another major is at war with it, when the neighbour's army
-//! has caught up, or after [`WEAK_NEIGHBOUR_PATIENCE`] without a war or
-//! another city, and then rests for [`WEAK_NEIGHBOUR_REST`]. Off, nothing
-//! changes.
+//! has caught up, when its own space race can start, or after
+//! [`WEAK_NEIGHBOUR_PATIENCE`] without a war or another city, and then rests
+//! for [`WEAK_NEIGHBOUR_REST`]. Off, nothing changes.
+//!
+//! ## A Science seat with Rocketry stays
+//!
+//! Once its space race can start, a Science seat neither leaves nor arms, and
+//! one that is away goes back. In the filmed game `rhai5-ffa-20261225T120025Z`
+//! seat 2 (Maya) made 379 Science at turn 130 and its first pad was launching
+//! the Earth Satellite when Inca's army fell under half of its own. The seat
+//! left Science: an Aerodrome displaced its second Spaceport, and when the
+//! satellite was up on turn 133 the pad began a Bombard, not the Moon Landing.
 //!
 //! ## Arming for it
 //!
@@ -172,6 +181,12 @@ impl AdvancedAi {
             .map(|(_, _, rival)| rival)
     }
 
+    /// Whether the seat's own victory is under way, so that no neighbour is
+    /// worth leaving it for: a Science seat that can build its Spaceport.
+    fn own_race_is_on(g: &Game, pid: usize, lane: VictoryTarget) -> bool {
+        lane == VictoryTarget::Science && g.players[pid].techs.contains(&crate::name!("rocketry"))
+    }
+
     /// Why the campaign is over, if it is.
     fn neighbour_campaign_over(
         &self,
@@ -189,6 +204,9 @@ impl AdvancedAi {
         }
         if Self::majors_at_war_with(g, pid).any(|other| other != rival) {
             return Some("another civilization is at war with us");
+        }
+        if Self::own_race_is_on(g, pid, campaign.lane) {
+            return Some("our own space race can start");
         }
         if g.military_power(pid) < self.steady_rival_power(g, rival) {
             return Some("its army has caught up with ours");
@@ -247,6 +265,7 @@ impl AdvancedAi {
         let Some(lane) = self
             .active_victory_target(g)
             .filter(|lane| matches!(lane, VictoryTarget::Culture | VictoryTarget::Science))
+            .filter(|lane| !Self::own_race_is_on(g, pid, *lane))
         else {
             return;
         };

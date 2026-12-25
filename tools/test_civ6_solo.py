@@ -5,10 +5,13 @@ from __future__ import annotations
 import gzip
 import json
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
+from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
@@ -16,6 +19,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import civ6_solo as solo  # noqa: E402
+from civ6_control import rivals  # noqa: E402
 
 MOD = HERE / "civ6_control" / "mod"
 
@@ -159,7 +163,7 @@ class InPlace(unittest.TestCase):
         self.addCleanup(self.scratch.cleanup)
         self.root = Path(self.scratch.name)
         for target, name, value in ((solo.env, "scanned_user_mods_dir", lambda: self.root / "Mods"),
-                                    (solo, "subscriptions", lambda: self.root / "steam")):
+                                    (solo, "subscriptions", lambda: [self.root / "steam", self.root / "other"])):
             patch = mock.patch.object(target, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -169,7 +173,7 @@ class InPlace(unittest.TestCase):
         folder, changed = solo.mod_in_place(said.append)
         self.assertEqual((folder.name, changed), ("CivvisSinglePlayer", True))
         self.assertEqual(solo.mod_in_place(said.append), (folder, False))
-        (folder / "CivvisSolo.lua").write_text("-- an older version")
+        (folder / "CivvisCompanionSolo.lua").write_text("-- an older version")
         self.assertEqual(solo.mod_in_place(said.append), (folder, True))
 
     def test_an_ai_fix_that_carries_them_plays_alone(self) -> None:
@@ -177,15 +181,250 @@ class InPlace(unittest.TestCase):
             with self.subTest(folder=folder):
                 own, _changed = solo.mod_in_place(lambda _line: None)
                 item = self.root / folder
-                item.mkdir(parents=True)
-                (item / f"{solo.solo.BODY}.lua").write_text("-- the item's own")
+                rivals.build(item)
                 self.assertEqual(solo.mod_in_place(lambda _line: None), (item, True))
                 self.assertFalse(own.exists(), "two copies would open each turn twice")
                 self.assertEqual(solo.mod_in_place(lambda _line: None), (item, False))
                 shutil.rmtree(item)
 
+    def test_original_steam_item_gets_one_picker_in_the_helper_and_can_upgrade(self) -> None:
+        item = self.root / "other" / rivals.PUBLIC_ITEM
+        item.mkdir(parents=True)
+        old = rivals.own_ai()
+        old["CivvisSetup.sql"] = (rivals.SOURCE / "CivvisSetup.sql").read_text(encoding="utf-8")
+        for name, text in old.items():
+            (item / name).write_text(text, encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "no CIVVIS bonuses picker"):
+            solo.mod_in_place(print)
+        with mock.patch.object(rivals, "build_id", return_value="a9829bfa8524"):
+            helper, changed = solo.mod_in_place(lambda _: None)
+            self.assertTrue(changed)
+            self.assertEqual(solo.mod_in_place(lambda _: None), (helper, False))
+        self.assertEqual({file.name: file.read_text(encoding="utf-8") for file in item.iterdir()}, old)
+        info = ET.parse(helper / solo.solo.MANIFEST)
+        self.assertEqual(info.find("References/Mod").get("id"), rivals.MOD_ID)
+        self.assertEqual({file.name for file in helper.iterdir()} - {solo.solo.MANIFEST},
+                         {f.text for f in info.findall("Files/File")})
+        self.assertEqual(info.findtext("FrontEndActions/UpdateDatabase/File"), solo.solo.OPTIONS)
+        for name, text in rivals.bonuses().items():
+            script = helper / name.replace("Civvis", "CivvisCompanion", 1)
+            self.assertTrue(script.read_text(encoding="utf-8").endswith(text))
+        for key in rivals.BONUS_LEVELS:
+            self.assertTrue(any(c.findtext("Value") == key for c in info.iter("ConfigurationValueMatches")))
+        options = (helper / solo.solo.OPTIONS).read_text(encoding="utf-8")
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript("""
+                CREATE TABLE Parameters(ParameterId, Name, Description, Domain, DefaultValue,
+                    ConfigurationGroup, ConfigurationId, GroupId, SortIndex, SupportsLANMultiplayer,
+                    SupportsInternetMultiplayer, SupportsPlayByCloud);
+                CREATE TABLE DomainValues(Domain, Value, Name, Description, SortIndex);
+                CREATE TABLE ParameterDependencies(ParameterId, ConfigurationGroup, ConfigurationId,
+                    Operator, ConfigurationValue);
+            """)
+            db.executescript(options)
+            self.assertEqual(db.total_changes, 0, "AI fix disabled")
+            db.executescript(old["CivvisSetup.sql"] + options)
+            self.assertEqual(db.execute("SELECT DefaultValue FROM Parameters WHERE ConfigurationId="
+                                        "'CIVVIS_BONUSES'").fetchall(), [("difficulty",)])
+            self.assertEqual(db.execute("SELECT Value FROM DomainValues WHERE Domain='CivvisBonusLevels' "
+                                        "ORDER BY SortIndex").fetchall(),
+                             [(key,) for key in ("difficulty", *rivals.BONUS_LEVELS)])
+            self.assertEqual(db.execute("SELECT count(*) FROM ParameterDependencies WHERE "
+                                        "ParameterId='CivvisBonuses'").fetchone(), (4,))
+            count = db.total_changes
+            db.executescript(options)
+            self.assertEqual(db.total_changes, count, "a newer item already supplied the picker")
+        rivals.build(item)
+        self.assertEqual(solo.mod_in_place(lambda _: None), (item, True))
+        self.assertFalse(helper.exists())
+
+    def test_a_partial_or_duplicate_install_does_not_remove_a_working_helper(self) -> None:
+        helper, _ = solo.mod_in_place(lambda _: None)
+        item = rivals.build(self.root / "steam" / rivals.PUBLIC_ITEM)
+        (item / f"{solo.solo.BODY}.lua").unlink()
+        with self.assertRaisesRegex(SystemExit, "Missing CivvisSoloBody"):
+            solo.mod_in_place(print)
+        rivals.build(self.root / "Mods" / "Copy")
+        with self.assertRaisesRegex(SystemExit, "Multiple CIVVIS"):
+            solo.mod_in_place(print)
+        self.assertTrue((helper / solo.solo.MANIFEST).is_file())
+
+    def test_never_delete_or_replace_unrelated_files(self) -> None:
+        helper, _ = solo.mod_in_place(lambda _: None)
+        note = helper / "my-notes"
+        note.write_bytes(b"keep me")
+        with self.assertRaisesRegex(SystemExit, "my-notes"):
+            solo.mod_in_place(print)
+        with self.assertRaisesRegex(SystemExit, "my-notes"):
+            solo.solo.remove()
+        self.assertEqual(note.read_bytes(), b"keep me")
+        note.unlink()
+        (helper / solo.solo.MANIFEST).write_text('<Mod id="another-mod"/>')
+        with self.assertRaisesRegex(SystemExit, "a different mod"):
+            solo.solo.remove()
+
+    def test_a_library_listed_twice_is_one_subscription(self) -> None:
+        item = rivals.build(self.root / "steam" / rivals.PUBLIC_ITEM)
+        try:
+            (self.root / "other").symlink_to(self.root / "steam", target_is_directory=True)
+        except OSError as error:
+            self.skipTest(str(error))
+        self.assertEqual(solo.mod_in_place(lambda _: None), (item, False))
+
+    def test_a_foreign_file_is_rejected_before_reading_its_contents(self) -> None:
+        helper, _ = solo.mod_in_place(lambda _: None)
+        (helper / "notes").touch()
+        with mock.patch.object(Path, "read_bytes", side_effect=AssertionError("read before checking ownership")):
+            with self.assertRaisesRegex(SystemExit, "notes"):
+                solo.mod_in_place(print)
+
+    def test_keep_the_helper_until_the_whole_item_is_installed(self) -> None:
+        helper, _ = solo.mod_in_place(lambda _: None)
+        item = rivals.build(self.root / "other" / rivals.PUBLIC_ITEM)
+        manifest = item / rivals.MANIFEST
+        original = manifest.read_text(encoding="utf-8")
+        for name in ("CivvisPriorities.sql", "CivvisRivals.lua", "CivvisReport.lua", "CivvisSoloAgent11.xml"):
+            with self.subTest(name=name):
+                path = item / name
+                data = path.read_bytes()
+                path.write_bytes(b"")
+                with self.assertRaisesRegex(SystemExit, name):
+                    solo.mod_in_place(print)
+                path.write_bytes(data)
+        for where in ("Files/File[.='CivvisSolo.lua']", "FrontEndActions/UpdateDatabase",
+                      "InGameActions/AddGameplayScripts/File[.='CivvisRivals.lua']",
+                      "InGameActions/AddUserInterfaces/File[.='CivvisSoloAgent7.xml']",
+                      "InGameActions/ImportFiles/File[.='CivvisSoloBody.lua']",
+                      "ActionCriteria/Criteria[@id='CivvisRivalsOpponents']",
+                      "ActionCriteria/Criteria[@id='CivvisExactOpening']/ConfigurationValueMatches[Value='ai1']",
+                      "ActionCriteria/Criteria[@id='CivvisBonusesPicked']/ConfigurationValueMatches[Value='ai6']"):
+            with self.subTest(where=where):
+                root = ET.fromstring(original)
+                node = root.find(where)
+                self.assertIsNotNone(node)
+                root.find(where + "/..").remove(node)
+                ET.ElementTree(root).write(manifest, encoding="utf-8")
+                with self.assertRaisesRegex(SystemExit, "updating"):
+                    solo.mod_in_place(print)
+        self.assertTrue((helper / solo.solo.MANIFEST).is_file())
+        manifest.write_text(original, encoding="utf-8")
+        setup = item / "CivvisSetup.sql"
+        options = setup.read_bytes()
+        setup.write_bytes(options.replace(b"'ai2'", b"'missing'"))
+        with self.assertRaisesRegex(SystemExit, "ai2"):
+            solo.mod_in_place(print)
+        setup.write_bytes(options)
+        # A newer version can add files and organize its existing actions differently.
+        root = ET.fromstring(original)
+        actions = root.find("InGameActions")
+        actions[:] = list(reversed(actions))
+        ET.SubElement(root.find("Files"), "File").text = "New.lua"
+        extra = ET.Element("File")
+        extra.text = "New.lua"
+        actions.find("AddGameplayScripts[@id='CivvisBonusesScript']").insert(0, extra)
+        (item / "New.lua").write_text("-- future version", encoding="utf-8")
+        ET.ElementTree(root).write(manifest, encoding="utf-8")
+        self.assertEqual(solo.mod_in_place(lambda _: None), (item, True))
+        self.assertFalse(helper.exists())
+
 
 class Said(unittest.TestCase):
+    def test_the_window_checks_each_rival_through_the_same_relay_as_a_game(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            status = solo.Status(root)
+            game = {"seats": [1, 3], "turn": 8, "lineup": "split", "requested_difficulty": 1}
+            status.load(game)
+            seats = {f"run-p{i}": i for i in range(1, 4)}
+            log = root / "Automation.log"
+            log.touch()
+            directories = {name: root / name for name in seats}
+            for path in directories.values():
+                path.mkdir()
+            relay = solo.watch.HotseatLogDemux(directories, log_path=log,
+                                               on_event=lambda run, event: status.hear(event, seats[run]))
+            self.addCleanup(relay.close)
+
+            def send(i: int, *, kind="seat_bonus", **fields) -> None:
+                data = dict(ctx="agent", run=f"run-p{i}", seat=i, kind=kind)
+                data.update(fields)
+                with log.open("a", encoding="utf-8") as output:
+                    output.write("CIVVISJSON " + json.dumps(data, separators=(",", ":")) + "\n")
+                relay.pump()
+
+            send(1, status="applied", level=-3)
+            send(1, kind="state", bonus_difficulty=1)
+            send(1, kind="turn", turn=9)
+            send(2, status="applied", level=4)
+            send(3, status="applied", level=0, seat=2)
+            send(3, status="applied", level=True)
+            self.assertEqual(status.now["levels"], {"1": 1})
+            self.assertEqual(status.now["turn"], 9)
+            send(3, status="carried", level=-3)
+            self.assertEqual(status.now["levels"], {"1": 1, "3": 1})
+            self.assertFalse(status.now["bonus_error"])
+            send(1, status="warriors", pending=1)
+            send(3, status="city_pending", city=2)
+            send(3, status="city_units", city=1)
+            self.assertEqual(status.now["pending_units"], ["1/0", "3/2"])
+            send(1, status="warriors", pending=0)
+            self.assertEqual(status.now["pending_units"], ["3/2"])
+            send(3, status="city_units", city=2)
+            self.assertEqual(status.now["pending_units"], [])
+            send(3, status="refused")
+            self.assertTrue(status.now["bonus_error"])
+            status.load(dict(game, requested_difficulty=10))
+            self.assertEqual(status.now["levels"], {})
+            self.assertFalse(status.now["bonus_error"])
+            send(1, status="applied", level=6)
+            self.assertEqual(status.now["levels"], {"1": 10})
+            self.assertFalse(status.now["bonus_error"])
+            send(3, status="carried", level=4)
+            self.assertTrue(status.now["bonus_error"])
+            status.load(game)
+            send(1, kind="turn", turn=8)
+            self.assertTrue(status.now["bonus_error"])
+            status.load(dict(game, requested_difficulty=None))
+            send(1, kind="turn", turn=8)
+            self.assertFalse(status.now["bonus_error"])
+            relay.close()
+
+    def test_defeat_and_liberation_change_only_whose_bonuses_the_window_checks(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            status = solo.Status(Path(folder))
+            game = dict(seats=[1, 3, 5], lineup="split", turn=90, requested_difficulty=8)
+            status.load(dict(game, alive_seats=[3, 5]))
+            self.assertEqual(status.now["seats"], [3, 5])
+            self.assertEqual(game["seats"], [1, 3, 5])
+            status.hear(dict(kind="seat_bonus", seat=5, status="carried", level=4), 5)
+            status.hear(dict(kind="seat_bonus", seat=3, status="city_pending", city=1), 3)
+            status.hear(dict(kind="turn", turn=91), 3)
+            self.assertTrue(status.now["bonus_error"])
+            status.alive([5, 2])
+            self.assertEqual(status.now["seats"], [5])
+            self.assertEqual(status.now["levels"], {"5": 8})
+            self.assertFalse(status.now["bonus_error"])
+            self.assertEqual(status.now["pending_units"], [])
+            status.alive([])
+            self.assertTrue(status.now["all_defeated"])
+            status.alive([1, 5])
+            self.assertFalse(status.now["all_defeated"])
+            self.assertEqual(status.now["seats"], [1, 5])
+            status.hear(dict(kind="seat_bonus", seat=1, status="carried", level=4), 1)
+            self.assertEqual(status.now["levels"], {"1": 8, "5": 8})
+            status.alive([1, 3, 5])
+            self.assertEqual(status.now["pending_units"], ["3/1"])
+            self.assertTrue(status.now["bonus_error"])
+            status.load(dict(game, alive_seats=[]))
+            self.assertTrue(status.now["all_defeated"])
+            self.assertEqual(status.now["seats"], [])
+            status.load(game)
+            self.assertEqual(status.now["seats"], [1, 3, 5], "older script with no alive list")
+            self.assertFalse(status.now["all_defeated"])
+            self.assertFalse(status.now["bonus_error"])
+            self.assertEqual(status.now["levels"], {})
+            self.assertEqual(status.now["pending_units"], [])
+
     def test_the_window_reads_the_game_and_its_turn(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             status = solo.Status(Path(folder))

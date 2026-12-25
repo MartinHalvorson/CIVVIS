@@ -531,7 +531,7 @@ def stage_a_baked_opening(stage: pathlib.Path) -> None:
         shim.replace(placeholder, f"const OPENING_BANK = {json.dumps(bank)};"), encoding="utf-8")
     openings = stage / "assets" / "openings"
     openings.mkdir(parents=True, exist_ok=True)
-    opening = {"state": {"seed": BAKED_SEED, "turn": 1, "baked": "opening"},
+    opening = {"state": {"seed": BAKED_SEED, "turn": 1, "baked": "opening", "map": {"tiles": [{}, {}]}},
                "rules": {"baked": "rules"}, "gene_program": {"baked": "genes"}}
     (openings / f"{BAKED_SEED}.json.gz").write_bytes(gzip.compress(json.dumps(opening).encode()))
     (stage / "baked.html").write_text(
@@ -560,7 +560,9 @@ def engine_note(dev) -> dict | None:
 def check_a_first_visit_draws_a_baked_opening(dev, port: int) -> None:
     """While the engine is still on its way, a first visit's opening reads are
     answered from the baked bank, on the bank's seed, and the engine is asked
-    them all the same; once this browser holds the engine, it is not."""
+    for its world all the same, which its first turn is a change to; once this
+    browser holds the engine, it is not. The rules and the gene program are
+    the file's alone: the engine is not asked for what the page has."""
     forget_the_visits_before(dev, port)
     dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/baked.html?site=1&cold=1&visit=baked"})
     deadline = time.time() + 15
@@ -580,7 +582,7 @@ def check_a_first_visit_draws_a_baked_opening(dev, port: int) -> None:
     assert dev.evaluate("window.CIVVIS_WORLD_FILE.then((told) => told === undefined ? 'in' : 'told')") == "in"
     assert dev.evaluate("fetch('/gene-program').then(r => r.json())") == {"baked": "genes"}
     calls = dev.evaluate("window.workerCalls")
-    assert "/state?painted=&viewer=x&think=0&planet=1" in calls and "/rules" in calls, calls
+    assert calls == ["/runtime", "/pace", "/state?painted=&viewer=x&think=0&planet=1"], calls
     seeds = set(dev.evaluate("window.workerSeeds"))
     assert seeds == {BAKED_SEED}, seeds
     assert dev.evaluate("window.__civvisBeta.opening && window.__civvisBeta.opening.baked") is True
@@ -620,6 +622,13 @@ def check_a_first_visit_draws_a_baked_opening(dev, port: int) -> None:
     # The engine has loaded: the note is gone with it, and the world may turn.
     assert dev.evaluate("window.CIVVIS_ENGINE_LOADING") is False
     assert engine_note(dev) is None, engine_note(dev)
+    # Its answer for the world is the whole map the turns after it are changes
+    # to, and is counted so (`map_delivery_problems`, beta/verify.py). It is
+    # left packed: only `?opening=check` holds it against the baked one.
+    report = dev.evaluate("window.__civvisBeta")
+    assert "checked" not in report["opening"], report["opening"]
+    assert (report["fullMapFrames"], report["fullMapTiles"]) == (1, 2) and report["fullMapBytes"] > 0, report
+    assert dev.evaluate("window.workerCalls") == calls, dev.evaluate("window.workerCalls")
     seen = dev.evaluate("localStorage.getItem('civvis-engine-seen')") or ""
     assert seen.endswith("civvis.wasm"), seen
     # The next visit has the engine: a world of its own, from the engine.
@@ -691,17 +700,18 @@ def check_a_mode_page_draws_its_baked_world(dev, port: int) -> None:
     read = ("Promise.race([fetch('/state?painted=&viewer=x&think=0&planet=1').then(r => r.json()), "
             "new Promise((resolve) => setTimeout(() => resolve(null), 400))])")
 
-    visit("mode=play", "mode")
+    visit("mode=play&opening=check", "mode")
     opening = dev.evaluate(read)
     assert opening and opening.get("baked") == "mode", opening
     assert dev.evaluate("fetch('/rules').then(r => r.json())") == {"baked": "rules"}
-    # Nothing has answered yet, and the engine has been asked all of it, the
-    # world first.
+    # Nothing has answered yet, and the engine has been asked for all it is
+    # needed for, the world first.
     assert not dev.evaluate("window.__civvisBeta.ready")
     bodies = dev.evaluate("window.workerBodies")
     assert bodies[0] == ["/new", MODE_REQUEST], bodies[:3]
     asked = [path for path, _ in bodies]
-    assert asked[1] == "/pace" and "/state?painted=&viewer=x&think=0&planet=1" in asked and "/rules" in asked, asked
+    assert asked[1] == "/pace" and "/state?painted=&viewer=x&think=0&planet=1" in asked, asked
+    assert "/rules" not in asked, asked
     assert set(dev.evaluate("window.workerSeeds")) == {MODE_SEED}
     assert dev.evaluate("window.CIVVIS_ENGINE_AWAITED") is True
     dev.evaluate("window.releaseRuntime(), true")
@@ -863,13 +873,23 @@ def check_a_world_stands_still_until_its_engine_plays_it(dev, port: int, build: 
     assert calls()[:1] == ["/runtime"], f"the engine waits on the world's file: {calls()}"
     order = dev.evaluate("window.askedInOrder")
     assert order.index(f"file {STILL_SEED}.json.gz high") < order.index("engine /runtime"), order
-    dev.evaluate("window.releaseFiles(), true")
+    # The rules are the file's to bring, and the engine is asked for them
+    # once it has answered and the file still is not in.
+    dev.evaluate("window.rulesRead = fetch('/rules').then(r => r.json()), true")
+    time.sleep(0.1)
+    assert "/rules" not in calls(), calls()
     dev.evaluate("window.releaseRuntime(), true")
+    assert dev.evaluate("window.rulesRead") == {}, "the rules waited for a file the engine had overtaken"
+    assert calls().count("/rules") == 1, calls()
+    dev.evaluate("window.releaseFiles(), true")
 
     # --- and a world whose own file failed leaves the engine the world to
-    # make, which it was asked for before anybody knew.
+    # make, which it was asked for before anybody knew, and the rules.
     open_page("still", "worldless", more=f"&lose={STILL_SEED}.json.gz", world=False)
     assert calls()[:1] == ["/runtime"], calls()
+    dev.evaluate("fetch('/rules'), true")
+    time.sleep(0.1)
+    assert "/rules" in calls(), calls()
     dev.evaluate("window.releaseRuntime(), true")
 
     # --- the world stands still. The page knows how large the engine is
@@ -1297,7 +1317,7 @@ def main() -> int:
         assert opening_settings(dev) == [], opening_settings(dev)
         dev.evaluate("fetch('/machine-metrics').then(r => r.json())")
         assert opening_settings(dev) == [
-            {"ms": 0, "between_game_countdown_ms": 5000}
+            {"ms": 0, "between_game_countdown_ms": 5000, "state": False}
         ], opening_settings(dev)
         calls = dev.evaluate("window.workerCalls")
         assert calls.index("/pace") < calls.index("/machine-metrics"), calls
@@ -1488,7 +1508,7 @@ def main() -> int:
         dev.evaluate("fetch('/machine-metrics').then(r => r.json())")
         dev.evaluate("fetch('/machine-metrics').then(r => r.json())")
         assert opening_settings(dev) == [
-            {"ms": 1000, "between_game_countdown_ms": 5000}
+            {"ms": 1000, "between_game_countdown_ms": 5000, "state": False}
         ], opening_settings(dev)
 
         # One more turn left Always on by an earlier visit is sent with them,
@@ -1498,7 +1518,7 @@ def main() -> int:
         wait_for_harness(dev, "visit=always")
         dev.evaluate("fetch('/machine-metrics').then(r => r.json())")
         assert opening_settings(dev) == [
-            {"ms": 1000, "between_game_countdown_ms": 5000, "always_play_on": True}
+            {"ms": 1000, "between_game_countdown_ms": 5000, "always_play_on": True, "state": False}
         ], opening_settings(dev)
         dev.evaluate("localStorage.removeItem('civvis-always-one-more-turn'), true")
 
@@ -1516,7 +1536,7 @@ def main() -> int:
             "fetch('/state?painted=&viewer=watch&think=0').then(r => r.json())"
         )
         assert opening["turn"] == 1, opening
-        assert opening_settings(dev) == [{"between_game_countdown_ms": 5000}], opening_settings(dev)
+        assert opening_settings(dev) == [{"between_game_countdown_ms": 5000, "state": False}], opening_settings(dev)
         time.sleep(0.3)
         calls = dev.evaluate("window.workerCalls")
         assert calls[0] == "/new", calls

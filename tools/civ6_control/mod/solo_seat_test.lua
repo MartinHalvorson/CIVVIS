@@ -39,6 +39,8 @@ local function game(refuse, set, X0)
 		end
 	end
 	g.hooks = hooks
+	hooks.defeat, hooks.restored = {}, {}
+	g.defeated = {}
 	local X = X0 or {}
 	g.X = X
 	local Players = {}
@@ -47,7 +49,7 @@ local function game(refuse, set, X0)
 		g.human[id] = id == 0
 		Players[id] = {
 			GetID = function() return id end,
-			IsMajor = function() return true end, IsAlive = function() return true end,
+			IsMajor = function() return true end, IsAlive = function() return not g.defeated[id] end,
 			IsHuman = function() return g.human[id] end,
 			IsTurnActive = function() return g.active == id end,
 			GetDiplomacy = function() return {
@@ -178,7 +180,16 @@ local function game(refuse, set, X0)
 			IsVictoryEnabled = function(name) assert(not g.odd); return name ~= "VICTORY_CULTURE" end, GetLocalPlayer = function() return g.localPlayer end,
 			GetLocalObserver = function() return g.observer or g.localPlayer end },
 		GameConfiguration = { IsHotseat = function() return false end, IsAnyMultiplayer = function() return set ~= nil and set.online == true end,
-			GetValue = function(key) if key == "CIVVIS_LINEUP" then return set and set.lineup end return "shipped" end },
+			GetValue = function(key)
+				-- Civ VI answers with no value at all, not nil, for a setting the game was
+				-- not begun with, and `tostring()` of that is an error.
+				if key == "CIVVIS_LINEUP" or key == "CIVVIS_BONUSES" then
+					local value = set and set[key == "CIVVIS_LINEUP" and "lineup" or "bonuses"]
+					if value ~= nil then return value end
+					return
+				end
+				return "shipped"
+			end },
 		PlayerOperations = { EXECUTE_SCRIPT = "script" },
 		UI = { IsGameCoreBusy = function() return (g.busy or 0) > 0 end,
 		IsProcessingMessages = function() return g.processing == true end,
@@ -208,6 +219,7 @@ local function game(refuse, set, X0)
 			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays),
 			CivvisSoloPressed = event(hooks.CivvisSoloPressed), CivvisSoloWar = event(hooks.CivvisSoloWar), CivvisSoloPact = event(hooks.CivvisSoloPact) },
 		Events = { PlayerTurnActivated = event(hooks.activated), PlayerTurnDeactivated = event(hooks.deactivated),
+			PlayerDefeat = event(hooks.defeat), PlayerRestored = event(hooks.restored),
 			LocalPlayerTurnEnd = event(hooks.over), LocalPlayerTurnBegin = event(hooks.begin), LoadGameViewStateDone = event(hooks.loaded), LoadScreenClose = event(hooks.loaded),
 			DiplomacyDealEnacted = event(hooks.enacted), DiplomacySessionClosed = event(hooks.shut),
 			DiplomacyStatement = event(hooks.said) },
@@ -935,8 +947,57 @@ end
 g = game(0, { age = 1, lineup = "mixed" }); g.odd = true; fire(g.hooks.loaded)
 assert(table.concat(g.log):find('"max_turns":250}', 1, true), "the seats are named whatever else the game answers")
 g.toFirst(); assert(g.X.CivvisSoloOpen.seat == 1)
-g = game(0, { age = 1, lineup = "split" }); fire(g.hooks.loaded)
+assert(not table.concat(g.log):find("requested_difficulty"))
+-- A save from before the bonus setting starts like any other (single-20261225T164154Z
+-- stood still at t64: its seats were marked and the context that ends their turns hidden).
+g = game(0, { age = 1, lineup = "mixed" }); fire(g.hooks.loaded)
+assert(g.hidden == false and table.concat(g.log):find('"kind":"solo_game"', 1, true))
+-- And a look that fails leaves no seat marked: Civ VI and the mod's own AI play on.
+do
+	local h = game(0, { age = 1, lineup = "mixed" })
+	local config = h.shared.GameConfiguration
+	local get = config.GetValue
+	config.GetValue = function() error("nothing there") end
+	fire(h.hooks.loaded)
+	assert(h.hidden ~= false and next(h.X.CivvisSoloSeats) == nil and h.X.CivvisAiFixRest == nil)
+	assert(table.concat(h.log):find("CIVVIS_SOLO start failed: ", 1, true))
+	h.open(0); h.close(0); assert(h.slot[1] == 1, "nobody waits for a seat that never started")
+	config.GetValue = get
+	fire(h.hooks.loaded)
+	assert(h.hidden == false and h.X.CivvisSoloSeats[1], "the next look finds them")
+end
+g = game(0, { age = 1, lineup = "split", bonuses = "ai1" }); fire(g.hooks.loaded)
+assert(table.concat(g.log):find('"requested_difficulty":1,', 1, true))
 assert(g.X.CivvisSoloSeats[1] and not g.X.CivvisSoloSeats[2] and g.X.CivvisSoloSeats[3] and g.X.CivvisAiFixRest == ",2,4,")
+-- A late save still assigns seats by original order. A rival can return
+-- after its last city is liberated, without reloading or redealing goals.
+do
+	local late = game(0, { age = 1, lineup = "split", bonuses = "ai8" })
+	late.defeated[1] = true
+	fire(late.hooks.loaded)
+	local log = table.concat(late.log)
+	assert(log:find('"seats":[1,3,5],"lineup":"split"', 1, true))
+	assert(log:find('"alive_seats":[3,5]', 1, true), "a defeated rival cannot confirm a level")
+	local original = late.X.CivvisSoloSeats
+	late.defeated[2] = true
+	fire(late.hooks.defeat, 2)
+	assert(table.concat(late.log) == log, "losing a Firaxis opponent leaves the roster alone")
+	late.defeated[3] = true
+	fire(late.hooks.defeat, 3)
+	assert(table.concat(late.log):find('"alive_seats":[5]', 1, true))
+	late.defeated[5] = true
+	fire(late.hooks.defeat, 5)
+	assert(table.concat(late.log):find('"alive_seats":[]', 1, true))
+	late.defeated[1] = false
+	fire(late.hooks.restored, 1)
+	assert(table.concat(late.log):find('"alive_seats":[1]', 1, true))
+	late.X.CivvisSoloMark = function() end  -- another game has loaded
+	late.defeated[3] = false
+	fire(late.hooks.restored, 3)
+	local _, games = table.concat(late.log):gsub('"kind":"solo_game"', "")
+	local _, rosters = table.concat(late.log):gsub('"kind":"solo_alive"', "")
+	assert(games == 1 and rosters == 3 and original == late.X.CivvisSoloSeats)
+end
 g = game(0, { age = 1, lineup = "firaxis" }); fire(g.hooks.loaded); g.open(0); g.close(0)
 assert(g.slot[1] == 1, "the original AI's game is left alone")
 

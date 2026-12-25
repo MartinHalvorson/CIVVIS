@@ -846,6 +846,8 @@ fn named_generals_promote_or_form_exactly_one_land_unit() {
     // the chain no longer jumps an era from Classical to Industrial. She
     // promotes rather than forms: `land_unit_formation` names the level to
     // reach, not a step, so a second level-one General is a no-op.
+    // Her Relic wants a slot, which the Palace has.
+    game.found_city_for(0, position, None);
     skip_to_great_person(&mut game, "joan_of_arc");
     assert_eq!(
         recruit_current_military_person(&mut game, "general"),
@@ -1229,6 +1231,10 @@ fn every_effect_key_in_the_roster_is_read_by_the_engine() {
         "space_race_production_pct",
         "strategic_destination_trade_gold",
         "tech_boosts",
+        "artifact_tourism_pct",
+        "domestic_route_gold_per_specialty_pct",
+        "land_unit_heal",
+        "plot_luxury",
         "trade_capacity",
         "trade_partner_tourism_pct",
         "universities_science",
@@ -1505,7 +1511,8 @@ fn added_merchants_generals_and_admirals_fire_their_exact_effects() {
     );
     assert_eq!(game.strategic_resource_rate(0, "oil") - oil, 1.0);
 
-    // Ferdinand Magellan's 300 Gold and Ching Shih's 500.
+    // Ferdinand Magellan's 300 Gold, at a Harbor, and Ching Shih's 500.
+    install_test_district(&mut game, home, "harbor");
     for (id, gold) in [("ferdinand_magellan", 300.0), ("ching_shih", 500.0)] {
         let before = game.players[0].gold;
         skip_to_great_person(&mut game, id);

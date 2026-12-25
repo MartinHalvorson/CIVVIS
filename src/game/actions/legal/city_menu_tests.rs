@@ -327,6 +327,7 @@ fn the_city_menu_is_the_one_priced_a_unit_at_a_time() {
         ),
     ];
     let mut sold: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut bought_with_faith = 0;
     for board in played_boards() {
         let majors: Vec<usize> = board
             .players
@@ -364,6 +365,12 @@ fn the_city_menu_is_the_one_priced_a_unit_at_a_time() {
                         "turn {} seat {pid}, {name}, {gold} Gold and {faith} Faith",
                         board.turn
                     );
+                    let mut buildings = game.legal_purchase_actions(pid);
+                    buildings.retain(|act| {
+                        matches!(act, Action::BuyBuilding { currency, .. } if currency == "faith")
+                    });
+                    assert_eq!(game.legal_faith_building_purchases(pid), buildings);
+                    bought_with_faith += buildings.len();
                     for act in &stock {
                         let kind = match act {
                             Action::BuyPlot { .. } => "a plot",
@@ -381,4 +388,5 @@ fn the_city_menu_is_the_one_priced_a_unit_at_a_time() {
         }
     }
     assert_eq!(sold.len(), 7, "not every kind was on sale: {sold:?}");
+    assert!(bought_with_faith > 0, "no building was for sale for Faith");
 }
