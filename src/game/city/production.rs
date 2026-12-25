@@ -1390,6 +1390,9 @@ impl Game {
                         .and_then(|district| self.rules.districts.get(district))
                         .map(|spec| spec.cost * 0.25)
                         .unwrap_or(1.0)
+                } else if let Some(wonder) = self.rules.wonders.get(repair) {
+                    // A ruined Wonder is paid for in full a second time.
+                    wonder.cost
                 } else {
                     self.rules
                         .buildings
@@ -1877,10 +1880,10 @@ impl Game {
             return 0.0;
         };
         let base = self.unit_resource_base_cost(spec);
-        if base == 0.0 {
+        let city = &self.cities[&cid];
+        if base == 0.0 || self.units_need_no_resource(city.owner) {
             return 0.0;
         }
-        let city = &self.cities[&cid];
         // GetUnitResourceCost in civvis-t11-20261213T124203Z, turn 181:
         // the new Seaport took 20/30 to 15/23. Round up once at the end.
         let formation_discount = if multiplier > 1.0 {
@@ -1920,7 +1923,7 @@ impl Game {
                 return *cost;
             }
         }
-        if raw_resource_cost <= 0.0 {
+        if raw_resource_cost <= 0.0 || self.units_need_no_resource(city.owner) {
             return 0.0;
         }
         let base = self.game_speed.scale(raw_resource_cost).floor().max(1.0);
@@ -1957,11 +1960,35 @@ impl Game {
     /// 1 to 9 held. A city whose Governor cuts the price to 2 changes over at 2.
     /// Between the two our board could train neither.
     pub(in crate::game) fn city_affords_unit(&self, cid: u32, unit: Name, resource: Name) -> bool {
-        let held = self.strategic_stockpile(self.cities[&cid].owner, resource);
+        let owner = self.cities[&cid].owner;
+        if self.units_need_no_resource(owner) {
+            return true;
+        }
+        let held = self.strategic_stockpile(owner, resource);
         // A discount only lowers the full price, so most calls stop here.
         self.stock_pays_full_price(held, unit)
             || (held > 0.0
                 && held + f64::EPSILON >= self.unit_resource_cost(cid, &Item::Unit { unit }))
+    }
+
+    /// `CivilizationLevels.IgnoresUnitStrategicResourceRequirements`, true for
+    /// a city-state and false for a major and the Free Cities
+    /// (`Civilizations.xml:189`, `Expansion1_Civilizations.xml:17`): it trains,
+    /// upgrades and fuels its units without the resource. Without this a
+    /// city-state that knew Iron Working still raised Warriors.
+    pub(in crate::game) fn units_need_no_resource(&self, pid: usize) -> bool {
+        self.players[pid].is_city_state()
+    }
+
+    /// Whether `pid`'s stockpile of `resource` pays the full price of `unit`.
+    pub(in crate::game) fn player_affords_unit(
+        &self,
+        pid: usize,
+        unit: Name,
+        resource: Name,
+    ) -> bool {
+        self.units_need_no_resource(pid)
+            || self.stock_pays_full_price(self.strategic_stockpile(pid, resource), unit)
     }
 
     /// Whether `held` of its resource pays for `unit` where nothing cuts the price.
@@ -2265,7 +2292,8 @@ impl Game {
         {
             return false;
         }
-        let has_any_strategic = !player.strategic_resources.is_empty();
+        let has_any_strategic =
+            !player.strategic_resources.is_empty() || self.units_need_no_resource(pid);
         if check_obsolete {
             if let Some(base) = m.upgrade_to {
                 if minor_or_barb || !m.upgrade_to_has_repl || !civ_may_replace(base) {
@@ -3452,7 +3480,9 @@ impl Game {
         // The City Center is no `tile.district`: the city itself remembers it.
         // Its buildings wait for it, as the host offers none of them before.
         let is_center = pos == city.pos;
+        let is_wonder = Self::is_ruined_wonder(city, repair, pos);
         let broken = match (is_district, is_center) {
+            _ if is_wonder => self.wonder_repair_is_open(city, repair),
             (true, true) => city.center_pillaged,
             (true, false) => tile.pillaged,
             (false, true) => !city.center_pillaged && city.pillaged_buildings.contains(&repair),
@@ -3460,7 +3490,7 @@ impl Game {
         };
         if !broken
             || tile.owner_city != Some(cid)
-            || (tile.district.is_none() && !is_center)
+            || (tile.district.is_none() && !is_center && !is_wonder)
             // Expansion2_InGameText: LOC_DISTRICT_REPAIR_LOCATION_FLOODED.
             // A Flood Barrier must clear flooding before repairs can start.
             || tile.flooded
@@ -3481,6 +3511,8 @@ impl Game {
             if let Some(menu) = self.host_buildable.get(&cid) {
                 let key = if is_district && is_center {
                     ProductionKey::District(crate::name!("city_center"))
+                } else if is_wonder {
+                    ProductionKey::Wonder(repair)
                 } else if is_district {
                     let Some(district) = tile.district else {
                         return false;
@@ -3499,7 +3531,7 @@ impl Game {
                 }
             }
         }
-        if is_district {
+        if is_district || is_wonder {
             true
         } else {
             // ★★★ A PILLAGED PREREQUISITE IS REPAIRED FIRST. The host
@@ -3727,10 +3759,25 @@ impl Game {
     /// district's ranked sites) only to look for a repair in it. The repairs
     /// are the menu's one part read from the city's own districts, and this
     /// is the very loop the menu adds them with.
+    ///
+    /// The repair of a ruined Wonder is not among them: it costs as much as the
+    /// Wonder did, so it is weighed like one and does not go first
+    /// ([`Self::producible_wonder_repairs`]).
     pub fn producible_repairs(&self, pid: usize, cid: u32) -> Vec<Item> {
         let mut repairs = Vec::new();
         self.push_producible_repairs(pid, cid, &mut repairs);
         repairs
+    }
+
+    /// The ruined Wonders this city may repair now.
+    pub fn producible_wonder_repairs(&self, pid: usize, cid: u32) -> Vec<Item> {
+        let city = &self.cities[&cid];
+        city.ruined
+            .iter()
+            .filter_map(|ruin| Some((*ruin, *city.wonders.get(ruin)?)))
+            .map(|(repair, pos)| Item::Repair { repair, pos })
+            .filter(|item| self.can_produce(pid, cid, item))
+            .collect()
     }
 
     fn push_producible_repairs(&self, pid: usize, cid: u32, items: &mut Vec<Item>) {
@@ -6311,6 +6358,9 @@ impl Game {
             }
         }
         self.push_producible_repairs(pid, cid, &mut items);
+        if !self.cities[&cid].ruined.is_empty() {
+            items.extend(self.producible_wonder_repairs(pid, cid));
+        }
         if city_owned {
             let mut has_laser_projects: Option<bool> = None;
             let mut power_plant: Option<Option<Name>> = None;

@@ -219,6 +219,8 @@ impl Game {
         {
             let city = self.cities.get_mut(&cid).unwrap();
             city.owner = new_owner;
+            // Its Palace went with the old owner; one that comes back is new.
+            city.ruined.remove(&crate::name!("palace"));
             city.queue.clear();
             city.production_progress
                 .retain(|item, _| !item.starts_with("district:"));
@@ -356,7 +358,12 @@ impl Game {
                 let Some(unit) = self.units.get(&oid) else {
                     continue;
                 };
-                if unit.owner == old {
+                // A levied unit is its Suzerain's, and falls with the city too.
+                let levied = conquest
+                    && unit.owner != new_owner
+                    && unit.levied_from == Some(old)
+                    && self.is_at_war(new_owner, unit.owner);
+                if unit.owner == old || levied {
                     if conquest {
                         self.tally_combat_death(new_owner, oid);
                     }
@@ -661,6 +668,16 @@ impl Game {
         // a unique World Wonder cannot be constructed for a second time.
         self.city_by_pos.remove(&self.map.tiles, city.pos);
         self.cities.remove(&cid);
+        // The ship that took the city cannot stay where its harbour was.
+        for uid in self.units_at(city.pos) {
+            let ship = self
+                .units
+                .get(&uid)
+                .is_some_and(|unit| self.rules.units[unit.kind].domain.as_deref() == Some("sea"));
+            if ship && !self.unit_can_traverse(uid, city.pos) {
+                self.displace_unit_from_closed_border(uid, None);
+            }
+        }
         // The card in the place a Wonder here gave its conqueror goes too.
         if !city.wonders.is_empty() {
             self.trim_policies_to_slots(pid);
@@ -724,6 +741,8 @@ impl Game {
         {
             let city = self.cities.get_mut(&cid).unwrap();
             city.owner = original_owner;
+            // Its Palace went with the old owner; one that comes back is new.
+            city.ruined.remove(&crate::name!("palace"));
             city.captured_from = None;
             city.occupied_from = None;
             city.occupation_grievance = None;

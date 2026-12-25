@@ -8372,6 +8372,8 @@ fn usage() -> ! {
          row as `trace`; rows are unchanged without it; [--journal SEED[,SEED]] writes those seeds' \
          measured and pinned seats' reasoning (strategy, war, diplomacy, research and city decisions) to \
          <out>.journal.<seed>.txt\n       \
+         [--slice I/N] plays game I of the batch and every N-th after it, so N processes with the same \
+         flags (each its own --out) play the batch between them, game for game what one process plays\n       \
          [--replay-game INDEX] runs only the zero-based game in the original --games N --start-seed S batch. \
          Pass its original setup flags. Writes one diagnostic JSON document to a new --out path.\n       \
          [--replay-flip SEAT:TAG] toggles one gene outside a version family on one measured seat \

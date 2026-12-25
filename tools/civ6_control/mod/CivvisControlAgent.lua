@@ -2895,7 +2895,7 @@ end
 -- Over the 42 recorded live runs of 2026-09-10/11, **82.5% of FORTIFY orders
 -- fail** (7,711 against 1,637 verified) and FORTIFY is 36% of every failed
 -- order, second only to MOVE_TO. Of the 5,442 that read `not_fortified`, 95%
--- are a MOVE followed by a FORTIFY — the case `later_moved_units` flagged in
+-- are a MOVE followed by a FORTIFY — the case the decider's check flagged in
 -- August as "should have stuck; a real question" — and 72% are still not
 -- fortified three turns later, so they are not an early verdict.
 --
@@ -5486,6 +5486,14 @@ local function buildParams(row, city, requestedX, requestedY)
 		local alreadyPlaced = try(function()
 			return city:GetBuildQueue():HasBeenPlaced(row.Hash);
 		end, false);
+		-- A ruined Wonder is repaired where it stands. `BuildBuilding` in
+		-- ProductionPanel.lua: "If it's a Wonder and the city already has the
+		-- building then it doesn't need to be replaced."
+		if not alreadyPlaced then
+			alreadyPlaced = try(function()
+				return city:GetBuildings():HasBuilding(row.Hash) == true;
+			end, false);
+		end
 		if building ~= nil and building.IsWonder and not alreadyPlaced then
 			local where, offered, offeredPlots = productionPlot(city,
 				CityOperationTypes.PARAM_BUILDING_TYPE, row.Hash,
