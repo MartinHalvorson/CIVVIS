@@ -8065,6 +8065,42 @@ which is not the same for a captured city.
 `deal_luxuries` in `src/game/amenities.rs`, and
 `luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
 
+## The luxuries a live board holds, and Buenos Aires (2026-12-25)
+
+A live board counted the Luxuries on our own plots, in the city-states we lead and
+from Great Merchants. It has no deals on it, so a Luxury we had bought was missing and
+one we had sold was still there: `live_divergence` now lists the copies of each
+(`board_luxury_copies`), and in 40 logged games 9,571 of 23,070 were wrong. 4,887
+readings had a Luxury the board did not know at all. The log has the game's own count
+(`luxury_counts`, `GetResourceAmount`), and it explains the Luxury Amenities of the
+whole empire on 4,501 of 5,175 turns; most of the others are the World Congress's
+Luxury Policy and Buenos Aires.
+
+- **The board takes the game's count** (`Game::observe_luxuries`), kept as the
+  difference from its own, so a Plantation planned here still adds a copy. Who is asked
+  what a Luxury is worth, which one is improved or researched first, and which city it
+  serves now start from what we hold.
+- **War weariness and bankruptcy are on the board too**
+  (`Game::observe_war_weariness`): the game reports what they take from each city, and
+  the Luxuries go to whoever that leaves short. The report does not say which war it
+  comes from.
+- **A bonus resource of Buenos Aires' Suzerain gives one Amenity, in one city.** The
+  modifier is `MODIFIER_PLAYER_OWNED_BONUS_RESOURCE_EXTRA_AMENITIES`, `Amount` 1.
+  CIVVIS dealt each kind to four cities like a Luxury, and counted it as one for
+  Montezuma's Strength and in trades. In the four games where we led Buenos Aires,
+  197 turns, the empire had one Amenity more for each kind improved on its own land;
+  those of the city-states it led did not count. Dealt after the Luxuries, to the
+  neediest city, that gives the whole split on 152 of the turns; dealt before them,
+  on 99.
+
+| Same 40 games, wrong of 37,603 city readings | Before | After |
+|---|---|---|
+| Amenities | 16,672 (44%) | 4,020 (11%) |
+| Loyalty a turn | 14,692 (39%) | 7,575 (20%) |
+
+What is left of the Amenities is mostly one Luxury at the other of two cities that need
+it as much: which one goes by the turns before, and a board has one turn.
+
 ## A blast and the sea pillage roads (2026-12-25)
 
 `Tile::pillage_road` in `src/world.rs`, called from `detonate_tile` and
@@ -8994,9 +9030,9 @@ What is left is in the reading, or known:
 - **Not modelled: half a Production.** The game shows a Granary at 32 on Online and
   prices its Gold from 32.5. We charge the 32.5.
 - **Amenities match on 55.6% of city-turns, and on 97.6% before luxuries, war weariness and
-  bankruptcy.** The live board does not know the last two, nor the luxuries we have by
-  deals or from Great Merchants: 2,092 of the 8,991 kinds held on a turn are not on our
-  land. The live game's own totals correct
+  bankruptcy.** The live board did not know the last two, nor the luxuries we have by
+  deals: 2,092 of the 8,991 kinds held on a turn are not on our land. It does since
+  ("The luxuries a live board holds, and Buenos Aires"). The live game's own totals correct
   both before the AI plans. Which of several equally needy cities a luxury serves was
   open here too; "Luxuries go down one queue" settles it.
 
