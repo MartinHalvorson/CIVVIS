@@ -263,8 +263,7 @@ impl AdvancedAi {
                 || (!fresh_builder
                     && !matches!(head,
                     Item::Building { building }
-                        if g.rules.buildings.get(building)
-                            .is_some_and(|spec| spec.outer_defense == 0)))
+                        if !g.rules.is_wall(*building)))
         }) {
             return false;
         }

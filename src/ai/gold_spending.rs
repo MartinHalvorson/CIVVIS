@@ -289,7 +289,7 @@ impl BasicAi {
                 {
                     return None;
                 }
-                let available = if spec.outer_defense > 0 {
+                let available = if spec.is_wall() {
                     budget
                 } else {
                     discretionary_budget
@@ -341,7 +341,7 @@ impl BasicAi {
                 if is_granary && housing_need > 0.0 {
                     value += 120.0;
                 }
-                if spec.outer_defense > 0 {
+                if spec.is_wall() {
                     if at_major_war {
                         value += spec.outer_defense as f64;
                     } else {

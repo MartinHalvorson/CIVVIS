@@ -24,7 +24,7 @@ impl BasicAi {
     ) -> Pos {
         if pid != crate::game::MIRRORED_SEAT
             || g.host_observed.is_empty()
-            || g.disaster_intensity() == 0
+            || !g.volcanoes_erupt()
             || !g.host_observed.contains(&best)
             || !Self::exposed_to_eruption(g, best)
             || g.item_invested_production(
