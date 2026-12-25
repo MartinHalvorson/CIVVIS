@@ -7475,7 +7475,7 @@ more on the other two.
 
 The one City Center seen flooded was founded on ground already under water.
 
-## Closed: city-states learn what half of the majors know
+## Closed: city-states learn what half of the majors know, and never revolt
 
 A city-state here studied on its own few Science and never left the Ancient era:
 Warriors behind Ancient Walls at turn 150. A live one keeps the pace of the
@@ -7489,15 +7489,15 @@ later step can be read. Deity, Immortal and lower, six players, Online:
 |---|---:|---:|---:|---:|
 | 60 | 17.8 / 13.6 | 20.3 / 14.0 | 9 | 24 |
 | 100 | 32.8 / 24.1 | 35.2 / 24.9 | 12 | 39 |
-| 150 | 50.4 / 35.4 | 51.6 / 36.4 | 16 | 60 |
+| 150 | 50.4 / 35.4 | 51.6 / 36.4 | 16 | 59 |
 
 **The rule.** On 1,538 city-state turns of 28 games the log named every
 technology and civic of all five rivals. The count of those known to at least
 three of the six majors is the city-state's own, 1.8 to 2.6 technologies apart on
-average from turn 60 to 180; with two majors the gap is twice that, and with four it
-grows from 1.3 to 9.5. It is the Barbarians' rule (`BARBARIAN_TECH_PERCENT` 50). At most one technology and
-one civic come on a turn: two on one turn are 1% of 69,000 steps, and what it is
-owed arrives on consecutive turns. The shipped rule is compiled, so the share
+average from turn 60 to 180; with two majors the gap is twice that, and with four
+it grows from 1.3 to 9.5. It is the Barbarians' rule (`BARBARIAN_TECH_PERCENT`
+50). At most one technology and one civic come on a turn: two on one turn are 1%
+of 69,000 steps, and what it is owed arrives on consecutive turns. The shipped rule is compiled, so the share
 and the pace are read from the games (`Game::city_state_learns`).
 
 **No strategic resources.** `CivilizationLevels` gives a city-state
@@ -7512,13 +7512,13 @@ maps each way.
 | Turn | City strength: live | Before | After | Walls: live | Before | After |
 |---|---:|---:|---:|---:|---:|---:|
 | 60 | 45 | 29 | 50 | 100 | 100 | 100 |
-| 100 | 66 | 38 | 61 | 200 | 100 | 153 |
-| 120 | 80 | 41 | 69 | 300 | 100 | 203 |
-| 150 | 99 | 49 | 84 | 400 | 116 | 400 |
+| 100 | 66 | 38 | 63 | 200 | 100 | 171 |
+| 120 | 80 | 41 | 69 | 300 | 100 | 198 |
+| 150 | 99 | 49 | 90 | 400 | 116 | 400 |
 
 Their armies fit too. A city-state we lead, whose units the log lists in full,
 has 5.8 soldiers at turn 60, 3.0 at turn 100 and 2.3 at turn 120, mostly
-Men-at-Arms; here 4.9, 3.4 and 3.0, where it was 5.5 Warriors, Archers and
+Men-at-Arms; here 4.8, 3.7 and 3.0, where it was 5.5 Warriors, Archers and
 Spearmen at turn 120.
 
 **Still off.** They know about 2.5 technologies too many against what half of
@@ -7526,6 +7526,8 @@ the majors know (0.9 more here, 1.6 fewer live), and simulated majors learn
 faster than live ones to turn 60. Without research of their own the count fits
 better, but Strength at turn 60 is 37 and every city-state of a game knows the
 same; live, two of one game differ by 2 to 4 technologies. So they keep it.
+Simulated rivals conquered 8 in 60 games; live RHAI v5 rivals at Deity had taken
+a quarter to a third of those we had met by turn 150.
 
 **A city-state never revolts.** One outweighed by its neighbours went to the Free
 Cities here: 129 of the 131 that changed hands in 20 simulated Deity games, most

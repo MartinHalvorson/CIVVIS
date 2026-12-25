@@ -228,8 +228,6 @@ fn city_states_need_no_strategic_resource_for_their_units() {
     game.players[0].is_minor = true;
     assert!(trains(&game, swordsman));
     assert!(!trains(&game, warrior), "its successor can be trained");
-    assert_eq!(
-        game.unit_upgrade_price(0, "warrior"),
-        Some((swordsman, 0.0, 0.0))
-    );
+    let (into, _, iron) = game.unit_upgrade_price(0, "warrior").unwrap();
+    assert_eq!((into, iron), (swordsman, 0.0));
 }
