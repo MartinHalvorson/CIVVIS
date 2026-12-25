@@ -89,7 +89,11 @@ impl AdvancedAi {
         claimed: &BTreeSet<u32>,
     ) -> BTreeSet<u32> {
         let mut reserved = BTreeSet::new();
-        if self.base.minor || self.base.barb || !g.at_war_with_a_major(pid) {
+        if !self.victory_planning
+            || self.base.minor
+            || self.base.barb
+            || !g.at_war_with_a_major(pid)
+        {
             return reserved;
         }
         let threatened_pos = plan
