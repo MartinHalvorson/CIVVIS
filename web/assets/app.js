@@ -33508,7 +33508,9 @@ function drawEvents() {
   const events = held.filter(eventMatchesFilters);
   const narrowed = events.length !== held.length;
   const view = playerView ? `${player.civ} · player log` : "Spectator · combined summary";
-  const nextScope = narrowed ? `${events.length} of ${held.length}` : view;
+  // The heading has room for a count or a civilization's name. What a
+  // spectator sees anyway stood there as "S…" at every width.
+  const nextScope = narrowed ? `${events.length} of ${held.length}` : playerView ? view : "";
   if (scope.textContent !== nextScope) scope.textContent = nextScope;
   const nextTitle = narrowed
     ? `${view} — ${events.length} of ${held.length} entries match this filter` : view;
