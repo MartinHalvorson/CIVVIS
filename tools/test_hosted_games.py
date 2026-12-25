@@ -93,7 +93,7 @@ class ThePlan(Folder):
             hosted.runners_for(1_000_000)
 
     def test_a_batch_gets_what_the_gate_leaves(self):
-        for busy, got in ((0, 10), (20, 10), (24, 6), (27, 4), (40, 4), (90, 4)):
+        for busy, got in ((0, 10), (20, 10), (24, 6), (27, 3), (40, 2), (90, 2)):
             with self.subTest(busy=busy):
                 self.assertEqual(hosted.share(10, 1, busy), got)
         self.assertEqual(hosted.share(10, 8, 90), 8, "never fewer than finish in time")
