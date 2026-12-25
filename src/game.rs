@@ -19997,6 +19997,7 @@ impl Game {
         // closing snapshots. Refresh after every civilization has completed
         // its actions so the next observation sees the latest total and peak.
         self.sync_war_log();
+        self.recall_routes_to_enemies();
         let ending = self.current;
         let n = self.players.len();
         let mut nxt = None;
@@ -20046,6 +20047,7 @@ impl Game {
             // A second refresh catches world-turn systems such as Emergencies
             // and city-state suzerainty changes that run between player turns.
             self.sync_war_log();
+            self.recall_routes_to_enemies();
             self.check_culture_victory();
             // A Civ world's clock awards its score tiebreak. A Tactics clock
             // is deliberately different: if both sides are still alive at

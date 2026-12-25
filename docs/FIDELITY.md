@@ -7190,6 +7190,19 @@ On a board that mirrors a live game the host moves the Traders and the order is 
 offered yet.
 
 
+## A route to an enemy ends (2026-12-24)
+
+In 40 logged games 97 of our Trade Routes had a goal that turned hostile, 91 in a
+civilization and 6 in a city-state that followed its Suzerain. All 97 were gone in
+the first state that showed the war, with the Trader alive in the city it started
+from, and none of 26,506 sightings of a route had an enemy at its end.
+`Game::recall_routes_to_enemies` does it for the city-states when a player's turn
+ends; before, their routes ran on through the war.
+
+A levied unit stays on its tile, even when its city-state has a Builder there
+(`civvis-t12-20261224T205307Z`, turn 153), so `audit` no longer reports the two.
+
+
 ## What a strike ruins, and the way back (2026-12-24)
 
 `src/game/nuclear_blast.rs`. A detonation pillaged the districts and buildings in

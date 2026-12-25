@@ -494,7 +494,14 @@ fn audit_board(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
                     ("two of one player's units in one layer of a tile", !trader)
                 } else {
                     let faith = is_religious(g, one.kind) != is_religious(g, two.kind);
-                    ("two players' units share a tile", !trader && !faith)
+                    // A levied unit stays where it stood, be it on a Builder of
+                    // its city-state's, as a live levy showed.
+                    let levied =
+                        one.levied_from == Some(two.owner) || two.levied_from == Some(one.owner);
+                    (
+                        "two players' units share a tile",
+                        !trader && !faith && !levied,
+                    )
                 };
                 let layered = one.owner != two.owner || g.units_share_stacking_layer(*a, *b);
                 if clash && layered && !is_air(g, one) && !is_air(g, two) {
@@ -684,6 +691,19 @@ mod tests {
     fn a_quiet_turn_breaks_no_rule() {
         let (g, _) = board();
         assert!(violations(&g, &Before::read(&g, 0)).is_empty());
+    }
+
+    #[test]
+    fn a_levied_unit_may_share_a_tile_with_its_city_states_units() {
+        let (mut g, theirs) = board();
+        let before = Before::read(&g, 0);
+        let ours = g.player_unit_ids(0)[0];
+        let pos = g.units[&theirs].pos;
+        g.units.get_mut(&ours).unwrap().pos = pos;
+        let shared = "two players' units share a tile".to_string();
+        assert!(violations(&g, &before).contains(&shared));
+        g.units.get_mut(&ours).unwrap().levied_from = Some(1);
+        assert!(!violations(&g, &before).contains(&shared));
     }
 
     #[test]
