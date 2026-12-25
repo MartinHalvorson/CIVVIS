@@ -271,7 +271,6 @@ pub(crate) struct ProductionRuleTables {
     building_replaced_by_meta: Vec<Box<[BuildingReplacementMeta]>>,
     /// Precomputed `spec.replaces` indexed by building `Name::id()`.
     building_replaces: Vec<Option<Name>>,
-    /// Precomputed district family (or `city_center`) indexed by building `Name::id()`.
     /// For each base district `id`, pre-resolved `unique_to_civ` of replacers.
     district_replaced_by_civ: Vec<Box<[Name]>>,
     /// Precomputed district family indexed by district `Name::id()`.
