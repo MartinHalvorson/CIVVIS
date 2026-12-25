@@ -7051,6 +7051,27 @@ controller answers every request with a refusal. `src/mirror/rivals.rs` now book
 them as such. 🟡 No computer player asks for a promise in CIVVIS yet, so between
 them a caught Spy costs nothing. That is a choice for its strategy, not a rule.
 
+## Friends and allies share the Grievances of a war only (2026-12-24)
+
+`SHARE_WAR_GRIEVANCES_ALLY` 50 and `SHARE_WAR_GRIEVANCES_DECLARED_FRIENDS` 25 are the
+share of an offence that the victim's allies and Declared Friends feel. The engine
+applied them to denouncements and to refused and broken promises as well, after the
+Civilopedia's "a percentage of those Grievances". The rows are named for wars, and
+the only text for a share is the one about a declaration ("one of your friends or
+allies").
+
+In 1,500 live games, what every other civilization at peace with us gained in the turn
+one of them gained at least 20:
+
+| The turn's event | Readings | A quarter (within 1.5) | A half (within 1.5) |
+|---|---:|---:|---:|
+| we denounced it | about 2,200 | 5 | 0 |
+| any at peace: a denouncement, a promise refused or broken | about 9,500 | 20 | 1 |
+| a war: a city taken, razed or ceded | about 900 | 7 | 11 |
+
+Now a denouncement and a promise are between the two. A declaration, a captured or
+razed city and a cession at peace are shared as before.
+
 ## Four leaders' missing rows (2026-12-24)
 
 `game/leader_grants.rs`, and where the last column says.
