@@ -465,7 +465,11 @@ mod missing_building_tests {
     #[test]
     fn apply_great_person_points_places_live_named_offer_and_keeps_legacy_fallback() {
         let mut game = Game::new_full(2, 16, 12, 9102, 250, 0, false);
-        let engine_scientist = game.current_great_person("scientist").unwrap().0.to_string();
+        let engine_scientist = game
+            .current_great_person("scientist")
+            .unwrap()
+            .0
+            .to_string();
         let engine_engineer = game.current_great_person("engineer").unwrap().0.to_string();
 
         let mut costs = BTreeMap::new();
@@ -497,7 +501,9 @@ mod missing_building_tests {
         );
         assert_eq!(game.gp_cost(0, "scientist"), 1_420.0);
         assert!(
-            !game.great_person_offer_costs.contains_key(&engine_scientist),
+            !game
+                .great_person_offer_costs
+                .contains_key(&engine_scientist),
             "replacing the live Scientist offer must drop the engine's prior unretired draw"
         );
         assert_eq!(

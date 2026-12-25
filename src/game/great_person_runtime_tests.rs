@@ -1662,7 +1662,11 @@ fn great_person_draws_vary_across_seeds_persist_in_saves_and_leave_game_rng_alon
     );
 
     let (mut game, _, _) = scientist_game(95_099);
-    let offered = game.current_great_person("scientist").unwrap().0.to_string();
+    let offered = game
+        .current_great_person("scientist")
+        .unwrap()
+        .0
+        .to_string();
     let restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
     assert_eq!(
         restored.current_great_person("scientist").map(|(id, _)| id),
@@ -1680,7 +1684,11 @@ fn great_person_draws_vary_across_seeds_persist_in_saves_and_leave_game_rng_alon
 #[test]
 fn passed_eras_and_future_era_never_draw_new_great_people() {
     let (mut game, _, _) = scientist_game(95_101);
-    let opening = game.current_great_person("scientist").unwrap().0.to_string();
+    let opening = game
+        .current_great_person("scientist")
+        .unwrap()
+        .0
+        .to_string();
     assert_eq!(game.rules.great_people[opening.as_str()].era, 1);
 
     // Moving the world to the Renaissance (era 3) leaves whoever was already
