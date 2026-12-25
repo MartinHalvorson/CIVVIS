@@ -1382,6 +1382,30 @@ impl Game {
                 .district
                 .is_some_and(|district| self.district_is_family(district, crate::name!("harbor")))
     }
+
+    /// Whether embarking from land `from` into water `to` waives the `+2`
+    /// `MOVEMENT_EMBARK_COST` surcharge via Civ VI's `FreeEmbark` check.
+    ///
+    /// Shipped Civ VI (`Base/Assets/Gameplay/Data/Districts.xml:47,63` and
+    /// `DLC/Expansion2/Data/Expansion2_Districts_Major.xml:12`: `FreeEmbark="true"`
+    /// on `DISTRICT_HARBOR`, `DISTRICT_ROYAL_NAVY_DOCKYARD`, `DISTRICT_COTHON`;
+    /// arm64 `GameCore_XP2.dll` `0xaec760..0xaec7cc`): at `0xaec79c`, when the
+    /// water destination has a district (`0xa8c700` `GetDistrictType != -1`,
+    /// covering both complete Harbors and incomplete Harbor foundations),
+    /// `0xaec7a4` loads `[x19, #0x8]` (`from_plot`) instead of `[x19, #0x10]`
+    /// (`to_plot`) before calling `0xa8c750` (`IsDistrictComplete`, byte
+    /// `[District + 0x400]`), then reads `DistrictInfo[to_type].FreeEmbark`
+    /// (bit 9 of `[DistrictInfo + 0xe0]`). Embarking from open land or an
+    /// incomplete land district into a Harbor still pays `+2`, while embarking
+    /// from any complete land district into a Harbor waives `+2`.
+    #[inline]
+    pub(super) fn land_district_embarks_free_into_harbor(&self, from: &Tile, to: &Tile) -> bool {
+        from.district.is_some()
+            && to
+                .district
+                .or_else(|| to.district_foundation.as_ref().map(|f| f.district))
+                .is_some_and(|district| self.district_is_family(district, crate::name!("harbor")))
+    }
 }
 
 #[cfg(test)]
@@ -1459,5 +1483,76 @@ mod owned_water_disembark_tests {
         game.remove_unit(warrior_own);
         let invader = game.spawn_test_unit("warrior", 1, coast);
         assert_eq!(game.unit_step_cost(invader, coast, land), 1.0);
+    }
+
+    #[test]
+    fn complete_land_district_embarking_into_harbor_waives_surcharge() {
+        // Shipped arm64 `GameCore_XP2.dll` `0xaec760..0xaec7cc` (`0xaec7a4`
+        // checks `IsDistrictComplete(from_plot)` instead of `to_plot` when
+        // reading `to_district.FreeEmbark`):
+        // - Open land -> Harbor pays +2 (cost 3.0)
+        // - Incomplete land district foundation -> Harbor pays +2 (cost 3.0)
+        // - Complete non-Harbor land district -> Harbor (complete OR foundation)
+        //   waives +2 (cost 1.0) consistently across `unit_step_cost`, `flow`,
+        //   and `apply(Action::MoveTo)`.
+        let (mut game, _city_pos, land, coast, _cid) = coastal_disembark_game();
+        game.map.tiles.get_mut(&coast).unwrap().district = Some(crate::name!("harbor"));
+
+        // 1. Open land -> complete Harbor pays +2 (cost 3.0).
+        let horse_open = game.spawn_test_unit("horseman", 0, land);
+        assert_eq!(game.unit_step_cost(horse_open, land, coast), 3.0);
+        game.remove_unit(horse_open);
+
+        // 2. Incomplete land district foundation -> complete Harbor still pays +2.
+        game.map.tiles.get_mut(&land).unwrap().district_foundation =
+            Some(crate::world::DistrictFoundation {
+                district: crate::name!("campus"),
+                cost: 54.0,
+            });
+        let horse_found = game.spawn_test_unit("horseman", 0, land);
+        assert_eq!(game.unit_step_cost(horse_found, land, coast), 3.0);
+        game.remove_unit(horse_found);
+
+        // 3. Complete non-Harbor land district -> complete Harbor waives +2 (cost 1.0).
+        let land_tile = game.map.tiles.get_mut(&land).unwrap();
+        land_tile.district_foundation = None;
+        land_tile.district = Some(crate::name!("campus"));
+        let horse_complete = game.spawn_test_unit("horseman", 0, land);
+        assert_eq!(game.unit_step_cost(horse_complete, land, coast), 1.0);
+        let reach_rem = game
+            .flow(horse_complete, land, 4.0)
+            .into_iter()
+            .find(|(pos, _)| *pos == coast)
+            .map(|(_, rem)| rem);
+        // Pre-clamp `min(4.0, 3.0) - 1.0 = 2.0` matches `civvis-t12-20261222T134952Z`
+        // t170 (Industrial Zone -> Harbor) and `154244Z` t127 (Campus -> Harbor).
+        assert_eq!(reach_rem, Some(2.0));
+        game.apply(
+            0,
+            &Action::MoveTo {
+                unit: horse_complete,
+                to: coast,
+            },
+        )
+        .unwrap();
+        assert_eq!(game.units[&horse_complete].moves_left, 2.0);
+        game.remove_unit(horse_complete);
+
+        // 4. Complete land district -> incomplete Harbor foundation ALSO waives +2
+        // (`civvis-t12-20261222T190129Z` t138 Theater -> Harbor dc=False: 5 -> 4).
+        let coast_tile = game.map.tiles.get_mut(&coast).unwrap();
+        coast_tile.district = None;
+        coast_tile.district_foundation = Some(crate::world::DistrictFoundation {
+            district: crate::name!("harbor"),
+            cost: 54.0,
+        });
+        let horse_harbor_found = game.spawn_test_unit("horseman", 0, land);
+        assert_eq!(game.unit_step_cost(horse_harbor_found, land, coast), 1.0);
+        let reach_rem_found = game
+            .flow(horse_harbor_found, land, 4.0)
+            .into_iter()
+            .find(|(pos, _)| *pos == coast)
+            .map(|(_, rem)| rem);
+        assert_eq!(reach_rem_found, Some(2.0));
     }
 }
