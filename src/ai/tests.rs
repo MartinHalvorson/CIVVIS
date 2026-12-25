@@ -11748,6 +11748,7 @@ fn headless_archaeologist_routes_to_and_extracts_an_artifact() {
         .unwrap();
     g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
     let city = g.player_city_ids(0)[0];
+    crate::game::install_test_district(&mut g, city, "theater_square");
     g.cities
         .get_mut(&city)
         .unwrap()
@@ -11774,7 +11775,9 @@ fn headless_archaeologist_routes_to_and_extracts_an_artifact() {
         .iter()
         .copied()
         .find(|position| {
-            g.wdist(*position, g.cities[&city].pos) == 1 && g.unit_ids_at(*position).is_empty()
+            g.wdist(*position, g.cities[&city].pos) == 1
+                && g.unit_ids_at(*position).is_empty()
+                && g.map.tiles[position].district.is_none()
         })
         .unwrap();
     let tile = g.map.tiles.get_mut(&site).unwrap();

@@ -430,7 +430,7 @@ function drawTetraNet() {
   const layout = tetraNetLayout(), frame = tetraNetFrame();
   const mapPoint = point => tetraNetScreen(point, frame);
   const {turnVisible} = tileSight(), spectator = !Number.isInteger(state.view_player);
-  const targets = new Map((sel?.reachable || []).map(pos => [key(pos), "#74d7ff"]));
+  const targets = new Map(reachTiles().map(pos => [key(pos), "#74d7ff"]));
   for (const action of sel ? state.legal_actions || [] : [])
     if (action.unit === sel.id && ["attack", "ranged", "theological_attack"].includes(action.type))
       targets.set(key(action.target), "#ff685e");

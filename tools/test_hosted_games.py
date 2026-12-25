@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -271,6 +272,7 @@ class FakeGitHub:
         self.patches = [mock.patch.object(hosted, "api", self.api),
                         mock.patch.object(hosted, "gh", self.gh),
                         mock.patch.object(hosted, "say"),
+                        mock.patch.object(hosted, "START_LOCK", self.case.root / "lock"),
                         mock.patch.object(hosted, "commit_to_play", lambda asked, program: "HEAD"),
                         mock.patch.object(hosted.time, "sleep")]
         for patch in self.patches:
@@ -322,6 +324,38 @@ class FromEndToEnd(Folder):
         self.assertEqual([Path(hosted.value_of(args, "--out")).name for args in runs],
                          ["arm_baseline.jsonl", "arm_settle-sooner.jsonl"])
         self.assertEqual(len(hosted.plan_of(runs)["files"]), 2)
+
+
+class TheTurn(Folder):
+    def test_batches_started_at_once_never_take_the_same_free_place(self):
+        # One place is free. A batch is there to be counted a while after it
+        # was asked for, and ends when somebody has waited for its place.
+        playing, most, guard, pause = ["other"] * (hosted.BATCHES - 1), [], threading.Lock(), threading.Event()
+
+        def begin(*_):
+            pause.wait(0.05)
+            with guard:
+                playing.append("mine")
+                most.append(len(playing))
+            return len(most)
+
+        def wait(_):
+            with guard:
+                if "mine" in playing:
+                    playing.remove("mine")
+
+        with mock.patch.object(hosted, "api", lambda *_, **__: {
+                "workflow_runs": [{"status": "in_progress"} for _ in playing]}), \
+                mock.patch.object(hosted, "start", begin), mock.patch.object(hosted.time, "sleep", wait), \
+                mock.patch.object(hosted, "START_LOCK", self.root / "lock"), \
+                mock.patch.object(hosted, "commit_to_play", lambda asked, program: "HEAD"), \
+                mock.patch.object(hosted, "finish"), mock.patch.object(hosted, "say"):
+            arms = [threading.Thread(target=hosted.play_all, args=([self.arm(name, 3)],)) for name in "abc"]
+            for arm in arms:
+                arm.start()
+            for arm in arms:
+                arm.join(30)
+        self.assertEqual(most, [hosted.BATCHES] * 3)
 
 
 class TheCommit(unittest.TestCase):

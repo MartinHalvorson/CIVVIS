@@ -185,3 +185,117 @@ fn a_kept_rate_follows_a_mapuche_governor_across_the_border() {
         .disabled_until = 60;
     assert_eq!(rate(&g), before);
 }
+
+/// A city's Loyalty rate, asked with the empire's facts gathered once and
+/// without, and for a city still being planned there.
+fn rate_at(g: &Game, at: Pos) -> f64 {
+    let ctx = g.loyalty_empire_ctx(0);
+    let planned = g.speculative_settlement_loyalty_per_turn(0, at, Some(&ctx));
+    let mut founded = g.speculative_clone();
+    let cid = founded.found_city_for(0, at, None);
+    let real = founded.settlement_loyalty_per_turn(&founded.cities[&cid]);
+    assert_eq!(planned.to_bits(), real.to_bits(), "{at:?}");
+    let ctx = founded.loyalty_empire_ctx(0);
+    let with = founded.loyalty_change_for_city_with_ctx(0, cid, None, false, Some(&ctx));
+    let without = founded.loyalty_change_for_city_with_ctx(0, cid, None, false, None);
+    assert_eq!(with.delta.to_bits(), without.delta.to_bits(), "{at:?}");
+    with.delta
+}
+
+/// Victor stood ten tiles from nine cities of the logged games, and each was
+/// paid his 4. Eleven tiles off none was.
+#[test]
+fn garrison_commander_and_toqui_reach_the_tenth_tile() {
+    let paid = |civ: &str, governor: &str, title: Option<&str>, off: i32| {
+        let (mut g, home, _, _) = three_cities(civ);
+        let from = g.cities[&home].pos;
+        let at = (from.0, from.1 + off);
+        assert_eq!(g.wdist(from, at), off);
+        let before = rate_at(&g, at);
+        assign(&mut g, home);
+        let mut state = g.players[0].governor_roster.remove("pingala").unwrap();
+        state.promotions.extend(title.map(String::from));
+        g.players[0]
+            .governor_roster
+            .insert(governor.to_string(), state);
+        g.turn += 10;
+        rate_at(&g, at) - before
+    };
+    for (off, worth) in [(9, 4.0), (10, 4.0), (11, 0.0)] {
+        let victor = paid("Rome", "victor", Some("garrison_commander"), off);
+        assert_eq!(victor, worth, "Victor, {off}");
+        assert_eq!(paid("Mapuche", "pingala", None, off), worth, "Toqui, {off}");
+        assert_eq!(paid("Rome", "pingala", None, off), 0.0, "{off}");
+    }
+}
+
+fn led_by(g: &mut Game, leader: &str) {
+    Arc::make_mut(&mut Arc::make_mut(&mut g.host).observed_leader_types)
+        .insert(0, leader.to_string());
+}
+
+/// `TRAIT_TOKUGAWA_LOYALTY_NEAR_CAPITAL`: 1,039 readings of his cities up to
+/// four tiles off all said 0 a turn at 100, and those from eight tiles on had a
+/// rate of their own.
+#[test]
+fn tokugawas_cities_near_the_capital_never_revolt() {
+    for (civ, leader, held) in [
+        ("Japan", Some("LEADER_TOKUGAWA"), true),
+        ("Japan", Some("LEADER_HOJO"), false),
+        ("Japan", None, false),
+        ("Rome", Some("LEADER_TOKUGAWA"), false),
+    ] {
+        let (mut g, home, second, _) = three_cities(civ);
+        if let Some(leader) = leader {
+            led_by(&mut g, leader);
+        }
+        let further = g.place_city(0, (15, 12), None);
+        for (cid, near) in [(home, true), (second, true), (further, false)] {
+            g.cities.get_mut(&cid).unwrap().loyalty = 40.0;
+            let change = g.loyalty_change_for_city(0, cid);
+            assert_eq!(change.locked, held && near, "{civ} {leader:?} {cid}");
+            if change.locked {
+                assert_eq!(change.delta, 60.0);
+            }
+        }
+        rate_at(&g, (8, 17));
+    }
+}
+
+/// Amsterdam and Haarlem gained 2 for each route home while it ran, and
+/// nothing for one abroad.
+#[test]
+fn wilhelminas_routes_home_steady_the_city_they_leave() {
+    for (civ, leader, each) in [
+        ("Netherlands", None, 2.0),
+        ("Netherlands", Some("LEADER_WILHELMINA"), 2.0),
+        ("Rome", None, 0.0),
+    ] {
+        let (mut g, home, second, abroad) = three_cities(civ);
+        if let Some(leader) = leader {
+            led_by(&mut g, leader);
+        }
+        let rate = |g: &Game, cid: u32| {
+            let view = g.player_decision_view(0);
+            let shown = view.city_loyalty_per_turn(&view.cities[&cid]);
+            assert_eq!(shown, g.city_loyalty_per_turn(&g.cities[&cid]));
+            shown
+        };
+        let before = (rate(&g, home), rate(&g, second));
+        let send = |g: &mut Game, dest: u32| {
+            g.routes.push(TradeRoute {
+                origin: second,
+                dest,
+                owner: 0,
+                ends: 90,
+            });
+        };
+        send(&mut g, abroad);
+        assert_eq!(rate(&g, second), before.1, "{civ}: abroad");
+        send(&mut g, home);
+        assert_eq!(rate(&g, second), before.1 + each, "{civ}: one home");
+        send(&mut g, home);
+        assert_eq!(rate(&g, second), before.1 + 2.0 * each, "{civ}: two home");
+        assert_eq!(rate(&g, home), before.0, "{civ}: where they go");
+    }
+}

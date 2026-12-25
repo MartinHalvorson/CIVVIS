@@ -6749,6 +6749,10 @@ pub struct AdvancedAi {
     /// `holdable-land-outwaits-the-queue`: the turn the claim's current run
     /// of queue-held refusals began. Kept only with the gene on.
     holdable_land_queue_wait: std::cell::Cell<Option<u32>>,
+    /// `gene_screen --assigned-lanes-stay`: this seat keeps the victory it was
+    /// assigned, as a live seat does. See
+    /// [`AdvancedAi::set_keeps_its_assignment`].
+    keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
     /// `luxury-asks-twice-a-week`: the live bridge sends a second Gold round
     /// for a luxury three turns after the first. See
@@ -12017,6 +12021,14 @@ impl AdvancedAi {
     /// the live seat's own curve; see `advanced/rival_pace.rs`.
     pub fn set_seat_city_pace(&mut self) {
         self.seat_city_pace = true;
+    }
+
+    /// `gene_screen --assigned-lanes-stay`: a seat assigned Religion or Science
+    /// never leaves it for a race that looks better, which a live board already
+    /// rules out (`advanced/adaptive_early_victory.rs`,
+    /// `advanced/science_leaves_for_culture.rs`).
+    pub fn set_keeps_its_assignment(&mut self) {
+        self.keeps_its_assignment = true;
     }
 
     pub fn retarget(&mut self, target: VictoryTarget) {

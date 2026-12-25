@@ -300,7 +300,7 @@ impl Game {
             "liberation_war" => {
                 self.players[pid]
                     .civics
-                    .contains(&crate::name!("diplomatic_service"))
+                    .contains(&self.liberation_war_civic(pid))
                     && waited
                     && self.cities.values().any(|city| {
                         city.owner == other

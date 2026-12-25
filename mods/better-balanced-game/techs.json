@@ -1,0 +1,206 @@
+{
+  "advanced_ballistics": {
+    "cost": 1438.5,
+    "era": 5,
+    "requires": [
+      "steel"
+    ]
+  },
+  "advanced_flight": {
+    "cost": 1554
+  },
+  "apprenticeship": {
+    "cost": 315
+  },
+  "astronomy": {
+    "cost": 766.5
+  },
+  "ballistics": {
+    "cost": 976.5
+  },
+  "banking": {
+    "cost": 630
+  },
+  "buttress": {
+    "cost": 315
+  },
+  "cartography": {
+    "cost": 630,
+    "requires": [
+      "buttress",
+      "military_tactics"
+    ]
+  },
+  "castles": {
+    "cost": 409.5
+  },
+  "chemistry": {
+    "cost": 1438.5
+  },
+  "combined_arms": {
+    "cost": 1554
+  },
+  "combustion": {
+    "cost": 1438.5
+  },
+  "composites": {
+    "cost": 1942.5,
+    "requires": [
+      "combined_arms",
+      "nuclear_fission",
+      "synthetic_materials"
+    ]
+  },
+  "computers": {
+    "cost": 1743
+  },
+  "economics": {
+    "cost": 1123.5
+  },
+  "education": {
+    "cost": 409.5
+  },
+  "electricity": {
+    "cost": 1438.5
+  },
+  "flight": {
+    "cost": 1312.5
+  },
+  "future_tech": {
+    "cost": 2730
+  },
+  "guidance_systems": {
+    "boost": {
+      "trigger": "kill_with:fighter"
+    },
+    "cost": 1942.5,
+    "requires": [
+      "advanced_ballistics",
+      "nuclear_fission"
+    ]
+  },
+  "gunpowder": {
+    "cost": 630
+  },
+  "industrialization": {
+    "cost": 976.5
+  },
+  "lasers": {
+    "cost": 1942.5
+  },
+  "machinery": {
+    "cost": 315
+  },
+  "mass_production": {
+    "cost": 630
+  },
+  "metal_casting": {
+    "cost": 766.5
+  },
+  "military_engineering": {
+    "cost": 409.5
+  },
+  "military_science": {
+    "cost": 976.5
+  },
+  "military_tactics": {
+    "cost": 315
+  },
+  "nanotechnology": {
+    "cost": 2262.75,
+    "requires": [
+      "composites",
+      "guidance_systems"
+    ]
+  },
+  "nuclear_fission": {
+    "cost": 1743
+  },
+  "nuclear_fusion": {
+    "cost": 2262.75,
+    "requires": [
+      "composites",
+      "guidance_systems",
+      "lasers"
+    ]
+  },
+  "offworld_mission": {
+    "cost": 2625
+  },
+  "plastics": {
+    "cost": 1554
+  },
+  "printing": {
+    "cost": 630
+  },
+  "radio": {
+    "cost": 1438.5
+  },
+  "refining": {
+    "cost": 1312.5
+  },
+  "replaceable_parts": {
+    "cost": 1312.5
+  },
+  "rifling": {
+    "cost": 1123.5
+  },
+  "robotics": {
+    "cost": 2262.75,
+    "requires": [
+      "composites",
+      "computers",
+      "guidance_systems",
+      "lasers",
+      "satellites",
+      "telecommunications"
+    ]
+  },
+  "rocketry": {
+    "cost": 1554
+  },
+  "sanitation": {
+    "cost": 1123.5
+  },
+  "satellites": {
+    "cost": 1942.5
+  },
+  "scientific_theory": {
+    "cost": 976.5
+  },
+  "siege_tactics": {
+    "cost": 766.5
+  },
+  "square_rigging": {
+    "cost": 766.5
+  },
+  "stealth_technology": {
+    "cost": 1942.5
+  },
+  "steam_power": {
+    "cost": 1123.5,
+    "requires": [
+      "astronomy",
+      "industrialization"
+    ]
+  },
+  "steel": {
+    "boost": {
+      "trigger": "building:renaissance_walls"
+    },
+    "cost": 1312.5
+  },
+  "stirrups": {
+    "cost": 409.5
+  },
+  "synthetic_materials": {
+    "cost": 1743
+  },
+  "telecommunications": {
+    "cost": 1942.5
+  },
+  "wheel": {
+    "cost": 120,
+    "era": 1
+  }
+}

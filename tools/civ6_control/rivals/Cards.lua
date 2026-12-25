@@ -106,8 +106,9 @@ local plainCard = {POLICY_LIBERALISM = 8, POLICY_COLONIZATION = 6, POLICY_ISOLAT
 local function canSlot(culture, row)
     return row and row.Hash and read(culture, "IsPolicyUnlocked", nil, row.Hash) == true
         and read(culture, "IsPolicyObsolete", nil, row.Hash) == false
-        and read(culture, "IsPolicyBanned", nil, row.Hash) == false
-        and read(culture, "CanPolicyBeSlotted", nil, row.Hash) == true
+        -- Only Gathering Storm has these two (GovernmentScreen_Expansion2.lua:9-10): its World Congress can ban a card.
+        and (not culture.IsPolicyBanned or read(culture, "IsPolicyBanned", nil, row.Hash) == false)
+        and (not culture.CanPolicyBeSlotted or read(culture, "CanPolicyBeSlotted", nil, row.Hash) == true)
 end
 
 -- Limes doubles wall production, including the Tsikhe. Keep it when
@@ -320,8 +321,7 @@ local function chooseCards(id, job)
     local player = Players[id]
     if not eligible(player) then return end
     local culture = player:GetCulture()
-    if not (culture and culture.RequestPolicyChanges and culture.CanPolicyBeSlotted
-        and culture.IsPolicyBanned) then return end
+    if not (culture and culture.RequestPolicyChanges) then return end
     -- GovernmentScreen.lua:842-852,1383-1401. Check the acting player's
     -- edit window as well as the cost. An empty slot can open it between civics.
     -- One of the screen's checks is left out on purpose: `PolicyChangeMade`. The
