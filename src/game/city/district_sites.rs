@@ -59,7 +59,6 @@ struct DistrictSiteNames {
     forest: Name,
     jungle: Name,
     marsh: Name,
-    reef: Name,
     coast: Name,
     lake: Name,
     mountain: Name,
@@ -88,7 +87,6 @@ impl DistrictSiteNames {
             forest: crate::name!("forest"),
             jungle: crate::name!("jungle"),
             marsh: crate::name!("marsh"),
-            reef: crate::name!("reef"),
             coast: crate::name!("coast"),
             lake: crate::name!("lake"),
             mountain: crate::name!("mountain"),
@@ -112,7 +110,8 @@ const SITE_IS_PASSABLE: u16 = 1 << 1;
 const SITE_HILLS: u16 = 1 << 2;
 const SITE_RIVER: u16 = 1 << 3;
 const SITE_DIST_BASE_OK: u16 = 1 << 4;
-const SITE_DIST_FEAT_REMOVABLE: u16 = 1 << 5;
+/// Its feature can stay or be cleared today.
+const SITE_FEAT_CLEARED: u16 = 1 << 5;
 const SITE_WONDER_BASE_OK: u16 = 1 << 6;
 /// The ground keeps a Wonder off this tile unless one was begun there already.
 const SITE_GROUND_BARRED: u16 = 1 << 7;
@@ -175,9 +174,10 @@ struct SiteResourceMeta {
     civic: Option<Name>,
     tech_bit: u8,
     civic_bit: u8,
-    is_bonus: bool,
-    imp_tech: Option<Name>,
-    imp_tech_bit: u8,
+    /// Whether a `Resource_Harvests` row clears it: the Bonus resources.
+    is_harvested: bool,
+    harvest_tech: Option<Name>,
+    harvest_tech_bit: u8,
 }
 
 struct SiteRuleTables {
@@ -253,23 +253,15 @@ impl SiteRuleTables {
             if id >= resource_meta.len() {
                 resource_meta.resize(id + 1, None);
             }
-            let is_bonus = spec.class == "bonus";
-            let imp_tech = if is_bonus {
-                rules
-                    .improvements
-                    .get(&spec.improvement)
-                    .and_then(|i| i.tech)
-            } else {
-                None
-            };
+            let harvest_tech = spec.harvest.as_ref().and_then(|harvest| harvest.tech);
             resource_meta[id] = Some(SiteResourceMeta {
                 tech: spec.tech,
                 civic: spec.civic,
                 tech_bit: tech_bit_of(spec.tech),
                 civic_bit: civic_bit_of(spec.civic),
-                is_bonus,
-                imp_tech,
-                imp_tech_bit: tech_bit_of(imp_tech),
+                is_harvested: spec.harvest.is_some(),
+                harvest_tech,
+                harvest_tech_bit: tech_bit_of(harvest_tech),
             });
         }
         let mut district_family = Vec::new();
@@ -671,9 +663,8 @@ impl Game {
         let terrain_flags = &TerrainFlagsTable::get(&self.rules).terrain_flags;
         let tiles_slice = self.map.tiles.values().as_slice();
         let never_harvests = self.never_harvests(city.owner);
-        let has_mining = self.has_tech_with_bits(city.owner, bits, names.mining);
-        let has_bronze_working = self.has_tech_with_bits(city.owner, bits, names.bronze_working);
-        let has_irrigation = self.has_tech_with_bits(city.owner, bits, names.irrigation);
+        let [forest_waits, jungle_waits, marsh_waits] = [names.forest, names.jungle, names.marsh]
+            .map(|feature| self.feature_waits(city.owner, bits, feature));
 
         let mut bufs = CITY_SITE_SCAN_SCRATCH.with(|cell| {
             let mut scratch = cell.borrow_mut();
@@ -825,8 +816,7 @@ impl Game {
                     } else {
                         (tf & VIEW_T_PASSABLE) != 0
                     };
-                let wonder_base_ok = !feat_impassable && tile.feature != Some(names.reef);
-                let mut res_blocks_district = false;
+                let wonder_base_ok = !feat_impassable;
                 let mut ground_barred = feat_blocks_district;
                 if let Some(rm) = tile.resource.and_then(|r| {
                     stables
@@ -858,33 +848,27 @@ impl Game {
                         None => self.unlocked_with_bits(city.owner, bits, &rm.tech, &rm.civic),
                     };
                     if res_unlocked {
-                        if !rm.is_bonus || never_harvests {
-                            res_blocks_district = true;
-                            ground_barred = true;
-                        } else if let Some(imp_tech) = rm.imp_tech {
-                            let has_imp_tech = match bits {
-                                Some((tb, _)) if rm.imp_tech_bit != NO_TECH_BIT => {
-                                    (tb & (1u128 << rm.imp_tech_bit)) != 0
+                        ground_barred |= !rm.is_harvested
+                            || never_harvests
+                            || rm.harvest_tech.is_some_and(|tech| match bits {
+                                Some((tb, _)) if rm.harvest_tech_bit != NO_TECH_BIT => {
+                                    (tb & (1u128 << rm.harvest_tech_bit)) == 0
                                 }
-                                _ => self.has_tech_with_bits(city.owner, bits, imp_tech),
-                            };
-                            if !has_imp_tech {
-                                res_blocks_district = true;
-                            }
-                        }
+                                _ => !self.has_tech_with_bits(city.owner, bits, tech),
+                            });
                     }
                 }
-                let district_base_ok = is_passable && !feat_blocks_district && !res_blocks_district;
+                let district_base_ok = is_passable && !ground_barred;
                 if !wonder_base_ok && !district_base_ok {
                     continue;
                 }
                 let is_water = (tf & VIEW_T_WATER) != 0;
                 let has_river = tile.has_river();
-                let dist_feat_removable = match tile.feature {
-                    Some(f) if f == names.forest => has_mining,
-                    Some(f) if f == names.jungle => has_bronze_working,
-                    Some(f) if f == names.marsh => has_irrigation,
-                    _ => true,
+                let feature_waits = match tile.feature {
+                    Some(f) if f == names.forest => forest_waits,
+                    Some(f) if f == names.jungle => jungle_waits,
+                    Some(f) if f == names.marsh => marsh_waits,
+                    _ => false,
                 };
 
                 let mut flags = 0u16;
@@ -912,8 +896,8 @@ impl Game {
                 if district_base_ok {
                     flags |= SITE_DIST_BASE_OK;
                 }
-                if dist_feat_removable {
-                    flags |= SITE_DIST_FEAT_REMOVABLE;
+                if !feature_waits {
+                    flags |= SITE_FEAT_CLEARED;
                 }
                 if wonder_base_ok {
                     flags |= SITE_WONDER_BASE_OK;
@@ -1139,7 +1123,8 @@ impl Game {
             if !spec.feature.is_empty() && !st.feature.is_some_and(|f| spec.feature.contains(&f)) {
                 continue;
             }
-            if (st.flags & SITE_GROUND_BARRED) != 0
+            if ((st.flags & SITE_GROUND_BARRED) != 0
+                || ((st.flags & SITE_FEAT_CLEARED) == 0 && spec.feature.is_empty()))
                 && !Self::wonder_is_begun_at(city, wname, st.pos)
             {
                 continue;
@@ -1446,16 +1431,16 @@ impl Game {
                     ) {
                         continue;
                     }
-                } else if (st.flags & SITE_DIST_FEAT_REMOVABLE) == 0 {
+                } else if (st.flags & SITE_FEAT_CLEARED) == 0
+                    && placement != DistrictPlacement::Forest
+                {
                     continue;
                 }
                 let is_water = (st.flags & SITE_IS_WATER) != 0;
                 let hills = (st.flags & SITE_HILLS) != 0;
                 let basic_ok = match placement {
                     DistrictPlacement::CoastOrWaterPark => {
-                        is_water
-                            && (st.terrain == names.coast || st.terrain == names.lake)
-                            && st.feature != Some(names.reef)
+                        is_water && (st.terrain == names.coast || st.terrain == names.lake)
                     }
                     DistrictPlacement::FlatLand | DistrictPlacement::Canal => !is_water && !hills,
                     DistrictPlacement::Hills => !is_water && hills,
@@ -1584,13 +1569,9 @@ impl Game {
             .is_some_and(|feature| feature.natural_wonder || feature.blocks_district)
     }
 
-    /// Whether `pid` still has to learn how to clear `feature`.
-    fn feature_awaits_a_technology(
-        &self,
-        pid: usize,
-        bits: Option<(u128, u128)>,
-        feature: Name,
-    ) -> bool {
+    /// Whether `pid` cannot clear `feature` yet: the technology is missing, or
+    /// a Deforestation Treaty protects it from everybody.
+    fn feature_waits(&self, pid: usize, bits: Option<(u128, u128)>, feature: Name) -> bool {
         let names = DistrictSiteNames::get();
         let needed = if feature == names.forest {
             names.mining
@@ -1602,37 +1583,38 @@ impl Game {
             return false;
         };
         !self.has_tech_with_bits(pid, bits, needed)
+            || self.congress_effect_active("deforestation_treaty", "A", &feature)
     }
 
-    /// Whether the resource keeps a district and a Wonder off its tile. Only a
-    /// Bonus resource is cleared away, and not by the Maori, who harvest
-    /// nothing. An Antiquity Site or a Shipwreck holds its tile like a deposit.
-    /// None of them can bar a site while `pid` cannot see it.
+    /// Whether the resource keeps a district and a Wonder off its tile. Only
+    /// what `Resource_Harvests` has a row for is cleared away, the Bonus
+    /// resources, from that row's technology on, and never by the Maori, who
+    /// harvest nothing. An Antiquity Site or a Shipwreck holds its tile like a
+    /// deposit. None of them can bar a site while `pid` cannot see it.
     fn resource_bars_a_site(&self, pid: usize, bits: Option<(u128, u128)>, resource: Name) -> bool {
         self.rules
             .resources
             .get_interned(resource)
             .is_some_and(|spec| {
                 self.unlocked_with_bits(pid, bits, &spec.tech, &spec.civic)
-                    && (spec.class != "bonus" || self.never_harvests(pid))
+                    && spec.harvest.as_ref().is_none_or(|harvest| {
+                        harvest
+                            .tech
+                            .is_some_and(|tech| !self.has_tech_with_bits(pid, bits, tech))
+                            || self.never_harvests(pid)
+                    })
             })
     }
 
-    /// A district also waits for the technology that clears a Bonus resource.
-    fn resource_bars_a_district(
-        &self,
-        pid: usize,
-        bits: Option<(u128, u128)>,
-        resource: Name,
-    ) -> bool {
-        let Some(spec) = self.rules.resources.get_interned(resource) else {
-            return false;
-        };
-        self.resource_bars_a_site(pid, bits, resource)
-            || (self.unlocked_with_bits(pid, bits, &spec.tech, &spec.civic)
-                && self.rules.improvements[&spec.improvement]
-                    .tech
-                    .is_some_and(|tech| !self.has_tech_with_bits(pid, bits, tech)))
+    /// Whether what lies on `tile` keeps `pid` from building there, wherever
+    /// the plot is: the resource, or a feature nobody clears.
+    pub(crate) fn plot_is_never_cleared(&self, pid: usize, tile: &crate::game::Tile) -> bool {
+        let bits = self.player_tech_civic_bits(pid);
+        tile.feature
+            .is_some_and(|feature| self.feature_bars_a_site(feature))
+            || tile
+                .resource
+                .is_some_and(|resource| self.resource_bars_a_site(pid, bits, resource))
     }
 
     /// Mana, `TRAIT_MAORI_PREVENT_HARVEST`.
@@ -1650,13 +1632,10 @@ impl Game {
             && tile.wonder.is_none()
             && tile.improvement != Some(DistrictSiteNames::get().national_park)
             && self.rules.is_passable(tile)
-            && !tile.feature.is_some_and(|feature| {
-                self.feature_bars_a_site(feature)
-                    || self.feature_awaits_a_technology(pid, bits, feature)
-            })
             && !tile
-                .resource
-                .is_some_and(|resource| self.resource_bars_a_district(pid, bits, resource))
+                .feature
+                .is_some_and(|feature| self.feature_waits(pid, bits, feature))
+            && !self.plot_is_never_cleared(pid, tile)
     }
 
     /// Whether `city` has begun this Wonder on this tile. Its ground was
@@ -1730,7 +1709,6 @@ impl Game {
         let forest = names.forest;
         let jungle = names.jungle;
         let marsh = names.marsh;
-        let reef = names.reef;
         let coast = names.coast;
         let lake = names.lake;
         let mountain = names.mountain;
@@ -1774,7 +1752,8 @@ impl Game {
             if let Some(feature) = t.feature {
                 if self.feature_bars_a_site(feature)
                     || (!vietnam_specialty
-                        && self.feature_awaits_a_technology(city.owner, bits, feature))
+                        && placement != DistrictPlacement::Forest
+                        && self.feature_waits(city.owner, bits, feature))
                 {
                     continue;
                 }
@@ -1784,7 +1763,7 @@ impl Game {
             // lookups: rejects wrong-domain tiles in O(1).
             let basic_ok = match placement {
                 DistrictPlacement::CoastOrWaterPark => {
-                    is_water && (t.terrain == coast || t.terrain == lake) && t.feature != Some(reef)
+                    is_water && (t.terrain == coast || t.terrain == lake)
                 }
                 DistrictPlacement::FlatLand | DistrictPlacement::Canal => !is_water && !t.hills,
                 DistrictPlacement::Hills => !is_water && t.hills,
@@ -1817,7 +1796,7 @@ impl Game {
                 continue;
             }
             if t.resource
-                .is_some_and(|resource| self.resource_bars_a_district(city.owner, bits, resource))
+                .is_some_and(|resource| self.resource_bars_a_site(city.owner, bits, resource))
             {
                 continue;
             }
@@ -1884,18 +1863,6 @@ impl Game {
         }
         out.sort_unstable();
         self.host_offered_district_sites(cid, dname, out)
-    }
-
-    /// Whether a reef keeps every wonder off `tile`. The shipped rules let a
-    /// wonder stand on a feature that can be cleared, or on one its own
-    /// `Building_ValidFeatures` row names. A reef cannot be cleared
-    /// (`Features` gives it no `Removable`) and no row names it. Live, to
-    /// 2026-12-12: 101 water wonders went onto a tile already seen, none of
-    /// them a reef (5.4% of the coast beside land is), and the three cities
-    /// whose only free coast beside a finished Harbor was reef were not offered
-    /// the Statue of Liberty (`civvis-t11-20261212T055216Z`, Solokha).
-    pub(crate) fn reef_bars_a_wonder(tile: &crate::game::Tile) -> bool {
-        tile.feature == Some(crate::name!("reef"))
     }
 
     pub fn wonder_sites(&self, cid: u32, wname: &str) -> Vec<Pos> {
@@ -1986,7 +1953,6 @@ impl Game {
         let coast = names.coast;
         let mountain = names.mountain;
         let city_center = names.city_center;
-        let reef = names.reef;
         let placement = WonderPlacement::parse(spec.placement.as_str());
         let needs_neighbors = spec.coast
             || spec.adjacent_mountain
@@ -2023,19 +1989,20 @@ impl Game {
                     && !tile
                         .feature
                         .is_some_and(|feature| spec.feature.contains(&feature)))
-                || tile.feature == Some(reef)
                 || self.rules.is_water(tile) != spec.water
                 || (!self.rules.is_passable(tile) && placement != WonderPlacement::Mountain)
                 || tile.feature.is_some_and(|feature| {
                     let feature = &self.rules.features[feature];
                     feature.natural_wonder || feature.impassable
                 })
-                || ((tile
-                    .feature
-                    .is_some_and(|feature| self.feature_bars_a_site(feature))
-                    || tile.resource.is_some_and(|resource| {
-                        self.resource_bars_a_site(city.owner, bits, resource)
-                    }))
+                || ((tile.feature.is_some_and(|feature| {
+                    // A Wonder that asks for a feature stands on it uncleared.
+                    self.feature_bars_a_site(feature)
+                        || (spec.feature.is_empty()
+                            && self.feature_waits(city.owner, bits, feature))
+                }) || tile
+                    .resource
+                    .is_some_and(|resource| self.resource_bars_a_site(city.owner, bits, resource)))
                     && !Self::wonder_is_begun_at(city, wname, pos))
             {
                 continue;

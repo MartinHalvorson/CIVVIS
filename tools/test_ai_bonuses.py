@@ -505,6 +505,20 @@ class RecordTest(unittest.TestCase):
         for bad in ({"settlers": 1}, {"builders": 0}, {"city": 1}):
             self.assertFalse(ai_bonuses.readback([*start, {**third, **bad}], config)["took"])
 
+    def test_a_pending_grant_clears_only_when_its_own_seat_and_city_finish(self):
+        config = play.build_config(game("--civvis-difficulty", "8", "--rival-cheat-level", "5,0,0,0,0"))
+        pending = {"seat": 0, "city": 1, "status": "city_pending", "settlers": 0, "builders": 1}
+        pair = {**pending, "status": "city_units", "settlers": 1}
+        save = [{"seat": 0, "status": "carried", "level": 4},
+                {"seat": 1, "status": "carried", "level": 5}]
+        events = [*save, pending, pending, {**pair, "seat": 1}, {**pair, "city": 2}]
+        result = ai_bonuses.readback(events, config)
+        self.assertFalse(result["took"])
+        self.assertEqual(len(result["problems"]), 1)
+        self.assertIn("our seat: city 1 is waiting for room", result["problems"][0])
+        self.assertTrue(ai_bonuses.readback([*events, pair], config)["took"])
+        self.assertFalse(ai_bonuses.readback([*events, pair, pair], config)["took"])
+
     def test_only_a_controller_package_replaces_the_human_adjustments(self):
         for flags, controller in [
             (("--cheat-level", "6"), True),

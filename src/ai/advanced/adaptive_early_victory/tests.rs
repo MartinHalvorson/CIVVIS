@@ -488,10 +488,22 @@ fn points_opening_covers_any_table_left_to_the_tally() {
 }
 
 #[test]
+fn a_lobby_that_only_conquest_wins_is_played_for_conquest() {
+    for players in [2, 3, 4, 6, 8] {
+        for rung in ["prince", "immortal"] {
+            let mut g = opening(players);
+            g.difficulty = rung.to_string();
+            lobby(&mut g, "domination");
+            let plan = vec![Some(VictoryTarget::Domination); players];
+            assert_eq!(openings(&g, players), plan, "{players} at {rung}");
+            lobby(&mut g, "domination,score");
+            assert_eq!(choice(&g), Some(VictoryTarget::Score));
+        }
+    }
+}
+
+#[test]
 fn points_opening_needs_score_a_full_clock_and_no_other_peaceful_lane() {
-    let mut g = opening(2);
-    lobby(&mut g, "domination");
-    assert_eq!(choice(&g), None);
     for players in [3, 4, 6] {
         let mut g = opening(players);
         g.victory_conditions = VictoryConditions::parse("score").unwrap();
@@ -502,6 +514,7 @@ fn points_opening_needs_score_a_full_clock_and_no_other_peaceful_lane() {
         g.players[players - 1].team = Some(5);
         assert_eq!(choice(&g), None);
     }
+    let mut g = opening(2);
     g.victory_conditions = VictoryConditions::parse("domination,score").unwrap();
     g.turn = 26;
     assert_eq!(choice(&g), None);

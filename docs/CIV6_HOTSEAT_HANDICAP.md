@@ -87,7 +87,10 @@ before anybody moves. The state export carries the chosen `bonus_difficulty` (1â
 (`ai_bonuses`). The game exports the board automatically for these checks.
 An incomplete placement, a script failure or a missing civilian grant for a city
 observed in our new game makes `took` false. A loaded game keeps its existing
-bonuses. The check skips the opening grants that happened before the save.
+bonuses. If nearby tiles are full, the game remembers which Settlers and
+Builders still need space and retries on the founder's following turns.
+The check skips grants completed before the save and still flags an
+outstanding placement until it succeeds.
 
 If Steam still supplies [version 8](CIV6_WORKSHOP.md) (build `a9829bfa8524`),
 the controller supplies the missing bonus scripts for a game launched with
