@@ -189,6 +189,20 @@ class ClimbTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(ai_bonuses.policy_level("deity"), 0)
 
+    def test_a_game_with_bonuses_spends_neither_a_ledger_row_nor_a_difficulty_slot(self):
+        from test_civ6_civvis_climb import batch_of  # noqa: PLC0415
+        for flags, counted in (((), 1), (("--cheat-level", "4"), 0)):
+            with self.subTest(flags=flags), tempfile.TemporaryDirectory() as folder:
+                root, batch = Path(folder), batch_of(*flags)
+                batch.difficulty_blocks = mock.Mock()
+                attempt = climb.Attempt(batch.args, root, "game", Path("bin"), code_rev="r", lane_dealt="science")
+                (root / "game").mkdir()
+                with mock.patch.multiple(climb, RUN_ROOT=root, LEDGER=root / "ledger.jsonl"), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    batch.count(attempt, {"last_turn": 9})
+                self.assertEqual((root / "ledger.jsonl").exists(), bool(counted))
+                self.assertEqual(batch.difficulty_blocks.settle.call_count, counted)
+
     def test_the_loop_passes_the_level_on_and_keeps_the_game_out_of_its_ledger(self):
         from test_civ6_civvis_climb import BatchRefreshSecondsTests as Loop  # noqa: PLC0415
         words = {level: climb.play_command(Loop._play_args(cheat_level=level), "t", Path("o.sqlite"), Path("bin"))

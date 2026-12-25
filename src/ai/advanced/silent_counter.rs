@@ -52,18 +52,26 @@ impl AdvancedAi {
         }
         let _memo = g.query_memo();
         let culture_pressures = self.rival_culture_pressures(g);
+        let mut racers = self.ranked_rival_victory_pressures(g, pid, &culture_pressures);
+        racers.retain(|(rival, pressure)| {
+            matches!(
+                pressure.strategy,
+                GrandStrategy::Culture | GrandStrategy::Science
+            ) && self.victory_pressure_is_urgent(g, *rival, *pressure)
+        });
+        // Most turns nobody is that close, and what the denial layer chose
+        // does not matter.
+        if racers.is_empty() {
+            return Vec::new();
+        }
         let own_progress = self.victory_focus(g, pid).progress;
         let chosen = self
             .actionable_victory_denial_with_culture_pressures(g, pid, &culture_pressures)
             .map(|(rival, _)| rival);
-        self.ranked_rival_victory_pressures(g, pid, &culture_pressures)
+        racers
             .into_iter()
             .filter(|(rival, pressure)| {
-                matches!(
-                    pressure.strategy,
-                    GrandStrategy::Culture | GrandStrategy::Science
-                ) && chosen != Some(*rival)
-                    && self.victory_pressure_is_urgent(g, *rival, *pressure)
+                chosen != Some(*rival)
                     && self.denial_response_for_pressure(g, pid, own_progress, *rival, *pressure)
                         == Some(GrandStrategy::Conquest)
                     && !self.conquest_denial_actionable(g, pid, *rival, GrandStrategy::Conquest)
