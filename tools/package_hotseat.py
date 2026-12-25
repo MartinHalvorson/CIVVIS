@@ -152,6 +152,8 @@ WORKSHOP_LOADER = TOOLS / "civ6_control" / "workshop_loader.lua"
 #: via `civ6_hotseat` -> `civ6_play`); without it a frozen bundle crashes on
 #: startup with `FileNotFoundError`.
 RIVALS_WORKSHOP = TOOLS / "civ6_control" / "rivals" / "Workshop.txt"
+#: Files the companion adds alongside the original seven-file Steam item.
+RIVALS_BONUSES = ("CivvisBonusOptions.sql", "CivvisOpening.sql", "Observe.lua", "Bonuses.lua")
 #: What the hardened runtime is asked to allow, beyond its defaults: nothing.
 #: The program is CPython, its extension modules, Tk and one Rust binary, all
 #: signed by the one identity, so library validation passes, and none of them
@@ -268,6 +270,7 @@ def spec_text(*, pinned: Path, manifest_file: Path, mod: list[Path], deploy: lis
     datas = [(str(manifest_file), "."), (str(FIXTURE), "fixtures"), (str(ELO), "data"),
              (str(LEADERS), "data"), (str(WORKSHOP_LOADER), "civ6_control"),
              (str(RIVALS_WORKSHOP), "civ6_control/rivals")]
+    datas += [(str(RIVALS_WORKSHOP.with_name(name)), "civ6_control/rivals") for name in RIVALS_BONUSES]
     datas += [(str(path), "data") for path, _ in named_profiles(ELO.parent)]
     datas += [(str(path), "civ6_control/mod") for path in mod]
     datas += [(str(path), "deploy") for path in deploy]
