@@ -211,6 +211,10 @@ impl GameOptions {
                 start_position: self.start_position,
                 start_era: self.start_era,
                 world_age: self.world_age,
+                starts_at_sea: majors
+                    .iter()
+                    .filter(|civ| mapgen::starts_at_sea(rules, civ))
+                    .count(),
             },
             rng,
         );

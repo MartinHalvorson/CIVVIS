@@ -21,15 +21,18 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+mod at_sea;
 mod bias;
 mod gifts;
 mod regions;
 mod sites;
 #[cfg(test)]
 pub(crate) use bias::start_answers_bias;
-pub use bias::{assign_city_states_by_bias, assign_starts_by_bias};
+pub use bias::{assign_city_states_by_bias, assign_starts_by_bias, starts_at_sea};
 use regions::{first_to_get_furthest, plot_fertility, Ground};
 use sites::{SiteTests, MAJOR_TESTS, MINOR_TESTS};
+#[cfg(test)]
+mod at_sea_tests;
 #[cfg(test)]
 mod bias_tests;
 #[cfg(test)]
@@ -1369,6 +1372,22 @@ pub(super) fn place_starts_and_finish(
         minor_starts,
         options,
     } = seats;
+    // A board under Duel is not a map the game makes, and an arena has rules
+    // of its own. Everywhere else a start is chosen as the script chooses it,
+    // and on a world with columns and rows the land is dealt as the game does.
+    let board_the_game_makes = wm.width * wm.height >= super::SMALLEST_STOCK_PLOTS;
+    let by_the_script = board_the_game_makes && !script.is_battlefield();
+    let dealt_by_the_script = by_the_script && rows.is_a_grid(&wm) && !script.is_true_start();
+    let water_map = sites::is_a_water_map(script);
+    // Whoever opens at sea takes no part in what follows, and is placed last.
+    let seats_at_sea = options.starts_at_sea.min(num_major_spawns);
+    let seats_at_sea =
+        if dealt_by_the_script && at_sea::has_room(&wm, rows, water_map, seats_at_sea) {
+            seats_at_sea
+        } else {
+            0
+        };
+    let num_major_spawns = num_major_spawns - seats_at_sea;
     // --- spawns. Civilization VI does not search for good plots and hope they
     // come out spread: `AssignStartingPlots` calls
     // `StartPositioner.DivideMapIntoMajorRegions` before it considers a single
@@ -1467,7 +1486,6 @@ pub(super) fn place_starts_and_finish(
     // A board under Duel keeps the old fallback, which took any ground: it
     // is not a map the game makes, a wonder's standoff is a third of its
     // width, and the fixtures built on such boards stay the worlds they were.
-    let board_the_game_makes = wm.width * wm.height >= super::SMALLEST_STOCK_PLOTS;
     let land_clear_of_wonders = |floor: i32| -> BTreeSet<Pos> {
         if wonders.is_empty() || !board_the_game_makes {
             return passable.clone();
@@ -1488,7 +1506,6 @@ pub(super) fn place_starts_and_finish(
     // On a map the game makes, a site is judged by the script's own tests, and
     // the pool is every site that passes them all. An arena and a board under
     // Duel keep the open-ground pool, which their fixtures are built on.
-    let by_the_script = board_the_game_makes && !script.is_battlefield();
     let tests = SiteTests::new(
         rules,
         &wm,
@@ -1533,13 +1550,11 @@ pub(super) fn place_starts_and_finish(
     // The game's own division wherever the world has the columns and rows it
     // is worked on. A globe without them keeps the division below, and takes
     // the most fertile site of each part.
-    let dealt =
-        (by_the_script && rows.is_a_grid(&wm) && !script.is_true_start() && lobe_ends.is_none())
-            .then(|| {
-                let ground = Ground::new(rules, &wm, rows, options.start_era);
-                let (parts, poor) = ground.major_regions(script, num_major_spawns);
-                (ground, parts, poor)
-            });
+    let dealt = (dealt_by_the_script && lobe_ends.is_none()).then(|| {
+        let ground = Ground::new(rules, &wm, rows, options.start_era);
+        let (parts, poor) = ground.major_regions(script, num_major_spawns);
+        (ground, parts, poor)
+    });
     let ranked: Option<BTreeMap<Pos, i32>> = (by_the_script && dealt.is_none()).then(|| {
         let worth = |site: &Pos| plot_fertility(rules, &wm, options.start_era, *site);
         passable.iter().map(|site| (*site, worth(site))).collect()
@@ -1915,7 +1930,7 @@ pub(super) fn place_starts_and_finish(
     if let Some(minors) = historic_minors {
         spawns.extend(minors);
     } else if let Some((ground, parts, poor)) = &dealt {
-        let from_a_major = MINOR_MAJOR_BUFFER - i32::from(tests.water_map);
+        let from_a_major = MINOR_MAJOR_BUFFER - i32::from(water_map);
         for part in ground.minor_regions(parts, poor, &majors, num_minor_spawns) {
             if spawns.len() >= majors.len() + num_minor_spawns {
                 break;
@@ -2032,6 +2047,9 @@ pub(super) fn place_starts_and_finish(
             tile.feature = None;
         }
     }
+    let ashore = num_major_spawns.min(spawns.len());
+    let afloat = at_sea::place(&wm, rows, water_map, &spawns[..ashore], seats_at_sea);
+    spawns.splice(ashore..ashore, afloat);
     // Tribal Villages come last, as `AddGoodies` does in the shipped scripts:
     // they keep off the resources and the starts that are final by now. They
     // roll on a copy of the stream, so the game that follows draws what it

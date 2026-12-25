@@ -2002,6 +2002,9 @@ pub struct MapOptions {
     /// `start_position` puts beside a start.
     pub start_era: usize,
     pub world_age: WorldAge,
+    /// How many of the majors open at sea ([`crate::rules::CivSpec::starts_at_sea`]).
+    /// Their starts are the last of the majors'.
+    pub starts_at_sea: usize,
 }
 
 /// Generate a world with the supplied identities' exact True Start addresses.

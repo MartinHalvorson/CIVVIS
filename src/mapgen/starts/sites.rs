@@ -30,6 +30,14 @@ fn polar_rows_percent(script: MapScript) -> i32 {
     }
 }
 
+/// The script's `WATER` argument.
+pub(super) fn is_a_water_map(script: MapScript) -> bool {
+    matches!(
+        script,
+        MapScript::SmallContinents | MapScript::Islands | MapScript::Fjords | MapScript::WaterWorld
+    )
+}
+
 /// What stands on a site and the plots around it.
 #[derive(Default)]
 pub(super) struct Ring {
@@ -44,9 +52,8 @@ pub(super) struct SiteTests<'a> {
     wm: &'a WorldMap,
     rows: Rows,
     polar_rows_percent: i32,
-    /// The script's `WATER` argument, which lets more of the ring be sea and
-    /// a city-state stand one plot nearer a major.
-    pub(super) water_map: bool,
+    /// [`is_a_water_map`], which lets more of the ring be sea.
+    water_map: bool,
     /// The Start Position setting, which only a major's tests read.
     position: StartPosition,
     /// Whether a major must see a luxury. The script gives that up on a map
@@ -71,13 +78,7 @@ impl<'a> SiteTests<'a> {
             rows,
             polar_rows_percent: polar_rows_percent(script),
             position,
-            water_map: matches!(
-                script,
-                MapScript::SmallContinents
-                    | MapScript::Islands
-                    | MapScript::Fjords
-                    | MapScript::WaterWorld
-            ),
+            water_map: is_a_water_map(script),
             // `math.ceil(major * 1.25) + math.floor(major * 1.5)`.
             wants_luxury: (made_for * 5).div_ceil(4) + made_for * 3 / 2 > majors + minors,
         }
