@@ -6089,8 +6089,8 @@ impl Game {
         let p = &mut self.players[pid];
         p.banked_eurekas.remove(&node);
         p.research = Some(tech.to_string());
-        p.research_progress = p.research_overflow + progress;
-        p.research_overflow = 0.0;
+        p.research_progress = progress;
+        self.study_with_science(pid, 0.0);
     }
 
     pub(super) fn do_civic(&mut self, pid: usize, civic: &str) -> Result<(), String> {
@@ -6116,8 +6116,8 @@ impl Game {
         let p = &mut self.players[pid];
         p.banked_inspirations.remove(&node);
         p.civic = Some(civic.to_string());
-        p.civic_progress = p.civic_overflow + progress;
-        p.civic_overflow = 0.0;
+        p.civic_progress = progress;
+        self.study_with_culture(pid, 0.0);
         Ok(())
     }
 
