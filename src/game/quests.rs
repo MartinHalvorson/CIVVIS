@@ -81,10 +81,11 @@ impl Game {
         self.players.get(pid)?.quests.get(&minor)
     }
 
-    /// Stable per-pair, per-era, per-attempt ordering key. Rolling a quest must
-    /// not touch the simulation RNG: the client asks what a city-state wants
-    /// every time it draws the panel.
-    fn quest_key(pid: usize, minor: usize, era: usize, attempt: u64, name: &str) -> u64 {
+    /// Stable per-game, per-pair, per-era, per-attempt ordering key. Rolling a
+    /// quest must not touch the simulation RNG: the client asks what a
+    /// city-state wants every time it draws the panel. Without the game's seed,
+    /// which was missing until 2026-12-25, a pair ranked them alike in all games.
+    fn quest_key(&self, pid: usize, minor: usize, era: usize, attempt: u64, name: &str) -> u64 {
         let mut hash = 0xcbf29ce484222325_u64
             ^ (pid as u64)
             ^ ((minor as u64) << 16)
@@ -94,7 +95,7 @@ impl Game {
             hash ^= byte as u64;
             hash = hash.wrapping_mul(0x100000001b3);
         }
-        hash
+        crate::rng::Rng::new(hash ^ self.seed).next_u64()
     }
 
     /// The era of the technology or civic that opens something; what needs
@@ -276,14 +277,14 @@ impl Game {
         let pick = |candidates: Vec<String>| -> Option<String> {
             candidates
                 .into_iter()
-                .min_by_key(|name| Self::quest_key(pid, minor, era, 0, name))
+                .min_by_key(|name| self.quest_key(pid, minor, era, 0, name))
         };
         // The interned half of the same draw. Quest targets are stored as text,
         // so a chosen name is spelled out once here rather than at each caller.
         let pick_name = |candidates: Vec<Name>| -> Option<String> {
             candidates
                 .into_iter()
-                .min_by_key(|name| Self::quest_key(pid, minor, era, 0, name))
+                .min_by_key(|name| self.quest_key(pid, minor, era, 0, name))
                 .map(|name| name.to_string())
         };
         let mut out = Vec::new();
@@ -308,7 +309,7 @@ impl Game {
         if let Some(camp) = self
             .camps_near_city_state(minor)
             .into_iter()
-            .min_by_key(|pos| Self::quest_key(pid, minor, era, 0, &format!("{pos:?}")))
+            .min_by_key(|pos| self.quest_key(pid, minor, era, 0, &format!("{pos:?}")))
         {
             offer(new(
                 "clear_barbarian_camp",
@@ -430,7 +431,7 @@ impl Game {
         let chosen = self
             .available_quests(pid, minor)
             .into_iter()
-            .min_by_key(|quest| Self::quest_key(pid, minor, era, 1, &quest.kind));
+            .min_by_key(|quest| self.quest_key(pid, minor, era, 1, &quest.kind));
         match chosen {
             Some(quest) => {
                 self.players[pid].quests.insert(minor, quest);
@@ -574,6 +575,24 @@ mod tests {
         let (pos, owner) = (game.cities[&city].pos, game.cities[&city].owner);
         game.players[pid].explored.insert(pos);
         game.record_contact(pid, owner);
+    }
+
+    /// Whichever kind comes first of the eight, over 2,400 games, is each of them
+    /// about as often. One pair used to have the same one first in all games.
+    #[test]
+    fn a_pair_ranks_its_quests_anew_in_every_game() {
+        let mut game = Game::new_full(2, 16, 12, 31_009, 300, 0, false);
+        let mut first: BTreeMap<&str, u32> = BTreeMap::new();
+        for seed in 0..2_400 {
+            game.seed = seed;
+            let kind = QUEST_KINDS
+                .iter()
+                .min_by_key(|kind| game.quest_key(0, 3, 1, 1, kind))
+                .unwrap();
+            *first.entry(kind).or_default() += 1;
+        }
+        assert_eq!(first.len(), 8, "{first:?}");
+        assert!(first.values().all(|n| (240..=360).contains(n)), "{first:?}");
     }
 
     #[test]

@@ -463,6 +463,18 @@ In Hot Seat our seats vote in the World Congress without seeing the rivals' vote
 | **`--no-host-join`** | 3 | 24 | 10 | 3 | 173 |
 | Filmed (19 of 23 games that ended) | 0 | 5 | 10 | 4 | 175 |
 
+**Add `--no-measured-pacts` too (2026-12-25).** Our seats at a Hot Seat table were
+never declared friends or allies of each other: not on one turn of seven filmed games
+(12-24 and 12-25). Native seats are, most of the game, and a friend cannot declare
+war, so the Holy War a neighbour starts to kill our Missionaries on film was all but
+missing here. The same 150 tables (7300000+; one Prince Religion, Culture or
+Science seat drawn for each of our three chairs):
+
+| Tables won by | Us | Religious | Culture | Science | Mean last turn |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Pacts between our seats | 136 | 58 | 43 | 35 | 179 |
+| **`--no-measured-pacts`** | 135 | 43 | 49 | 43 | 187 |
+
 ⚠ Still off at Prince: the chairs won none of the 40 games, RHAI 4 of the 23. The war
 rates, `JOINS` and the +3 Combat Strength are Deity's at every level.
 
