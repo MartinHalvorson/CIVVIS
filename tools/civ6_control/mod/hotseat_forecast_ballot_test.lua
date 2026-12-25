@@ -88,6 +88,48 @@ for _, rtype in ipairs({ "WC_RES_PATRONAGE", "WC_RES_URBAN_DEVELOPMENT", "WC_RES
         "WC_RES_TRADE_TREATY", "WC_RES_LUXURY" }) do
     check(rtype .. " is left alone", pick(rtype, PEOPLE, nil, 1, 3), "nil/nil")
 end
+-- Public Relations: B on the RHAI seat that entered with the most Favor. Our
+-- seats hold more and vote otherwise, so they are not the forecast.
+local field = { { id = 1, favor_entering = 400, points = 9 }, { id = 3, favor_entering = 60, points = 9 },
+    { id = 4, favor_entering = 90, points = 2 }, { id = 5, points = 3 } }
+local seated = { Hotseat = true, HotseatForecastBallot = true, VictoryLane = "science",
+    HotseatSeats = { 0, 1, 2 } }
+local function relations(targets, cfg, candidates)
+    local o, s = CivvisHotseatForecast("WC_RES_PUBLIC_RELATIONS", targets, cfg, 1, 1, candidates)
+    return tostring(o) .. "/" .. tostring(s)
+end
+check("relations: B on RHAI's richest seat", relations({ 0, 1, 2, 3, 4, 5 }, seated, field), "2/5")
+check("relations: the richest one offered", relations({ 0, 1, 2, 3, 5 }, seated, field), "2/4")
+check("relations: no RHAI Favor known leaves it", relations({ 0, 1, 5 }, seated, field), "nil/nil")
+check("relations: no candidates leaves it", relations({ 0, 1, 4 }, seated, nil), "nil/nil")
+seated.HotseatHumanSeats = { 4 }
+check("relations: a person's seat is not RHAI", relations({ 0, 1, 2, 3, 4, 5 }, seated, field), "2/4")
+check("relations: not without the switch",
+    relations({ 0, 1, 2, 3, 4, 5 }, { Hotseat = true, HotseatSeats = { 0, 1, 2 } }, field), "nil/nil")
+
+-- The Diplomatic seat's own counts at this table, and nobody else's.
+local online = { MaxVotes = 14 }
+for k = 0, 20 do online[k] = 2 * (k + 1) * k end
+local function count(rtype, favor, lane, switch)
+    local v, p = CivvisRacerResolutionVotes(rtype, favor, online, { Hotseat = true,
+        HotseatForecastBallot = switch, VictoryLane = lane, ScienceCongressRacer = true })
+    return v .. " for " .. p
+end
+for rtype, want in pairs({ WC_RES_BORDER_CONTROL = "6 for 60", WC_RES_LUXURY = "4 for 24",
+        WC_RES_PATRONAGE = "4 for 24", WC_RES_WORLD_IDEOLOGY = "5 for 40",
+        WC_RES_HERITAGE_ORG = "3 for 12", WC_RES_PUBLIC_RELATIONS = "3 for 12",
+        WC_RES_TRADE_TREATY = "6 for 60", WC_RES_SOVEREIGNTY = "4 for 24" }) do
+    check("diplomatic count " .. rtype, count(rtype, 300, "diplomatic", true), want)
+end
+check("diplomatic: a short bank buys what it has",
+    count("WC_RES_BORDER_CONTROL", 30, "diplomatic", true), "4 for 24")
+check("diplomatic: an empty bank casts the free vote",
+    count("WC_RES_BORDER_CONTROL", 3, "diplomatic", true), "1 for 0")
+check("diplomatic: the other tables keep their count",
+    count("WC_RES_BORDER_CONTROL", 300, "diplomatic", nil), "2 for 4")
+check("science: its count stands", count("WC_RES_BORDER_CONTROL", 300, "science", true), "2 for 4")
+check("science: a dear Luxury stays the free vote", count("WC_RES_LUXURY", 300, "science", true), "1 for 0")
+
 check("not at a single-player table", pick("WC_RES_MERCENARY_COMPANIES", YIELDS,
     { HotseatForecastBallot = true }), "nil/nil")
 check("not without its switch", pick("WC_RES_MERCENARY_COMPANIES", YIELDS, { Hotseat = true }), "nil/nil")
@@ -103,6 +145,7 @@ local SESSION = {
     { "WC_RES_MILITARY_ADVISORY", "UnitPromotionClass", CLASSES },
     { "WC_RES_SOVEREIGNTY", "MinorCivBonusType", MINORS },
     { "WC_RES_URBAN_DEVELOPMENT", "DistrictType", DISTRICTS },
+    { "WC_RES_PUBLIC_RELATIONS", "PlayerType", { 0, 1, 2, 3 } },
 }
 local wc = {
     GetVotesandFavorCost = function() return costs end,
@@ -137,6 +180,7 @@ for id = 1, 3 do
             GetDiplomaticVictoryPoints = function() return player == 3 and 8 or 4 end,
         } end,
         GetScore = function() return player == 3 and 1000 or 800 end,
+        GetFavorEnteringCongress = function() return player == 2 and 90 or 40 end,
     }
 end
 PlayerManager = { GetAliveMajorIDs = function() return { 0, 1, 2, 3 } end }
@@ -178,6 +222,10 @@ check("ballot: advisory A on Melee", seat.WC_RES_MILITARY_ADVISORY, "1/1x1")
 check("ballot: sovereignty B on Scientific", seat.WC_RES_SOVEREIGNTY, "2/1x1")
 check("ballot: urban development as before", seat.WC_RES_URBAN_DEVELOPMENT, "1/0x1")
 
+config.HotseatSeats = { 0, 1 }
+check("ballot: relations B on player 2, who entered with the most Favor",
+    ballot("science", true).WC_RES_PUBLIC_RELATIONS, "2/2x1")
+
 -- Off, the seat votes as it did.
 local off = ballot("science", nil)
 check("off: borders A on ourselves", off.WC_RES_BORDER_CONTROL, "1/0x1")
@@ -192,6 +240,14 @@ check("racer: borders B on player 3 with two votes", racer.WC_RES_BORDER_CONTROL
 check("racer: mercenaries A on Faith with two votes", racer.WC_RES_MERCENARY_COMPANIES, "1/2x2")
 check("racer: advisory A on Melee with three votes", racer.WC_RES_MILITARY_ADVISORY, "1/1x3")
 check("racer: sovereignty B on Scientific with four votes", racer.WC_RES_SOVEREIGNTY, "2/1x4")
+
+-- The Diplomatic seat buys the counts of this table, in the ballot's order,
+-- while 300 Favor lasts.
+local diplomat = ballot("diplomatic", true)
+check("diplomat: borders B on player 3 with six votes", diplomat.WC_RES_BORDER_CONTROL, "2/3x6")
+check("diplomat: mercenaries A on Faith with three votes", diplomat.WC_RES_MERCENARY_COMPANIES, "1/2x3")
+check("diplomat: advisory A on Melee with four votes", diplomat.WC_RES_MILITARY_ADVISORY, "1/1x4")
+check("diplomat: relations B on player 2 with three votes", diplomat.WC_RES_PUBLIC_RELATIONS, "2/2x3")
 
 if failures > 0 then
     print(string.format("%d FAILED", failures))
