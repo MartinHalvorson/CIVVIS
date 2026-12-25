@@ -2,14 +2,15 @@
 
 use super::*;
 
-/// Every Trader takes every step open to it, and those that come to a tile
-/// with less left than another before them stop there.
+/// Every Trader takes every step open to it, the best of all those on the road
+/// first, and those that come to a tile with less left than another before them
+/// stop there.
 fn plain_search(
     game: &Game,
     ground: &[u8],
     origin: Pos,
     range: &TraderRange,
-) -> BTreeMap<Pos, u16> {
+) -> BTreeMap<Pos, Way> {
     let tiles = &game.map.tiles;
     let index_of = |pos: Pos| tiles.index_of(pos).unwrap();
     let posts: Vec<usize> = range
@@ -20,64 +21,77 @@ fn plain_search(
     let origin = index_of(origin);
     let mut cities = BTreeMap::new();
     let mut most = vec![[0u8; 2]; tiles.len()];
-    let mut here: Vec<Trader> = Trader::sets_out(origin, range).collect();
-    for trader in &mut here {
+    let mut trail: Vec<(usize, usize)> = Vec::new();
+    // By what they have spent, their rank among as cheap, and their turn to ask.
+    let mut waiting = BTreeMap::new();
+    let mut asked = 0;
+    let mut wait = |waiting: &mut BTreeMap<_, Trader>, spent: usize, trader: Trader| {
+        asked += 1;
+        let passed = std::cmp::Reverse(trader.cities);
+        waiting.insert((spent, trader.bare, passed, trader.steps, asked), trader);
+    };
+    for mut trader in Trader::sets_out(origin, range) {
         trader.crosses(ground[origin]);
+        wait(&mut waiting, 0, trader);
     }
-    let mut steps = 0;
-    while !here.is_empty() {
-        here.sort_by_key(|trader| std::cmp::Reverse((trader.posts, trader.score)));
-        let mut next = Vec::new();
-        for trader in &here {
-            if trader.left < most[trader.at][trader.by] {
+    while let Some(((spent, ..), trader)) = waiting.pop_first() {
+        if trader.left < most[trader.at][trader.by] {
+            continue;
+        }
+        most[trader.at][trader.by] = trader.left + 1;
+        let stood = trail.len();
+        trail.push((trader.at, trader.from));
+        if ground[trader.at] & CITY != 0 && trader.at != origin {
+            let steps = way_back(&trail, stood);
+            let pos = |&at: &usize| tiles.values().as_slice()[at].pos;
+            let way = Way {
+                share: share_of(trader.score, steps.len() as u32),
+                tiles: steps.iter().rev().map(pos).collect(),
+            };
+            cities.entry(pos(&trader.at)).or_insert(way);
+        }
+        if trader.left == 0 {
+            continue;
+        }
+        for &at in game.map.neighbor_indices(trader.at).as_slice() {
+            let at = at as usize;
+            let found = ground[at];
+            let same_way = (found & WATER != 0) == (trader.by == BY_WATER) && found & OPEN != 0;
+            if found & (MEETS | PORTAL) == 0 && !same_way {
                 continue;
             }
-            most[trader.at][trader.by] = trader.left + 1;
-            if ground[trader.at] & CITY != 0 && trader.at != origin {
-                let share = trader.score * WHOLE / (steps + 1);
-                cities
-                    .entry(tiles.values().as_slice()[trader.at].pos)
-                    .or_insert(share.min(WHOLE) as u16);
-            }
-            if trader.left == 0 {
-                continue;
-            }
-            for &at in game.map.neighbor_indices(trader.at).as_slice() {
-                let at = at as usize;
-                let found = ground[at];
-                let same_way = (found & WATER != 0) == (trader.by == BY_WATER) && found & OPEN != 0;
-                if found & (MEETS | PORTAL) == 0 && !same_way {
-                    continue;
-                }
-                let left = trader.left - 1;
-                let mut there = Trader {
-                    at,
-                    left,
-                    ..*trader
-                };
-                there.crosses(found);
-                if posts.contains(&at) {
-                    there.posts += 1;
-                    next.extend(Trader::sets_out(at, range).map(|full| Trader {
+            let left = trader.left - 1;
+            let mut there = Trader {
+                at,
+                left,
+                from: stood,
+                steps: trader.steps + 1,
+                ..trader
+            };
+            there.crosses(found);
+            let spent = spent + step_cost(found);
+            if posts.contains(&at) {
+                for full in Trader::sets_out(at, range) {
+                    let refilled = Trader {
                         by: full.by,
                         left: full.left,
                         ..there
-                    }));
-                    continue;
+                    };
+                    wait(&mut waiting, spent, refilled);
                 }
-                next.push(there);
-                if found & MEETS != 0 && range.water.is_some() {
-                    let ashore = trader.by == BY_WATER;
-                    next.push(Trader {
-                        by: 1 - trader.by,
-                        left: if ashore { left.min(LAND_RANGE) } else { left },
-                        ..there
-                    });
-                }
+                continue;
+            }
+            wait(&mut waiting, spent, there);
+            if found & MEETS != 0 && range.water.is_some() {
+                let ashore = trader.by == BY_WATER;
+                let changed = Trader {
+                    by: 1 - trader.by,
+                    left: if ashore { left.min(LAND_RANGE) } else { left },
+                    ..there
+                };
+                wait(&mut waiting, spent, changed);
             }
         }
-        here = next;
-        steps += 1;
     }
     cities
 }
@@ -104,6 +118,7 @@ fn the_search_finds_what_following_every_trader_finds() {
         state % below
     };
     let (mut paid, mut out_of_reach, mut past_a_post) = (0, 0, 0);
+    let mut longer = 0;
     for board in 0..60 {
         let sea = 15 + 10 * (board % 5);
         let mut ground: Vec<u8> = (0..game.map.tiles.len())
@@ -111,14 +126,17 @@ fn the_search_finds_what_following_every_trader_finds() {
                 let water = if roll(100) < sea { WATER } else { 0 };
                 let open = if roll(100) < 85 { OPEN } else { 0 };
                 let meets = if roll(100) < 4 { MEETS } else { 0 };
-                let rail = if roll(100) < 30 { RAILROAD } else { 0 };
                 let portal = if roll(100) < 2 { PORTAL } else { 0 };
-                water | open | meets | rail | portal
+                // Flat, hills or woods, both, and roads, some of them Railroads.
+                let cost = if water != 0 { 0 } else { roll(4) as u8 };
+                let rail = cost == PAVED && roll(100) < 40;
+                let rail = if rail { RAILROAD } else { 0 };
+                water | open | meets | rail | portal | cost << COST_SHIFT
             })
             .collect();
         for (_, pos) in &homes {
             let at = game.map.tiles.index_of(*pos).unwrap();
-            ground[at] = ground[at] & !WATER | CITY | MEETS | OPEN;
+            ground[at] = CITY | MEETS | OPEN;
         }
         for water in [None, Some(WATER_RANGE), Some(45)] {
             let posts: Vec<u32> = homes
@@ -135,12 +153,16 @@ fn the_search_finds_what_following_every_trader_finds() {
                 let found = game.cities_a_trader_reaches(&ground, *origin, &range);
                 let plain = plain_search(&game, &ground, *origin, &range);
                 assert_eq!(found, plain, "board {board}, {water:?}, {origin:?}");
-                paid += found.values().filter(|share| **share > 0).count();
+                paid += found.values().filter(|way| way.share > 0).count();
+                longer += found
+                    .iter()
+                    .filter(|(dest, way)| way.tiles.len() as i32 > game.wdist(*origin, **dest))
+                    .count();
                 out_of_reach += homes.len() - 1 - found.len();
                 let bare = game.cities_a_trader_reaches(&ground, *origin, &without);
                 past_a_post += usize::from(bare != found);
             }
         }
     }
-    assert!(paid > 1_000 && out_of_reach > 1_000 && past_a_post > 100);
+    assert!(paid > 1_000 && out_of_reach > 1_000 && past_a_post > 100 && longer > 1_000);
 }

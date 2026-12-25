@@ -1459,11 +1459,11 @@ impl Game {
                 .filter(|route| route.owner == pid)
                 .cloned()
                 .collect(),
-            route_bonuses: self
-                .route_bonuses
+            route_ways: self
+                .route_ways
                 .iter()
-                .filter(|bonus| self.cities.owner_of(bonus.origin) == Some(pid))
-                .copied()
+                .filter(|way| self.cities.owner_of(way.origin) == Some(pid))
+                .cloned()
                 .collect(),
             world_era: self.world_era,
             world_era_since: self.world_era_since,
@@ -6147,7 +6147,8 @@ impl Game {
                 tile.resource.is_some() || (old_flags & VIEW_DELTA_OLD_ANY_RESOURCE) != 0;
             let is_national_park = tile.improvement == Some(national_park);
             // Distant impassable terrain/features only have non-local impact via
-            // `route_walk`, which is invoked only when `need_route_walk` is true.
+            // the way a new route would take, asked for only when `need_route_walk`
+            // is true.
             let global_impact = tile.submerged
                 || tile.improvement == Some(feitoria)
                 || (is_national_park && owner_city_obj.is_none())

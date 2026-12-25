@@ -3218,6 +3218,7 @@ const RIVAL_KEYS: &[&str] = &[
     "person",
     "fellow_seat",
     "cheat_level",
+    "bonus_difficulty",
     "techs",
     "civics",
     "cities",
@@ -3366,6 +3367,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         // copy of the struct's names and nothing keeps them in step automatically.
         "envoys_free",
         "cheat_level",
+        "bonus_difficulty",
         // The hotseat deal board (`StateSnapshot::deals`), read by the trade
         // decider, not mirrored onto the game.
         "deals",
