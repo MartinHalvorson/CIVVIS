@@ -1,7 +1,7 @@
 name: exp-late-frames
 
 # An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
-# runner"): without a graphics processor, a page whose first picture is painted and the next looked up
+# runner"): without a graphics processor, first visits before and after the whole change
 
 on:
   pull_request:
@@ -27,9 +27,11 @@ jobs:
         env:
           PYTHONUTF8: '1'
           CORES: '0,2'
+          OLD: '183b4edf070dd665576dee17845fb2b731676901'
+          NEW: 'a55ffe6f9696f5f39c5818099b29532a5ae93b78'
         run: |
           cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
-          """First visits to a published page with one of its files changed (SETUPS), everything served from this machine."""
+          """First visits to a published page with app.js and app_setup.js of two commits (OLD, NEW), built as the publish builds them; everything else from /test, all served from this machine."""
           import base64, collections, hashlib, re, http.server, json, mimetypes, os, pathlib, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
           sys.path.insert(0, os.environ.get("BETA", "beta")); import headless
           ROUNDS, HOLD, SITE = int(sys.argv[1]), os.environ.get("HOLD"), "https://www.civvis.ai"
@@ -81,25 +83,18 @@ jobs:
           def get(path): return urllib.request.urlopen(base + path, timeout=90).read().decode()
           shim = get("/test/shim.js"); bank = shim[shim.index("OPENING_BANK"):]; bank = bank[:bank.index("OPENING_SEED")]
           for at, seed, version in [("", *x) for x in re.findall(r'"?(\d+)"?:"([0-9a-f]+)"', bank[:bank.index("modes")])] + [(a, s, v) for a, s, v in re.findall(r'at:"([^"]+)",seeds:\{"?(\d+)"?:"([0-9a-f]+)"', bank)]: urllib.request.urlopen(f"{base}/test/assets/openings/{at}{seed}.json.gz?v={version}", timeout=90).read(); print("world", at, seed, flush=True)
-          def once(body, old, new): assert body.count(old) == 1, old; return body.replace(old, new)
-          def gone(body, setup): return once(body, b"PLANET_SOFT_TILES=1e3", b"PLANET_SOFT_TILES=0") if setup else body
-          WAITS = b"""
-          ;function planetSoftWaits(gpu) {
-            if (gpu.seen === undefined) {
-              gpu.seen = false;
-              const page = document.documentElement.classList, unseen = () => page.contains("exhibition-boot") && !page.contains("stage-settled");
-              const next = () => requestAnimationFrame(() => unseen() ? next() : requestAnimationFrame(() => setTimeout(() => { gpu.seen = true; if (state) draw(); })));
-              next();
-            }
-            return !gpu.seen;
-          }"""
-          def first(body, setup):
-              if setup: return gone(body, True) + WAITS
-              found = re.findall(rb'if\(!(\w+)\|\|\1\.lost\)return PLANET_GPU_MAP_STATS\.declined="no GPU",!1;', body); assert len(found) == 1
-              old = b'if(!' + found[0] + b'||' + found[0] + b'.lost)return PLANET_GPU_MAP_STATS.declined="no GPU",!1;'
-              return once(body, old, old + b'if(' + found[0] + b'.soft&&planetSoftWaits(' + found[0] + b'))return PLANET_GPU_MAP_STATS.declined="first picture",!1;')
-          SETUPS.update(rule=lambda body, setup: body, gone=gone, first=first)
-          ARMS = os.environ.get("ARMS", "rule:,first:,rule:?mode=fronts,gone:?mode=fronts,first:?mode=fronts").split(",")
+          BUILT = pathlib.Path(tempfile.mkdtemp(prefix="built-"))
+          for arm in ("old", "new"):
+              sha = os.environ[arm.upper()]; subprocess.run(["git", "fetch", "-q", "--depth=1", "origin", sha], check=True); (BUILT / arm).mkdir()
+              for name in ("app.js", "app_setup.js"):
+                  raw = BUILT / arm / f"raw_{name}"; raw.write_bytes(subprocess.run(["git", "show", f"{sha}:web/assets/{name}"], check=True, capture_output=True).stdout)
+                  subprocess.run(f'npx --yes esbuild@0.24.0 "{raw}" --minify-whitespace --minify-syntax --minify-identifiers --charset=utf8 --legal-comments=none "--outfile={BUILT / arm / name}"', shell=True, check=True, capture_output=True); print(arm, name, (BUILT / arm / name).stat().st_size, flush=True)
+          def of(arm):
+              def give(body, setup):
+                  first = body[:body.index(b"\n") + 1] if body.startswith(b"//#") else b""; return first + (BUILT / arm / ("app_setup.js" if setup else "app.js")).read_bytes()
+              return give
+          SETUPS.update(old=of("old"), new=of("new"))
+          ARMS = os.environ.get("ARMS", "old:,new:,old:?mode=fronts,new:?mode=fronts").split(",")
           for where in ("", "?mode=fronts"): print("warm", browser("published:" + where, 0), flush=True)  # the files fetched, and not counted
           for cores in [int(c) for c in os.environ.get("CORES", "0").split(",")]:
               rows = collections.defaultdict(list)
