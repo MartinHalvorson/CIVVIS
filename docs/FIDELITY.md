@@ -6262,6 +6262,40 @@ Four readings in rivals' land were 0 instead (three on Mountains, one on
 Paititi). The three we traced went back to 4 and 5 after 10 to 25 turns. We do
 not know why.
 
+## Appeal, tile by tile, and what National Parks are (2026-12-25)
+
+`src/game/city/parks.rs`. The Appeal of ordinary land at the end of 330 live
+games, against the sum over its neighbours by our rules: 40,738 of 43,742 tiles
+exact (land nobody owns, and ours in the 257 games where one figure for the
+whole empire explains three quarters of it). Every feature, improvement and
+district that occurs has the Appeal we give it, but for this:
+
+| Beside a pillaged | Tiles | We said | The game says |
+|---|---:|---|---|
+| Mine, Quarry, Oil Well, Encampment, Industrial Zone, Spaceport, camp, each -1 | 666 | an improvement -1, a district -2 | -2, 568 exact |
+| Holy Site, Theater Square, Dam, Entertainment Complex, Chateau, each +1 | 151 | an improvement -1, a district 0 | 0, 134 exact |
+| anything else | 2,023 | -1 | -1, 1,762 exact |
+
+So pillage takes 1 and leaves what stands there its own.
+
+**Some of the rest is late.** The host does not count again at once: the
+neighbours of an Angkor Wat finished on turn 105 gained their 1 on turn 115, and
+those of two other Wonders six and seven turns after. Ours gain it at once.
+
+**Old Woods gain nothing from Conservation.** Its text says that Woods "that have
+never been removed (old-growth) gain +1 Appeal". No row does it, and nor does the
+game: over the dozen turns after we learned it in 77 games, 2,280 of 2,409 of our
+tiles beside our own Woods and with nothing else new kept their Appeal, as 3,138
+of 3,316 beside none did.
+
+**National Parks.** All 62 seen whole are a tile, two below it and one below
+those, each of Appeal 2 or more; 19 of their tiles had a road and 35 a resource.
+None reads an improvement (`GetImprovementType`, 248 of 248 tiles), where ours
+carry one, so a Grove or a Sanctuary beside a park, a Shipyard and Reyna's
+Forestry Management took park land for improved. They no longer do. 🟡 That the
+game pays them there is read from their rows, which ask for no improvement; no
+log has a park beside a Preserve.
+
 ## Appeal for Australia and Brazil (2026-12-23)
 
 Brazil's Rainforest reads 1 Appeal to the tiles beside it where another's reads
