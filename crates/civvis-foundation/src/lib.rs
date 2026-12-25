@@ -1,7 +1,7 @@
 //! CIVVIS foundation primitives: axial hex and icosahedral globe geometry,
 //! deterministic RNG and fractals, interned names, deterministic/fast maps,
-//! compact explored-tile sets, shared comparator sorting, and the observer
-//! reasoning journal.
+//! compact explored-tile sets, small lists kept on the stack, shared comparator
+//! sorting, and the observer reasoning journal.
 #![allow(rustdoc::private_intra_doc_links)]
 
 /// The directory this crate was compiled in. See `civvis::engine_compiled_in`.
@@ -17,6 +17,7 @@ pub mod name;
 pub mod reasoning;
 pub mod rng;
 pub mod shared_sort;
+pub mod small_list;
 pub mod specmap;
 pub mod sphere;
 
