@@ -87,7 +87,7 @@ impl AdvancedAi {
             return false;
         }
         // Use the command phase's checks for sight, range and peaceful stacks.
-        g.legal_actions_within(pid, ActionFamilies::CORE)
+        g.legal_actions_within(pid, ActionFamilies::STRIKES)
             .into_iter()
             .any(|a| match a {
                 Action::CityStrike { city, target } if city == cid => {

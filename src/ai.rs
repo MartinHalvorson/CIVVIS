@@ -5736,7 +5736,7 @@ impl BasicAi {
                 break;
             }
             let strike = g
-                .legal_actions_within(pid, ActionFamilies::CORE)
+                .legal_actions_within(pid, ActionFamilies::STRIKES)
                 .into_iter()
                 .find(|action| {
                     matches!(

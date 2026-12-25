@@ -86,15 +86,6 @@ pub(super) struct TheologicalThreat {
     /// `corps-comes-home-alive`: the blows of every rival in reach are
     /// counted together. See [`AdvancedAi::every_blow_kills`].
     every_blow: bool,
-    /// The rival's half of the exchange (`Game::theological_attack_strength`)
-    /// against the unit the threat was read for, `against`, read the first
-    /// time a tile is weighed and kept for the rest: it does not depend on
-    /// the tile, and a step can weigh a dozen tiles or more. Threats are read
-    /// far more often than any tile is weighed against them, so it is not
-    /// read up front. Every caller weighs its tiles on the board it read the
-    /// threats on, before it moves anything.
-    attack: std::cell::OnceCell<Option<f64>>,
-    against: u32,
 }
 
 /// A rival Apostle's blow at the 75th percentile, over the blow the model
@@ -186,8 +177,6 @@ impl AdvancedAi {
                     margin: if presses_on { 0 } else { REACH_MARGIN },
                     lethal_only,
                     every_blow: self.corps_comes_home_alive,
-                    attack: std::cell::OnceCell::new(),
-                    against: uid,
                 }
             })
             .collect()
@@ -204,8 +193,7 @@ impl AdvancedAi {
     }
 
     /// `Game::theological_exchange_preview_with_defender_at` for the threat's
-    /// rival and `ours` on `at`, with the rival's half the threat carries when
-    /// `ours` is the unit it was read for.
+    /// rival and `ours` on `at`.
     fn threat_exchange_at(
         g: &Game,
         threat: &TheologicalThreat,
@@ -220,14 +208,7 @@ impl AdvancedAi {
                 return None;
             }
         }
-        if threat.against == ours {
-            let attack = *threat
-                .attack
-                .get_or_init(|| g.theological_attack_strength(threat.rival, ours));
-            g.theological_exchange_preview_given_attack(threat.rival, attack?, ours, at)
-        } else {
-            g.theological_exchange_preview_with_defender_at(threat.rival, ours, at)
-        }
+        g.theological_exchange_preview_with_defender_at(threat.rival, ours, at)
     }
 
     fn theological_threat_reaches(
