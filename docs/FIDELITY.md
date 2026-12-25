@@ -1707,6 +1707,55 @@ posts in our own cities allow, and none further than posts anywhere do.
 **Not settled.** What stops the 536, and Mountain Tunnels, which carry no route
 yet.
 
+
+## What a route's way adds to its Gold (2026-12-25)
+
+`src/game/trade_routes/range.rs`. CIVVIS doubled a route's Gold from a Commercial
+Hub, a Harbor and a Government Plaza when it passed the Golden Gate Bridge or the
+Panama Canal, and paid nothing for any other way. The game pays a part of a
+route's Gold again for every water and Railroad tile it crosses, and the two
+Wonders count as such tiles, only worth more.
+
+A route abroad gets, on top of the Gold its destination's City Center and
+districts pay, that Gold x score / tiles, at the most as much again and cut to a
+256th:
+
+| Rule | Shipped | Live games |
+|---|---|---|
+| 2 for a water tile | `TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_SCORE_WATER_TILE` 2 | on 25,679 readings of routes under way, 6,680 with a fraction: water alone gives 2,998 of them |
+| 2 for a Railroad tile, none for other roads | `_SCORE_BEST_ROUTE_TILE` 2 | with Railroads 4,767; 34 of 59 games then fit throughout |
+| 15 for the Golden Gate Bridge or the Panama Canal | `_SCORE_PORTAL_USE` 15 and the Wonders' texts, "can multiply the Gold they get from districts" | none logged |
+| At the most the same Gold again | `_MAX_RATIO` 1 | routes all on water pay 6 for a City Center's 3 |
+| Both ends count as tiles | no row | the counts above |
+| Gold alone, and only abroad | no row | 3,093 offers abroad with a fraction of Gold, the other yields whole in all but 14 |
+
+**The way** is the one of the fewest tiles within the Trader's range; of two as
+short the one past more Trading Posts, then the one with more water and Railroads.
+Of 6,498 offers in 96 games to cities that pay a plain 3 Gold, 1 more for each
+post passed abroad:
+
+| | Offers exact | Mean miss |
+|---|---|---|
+| nothing for the way, as before | 5,384 of 6,455 | 0.28 Gold |
+| this rule | 5,527 of 6,455 | 0.19 Gold |
+
+Of the 5,214 that pay 3 Gold it leaves 5,101 at 3. For the other 43 it found no
+way.
+
+**A Trader embarks at a City Center, a Harbor or a Canal**, and not from any coast
+its owner holds: of 1,452 changes between land and water in logged walks, 1,415
+were at one.
+
+**Not settled.** About one logged walk abroad in five has a stretch one to three
+tiles longer than it need be, and an offer over such a way is missed. Seventeen other costs (rivers,
+hills and woods, embarking, roads, each in several weights) do no better: 83.6% to
+85.2% exact, against 85.1%. In the game the part grows while a Trader is on its
+way, as Railroads are laid under it. Here it is what it was when the Trader left,
+as only the ends of a route are kept and not its way. For the same reason the
+turns a route takes, the tile it is plundered on and the posts it is paid for
+still follow a straight walk.
+
+
 ## Leaders' own trade routes (2026-12-23)
 
 `src/game/trade_routes/leader_routes.rs` holds the `TraitModifiers` rows that
