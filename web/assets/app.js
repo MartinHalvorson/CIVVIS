@@ -3566,7 +3566,9 @@ const RESPONSIVE_TEXT_RULES = [
   // ceiling and retires a stale fitted size left when the deck changes band.
   {selector:"#side:not([data-type-size=compact]) .tagline span", min:12, max:16, together:true},
   {selector:"#side[data-type-size=compact] .tagline span", min:10, max:12, together:true},
-  {selector:"#side .section-title > span:last-child", min:10, max:13},
+  // `exact`, because the browser cuts a title with "…" for a fraction of a
+  // pixel, which a whole-pixel measure passes: "Display Settin…" at 1280px.
+  {selector:"#side .section-title > span:last-child", min:10, max:13, exact:true},
   {selector:"#side .event-scope", min:9, max:12},
   {selector:"#side .sec h2", min:10, max:12},
   {selector:"#specpause", min:11, max:15},
@@ -3647,7 +3649,7 @@ const RESPONSIVE_TEXT_RULES = [
   {selector:".dossier-window .dossier-row > span, .dossier-window .dossier-row > b", min:10, max:14},
   {selector:".dossier-window .dossier-track-line > span, .dossier-window .dossier-track-line > b", min:9, max:13},
   {selector:".dossier-window .force-chip", min:9, max:12},
-  {selector:".minimap-frame .minimap-label > span", min:9, max:13},
+  {selector:".minimap-frame .minimap-label > span", min:9, max:13, exact:true},
   {selector:"#pediahead b, #treetitle", min:14, max:22},
   {selector:"#pedialist button, #treecols .tnode", min:10, max:15},
   {selector:".empire-title, .diplo-title, .city-head-name, .trade-title, .capture-title", min:17, max:28},

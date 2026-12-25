@@ -9,7 +9,8 @@ captured, t100 production, combat K/D, and win rate) with paired bootstrap
 `GENE_HEURISTIC_RANKING.md` to expose Prince-vs-Deity rank inversions.
 
 Profiles:
-  rhai-5-live               Deity 6P Continents vs RHAI v5.222 live-combat rivals
+  rhai-5-live               Deity 6P Continents vs RHAI v5.222 live-combat rivals, to turn 120
+  rhai-5-live-whole         The same rivals over whole games, finishing when live ones do
   deity-no-diplo-religion   Deity 6P Continents (no Diplomatic/Religious) vs calibrated Firaxis rivals
   deity-duel-domination     Deity 2P Pangaea Duel (Domination/Score) vs handicapped RHAI v5 rival
 
@@ -225,6 +226,23 @@ RHAI_LIVE_MARKS = {
     "alive_100": LiveMark("alive at t100", 0.67, 0.48, 36),
 }
 
+#: Whole games also need rivals that finish on time: 29 live Deity games against
+#: RHAI v5 (2026-12-12..24, six players) that a rival won by Science.
+RHAI_WHOLE_GAME_MARKS = {
+    **RHAI_LIVE_MARKS,
+    "rival_science_turn": LiveMark("turn of a rival's Science win", 174.2, 14.7, 29),
+}
+
+RHAI_LIVE_ARGS = (
+    "--difficulty", "deity",
+    "--rivals", "firaxis-faithful",
+    "--handicap", "rivals",
+    "--rival-chairs", "5",
+    "--rival-host-tactics",
+    "--rival-mod", "rhai-5-live",
+    "--rival-war-pace", "560",
+)
+
 
 @dataclass(frozen=True)
 class Profile:
@@ -246,17 +264,7 @@ PROFILES: dict[str, Profile] = {
             "Deity 6P Continents vs five RHAI v5.222 live-combat chairs "
             "(survival to t80/t100, cities lost, score ratio, win rate)."
         ),
-        gene_screen_args=(
-            "--difficulty", "deity",
-            "--rivals", "firaxis-faithful",
-            "--handicap", "rivals",
-            "--rival-chairs", "5",
-            "--rival-host-tactics",
-            "--rival-mod", "rhai-5-live",
-            "--rival-war-pace", "560",
-            "--turns", "120",
-            "--trace",
-        ),
+        gene_screen_args=(*RHAI_LIVE_ARGS, "--turns", "120", "--trace"),
         primary_metrics=(
             "alive_t80_pp",
             "alive_t100_pp",
@@ -270,6 +278,35 @@ PROFILES: dict[str, Profile] = {
             "(docs/CHEAT_SCALE.md)."
         ),
         live_reference=RHAI_LIVE_MARKS,
+    ),
+    "rhai-5-live-whole": Profile(
+        name="rhai-5-live-whole",
+        description=(
+            "Whole Deity 6P Continents games vs five RHAI v5.222 live-combat chairs whose "
+            "space race ends when a live one does (win rate, survival, score ratio)."
+        ),
+        gene_screen_args=(
+            *RHAI_LIVE_ARGS,
+            "--rival-luxury-sales", "60",
+            "--rival-late-science", "55",
+            "--rival-space-floor", "62",
+            "--rival-victory-pace", "800",
+            "--rival-lanes", "culture:2,science:98",
+            "--turns", "250",
+            "--trace",
+        ),
+        primary_metrics=(
+            "win_pp",
+            "alive_t100_pp",
+            "cities_lost_100",
+            "score_ratio",
+        ),
+        default_turns=250,
+        reference_note=(
+            "The rivals' finish fitted 2026-12-25 to 29 live Science wins of RHAI v5.222 "
+            "(docs/DEITY_GENE_SCREEN.md)."
+        ),
+        live_reference=RHAI_WHOLE_GAME_MARKS,
     ),
     "deity-no-diplo-religion": Profile(
         name="deity-no-diplo-religion",
@@ -722,11 +759,14 @@ def _t100_production(row: dict[str, Any]) -> float:
     return 0.0
 
 
-def _field_marks(row: dict[str, Any], recorded: set[str]) -> dict[str, float]:
+def _field_marks(row: dict[str, Any], recorded: set[str], rival_science_turn: int | None = None
+                 ) -> dict[str, float]:
     """What the field did to the measured seat, for `field_check`. A game with
     no war on us, or no rival met, leaves the list out of its row, so a list is
     missing only when no row of the file carries it (`recorded`)."""
     marks = {"alive_100": 1.0 if _alive_at_turn(row, 100) else 0.0}
+    if rival_science_turn is not None:
+        marks["rival_science_turn"] = float(rival_science_turn)
     if "war_starts" in recorded:
         wars = row.get("war_starts") or []
         marks["wars_100"] = float(sum(1 for turn in wars if turn <= 100))
@@ -852,7 +892,7 @@ def extract_game_records(path: Path) -> tuple[dict[str, Any], list[GameRecord]]:
                     rival_win_turn=rival_win_turn,
                     death_turn=death,
                     metrics=metric_values,
-                    field=_field_marks(m, recorded),
+                    field=_field_marks(m, recorded, rival_win_turn if rival_victory == "science" else None),
                 )
             )
     return header, records
@@ -2452,9 +2492,21 @@ def _analyze_confirm_runs(
     )
 
 
+def short_field_warning(profile: Profile, turns: int | None) -> str | None:
+    """What to say of whole games on the 120-turn RHAI field: its rivals keep
+    their Science past the turns they were fitted for and win by it some 40
+    turns early, so a seat rarely wins there whatever it plays."""
+    if profile.name != "rhai-5-live" or (turns or profile.default_turns) <= 130:
+        return None
+    return ("rhai-5-live is fitted to turn 120: in longer games its rivals win by Science near turn 130, "
+            "where live ones do near 174. Play whole games on --profile rhai-5-live-whole.")
+
+
 def run_screen(args: argparse.Namespace) -> dict[str, Any]:
     """Execute a Deity / rhai-5-live gene screen and produce a full report."""
     profile = PROFILES[args.profile]
+    if warning := short_field_warning(profile, args.turns):
+        print(f"warning: {warning}", file=sys.stderr)
     confirm_blocks = int(getattr(args, "confirm_blocks", DEFAULT_CONFIRM_BLOCKS))
     block_stride = int(getattr(args, "block_stride", DEFAULT_BLOCK_STRIDE))
     if confirm_blocks < 1:

@@ -47,10 +47,18 @@ without strategies even when **Choose AI** was set to the default.
 | **Strongest** | On a full table with both victories available, four in five aim for science and one for culture. |
 | **JackOfAllTrades** or a named specialist | Each opponent picks its own path or starts with the specialty you select. Impossible victories drop out. |
 
-**Choose Game Difficulty** works the same way with every choice. On King,
-Emperor, Immortal and Deity, computer opponents get the usual Civ VI bonuses
-for that level, including starting units and increased yields. CIVVIS adds
-no further bonuses. It leaves human and city-state slots alone.
+**Advanced Setup → CIVVIS bonuses** defaults to **As your difficulty**.
+Leave it there for the same bonuses as a Firaxis opponent. To give only
+the CIVVIS opponents stronger bonuses, start a new Ancient Era game and
+choose a higher level. For example, choose Prince for the game and **Lv 8
+(Deity)** for CIVVIS to compare Deity-strength CIVVIS opponents with Prince
+opponents in a **CIVVIS + Firaxis** game. Human players and city-states keep
+their usual rules.
+
+A level sets a minimum. Choosing King in a Deity game leaves Deity bonuses
+in place. **Lv 9** and **Lv 10** extend the [bonus scale](CHEAT_SCALE.md)
+one and two steps beyond Deity. The report shows the setting in builds that
+include this option. Keep the mod enabled when you reload.
 
 For local play, choose **Multiplayer → Hot Seat** and leave at least one
 slot set to **Computer**. Use one major AI overhaul at a time and keep the
@@ -580,7 +588,7 @@ establish installation and activation. They do not measure win rates.
 With the CIVVIS app open beside the game (**Single Player** in its window, or
 `python3 tools/civ6_solo.py --person` from a checkout), the Rust engine that plays our
 own games plays the computer rivals **Choose AI** gives to CIVVIS. They stay computer
-players: they keep the bonuses of the chosen difficulty and get no others, the engine
+players and use the same **CIVVIS bonuses** setting as the standalone mod. The engine
 sees what that rival can see, and saves are ordinary Single Player saves.
 
 1. As a game loads, `CivvisSoloMark.lua` looks for a living program in the settings
