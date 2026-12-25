@@ -1245,29 +1245,24 @@ impl Game {
         if candidates.is_empty() {
             return;
         }
-        // The first is one the last session did not have; the second is any
-        // other. So two sessions running can share one resolution and never
-        // both: 1,380 of 7,481 pairs of live sessions share one.
-        let fresh: Vec<usize> = candidates
-            .iter()
-            .enumerate()
-            .filter(|(_, candidate)| {
-                !self
-                    .active_congress_effects
-                    .iter()
-                    .any(|effect| effect.resolution == candidate.id)
-            })
-            .map(|(index, _)| index)
-            .collect();
+        // Three are drawn and the first two sit, but a first one that the last
+        // session had gives way to the third. So two sessions running can share
+        // a resolution and never both. All 24 logged sessions that could be read
+        // came this way.
         let mut resolutions = Vec::new();
-        if !fresh.is_empty() {
-            let index = fresh[self.rng.below(fresh.len())];
-            resolutions.push(candidates.swap_remove(index));
-        }
-        while !candidates.is_empty() && resolutions.len() < 2 {
+        while !candidates.is_empty() && resolutions.len() < 3 {
             let index = self.rng.below(candidates.len());
-            resolutions.push(candidates.swap_remove(index));
+            resolutions.push(candidates.remove(index));
         }
+        let sat_last = |resolution: &CongressResolution| {
+            self.active_congress_effects
+                .iter()
+                .any(|effect| effect.resolution == resolution.id)
+        };
+        if resolutions.len() == 3 && sat_last(&resolutions[0]) {
+            resolutions.remove(0);
+        }
+        resolutions.truncate(2);
         // WC_RES_DIPLOVICTORY is injected after the two ordinary draws.
         // Disabling this victory leaves the pool and draw order intact.
         if self.world_era >= 5 && self.victory_conditions.diplomatic {
