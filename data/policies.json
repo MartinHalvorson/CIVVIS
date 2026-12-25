@@ -80,7 +80,7 @@
   "grande_armee": {"slot":"military","civic":"nationalism","replaces":"feudal_contract","note":"+50% Production toward melee, anti-cavalry, and ranged units through the Modern era.","effects":{"infantry_production_pct":50},"unit_eras":[0, 1, 2, 3, 4, 5],"unit_era_gaps":{"ranged":[1]}},
   "national_identity": {"slot":"military","civic":"nationalism","note":"Units suffer 50% less strength reduction when injured.","effects":{"wounded_penalty_reduction_pct":50}},
   "expropriation": {"slot":"economic","civic":"scorched_earth","replaces":["colonization","land_surveyors"],"note":"+50% Settler Production and 20% cheaper plots.","effects":{"settler_production_pct":50,"tile_purchase_discount_pct":20}},
-  "military_organization": {"slot":"wildcard","civic":"scorched_earth","replaces":"strategos","requires_great_person":"general","note":"Armories and Academies generate Great General points; Generals gain Movement.","effects":{"gpp_general_per_armory":2,"gpp_general_per_military_academy":4}},
+  "military_organization": {"slot":"wildcard","civic":"scorched_earth","replaces":"strategos","requires_great_person":"general","note":"Armories and Academies generate Great General points; its +2 Movement for Great Generals has no unit to help, because a General here is used the turn it is recruited.","effects":{"gpp_general_per_armory":2,"gpp_general_per_military_academy":4}},
   "total_war": {"slot":"military","civic":"scorched_earth","replaces":"raid","note":"Yields gained from pillaging and coastal raids are +50%, and so is the Gold from plundering Trade Routes.","effects":{"pillage_yield_pct":50,"trade_plunder_pct":50}},
   "force_modernization": {"slot":"military","civic":"urbanization","replaces":["professional_army","retinues"],"note":"50% Gold and resource discount on unit upgrades.","effects":{"upgrade_gold_discount_pct":50,"upgrade_resource_discount_pct":50}},
   "military_research": {"slot":"military","civic":"urbanization","note":"Military Academies, Seaports, and Renaissance Walls provide +2 Science.","effects":{"late_military_building_science":2}},
@@ -120,7 +120,7 @@
   "communications_office": {"slot":"diplomatic","civic":"social_media","replaces":"praetorium","note":"Governors provide Loyalty per Promotion.","effects":{"governor_loyalty":1}},
   "online_communities": {"slot":"economic","civic":"social_media","note":"+50% Tourism to civilizations with your Trade Route.","effects":{"trade_partner_tourism_pct":50}},
 
-  "future_counter_diplomatic": {"slot":"wildcard","civic":"information_warfare","note":"Rabblerousing: recover Favor and gain +1 Favor per turn.","effects":{"diplomatic_favor_per_turn":1}},
+  "future_counter_diplomatic": {"slot":"wildcard","civic":"information_warfare","note":"Rabblerousing: a vote that takes Diplomatic Victory Points from a player pays back half its Favor, and +1 Favor per turn.","effects":{"diplomatic_favor_per_turn":1,"victory_point_loss_refund_pct":50}},
   "future_victory_domination": {"slot":"wildcard","civic":"information_warfare","note":"Integrated Attack Logistics: +1 enemy-territory Movement and +50% GDR Production.","effects":{"enemy_start_movement":1,"gdr_production_pct":50}},
   "future_counter_culture": {"slot":"wildcard","civic":"exodus_imperative","note":"Space Tourism: incoming Tourism reduced by 20%.","effects":{"incoming_tourism_pct":-20}},
   "future_victory_science": {"slot":"wildcard","civic":"exodus_imperative","note":"Aerospace Contractors: Spaceports provide Aluminum and Power.","effects":{"spaceport_aluminum":3,"spaceport_power":3}},

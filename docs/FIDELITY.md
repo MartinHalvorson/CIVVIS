@@ -1022,8 +1022,9 @@ person leaves the offer standing.
 All ten are the **`comandante_general` class**, Gran Colombia's unique Great
 General: Jose Antonio Paez, Antonio Jose de Sucre, Gregor MacGregor, Santiago
 Marino, Mariano Montilla, Antonio Narino, Francisco de Paula Santander, Manuel
-Piar, Jose Felix Ribas and Rafael Urdaneta. They need the class itself, which
-nobody recruits: Gran Colombia is given one at each new era.
+Piar, Jose Felix Ribas and Rafael Urdaneta. Nobody recruits them, so they are not
+in the roster: Gran Colombia is given one at each new era
+(`src/game/comandantes.rs`; "What Kupe, Bolívar and Laurier were never given").
 
 The other twelve joined on 2026-12-24, each with its whole shipped action. What
 the table's database says, and what we do:
@@ -2890,6 +2891,54 @@ resources are the shared passes'.
 The shipped Lua drew five fixtures and 36 further worlds, over four sizes and the
 three World Ages, and the port drew each of them plot for plot.
 
+## Highlands, and rivers walked up from the sea (2026-12-25)
+
+`Highlands_XP2.lua` (the Byzantium & Gaul Pack) is land from edge to edge, cut
+from three fractals: one for lakes and small seas, 15% of the map, one for
+heights, whose top quarter is Mountain and next third Hills, and one that opens
+the ranges with passes of Hills. No plate is laid and no lone peak raised. The
+script never reads World Age. Majors keep off the 5% of rows at each pole, where every
+other script keeps them off 15%, and the sea is dealt as few luxuries as Inland
+Sea's.
+
+It lays its rivers with functions of its own, and `InlandSea.lua` carries the same
+ones. CIVVIS had given Inland Sea the rivers every other map has:
+
+| | Every other script | Inland Sea and Highlands |
+|---|---|---|
+| Starts | in the hills, 4 plots clear of any river | where it meets the water, 5 plots clear of any other mouth and not beside a Mountain |
+| Runs | down to the sea or into another river | inland, for `8 + 3 * map size` sides and on to a Mountain, or half as long again |
+| Faces | any way | south in the west half and north in the east, west in the south half and east in the north |
+| Ends | one mouth to a river | at any water it meets, so some have water at both ends |
+
+(`src/mapgen/shipped/sea_rivers.rs`.) What that comes to at Small, flat, over 20
+worlds each:
+
+| | Land | Hills, of land | Mountains, of land | Volcanoes | Rivers | River sides | Land beside a river |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Highlands | 86% | 51% | 14% | 22 | 33 | 418 | 15% |
+| Inland Sea | 82% | 25% | 11% | 14 | 10 | 158 | 6% |
+| Inland Sea before | 83% | 25% | 11% | 14 | 11 | 1,021 | 35% |
+| Continents, to compare | 34% | 27% | 10% | 7 | 13 | 234 | 21% |
+
+`InlandSea.lua` is also the one script that never marks coastal lowlands, so a
+rising sea takes nothing there. CIVVIS had marked them and no longer does.
+
+Three slips in those functions are ported as they run: a turn is judged by a plot
+the river has left behind, the first river of a world is not one the others keep
+clear of, and the Mountains it heads for are the script's own and not the ones
+raised along the continents' seams. Where a river runs into water from behind, the
+script also marks one side of the water; CIVVIS leaves that side off. 🟡 The order
+Lua walks its table of directions in decides which plot gets which dice, and is
+read off Lua 5.1.
+
+The walk goes by the points of the compass, which a globe does not have, so on a
+globe and the other shapes both maps keep the rivers every other map has.
+
+The shipped Lua drew ten fixtures and 72 further worlds of the two scripts, over
+four sizes and the three World Ages, with their rivers, and the port drew each of
+them plot for plot and side for side.
+
 ## World Age (2026-12-25)
 
 CIVVIS rolled every world at Civ VI's Standard World Age. `--world-age
@@ -2900,6 +2949,7 @@ new|standard|old` now gives each script the number its own file gives it:
 | Island Plates | 3 | 2 | 1 |
 | Continents, Pangaea, Small Continents, Inland Sea, Lakes, Seven Seas, Continents & Islands, Tilted Axis | 5 | 3 | 2 |
 | Primordial | 7 | 5 | 3 |
+| Highlands, for its Volcanoes alone | 5 | 5 | 5 |
 
 What that number does was already here (`src/mapgen/shipped/mod.rs`), held at the
 middle column. It widens the two bands of the hills field and lowers the cuts for
@@ -3298,9 +3348,53 @@ pillaged districts pay like the rest. The host lists the site of a Wonder that
 was started and never finished as well, and the board does not keep those, so
 his Tourism still reads a few points low where he has some.
 
-Not modelled yet: Ludwig II's 2 Culture for each Wonder beside a district, with
-the same again as Tourism from Castles on (seen in a logged game, from the turn
-the Wonder is placed), and Kristina's automatic themes.
+Ludwig II's Culture from the districts beside his Wonders is under "Ludwig's
+Wonders and Choral Music", and Kristina's themes are the next section.
+
+## Measured: Kristina's halls theme themselves (2026-12-25)
+
+`TRAIT_LEADER_KRISTINA_AUTO_THEME`: a building with at least three slots for
+Great Works and a Wonder with at least two are themed once every slot is
+filled, whoever made the works. A themed hall pays each work in full, repeated
+artists too, and doubles all of its yields and its Tourism.
+
+Every hall that filled in the one logged game she led for us far enough:
+
+| Hall | Works | Culture before the last work | after |
+|---|---|---|---|
+| Queen's Bibliotheque (6 slots) | 2 writing, 2 music, 2 art by one artist | 15 | 36 |
+| Art Museum | three by one artist | 4 | 18 |
+| Art Museum | three by two artists | 6 | 18 |
+| Amphitheater (2 slots), three cities | two by one writer | 2 | 4 |
+
+- 🟡 Wonders, the Archaeological Museum and the National History Museum go by
+  the rows alone; no logged game filled one. So does the doubled Faith of the
+  Relics in Mont St. Michel and St. Basil's Cathedral, which we take on the
+  printed 4, before Kandy's or a belief's share.
+- 🟡 Whether a museum that also meets the usual theme pays more than double is
+  not known; we pay double.
+- In a simulated game works fill the cities in order, and a city gives its
+  works to the halls with the most slots first.
+
+## Policy cards, read row by row (2026-12-25)
+
+Every row of `PolicyModifiers` in the base game and Gathering Storm, less what
+`Expansion1_RemoveData.xml` deletes and with the later `<Update>` rows, beside
+the effects in `data/policies.json`. Of the 140 cards two were short:
+
+| Card | Row | Here |
+|---|---|---|
+| Rabblerousing | `FUTURE_COUNTER_DIPLOMATIC_REFUND_VP_RESOLUTION`: half of the Favor back for a vote that takes Diplomatic Victory Points from a player | pays it since this date (`src/game/congress.rs`); it paid only its +1 Favor a turn |
+| Military Organization | `MILITARYORGANIZATION_GREATGENERAL_MOVEMENT`: Great Generals +2 Movement | 🟡 not applied: a simulated game has no Great General on the map ("Generals and Admirals"); a live board takes the Movement the host prints |
+
+## Measured: what a Corps keeps (2026-12-25)
+
+The Civilopedia says a Corps or Army keeps the promotions of the more
+experienced unit. The game keeps those of both. In 330 logged games we formed
+1,774 with one partner that can be named. In 627 of those at least one unit had
+a promotion, and in four each had one the other lacked: the result had all of
+them. Experience and level are the higher of the two. The engine does the same
+(`do_combine_units`).
 
 ## Measured: England, Workshop of the World (2026-12-23)
 
@@ -6292,6 +6386,44 @@ games fell with it: Simon Bolivar's from 77 to 2, Laurier's from 112 to 9.
   game works move freely inside a city, so its museum takes the best three: a
   themed trio, else one work by each artist, with repeats in the city's other
   slots for art while there are any.
+- **Works move between cities too (2026-12-25).** A simulated game handed them to
+  its cities in the order they were made, so an artist's three works shared one
+  museum, paid 5 where three artists pay 9, and a theme came about by chance. A
+  player moves them on the Great Works screen. No order for that exists here, so
+  they hang as a player would want them: themes in as many museums as can be,
+  then three artists in each of the other Art Museums. Both limits of that
+  screen's `CanMoveWorkAtAll` hold:
+  - a work of art stays put for the 10 turns after it is made
+    (`GREATWORK_ART_LOCK_TIME`; the screen adds it to the turn as it is, so it is
+    10 at every speed; the host refused 69 swaps of ours for it in one live game);
+  - artifacts are only swapped between Archaeological Museums that are full.
+  🟡 A new work hangs in the last open slot, where a player picks the museum in
+  which the artist makes it. The live board keeps the host's own housing.
+- **A repeated artist pays less in other halls too (2026-12-25).** We cut the
+  repeat in the Art Museum alone. Over 330 logged games, what one more work added
+  to its city's "from GreatWorks" line, for a second work by the same person in
+  the same hall:
+
+  | Hall (its `NonUniquePersonYield`) | Art | Writing, music |
+  |---|---|---|
+  | Art Museum (1) | 1 in 288 of 290 (the other two themed a whole museum) | |
+  | Palace (1) | 1 in 4 of 4 | 4 in 1 of 1 |
+  | Bank with a gift of slots (no row) | 0 in 14 of 14 | in full, 6 of 6 |
+  | National History Museum (0) | | in full, 1 of 1 |
+  | Apadana (1) | | 2 in 1 of 1 |
+  | Amphitheater, Market (0) | | in full, 190 of 190 |
+
+  So the row counts for art alone, and where it names no amount a repeat pays
+  nothing. That holds for the National History Museum's four slots as well (🟡 by
+  the row; no log has art twice there). The Hermitage and the Queen's
+  Bibliotheque name 3 and 2 and pay every work in full. A simulated game hangs a
+  repeat where it pays most. Tourism follows `NonUniquePersonTourism`, 1 or 0, by
+  the rows.
+- **An Artifact fits an Archaeological Museum and nothing else (2026-12-25).**
+  `GreatWork_ValidSubTypes` gives the slots of the Palace, the Apadana and the
+  National History Museum every kind but that one. All 104 logged Artifacts were
+  in a museum, and 301 works of the other kinds in the Palace, the Apadana, a
+  Bank or a National History Museum. We put a fourth in the Palace.
 - The live board also credited works to the wrong city when the host listed its
   cities in another order than ours (88 logged turns with works in two or more).
 
@@ -8009,6 +8141,38 @@ log does not say who held a city before.
 
 
 
+## Paradrops and airlifts (2026-12-25)
+
+The Spec Ops could not paradrop at all, and an airlift ran only from the tile of one
+Aerodrome to the tile of another. Both rules now live in `src/game/airborne.rs`.
+
+| Rule | Shipped | Before |
+|---|---|---|
+| Paradrop | `ABILITY_PARADROP` on `CLASS_PARADROP`, the Spec Ops alone | missing |
+| Range | `PARADROP_SHORT_RANGE` 7; `PARADROP_LONG_RANGE` 12 on or beside an airfield | |
+| Where it starts | own land, a Suzerain's city-state, an ally's land, or on or beside an own airfield | |
+| What it needs | all its movement, and no enemy zone of control over the tile | |
+| Where it lands | land in sight that the unit may enter, with no foreign unit, city or Encampment on it and its own place in the stack free | |
+| After it | no movement left; a unit in a formation leaves it | |
+| Airlift, where it starts | on or beside an Aerodrome with an Airport, or an own Airstrip | on the Aerodrome only |
+| Airlift, where it lands | any free tile on or beside another such field | on the Aerodrome only |
+
+Range and refusals are in the shipped texts and `GlobalParameters`:
+`LOC_UNITCOMMAND_PARADROP_FAILURE_REQUIRES_FULL_MOVEMENT`, `_IN_ZOC` and
+`_FRIENDLY_TERRITORY` ("Must be in friendly territory or adjacent to a Airstrip or
+Aerodrome."). The rest is read from the game's own library in the Steam install, which
+is older than the last patch, so take it with medium confidence. An airlift needs only
+some movement left, as before, and no zone of control stops it.
+
+- 🟡 The text promises the 12 tiles for an Aerodrome or an Airstrip. The library asks for
+  any own district with room for aircraft, and `Districts.AirSlots` gives the City Center
+  one, so a drop from a city or beside it reaches 12 here as well. The logs do not settle
+  it. Two logged Spec Ops with 4 movement ended 8 tiles away, both from beside a City
+  Center with no Aerodrome near: by the roads we know of, one could have walked it for
+  exactly 4 and the other needed 5.5.
+- 🟡 An embarked Spec Ops does not drop here. Nothing shipped says either way.
+- No computer player uses either yet, and the live bridge has no verb for them.
+
 ## What a city keeps when it changes hands (2026-12-25)
 
 Read off the frame each city first appears in as ours, 158 of them in 330 logged
@@ -8293,6 +8457,43 @@ which is not the same for a captured city.
 
 `deal_luxuries` in `src/game/amenities.rs`, and
 `luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
+
+## How far a Governor's Loyalty reaches, and two leaders' (2026-12-25)
+
+Read from `loyalty_per_turn` of our own cities in 40 logged games, 37,603 readings.
+
+**Ten tiles.** Garrison Commander pays each of Victor's owner's cities near him 4. The
+Civilopedia says within 9 tiles, and CIVVIS did too. The shipped constant is
+`CITIZEN_IDENTITY_PRESSURE_RADIUS_CUTOFF` 10. Citizens press with a tenth less for each
+tile, so at the tenth they weigh nothing and the two readings agree. A Governor's 4 is flat:
+
+| Tiles from Victor, established | Paid the 4 | Not paid | Unclear: other terms differ too |
+|---|---|---|---|
+| 9 | 273 | 0 | 64 |
+| 10 | 288, in 9 cities | 1 | 165 |
+| 11 | 0 | 310 | 18 |
+
+Amani's Emissary and Toqui have the same effect type
+(`ADJUST_GOVERNOR_IDENTITY_PRESSURE`) and now reach ten as well. No reading tells for them:
+a log does not show where a rival's Governors are. Eleanor's great works have a constant of
+their own, also 10 (`CITIZEN_IDENTITY_GREAT_WORK_RADIUS_CUTOFF`), and stay at 9 until a
+game shows it.
+
+**Tokugawa** (`TRAIT_TOKUGAWA_LOYALTY_NEAR_CAPITAL`): his cities within six tiles of the
+Capital are always loyal. All 1,039 readings at 0 and 4 tiles say 0 a turn at 100 Loyalty,
+none from 8 tiles on does. CIVVIS had his Tourism and Trade Routes and not this.
+
+**Wilhelmina** (`TRAIT_IDENTITY_FROM_DOMESTIC_TRADE_ROUTES`): a city gains 2 for each route
+it sends to another city of hers, from the turn it leaves to the turn it ends. CIVVIS had
+only her Culture.
+
+Wrong readings fell from 7,575 to 6,128. Outside the games of Tokugawa and Lautaro 5,394
+are left: 3,500 are fractions, from Citizens near the city, 1,227 are a turn early or late,
+and 660 are whole steps.
+
+Not built: Lautaro moved his only Governor on turn 45 of `civvis-t12-20261224T201046Z`, and
+Toqui's 4 was gone from every city, also once the Governor was established, until he
+appointed a second on turn 69. One game shows it, once.
 
 ## What Pingala's Grants doubles (2026-12-25)
 
@@ -8963,10 +9164,9 @@ A pillaged University, Factory, Holy Site or Plaza pays nothing. "Coastal" is an
 water beside the City Center, as elsewhere in the engine.
 
 **Not modelled:** Qin's Canals at Masonry (his Builders are below); Dido's
-move of the capital and the embarked Settlers' rules beyond their sight; that
-Lincoln's Plantations cost 2 Loyalty; and Bolivar's Comandante Generals. Those
-came to his capital on the first turn of every new world era in both logged games
-played as him (12 of 12), but the engine keeps no unit for a General.
+move of the capital and the embarked Settlers' rules beyond their sight. Bolivar's
+Comandante Generals and Lincoln's Plantations are in "What Kupe, Bolívar and
+Laurier were never given".
 
 ## The rest of eight leaders' abilities (2026-12-24)
 
@@ -9317,6 +9517,12 @@ it does not need them:
 Of 41 pauses in our cities (without a city-state that shares its name with one of
 them), 31 come within 6% of this. Of the other ten, one had set its Wonder aside
 and not lost it, and most had an item's own bonus on the last turn.
+
+The Civilopedia also promises "some Gold" for a lost Wonder. None is paid. In 330
+logged games a Wonder left our city's menu 54 times with the city's order gone
+and the Wonder not ours. The treasury then moved by its own income, within 5
+Gold, 34 times, fell further 12 times (purchases) and rose further 8 times, by 27
+at most. The two largest, about 780 and 580 Production in, brought 0.3 and 5.8.
 
 ## What is in sight (2026-12-24)
 
@@ -10244,3 +10450,49 @@ offers fall back to the first eligible person in `next_in_class`. On a live
 board, `apply_great_person_points` calls `Game::name_great_person_offer` so the
 engine holds and values the individual the live host names rather than its own
 draw (`src/game/great_people.rs`, `src/mirror/great_people.rs`).
+
+## What Kupe, Bolívar and Laurier were never given (2026-12-25)
+
+Every trait of every leader in the shipped database was read against the engine.
+These three are the ones a simulated game plays (each leads its civilization by
+default) whose missing part shows from the first turns.
+
+| Shipped rows | What the simulator does now | In the logged games |
+|---|---|---|
+| `SCIENCE_PRESETTLEMENT`, `CULTURE_PRESETTLEMENT` | Kupe has 2 Science and 2 Culture a turn while he holds no city | all 8 games of Kupe with a first turn on record |
+| `POPULATION_PRESETTLEMENT`, `BUILDER_PRESETTLEMENT` | the city that is his only one starts with 2 Citizens and a Builder | the same 8 |
+| `TRAIT_LEADER_COMANDANTE_GENERAL_GUARANTEE_*` | one Comandante General joins Bolívar on the first turn of every world era from the Classical on, in random order, none twice | 14 of 14 games |
+| `{TUNDRA,SNOW}[_HILLS]_PLOT_COST` -50 | Tundra and Snow cost Canada half, rounded down | 25 and 12, 30 and 15, 35 and 17, 45 and 22, 55 and 27 in three games |
+| `{TUNDRA,SNOW}[_HILLS]_RESOURCE_EXTRACTION` 100 | a strategic source under them pays Canada its own 2 or 3 a second time | a lone cold source: 4 Iron or Niter in 570 readings, 6 Coal or Oil |
+
+`TRAIT_LIBERATION_WAR_PREREQ_OVERRIDE` is Robert the Bruce's: he can declare a War
+of Liberation with Defensive Tactics, where others need Diplomatic Service.
+
+`PLANTATION_NEGATIVE_LOYALTY` -2 is on the Plantation, for Lincoln: each one costs
+its city 2 Loyalty a turn. In eight logged games our Loyalty for a city of his was
+exactly 2 too high in 1,116 of 1,587 readings with one Plantation and 4 too high in
+321 of 357 with two. A pillaged one costs nothing (47 readings, all exact without
+it).
+
+**What a Comandante does.** The engine keeps no unit for a Great Person, so he
+retires at once, or as soon as there is somebody his deed is for:
+
+| Comandante | His deed |
+|---|---|
+| Sucre | the strongest land unit there is, with a promotion and no resource to maintain |
+| MacGregor | a promotion for the strongest land unit, and half its Gold price. 12 of 15 logged payments are exactly that: 40 for a Warrior, 80 for a Horseman, 180 for a Crossbowman on Online |
+| Nariño | a Trader and a Trade Route |
+| Santander | a Governor title |
+| Piar | 7 Strength for the strongest land unit |
+| Páez, Mariño | 4 Strength for the cavalry, or the foot soldiers, on one tile and beside it |
+| Montilla | 4 Strength against cities and Encampments for the land units there |
+| Ribas | 30 damage to the enemies beside a soldier |
+| Urdaneta | nothing: he gives units beside him their Movement back in the turn they spent it, and nobody is there for that |
+
+Whoever retires heals the Llaneros beside him. The Strength stays with the unit
+(`Unit::wonder_lore`).
+
+**Not modelled:** the Strength and Movement a Comandante gives land units while he
+stands on the map, which a simulated Bolívar goes without; and whether a policy
+card's extra unit is doubled for Canada, as no logged game had the card and only
+cold sources. On a live board the host hands all of this out itself.

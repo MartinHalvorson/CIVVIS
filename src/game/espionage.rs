@@ -1211,7 +1211,7 @@ impl Game {
         let pieces = &self.players[from].great_work_pieces;
         if let Some(index) = which.or_else(|| pieces.iter().rposition(|piece| piece.kind == kind)) {
             let mut piece = self.players[from].great_work_pieces.remove(index);
-            piece.in_art_museum = None;
+            piece.kept_in = None;
             self.players[to].great_work_pieces.push(piece);
         }
     }

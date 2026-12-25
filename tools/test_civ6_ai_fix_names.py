@@ -6,6 +6,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_ai_fix_names as names  # noqa: E402
@@ -37,13 +38,30 @@ class EngineNames(unittest.TestCase):
         self.assertEqual(self.planted(names.INTERFACE, line, IsStagingRoom="a"), [])
         for looked in ("local open = GameConfiguration.IsStagingRoom and GameConfiguration.IsStagingRoom()",
                        "if GameConfiguration.IsStagingRoom then return GameConfiguration.IsStagingRoom() end"):
-            self.assertEqual(self.planted(names.GAMEPLAY, looked, IsStagingRoom="a"), [])
+            with patch.dict(names.WITHOUT, IsStagingRoom="nobody waits"):
+                self.assertEqual(self.planted(names.GAMEPLAY, looked, IsStagingRoom="a"), [])
 
     def test_a_call_only_one_ruleset_has_is_found(self) -> None:
         found = self.planted(names.GAMEPLAY, "local favor = Players[1]:GetFavor()")
         self.assertEqual(len(found), 1)
         self.assertIn("the standard rules, Rise and Fall does not have it", found[0])
         self.assertEqual(self.planted(names.GAMEPLAY, 'local favor = read(Players[1], "GetFavor", 0)'), [])
+
+    def test_what_a_rival_does_without_a_function_has_to_be_said(self) -> None:
+        # Outside Gathering Storm no rival chose a policy card until version 8: this line ended the script.
+        line = "if not culture.CanSlotFuture then return end"
+        self.assertEqual(self.planted(names.INTERFACE, line + " culture:CanSlotFuture(1)", CanSlotFuture="brg"), [])
+        found = self.planted(names.INTERFACE, line + " culture:CanSlotFuture(1)", CanSlotFuture="g")
+        self.assertEqual(len(found), 1)
+        self.assertIn("what a rival does under the standard rules, Rise and Fall, which does not have it", found[0])
+        with patch.dict(names.WITHOUT, CanSlotFuture="any card fits"):
+            self.assertEqual(self.planted(names.INTERFACE, line + " culture:CanSlotFuture(1)", CanSlotFuture="g"), [])
+
+    def test_the_list_of_what_is_missing_is_not_stale(self) -> None:
+        called = {name for script in (names.GAMEPLAY, names.INTERFACE) for name in names.calls(self.files[script])}
+        for name in names.WITHOUT:
+            self.assertIn(name, called)
+            self.assertFalse(set(names.RULESETS) <= set(self.record[name]), f"every ruleset has {name}")
 
     def test_a_new_call_has_to_be_recorded(self) -> None:
         for line in ("Players[1]:GetFutureThings()", "Game.GetFutureThings(1)", 'local x = read(Game, "GetFutureThings", 0)',

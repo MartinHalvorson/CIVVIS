@@ -206,6 +206,11 @@ static HOST_ONLY_KEEP: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
 /// switch like [`VIEW_YIELDS`]: a screen runs without it.
 static HOST_JOIN_OFF: std::sync::OnceLock<()> = std::sync::OnceLock::new();
 
+/// `--assigned-lanes-stay` (2026-12-25): the measured seats keep the victory
+/// they were assigned (`AdvancedAi::set_keeps_its_assignment`). A live seat does;
+/// at Prince a native Religion or Science seat may leave for Culture.
+static ASSIGNED_LANES_STAY: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
 /// `--no-measured-pacts` (2026-12-25): the measured seats sign no friendship
 /// and no alliance with each other (`Game::seats_without_pacts`). At the seven
 /// filmed Hot Seat tables of 12-24 and 12-25 no two CIVVIS seats were declared

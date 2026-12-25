@@ -106,6 +106,12 @@ effect. Lifting that ceiling is what
 its `units.json` and `speeds.json` overlays — and the tests in `src/mods.rs`
 are the specification for everything above.
 
+`mods/better-balanced-game/` is the largest one: the numbers of the rules mod
+the Civilization Players League plays on, written by
+`tools/civ6_bbg_overlay.py` and not by hand. It runs the mod's own SQL on a copy
+of the game's database and writes what changed. See
+[COMPETITIVE.md](COMPETITIVE.md#better-balanced-game).
+
 `mods/modified-future-era/` is the other kind of example: a mod the engine also
 ships as a lobby setting. Its two overlay files put ore on the Moon and add the
 mass driver that throws it down, and the same folder is both what
