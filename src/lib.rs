@@ -171,6 +171,7 @@ pub mod protocol;
 /// Rival declaration pace, RHAI army scaling, and diplomatic mood harness
 /// shared by `gene_screen` and `decision_corpus`.
 pub mod rival_war_pace;
+pub mod scratch;
 pub mod routes;
 #[rustfmt::skip]
 pub mod obs_tensor;

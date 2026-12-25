@@ -484,7 +484,45 @@ impl Game {
         (totals, infrastructure_upkeep_total)
     }
 
+    /// SCRATCH: our seat's Favor bank every tenth turn, and every sixth turn one
+    /// lot of it sold for 30 turns of Gold at the median price RHAI paid live
+    /// (4 Gold a point before turn 80, 8 from then).
+    fn scratch_favor_sale(&mut self, pid: usize) {
+        if self.planning_role != PlanningRole::Off || !self.handicap_exempt.contains(&pid) || !self.players[pid].alive {
+            return;
+        }
+        let bank = self.players[pid].diplomatic_favor;
+        if self.turn % 10 == 1 {
+            crate::scratch::note(self.seed, format!("FVB t{} {bank:.0} gold {:.0}", self.turn, self.players[pid].gold));
+        }
+        let Some((from, until, reserve, lot)) = crate::scratch::favor() else { return };
+        let amount = (bank - reserve).min(lot).floor();
+        if self.turn % 6 != 3 || self.turn < from || self.turn > until || amount < 20.0 {
+            return;
+        }
+        let mut buyers: Vec<usize> = (0..self.players.len())
+            .filter(|&p| p != pid && self.players[p].alive && !self.players[p].is_minor && !self.players[p].is_barbarian)
+            .filter(|&p| self.has_met(pid, p) && !self.is_at_war(pid, p))
+            .collect();
+        buyers.sort_by(|a, b| self.players[*b].gold.total_cmp(&self.players[*a].gold));
+        let price = if self.turn < 80 { 4.0 } else { 8.0 };
+        let offer = DealItems { diplomatic_favor: amount, ..Default::default() };
+        let request = DealItems { gold_per_turn: (amount * price / 30.0).floor().max(1.0), ..Default::default() };
+        let mut why = String::from(" no buyer");
+        for buyer in buyers {
+            match self.do_trade(pid, buyer, &offer, &request) {
+                Ok(()) => {
+                    crate::scratch::note(self.seed, format!("FVS t{} {amount:.0} for {:.0} of {bank:.0}", self.turn, request.gold_per_turn));
+                    return;
+                }
+                Err(e) => why = e,
+            }
+        }
+        crate::scratch::note(self.seed, format!("FVX t{} {why}", self.turn));
+    }
+
     pub(super) fn begin_turn(&mut self, pid: usize) {
+        self.scratch_favor_sale(pid);
         self.forget_districts_finished(pid);
         self.process_anarchy(pid);
         self.process_levies(pid);
