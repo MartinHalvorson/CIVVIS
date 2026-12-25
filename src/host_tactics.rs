@@ -153,14 +153,15 @@ pub const FIRAXIS_RATES: HostRates = HostRates {
 ///
 /// The two factors are dials. `close_factor` puts as many of a chair's soldiers
 /// within three tiles of our cities as live (2.06 a rival on a war turn);
-/// `assault_factor` adjusts how often they strike. `docs/CHEAT_SCALE.md`
-/// compares the resulting attacks, including the gap at sea.
+/// `assault_factor` adjusts how often they strike (2.5 until 2026-12-24, while
+/// the chairs had too many soldiers). `docs/CHEAT_SCALE.md` compares the
+/// resulting attacks, including the gap at sea.
 pub const RHAI_RATES: HostRates = HostRates {
     assault: [0.1346, 0.2593, 0.3762, 0.5342, 0.5426, 0.5463],
     strike: [[0.2516, 0.4858], [0.1868, 0.6340]],
     siege_holds: 0.6810,
     open_reach: true,
-    assault_factor: 2.5,
+    assault_factor: 1.6,
     close_factor: 1.6,
 };
 

@@ -16,9 +16,9 @@
 //! city by city, until it is there.
 //!
 //! **And no more soldiers than live (2026-12-24).** A chair over the live army
-//! was left alone, and its own AI builds on: at turn 80 the chairs had 37
-//! soldiers and strength 1,330, live rivals 28 and 1,063, with Warriors,
-//! Archers and Scouts of turn 10 still among them. Nearly twice as many as live
+//! was left alone, and its own AI builds on: at turn 80 the chairs had 40
+//! soldiers, live rivals 28, with Warriors, Archers and Scouts of turn 10 still
+//! among them. Nearly twice as many as live
 //! stood within three tiles of our cities from turn 60 to 99, whatever the
 //! assault rate, the approach rate or the length of the war footing. So a chair
 //! with [`live_soldiers`] trains no more, upgrades its oldest, and disbands the
