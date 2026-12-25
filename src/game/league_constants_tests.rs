@@ -231,8 +231,8 @@ fn a_league_game_has_no_disaster_but_a_wonders_eruption() {
         );
     }
     let wonders = &game.rules.disasters["volcanic_eruption"].natural_wonders;
-    assert_eq!(wonders["vesuvius"][0], [0.0, 0.0, 2.0]);
-    assert_eq!(wonders["kilimanjaro"][0], [1.0, 0.5, 0.0]);
+    assert_eq!(wonders[&crate::name!("vesuvius")][0], [0.0, 0.0, 2.0]);
+    assert_eq!(wonders[&crate::name!("kilimanjaro")][0], [1.0, 0.5, 0.0]);
     let parameters = &game.rules.parameters;
     assert_eq!(parameters.meteor_showers_per_game, [0; 5]);
     assert_eq!(parameters.reactor_accidents_per_game[0], 0.0);

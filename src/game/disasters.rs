@@ -797,7 +797,7 @@ impl Game {
 
     /// The occurrences a game of each severity, mildest first, that the
     /// intensity setting asks of a class before places and warming count.
-    fn shipped_occurrences(&self, spec: &DisasterSpec) -> Vec<f64> {
+    pub(super) fn shipped_occurrences(&self, spec: &DisasterSpec) -> Vec<f64> {
         let setting = self.disaster_intensity() as usize;
         let tiers = spec.severities.max(1);
         if let Some(row) = spec
