@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
+use crate::ai::advanced::GrandStrategy;
 use std::sync::Arc;
 
 /// Three majors at peace on the rule's first turn. Player 1 has a city six
@@ -186,4 +187,21 @@ fn a_war_already_running_with_that_neighbour_becomes_the_campaign() {
     g.at_war.extend([(0, 1), (0, 2)]);
     ai.take_the_weak_neighbour(&g, 0);
     assert_eq!(aim(&ai), (Some(VictoryTarget::Culture), None), "two wars");
+}
+
+#[test]
+fn a_war_they_declared_is_not_offered_peace_during_the_campaign() {
+    let (mut g, mut ai) = board(VictoryTarget::Culture);
+    ai.enable_unchosen_war_takes_the_first_peace();
+    g.at_war.insert((0, 1));
+    ai.unchosen_war_since.insert(1, g.turn - 20);
+    let mut plan = ai.assess(&g, 0);
+    plan.strategy = GrandStrategy::Culture;
+    plan.desired_cities = 9;
+    assert!(ai.unchosen_war_peace_since(&g, 0, 1, &plan).is_some());
+    ai.take_the_weak_neighbour(&g, 0);
+    plan.strategy = GrandStrategy::Conquest;
+    plan.target_player = Some(1);
+    assert_eq!(aim(&ai), CAMPAIGN);
+    assert_eq!(ai.unchosen_war_peace_since(&g, 0, 1, &plan), None);
 }
