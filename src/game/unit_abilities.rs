@@ -6,7 +6,8 @@
 //!
 //! - [`Game::ability_strength`]: whatever the unit fights and wherever;
 //! - [`Game::ability_ground_strength`]: by the tile under attack, for the
-//!   attacker too, as [`Game::ground_strength`] says of every plot requirement;
+//!   attacker too, or by the unit's own where its requirement asks that
+//!   (`friendly_ground`);
 //! - [`Game::ability_matchup`]: by the unit it faces;
 //! - [`Game::ability_against_district`]: striking a city or an Encampment;
 //! - [`Game::ability_struck_in_melee`]: defending against a melee blow.
@@ -114,8 +115,9 @@ impl Game {
             UnitAbility::Carolean => 3.0 * self.unused_movement(u).floor(),
             // `CONQUISTADOR_SPECIFIC_UNIT_COMBAT`, `IncludeCenter`.
             UnitAbility::Conquistador
-                if self.beside_own(u, true, |other| {
-                    self.rules.units[other.kind].class == "religious"
+                if self.beside(u, true, |other| {
+                    self.is_friendly_player(u.owner, other.owner)
+                        && self.rules.units[other.kind].class == "religious"
                 }) > 0 =>
             {
                 10.0
@@ -131,25 +133,18 @@ impl Game {
             }
             // `BLACK_ARMY_ADJACENT_LEVY`.
             UnitAbility::BlackArmy => {
-                3.0 * self.beside_own(u, false, |other| other.levied_from.is_some()) as f64
+                3.0 * self.beside(u, false, |other| {
+                    other.owner == u.owner && other.levied_from.is_some()
+                }) as f64
             }
             // `LLANERO_ADJACENCY_STRENGTH`.
             UnitAbility::Llanero => {
-                2.0 * self.beside_own(u, false, |other| other.kind == u.kind) as f64
+                2.0 * self.beside(u, false, |other| {
+                    other.owner == u.owner && other.kind == u.kind
+                }) as f64
             }
             // `JONG_BONUS_IN_FORMATION`.
             UnitAbility::Jong if u.linked_to.is_some() => 5.0,
-            // `HETAIROI_GREAT_GENERAL_COMBAT_BONUS`: `UNIT_GREAT_GENERAL` of any
-            // era, and not a Comandante. Only a live board has any standing.
-            UnitAbility::Hetairoi
-                if self.great_commanders.iter().any(|commander| {
-                    commander.owner == u.owner
-                        && matches!(commander.leads, Leads::Land(_))
-                        && self.wdist(commander.pos, u.pos) <= 1
-                }) =>
-            {
-                5.0
-            }
             _ => 0.0,
         }
     }
@@ -164,21 +159,21 @@ impl Game {
         }
     }
 
-    /// How many of its owner's other units stand beside `u`, or on its tile
-    /// with `center`.
-    fn beside_own(&self, u: &Unit, center: bool, counts: impl Fn(&Unit) -> bool) -> usize {
+    /// How many other units stand beside `u`, or on its tile with `center`.
+    fn beside(&self, u: &Unit, center: bool, counts: impl Fn(&Unit) -> bool) -> usize {
         self.nbrs(u.pos)
             .into_iter()
             .chain(center.then_some(u.pos))
             .flat_map(|pos| self.unit_ids_at(pos))
             .filter(|id| {
                 let other = &self.units[id];
-                other.id != u.id && other.owner == u.owner && counts(other)
+                other.id != u.id && counts(other)
             })
             .count()
     }
 
-    /// What `u` has from the tile under attack.
+    /// What `u` has from the place of the fight, `ground` being the tile under
+    /// attack.
     #[inline]
     pub(super) fn ability_ground_strength(&self, u: &Unit, ground: Pos) -> f64 {
         match self.ability_of(u) {
@@ -193,26 +188,14 @@ impl Game {
         let Some(tile) = self.map.get(ground) else {
             return 0.0;
         };
-        // `UBOAT_OCEAN_COMBAT`. The others are land units and the ground they
-        // name is land: under attack over water, they are embarked.
-        if ability == UnitAbility::UBoat {
-            return if tile.terrain == "ocean" { 10.0 } else { 0.0 };
-        }
-        if self.rules.is_water(tile) {
+        // An embarked unit defends without any of it: 7 of 7 logged blows at a
+        // Digger at sea.
+        if ground == u.pos && self.is_embarked(u) {
             return 0.0;
         }
-        let owned = |tile: &Tile| {
-            tile.owner_city.and_then(|cid| self.cities.owner_of(cid)) == Some(u.owner)
-        };
-        let within = |range: i32, holds: &dyn Fn(&Tile) -> bool| {
-            holds(tile)
-                || self
-                    .wdisk(ground, range)
-                    .into_iter()
-                    .filter_map(|pos| self.map.get(pos))
-                    .any(holds)
-        };
         match ability {
+            // `UBOAT_OCEAN_COMBAT`.
+            UnitAbility::UBoat if tile.terrain == "ocean" => 10.0,
             // `KHEVSURETI_HILLS_BUFF`.
             UnitAbility::Khevsureti if tile.hills => 7.0,
             // `ROUGH_RIDER_BONUS_ON_HILLS`.
@@ -229,30 +212,56 @@ impl Game {
             UnitAbility::GardeImperiale if self.on_home_continent(u.owner, ground) => 10.0,
             // `DIGGER_BONUS_ON_COAST` and `DIGGER_NON_DOMESTIC_BONUS`.
             UnitAbility::Digger => {
-                let coast = if self.on_the_coast(u, ground, tile) {
+                let coast = if self.on_the_coast(ground, tile) {
                     10.0
                 } else {
                     0.0
                 };
-                coast + if owned(tile) { 0.0 } else { 5.0 }
-            }
-            // `COSSACK_LOCAL_COMBAT`, a TEST_ANY of in and beside.
-            UnitAbility::Cossack if within(1, &owned) => 5.0,
-            // `MALON_RAIDER_TERRITORY_COMBAT_BONUS`.
-            UnitAbility::MalonRaider if within(MALON_RANGE, &owned) => 5.0,
-            // `ALL_PARK_COMBAT_BONUS` and `OWNER_PARK_COMBAT_BONUS`.
-            UnitAbility::Mountie => {
-                let park = |tile: &Tile| {
-                    tile.improvement
-                        .is_some_and(|improvement| improvement == "national_park")
-                };
-                if within(PARK_RANGE, &|tile| park(tile) && owned(tile)) {
-                    10.0
-                } else if within(PARK_RANGE, &park) {
+                let abroad = if self.territory_owner_at(ground) == Some(u.owner) {
+                    0.0
+                } else {
                     5.0
-                } else {
-                    0.0
+                };
+                coast + abroad
+            }
+            // `COSSACK_LOCAL_COMBAT`.
+            UnitAbility::Cossack if self.on_own_land_or_from_beside_it(u, ground) => 5.0,
+            // `MALON_RAIDER_TERRITORY_COMBAT_BONUS`: friendly territory, an
+            // ally's and a city-state's of its own among it.
+            UnitAbility::MalonRaider
+                if self
+                    .wdisk(ground, MALON_RANGE)
+                    .into_iter()
+                    .any(|pos| self.is_friendly_ground(u.owner, pos)) =>
+            {
+                5.0
+            }
+            // `ALL_PARK_COMBAT_BONUS` and `OWNER_PARK_COMBAT_BONUS`, of the
+            // Mountie's own tile.
+            UnitAbility::Mountie => {
+                let (mut any, mut own) = (false, false);
+                for pos in self.wdisk(u.pos, PARK_RANGE) {
+                    let park = self
+                        .map
+                        .get(pos)
+                        .and_then(|tile| tile.improvement)
+                        .is_some_and(|improvement| improvement == "national_park");
+                    any |= park;
+                    own |= park && self.territory_owner_at(pos) == Some(u.owner);
                 }
+                5.0 * f64::from(u8::from(any) + u8::from(own))
+            }
+            // `HETAIROI_GREAT_GENERAL_COMBAT_BONUS`: a friendly
+            // `UNIT_GREAT_GENERAL` of any era, and not a Comandante, on the tile
+            // under attack or beside it. Only a live board has any standing.
+            UnitAbility::Hetairoi
+                if self.great_commanders.iter().any(|commander| {
+                    matches!(commander.leads, Leads::Land(_))
+                        && self.is_friendly_player(u.owner, commander.owner)
+                        && self.wdist(commander.pos, ground) <= 1
+                }) =>
+            {
+                5.0
             }
             _ => 0.0,
         }
