@@ -60,14 +60,18 @@ class Command(unittest.TestCase):
     def test_the_rivals_share_the_races_out(self) -> None:
         def goals(seats, **event):
             return sorted(solo.share_out(list(seats), {"seed": "7", **event}).values())
-        self.assertEqual(goals(range(1, 6)), ["culture", "diplomatic", "religious", "science", "science"],
+        self.assertEqual(goals(range(1, 6)), ["culture", "diplomatic", "domination", "religious", "science"],
+                         "five rivals, five victories")
+        self.assertEqual(goals(range(1, 8)), ["culture", "diplomatic", "domination", "religious", *["science"] * 3],
                          "two Culture seats hold each other up")
+        self.assertNotIn("domination", goals(range(1, 5)), "it comes once every race is run")
         self.assertEqual(goals([1, 2]), ["culture", "religious"])
         self.assertEqual(goals([1]), ["civvis"], "alone it takes the race that one seat wins most often")
         self.assertEqual(goals([1, 3, 5], lineup="split"), ["culture", "diplomatic", "science"],
                          "Firaxis' own players found religions of their own")
         self.assertEqual(goals(range(1, 6), open=["technology", "religious"]),
                          ["religious", "science", "science", "science", "science"])
+        self.assertEqual(goals([1, 2, 3], open=["technology", "conquest"]), ["domination", "science", "science"])
         self.assertEqual(goals(range(1, 4), open=[]), ["civvis"] * 3)
 
     def test_the_goals_change_with_the_game_and_not_with_a_reload(self) -> None:

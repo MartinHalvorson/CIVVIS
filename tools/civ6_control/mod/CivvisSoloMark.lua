@@ -560,7 +560,7 @@ local function announce(list, lineup)
 	local races = "";
 	pcall(function()
 		local open, kongo = {}, {};
-		for _, victory in ipairs({ "TECHNOLOGY", "CULTURE", "RELIGIOUS", "DIPLOMATIC" }) do
+		for _, victory in ipairs({ "TECHNOLOGY", "CULTURE", "RELIGIOUS", "DIPLOMATIC", "CONQUEST" }) do
 			if Game.IsVictoryEnabled("VICTORY_" .. victory) then open[#open + 1] = '"' .. victory:lower() .. '"'; end
 		end
 		for _, id in ipairs(list) do
