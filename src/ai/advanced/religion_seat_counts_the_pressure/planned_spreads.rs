@@ -264,7 +264,7 @@ impl AdvancedAi {
 }
 
 // The host spread order has no city id. Require an unambiguous destination.
-pub(super) fn spread_target(g: &Game, pos: Pos) -> Option<u32> {
+pub(in crate::ai::advanced) fn spread_target(g: &Game, pos: Pos) -> Option<u32> {
     g.city_at(pos).or_else(|| {
         let mut adjacent = g.nbrs(pos).into_iter().filter_map(|p| g.city_at(p));
         let cid = adjacent.next()?;

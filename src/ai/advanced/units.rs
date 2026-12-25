@@ -157,6 +157,11 @@ impl AdvancedAi {
         if let Some(acted) = self.religious_unit_evades_raiders(g, pid, uid) {
             return acted;
         }
+        // `charge-spent-at-the-gate`: the owed city it stands beside comes
+        // before every other errand. False off.
+        if self.spends_its_charge_at_the_gate(g, pid, uid, offensive) {
+            return true;
+        }
         // `spreader-steps-out-of-the-apostle`: out of a rival Apostle's reach
         // before the heal, too — a unit killed in a fight heals nothing.
         if let Some(acted) = self.religious_unit_evades_apostles(g, pid, uid) {
@@ -440,6 +445,11 @@ impl AdvancedAi {
         // stepping away. See `advanced/religion_seat_fields_apostles.rs`.
         if let Some(acted) = self.religion_seat_apostle_fights_first(g, pid, uid) {
             return acted;
+        }
+        // `charge-spent-at-the-gate`: the owed city it stands beside comes
+        // before every other errand. False off.
+        if self.spends_its_charge_at_the_gate(g, pid, uid, offensive) {
+            return true;
         }
         // `spreader-steps-out-of-the-apostle`: the whole corps, likewise, out
         // of a rival Apostle's reach first.
