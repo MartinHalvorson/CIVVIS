@@ -392,6 +392,8 @@
     if (shape) payload.map_topology = shape;
     const poles = word("poles");
     if (poles) payload.map_poles = poles;
+    const startPosition = word("start_position");
+    if (startPosition) payload.start_position = startPosition;
     const speed = word("speed");
     if (speed) payload.game_speed = speed;
     // `era` names both ends of the same question, so it travels as both: the

@@ -126,6 +126,12 @@ fn bit_has_tech(bits: Option<(u128, u128)>, t_bit: u8) -> Option<bool> {
     None
 }
 
+/// The same for a civic.
+#[inline(always)]
+fn bit_has_civic(bits: Option<(u128, u128)>, c_bit: u8) -> Option<bool> {
+    bit_has_tech(bits.map(|(tbits, cbits)| (cbits, tbits)), c_bit)
+}
+
 #[inline(always)]
 fn society_bit(soc: &str) -> Option<u8> {
     match soc {
@@ -142,6 +148,7 @@ struct UnitFastMeta {
     tech_bit: u8,
     civic_bit: u8,
     obsolete_tech_bit: u8,
+    obsolete_civic_bit: u8,
     flags: u8,
     unique_to: Option<Name>,
     requires_building: Option<Name>,
@@ -326,6 +333,7 @@ struct ProducibleFastKey {
     war_mask: u64,
     enemy_district_mask: u64,
     spy_existing: usize,
+    trader_slot: bool,
     unavailable_wonders_sig: u64,
     worship_houses_sig: u64,
 }
@@ -441,6 +449,7 @@ impl ProductionRuleTables {
                 tech_bit: check_bit(tech_bit_of(rules, spec.tech)),
                 civic_bit: check_bit(civic_bit_of(rules, spec.civic)),
                 obsolete_tech_bit: check_bit(tech_bit_of(rules, spec.obsolete_tech)),
+                obsolete_civic_bit: check_bit(civic_bit_of(rules, spec.obsolete_civic)),
                 flags,
                 unique_to: spec.unique_to.as_deref().map(Name::new),
                 requires_building: spec.requires_building,
@@ -1049,12 +1058,20 @@ impl ProductionRuleTables {
     }
 }
 
+/// Whether the Traders that other cities are training use up Trade Routes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TradersInTraining {
+    Count,
+    Ignore,
+}
+
 #[derive(Clone, Copy)]
 struct ProductionNames {
     rock_band: Name,
     naturalist: Name,
     settler: Name,
     spy: Name,
+    trader: Name,
     no_settling: Name,
     city_center: Name,
     urban_defenses: Name,
@@ -1094,6 +1111,7 @@ impl ProductionNames {
             naturalist: crate::name!("naturalist"),
             settler: crate::name!("settler"),
             spy: crate::name!("spy"),
+            trader: crate::name!("trader"),
             no_settling: crate::name!("no_settling"),
             city_center: crate::name!("city_center"),
             urban_defenses: crate::name!("urban_defenses"),
@@ -1975,6 +1993,55 @@ impl Game {
         }
     }
 
+    /// Whether a civic has taken the unit off its owner's menu.
+    fn civic_retires(&self, pid: usize, bits: Option<(u128, u128)>, unit: &UnitFastMeta) -> bool {
+        bit_has_civic(bits, unit.obsolete_civic_bit).unwrap_or_else(|| {
+            let civic = self.rules.units[unit.name].obsolete_civic;
+            civic.is_some_and(|civic| self.has_civic_with_bits(pid, bits, civic))
+        })
+    }
+
+    /// Whether one more Trader would have a Trade Route to run: the Traders an
+    /// empire has, on a route or waiting for one, stay below its Trade Route
+    /// capacity. To train one, those its other cities are training count too. A
+    /// live board keeps a routed Trader on the map as well, so there the game's
+    /// own menu answers.
+    fn has_trader_slot(&self, pid: usize, cid: u32, queued: TradersInTraining) -> bool {
+        if self.host_buildable.contains_key(&cid) {
+            return true;
+        }
+        let trader = ProductionNames::get().trader;
+        let waiting = self
+            .player_unit_ids(pid)
+            .into_iter()
+            .filter(|unit| self.units[unit].kind == trader)
+            .count();
+        let room = self.trade_capacity(pid) - self.active_routes(pid) - waiting as i64;
+        if room <= 0 || queued == TradersInTraining::Ignore {
+            return room > 0;
+        }
+        let training = self.cities.with_ids_for_owner(pid, |cids| {
+            cids.iter()
+                .filter(|&&other| other != cid)
+                .filter(|&other| {
+                    self.cities[other]
+                        .queue
+                        .iter()
+                        .any(|item| matches!(item, Item::Unit { unit } if *unit == trader))
+                })
+                .count()
+        });
+        (training as i64) < room
+    }
+
+    /// The same for a menu that is kept: nothing hangs on it while the player
+    /// has no Traders to train.
+    fn kept_trader_slot(&self, pid: usize, cid: u32) -> bool {
+        let trader = &self.rules.units[ProductionNames::get().trader];
+        self.unlocked(pid, &trader.tech, &trader.civic)
+            && self.has_trader_slot(pid, cid, TradersInTraining::Count)
+    }
+
     #[cold]
     #[inline(never)]
     fn can_produce_spy_unit(&self, pid: usize, cid: u32, spy_name: Name) -> bool {
@@ -2066,6 +2133,19 @@ impl Game {
         true
     }
 
+    /// Whether a building that `building` needs lies pillaged in `city`.
+    fn stands_on_a_broken_building(&self, city: &City, building: Name) -> bool {
+        let Some(spec) = self.rules.buildings.get_interned(building) else {
+            return false;
+        };
+        let broken = |needed: &Name| {
+            city.pillaged_buildings
+                .iter()
+                .any(|built| self.building_is_family(built, *needed))
+        };
+        spec.requires.iter().any(broken) || spec.requires_any.iter().any(broken)
+    }
+
     #[inline(never)]
     fn can_produce_repair(
         &self,
@@ -2088,8 +2168,18 @@ impl Game {
             _ if is_wonder => self.wonder_repair_is_open(city, repair),
             (true, true) => city.center_pillaged,
             (true, false) => tile.pillaged,
-            (false, true) => !city.center_pillaged && city.pillaged_buildings.contains(&repair),
-            (false, false) => city.pillaged_buildings.contains(&repair),
+            (false, true) => {
+                !city.center_pillaged
+                    && city.pillaged_buildings.contains(&repair)
+                    && !self.stands_on_a_broken_building(city, repair)
+            }
+            // Any other building waits for its district, then for the buildings
+            // it stands on.
+            (false, false) => {
+                !tile.pillaged
+                    && city.pillaged_buildings.contains(&repair)
+                    && !self.stands_on_a_broken_building(city, repair)
+            }
         };
         if !broken
             || tile.owner_city != Some(cid)
@@ -2164,6 +2254,12 @@ impl Game {
     /// AI production choice and every client menu asks this.
     pub fn can_produce(&self, pid: usize, cid: u32, item: &Item) -> bool {
         !(self.is_arena() && self.tactics.production == 0) && Menu::of(self, pid, cid).offers(item)
+    }
+
+    /// [`Self::can_produce`] for something bought rather than built. An arena that grants
+    /// Gold and no Production still sells.
+    pub(in crate::game) fn can_supply(&self, pid: usize, cid: u32, item: &Item) -> bool {
+        Menu::of(self, pid, cid).for_sale().offers(item)
     }
 
     /// Whether an order for `unit` may take over the city's order for the older unit it
@@ -2403,6 +2499,7 @@ impl Game {
         mix(&mut sig, spy_cap as u64);
         mix(&mut sig, spy_existing as u64);
         mix(&mut sig, spy_queued as u64);
+        mix(&mut sig, u64::from(self.kept_trader_slot(pid, cid)));
 
         // Active World Congress effects and native competitions.
         if !self.active_congress_effects.is_empty() {
@@ -3084,6 +3181,7 @@ impl Game {
             war_mask,
             enemy_district_mask,
             spy_existing,
+            trader_slot: self.kept_trader_slot(pid, cid),
             unavailable_wonders_sig,
             worship_houses_sig: self.worship_houses_sig(city),
         };

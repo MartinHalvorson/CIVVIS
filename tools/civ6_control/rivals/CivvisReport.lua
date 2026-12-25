@@ -167,7 +167,7 @@ end
 local function showBonuses()
     local picked = GameConfiguration.GetValue("CIVVIS_BONUSES")
     local requested = type(picked) == "string" and tonumber((picked:match("^ai(%d+)$") or picked:match("^lv(%d+)$")))
-    local seen, missing, mixed
+    local seen, missing, mixed, waiting
     for _, player in ipairs(PlayerManager.GetAliveMajors()) do
         local id = player:GetID()
         if id ~= Game.GetLocalPlayer() and civvisSeat(id) then
@@ -179,6 +179,10 @@ local function showBonuses()
             if n and bonusNames[n] then
                 if seen and n ~= seen then mixed = true end
                 seen = n
+                if (tonumber(read(player, "GetProperty", 0, "CivvisHandicapOpeningWarriors")) or 0) > 0
+                    or read(player, "GetProperty", nil, "CivvisHandicapWaitingCities") then
+                    waiting = true
+                end
             else
                 missing = true
             end
@@ -193,6 +197,10 @@ local function showBonuses()
     elseif requested and missing then
         label = "AI level unconfirmed"
         tip = "No override was confirmed. Start a new Ancient Era game with CIVVIS AI fix as the only AI overhaul."
+    end
+    if waiting then
+        label = (mixed or (requested and missing)) and "AI units pending" or ("Lv " .. seen .. " / Units pending")
+        tip = "An opponent needs room for a bonus unit. Placement will retry each turn.[NEWLINE]" .. tip
     end
     Controls.Bonuses:SetText(label)
     Controls.Bonuses:SetToolTipString(tip)

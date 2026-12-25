@@ -40,6 +40,9 @@ mod mother_russia;
 mod natural_wonder_gifts;
 /// Appeal and national parks. See `game/city/parks.rs`.
 mod parks;
+/// Canals and the two Wonders that cut a ship passage. See
+/// `game/city/passages.rs`.
+mod passages;
 /// The production catalogue: what a city may produce, its costs, and what
 /// blocks it. See `game/city/production.rs`.
 mod production;
@@ -9620,6 +9623,8 @@ mod hidden_resource_district_tests;
 
 #[cfg(test)]
 mod hidden_resource_wonder_tests;
+#[cfg(test)]
+mod menu_rules_tests;
 #[cfg(test)]
 mod wonder_progress_tests;
 

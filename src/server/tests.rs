@@ -20,7 +20,7 @@ use crate::server::{
 use crate::setup::{
     battlefield_map_scripts, battlefield_sizes, future_era_from_id, scenario_map_scripts,
     start_era_from_id, world_map_scripts, BaseRuleset, FutureEra, GameSpeed, MapPoles, MapScript,
-    MapSize, MapTopology, TacticsEra, TacticsRules, TurnStructure,
+    MapSize, MapTopology, StartPosition, TacticsEra, TacticsRules, TurnStructure,
 };
 use serde_json::{json, Value};
 use std::io::{Read, Write};
@@ -4869,6 +4869,42 @@ fn a_mirror_world_request_is_answered_with_the_globe_it_will_be() {
     }
 }
 
+/// The lobby's Start Position reaches the world it makes, the page that shows
+/// that world, its save and the setup a loaded save opens on.
+#[test]
+fn a_start_position_travels_from_the_request_to_the_save_and_back() {
+    let asked = |position: &str| {
+        new_game_params(
+            &current(),
+            &json!({"num_players": 2, "map_script": "pangaea", "start_position": position}),
+        )
+    };
+    assert_eq!(asked("fair").start_position, StartPosition::Standard);
+    let params = asked("balanced");
+    assert_eq!(params.start_position, StartPosition::Balanced);
+    assert_eq!(simulation_settings(&params)["start_position"], "balanced");
+
+    let game = |params: Params| Session::new(params).game;
+    let balanced = game(params);
+    assert_eq!(balanced.start_position, StartPosition::Balanced);
+    let seen = crate::obs::observation(&balanced, 0);
+    assert_eq!(seen["map"]["start_position"], "balanced");
+    let saved = serde_json::to_value(&balanced).unwrap();
+    assert_eq!(saved["start_position"], "balanced");
+    let loaded: Game = serde_json::from_value(saved).unwrap();
+    assert_eq!(loaded.start_position, StartPosition::Balanced);
+
+    // Another world of the same seed, and a save that is as it always was.
+    let standard = game(asked("standard"));
+    assert!(standard
+        .map
+        .tiles
+        .iter()
+        .any(|(plot, tile)| tile.resource != balanced.map.tiles[plot].resource));
+    let saved = serde_json::to_value(&standard).unwrap();
+    assert!(saved.get("start_position").is_none());
+}
+
 /// The Möbius Strip world is a strip whatever shape the request names, sized
 /// as one: both its sides end to end, wider and shorter than the flat map,
 /// with an odd number of rows. The shape is one any other world type can be
@@ -5532,6 +5568,7 @@ fn current() -> Params {
     Params {
         map_topology: MapTopology::Flat,
         map_poles: MapPoles::Poles,
+        start_position: StartPosition::Standard,
         mercy_rule: None,
         required_victory_types: 1,
         tactics: TacticsRules::default(),
@@ -7029,6 +7066,8 @@ fn the_stock_opening_world_is_six_civilizations_on_a_continents_planet() {
     assert_eq!(params.map_topology, MapTopology::Planet);
     assert_eq!(params.map_poles, MapPoles::Poles);
     assert!(params.map_poles.has_poles());
+    // What a single-player lobby opens on; a multiplayer one has Balanced.
+    assert_eq!(params.start_position, StartPosition::Standard);
     assert_eq!(
         (params.width, params.height),
         size.dimensions(MapTopology::Planet)
@@ -10378,6 +10417,7 @@ fn selected_settings_wait_for_the_next_automatic_game() {
             "map": "continents",
             "shape": "flat",
             "poles": "poles",
+            "start_position": "standard",
             "speed": "quick",
             "leader_pool": "historical",
             "teams": [],
@@ -10621,6 +10661,7 @@ fn supervised_new_game_request_normalizes_settings_without_replacing_the_live_ga
             "map": "continents",
             "shape": "flat",
             "poles": "poles",
+            "start_position": "standard",
             "speed": "quick",
             "leader_pool": "historical",
             "teams": [],

@@ -1418,17 +1418,21 @@ impl Game {
         } else {
             None
         };
-        // A city-local `Action::Produce` (non-wonder building, non-spy unit
-        // without strategic resource cost, project, or repair) cannot alter
+        // A city-local `Action::Produce` (non-wonder building, unit other than
+        // a Spy or a Trader and without strategic resource cost, project, or
+        // repair) cannot alter
         // any other city's producible catalog; record before `do_produce`
         // mutates the queue so we only evict that city's cached catalog.
         let produce_invalidation = match action {
             Action::Produce { city, item } => {
-                let spy = crate::name!("spy");
-                let old_is_spy = self.cities.get(city).is_some_and(|c| {
+                // The empire has only so many of these, the ones in its queues
+                // included.
+                let is_counted =
+                    |unit: Name| unit == crate::name!("spy") || unit == crate::name!("trader");
+                let old_is_counted = self.cities.get(city).is_some_and(|c| {
                     c.queue
                         .iter()
-                        .any(|q| matches!(q, Item::Unit { unit } if *unit == spy))
+                        .any(|q| matches!(q, Item::Unit { unit } if is_counted(*unit)))
                 });
                 let item_is_global = match item {
                     Item::District { .. } | Item::Wonder { .. } | Item::Product { .. } => true,
@@ -1438,7 +1442,7 @@ impl Game {
                         .get_interned(*building)
                         .is_none_or(|spec| spec.wonder),
                     Item::Unit { unit } | Item::Formation { unit, .. } => {
-                        *unit == spy
+                        is_counted(*unit)
                             || self
                                 .rules
                                 .units
@@ -1447,7 +1451,7 @@ impl Game {
                     }
                     Item::Project { .. } | Item::Repair { .. } => false,
                 };
-                Some((*city, old_is_spy || item_is_global))
+                Some((*city, old_is_counted || item_is_global))
             }
             _ => None,
         };
@@ -5208,7 +5212,7 @@ impl Game {
                     formation,
                 }
             };
-            if !nihang && !self.can_produce(pid, cid, &item) {
+            if !nihang && !self.can_supply(pid, cid, &item) {
                 return Err("cannot buy that".into());
             }
             if currency == "faith" && !nihang {

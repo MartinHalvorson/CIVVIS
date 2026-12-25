@@ -2006,13 +2006,6 @@ fn play_command(args: Vec<String>) {
     // `simulate` and `soak` play it headless either way.
     let spectate = args.iter().any(|a| a == "--spectate" || a == "--watch");
     let play_options = game_options(&args, players, seed, setup::TurnStructure::Sequential);
-    if play_options.start_position != StartPosition::default() {
-        eprintln!(
-            "the lobby of `civvis play` has no start position yet; \
-             `civvis simulate --start-position` plays one"
-        );
-        std::process::exit(2);
-    }
     if !spectate && play_options.turn_structure == setup::TurnStructure::Simultaneous {
         eprintln!(
             "a played game is sequential by construction; simultaneous \
@@ -2046,6 +2039,7 @@ fn play_command(args: Vec<String>) {
             map_script,
             map_topology,
             map_poles,
+            start_position: play_options.start_position,
             game_speed,
             max_turns: play_options.max_turns,
             victory_conditions: victory_conditions(&args),

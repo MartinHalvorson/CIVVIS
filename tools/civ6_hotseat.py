@@ -3689,6 +3689,9 @@ class Monitor:
         elif status == "city_units":
             self.log(f"{who}: city {event.get('city')} brought {event.get('settlers')} extra Settler, "
                      f"{event.get('builders')} extra Builder")
+        elif status == "city_pending":
+            self.log(f"{who}: city {event.get('city')} is waiting for room "
+                     f"({event.get('settlers')} Settler, {event.get('builders')} Builder)")
         elif status == "none":
             # A quick game's row (`QUICK_AI_BONUSES`) at Prince or below, where
             # Civ VI gives its own AI no bonus either, or a game the player set

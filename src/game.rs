@@ -12393,6 +12393,8 @@ pub struct Game {
     /// baked into the terrain — this is kept so that a loaded game can still
     /// say what it was set up with, and offer the same world again.
     pub map_poles: MapPoles,
+    /// How this world's starts were chosen, kept for the same reason.
+    pub start_position: StartPosition,
     pub game_speed: GameSpeed,
     pub max_turns: u32,
     pub turn: u32,
@@ -12814,6 +12816,10 @@ struct GameSer {
     /// all rolled with them.
     #[serde(default)]
     map_poles: MapPoles,
+    /// Written only where it is not Standard, which is what every save
+    /// without it was rolled on.
+    #[serde(default, skip_serializing_if = "StartPosition::is_standard")]
+    start_position: StartPosition,
     #[serde(default)]
     game_speed: GameSpeed,
     #[serde(default)]
@@ -13121,6 +13127,7 @@ impl From<GameSer> for Game {
             map_script: s.map_script,
             leader_pool: s.leader_pool.available_or_default(),
             map_poles: s.map_poles,
+            start_position: s.start_position,
             game_speed,
             max_turns: s.max_turns,
             turn: s.turn,
@@ -13398,6 +13405,7 @@ impl From<Game> for GameSer {
             map_script: g.map_script,
             leader_pool: g.leader_pool,
             map_poles: g.map_poles,
+            start_position: g.start_position,
             game_speed: g.game_speed,
             max_turns: g.max_turns,
             turn: g.turn,

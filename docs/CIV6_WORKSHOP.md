@@ -90,6 +90,7 @@ No logs or additional downloads are needed.
 | --- | --- |
 | AI level unconfirmed | The game has no record of the chosen level. Check for a mod that changes starting units or difficulty and start a new Ancient Era game. |
 | Mixed AI bonuses | The save has different bonuses among the CIVVIS seats. This can happen with an older save. |
+| Units pending | A CIVVIS opponent needs room for a bonus unit. Placement retries each turn, including after a reload. |
 | Waiting | Let the computer opponents play a turn and reopen the report. This can also happen right after loading a save. |
 | No computer opponents | Set rival slots to **Computer** in a new game. AI fix leaves the human slots to you. |
 | Check setup | The planner encountered an error. Try a new game with only AI fix changing the AI. |
