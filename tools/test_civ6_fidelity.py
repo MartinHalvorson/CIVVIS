@@ -820,7 +820,7 @@ class EngineConstantsAreDiscovered(unittest.TestCase):
     def test_a_constant_under_a_shipped_name_is_found_in_the_engine(self):
         found = civ6_fidelity.ours_engine_constants()
         self.assertEqual(found["BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY"], {"value": 4})
-        self.assertIn("BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING", found)
+        self.assertIn("BARBARIAN_CAMP_COASTAL_SPAWN_ROLL", found)
 
     def test_only_shared_names_are_audited(self):
         database = database_with({"GlobalParameters": [

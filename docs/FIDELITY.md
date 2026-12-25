@@ -2541,6 +2541,8 @@ counts, because the shipped rules live in the compiled game:
 
 The "After" column is two draws and one turn in eight, with raids that had no
 end. The next section gives raids theirs and sets six draws and one in five.
+Since then the game's own logs have given the rule for new camps, and the draws
+are gone: "Barbarian camps and soldiers, as logged".
 
 ## Closed: a Barbarian raid ends
 
@@ -2554,7 +2556,7 @@ turns, goes home, and tells its owner it is over.
 |---|---|---|
 | gather, march, ten turns at the target, go home | `BehaviorTrees.xml`, "Raid City" | `barbarians/raids.rs` |
 | boldness: +2 a turn, -10 a lost raider, -5 a lost Scout, +15 a kill, -30 a blow on the camp; a raid needs 10 | `BARBARIAN_BOLDNESS_*`, `RaidingBoldness` | `barbarians/raids.rs` |
-| a spare soldier every 10, 15 or 25 turns, up to one party | `TurnsToWarriorSpawn` | `barbarians/camp_recruits.rs` |
+| a spare soldier every 10, 15 or 25 turns at Standard speed, up to five | `TurnsToWarriorSpawn` | `barbarians/camp_recruits.rs` |
 | a party asks for no advantage before it attacks, and a city only from Immortal | `Operations.xml`, `Barbarian Raid`, `StrengthAdvantage` -1; "Raid City", `In Difficulty Range` | `ai/unit_turn.rs` |
 
 Two parts are not shipped data. A party still on the road after 15 turns is
@@ -7471,3 +7473,56 @@ upkeep on the turn each of six barriers was finished: exact on four, 2 and 3 Gol
 more on the other two.
 
 The one City Center seen flooded was founded on ground already under water.
+
+## Barbarian camps and soldiers, as logged (2026-12-24)
+
+Civ VI writes what its Barbarians do to `Barbarians.csv` (camps wanted, standing
+and added, land plots, and plots nobody sees, every turn), `Barbarians_Units.csv`
+(each unit a camp raises), `RandCalls.csv` (each roll) and `AI_Behavior_Trees.csv`
+(each raid). Four hotseat games, three at Deity on Online and one at King on
+Standard, gave these rules (the places of camps come from two of them, whose maps
+we also have):
+
+| Rule | What the logs show | The engine before |
+|---|---|---|
+| camps wanted: 3 a full civilization, times the share of the land none of them sees, rounded down | 466 of 466 turns | 3 a civilization, always |
+| a world short of a camp gets one, every turn | the same 466 | a roll of one in two, then six random plots, most of them useless |
+| a new camp stands as far as it can from every camp so far, cleared ones too | the median of 32 stood on one of the three farthest plots | anywhere legal |
+| only a full civilization's sight and cities keep a camp away | 6 of 32 rose two or three tiles from a city-state's city | city-states too |
+| a spare soldier every 7 turns (melee), 5 (naval) or 12 (cavalry) on Online, the first a turn early | 15, 10 and 25 at Standard | 15, 10 and 25 at every speed |
+| one spare soldier in four is ranged, and five alive is the most | rolls of 100 under 25 | melee only, up to one party |
+| a raid gathers for 5 turns on Online and 10 at Standard, then goes with whom it has | 11 of 14 raids and 2 of 7 left short when the time was up; the rest were whole sooner | 10 at every speed |
+| a raid raises a unit a turn on Online, one every second turn at Standard | 21 raids, each logged with "spawn rate 2" | by level: one a turn from Immortal, else every second |
+
+`LOGGED` in `src/game/barbarians/camp_tests.rs` holds sixteen of those turns, each
+at the limit or one camp short of it.
+
+What a full civilization sees of them, live (our own logged games, 17 Deity and 6
+King) and in 24 simulated games each (144 seats, the same maps):
+
+| | Deity live | before | now | King live | before | now |
+|---|---:|---:|---:|---:|---:|---:|
+| Different soldiers seen by turn 60 | 10.1 | 8.7 | 10.7 | 11.3 | 10.5 | 13.5 |
+| Different Scouts seen by turn 60 | 2.9 | 2.9 | 3.3 | 3.3 | 3.7 | 4.3 |
+| Soldiers within 3 tiles of a city, a turn, turns 21 to 60 | 0.83 | 0.34 | 0.45 | 0.79 | 0.68 | 0.87 |
+| Camps known per 100 explored land tiles, turn 20 | 0.38 | 0.29 | 0.32 | 0.68 | 0.58 | 0.64 |
+| turn 40 | 0.30 | 0.23 | 0.23 | 0.25 | 0.43 | 0.49 |
+| Camps gone 20 turns after first sight | 75% | 69% | 66% | 71% | 42% | 41% |
+
+The live figures are rough: one standard error is 1.6 soldiers at Deity and 3.1 at
+King. A real Deity map has had 12 to 13 camps by turn 10 and 18 to 19 by turn 30;
+the engine had 6.5 and 8.3, and now has 12.3 and 12.7.
+
+Three things are not settled.
+
+- Simulated King seats leave camps standing too long, as the section on raids says,
+  and now know about twice as many at turn 40 as live ones. That is also why few new
+  camps come after turn 10: no place opens up.
+- Every logged Online game was at Deity and the Standard one at King, so the pace
+  of a raid could follow the level. The speed fits better: both logged the same
+  rate of 2, where `BarbarianAttackForces.SpawnRate` is 1 from Immortal.
+- `BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING` is 2 in the shipped data and shows
+  nowhere in the logs.
+
+A camp's Scout now walks its whole movement each turn, not one tile: live Scouts
+cover two or three tiles on 39% of the turns they are watched.

@@ -1467,6 +1467,7 @@ impl Game {
             barb_raid_stages: CowMap::new(),
             barb_boldness: CowMap::new(),
             barb_next_recruit: CowMap::new(),
+            barb_camp_sites: CowMap::new(),
             routes: self
                 .routes
                 .iter()

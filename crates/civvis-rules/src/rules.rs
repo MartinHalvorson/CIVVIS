@@ -2249,8 +2249,10 @@ pub struct DifficultySpec {
     pub barb_force_scale: f64,
     /// Scales how long a camp waits between spawns.
     /// `BarbarianAttackForces.SpawnRate` is 2 for every band up to Emperor and
-    /// 1 from Immortal, so the top band assembles its forces twice as often.
-    /// Read from the barbarian seat's own rung, like `barb_force_scale`.
+    /// 1 from Immortal, so the top band would assemble its forces twice as often.
+    /// Kept as shipped, and read by nothing: the game logs a rate of 2 at Deity
+    /// too, and its speed sets the pace (`docs/FIDELITY.md`, "Barbarian camps
+    /// and soldiers, as logged").
     #[serde(default = "done")]
     pub barb_spawn_scale: f64,
     /// ⭐ THE FIELD CLOCK (2026-12-13): the Online-speed turn by which half of
