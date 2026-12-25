@@ -11,6 +11,8 @@ captured, t100 production, combat K/D, and win rate) with paired bootstrap
 Profiles:
   rhai-5-live               Deity 6P Continents vs RHAI v5.222 live-combat rivals, to turn 120
   rhai-5-live-whole         The same rivals over whole games, finishing when live ones do
+  rhai-5-live-science       The same whole games with Diplomatic off, our seat on Emperor's
+                            bonuses: a Science seat that wins about half of them
   deity-no-diplo-religion   Deity 6P Continents (no Diplomatic/Religious) vs calibrated Firaxis rivals
   deity-duel-domination     Deity 2P Pangaea Duel (Domination/Score) vs handicapped RHAI v5 rival
 
@@ -245,6 +247,20 @@ RHAI_LIVE_ARGS = (
 )
 
 
+#: Whole games: the yields live RHAI makes from first turn to last, peace no
+#: sooner than it makes it, and space projects dear enough that its launch comes
+#: when a live one does.
+RHAI_WHOLE_GAME_ARGS = (
+    *RHAI_LIVE_ARGS,
+    "--rival-luxury-sales", "60",
+    "--rival-live-yields",
+    "--rival-peace-rate", "65",
+    "--rival-victory-pace", "480",
+    "--turns", "250",
+    "--trace",
+)
+
+
 @dataclass(frozen=True)
 class Profile:
     """Named Deity-calibrated `gene_screen` evaluation profile."""
@@ -287,14 +303,9 @@ PROFILES: dict[str, Profile] = {
             "space race ends when a live one does (win rate, survival, score ratio)."
         ),
         gene_screen_args=(
-            *RHAI_LIVE_ARGS,
-            "--rival-luxury-sales", "60",
-            "--rival-late-science", "55",
-            "--rival-space-floor", "62",
-            "--rival-victory-pace", "800",
-            "--rival-lanes", "culture:2,science:98",
-            "--turns", "250",
-            "--trace",
+            *RHAI_WHOLE_GAME_ARGS,
+            # With every victory on, a live rival finished the Statue in all ten Deity games.
+            "--rival-statue", "100:89-116",
         ),
         primary_metrics=(
             "win_pp",
@@ -308,6 +319,30 @@ PROFILES: dict[str, Profile] = {
             "(docs/DEITY_GENE_SCREEN.md)."
         ),
         live_reference=RHAI_WHOLE_GAME_MARKS,
+    ),
+    "rhai-5-live-science": Profile(
+        name="rhai-5-live-science",
+        description=(
+            "Whole Deity games as rhai-5-live-whole with the Diplomatic victory off, our seat aiming "
+            "for Science on Emperor's bonuses (win rate, turn margin, score ratio)."
+        ),
+        gene_screen_args=(
+            *RHAI_WHOLE_GAME_ARGS,
+            "--victories", "science,culture,religious,domination,score",
+            "--target-mix", "science",
+            "--seat-cheat-level", "2",
+        ),
+        primary_metrics=(
+            "win_pp",
+            "turn_margin",
+            "score_ratio",
+            "alive_t100_pp",
+        ),
+        default_turns=250,
+        reference_note=(
+            "Our seat plays cheat level 2 of 6 because without bonuses it wins almost nothing in this shape, "
+            "so no rule could be told from another by wins (docs/DEITY_GENE_SCREEN.md)."
+        ),
     ),
     "deity-no-diplo-religion": Profile(
         name="deity-no-diplo-religion",

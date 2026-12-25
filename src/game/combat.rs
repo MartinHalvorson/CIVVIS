@@ -20,6 +20,7 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+use super::experience::MAX_LEVEL;
 use super::*;
 use crate::shared_sort::SharedSort;
 use std::cell::RefCell;
@@ -1707,6 +1708,10 @@ impl Game {
         let spec = self.difficulty_spec();
         if self.is_human_seat(pid) {
             spec.human_xp_pct
+        } else if self.base_prince_table() {
+            // Our all-computer Prince table plays base rules, like
+            // rung_yield_pct. An AI yield calibration cannot change XP.
+            0.0
         } else {
             spec.ai_xp_pct
         }
@@ -1716,6 +1721,7 @@ impl Game {
         self.policy_effect(pid, crate::name!("rock_band_any_promotion")) > 0.0
     }
 
+    /// The experience at which a unit of `level` earns its next promotion.
     pub(super) fn promotion_threshold(level: i32) -> i64 {
         (15 * level as i64 * (level as i64 + 1)) / 2
     }
@@ -1734,7 +1740,7 @@ impl Game {
                     }
                 }
             }
-            let level_cap = if class == "rock_band" { 4 } else { 8 };
+            let level_cap = if class == "rock_band" { 4 } else { MAX_LEVEL };
             spec.earns_xp
                 && !class.is_empty()
                 && (unit.promotions.is_empty() || unit.level < level_cap)

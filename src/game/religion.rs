@@ -13,6 +13,7 @@
 //! methods stay public; the code is otherwise unchanged.
 
 use super::*;
+use crate::small_list::SmallList;
 
 #[derive(Clone, Copy)]
 struct BeliefSlot {
@@ -345,11 +346,9 @@ impl Game {
         let pop_f = pop as f64;
         let atheist = city.atheist_pressure.max(0.0);
         // Most cities hold 1-4 active faith rows; collect `(pressure, part)`
-        // in one pass into a stack buffer so we never walk `city.pressure`
+        // in one pass, on the stack, so we never walk `city.pressure`
         // twice or recompute `pop * pressure / total` and `.floor()`.
-        let mut stack = [(0.0f64, 0.0f64); 16];
-        let mut overflow: Vec<(f64, f64)> = Vec::new();
-        let mut count = 0usize;
+        let mut entries = SmallList::<(f64, f64), 16>::new((0.0, 0.0));
         let mut seated = 0.0;
         let mut target = None;
         for (name, &pressure) in &city.pressure {
@@ -361,17 +360,9 @@ impl Game {
             let part = quota - whole;
             seated += whole;
             if row == Some(name.as_str()) {
-                target = Some((count, pressure, whole, part));
+                target = Some((entries.len(), pressure, whole, part));
             }
-            if count < stack.len() {
-                stack[count] = (pressure, part);
-            } else {
-                if overflow.is_empty() {
-                    overflow.extend_from_slice(&stack);
-                }
-                overflow.push((pressure, part));
-            }
-            count += 1;
+            entries.push((pressure, part));
         }
         if atheist > 0.0 {
             let quota = pop_f * atheist / total;
@@ -379,27 +370,14 @@ impl Game {
             let part = quota - whole;
             seated += whole;
             if row.is_none() {
-                target = Some((count, atheist, whole, part));
+                target = Some((entries.len(), atheist, whole, part));
             }
-            if count < stack.len() {
-                stack[count] = (atheist, part);
-            } else {
-                if overflow.is_empty() {
-                    overflow.extend_from_slice(&stack);
-                }
-                overflow.push((atheist, part));
-            }
-            count += 1;
+            entries.push((atheist, part));
         }
         let Some((index, pressure, whole, part)) = target else {
             return 0;
         };
         let left = pop_f - seated;
-        let entries: &[(f64, f64)] = if overflow.is_empty() {
-            &stack[..count]
-        } else {
-            &overflow
-        };
         let mut ahead = 0usize;
         for (other, &(other_pressure, other_part)) in entries.iter().enumerate() {
             if other_part > part
@@ -425,9 +403,7 @@ impl Game {
     ) -> (i32, i32) {
         let pop_f = pop as f64;
         let atheist = city.atheist_pressure.max(0.0);
-        let mut stack = [(0.0f64, 0.0f64); 16];
-        let mut overflow: Vec<(f64, f64)> = Vec::new();
-        let mut count = 0usize;
+        let mut entries = SmallList::<(f64, f64), 16>::new((0.0, 0.0));
         let mut seated = 0.0;
         let mut best_target = None;
         let mut atheist_target = None;
@@ -440,17 +416,9 @@ impl Game {
             let part = quota - whole;
             seated += whole;
             if name.as_str() == best_row {
-                best_target = Some((count, pressure, whole, part));
+                best_target = Some((entries.len(), pressure, whole, part));
             }
-            if count < stack.len() {
-                stack[count] = (pressure, part);
-            } else {
-                if overflow.is_empty() {
-                    overflow.extend_from_slice(&stack);
-                }
-                overflow.push((pressure, part));
-            }
-            count += 1;
+            entries.push((pressure, part));
         }
         if atheist > 0.0 {
             let quota = pop_f * atheist / total;
@@ -458,24 +426,11 @@ impl Game {
             let part = quota - whole;
             seated += whole;
             if need_atheist {
-                atheist_target = Some((count, atheist, whole, part));
+                atheist_target = Some((entries.len(), atheist, whole, part));
             }
-            if count < stack.len() {
-                stack[count] = (atheist, part);
-            } else {
-                if overflow.is_empty() {
-                    overflow.extend_from_slice(&stack);
-                }
-                overflow.push((atheist, part));
-            }
-            count += 1;
+            entries.push((atheist, part));
         }
         let left = pop_f - seated;
-        let entries: &[(f64, f64)] = if overflow.is_empty() {
-            &stack[..count]
-        } else {
-            &overflow
-        };
         let seat = |target: Option<(usize, f64, f64, f64)>| -> i32 {
             let Some((index, pressure, whole, part)) = target else {
                 return 0;
@@ -1115,12 +1070,33 @@ impl Game {
             .is_some_and(|class| !held.iter().any(|chosen| class.contains_key(chosen)))
     }
 
+    /// Cities where `pid`'s Prophet may found: "Activate at a Holy Site
+    /// district or Stonehenge." The oldest comes first.
+    pub(super) fn founding_cities(&self, pid: usize) -> Vec<u32> {
+        let site = |city: &City| {
+            self.city_has_district_family(city, crate::name!("holy_site"))
+                || city.wonders.keys().any(|wonder| {
+                    let effects = &self.rules.wonders[wonder].effects;
+                    effects
+                        .get("religion_founding_site")
+                        .is_some_and(|v| *v > 0.0)
+                })
+        };
+        self.cities
+            .values()
+            .filter(|city| city.owner == pid && site(city))
+            .map(|city| city.id)
+            .collect()
+    }
+
     /// `founder` is the second belief, of any class but Follower and Pantheon.
+    /// `city` becomes the Holy City; `None` is the oldest that will do.
     pub(super) fn do_found_religion(
         &mut self,
         pid: usize,
         follower: &str,
         founder: &str,
+        city: Option<u32>,
     ) -> Result<(), String> {
         if !self.players[pid].prophet_pending {
             return Err("no great prophet available".into());
@@ -1144,26 +1120,11 @@ impl Game {
         if taken(follower) || taken(founder) {
             return Err("belief already taken".into());
         }
-        let can_found_here = |city: &City| {
-            self.city_has_district_family(city, crate::name!("holy_site"))
-                || city.wonders.keys().any(|wonder| {
-                    self.rules.wonders[wonder]
-                        .effects
-                        .get("religion_founding_site")
-                        .copied()
-                        .unwrap_or(0.0)
-                        > 0.0
-                })
-        };
-        let holy_site_cities: Vec<u32> = self
-            .cities
-            .values()
-            .filter(|city| city.owner == pid && can_found_here(city))
-            .map(|city| city.id)
-            .collect();
+        let holy_site_cities = self.founding_cities(pid);
         let holy = holy_site_cities
-            .first()
+            .iter()
             .copied()
+            .find(|site| city.is_none_or(|chosen| chosen == *site))
             .ok_or_else(|| "needs a city with a holy site or Stonehenge".to_string())?;
         let name =
             Self::RELIGION_NAMES[self.religions_founded() % Self::RELIGION_NAMES.len()].to_string();
@@ -1186,12 +1147,13 @@ impl Game {
             },
         );
         self.players[pid].religion_beliefs = vec![Name::new(follower), Name::new(founder)];
+        // `RELIGION_SPREAD_HOLY_CITY_PRESSURE_PER_POP` 200. The other faiths'
+        // pressure there goes, and that of no faith stays.
         for cid in holy_site_cities {
-            self.cities
-                .get_mut(&cid)
-                .unwrap()
-                .pressure
-                .insert(name.clone(), 1000.0);
+            let city = self.cities.get_mut(&cid).unwrap();
+            city.pressure.clear();
+            city.pressure
+                .insert(name.clone(), 200.0 * f64::from(city.pop));
         }
         Ok(())
     }
@@ -1677,6 +1639,19 @@ impl Game {
         } else {
             APOSTLE_UNSPENT_CHARGES
         }
+    }
+
+    /// Where `pid`'s Apostle may launch the Inquisition: at the Holy City or
+    /// one tile from it, or on its Holy Site however far out that lies.
+    pub(super) fn is_an_inquisition_seat(&self, pid: usize, pos: Pos) -> bool {
+        let holy = self.players[pid].holy_city;
+        holy.and_then(|cid| self.cities.get(&cid))
+            .is_some_and(|city| {
+                let site = |(kind, sites): &(Name, Vec<Pos>)| {
+                    sites.contains(&pos) && self.district_family(*kind) == crate::name!("holy_site")
+                };
+                self.wdist(pos, city.pos) <= 1 || city.districts.0.iter().any(site)
+            })
     }
 
     pub(super) fn inquisition_costs_one_charge(&self, pid: usize) -> bool {

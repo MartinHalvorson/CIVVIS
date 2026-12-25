@@ -13,6 +13,7 @@
 
 use super::*;
 use crate::shared_sort::SharedSort;
+use crate::small_list::SmallList;
 
 impl AdvancedAi {
     /// Redirect an otherwise idle field unit to the active conquest front.
@@ -1069,9 +1070,7 @@ impl AdvancedAi {
             ForceRole::Support => 2,
             ForceRole::AirStrike => spec.range.max(3),
         };
-        let mut friend_positions_stack = [Pos::default(); 16];
-        let mut friend_positions_len = 0usize;
-        let mut friend_positions_overflow: Vec<Pos> = Vec::new();
+        let mut friend_positions = SmallList::<Pos, 16>::new(Pos::default());
         let mut vanguard_depth: Option<i32> = None;
         for other in &group.units {
             if *other == uid {
@@ -1080,19 +1079,7 @@ impl AdvancedAi {
             let Some(other_unit) = g.units.get(other) else {
                 continue;
             };
-            if friend_positions_overflow.is_empty()
-                && friend_positions_len < friend_positions_stack.len()
-            {
-                friend_positions_stack[friend_positions_len] = other_unit.pos;
-                friend_positions_len += 1;
-            } else {
-                if friend_positions_overflow.is_empty() {
-                    friend_positions_overflow.reserve(group.units.len());
-                    friend_positions_overflow
-                        .extend_from_slice(&friend_positions_stack[..friend_positions_len]);
-                }
-                friend_positions_overflow.push(other_unit.pos);
-            }
+            friend_positions.push(other_unit.pos);
             if matches!(
                 Self::force_role(g, *other),
                 ForceRole::Vanguard | ForceRole::Mobile
@@ -1101,11 +1088,7 @@ impl AdvancedAi {
                 vanguard_depth = Some(vanguard_depth.map_or(d, |cur| cur.min(d)));
             }
         }
-        let friend_positions = if friend_positions_overflow.is_empty() {
-            &friend_positions_stack[..friend_positions_len]
-        } else {
-            friend_positions_overflow.as_slice()
-        };
+        let friend_positions: &[Pos] = &friend_positions;
         // How an arena prices the two halves of an advance differently, and
         // why it has to.
         //

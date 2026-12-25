@@ -556,7 +556,7 @@ database with a cell whose text begins `DIFFICULTY_`.
 | `HIGH_DIFFICULTY_{SCIENCE,CULTURE,FAITH}_SCALING` | `LinearScaleFromDefaultHandicap` +8/rung; real games pay one rung more than the row reads from Prince up | `ai_yield_pct` 8/16/24/32/40, Prince to Deity ✅ since 2026-12-24 ([readings](fidelity/native-difficulty-yields-2026-12-24.json)); one rung low before |
 | `HIGH_DIFFICULTY_{PRODUCTION,GOLD}_SCALING` | +20/rung, likewise | `ai_yield_pct` 20/40/60/80/100 ✅ since 2026-12-24 |
 | `HIGH_DIFFICULTY_COMBAT_SCALING` | base −1, +1/rung in XML; native previews +1 to +4 | `ai_combat_strength` 1/2/3/4 ✅ logged |
-| `HIGH_DIFFICULTY_UNIT_XP_SCALING` | +10/rung | `ai_xp_pct` 10/20/30/40, King to Deity ⚠ as the row reads; the extra rung of the yields is not measured here |
+| `HIGH_DIFFICULTY_UNIT_XP_SCALING` | +10% per step from Prince inclusive | `ai_xp_pct` 10/20/30/40/50 [measured in combat](fidelity/native-difficulty-xp-2026-12-25.json) |
 | `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS` | base game only: both expansions delete the `TraitModifiers` rows (`DLC/Expansion2/Data/Expansion1_Leaders.xml:136-137`) | none ✅ since 2026-12-23; `ai_era_boosts` was 1/2/3/4 before |
 | `LOW_DIFFICULTY_COMBAT_SCALING` | −1/rung below Prince | `human_combat_strength` 1/2/3 ⚠ see below |
 | `LOW_DIFFICULTY_UNIT_XP_SCALING` | −15/rung | `human_xp_pct` 15/30/45 ⚠ |
@@ -1729,31 +1729,98 @@ districts pay, that Gold x score / tiles, at the most as much again and cut to a
 | Both ends count as tiles | no row | the counts above |
 | Gold alone, and only abroad | no row | 3,093 offers abroad with a fraction of Gold, the other yields whole in all but 14 |
 
-**The way** is the one of the fewest tiles within the Trader's range; of two as
-short the one past more Trading Posts, then the one with more water and Railroads.
-Of 6,498 offers in 96 games to cities that pay a plain 3 Gold, 1 more for each
-post passed abroad:
+**The way** is the one of the next section. On the 3,349 offers of 51 games to cities
+that pay a plain 3 Gold, 1 more for each post passed abroad:
 
 | | Offers exact | Mean miss |
 |---|---|---|
-| nothing for the way, as before | 5,384 of 6,455 | 0.28 Gold |
-| this rule | 5,527 of 6,455 | 0.19 Gold |
+| nothing for the way | 2,650 | 0.32 Gold |
+| by the way of the fewest tiles | 2,866 | 0.16 Gold |
+| by the way that costs least, past more posts | 2,979 | 0.12 Gold |
+| the same, and of two as cheap the one of the next section | 3,018 | 0.12 Gold |
 
-Of the 5,214 that pay 3 Gold it leaves 5,101 at 3. For the other 43 it found no
-way.
+Of the 699 that pay more than 3, the way of the fewest tiles gets 282 exactly and this
+one 423. With half the ground's cost, or a river or going aboard at 1, fewer fit.
 
 **A Trader embarks at a City Center, a Harbor or a Canal**, and not from any coast
 its owner holds: of 1,452 changes between land and water in logged walks, 1,415
 were at one.
 
-**Not settled.** About one logged walk abroad in five has a stretch one to three
-tiles longer than it need be, and an offer over such a way is missed. Seventeen other costs (rivers,
-hills and woods, embarking, roads, each in several weights) do no better: 83.6% to
-85.2% exact, against 85.1%. In the game the part grows while a Trader is on its
-way, as Railroads are laid under it. Here it is what it was when the Trader left,
-as only the ends of a route are kept and not its way. For the same reason the
-turns a route takes, the tile it is plundered on and the posts it is paid for
-still follow a straight walk.
+The part changes while a Trader is on its way, as Railroads are laid under it: of 2,969
+readings with another count of such tiles than at the start, 2,843 fit the count of that
+turn and 1,069 the first one. Here it is counted again as each of its owner's turns ends.
+
+## The way a Trader goes (2026-12-25)
+
+`cities_a_trader_reaches` in `src/game/trade_routes/range.rs`, `traders_step` in
+`src/game/trade_routes.rs`. A route's turns, the tile it is plundered on, its road, the
+land a Cree Trader claims and the posts it is paid for followed a straight line, and its
+Gold the way of the fewest tiles. The game takes **the way that costs a walker least**:
+each tile costs what its ground does, 2 for hills, woods, rainforest or marsh and 3 for
+woods on hills, and 1 under a road, on water and in a city.
+
+| Way, by the cost of a tile | Of 2,246 logged walks at home | Of 1,474 abroad |
+|---|---|---|
+| 1, the fewest tiles | 85.6% | 64.5% |
+| its ground, or 1 under a road | **96.7%** | **86.0%** |
+
+On half of those walks, where that rule has 96.9% and 84.0%, these changes to it fit worse:
+
+| Change | At home | Abroad |
+|---|---|---|
+| hills free | 91.3% | 73.8% |
+| woods free | 94.0% | 75.7% |
+| a road at 0.9 | 91.9% | 75.3% |
+| a Railroad at half | 96.9%, as many | 80.9% |
+| 1 for crossing a river | 95.2% | 81.7% |
+| 0.5 for going aboard or ashore | 94.3% | 79.3% |
+| water at 0.9 or 1.1 | 93.4%, 93.7% | 77.2%, 78.7% |
+| foreign land dearer by 0.1 | 96.4% | 63.8% |
+
+**Of two ways as cheap** it takes the one with less bare land, which is land with neither a
+road nor a city, then the one through more cities, then the shorter. These are the walks
+that had such a choice, among the 3,439 of least cost:
+
+| Choice, the rows above it being even | Took it | Took the opposite |
+|---|---|---|
+| less bare land | 1,554 | 28 |
+| more cities | 330 | 16 |
+| fewer tiles | 57 | 0 |
+| more water and Railroads | 70 | 42 |
+
+All three together leave 3,338 of the 3,439. The last row is not part of the rule. Trading
+Posts, which came first in #9718, decide nothing once cities are counted.
+
+**This corrects #9718**, which found that roads explain nothing and took the way of the
+fewest tiles. Its test read the wrong field of the log, a tile's resource, for its road.
+
+**The road comes with the Trader.** Of 1,846 tiles without a road when a Trader left and
+seen with one later, 1,701 got it on the turn the Trader stood there and the other 145
+before that. So a road is laid tile by tile, at the level its owner knows by then, over a
+worse one too. The Cree's text says the same of their land: "when a Trader first moves
+into them".
+
+**A new era betters the roads at home at once.** `better_roads_for_a_new_era`. On the 194
+turns when an empire of ours came to the Classical, Industrial or Modern Era and ten or
+more of its roads changed:
+
+| Worse roads in sight on that turn | Bettered |
+|---|---|
+| on its own land | 7,121 of 7,133 |
+| on nobody's land | 8 of 675 |
+| on foreign land | 95 of 2,330 |
+
+A worse road on land that joined the empire later was better on the next turn in 5 cases of
+212, and 108 never were. So it happens once, with the first technology or civic of the era.
+Here nothing did it, and old roads stayed as they were until a Trader came by.
+
+Rome's new cities have their road to the Capital by the same way, if a Trade Route
+reaches it.
+
+**Not settled.** Of the 281 walks that do not cost least, 166 cost 1 more, and for 41 the
+search found no way. Our map of foreign land is as old as our last sight of it, which may be
+part of it. Free passage through cities would explain 93 walks more and 71 fewer, too even
+to tell.
 
 
 ## Leaders' own trade routes (2026-12-23)
@@ -2033,10 +2100,16 @@ Eight rows, all of them unique-district or unique-civilization projects.
 
 ### Policies
 
-One row remains, the Dark Age card Letters of Marque. The file that deletes it
-and Twilight Valor loads only in the Dramatic Ages mode
+No row remains. The file that deletes the Dark Age cards Letters of Marque and
+Twilight Valor loads only in the Dramatic Ages mode
 (`DramaticAges_Expansion2_Mode` in `Byzantium_Gaul.modinfo`), so an ordinary Dark
 Age offers both: 43 and 54 of 241 logged seats had them on the menu.
+
+**Letters of Marque** has its rules since 2026-12-25: twice the Production for
+naval raiders, 2 more Movement for them, twice the Gold for every unit that
+plunders a Trade Route, and half of all six yields from our own routes. The
+percents on a route add up (`Game::with_leader_route_yields`), so João III's +50%
+abroad cancels it. 🟡 No logged seat has slotted it, so the sums are the rows'.
 
 **Twilight Valor** has its rules since 2026-12-24
 (`Game::attack_card_strength`, `Game::unit_heal_rate`). It gives +5 Combat
@@ -3279,7 +3352,8 @@ outnumber Crabs. Before that a single lottery drew each tile's resource by the
 same weights.
 
 A resource with a zero weight is not placed by the generator. That is
-intentional: artifacts are assigned only by their later, dedicated quota pass.
+intentional: Antiquity Sites and Shipwrecks are laid in play (see "Artifacts
+lie where history happened" below).
 The fidelity audit compares every exported land and sea weight against the
 installed game data, and a mapgen test pins the full shipped table.
 
@@ -3755,7 +3829,7 @@ matched; only the Dark Age set did not:
   (`Intercontinental=0`) — no route capacity, no Gold, which were both
   invented. **Letters of Marque** supplies +100% plunder from every unit, +100%
   Production and 2 Movement for naval raiders, and −50% Trade Route yields at
-  both ends; it is not modelled. **Elite Forces** +2 maintenance (was 1) and
+  both ends; it is modelled since 2026-12-25. **Elite Forces** +2 maintenance (was 1) and
   Industrial–Future (was Classical–Renaissance).
 - **Six cards CIVVIS never carried**, now on the roster with the shipped
   amounts: Collectivism (Modern–Atomic: +2 Housing, +1 Food per worked
@@ -4602,7 +4676,7 @@ Forces (+100% unit experience, +2 Gold per military unit) and Robber Barons
 everywhere). They are offered only while the civilization is actually in a Dark
 Age and inside the card's own eras, and an age change takes them back out of
 their slot. Twilight Valor (+5 when a melee, cavalry or recon unit attacks, no
-healing abroad) is modelled too. Letters of Marque is not yet. An ordinary game
+healing abroad) is modelled too, and so is Letters of Marque. An ordinary game
 offers both; only the Dramatic Ages mode deletes them.
 
 ### Next inside phase 1
@@ -6901,6 +6975,18 @@ it, and every seat accepts the offer. Our live seat declines to show a guest its
 own city, so a rival that meets it there may know less than the engine says. A
 contact the World Congress makes shows nothing.
 
+## Combat experience by difficulty (2026-12-25)
+
+To separate 40% from 50% after rounding, a local test raised the base award
+for a Warrior fighting another Warrior to ten points, removed the extra
+point for initiating combat and raised both caps. Only the test games used
+those changes. The AI difficulty modifiers were untouched. The first
+nonlethal fights paid 11 through 15 XP from Prince through Deity. The
+[recorded deltas](fidelity/native-difficulty-xp-2026-12-25.json) include the
+control below Prince. In the simulator the base-rules Prince table with
+only computer seats still plays without a bonus. A live Prince opponent,
+or a controller explicitly matching one, receives the measured 10%.
+
 ## Experience: how an award rounds, and where it stops (2026-12-24)
 
 `GlobalParameters` gives the amounts (`EXPERIENCE_COMBAT_RANGED` 1,
@@ -6971,9 +7057,8 @@ Two of these have no row that says so outright. That the War Cart is outside Hol
 Line follows from its tags, and that a Legion with no charge left stays on the board
 from its other builds.
 
-Still open: whether Neighborhoods, Mbanzas and Preserves exert a zone of control. Their
-rows say yes (`Districts.ZOC` 1, as for the City Center and the Encampment). The engine
-gives it to the defensible districts only, and the logs have not been asked yet.
+Neighborhoods, Mbanzas and Preserves exert no zone of control, though their rows have
+`Districts.ZOC` 1 like the City Center's: "Whose zone of control stops a unit", below.
 
 ## Culture and religion rules taken from their own rows (2026-12-24)
 
@@ -7008,6 +7093,12 @@ was gone afterwards in all 26 without the Dark Age card. With the card slotted
 it paid one charge and stood there with no movement left, except in 3 of 22
 where it was gone; those may have dropped the card on the same turn.
 
+**Where it is launched, live.** Our Apostles launch it at the Holy City or one
+tile from it, which is where our rule let them. On December 16, 2026 one launched
+it from the Holy City's Holy Site two tiles out, and the game took it: an
+Inquisitor was bought the same turn. So the Holy Site counts too. 🟡 No order was
+refused for the tile it stood on, so the game's true limit may be wider still.
+
 **Beliefs in the score, live.** In 92 turns that added a belief to our religion
 the host's score rose a median 6 after Era Score, technologies and civics are
 taken out, against 1 in 12,608 turns that did not.
@@ -7015,10 +7106,18 @@ taken out, against 1 in 12,608 turns that did not.
 **Disrupt Rocketry, live.** `docs/CLOCK_MARGIN.md` finds three to four turns
 lost for each pillage of a racer's pad: a repair, not a project begun again.
 
-Open: which work a Great Work Heist takes (the victim's newest of that kind
-here), who chooses the Holy City, an Artifact's era and origin, the World
-Religion resolution's +10 for Warrior Monks, and the Dark Age cards Twilight
-Valor and Letters of Marque.
+**A Great Work Heist** takes a work the city houses ("Steal
+{1_GreatWorkName} from this city"), with its own artist and era. Until
+2026-12-25 it took the last of its kind the victim had made, wherever that was.
+🟡 Which of several works in one city it takes is not named; ours is the first.
+
+**World Religion's +10** is for religious combat only. The text says "Combat and
+Religious", but its one modifier is
+`MODIFIER_MAJOR_PLAYERS_ADJUST_UNITS_RELIGIOUS_STRENGTH_BY_RELIGION_TYPE`, so a
+Warrior Monk's blow gains nothing from it. 🟡 No live fight shows either.
+
+Who chooses the Holy City is below, under "Where a religion is founded, and how
+strongly it starts".
 
 ## A blow passes over a peaceful civilian (2026-12-24)
 
@@ -7171,6 +7270,27 @@ special session's result until 15 turns after it (`WC_PROPOSAL_BLOCKER_CONGRESS_
 In 149 live games our own seat, which calls nothing, had a request for aid waiting for
 tens of turns. The engine put every request, for nothing. 🟡 The AI calls whatever it
 would vote for and can pay.
+
+**A disaster gives a request for aid only from four losses** (2026-12-25).
+`WORLD_CONGRESS_REQUEST_FOR_AID_DAMAGE_MIN` is 4. The files do not say what counts. The live
+seat logs the turn its menu first offers the request (`wc_available`), so 44 games of
+2026-12-23 and 12-24 say what it had just lost: citizens and pillaged buildings that turn, added
+up, from the Medieval Era to the first offer.
+
+| Lost that turn | Offered | Not offered |
+|---|---:|---:|
+| 4 or more, with a citizen | 12 | 3 |
+| Less than 4, with a citizen | 2 | 48 |
+| Buildings, but no citizen | 0 | 80 |
+
+Citizens alone do not decide it: three offers came after one citizen and three buildings, and
+43 of 46 turns that cost one citizen brought none. Improvements in place of buildings fit worse,
+and districts fall with their buildings too often to tell. 🟡 The two offers below four followed
+two and three citizens; a citizen born on the same turn hides one that died. The three turns
+without an offer (seven, five and four losses) are not explained. Whether units killed count is
+unknown: those lost on these turns were nearly all Settlers that founded a city and Builders used
+up. The engine asked after any citizen: in 150 simulated Deity games 3.1 requests had passed by
+turn 130, against 0.95 in 66 live games. With this rule 1.1 have, on the same maps.
 
 **The Congress's own competitions are voted on in a regular session**, and those who vote
 for one take part in it. Live: 2,908 passed, 229 refused. The engine opened one without a
@@ -7351,9 +7471,7 @@ turn, as Condemn Heretic does, which the Civilopedia says "works similarly"; the
 logs do not show the raider's movement left.
 
 **Not modelled.** Gilgamesh's `TRAIT_ADJUST_JOINTWAR_PLUNDER`, which shares it with
-an ally. The road is still laid all at once when the route starts, and the Trader
-still walks toward its goal by the nearest tile: in 649 of 702 logged routes it took
-the cheapest way by movement, with a road tile costing 1.
+an ally.
 On a board that mirrors a live game the host moves the Traders and the order is not
 offered yet.
 
@@ -7758,6 +7876,263 @@ which is not the same for a captured city.
 `deal_luxuries` in `src/game/amenities.rs`, and
 `luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
 
+## A blast and the sea pillage roads (2026-12-25)
+
+`Tile::pillage_road` in `src/world.rs`, called from `detonate_tile` and
+`flood_lowland_band`. Nothing here could harm a road. A nuclear strike left every road and
+Railroad under it whole (`WMDs.AffectRoutes` is 1 for both devices), and so did the rising
+sea. In 73 of 110 logged games 1,505 roads we had seen whole were pillaged:
+
+| What happened | Roads | |
+|---|---|---|
+| the sea flooded the tile | 381 | every road it flooded |
+| anything else | 1,124 | in 230 places, 229 of them no wider than a blast; 204 in City Centers, 57 Railroads |
+
+The logs do not name the blasts, so the second row rests on its shape and on the shipped
+column. Storms, river floods and raiders are not in it. Where something other than the sea
+pillaged an improvement on a road and no other road within two tiles was hit, 657 of 659
+roads stayed whole. No road was pillaged before turn 111.
+
+A tile that goes under for good loses its road. All 316 roads that vanished went that way,
+292 of them pillaged before.
+
+**A pillaged road is no road.** None of 93 steps of our own units onto or off one paid the
+price of a road. 67 paid exactly that of the ground; the other 26 are unexplained. Here
+`road` is 0 and `pillaged_road` keeps the level, so all that reads a road finds none.
+
+**Only a better road mends it.** 1,199 were still pillaged when the log ended, 437 of them
+after 20 turns or more. Not one came back as the road it had been. The 15 that did come back
+were a better kind, 11 Modern Roads and 4 Railroads. Traders walked over a pillaged Modern
+Road 8 times and left it so. Here a Trader, too, mends one only with a better road, and a
+Military Engineer with a Railroad.
+
+**A new era betters it and leaves it pillaged,** as with 16 of 16 at 9 new eras.
+
+**Not modelled.** `UNITOPERATION_PILLAGE_ROUTE` and `UNITOPERATION_REPAIR_ROUTE`: a unit may
+pillage a road and another repair it. The rows name neither the units nor a price, and no
+log shows either for certain.
+
+## Artifacts lie where history happened (2026-12-25)
+
+CIVVIS scattered six Antiquity Sites and two Shipwrecks for each civilization
+over the map when it was made, and a dig brought up an Artifact of a random
+past era and a random people. The game lays them during play, where something
+happened, and the Artifact remembers it: `ChooseArtifact.lua` names a tribal
+village, a Barbarian camp, a battle fought, a ship sunk or a "heroic relic",
+with the era and the people of it, and lets the digger pick a side of the two
+that fought.
+
+No shipped file says how the plots are picked. The live logs do: 184 games in
+which sites came into view, with every village taken, camp dispersed and blow
+struck that the seat saw before then.
+
+| Open land | plots | with a site |
+|---|---|---|
+| something had happened there | 3,962 | 18.3% |
+| nothing we saw | 28,147 | 6.6% |
+| nothing, on our own land and watched since before turn 60 | 3,114 | 4.6% |
+
+| Water | plots | with a wreck |
+|---|---|---|
+| a ship had sunk there | 1,009 | 3.7% |
+| coast, nothing we saw | 69,400 | 0.37% |
+| ocean, nothing we saw | 162,995 | 0.05% |
+
+What the engine now does:
+
+- **How many.** At most 36 land sites and 12 wrecks came into view with six
+  civilizations and 12 and 4 with two: `ARCHAEOLOGY_SITES_PER_CIV_LAND` 6 and
+  `ARCHAEOLOGY_SITES_PER_CIV_SEA` 2, for the whole world.
+- **When.** Once, for the first major civilization to learn Natural History.
+  Events of the last turns before our own Natural History leave fewer sites
+  than older ones, as they would if a rival had learned it first. 🟡 That is
+  inferred: no log shows the moment.
+- **Where.** By lot over every open plot. A plot where something happened
+  draws four lots on land for one of a plot without a past; at sea a plot where
+  a ship sank draws 70, other coast 7 and other ocean 1. Several events on a
+  plot count no more than one. 🟡 The lots are the measured ratios, rounded.
+- **Never** on another resource, a district or an improvement. None of 6,035
+  land plots with another resource had one. Of 56,079 plots built over by the
+  time the sites came into view 377 had one, 0.7% against 8.0% of the open
+  ones; those are taken for land built on after the sites were laid. Nor does
+  one lie on a natural wonder or on sea ice, and no two sites on land are
+  neighbours: the nearest other site to 3,787 of them was never closer than
+  two tiles, and was at two for 1,983.
+- **The resources' own terrain rows are not read.** `Resource_ValidTerrains`
+  gives the wreck coast alone and `Resource_ValidFeatures` leaves fissures and
+  volcanic soil out for the site, yet 92 of 383 wrecks lay in the ocean, 16 on
+  reefs, 48 sites on fissures and 52 on volcanic soil.
+- **What lies there** is the first thing that happened on the plot. Of 29
+  Artifacts from plots with one, 19 were of the world era in which we first saw
+  something happen there, 10 of an older one and none of a newer, which leaves
+  room for events we did not see. No Artifact is of an era after the
+  Industrial one (`ARCHAEOLOGY_MAX_ERA` 4).
+- **Whose it is.** The people who took the village, dispersed the camp or
+  attacked; in a fight the digger may take the other side instead. 🟡 There is
+  no order for that choice: the engine takes the other side when the digger
+  already has a piece of the first people from that era and none of the
+  second, as a themed museum needs three peoples.
+- 🟡 A site on a plot without a past gives a random past era and a random
+  major civilization, as every site did before.
+
+No player's view shows what lies in the ground. A mirrored board gets its sites
+from the host and lays none. A game that opens in the Modern era or later has
+its sites from the first turn.
+
+## Where a religion is founded, and how strongly it starts (2026-12-25)
+
+A Great Prophet founds "at a Holy Site district or Stonehenge", and that
+"establishes this city as a Holy City". So a player with two such cities chooses
+between them. We always took the older one. `Action::FoundReligion` now names the
+city when there is more than one. Without a name it is still the oldest, and that
+is what our controllers ask for. In both live games with two finished Holy Sites
+the Holy City was the one whose Holy Site the Prophet stood on.
+
+100 of the 330 logged games have a founding of our own with a state on either
+side of it:
+
+| in the founder's cities | the host | the engine had |
+|---|---|---|
+| Pressure of the new religion in the Holy City | 200 a Citizen (`RELIGION_SPREAD_HOLY_CITY_PRESSURE_PER_POP`), exactly in 96 | 1,000 |
+| The founder's other city with a finished Holy Site or with Stonehenge | 200 a Citizen too, in all 4, one with that turn's gains on top | 1,000 |
+| A Holy Site still being built | only the turn's passive pressure, 16 at most, in all 9 | the same |
+| Pressure of other religions there | gone, in 30 of 31 | kept |
+| Pressure of no religion | unchanged, in all 100 | unchanged |
+
+Four Holy Cities were off the 200 by what else happened that turn. Two had 50
+more, as a new Citizen brings; one had the first turn's 4. The last had 2,880 of
+its 3,200 with 200 of the rival religion back, which looks like a rival
+Missionary's spread. A founder with neither a Holy Site nor Stonehenge is no
+longer offered a founding that would be refused.
+
+🟡 A Prophet of ours is not a unit and walks nowhere: it founds on the turn it
+comes.
+
+## Mountains are improved from beside them (2026-12-25)
+
+`Improvements_XP2` gives `BuildOnAdjacentPlot` to three improvements, the Ski
+Resort, the Mountain Tunnel and Qhapaq Ñan (`IMPROVEMENT_MOUNTAIN_ROAD`). The
+unit that builds one stands on the next tile. A mountain is impassable to it as
+to everyone.
+
+We had it the other way round. Once Professional Sports was in, every Builder
+could walk onto any mountain on the map, whether or not there was work on it;
+Foreign Trade did the same for an Incan Builder and Chemistry for a Military
+Engineer. The improvement was then laid under the unit's feet, and the route
+finder sent Builders straight across mountain ranges on their way to other work.
+
+The logs agree with the table. In 330 live games:
+
+- all 110 Ski Resorts our own seat built, in 16 games, went up with the Builder
+  on a tile beside the mountain and none on it;
+- no Builder of ours was on a mountain at the start of any logged turn.
+
+So the order is now `ImproveBeside { unit, improvement, pos }`, for a peak one
+tile away, and no unlock opens a bare mountain to any unit. It takes one charge
+and all the unit's Movement, as building does everywhere. A Mountain Tunnel and
+Qhapaq Ñan may still stand on neutral ground (`CanBuildOutsideTerritory`), and
+our controllers walk a Builder or an Engineer to the nearest tile beside the
+mountain. `tools/civ6_fidelity.py` now compares the column for every improvement.
+
+The rule had been worked around for the live seat alone, by the gene
+`builders-route-around-mountains`. That gene now has nothing to decide.
+
+What a finished tunnel does is the next section's.
+
+## Mountain Tunnels are portals (2026-12-25)
+
+`game/movement/tunnels.rs`. The Mountain Tunnel and Qhapaq Ñan "act as a
+movement portal on a mountain range, allowing units to move into it and exit
+from another portal at the cost of 2 Movement"
+(`LOC_IMPROVEMENT_MOUNTAIN_TUNNEL_DESCRIPTION`; `MOVEMENT_PORTAL_COST` 2). Here
+a finished one was ground like any other: a unit walked onto the mountain, could
+stop and fight there, and had to walk every tile of the range between two
+portals, each of which needed a portal of its own.
+
+71 of 330 live games had one, 391 in all, and 16 of them logged 81 trips of our
+own units.
+
+| | the game | how it shows |
+|---|---|---|
+| standing on a portal | never | no unit began a logged turn on any of the 391 |
+| a trip | one step from ground to ground | one `host_move` event, up to six tiles long with the steps after it |
+| where it leads | beside any portal of the same range, the one gone in by included | 7 trips began and ended beside one portal |
+| a range | mountains that touch, with or without portals | 58 of the 63 turns below fit; 56 if only portals side by side are joined; 51 if any two near each other are, and then 11 cost more than they should |
+| going in | what the road under the unit costs, 2 without one | 58 of 63 whole turns with a trip cost exactly this in all; one less, four more |
+| between portals | nothing | the same 63 |
+| coming out | nothing onto a road, else what the ground costs | the same 63 |
+| whose portal | anybody's, where the borders let the unit in | all 81 went in by another player's, 72 of them religious units |
+
+A search reads a trip as one more neighbour of the tile it starts from, so what
+stands at the far end, zones of control and stacking are asked as for any step,
+and a board without a portal is searched as before.
+
+🟡 Not seen, and so chosen:
+
+- **A trip dearer than all the unit's Movement**, such as a Warrior's from bare
+  ground (2 to go in, 1 or more to come out). The host makes a trip one step, and
+  a unit that has not moved may always take one step, so it may go.
+- **Water.** None of the 81 began or ended on it, so nobody goes in from the sea
+  or comes out on it.
+- **Borders on the mountains between two portals** are not asked, only those on
+  the portals.
+- **Traders** go through too, in one step. Ours still walk round
+  ("How far a Trade Route reaches").
+
+## Whose zone of control stops a unit (2026-12-25)
+
+330 live games, our own soldiers on land, neither cavalry nor afloat, that step onto a
+tile with one enemy thing beside it. "Went on" is those that took another step in the
+same turn, and "stopped" those a later look in that turn finds there.
+
+| beside | stopped | went on |
+|---|---|---|
+| City Center, Encampment, Ikanda | 451 | 1 |
+| the same, across a river | 85 | 0 |
+| an Encampment not finished yet | 151 | 65 |
+| a pillaged Encampment or Ikanda, with or without other districts | 18 | 8 |
+| Neighborhood | 131 | 62 |
+| Mbanza | 19 | 14 |
+| Preserve | 6 | 1 |
+| Campus | 162 | 57 |
+| a unit whose row has `ZoneOfControl` | 1,483 | 56 |
+| the same, across a river | 173 | 48 |
+| a Builder, a Settler or a Battering Ram | 246 | 97 |
+
+So the engine has it right. The defensible districts stop a unit, over a river too, while
+they stand; other districts do not, whatever `Districts.ZOC` says; and a unit's zone ends
+at a river. The 56 are mostly units seen a moment too late: the list of enemies is from
+before the step.
+
+## The Giant Death Robot's own class, and the last level (2026-12-25)
+
+The Robot's one tag is `CLASS_GIANT_DEATH_ROBOT` and its class
+`PROMOTION_CLASS_GIANT_DEATH_ROBOT`. The engine filed it under melee.
+
+| rule | shipped | the engine had |
+|---|---|---|
+| Robot on anti-cavalry | nothing: 130 besides Intel and flanking on two AT Crews and a Modern AT | +5 |
+| Oligarchy, Thrust, Battlecry, Twilight Valor and the rest for or against melee | not the Robot | the Robot |
+| Battering Rams and Siege Towers beside it | for melee and anti-cavalry | for the Robot too |
+| Free Cities' defenders, a leader's gift of the best melee unit | a melee unit | a Robot, once Robotics was known |
+| Its shot at a city or an Encampment | 17 off, as any land unit's: nine live previews | the same |
+| the same with Advanced Power Cells | `GDR_SIEGE_LASER` lifts the 17, `GDR_SIEGE_LASER_RANGE_STR` adds 30 | 30 more, 17 off |
+| an Encampment's walls under that shot | "100% effective" | half |
+
+Two more things the previews say were right: a shot at a ship keeps the 17 with every
+upgrade, and a Robot with none of its 3 Uranium a turn paid fights with 20 less.
+
+🟡 The row of the 30 names no side, so by the letter a Robot would have it in melee and
+under a city's fire. The text says "ranged attacks", and no log shows either; ours has it
+for shots. 🟡 `MajorCivOnly` keeps the Robot from city-states. Ours may train one if it
+has the Uranium.
+
+**Levels.** `EXPERIENCE_MAX_LEVEL` is 6, so a unit takes five of its class's seven
+promotions. Ours went on to level 8. None of 17,463 fighting units in the logs is past
+level 6: four reached it, and one of them went on earning experience there, 225 to 247.
+🟡 No log has a unit with the 315 that a seventh level would ask, so the limit rests on
+the row and on a player's guide that says the same.
+
 ## Four leaders' missing rows (2026-12-24)
 
 `game/leader_grants.rs`, and where the last column says.
@@ -7977,7 +8352,7 @@ in-game text.
 A pillaged University, Factory, Holy Site or Plaza pays nothing. "Coastal" is any
 water beside the City Center, as elsewhere in the engine.
 
-**Not modelled:** Qin's Builders on Wonders and his Canals at Masonry; Dido's
+**Not modelled:** Qin's Canals at Masonry (his Builders are below); Dido's
 move of the capital and the embarked Settlers' rules beyond their sight; that
 Lincoln's Plantations cost 2 Loyalty; and Bolivar's Comandante Generals. Those
 came to his capital on the first turn of every new world era in both logged games
@@ -8022,6 +8397,61 @@ none of those games had it.
 Inquisitors remove all of the other religions (75 and `TRAIT_INQUISITORS_FULL_EVICT`
 25); healing after acting on a Pā (`TRAIT_MAORI_PA`); and that the 5% Culture for each
 city-state is Pericles's and not Gorgo's.
+
+## First Emperor is Qin's, and his Builders work on Wonders (2026-12-25)
+
+`game/leader_remainders.rs`. `FIRST_EMPEROR_TRAIT` belongs to `LEADER_QIN` alone. We
+gave its extra charge to all of China. In 25 logged games, five for each leader, the
+Builders first seen by turn 60 had:
+
+| Leader | Builders | Charges |
+|---|---:|---|
+| Qin (Mandate of Heaven) | 22 | 4 on 21, 5 on one |
+| Qin (Unifier), Yongle, Wu Zetian, Kublai Khan of China | 89 | 3 on all |
+
+The other row, `TRAIT_BUILDER_WONDER_PERCENT` 15, was missing. A Builder of Qin's on
+the site of the Ancient or Classical Wonder its city is building now spends a charge
+for 15% of the cost, at most once a turn for each Builder, and the last charge can
+finish it. The Wonder's era is the one of its technology or civic, and the command's
+`MaxEra` 2 is the Classical Era.
+
+**From the rows and the text alone:** the 15%. No logged game has used the command,
+and the live bridge does not send it yet, so a live seat never plans on it. A
+simulated seat takes the job from a tile away, when the share is worth more than the
+charge and than a turn of the city's own Production, as an Aztec one does for a
+district.
+
+## Four percentages belong to the empire, not to its cities (2026-12-25)
+
+`game/empire_percent.rs`. International Space Agency, Collective Activism and Pericles's
+Surrounded by Glory (5% for each city-state under us) and Antananarivo (2% Culture for
+each Great Person, up to 30%) are `EFFECT_ADJUST_PLAYER_YIELD_MODIFIER_PER_TRIBUTARY` and
+`..._PER_EARNED_GREAT_PERSON`: effects on the player. We added them to each city's sum of
+percentages, so they did not multiply the cities' other bonuses, nor Raj's income.
+
+The game shows (cities + Raj) x (1 + percent). From 110 logged games, on every turn with
+one of the four:
+
+| Percentage | Turns | Exact |
+|---|---:|---:|
+| Antananarivo | 387 | 386 |
+| Pericles | 173 | 173 |
+| International Space Agency | 30 | 30 |
+| Collective Activism | 19 | 19 |
+
+The one miss is the turn a Raj was slotted, before it pays. `civvis-20261223T054123Z`,
+turn 142: 130.1 Culture from cities and 10 from Raj came to 182.137 at 30%.
+
+`live_divergence` now compares the seat's own Science, Culture and Faith
+(`board_empire_*`), taking each city's figure from the game. Before, it compared only
+cities, so a rule of this kind could not show. In the 24 games of the 110 with the most
+such turns, city Culture that agrees to 0.05 went from 93.5% to 98.7% of 28,905
+city-turns, and Science from 95.3% to 96.2%. A mirrored board still misses Antananarivo's
+share: the game does not export how many Great People we have earned. The live seat plans
+on the game's own total, so its income is right.
+
+**From the rows alone:** that two of the four add up and do not chain, and that they
+count a founder belief's Science and Culture as they count Raj's.
 
 ## What the Statue, Stonehenge and Forts give (2026-12-24)
 
@@ -8542,6 +8972,71 @@ Emperor and Immortal follow from the same rows and are not measured.
 `src/game/start_units.rs`: `Game::deal_start_units` notes what is owed at setup,
 `Game::start_units_with_a_city` hands it out.
 
+## Who stays in a city that changes hands (2026-12-25)
+
+The engine deleted every unit in a city that changed hands, but for Builders and
+Settlers, which it gave to the new owner. In 1,500 live games that holds for a
+conquest only. The units found in a City Center when it revolted, a turn later:
+
+| Unit in a city that revolts | outside it | still inside | gone |
+|---|---:|---:|---:|
+| soldier | 168 | 2 | 34 |
+| ship | 9 | 0 | 1 |
+| support | 7 | 4 | 5 |
+| aircraft | 19 | 0 | 8 |
+| Builder, Settler | 2 | 59 | 12 |
+| Great Person, religious, other civilian | 2 | 40 | 12 |
+
+They stay their owner's. Most of the "gone" are rivals' units, which can also have
+walked out of sight: of our own 128 soldiers one was gone. A soldier goes to the
+nearest tile it fits on, in the order the starting Warriors take, on whoever's
+ground: 115 of 127 passed no tile that looked free beside the city, and 25 passed
+over water. It keeps its hit points. The 19 aircraft are all ours: the game flew
+each one to another base at the start of the turn, and most struck from there in
+that same turn.
+
+Nobody's soldier or ship stood in a foreign City Center in 200 games, against
+148,554 readings of units in their own. So the liberator's leaves too when a city
+is given back; the one that could be followed, an Ironclad, was outside the port
+in the same turn.
+
+A conquest kills the soldiers, ships, aircraft, support and religious units
+inside (1,512 of 1,532) and takes the Builders. The units marked
+`CanRetreatWhenCaptured` go to another city of their owner's: 58 of our 63 Great
+People and two Rock Bands had moved. The engine has no Great People on the map, so
+there it is the Rock Band, the Archaeologist and the Naturalist.
+
+`Game::turn_out_the_garrison`, `Game::turned_out_destination`. Not measured: the
+rebels' own units when a Free City joins a civilization, which are removed as
+before, and a soldier linked to a civilian, where the link ends here.
+
+## Warriors start beside the Settler (2026-12-25)
+
+`MajorStartingUnits` marks every Ancient Warrior `NotStartTile`. The engine put
+the first one on the Settler's tile, and a computer player's extra ones on top
+of it: five Warriors on one tile at Deity.
+
+In the first frame of 967 live games the Warrior stood one tile from the Settler
+every time. The game tries the tiles in a fixed order, and takes the first that
+a unit of that kind can stand on:
+
+| Warrior stood to the | games | the tiles tried before it |
+|---|---:|---|
+| west | 830 | |
+| north-west | 116 | water or a mountain, 116 of 116 |
+| south-west | 20 | water or mountains, 20 of 20 |
+
+The last game is the west again, across the seam of the map. The Maori's ten
+starts at sea follow the same order on water. Two Deity computer players logged
+before they moved show the rest: west, north-west, south-west, north-east and
+south-east, and with water to the north-east the fifth stood to the east.
+
+The Aztecs opened with an Eagle Warrior in 20 of 20 of those games and Gaul with
+a Gaesatae in 15 of 15. The engine gave both an ordinary Warrior.
+
+`Game::place_start_soldier`. If fewer than five tiles are free, the engine looks
+two and three tiles away; no log shows what the game does then.
+
 ## Barbarian camps and soldiers, as logged (2026-12-24)
 
 Civ VI writes what its Barbarians do to `Barbarians.csv` (camps wanted, standing
@@ -8738,3 +9233,25 @@ defender alone, so a support unit linked to it stood a tile away and still
 linked. The two now go together to a tile that takes both. Where none does, the
 defender goes and the link ends; the game's text does not say what happens then,
 and no live game has shown it (`Game::force_retreat`).
+
+## Who the next Great Person is (2026-12-25)
+
+The engine used to offer every Great Person class in a fixed order — by era and
+then alphabetically by identifier — and kept offering people from eras the world
+had already left behind. In Civilization VI, the next individual in a class is
+drawn at random from the unrecruited people of the earliest era that still has
+someone left and that the world has not passed; whoever was already on offer
+stays until recruited, and nobody new enters once the world reaches the Future
+era. All 551 Great People drawn in six logged games fit this rule, and so do
+3,239 new offers recorded in live ladder games (107 of those were of the era
+just passed, all observed on the turn the world era changed).
+
+`Game::refresh_great_person_offers` now draws uniformly from `Game::next_in_class`
+using a dedicated deterministic stream (`Game::disaster_rng`), so recruiting a
+Great Person does not perturb the game's other dice. Recording the drawn
+person's price in `great_person_offer_costs` identifies who is on offer without
+adding a new saved field, and saves from before 2026-12-25 without recorded
+offers fall back to the first eligible person in `next_in_class`. On a live
+board, `apply_great_person_points` calls `Game::name_great_person_offer` so the
+engine holds and values the individual the live host names rather than its own
+draw (`src/game/great_people.rs`, `src/mirror/great_people.rs`).

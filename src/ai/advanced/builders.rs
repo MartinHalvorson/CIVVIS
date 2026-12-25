@@ -591,8 +591,22 @@ impl AdvancedAi {
                     .then_with(|| right.cmp(left))
             })
             .map(|(_, position)| *position);
-        let fallback: HashSet<Pos> = candidates.iter().map(|(_, position)| *position).collect();
+        // A peak is worked from a tile beside it.
+        if let Some(site) = preferred.filter(|site| g.stands_to_work(uid, *site)) {
+            let (_, improvement) = self.special_improvement_choice(g, pid, uid, site, strategy)?;
+            let order = g.improve_order(uid, improvement, site);
+            return g.apply(pid, &order).ok().map(|_| true);
+        }
+        let mut fallback: HashSet<Pos> = HashSet::new();
+        for &(_, position) in &candidates {
+            if g.worked_from_beside(position) {
+                fallback.extend(g.nbrs(position));
+            } else {
+                fallback.insert(position);
+            }
+        }
         preferred
+            .and_then(|position| g.ground_to_work(uid, position))
             .and_then(|position| g.route_step(uid, position, 0))
             .or_else(|| g.route_step_to_any(uid, &fallback))
             .and_then(|to| {
@@ -660,7 +674,7 @@ impl AdvancedAi {
             return ControlFlow::Continue(());
         }
         let valid = g.valid_builder_improvements(pid, pos);
-        if valid.is_empty() {
+        if valid.is_empty() || !g.has_ground_to_work(pos) {
             return ControlFlow::Continue(());
         }
         let owner_city = tile.owner_city.and_then(|cid| g.cities.get(&cid));
@@ -897,7 +911,7 @@ impl AdvancedAi {
         if let Some(acted) = self.air_resource_builder_step(g, pid, uid) {
             return acted;
         }
-        if let Some((city, pos)) = BasicAi::aztec_district_job(g, pid, uid) {
+        if let Some((city, pos)) = BasicAi::charge_job(g, pid, uid) {
             if pos == current
                 && g.can_contribute_district(pid, uid, city)
                 && g.apply(pid, &Action::ContributeDistrict { unit: uid, city })
@@ -1191,6 +1205,9 @@ impl AdvancedAi {
             return false;
         };
         self.builder_targets.insert(uid, target);
+        if g.stands_to_work(uid, target) {
+            return self.improve_the_peak(g, pid, uid, target, strategy);
+        }
         if self.builder_step_toward_job(g, pid, uid, target) {
             return true;
         }
@@ -1220,6 +1237,27 @@ impl AdvancedAi {
         false
     }
 
+    /// A Ski Resort is built from the tile beside its mountain, where this
+    /// Builder stands.
+    fn improve_the_peak(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        site: Pos,
+        strategy: GrandStrategy,
+    ) -> bool {
+        self.builder_targets.remove(&uid);
+        let choices = self.worthwhile_improvements(g, pid, site, strategy);
+        choices.first().is_some_and(|&improvement| {
+            think!(self.journal(), Expansion, Detail,
+                   "Building a {} on {site:?} from beside it", plain(&improvement);
+                   "nobody stands on a mountain"; site);
+            let order = g.improve_order(uid, improvement, site);
+            g.apply(pid, &order).is_ok()
+        })
+    }
+
     pub(super) fn builder_step_toward_job(
         &mut self,
         game: &mut Game,
@@ -1239,27 +1277,30 @@ impl AdvancedAi {
         unreachable_component: Option<&mut Option<crate::world::TileBits>>,
     ) -> bool {
         let before = game.units[&uid].pos;
+        let Some(ground) = game.ground_to_work(uid, target).filter(|at| *at != before) else {
+            return false;
+        };
         let track_progress = !self.base.legacy_movement;
         let routed = if track_progress {
             match unreachable_component {
-                Some(slot) => game.route_step_with_unreachable(uid, target, 0, slot),
-                None => game.route_step(uid, target, 0),
+                Some(slot) => game.route_step_with_unreachable(uid, ground, 0, slot),
+                None => game.route_step(uid, ground, 0),
             }
         } else {
             None
         };
         let precomputed_routed = track_progress.then_some(routed);
         let stepped = if self.builder_reach_safety_on() {
-            self.builder_step_out_of_reach_with_routed(game, pid, uid, target, precomputed_routed)
+            self.builder_step_out_of_reach_with_routed(game, pid, uid, ground, precomputed_routed)
         } else {
-            self.builder_step_toward_barbarian_safe_with_routed(game, pid, uid, target)
+            self.builder_step_toward_barbarian_safe_with_routed(game, pid, uid, ground)
         };
         if stepped {
             let after = game.units[&uid].pos;
             if track_progress
                 && game.wdist(before, after) == 1
                 && Some(after) != routed
-                && game.wdist(after, target) >= game.wdist(before, target)
+                && game.wdist(after, ground) >= game.wdist(before, ground)
             {
                 let until = game.turn + game.standard_duration(SETTLER_TARGET_HYSTERESIS_TURNS);
                 self.builder_targets.remove(&uid);

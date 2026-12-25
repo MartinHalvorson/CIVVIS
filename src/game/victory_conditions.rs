@@ -2456,6 +2456,36 @@ fn a_disabled_religious_victory_skips_the_sweep_and_crowns_nobody() {
     assert_eq!(g.victory_type.as_deref(), Some("religious"));
 }
 
+/// Hot Seat `rhai5-ffa-20261225T042810Z` turn 160: a plan that converts the
+/// last city it knows of is not the end of the game, and must not refuse the
+/// rest of its own turn.
+#[test]
+fn a_seats_plan_or_a_mirrored_board_crowns_no_religious_winner() {
+    let mut g = game_with_capitals(2, 403, 300);
+    let religion = "Test Religion".to_string();
+    g.players[0].religion = Some(religion.clone());
+    let rival = g.player_city_ids(1)[0];
+    let pos = g.cities[&rival].pos;
+    g.cities
+        .get_mut(&rival)
+        .unwrap()
+        .pressure
+        .insert(religion, 100.0);
+
+    let mut plan = g.clone();
+    plan.set_planning_role(PlanningRole::Seat);
+    plan.check_religious_victory();
+    assert_eq!(plan.winner, None);
+
+    let mut mirrored = g.clone();
+    Arc::make_mut(&mut mirrored.host_observed).insert(pos);
+    mirrored.check_religious_victory();
+    assert_eq!(mirrored.winner, None);
+
+    g.check_religious_victory();
+    assert_eq!(g.winner, Some(0), "the real board still crowns");
+}
+
 #[test]
 fn the_last_civilization_standing_does_not_convert_itself_to_victory() {
     // An empty opponent list satisfies "every other civilization"
@@ -4136,10 +4166,13 @@ fn religions_convert_all_owned_holy_sites_and_temples_require_shrines() {
 
     g.players[0].prophet_pending = true;
     g.players[0].pantheon = Some("god_of_the_open_sky".into());
-    g.do_found_religion(0, "choral_music", "tithe").unwrap();
+    g.do_found_religion(0, "choral_music", "tithe", None)
+        .unwrap();
     let religion = g.players[0].religion.clone().unwrap();
-    assert_eq!(g.cities[&first].pressure[&religion], 1_000.0);
-    assert_eq!(g.cities[&second].pressure[&religion], 1_000.0);
+    for city in [first, second] {
+        let started = 200.0 * f64::from(g.cities[&city].pop);
+        assert_eq!(g.cities[&city].pressure[&religion], started);
+    }
 }
 
 /// Every Gathering Storm source of a Diplomatic Victory Point, and nothing

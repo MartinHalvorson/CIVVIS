@@ -211,6 +211,7 @@ local function game(refuse, set, X0)
 	end }) end
 	run("CivvisSolo.lua", context())
 	run("CivvisSoloMark.lua", context({ ContextPtr = { SetUpdate = function(_, f) g.frame = function(dt) g.talked = g.asked; f(dt); g.work(dt) end end, SetHide = function(_, hide) g.hidden = hide end,
+		SetShutdown = function(_, f) g.shutdown = f end,
 		-- A leader's screen is up while the person hears one out.
 		LookUpControl = function(_, path) return (path:find("Action") or path:find("EndGame")) and { IsHidden = function()
 			if path:find("Container$") then return g.blank == true or not path:find("Conversation") end
@@ -866,6 +867,25 @@ g = game(0, set); fire(g.hooks.loaded); g.toFirst()
 g = game(0, set, g.X); fire(g.hooks.loaded); g.frame(0.1); g.close(0)
 assert(g.X.CivvisSoloOpen == nil and g.slot[1] == 3)
 
+-- A reload can keep ExposedMembers alive even when the next game uses
+-- the default difficulty and no bonus script runs. Leave reports for
+-- both scripts available until the old game has actually closed.
+local grants = { { seat = 0, status = "applied" }, { seat = 1, status = "warriors" } }
+local same = { CivvisHandicapReports = grants, CivvisHandicapRelayed = 2 }
+g = game(0, set, same)
+fire(g.hooks.loaded)
+assert(g.X.CivvisHandicapReports == grants)
+g.shutdown()
+assert(same.CivvisHandicapReports == nil and same.CivvisHandicapRelayed == nil)
+local after = game(0, set, same)
+fire(after.hooks.loaded)
+assert(after.X.CivvisHandicapReports == nil)
+same.CivvisHandicapReports = { { seat = 1, status = "carried" } }
+g.shutdown()
+assert(same.CivvisHandicapReports[1].status == "carried", "a late shutdown belongs to the old game")
+after.shutdown()
+assert(same.CivvisHandicapReports == nil)
+
 -- In Single Player, load the agent for a full seat or a seat whose roster
 -- details have yet to arrive. The game mode is already known.
 local seats = { [1] = { true, 1 }, [6] = { false, 1 }, [7] = { true, 2 } }
@@ -891,4 +911,34 @@ lineup = "split"
 assert(asked.CivvisSoloSeated(1), "CIVVIS + Firaxis still needs agents")
 lineup = nil
 assert(asked.CivvisSoloSeated(1), "the default without a picker")
+-- The Workshop can find an old app database while the current control
+-- seat is playing. Even the first probe must leave its orders alias free.
+local function heartbeat(age, missing)
+	local seen, open, now = {}, {}, 1
+	local env = setmetatable({
+		CivvisControlConfig = { RequireHarness = true, OrdersDb = "/last.sqlite", HarnessRun = "last" },
+		Automation = { GetTime = function() return now end },
+		DB = { Query = function(sql)
+			seen[#seen + 1] = sql
+			local alias = sql:match("^ATTACH DATABASE .+ AS (%w+)")
+			if alias then open[alias] = true; return {} end
+			alias = sql:match("^DETACH DATABASE (%w+)")
+			if alias then open[alias] = nil; return {} end
+			if missing then error("no heartbeat table") end
+			if open[sql:match("FROM (%w+)%.harness")] then return { { age = age } } end
+		end },
+	}, { __index = _G })
+	run("CivvisSoloLive.lua", env)
+	local active = env.CivvisSoloLive()
+	assert(next(open) == nil, "the ping left an orders database attached")
+	assert(#seen == 3 and not seen[1]:match(" AS civvis$"), "the ping used the agents' alias")
+	assert(env.CivvisSoloLive() == active and #seen == 3, "no second query in the same tick")
+	now, age = 5, 25
+	assert(not env.CivvisSoloLive() and #seen == 6 and next(open) == nil, "check again when the app exits")
+	return active
+end
+assert(heartbeat(1))
+assert(not heartbeat(25))
+assert(not heartbeat(nil))
+assert(not heartbeat(1, true))
 print("solo_seat_test: ok")

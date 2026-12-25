@@ -126,6 +126,7 @@ TABLE_KEYS = {
     # `Features`. `Volcano` is the one the audit reads: it names the four
     # features that can go active and erupt.
     "Features_XP2": "FeatureType",
+    "Improvements_XP2": "ImprovementType",
     "Feature_YieldChanges": ("FeatureType", "YieldType"),
     "Feature_AdjacentYields": ("FeatureType", "YieldType"),
     "Resources": "ResourceType",
@@ -1461,6 +1462,11 @@ def project_improvements(database: Database) -> dict[str, dict]:
     for row in database.rows("Improvement_ValidBuildUnits"):
         if row.get("UnitType") == "UNIT_BUILDER":
             builder_built.add(slug(row["ImprovementType"], "IMPROVEMENT_"))
+    built_from_beside = {
+        slug(row["ImprovementType"], "IMPROVEMENT_")
+        for row in database.rows("Improvements_XP2")
+        if truthy(row.get("BuildOnAdjacentPlot"))
+    }
     civvis_features = set(load_ours("features"))
     projected = {}
     # Culture is every other improvement's source, and CIVVIS pays it for any
@@ -1493,6 +1499,7 @@ def project_improvements(database: Database) -> dict[str, dict]:
             "resources": resources.get(name, set()),
             "builder_buildable": name in builder_built,
             "can_build_outside_territory": truthy(row.get("CanBuildOutsideTerritory")),
+            "build_on_adjacent_plot": name in built_from_beside,
             "requires_flat": flat_land and not hills and not mountain,
             "requires_hills": hills_only and not has_resources and not has_features,
             "hills_or_resource": hills_or_resource,
@@ -1808,7 +1815,7 @@ ENGINE_PARAMETERS = {
     # BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING (2) is shipped and not here: the
     # game added a camp on every one of the 466 logged turns that was short of
     # one, so the engine does not roll for it.
-    "BARBARIAN_CAMP_FIRST_TURN_PERCENT_OF_TARGET_TO_ADD": 33,  # game.rs new_with
+    "BARBARIAN_CAMP_FIRST_TURN_PERCENT_OF_TARGET_TO_ADD": 33,  # game/new_game.rs
     "BARBARIAN_TECH_PERCENT": 50,  # game/barbarians.rs barbarian_known_techs
     "BARBARIAN_NUM_RANDOM_UNIT_CHOICES": 3,
     # Verified against the engine during the 2026-07-26 tournament-rules sweep.
@@ -1820,6 +1827,7 @@ ENGINE_PARAMETERS = {
     "RELIGION_SPREAD_ADJACENT_PER_TURN_PRESSURE": 1,
     "RELIGION_SPREAD_HOLY_SITE_PRESSURE_MULTIPLIER": 2,
     "RELIGION_SPREAD_HOLY_CITY_PRESSURE_MULTIPLIER": 4,
+    "RELIGION_SPREAD_HOLY_CITY_PRESSURE_PER_POP": 200,  # game.rs do_found_religion
     "RELIGION_SPREAD_ATHEISM_PRESSURE_PER_POP": 50,  # starting_atheist_pressure
     # A Trade Route is directional: the city the Trader travels *to* takes
     # twice the pressure it sends back.
@@ -2704,7 +2712,7 @@ def handicap_amount(argument: dict, ladder: list[str], rung: str) -> float:
 
     `LinearScaleFromDefaultHandicap` is `Value + Extra * distance`, the
     distance being the rung's steps above the origin: `SecondExtra` when the
-    row names one, Prince otherwise. King's +10% unit XP is 0 + 10 * 1 and
+    row names one, Prince otherwise. King's raw unit XP row gives 0 + 10 * 1 and
     Settler's +3 Combat Strength is 0 + (-1) * (0 - 3). The game pays one step
     more than this on the rows `projected_handicap_amount` calibrates.
     """
@@ -2729,6 +2737,11 @@ NATIVE_YIELD_STEPS = {"HIGH_DIFFICULTY_SCIENCE_SCALING": 8, "HIGH_DIFFICULTY_CUL
                       "HIGH_DIFFICULTY_GOLD_SCALING": 20}
 
 
+# Combat tests separate 10% steps by holding the base award at ten.
+# docs/fidelity/native-difficulty-xp-2026-12-25.json
+NATIVE_EXTRA_STEPS = {**NATIVE_YIELD_STEPS, "HIGH_DIFFICULTY_UNIT_XP_SCALING": 10}
+
+
 def projected_handicap_amount(modifier: str, argument: dict,
                               ladder: list[str], rung: str) -> float:
     """Keep raw scaling separate from a demonstrated native runtime result.
@@ -2737,8 +2750,8 @@ def projected_handicap_amount(modifier: str, argument: dict,
     Deity, but the native previews name +0, +1, +2, +3 and +4. See
     docs/fidelity/native-deity-combat-2026-11-05.json for Deity and
     docs/fidelity/native-difficulty-combat-2026-12-23.json for the five.
-    The five yield rows read one step high in the same way
-    (`NATIVE_YIELD_STEPS`).
+    Each yield row and combat experience also pay one extra step
+    (`NATIVE_EXTRA_STEPS`).
     Calibrate only those observed rungs and the unchanged source-row form.
     Other rungs, modifiers, explicit origins or changed arguments retain their
     raw projection; the readback does not establish their DLL interpretation.
@@ -2753,15 +2766,15 @@ def projected_handicap_amount(modifier: str, argument: dict,
             and ladder.index(rung) - ladder.index(DEFAULT_HANDICAP)
             == NATIVE_COMBAT_RUNGS[rung]):
         return float(NATIVE_COMBAT_RUNGS[rung])
-    if (modifier in NATIVE_YIELD_STEPS
+    if (modifier in NATIVE_EXTRA_STEPS
             and rung in NATIVE_COMBAT_RUNGS
             and argument.get("Type") == "LinearScaleFromDefaultHandicap"
             and number(argument.get("Value")) == 0
-            and number(argument.get("Extra")) == NATIVE_YIELD_STEPS[modifier]
+            and number(argument.get("Extra")) == NATIVE_EXTRA_STEPS[modifier]
             and not argument.get("SecondExtra")
             and ladder.index(rung) - ladder.index(DEFAULT_HANDICAP)
             == NATIVE_COMBAT_RUNGS[rung]):
-        return raw + NATIVE_YIELD_STEPS[modifier]
+        return raw + NATIVE_EXTRA_STEPS[modifier]
     return raw
 
 
@@ -3087,6 +3100,7 @@ def ours_improvements() -> dict[str, dict]:
             "builder_buildable": entry.get("builder_buildable", True)
             and not entry.get("unbuildable", False),
             "can_build_outside_territory": entry.get("can_build_outside_territory", False),
+            "build_on_adjacent_plot": entry.get("build_on_adjacent_plot", False),
             "requires_flat": entry.get("requires_flat", False),
             "requires_hills": entry.get("requires_hills", False),
             "hills_or_resource": entry.get("hills_or_resource", False),
@@ -3412,7 +3426,9 @@ def report(results: list[dict], install: Path) -> str:
             "`docs/fidelity/native-deity-combat-2026-11-05.json`; its raw XML "
             "projection is one lower at each. The unchanged yield rows use the "
             "step more a computer player's recorded yields show "
-            "(`docs/fidelity/native-difficulty-yields-2026-12-24.json`)."
+            "(`docs/fidelity/native-difficulty-yields-2026-12-24.json`). "
+            "Combat experience has the same extra step, measured with ten-point awards "
+            "(`docs/fidelity/native-difficulty-xp-2026-12-25.json`)."
         )
         lines.append("")
     lines.append("| Table | Compared | Divergent | Waived | Only in CIVVIS | Only in Civ VI |")

@@ -624,9 +624,15 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // form on deep Ocean alone, droughts on Grassland and Plains.
     // 2026-12-25: the Golden Gate Bridge and the Panama Canal are portals on a
     // Trade Route's way, worth 15, and do not double its Gold outright.
+    // 2026-12-25. A ten-point Warrior award in native combat gave the AI
+    // 11 XP at Prince through 15 at Deity. Carry that step into levels 9 and 10.
+    // 2026-12-25: Letters of Marque, the thirteenth Dark Age card.
+    // 2026-12-25: `BuildOnAdjacentPlot` on the three improvements that go on a
+    // mountain.
+    // 2026-12-25: the Giant Death Robot is of its own class, not a melee unit.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:e04639300dc92553"
+        "fnv1a64:41f9dc1faa0a9500"
     );
 }
 
@@ -1621,9 +1627,9 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     );
     assert_eq!(astronauts.competition_score, 30.0);
     assert!(astronauts.repeatable);
-    // The 118 civic unlocks, twelve Dark Age cards and nine legacy cards.
+    // The 118 civic unlocks, thirteen Dark Age cards and nine legacy cards.
     // An ungated new card must not quietly join every government's menu.
-    assert_eq!(rules.policies.len(), 139);
+    assert_eq!(rules.policies.len(), 140);
     assert_eq!(
         rules
             .policies
@@ -1645,7 +1651,7 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     );
     assert_eq!(
         rules.policies.values().filter(|spec| spec.dark_age).count(),
-        12
+        13
     );
     assert_eq!(rules.governments.len(), 13);
 
@@ -2031,8 +2037,14 @@ fn modeled_unit_classes_have_complete_promotion_trees() {
         .units
         .values()
         // Spy promotions are resolved by the off-map espionage engine,
-        // not the seven-node map-unit XP trees validated here.
-        .filter(|unit| !unit.promotion_class.is_empty() && unit.promotion_class != "espionage")
+        // not the seven-node map-unit XP trees validated here. The Giant Death
+        // Robot earns none: technologies give it its four (`modifiers.json`).
+        .filter(|unit| {
+            !matches!(
+                unit.promotion_class.as_str(),
+                "" | "espionage" | "giant_death_robot"
+            )
+        })
         .map(|unit| unit.promotion_class.as_str())
         .collect();
     let promotion_count = |class: &str| match class {

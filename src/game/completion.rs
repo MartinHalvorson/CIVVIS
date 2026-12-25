@@ -42,8 +42,8 @@ impl TrainingClass {
             "ranger" | "warakaq" | "nihang" => return Some(Self::Foot),
             // `CLASS_MONGOLIAN_KESHIG` is on the Ordu's list alone.
             "keshig" => return Some(Self::HorseOrSiege),
-            // Neither carries a class that is taught.
-            "giant_death_robot" | "war_cart" => return None,
+            // It carries no class that is taught.
+            "war_cart" => return None,
             _ => {}
         }
         match spec.promotion_class.as_str() {
@@ -199,7 +199,7 @@ impl Game {
         }
 
         if effect("bridge_passage") > 0.0 {
-            self.map.tiles.get_mut(&position).unwrap().road = 4;
+            self.map.tiles.get_mut(&position).unwrap().build_road(4);
             let neighbors = self.nbrs(position);
             let land_sides: Vec<usize> = neighbors
                 .iter()
@@ -217,8 +217,16 @@ impl Game {
                     .find(|right| (*left as i32 - **right as i32).abs() == 3)
                     .map(|right| (*left, *right))
             }) {
-                self.map.tiles.get_mut(&neighbors[left]).unwrap().road = 4;
-                self.map.tiles.get_mut(&neighbors[right]).unwrap().road = 4;
+                self.map
+                    .tiles
+                    .get_mut(&neighbors[left])
+                    .unwrap()
+                    .build_road(4);
+                self.map
+                    .tiles
+                    .get_mut(&neighbors[right])
+                    .unwrap()
+                    .build_road(4);
             }
         }
 
@@ -272,18 +280,22 @@ impl Game {
     }
 
     /// Take out of `cid`'s queue every building that `built`, which now stands
-    /// there, rules out: a Barracks once a Stable is bought. What was spent on
-    /// it is lost, and the next item goes on from its own banked Production.
+    /// there, rules out: a Barracks once a Stable is bought, or one religion's
+    /// worship building once another's is. What was spent on it is lost, and
+    /// the next item goes on from its own banked Production.
     fn drop_work_excluded_by(&mut self, cid: u32, built: Name) {
+        let houses_worship = self.is_worship_house(built);
         let excluded: Vec<Item> = self.cities[&cid]
             .queue
             .iter()
             .filter(|item| match item {
                 Item::Building { building } => {
                     self.rules.buildings.get(building).is_some_and(|spec| {
-                        spec.excludes
-                            .iter()
-                            .any(|other| self.building_is_family(built, *other))
+                        (houses_worship && spec.worship_belief.is_some() && *building != built)
+                            || spec
+                                .excludes
+                                .iter()
+                                .any(|other| self.building_is_family(built, *other))
                     })
                 }
                 _ => false,

@@ -528,6 +528,13 @@ const PHONE_STANDINGS_SHARE = .66;
 function phoneStage() {
   return window.CIVVIS_PHONE_STAGE === true && !document.body.classList.contains("playing-solo");
 }
+// The AI Debugger on a phone, and the pages with its box over their map: the
+// box takes a third of the screen, and the standings and the tracker took half
+// of the rest. The same bar opens them. A game taken over there is played in
+// Civ VI's frame, which has its own.
+function phoneBox() {
+  return window.CIVVIS_PHONE_BOX === true && !document.body.classList.contains("civ6-frame");
+}
 function phonePanelsAway() {
   return phoneStage() && !OVERLAY_VISIBILITY.players && !OVERLAY_VISIBILITY.victory &&
     !hudOpenDossiers.length;
@@ -535,6 +542,10 @@ function phonePanelsAway() {
 // `name`'s panel up and the others away, or all of them away.
 function showPhonePanel(name) {
   const shown = PHONE_PANELS.find(panel => OVERLAY_VISIBILITY[panel]) || null;
+  if (hudOpenDossiers.length) { // a civ's window takes the same ground
+    hudOpenDossiers = [];
+    if (state) drawPlayerHud();
+  }
   if (shown && shown !== name) setOverlayVisibility(shown, false);
   if (!name || shown === name) return;
   if (!document.body.classList.contains("sidebar-hidden")) togglePanel(true, false);
@@ -549,7 +560,7 @@ function syncPhoneButtons() {
 // The page went from a watched world to a played one, or back. A played one
 // reads these flags for its own panels, whose places are not a phone's.
 function settlePhoneStage() {
-  const watching = phoneStage();
+  const watching = phoneStage() || phoneBox();
   for (const name of PHONE_PANELS) OVERLAY_VISIBILITY[name] = !watching;
   playerHudMapShare = watching ? PHONE_STANDINGS_SHARE : PLAYER_HUD_DEFAULT_MAP_SHARE;
   applyOverlayVisibility();
@@ -577,7 +588,7 @@ function drawPhoneBar() {
   if (pause.getAttribute("aria-label") !== says) pause.setAttribute("aria-label", says);
   if (pause.hidden === SPEC) pause.hidden = !SPEC;
 }
-if (window.CIVVIS_PHONE_STAGE) {
+if (window.CIVVIS_PHONE_STAGE || window.CIVVIS_PHONE_BOX) {
   liveStandingsShown = true; // a live game opens none of them on a phone either
   for (const button of document.querySelectorAll("[data-phone-sheet]"))
     button.addEventListener("click", () => {

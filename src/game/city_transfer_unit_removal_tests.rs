@@ -21,6 +21,19 @@ fn transfer_city_with_carried_aircraft(carrier_first: bool, conquest: bool) {
         .map(|(position, _)| *position)
         .expect("fixture has a coastal city site");
     let city = game.found_city_for(0, center, None);
+    // With its last city a player loses every unit it has.
+    let elsewhere = game
+        .map
+        .tiles
+        .iter()
+        .find(|(position, tile)| {
+            game.rules.is_passable(tile)
+                && !game.rules.is_water(tile)
+                && game.wdist(**position, center) >= 6
+        })
+        .map(|(position, _)| *position)
+        .expect("fixture has a second city site");
+    game.place_city(0, elsewhere, None);
     let (carrier, aircraft) = if carrier_first {
         let carrier = game.spawn_unit("aircraft_carrier", 0, center);
         let aircraft = game.spawn_unit("fighter", 0, center);
@@ -44,6 +57,20 @@ fn transfer_city_with_carried_aircraft(carrier_first: bool, conquest: bool) {
 
     assert_eq!(game.cities[&city].owner, 1);
     assert_eq!(game.cities[&city].captured_from, conquest.then_some(0));
+    if !conquest {
+        // Both sail out together, and the civilians stay their owner's.
+        let outside = game.units[&carrier].pos;
+        assert_eq!(game.wdist(outside, center), 1);
+        assert_eq!(game.units[&aircraft].pos, outside);
+        for unit in [builder, settler] {
+            assert_eq!(
+                (game.units[&unit].owner, game.units[&unit].pos),
+                (0, center)
+            );
+        }
+        assert_eq!(game.units[&new_owner_unit].pos, center);
+        return;
+    }
     assert!(!game.units.contains_key(&carrier));
     assert!(!game.units.contains_key(&aircraft));
     assert!(!game.unit_ids_at(center).contains(&carrier));

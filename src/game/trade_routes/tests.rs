@@ -208,6 +208,11 @@ fn a_new_era_extends_a_route_unless_its_trader_is_due_home_today() {
     // civvis-t11-20261207T025600Z t81. Four steps each way. Still
     // trading after 16 turns, then home for reassignment after 24.
     let mut g = Game::new_full(2, 32, 20, 742_401, 250, 0, false);
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
     g.game_speed = GameSpeed::Online;
     g.turn = 81;
     g.world_era = 3;
@@ -238,6 +243,64 @@ fn a_new_era_extends_a_route_unless_its_trader_is_due_home_today() {
     g.turn = 105;
     g.process_routes(0);
     assert_eq!(g.active_routes(0), 0);
+}
+
+#[test]
+fn a_new_era_betters_the_roads_on_our_own_land_at_once() {
+    let mut g = Game::new_full(2, 40, 24, 742_402, 250, 0, false);
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.road = 0;
+    }
+    let home = g.place_city(0, (10, 12), None);
+    g.place_city(1, (24, 12), None);
+    let (bare, ours, joining) = ((9, 12), (11, 12), (13, 12));
+    let (nobodys, theirs) = ((15, 12), (23, 12));
+    for pos in [ours, joining, nobodys, theirs] {
+        g.map.tiles.get_mut(&pos).unwrap().road = 1;
+    }
+    let roads = |g: &Game| [bare, ours, joining, nobodys, theirs].map(|pos| g.map.tiles[&pos].road);
+    assert_eq!(roads(&g), [0, 1, 1, 1, 1]);
+    g.grant_free_technology(0, crate::name!("writing"));
+    assert_eq!(roads(&g), [0, 1, 1, 1, 1], "no new era");
+    g.grant_free_technology(0, crate::name!("horseback_riding"));
+    assert_eq!(g.player_era(0), 1);
+    assert_eq!(roads(&g), [0, 2, 1, 1, 1]);
+    // Land that joins later keeps its road until an era with a better one.
+    g.map.tiles.get_mut(&joining).unwrap().owner_city = Some(home);
+    g.cities.get_mut(&home).unwrap().owned_tiles.push(joining);
+    g.grant_free_technology(0, crate::name!("currency"));
+    g.grant_free_technology(0, crate::name!("machinery"));
+    assert_eq!(g.player_era(0), 2);
+    assert_eq!(roads(&g), [0, 2, 1, 1, 1]);
+    g.grant_free_technology(0, crate::name!("industrialization"));
+    assert_eq!(roads(&g), [0, 3, 3, 1, 1]);
+
+    // A pillaged one is bettered too and stays pillaged. A Trader mends it only
+    // with a better road than it was.
+    g.map.tiles.get_mut(&joining).unwrap().pillage_road();
+    let pillaged = |g: &Game| {
+        let tile = &g.map.tiles[&joining];
+        (tile.road, tile.pillaged_road)
+    };
+    let mut later = g.clone();
+    later.grant_free_technology(0, crate::name!("flight"));
+    assert_eq!(roads(&later), [0, 4, 0, 1, 1]);
+    assert_eq!(pillaged(&later), (0, 4));
+    let mut walked = g.clone();
+    walked.lay_road(joining, 3);
+    assert_eq!(pillaged(&walked), (0, 3));
+    walked.lay_road(joining, 4);
+    assert_eq!(pillaged(&walked), (4, 0));
+    g.map.tiles.get_mut(&joining).unwrap().build_road(3);
+
+    // The host betters its own.
+    g.map.tiles.get_mut(&ours).unwrap().road = 1;
+    Arc::make_mut(&mut g.host_observed).insert(ours);
+    g.grant_free_technology(0, crate::name!("flight"));
+    assert_eq!(roads(&g), [0, 1, 3, 1, 1]);
 }
 
 #[test]
@@ -400,7 +463,7 @@ fn a_trade_ban_leaves_city_states_alone() {
     let running: Vec<(u32, u32)> = game.routes.iter().map(|r| (r.origin, r.dest)).collect();
     assert_eq!(running, [(homes[0], homes[3]), (homes[1], homes[2])]);
     let banned = |from: usize, to: usize| {
-        game.validate_trade_route_destination(from, homes[from], homes[to])
+        game.validate_trade_route(from, homes[from], homes[to], |_, _| true)
             .is_err_and(|refusal| refusal.contains("embargoes"))
     };
     assert_eq!(

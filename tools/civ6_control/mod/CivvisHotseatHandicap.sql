@@ -9,9 +9,9 @@
 -- and Lv 10, the two steps past Deity the game has no difficulty for: each
 -- shipped per-step amount carried on (data/cheat_scale.json holds the same
 -- numbers for the simulator; HandicapSQLTest holds this file to both).
--- Yields alone count one step more: the game pays its AI +8% and +20% at
--- Prince already, and +40% and +100% at Deity
--- (docs/fidelity/native-difficulty-yields-2026-12-24.json).
+-- Yields and combat XP count one step more. The game pays its AI +8%,
+-- +20% and +10% at Prince, +40%, +100% and +50% at Deity. See
+-- docs/fidelity/native-difficulty-xp-2026-12-25.json for the combat test.
 CREATE TEMP TABLE CivvisHandicapLadder
     (Level INTEGER, Combat INTEGER);
 INSERT INTO CivvisHandicapLadder VALUES (0, 0), (1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 6);
@@ -23,26 +23,26 @@ INSERT INTO CivvisHandicapLadder VALUES (0, 0), (1, 1), (2, 2), (3, 3), (4, 4), 
 -- what makes a Deity AI a Lv 9 AI. The game ships no rung past Deity, so the
 -- base stops at 4.
 CREATE TEMP TABLE CivvisHandicapFamilies
-    (Family TEXT, YieldSteps INTEGER, Steps INTEGER, Combat INTEGER);
--- `0` is what the game pays its AI at Prince, one step of yields and nothing
--- else: only a Single Player seat that is to match such an AI takes it.
+    (Family TEXT, Steps INTEGER, Combat INTEGER);
+-- Prince pays the first step of yields, XP and (Standard Rules only)
+-- one technology and one civic boost. Deity paid five of each on turn 1.
+-- Combat Strength still starts at King.
 INSERT INTO CivvisHandicapFamilies
-SELECT '' || Level, Level + 1, Level, Combat
+SELECT '' || Level, Level + 1, Combat
 FROM CivvisHandicapLadder;
 INSERT INTO CivvisHandicapFamilies
 SELECT 'RAISE_' || Base.Level || '_TO_' || Top.Level,
-    Top.Level - Base.Level, Top.Level - Base.Level, Top.Combat - Base.Combat
+    Top.Level - Base.Level, Top.Combat - Base.Combat
 FROM CivvisHandicapLadder AS Top JOIN CivvisHandicapLadder AS Base
     ON Base.Level < Top.Level AND Base.Level <= 4;
 
 CREATE TEMP TABLE CivvisHandicapEffects (Family TEXT, StockId TEXT, Amount INTEGER);
-WITH Effects(Suffix, PerYieldStep, PerStep) AS (VALUES
-    ('SCIENCE_SCALING', 8, 0), ('CULTURE_SCALING', 8, 0), ('FAITH_SCALING', 8, 0),
-    ('PRODUCTION_SCALING', 20, 0), ('GOLD_SCALING', 20, 0), ('UNIT_XP_SCALING', 0, 10),
-    ('FREE_TECH_BOOSTS', 0, 1), ('FREE_CIVIC_BOOSTS', 0, 1), ('COMBAT_SCALING', 0, 0))
+WITH Effects(Suffix, PerStep) AS (VALUES
+    ('SCIENCE_SCALING', 8), ('CULTURE_SCALING', 8), ('FAITH_SCALING', 8),
+    ('PRODUCTION_SCALING', 20), ('GOLD_SCALING', 20), ('UNIT_XP_SCALING', 10),
+    ('FREE_TECH_BOOSTS', 1), ('FREE_CIVIC_BOOSTS', 1), ('COMBAT_SCALING', 0))
 INSERT INTO CivvisHandicapEffects
-SELECT Family, ModifierId, CASE WHEN PerYieldStep = 0 AND PerStep = 0 THEN Combat
-    ELSE YieldSteps * PerYieldStep + Steps * PerStep END
+SELECT Family, ModifierId, CASE WHEN Suffix = 'COMBAT_SCALING' THEN Combat ELSE Steps * PerStep END
 FROM CivvisHandicapFamilies CROSS JOIN Effects
 JOIN TraitModifiers ON TraitType = 'TRAIT_LEADER_MAJOR_CIV'
     AND ModifierId = 'HIGH_DIFFICULTY_' || Suffix;

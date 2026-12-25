@@ -241,6 +241,7 @@ impl PurchaseRuleTables {
             }
             if !spec.wonder
                 && !spec.purchase_only
+                && spec.worship_belief.is_none()
                 && spec.outer_defense == 0
                 && family != Some(names.government_plaza)
                 && spec
@@ -708,9 +709,7 @@ impl Game {
             && u.moves_left > 0.0
             && p.counters.get("inquisition").copied().unwrap_or(0) == 0
             && u.charges >= self.inquisition_launch_charges(pid)
-            && p.holy_city
-                .and_then(|cid| self.cities.get(&cid))
-                .is_some_and(|city| self.wdist(u.pos, city.pos) <= 1)
+            && self.is_an_inquisition_seat(pid, u.pos)
         {
             acts.push(Action::LaunchInquisition { unit: uid });
         }
@@ -1597,16 +1596,15 @@ impl Game {
                         let coastal_hint = (spec.domain.as_deref() == Some("sea")).then(|| {
                             *coastal_cache.get_or_insert_with(|| self.city_is_coastal(city))
                         });
-                        self.can_produce_unit_spec_with_bits(
+                        self.can_produce_unit_fast(
                             pid,
                             cid,
                             city,
                             unit,
-                            spec,
                             true,
                             0.0,
                             coastal_hint,
-                            prefilter.tech_civic_bits,
+                            Some(prefilter.tech_civic_bits),
                         )
                     } else {
                         self.can_produce(pid, cid, &Item::Unit { unit })
@@ -2905,6 +2903,13 @@ impl Game {
                         improvement: Name::new(&imp),
                     });
                 }
+                for (pos, improvement) in self.improvements_beside(pid, uid) {
+                    acts.push(Action::ImproveBeside {
+                        unit: uid,
+                        improvement,
+                        pos,
+                    });
+                }
                 if u.kind == "builder" {
                     for operation in self.builder_operations(pid, u.pos) {
                         acts.push(Action::Improve {
@@ -2922,7 +2927,8 @@ impl Game {
                 }
             }
             if (u.kind == "military_engineer"
-                || (u.kind == "builder" && self.owns_civ_unique(pid, "Aztec")))
+                || (u.kind == "builder"
+                    && (self.owns_civ_unique(pid, "Aztec") || self.led_by_the_first_emperor(pid))))
                 && u.charges > 0
                 && u.moves_left > 0.0
             {
@@ -3235,13 +3241,10 @@ impl Game {
                 // host-refused at t25/t26 and the actual picker rightly
                 // proposed nothing. An action this enumeration offers
                 // must be one the engine would take.
-                for dest in self.cities.keys() {
-                    if !self.can_establish_trade_route(pid, origin, *dest) {
-                        continue;
-                    }
+                for dest in self.trade_route_destinations(pid, origin) {
                     acts.push(Action::TradeRoute {
                         unit: uid,
-                        city: *dest,
+                        city: dest,
                     });
                 }
             }
@@ -3439,6 +3442,12 @@ impl Game {
                     .iter()
                     .any(|o| o.religion_beliefs.iter().any(|x| x == b))
             };
+            // The Prophet founds where they stand: a choice of cities, or none.
+            let sites = self.founding_cities(pid);
+            let cities: Vec<Option<u32>> = match sites.len() {
+                0 | 1 => vec![None; sites.len()],
+                _ => sites.into_iter().map(Some).collect(),
+            };
             for fo in self.rules.beliefs.follower.keys().filter(|b| !taken(b)) {
                 let beliefs = &self.rules.beliefs;
                 for fu in beliefs
@@ -3448,10 +3457,11 @@ impl Game {
                     .chain(beliefs.worship.keys())
                     .filter(|b| !taken(b))
                 {
-                    acts.push(Action::FoundReligion {
+                    acts.extend(cities.iter().map(|city| Action::FoundReligion {
                         follower: *fo,
                         founder: *fu,
-                    });
+                        city: *city,
+                    }));
                 }
             }
         }

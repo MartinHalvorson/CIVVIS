@@ -89,6 +89,10 @@ pub struct Tile {
     // Route level, the shipped PlacementValue ladder: 0 none, 1 Ancient,
     // 2 Medieval, 3 Industrial, 4 Modern, 5 Railroad.
     pub road: u8,
+    /// The level of a road that a nuclear blast or the sea pillaged, 0 for
+    /// none. `road` is 0 until it is whole again, so nobody gains by it.
+    #[serde(default, skip_serializing_if = "no_route")]
+    pub pillaged_road: u8,
     /// Stock Civ VI continent region, zero-based. Water has no continent.
     #[serde(default)]
     pub continent: Option<usize>,
@@ -125,7 +129,24 @@ pub struct Tile {
     pub storm: Option<Name>,
 }
 
+fn no_route(level: &u8) -> bool {
+    *level == 0
+}
+
 impl Tile {
+    /// Its road is pillaged, if it has one.
+    pub(crate) fn pillage_road(&mut self) {
+        if self.road > 0 {
+            self.pillaged_road = std::mem::take(&mut self.road);
+        }
+    }
+
+    /// A new road of that level, over a pillaged one too.
+    pub(crate) fn build_road(&mut self, level: u8) {
+        self.road = level;
+        self.pillaged_road = 0;
+    }
+
     /// Compare every field except `pos` with minimal branching; callers like
     /// `TileGrid::differing_positions` have already checked `pos` and nearly
     /// every pair compared is equal.
@@ -150,6 +171,7 @@ impl Tile {
             riverside,
             cliff_edges,
             road,
+            pillaged_road,
             continent,
             disaster_faith,
             disaster_food,
@@ -185,6 +207,7 @@ impl Tile {
             | (opt_name(*storm) ^ opt_name(other.storm))
             | u64::from(*fallout_until ^ other.fallout_until)
             | u64::from(*road ^ other.road)
+            | u64::from(*pillaged_road ^ other.pillaged_road)
             | u64::from(*coastal_lowland ^ other.coastal_lowland)
             | u64::from(*hills ^ other.hills)
             | u64::from(*pillaged ^ other.pillaged)
@@ -1086,6 +1109,7 @@ impl Tile {
             riverside: false,
             cliff_edges: [false; 6],
             road: 0,
+            pillaged_road: 0,
             continent: None,
             disaster_faith: 0.0,
             disaster_food: 0.0,
@@ -1226,6 +1250,11 @@ const EMPTY_SLOT: u32 = u32::MAX;
 /// every reader of the bare epoch is told about any write at all.
 const WRITE_LOG: usize = 1024;
 const TILE_DIFF_CACHE_SLOTS: usize = 16;
+
+/// How many tiles a patch names one by one. Most readers follow at most 256
+/// writes back, so a larger patch is told as a whole-map write and leaves the
+/// log to the small ones.
+const NAMED_PATCH: usize = 256;
 
 struct TileDiffCacheEntry {
     a_sid: u64,
@@ -1376,6 +1405,31 @@ impl TileGrid {
         data.chunk_ver.resize(chunks, self.state_id);
         data.chunk_ver.fill(self.state_id);
         &mut data.tiles
+    }
+
+    /// Log the tiles a patch has just changed, as a history of its own.
+    ///
+    /// The chain names the tiles written and not what was written to them
+    /// (see [`Self::record_write`]), and two views of one board can patch the
+    /// same tiles with different ground. The nonce tells the two apart, as it
+    /// does for a whole-map write. A reader that holds the grid as it stood
+    /// before the patch is still told which tiles to read again.
+    fn note_patch(&mut self, changed: &[usize]) {
+        if changed.len() > NAMED_PATCH {
+            self.note_write(None);
+            self.make_tiles_mut_bulk();
+            return;
+        }
+        if !changed.is_empty() {
+            self.write_chain ^= next_tile_state_nonce();
+        }
+        for &index in changed {
+            self.note_write(Some(self.tiles.tiles[index].pos));
+            let versions = &mut std::sync::Arc::make_mut(&mut self.tiles).chunk_ver;
+            if let Some(version) = versions.get_mut(index / 64) {
+                *version = self.state_id;
+            }
+        }
     }
 
     fn rebuild(&mut self, mut tiles: Vec<Tile>) {
@@ -2321,21 +2375,26 @@ impl From<WorldMap> for WorldMapSer {
 }
 
 impl WorldMap {
-    /// Match the neighbor table to the grid before using tile indices for
-    /// writes. A hand-edited map can change its topology, swap its grid or
-    /// even keep a tile outside the coordinate index.
-    pub(crate) fn indexed_edits(&mut self) -> Option<(&[NeighborIndices], IndexedTileEdits<'_>)> {
-        let grid = &mut self.tiles;
-        if self.adjacency_topology != self.topology
-            || !std::sync::Arc::ptr_eq(&self.adjacency_slot, &grid.slot)
-            || (!grid.is_complete_dense()
-                && grid
+    /// Whether the neighbor table speaks of this grid's tile indices, asked
+    /// before using them for writes. A hand-edited map can change its
+    /// topology, swap its grid or even keep a tile outside the coordinate
+    /// index.
+    fn neighbors_match_grid(&self) -> bool {
+        let grid = &self.tiles;
+        self.adjacency_topology == self.topology
+            && std::sync::Arc::ptr_eq(&self.adjacency_slot, &grid.slot)
+            && (grid.is_complete_dense()
+                || grid
                     .values()
                     .enumerate()
-                    .any(|(i, tile)| grid.index_of(tile.pos) != Some(i)))
-        {
+                    .all(|(i, tile)| grid.index_of(tile.pos) == Some(i)))
+    }
+
+    pub(crate) fn indexed_edits(&mut self) -> Option<(&[NeighborIndices], IndexedTileEdits<'_>)> {
+        if !self.neighbors_match_grid() {
             return None;
         }
+        let grid = &mut self.tiles;
         let data = std::sync::Arc::make_mut(&mut grid.tiles);
         Some((
             &self.adjacency_indices,
@@ -2355,22 +2414,32 @@ impl WorldMap {
     /// (such as freshly built decision views) that record a single whole-map
     /// write instead of hashing and logging every individual frontier tile.
     pub(crate) fn indexed_tiles_bulk_mut(&mut self) -> Option<(&[NeighborIndices], &mut [Tile])> {
-        let grid = &mut self.tiles;
-        if self.adjacency_topology != self.topology
-            || !std::sync::Arc::ptr_eq(&self.adjacency_slot, &grid.slot)
-            || (!grid.is_complete_dense()
-                && grid
-                    .values()
-                    .enumerate()
-                    .any(|(i, tile)| grid.index_of(tile.pos) != Some(i)))
-        {
+        if !self.neighbors_match_grid() {
             return None;
         }
+        let grid = &mut self.tiles;
         grid.note_write(None);
         Some((
             &self.adjacency_indices,
             grid.make_tiles_mut_bulk().as_mut_slice(),
         ))
+    }
+
+    /// Change a few tiles by index and log exactly those. `edit` gets the
+    /// neighbor table, the tiles, and a list on which it must put every tile
+    /// it left different, each once. Returns whether `edit` ran.
+    pub(crate) fn patch_tiles(
+        &mut self,
+        edit: impl FnOnce(&[NeighborIndices], &mut [Tile], &mut Vec<usize>),
+    ) -> bool {
+        if !self.neighbors_match_grid() {
+            return false;
+        }
+        let mut changed = Vec::new();
+        let data = std::sync::Arc::make_mut(&mut self.tiles.tiles);
+        edit(&self.adjacency_indices, &mut data.tiles, &mut changed);
+        self.tiles.note_patch(&changed);
+        true
     }
 
     pub fn new(width: i32, height: i32) -> WorldMap {

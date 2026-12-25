@@ -55,3 +55,28 @@ fn a_drowned_campus_takes_the_research_lab_in_progress_with_it() {
         assert_eq!(held.production, if second_campus { 90.0 } else { 7.0 });
     }
 }
+
+#[test]
+fn the_sea_pillages_a_road_and_then_takes_it() {
+    let mut game = Game::new_full(1, 24, 16, 6_107, 250, 0, false);
+    let land: Vec<Pos> = game.map.tiles.keys().copied().take(2).collect();
+    for (pos, band) in land.iter().zip([1, 0]) {
+        let tile = game.map.tiles.get_mut(pos).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.coastal_lowland = band;
+        tile.road = 3;
+    }
+    let roads = |game: &Game| {
+        let level = |pos: &Pos| (game.map.tiles[pos].road, game.map.tiles[pos].pillaged_road);
+        [level(&land[0]), level(&land[1])]
+    };
+    game.apply_climate_phase(2);
+    assert!(game.map.tiles[&land[0]].flooded);
+    assert_eq!(roads(&game), [(0, 3), (3, 0)]);
+    let saved = serde_json::to_string(&game).unwrap();
+    let game_again: Game = serde_json::from_str(&saved).unwrap();
+    assert_eq!(roads(&game_again), roads(&game));
+    game.apply_climate_phase(4);
+    assert!(game.map.tiles[&land[0]].submerged);
+    assert_eq!(roads(&game), [(0, 0), (3, 0)]);
+}

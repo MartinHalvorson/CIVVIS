@@ -77,7 +77,14 @@ const DEBUG_BAR_STYLE = `
   /* What the page fixes to the window at a distance from its top moves down
      by the same. */
   html.dbg-docked #moments, html.dbg-docked #site-pick { margin-top: var(--dbg-top, 0px); }
-  @media (max-width: 720px) { html.dbg-docked #side { margin-top: var(--dbg-top, 0px); } }
+  /* On a narrow window the map area is a block a whole window tall. With the
+     box's height added to that, the last 313 of a phone's 844 pixels were off
+     a page that does not scroll until 2026-12-25: the bar under the map, and
+     the button that opens the deck. */
+  @media (max-width: 720px) {
+    html.dbg-docked #maparea { height: calc(100% - var(--dbg-top, 0px)); }
+    html.dbg-docked #side { margin-top: var(--dbg-top, 0px); }
+  }
   /* Auto-play is in the header, so the left panel's own copy is put away. */
   html.dbg-docked #humanfooter { display: none !important; }
   #debugbar {
@@ -4267,15 +4274,16 @@ function strangeWorldFate() {
   const turn = state.victory_turn ?? state.turn;
   const winners = Array.isArray(state.winners) && state.winners.length ? state.winners
     : state.winner !== null && state.winner !== undefined ? [state.winner] : [];
-  if (winners.includes(0)) return {how: "won", turn, kicker: "Victory", title: `${me.civ} won`, verdict};
+  if (winners.includes(0)) return {how: "won", turn, who: me.civ, kicker: "Victory", title: `${me.civ} won`, verdict};
   if (!winners.length) return {how: "over", turn, kicker: "Game over", title: "No one won",
     verdict: state.draw === true ? "Turn limit reached" : ""};
-  return {how: "lost", turn, kicker: "Defeat", title: `${winners.map(civ).join(" + ")} won`, verdict};
+  const who = winners.map(civ).join(" + ");
+  return {how: "lost", turn, who, kicker: "Defeat", title: `${who} won`, verdict};
 }
 function strangePaneResult() {
   if (!STRANGE_PANE || !state) return;
   const fate = strangeWorldFate();
-  const over = fate && fate.how !== "fell" ? {turn: fate.turn, how: fate.how} : null;
+  const over = fate && fate.how !== "fell" ? {turn: fate.turn, how: fate.how, who: fate.who} : null;
   const said = JSON.stringify(over);
   if (said !== strangeResultSaid) {
     strangeResultSaid = said;
@@ -7942,7 +7950,7 @@ function strangeEnded(letter, turn) {
 function strangeOver(letter, over) {
   const pane = debugSplit && debugSplit.panes[letter];
   if (!pane) return;
-  pane.over = over && typeof over.turn === "number" ? {turn: over.turn, how: over.how} : null;
+  pane.over = over && typeof over.turn === "number" ? {turn: over.turn, how: over.how, who: over.who} : null;
   // A world left standing short of a turn because its game was over, which
   // it says only now (`strangeStep`): it is over, and if time stopped on it,
   // what is said is that.
@@ -8379,6 +8387,19 @@ function strangeSeen(letter, told, how) {
   }
   strangeDraw();
 }
+// Whether a world stands on the turn its game ended on.
+function strangeEndedOn(pane) { return !!pane.over && pane.turn === pane.over.turn; }
+// What is seen of a world's future. One that stands on the end of its game
+// says itself how it ended, and is not waited for: while Send it runs, no
+// future is played, and the Outcome Tracker would read "Not decided" of a
+// game that is lost until its future had been played there from the start.
+function strangeSightOf(pane) {
+  const sight = pane.sight, over = pane.over;
+  if (!strangeEndedOn(pane) || (sight && sight.done)) return sight;
+  const seen = sight ? sight.seen.filter(event => event.turn <= over.turn) : [];
+  return {from: over.turn, limit: null, pace: 0, ...sight, turn: over.turn, done: true, victory: null,
+    seen: [...seen, {turn: over.turn, kind: over.how === "won" ? "won" : "over", text: over.who ? `${over.who} wins the game` : "The game ends"}]};
+}
 // What the sign over a world's branch says (operator 2026-11-24: "the top of
 // each branch should have either: no nuclear war in the next N turns, no
 // nuclear war, or nuclear war in N turns (Era). we should note wars as
@@ -8398,7 +8419,7 @@ function strangeSeen(letter, told, how) {
 // `line` and `word` the first said in less room, `seen` how much of the game
 // the future has been played through, and `title` all of it.
 function strangeFate(letter) {
-  const pane = debugSplit.panes[letter], sight = pane.sight, turn = pane.turn;
+  const pane = debugSplit.panes[letter], sight = strangeSightOf(pane), turn = pane.turn;
   const turns = count => `${count} turn${count === 1 ? "" : "s"}`;
   const none = (head, word, title) => ({state: "none", path: "", head, line: head, word, wars: "", seen: 0, title});
   if (!strange.futures && !sight) return none("Futures off", "off", "Futures are off: this world's future is not being played out");
@@ -8455,7 +8476,7 @@ function strangeFate(letter) {
 // score is better); a nuclear war coming but the game not lost (later is
 // better); the game lost (later is better); a future not yet seen.
 function strangeOutcome(letter) {
-  const pane = debugSplit.panes[letter], sight = pane.sight, turn = pane.turn;
+  const pane = debugSplit.panes[letter], sight = strangeSightOf(pane), turn = pane.turn;
   const score = Number((pane.numbers || {}).score) || 0;
   const fate = strangeFate(letter);
   if (!sight || typeof turn !== "number" || typeof sight.turn !== "number")
@@ -8484,7 +8505,7 @@ function strangeOutcome(letter) {
 // far it has got, and what it has seen so far. It ranks as `strangeOutcome`
 // does, which was the order of the predicted paths it replaces.
 function strangeEndOutcome(letter) {
-  const pane = debugSplit.panes[letter], sight = pane.sight, turn = pane.turn;
+  const pane = debugSplit.panes[letter], sight = strangeSightOf(pane), turn = pane.turn;
   const told = strangeOutcome(letter);
   if (!sight || typeof turn !== "number" || typeof sight.turn !== "number") return {...told, text: "Looking ahead…"};
   const end = sight.done ? [...sight.seen].reverse().find(seen => seen.kind === "won" || seen.kind === "over") || null : null;
@@ -8494,6 +8515,9 @@ function strangeEndOutcome(letter) {
   const who = !end ? `Not decided by turn ${sight.turn}`
     : end.text === "The game ends" ? "No winner"
     : String(end.text).replace(" wins the game", " wins").replace(" is out of the game", " is out");
+  // Over: nothing is ahead of it, and a nuclear war is named if one was seen.
+  if (end && strangeEndedOn(pane))
+    return {...told, text: `${who}, turn ${end.turn}${first ? `, nuclear war since turn ${first.turn}` : ""}`};
   const text = [who, ...(end ? [`turn ${end.turn}`] : []),
     wars ? `${wars} war${wars === 1 ? "" : "s"}${yet}` : `no wars${yet}`,
     !first ? `no nuclear wars${yet}` : first.turn < turn ? `nuclear war since turn ${first.turn}` : `nuclear war turn ${first.turn}`].join(", ");
@@ -8526,12 +8550,14 @@ function strangeHudsTell(ranked = strangeBoxes()) {
 // (`debugPaneNumbers`).
 function strangeCurrent(letter) {
   const numbers = debugSplit.panes[letter].numbers || {};
+  const over = strangeEndedOn(debugSplit.panes[letter]) ? debugSplit.panes[letter].over : null;
   if (numbers.out === true) return {text: "Out of the game", outcome: "lost"};
   if (typeof numbers.place !== "number" || typeof numbers.majors !== "number" || numbers.place < 1)
     return {text: "…", outcome: "unknown"};
   const nth = count => `${count}${count % 100 >= 11 && count % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][count % 10] || "th"}`;
   const wars = Number(numbers.wars) || 0;
   const parts = [`${nth(numbers.place)} of ${numbers.majors}`];
+  if (over) return {text: `Game over, ${parts[0]}`, outcome: over.how === "won" || over.how === "lost" ? over.how : "clear"};
   if (numbers.place > 1 && numbers.leader) parts.push(`${numbers.leader} leads`);
   parts.push(wars === 0 ? "at peace" : wars === 1 ? "at war" : `${wars} wars`);
   return {text: parts.join(", "), outcome: numbers.place === 1 ? "won" : "clear"};
@@ -12135,6 +12161,10 @@ function frontsPolitics(st, records) {
     if (player.met) pair.met = true;
     if (player.at_war_with_me) pair.war = true;
   }
+  // A civilization wiped out is at war with nobody. Its last wars stay on its
+  // own record, so its seat is still told of them.
+  const alive = new Set(frontsMajors(st).filter(player => player.alive !== false).map(player => player.id));
+  for (const pair of out.values()) if (!alive.has(pair.a) || !alive.has(pair.b)) { pair.gone = true; pair.war = false; }
   return out;
 }
 
@@ -12327,7 +12357,7 @@ function frontsRead() {
         // The same bond signed again is no news.
         if (lapsed && lapsed.bond === now.bond) fronts.lapses.delete(pair);
         else frontsSay({turn, a, b, kind: "bond", big: /alliance|team/.test(now.bond),
-          text: now.bond === "friendship" ? `${A} and ${B} declare their friendship.` : `${A} and ${B} sign a ${now.bond.toLowerCase()}.`});
+          text: now.bond === "friendship" ? `${A} and ${B} declare their friendship.` : `${A} and ${B} sign ${boostArticle(now.bond)} ${now.bond.toLowerCase()}.`});
       }
       if (was.bond && !now.bond && !now.war) fronts.lapses.set(pair, {turn, bond: was.bond});
       if (now.war) fronts.lapses.delete(pair);
@@ -12350,7 +12380,7 @@ function frontsRead() {
     if (turn - lapse.turn < FRONTS_LAPSE_TURNS) continue;
     fronts.lapses.delete(pair);
     const now = politics.get(pair);
-    if (!now || now.bond || now.war) continue;
+    if (!now || now.bond || now.war || now.gone) continue;
     frontsSay({turn: lapse.turn, a: now.a, b: now.b, kind: "bond",
       text: `${lapse.bond === "friendship" ? "The friendship" : `The ${lapse.bond.toLowerCase()}`} between ${frontsName(now.a)} and ${frontsName(now.b)} has run out.`});
   }
@@ -12453,7 +12483,7 @@ function frontsDraw() {
     const gone = rival.alive === false;
     const war = !gone && !!pair?.war;
     const moodOf = pair ? pair.mood[pair.a === id ? 0 : 1] : undefined;
-    const status = gone ? "Wiped out" : war ? `At war · ${record ? `${Math.max(0, state.turn - record.started)} turns` : "now"}`
+    const status = gone ? "Wiped out" : pair?.gone ? `${me?.civ || "This civilization"} is out` : war ? `At war · ${record ? `${Math.max(0, state.turn - record.started)} turns` : "now"}`
       : pair?.bond ? titleCase(pair.bond) : pair && !pair.met ? "Not met" : FRONTS_MOODS[moodOf] ? `Peace · ${FRONTS_MOODS[moodOf]}` : "Peace";
     let tally = "";
     if (record) {
@@ -12464,7 +12494,7 @@ function frontsDraw() {
       tally = `<div class="fr-tally">${when}${sides.length ? `: ${sides.join(", ")}` : ""}</div>`;
     }
     const mine = typeof me?.military === "number" ? me.military : null, theirs = typeof rival.military === "number" ? rival.military : null;
-    const arms = mine !== null && theirs !== null && mine + theirs > 0 && !gone
+    const arms = mine !== null && theirs !== null && mine + theirs > 0 && !gone && !pair?.gone
       ? `<div class="fr-arms"><span>Army ${Math.round(mine)}</span><span class="fr-bar"><i style="width:${(mine / (mine + theirs) * 100).toFixed(1)}%;background:${esc(pcol(seat))}"></i>` +
         `<i style="flex:1;background:${esc(pcol(id))}"></i></span><span>${Math.round(theirs)}</span></div>` : "";
     const lines = fronts.lines.filter(line => frontsOnCard(line, seat) === id);

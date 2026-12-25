@@ -38,8 +38,9 @@ GameConfiguration = {
 	GetStartEra = function() return "START_ERA" end,
 };
 UnitManager = { InitUnitValidAdjacentHex = function(pid) Players[pid].count = Players[pid].count + 1; end };
+GlobalParameters = { CIVVIS_EXACT_OPENING = 1 };
 GameInfo = {
-	Modifiers = setmetatable({}, { __index = function(_, id) return id:find("^CIVVIS_HANDICAP_") and true or nil end }),
+	Modifiers = setmetatable({}, { __index = function(_, id) return (id:find("^CIVVIS_HANDICAP_") or id:find("^HIGH_DIFFICULTY_")) and true or nil end }),
 	Eras = setmetatable({}, { __index = function() return { EraType = "ERA_ANCIENT" } end }),
 	Difficulties = setmetatable({}, { __index = function(_, hash) return { DifficultyType = hash } end }),
 };
@@ -51,8 +52,9 @@ PlayerManager = { GetWasEverAliveMajors = function()
 	for id = 0, 5 do list[#list + 1] = Players[id]; end
 	return list;
 end };
-local activate, begin;
-GameEvents = { PlayerTurnStarted = { Add = function(fn) activate = fn end } };
+local activate, begin, built;
+GameEvents = { PlayerTurnStarted = { Add = function(fn) activate = fn end },
+	CityBuilt = { Add = function(fn) built = fn end } };
 LuaEvents = { NewGameInitialized = { Add = function(fn) begin = fn end } };
 -- One new game: who was given what, as "seat:level(first modifier's family)".
 local function game(lineup, level, at, humans)
@@ -84,7 +86,7 @@ eq(warriors(0), 0);
 -- Beside Firaxis opponents, only ours; and none in a game that is all Firaxis.
 eq(game("split", "lv10"), "1:6(RAISE_4_TO_6) 3:6(RAISE_4_TO_6) 5:6(RAISE_4_TO_6)");
 eq(game("firaxis", "lv9"), "");
--- As your difficulty: nothing at all, and no hook.
+-- Match game difficulty: nothing at all, and no hook.
 eq(game("mixed", "difficulty"), "");
 eq(activate, nil);
 eq(game("mixed", nil), "");
@@ -98,4 +100,66 @@ eq(game("mixed", "lv6"), "");
 -- Hot Seat: the people at the table are counted out first.
 hotseat = true;
 eq(game("split", "lv9", "DIFFICULTY_DEITY", { 1 }), "2:5(RAISE_4_TO_5) 4:5(RAISE_4_TO_5)");
+-- Exact choices can be higher or lower than the table. A split lineup
+-- restores the original Firaxis effects only to the other computer rows.
+hotseat = false;
+for n = 1, 8 do
+	game("split", "ai" .. n);
+	for id = 1, 5 do
+		local p = Players[id];
+		if id % 2 == 1 then
+			eq(p:GetProperty("CivvisHandicapDifficulty"), n);
+			eq(p:GetProperty("CivvisHandicapLevel"), n >= 4 and n - 4 or nil);
+			eq(p:GetProperty("CivvisHandicapStockLevel"), nil);
+			eq(#p.mods, n >= 4 and 9 or 0);
+			eq(warriors(id), math.max(n - 4, 0));
+		else
+			eq(p:GetProperty("CivvisHandicapDifficulty"), nil);
+			eq(p:GetProperty("CivvisHandicapLevel"), nil);
+			eq(p:GetProperty("CivvisHandicapStockLevel"), 4);
+			eq(#p.mods, 9);
+			eq(p.mods[1], "HIGH_DIFFICULTY_SCIENCE_SCALING");
+			eq(warriors(id), 4);
+		end
+	end
+	eq(#Players[0].mods, 0);
+	-- Reload with one of our seats still temporarily human. Never cache
+	-- a different split during that transition, or pay a second time.
+	turn, people[1] = 4, true;
+	script();
+	activate(2);
+	people[1] = false;
+	for id = 0, 5 do activate(id); end
+	eq(#Players[1].mods, n >= 4 and 9 or 0);
+	eq(#Players[2].mods, 9);
+	eq(warriors(1), math.max(n - 4, 0));
+	eq(warriors(2), 4);
+end
+-- A crowded capital has room only two hexes away. Retry both civilians,
+-- then leave the next foundation its own share and ignore the earlier one.
+game("split", "ai8", "DIFFICULTY_PRINCE");
+local original = UnitManager.InitUnitValidAdjacentHex;
+UnitManager.InitUnitValidAdjacentHex = function(id, kind, x, y, radius)
+	if radius >= 2 then original(id) end
+end
+local count = Players[1].count;
+built(1, 11, 21, 18);
+eq(Players[1].count, count + 2);
+built(1, 12, 24, 21);
+built(1, 11, 21, 18);
+eq(Players[1].count, count + 4);
+eq(Players[1]:GetProperty("CivvisHandicapCities"), 2);
+UnitManager.InitUnitValidAdjacentHex = original;
+game("split", "ai8", "DIFFICULTY_SETTLER");
+eq(warriors(1), 4);
+eq(#Players[2].mods, 0);
+hotseat = true;
+game("split", "ai5", "DIFFICULTY_PRINCE", { 1 });
+eq(#Players[1].mods, 0);
+eq(warriors(2), 1);
+eq(Players[3]:GetProperty("CivvisHandicapStockLevel"), 0);
+-- With an incompatible opening the SQL keeps the game's own start.
+GlobalParameters.CIVVIS_EXACT_OPENING = nil;
+eq(game("mixed", "ai8", "DIFFICULTY_PRINCE"), "");
+eq(warriors(1), 0);
 print("workshop_bonuses_test: ok");

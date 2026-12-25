@@ -46,7 +46,7 @@ pub(crate) const HOLD_TURNS: u32 = 3;
 /// A falling city's health ceiling: walls gone and at most half of its 200.
 const FALLING_CITY_HP: i32 = 100;
 
-type HeldProduction = Arc<BTreeMap<u32, BTreeSet<String>>>;
+pub(super) type HeldProduction = Arc<BTreeMap<u32, BTreeSet<String>>>;
 
 impl AdvancedAi {
     /// Keep the city's fresh breach-equipment choices consistent with the

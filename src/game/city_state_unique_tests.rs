@@ -311,15 +311,15 @@ fn special_improver_units_and_incan_mountain_roads_are_actionable() {
     game.players[0].civ = "Inca".to_string();
     game.players[0].civics.insert(crate::name!("foreign_trade"));
     prepare_improvement_site(&mut game, sites[2], "mountain", false);
-    let approach = game.spawn_test_unit("builder", 0, center);
+    let builder = game.spawn_test_unit("builder", 0, center);
     assert!(
-        game.can_enter(approach, center, sites[2]),
-        "Foreign Trade lets Incan Builders reach a Qhapaq Nan site"
+        !game.can_enter(builder, center, sites[2]),
+        "a Qhapaq Nan is built from beside its mountain"
     );
-    let builder = game.spawn_test_unit("builder", 0, sites[2]);
-    let road = Action::Improve {
+    let road = Action::ImproveBeside {
         unit: builder,
         improvement: crate::name!("qhapaq_nan"),
+        pos: sites[2],
     };
     assert!(game.legal_actions(0).contains(&road));
     game.apply(0, &road).unwrap();

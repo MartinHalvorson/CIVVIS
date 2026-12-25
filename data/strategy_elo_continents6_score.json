@@ -6,99 +6,131 @@
   "prince_elo": 1000.0,
   "protocol": 1,
   "ratings": {
+    "civ6:deity": {
+      "bound": "lower",
+      "elo": 1931.6,
+      "games": 60,
+      "margin95": 94.0,
+      "sd": 48.1,
+      "wins": 36
+    },
+    "civ6:emperor": {
+      "bound": "lower",
+      "elo": 1548.2,
+      "games": 60,
+      "margin95": 125.0,
+      "sd": 63.7,
+      "wins": 8
+    },
+    "civ6:immortal": {
+      "bound": "lower",
+      "elo": 1782.2,
+      "games": 60,
+      "margin95": 87.0,
+      "sd": 44.2,
+      "wins": 23
+    },
     "civ6:prince": {
       "bound": "upper",
       "elo": 1000.0,
-      "games": 205,
+      "games": 176,
       "margin95": 0.0,
       "sd": 0.0,
       "wins": 0
     },
     "forward": {
       "bound": "lower",
-      "elo": 1697.8,
-      "games": 212,
-      "margin95": 52.0,
-      "sd": 26.3,
-      "wins": 48
+      "elo": 1645.3,
+      "games": 178,
+      "margin95": 62.0,
+      "sd": 31.7,
+      "wins": 35
+    },
+    "foundry": {
+      "bound": "lower",
+      "elo": 1667.4,
+      "games": 181,
+      "margin95": 54.0,
+      "sd": 27.7,
+      "wins": 40
     },
     "holy": {
       "bound": "lower",
-      "elo": 1715.1,
-      "games": 212,
-      "margin95": 45.0,
-      "sd": 22.9,
-      "wins": 54
+      "elo": 1611.8,
+      "games": 177,
+      "margin95": 68.0,
+      "sd": 34.6,
+      "wins": 29
     },
     "jack": {
       "bound": "lower",
-      "elo": 1675.4,
-      "games": 227,
-      "margin95": 52.0,
-      "sd": 26.3,
-      "wins": 47
+      "elo": 1650.8,
+      "games": 180,
+      "margin95": 53.0,
+      "sd": 27.2,
+      "wins": 37
     },
     "moonshot": {
       "bound": "lower",
-      "elo": 1710.3,
-      "games": 222,
-      "margin95": 46.0,
-      "sd": 23.6,
-      "wins": 55
+      "elo": 1666.6,
+      "games": 182,
+      "margin95": 61.0,
+      "sd": 31.3,
+      "wins": 40
     },
     "oldguard": {
       "bound": "upper",
-      "elo": 988.3,
-      "games": 223,
-      "margin95": 20.0,
-      "sd": 10.1,
+      "elo": 995.5,
+      "games": 181,
+      "margin95": 23.0,
+      "sd": 11.8,
       "wins": 0
     },
     "siege": {
       "bound": "lower",
-      "elo": 1717.0,
-      "games": 215,
-      "margin95": 48.0,
-      "sd": 24.3,
-      "wins": 54
+      "elo": 1681.1,
+      "games": 180,
+      "margin95": 60.0,
+      "sd": 30.7,
+      "wins": 42
     },
     "stock": {
       "bound": "upper",
       "elo": 1000.0,
-      "games": 205,
+      "games": 176,
       "margin95": 0.0,
       "sd": 0.0,
       "wins": 0
     },
     "swing": {
       "bound": "lower",
-      "elo": 1652.5,
-      "games": 221,
-      "margin95": 54.0,
-      "sd": 27.4,
-      "wins": 40
+      "elo": 1612.2,
+      "games": 184,
+      "margin95": 59.0,
+      "sd": 30.1,
+      "wins": 31
     },
     "tourist": {
       "bound": "lower",
-      "elo": 1748.5,
-      "games": 212,
-      "margin95": 44.0,
-      "sd": 22.5,
-      "wins": 62
+      "elo": 1662.1,
+      "games": 181,
+      "margin95": 61.0,
+      "sd": 31.0,
+      "wins": 39
     },
     "wheels": {
       "bound": "upper",
-      "elo": 995.5,
-      "games": 211,
-      "margin95": 20.0,
-      "sd": 10.0,
+      "elo": 996.0,
+      "games": 180,
+      "margin95": 23.0,
+      "sd": 11.5,
       "wins": 0
     }
   },
   "reference": "stock",
   "runs": [
     {
-      "run": "2026-12-22-67b309b",
+      "run": "2026-12-25-c93012f",
       "tables": 360
     }
   ],
