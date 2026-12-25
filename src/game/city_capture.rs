@@ -57,6 +57,42 @@ impl Game {
 
     pub(super) fn transfer_city(&mut self, cid: u32, new_owner: usize, conquest: bool) {
         let old = self.cities[&cid].owner;
+        if self.planning_role == super::PlanningRole::Off
+            && self.players[old].is_city_state()
+            && std::env::var("CIVVIS_MINORLOG").is_ok()
+        {
+            // SCRATCH: who takes a city-state, and in what war.
+            let key = (old.min(new_owner), old.max(new_owner));
+            let war = self.wars.get(&key);
+            let suzerain = self.suzerain_of(old);
+            crate::scratch::note(self.seed, format!(
+                "MINORFALL seed {} t{} minor {} taker {} major {} conquest {} suzerain {:?} war {} strength {:.0} soldiers {}",
+                self.seed,
+                self.turn,
+                old,
+                new_owner,
+                self.players[new_owner].is_major(),
+                conquest,
+                suzerain,
+                war.map_or("none".to_string(), |war| format!(
+                    "started {} declarer {} target {}",
+                    war.started, war.declarer, war.target
+                )),
+                self.city_strength(cid),
+                self.units
+                    .values()
+                    .filter(|unit| unit.owner == old
+                        && self.rules.units[unit.kind].class == "military")
+                    .count()
+            ));
+        }
+        if self.planning_role == super::PlanningRole::Off
+            && self.players[old].is_major()
+            && self.is_handicap_exempt(old)
+            && std::env::var("CIVVIS_MINORLOG").is_ok()
+        {
+            crate::scratch::note(self.seed, format!("OURFALL conquest {} taker {} {}", conquest, new_owner, self.scratch_city_line(old, cid)));
+        }
         if old != new_owner {
             // A hypothetical capture/trade can move either seat's Palace.
             // Revert those seats to modeled placement until the next host frame.

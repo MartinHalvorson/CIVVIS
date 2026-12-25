@@ -575,6 +575,47 @@ impl Game {
                 (player.id, player.diplomatic_favor + committed)
             })
             .collect();
+        // SCRATCH `CIVVIS_CONGLOG=1`: the leader vote as the tested seat meets it.
+        if self.planning_role == super::PlanningRole::Off && std::env::var("CIVVIS_CONGLOG").is_ok()
+        {
+            for pid in 0..self.players.len() {
+                if !self.players[pid].is_major()
+                    || !self.players[pid].alive
+                    || !self.is_handicap_exempt(pid)
+                {
+                    continue;
+                }
+                let leader = session
+                    .resolutions
+                    .iter()
+                    .find(|resolution| resolution.id == "world_leader");
+                let rivals: Vec<String> = self
+                    .players
+                    .iter()
+                    .filter(|player| player.is_major() && player.id != pid && player.alive)
+                    .map(|player| {
+                        format!("{}:{}p{:.0}f", player.id, player.dvp, starting_favor[&player.id])
+                    })
+                    .collect();
+                crate::scratch::note(self.seed, format!(
+                    "CONG seed {} t{} era {} seat {} points {} cities {} favor {:.0} leader {} rivals {}",
+                    self.seed,
+                    self.turn,
+                    self.world_era,
+                    pid,
+                    self.players[pid].dvp,
+                    self.player_city_ids(pid).len(),
+                    starting_favor[&pid],
+                    leader.map_or("none".to_string(), |resolution| resolution
+                        .ballots
+                        .iter()
+                        .map(|(voter, (choice, votes))| format!("{voter}={choice}x{votes}"))
+                        .collect::<Vec<_>>()
+                        .join(",")),
+                    rivals.join(",")
+                ));
+            }
+        }
         for resolution in session.resolutions {
             if let Some(kind) = Self::competition_voted_on(&resolution.id) {
                 self.resolve_competition_vote(kind, &resolution, session.convened);

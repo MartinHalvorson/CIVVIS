@@ -484,7 +484,150 @@ impl Game {
         (totals, infrastructure_upkeep_total)
     }
 
+    /// SCRATCH `CIVVIS_MINORLOG=1`: every living city-state's army, city
+    /// strength and Walls at each tenth turn from 30, once a game turn.
+    fn scratch_minor_census(&mut self, pid: usize) {
+        self.scratch_war_line(pid);
+        if self.turn % 10 != 0
+            || self.turn < 30
+            || self.planning_role != super::PlanningRole::Off
+            || !self.is_handicap_exempt(pid)
+            || !self.players[pid].is_major()
+            || std::env::var("CIVVIS_MINORLOG").is_err()
+        {
+            return;
+        }
+        for cid in self.player_city_ids(pid) {
+            crate::scratch::note(self.seed, format!("OURCITY {}", self.scratch_city_line(pid, cid)));
+        }
+        for minor in 0..self.players.len() {
+            if !self.players[minor].is_city_state() || !self.players[minor].alive {
+                continue;
+            }
+            let units: Vec<String> = self
+                .units
+                .values()
+                .filter(|unit| unit.owner == minor)
+                .filter_map(|unit| {
+                    let spec = self.rules.units.get(unit.kind.as_str())?;
+                    (spec.strength > 0.0).then(|| format!("{}", unit.kind))
+                })
+                .collect();
+            for cid in self.player_city_ids(minor) {
+                let city = &self.cities[&cid];
+                crate::scratch::note(self.seed, format!(
+                    "MINOR seed {} t{} seat {} met {} city {:.0} walls {} pop {} techs {} soldiers {} [{}]",
+                    self.seed,
+                    self.turn,
+                    minor,
+                    self.has_met(pid, minor),
+                    self.city_banner_strength(cid),
+                    self.city_max_wall_hp(city),
+                    city.pop,
+                    self.players[minor].techs.len(),
+                    units.len(),
+                    units.join(","),
+                ));
+            }
+        }
+    }
+
+    /// SCRATCH `CIVVIS_MINORLOG=1`: each turn a rival is at war with the seat
+    /// under test: its soldiers within 3 tiles of our cities, all and seen.
+    fn scratch_war_line(&self, pid: usize) {
+        if self.planning_role != super::PlanningRole::Off
+            || !self.is_handicap_exempt(pid)
+            || !self.players[pid].is_major()
+            || std::env::var("CIVVIS_MINORLOG").is_err()
+        {
+            return;
+        }
+        let ours: Vec<Pos> = self.player_city_ids(pid).iter().map(|cid| self.cities[cid].pos).collect();
+        {
+            let rivals: Vec<usize> = (0..self.players.len()).filter(|&p| p != pid && self.players[p].is_major() && self.players[p].alive).collect();
+            let met: Vec<usize> = rivals.iter().copied().filter(|&p| self.has_met(pid, p)).collect();
+            let busy = |p: usize| rivals.iter().any(|&o| o != p && self.is_at_war(p, o));
+            let count = |set: &[usize]| {
+                let mut at = [0usize; 3];
+                for (i, &a) in set.iter().enumerate() {
+                    for &b in &set[i + 1..] {
+                        at[0] += 1;
+                        at[1] += usize::from(self.is_at_war(a, b));
+                        at[2] += usize::from(self.are_friends(a, b));
+                    }
+                }
+                at
+            };
+            let (all, seen) = (count(&rivals), count(&met));
+            crate::scratch::note(self.seed, format!(
+                "RIVALS seed {} t{} alive {} met {} pairs {} war {} friends {} metpairs {} metwar {} metbusy {} foes {} foesbusy {}",
+                self.seed, self.turn, rivals.len(), met.len(), all[0], all[1], all[2], seen[0], seen[1],
+                met.iter().filter(|&&p| busy(p)).count(),
+                met.iter().filter(|&&p| self.is_at_war(pid, p)).count(),
+                met.iter().filter(|&&p| self.is_at_war(pid, p) && busy(p)).count()
+            ));
+        }
+        for foe in 0..self.players.len() {
+            if foe == pid || !self.players[foe].is_major() || !self.players[foe].alive || !self.is_at_war(pid, foe) {
+                continue;
+            }
+            let near: Vec<&Unit> = self
+                .units
+                .values()
+                .filter(|unit| {
+                    unit.owner == foe
+                        && self.rules.units[unit.kind].strength > 0.0
+                        && ours.iter().any(|&pos| self.wdist(unit.pos, pos) <= 3)
+                })
+                .collect();
+            crate::scratch::note(self.seed, format!(
+                "OURWAR seed {} t{} foe {} cities {} near {} seen {} army {}",
+                self.seed,
+                self.turn,
+                foe,
+                ours.len(),
+                near.len(),
+                near.iter().filter(|unit| self.player_can_see(pid, unit.pos)).count(),
+                self.units.values().filter(|unit| unit.owner == foe && self.rules.units[unit.kind].strength > 0.0).count()
+            ));
+        }
+    }
+
+    /// SCRATCH: one city of the seat under test, its defenders and its enemies.
+    pub(super) fn scratch_city_line(&self, pid: usize, cid: u32) -> String {
+        let city = &self.cities[&cid];
+        let foes: Vec<usize> = (0..self.players.len())
+            .filter(|&p| p != pid && self.players[p].is_major() && self.players[p].alive && self.is_at_war(pid, p))
+            .collect();
+        let near = |owners: &dyn Fn(usize) -> bool| {
+            self.units
+                .values()
+                .filter(|unit| {
+                    owners(unit.owner)
+                        && self.rules.units[unit.kind].strength > 0.0
+                        && self.wdist(unit.pos, city.pos) <= 3
+                })
+                .count()
+        };
+        let sides = foes.iter().filter(|&&p| near(&|owner| owner == p) > 0).count();
+        format!(
+            "seed {} t{} cities {} capital {} pop {} strength {:.0} walls {} foes {} near {} from {} ours {}",
+            self.seed,
+            self.turn,
+            self.player_city_ids(pid).len(),
+            city.is_capital,
+            city.pop,
+            self.city_banner_strength(cid),
+            self.city_max_wall_hp(city),
+            foes.len(),
+            near(&|owner| foes.contains(&owner)),
+            sides,
+            near(&|owner| owner == pid)
+        )
+    }
+
     pub(super) fn begin_turn(&mut self, pid: usize) {
+        self.scratch_minor_census(pid);
         self.forget_districts_finished(pid);
         self.process_anarchy(pid);
         self.process_levies(pid);

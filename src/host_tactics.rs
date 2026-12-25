@@ -853,7 +853,7 @@ fn assault(
         // Turns with a unit in open reach and none in exact reach draw
         // nothing: half the missing share is made up here.
         let exact = in_reach.len() as f64 / counted as f64;
-        odds = (odds * rates.assault_factor / (0.5 + 0.5 * exact)).min(1.0);
+        odds = (odds * crate::rival_war_pace::scratch_dial("CIVVIS_ASSAULT", rates.assault_factor) / (0.5 + 0.5 * exact)).min(1.0);
     }
     if draw(host.seed, g.turn, pid as u32, 6) >= odds {
         return strikers;
@@ -1272,7 +1272,7 @@ fn govern(
             row[1] += u32::from(can_close);
         }
         let share = ReachShare::share(*row, CLOSE_SHARE_PRIOR[col]);
-        let close = (host.rates.close_factor * fitted_close / share).min(1.0);
+        let close = (crate::rival_war_pace::scratch_dial("CIVVIS_CLOSE", host.rates.close_factor) * fitted_close / share).min(1.0);
         let away = LIVE_AWAY[usize::from(unit.hp > 25)] / (1.0 - fitted_close).max(0.05);
         if can_close && draw(host.seed, turn, uid, 3) < close {
             if step(g, pid, uid, &victim_plots, true) {
