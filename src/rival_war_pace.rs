@@ -130,6 +130,17 @@
 //! 61-90, against 3% and 9% live. Of 33 friendships that ended live, 26 were
 //! struck again within two turns, so [`RENEWAL`] stands. A friend declares no
 //! war, so fewer friends open more: PCT went from 800 to 525 with this.
+//!
+//! **And it seldom attacks together (2026-12-24).** Live, when a rival opened
+//! war on our seat, another that could have done so on the same turn did in 13
+//! of 160 cases, and on the turn after in 2 of 313 (43 six-player Deity games).
+//! A chair used to join at 35%, and rolled again for each war that opened, so
+//! from turn 76 half of all wars came within a turn of another, against 15%.
+//! Fitting the logit above to the 129 wars in 8,235 live rival-turns, two terms
+//! are left over: a rival declares more readily while another is at war with
+//! the seat ([`RHAI_ALSO`]), and less from turn 76 on ([`RHAI_SETTLED`]). With
+//! them the fit expects 21, 40, 39, 20 and 9 wars in turns 1-45, 46-75, 76-120,
+//! 121-150 and later; there were 18, 42, 39, 20 and 10.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -237,11 +248,16 @@ pub struct Pace {
 /// 96 wars with RHAI ended sooner.
 const RHAI_WAR_MIN_TURNS: u32 = 15;
 
-/// ⭐ THE PILE-ON (2026-12-22): the chance a `live_army` chair joins a war that
-/// opened on a measured seat since its last turn, unless its own hazard is
-/// higher. Live, 1.48 rivals were at war with our seat on a war turn (35 Deity
-/// games against RHAI v5, 12-20..22); chairs that roll alone gave 1.15.
-const JOINS: f64 = 0.35;
+/// The chance a [`Pace::live_army`] chair joins a war that opened on a measured
+/// seat since its last turn, unless its own hazard is higher. See the module.
+const JOINS: f64 = 0.08;
+/// A [`Pace::live_army`] chair's extra log-odds while another major is at war
+/// with the seat (standard error 0.22). See the module.
+const RHAI_ALSO: f64 = 0.58;
+/// A [`Pace::live_army`] chair's extra log-odds from raw turn
+/// [`RHAI_SETTLED_FROM`] on (standard error 0.21). See the module.
+const RHAI_SETTLED: f64 = -0.92;
+const RHAI_SETTLED_FROM: u32 = 76;
 
 impl Pace {
     /// Whether the knob rolls a declaration on raw `turn`: every turn, but an
@@ -254,6 +270,21 @@ impl Pace {
     /// chair's does not: see the module.
     pub fn lifts_the_opening(&self) -> bool {
         self.opening && !self.own_wars && !self.live_army
+    }
+
+    /// The log-odds the chair adds to the hazard: the Deity opening's lift, or
+    /// an RHAI chair's own two terms.
+    fn lift(&self, g: &Game, chair: usize, target: usize) -> f64 {
+        let mut lift = opening_logit(self.lifts_the_opening(), g.turn);
+        if self.live_army {
+            if foes_of(g, target).any(|foe| foe != chair) {
+                lift += RHAI_ALSO;
+            }
+            if g.turn >= RHAI_SETTLED_FROM {
+                lift += RHAI_SETTLED;
+            }
+        }
+        lift
     }
 
     /// The chance that a cold pair turns warm on raw `turn`.
@@ -467,14 +498,7 @@ impl PacedSeat {
     /// Whether another major has gone to war with `target` since this chair's
     /// last turn. Reads and renews `foes_before`.
     fn a_war_opened(&mut self, g: &Game, pid: usize, target: usize) -> bool {
-        let foes: BTreeSet<usize> = (0..g.players.len())
-            .filter(|&other| other != pid && other != target)
-            .filter(|&other| {
-                let player = &g.players[other];
-                player.alive && player.is_major()
-            })
-            .filter(|&other| g.is_at_war(other, target))
-            .collect();
+        let foes: BTreeSet<usize> = foes_of(g, target).filter(|&foe| foe != pid).collect();
         let before = self.foes_before.insert(target, foes.clone());
         foes.iter()
             .any(|foe| !before.as_ref().is_some_and(|known| known.contains(foe)))
@@ -550,7 +574,7 @@ impl Ai for PacedSeat {
                     let chance = rival_moods::turn_chance(g, pid, target, mood, pace.pct);
                     (chance, rival_moods::joins(mood))
                 } else {
-                    let lift = pace.lifts_the_opening();
+                    let lift = pace.lift(g, pid, target);
                     (turn_chance(g, pid, target, pace.pct, lift), JOINS)
                 };
                 let Some(chance) = chance else {
@@ -705,6 +729,14 @@ pub fn bond_band(turn: u32) -> usize {
         .unwrap_or(BOND_BANDS.len())
 }
 
+/// The living majors at war with `target`.
+fn foes_of(g: &Game, target: usize) -> impl Iterator<Item = usize> + '_ {
+    (0..g.players.len()).filter(move |&foe| {
+        let player = &g.players[foe];
+        foe != target && player.alive && player.is_major() && g.is_at_war(foe, target)
+    })
+}
+
 /// Whether a friendship between `rival` and `target` could be struck this
 /// turn: both alive, met, at peace and no denouncement in force either way.
 fn bond_open(g: &Game, rival: usize, target: usize) -> bool {
@@ -728,8 +760,8 @@ fn bond_open(g: &Game, rival: usize, target: usize) -> bool {
 
 /// This turn's chance that `rival` declares on `target`, or `None` when a
 /// declaration is not on the table at all (same seat, dead, unmet, at war).
-/// `opening`: the game is at Deity (see [`opening_logit`]).
-pub fn turn_chance(g: &Game, rival: usize, target: usize, pct: u32, opening: bool) -> Option<f64> {
+/// `lift`: log-odds on top of the hazard (see [`Pace::lift`]).
+pub fn turn_chance(g: &Game, rival: usize, target: usize, pct: u32, lift: f64) -> Option<f64> {
     if pct == 0 {
         return None;
     }
@@ -750,7 +782,7 @@ pub fn turn_chance(g: &Game, rival: usize, target: usize, pct: u32, opening: boo
         g.are_friends(rival, target),
         ratio,
         g.turn >= g.standard_duration(LATE_STANDARD_TURN),
-    ) + opening_logit(opening, g.turn)
+    ) + lift
         + (pct as f64 / 100.0).ln();
     Some(per_turn(logit))
 }
@@ -1234,6 +1266,28 @@ mod tests {
         assert!(pace.lifts_the_opening());
         assert!(!rhai.lifts_the_opening());
         assert!(rhai.rolls_on(1) && rhai.rolls_on(OPENING_RAW_TURN + 1));
+    }
+
+    #[test]
+    fn an_rhai_chair_weighs_the_other_wars_and_the_turn() {
+        let mut g = Game::new_full(3, 40, 30, 44_800_001, 250, 0, false);
+        let (_, _, pace) = bonded(30, false, 0);
+        let rhai = Pace {
+            live_army: true,
+            ..pace.clone()
+        };
+        g.turn = RHAI_SETTLED_FROM - 1;
+        assert_eq!(rhai.lift(&g, 1, 0), 0.0);
+        g.players[0].met.insert(2);
+        g.players[2].met.insert(0);
+        g.current = 2;
+        g.apply(2, &Action::DeclareWar { player: 0 })
+            .expect("fixture: another chair's war");
+        assert_eq!(rhai.lift(&g, 1, 0), RHAI_ALSO);
+        assert_eq!(rhai.lift(&g, 2, 0), 0.0, "its own war is not another's");
+        g.turn = RHAI_SETTLED_FROM;
+        assert_eq!(rhai.lift(&g, 1, 0), RHAI_ALSO + RHAI_SETTLED);
+        assert_eq!(pace.lift(&g, 1, 0), 0.0, "RHAI's chairs only");
     }
 
     #[test]
