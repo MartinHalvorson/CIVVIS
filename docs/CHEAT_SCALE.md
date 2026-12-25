@@ -807,6 +807,19 @@ held the Statue in 47 of the 48.
 launch at t155; the simulated one ends on 13 at the median, so the field may be
 harsher than the live one. Read the flag again when more games are in.
 
+#### `--seat-cheat-level N`: our seat with bonuses of its own
+
+**Add `--seat-cheat-level 4` to a Deity field to play our seat with the bonuses
+its rivals get** (2026-12-24). It takes a place on this page's scale, 1 to 6, and
+pays every measured seat that level's yields, starting units, Combat Strength and
+experience, as `--cheat-level` does in the real game. The rivals and their
+calibration do not change, so the same seeds without the flag are the other half
+of a paired test. It needs `--handicap rivals`, and the header records it.
+
+Use it to ask how much of a result is the rivals' bonuses and how much is our
+play. `--handicap all` cannot answer that: the calibrated rivals need a seat
+outside the handicap, so `rhai-5-live` refuses it.
+
 #### `--rival-apostle-attacks HEALTHY:HURT`: rivals that fight our preachers as live ones do
 
 **Add `--rival-apostle-attacks 50:100` to test anything about a Religion seat's

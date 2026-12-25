@@ -278,6 +278,7 @@ impl Profile {
             rival_contests_diplomacy: false,
             rival_apostle_attacks: None,
             rival_no_era_boosts: false,
+            seat_cheat_level: None,
             chair_tactics_census: false,
             seat_civ: None,
             rival_chairs: 1,
@@ -482,6 +483,16 @@ impl Profile {
             })
         });
         self.rival_no_era_boosts = present(args, "--rival-no-era-boosts");
+        self.seat_cheat_level = text(args, "--seat-cheat-level").map(|spec| {
+            spec.parse()
+                .ok()
+                .filter(|level| (1..=6).contains(level))
+                .unwrap_or_else(|| {
+                    refuse(format!(
+                        "--seat-cheat-level takes a level from 1 to 6 (Deity's own is 4); {spec:?} is not"
+                    ))
+                })
+        });
         self.seat_civ = text(args, "--seat-civ");
     }
 
@@ -576,6 +587,12 @@ impl Profile {
             refuse(
                 "--rival-no-era-boosts acts on the handicapped rival chairs, so it needs --rivals and \
                  --handicap rivals",
+            );
+        }
+        if self.seat_cheat_level.is_some() && !self.handicap_rivals {
+            refuse(
+                "--seat-cheat-level gives the exempt measured seats a level of their own, so it needs \
+                 --rivals and --handicap rivals",
             );
         }
         if (self.rival_host_tactics || self.chair_tactics_census) && !self.rivals {
