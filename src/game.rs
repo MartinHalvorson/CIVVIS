@@ -2791,15 +2791,6 @@ pub struct QueryCache {
     /// always empty: a patrol needs a fighter, and Flight is deep enough
     /// that most games never see one.
     air_patrols: std::cell::RefCell<Option<AirPatrols>>,
-    /// Which improvements let a unit pass, indexed by [`Name::id`].
-    ///
-    /// ★★★★ A RULESET FACT ASKED PER TILE, BY STRING. `class_can_traverse`
-    /// read `improvements[name].effects["passage"]` — a `BTreeMap<String,
-    /// f64>` descent, so `memcmp` per level — for every tile of every
-    /// movement flood. The rules do not change inside a game, let alone
-    /// inside a query, so the answer is a table built once per memo scope
-    /// and read with one array index.
-    passage_improvements: std::cell::RefCell<Option<PassageTable>>,
     /// What each unit's movement costs before the tile is even named.
     ///
     /// ★★★★ A UNIT-WIDE FACT ASKED PER NEIGHBOUR, BY STRING. `flow_past`
@@ -3455,9 +3446,6 @@ impl YieldsCsBonusMaskEntry {
     };
 }
 
-/// `true` at `Name::id` for improvements that grant passage — see
-/// `Game::passage_improvements`.
-type PassageTable = Arc<Vec<bool>>;
 /// Per-`(pid, water)` pre-filtered builder improvements — see
 /// `Game::builder_improvement_candidates`.
 type BuilderCandidatesByPlayer = crate::fast_map::FastMap<(usize, bool), Arc<Vec<(Name, usize)>>>;
@@ -3909,7 +3897,6 @@ impl QueryMemo<'_> {
         });
         q.alternate_production.set(None);
         *q.air_patrols.borrow_mut() = None;
-        *q.passage_improvements.borrow_mut() = None;
         q.city_state_names.set(None);
         q.war_mask_last.set(None);
     }

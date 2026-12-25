@@ -5587,7 +5587,6 @@ impl Game {
             }
         });
         *q.air_patrols.borrow_mut() = None;
-        *q.passage_improvements.borrow_mut() = None;
     }
 
     #[inline(never)]

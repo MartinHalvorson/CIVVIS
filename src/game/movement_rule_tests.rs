@@ -131,7 +131,7 @@ fn neighbor_fast_path_matches_the_generic_entry_gate_on_both_world_shapes() {
 // ---------------------------------------------------------------- T1, T2, T3
 
 #[test]
-fn passage_overrides_terrain_but_preserves_domains_and_frontier_priors() {
+fn no_improvement_opens_impassable_ground_or_changes_a_frontier_prior() {
     let (mut g, pos, _) = plain_board(6_107);
     Arc::make_mut(&mut g.rules).enable_unknown_terrain();
     let _memo = g.query_memo();
@@ -142,18 +142,16 @@ fn passage_overrides_terrain_but_preserves_domains_and_frontier_priors() {
             embark: flags & 2 != 0,
             ocean: flags & 4 != 0,
         };
-        for (name, spec) in &g.rules.improvements {
+        for name in g.rules.improvements.keys() {
             tile.improvement = Some(*name);
             for pillaged in [false, true] {
                 tile.pillaged = pillaged;
-                let passage =
-                    !pillaged && spec.effects.get("passage").copied().unwrap_or(0.0) > 0.0;
                 for (terrain, feature, expected) in [
                     ("plains", None, !class.sea),
-                    ("mountain", None, !class.sea && passage),
+                    ("mountain", None, false),
                     ("coast", None, class.sea || class.embark),
                     ("ocean", None, class.ocean && (class.sea || class.embark)),
-                    ("coast", Some("ice"), passage && (class.sea || class.embark)),
+                    ("coast", Some("ice"), false),
                 ] {
                     tile.terrain = Name::new(terrain);
                     tile.feature = feature.map(Name::new);
@@ -173,31 +171,6 @@ fn passage_overrides_terrain_but_preserves_domains_and_frontier_priors() {
             }
         }
     }
-}
-
-#[test]
-fn ordinary_improved_tiles_do_not_build_the_passage_table() {
-    let (g, pos, _) = plain_board(6_108);
-    let mut tile = g.map.tiles[&pos].clone();
-    let class = TraversalClass {
-        sea: false,
-        embark: false,
-        ocean: false,
-    };
-    tile.improvement = Some(crate::name!("farm"));
-    {
-        let _memo = g.query_memo();
-        assert!(g.class_can_traverse(class, &tile));
-        assert!(g.query_memo.passage_improvements.borrow().is_none());
-        tile.terrain = crate::name!("mountain");
-        assert!(!g.class_can_traverse(class, &tile));
-        assert!(g.query_memo.passage_improvements.borrow().is_some());
-        tile.improvement = Some(crate::name!("mountain_tunnel"));
-        assert!(g.class_can_traverse(class, &tile));
-        tile.pillaged = true;
-        assert!(!g.class_can_traverse(class, &tile));
-    }
-    assert!(g.query_memo.passage_improvements.borrow().is_none());
 }
 
 /// **The rule.** A unit walks through a tile held by its own unit of the same
@@ -941,9 +914,10 @@ fn peaceful_transit_does_not_mask_a_hostile_occupant() {
     assert!(!g.can_pass(mover, start, middle));
 }
 
-/// **The rule.** A mountain is impassable, whatever its owner may build on it.
-/// The Ski Resort, the Mountain Tunnel and Qhapaq Ñan are built from the next
-/// tile (`BuildOnAdjacentPlot`), so no unlock ever lets a unit climb.
+/// **The rule.** A mountain is impassable, whatever its owner may build on it
+/// or has built. The Ski Resort, the Mountain Tunnel and Qhapaq Ñan are built
+/// from the next tile (`BuildOnAdjacentPlot`), and a unit goes through a tunnel
+/// without ever standing on it (`movement/tunnels/tests.rs`).
 #[test]
 fn no_unlock_lets_a_unit_climb_a_bare_mountain() {
     let (mut g, start, _) = plain_board(6_109);
@@ -962,9 +936,8 @@ fn no_unlock_lets_a_unit_climb_a_bare_mountain() {
         let step = g.route_step(unit, beyond, 0).expect("a way around");
         assert_ne!(step, peak, "the route goes round");
     }
-    // A finished passage carries every land unit.
     g.map.tiles.get_mut(&peak).unwrap().improvement = Some(crate::name!("qhapaq_nan"));
-    assert!(g.can_move(builder, peak));
+    assert!(!g.can_move(builder, peak));
 }
 
 /// Ground closed to the observing seat stops that seat's units and no one
