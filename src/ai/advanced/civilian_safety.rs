@@ -1072,9 +1072,75 @@ impl AdvancedAi {
         }
     }
 
-    /// Being in a city is not a shield if a visible army can take the city
-    /// before this Settler moves again. Only leave for an observed, reachable
-    /// land tile outside the current capture envelope.
+    /// If the army has closed the land exits, a Settler can spend one night
+    /// on friendly water. Check the landing with a fresh move allowance on
+    /// the board after embarking. The threatened city may be gone by then.
+    fn settler_coastal_refuge(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        reach: &BarbarianReach,
+    ) -> Option<(Pos, Pos)> {
+        let unit = &g.units[&uid];
+        if unit.linked_to.is_some() {
+            return None;
+        }
+        let visible = self.battlefront_visibility(g, pid);
+        let safe = |p| g.sees(&visible, p) && !g.fallout_at(p) && !self.scarred_ground(g, pid, p);
+        let mut best = None;
+        for sea in g.reachable(uid) {
+            let Some(tile) = g.map.get(sea) else { continue };
+            if !g.rules.is_water(tile)
+                || !tile
+                    .owner_city
+                    .is_some_and(|id| g.cities.get(&id).is_some_and(|c| c.owner == pid))
+                || !safe(sea)
+                || reach.covers(g, sea)
+            {
+                continue;
+            }
+            let mut next = g.speculative_clone();
+            if next
+                .apply(pid, &Action::MoveTo { unit: uid, to: sea })
+                .is_err()
+            {
+                continue;
+            }
+            let moves = next.unit_max_moves(uid);
+            let settler = next.units.get_mut(&uid)?;
+            if settler.pos != sea {
+                continue;
+            }
+            settler.moves_left = moves;
+            settler.moved = false;
+            settler.acted = false;
+            settler.zoc_stopped = false;
+            settler.started_turn_in_zoc = false;
+            for cid in g.player_city_ids(pid) {
+                let city = &g.cities[&cid];
+                if city.pos == unit.pos || city.hp <= CITY_MAX_HP / 2 || !safe(city.pos) {
+                    continue;
+                }
+                let Some(path) = next.path_to(uid, city.pos) else {
+                    continue;
+                };
+                if path.iter().any(|&p| p == unit.pos || !safe(p))
+                    || self.city_capture_soon(g, pid, cid)
+                {
+                    continue;
+                }
+                let route = (path.len(), g.wdist(unit.pos, sea), sea, city.pos);
+                if best.is_none_or(|old| route < old) {
+                    best = Some(route);
+                }
+            }
+        }
+        best.map(|(_, _, sea, shelter)| (sea, shelter))
+    }
+
+    /// A visible army can take the city before the Settler moves again.
+    /// Prefer a reachable land tile outside the current capture envelope.
     fn settler_escapes_falling_city(&self, g: &mut Game, pid: usize, uid: u32) -> bool {
         let unit = &g.units[&uid];
         if !self.live_settler_capture_lessons || unit.kind != "settler" || unit.moves_left <= 0.0 {
@@ -1085,12 +1151,20 @@ impl AdvancedAi {
             return false;
         };
         let city = &g.cities[&cid];
-        if city.owner != pid || city.wall_hp > 0 || city.hp <= 0 || city.hp >= CITY_MAX_HP {
+        if city.owner != pid || city.hp <= 0 || city.hp >= CITY_MAX_HP {
+            return false;
+        }
+        // A damaged wall can still protect the Settler. Require both layers
+        // to have taken substantial damage and a siege gun in range.
+        let walled = city.wall_hp > 0;
+        if walled && (city.hp > CITY_MAX_HP * 3 / 4 || city.wall_hp * 2 > g.city_max_wall_hp(city))
+        {
             return false;
         }
         let defense = g.city_strength(cid);
         let visible = self.battlefront_visibility(g, pid);
         let mut taker_at_the_gate = false;
+        let mut siege_in_range = false;
         let mut pressure = 0.0;
         for hostile in g.units.values() {
             let owner = &g.players[hostile.owner];
@@ -1114,6 +1188,7 @@ impl AdvancedAi {
                 continue;
             }
             taker_at_the_gate |= melee;
+            siege_in_range |= ranged && spec.siege;
             let melee_power = if melee {
                 g.unit_strength(hostile, false)
             } else {
@@ -1130,7 +1205,7 @@ impl AdvancedAi {
                 * crate::game::expected_damage(melee_power.max(volley), defense))
             .min(100.0);
         }
-        if !taker_at_the_gate || pressure < f64::from(city.hp) {
+        if !taker_at_the_gate || (walled && !siege_in_range) || pressure < f64::from(city.hp) {
             return false;
         }
 
@@ -1169,7 +1244,14 @@ impl AdvancedAi {
         for to in destinations {
             if self.civilian_escape_move(g, pid, uid, to) {
                 think!(self.journal(), Expansion, Decision, "Settler leaves threatened {name}";
-                       "the unshielded city has {hp} HP, a visible taker adjacent, and up to {pressure:.0} incoming damage; this reachable land escapes the capture envelope"; to);
+                       "the city has {hp} HP, a visible taker adjacent, and up to {pressure:.0} incoming damage. This reachable land escapes the capture envelope"; to);
+                return true;
+            }
+        }
+        if let Some((sea, shelter)) = self.settler_coastal_refuge(g, pid, uid, &reach) {
+            if self.civilian_escape_move(g, pid, uid, sea) {
+                think!(self.journal(), Expansion, Decision, "Settler escapes {name} by sea";
+                       "No safe land exit. From this friendly water the Settler can reach {shelter:?} next turn"; sea);
                 return true;
             }
         }
