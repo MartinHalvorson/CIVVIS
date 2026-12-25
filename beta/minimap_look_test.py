@@ -195,6 +195,15 @@ PLANET_MINI_INDEX = index; index.lookFor = null; globalThis.requestIdleCallback 
 globalThis.setTimeout = (f, ms) => { assert.ok(ms > 0); waited.push(f); }; planetMiniLooked(small, index, "c"); while (waited.length) waited.shift()(); assert.ok(index.look);
 """)
 
+    def test_a_page_that_is_never_idle_has_it_within_a_second_or_two(self):
+        """A slow computer's page has no idle moment in a running game: each slice comes when its wait is over."""
+        self.check_js(r"""
+let waited = 0; const asked = globalThis.requestIdleCallback; globalThis.requestIdleCallback = (f, how) => { asked(f, how); waited += how.timeout; };
+tick = 1; assert.equal(planetMiniLooked(azimuthalMiniProjection(90, 90, {basis:basis()}), index, "a"), null);
+while (idle.length) idle.shift()();
+assert.ok(index.look); assert.ok(waited + clock < 2000, "it took " + (waited + clock) + " ms"); assert.ok(waited > 9 * clock / 2, "and leaves the page most of the time");
+""")
+
     def test_a_world_of_cells_smaller_than_a_pixel_is_painted(self):
         self.check_js(r"""
 const huge = {entries:Array(PLANET_MINI_LOOK_MOST + 1).fill(index.entries[0]), look:new Uint16Array(4)};

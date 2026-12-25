@@ -50,9 +50,11 @@ NOT_A_BATCH = ("--analyze", "--list", "--append", "--slice", "--replay-game", "-
 SET_THERE = {"--out": 1, "--jobs": 1, "--quiet": 0}
 #: GitHub takes 65,535 characters of input for a run, over all of them.
 MOST_INPUT = 60_000
-#: The most runners one batch asks for, and how many batches play at a time.
+#: The most runners one batch asks for, and how many batches go at a time. A
+#: batch holds one runner for the four to six minutes of its build and the
+#: others for about three, so three batches seldom play at the same moment.
 MOST_RUNNERS = 10
-BATCHES = 2
+BATCHES = 3
 #: Seconds from one game's end to the next on a runner with its cores all busy:
 #: 3.3 for Deity games of 120 turns (#9654). The standard screen's games, which
 #: may run to turn 250, take as long.
@@ -229,6 +231,21 @@ def commit_to_play(asked: str | None) -> str:
     return commit
 
 
+def check_flags(runs: Sequence[Sequence[str]], commit: str) -> None:
+    """Refuse a flag that `gene_screen` does not read at `commit`.
+
+    It refuses one itself, but when its turn comes: on 2026-12-25 a second arm
+    with a flag of another branch cost the build, the first arm and five
+    runners. `gene_screen` takes the flags it knows from the same words in its
+    source (`unknown_flags`), and leaves out its tests, which this does not."""
+    known = set(git("grep", "-hoE", '"--[a-z0-9-]+', commit, "--",
+                    "src/bin/gene_screen.rs", "src/bin/gene_screen").stdout.split())
+    unknown = sorted({word for args in runs for word in args
+                      if word.startswith("--") and f'"{word}' not in known})
+    if unknown:
+        raise Refused(f"gene_screen at {commit[:10]} does not read {' '.join(unknown)}")
+
+
 def age(run: dict[str, Any], now: dt.datetime) -> float:
     return (now - dt.datetime.fromisoformat(run["created_at"].replace("Z", "+00:00"))).total_seconds()
 
@@ -303,6 +320,7 @@ def play_all(runs: Sequence[Sequence[str]], commit: str | None = None,
     plan = packed(plan_of(runs))
     games = sum(games_of(args) for args in runs)
     commit = commit_to_play(commit)
+    check_flags(runs, commit)
     my_turn()
     queued = api("actions/runs?status=queued&per_page=100")["workflow_runs"]
     waiting = waiting_runs(queued, dt.datetime.now(dt.timezone.utc))
