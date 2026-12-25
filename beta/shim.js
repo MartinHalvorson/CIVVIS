@@ -1139,10 +1139,11 @@
     if (typeof settings.ms === "number") pace = settings.ms;
     betweenGameCountdownMs = settings.between_game_countdown_ms;
     alwaysPlayOn = settings.always_play_on === true;
-    // The answer is a whole state nobody reads; taken as bytes, it is never
-    // parsed. Requests reach the engine in the order they are posted, so the
-    // page's first read is answered at this pace without waiting here.
-    ask("POST", "/pace", JSON.stringify(settings), true).catch(() => {});
+    // Nobody reads the answer, so the engine is told to make none (`state`,
+    // src/wasm.rs): it was the whole world, 2.3 MB of it, built ahead of the
+    // page's first read. Requests reach the engine in the order they are
+    // posted, so that read is answered at this pace without waiting here.
+    ask("POST", "/pace", JSON.stringify({ ...settings, state: false }), true).catch(() => {});
   }
 
   // The first visit's world, drawn before the engine has arrived.
@@ -1284,42 +1285,62 @@
     return name;
   }
 
-  // The engine's answer or the baked one, whichever comes first. The engine
-  // is always asked: it must hear every request the page makes, in order.
+  // Settles once the engine has answered at all, or has failed to.
+  let engineHeard;
+  const engineCame = new Promise((resolve) => { engineHeard = () => resolve(null); });
+
+  // The engine's answer or the baked one, whichever comes first.
+  //
+  // The engine is always asked for its world: it answers a turn with what
+  // changed since the world it last gave, and one that has given none answers
+  // the first turn with the whole map. The rules and the gene program are the
+  // same all game and asking for them leaves nothing behind, so the engine is
+  // asked for those only if it is in before the file is, or the file is lost.
+  // Asked every time, it made 940 KB of them that nobody read, between the
+  // world and the first turn.
   function askOpening(method, target, body) {
+    const name = bakedAnswerFor(method, target);
+    if (name === null) return ask(method, target, body);
+    const read = baked.read;
+    if (name !== "state") {
+      return Promise.race([read, engineCame])
+        .then((opening) => (opening ? opening[name] : ask(method, target, body)));
+    }
     const engineId = nextId;
     const engineAnswer = ask(method, target, body);
-    const name = bakedAnswerFor(method, target);
-    if (name === null) return engineAnswer;
-    const read = baked.read;
     return new Promise((resolve, reject) => {
       let settled = false;
-      let drawn = null; // the baked world the page was handed, to hold the engine's to
+      let drawn = null; // the baked world the page was handed: its text, or how many tiles it has
       engineAnswer.then(
         (answer) => {
           if (!settled) { settled = true; resolve(answer); return; }
-          // The engine has made the world that was drawn, or the bank is
-          // not this engine's: the same world at the same turn on a visit,
-          // the same answer whole with `?opening=check` (beta/verify.py).
           if (drawn === null) return;
+          // The engine has made the world that was drawn, or the bank is not
+          // this engine's. The publish check asks which (`?opening=check`,
+          // beta/verify.py) and gets the two compared whole. A visit does
+          // not: the engine's answer is 2.5 MB the page already has, and it
+          // is left packed, counted as the whole map it is.
+          if (!OPENING_CHECK_WHOLE) {
+            report.fullMapFrames++;
+            report.fullMapTiles += drawn;
+            report.fullMapBytes += answer.byteLength;
+            return;
+          }
           report.opening.checked = true;
-          report.opening.differed = !answer || answer.seed !== drawn.seed || answer.turn !== drawn.turn ||
-            answer.spectate !== drawn.spectate || (drawn.whole !== null && JSON.stringify(answer) !== drawn.whole);
+          report.opening.differed = JSON.stringify(answer) !== drawn;
         },
         (error) => { if (!settled) { settled = true; reject(error); } });
       read.then((opening) => {
         if (!opening || settled) return;
         settled = true;
-        if (name !== "state") {
+        const world = opening.state;
+        if (OPENING_CHECK_WHOLE) drawn = JSON.stringify(world);
+        else {
+          drawn = world.map?.tiles?.length || 0;
           const waiting = pending.get(engineId);
           if (waiting) waiting.raw = true;
-        } else {
-          const world = opening.state;
-          drawn = { seed: world.seed, turn: world.turn, spectate: world.spectate,
-            whole: OPENING_CHECK_WHOLE ? JSON.stringify(world) : null };
         }
-        resolve(opening[name]);
-        if (name !== "state") return;
+        resolve(world);
         report.opening = { seed: OPENING_SEED, baked: true, ms: Math.round(performance.now()) };
         finishLoading();
         engineNoteSoon();
@@ -2115,5 +2136,8 @@
     .catch((error) => {
       report.error = String(error.message || error);
     })
-    .then(finishLoading);
+    .then(() => {
+      engineHeard();
+      finishLoading();
+    });
 })();

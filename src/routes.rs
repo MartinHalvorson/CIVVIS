@@ -392,13 +392,7 @@ pub fn save(session: &Session, out: &mut Vec<u8>) -> bool {
 /// state. The live fog and pause flags, response shape, and validation belong
 /// to the protocol and therefore happen once here.
 pub fn pace(session: &mut Session, parsed: &Value) -> Value {
-    if let Some(paused) = parsed["paused"].as_bool() {
-        session.set_spectator_paused(paused);
-    }
-    if let Some(on) = parsed["tactics_fog"].as_bool() {
-        session.game.tactics.fog = on;
-        session.params.tactics.fog = on;
-    }
+    set_pace(session, parsed);
     let mut out = session.state();
     let invalid_countdown = parsed["between_game_countdown_ms"]
         .as_u64()
@@ -407,6 +401,17 @@ pub fn pace(session: &mut Session, parsed: &Value) -> Value {
         out["error"] = json!(COUNTDOWN_ERROR);
     }
     out
+}
+
+/// What [`pace`] changes in the world, without the state it answers with.
+pub fn set_pace(session: &mut Session, parsed: &Value) {
+    if let Some(paused) = parsed["paused"].as_bool() {
+        session.set_spectator_paused(paused);
+    }
+    if let Some(on) = parsed["tactics_fog"].as_bool() {
+        session.game.tactics.fog = on;
+        session.params.tactics.fog = on;
+    }
 }
 
 /// `POST /fog-honest` — `{"on": true}` makes every Civ AI at the table plan

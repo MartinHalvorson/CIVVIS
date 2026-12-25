@@ -323,9 +323,10 @@ none, and its own server sends them as the site does, so the first visits
 it makes read the bytes a visitor's browser is sent. A visit that opens on the stock world, at the
 pace and hold the bank was baked at, while this browser does not yet hold the
 build's engine (`civvis-engine-seen`), takes one of those seeds and draws its
-world from the baked answers. The engine is still asked every request in the
+world from the baked answers. The engine is still asked for its world, in the
 same order, so the world it builds is the one on screen, and the next turn is
-its own. So a first visit after each publish shows one of that build's 8
+its own; it is asked for the rules and the gene program only if the file does
+not bring them. So a first visit after each publish shows one of that build's 8
 worlds; once the engine is in the browser's cache, which a returning visit
 loads in well under a second anyway, every world is new again.
 
@@ -546,11 +547,10 @@ to 2s before the sim starts"):
   them in the order they were posted, the world first. The page is then as
   it would be with an engine that has not answered yet: the map, the tables
   and the note of the download are up, and a played page keeps its controls
-  shut until the engine says whose turn it is. The engine's own answer for
-  the opening is held
-  against the world that was drawn (`window.__civvisBeta.opening`: the same
-  seed, turn and seat on a visit, the whole answer with `?opening=check`),
-  and `verify.py` opens one such page with the engine held back and fails
+  shut until the engine says whose turn it is. With `?opening=check` the
+  engine's own answer for the opening is held, whole, against the world that
+  was drawn (`window.__civvisBeta.opening`; a visit leaves it packed), and
+  `verify.py` opens one such page so with the engine held back and fails
   the build if they differ. A link that names its own players, map or seed
   has a world no build baked and waits for the engine, as before.
 - **Three Fronts' world is baked as its first civilization sees it.** It
