@@ -2297,8 +2297,10 @@ def with_civ(on: bool) -> str:
     return last_line(done.stdout + done.stderr)
 
 
-def remove_mod() -> str:
-    """Take the control mod out of the game; what happened, for a person."""
+def remove_mod(closing: bool = False) -> str:
+    """Take the control mod out of the game; what happened, for a person. When the window
+    is only `closing`, an engine that starts by itself with Civ VI keeps its switch and
+    the Single Player mod it plays through: nobody asked for that to end."""
     env, hotseat, _launcher, modinstall = backend()
     if env.game_pids():
         return "Quit Civilization VI first: the game is using the mod."
@@ -2307,14 +2309,26 @@ def remove_mod() -> str:
         return "Stop CIVVIS first."
     from civ6_control import solo  # noqa: PLC0415
     try:
-        start_with_civ.turn_off()
-        single = solo.remove()
+        single = False
+        if not (closing and start_with_civ.agent().is_file()):
+            start_with_civ.turn_off()
+            single = solo.remove()
         return ("CIVVIS is removed from Civilization VI." if modinstall.uninstall() or single
                 else "CIVVIS is not in Civilization VI: there is nothing to remove.")
     except SystemExit as missing:
         return str(missing)
     except OSError as error:
         return f"Could not remove it: {error}"
+
+
+def closing_loss(snapshot: Snapshot) -> str | None:
+    """What closing the window ends in the game it plays; None where it ends nothing."""
+    if snapshot.lobby is not None:
+        return "Civilization VI stays open, and every seat becomes a person's."
+    now = snapshot.single or {}
+    if snapshot.civ_running and now.get("phase") == "playing" and now.get("seats"):
+        return "Civilization VI stays open, and its own AI plays your rivals from here."
+    return None
 
 
 class Session:
@@ -3708,9 +3722,9 @@ class App:
             return
         session = self.session
         running = session.running()
-        if running and session.snapshot.lobby is not None and not messagebox.askokcancel(
-                "CIVVIS", "CIVVIS is playing in your game. Stop it and close this window?\n\n"
-                "Civilization VI stays open, and every seat becomes a person's."):
+        loss = closing_loss(session.snapshot) if running else None
+        if loss and not messagebox.askokcancel(
+                "CIVVIS", f"CIVVIS is playing in your game. Stop it and close this window?\n\n{loss}"):
             return
         self._closing_in_progress = True
         self.closing = True
@@ -3742,7 +3756,7 @@ class App:
                             pass
             elif session.installed_here:
                 try:
-                    remove_mod()
+                    remove_mod(closing=True)
                 except Exception:  # noqa: BLE001
                     pass
             try:
