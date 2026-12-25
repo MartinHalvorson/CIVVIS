@@ -119,19 +119,20 @@ for _, table_under_test in ipairs({ owned, answers, soft }) do
 end
 
 -- 4. The order kinds named here are kinds the order channel actually emits.
---    Checked against `src/bin/civvis_orders.rs`, which is the only writer.
-local orders_rs = here .. "/../../../src/bin/civvis_orders.rs"
+--    Checked against the table that writes them, where a kind is the first
+--    argument of the call that makes the order.
+local orders_rs = here .. "/../../../src/bin/civvis_orders/translation.rs"
 local handle = io.open(orders_rs, "r")
 assert(handle, "could not read " .. orders_rs)
 local source = handle:read("*a")
 handle:close()
 local emitted = {}
-for kind in source:gmatch('kind:%s*"([a-z_]+)"') do emitted[kind] = true; end
-assert(next(emitted) ~= nil, "found no order kinds in civvis_orders.rs")
+for kind in source:gmatch('%(%s*"([a-z_]+)",') do emitted[kind] = true; end
+assert(next(emitted) ~= nil, "found no order kinds in " .. orders_rs)
 for prompt, kind in pairs(answers) do
 	assert(emitted[kind],
 		"CIVVIS_ANSWERS_PROMPT maps " .. prompt .. " to order kind `" .. kind ..
-		"`, which civvis_orders.rs never emits. A mapping to a kind that is " ..
+		"`, which translation.rs never emits. A mapping to a kind that is " ..
 		"never sent claims a prompt CIVVIS cannot actually answer.")
 end
 

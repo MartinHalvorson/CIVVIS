@@ -29,6 +29,43 @@ fn order_writers() -> String {
     source
 }
 
+/// Source text without its comments: they quote verbs, and they quote ordinary
+/// shouted words too ("ZERO captures"), which a scan for literals cannot tell apart.
+fn without_comments(source: &str) -> String {
+    let code = |line: &'_ str| match line.find("//") {
+        Some(at) if line[..at].matches('"').count() % 2 == 0 => line[..at].to_string(),
+        _ => line.to_string(),
+    };
+    source.lines().map(code).collect::<Vec<_>>().join("\n")
+}
+
+/// The part of the translation table that writes units' orders: the table without
+/// the calls that make an order of another kind, and the verbs of a Builder's work.
+/// What a new arm says is therefore a unit's verb unless its call says otherwise.
+fn unit_orders_of_the_table() -> String {
+    let mut table = without_comments(include_str!("translation.rs"));
+    for call in ["player(", "minor(", "dispose(", "seat(", "order("] {
+        let mut from = 0;
+        while let Some(start) = table[from..].find(call).map(|at| from + at) {
+            from = start + call.len();
+            if table[from..].trim_start().starts_with("\"unit\"") {
+                continue;
+            }
+            let mut depth = 1;
+            let closes = |ch: char| {
+                depth += i32::from(ch == '(') - i32::from(ch == ')');
+                depth == 0
+            };
+            let end = table[from..].find(closes).expect("a call that closes");
+            table.replace_range(from..from + end, "");
+        }
+    }
+    let names = include_str!("translation/names.rs");
+    let improve = names.split("fn civ6_improve_verb(").nth(1);
+    let improve = improve.and_then(|rest| rest.split("\n}\n").next());
+    table + improve.expect("the verbs of a Builder's work")
+}
+
 fn order(
     kind: &str,
     subject: Option<i64>,
@@ -1895,18 +1932,9 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
     //
     // Two shapes carry a verb: the literal `verb: Some("FORTIFY"…)` inside
     // such a block, and a `let verb = if … { "CAPTURE" } else { "MOVE_TO" }`
-    // above one. Both are read. Comments are stripped first — they quote
-    // verbs, and they quote ordinary shouted words too ("ZERO captures"),
-    // which a bare literal scan cannot tell apart.
-    let source = order_writers();
-    let code: String = source
-        .lines()
-        .map(|line| match line.find("//") {
-            Some(at) if line[..at].matches('"').count() % 2 == 0 => &line[..at],
-            _ => line,
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
+    // above one. Both are read. The translation table makes its orders by
+    // calls instead, and is read by `unit_orders_of_the_table`.
+    let code = without_comments(&order_writers());
     fn upper_literals(block: &str, into: &mut std::collections::BTreeSet<String>) {
         for (at, _) in block.match_indices('"') {
             let rest = &block[at + 1..];
@@ -1958,6 +1986,7 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
         &code[from..from + end]
     }
     let mut verbs: std::collections::BTreeSet<String> = Default::default();
+    upper_literals(&unit_orders_of_the_table(), &mut verbs);
     for (index, _) in code.match_indices("Order {") {
         let block = balanced(&code, index + "Order ".len());
         if !block.contains("kind: \"unit\"") {
@@ -2025,7 +2054,7 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
         .filter(|verb| !verb.starts_with("SPY_"))
         .collect();
     assert!(
-        issued.len() > 10,
+        issued.len() > 30,
         "the scan found only {issued:?}; it has stopped seeing the verbs"
     );
     let after = frame(2);
@@ -2583,7 +2612,22 @@ fn every_issued_order_kind_is_checked_or_declared_unverifiable() {
             }
         }
     }
-    assert!(kinds.len() > 20, "the scan found only {kinds:?}");
+    // In the translation table a kind is the first argument of the call that makes
+    // the order: `bridge.city("produce", …)`.
+    let table = include_str!("translation.rs");
+    for call in table.split('(').skip(1) {
+        let Some((kind, rest)) = call
+            .trim_start()
+            .strip_prefix('"')
+            .and_then(|s| s.split_once('"'))
+        else {
+            continue;
+        };
+        if rest.starts_with(',') && kind.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
+            kinds.insert(kind);
+        }
+    }
+    assert!(kinds.len() > 40, "the scan found only {kinds:?}");
     let mut before = frame(1);
     before.units = vec![unit(1, "UNIT_WARRIOR", 1, 1)];
     let mut after = frame(2);
