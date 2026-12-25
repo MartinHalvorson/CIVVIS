@@ -1399,6 +1399,12 @@ impl Game {
                 .copied()
                 .filter(|pos| visible.sees_tile(*pos))
                 .collect(),
+            barb_foot_camps: self
+                .barb_foot_camps
+                .iter()
+                .copied()
+                .filter(|pos| visible.sees_tile(*pos))
+                .collect(),
             barb_camp_guards: CowMap::new(),
             barb_scout_homes: CowMap::new(),
             barb_raider_homes: CowMap::new(),
@@ -3186,6 +3192,12 @@ impl Game {
                     p.grievances.get(&pid).copied().unwrap_or(0.0)
                 };
                 h.u64(griev.to_bits());
+                if p.is_major() {
+                    h.u64(
+                        self.who_presses(pid, p.id)
+                            .map_or(u64::MAX, |(_, weight)| weight.to_bits()),
+                    );
+                }
                 if !p.governor_roster.is_empty() {
                     let amani_city = self.established_governor_city(p.id, amani);
                     h.u64(amani_city.map_or(u64::MAX, u64::from));

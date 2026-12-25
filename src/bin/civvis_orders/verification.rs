@@ -204,6 +204,12 @@ impl LaterFrames {
             moved: of_ours(&self.moved),
             move_reached: host_move_postconditions::observed_endpoint(frame, order, states)
                 || answer.arrivals.reached(frame, order, same_turn_orders),
+            move_progressed: answer.arrivals.progressed(
+                frame,
+                order,
+                answer.after,
+                same_turn_orders,
+            ),
             policy_deck: self.policy_deck,
         }
     }

@@ -26,10 +26,14 @@ pub(super) fn drop_repeated_orders(
         let asks = refusals.asks.keep_once(orders, state.turn);
         dropped("asks_sent_this_turn", asks, "; ");
     }
-    if ai.fortify_waits_a_turn_enabled() {
-        let units = drop_fortify_after_a_move(state, &refusals.same_turn_moved_units, orders);
-        dropped("fortify_after_move_dropped", units, ", ");
-    }
+    let fortify_waits_opening_short = ai.fortify_waits_a_turn_enabled();
+    let units = drop_fortify_after_a_move(
+        state,
+        &refusals.same_turn_moved_units,
+        fortify_waits_opening_short,
+        orders,
+    );
+    dropped("fortify_after_move_dropped", units, ", ");
     if ai.attack_goes_once_a_turn_enabled() {
         let attacks = refusals
             .attacks
@@ -49,20 +53,26 @@ pub(super) fn drop_repeated_orders(
     }
 }
 
-/// Drop every FORTIFY for a unit that has moved this turn, and return those
-/// units. Checks same-frame orders, earlier-frame moves recorded in
-/// `same_turn_moved_units` (handling intermediate frames where `moves` still
-/// reads full while `activity` is `operation`), and the board's `moves` when
-/// the seat trusts it.
+/// Drop every FORTIFY for a unit that has moved or fought this turn, and return
+/// those units. Always checks same-frame moves/attacks, earlier-frame moves
+/// recorded in `same_turn_moved_units` (handling intermediate frames where
+/// `moves` still reads full while `activity` is `operation`), and replan-frame
+/// (`frame > 0`) partial movement (`moves < max_moves`). When
+/// `fortify_waits_opening_short` (`fortify-waits-a-turn`) is enabled, also
+/// drops `frame == 0` units whose `moves` are already short under
+/// `moves_at_turn_start`.
 fn drop_fortify_after_a_move(
     state: &mirror::StateSnapshot,
     same_turn_moved_units: &std::collections::BTreeMap<i64, u32>,
+    fortify_waits_opening_short: bool,
     orders: &mut Vec<Order>,
 ) -> Vec<String> {
+    let trust_short_moves =
+        state.frame > 0 || (fortify_waits_opening_short && state.seat.moves_at_turn_start);
     let mut short_of_moves: std::collections::BTreeSet<i64> = state
         .units
         .iter()
-        .filter(|_| state.seat.moves_at_turn_start)
+        .filter(|_| trust_short_moves)
         .filter(|unit| unit.max_moves.is_some_and(|full| unit.moves + 1e-9 < full))
         .map(|unit| unit.id)
         .collect();
@@ -77,11 +87,19 @@ fn drop_fortify_after_a_move(
         .filter(|(_, order)| order.kind == "unit")
         .filter_map(|(place, order)| Some((place, (order.subject?, order.verb.as_deref()?))))
         .unzip();
-    let dropped: std::collections::BTreeSet<usize> =
+    let mut dropped: std::collections::BTreeSet<usize> =
         civvis::ai::AdvancedAi::fortify_after_a_move(&rows, &short_of_moves)
             .into_iter()
             .map(|row| places[row])
             .collect();
+    let mut acted_same_frame: std::collections::BTreeSet<i64> = std::collections::BTreeSet::new();
+    for (row, &(unit, verb)) in rows.iter().enumerate() {
+        if matches!(verb, "ATTACK" | "RANGE_ATTACK" | "AIR_ATTACK" | "PILLAGE") {
+            acted_same_frame.insert(unit);
+        } else if verb == "FORTIFY" && acted_same_frame.contains(&unit) {
+            dropped.insert(places[row]);
+        }
+    }
     let units = dropped
         .iter()
         .filter_map(|place| orders[*place].subject.map(|unit| unit.to_string()))

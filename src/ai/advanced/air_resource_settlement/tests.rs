@@ -144,6 +144,9 @@ fn a_resource_colony_must_hold_its_loyalty_without_the_optional_rate_alarm() {
     let (mut g, ai, deposit, _) = fixture();
     let rival = g.found_city_for(1, (17, 14), None);
     g.cities.get_mut(&rival).unwrap().pop = 40;
+    // Only a civilization that has met us presses on our cities.
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
     let mut forecast = g.speculative_clone();
     let city = forecast.found_city_for(0, deposit, None);
     assert!(forecast.city_loyalty_per_turn(&forecast.cities[&city]) < 0.0);

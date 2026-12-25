@@ -3249,6 +3249,9 @@ const RIVAL_KEYS: &[&str] = &[
     "cities_following_religion",
     "religion",
     "tourists_visiting_us",
+    // The tooltip of that count: a record for checking the rules, read by no
+    // decision.
+    "tourists_sources",
     "era_score",
     "trade_routes",
     "tradeable_luxuries",

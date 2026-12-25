@@ -25,11 +25,10 @@ mod diplomacy;
 /// Legal actions: every action a seat may take, and the deal and payment
 /// quotes enumeration needs. See `game/actions/legal.rs`.
 mod legal;
-/// Buying units: which ones a city sells, and at what price. See
-/// `game/actions/unit_shop.rs`.
-mod unit_shop;
-pub(in crate::game) use unit_shop::Currency;
-use unit_shop::{Buyer, UnitShop};
+/// What a city sells its owner, and at what price. See `game/actions/shop.rs`.
+mod shop;
+pub(in crate::game) use shop::Currency;
+use shop::{Buyer, Shop};
 
 pub(crate) struct BuildingDistrictLookup {
     /// `building.id()` -> `Some(Some(district))` for non-`city_center` hosts,
@@ -4912,7 +4911,7 @@ impl Game {
         let key = (pid, cid, unit, formation, currency);
         remembered(&self.query_memo.purchase_price, key, || {
             self.players.get(pid)?;
-            UnitShop::of(&Buyer::of(self, pid), cid)?.price(unit, formation, currency)
+            Shop::of(&Buyer::of(self, pid), cid)?.unit_price(unit, formation, currency)
         })
     }
 
@@ -4966,19 +4965,13 @@ impl Game {
                 city,
                 building,
                 currency,
-            } => {
-                if currency.as_str() == "faith" {
-                    self.building_faith_purchase_cost(pid, *city, building)
-                } else {
-                    self.building_gold_purchase_cost(pid, *city, building)
-                }
-            }
+            } => self.building_price(pid, *city, building, Currency::named(currency)?),
             Action::BuyDistrict {
                 city,
                 district,
+                pos,
                 currency,
-                ..
-            } => Some(self.district_purchase_cost(pid, *city, district, currency)),
+            } => self.district_price(pid, *city, *district, *pos, Currency::named(currency)?),
             Action::BuyPlot { cost, .. } => Some(*cost),
             _ => None,
         }
@@ -5007,30 +5000,9 @@ impl Game {
             Some(city) if city.owner == pid => {}
             _ => return Err("not your city".into()),
         }
-        // ★★★★★ THE GATE BELONGS HERE, IN THE ONE FUNCTION EVERY BUYER REACHES.
-        //
-        // `purchase_is_blocked` already says this in its own doc — "the missionary
-        // buyer [and the gold buyers] all build an `Action::Buy*` themselves and
-        // call `apply` directly, so a gate that lives only in the enumeration
-        // never runs for them" — and the gate was still only in the enumeration
-        // (`purchases.retain`, `acts.retain`). So it never ran for them.
-        //
-        // Measured on live run civvis-20260811T230324Z: **181 refused
-        // `UNIT_MISSIONARY` faith purchases in one game**, in one city, on 177
-        // CONSECUTIVE turns — from turn 58 to the end, against a cooldown of
-        // eight. That single item was 60% of every refusal the run recorded, and
-        // the run's total refusal rate (119.6 per 100 turns) was five times the
-        // day's median because of it.
-        //
-        // ⚠ This is the identical repair `do_improve` carries a few thousand
-        // lines above, for the identical reason: `builder_step` computed its own
-        // options and called `apply` directly, so the rule added to
-        // `legal_actions_within` never fired.
-        //
-        // ⚠ Safe in an ordinary CIVVIS game: `blocked_purchases` is populated
-        // only by the live mirror and is empty otherwise, so simulated play is
-        // unchanged. And the block is a TTL cooldown, not a verdict — the worst
-        // a wrong entry costs is an eight-turn delay.
+        // The shop has no price for a purchase the host refused lately; asking first
+        // gives the reason. Live run civvis-20260811T230324Z, whose buyers never asked,
+        // sent one refused `UNIT_MISSIONARY` purchase on 177 turns in a row.
         let item = if formation == 0 {
             Item::Unit {
                 unit: Name::new(unit),
@@ -5135,8 +5107,8 @@ impl Game {
             }
             if currency == "faith" && !nihang {
                 let buyer = Buyer::of(self, pid);
-                let takes_faith = UnitShop::of(&buyer, cid)
-                    .is_some_and(|shop| shop.takes_faith_for(Name::new(unit), spec));
+                let takes_faith = Shop::of(&buyer, cid)
+                    .is_some_and(|shop| shop.takes_faith_for_unit(Name::new(unit), spec));
                 if !takes_faith {
                     return Err("faith cannot purchase that unit".into());
                 }
@@ -5297,182 +5269,46 @@ impl Game {
         {
             return Err("building cannot be purchased that way".into());
         }
-        if currency == "gold" {
-            let cost = self
-                .building_gold_purchase_cost(pid, cid, building)
-                .ok_or_else(|| "building cannot be purchased with Gold".to_string())?;
-            if self.players[pid].gold + f64::EPSILON < cost {
-                return Err("cannot afford".into());
-            }
-            if !self.complete_item(pid, cid, &item) {
-                return Err("building purchase failed".into());
-            }
-            self.players[pid].gold -= cost;
-            self.finish_purchased_building(cid, &item);
-            return Ok(());
-        }
-        if currency != "faith" {
+        let Some(currency) = Currency::named(currency) else {
             return Err("building cannot be purchased that way".into());
-        }
-        let cost = self
-            .building_faith_purchase_cost(pid, cid, building)
-            .ok_or_else(|| "building cannot be purchased with Faith".to_string())?;
-        if self.players[pid].faith < cost {
+        };
+        let price = self.building_price(pid, cid, building, currency);
+        let cost = price.ok_or_else(|| match currency {
+            Currency::Gold => "building cannot be purchased with Gold".to_string(),
+            Currency::Faith => "building cannot be purchased with Faith".to_string(),
+        })?;
+        if currency.held_by(&self.players[pid]) + f64::EPSILON < cost {
             return Err("cannot afford".into());
         }
         if !self.complete_item(pid, cid, &item) {
             return Err("building purchase failed".into());
         }
-        self.players[pid].faith -= cost;
+        *currency.purse_of(&mut self.players[pid]) -= cost;
         self.finish_purchased_building(cid, &item);
         Ok(())
     }
 
-    /// The half of a building purchase gate that does not depend on the
-    /// currency.
-    ///
-    /// `Err` is an answer the gate has already settled: the host's own price
-    /// (or its refusal). `Ok` hands back the item and its district family for
-    /// the currency's own rules to price.
-    pub(super) fn building_purchase_gate(
+    /// What the city asks its owner for the building, or `None` where it does not sell it
+    /// so ([`Shop::building_price`]).
+    fn building_price(
         &self,
+        pid: usize,
         cid: u32,
         building: &str,
-        spec: &crate::rules::BuildingSpec,
-        currency: &str,
-    ) -> Result<(Item, Name), Option<f64>> {
-        let item = Item::Building {
-            building: self
-                .rules
-                .buildings
-                .get_key_value(building)
-                .map_or_else(|| Name::new(building), |(name, _)| *name),
-        };
-        // ★ The host's own answer first. When the export carried this city's
-        // purchase menu (`StateCity::purchasable`) the price is the engine's
-        // `GetPurchaseCost` and an item off the menu is not for sale; the
-        // model's rules below are what the board falls back on without it.
-        if let Some(host) = self.host_purchase_price(cid, &item, currency) {
-            return Err(host.filter(|_| !self.purchase_is_blocked(cid, &item)));
-        }
-        let district = spec
-            .district
-            .map(|district| self.district_family(district))
-            .unwrap_or(crate::name!("city_center"));
-        Ok((item, district))
+        currency: Currency,
+    ) -> Option<f64> {
+        self.players.get(pid)?;
+        let (&building, _) = self.rules.buildings.get_key_value(building)?;
+        Shop::of(&Buyer::of(self, pid), cid)?.building_price(building, currency)
     }
 
-    /// Faith price for a building unlocked by a Worship belief, Jesuit
-    /// Education, Valletta, or Mali. A host purchase menu takes precedence.
-    /// On an ordinary board, the latter three allow a different currency for
-    /// a building this city can produce. Worship has its own prerequisites.
-    ///
-    /// Valletta sells every building of the City Center and the Encampment,
-    /// the Walls and the Flood Barrier included, which have no `PurchaseYield`
-    /// and are sold to nobody for Gold. In 240 logged games of December 17 to
-    /// 25, 2026, its Suzerain was offered Walls on 2,062 readings in 13 games
-    /// and bought 69. Two games of August 18 refused 99 such purchases, and
-    /// this function followed them until then. (The whole bonus can be off: it
-    /// was in one December game from turn 102.)
     pub(crate) fn building_faith_purchase_cost(
         &self,
         pid: usize,
         cid: u32,
         building: &str,
     ) -> Option<f64> {
-        let city = self.cities.get(&cid).filter(|city| city.owner == pid)?;
-        let spec = self.rules.buildings.get(building)?;
-        if city.buildings.iter().any(|owned| owned == building) {
-            return None;
-        }
-        let (item, district) = match self.building_purchase_gate(cid, building, spec, "faith") {
-            Ok(gate) => gate,
-            Err(settled) => return settled,
-        };
-        let valletta = self.grants_city_state_unique_bonus(pid, "Valletta")
-            && matches!(district.as_str(), "city_center" | "encampment")
-            && self.can_produce(pid, cid, &item);
-        let mali = district == "commercial_hub"
-            && self.buys_commercial_buildings_with_faith(pid)
-            && self.can_produce(pid, cid, &item);
-        let religion = self.city_religion(city);
-        let worship = matches!(item, Item::Building { building }
-            if spec.worship_belief.is_some() && self.worship_house_is_open(cid, city, building));
-        // Jesuit Education used to bypass the technology, civilization,
-        // society and exclusion checks. Georgia could buy both a Madrasa
-        // and an Alchemical Society in the same Campus.
-        let jesuit = matches!(district.as_str(), "campus" | "theater_square")
-            && {
-                let effect = crate::name!("faith_purchase_science_culture_buildings");
-                religion.is_some_and(|religion| self.religion_belief_effect(religion, effect) > 0.0)
-                    || self.minority_follower_belief_effect(city, effect) > 0.0
-            }
-            && self.can_produce(pid, cid, &item);
-        let worship = worship
-            && spec
-                .district
-                .is_none_or(|required| self.city_has_district_family(city, required))
-            && spec
-                .requires
-                .iter()
-                .all(|required| self.city_has_building_family(city, *required));
-        let aksumite = building == "archaeological_museum"
-            && Self::aksumite_museums(&self.players[pid])
-            && self.can_produce(pid, cid, &item);
-        if !valletta && !mali && !aksumite && !jesuit && !worship {
-            return None;
-        }
-        // Walls take a further 50% off, on top of a government's percentage and
-        // not after it (`MINOR_CIV_VALLETTA_PURCHASE_CHEAPER_*_BONUS`): 40 Faith
-        // for Walls of 40 Production, and 25 under Theocracy.
-        let walls = matches!(building, "walls" | "medieval_walls" | "renaissance_walls");
-        let conversion = 2.0;
-        // Theocracy's 15% covers buildings as well: 190 Faith for a Mosque
-        // becomes 160 and 80 for a Water Mill 65, rounded down to a five.
-        let government = self.gov_effects(pid).faith_purchase_discount_pct;
-        let discount = (self.city_district_effect(city, "gold_faith_purchase_discount_pct")
-            + government
-            + if walls { 50.0 } else { 0.0 })
-        .clamp(0.0, 100.0);
-        // A Flood Barrier grows dearer to build with every tile it guards, and
-        // is sold at the price of one.
-        let basis = if spec.effects.contains_key("cost_per_coastal_lowland") {
-            self.game_speed.scale(self.base_item_cost(&item))
-        } else {
-            self.building_price_basis(pid, cid, &item)
-        };
-        let price = basis * conversion;
-        let left = if worship {
-            self.worship_price_left(religion)
-        } else {
-            1.0
-        };
-        let price = price * (1.0 - discount / 100.0) * left;
-        Some(Self::round_purchase_cost(price))
-    }
-
-    /// Stock Gold purchase price for an ordinary building. City defenses,
-    /// Flood Barriers, Government Plaza buildings, and wonders remain
-    /// Production-only; all normal unlock, district, prerequisite, unique,
-    /// and Congress gates are inherited from `can_produce`.
-    #[inline]
-    pub(super) fn building_gold_purchase_cost_prefiltered(
-        &self,
-        pid: usize,
-        cid: u32,
-        building: Name,
-        discount_factor: f64,
-        blocked_purchases_empty: bool,
-    ) -> Option<f64> {
-        let item = Item::Building { building };
-        if !self.can_produce(pid, cid, &item)
-            || (!blocked_purchases_empty && self.purchase_is_blocked(cid, &item))
-        {
-            return None;
-        }
-        Some(Self::round_purchase_cost(
-            self.building_price_basis(pid, cid, &item) * 4.0 * discount_factor,
-        ))
+        self.building_price(pid, cid, building, Currency::Faith)
     }
 
     pub(crate) fn building_gold_purchase_cost(
@@ -5481,41 +5317,7 @@ impl Game {
         cid: u32,
         building: &str,
     ) -> Option<f64> {
-        let spec = self.rules.buildings.get(building)?;
-        let (item, district) = match self.building_purchase_gate(cid, building, spec, "gold") {
-            Ok(gate) => gate,
-            Err(settled) => return settled,
-        };
-        if spec.wonder
-            // The nine worship buildings are the only ones the game sells for
-            // Faith and not for Gold (`PurchaseYield="YIELD_FAITH"`).
-            || spec.worship_belief.is_some()
-            // Walls and the Flood Barrier have no `PurchaseYield` at all.
-            || spec.outer_defense > 0
-            || district == "government_plaza"
-            || spec
-                .effects
-                .get("protect_coastal_lowlands")
-                .copied()
-                .unwrap_or(0.0)
-                > 0.0
-            || !self.can_produce(pid, cid, &item)
-            // ⚠ `can_produce` reads `blocked_production`; a PURCHASE refusal lands
-            // in `blocked_purchases`, a different set with a different meaning —
-            // "the host will not sell this here right now" rather than "this city
-            // cannot build it". Without this the two never met and a refused
-            // purchase was re-offered every turn.
-            || self.purchase_is_blocked(cid, &item)
-        {
-            return None;
-        }
-        let discount = (self
-            .city_district_effect(&self.cities[&cid], "gold_faith_purchase_discount_pct")
-            + self.gov_effects(pid).gold_purchase_discount_pct)
-            .clamp(0.0, 100.0);
-        Some(Self::round_purchase_cost(
-            self.building_price_basis(pid, cid, &item) * 4.0 * (1.0 - discount / 100.0),
-        ))
+        self.building_price(pid, cid, building, Currency::Gold)
     }
 
     pub(super) fn finish_purchased_building(&mut self, cid: u32, item: &Item) {
@@ -5529,31 +5331,18 @@ impl Game {
         }
     }
 
-    /// What a whole district costs in `currency`, the same for the menu, the
-    /// quote and the purchase. `GOLD_PURCHASE_MULTIPLIER` is Gold's alone, as
-    /// for a unit, and `GetDistrictPurchaseCost` ends on a multiple of
-    /// `PURCHASE_DIVISOR`. A Suguba takes a fifth off here too
-    /// (`SUGUBA_CHEAPER_DISTRICT_PURCHASE`).
-    pub(super) fn district_purchase_cost(
+    /// What the city asks its owner for the district on `pos`, or `None` where it does not
+    /// sell it so ([`Shop::district_price`]).
+    fn district_price(
         &self,
         pid: usize,
         cid: u32,
-        district: &str,
-        currency: &str,
-    ) -> f64 {
-        let (per_production, government) = if currency == "faith" {
-            (2.0, 0.0)
-        } else {
-            (4.0, self.gov_effects(pid).gold_purchase_discount_pct)
-        };
-        let discount = government
-            + self.city_district_effect(&self.cities[&cid], "gold_faith_purchase_discount_pct");
-        Self::round_purchase_cost(
-            self.game_speed
-                .scale(self.district_cost_for_placement(pid, district, true))
-                * per_production
-                * (1.0 - discount / 100.0).max(0.0),
-        )
+        district: Name,
+        pos: Pos,
+        currency: Currency,
+    ) -> Option<f64> {
+        self.players.get(pid)?;
+        Shop::of(&Buyer::of(self, pid), cid)?.district_price(district, pos, currency)
     }
 
     pub(super) fn do_buy_district(
@@ -5567,43 +5356,21 @@ impl Game {
         if self.cities.get(&cid).is_none_or(|city| city.owner != pid) {
             return Err("not your city".into());
         }
-        let allowed = match currency {
-            "faith" => {
-                self.governor_effect(pid, cid, crate::name!("faith_purchase_districts")) > 0.0
-            }
-            "gold" => self.governor_effect(pid, cid, crate::name!("gold_purchase_districts")) > 0.0,
-            _ => false,
-        };
-        if !allowed {
+        let district = Name::new(district);
+        let price = Currency::named(currency).and_then(|currency| {
+            let price = self.district_price(pid, cid, district, pos, currency)?;
+            Some((currency, price))
+        });
+        let Some((currency, cost)) = price else {
             return Err("district cannot be purchased that way".into());
-        }
-        let item = Item::District {
-            district: Name::new(district),
-            pos,
         };
-        if !self.can_produce(pid, cid, &item) {
-            return Err("cannot purchase that district".into());
-        }
-        if self.map.tiles[&pos].district_foundation.is_some() {
-            return Err("a placed district must be completed with production".into());
-        }
-        let cost = self.district_purchase_cost(pid, cid, district, currency);
-        let bank = if currency == "faith" {
-            self.players[pid].faith
-        } else {
-            self.players[pid].gold
-        };
-        if bank + f64::EPSILON < cost {
+        if currency.held_by(&self.players[pid]) + f64::EPSILON < cost {
             return Err("cannot afford".into());
         }
-        if !self.complete_item(pid, cid, &item) {
+        if !self.complete_item(pid, cid, &Item::District { district, pos }) {
             return Err("district placement failed".into());
         }
-        if currency == "faith" {
-            self.players[pid].faith -= cost;
-        } else {
-            self.players[pid].gold -= cost;
-        }
+        *currency.purse_of(&mut self.players[pid]) -= cost;
         Ok(())
     }
 

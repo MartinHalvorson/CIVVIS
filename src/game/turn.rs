@@ -511,7 +511,6 @@ impl Game {
         // What this turn's upkeep and power plants emitted: the Climate
         // Accords score every member against the biggest polluter's.
         self.players[pid].co2_this_turn = (self.players[pid].co2_emissions - co2_before).max(0.0);
-        self.process_reactors(pid);
         self.process_diplomacy(pid);
         self.reconcile_closed_border_units(Some(pid));
         self.process_routes(pid);
