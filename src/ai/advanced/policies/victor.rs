@@ -1,8 +1,8 @@
 //! A title for an extra city shot, only when the host offers Embrasure.
 //!
 //! Sarpsborg, turn 94 of civvis-t12-20261222T192525Z, took Defense
-//! Logistics while its walls were firing. It fired on ten consecutive
-//! turns. The old export recorded promotions held, never those offered.
+//! Logistics while its walls were firing. It fired every turn through
+//! turn 108. The old export recorded promotions held, never those offered.
 //! Ask the game before bringing Embrasure forward. Keep the siege protection
 //! first if the city needs healing or the attackers are closing the ring.
 
