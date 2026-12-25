@@ -508,19 +508,15 @@ impl AdvancedAi {
             if let Some((site, _)) =
                 self.exhaustion_ranked_site_with_cache(g, pid, uid, &mut fog, cache)
             {
-                return Some(self.reconsider_ocean_site(g, pid, uid, site, avoided, cache));
+                return Some(site);
             }
         }
-        let site = self.exhaustion_legal_site_with_cache(
-            g,
-            pid,
-            uid,
-            radius,
-            avoided,
-            Ground::Any,
-            cache,
-        )?;
-        Some(self.reconsider_ocean_site(g, pid, uid, site, avoided, cache))
+        let ground = if self.exhaustion_prefers_seen_ground(g, pid) {
+            Ground::NotSea
+        } else {
+            Ground::Any
+        };
+        self.exhaustion_legal_site_with_cache(g, pid, uid, radius, avoided, ground, cache)
     }
 
     /// Tier 2 of [`Self::settler_exhaustion_target`]: the first reachable
@@ -648,11 +644,10 @@ impl AdvancedAi {
         } else {
             (exclude_radius >= 0 && !g.cities.is_empty()).then(|| {
                 let mut bits = TileBits::with_capacity(g.map.tiles.len());
+                let spacing = g.founding_spacing(min_dist);
                 for city in g.cities.values() {
-                    g.map.for_each_disk(city.pos, exclude_radius, |pos| {
-                        if let Some(index) = g.map.tiles.index_of(pos) {
-                            bits.insert(index);
-                        }
+                    g.for_each_excluded_site(&spacing, city.pos, |index| {
+                        bits.insert(index);
                     });
                 }
                 bits
@@ -941,6 +936,18 @@ impl AdvancedAi {
                         && g.unit_can_traverse(uid, *pos)
                 })
                 .collect()
+        };
+        // Fog behind the sea shows no site: look behind the land first.
+        let goals = if self.exhaustion_prefers_seen_ground(g, pid) {
+            let (sea, land): (HashSet<Pos>, HashSet<Pos>) =
+                goals.into_iter().partition(|pos| Self::fog_is_sea(g, *pos));
+            if land.is_empty() {
+                sea
+            } else {
+                land
+            }
+        } else {
+            goals
         };
         let Some(next) = g
             .route_step_to_any(uid, &goals)

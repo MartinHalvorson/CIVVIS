@@ -26,6 +26,8 @@ mod district_sites;
 /// Districts: families, yields, housing and amenity, and adjacency. See
 /// `game/city/districts.rs`.
 mod districts;
+/// The minimum distance between City Centers depends on land connectivity.
+pub(super) mod founding_range;
 pub(in crate::game) use districts::with_district_adj_cache;
 pub(crate) use districts::CachedDistrictAdj;
 pub(in crate::game) use districts::{LeaderAdjacency, LEADER_ADJACENCY_CIVS};
@@ -60,6 +62,8 @@ mod farmed_floodplain_tests;
 mod fight_strength_tests;
 #[cfg(test)]
 mod improvement_neighbour_tests;
+#[cfg(test)]
+mod row_rules_tests;
 
 /// What a City Center or an Encampment loses to its wounds: a tenth of a point
 /// for each hundredth of its health gone, ten at the most.
@@ -2316,10 +2320,8 @@ impl Game {
         if !self.terrain_allows_founding(t) {
             return false;
         }
-        for c in self.cities.values() {
-            if self.wdist(c.pos, u.pos) < 4 {
-                return false;
-            }
+        if self.within_city_range(u.pos) {
+            return false;
         }
         // A tile can still name a city that has since been razed or removed
         // (the live gene screen of 2026-10-19 panicked here, seed 99001+ on
@@ -4137,7 +4139,8 @@ impl Game {
                     yields.science += ctx.city_floodplain_science;
                     yields.production += ctx.city_floodplain_production;
                 }
-                if is_coast_or_lake {
+                // `HALICARNASSUS_MAUSOLEUM_YIELD_MODIFIER` leaves lakes out.
+                if is_coast_or_lake && tile.terrain != crate::name!("lake") {
                     yields.science += ctx.city_coast_science;
                     yields.culture += ctx.city_coast_culture;
                     yields.faith += ctx.city_coast_faith;
@@ -5380,7 +5383,8 @@ impl Game {
                 yields.science += city_wonder_effect(crate::name!("city_floodplain_science"));
                 yields.production += city_wonder_effect(crate::name!("city_floodplain_production"));
             }
-            if is_coast_or_lake {
+            // `HALICARNASSUS_MAUSOLEUM_YIELD_MODIFIER` leaves lakes out.
+            if is_coast_or_lake && tile.terrain != crate::name!("lake") {
                 yields.science += city_wonder_effect(crate::name!("city_coast_science"));
                 yields.culture += city_wonder_effect(crate::name!("city_coast_culture"));
                 yields.faith += city_wonder_effect(crate::name!("city_coast_faith"));
@@ -6984,7 +6988,8 @@ impl Game {
                                 4.0
                             };
                             // Reliquaries: `MODIFIER_SINGLE_CITY_ADJUST_GREATWORK_YIELD` on Relics,
-                            // ScalingFactor 300 — triple Faith in a city following the religion.
+                            // ScalingFactor 300 of the whole: triple Faith (+200%) in a
+                            // city following the religion.
                             base * (1.0
                                 + self.city_religion_belief_effect(city, names.relic_faith_pct)
                                     / 100.0)
@@ -7731,33 +7736,20 @@ impl Game {
         let mut science_pct = self.empire_wonder_effect(city.owner, names.empire_science_pct);
         let mut production_pct = self.empire_wonder_effect(city.owner, names.empire_production_pct);
         if science_pct != 0.0 || production_pct != 0.0 {
-            if let Some(source) = self
-                .cities
-                .values()
-                .filter(|source| source.owner == city.owner)
-                .find(|source| source.wonder_works(&names.amundsen_scott_research_station))
-            {
-                let required = self.rules.wonders[names.amundsen_scott_research_station]
-                    .effects
-                    .get_name(names.snow_condition_double)
-                    .unwrap_or(0.0) as usize;
-                let snow = self
-                    .wdisk(source.pos, 3)
-                    .into_iter()
-                    .filter(|position| {
-                        self.map.get(*position).is_some_and(|tile| {
-                            tile.terrain == names.snow
-                                && tile
-                                    .owner_city
-                                    .and_then(|owner_city| self.cities.get(&owner_city))
-                                    .is_some_and(|owner_city| owner_city.owner == city.owner)
-                        })
-                    })
-                    .count();
-                if required > 0 && snow >= required {
-                    science_pct *= 2.0;
-                    production_pct *= 2.0;
-                }
+            // `AMUNDSEN_SNOW_*`: doubled in a city with five Snow plots of its
+            // own, wherever the station stands. Snow Hills count.
+            let required = self.rules.wonders[names.amundsen_scott_research_station]
+                .effects
+                .get_name(names.snow_condition_double)
+                .unwrap_or(0.0) as usize;
+            let snow = |position: &&Pos| {
+                self.map
+                    .get(**position)
+                    .is_some_and(|tile| tile.terrain == names.snow)
+            };
+            if required > 0 && city.owned_tiles.iter().filter(snow).count() >= required {
+                science_pct *= 2.0;
+                production_pct *= 2.0;
             }
         }
         pct.science += science_pct;
@@ -7840,7 +7832,7 @@ impl Game {
         cs_mask: u16,
         pct: &mut Yields,
     ) {
-        if (cs_mask & CS_BONUS_GENEVA) != 0 && !self.at_war_with_any_civilization(city.owner) {
+        if (cs_mask & CS_BONUS_GENEVA) != 0 && !self.at_war_with_a_major(city.owner) {
             pct.science += 15.0;
         }
         if !player.great_people.is_empty() && (cs_mask & CS_BONUS_ANTANANARIVO) != 0 {
@@ -8131,7 +8123,7 @@ impl Game {
             && (civ_platos_republic
                 || ((tables.rules_grant_platos_republic || !player.attached_modifiers.is_empty())
                     && self.has_ability(city.owner, "platos_republic")));
-        if has_platos {
+        if has_platos && self.surrounded_by_glory(city.owner) {
             self.add_platos_republic_culture(city.owner, &mut ys);
         }
         if !city.districts.is_empty()
@@ -8242,6 +8234,9 @@ impl Game {
                 .is_some_and(|until| *until >= self.turn as i64)
         {
             self.add_warlords_throne_pct(city, names, &mut pct);
+        }
+        if player.counters.has_leader_war() {
+            pct.production += self.leader_war_production_pct(city.owner);
         }
         if has_policy_effects {
             let (foreign_gold, foreign_prod, science_pct_per_suzerain, culture_pct_per_suzerain) =
@@ -8815,6 +8810,31 @@ impl Game {
         out
     }
 
+    /// `BuildInLine` and `BuildOnFrontier`: "Must be built in a line along the
+    /// borders of your empire." In 57 live games of China 276 of 280 segments
+    /// touched land that was not their owner's when first seen, none ever had
+    /// more than two others beside it, and those two never touched each other.
+    fn wall_may_stand(&self, pid: usize, pos: Pos) -> bool {
+        let beside_walls = |at: Pos| -> Vec<Pos> {
+            self.nbrs(at)
+                .into_iter()
+                .filter(|next| {
+                    self.map
+                        .get(*next)
+                        .is_some_and(|tile| tile.improvement == Some(crate::name!("great_wall")))
+                })
+                .collect()
+        };
+        let walls = beside_walls(pos);
+        walls.len() <= 2
+            && walls.iter().all(|wall| beside_walls(*wall).len() < 2)
+            && !(walls.len() == 2 && self.wdist(walls[0], walls[1]) == 1)
+            && self
+                .nbrs(pos)
+                .into_iter()
+                .any(|next| self.tile_owner(next) != Some(pid))
+    }
+
     #[inline(never)]
     fn valid_improvements_visit_inner(
         &self,
@@ -9191,6 +9211,9 @@ impl Game {
                         .iter()
                         .any(|&idx| map_tiles[idx as usize].improvement == Some(name))
                 {
+                    continue;
+                }
+                if name == crate::name!("great_wall") && !self.wall_may_stand(pid, pos) {
                     continue;
                 }
                 if !spec.requires_adjacent_resource_classes.is_empty()

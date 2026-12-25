@@ -12,13 +12,14 @@ fn record() -> Value {
 
 /// A fit's part of the record: the engine's own games at its top, and the
 /// mirrored games', the games' with the setup read and the games' only
-/// conquest can win each under a key of its own.
+/// conquest can win, at each size of table, each under a key of its own.
 fn part(record: &Value, fit: Fit) -> &Value {
     match fit {
         Fit::Played => record,
         Fit::Mirrored => &record["mirror"],
         Fit::SetUp => &record["set_up"],
         Fit::Conquest => &record["conquest"],
+        Fit::ConquestOfThree => &record["conquest_of_three"],
     }
 }
 
@@ -80,15 +81,18 @@ fn the_tables_published_to_are_the_records() {
     // games, by whichever fit reads it.
     assert_eq!(Fit::SetUp.tables(), Fit::Played.tables());
     for fit in [Fit::Played, Fit::Mirrored] {
-        let listed: Vec<(usize, u32, usize)> = part(&record, fit)["tables"]["published"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|shape| {
-                let shape = numbers(shape);
-                (shape[0] as usize, shape[1] as u32, shape[2] as usize)
-            })
-            .collect();
+        let mut listed: std::collections::BTreeSet<(usize, u32, usize)> =
+            shapes(&part(&record, fit)["tables"]["published"])
+                .into_iter()
+                .collect();
+        if fit == Fit::Mirrored {
+            // And the tables with too few games for that rule which their
+            // own games carry.
+            let small = shapes(&record["mirror"]["small_tables"]["published"]);
+            assert!(small.iter().all(|shape| !listed.contains(shape)));
+            listed.extend(small);
+        }
+        let listed: Vec<(usize, u32, usize)> = listed.into_iter().collect();
         let tables = fit.tables();
         assert_eq!(tables.to_vec(), listed, "{}", fit.name());
         assert!(
@@ -234,6 +238,93 @@ fn a_mirror_borrows_the_played_fit_only_where_the_record_shows_it_closer() {
         let g = mirrored(dealt((seats, limit, level)));
         assert!(fitted_for(&g));
         assert_eq!(Fit::of(&g), Fit::Played);
+    }
+}
+
+/// A mirrored game with a turn limit of its own is read by the mirror's fit
+/// as far as the record carries a limit: the limits the fit of the engine's
+/// own games reads alone, once the mirrored games recorded with them, which
+/// the mirror's fit never saw, read the table's soonest clock closer by the
+/// whole interval and the winner's own no further out. Only at a table the
+/// mirror's own fit is published at, and with nothing else set: a lent
+/// table, a limit past that reach or the Mercy Rule keeps the forecaster.
+#[test]
+fn a_mirrored_games_own_turn_limit_is_read_as_the_record_carries_it() {
+    let record = record();
+    let own = &record["mirror"]["own_limit"];
+    assert_eq!(MIRROR_OWN_LIMITS.to_vec(), settings(&own["reads"]));
+    let lent: Vec<(Setting, usize)> = PLAYED_READS
+        .iter()
+        .copied()
+        .filter(|(kind, _)| matches!(kind, Setting::LongerTurnLimit | Setting::ShorterTurnLimit))
+        .collect();
+    assert_eq!(settings(&own["lent"]), lent);
+    let carried = own["carried"].as_bool().expect("whether it is carried");
+    assert_eq!(
+        MIRROR_OWN_LIMITS.to_vec(),
+        if carried { lent } else { Vec::new() }
+    );
+    if carried {
+        let read = &own["read"];
+        assert!(read["games"].as_u64().expect("games") > 0);
+        let gain = numbers(&read["interval"]["soonest_mean"]["gain"]);
+        assert!(gain[0] > 0.0, "{gain:?}");
+        let winner = |arm: &str| read[arm]["winner"].as_f64();
+        assert!(
+            !matches!((winner("before"), winner("after")), (Some(before), Some(after)) if after > before)
+        );
+    }
+    for &(seats, limit, level) in MIRROR_TABLES.iter() {
+        let difficulty = crate::civ6::DIFFICULTIES[level].civvis;
+        let with_limit =
+            |turns: u32| Game::new_with(table(seats, speed_of(limit), turns, difficulty));
+        let reads = |setting: (Setting, usize)| MIRROR_OWN_LIMITS.contains(&setting);
+        for tenths in 1..=9_u32 {
+            let cut = with_limit(limit - limit * tenths / 10);
+            let set = (Setting::ShorterTurnLimit, tenths as usize);
+            assert_eq!(own_settings(&cut), Some(vec![set]), "{tenths} tenths short");
+            let shown = mirrored(cut);
+            assert_eq!(fitted_for(&shown), reads(set), "{tenths} tenths short");
+            assert_eq!(
+                reader(&shown),
+                reads(set).then_some(Fit::Mirrored),
+                "{tenths} tenths short"
+            );
+        }
+        let a_turn_short = mirrored(with_limit(limit - 1));
+        assert_eq!(
+            fitted_for(&a_turn_short),
+            reads((Setting::ShorterTurnLimit, 1))
+        );
+        let long = mirrored(with_limit(limit * 2));
+        assert_eq!(fitted_for(&long), reads((Setting::LongerTurnLimit, 1)));
+        if reads((Setting::LongerTurnLimit, 1)) {
+            assert_eq!(Fit::of(&long), Fit::Mirrored);
+        }
+        // Something else set beside the limit, or the Mercy Rule: no game
+        // of the kind was recorded.
+        let late = mirrored(Game::new_with(GameOptions {
+            start_era: 1,
+            ..table(seats, speed_of(limit), limit - 1, difficulty)
+        }));
+        assert!(!fitted_for(&late));
+        let under_the_rule = mirrored(Game::new_with(GameOptions {
+            mercy_rule: Some(0.9),
+            ..table(seats, speed_of(limit), limit - 1, difficulty)
+        }));
+        assert!(!fitted_for(&under_the_rule));
+    }
+    // A lent table is read by the fit of the engine's own games as dealt
+    // and by nothing with a limit of its own.
+    for &(seats, limit, level) in MIRROR_BORROWED_TABLES.iter() {
+        let difficulty = crate::civ6::DIFFICULTIES[level].civvis;
+        let short = mirrored(Game::new_with(table(
+            seats,
+            speed_of(limit),
+            limit - 1,
+            difficulty,
+        )));
+        assert!(!fitted_for(&short));
     }
 }
 
@@ -439,7 +530,8 @@ impl Own {
 /// clock for; at another table as many as games played there bore out; and
 /// never with two things set that games played with both read no closer by.
 /// A turn limit short of the speed's own counts by the tenths it is short.
-/// Never on a mirror, where none was recorded.
+/// On a mirror nothing of the player's own is read but a turn limit
+/// (`a_mirrored_games_own_turn_limit_is_read_as_the_record_carries_it`).
 #[test]
 fn a_setup_of_the_players_own_is_read_by_the_fit_the_record_names() {
     let record = record();
@@ -662,7 +754,13 @@ fn a_setup_of_the_players_own_is_read_by_the_fit_the_record_names() {
         );
         assert!(!fitted_for(&mirrored(under_the_rule)), "{own:?}");
         if !set.is_empty() {
-            assert_eq!(reader(&mirrored(g)), None, "{own:?} on a mirror");
+            let shown = mirrored(g);
+            let limits = set.iter().all(|limit| MIRROR_OWN_LIMITS.contains(limit));
+            assert_eq!(
+                reader(&shown),
+                (limits && !borrowed(&shown)).then_some(Fit::Mirrored),
+                "{own:?} on a mirror"
+            );
         }
     }
     // At another table the fit of the engine's own games is published at:
@@ -1214,28 +1312,65 @@ fn conquest_game(shape: (usize, u32, usize), victories: &str, own: GameOptions) 
 }
 
 /// The Domination road has a fitted clock in one kind of game: one of the
-/// engine's own, set up as dealt, that only conquest can win (Score on the
-/// turn limit aside), at a table the record's fit of conquests is carried
-/// to. There the clock is that fit's arithmetic on the seat's readings, and
-/// it stands in for the forecaster's conquest clock only: a seat the
-/// forecaster reads no conquest for is given none. With things of the
-/// player's own set it speaks as far as the record carries it to each, and
-/// for as many at once. With another road open, on a mirror, with more set
-/// than that, and at a table the fit is not carried to, the road keeps the
-/// forecaster.
+/// engine's own that only conquest can win (Score on the turn limit aside),
+/// at a table a fit of conquests is carried to, two seats by one fit and
+/// three by another. There the clock is that fit's arithmetic on the seat's
+/// readings, and it stands in for the forecaster's conquest clock only: a
+/// seat the forecaster reads no conquest for is given none. With things of
+/// the player's own set it speaks as far as the record carries that fit to
+/// each, and for as many at once. With another road open, on a mirror, with
+/// more set than that, and at a table the fit is not carried to, the road
+/// keeps the forecaster.
 #[test]
 fn only_a_game_conquest_alone_can_win_reads_the_domination_road_by_the_fit_of_conquests() {
+    the_domination_road_is_read_by(Fit::Conquest, 2);
+}
+
+/// The same at a table of three, by the fit of the games of three.
+#[test]
+fn a_table_of_three_only_conquest_can_win_is_read_by_a_fit_of_its_own() {
+    the_domination_road_is_read_by(Fit::ConquestOfThree, 3);
+}
+
+/// The fits of conquests are the two the Domination road is read by, no
+/// table is in both, and no fit of another kind is carried as one.
+#[test]
+fn each_fit_of_conquests_has_tables_of_its_own_size() {
+    assert_eq!(Fit::OF_CONQUESTS, [Fit::Conquest, Fit::ConquestOfThree]);
+    for fit in Fit::ALL {
+        assert_eq!(
+            fit.conquest_reach().is_some(),
+            Fit::OF_CONQUESTS.contains(&fit),
+            "{}",
+            fit.name()
+        );
+    }
+    for (fit, size) in [(Fit::Conquest, 2), (Fit::ConquestOfThree, 3)] {
+        assert!(
+            fit.tables().iter().all(|shape| shape.0 == size),
+            "{}",
+            fit.name()
+        );
+    }
+}
+
+fn the_domination_road_is_read_by(fit: Fit, size: usize) {
     let record = record();
-    let conquest = &record["conquest"];
+    let conquest = part(&record, fit);
+    let reach = fit.conquest_reach().expect("a fit of conquests");
+    assert_eq!(
+        conquest["kind"].as_str(),
+        Some(format!("seats {size}, only conquest").as_str())
+    );
     let listed = shapes(&conquest["tables"]["published"]);
-    assert_eq!(Fit::Conquest.tables().to_vec(), listed);
+    assert_eq!(fit.tables().to_vec(), listed);
     assert!(listed.windows(2).all(|pair| pair[0] < pair[1]), "sorted");
     assert_eq!(conquest["kept"].as_bool(), Some(!listed.is_empty()));
     for regime in Regime::ALL {
         assert_eq!(
-            regime.model(Fit::Conquest).fitted(),
+            regime.model(fit).fitted(),
             regime == Regime::Domination && !listed.is_empty(),
-            "{}: the fit of conquests reads the Domination road and no other",
+            "{}: a fit of conquests reads the Domination road and no other",
             regime.name()
         );
         assert!(
@@ -1259,10 +1394,10 @@ fn only_a_game_conquest_alone_can_win_reads_the_domination_road_by_the_fit_of_co
             "{shape:?}: the game's other roads are read by the fit of the engine's own games"
         );
     }
-    // A fit is tried on a kind of game, by its seats, that only conquest
-    // can win and enough games of which were won so. A kind is carried when
-    // its own games read closer by the fit; the table's sizes are the kinds
-    // carried.
+    // A fit is made of a kind of game, by its seats, that only conquest
+    // can win and enough games of which were won so. The kind is carried
+    // when its own games read closer by its fit; the table's size is the
+    // kind's.
     let fewest = conquest["fewest_winning_games"].as_u64().unwrap();
     let mut carried_at = std::collections::BTreeSet::new();
     for (name, kind) in conquest["kinds"].as_object().unwrap() {
@@ -1280,6 +1415,7 @@ fn only_a_game_conquest_alone_can_win_reads_the_domination_road_by_the_fit_of_co
         }
     }
     assert_eq!(seated, carried_at.into_iter().collect::<Vec<_>>());
+    assert!(seated.iter().all(|&seats| seats == size));
     let Some(&shape) = listed.first() else {
         return;
     };
@@ -1313,7 +1449,7 @@ fn only_a_game_conquest_alone_can_win_reads_the_domination_road_by_the_fit_of_co
         let read = readings(&g, 0, VictoryTarget::Domination, yields, &seat)
             .expect("a city, and a capital still to take");
         assert_eq!(read.regime, Regime::Domination);
-        let turns = Regime::Domination.model(Fit::Conquest).turns(&read.values) * stretch(&g);
+        let turns = Regime::Domination.model(fit).turns(&read.values) * stretch(&g);
         assert_eq!(domination(&g, 0), Some(turns), "{victories}");
 
         // Published, the clock stands where the forecaster had one and
@@ -1363,20 +1499,21 @@ fn only_a_game_conquest_alone_can_win_reads_the_domination_road_by_the_fit_of_co
     // With one thing of the player's own set the fit speaks as far as the
     // record carries it, and under the Mercy Rule by the record's word.
     let carried = &conquest["own_setup"];
-    assert_eq!(CONQUEST_READS.to_vec(), settings(&carried["reads"]));
+    assert_eq!(reach.reads.to_vec(), settings(&carried["reads"]));
     assert_eq!(
-        CONQUEST_MERCY_RULE,
+        reach.under_mercy,
         carried["mercy_rule"].as_bool().expect("carried or not")
     );
     for (kind, far) in carried["carried"].as_object().unwrap() {
         let far = far.as_u64().expect("how far a setting is carried") as usize;
-        let read = CONQUEST_READS
+        let read = reach
+            .reads
             .iter()
             .filter(|(setting, _)| setting.name() == kind)
             .map(|&(_, value)| value)
             .collect::<Vec<_>>();
         if kind == "mercy_rule" {
-            assert_eq!(CONQUEST_MERCY_RULE, far > 0);
+            assert_eq!(reach.under_mercy, far > 0);
         } else {
             assert_eq!(read, (1..=far).collect::<Vec<_>>(), "{kind}");
         }
@@ -1387,7 +1524,7 @@ fn only_a_game_conquest_alone_can_win_reads_the_domination_road_by_the_fit_of_co
         let seat = Seat::read(g, 0);
         let yields = empire_yields(g, 0);
         let read = readings(g, 0, VictoryTarget::Domination, yields, &seat).expect("readings");
-        let turns = Regime::Domination.model(Fit::Conquest).turns(&read.values) * stretch(g);
+        let turns = Regime::Domination.model(fit).turns(&read.values) * stretch(g);
         assert_eq!(domination(g, 0), Some(turns), "{why}");
         let mut priced = [VictoryEstimate::new(
             VictoryTarget::Domination,
@@ -1405,22 +1542,23 @@ fn only_a_game_conquest_alone_can_win_reads_the_domination_road_by_the_fit_of_co
         );
     };
     let at_once = carried["at_once"].as_u64().expect("how many at once") as usize;
-    assert_eq!(CONQUEST_TOGETHER, at_once);
+    assert_eq!(reach.together, at_once);
     // Beside something else a thing is read as far as games played so were
     // closer, which is no further than it is alone.
     let beside = &carried["beside"];
-    assert_eq!(CONQUEST_READS_BESIDE.to_vec(), settings(&beside["reads"]));
+    assert_eq!(reach.reads_beside.to_vec(), settings(&beside["reads"]));
     assert_eq!(
-        CONQUEST_MERCY_RULE_BESIDE,
+        reach.under_mercy_beside,
         beside["mercy_rule"].as_bool().expect("carried or not")
     );
-    assert!(CONQUEST_READS_BESIDE
+    assert!(reach
+        .reads_beside
         .iter()
-        .all(|thing| CONQUEST_READS.contains(thing)));
-    assert!(CONQUEST_MERCY_RULE || !CONQUEST_MERCY_RULE_BESIDE);
+        .all(|thing| reach.reads.contains(thing)));
+    assert!(reach.under_mercy || !reach.under_mercy_beside);
     assert_eq!(
         at_once > 1,
-        !CONQUEST_READS_BESIDE.is_empty() || CONQUEST_MERCY_RULE_BESIDE
+        !reach.reads_beside.is_empty() || reach.under_mercy_beside
     );
     let sizes = &crate::setup::CIV6_MAP_SIZES;
     let dealt = sizes
@@ -1488,9 +1626,9 @@ fn only_a_game_conquest_alone_can_win_reads_the_domination_road_by_the_fit_of_co
         );
         let set = things.len() + usize::from(mercy);
         let (reads, under_mercy) = if set > 1 {
-            (&CONQUEST_READS_BESIDE[..], CONQUEST_MERCY_RULE_BESIDE)
+            (reach.reads_beside, reach.under_mercy_beside)
         } else {
-            (&CONQUEST_READS[..], CONQUEST_MERCY_RULE)
+            (reach.reads, reach.under_mercy)
         };
         let spoken_for = set <= at_once
             && things.iter().all(|thing| reads.contains(thing))

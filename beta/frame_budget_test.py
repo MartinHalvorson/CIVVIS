@@ -2401,7 +2401,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             clock_src.index("function restoreLiveClock(")
         ]
         frame_block = clock_src[
-            clock_src.index("let liveClockFramePaintedAt ="):
+            clock_src.index("const LIVE_CLOCK_POST_MS ="):
         ]
         cam_src = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
         land_block = cam_src[
@@ -2409,7 +2409,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             cam_src.index("function mainLandmassAnchor(")
         ]
         out = node(
-            # 1. app_clock.js: throttled sessionStorage writes + lean ~10Hz sub-second clock paints
+            # 1. app_clock.js: throttled sessionStorage writes + sub-second clock paints, ~10 Hz lean and ~20 Hz full
             "let nowWall = 10000, clockMs = 5000, storeWrites = 0, clockPaints = 0, lean = true;\n"
             "Date.now = () => nowWall;\n"
             "const LIVE_CLOCK_STORE = 'test-clock';\n"
@@ -2439,8 +2439,10 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const leanAfter100ms = clockPaints;\n"
             "clockMs = 2005; paintLiveClockWithFrame();\n"
             "const leanOnSecondCross = clockPaints;\n"
-            "lean = false; clockMs = 2010; paintLiveClockWithFrame(); clockMs = 2020; paintLiveClockWithFrame();\n"
-            "const fullUnthrottled = clockPaints;\n"
+            "lean = false; clockMs = 2010; paintLiveClockWithFrame(); clockMs = 2040; paintLiveClockWithFrame();\n"
+            "const fullSubSecond = clockPaints;\n"
+            "clockMs = 2055; paintLiveClockWithFrame();\n"
+            "const fullAfter50ms = clockPaints;\n"
             # 2. app_camera.js: activeAreaCenter WeakSet per track
             "const ACTIVE_AREA = {radius:3, frame:8, reaimTiles:4, reaimMargin:1.25, holdMs:4000, memoryTurns:4};\n"
             "let activeAreaTrack = null, remembers = 0;\n"
@@ -2507,7 +2509,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const m3 = mainLandmassTiles();\n"
             "const canon3 = canonCalls;\n"
             "console.log(JSON.stringify({writesThrottled, writesForced, writesOnPause, writesAfterWindow,\n"
-            "  leanSubSecond, leanAfter100ms, leanOnSecondCross, fullUnthrottled,\n"
+            "  leanSubSecond, leanAfter100ms, leanOnSecondCross, fullSubSecond, fullAfter50ms,\n"
             "  remSamePlayer, trackHasWeakSet, remSwitchPlayer, subjIds, subjDistCalls, fitOk,\n"
             "  m1Len: m1.length, m2Len: m2.length, m2FreshRefs, m3Len: m3.length, canon1, canon2, canon3}));\n"
         )
@@ -2518,7 +2520,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["leanSubSecond"], 1)
         self.assertEqual(out["leanAfter100ms"], 2)
         self.assertEqual(out["leanOnSecondCross"], 3)
-        self.assertEqual(out["fullUnthrottled"], 5)
+        self.assertEqual((out["fullSubSecond"], out["fullAfter50ms"]), (3, 4))
         self.assertIn('window.addEventListener("pagehide"', clock_src)
         self.assertEqual(out["remSamePlayer"], 1)
         self.assertTrue(out["trackHasWeakSet"])
@@ -3035,6 +3037,7 @@ const cam = {x: 0, y: 0, scale: 1, rot: 0, tilt: 0}, DPR = 1, S = 36, YS = 1, CO
 const wrapX = x => wraps ? x + Math.round((cam.x - x) / circumference) * circumference : x, wrapY = y => y;
 const mapWrapsX = () => wraps, mapWrapsY = () => false, WW = () => circumference, WH = () => 1e9;
 const anim = {moves: new Map(), slotMoves: new Map()}, cameraTiltProjection = () => 1, hash2 = () => 0;
+let marksDropped = 0; const dropFlatMarks = () => { marksDropped++; };
 const falloutStrength = (tile, turn) => { if (turn !== undefined) throw Error("a turn nobody meant"); return fallout; };
 const drawFlatFogBatch = () => { paints.veil++; painted.push(["veil", cx.canvas.name, MAPW, MAPH]); };
 const drawFlatGround = () => {
@@ -3072,7 +3075,7 @@ mapLens = "settler"; count("lens", () => frames(3));
 fallout = 1; state = {...state}; count("fallout", () => frames(3)); fallout = 0;
 // A computer that paints the ground in time has no use for a softer picture.
 paintCost = 2; state = {...state}; draw(); draw(); count("quick", () => frames(3)); paintCost = 20;
-draw(); draw(); out.held = !!flatGround.picture; globe = true; frames(1); out.heldByAGlobe = !!flatGround.picture;
+draw(); draw(); out.held = [!!flatGround.picture, marksDropped]; globe = true; frames(1); out.heldByAGlobe = [!!flatGround.picture, marksDropped];
 console.log(JSON.stringify(out));
 """)
         self.assertEqual((out["still"], out["sheetsWhenStill"]), ([1, 1], 0))
@@ -3103,8 +3106,8 @@ console.log(JSON.stringify(out));
             self.assertEqual(out[change], [1, 3], change)
         self.assertEqual(out["fallout"], [3, 3])
         self.assertEqual(out["quick"], [3, 3])
-        self.assertTrue(out["held"])
-        self.assertFalse(out["heldByAGlobe"])
+        self.assertEqual(out["held"], [True, 0])
+        self.assertEqual(out["heldByAGlobe"], [False, 1])
         # The animation loop is the only caller that may be shown an old sheet.
         tick = function("app.js", "animTick")
         self.assertIn("drawAnimationFrame(cameraMoving);", tick)

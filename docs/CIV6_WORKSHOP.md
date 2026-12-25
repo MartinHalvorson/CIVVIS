@@ -258,6 +258,11 @@ published build's `content` folder to save each of those games with that build
 and continue it with OUT. Step 3 below names the revision that builds it: check that
 out in a worktree of its own and run `workshop.py build BUILD` there.
 
+`verify OUT --same BUILD` is for an edit that should change nothing, such as a cleanup or a
+merge. It plays every one of those games with both builds and stops at the first order they
+do not share: which technology, civic, government, cards, war, city focus or production, and
+on which tile. It reads the scripts only. `not_compared` names the other files that differ.
+
 1. From the publishing account, use `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/AI-fix-stage/workshop_item.vdf" +quit`.
    Check the item ID, visibility and description while signed out.
 2. Subscribe with no local copy or desktop controller.
@@ -590,8 +595,44 @@ sees what that rival can see, and saves are ordinary Single Player saves.
    what it sees to the game's log, and its engine answers with orders.
 4. The turn is ended for it, with the next rival's seat marked first.
 
+**Each rival gets a goal of its own** (`share_out` in `tools/civ6_solo.py`). Asked to
+choose, every engine at a Civ VI table took the others for strangers and opened on
+Diplomacy: all twelve engine rivals of our first four Deity games did, and took each
+other's votes. Now one plays for Culture, one for Religion, one for Diplomacy and the
+others for Science. The game's seed decides who has which, so opponents differ from game
+to game and a loaded save goes on with the same ones. A closed victory is left out, Kongo
+is never sent for a religion, beside Firaxis' own players no rival plays for Religion, and
+a specialty in **Choose AI** still gives every rival that one. In the simulator, six seats
+with Deity's bonuses on a small map with continents, Online speed (150 maps, default
+genome with the live lists):
+
+| Every seat's goal | First win, median turn | Won by |
+|---|---:|---|
+| Diplomacy, as before | 141 | Science 141, Diplomacy 9 |
+| Science | 128 | Science |
+| Culture | 121 | Culture |
+| One Diplomacy, one Religion, the rest Culture | **119** | Culture 90, Religion 54, Diplomacy 6 |
+
+The first row is the real game's too: engine rivals won there on Science at turns 138 and
+140.
+
+Only one seat plays for Culture, although the simulator likes several. That victory needs
+more visitors than any rival keeps tourists at home, and in the real game a second Culture
+seat raised that bar for the first from about 147 to 364 at turn 131
+(`single-20261224T214233Z`). In 1,200 further simulated games with goals drawn at random, a
+seat alone in its race won 44% of the time on Culture, 32% on Religion, 30% on Science and
+8% on Diplomacy. A second Religion seat left almost nothing for either (1% each); Science
+bears a second one best (24% each, 48% together).
+
 Release the app first and the item second: the Workshop page sends players to a download
 that must already have **Single Player** in it.
+
+**What stays on a player's disk.** Each session of the program has a folder of its own in
+`~/civvis-civ6-runs/hotseat`, with one log a rival: 65 to 85 MB each for a whole game. The
+packaged program packs the logs of earlier sessions as it starts (to about a seventh, in a
+second or less each) and keeps the newest five
+(`civ6_solo.tidy`). A session started with a `--tag` of your own, one from a checkout and
+every Hot Seat game stay as they are; `tools/civ6_events.py` reads both kinds.
 
 Rivals played by the engine trade and make peace with each other through a mailbox: Civ
 VI answers no offer in their place, and a deal is made only after both engines agreed.

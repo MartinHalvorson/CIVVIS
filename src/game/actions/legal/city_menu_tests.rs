@@ -52,16 +52,13 @@ impl Game {
                         if self.purchase_is_blocked(cid, item) {
                             continue;
                         }
-                        let modelled = self
-                            .game_speed
-                            .scale(self.district_cost_for_placement(pid, district, true))
-                            * 4.0;
                         // The host's purchase menu prices a district too, when present.
-                        let priced =
-                            |currency: &str| match self.host_purchase_price(cid, item, currency) {
-                                Some(host) => host,
-                                None => Some(modelled),
-                            };
+                        let priced = |currency: &str| match self
+                            .host_purchase_price(cid, item, currency)
+                        {
+                            Some(host) => host,
+                            None => Some(self.district_purchase_cost(pid, cid, district, currency)),
+                        };
                         if faith_districts
                             && priced("faith").is_some_and(|cost| p.faith + f64::EPSILON >= cost)
                         {

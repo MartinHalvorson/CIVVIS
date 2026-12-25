@@ -119,8 +119,10 @@ fn fighting_gandhi_wearies_twice_as_much() {
     let cost = |game: &Game, pid: usize, target: Pos| {
         let mut game = game.clone();
         let blow = game.blow_at(pid, target);
-        game.weary_of_blow(pid, blow);
-        game.players[pid].war_weariness
+        let attacker = game.player_unit_ids(pid)[0];
+        game.weary_of_blow(pid, attacker, blow);
+        let accounts = &game.players[pid].war_weariness_by_enemy;
+        accounts.values().sum::<f64>()
     };
     let usual = cost(&game, 1, egypt);
     assert!(usual > 0.0);

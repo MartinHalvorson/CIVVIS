@@ -1400,7 +1400,13 @@ impl AdvancedAi {
         if g.units[&uid].linked_to.is_some() {
             return OwnerAct::Held("it is linked to an escort formation that did not move");
         }
-        let reach = self.barbarian_reach(g, pid, current, civilian_safety::REACH_SCAN_RADIUS);
+        // A Builder answers its own reach here, as in the unit pass: judged by
+        // the Settler's, it held for raiders it works through.
+        let radius = civilian_safety::REACH_SCAN_RADIUS;
+        let reach = match kind {
+            Kind::Improve => self.builder_reach(g, pid, current, radius),
+            Kind::Settle | Kind::Capture => self.barbarian_reach(g, pid, current, radius),
+        };
         // The flee keeps priority. A civilian standing inside a hostile's
         // reach had the flee's say in the unit pass (or holds because no
         // reachable tile is better); the decision it carries is released

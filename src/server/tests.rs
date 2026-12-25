@@ -1,11 +1,13 @@
+use super::files::{file, index_with_app_instance};
+use super::http::{control_request_line, request_path, viewer_path, RequestSender};
+use super::router::painted_frame;
 use super::{
-    automatic_successor_seed, chronicle_world_events, control_request_line, final_countdown_ms,
-    held_frame, index_with_app_instance, new_game_params, nine_tenths_of,
-    publishes_player_turn_frames, query_value, request_path, save_path, seat_delay_ms,
-    simultaneous_jobs_for, spectator_frame, spectator_step_completes_frame,
+    automatic_successor_seed, chronicle_world_events, final_countdown_ms, held_frame,
+    new_game_params, nine_tenths_of, publishes_player_turn_frames, query_value, save_path,
+    seat_delay_ms, simultaneous_jobs_for, spectator_frame, spectator_step_completes_frame,
     staged_next_game_params, strategy_roster, tile_mark, valid_between_game_countdown_ms,
-    viewer_path, ChronicleSnapshot, ChronicleState, FrameDelivery, Params, RequestSender, Session,
-    Shared, SpectatorFrame, BETWEEN_GAME_COUNTDOWN_OPTIONS_MS, DEFAULT_BETWEEN_GAME_COUNTDOWN_MS,
+    ChronicleSnapshot, ChronicleState, FrameDelivery, Params, Session, Shared, SpectatorFrame,
+    BETWEEN_GAME_COUNTDOWN_OPTIONS_MS, DEFAULT_BETWEEN_GAME_COUNTDOWN_MS,
     EMBEDDED_APP_FRONTDOOR_JS, EMBEDDED_APP_JS, EMBEDDED_APP_MOMENTS_JS, EMBEDDED_APP_SETUP_JS,
     EMBEDDED_CIV6_UNIT_FLAGS, EMBEDDED_CIV6_UNIT_FLAG_PLATES, EMBEDDED_CIV6_YIELD_ICONS,
     EMBEDDED_HIDDEN_MAP_MONSTERS, EMBEDDED_INDEX, EMBEDDED_INDEX_HTML,
@@ -4603,7 +4605,7 @@ fn the_reasoning_written_as_text_is_the_same_document() {
 /// What a browser's frame leaves out of its units and cities. The pages are held
 /// to this list by the site's own `unsent_fields_test.py`, which runs for a change
 /// to a page as well.
-const UNSENT: [&str; 25] = [
+const UNSENT: [&str; 26] = [
     "air_patrol_pos",
     "album_sales",
     "attacks_left",
@@ -4627,6 +4629,7 @@ const UNSENT: [&str; 25] = [
     "reactor_accident_risk",
     "reactor_age",
     "started_turn_in_zoc",
+    "wonder_lore",
     "xp_bonus_pct",
     "zoc_stopped",
 ];
@@ -6196,7 +6199,7 @@ fn rival_buildings_reach_the_search_on_its_own_request() {
             && search.contains("add(site.pos, site.owner, \"Building\""),
         "a site goes through `add`, so it stays clipped to the revealed map"
     );
-    for router in [include_str!("../server.rs"), include_str!("../wasm.rs")] {
+    for router in [include_str!("router.rs"), include_str!("../wasm.rs")] {
         assert!(router.contains(r#"("GET", "/map-search-buildings")"#));
     }
     assert!(include_str!("../../beta/shim.js").contains("\"/map-search-buildings\""));
@@ -8257,7 +8260,7 @@ fn hovering_a_target_forecasts_the_blow_through_every_build() {
     // A route missing from one router is a feature that works everywhere except
     // that build, and the shim only forwards the paths it lists.
     assert!(include_str!("../wasm.rs").contains("(\"POST\", \"/forecast\")"));
-    assert!(include_str!("../server.rs").contains("(\"POST\", \"/forecast\")"));
+    assert!(include_str!("router.rs").contains("(\"POST\", \"/forecast\")"));
     assert!(include_str!("../../beta/shim.js").contains("\"/forecast\""));
     // Only a strike the seat could order is asked about.
     let client = EMBEDDED_APP_JS
@@ -10205,6 +10208,52 @@ fn the_simulators_pages_route_to_the_embedded_page() {
     }
     assert!(viewer_path(request_path("/edge-of-tomorrow?instance=9232")));
     assert!(!viewer_path("/doctor-strange-2"));
+}
+
+/// A file of the page is served as what it is, and only by its own address:
+/// the address is part of a path on this computer's disk.
+#[test]
+fn a_file_of_the_page_is_served_by_its_exact_address() {
+    let (kind, script) = file("/assets/app.js").expect("the renderer");
+    assert_eq!(kind, "text/javascript; charset=utf-8");
+    assert_eq!(script, EMBEDDED_APP_JS.as_bytes());
+    let (kind, picture) = file("/assets/civ6-unit-flags.png").expect("the unit flags");
+    assert_eq!(kind, "image/png");
+    assert_eq!(picture, EMBEDDED_CIV6_UNIT_FLAGS);
+    for stranger in [
+        "/index.html",
+        "/assets/",
+        "/assets/../index.html",
+        "/assets/app.js/../app.js",
+        "/assets/app.js?instance=7",
+        "assets/app.js",
+    ] {
+        assert!(file(stranger).is_none(), "{stranger} is not in the table");
+    }
+}
+
+/// A page is owed the frame after the one it says it painted, so what it says
+/// is taken whole or not at all.
+#[test]
+fn a_painted_frame_is_read_whole_or_not_at_all() {
+    let frame = |finished| SpectatorFrame {
+        seed: 41,
+        turn: 17,
+        finished,
+        sequence: 9,
+    };
+    let said = |query: &str, turn: &str| painted_frame(&format!("/state?{query}"), turn);
+    assert_eq!(said("world=41&frame=9", "17"), Some(frame(false)));
+    assert_eq!(
+        said("world=41&frame=9&finished=0", "17"),
+        Some(frame(false))
+    );
+    assert_eq!(said("world=41&frame=9&finished=1", "17"), Some(frame(true)));
+    assert_eq!(said("world=41&frame=9&finished=2", "17"), None);
+    assert_eq!(said("world=41&frame=9", ""), None, "nothing is painted yet");
+    assert_eq!(said("world=41", "17"), None);
+    assert_eq!(said("frame=9", "17"), None);
+    assert_eq!(said("world=x&frame=9", "17"), None);
 }
 
 /// Doctor Strange's climb flips to a log scale (operator, 2026-12-08: "add
@@ -14104,7 +14153,7 @@ fn reading_a_unit_is_asked_of_the_engine_by_both_routers() {
     assert!(js.contains("function syncUnitIntel()"));
     assert!(js.contains("syncUnitIntel();"));
 
-    for router in [include_str!("../server.rs"), include_str!("../wasm.rs")] {
+    for router in [include_str!("router.rs"), include_str!("../wasm.rs")] {
         assert!(
             router.contains(r#"("POST", "/intel")"#),
             "every router that serves this viewer must serve /intel; the \
@@ -14199,7 +14248,7 @@ fn every_viewer_engine_request_is_served_by_both_runtimes_and_the_shim() {
         paths.len() >= 20,
         "the viewer route scan found too little to protect: {paths:?}"
     );
-    let native = include_str!("../server.rs");
+    let native = include_str!("router.rs");
     let browser = include_str!("../wasm.rs");
     let shim = include_str!("../../beta/shim.js")
         .split_once("const ENGINE_ROUTES = new Set([")
@@ -14237,7 +14286,7 @@ fn every_viewer_engine_request_is_served_by_both_runtimes_and_the_shim() {
 /// socket lane ever parsed `&think=`.
 #[test]
 fn the_reasoning_feed_reaches_the_browser_build() {
-    let native = include_str!("../server.rs");
+    let native = include_str!("router.rs");
     let browser = include_str!("../wasm.rs");
     for source in [native, browser] {
         assert!(
@@ -14347,8 +14396,10 @@ fn every_decorated_state_field_reaches_the_browser_build_or_says_why_not() {
     // native lane in exactly the mirrored way.
     for key in browser.difference(&native) {
         assert!(
-            include_str!("../server.rs").contains(&format!("o[\"{key}\"]"))
-                || include_str!("../server.rs").contains(&format!("\"{key}\":")),
+            [include_str!("../server.rs"), include_str!("router.rs")]
+                .iter()
+                .any(|source| source.contains(&format!("o[\"{key}\"]"))
+                    || source.contains(&format!("\"{key}\":"))),
             "`decorate_browser` attaches {key:?} and the native lane never \
                  serves it; the local `civvis play` viewer would be the one \
                  with the permanently empty row"
@@ -15687,7 +15738,7 @@ fn a_played_seat_sets_its_citys_yield_focus() {
 
     // Both front ends answer it, and the browser build routes it to the engine.
     assert!(include_str!("../wasm.rs").contains("(\"POST\", \"/city-focus\")"));
-    assert!(include_str!("../server.rs").contains("(\"POST\", \"/city-focus\")"));
+    assert!(include_str!("router.rs").contains("(\"POST\", \"/city-focus\")"));
     assert!(include_str!("../../beta/shim.js").contains("\"/city-focus\""));
 }
 
@@ -15844,7 +15895,7 @@ fn a_played_seat_places_a_citizen_by_hand() {
 
     // Both front ends answer it, and the browser build routes it to the engine.
     assert!(include_str!("../wasm.rs").contains("(\"POST\", \"/city-citizen\")"));
-    assert!(include_str!("../server.rs").contains("(\"POST\", \"/city-citizen\")"));
+    assert!(include_str!("router.rs").contains("(\"POST\", \"/city-citizen\")"));
     assert!(include_str!("../../beta/shim.js").contains("\"/city-citizen\""));
 
     // The page: a mode on the map that stays up, marks who works what, and

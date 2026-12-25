@@ -101,7 +101,7 @@ impl Game {
     }
 
     /// Whether finishing `what`, a district or an improvement, claims the
-    /// unowned land around it for `pid`: the `MODIFIER_PLAYER_ADD_CULTURE_BOMB_TRIGGER`
+    /// land around it for `pid`: the `MODIFIER_PLAYER_ADD_CULTURE_BOMB_TRIGGER`
     /// rows of a trait. `GAUL_MINE_CULTURE_BOMB` names the Mine and nothing else.
     pub(super) fn leader_claims_land_around(&self, pid: usize, what: &str) -> bool {
         match what {
@@ -109,6 +109,9 @@ impl Game {
             "fishing_boats" => self.has_ability(pid, "mana"),
             "pasture" => self.has_ability(pid, "outback_stations"),
             "mine" => self.has_ability(pid, "hallstatt_culture"),
+            // `TRAIT_HARBOR_CULTURE_BOMB`, `TRAIT_HOLY_SITE_CULTURE_BOMB`.
+            "harbor" => self.has_ability(pid, "grootscheepsvaart"),
+            "holy_site" => self.has_ability(pid, "baray"),
             _ => false,
         }
     }

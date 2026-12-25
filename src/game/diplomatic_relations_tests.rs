@@ -39,9 +39,9 @@ fn casus_belli_profiles_cover_every_published_grievance_multiplier() {
     for (name, declaration, capture, raze) in [
         ("surprise_war", 1.5, 1.5, 1.5),
         ("formal_war", 1.0, 1.0, 1.0),
-        ("holy_war", 0.5, 0.5, 0.5),
+        ("holy_war", 0.5, 0.5, 1.0 / 6.0),
         ("joint_war", 1.0, 1.0, 1.0),
-        ("reconquest_war", 0.0, 1.0, 1.0),
+        ("reconquest_war", 0.0, 0.0, 0.0),
         ("protectorate_war", 0.0, 1.0, 1.0),
         ("liberation_war", 0.0, 1.0, 2.0),
         ("colonial_war", 0.5, 0.5, 1.0),
@@ -61,6 +61,100 @@ fn casus_belli_profiles_cover_every_published_grievance_multiplier() {
             "{name}"
         );
         assert!((profile.raze_multiplier - raze).abs() < 1e-9, "{name}");
+    }
+}
+
+/// Whoever is denounced may declare a Formal War on the same turn; the side that
+/// denounced waits five turns, and neither can denounce the other again.
+#[test]
+fn a_denouncement_opens_the_formal_war_at_once_to_the_side_it_names() {
+    let mut game = game_with_contacts(2, 91_201);
+    game.game_speed = crate::setup::GameSpeed::Online;
+    game.turn = 40;
+    assert!(!game.formal_war_open(0, 1));
+    game.current = 1;
+    game.apply(1, &Action::Denounce { player: 0 }).unwrap();
+    game.current = 0;
+    assert!(game.formal_war_open(0, 1), "the denounced side");
+    assert!(!game.formal_war_open(1, 0), "the side that denounced");
+    assert!(game.apply(0, &Action::Denounce { player: 1 }).is_err());
+    assert!(!game
+        .legal_actions(0)
+        .contains(&Action::Denounce { player: 1 }));
+    game.turn = 44;
+    assert!(!game.formal_war_open(1, 0));
+    game.turn = 45;
+    assert!(game.formal_war_open(1, 0));
+
+    // It ends on the denouncer's own turn, the 21st after it on Online.
+    game.turn = 61;
+    game.current = 0;
+    assert!(game.formal_war_open(0, 1), "player 0 moves before that");
+    game.current = 1;
+    assert!(!game.formal_war_open(0, 1));
+    assert!(!game.formal_war_open(1, 0));
+}
+
+/// The Protectorate War asks for a denouncement and no wait
+/// (`DenouncementTurnsRequired` 0).
+#[test]
+fn a_protectorate_war_does_not_wait_after_the_denouncement() {
+    let mut game = game_with_contacts(2, 91_202);
+    let minor = game.players.len();
+    game.players.push(Player::new(minor, "Kabul", true));
+    game.players[0].envoys.push((minor, 3));
+    assert_eq!(game.suzerain_of(minor), Some(0));
+    game.players[0]
+        .civics
+        .insert(crate::name!("defensive_tactics"));
+    game.at_war.insert(pair(1, minor));
+    assert!(!game.casus_belli_available(0, 1, "protectorate_war"));
+    game.current = 0;
+    game.apply(0, &Action::Denounce { player: 1 }).unwrap();
+    assert!(game.casus_belli_available(0, 1, "protectorate_war"));
+    assert!(!game.casus_belli_available(0, 1, "formal_war"));
+}
+
+/// A deal's length is a number in the deal screen, so it does not change with
+/// the game speed; a friendship and an alliance do, and stand on the last turn.
+#[test]
+fn deals_run_thirty_turns_and_friendships_run_by_the_speed() {
+    for (speed, limit) in [
+        (crate::setup::GameSpeed::Online, 20),
+        (crate::setup::GameSpeed::Standard, 30),
+    ] {
+        let mut game = game_with_contacts(2, 91_203);
+        game.game_speed = speed;
+        game.turn = 40;
+        assert_eq!(game.diplomatic_deal_turns(), 30, "{speed:?}");
+        for pid in 0..2 {
+            game.players[pid]
+                .civics
+                .insert(crate::name!("early_empire"));
+        }
+        game.current = 0;
+        game.apply(
+            0,
+            &Action::ProposeDeal {
+                player: 1,
+                give_gold: 0.0,
+                give_gpt: 0.0,
+                request_gold: 0.0,
+                open_borders: true,
+                friendship: true,
+                peace: false,
+                alliance: None,
+            },
+        )
+        .unwrap();
+        let deal = game.pending_deals.last().unwrap().id;
+        game.current = 1;
+        game.apply(1, &Action::AcceptDeal { deal }).unwrap();
+        assert_eq!(game.players[0].open_borders_until[&1], 70, "{speed:?}");
+        game.turn = 40 + limit;
+        assert!(game.are_friends(0, 1), "{speed:?}: the last turn");
+        game.turn += 1;
+        assert!(!game.are_friends(0, 1), "{speed:?}: the turn after");
     }
 }
 
@@ -170,8 +264,8 @@ fn delegations_and_embassies_are_paid_directional_and_non_stacking() {
     game.current = 0;
     game.apply(0, &Action::SendDelegation { player: 1 })
         .expect("a met major accepts a paid delegation");
-    assert_eq!(game.players[0].gold, 90.0);
-    assert_eq!(game.players[1].gold, 10.0);
+    assert_eq!(game.players[0].gold, 75.0);
+    assert_eq!(game.players[1].gold, 25.0);
     assert_eq!(
         game.diplomatic_mission_to(0, 1)
             .map(|mission| mission.kind.as_str()),
@@ -189,8 +283,8 @@ fn delegations_and_embassies_are_paid_directional_and_non_stacking() {
         .insert(crate::name!("diplomatic_service"));
     game.apply(0, &Action::SendEmbassy { player: 1 })
         .expect("Diplomatic Service upgrades the mission");
-    assert_eq!(game.players[0].gold, 65.0);
-    assert_eq!(game.players[1].gold, 35.0);
+    assert_eq!(game.players[0].gold, 25.0);
+    assert_eq!(game.players[1].gold, 75.0);
     assert_eq!(
         game.diplomatic_mission_to(0, 1)
             .map(|mission| mission.kind.as_str()),
@@ -312,6 +406,54 @@ fn city_capture_is_population_scaled_then_charged_again_when_ceded() {
     );
     assert_eq!(game.cities[&target].occupied_from, None);
     assert_eq!(game.cities[&target].occupation_grievance, None);
+}
+
+/// `WARMONGER_STOP_OCCUPYING_REFUND_PERCENT` -100: "refunded or doubled at the
+/// end of the war depending on whether or not you keep the city".
+#[test]
+fn a_captured_city_lost_again_is_refunded_at_the_peace() {
+    let mut game = game_with_contacts(2, 911_023);
+    let site = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|position| game.city_at(*position).is_none())
+        .expect("the compact test map has room for one more city");
+    let target = game.found_city_for(1, site, Some("Border Town".to_string()));
+    game.do_declare_war(0, 1).unwrap();
+    let declaration = game.players[1].grievances[&0];
+    game.capture_city(target, 0);
+    game.do_keep_city(0, target).unwrap();
+    let charge = game.cities[&target].occupation_grievance.unwrap();
+    assert!(charge > 0.0);
+    assert!(game.cities[&target].won_in_war);
+
+    game.capture_city(target, 1);
+    game.do_keep_city(1, target).unwrap();
+    assert!(
+        (game.players[1].grievances[&0] - declaration - charge).abs() < 1e-9,
+        "nothing comes back while the war lasts"
+    );
+    game.turn += game.standard_duration(WAR_MIN_TURNS);
+    game.do_make_peace(0, 1).unwrap();
+    assert!((game.players[1].grievances[&0] - declaration).abs() < 1e-9);
+    assert!(!game.wars.contains_key(&pair(0, 1)));
+}
+
+/// `RazeCity_Expansion2.lua:42`: 100 for the city and 200 for its owner.
+#[test]
+fn bringing_a_civilization_back_pays_three_hundred_favor() {
+    let mut game = game_with_contacts(3, 911_025);
+    let last = game.player_city_ids(1)[0];
+    game.capture_city(last, 2);
+    game.do_keep_city(2, last).unwrap();
+    assert!(!game.players[1].alive);
+    game.capture_city(last, 0);
+    game.players[0].diplomatic_favor = 0.0;
+    game.do_liberate_city(0, last).unwrap();
+    assert!(game.players[1].alive);
+    assert_eq!(game.players[0].diplomatic_favor, 300.0);
 }
 
 #[test]

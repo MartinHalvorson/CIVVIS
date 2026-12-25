@@ -221,7 +221,7 @@ fn a_closed_race_leaves_no_gap_and_kongo_founds_nothing() {
 fn a_lone_computer_seat_takes_the_race_its_table_is_won_by() {
     use VictoryTarget::{Diplomacy, Religion};
     for (players, race) in [
-        (2, Religion),
+        (2, Diplomacy),
         (3, Religion),
         (4, Religion),
         (5, Diplomacy),
@@ -310,10 +310,11 @@ fn a_contested_race_is_left_inside_its_window() {
 }
 
 #[test]
-fn a_contested_duel_is_left_for_culture_at_any_difficulty() {
+fn a_contested_live_duel_is_left_for_culture_at_any_difficulty() {
     for rung in ["prince", "deity"] {
         let mut g = opening(2);
         g.difficulty = rung.to_string();
+        Arc::make_mut(&mut g.host_observed).insert((4, 8));
         let mut ai = adaptive();
         ai.choose_early_victory(&g, 0);
         assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
@@ -326,15 +327,42 @@ fn a_contested_duel_is_left_for_culture_at_any_difficulty() {
 }
 
 #[test]
-fn an_assigned_crusade_is_never_left() {
-    let mut g = opening(4);
-    founds(&mut g, 0, "ours");
-    founds(&mut g, 2, "theirs");
-    g.turn = 60;
-    let mut ai = adaptive();
-    ai.retarget(VictoryTarget::Religion);
-    ai.choose_early_victory(&g, 0);
-    assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
+fn an_assigned_crusade_is_left_for_culture_at_level_tables_of_three_or_more() {
+    let table = |players: usize, difficulty: &str| {
+        let mut g = opening(players);
+        g.difficulty = difficulty.to_string();
+        founds(&mut g, 0, "ours");
+        founds(&mut g, 1, "theirs");
+        g.turn = 60;
+        g
+    };
+    let after = |g: &Game| {
+        let mut ai = adaptive();
+        ai.retarget(VictoryTarget::Religion);
+        ai.choose_early_victory(g, 0);
+        ai.victory_target().unwrap()
+    };
+    for players in [3, 4, 5, 6, 8] {
+        let mut g = table(players, "prince");
+        assert_eq!(after(&g), VictoryTarget::Culture, "{players} players");
+        g.turn = 49;
+        assert_eq!(after(&g), VictoryTarget::Religion, "too early");
+        for rung in ["king", "deity"] {
+            assert_eq!(after(&table(players, rung)), VictoryTarget::Religion);
+        }
+        // Never a second seat in the race for Diplomatic points.
+        let mut g = table(players, "prince");
+        g.victory_conditions.culture = false;
+        assert_eq!(after(&g), VictoryTarget::Religion, "Culture is closed");
+        let mut g = table(players, "prince");
+        g.host_observed = Arc::new([(0, 0)].into());
+        assert_eq!(after(&g), VictoryTarget::Religion, "a live board");
+    }
+    assert_eq!(
+        after(&table(2, "prince")),
+        VictoryTarget::Religion,
+        "a duel"
+    );
 }
 
 #[test]
@@ -497,20 +525,25 @@ fn a_team_of_one_opens_like_a_seat_without_one() {
 }
 
 #[test]
-fn a_duel_from_a_later_start_opens_on_diplomacy_once_its_congress_is_near() {
+fn a_duel_opens_on_diplomacy_and_a_live_one_only_once_its_congress_is_near() {
     use VictoryTarget::{Diplomacy, Religion};
     for rung in ["prince", "deity"] {
         let mut g = opening(2);
         g.difficulty = rung.to_string();
+        let mut live = g.clone();
+        Arc::make_mut(&mut live.host_observed).insert((4, 8));
         for era in 0..=7 {
-            g.world_era = era;
-            g.victory_conditions.diplomatic = true;
+            for board in [&mut g, &mut live] {
+                board.world_era = era;
+                board.victory_conditions.diplomatic = true;
+            }
+            assert_eq!(choice(&g), Some(Diplomacy), "era {era}, {rung}");
             let race = if era >= INDUSTRIAL {
                 Diplomacy
             } else {
                 Religion
             };
-            assert_eq!(choice(&g), Some(race), "era {era}, {rung}");
+            assert_eq!(choice(&live), Some(race), "era {era}, {rung}, live");
             g.victory_conditions.diplomatic = false;
             assert_eq!(choice(&g), Some(Religion), "era {era}, {rung}");
         }
@@ -702,12 +735,18 @@ fn a_live_seat_opens_on_the_race_for_one_seat_and_splits_nothing() {
     let no_diplomacy = "science,culture,religious,domination,score";
     let neither = "science,culture,domination,score";
     for (players, rung, enabled, expected) in [
-        (6, "deity", all, Diplomacy),
+        (6, "deity", all, Religion),
+        (
+            6,
+            "deity",
+            "science,culture,diplomatic,domination,score",
+            Diplomacy,
+        ),
         (6, "deity", no_diplomacy, Religion),
         (6, "king", no_diplomacy, Religion),
         (4, "emperor", no_diplomacy, Religion),
         (6, "deity", neither, Science),
-        (4, "deity", all, Diplomacy),
+        (4, "deity", all, Religion),
         (3, "deity", all, Religion),
         (6, "prince", all, Culture),
         (6, "prince", neither, Culture),
@@ -756,6 +795,16 @@ fn a_live_seat_above_prince_keeps_a_contested_religion() {
     let mut g = table(true);
     g.players[0].civ = "Kongo".into();
     assert_eq!(choice(&g), Some(VictoryTarget::Science));
+
+    // RHAI v5 on the other seats: the order from before, Diplomacy or Science.
+    let mut g = table(true);
+    g.rivals_play_rhai_5 = true;
+    assert_eq!(choice(&g), Some(VictoryTarget::Science));
+    lobby(
+        &mut g,
+        "science,culture,religious,diplomatic,domination,score",
+    );
+    assert_eq!(choice(&g), Some(VictoryTarget::Diplomacy));
 
     assert!(AdvancedAi::strangers_at_a_bonus(&table(true), 0, 6));
     assert!(!AdvancedAi::strangers_at_a_bonus(&table(false), 0, 6));

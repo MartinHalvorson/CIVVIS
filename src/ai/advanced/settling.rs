@@ -20,7 +20,9 @@ use super::settlement_value::SiteThreats;
 use super::*;
 use crate::game::adjacency::PlotAdjacencies;
 use crate::game::{LoyaltyEmpireCtx, SpeculativeLoyaltyBounds};
+use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
+use std::rc::Rc;
 
 #[cfg(test)]
 mod scan_tests;
@@ -138,15 +140,13 @@ impl WalkCosts {
 
 /// Precomputed integer step-cost table for Dial's 16-ring walk flood.
 struct WalkMoveTable {
-    rules_ptr: usize,
-    rules_weak: std::sync::Weak<crate::rules::Rules>,
     all_int: bool,
     terrain_step: Vec<u16>,
     feature_step: Vec<u16>,
 }
 
 impl WalkMoveTable {
-    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+    fn build(rules: &crate::rules::Rules) -> Self {
         let mut all_int = true;
         let mut max_t_id = 0usize;
         let mut max_t_step = 0u16;
@@ -185,8 +185,6 @@ impl WalkMoveTable {
             }
         }
         Self {
-            rules_ptr: Arc::as_ptr(rules) as usize,
-            rules_weak: Arc::downgrade(rules),
             all_int,
             terrain_step,
             feature_step,
@@ -194,26 +192,10 @@ impl WalkMoveTable {
     }
 
     fn with_rules<R>(rules: &Arc<crate::rules::Rules>, f: impl FnOnce(&Self) -> R) -> R {
-        let rules_ptr = Arc::as_ptr(rules) as usize;
-        WALK_MOVE_TABLE.with(|cell| {
-            {
-                let mut slots = cell.borrow_mut();
-                if let Some(pos) = slots.iter().position(|slot| {
-                    slot.as_ref().is_some_and(|cached| {
-                        cached.rules_ptr == rules_ptr && cached.rules_weak.strong_count() > 0
-                    })
-                }) {
-                    if pos != 0 {
-                        slots[..=pos].rotate_right(1);
-                    }
-                } else {
-                    slots.rotate_right(1);
-                    slots[0] = Some(Self::build(rules));
-                }
-            }
-            let slots = cell.borrow();
-            f(slots[0].as_ref().expect("walk move table initialized"))
-        })
+        thread_local! {
+            static TABLES: PerRules<Rc<WalkMoveTable>> = const { PerRules::new() };
+        }
+        f(&TABLES.with(|kept| kept.get(rules, |rules| Rc::new(Self::build(rules)))))
     }
 }
 
@@ -258,8 +240,6 @@ fn settling_board_cache_audit() -> bool {
 }
 
 struct SettlingRuleTables {
-    rules_ptr: usize,
-    rules_weak: std::sync::Weak<crate::rules::Rules>,
     terrain_passable_known: Vec<bool>,
     feature_impassable: Vec<bool>,
     feature_blocks_settle: Vec<bool>,
@@ -267,7 +247,7 @@ struct SettlingRuleTables {
 }
 
 impl SettlingRuleTables {
-    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+    fn build(rules: &crate::rules::Rules) -> Self {
         let mut max_t = 0usize;
         for (&name, _) in &rules.terrains {
             max_t = max_t.max(name.id() as usize);
@@ -297,8 +277,6 @@ impl SettlingRuleTables {
             feature_is_wonder_or_adj[id] = spec.natural_wonder || has_adj;
         }
         Self {
-            rules_ptr: Arc::as_ptr(rules) as usize,
-            rules_weak: Arc::downgrade(rules),
             terrain_passable_known,
             feature_impassable,
             feature_blocks_settle,
@@ -328,31 +306,10 @@ impl SettlingRuleTables {
 
     #[inline]
     fn with_rules<R>(rules: &Arc<crate::rules::Rules>, f: impl FnOnce(&Self) -> R) -> R {
-        let ptr = Arc::as_ptr(rules) as usize;
-        SETTLING_RULE_TABLES.with(|cell| {
-            {
-                let slots = cell.borrow();
-                if let Some(tbl) = slots[0].as_ref() {
-                    if tbl.rules_ptr == ptr && tbl.rules_weak.strong_count() > 0 {
-                        return f(tbl);
-                    }
-                }
-            }
-            let mut slots = cell.borrow_mut();
-            if let Some(pos) = slots.iter().position(|slot| {
-                slot.as_ref()
-                    .is_some_and(|t| t.rules_ptr == ptr && t.rules_weak.strong_count() > 0)
-            }) {
-                if pos != 0 {
-                    slots.swap(0, pos);
-                }
-                return f(slots[0].as_ref().expect("settling rule tables hit"));
-            }
-            let built = Self::build(rules);
-            slots.rotate_right(1);
-            slots[0] = Some(built);
-            f(slots[0].as_ref().expect("settling rule tables initialized"))
-        })
+        thread_local! {
+            static TABLES: PerRules<Rc<SettlingRuleTables>> = const { PerRules::new() };
+        }
+        f(&TABLES.with(|kept| kept.get(rules, |rules| Rc::new(Self::build(rules)))))
     }
 
     #[inline]
@@ -1006,10 +963,6 @@ impl BoardSettlingCache {
 }
 
 thread_local! {
-    static SETTLING_RULE_TABLES: std::cell::RefCell<[Option<SettlingRuleTables>; 4]> =
-        const { std::cell::RefCell::new([None, None, None, None]) };
-    static WALK_MOVE_TABLE: std::cell::RefCell<[Option<WalkMoveTable>; 4]> =
-        const { std::cell::RefCell::new([None, None, None, None]) };
     static BOARD_SETTLING_COORDS_CACHE: std::cell::RefCell<[Option<BoardSettlingCoordsEntry>; 4]> =
         const { std::cell::RefCell::new([None, None, None, None]) };
     static BOARD_SETTLING_CACHE: std::cell::RefCell<Vec<BoardSettlingCache>> =
@@ -1947,16 +1900,9 @@ impl AdvancedAi {
         } else {
             SETTLE_DISTANCE_PENALTY
         };
-        // The old candidate loop asked every city whether it was within the
-        // four-tile founding exclusion radius. Global searches can visit the
-        // whole Ludicrous map, so materialize that small union once instead
-        // of repeating a city scan for every tile. The union was built only
-        // for `radius > 12`, which left the two radii the settler path
-        // actually walks — the radius-8 local pass and the radius-11 scan the
-        // Settler production arm runs for every city — paying an O(cities)
-        // `wdist` scan per plot of the disk. `wdisk(pos, 3)` is exactly the
-        // set of plots at `wdist <= 3`, so the union answers the same
-        // question at every radius.
+        // Materialize the union of city exclusions once. This avoids a
+        // scan of every city for each tile in the local, production and
+        // global searches. Only separated land can open the third ring.
         // A caller scanning from several origins hands in the answers the
         // previous origin already derived (`SettlementScanShared`); a lone
         // scan derives its own, exactly as before.
@@ -1971,7 +1917,7 @@ impl AdvancedAi {
         };
         let (city_exclusion, city_state_exclusion) = exclusions.get_or_insert_with(|| {
             (
-                founding_exclusions(&g.map, g.cities.values().map(|city| city.pos)),
+                founding_exclusions(g, g.cities.values().map(|city| city.pos)),
                 self.city_state_settlement_exclusion_bits(g, pid),
             )
         });
@@ -3508,10 +3454,7 @@ impl AdvancedAi {
                 && g.map.get(forced_pos).is_some_and(|tile| {
                     !g.rules.is_water(tile)
                         && g.rules.is_passable(tile)
-                        && !g
-                            .cities
-                            .values()
-                            .any(|city| g.wdist(city.pos, forced_pos) < 4)
+                        && !g.within_city_range(forced_pos)
                         && tile
                             .owner_city
                             .is_none_or(|cid| g.cities[&cid].owner == pid)
@@ -4919,7 +4862,7 @@ impl AdvancedAi {
                 };
                 !g.rules.is_water(tile)
                     && g.rules.is_passable(tile)
-                    && !g.cities.values().any(|city| g.wdist(city.pos, *target) < 4)
+                    && !g.within_city_range(*target)
                     && tile
                         .owner_city
                         .is_none_or(|cid| g.cities[&cid].owner == pid)
@@ -4941,10 +4884,7 @@ impl AdvancedAi {
                         && g.map.get(forced_pos).is_some_and(|tile| {
                             !g.rules.is_water(tile)
                                 && g.rules.is_passable(tile)
-                                && !g
-                                    .cities
-                                    .values()
-                                    .any(|city| g.wdist(city.pos, forced_pos) < 4)
+                                && !g.within_city_range(forced_pos)
                                 && tile
                                     .owner_city
                                     .is_none_or(|cid| g.cities[&cid].owner == pid)
@@ -5128,7 +5068,10 @@ impl AdvancedAi {
             if !g.rules.is_passable(tile) {
                 return Some("impassable");
             }
-            if g.cities.values().any(|c| g.wdist(c.pos, target) < 4) {
+            if self.exhaustion_prefers_seen_ground(g, pid) && Self::fog_is_sea(g, target) {
+                return Some("fog with nothing but sea seen around it");
+            }
+            if g.within_city_range(target) {
                 return Some("a city within three tiles");
             }
             if !tile
@@ -6184,18 +6127,13 @@ impl AdvancedAi {
     }
 }
 
-/// A wrapped plot can be visited more than once. Marking it twice leaves
-/// the same set of excluded slots as the owned, sorted disks.
-fn founding_exclusions(
-    map: &crate::world::WorldMap,
-    cities: impl Iterator<Item = Pos>,
-) -> TileBits {
-    let mut bits = TileBits::with_capacity(map.tiles.len());
+/// The union of what every city in `cities` rules out at the stock spacing.
+fn founding_exclusions(g: &Game, cities: impl Iterator<Item = Pos>) -> TileBits {
+    let mut bits = TileBits::with_capacity(g.map.tiles.len());
+    let spacing = g.founding_spacing(4.0);
     for city in cities {
-        map.for_each_disk(city, 3, |pos| {
-            if let Some(index) = map.tiles.index_of(pos) {
-                bits.insert(index);
-            }
+        g.for_each_excluded_site(&spacing, city, |index| {
+            bits.insert(index);
         });
     }
     bits

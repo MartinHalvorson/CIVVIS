@@ -173,6 +173,10 @@ mod tests {
     fn session(dvp: [i64; 3]) -> Game {
         let mut game = Game::new_full(3, 32, 20, 95_310, 250, 0, false);
         game.turn = 150;
+        // A ballot names only civilizations the voter has met.
+        for (one, other) in [(0, 1), (0, 2), (1, 2)] {
+            game.record_contact(one, other);
+        }
         for (pid, points) in dvp.into_iter().enumerate() {
             game.players[pid].dvp = points;
             game.players[pid].diplomatic_favor = 200.0;

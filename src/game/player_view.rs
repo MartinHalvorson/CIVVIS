@@ -338,7 +338,6 @@ impl TerrainFlagsTable {
                         | "naval_movement"
                         | "ocean_navigation"
                         | "diplomatic_visibility"
-                        | "research_agreements"
                         | "urban_defenses"
                         | "spy_capacity"
                         | "unit_co2_reduction_pct"
@@ -1347,7 +1346,7 @@ impl Game {
             .max()
             .unwrap_or(0)
             .saturating_add(1);
-        let mut congress = self.congress.clone();
+        let mut congress = self.congress_session_for(pid);
         if let Some(session) = congress.as_mut() {
             for resolution in &mut session.resolutions {
                 resolution.ballots.retain(|seat, _| *seat == pid);
@@ -1478,6 +1477,9 @@ impl Game {
             world_era_since: self.world_era_since,
             world_era_countdown_end: self.world_era_countdown_end,
             climate_phase: self.climate_phase,
+            forest_at_start: self.forest_at_start,
+            deforestation_points: self.deforestation_points,
+            deforestation_turns: self.deforestation_turns,
             meteor_strikes: self.meteor_strikes,
             disaster_intensity: self.disaster_intensity,
             disaster_frequency: self.disaster_frequency,
@@ -2219,14 +2221,14 @@ impl Game {
                     let (score, tech_era, foreign_t, domestic_t) = if let Some(hit) = cached_stats {
                         if public_rate_audit_enabled() {
                             assert_eq!(hit.0, self.score(other));
-                            assert_eq!(hit.1, self.player_tech_era(other));
+                            assert_eq!(hit.1, self.colonial_war_era(other));
                             assert_eq!(hit.2, self.foreign_tourists(other).max(0) as usize);
                             assert_eq!(hit.3, self.domestic_tourists(other).max(0) as usize);
                         }
                         hit
                     } else {
                         let score = self.score(other);
-                        let tech_era = self.player_tech_era(other);
+                        let tech_era = self.colonial_war_era(other);
                         let foreign_t = self.foreign_tourists(other).max(0) as usize;
                         let domestic_t = self.domestic_tourists(other).max(0) as usize;
                         let maj_rel = self.majority_religion_of(other).map(str::to_string);
@@ -2275,7 +2277,7 @@ impl Game {
                     (
                         self.military_power(other),
                         self.score(other),
-                        self.player_tech_era(other),
+                        self.colonial_war_era(other),
                         self.foreign_tourists(other).max(0) as usize,
                         self.domestic_tourists(other).max(0) as usize,
                     )
@@ -3323,6 +3325,9 @@ impl Game {
             if let Some(&until) = player.counters.get("warlords_throne_until") {
                 h.bool(until >= self.turn as i64);
             }
+            if player.counters.has_leader_war() {
+                h.bool(self.leader_war_turns(other).is_some());
+            }
         }
         if !player.governor_roster.is_empty() {
             for (&gname, state) in &player.governor_roster {
@@ -3482,6 +3487,10 @@ impl Game {
             if let Some(&until) = player.counters.get("warlords_throne_until") {
                 h.u64(0x1001);
                 h.bool(until >= self.turn as i64);
+            }
+            if player.counters.has_leader_war() {
+                h.u64(0x100a);
+                h.bool(self.leader_war_turns(player.id).is_some());
             }
             for (tag, key) in [
                 (0x1002u64, "great_person:library_science"),
@@ -8160,6 +8169,7 @@ fn public_city(c: &RememberedCity) -> City {
         religion_next_seen: None,
         occupied_from: c.occupied_from,
         occupation_grievance: None,
+        won_in_war: false,
         reactor_age: 0,
         great_person_foreign_route_gold: 0.0,
         keepsakes: Default::default(),
