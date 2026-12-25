@@ -3766,3 +3766,17 @@ The engine before this change measures **16,490 decisions /
 `0xe1c3_8569_d7fd_cd5a`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v131 (2026-12-25) — Quests, the Congress and random boosts follow the game's draws
+
+Engine rules, not an AI change. City-states now ask for other things in every
+game, because the draw has the game's seed in it. The World Congress draws three
+resolutions and drops the first if the last session had it. The Great Library and
+Macedon's conquests boost something of the earliest era with a boost left. The
+anchor answers other quests and other resolutions, and plays on from there.
+
+The engine before this change measures **16,678 decisions /
+`0xe1c3_8569_d7fd_cd5a`**. The corrected engine measures **16,657 decisions /
+`0x081c_e2af_721b_f4e5`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
