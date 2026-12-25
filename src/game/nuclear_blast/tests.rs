@@ -34,6 +34,8 @@ fn town(seed: u64) -> (Game, u32, Pos) {
     game.map.tiles.get_mut(&campus).unwrap().district = Some(crate::name!("campus"));
     let held = game.cities.get_mut(&city).unwrap();
     held.districts.insert(crate::name!("campus"), campus);
+    // Rome is founded with one.
+    held.buildings.retain(|building| *building != "monument");
     held.pop = 8;
     game.turn = 100;
     (game, city, campus)
