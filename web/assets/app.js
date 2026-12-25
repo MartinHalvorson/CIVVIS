@@ -848,7 +848,23 @@ const INTERFACE_MODE_NOTE = {
   move_to: "MOVE TO — click where this unit should go (Esc to cancel)",
   attack: "ATTACK — click the unit or city to strike (Esc to cancel)",
   ranged: "RANGED ATTACK — click a target in range (Esc to cancel)",
+  paradrop: "PARADROP — click a lit tile to come down on (Esc to cancel)",
+  airlift: "AIRLIFT — click a lit tile by another Airport or Airstrip (Esc to cancel)",
 };
+// The selected unit's orders to fly somewhere, for `mode` "paradrop" or
+// "airlift"; null for every other mode. An airlift is a move past the next tile.
+function flightOrders(mode) {
+  if (!sel || !state || (mode !== "paradrop" && mode !== "airlift")) return null;
+  return (state.legal_actions || []).filter(action => action.unit === sel.id &&
+    (mode === "paradrop" ? action.type === "paradrop"
+      : action.type === "move" && whexDist(sel.pos, action.to) > 1));
+}
+// The tiles the map lights for the selected unit: where it can walk this turn,
+// or where the flight that is armed can take it.
+function reachTiles() {
+  const flights = flightOrders(interfaceMode);
+  return flights ? flights.map(action => action.to) : (sel && sel.reachable) || [];
+}
 let worldTransitionHandoff = window.CIVVIS_RESTART_HANDOFF || null;
 let worldTransitionFinishing = false;
 let worldTransitionGeneration = 0;
@@ -17217,7 +17233,7 @@ function planetGpuMapOverlayCells(camera, scale, centerX, centerY, radius, visib
   const asked = new Set(), addKey = k => asked.add(k);
   if (sel) {
     if (Array.isArray(sel.pos)) addKey(key(sel.pos));
-    for (const pos of sel.reachable || []) addKey(key(pos));
+    for (const pos of reachTiles()) addKey(key(pos));
     for (const a of state.legal_actions || [])
       if (a.unit === sel.id && Array.isArray(a.target) && (a.type === "attack" || a.type === "ranged" || a.type === "theological_attack")) addKey(key(a.target));
   }
@@ -18127,7 +18143,7 @@ function drawPlanetVisibilityPerimeter(cells, visible) {
 // globe's own geometry — the boundary keeps reading over fog and bare sphere,
 // which is exactly where a scout's reach matters most.
 function drawPlanetReachOverlay(cells, camera, scale, centerX, centerY) {
-  if (!sel || !(sel.reachable || []).length) return;
+  if (!sel || !reachTiles().length) return;
   const region = selReachRegion();
   const behind = camera.chart
     ? planetChartHorizon(camera, scale, planetStageReach(centerX, centerY))
@@ -24637,7 +24653,7 @@ function drawFlatVisibilityPerimeter(tiles, visible) {
 // tiles because the range routinely runs past the surveyed map, and the line
 // has to keep saying "you can walk here" over fog and blank parchment alike.
 function selReachRegion() {
-  const region = new Set((sel.reachable || []).map(key));
+  const region = new Set(reachTiles().map(key));
   region.add(key(sel.pos));
   return region;
 }
@@ -24960,7 +24976,7 @@ function drawPlanetUnitIntel(cells) {
 // unexplored ground the boundary keeps reading, which is exactly where a
 // player most needs to know how far a scout can push.
 function drawFlatReachPerimeter() {
-  if (!sel || !(sel.reachable || []).length) return;
+  if (!sel || !reachTiles().length) return;
   const region = selReachRegion();
   const segments = [];
   for (const regionKey of region) {
@@ -25554,7 +25570,7 @@ function drawPlanetMap() {
 
   const highlighted = new Map();
   if (sel) {
-    for (const pos of sel.reachable || []) highlighted.set(key(pos), "#74d7ff");
+    for (const pos of reachTiles()) highlighted.set(key(pos), "#74d7ff");
     for (const action of state.legal_actions || [])
       if (action.unit === sel.id && ["attack", "ranged", "theological_attack"].includes(action.type))
         highlighted.set(key(action.target), "#ff685e");
@@ -26310,7 +26326,7 @@ function drawFlatOverGround(ground, now0, stood = false) {
   if (stood) break standing;
   const hl = {};
   if (sel) {
-    for (const p of (sel.reachable || [])) hl[key(p)] = 1;
+    for (const p of reachTiles()) hl[key(p)] = 1;
     for (const a of state.legal_actions)
       if (a.unit === sel.id && (a.type === "attack" || a.type === "ranged" || a.type === "theological_attack"))
         hl[key(a.target)] = 2;
@@ -32312,6 +32328,11 @@ function drawUbar() {
   const escortPeer = linked && state.units.find(candidate => candidate.id === u.linked_to);
   const escortName = escortPeer ? titleCase(escortPeer.type) : null;
   let h = unitPlaque(u, {linked, escortName});
+  // One button each, and the map asks where to: a drop has hundreds of tiles.
+  if (flightOrders("paradrop").length)
+    h += `<button onclick='setInterfaceMode("paradrop")'>✈ Paradrop</button>`;
+  if (flightOrders("airlift").length)
+    h += `<button onclick='setInterfaceMode("airlift")'>✈ Airlift</button>`;
   for (const a of state.legal_actions) {
     if (a.unit !== u.id && a.with !== u.id) continue;
     if (a.type === "found_city")
@@ -38824,7 +38845,13 @@ function applyInterfaceMode(pos) {
   if (!interfaceMode || !sel || SPEC) return false;
   const mode = interfaceMode;
   const k = key(pos);
+  const flights = flightOrders(mode);
   interfaceMode = null; modeline();
+  if (flights) {
+    const flight = flights.find(action => key(action.to) === k);
+    if (flight) { send(flight); return true; }
+    draw(); return true;
+  }
   if (mode === "attack" || mode === "ranged") {
     const wanted = mode === "attack"
       ? ["attack"] : ["ranged", "theological_attack"];

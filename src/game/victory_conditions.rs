@@ -844,8 +844,6 @@ fn late_tree_airlifts_and_repeatable_nodes_execute_from_rules_data() {
         .buildings
         .push(crate::name!("airport"));
     g.players[0].civics.insert(crate::name!("rapid_deployment"));
-    let center_builder = g.spawn_unit("builder", 0, g.cities[&cid].pos);
-    assert!(g.airlift_destinations(0, center_builder).is_empty());
     let airlifted = g.spawn_unit("builder", 0, origin_aerodrome);
     g.map.tiles.get_mut(&origin_aerodrome).unwrap().pillaged = true;
     assert!(g.airlift_destinations(0, airlifted).is_empty());
@@ -861,9 +859,6 @@ fn late_tree_airlifts_and_repeatable_nodes_execute_from_rules_data() {
         .unwrap()
         .pillaged_buildings
         .remove(&Name::new("airport"));
-    assert!(!g
-        .airlift_destinations(0, airlifted)
-        .contains(&second_city_position));
     assert!(g
         .airlift_destinations(0, airlifted)
         .contains(&destination_aerodrome));

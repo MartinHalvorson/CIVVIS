@@ -323,7 +323,8 @@ pub(crate) fn translate_with_pos(
         | Action::ProposeDefensivePact { .. }
         | Action::ProposeJointWar { .. }
         | Action::RequestPromise { .. }
-        | Action::Upgrade { .. } => None,
+        | Action::Upgrade { .. }
+        | Action::Paradrop { .. } => None,
     }
 }
 
