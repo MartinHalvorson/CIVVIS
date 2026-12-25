@@ -860,7 +860,7 @@ impl Game {
     /// ahead of the era"): all 906 offers made ahead of a later world era stood
     /// at this price, 107 Writers, Artists and Musicians among them, and all 31
     /// made in the Ancient era at the bare one.
-    fn great_person_market_cost(&self, person: &crate::rules::GreatPersonSpec) -> f64 {
+    pub(crate) fn great_person_market_cost(&self, person: &crate::rules::GreatPersonSpec) -> f64 {
         let ahead = person.era.saturating_sub(self.world_era);
         if ahead == 0 || self.world_era == 0 || person.kind == "prophet" {
             return self.game_speed.scale(person.cost);

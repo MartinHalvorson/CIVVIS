@@ -7915,7 +7915,8 @@ fn district_project_search_extends_only_concrete_great_person_races() {
         .buildings
         .push(crate::name!("library"));
     let far = ai.production_value(&game, 0, city, &project, &plan, &counts);
-    game.retired_great_people.insert("aryabhata".to_string());
+    let euclid_cost = game.great_person_market_cost(&game.rules.great_people["euclid"]);
+    game.name_great_person_offer("scientist", Some("euclid"), euclid_cost);
     assert_eq!(
         game.current_great_person("scientist").map(|(id, _)| id),
         Some("euclid")
@@ -8038,6 +8039,8 @@ fn opening_gpp_projects_wait_except_for_prophets_and_exceptional_scientists() {
         "an open Prophet race must remain worth its production: {prophet}"
     );
 
+    let aryabhata_cost = game.great_person_market_cost(&game.rules.great_people["aryabhata"]);
+    game.name_great_person_offer("scientist", Some("aryabhata"), aryabhata_cost);
     let award = game.project_completion_gpp_awards(0, city, "campus_research_grants")["scientist"];
     assert_eq!(
         game.current_great_person("scientist").map(|(id, _)| id),
@@ -8059,7 +8062,8 @@ fn opening_gpp_projects_wait_except_for_prophets_and_exceptional_scientists() {
         "a one-project claim on an exceptional Scientist must escape the opening cap"
     );
 
-    game.retired_great_people.insert("aryabhata".to_string());
+    let euclid_cost = game.great_person_market_cost(&game.rules.great_people["euclid"]);
+    game.name_great_person_offer("scientist", Some("euclid"), euclid_cost);
     assert_eq!(
         game.current_great_person("scientist").map(|(id, _)| id),
         Some("euclid"),

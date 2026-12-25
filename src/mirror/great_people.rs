@@ -461,4 +461,49 @@ mod missing_building_tests {
             "when every city already has BUILDING_CASTLE, James of St. George is blocked"
         );
     }
+
+    #[test]
+    fn apply_great_person_points_places_live_named_offer_and_keeps_legacy_fallback() {
+        let mut game = Game::new_full(2, 16, 12, 9102, 250, 0, false);
+        let engine_scientist = game.current_great_person("scientist").unwrap().0.to_string();
+        let engine_engineer = game.current_great_person("engineer").unwrap().0.to_string();
+
+        let mut costs = BTreeMap::new();
+        costs.insert("GREAT_PERSON_CLASS_SCIENTIST".to_string(), 1_420.0);
+        costs.insert("GREAT_PERSON_CLASS_ENGINEER".to_string(), 310.0);
+        let mut offers = BTreeMap::new();
+        offers.insert(
+            "GREAT_PERSON_CLASS_SCIENTIST".to_string(),
+            StateGreatPersonOffer {
+                individual: Some("GREAT_PERSON_INDIVIDUAL_CARL_SAGAN".to_string()),
+                required_district: Some("DISTRICT_SPACEPORT".to_string()),
+                required_missing_building: None,
+                required_great_work: None,
+            },
+        );
+        // Engineer has no offer entry (older export): should price the engine's own draw.
+        let state = StateSnapshot {
+            turn: 180,
+            great_person_costs: Some(costs),
+            great_person_offers: Some(offers),
+            ..Default::default()
+        };
+        let mut unmapped = Vec::new();
+        apply_great_person_points(&mut game, &state, &mut unmapped);
+
+        assert_eq!(
+            game.current_great_person("scientist").map(|(id, _)| id),
+            Some("carl_sagan")
+        );
+        assert_eq!(game.gp_cost(0, "scientist"), 1_420.0);
+        assert!(
+            !game.great_person_offer_costs.contains_key(&engine_scientist),
+            "replacing the live Scientist offer must drop the engine's prior unretired draw"
+        );
+        assert_eq!(
+            game.current_great_person("engineer").map(|(id, _)| id),
+            Some(engine_engineer.as_str())
+        );
+        assert_eq!(game.gp_cost(0, "engineer"), 310.0);
+    }
 }
