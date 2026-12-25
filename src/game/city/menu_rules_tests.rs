@@ -282,6 +282,19 @@ fn civil_engineering_retires_the_ram_and_the_tower() {
 }
 
 #[test]
+fn no_city_state_builds_a_giant_death_robot() {
+    let (mut game, city, _) = capital();
+    let player = &mut game.players[0];
+    player.techs.insert(crate::name!("robotics"));
+    let uranium = crate::name!("uranium");
+    player.strategic_resources.insert(uranium, 50.0);
+    let robot = unit("giant_death_robot");
+    assert!(on_offer(&game, city, &robot));
+    game.players[0].is_minor = true;
+    assert!(!on_offer(&game, city, &robot));
+}
+
+#[test]
 fn a_trader_needs_a_free_trade_route() {
     let (mut game, city, pos) = capital();
     let trader = unit("trader");
