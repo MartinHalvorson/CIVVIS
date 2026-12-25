@@ -341,7 +341,7 @@ change that saves cities reads as nothing there, because few are ever in danger.
 
 | Part | Set from |
 | --- | --- |
-| Army: a chair short of the live army upgrades, buys and trains soldiers; one with the live number of soldiers trains no more and drops its weakest (`rival_army`) | the live rivals' mean army and soldiers by turn, 47 games |
+| Army: a chair short of the live army upgrades, buys and trains soldiers; one with the live number of soldiers trains no more and drops its weakest (`rival_army`) | the live rivals' mean army and soldiers by turn: 47 games at Deity, 39 at Prince, a straight line between |
 | Land assaults on our cities (`RHAI_RATES`) | 35 live games, assault odds ×1.6 |
 | Advance on our cities | x1.6: 2.1 soldiers a rival within 3 tiles on a war turn, live 2.06 |
 | Joint wars: 8% to join a war just opened on us (`JOINS`), and odds x1.8 while another major is at war with us (`RHAI_ALSO`) | 160 live chances to join, 13 taken; 129 wars in 8,235 rival-turns |
@@ -422,6 +422,35 @@ rival-turns to turn 30 and in 23 of 5,256 after, under a third of that rate
 100 maps a column, the first four on 948000000+ and the last on 952000000+, all on
 one build of `main` (414e082c3c). That build is a little harder on our seat than
 the one of the table above: 59% were alive there on the first 100 maps, 54% here.
+
+**At Prince (2026-12-24) add `--rival-live-yields`, and `--no-host-join` for a Hot
+Seat table.** Until then the chairs kept the Deity army at every level. The army, the
+number of soldiers and the yields of `--rival-live-yields` now have a Prince reading
+each, all from 39 filmed six-player Online Hot Seat games of 12-17 to 12-24 (three
+CIVVIS seats each). Median RHAI seat at turn 50 / 100 / 150, three CIVVIS seats
+against three chairs, 40 maps (495000000+), all victories on:
+
+| At Prince | Army | Science | Technologies |
+| --- | ---: | ---: | ---: |
+| Filmed (52 / 70 / 60 rivals) | 204 / 558 / 914 | 16 / 51 / 95 | 11 / 28 / 41 |
+| Before, an older build | 512 / 1,349 / 1,802 | 10 / 81 / 222 | 10 / 26 / 44 |
+| **Now, with `--rival-live-yields`** | 196 / 491 / 869 | 21 / 60 / 101 | 12 / 27 / 41 |
+
+The Deity army also held the chairs' Science down: without `--rival-live-yields` the
+Prince army alone gave them 142 at turn 100.
+
+In Hot Seat our seats vote in the World Congress without seeing the rivals' votes.
+`gene_screen` moves a measured seat's vote onto the winning side unless told
+`--no-host-join`. On the same 40 maps that decided how the games ended:
+
+| Our wins | Diplomatic | Culture | Religious | Science | Median last turn |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Votes moved | 31 | 5 | 4 | 0 | 160 |
+| **`--no-host-join`** | 3 | 24 | 10 | 3 | 173 |
+| Filmed (19 of 23 games that ended) | 0 | 5 | 10 | 4 | 175 |
+
+⚠ Still off at Prince: the chairs won none of the 40 games, RHAI 4 of the 23. The war
+rates, `JOINS` and the +3 Combat Strength are Deity's at every level.
 
 **Still off: too many wars from rivals who live far away.** Live, a rival opens its
 first war on us 3.1 times in 100 turns once one of its cities stands within 7 tiles
