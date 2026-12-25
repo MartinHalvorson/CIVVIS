@@ -178,6 +178,26 @@ const DEBUG_BAR_STYLE = `
   #debugbar.dbg-stacked .dbg-right .dbg-nav { order: 3; }
   #debugbar.dbg-stacked .dbg-deck::before { content: ""; order: 4; flex: 0 0 100%; height: 0; }
   #debugbar.dbg-stacked .dbg-cluster { order: 5; justify-content: center; margin: 0 6px; }
+  /* A phone held sideways has the width and not the height. Its box took 295
+     of 390 pixels until 2026-12-25, half of them blank: the tools at the left
+     stood in a column. There the parts of the box are one flow, in three rows:
+     the Civ AI and the tools, a lower timeline, and the turn buttons. */
+  #debugbar.dbg-low:not(.dbg-split-on) { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 8px; padding: 5px 10px; }
+  #debugbar.dbg-low:not(.dbg-split-on) :is(.dbg-time, .dbg-deck, .dbg-side) { display: contents; }
+  #debugbar.dbg-low:not(.dbg-split-on) .dbg-deck::before { display: none; }
+  #debugbar.dbg-low:not(.dbg-split-on) .dbg-who { flex: none; height: 30px; padding-left: 0; }
+  #debugbar.dbg-low:not(.dbg-split-on) .dbg-who span { display: none; }
+  #debugbar.dbg-low:not(.dbg-split-on) .dbg-cluster { order: 1; flex: none; flex-wrap: nowrap; margin: 0; }
+  #debugbar.dbg-low:not(.dbg-split-on) .dbg-lane { order: 2; flex: 0 0 100%; }
+  #debugbar.dbg-low:not(.dbg-split-on) .dbg-rail { height: 46px; }
+  #debugbar.dbg-low:not(.dbg-split-on) .dbg-left .dbg-nav { order: 3; }
+  #debugbar.dbg-low:not(.dbg-split-on) .dbg-turnbox { order: 4; }
+  #debugbar.dbg-low:not(.dbg-split-on) .dbg-right .dbg-nav { order: 5; }
+  #debugbar.dbg-low [data-dbg="autoplay"] { height: 30px; }
+  @media (max-width: 760px) { #debugbar.dbg-low .dbg-who select.dbg-agent { width: 150px; } }
+  /* Its windows end inside the screen, and scroll. */
+  #debugbar.dbg-low :is(.dbg-pop, .dbg-search) { max-height: calc(100vh - 96px); }
+  #debugbar.dbg-low .dbg-ask { max-height: calc(100vh - 134px); }
   /* What the box has to say stands in the box, between the turn buttons and
      the tools at the right. Its room is kept whether or not there is
      anything to say, so the tools do not move when it speaks. A stacked box
@@ -2409,7 +2429,10 @@ let debugFitted = 0;
 function debugFit(bar) {
   const width = bar.clientWidth;
   if (width <= 0) return;
-  const stacked = width <= (DEBUG_PANE !== null ? DEBUG_PANE_STACKED_UNDER : DEBUG_STACKED_UNDER);
+  // A phone held sideways, and not one held upright whose keyboard is out.
+  const low = DEBUG_PANE === null && window.CIVVIS_PHONE_BOX === true && innerHeight <= 500 && innerWidth > innerHeight;
+  bar.classList.toggle("dbg-low", low);
+  const stacked = low || width <= (DEBUG_PANE !== null ? DEBUG_PANE_STACKED_UNDER : DEBUG_STACKED_UNDER);
   bar.classList.toggle("dbg-stacked", stacked);
   const fresh = width !== debugFitted;
   if (fresh) { debugFitted = width; bar.classList.remove("dbg-snug", "dbg-tight"); }
@@ -4274,15 +4297,16 @@ function strangeWorldFate() {
   const turn = state.victory_turn ?? state.turn;
   const winners = Array.isArray(state.winners) && state.winners.length ? state.winners
     : state.winner !== null && state.winner !== undefined ? [state.winner] : [];
-  if (winners.includes(0)) return {how: "won", turn, kicker: "Victory", title: `${me.civ} won`, verdict};
+  if (winners.includes(0)) return {how: "won", turn, who: me.civ, kicker: "Victory", title: `${me.civ} won`, verdict};
   if (!winners.length) return {how: "over", turn, kicker: "Game over", title: "No one won",
     verdict: state.draw === true ? "Turn limit reached" : ""};
-  return {how: "lost", turn, kicker: "Defeat", title: `${winners.map(civ).join(" + ")} won`, verdict};
+  const who = winners.map(civ).join(" + ");
+  return {how: "lost", turn, who, kicker: "Defeat", title: `${who} won`, verdict};
 }
 function strangePaneResult() {
   if (!STRANGE_PANE || !state) return;
   const fate = strangeWorldFate();
-  const over = fate && fate.how !== "fell" ? {turn: fate.turn, how: fate.how} : null;
+  const over = fate && fate.how !== "fell" ? {turn: fate.turn, how: fate.how, who: fate.who} : null;
   const said = JSON.stringify(over);
   if (said !== strangeResultSaid) {
     strangeResultSaid = said;
@@ -7949,7 +7973,7 @@ function strangeEnded(letter, turn) {
 function strangeOver(letter, over) {
   const pane = debugSplit && debugSplit.panes[letter];
   if (!pane) return;
-  pane.over = over && typeof over.turn === "number" ? {turn: over.turn, how: over.how} : null;
+  pane.over = over && typeof over.turn === "number" ? {turn: over.turn, how: over.how, who: over.who} : null;
   // A world left standing short of a turn because its game was over, which
   // it says only now (`strangeStep`): it is over, and if time stopped on it,
   // what is said is that.
@@ -8386,6 +8410,19 @@ function strangeSeen(letter, told, how) {
   }
   strangeDraw();
 }
+// Whether a world stands on the turn its game ended on.
+function strangeEndedOn(pane) { return !!pane.over && pane.turn === pane.over.turn; }
+// What is seen of a world's future. One that stands on the end of its game
+// says itself how it ended, and is not waited for: while Send it runs, no
+// future is played, and the Outcome Tracker would read "Not decided" of a
+// game that is lost until its future had been played there from the start.
+function strangeSightOf(pane) {
+  const sight = pane.sight, over = pane.over;
+  if (!strangeEndedOn(pane) || (sight && sight.done)) return sight;
+  const seen = sight ? sight.seen.filter(event => event.turn <= over.turn) : [];
+  return {from: over.turn, limit: null, pace: 0, ...sight, turn: over.turn, done: true, victory: null,
+    seen: [...seen, {turn: over.turn, kind: over.how === "won" ? "won" : "over", text: over.who ? `${over.who} wins the game` : "The game ends"}]};
+}
 // What the sign over a world's branch says (operator 2026-11-24: "the top of
 // each branch should have either: no nuclear war in the next N turns, no
 // nuclear war, or nuclear war in N turns (Era). we should note wars as
@@ -8405,7 +8442,7 @@ function strangeSeen(letter, told, how) {
 // `line` and `word` the first said in less room, `seen` how much of the game
 // the future has been played through, and `title` all of it.
 function strangeFate(letter) {
-  const pane = debugSplit.panes[letter], sight = pane.sight, turn = pane.turn;
+  const pane = debugSplit.panes[letter], sight = strangeSightOf(pane), turn = pane.turn;
   const turns = count => `${count} turn${count === 1 ? "" : "s"}`;
   const none = (head, word, title) => ({state: "none", path: "", head, line: head, word, wars: "", seen: 0, title});
   if (!strange.futures && !sight) return none("Futures off", "off", "Futures are off: this world's future is not being played out");
@@ -8462,7 +8499,7 @@ function strangeFate(letter) {
 // score is better); a nuclear war coming but the game not lost (later is
 // better); the game lost (later is better); a future not yet seen.
 function strangeOutcome(letter) {
-  const pane = debugSplit.panes[letter], sight = pane.sight, turn = pane.turn;
+  const pane = debugSplit.panes[letter], sight = strangeSightOf(pane), turn = pane.turn;
   const score = Number((pane.numbers || {}).score) || 0;
   const fate = strangeFate(letter);
   if (!sight || typeof turn !== "number" || typeof sight.turn !== "number")
@@ -8491,7 +8528,7 @@ function strangeOutcome(letter) {
 // far it has got, and what it has seen so far. It ranks as `strangeOutcome`
 // does, which was the order of the predicted paths it replaces.
 function strangeEndOutcome(letter) {
-  const pane = debugSplit.panes[letter], sight = pane.sight, turn = pane.turn;
+  const pane = debugSplit.panes[letter], sight = strangeSightOf(pane), turn = pane.turn;
   const told = strangeOutcome(letter);
   if (!sight || typeof turn !== "number" || typeof sight.turn !== "number") return {...told, text: "Looking ahead…"};
   const end = sight.done ? [...sight.seen].reverse().find(seen => seen.kind === "won" || seen.kind === "over") || null : null;
@@ -8501,6 +8538,9 @@ function strangeEndOutcome(letter) {
   const who = !end ? `Not decided by turn ${sight.turn}`
     : end.text === "The game ends" ? "No winner"
     : String(end.text).replace(" wins the game", " wins").replace(" is out of the game", " is out");
+  // Over: nothing is ahead of it, and a nuclear war is named if one was seen.
+  if (end && strangeEndedOn(pane))
+    return {...told, text: `${who}, turn ${end.turn}${first ? `, nuclear war since turn ${first.turn}` : ""}`};
   const text = [who, ...(end ? [`turn ${end.turn}`] : []),
     wars ? `${wars} war${wars === 1 ? "" : "s"}${yet}` : `no wars${yet}`,
     !first ? `no nuclear wars${yet}` : first.turn < turn ? `nuclear war since turn ${first.turn}` : `nuclear war turn ${first.turn}`].join(", ");
@@ -8533,12 +8573,14 @@ function strangeHudsTell(ranked = strangeBoxes()) {
 // (`debugPaneNumbers`).
 function strangeCurrent(letter) {
   const numbers = debugSplit.panes[letter].numbers || {};
+  const over = strangeEndedOn(debugSplit.panes[letter]) ? debugSplit.panes[letter].over : null;
   if (numbers.out === true) return {text: "Out of the game", outcome: "lost"};
   if (typeof numbers.place !== "number" || typeof numbers.majors !== "number" || numbers.place < 1)
     return {text: "…", outcome: "unknown"};
   const nth = count => `${count}${count % 100 >= 11 && count % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][count % 10] || "th"}`;
   const wars = Number(numbers.wars) || 0;
   const parts = [`${nth(numbers.place)} of ${numbers.majors}`];
+  if (over) return {text: `Game over, ${parts[0]}`, outcome: over.how === "won" || over.how === "lost" ? over.how : "clear"};
   if (numbers.place > 1 && numbers.leader) parts.push(`${numbers.leader} leads`);
   parts.push(wars === 0 ? "at peace" : wars === 1 ? "at war" : `${wars} wars`);
   return {text: parts.join(", "), outcome: numbers.place === 1 ? "won" : "clear"};
@@ -10720,8 +10762,10 @@ const TOMORROW_STYLE = `
     font-size: 11px; font-weight: 700; letter-spacing: .04em; overflow: hidden; text-overflow: ellipsis;
   }
   #tmr-wake:hover:not(:disabled) { color: #fff; border-color: #eef3f7; }
-  /* With little room the name goes over the line, beside the buttons. */
-  @media (max-width: 900px) {
+  /* With little room the name goes over the line, beside the buttons. The
+     left panel takes 220 pixels of these: in a window 1,000 wide the line
+     between the name and the buttons was 14 pixels long until 2026-12-25. */
+  @media (max-width: 1200px) {
     #tomorrowbar { grid-template-columns: minmax(0, 1fr) auto; }
     #tomorrowbar .tmr-name { grid-auto-flow: column; justify-content: start; align-items: baseline; gap: 12px; }
     #tomorrowbar .tmr-track { grid-column: 1 / -1; grid-row: 2; }
@@ -10750,6 +10794,21 @@ const TOMORROW_STYLE = `
     }
     #tmr-jump span { letter-spacing: 0; }
     #tomorrowbar .tmr-said { min-height: 28px; line-height: 14px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  }
+  /* A phone held sideways has the width and not the height: the loop, the
+     pickers and the buttons are one row, over a lower line. The bar took 161
+     of 390 pixels until 2026-12-25. */
+  @media (max-height: 500px) and (orientation: landscape) {
+    html.phone #tomorrowbar { grid-template-columns: auto minmax(0, 1fr); gap: 5px 12px; padding: 5px 10px; }
+    html.phone #tomorrowbar .tmr-name b, html.phone #tomorrowbar .autoplay-field > span { display: none; }
+    html.phone #tomorrowbar .tmr-acts {
+      grid-template-columns: 64px minmax(0, 1.3fr) minmax(0, 1.1fr) minmax(0, 1.5fr) minmax(0, 1.1fr);
+      grid-template-areas: "turns ai jump auto wake"; gap: 0 7px;
+    }
+    html.phone #tomorrowbar .autoplay-field select { padding: 0 4px; }
+    html.phone #tomorrowbar .tmr-track { grid-column: 1 / -1; grid-row: 2; gap: 2px; }
+    html.phone #tomorrowbar .tmr-rail { height: 28px; }
+    html.phone #tomorrowbar .tmr-said { display: block; min-height: 14px; white-space: nowrap; }
   }
   /* The card of a lost loop: the result card's own shape, with the jump
      where a new game was offered. */
@@ -11262,14 +11321,16 @@ if (TOMORROW) {
   // The standings and the victory tracker open with the game: the Civilization
   // VI screen's Rankings are opened before its first state is drawn, and the
   // choice a played game keeps between visits (`settleSoloRankings`) is not
-  // read. Rankings still folds them for a look at the map.
+  // read. Rankings still folds them for a look at the map. On a phone they
+  // cover the map (sideways, all of it), so it opens without them, as every
+  // page does on a phone, and Rankings brings them up.
   soloRankingsSettled = true;
   let ranked = false;
   // Behind `render` and `drawTurnLoop`, as the debugger's bar is: every
   // state is read for the loops, and the buttons follow the turn's standing.
   const drawState = render;
   render = function (st, ...rest) {
-    if (!ranked) { ranked = true; toggleRankingsReport(true, false); }
+    if (!ranked) { ranked = true; toggleRankingsReport(window.CIVVIS_PHONE !== true, false); }
     const drawn = drawState(st, ...rest);
     try { tomorrowWatch(); tomorrowDraw(); tomorrowWords(); } catch (error) { console.error("edge of tomorrow", error); }
     return drawn;
@@ -12338,7 +12399,7 @@ function frontsRead() {
         // The same bond signed again is no news.
         if (lapsed && lapsed.bond === now.bond) fronts.lapses.delete(pair);
         else frontsSay({turn, a, b, kind: "bond", big: /alliance|team/.test(now.bond),
-          text: now.bond === "friendship" ? `${A} and ${B} declare their friendship.` : `${A} and ${B} sign a ${now.bond.toLowerCase()}.`});
+          text: now.bond === "friendship" ? `${A} and ${B} declare their friendship.` : `${A} and ${B} sign ${boostArticle(now.bond)} ${now.bond.toLowerCase()}.`});
       }
       if (was.bond && !now.bond && !now.war) fronts.lapses.set(pair, {turn, bond: was.bond});
       if (now.war) fronts.lapses.delete(pair);

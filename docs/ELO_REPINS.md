@@ -3671,3 +3671,49 @@ The engine before this change measures **16,443 decisions /
 `0x3ad8_cd7c_4a04_ba56`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v125 (2026-12-25) — four percentages belong to the empire, not to its cities
+
+A rules correction (`src/game/empire_percent.rs`). International Space Agency,
+Collective Activism, Pericles's Surrounded by Glory and Antananarivo multiply the
+empire's whole Science and Culture, with the income paid to the player in it, where
+they were added to each city's own percentages.
+
+The engine before this change measures **16,345 decisions /
+`0x3ad8_cd7c_4a04_ba56`**. The corrected engine measures
+**16,531 decisions /
+`0x5ec8_b1f6_4628_c62c`**. Four of the five games are the same to the last action;
+the six-player one parts at its 4,716th, a move of Greece's. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v126 (2026-12-25) — units start, and are sold, where Civ VI has them
+
+A rules correction (`src/game/completion/training.rs`). A ship starts in the Harbor and
+a land soldier in the Encampment, each before the City Center; an inland city with a
+working Harbor builds ships; a purchase needs a tile free of the unit's own kind,
+whatever the city is working on; and a Trader shares its tile with anybody.
+
+The engine before this change measures **16,531 decisions /
+`0x5ec8_b1f6_4628_c62c`**. The corrected engine measures
+**16,427 decisions /
+`0xd1be_4a92_c9ad_5b59`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v127 (2026-12-25) — districts and wonders wait for the ground to be clearable
+
+A Bonus resource now waits for the technology of its `Resource_Harvests` row, not
+for its improvement's; a Deforestation Treaty (outcome A) keeps districts and
+wonders off the feature it protects; and a wonder waits for the technology that
+clears Woods, Rainforest or Marsh unless it asks for that feature itself. The
+numbers are in `FIDELITY.md`, "Where a district and a Wonder may stand". The two
+reference players start a few things elsewhere or later, and take three more
+decisions between them.
+
+The engine before this change measures **16,427 decisions /
+`0xd1be_4a92_c9ad_5b59`**. The corrected engine measures
+**16,430 decisions /
+`0xbae0_1915_3fa8_c958`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

@@ -11,6 +11,11 @@ fn board() -> (Game, AdvancedAi, u32, Pos, Pos) {
     g.remove_unit(settler);
     g.cities.get_mut(&city).unwrap().pop = 9;
     g.players[0].techs = g.rules.techs.keys().copied().collect();
+    // Neither a deposit nor a fissure takes a site away.
+    for pos in g.cities[&city].owned_tiles.clone() {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        (tile.feature, tile.resource) = (None, None);
+    }
     let sites: Vec<_> = g
         .producible_items(0, city)
         .into_iter()

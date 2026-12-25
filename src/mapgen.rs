@@ -8,7 +8,7 @@ use crate::leader_roster::{self, TrueStartPoint};
 use crate::name::Name;
 use crate::rng::Rng;
 use crate::rules::{volcanic_soil_valid_terrain, Rules};
-use crate::setup::{MapPoles, MapScript, MapTopology};
+use crate::setup::{MapPoles, MapScript, MapTopology, StartPosition, WorldAge};
 use crate::sphere::trig;
 use crate::world::{Tile, WorldMap};
 use crate::{hex, Pos};
@@ -1978,8 +1978,19 @@ pub fn generate_with_script(
         poles,
         &[],
         &[],
+        MapOptions::default(),
         rng,
     )
+}
+
+/// What the lobby says of a world besides its type, shape and climate.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct MapOptions {
+    pub start_position: StartPosition,
+    /// The era the game opens in, which decides the strategic resources that
+    /// `start_position` puts beside a start.
+    pub start_era: usize,
+    pub world_age: WorldAge,
 }
 
 /// Generate a world with the supplied identities' exact True Start addresses.
@@ -1996,6 +2007,11 @@ pub fn generate_with_script(
 /// `None` when the roster carries no coordinates for that identity, and an
 /// empty slice keeps the regional model for every seat -- which is what every
 /// other script uses regardless.
+///
+/// `options.start_position` reaches every start chosen by the script's tests
+/// (`mapgen/starts/sites.rs`). A true start, a mirrored or portal world and an
+/// arena place theirs by a rule of their own and are left alone. The world age
+/// reaches every world whose ranges are rolled: not Earth's, and no arena's.
 #[allow(clippy::too_many_arguments)]
 pub fn generate_with_script_and_leader_starts(
     rules: &Rules,
@@ -2010,6 +2026,7 @@ pub fn generate_with_script_and_leader_starts(
     poles: MapPoles,
     leader_starts: &[TrueStartPoint],
     minor_starts: &[Option<TrueStartPoint>],
+    options: MapOptions,
     rng: &mut Rng,
 ) -> (WorldMap, Vec<Pos>) {
     // The world's shape is asked for separately from what fills it. Fixed
@@ -2032,6 +2049,7 @@ pub fn generate_with_script_and_leader_starts(
             num_minor_spawns,
             script,
             poles,
+            options.world_age,
             rng,
         );
     }
@@ -2132,7 +2150,7 @@ pub fn generate_with_script_and_leader_starts(
     // `GeneratePlotTypes` and `GenerateTerrainTypes` hand them over. See
     // `mapgen/stock.rs`.
     let mut stock_ground = draws_by_stock_script(script, width, height)
-        .map(|stock| paint_stock_world(&mut wm, stock, poles, rng));
+        .map(|stock| paint_stock_world(&mut wm, stock, poles, options.world_age, rng));
     let mut land = match &blocks {
         Some(plan) => plan.land.clone(),
         None if script.is_fixed_geography() => earth_land_from_cache(&wm, earth.as_ref().unwrap()),
@@ -2175,7 +2193,7 @@ pub fn generate_with_script_and_leader_starts(
         table_hills = Some(ground.hills);
         ground.mountain_terrain
     } else {
-        apply_tectonics(&mut wm, &land, script, rng);
+        apply_tectonics(&mut wm, &land, script, options.world_age, rng);
         assign_biomes(&mut wm, &land_list, poles, rng)
     };
     if let Some(barrier) = &barrier {
@@ -2212,7 +2230,7 @@ pub fn generate_with_script_and_leader_starts(
         let desired_volcanoes = if script.is_fixed_geography() {
             land.len() as f64 / FIXED_GEOGRAPHY_LAND_PER_VOLCANO
         } else {
-            land.len() as f64 / f64::from((8 - stock_world_age(script)) * 50)
+            land.len() as f64 / f64::from((8 - stock_world_age(script, options.world_age)) * 50)
         };
         let seams = stamped_seams(&wm, stamps_continents);
         add_terrain_from_continents(
@@ -2461,6 +2479,12 @@ pub fn generate_with_script_and_leader_starts(
         num_minor_spawns,
         leader_starts,
         minor_starts,
+        // A mirror world seats the reflections of one sector afterwards.
+        options: if symmetry.is_some() {
+            MapOptions::default()
+        } else {
+            options
+        },
     };
     let (mut wm, spawns) = place_starts_and_finish(wm, land, rules, script, rows, seats, rng);
     // Everything above rolled an ordinary world. A mirror world keeps one
@@ -2481,8 +2505,8 @@ pub fn generate_with_script_and_leader_starts(
     (wm, spawns)
 }
 
-/// World Age, which the stock scripts pass to every elevation percentile.
-/// Continents.lua's "normal" is 3; a younger world raises more mountains.
+/// World Age, which the stock scripts pass to every elevation percentile, as
+/// Continents.lua numbers the lobby's Standard.
 const WORLD_AGE: i32 = 3;
 
 /// Terrain band shares from `TerrainGenerator.lua` at Temperate: the driest
@@ -2531,13 +2555,10 @@ fn stamped_seams(wm: &WorldMap, stamps_continents: bool) -> BTreeMap<Pos, i32> {
     }
 }
 
-/// The `world_age_normal` each stock script declares. Only Island Plates
-/// differs, and it is what sets that script's volcano budget.
-fn stock_world_age(script: MapScript) -> i32 {
-    match script {
-        MapScript::Islands => 2,
-        _ => WORLD_AGE,
-    }
+/// The number a stock script gives the lobby's World Age, which sets its
+/// volcano budget.
+fn stock_world_age(script: MapScript, setting: WorldAge) -> i32 {
+    shipped::world_age(script == MapScript::Islands, setting)
 }
 
 /// `iNumLandPlots / 200` in `FeatureGenerator:AddFeaturesFromContinents`.
@@ -2958,8 +2979,30 @@ fn balance_mountain_share(
     }
 }
 
-fn apply_tectonics(wm: &mut WorldMap, land: &BTreeSet<Pos>, script: MapScript, rng: &mut Rng) {
-    let profile = tectonic_profile(script);
+fn apply_tectonics(
+    wm: &mut WorldMap,
+    land: &BTreeSet<Pos>,
+    script: MapScript,
+    age: WorldAge,
+    rng: &mut Rng,
+) {
+    let mut profile = tectonic_profile(script);
+    let mut world_age = WORLD_AGE;
+    if !script.is_battlefield() {
+        // As `ApplyTectonics` has it: half as many plates again for a new
+        // world and a quarter fewer for an old one, and the cuts moved.
+        world_age = shipped::world_age(false, age);
+        match age {
+            WorldAge::New => profile.plates = profile.plates * 3 / 2,
+            WorldAge::Standard => {}
+            WorldAge::Old => profile.plates = profile.plates * 3 / 4,
+        }
+        let younger = world_age - WORLD_AGE;
+        let cut = |percentile: u32, by: i32| (percentile as i32 - by) as u32;
+        profile.mountain_percentile = cut(profile.mountain_percentile, younger);
+        profile.foothills_percentile = cut(profile.foothills_percentile, 2 * younger);
+        profile.pass_percentile = cut(profile.pass_percentile, 2 * younger);
+    }
     let (width, height) = (wm.width, wm.height);
     let mountain_grain = if script == MapScript::Fjords { 4 } else { 3 };
     let mut mountains = Fractal::new_without_index(rng, width, height, mountain_grain);
@@ -2985,10 +3028,10 @@ fn apply_tectonics(wm: &mut WorldMap, land: &BTreeSet<Pos>, script: MapScript, r
         &cells,
         &[
             profile.pass_percentile,
-            (28 - WORLD_AGE) as u32,
-            (28 + WORLD_AGE) as u32,
-            (72 - WORLD_AGE) as u32,
-            (72 + WORLD_AGE) as u32,
+            (28 - world_age) as u32,
+            (28 + world_age) as u32,
+            (72 - world_age) as u32,
+            (72 + world_age) as u32,
         ],
     );
     let pass_threshold = hill_bands[0];

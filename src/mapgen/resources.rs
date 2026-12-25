@@ -111,7 +111,7 @@ fn size_rank(wm: &WorldMap) -> usize {
 
 /// `ResourceBuilder.CanHaveResource`: an open plot the resource lists,
 /// by its feature where it has one and by its terrain where it has none.
-fn can_have(wm: &WorldMap, rules: &Rules, pos: Pos, resource: Name) -> bool {
+pub(super) fn can_have(wm: &WorldMap, rules: &Rules, pos: Pos, resource: Name) -> bool {
     let tile = &wm.tiles[&pos];
     if tile.resource.is_some() || !rules.is_passable(tile) {
         return false;

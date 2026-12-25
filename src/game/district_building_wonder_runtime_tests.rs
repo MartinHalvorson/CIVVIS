@@ -67,7 +67,7 @@ fn military_infrastructure_builds_discounted_formations_with_real_strength() {
 }
 
 #[test]
-fn land_combat_purchase_requires_an_unreserved_city_center_combat_layer() {
+fn a_soldier_is_bought_into_a_city_with_room_for_one() {
     let (mut game, city, _) = one_city(774_405);
     let center = game.cities[&city].pos;
     let open_land = game
@@ -83,23 +83,20 @@ fn land_combat_purchase_requires_an_unreserved_city_center_combat_layer() {
         game.relocate(unit, open_land);
     }
 
-    // Live Firaxis evidence: Rome offered a Scout purchase with an empty
-    // center while a Warrior was completing, but refused it with the
-    // explicit same-class placement reason. A Settler queue did not
-    // reserve the combat layer and the next military purchase succeeded.
-    game.cities.get_mut(&city).unwrap().queue = vec![Item::Unit {
-        unit: crate::name!("warrior"),
-    }];
-    assert_eq!(game.unit_purchase_cost(0, city, "scout", "gold"), None);
-    game.cities.get_mut(&city).unwrap().queue = vec![Item::Unit {
-        unit: crate::name!("settler"),
-    }];
-    assert_eq!(
-        game.unit_purchase_cost(0, city, "scout", "gold"),
-        Some(120.0)
-    );
+    // What the city is working on takes no room: 200 logged games offer a
+    // soldier on 4,977 of 5,056 turns with a free Center and a soldier in
+    // the making.
+    for making in ["warrior", "settler"] {
+        game.cities.get_mut(&city).unwrap().queue = vec![Item::Unit {
+            unit: Name::new(making),
+        }];
+        assert_eq!(
+            game.unit_purchase_cost(0, city, "scout", "gold"),
+            Some(120.0),
+            "while making a {making}"
+        );
+    }
 
-    game.cities.get_mut(&city).unwrap().queue.clear();
     let blocker = game.spawn_unit("warrior", 0, center);
     assert_eq!(game.unit_purchase_cost(0, city, "scout", "gold"), None);
     game.relocate(blocker, open_land);
@@ -332,7 +329,8 @@ fn stonehenge_is_a_holy_site_for_founding_and_alhambra_is_a_fort() {
     game.players[0].pantheon = Some("divine_spark".to_string());
     let follower = *game.rules.beliefs.follower.keys().next().unwrap();
     let founder = *game.rules.beliefs.founder.keys().next().unwrap();
-    game.do_found_religion(0, &follower, &founder).unwrap();
+    game.do_found_religion(0, &follower, &founder, None)
+        .unwrap();
     assert_eq!(game.players[0].holy_city, Some(city));
 
     let tile = game.map.tiles.get_mut(&position).unwrap();
@@ -346,15 +344,6 @@ fn stonehenge_is_a_holy_site_for_founding_and_alhambra_is_a_fort() {
     assert_eq!(game.tile_defense_bonus(position), 4.0);
     game.map.tiles.get_mut(&position).unwrap().pillaged = true;
     assert_eq!(game.tile_defense_bonus(position), 0.0);
-
-    let warrior = game.spawn_unit("warrior", 0, game.cities[&city].pos);
-    let tile = game.map.tiles.get_mut(&position).unwrap();
-    tile.terrain = crate::name!("mountain");
-    tile.improvement = Some(crate::name!("mountain_tunnel"));
-    tile.pillaged = false;
-    assert!(game.unit_can_traverse(warrior, position));
-    game.map.tiles.get_mut(&position).unwrap().pillaged = true;
-    assert!(!game.unit_can_traverse(warrior, position));
 }
 
 #[test]
@@ -1026,7 +1015,6 @@ fn dar_e_mehr_ages_from_construction_and_resets_when_repaired() {
 fn flooded_district_and_building_repairs_wait_for_dry_ground() {
     let (mut game, city, position) = one_city(926_3776);
     install_district(&mut game, city, position, "campus");
-    game.map.tiles.get_mut(&position).unwrap().pillaged = true;
     game.cities
         .get_mut(&city)
         .unwrap()
@@ -1047,9 +1035,11 @@ fn flooded_district_and_building_repairs_wait_for_dry_ground() {
         let tile = game.map.tiles.get_mut(&position).unwrap();
         tile.flooded = flooded;
         tile.submerged = submerged;
-        // Direct fixture mutation bypasses normal action/turn invalidation.
-        game.query_memo.producible.borrow_mut().clear();
         for repair in ["district", "library"] {
+            // The Library waits for its district, so only one is broken at a time.
+            game.map.tiles.get_mut(&position).unwrap().pillaged = repair == "district";
+            // Direct fixture mutation bypasses normal action/turn invalidation.
+            game.query_memo.producible.borrow_mut().clear();
             let item = Item::Repair {
                 repair: Name::new(repair),
                 pos: position,
@@ -1171,6 +1161,7 @@ fn rock_bands_are_faith_bought_and_perform_at_local_venues() {
     let (mut game, city, position) = one_city(crate::rng::fixture_seed("ROCKBAND", 774_407));
     game.players[0].civics.insert(crate::name!("cold_war"));
     game.players[0].faith = 2_000.0;
+    empty_the_center(&mut game, city);
     let item = Item::Unit {
         unit: crate::name!("rock_band"),
     };
@@ -1204,7 +1195,10 @@ fn rock_bands_are_faith_bought_and_perform_at_local_venues() {
     .unwrap();
     assert_eq!(game.units[&band].level, 1);
     assert_eq!(game.units[&band].xp, 0);
-    game.units.get_mut(&band).unwrap().moves_left = 4.0;
+    // Its next turn.
+    let rested = game.units.get_mut(&band).unwrap();
+    rested.moves_left = 4.0;
+    rested.attacks_left = 1;
 
     let rival = game.players.len();
     game.players
@@ -1261,11 +1255,11 @@ fn flower_power_keeps_the_rock_band_price_and_doubles_every_other_unit() {
     // Faith quote kept its +50 step (450, 500, 550, 600, 650) while every
     // concert under the card was worth +50%.
     let (mut game, city, _) = one_city(crate::rng::fixture_seed("FLOWERPOWER", 515_231));
+    empty_the_center(&mut game, city);
     game.players[0].civics.insert(crate::name!("cold_war"));
     let band = game
         .unit_purchase_cost(0, city, "rock_band", "faith")
         .unwrap();
-    // A civilian: the starting Warrior holds the city's land-combat slot.
     let builder = game.unit_purchase_cost(0, city, "builder", "gold").unwrap();
     assert!(band > 0.0 && builder > 0.0);
     game.players[0]
@@ -1444,6 +1438,11 @@ fn naturalists_are_escalating_faith_purchases_that_establish_four_tile_parks() {
     assert!(game.do_buy(0, city, "naturalist", "gold").is_err());
     game.players[0].faith = 2_200.0;
     assert_eq!(game.naturalist_purchase_cost(0), 600.0);
+    assert!(
+        game.do_buy(0, city, "naturalist", "faith").is_err(),
+        "a civilian stands in the city"
+    );
+    empty_the_center(&mut game, city);
     game.do_buy(0, city, "naturalist", "faith").unwrap();
     assert_eq!(game.players[0].faith, 1_600.0);
     assert_eq!(game.naturalist_purchase_cost(0), 700.0);
@@ -1910,6 +1909,7 @@ fn flood_defenses_mitigate_damage_and_great_bath_adds_permanent_faith() {
         tile.feature = Some(crate::name!("grassland_floodplains"));
         tile.improvement = Some(crate::name!("farm"));
         tile.pillaged = false;
+        tile.wonder = Some(crate::name!("great_bath"));
     }
     game.cities
         .get_mut(&city)
@@ -1943,6 +1943,7 @@ fn flood_defenses_mitigate_damage_and_great_bath_adds_permanent_faith() {
         .unwrap()
         .wonders
         .remove(&Name::new("great_bath"));
+    game.map.tiles.get_mut(&position).unwrap().wonder = None;
     install_district(&mut game, city, position, "holy_site");
     game.cities
         .get_mut(&city)

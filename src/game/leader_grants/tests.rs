@@ -414,3 +414,29 @@ fn the_great_wall_runs_in_a_line_along_the_border() {
     own(&mut g, branch);
     assert!(!offered(&g, branch), "the second segment has its two");
 }
+
+/// A player's view keeps each city's Loyalty rate until something it is made
+/// of changes.
+#[test]
+fn a_kept_loyalty_rate_follows_lincolns_zones_and_a_loyal_colony() {
+    let kept_is_fresh = |g: &Game, cid: u32| {
+        let view = g.player_decision_view(0);
+        let kept = view.city_loyalty_per_turn(&view.cities[&cid]);
+        assert_eq!(kept, g.city_loyalty_per_turn(&g.cities[&cid]));
+        kept
+    };
+    let (mut america, capital) = board("America", None);
+    let before = kept_is_fresh(&america, capital);
+    give_district(&mut america, capital, "industrial_zone", 0);
+    assert!(kept_is_fresh(&america, capital) > before);
+
+    let (mut phoenicia, _) = board("Phoenicia", None);
+    let site = (20, 12);
+    let shore = phoenicia.nbrs(site)[0];
+    phoenicia.map.tiles.get_mut(&shore).unwrap().terrain = crate::name!("coast");
+    let colony = phoenicia.place_city(0, site, None);
+    for loyalty in [80.0, 95.0, 100.0] {
+        phoenicia.cities.get_mut(&colony).unwrap().loyalty = loyalty;
+        assert_eq!(kept_is_fresh(&phoenicia, colony), 100.0 - loyalty);
+    }
+}

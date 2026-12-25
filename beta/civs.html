@@ -2423,7 +2423,7 @@
           const dot = el("span", "civ-slot" + (SLOTS[r.slot] ? " is-" + r.slot : ""));
           dot.setAttribute("aria-hidden", "true");
           name.append(dot, document.createTextNode(r.name));
-          name.title = r.name + (SLOTS[r.slot] ? ", a " + SLOTS[r.slot] + " card" : "");
+          name.title = r.name + (SLOTS[r.slot] ? (r.slot === "economic" ? ", an " : ", a ") + SLOTS[r.slot] + " card" : "");
           const any = el("td", "civ-heat-any", pct(r.w / r.g));
           any.append(el("small", "", "(" + fmt(r.g) + ")"));
           tipOn(any, pct(r.w / r.g), r.name + " in a slot at any turn: CIVVIS won " + fmt(r.w) + " of " + plural(r.g, "game", "games") + ciText(r.w, r.g) + ".");

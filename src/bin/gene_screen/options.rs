@@ -28,31 +28,6 @@ fn knob(args: &[String], flag: &str, default: i64, range: RangeInclusive<i64>) -
         .then(|| number(args, flag, default).clamp(*range.start(), *range.end()) as u32)
 }
 
-/// The flags of the paired designs, refused by name: each of them used to size
-/// or shape a batch, and skipping one in silence would run another screen.
-pub(super) fn refuse_retired(args: &[String]) {
-    for retired in [
-        "--pairs",
-        "--target-pairs",
-        "--anchor-pairs",
-        "--design",
-        "--single-seat",
-        "--field",
-        "--baseline",
-        "--p-helps",
-        "--p-hurts",
-        "--p-unresolved",
-    ] {
-        if present(args, retired) {
-            refuse(format!(
-                "{retired} belonged to the paired designs, which are gone: every seat now draws its own \
-                 genome independently. Size the batch with --games N (one game = {SCREEN_PLAYERS} seats at \
-                 the screen) and tune the draw with --p-on / --p-default-on."
-            ));
-        }
-    }
-}
-
 /// The genes this build knows, each with the state an unscreened seat plays it
 /// in: the deployment genome's, or under `--live-genome` the live seat's.
 ///

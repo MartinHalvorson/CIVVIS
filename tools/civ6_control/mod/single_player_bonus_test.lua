@@ -129,6 +129,35 @@ eq(Players[0].mods[1], "CIVVIS_HANDICAP_0_HIGH_DIFFICULTY_SCIENCE_SCALING");
 eq(Players[0].count, 2);
 eq(Players[0]:GetProperty("CivvisHandicapLevel"), 0);
 
+-- The controller's first Builder is blocked. Reload with no surviving
+-- cities, then find land again. Only the overdue Builder should arrive.
+local cfg = { HandicapSinglePlayer = true, HotseatAgentCheatNewGame = true,
+	HotseatAgentCheatLevels = { ["0"] = 1 } };
+load(cfg);
+begin();
+local original = UnitManager.InitUnitValidAdjacentHex;
+UnitManager.InitUnitValidAdjacentHex = function() end
+eq(founds(0, 1), "");
+eq(heard(0, "city_pending"), 1);
+eq(heard(0, "city_units"), 0);
+local founder, capital = Players[0], nil;
+function founder:GetCities()
+	return { FindID = function() end, GetCapitalCity = function() return capital end };
+end
+turn, cfg.HotseatAgentCheatNewGame = 2, false;
+UnitManager.InitUnitValidAdjacentHex = original;
+load(cfg, { [0] = founder });
+activate(0);
+eq(heard(0, "carried"), 1);
+eq(heard(0, "city_pending"), 1);
+eq(#placed, 0);
+turn, capital = 3, start;
+activate(0);
+activate(0);
+eq(heard(0, "city_units"), 1);
+eq(heard(0, "failed"), 0);
+eq(table.concat(placed, " "), "0:BUILDER");
+
 -- A save keeps what it has, and one without bonuses is given none.
 local kept = seat(true);
 kept.properties.CivvisHandicapLevel = 4;

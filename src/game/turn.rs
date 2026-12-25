@@ -564,6 +564,7 @@ impl Game {
         cul += policy_yields.culture;
         gold += policy_yields.gold;
         faith += policy_yields.faith;
+        (sci, cul) = self.with_empire_percent(pid, sci, cul);
         let has_alliances = !self.players[pid].alliances.is_empty();
         let cultural_alliance_partner = if has_alliances {
             self.alliance_partner(pid, "cultural", 3)
@@ -772,7 +773,7 @@ impl Game {
             } else {
                 0.0
             };
-            if !self.can_produce_unit(pid, cid, target, false, refundable_credit) {
+            if !self.can_take_over_order(pid, cid, target, refundable_credit) {
                 return;
             }
             let target_cost = self.unit_resource_cost(cid, &target_item);

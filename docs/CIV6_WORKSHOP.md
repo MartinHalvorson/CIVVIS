@@ -90,6 +90,7 @@ No logs or additional downloads are needed.
 | --- | --- |
 | AI level unconfirmed | The game has no record of the chosen level. Check for a mod that changes starting units or difficulty and start a new Ancient Era game. |
 | Mixed AI bonuses | The save has different bonuses among the CIVVIS seats. This can happen with an older save. |
+| Units pending | A CIVVIS opponent needs room for a bonus unit. Placement retries each turn, including after a reload. |
 | Waiting | Let the computer opponents play a turn and reopen the report. This can also happen right after loading a save. |
 | No computer opponents | Set rival slots to **Computer** in a new game. AI fix leaves the human slots to you. |
 | Check setup | The planner encountered an error. Try a new game with only AI fix changing the AI. |
@@ -624,7 +625,12 @@ sees what that rival can see, and saves are ordinary Single Player saves.
    and policy cards to its units and Governors.
 3. The rival's agent (`CivvisSoloBody.lua`, the same agent as in our own games) writes
    what it sees to the game's log, and its engine answers with orders.
-4. The turn is ended for it, with the next rival's seat marked first.
+4. After marking the next rival, the game core finishes the current rival's moves.
+   The interface waits until that rival is the local player and its orders have
+   finished processing before it sends **End Turn**. The observer stays with the
+   person so the map keeps their fog of war. A waiting strip covers the handoff
+   while the rival's totals and map icons are hidden. The person gets control
+   back as the next turn starts.
 
 **Each rival gets a goal of its own** (`share_out` in `tools/civ6_solo.py`). Asked to
 choose, every engine at a Civ VI table took the others for strangers and opened on

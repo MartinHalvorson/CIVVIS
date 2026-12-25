@@ -98,7 +98,11 @@ local function game(refuse, set, X0)
 		WarTypes = { SURPRISE_WAR = "surprise", GOLDEN_AGE_WAR = "golden", WAR_OF_RETRIBUTION = "retribution" },
 		Network = { BroadcastPlayerInfo = function(id) g.told = id end },
 		PlayerManager = {
-			SetLocalPlayerAndObserver = function(id) g.localPlayer = id end,
+			SetLocalPlayerAndObserver = function(id)
+				g.observer, g.localPlayer = id, id
+				if g.lag then g.pendingLocal, g.localPlayer = id, 0 end
+			end,
+			SetLocalObserverTo = function(id) g.observer = id end,
 			GetAliveMajorIDs = function() return { 0, 1, 2, 3, 4, 5 } end,
 			GetWasEverAliveMajors = function() return { Players[0], Players[1], Players[2], Players[3], Players[4], Players[5] } end,
 		},
@@ -172,27 +176,34 @@ local function game(refuse, set, X0)
 		UnitManager = { FinishMoves = function() g.finished = g.finished + 1 end, GetUnit = function() return nil end },
 		Game = { GetCurrentGameTurn = function() return g.turn or 7 end, GetMaxGameTurns = function() return 250 end,
 			IsVictoryEnabled = function(name) assert(not g.odd); return name ~= "VICTORY_CULTURE" end, GetLocalPlayer = function() return g.localPlayer end,
-			GetLocalObserver = function() return g.localPlayer end },
+			GetLocalObserver = function() return g.observer or g.localPlayer end },
 		GameConfiguration = { IsHotseat = function() return false end, IsAnyMultiplayer = function() return set ~= nil and set.online == true end,
 			GetValue = function(key) if key == "CIVVIS_LINEUP" then return set and set.lineup end return "shipped" end },
 		PlayerOperations = { EXECUTE_SCRIPT = "script" },
 		UI = { IsGameCoreBusy = function() return (g.busy or 0) > 0 end,
+		IsProcessingMessages = function() return g.processing == true end,
+		GetMapLookAtWorldTarget = function() return 117, 34 end, GetMapZoom = function() return 0.45 end,
+		GetPlotCoordFromWorld = function(x, y) assert(x == 117 and y == 34); return 11, 3 end,
+		LookAtPlot = function(x, y, zoom, _, now) g.camera = { x, y, zoom, now } end,
 		-- Only the core runs these scripts, and only for a seat whose turn it is.
 		RequestPlayerOperation = function(id, operation, order)
 			assert(operation == "script" and hooks[order.OnStart])
 			if g.shut then return end
-			core(function() if g.active == id then g.core = true; fire(hooks[order.OnStart], id, order); g.core = nil end end)
+			core(function()
+				if g.active ~= id then return end
+				g.core = true; fire(hooks[order.OnStart], id, order); g.core = nil
+				if g.unheard then
+					g.woken = (g.woken or 0) + 1
+					if not g.deaf then local from = g.unheard; g.unheard = nil; fire(hooks.said, from, 0, g.saying) end
+				end
+			end)
 		end, RequestAction = function(action)
-			if g.unheard then
-				g.woken = (g.woken or 0) + 1
-				if not g.deaf then local from = g.unheard; g.unheard = nil; fire(hooks.said, from, 0, g.saying) end
-				return
-			end
 			g.sent[#g.sent + 1] = { action = action, as = g.localPlayer }
 			if g.refuse > 0 then g.refuse = g.refuse - 1; return end
 			if g.pending and not g.lenient then return end
 			if g.localPlayer == g.active then g.over = true end
-		end, HasSentTurnComplete = function() return true end, GetInterfaceMode = function() return "move" end },
+		end, HasSentTurnComplete = function() return g.over == true or g.localPlayer == 0 end,
+		GetInterfaceMode = function() return "move" end },
 		GameEvents = { PlayerTurnStarted = event(hooks.started), PlayerTurnStartComplete = event(hooks.complete),
 			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays),
 			CivvisSoloPressed = event(hooks.CivvisSoloPressed), CivvisSoloWar = event(hooks.CivvisSoloWar), CivvisSoloPact = event(hooks.CivvisSoloPact) },
@@ -200,7 +211,9 @@ local function game(refuse, set, X0)
 			LocalPlayerTurnEnd = event(hooks.over), LocalPlayerTurnBegin = event(hooks.begin), LoadGameViewStateDone = event(hooks.loaded), LoadScreenClose = event(hooks.loaded),
 			DiplomacyDealEnacted = event(hooks.enacted), DiplomacySessionClosed = event(hooks.shut),
 			DiplomacyStatement = event(hooks.said) },
-		Controls = { NoticeText = { SetText = function(_, text) g.text = text end },
+		Keys = { VK_ESCAPE = 27 },
+		Controls = { TurnWait = { SetHide = function(_, hide) g.cover = not hide end },
+			NoticeText = { SetText = function(_, text) g.text = text end },
 			Notice = { SetHide = function(_, hide) g.notice = not hide and g.text or nil end } },
 		LuaEvents = { CivvisControlPeek = setmetatable({ Add = function(f) hooks.peek[#hooks.peek + 1] = f end },
 			{ __call = function() fire(hooks.peek) end }), CivvisControlPulse = function() end },
@@ -211,8 +224,15 @@ local function game(refuse, set, X0)
 	end }) end
 	run("CivvisSolo.lua", context())
 	run("CivvisSoloMark.lua", context({ ContextPtr = { SetUpdate = function(_, f) g.frame = function(dt) g.talked = g.asked; f(dt); g.work(dt) end end, SetHide = function(_, hide) g.hidden = hide end,
+		SetShutdown = function(_, f) g.shutdown = f end,
+		SetInputHandler = function(_, f) g.input = f end,
 		-- A leader's screen is up while the person hears one out.
-		LookUpControl = function(_, path) return (path:find("Action") or path:find("EndGame")) and { IsHidden = function()
+		LookUpControl = function(_, path)
+			if path == "/InGame/TopOptionsMenu" then return g.menu end
+			if g.menu and path:find("^/InGame/TopOptionsMenu/") then return g.menu:LookUpControl(path:match("/([^/]+)$")) end
+			if path == "/InGame/HUD" then return { GetAlpha = function() return g.alpha or 0.7 end,
+				SetAlpha = function(_, v) g.alpha = v end } end
+			return (path:find("Action") or path:find("EndGame")) and { IsHidden = function()
 			if path:find("Container$") then return g.blank == true or not path:find("Conversation") end
 			if path:find("EndGame") then return not g.ending end
 			if g.unheard then return true end
@@ -288,6 +308,13 @@ do
 	-- The seat after the person is played by the engine all the same: nobody's turn is between.
 	h = game(); h.X.CivvisSoloAsks = { { { to = 0, kind = "MAKE_DEAL", turn = 7, items = { { kind = "gold", from = 1, amount = 5, duration = 0 } } } } }
 	h.open(0); assert(h.sessions["1>0"] ~= nil); h.close(0); assert(h.slot[1] == 3)
+	-- The interface can deliver a rival's end or begin after the core
+	-- has moved on. Neither may change the next seat's mark.
+	h = game(0, { age = 1, lineup = "mixed" }); fire(h.hooks.loaded)
+	h.localPlayer, h.pending = 3, "4>0"
+	fire(h.hooks.over); assert(h.slot[4] == 1, "the pending offer still needs an answer")
+	h.slot[4], h.pending = 3, nil
+	fire(h.hooks.begin); assert(h.slot[4] == 3, "the next turn stays marked")
 end
 
 -- The agent sees its own seat, while the person's interface does not.
@@ -302,18 +329,97 @@ g.frame(0.01)
 assert(g.slot[1] == 3, "nobody else decides for the seat while its turn is played")
 assert(g.X.CivvisSoloOpen.close == nil and #g.sent == 0, "and its turn is still being played")
 
--- End Turn from the agent is pressed as the seat, for one call.
+-- The action belongs to the seat the interface actually sees, and the
+-- observer stays with the person until that seat has finished.
 a.UI.RequestAction("end")
 assert(#g.sent == 0, "the agent never presses the person's End Turn")
 g.frame(0.01)
-assert(#g.sent == 1 and g.sent[1].as == 1 and g.localPlayer == 0 and g.finished == 2)
+assert(#g.sent == 0 and g.observer == 0 and g.localPlayer == 1 and g.finished == 2)
+g.frame(0.01)
+assert(#g.sent == 1 and g.sent[1].as == 1 and g.localPlayer == 1 and a.CivvisSolo.person() == 0)
 assert(g.slot[1] == 3, "marked as long as its turn is open, or Civ VI's own AI plays it once more")
 assert(g.over == true)
 g.close(1); assert(g.slot[1] == 3); g.open(2)
+assert(g.localPlayer == 0 and g.observer == 0)
 assert(g.X.CivvisSoloOpen == nil and g.slot[1] == 1, "the next player's turn releases the seat")
 assert(a.Game.GetLocalPlayer() == 0, "and the agent stands down")
 assert(a.CivvisControlConfig.OrphanSessionSeconds == math.huge, "a person may read an offer for as long as they like")
 assert(g.slot[3] == 3, "seat 3 is marked during seat 2's turn")
+
+-- The native interface sees the old player when the core changes seats.
+-- Even after it catches up, wait for outstanding messages and never send
+-- over a turn the game has already completed.
+for _, completed in ipairs({ false, true }) do
+	local h = game(); h.toFirst(); h.frame(0.01)
+	h.lag = true
+	h.agent.UI.RequestAction("end")
+	for _ = 1, 12 do h.frame(0.1) end
+	assert(h.pendingLocal == 1 and h.finished == 2 and #h.sent == 0 and h.observer == 0)
+	assert(not h.cover and h.alpha == nil, "no camera changes for an unattended game")
+	h.lag, h.localPlayer, h.processing = false, h.pendingLocal, true
+	for _ = 1, 5 do h.frame(0.1) end
+	assert(#h.sent == 0 and h.agent.CivvisSolo.person() == 0)
+	h.processing, h.over = false, completed
+	h.frame(0.01)
+	h.sessions["1>4"] = 5
+	-- The game can take seconds to start the next seat. A second
+	-- operation sent now would run in the following player's turn.
+	for _ = 1, 80 do h.frame(0.1) end
+	assert(h.finished == 2 and h.X.CivvisSoloOpen.presses == 1 and #h.closed == 0)
+	assert(h.over and #h.sent == (completed and 0 or 1))
+	h.close(1)
+	assert(h.localPlayer == 1 and h.slot[1] == 3)
+	h.open(2)
+	assert(h.localPlayer == 0 and h.slot[1] == 1)
+end
+
+-- Hand the app the local seat for a few frames. Hold the camera, keep
+-- the other player's totals and input off the HUD and restore the prior
+-- opacity when the interface actually returns, including on shutdown.
+for _, quit in ipairs({ false, true }) do
+	local h = game(0, { age = 1, lineup = "mixed" }); fire(h.hooks.loaded)
+	h.toFirst(); h.frame(0.01)
+	local disabled, details = {}, false
+	local inputs = { "map" }
+	h.shared.include = function(path)
+		assert(path == "InputSupport")
+		h.shared.InputContext = { World = "map", Loading = "waiting" }
+	end
+	h.shared.Input = { GetActiveContext = function() return inputs[#inputs] end,
+		PushActiveContext = function(name) inputs[#inputs+1] = name end, PopContext = function() table.remove(inputs) end }
+	h.menu = { IsHidden = function() return false end, LookUpControl = function(_, name)
+		if name == "DetailsBox" then return { IsHidden = function() return details end,
+			SetHide = function(_, v) details = v end } end
+		return { SetDisabled = function(_, v) disabled[name] = v end }
+	end }
+	assert(not h.input(0, 4) and not h.cover and not h.camera)
+	h.agent.UI.RequestAction("end")
+	for _ = 1, 5 do h.frame(0.1) end
+	assert(h.localPlayer == 1 and h.observer == 0 and h.cover and h.alpha == 0)
+	assert(h.camera[1] == 11 and h.camera[2] == 3 and h.camera[3] == 0.45 and h.camera[4])
+	assert(h.input(0, 4) and not h.input(0, 27))
+	assert(table.concat(inputs) == "mapwaiting", "no Quick Save for another player")
+	assert(details and disabled.SaveGameButton and disabled.QuickSaveButton and disabled.RetireButton
+		and disabled.LoadGameButton and not disabled.ExitGameButton)
+	if quit then
+		h.shutdown()
+	else
+		inputs[#inputs+1] = "menu"
+		local previous = h.X.CivvisSoloOpen
+		h.close(1); h.open(2)
+		h.X.CivvisSoloRelease(previous)
+		assert(h.X.CivvisSoloOpen.seat == 2, "an old timeout cannot close the next seat")
+		h.frame(0.01)
+		assert(h.cover, "no HUD flash between consecutive rivals")
+		h.close(2); h.open(0)
+		h.processing = true; h.frame(0.1); assert(h.cover)
+		h.processing = nil; h.frame(0.1)
+		assert(table.concat(inputs) == "mapwaitingmenu", "leave the menu on top")
+		table.remove(inputs); h.frame(0.1)
+	end
+	assert(not h.cover and not details and h.alpha == 0.7 and not h.input(0, 4))
+	assert(table.concat(inputs) == "map", "the person's shortcuts work again")
+end
 
 -- A local human can have the same number as an installed agent. Only a turn
 -- opened for that agent should reach its LocalPlayerTurnEnd handler.
@@ -397,6 +503,16 @@ for _, turn in ipairs({ 0, 3 }) do
 	assert(h.pending == nil and #h.talks == 1 and h.talks[1] == "0>3 MAKE_DEAL", h.talks[1])
 	assert(#h.deals == 1 and h.deals[1]:find("^3>0 rejected") and next(h.sessions) == nil, h.deals[1])
 end
+-- The same situation after loading a controller game, where the engine's
+-- seats come from SoloSeats (parity-longends-20261225T121337Z t36).
+do
+	local h = game(); h.open(0); h.pending = "3>0"; h.close(0)
+	h.slot[3] = 1; h.open(3)
+	frames(h, 80)
+	assert(h.pending == nil and #h.talks == 1 and h.talks[1] == "0>3 MAKE_DEAL")
+	h.pending = "4>0"; frames(h, 80)
+	assert(h.pending == "4>0" and #h.talks == 1, "leave Firaxis' own rival alone")
+end
 -- A seat of ours that Civ VI's AI played does not cost the next one its engine.
 do
 	local h = game(0, { age = 1, lineup = "mixed" }); fire(h.hooks.loaded); h.toFirst(); h.frame(0.01)
@@ -436,9 +552,11 @@ assert(g.slot[2] == 1, "seat 2 can be traded with for all of seat 1's turn")
 g.agent.UI.RequestAction("end"); g.frame(0.01)
 g.frame(0.01)
 assert(#g.sent == 0 and g.slot[2] == 3, "marked, and not pressed in the same breath")
-g.frame(0.2); assert(#g.sent == 1)
-frames(g, 5); assert(#g.sent == 2 and g.slot[2] == 3, "refused, but the turn may still pass: it stays marked")
-g.refuse = 9; g.sessions["1>2"] = 12; frames(g, 60)
+g.frame(0.2); g.frame(0.01); assert(#g.sent == 1)
+frames(g, 6); assert(#g.sent == 2 and g.slot[2] == 3, "refused, but the turn may still pass: it stays marked")
+g.refuse = 9; g.sessions["1>2"] = 12; frames(g, 6)
+assert(g.closed[1] == 12 and #g.sent == 2, "a late warning is cleared before the next attempt")
+frames(g, 60)
 assert(g.over == true and #g.closed == 1 and g.slot[2] == 3, "a session that came up since is closed")
 assert(g.notice == nil)
 -- A turn the game refuses to end for a minute: the person is told what helps, once.
@@ -587,8 +705,8 @@ put(g, g.agent, 1, 2, "accepted", 50); frames(g, 3); assert(g.sessions["1>2"] ==
 g.close(1); g.open(2); g.frame(0.01)
 assert(g.sessions["1>2"] == nil)
 
--- A remark of Civ VI's own that waits for the person where they cannot see it: End Turn
--- brings it up, with the next seat ready. Never seen, it is closed.
+-- A remark of Civ VI's own that waits for the person where they cannot see it:
+-- wake the core, with the next seat ready. Never seen, it is closed.
 for _, deaf in ipairs({ false, true }) do
 	g = game(0, person); g.deaf = deaf; fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 	g.sessions["1>0"], g.unheard = 90, 1
@@ -599,6 +717,7 @@ for _, deaf in ipairs({ false, true }) do
 		assert(#g.closed == 1 and g.woken > 1 and g.woken < 12 and g.over == true)
 	else
 		assert(g.woken == 1 and #g.closed == 0 and #g.sent == 0, "and nobody hurries the person")
+		assert(g.localPlayer == 0 and not g.cover and g.finished == 0, "the person can still answer")
 		assert(g.X.CivvisSoloOpen.presses == nil, "waking it is no refused End Turn")
 		g.sessions = {}; g.frame(0.1); assert(#g.sent == 0, "not in the same breath")
 		frames(g, 12); assert(g.over == true)
@@ -865,6 +984,25 @@ set = { age = 1, lineup = "mixed" }
 g = game(0, set); fire(g.hooks.loaded); g.toFirst()
 g = game(0, set, g.X); fire(g.hooks.loaded); g.frame(0.1); g.close(0)
 assert(g.X.CivvisSoloOpen == nil and g.slot[1] == 3)
+
+-- A reload can keep ExposedMembers alive even when the next game uses
+-- the default difficulty and no bonus script runs. Leave reports for
+-- both scripts available until the old game has actually closed.
+local grants = { { seat = 0, status = "applied" }, { seat = 1, status = "warriors" } }
+local same = { CivvisHandicapReports = grants, CivvisHandicapRelayed = 2 }
+g = game(0, set, same)
+fire(g.hooks.loaded)
+assert(g.X.CivvisHandicapReports == grants)
+g.shutdown()
+assert(same.CivvisHandicapReports == nil and same.CivvisHandicapRelayed == nil)
+local after = game(0, set, same)
+fire(after.hooks.loaded)
+assert(after.X.CivvisHandicapReports == nil)
+same.CivvisHandicapReports = { { seat = 1, status = "carried" } }
+g.shutdown()
+assert(same.CivvisHandicapReports[1].status == "carried", "a late shutdown belongs to the old game")
+after.shutdown()
+assert(same.CivvisHandicapReports == nil)
 
 -- In Single Player, load the agent for a full seat or a seat whose roster
 -- details have yet to arrive. The game mode is already known.

@@ -6605,6 +6605,7 @@ class StartSharesTheCheckoutTests(unittest.TestCase):
                 mock.patch.object(collab, "refresh_repository", return_value=self.refreshed), \
                 mock.patch.object(collab, "red_on_main", return_value=["note: main is red"]), \
                 mock.patch.object(collab, "site_not_publishing", return_value=self.site), \
+                mock.patch.object(collab, "site_published_without", return_value=[]), \
                 mock.patch.object(collab, "site_behind_pace", return_value=[]), \
                 mock.patch.object(collab, "site_near_budget", return_value=[]), \
                 mock.patch.object(collab, "disk_low_space", return_value=[]), \
@@ -6795,8 +6796,8 @@ class RedOnMainTests(unittest.TestCase):
         request, which a unit test should not."""
         source = Path(collab.__file__).read_text(encoding="utf-8")
         start = source[source.index("def start_task("):source.index("\n\n\n", source.index("def start_task("))]
-        said = ("    for line in (*red_on_main(), *site_not_publishing(), *site_behind_pace(),\n"
-                "                 *site_near_budget(), *disk_low_space(root)):\n")
+        said = ("    for line in (*red_on_main(), *site_not_publishing(), *site_published_without(),\n"
+                "                 *site_behind_pace(), *site_near_budget(), *disk_low_space(root)):\n")
         self.assertIn(said + "        print(line)\n    return 0", start)
         self.assertLess(start.index('    print(f"draft PR: {result.stdout.strip()}")\n'), start.index(said))
 
@@ -6990,6 +6991,22 @@ class SiteNearBudgetTests(unittest.TestCase):
         self.assertEqual(self.paced(), [self.LINE])
         # The share alone said nothing of the same site.
         self.assertEqual(self.quiet(self.HEAD, None), [])
+
+    def test_no_pace_is_said_while_the_budget_is_far(self):
+        """The lanes of 2026-12-25: a new record of games for the compiler made
+        the same engine a megabyte larger, and the line gave the site three days."""
+        head = {"short": "5b68b11ec", "commit_time": "2026-12-25T03:37:00-08:00",
+                "wasm_bytes": 14286293, "bundle_bytes": 24065835}
+        stable = {"short": "fb7ca6068", "commit_time": "2026-12-24T21:37:00-08:00",
+                  "wasm_bytes": 13400252, "bundle_bytes": 23169038}
+        now = dt.datetime(2026, 12, 25, 12, 14, tzinfo=dt.timezone.utc)
+        self.assertEqual(self.quiet(head, stable, now=now), [])
+        self.assertEqual(collab.PACE_SHARE_TO_SAY, 80)
+        at = -(-self.TODAY * 80 // 100)
+        grown = {**stable, "bundle_bytes": at - 896_797}
+        self.assertEqual(self.quiet({**head, "bundle_bytes": at - 1}, grown, now=now), [])
+        line, = self.quiet({**head, "bundle_bytes": at}, grown, now=now)
+        self.assertIn("bundle is at 80.0% of its budget ", line)
 
     def test_the_pace_is_the_growth_from_the_front_pages_lane_to_the_test_lane(self):
         self.assertEqual(collab.bundle_pace(self.HEAD, self.STABLE), {
@@ -7646,6 +7663,61 @@ class ShipSaysAFailingPublishTests(unittest.TestCase):
         # itself returns nothing when it cannot be asked.
         with patch.object(collab, "gh_api_optional", side_effect=OSError("no gh")):
             self.assertEqual(collab.site_not_publishing(), [])
+
+
+class SitePublishedWithoutTests(unittest.TestCase):
+    """The warnings of the newest publish are said at the start of a task."""
+
+    # As GitHub gave them for run 51783847070, 2026-12-25.
+    GITHUBS = {"annotation_level": "warning", "title": "", "path": ".github",
+               "message": "Node.js 20 is deprecated. The following actions target Node.js 20"}
+    HINTS = {"annotation_level": "warning", "title": "", "path": ".github",
+             "message": "the engine's rare branches could not be counted; it is published without\nthem"}
+
+    def said(self, runs, notes=(), failing=""):
+        """The lines, and what was asked, for runs that are each the
+        conclusion of their publish job, newest first."""
+        asked = []
+
+        def answer(path):
+            asked.append(path)
+            if failing and failing in path:
+                return 1, None
+            if "/workflows/" in path:
+                return 0, {"workflow_runs": [{"id": number} for number in range(len(runs))]}
+            if "/runs/" in path:
+                run = int(path.split("/runs/")[1].split("/")[0])
+                return 0, {"jobs": [{"id": 70 + run, "name": "gate", "conclusion": "success"},
+                                    {"id": 90 + run, "name": "publish", "conclusion": runs[run]}]}
+            return 0, list(notes)
+
+        with mock.patch.object(collab, "gh_api_optional", side_effect=answer):
+            return collab.site_published_without(), asked
+
+    def test_a_step_left_out_is_said_once_and_githubs_own_words_are_not(self):
+        lines, asked = self.said(["success"], [self.GITHUBS, self.HINTS, dict(self.HINTS),
+                                               {"annotation_level": "notice", "message": "all is well"}])
+        self.assertEqual(lines, ["note: civvis.ai's newest publish (run 0) went out with a warning: "
+                                 "the engine's rare branches could not be counted; it is published without them"])
+        self.assertTrue(asked[-1].endswith("/check-runs/90/annotations"))
+        self.assertEqual(self.said(["success"], [self.GITHUBS])[0], [])
+
+    def test_the_newest_run_that_made_a_site_is_the_one_read(self):
+        lines, asked = self.said(["skipped", "success", "success"], [self.HINTS])
+        self.assertIn("(run 1)", lines[0])
+        self.assertEqual(len(asked), 4)
+        self.assertEqual(self.said(["skipped"] * 3, [self.HINTS])[0], [])
+
+    def test_a_github_that_does_not_answer_stops_no_task(self):
+        for failing in ("/workflows/", "/runs/0/jobs", "/annotations"):
+            with self.subTest(failing):
+                self.assertEqual(self.said(["success"], [self.HINTS], failing)[0], [])
+        with mock.patch.object(collab, "gh_api_optional", side_effect=OSError):
+            self.assertEqual(collab.site_published_without(), [])
+
+    def test_the_workflow_still_has_the_job(self):
+        workflow = Path(collab.__file__).resolve().parent.parent / ".github" / "workflows" / collab.PUBLISH_WORKFLOW
+        self.assertRegex(workflow.read_text(encoding="utf-8"), rf"(?m)^  {collab.PUBLISH_JOB}:$")
 
 
 class SiteNotPublishingTests(unittest.TestCase):

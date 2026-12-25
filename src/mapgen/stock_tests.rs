@@ -1,6 +1,6 @@
 use super::shipped::{self, Grid, StockScript, PLOT_HILLS, PLOT_OCEAN};
 use super::*;
-use crate::setup::{MapPoles, MapScript, MapTopology, CIV6_MAP_SIZES};
+use crate::setup::{MapPoles, MapScript, MapTopology, WorldAge, CIV6_MAP_SIZES};
 
 const FLAT: MapTopology = MapTopology::Flat;
 const GLOBE: MapTopology = MapTopology::Planet;
@@ -116,7 +116,8 @@ fn a_flat_stock_world_has_the_seas_its_script_drew() {
                 h: size.height,
                 wrap_x: shipped::wraps_east_west(stock),
             };
-            let drawn = shipped::generate(stock, grid, false, &mut Rng::new(seed));
+            let drawn =
+                shipped::generate(stock, grid, WorldAge::Standard, false, &mut Rng::new(seed));
             for row in 0..size.height {
                 for col in 0..size.width {
                     let tile = &world.tiles[&hex::offset_to_axial(col, row)];
@@ -292,7 +293,7 @@ fn cliffs_stand_on_coastal_hills_and_never_on_flat_coast() {
             h: 46,
             wrap_x: shipped::wraps_east_west(stock),
         };
-        let drawn = shipped::generate(stock, grid, false, &mut Rng::new(seed));
+        let drawn = shipped::generate(stock, grid, WorldAge::Standard, false, &mut Rng::new(seed));
         // Which land stands on a landmass the rule cliffs at all.
         let land: BTreeSet<Pos> = world
             .tiles

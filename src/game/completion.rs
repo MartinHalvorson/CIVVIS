@@ -15,9 +15,12 @@ use super::*;
 use crate::shared_sort::SharedSort;
 
 mod items;
+pub(super) mod training;
 
 #[cfg(test)]
 mod excluded_work_tests;
+#[cfg(test)]
+mod training_tests;
 #[cfg(test)]
 mod unit_class_tests;
 
@@ -42,8 +45,8 @@ impl TrainingClass {
             "ranger" | "warakaq" | "nihang" => return Some(Self::Foot),
             // `CLASS_MONGOLIAN_KESHIG` is on the Ordu's list alone.
             "keshig" => return Some(Self::HorseOrSiege),
-            // Neither carries a class that is taught.
-            "giant_death_robot" | "war_cart" => return None,
+            // It carries no class that is taught.
+            "war_cart" => return None,
             _ => {}
         }
         match spec.promotion_class.as_str() {
@@ -169,29 +172,16 @@ impl Game {
         }
         self.apply_wonder_granted_promotions(pid, spec);
 
-        let free_canals = effect("free_adjacent_canals") as usize;
-        if free_canals > 0 {
-            let legal: BTreeSet<Pos> = self
-                .district_sites(cid, crate::name!("canal"))
-                .into_iter()
-                .collect();
-            let mut sites: Vec<Pos> = self
-                .nbrs(position)
-                .into_iter()
-                .filter(|site| legal.contains(site))
-                .collect();
-            sites.sort();
-            for site in sites.into_iter().take(free_canals) {
-                let keeps_feature = self.feature_stays_under_districts(site);
+        if effect("free_adjacent_canals") > 0.0 {
+            for site in self.panama_canal_cuts(pid, position) {
+                // Its own Canals leave the Woods, Rainforest or Marsh they cross.
+                self.clear_for_building(site, true);
                 let tile = self.map.tiles.get_mut(&site).unwrap();
                 tile.district = Some(crate::name!("canal"));
-                tile.improvement = None;
-                if !keeps_feature {
-                    tile.feature = None;
-                }
-                tile.pillaged = false;
+                // The tile may be another city's of the same empire.
+                let holder = tile.owner_city.unwrap_or(cid);
                 self.cities
-                    .get_mut(&cid)
+                    .get_mut(&holder)
                     .unwrap()
                     .districts
                     .insert(crate::name!("canal"), site);
@@ -280,18 +270,22 @@ impl Game {
     }
 
     /// Take out of `cid`'s queue every building that `built`, which now stands
-    /// there, rules out: a Barracks once a Stable is bought. What was spent on
-    /// it is lost, and the next item goes on from its own banked Production.
+    /// there, rules out: a Barracks once a Stable is bought, or one religion's
+    /// worship building once another's is. What was spent on it is lost, and
+    /// the next item goes on from its own banked Production.
     fn drop_work_excluded_by(&mut self, cid: u32, built: Name) {
+        let houses_worship = self.is_worship_house(built);
         let excluded: Vec<Item> = self.cities[&cid]
             .queue
             .iter()
             .filter(|item| match item {
                 Item::Building { building } => {
                     self.rules.buildings.get(building).is_some_and(|spec| {
-                        spec.excludes
-                            .iter()
-                            .any(|other| self.building_is_family(built, *other))
+                        (houses_worship && spec.worship_belief.is_some() && *building != built)
+                            || spec
+                                .excludes
+                                .iter()
+                                .any(|other| self.building_is_family(built, *other))
                     })
                 }
                 _ => false,
@@ -578,6 +572,8 @@ impl Game {
         }
     }
 
+    /// Put a new unit at `pos`, or beside it if somebody is in its way. A ship given to a
+    /// coastal or a Harbor city lies where that city launches its own.
     pub(super) fn place_new_unit(&mut self, kind: &str, owner: usize, pos: Pos) -> Option<u32> {
         let spec = self.rules.units[kind].clone();
         if spec.domain.as_deref() == Some("air") {
@@ -603,34 +599,14 @@ impl Game {
             }
             return None;
         }
-        let want_sea = spec.domain.as_deref() == Some("sea");
-        let mut cands = vec![pos];
-        cands.extend(self.nbrs(pos));
-        for cand in cands {
-            let t = match self.map.get(cand) {
-                Some(t) => t,
-                None => continue,
-            };
-            if !self.rules.is_passable(t) || self.rules.is_water(t) != want_sea {
-                continue;
-            }
-            let mut occupied = false;
-            for oid in self.unit_ids_at(cand) {
-                let o = &self.units[oid];
-                if o.owner != owner || self.rules.units[o.kind].class == spec.class {
-                    occupied = true;
-                    break;
-                }
-            }
-            if let Some(ccid) = self.city_at(cand) {
-                if self.cities[&ccid].owner != owner {
-                    occupied = true;
-                }
-            }
-            if !occupied {
-                return Some(self.spawn_unit(kind, owner, cand));
+        if spec.domain.as_deref() == Some("sea") {
+            if let Some(city) = self
+                .city_at(pos)
+                .filter(|city| self.cities[city].owner == owner)
+            {
+                return self.place_city_unit(city, Name::new(kind));
             }
         }
-        None
+        self.start_near(Name::new(kind), owner, &[pos])
     }
 }

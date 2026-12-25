@@ -334,6 +334,14 @@ class HandicapReadbackTest(unittest.TestCase):
         self.first_round(monitor)
         self.assertFalse([line for line in lines if "said nothing" in line])
 
+    def test_awaiting_space_is_not_a_failed_handicap(self):
+        lines = []
+        monitor = self.monitor([4, 1], lines)
+        monitor.on_base({"kind": "hotseat_handicap", "player": 1, "status": "city_pending",
+                         "city": 2, "settlers": 0, "builders": 1})
+        self.assertEqual(lines, ["CIVVIS HolyRoller (seat 1): city 2 is waiting for room "
+                                 "(0 Settler, 1 Builder)"])
+
     def test_a_raised_firaxis_row_is_said_as_civ_vis_own_ai(self):
         lines = []
         temp = tempfile.TemporaryDirectory()

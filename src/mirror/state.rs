@@ -2521,6 +2521,11 @@ pub struct StateSnapshot {
     /// ruleset.
     #[serde(default, deserialize_with = "map_or_empty_sequence")]
     pub great_person_offers: Option<BTreeMap<String, StateGreatPersonOffer>>,
+    /// What every other living major has banked in each Great Person class and
+    /// earns a turn, as the shipped Great People screen prints them. `None` on
+    /// an export from before the mod sent it.
+    #[serde(default)]
+    pub great_person_rival_points: Option<BTreeMap<String, Vec<[f64; 2]>>>,
     /// Total Governor Titles obtained and spent according to Firaxis. These are
     /// separate from the roster because a title can be held unspent.
     #[serde(default)]
