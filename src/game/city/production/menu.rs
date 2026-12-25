@@ -1098,6 +1098,37 @@ impl<'a> Menu<'a> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// A match without unique units gives Greece no Hoplite, so its cities train the
+    /// Spearman that the Hoplite replaces everywhere else.
+    #[test]
+    fn an_arena_without_unique_units_trains_the_ordinary_ones() {
+        let trains_spearman = |unique_units: bool| {
+            let mut game = Game::new_with(GameOptions {
+                map_script: MapScript::Battlefield,
+                tactics: TacticsRules {
+                    cities: 1,
+                    production: 20,
+                    unique_units,
+                    ..TacticsRules::default()
+                },
+                civs: vec!["Greece".to_string(), "Rome".to_string()],
+                ..GameOptions::new(2, 10, 10, 3_141, 250, 0)
+            });
+            let city = game.player_city_ids(0)[0];
+            game.players[0].techs = [crate::name!("bronze_working")].into();
+            let item = Item::Unit {
+                unit: crate::name!("spearman"),
+            };
+            let listed = game.producible_items(0, city).contains(&item);
+            assert_eq!(game.can_produce(0, city, &item), listed);
+            listed
+        };
+        assert!(trains_spearman(false));
+        assert!(!trains_spearman(true));
+    }
+
     /// The menu reads what is a civilization's own by its place in `Rules::civs`.
     #[test]
     fn every_civilization_with_something_of_its_own_is_listed() {
