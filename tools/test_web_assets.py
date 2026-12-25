@@ -1570,9 +1570,12 @@ const next = () => Object.keys(gold).filter(id => gold[id]).join();
 const paintExhibitionCountdown = () => { painted++; };
 const fetchJSON = (path, options) => { sent.push([path, JSON.parse(options.body)]); return answer(); };
 const check = (ok, note) => { if (!ok) throw new Error(note); };
+let hudDrawn = 0;
+const held = new Set(["watch"]);
 const page = () => new Function("localStorage", "document", "paintExhibitionCountdown", "fetchJSON", "state",
+  "SPEC", "PLAYER_HUD_ALWAYS_SHOWN_COLUMNS", "renderHudColumnList", "drawPlayerHud",
   __BLOCK__ + "; return {playsOnByItself, alwaysPlayOnMarkup, chooseAlwaysPlayOn, syncAlwaysPlayOn, on: () => alwaysPlayOn};")(
-  localStorage, document, paintExhibitionCountdown, fetchJSON, won);
+  localStorage, document, paintExhibitionCountdown, fetchJSON, won, true, held, () => {}, () => { hudDrawn++; });
 const won = {winner: 1, last_civ_standing: null}, says = (on, server = 1) => ({always_play_on: on, server_instance: server});
 (async () => {
   let p = page();
@@ -1585,6 +1588,7 @@ const won = {winner: 1, last_civ_standing: null}, says = (on, server = 1) => ({a
   const telling = p.chooseAlwaysPlayOn(true);
   check(p.playsOnByItself(won) && painted === 1 && kept.get("civvis-always-one-more-turn") === "1", "ticked");
   check(next() === "play-on-box", "the gold is on Last civ standing at once");
+  check(held.has("nukes") && hudDrawn === 1, "and NUK is on the standings at once");
   check(JSON.stringify(sent) === '[["/pace",{"always_play_on":true}]]', JSON.stringify(sent));
   p.syncAlwaysPlayOn(says(false));
   check(p.on(), "an answer that left before the server heard does not untick it");
@@ -1601,6 +1605,7 @@ const won = {winner: 1, last_civ_standing: null}, says = (on, server = 1) => ({a
   p.syncAlwaysPlayOn(says(false));
   check(!p.on() && box.checked === false && sent.length === 1, "the server's setting is the one shown");
   check(next() === "finale-new-game", "and the gold goes back to New game");
+  check(!held.has("nukes") && hudDrawn === 2, "and NUK gives way for room again");
   p.syncAlwaysPlayOn({server_instance: 1});
   check(!p.on(), "a state that does not say changes nothing");
   await p.chooseAlwaysPlayOn(false);
@@ -1611,6 +1616,56 @@ const won = {winner: 1, last_civ_standing: null}, says = (on, server = 1) => ({a
         self.assertEqual(run.returncode, 0, run.stderr)
         # The count says what it ends in.
         self.assertIn('words = playsOn ? "Last civ standing in" : "Next game in";', self.app)
+
+    def test_last_civ_standing_keeps_the_nukes_column(self):
+        """Operator, 2026-12-25: "if last civ standing is selected (manually or
+        by default) we should have nukes showing as a col in the player hud".
+        The page's own functions seat a table too narrow for every column."""
+        standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+
+        def function(text, name):
+            start = text.index(f"function {name}(")
+            return text[start:text.index("\n}\n", start) + 3]
+
+        script = r"""
+const PLAYER_HUD_TABLE_CHROME = 20, PLAYER_HUD_READABLE_GAP = 4, PLAYER_HUD_READABLE_STAT_WIDTH = 30;
+const PLAYER_HUD_READABLE_WIDTH = {};
+const PLAYER_HUD_ALWAYS_SHOWN_COLUMNS = new Set(["watch"]);
+const PLAYER_HUD_COLUMN_BY_KEY = new Map(["watch", "age", "military", "nukes", "wonders"].map(key => [key, {key, min: "--min"}]));
+const playerHudColumnOrder = [...PLAYER_HUD_COLUMN_BY_KEY.keys()];
+const playerHudColumnExists = Boolean, playerHudShedOrder = () => ["age", "nukes", "wonders"];
+let playerHudHiddenColumns = new Set(), playerHudShedColumns = new Set();
+let state = {decided: null}, SPEC = true, alwaysPlayOn = false, width = 0, lists = 0;
+const renderHudColumnList = () => { lists++; };
+const document = {getElementById: () => ({querySelector: () => ({clientWidth: width})})};
+const getComputedStyle = () => ({getPropertyValue: () => ""});
+__FUNCTIONS__
+const seen = () => { holdNukesColumn(); syncPlayerHudShedColumns(); return visiblePlayerHudColumns().map(column => column.key).join(); };
+const out = {};
+width = 122; out.ordinary = seen();                       // room for three of the five
+state.decided = {mode: "last_civ_standing"}; out.pressed = seen();
+playerHudHiddenColumns.add("nukes"); out.pressedUnticked = seen();
+state.decided = {mode: "until_next_victory"}; out.anotherWay = seen();
+state.decided = null; alwaysPlayOn = true; out.byDefault = seen();
+SPEC = false; out.played = seen();                        // Always on is for watched worlds
+SPEC = true; alwaysPlayOn = false; playerHudHiddenColumns.clear(); out.after = seen();
+const before = lists; seen(); out.quiet = lists === before;
+console.log(JSON.stringify(out));
+"""
+        script = script.replace("__FUNCTIONS__", "".join(
+            [function(standings, name) for name in ("lastCivStandingChosen", "holdNukesColumn")] +
+            [function(self.app, name) for name in ("wantedPlayerHudColumns", "visiblePlayerHudColumns",
+                                                   "playerHudSeatWidth", "syncPlayerHudShedColumns")]))
+        run = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(json.loads(run.stdout), {
+            "ordinary": "watch,military,wonders", "pressed": "watch,military,nukes",
+            "pressedUnticked": "watch,military,nukes", "anotherWay": "watch,military,wonders",
+            "byDefault": "watch,military,nukes", "played": "watch,military,wonders",
+            "after": "watch,military,wonders", "quiet": True})
+        # Each repaint asks before it settles which columns have room.
+        draw = function(self.app, "drawPlayerHud")
+        self.assertLess(draw.index("holdNukesColumn();"), draw.index("syncPlayerHudShedColumns();"))
 
     def test_the_line_and_the_band(self):
         # The turn and the time are a line of their own over the winner.

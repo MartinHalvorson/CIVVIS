@@ -1446,3 +1446,126 @@ fn breach_imminent_walled_hold_posts_one_healthy_ring_blocker_without_premature_
         );
     }
 }
+
+#[test]
+fn a_defender_can_fire_after_two_road_steps() {
+    let (mut g, city) = front();
+    let start = at(7, 8);
+    let firing_tile = at(9, 8);
+    for pos in [start, city, firing_tile] {
+        g.map.tiles.get_mut(&pos).unwrap().road = 4;
+    }
+    // Cover out of range is tempting if counting hexes instead of movement.
+    g.map.tiles.get_mut(&start).unwrap().hills = true;
+    spawn(&mut g, "archer", 0, city);
+    let shooter = spawn(&mut g, "archer", 0, start);
+    let target = spawn(&mut g, "warrior", 1, at(11, 8));
+    assert!(g
+        .approach_arrivals(shooter)
+        .iter()
+        .any(|&(tile, left)| tile == firing_tile && left > 0.0));
+    let mut ai = v2_on();
+    ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
+    assert_eq!(g.units[&shooter].pos, firing_tile);
+    assert_eq!(ai.defend_hold_step(&mut g, 0, shooter), Some(true));
+    assert!(g.units[&target].hp < 100);
+}
+
+#[test]
+fn a_defender_steps_out_of_melee_reach_without_giving_up_the_shot() {
+    let (mut g, city) = front();
+    spawn(&mut g, "archer", 0, city);
+    let start = at(10, 8);
+    let shooter = spawn(&mut g, "archer", 0, start);
+    // The Warrior can swing across the river, but crossing it to chase
+    // the Archer costs the whole turn. One step back still leaves a shot.
+    let enemy = at(11, 8);
+    for tile in g.nbrs(enemy) {
+        let _ = g.map.set_river_edge(enemy, tile, true);
+    }
+    let target = spawn(&mut g, "warrior", 1, enemy);
+    let mut ai = v2_on();
+    let mut danger = ai.danger_field(&g, 0, true);
+    let exposed = danger.danger(start, shooter);
+    assert!(exposed > 0.0);
+    ai.hold_the_cities(&mut g, 0, &BTreeSet::new());
+    let post = g.units[&shooter].pos;
+    assert!(danger.danger(post, shooter) < exposed, "post {post:?}");
+    assert_eq!(ai.defend_hold_step(&mut g, 0, shooter), Some(true));
+    assert!(g.units[&target].hp < 100);
+}
+
+#[test]
+fn two_defenders_for_one_approach_do_not_cover_the_other() {
+    let (mut g, city) = front();
+    g.map.clear_rivers();
+    let east = at(9, 8);
+    let west = at(7, 8);
+    assert!(g.nbrs(city).contains(&east) && g.nbrs(city).contains(&west));
+    let a = spawn(&mut g, "spearman", 0, at(10, 8));
+    let b = spawn(&mut g, "warrior", 0, at(10, 7));
+    for id in [a, b] {
+        assert!(can_reach(&g, id, east));
+        assert!(!can_reach(&g, id, west));
+    }
+    assert!(full_ring_posts(&g, 0, &[east, west], &[a, b], &BTreeSet::new()).is_empty());
+}
+
+#[test]
+fn the_only_western_defender_is_not_spent_on_the_eastern_approach() {
+    let (mut g, _) = front();
+    g.map.clear_rivers();
+    let east = at(9, 8);
+    let west = at(7, 8);
+    let mobile = spawn(&mut g, "swordsman", 0, at(8, 7));
+    let east_only = spawn(&mut g, "warrior", 0, at(10, 8));
+    assert!(can_reach(&g, mobile, east) && can_reach(&g, mobile, west));
+    assert!(ring_preference(&g, mobile, east) < ring_preference(&g, east_only, east));
+    for tiles in [[east, west], [west, east]] {
+        let posts = full_ring_posts(&g, 0, &tiles, &[mobile, east_only], &BTreeSet::new());
+        assert_eq!(posts.get(&east), Some(&east_only));
+        assert_eq!(posts.get(&west), Some(&mobile));
+        assert!(full_ring_posts(
+            &g,
+            0,
+            &tiles,
+            &[mobile, east_only],
+            &BTreeSet::from([mobile])
+        )
+        .is_empty());
+    }
+}
+
+#[test]
+fn relief_skips_bait_beyond_the_ring_but_finishes_an_isolated_target() {
+    let (mut g, city) = front();
+    let cid = g.city_at(city).unwrap();
+    let here = at(9, 8);
+    let near = at(10, 8);
+    assert_eq!(g.wdist(city, here), 1);
+    let soldier = spawn(&mut g, "spearman", 0, here);
+    let bait = spawn(&mut g, "scout", 1, near);
+    g.units.get_mut(&bait).unwrap().hp = 5;
+    g.units.get_mut(&soldier).unwrap().hp = 50;
+    let mut ai = v2_on();
+    let post = HoldPost {
+        city: cid,
+        at: here,
+        role: HoldRole::March,
+    };
+    let relief = [at(11, 8), at(10, 7), at(10, 9)].map(|tile| spawn(&mut g, "tank", 1, tile));
+    assert_eq!(
+        ai.hold_blow(&mut g, 0, soldier, HoldRole::March, &post, city),
+        None
+    );
+    assert_eq!(g.units[&soldier].pos, here);
+    for id in relief {
+        g.remove_unit(id);
+    }
+    assert_eq!(
+        ai.hold_blow(&mut g, 0, soldier, HoldRole::March, &post, city),
+        Some(true)
+    );
+    assert_eq!(g.units[&soldier].pos, near);
+    assert!(!g.units.contains_key(&bait));
+}

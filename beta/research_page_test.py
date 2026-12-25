@@ -1322,10 +1322,10 @@ class SelfPlaySets(unittest.TestCase):
             for width in (1280, 390, 320):
                 opened(dev, f"{page.as_uri()}?{width}", width)
                 for name, count, key in (
-                    ("All games", "10,700 games sampled · Dec 22–26 · med t230", None),
-                    ("Every victory", "600 games sampled · Dec 23–26 · med t182", "Diplomatic100%"),
-                    ("Diplomatic off", "500 games sampled · Dec 23–26 · med t207", "Science80%, Religious20%"),
-                    ("Diplomatic and Religious off", "600 games sampled · Dec 23–26 · med t195", "Science33%, Culture67%"),
+                    ("All games", "10,700 games sampled · Dec 22–26 · median turn 230", None),
+                    ("Every victory", "600 games sampled · Dec 23–26 · median turn 182", "Diplomatic100%"),
+                    ("Diplomatic off", "500 games sampled · Dec 23–26 · median turn 207", "Science80%, Religious20%"),
+                    ("Diplomatic and Religious off", "600 games sampled · Dec 23–26 · median turn 195", "Science33%, Culture67%"),
                 ):
                     with self.subTest(width=width, set=name):
                         told, pressed, legend = dev.evaluate(pick % json.dumps(name))
@@ -1335,11 +1335,11 @@ class SelfPlaySets(unittest.TestCase):
                 self.assertEqual(dev.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
                 # Each says its median beside its name, whichever is picked.
                 medians = """[...document.querySelectorAll("#res-allowed-self_play small")].map((b) => b.textContent)"""
-                self.assertEqual(dev.evaluate(medians), ["med t230", "med t182", "med t207", "med t195"])
+                self.assertEqual(dev.evaluate(medians), ["median turn 230", "median turn 182", "median turn 207", "median turn 195"])
             # A shorter window counts the set picked in it.
             dev.evaluate("""document.querySelector('#res-window-self_play [data-window="1"]').click()""")
             self.assertTrue(dev.evaluate(pick % json.dumps("Every victory"))[0].startswith("200 games sampled · 24 hours to Dec 26, 17:00 UTC"))
-            self.assertEqual(dev.evaluate(medians)[1:], ["med t162", "med t190", "med t210"])
+            self.assertEqual(dev.evaluate(medians)[1:], ["median turn 162", "median turn 190", "median turn 210"])
             # With no hour that says, no choice is offered.
             page.write_text(research_page.fill(PAGE, {**record, "self_play": games}), encoding="utf-8")
             opened(dev, f"{page.as_uri()}?none", 1280)

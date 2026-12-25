@@ -1556,7 +1556,7 @@
         const item = el("li"), swatch = el("span", "res-swatch");
         swatch.style.background = colour(r.v);
         item.append(swatch, NAMES[r.v], el("b", "", pct(r.n / s.games)));
-        item.title = fmt(r.n) + " of " + fmt(s.games) + " · med t" + medianTurn(s.w, chart.side, [r.v]);
+        item.title = fmt(r.n) + " of " + fmt(s.games) + " · median turn " + medianTurn(s.w, chart.side, [r.v]);
         mix.append(item);
       }
     };
@@ -1583,7 +1583,7 @@
       if (onlyVictory) box.querySelector("[data-title]").textContent += " · " + NAMES[onlyVictory];
       drawMix(box, s, chart);
       const tally = box.querySelector("[data-count]");
-      const medText = s && s.med != null ? " · med t" + s.med : "";
+      const medText = s && s.med != null ? " · median turn " + s.med : "";
       tally.textContent = !s ? ""
         : !onlyVictory && chart.side === "all" ? fmt(s.w.games) + (s.w.games === 1 ? " game" : " games") + (chart.kind === "ai" ? " ended in a victory · " : " · ") + days(s.w) + noneSince(s.w) + medText
         // The side's own part is a share of the victories, not the win rate
@@ -1597,7 +1597,7 @@
       if (s && chart.kind === "self_play") {
         tally.replaceChildren(el("b", "res-big-count", fmt(s.w.games) + (s.w.games === 1 ? " game" : " games")), " sampled · " + days(s.w));
         if (onlyVictory) tally.append(" · " + NAMES[onlyVictory] + " " + fmt(s.games) + " (" + pct(s.games / s.w.games) + ")");
-        if (s.med != null) tally.append(" · med t" + s.med);
+        if (s.med != null) tally.append(" · median turn " + s.med);
       }
       // A level that has games has them in every window, since a window
       // counts back from the level's own newest game: none here is none yet.
@@ -1677,9 +1677,9 @@
         // Turn `t` occupies [t - 1, t] along the turnFrom..TURNS axis, so center at t - 0.5.
         const mx = Math.round(x(s.med - 0.5)) + 0.5;
         root.append(svg("line", { class: "res-median", x1: mx, x2: mx, y1: m.t, y2: height - m.b }));
-        const anchor = mx > width - m.r - 44 ? "end" : mx < m.l + 44 ? "start" : "middle";
+        const anchor = mx > width - m.r - 48 ? "end" : mx < m.l + 48 ? "start" : "middle";
         const tag = svg("text", { class: "res-median-tag", x: anchor === "end" ? mx - 3 : anchor === "start" ? mx + 3 : mx, y: m.t - 4, "text-anchor": anchor });
-        tag.textContent = "med t" + s.med;
+        tag.textContent = "median turn " + s.med;
         root.append(tag);
       }
       const title = svg("text", { class: "res-axis-title", x: m.l + (width - m.l - m.r) / 2, y: height - 3, "text-anchor": "middle" });
@@ -1866,7 +1866,7 @@
       for (const button of document.querySelectorAll("#res-allowed-self_play button")) {
         const held = (button.dataset.allowed === "any" ? data.self_play && data.self_play.windows : SETS[button.dataset.allowed]) || {}, w = held[state.windows.self_play];
         const med = w ? medianTurn(w, "all", VICTORIES) : null;
-        button.querySelector("small").textContent = med == null ? "" : "med t" + med;
+        button.querySelector("small").textContent = med == null ? "" : "median turn " + med;
         button.title = w && w.games ? fmt(w.games) + " games" + (w.from && w.to ? " · " + days(w) : "") : "";
       }
       // Each side of the Rivals pick says its newest game at this level.
@@ -1888,7 +1888,7 @@
           const held = (key === "any" ? levels()[state.level] && levels()[state.level].windows : aiAllowedSets[key]) || {};
           const w = held[state.windows.ai];
           const med = w ? medianTurn(w, "all", VICTORIES) : null;
-          button.querySelector("small").textContent = med == null ? "" : "med t" + med;
+          button.querySelector("small").textContent = med == null ? "" : "median turn " + med;
           button.title = w && w.games ? fmt(w.games) + " games" + (w.from && w.to ? " · " + days(w) : "") : "";
         }
       }

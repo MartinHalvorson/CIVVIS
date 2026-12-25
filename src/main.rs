@@ -75,14 +75,14 @@ use civvis::setup::{
 /// catching everything, which is how it stopped being read. The targeted
 /// `*_cannot_reach_the_frozen_anchor` tests below remain the second line.
 #[cfg(test)]
-const ANCHOR_BEHAVIOUR_FNV: u64 = 0xce3f_7e65_109b_cded;
+const ANCHOR_BEHAVIOUR_FNV: u64 = 0xa1c7_a862_9f9b_01ba;
 
 /// How many actions the anchor applies across `ANCHOR_PROFILES`. Pinned beside
 /// the hash because a fingerprint that moved tells you nothing about how far,
 /// and "9,256 decisions rather than 8,959" is a much better first sentence of a
 /// diagnosis than a changed 64-bit number.
 #[cfg(test)]
-const ANCHOR_DECISIONS: usize = 16_910;
+const ANCHOR_DECISIONS: usize = 16_604;
 
 fn arg(args: &[String], key: &str, default: i64) -> i64 {
     args.iter()
@@ -258,7 +258,8 @@ fn world_age(args: &[String]) -> WorldAge {
 fn base_ruleset(args: &[String]) -> BaseRuleset {
     let id = arg_text(args, "--ruleset", BaseRuleset::default().id());
     BaseRuleset::from_id(&id).unwrap_or_else(|| {
-        eprintln!("unknown ruleset {id:?}; this build models civ6");
+        let known = setup::BASE_RULESETS.map(|spec| spec.id).join(", ");
+        eprintln!("unknown ruleset {id:?}; choose one of: {known}");
         std::process::exit(2);
     })
 }
@@ -2259,7 +2260,7 @@ fn usage() -> &'static str {
               [--human-seats 0,1] [--teams 0,0,1,1] [--mods path/to/mod,path/to/other] \
               [--victories science,culture,religious,diplomatic,domination,score] \
               [--start-era ancient|classical|medieval|renaissance|industrial|modern|atomic|information|future|random] \
-              [--future-era classic|modified] [--ruleset civ6] \
+              [--future-era classic|modified] [--ruleset civ6|bbg] \
               [--civs Rome,Egypt (the seats in order; --civ is the same)] \
               [--cheat-levels 5 or 0,5,-,6 (every AI seat, or seat by seat)] \
               [--tactics-cities N] [--tactics-production N] [--tactics-gold N] [--tactics-turns-per-tech N] \
