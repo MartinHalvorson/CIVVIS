@@ -438,6 +438,105 @@ impl AdvancedAi {
     }
 
     /// A land soldier this turn's other claims leave to the hold.
+    /// Experiment only (`rule-early`): before the battle is planned, the
+    /// soldier that makes a threatened city strongest goes into it, or stays,
+    /// when that is worth five points. Returns the soldiers to leave there.
+    pub(super) fn strongest_soldier_goes_in(&mut self, g: &mut Game, pid: usize) -> Vec<u32> {
+        let mut keepers = Vec::new();
+        let mild = crate::game::experiment_gift() == "rule-mild";
+        if !(mild || crate::game::experiment_gift() == "rule-early")
+            || !self.defend_force_holds_the_city_2
+        {
+            return keepers;
+        }
+        let none = BTreeSet::new();
+        let floor = g.players[pid]
+            .counters
+            .get("strongest_unit_built")
+            .map_or(10.0, |best| (*best as f64 - 10.0).max(10.0));
+        for cid in g.player_city_ids(pid) {
+            let at = g.cities[&cid].pos;
+            if !self.capturer_within(g, pid, at, CENTRE_THREAT_REACH) {
+                continue;
+            }
+            let worth = |g: &Game, uid: u32| {
+                let unit = &g.units[&uid];
+                crate::game::effective_strength(g.rules.units[unit.kind].strength, unit.hp)
+                    .max(floor)
+            };
+            let occupant = g
+                .unit_ids_at(at)
+                .iter()
+                .copied()
+                .find(|id| Self::centre_soldier(g, pid, *id));
+            if occupant.is_some_and(|id| self.step_out_guard(g, id)) {
+                continue;
+            }
+            // The mild version never takes a shooter out of the city.
+            if mild && occupant.is_some_and(|id| is_shooter(g, id)) {
+                continue;
+            }
+            let mut near: Vec<u32> = g
+                .player_unit_ids(pid)
+                .into_iter()
+                .filter(|uid| !keepers.contains(uid))
+                .filter(|uid| g.wdist(g.units[uid].pos, at) <= 2)
+                .filter(|uid| self.hold_candidate(g, pid, *uid, &none))
+                .filter(|uid| !Self::guards_a_civilian(g, pid, *uid))
+                .collect();
+            near.sort_by(|a, b| worth(g, *b).total_cmp(&worth(g, *a)).then(a.cmp(b)));
+            let now = occupant.map_or(floor, |id| worth(g, id));
+            // The strongest stands there already: it stays while the next one
+            // would leave the city five points weaker.
+            if let Some(holder) = occupant {
+                let next = near
+                    .iter()
+                    .copied()
+                    .filter(|uid| *uid != holder && is_shooter(g, *uid))
+                    .map(|uid| worth(g, uid))
+                    .fold(floor, f64::max);
+                if !is_shooter(g, holder) && near.first() == Some(&holder) && now >= next + 5.0 {
+                    keepers.push(holder);
+                    continue;
+                }
+            }
+            for uid in near {
+                if Some(uid) == occupant || worth(g, uid) < now + 5.0 {
+                    continue;
+                }
+                let kind = g.units[&uid].kind.to_string();
+                let gain = worth(g, uid) - now;
+                let was = occupant.map(|id| g.units[&id].kind.to_string());
+                let went = match occupant {
+                    None => {
+                        can_reach(g, uid, at)
+                            && g.apply(pid, &Action::MoveTo { unit: uid, to: at }).is_ok()
+                    }
+                    Some(other) => {
+                        if g.wdist(g.units[&uid].pos, at) > 1 {
+                            let reach = g.reachable(uid);
+                            let step = g.nbrs(at).into_iter().find(|tile| {
+                                reach.contains(tile) && g.unit_ids_at(*tile).is_empty()
+                            });
+                            if let Some(to) = step {
+                                let _ = g.apply(pid, &Action::MoveTo { unit: uid, to });
+                            }
+                        }
+                        g.wdist(g.units[&uid].pos, at) == 1
+                            && g.apply(pid, &Action::Swap { unit: uid, other }).is_ok()
+                    }
+                };
+                if went && g.units.get(&uid).is_some_and(|unit| unit.pos == at) {
+                    eprintln!("INSIDE t{} {kind} +{gain:.0} for {was:?}", g.turn);
+                    keepers.push(uid);
+                    self.force_groups_dirty = true;
+                    break;
+                }
+            }
+        }
+        keepers
+    }
+
     fn hold_candidate(&self, g: &Game, pid: usize, uid: u32, claimed: &BTreeSet<u32>) -> bool {
         Self::centre_soldier(g, pid, uid)
             && !claimed.contains(&uid)

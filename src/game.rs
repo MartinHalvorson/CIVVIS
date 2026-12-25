@@ -20612,3 +20612,67 @@ impl Game {
         }
     }
 }
+
+impl Game {
+    /// Experiment only: at the end of our turn, what a stronger soldier near a
+    /// threatened city would add inside it, and what state that soldier is in.
+    pub(crate) fn experiment_lift_log(&self, pid: usize) {
+        for cid in self.player_city_ids(pid) {
+            let at = self.cities[&cid].pos;
+            let foes = self
+                .units
+                .values()
+                .filter(|unit| {
+                    unit.owner != pid
+                        && self.players[unit.owner].is_major()
+                        && self.is_at_war(pid, unit.owner)
+                        && self.rules.units[unit.kind].class == "military"
+                        && self.wdist(unit.pos, at) <= 3
+                })
+                .count();
+            if foes == 0 {
+                continue;
+            }
+            let floor = self.players[pid]
+                .counters
+                .get("strongest_unit_built")
+                .map_or(10.0, |best| (*best as f64 - 10.0).max(10.0));
+            let worth = |unit: &Unit| {
+                effective_strength(self.rules.units[unit.kind].strength, unit.hp).max(floor)
+            };
+            let ours: Vec<&Unit> = self
+                .units
+                .values()
+                .filter(|unit| {
+                    unit.owner == pid
+                        && self.rules.units[unit.kind].class == "military"
+                        && self.rules.units[unit.kind]
+                            .domain
+                            .as_deref()
+                            .unwrap_or("land")
+                            == "land"
+                        && self.wdist(unit.pos, at) <= 2
+                })
+                .collect();
+            let inside = ours.iter().find(|unit| unit.pos == at);
+            let now = inside.map_or(floor, |unit| worth(unit));
+            let best = ours
+                .iter()
+                .max_by(|a, b| worth(a).total_cmp(&worth(b)).then(b.id.cmp(&a.id)));
+            let lift = best.map_or(0.0, |unit| worth(unit) - now);
+            eprintln!(
+                "LIFT {} {} {cid} {foes} {:.0} {:.0} {} {} {} {:.1} {} {}",
+                self.seed,
+                self.turn,
+                now,
+                lift,
+                inside.map_or("nobody", |unit| unit.kind.as_str()),
+                inside.map_or(0.0, |unit| unit.moves_left),
+                best.map_or("nobody", |unit| unit.kind.as_str()),
+                best.map_or(0.0, |unit| unit.moves_left),
+                best.map_or(9, |unit| self.wdist(unit.pos, at)),
+                best.map_or(0, |unit| unit.attacks_left),
+            );
+        }
+    }
+}

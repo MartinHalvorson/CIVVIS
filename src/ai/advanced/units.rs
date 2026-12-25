@@ -2706,7 +2706,7 @@ impl AdvancedAi {
         // nearby, keeps one shooter and steps the others beside it, before
         // the capital's shooters are called and the battle is planned.
         // Nothing with the gene off. See `advanced/stacked_shooter_steps_out.rs`.
-        let (_, breached_keepers) =
+        let (_, mut breached_keepers) =
             if self.stacked_shooter_steps_out && !self.base.minor && !self.base.barb {
                 self.owned_pass(g, OrderStep::CentreGarrison, |ai, g| {
                     ai.unstack_city_centres(g, pid)
@@ -2715,6 +2715,11 @@ impl AdvancedAi {
                 self.credit_orders(g, OrderStep::CentreGarrison);
                 (0, Vec::new())
             };
+        for uid in self.strongest_soldier_goes_in(g, pid) {
+            if !breached_keepers.contains(&uid) {
+                breached_keepers.push(uid);
+            }
+        }
         for &uid in &breached_keepers {
             if let Some(unit) = g.units.get_mut(&uid) {
                 held_readiness.push((uid, unit.moves_left, unit.attacks_left));
