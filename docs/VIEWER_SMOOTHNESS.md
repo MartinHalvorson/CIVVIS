@@ -3078,8 +3078,8 @@ before / after:
 
 A watched flat world is never at rest: it drifts by a pixel or so from picture to picture, and some units
 walk. The ground is a picture that moves along, but every city, nameplate and unit was drawn again on top,
-in two or three pictures a turn: 14 ms each at an eighth of full speed, for perhaps half of the units that
-did move. A lean page now keeps the turn's own picture as it is when all that rests is drawn and nothing that
+in two or three pictures a turn: 14 ms each at an eighth of full speed, though no city and only three units
+in five had moved. A lean page now keeps the turn's own picture as it is when all that rests is drawn and nothing that
 moves is (`flatStand` in `app_setup.js`). The pictures up to the next turn show that, moved by the pixels the
 ground has moved, and the units that walk, strike or flash on top: 7 ms.
 
