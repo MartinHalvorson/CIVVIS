@@ -5,8 +5,8 @@
 //! The spy pass starts every operation in a foreign city with "a Spy below
 //! level 2 runs Gain Sources while it is offered" and only then reaches
 //! `science-denial-every-pad`'s and `racer-keeps-the-spies`' Disrupt Rocketry.
-//! The live seat reads every Spy at level 1, so whenever the host lists Gain
-//! Sources it pre-empts the disruption. Disrupt Rocketry is the one operation
+//! A new live Spy starts at rank 1 (level 0 on the board), so a listed Gain
+//! Sources pre-empts the disruption. Disrupt Rocketry is the one operation
 //! that stops a launch (`UNITOPERATION_SPY_DISRUPT_ROCKETRY`, TargetDistrict
 //! `DISTRICT_SPACEPORT`, `Base/Assets/Gameplay/Data/UnitOperations.xml`).
 //!
@@ -26,6 +26,8 @@
 //! the board or the host) skips the training step; the existing disruption
 //! paths then take it. Before the first launch the training step keeps its
 //! Spies: the ungated rule lost Spies to capture for nothing in a sim probe.
+//! A fresh pair of low disruption odds and guaranteed preparation can also
+//! keep the training step before Mars, including at a seen Spaceport.
 //!
 //! Off: unchanged.
 
@@ -74,11 +76,61 @@ impl AdvancedAi {
             && Self::racer_spy_disrupt_offered(g, spy, legal)
     }
 
+    /// In 68 of 69 follow-up menus from 106 Deity games, Gain Sources
+    /// raised a green Spy's long odds before Mars. The common step was
+    /// 25.4% to 49.6%. Once Mars lands the expedition can beat that delay.
+    /// Check this before the seen-pad order as well as the training step.
+    pub(super) fn spy_prepares_before_mars(&self, g: &Game, spy: u32, legal: &[Action]) -> bool {
+        if !self.disrupt_before_the_sources || self.lane_lost || !g.victory_conditions.science {
+            return false;
+        }
+        let (Some(sources), Some(disrupt)) = (
+            g.current_spy_offer(spy, "gain_sources"),
+            g.current_spy_offer(spy, "disrupt_rocketry"),
+        ) else {
+            return false;
+        };
+        let (Some(prep), Some(hit)) = (sources.turns, disrupt.turns) else {
+            return false;
+        };
+        if prep == 0
+            || prep > hit
+            || prep.saturating_add(hit) > g.max_turns.saturating_sub(g.turn)
+            || !Self::sources_improve_long_odds(sources.success, disrupt.success)
+        {
+            return false;
+        }
+        let Some(city) = g
+            .spies
+            .get(&spy)
+            .filter(|agent| agent.level == 0 && agent.promotions.is_empty())
+            .and_then(|agent| g.cities.get(&agent.city?))
+        else {
+            return false;
+        };
+        let completed = &g.players[city.owner].science_projects;
+        let offered = |kind: &str, pos| {
+            legal.iter().any(|action| {
+                matches!(action, Action::SpyMission { spy: id, mission, target }
+                if *id == spy && mission == kind && *target == pos)
+            })
+        };
+        Self::science_denial_stages(g, city.owner) >= DISRUPT_FROM_STAGES
+            && !completed.contains("launch_mars_colony")
+            && !completed.contains("exoplanet_expedition")
+            && offered("gain_sources", sources.pos)
+            && offered("disrupt_rocketry", disrupt.pos)
+    }
+
+    fn sources_improve_long_odds(sources: Option<f64>, disrupt: Option<f64>) -> bool {
+        sources == Some(1.0) && disrupt.is_some_and(|chance| (0.0..=1.0 / 3.0).contains(&chance))
+    }
+
     /// Native Culture run 143319, turn154: an unprepared Spy had 25.4%
     /// Disrupt Rocketry odds and guaranteed Gain Sources. The observed quote
     /// rose to 49.6% after preparation. Allow that safe preparation before
     /// the expedition launches; once it is underway, keep urgent disruption.
-    /// Missing host odds and other victory lanes retain the existing rule.
+    /// This older Culture allowance does not need a duration quote.
     fn native_culture_spy_prepares(
         &self,
         g: &Game,
@@ -112,8 +164,7 @@ impl AdvancedAi {
         let sources = targets
             .get("gain_sources")
             .and_then(|target| target.success);
-        disrupt.is_some_and(|chance| chance.is_finite() && (0.0..=1.0 / 3.0).contains(&chance))
-            && sources == Some(1.0)
+        Self::sources_improve_long_odds(sources, disrupt)
     }
 
     /// Journal a green Spy that skips the training step for the disruption,
@@ -338,6 +389,102 @@ mod tests {
             .entry(spy)
             .or_default()
             .spy_targets = Some(targets);
+    }
+
+    fn quoted_pad() -> (Game, u32, AdvancedAi) {
+        let (mut g, city, spy) = racer_with_a_pad();
+        quote_preparation(&mut g, spy, city, 0.253906);
+        let turn = g.turn;
+        let facts = std::sync::Arc::make_mut(&mut g.host_unit_facts)
+            .get_mut(&spy)
+            .unwrap();
+        let targets = facts.spy_targets.as_mut().unwrap();
+        facts.spy_missions = Some(targets.keys().cloned().collect());
+        for target in targets.values_mut() {
+            target.observed_turn = Some(turn);
+            target.turns = Some(4);
+        }
+        let mut ai = live();
+        ai.enable_disrupt_before_the_sources();
+        ai.enable_seen_pad_starts_the_denial();
+        assert!(!ai.seen_pad_racers(&g, 0).is_empty());
+        (g, spy, ai)
+    }
+
+    #[test]
+    fn a_current_quote_can_prepare_before_both_the_seen_pad_and_training_orders() {
+        for seen in [true, false] {
+            let (mut g, spy, mut ai) = quoted_pad();
+            ai.seen_pad_starts_the_denial = seen;
+            g.max_turns = g.turn + 8;
+            ai.advanced_spies(&mut g, 0, &conquest_on(1));
+            assert_eq!(mission(&g, spy).as_deref(), Some("gain_sources"));
+        }
+        // The new exception belongs to the existing opt-in. With that off,
+        // the independent seen-pad order still wins.
+        let (mut g, spy, mut ai) = quoted_pad();
+        ai.disrupt_before_the_sources = false;
+        ai.advanced_spies(&mut g, 0, &conquest_on(1));
+        assert_eq!(mission(&g, spy).as_deref(), Some("disrupt_rocketry"));
+    }
+
+    #[test]
+    fn the_spy_takes_an_urgent_disruption_even_with_long_odds() {
+        for project in ["launch_mars_colony", "exoplanet_expedition"] {
+            let (mut g, spy, mut ai) = quoted_pad();
+            g.players[1].science_projects.insert(project.into());
+            ai.advanced_spies(&mut g, 0, &conquest_on(1));
+            assert_eq!(mission(&g, spy).as_deref(), Some("disrupt_rocketry"));
+        }
+        let (mut g, spy, mut ai) = quoted_pad();
+        g.max_turns = g.turn + 7;
+        ai.advanced_spies(&mut g, 0, &conquest_on(1));
+        assert_eq!(mission(&g, spy).as_deref(), Some("disrupt_rocketry"));
+    }
+
+    #[test]
+    fn the_spy_disrupts_as_soon_as_the_host_takes_sources_off_the_menu() {
+        let (mut g, spy, mut ai) = quoted_pad();
+        let facts = std::sync::Arc::make_mut(&mut g.host_unit_facts)
+            .get_mut(&spy)
+            .unwrap();
+        facts.spy_missions.as_mut().unwrap().remove("gain_sources");
+        // Even a lingering quote is no longer an offer.
+        ai.advanced_spies(&mut g, 0, &conquest_on(1));
+        assert_eq!(mission(&g, spy).as_deref(), Some("disrupt_rocketry"));
+    }
+
+    #[test]
+    fn preparation_needs_two_current_legal_targets_and_a_short_guaranteed_first_step() {
+        let (g, spy, ai) = quoted_pad();
+        let legal = g.legal_spy_actions(0, spy);
+        let prepares = |board: &Game| ai.spy_prepares_before_mars(board, spy, &legal);
+        assert!(prepares(&g));
+        for kind in ["gain_sources", "disrupt_rocketry"] {
+            let mut withheld = legal.clone();
+            withheld.retain(|a| !matches!(a, crate::game::Action::SpyMission { mission, .. } if mission == kind));
+            assert!(!ai.spy_prepares_before_mars(&g, spy, &withheld));
+            let changed = |edit: fn(&mut crate::game::HostSpyTarget)| {
+                let mut board = g.clone();
+                let facts = std::sync::Arc::make_mut(&mut board.host_unit_facts)
+                    .get_mut(&spy)
+                    .unwrap();
+                edit(facts.spy_targets.as_mut().unwrap().get_mut(kind).unwrap());
+                prepares(&board)
+            };
+            assert!(!changed(|q| q.observed_turn = Some(149)));
+            assert!(!changed(|q| q.turns = None));
+            assert!(!changed(|q| q.turns = Some(0)));
+            assert!(!changed(|q| q.success = None));
+            assert!(!changed(|q| q.success = Some(0.371094)));
+            assert!(!changed(|q| q.pos.0 += 1));
+            assert_eq!(changed(|q| q.turns = Some(3)), kind == "gain_sources");
+        }
+        let mut veteran = g.clone();
+        let agent = veteran.spies.get_mut(&spy).unwrap();
+        agent.level = 1;
+        agent.promotions.insert("linguist".into());
+        assert!(!prepares(&veteran));
     }
 
     #[test]
