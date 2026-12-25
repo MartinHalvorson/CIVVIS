@@ -1053,13 +1053,13 @@ impl Game {
         let Some(spec) = self.rules.disasters.get("drought").cloned() else {
             return;
         };
-        // The shipped drought targets open ground: terrain without a feature.
+        // The shipped drought targets open Grassland and Plains: no feature.
         let sources: Vec<Pos> = self
             .map
             .tiles
             .iter()
             .filter(|(_, tile)| {
-                !self.rules.is_water(tile) && tile.feature.is_none() && !tile.drought
+                spec.terrains.contains(&tile.terrain) && tile.feature.is_none() && !tile.drought
             })
             .map(|(position, _)| *position)
             .collect();

@@ -88,7 +88,8 @@
     "fertility_production_chance": [0.0, 0.0],
     "duration": [5, 10],
     "warming": [0.0, 0.5],
-    "radius": [1, 1]
+    "radius": [1, 1],
+    "terrains": ["plains", "grassland"]
   },
   "hurricane": {
     "per_game": 8.0,
@@ -121,7 +122,7 @@
     "movement": 8,
     "warming": [0.0, 0.5],
     "hexes": [7, 19],
-    "terrains": ["coast", "ocean"]
+    "terrains": ["ocean"]
   },
   "tornado": {
     "per_game": 6.0,

@@ -2453,12 +2453,18 @@ pole (to the equator past the sixtieth), and the third. All 930 logged steps awa
 from the rows where belts meet go the belt's way. CIVVIS moved a storm one tile a
 turn on a heading drawn at random.
 
+A storm starts on any plot of its `RandomEvent_Terrains`. A hurricane's one row is
+Ocean, and on two maps seen whole the roll for its start is out of 1,585 and
+1,674, their deep Ocean plots exactly. CIVVIS let one form on the Coast too. (A
+Category 5 has 129 and 145 plots fewer there, for a reason not found.) A
+drought's rows are Grassland and Plains; ours could start on any open land.
+
 **A flood covers its river's whole floodplain**, so the map now keeps which
 floodplain belongs to which river (`WorldMap::floodplains`). One game's 14
 rivers made eight patches of touching floodplain.
 
-Not modelled: `Spacing` 15, the plots a drought may start on (1 to 18 on a whole
-map, so half of the droughts rolled never come), and meteors, which still have a
+Not modelled: `Spacing` 15, which open Grassland and Plains a drought may start on
+(1 to 18 plots on a whole map, so half of the droughts rolled never come), and meteors, which still have a
 roll of their own.
 
 ## Closed: one floodplain to a river

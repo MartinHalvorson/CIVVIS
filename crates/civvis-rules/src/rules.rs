@@ -3336,7 +3336,8 @@ pub struct DisasterSpec {
     /// Tile radius of the affected area.
     #[serde(default)]
     pub radius: Vec<i32>,
-    /// Terrains a storm of this class forms over.
+    /// Terrains a storm or drought of this class starts on
+    /// (`RandomEvent_Terrains`, whose hills are the same terrain here).
     #[serde(default)]
     pub terrains: Vec<Name>,
 }

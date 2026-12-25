@@ -408,6 +408,39 @@ fn a_storm_covers_the_shipped_number_of_tiles() {
     }
 }
 
+/// `RandomEvent_Terrains`. On two maps the game's roll for a hurricane's start
+/// was out of 1,585 and 1,674, exactly their deep Ocean plots; CIVVIS had also
+/// let one form on the Coast, beside the cities.
+#[test]
+fn every_storm_and_drought_starts_on_its_own_ground() {
+    let mut game = dry_world();
+    for (class, ground) in [
+        ("hurricane", vec!["ocean"]),
+        ("tornado", vec!["plains", "grassland"]),
+        ("blizzard", vec!["tundra", "snow"]),
+        ("dust_storm", vec!["desert"]),
+    ] {
+        for seed in 0..12 {
+            game.storms.clear();
+            game.trigger_storm(class, 2, &mut Rng::new(seed));
+            let start = game.storms[0].pos;
+            let terrain = game.map.tiles[&start].terrain;
+            assert!(ground.contains(&terrain.as_str()), "{class}: {terrain}");
+        }
+    }
+
+    game.trigger_drought(1, &mut Rng::new(1));
+    assert_eq!(game.droughts.len(), 1);
+    game.droughts.clear();
+    for tile in game.map.tiles.values_mut() {
+        if matches!(tile.terrain.as_str(), "plains" | "grassland") {
+            tile.terrain = crate::name!("desert");
+        }
+    }
+    game.trigger_drought(1, &mut Rng::new(1));
+    assert!(game.droughts.is_empty(), "the desert has no droughts");
+}
+
 /// The wheel has a slice for the mild tornado and the game never makes one.
 #[test]
 fn the_mild_tornado_never_forms() {

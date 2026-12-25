@@ -618,10 +618,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // and Mandekalu Cavalry keep the Traders within four tiles safe.
     //
     // 2026-12-24: disasters carry `ChanceIncreasePerDegree`, `Movement` and
-    // `Hexes`, and the three volcanic Natural Wonders their own rows.
+    // `Hexes`, and the three volcanic Natural Wonders their own rows. Hurricanes
+    // form on deep Ocean alone, droughts on Grassland and Plains.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:d2033151971c07c1"
+        "fnv1a64:29a0fca8f7d5bc09"
     );
 }
 
