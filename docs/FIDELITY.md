@@ -10510,4 +10510,3 @@ The game's text for both abilities says the same and speaks of units alone:
 improvements, districts and buildings are struck as anybody's. The effect of a
 storm on a unit is not in the logs, which do not name storms, so this rests on the
 shipped rows and that text. The simulator had neither rule.
-||||||| c5b1d3ebba
