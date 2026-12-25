@@ -3734,3 +3734,20 @@ The engine before this change measures **16,430 decisions /
 `0x6d5c_f745_635d_0381`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v129 (2026-12-25) — the shipped columns nobody had read
+
+Barbarians know Sailing, Bronze Working and Shipbuilding from the first turn, so
+their camps by the sea send Quadriremes long before half the majors could. A
+disaster leaves a Ski Resort, a Mountain Tunnel and a Qhapaq Nan alone and only
+pillages a Great Wall; a drought harms nine kinds of improvement and destroys
+some; a storm at the equator has two winds; no city-state builds a Giant Death
+Robot. The numbers are in `FIDELITY.md`, "Shipped columns nobody read". The two
+reference players take 67 more decisions between them.
+
+The engine before this change measures **16,423 decisions /
+`0x6d5c_f745_635d_0381`**. The corrected engine measures
+**16,490 decisions /
+`0xa055_9511_bc4b_32fd`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

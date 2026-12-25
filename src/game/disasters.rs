@@ -137,12 +137,14 @@ impl Game {
         let Some(tile) = self.map.get(position) else {
             return;
         };
-        let (owner_city, district, improvement, was_pillaged) = (
-            tile.owner_city,
-            tile.district,
-            tile.improvement.is_some(),
-            tile.pillaged,
-        );
+        let (owner_city, district, was_pillaged) = (tile.owner_city, tile.district, tile.pillaged);
+        // A Great Wall is pillaged and never destroyed; a Ski Resort is neither.
+        let (improvement, can_go) =
+            match tile.improvement.map(|name| &self.rules.improvements[name]) {
+                None => (false, false),
+                Some(spec) if spec.disaster_resistant => (spec.unit_pillageable, false),
+                Some(_) => (true, true),
+            };
         let lowland = if tile.coastal_lowland > 0 {
             rows.coastal_lowland_pillaged
         } else {
@@ -155,7 +157,7 @@ impl Game {
             None
         };
         let mut struck = false;
-        if improvement && rng.chance(rows.improvement_destroyed) {
+        if can_go && rng.chance(rows.improvement_destroyed) {
             let tile = self.map.tiles.get_mut(&position).unwrap();
             tile.improvement = None;
             tile.pillaged = false;
@@ -572,7 +574,11 @@ impl Game {
     /// prevent the -1 Food loss, but Civ VI still allows drought to pillage
     /// vulnerable improvements; Liang's Reinforced Materials prevents that
     /// environmental pillaging as well.
-    pub fn resolve_drought(&mut self, positions: &[Pos]) {
+    pub fn resolve_drought(&mut self, positions: &[Pos], severity: u8, rng: &mut Rng) {
+        let Some(spec) = self.rules.disasters.get("drought").cloned() else {
+            return;
+        };
+        let rows = spec.damage(severity);
         for position in positions.iter().copied() {
             let immune = self
                 .map
@@ -587,14 +593,18 @@ impl Game {
                 continue;
             };
             tile.drought = true;
-            if !immune
-                && matches!(
-                    tile.improvement.as_deref(),
-                    Some("farm" | "camp" | "plantation" | "pasture")
-                )
-            {
+            let named = tile
+                .improvement
+                .is_some_and(|improvement| spec.improvements.contains(&improvement));
+            if !immune && named {
                 let fresh = !tile.pillaged;
-                tile.pillaged = true;
+                // Three in ten are gone for good in an extreme one.
+                if rng.chance(rows.improvement_destroyed) {
+                    tile.improvement = None;
+                    tile.pillaged = false;
+                } else {
+                    tile.pillaged |= rng.chance(rows.improvement_pillaged);
+                }
                 if fresh {
                     self.tally_disaster_tile(position);
                 }
@@ -1141,7 +1151,7 @@ impl Game {
         if tiles.is_empty() {
             return;
         }
-        self.resolve_drought(&tiles);
+        self.resolve_drought(&tiles, severity, rng);
         self.droughts.push(Drought {
             tiles,
             severity,
@@ -1242,6 +1252,8 @@ impl Game {
     /// Storms follow the Earth's wind belts, thirty degrees each: westward in
     /// the tropics and past the sixtieth parallels, eastward between. The wind
     /// leans towards the pole, and towards the equator beyond the sixtieth.
+    /// Within five degrees of the equator the third never blows and the other
+    /// two are even (`PrevailingWinds`).
     /// On the logged Small maps all 930 steps away from the rows where two
     /// belts meet go the belt's way, 2:2:1 (2026-12-24).
     fn winds(&self, position: Pos) -> Vec<Pos> {
@@ -1260,9 +1272,11 @@ impl Game {
         } else {
             (southern, northern)
         };
+        let ways = [straight, leaning, straight, leaning, other];
+        let ways = if belt < 5.0 { &ways[..2] } else { &ways[..] };
         // A storm at the edge of the map takes one of the ways still open.
-        [straight, straight, leaning, leaning, other]
-            .into_iter()
+        ways.iter()
+            .copied()
             .filter_map(|heading| self.map.compass_step(position, heading))
             .collect()
     }
@@ -1844,6 +1858,9 @@ mod drowned_work_tests;
 
 #[cfg(test)]
 mod flood_fertility_tests;
+
+#[cfg(test)]
+mod resistant_tests;
 
 #[cfg(test)]
 mod wheel_tests;

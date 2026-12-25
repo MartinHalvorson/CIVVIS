@@ -1972,7 +1972,7 @@ fn aqueducts_dams_and_flood_barriers_execute_disaster_protection() {
         .food;
     install_district(&mut game, city, position, "aqueduct");
     let unit = game.spawn_unit("warrior", 0, farm);
-    game.resolve_drought(&[farm]);
+    game.resolve_drought(&[farm], 1, &mut crate::rng::Rng::new(1));
     assert!(game.map.tiles[&farm].pillaged);
     assert!(game.map.tiles[&farm].drought);
     assert_eq!(game.units[&unit].hp, 100);
@@ -1990,7 +1990,7 @@ fn aqueducts_dams_and_flood_barriers_execute_disaster_protection() {
         .remove(Name::new("aqueduct"));
     game.map.tiles.get_mut(&position).unwrap().district = None;
     game.map.tiles.get_mut(&farm).unwrap().pillaged = false;
-    game.resolve_drought(&[farm]);
+    game.resolve_drought(&[farm], 1, &mut crate::rng::Rng::new(1));
     assert!(game.map.tiles[&farm].pillaged);
     assert_eq!(
         game.player_tile_yields(0, farm, &game.map.tiles[&farm])
