@@ -99,6 +99,48 @@ fn the_opening_trains_an_archer_ahead_of_the_queue() {
 }
 
 #[test]
+fn opening_archers_wait_for_a_neighbour_is_opt_in() {
+    opt_in_off_in_both_controllers("opening-archers-wait-for-a-neighbour", |ai| {
+        ai.opening_archers_wait_for_a_neighbour
+    });
+}
+
+/// The first rival we meet starts the Archers; a fallen one does not, and
+/// without the gene they never wait.
+#[test]
+fn the_archers_wait_until_a_living_rival_is_met() {
+    for (waits, met, alive, archer) in [
+        (true, false, true, false),
+        (true, true, true, true),
+        (true, true, false, false),
+        (false, false, true, true),
+    ] {
+        let (mut g, mut ai, city) = opening("deity", true);
+        if waits {
+            ai.enable_opening_archers_wait_for_a_neighbour();
+        }
+        g.players[0].met.remove(&1);
+        if met {
+            g.players[0].met.insert(1);
+        }
+        if !alive {
+            // Another rival keeps the difficulty armed.
+            let mut unmet = g.players[1].clone();
+            unmet.id = g.players.len();
+            g.players.push(unmet);
+            g.players[1].alive = false;
+        }
+        ai.claim_opening_archer(&mut g, 0);
+        let expected = if archer { "archer" } else { "warrior" };
+        assert_eq!(
+            head(&g, city),
+            Some(unit_item(expected)),
+            "waits {waits}, met {met}, alive {alive}"
+        );
+    }
+}
+
+#[test]
 fn no_archer_is_claimed_with_the_gene_off_or_below_deity() {
     for (difficulty, gene) in [("deity", false), ("immortal", true), ("prince", true)] {
         let (mut g, ai, city) = opening(difficulty, gene);

@@ -150,6 +150,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `opening-archers-wait-for-a-neighbour` | off (unmeasured) | `opening-archers-wait-for-a-neighbour`: see `advanced/outgunned_seat_opens_armed.rs`. | 1 \| 1 |
 | `science-seat-appoints-pingala-first` | off (unmeasured) | `science-seat-appoints-pingala-first`: see `advanced/culture_pingala_first.rs`. | 1 \| 1 |
 
 ## Removed from the code

@@ -746,6 +746,9 @@ impl AdvancedAi {
         /// Classical Republic and four early Archers; see
         /// `advanced/outgunned_seat_opens_armed.rs`.
         outgunned_seat_opens_armed => enable_outgunned_seat_opens_armed, disable_outgunned_seat_opens_armed;
+        /// Opt-in gene `opening-archers-wait-for-a-neighbour`; see
+        /// `advanced/outgunned_seat_opens_armed.rs`.
+        opening_archers_wait_for_a_neighbour => enable_opening_archers_wait_for_a_neighbour, disable_opening_archers_wait_for_a_neighbour;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `royal-society-feeds-the-launch`; see
         /// `advanced/royal_society_feeds_the_launch.rs`.

@@ -36,6 +36,13 @@
 //! waiting Prophet's only Holy Site repair can finish first if the host
 //! quotes at most two turns and the Archer would take at least as long.
 //!
+//! **`opening-archers-wait-for-a-neighbour`** (opt-in) keeps the Archers back
+//! until we have met a living rival; Oligarchy does not wait. In the 800 maps
+//! above played again on 2026-12-24, 232 seats had met nobody by turn 30. With
+//! the rule 92% of them stood at turn 100 and without it 90%, and their
+//! Production there was 80 against 87 (z -3.0). That split was looked for after
+//! the games, so the gene stays off until it is measured on new maps.
+//!
 //! Nothing here runs at lower difficulties: it was not measured there, and the
 //! Republic's Housing and Amenities earned their place at Emperor.
 
@@ -190,13 +197,27 @@ impl AdvancedAi {
                 .is_some_and(|time| time.is_finite() && turns <= time)
     }
 
+    /// Whether a major rival that still stands knows us: only one that has met
+    /// us can declare war.
+    fn met_a_living_major(g: &Game, pid: usize) -> bool {
+        g.players.iter().any(|rival| {
+            rival.id != pid
+                && rival.alive
+                && rival.is_major()
+                && g.players[pid].met.contains(&rival.id)
+        })
+    }
+
     /// Put an Archer at the head of the queue that finishes it soonest while
     /// the opening holds fewer than [`OPENING_ARCHERS`] shooters. One claim a
     /// turn, made after every other writer of the queues.
     pub(super) fn claim_opening_archer(&self, g: &mut Game, pid: usize) {
         let window = g.standard_duration(ARCHERS_FROM_STANDARD)
             ..=g.standard_duration(ARCHERS_UNTIL_STANDARD);
-        if !window.contains(&g.turn) || !self.outgunned_by_the_difficulty(g, pid) {
+        if !window.contains(&g.turn)
+            || !self.outgunned_by_the_difficulty(g, pid)
+            || (self.opening_archers_wait_for_a_neighbour && !Self::met_a_living_major(g, pid))
+        {
             return;
         }
         let archer = crate::name!("archer");

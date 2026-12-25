@@ -4700,6 +4700,10 @@ pub const GENES: &[Gene] = &[
     // Production +10%, alive at t80 .74 -> .77 (z 2.4). Deity only. Opt-in;
     // see `advanced/outgunned_seat_opens_armed.rs`.
     Gene { tag: "outgunned-seat-opens-armed", field: "outgunned_seat_opens_armed", kind: Kind::OptIn, enable: AdvancedAi::enable_outgunned_seat_opens_armed, disable: AdvancedAi::disable_outgunned_seat_opens_armed },
+    // The Archers of `outgunned-seat-opens-armed` cost a seat that has met
+    // nobody by turn 30 a twelfth of its Production at turn 100 and hold no
+    // more of its cities. Opt-in; see `advanced/outgunned_seat_opens_armed.rs`.
+    Gene { tag: "opening-archers-wait-for-a-neighbour", field: "opening_archers_wait_for_a_neighbour", kind: Kind::OptIn, enable: AdvancedAi::enable_opening_archers_wait_for_a_neighbour, disable: AdvancedAi::disable_opening_archers_wait_for_a_neighbour },
     // ---- append: p-r ------------------------------------------------
     // `royal-society-feeds-the-launch`: claims the Government Plaza chain
     // through Royal Society for Science-committed seats, reserves Builder

@@ -7422,6 +7422,10 @@ pub struct AdvancedAi {
     /// opening holds four Archers. See
     /// `advanced/outgunned_seat_opens_armed.rs`. Off by default.
     outgunned_seat_opens_armed: bool,
+    /// `opening-archers-wait-for-a-neighbour`: the four opening Archers wait
+    /// until a rival is met. See `advanced/outgunned_seat_opens_armed.rs`. Off
+    /// by default.
+    opening_archers_wait_for_a_neighbour: bool,
     // ---- append: p-r ------------------------------------------------
     /// Opt-in gene `royal-society-feeds-the-launch`: claims the Government
     /// Plaza chain through Royal Society for Science-committed seats, reserves
