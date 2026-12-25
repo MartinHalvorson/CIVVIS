@@ -10560,10 +10560,21 @@ Four more civilizations a simulated game plays whose trait had a part missing.
 
 | Shipped row | What the simulator does now | In the logged games |
 |---|---|---|
-| Poundmaker, `TRAIT_ALLIANCE_SHARED_VIS` | he and any ally of his see what the other sees, whatever the Alliance and its level (`Game::visibility_viewers`) | four Alliances of his at level 1, three of Research and one Military, showed us all of the ally's known land on their first turn (69 of 80 tiles became 114 of 114, 107 of 132 became 135 of 135). It works both ways: allied with a rival Poundmaker we went from 0 of 179 of his tiles to all 180. Level 1 Alliances without him showed nothing |
+| Poundmaker, `TRAIT_ALLIANCE_SHARED_VIS` | he and any ally of his see what the other sees and get each other's explored map, whatever the Alliance and its level (`Game::alliance_shares_sight`) | see below |
 | Qin, `TRAIT_CANAL_UNLOCK_MASONRY` | a Canal needs Masonry, not Steam Power (`Game::digs_early`) | all 22 games of `LEADER_QIN` had it in a city's list before Steam Power, 13 on the very turn of Masonry; no game of `LEADER_QIN_ALT` and none of 60 others did |
 | Jadwiga, `TRAIT_CULTURE_BOMB_CONVERTS_CITY` | a city that loses land to a Polish Culture Bomb takes the faith most of Poland's cities follow (`outright_conversion.rs`) | twelve cities of players, city-states and a Free City gained double the Pressure of a conversion to Poland's own faith; those that followed it already gained nothing |
 | Gilgamesh, `TRAIT_ADJUST_ALLIED_WAR_DISCOUNT` 150, `_JOINTWAR_EXPERIENCE` 5, `_JOINTWAR_PLUNDER` 100 | no Grievances for joining an ally's war; what a unit learns fighting a unit of the common foe, units of the other learn too within five tiles; what one pillages from him, the other gets as well (`enkidu.rs`) | not seen: one game of 82 had him fight beside an ally, and their armies never met |
+
+**What allies share.** Four first-level Alliances with Poundmaker, three of Research and
+one Military, one of them a rival Poundmaker's with us, showed all of the ally's land on
+every turn they lasted: 40 of 132 known tiles in sight became 135 of 135, 13 of 80 became
+114 of 114, none of 179 became 180 of 180. When one ended, 177 of 177 became 13 of 178. An
+Alliance of Research without him showed none of 114. The ally's explored map comes along,
+and stays. On the turn they agreed, 13 of 16 Alliances with him brought between 73 and
+1,032 tiles that were not in sight, and the other three came after an earlier one in the
+same game; of 249 Alliances without him one brought 99 and the rest under 60. The same
+happens in a Military Alliance as it reaches its second level, 120 to 815 tiles in all
+six logged, which the simulator had already.
 
 **What a conversion adds.** The game does not clear the other faiths out of a city it
 converts at one stroke. The new faith gains, on top of what it had,

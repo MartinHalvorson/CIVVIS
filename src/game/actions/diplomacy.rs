@@ -1468,7 +1468,7 @@ impl Game {
             {
                 self.share_research_alliance_boosts(pid, partner);
             }
-            if alliance.kind == "military" && alliance.level >= 2 {
+            if self.alliance_shares_sight(pid, partner, &alliance) {
                 self.share_visibility_memories(&[pid, partner]);
             }
         }

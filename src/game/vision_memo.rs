@@ -1043,10 +1043,8 @@ impl Game {
             && self.players.get(pid).is_some_and(|player| {
                 player.team.is_none()
                     && (player.alliances.is_empty()
-                        || !player.alliances.values().any(|alliance| {
-                            alliance.ends > self.turn
-                                && alliance.kind == "military"
-                                && alliance.level >= 2
+                        || !player.alliances.iter().any(|(partner, alliance)| {
+                            self.alliance_shares_sight(pid, *partner, alliance)
                         }))
             })
             && (self.active_emergencies.is_empty()
