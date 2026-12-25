@@ -8191,6 +8191,25 @@ which is not the same for a captured city.
 `deal_luxuries` in `src/game/amenities.rs`, and
 `luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
 
+## What Pingala's Grants doubles (2026-12-25)
+
+Grants doubles the Great Person points of the city Pingala is in
+(`EFFECT_ADJUST_CITY_GREAT_PERSON_POINTS_MODIFIER`, 100). CIVVIS doubled every point a
+building or district there earns. The game keeps two kinds apart by effect type:
+
+| Effect type | Where it adds | Rows | Doubled |
+|---|---|---|---|
+| the tables of districts and buildings | the city | all | yes |
+| `ADJUST_DISTRICT_GREAT_PERSON_POINTS` | the city | Oracle, Divine Spark for a Holy Site, Taxis, a level 2 Cultural Alliance | yes |
+| `ADJUST_GREAT_PERSON_POINTS` | the empire | Divine Spark for a Library and an Amphitheater, cards that name a building, Stockholm, Bologna, the Nobel Prize, the Lavra's | no |
+
+RESULTS
+
+Scotland's points for happy cities have an effect type of their own, no logged game
+shows them in Pingala's city, and they stay doubled. The Dark Age card Collectivism has
+Grants' effect type with -50. CIVVIS takes it off the whole total, and no logged game
+of these 40 held it.
+
 ## Promotions of Apostles, Spies and Rock Bands come from a deck (2026-12-25)
 
 Civ VI offers these units three promotions. CIVVIS drew the three evenly each time (a
