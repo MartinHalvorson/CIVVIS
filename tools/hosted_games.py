@@ -14,9 +14,10 @@ What happens: the arguments, and the files they name, go to
 `.github/workflows/games-manual-only.yml`. One job builds `gene_screen` at the
 commit asked for (HEAD, which has to be on GitHub), a few jobs play a slice of
 every run each (`gene_screen --slice I/N`), and this tool fetches their rows
-and joins them. A game is the same game on every machine
-(docs/FLOAT_DETERMINISM.md) and in every slice, so only the times on the rows
-differ from a run here: never compare those between machines.
+and joins them. A game is the same game there as here: 200 Deity games played
+on a Mac and on runners on 2026-12-25 agreed on every row
+(docs/FLOAT_DETERMINISM.md). The times on the rows are the runner's, so never
+compare those between machines.
 
 The runners are the ones pull requests are checked on, forty at a time for
 everybody. So a batch asks for few of them (`runners_for`), fewer while runs

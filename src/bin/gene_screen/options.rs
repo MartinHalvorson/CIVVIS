@@ -73,6 +73,7 @@ pub(super) fn genes_in_force(args: &[String]) -> Vec<Gene> {
         // It would turn every gene off.
         refuse(format!("--live-genome {path}: names no tags"));
     }
+    let left_out = defaults_left_out(&genes, &on);
     let unknown = apply_live_genome(&mut genes, &on);
     eprintln!(
         "live genome: {} of {} genes on from {path}; {} named tag(s) this build does not carry",
@@ -80,7 +81,29 @@ pub(super) fn genes_in_force(args: &[String]) -> Vec<Gene> {
         genes.len(),
         unknown.len()
     );
+    if left_out > FEW_DEFAULTS {
+        eprintln!(
+            "⚠ {left_out} rules that are on by default are off in {path}. The list is the \
+             seat's whole genome, not an addition to the defaults: a live seat plays the \
+             defaults (docs/gene_ledger.json, `deployment_genome`) and deploy/live-force-on.txt \
+             together."
+        );
+    }
     genes
+}
+
+/// How many defaults a list may leave out before it reads as an addition to
+/// them. A live seat's own list withholds a few, and an arm of a test takes out
+/// up to a block of 25; `deploy/live-force-on.txt` alone, which two sessions
+/// passed by mistake, left out 101 on 2026-11-13 and 195 on 2026-12-24.
+const FEW_DEFAULTS: usize = 40;
+
+/// The genes that are on by default and off under the list `on`.
+fn defaults_left_out(genes: &[Gene], on: &LiveGenome) -> usize {
+    genes
+        .iter()
+        .filter(|gene| gene.default_on && !on.contains_key(gene.tag))
+        .count()
 }
 
 /// The switches the seats read as they are built, set once for the process.
@@ -715,7 +738,29 @@ fn victory_mask(spec: &str, victories: VictoryConditions) -> VictoryMask {
 
 #[cfg(test)]
 mod tests {
-    use super::Slice;
+    use super::*;
+
+    /// `deploy/live-force-on.txt` is an addition to the defaults, and
+    /// `--live-genome` takes a whole genome: read alone it plays a seat no live
+    /// game has.
+    #[test]
+    fn the_live_list_read_alone_leaves_defaults_out_and_the_union_does_not() {
+        let genes = gene_table();
+        let live = live_genome_tags(
+            &include_str!("../../../deploy/live-force-on.txt")
+                .lines()
+                .map(|line| line.split('#').next().unwrap_or(""))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+        .expect("the live list");
+        assert!(defaults_left_out(&genes, &live) > FEW_DEFAULTS);
+        let mut union = live;
+        for gene in genes.iter().filter(|gene| gene.default_on) {
+            union.entry(gene.tag.to_string()).or_insert(None);
+        }
+        assert_eq!(defaults_left_out(&genes, &union), 0);
+    }
 
     #[test]
     fn the_slices_of_a_batch_play_each_of_its_games_once() {
