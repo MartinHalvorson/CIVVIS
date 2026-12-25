@@ -245,6 +245,18 @@ fn mvemba_builds_no_holy_site_and_attracts_no_prophet() {
     assert!(sites("Kongo", Some("LEADER_NZINGA_MBANDE"), "holy_site") > 0);
     assert!(sites("Rome", None, "holy_site") > 0);
 
+    // The build menu asks by a road of its own.
+    let offered = |civ: &str, leader: Option<&str>| {
+        let (g, city) = seat(civ, leader);
+        let menu = g.producible_items(0, city);
+        assert!(menu.iter().all(|item| g.can_produce(0, city, item)));
+        menu.iter()
+            .any(|item| matches!(item, Item::District { district, .. } if *district == "holy_site"))
+    };
+    assert!(!offered("Kongo", None));
+    assert!(offered("Kongo", Some("LEADER_NZINGA_MBANDE")));
+    assert!(offered("Rome", None));
+
     let earns = |civ: &str, leader: Option<&str>, kind: &str| {
         let (g, _) = seat(civ, leader);
         g.great_person_class_earnable(0, kind)

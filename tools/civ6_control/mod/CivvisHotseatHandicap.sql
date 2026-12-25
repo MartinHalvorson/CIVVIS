@@ -47,7 +47,12 @@ FROM CivvisHandicapFamilies CROSS JOIN Effects
 JOIN TraitModifiers ON TraitType = 'TRAIT_LEADER_MAJOR_CIV'
     AND ModifierId = 'HIGH_DIFFICULTY_' || Suffix;
 
--- The extra units are the script's to place (CivvisHotseatHandicap.lua).
+-- Control and AI fix can both load this file in one game. Exclude already
+-- installed effects from all three inserts without masking other SQL errors.
+DELETE FROM CivvisHandicapEffects
+WHERE EXISTS (SELECT 1 FROM Modifiers
+    WHERE ModifierId = 'CIVVIS_HANDICAP_' || Family || '_' || StockId);
+
 INSERT INTO Modifiers
     (ModifierId, ModifierType, RunOnce, Permanent, SubjectRequirementSetId)
 SELECT 'CIVVIS_HANDICAP_' || Family || '_' || StockId,

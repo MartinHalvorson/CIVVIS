@@ -193,18 +193,66 @@ def said(event: dict) -> str:
     return f"⚠ {who}: no AI bonuses ({status}): {event.get('why') or event}"
 
 
-def readback(events, settings: dict) -> dict | None:
+def observe_cities(state: dict, event: dict) -> None:
+    """Count our own foundations once across frames, even if we later lose a city."""
+    if event.get("cheat_level") is not None:
+        seen = state.setdefault("bonus_cities", set())
+        for city in event.get("cities") or ():
+            if city.get("original_owner") == 0 and city.get("id") is not None:
+                seen.add(city["id"])
+
+
+def readback(events, settings: dict, *, founded: int | None = None) -> dict | None:
     """What was asked for and what the game took, for the summary."""
     levels = asked(settings)
     if not levels:
         return None
     given: dict[str, int] = {}
     problems = []
+    # Placement retries can clear a shortage on a later turn.
+    warriors = {}
+    placed = {}
+    grants = {}
+    bases = {}
     for event in events:
         if event.get("status") in ("applied", "carried") and event.get("level") is not None:
             given[str(event.get("seat"))] = int(event["level"])
-        elif event.get("status") not in ("warriors", "city_units", "loaded"):
+            if event["status"] == "applied":
+                bases[event["seat"]] = int(event.get("base") or 0)
+        elif event.get("status") == "city_units":
+            key = (event["seat"], event["city"])
+            if key in grants:
+                problems.append(f"duplicate grant for seat {key[0]}, city {key[1]}")
+            grants[key] = (event.get("settlers"), event.get("builders"))
+        elif event.get("status") == "warriors":
+            seat = event["seat"]
+            warriors[seat] = event
+            placed[seat] = placed.get(seat, 0) + int(event["added"])
+        elif event.get("status") != "loaded":
             problems.append(said(event))
+    problems.extend(said(event) for event in warriors.values() if event.get("pending"))
+    for seat, base in bases.items():
+        expected = levels.get(seat, 0) - base
+        if placed.get(seat, 0) != expected:
+            problems.append(f"seat {seat} got {placed.get(seat, 0)} extra Warriors, expected {expected}")
+    # The game gives one of each per foundation until the supply runs out.
+    # A raise only supplies the difference. A carried save can start at any
+    # city count, so never infer missing grants from the cities it opens with.
+    if founded is not None and 0 in bases:
+        for city in range(1, min(founded, (levels.get(0, 0) + 1) // 2) + 1):
+            if (0, city) not in grants:
+                problems.append(f"no unit report for our city {city}")
+    for (seat, city), actual in grants.items():
+        if seat not in bases:
+            continue
+        base, level = bases[seat], levels.get(seat, 0)
+        settlers = int(base // 2 < city <= level // 2)
+        builders = int((base + 1) // 2 < city <= (level + 1) // 2)
+        if seat == 0 and founded is not None and city > founded:
+            problems.append(f"units reported for our city {city} after only {founded} foundations")
+        if actual != (settlers, builders):
+            problems.append(f"seat {seat}, city {city} got {actual}, expected {(settlers, builders)} "
+                            "(Settlers, Builders)")
     wanted = {str(seat): level for seat, level in levels.items()}
-    return {"asked": wanted, "given": given, "took": given == wanted,
+    return {"asked": wanted, "given": given, "took": given == wanted and not problems,
             **({"problems": problems[:12]} if problems else {})}

@@ -28,18 +28,24 @@ A game played through our own seat (`civ6_play.py`, the ranked-game harness) and
 game whose computer players are ours (`civ6_solo.py`) take the same levels:
 
 ```sh
-# Our seat with Deity's bonuses, at a Deity table.
-python3 tools/civ6_play.py --difficulty DIFFICULTY_DEITY --cheat-level 4
-# As much as this game's computer players get: a level more than Deity against RHAI.
-python3 tools/civ6_play.py --difficulty DIFFICULTY_DEITY --rival-mods rhai-5 --cheat-level match
+# Play the human seat through the CIVVIS engine with Deity bonuses.
+python3 tools/civ6_play.py --civvis-decides --difficulty DIFFICULTY_DEITY --cheat-level 4
+# Match the estimated level of RHAI opponents on Deity.
+python3 tools/civ6_play.py --civvis-decides --difficulty DIFFICULTY_DEITY --rival-mods rhai-5 --cheat-level match
+# Match the level selected for all CIVVIS AI fix opponents.
+python3 tools/civ6_play.py --civvis-decides --difficulty DIFFICULTY_DEITY --rival-mods civvis-ai-fix --ai-fix-bonuses 5 --cheat-level match
 # Every computer player a step past Deity, two of them played by CIVVIS.
 python3 tools/civ6_solo.py --seats 1,3 -- --rival-cheat-level 5
 ```
 
-- `--cheat-level 0-6|match` is our own seat. `match` is what the best-off computer player
-  has: the difficulty's level, or the one it is raised to, and the step of its own an AI
-  mod brings ([CHEAT_SCALE.md](CHEAT_SCALE.md)). At Prince, Civ VI pays its AI one step of
-  yields and nothing else, and `match` gives us that.
+- `--cheat-level 0` leaves our seat alone. `match` follows the highest opposing
+  level, including any explicit raises, up to 6. At Prince the AI gets one step
+  of yields and `match` gives us that step.
+- For `rhai` and `rhai-5`, `match` adds one estimated step on the
+  [CIVVIS scale](CHEAT_SCALE.md#ai-mods-on-the-scale). On Deity this gives
+  CIVVIS the level 5 package. RHAI uses different effects such as cheaper
+  upkeep and upgrades. Use `--cheat-level 4` for just the Deity bonuses, or
+  `--rival-mods rhai-5-fair` to play the variant without AI-only bonuses.
 - `--rival-cheat-level N[,N...]` raises the computer players, whoever plays them. They
   have their difficulty's bonuses from the game, a CIVVIS one too, so only the steps
   past them are given, and a level at or below them is refused.
@@ -50,7 +56,10 @@ ladder nor a page read from it counts it. The ranked-game loop names it `civvis-
 before anybody moves. The state export carries each seat's `cheat_level`, read back from
 the game, and the engine's board plays by it. The run says what each seat was given
 (`[bonuses]` lines), and its summary keeps what was asked for beside what the game took
-(`ai_bonuses`).
+(`ai_bonuses`). The game exports the board automatically for these checks.
+An incomplete placement, a script failure or a missing civilian grant for a city
+observed in our new game makes `took` false. A loaded game keeps its existing
+bonuses. The check skips the opening grants that happened before the save.
 
 ## In the Steam mod
 
