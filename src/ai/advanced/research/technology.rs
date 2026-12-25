@@ -258,7 +258,9 @@ impl AdvancedAi {
         let duel_walls = self.native_duel_capital_wall_research(g, pid);
         let war_castle = match duel_walls {
             Some(_) => None,
-            None => self.war_castle_research(g, pid),
+            None => self
+                .strong_soldier_research(g, pid)
+                .or_else(|| self.war_castle_research(g, pid)),
         };
         Interrupts {
             revealed_launch,

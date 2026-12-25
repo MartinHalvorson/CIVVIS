@@ -1595,6 +1595,44 @@ impl<A: Ai> Ai for HostTacticsSeat<A> {
 
     fn take_turn(&mut self, g: &mut Game, pid: usize) {
         let Some(host) = self.host.clone() else {
+            if g.turn <= 80 && g.players[pid].is_major() {
+                if std::env::var_os("WALKLOG").is_some() && g.turn % 10 == 0 {
+                    eprintln!("BEST {} {} {} {}", g.seed, g.turn, g.players[pid].counters.get("strongest_unit_built").copied().unwrap_or(0), g.player_city_ids(pid).len());
+                }
+                let fast = std::env::var("GIFT").as_deref() == Ok("fast") && g.turn <= 45;
+                let log = std::env::var_os("WALKLOG").is_some();
+                let ids: Vec<u32> = g.units.values().filter(|u| u.owner == pid && u.kind == "settler").map(|u| u.id).collect();
+                for id in ids {
+                    if log {
+                        let u = &g.units[&id];
+                        eprintln!("SW {} {} {} {} {} {}", g.seed, g.turn, id, u.pos.0, u.pos.1, g.player_city_ids(pid).len());
+                    }
+                    if fast {
+                        if let Some(u) = g.units.get_mut(&id) {
+                            u.moves_left += 2.0;
+                        }
+                    }
+                }
+            }
+            if g.turn == 30 && g.players[pid].is_major() {
+                match std::env::var("GIFT").as_deref() {
+                    Ok("s28") => {
+                        let best = g.players[pid].counters.entry("strongest_unit_built".to_string()).or_insert(0);
+                        *best = (*best).max(28);
+                    }
+                    Ok("strength") => {
+                        let best = g.players[pid].counters.entry("strongest_unit_built".to_string()).or_insert(0);
+                        *best = (*best).max(36);
+                    }
+                    Ok("horseman") => {
+                        let home = g.cities.values().filter(|c| c.owner == pid).map(|c| (c.id, c.pos)).min();
+                        if let Some((_, pos)) = home {
+                            g.place_new_unit("horseman", pid, pos);
+                        }
+                    }
+                    _ => {}
+                }
+            }
             self.inner.take_turn(g, pid);
             return;
         };

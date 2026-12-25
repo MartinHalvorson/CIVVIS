@@ -25030,6 +25030,7 @@ impl AdvancedAi {
         // `outgunned-seat-opens-armed`: the opening's four Archers, after every
         // other writer of the queues. Exact no-op with the gene off.
         self.claim_opening_archer(g, pid);
+        self.claim_strong_soldier(g, pid);
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);

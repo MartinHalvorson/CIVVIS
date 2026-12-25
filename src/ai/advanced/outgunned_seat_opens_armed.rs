@@ -256,6 +256,133 @@ impl AdvancedAi {
                     ready in {turns:.0} turns");
         }
     }
+
+    // ---- prototype: one strong soldier for the opening (env SOLDIER=1) ----
+    fn strong_soldier_basis(&self, g: &Game, pid: usize) -> Option<f64> {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*ON.get_or_init(|| std::env::var_os("SOLDIER").is_some()) {
+            return None;
+        }
+        let window = g.standard_duration(20)..=g.standard_duration(160);
+        if !window.contains(&g.turn)
+            || !self.outgunned_by_the_difficulty(g, pid)
+            || !g.players[pid].techs.contains(&crate::name!("archery"))
+        {
+            return None;
+        }
+        Some(Self::city_lift_basis(g, pid).0)
+    }
+
+    pub(super) fn strong_soldier_research(&self, g: &Game, pid: usize) -> Option<Name> {
+        let best = self.strong_soldier_basis(g, pid)?;
+        let techs = &g.players[pid].techs;
+        let science = Self::war_science_per_turn(g, pid);
+        let production = g
+            .player_city_ids(pid)
+            .into_iter()
+            .map(|cid| g.city_yields(cid).production)
+            .fold(0.1, f64::max);
+        let mut pick: Option<(f64, Name)> = None;
+        for (unit, spec) in &g.rules.units {
+            let lift = spec.strength - best;
+            if spec.class != "military"
+                || !spec.buildable
+                || lift < 5.0
+                || matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                || g.player_unit_replacement(pid, *unit) != *unit
+                || spec.civic.is_some_and(|civic| !g.players[pid].civics.contains(&civic))
+                || spec.requires_resource.is_some_and(|resource| {
+                    g.strategic_stockpile(pid, resource) < spec.resource_cost.max(1.0)
+                })
+            {
+                continue;
+            }
+            // One we can already train: the claim takes it, no research.
+            let Some(tech) = spec.tech.filter(|tech| !techs.contains(tech)) else {
+                return None;
+            };
+            let research = (Self::war_remaining_research_cost(g, pid, tech) / science)
+                .ceil()
+                .max(1.0);
+            let build = g.item_cost_for(pid, &Item::Unit { unit: *unit }) / production;
+            if research > f64::from(g.standard_duration(24)) || build > f64::from(g.standard_duration(16)) {
+                continue;
+            }
+            let value = lift / (research + build + 2.0);
+            if pick.as_ref().is_none_or(|(old, name)| {
+                value > *old + 1e-9 || ((value - old).abs() <= 1e-9 && tech.as_str() < name.as_str())
+            }) {
+                pick = Some((value, tech));
+            }
+        }
+        let goal = pick?.1;
+        let ready = |tech: &str| {
+            !techs.contains(&Name::new(tech))
+                && g.rules
+                    .tech_ancestors
+                    .get(tech)
+                    .is_none_or(|up| up.iter().all(|a| techs.contains(&Name::new(a))))
+        };
+        let next = if ready(goal.as_str()) {
+            goal
+        } else {
+            g.rules
+                .tech_ancestors
+                .get(goal.as_str())?
+                .iter()
+                .find(|tech| ready(tech.as_str()))
+                .map(|tech| Name::new(tech.as_str()))?
+        };
+        Some(next)
+    }
+
+    pub(super) fn claim_strong_soldier(&self, g: &mut Game, pid: usize) {
+        let Some(best) = self.strong_soldier_basis(g, pid) else {
+            return;
+        };
+        let lifts = |g: &Game, unit: Name| {
+            g.rules.units.get(unit).is_some_and(|spec| {
+                spec.class == "military"
+                    && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                    && spec.strength - best >= 5.0
+            })
+        };
+        let cities = g.player_city_ids(pid);
+        if cities.iter().any(|cid| {
+            matches!(g.cities[cid].queue.first(), Some(Item::Unit { unit }) if lifts(g, *unit))
+        }) {
+            return;
+        }
+        let units: Vec<Name> = g.rules.units.keys().copied().filter(|unit| lifts(g, *unit)).collect();
+        let longest = f64::from(g.standard_duration(20));
+        let mut pick: Option<(f64, u32, Name)> = None;
+        for cid in cities {
+            let head = g.cities[&cid].queue.first();
+            if matches!(head, Some(Item::Unit { unit }) if unit.as_str() == "settler") {
+                continue;
+            }
+            let made = g.city_yields(cid).production.max(0.5);
+            for unit in &units {
+                let item = Item::Unit { unit: *unit };
+                if !g.can_produce(pid, cid, &item) {
+                    continue;
+                }
+                let left = g.item_cost_for_city(pid, cid, &item)
+                    - Game::saved_item_progress(&g.cities[&cid], &item);
+                let turns = (left / made).ceil().max(1.0);
+                if turns > longest {
+                    continue;
+                }
+                let value = (g.rules.units[*unit].strength - best) / (turns + 2.0);
+                if pick.as_ref().is_none_or(|(old, ..)| value > *old + 1e-9) {
+                    pick = Some((value, cid, *unit));
+                }
+            }
+        }
+        if let Some((_, city, unit)) = pick {
+            let _ = g.apply(pid, &Action::Produce { city, item: Item::Unit { unit } });
+        }
+    }
 }
 
 #[cfg(test)]

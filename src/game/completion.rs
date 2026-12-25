@@ -1137,7 +1137,7 @@ impl Game {
         }
     }
 
-    pub(super) fn place_new_unit(&mut self, kind: &str, owner: usize, pos: Pos) -> Option<u32> {
+    pub(crate) fn place_new_unit(&mut self, kind: &str, owner: usize, pos: Pos) -> Option<u32> {
         let spec = self.rules.units[kind].clone();
         if spec.domain.as_deref() == Some("air") {
             let mut bases = Vec::new();
