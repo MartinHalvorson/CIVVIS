@@ -84,6 +84,7 @@
 "cities[*].won_in_war": "core",
 "cities[*].wonders": "core",
 "climate_phase": "presumed core",
+"aid_requests": "presumed core",
 "competition": "presumed core",
 "competition_lockout_until": "presumed core",
 "concluded_wars[*].aggressor": "history",

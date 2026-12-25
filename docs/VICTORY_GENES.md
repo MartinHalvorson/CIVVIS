@@ -202,7 +202,7 @@ the rules rather than of the gene.** `Game::native_competitions` ships **off**
 — its own doc says why: turning it on changes what every participant faces and
 moves the frozen rating anchor, so it is an arm to be priced
 (`--native-competitions`, `docs/ELO_REPINS.md`), not a silent rules change.
-With it off, `open_native_competition` returns immediately and no competition
+With it off, no session votes on a competition and no competition
 is ever seated, so **`gene_screen` cannot price this gene** — it would read
 exactly +0.0, which is what an unreachable branch reads. Its two live regimes
 are the `--native-competitions` arm and the **live Civilization VI bridge**,

@@ -206,7 +206,13 @@ impl BasicAi {
                 let emergency_choice = g
                     .emergency_proposal_for_resolution(&resolution.id)
                     .and_then(|proposal| {
-                        if proposal.target == pid
+                        if crate::game::emergency_is_aid(&proposal.kind) {
+                            if g.is_at_war(pid, proposal.target) {
+                                Some("B:oppose".to_string())
+                            } else {
+                                Some("A:support".to_string())
+                            }
+                        } else if proposal.target == pid
                             || g.are_friends(pid, proposal.target)
                             || g.are_allied(pid, proposal.target)
                         {
@@ -224,7 +230,10 @@ impl BasicAi {
                 {
                     continue;
                 }
+                let competition_choice =
+                    Game::competition_voted_on(&resolution.id).map(|_| "A:support".to_string());
                 let choice = emergency_choice
+                    .or(competition_choice)
                     .or_else(|| {
                         resolution
                             .ballots

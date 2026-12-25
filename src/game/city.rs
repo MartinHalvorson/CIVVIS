@@ -9626,56 +9626,6 @@ impl Game {
         known(&spec.tech, &self.rules.techs) && known(&spec.civic, &self.rules.civics)
     }
 
-    /// Seat Gathering Storm's targeted aid request at its native trigger.
-    /// Unlike congress competitions the affected empire receives aid and
-    /// cannot score in its own request.
-    pub(super) fn open_native_aid_request(
-        &mut self,
-        target: usize,
-        trigger: NativeCompetitionTrigger,
-    ) {
-        if !self.native_competitions || self.competition.is_some() || !self.victory_eligible(target)
-        {
-            return;
-        }
-        // A request is a special session of the World Congress, which first
-        // sits in the Medieval era (`process_congress`). The earliest of 126
-        // live requests opened on turn 55 (189 games on Online, 2026-12-12 to
-        // 12-23); without this gate over a third of ours opened before that.
-        if self.world_era < 2 {
-            return;
-        }
-        let Some(competition) = Self::NATIVE_COMPETITIONS.iter().find(|competition| {
-            competition.trigger == trigger
-                // No aid request carries a civilization requirement today, so
-                // this changes nothing now. It is here because the gate belongs
-                // to the spec rather than to the congress path: a trait-gated
-                // competition added on another trigger must not slip past it.
-                && self.game_meets_competition_trait(competition)
-                && self
-                    .competition_lockout_until
-                    .get(competition.kind)
-                    .is_none_or(|until| self.turn >= *until)
-        }) else {
-            return;
-        };
-        let any_member_can_score = self
-            .players
-            .iter()
-            .filter(|player| player.id != target && self.victory_eligible(player.id))
-            .any(|player| self.can_score_competition(player.id, competition.kind));
-        if !any_member_can_score {
-            return;
-        }
-        self.competition = Some(Competition {
-            kind: competition.kind.to_string(),
-            ends: self.turn + self.standard_duration(competition.duration),
-            target: Some(target),
-            scores: BTreeMap::new(),
-        });
-        self.query_memo.producible.borrow_mut().clear();
-    }
-
     /// Replace the host's menus (see [`Game::host_buildable`]). Mirror input
     /// like `replace_blocked_production`, and for the same reason it clears a
     /// production menu memoised before the export arrived.

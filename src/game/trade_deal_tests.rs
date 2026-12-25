@@ -2,11 +2,12 @@ use super::*;
 use crate::ai::BasicAi;
 
 fn aid_request(game: &mut Game, kind: &str) {
-    game.competition = Some(Competition {
+    game.aid_requests.push(Competition {
         kind: kind.into(),
         ends: game.turn + 3,
         target: Some(1),
         scores: BTreeMap::new(),
+        members: Default::default(),
     });
 }
 
@@ -27,10 +28,7 @@ fn completed_aid_gold_gifts_score_exactly_once_for_both_request_kinds() {
             },
         )
         .unwrap();
-        assert_eq!(
-            game.competition.as_ref().unwrap().scores.get(&0),
-            Some(&37.0)
-        );
+        assert_eq!(game.aid_requests[0].scores.get(&0), Some(&37.0));
         assert_eq!(game.players[0].gold, 463.0);
         assert_eq!(game.players[1].gold, 537.0);
         assert_eq!(game.players[0].counters["gifts_given"], 1);
@@ -55,17 +53,17 @@ fn aid_score_requires_fulfillment_not_a_proposal_or_failed_transfer() {
         },
     )
     .unwrap();
-    assert!(game.competition.as_ref().unwrap().scores.is_empty());
+    assert!(game.aid_requests[0].scores.is_empty());
     let deal = game.pending_deals.last().unwrap().id;
     game.current = 1;
     game.players[0].gold = 0.0;
     assert!(game.apply(1, &Action::AcceptDeal { deal }).is_err());
-    assert!(game.competition.as_ref().unwrap().scores.is_empty());
+    assert!(game.aid_requests[0].scores.is_empty());
     game.players[0].gold = 500.0;
     game.apply(1, &Action::AcceptDeal { deal }).unwrap();
-    assert_eq!(game.competition.as_ref().unwrap().scores[&0], 37.0);
+    assert_eq!(game.aid_requests[0].scores[&0], 37.0);
     assert!(game.apply(1, &Action::AcceptDeal { deal }).is_err());
-    assert_eq!(game.competition.as_ref().unwrap().scores[&0], 37.0);
+    assert_eq!(game.aid_requests[0].scores[&0], 37.0);
 }
 
 #[test]
@@ -78,7 +76,7 @@ fn unrelated_expired_and_target_gifts_do_not_score() {
     ] {
         let mut game = trade_game();
         aid_request(&mut game, kind);
-        let running = game.competition.as_mut().unwrap();
+        let running = &mut game.aid_requests[0];
         running.target = target;
         if expired {
             running.ends = game.turn;
@@ -93,7 +91,7 @@ fn unrelated_expired_and_target_gifts_do_not_score() {
             &DealItems::default(),
         )
         .unwrap();
-        assert!(game.competition.as_ref().unwrap().scores.is_empty());
+        assert!(game.aid_requests[0].scores.is_empty());
     }
 }
 
@@ -108,7 +106,7 @@ fn aid_score_does_not_convert_trade_payments_or_gpt_into_lump_sum_gifts() {
         .unwrap();
     game.do_trade(0, deal.partner, &deal.offer, &deal.request)
         .unwrap();
-    assert!(game.competition.as_ref().unwrap().scores.is_empty());
+    assert!(game.aid_requests[0].scores.is_empty());
     game.do_trade(
         0,
         1,
@@ -120,7 +118,7 @@ fn aid_score_does_not_convert_trade_payments_or_gpt_into_lump_sum_gifts() {
         &DealItems::default(),
     )
     .unwrap();
-    assert_eq!(game.competition.as_ref().unwrap().scores[&0], 7.0);
+    assert_eq!(game.aid_requests[0].scores[&0], 7.0);
 }
 
 pub(super) fn trade_game() -> Game {

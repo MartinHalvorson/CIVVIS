@@ -3888,10 +3888,9 @@ impl Game {
                 }
             }
         }
-        if let Some(comp) = self
-            .competition
-            .as_ref()
-            .filter(|c| c.ends > self.turn && c.target != Some(pid))
+        for comp in self
+            .running_competitions()
+            .filter(|running| running.admits(pid))
         {
             mix(&mut sig, 0x636f_6d70);
             mix_str(&mut sig, &comp.kind);
@@ -4474,6 +4473,7 @@ impl Game {
             || !self.game_modes.is_empty()
             || !self.active_congress_effects.is_empty()
             || self.competition.is_some()
+            || !self.aid_requests.is_empty()
             || !self.observed_city_max_wall_hp.is_empty()
             || !self.observed_leader_types.is_empty()
             || self.query_memo.policy_reads_on.get()

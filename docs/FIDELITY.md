@@ -275,12 +275,8 @@ of. The two `FROM_AT_WAR` penalties (-30 and -200) do not say whether they are
 charged once or every turn. Choosing a number for any of them is the #2049
 mistake.
 
-⚠ **The congress's choice among eligible competitions is not in the data.**
-`Emergencies_XP2` says which competitions exist and when; how one is picked lives
-in the compiled engine. `NATIVE_COMPETITIONS` is therefore ordered
-newest-era-first and takes the first eligible entry, so the latest competition an
-era has unlocked takes the seat. That is a stated simplification, not a shipped
-rule.
+**The congress's choice among eligible competitions** is a draw, and nothing
+is offered before its lockout is over. See "Aid Requests are voted on".
 
 **Every player tied for the highest positive score gets Gold.** A competition
 with no positive scores awards no points or Favor. Settlement still starts
@@ -6769,6 +6765,54 @@ them as such. 🟡 No computer player asks for a promise in CIVVIS yet, so betwe
 them a caught Spy costs nothing. That is a choice for its strategy, not a rule.
 
 
+
+## Aid Requests are voted on (2026-12-24)
+
+`EMERGENCY_SEND_AID` and `EMERGENCY_SEND_MILITARY_AID` are requests to the World
+Congress. The engine opened one the moment a citizen died or the war began, let every
+major compete in it, and ran nothing else beside it.
+
+| Rule | Source | Live |
+|---|---|---|
+| A Special Session votes on the request; a tie refuses it | `Emergencies_XP2` | 1,828 votes in 1,500 games, 303 refused; every tie among them was refused |
+| One session hears every request that waits | | 449 of 3,198 sessions heard two or more, up to seven |
+| Those who vote for it take part, nobody else | "If the Discussion passes, you will join the resulting Scored Competition" | 1 to 5 members in 87 requests |
+| The one that asks may only vote for it, the target of a hostile request only against | `VotingBlockers` | |
+| Nobody votes on a civilization it has not met | `WC_VOTING_BLOCKER_HAVENT_MET_TARGET` | |
+| It runs beside the Congress's competition and beside other requests | | in 149 games, 617 recorded boards show one beside a World's Fair and 57 beside another Send Aid |
+| A target asks again 30 turns after its last request opened, others when they like | `LockoutTime` 30 | after one that passed 2 of about 60 came sooner; 206 for another target after 17 turns |
+
+A Gold gift counts for the request of the civilization it went to, and a finished Send Aid
+project for every request its owner takes part in.
+
+🟡 Calling a request costs 30 Favor in the game, and it is the caller's choice. Here every
+request is put, for nothing.
+
+**The Congress's own competitions are voted on in a regular session**, and those who vote
+for one take part in it. Live: 2,908 passed, 229 refused. The engine opened one without a
+vote, for every major, and always the newest the era had. The recorded sessions of 1,500
+games settle what the shipped tables leave to the compiled game:
+
+| World era | Offered |
+|---|---|
+| Modern | World's Fair |
+| Atomic | World Games |
+| Information | Climate Accords, World Games |
+| Future | Space Station, Climate Accords, World Games |
+
+- **One is free again `LockoutTime` 60 turns after it ends, and those turns do not scale
+  with the game speed.** On Online one runs 20 turns, and all 142 repeats of the
+  World Games, Climate Accords and Space Station came 80 turns after the first or later.
+  158 sessions 60 turns after the World Games held no World Games. The engine waited 40
+  turns, scaled for Online.
+- **A refused one is free 60 turns after the vote** (41 cases, none sooner).
+- **With several free, one is drawn**: World Games 15 times against 12 for the Climate
+  Accords, 4 against 2 for the Space Station.
+- **Something is offered whenever something is free.** One session of about 3,500 is an
+  exception. The engine also asked whether anyone could score in it.
+
+A Religious Emergency waits as well: `LockoutTime` 10 turns after it ends, for the same
+target. The soonest repeat after one that passed is 22 turns, after a refused one 17.
 
 ## The three other Emergencies (2026-12-24)
 

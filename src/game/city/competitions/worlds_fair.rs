@@ -42,6 +42,7 @@ mod tests {
             ends: game.turn,
             target: None,
             scores: [90.0, 60.0, 30.0, 10.0].into_iter().enumerate().collect(),
+            members: Default::default(),
         });
         game
     }
