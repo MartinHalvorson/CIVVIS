@@ -10991,6 +10991,11 @@ pub struct GameOptions {
     /// The setup ladder and the measured winner-agreement behind it live in
     /// docs/ADJUDICATION.md.
     pub mercy_rule: Option<f64>,
+    /// Callback that evaluates whether one seat's live win odds meet
+    /// [`Self::mercy_rule`]. Injected by the embedding layer (typically
+    /// `crate::odds::mercy_leader`) so `game` has zero compile-time dependency
+    /// on `odds`.
+    pub mercy_evaluator: Option<MercyEvaluator>,
     /// Require this many distinct victory types before a winner is declared.
     /// 1 is the stock game. Above it, each achieved victory type banks a
     /// milestone and play continues; the first civilization holding the
@@ -11121,6 +11126,7 @@ impl GameOptions {
             randomize_civs: false,
             turn_structure: TurnStructure::default(),
             mercy_rule: None,
+            mercy_evaluator: None,
             required_victory_types: 1,
             victory_conditions: VictoryConditions::default(),
             tactics: TacticsRules::default(),
@@ -11524,6 +11530,37 @@ pub struct HostBandPromotions {
     pub held: BTreeSet<Name>,
     pub offered: BTreeSet<Name>,
 }
+
+/// Harness-installed action filter on a live turn (for example
+/// `--rival-host-tactics` in `host_tactics.rs`). Installed on
+/// [`HostMirror::host_gate`] only for a governed turn and never serialized.
+pub trait ActionGate: Send + Sync + std::fmt::Debug {
+    /// Inspect `action` for `pid`; return `Some(reason)` to refuse it.
+    /// Implementations may update internal refusal counters or exhaust a
+    /// unit's moves via `game`.
+    fn refuses(&mut self, game: &mut Game, pid: usize, action: &Action) -> Option<&'static str>;
+
+    /// Clone into a new boxed trait object when [`HostMirror`] is cloned.
+    fn clone_box(&self) -> Box<dyn ActionGate>;
+
+    /// Borrow as `Any` so the concrete gate's owner can inspect its state.
+    fn as_any(&self) -> &dyn std::any::Any;
+
+    /// Consume as `Any` so the concrete gate's owner can reclaim its counters.
+    fn into_any(self: Box<Self>) -> Box<dyn std::any::Any>;
+}
+
+impl Clone for Box<dyn ActionGate> {
+    fn clone(&self) -> Self {
+        self.clone_box()
+    }
+}
+
+/// Callback that decides whether one seat's live win odds meet the Mercy Rule
+/// threshold (`Game::mercy_rule`). Injected by the embedding layer (typically
+/// `crate::odds::mercy_leader`) so `game` carries zero compile-time dependency
+/// on `odds`.
+pub type MercyEvaluator = fn(&Game, f64) -> Option<usize>;
 
 /// The host game's side of a mirrored match: what Civilization VI reported
 /// (observed yields, prices, permissions, menus) and the switches that make
@@ -12182,7 +12219,7 @@ pub struct HostMirror {
     /// a governed rival chair may not do this turn, set only for that chair's
     /// own turn and read by `apply`. Never saved, never set outside the
     /// harness, so every other game is byte for byte what it was.
-    pub(crate) host_gate: Option<Box<crate::host_tactics::Gate>>,
+    pub host_gate: Option<Box<dyn ActionGate>>,
 }
 
 impl std::ops::Deref for Game {
@@ -12446,6 +12483,9 @@ pub struct Game {
     /// in saves written before the rule existed, all of which play to the
     /// natural end.
     pub mercy_rule: Option<f64>,
+    /// Injected evaluator for [`Self::mercy_rule`] (typically
+    /// `crate::odds::mercy_leader`). Transient — never serialized in saves.
+    pub mercy_evaluator: Option<MercyEvaluator>,
     /// The open victory lanes the Mercy Rule's winner led when the odds
     /// crossed, read at the crossing because the board that produced them
     /// stops changing the moment the game does. Empty for every other ending
@@ -18503,8 +18543,9 @@ impl Game {
             // sweeps and the turn-limit award, inside the same wrap, so mercy
             // can never outrank a victory the rules just recognised.
             if !self.is_finished() {
-                if let Some(threshold) = self.mercy_rule {
-                    if let Some(leader) = crate::odds::mercy_leader(self, threshold) {
+                if let (Some(threshold), Some(evaluator)) = (self.mercy_rule, self.mercy_evaluator)
+                {
+                    if let Some(leader) = evaluator(self, threshold) {
                         // The lanes go on before the crown, not after it: the
                         // verdict note and the finish screen read the
                         // composed label, and the board
@@ -18527,6 +18568,25 @@ impl Game {
             self.sync_war_log();
             self.recall_routes_to_enemies();
         }
+    }
+
+    /// Install or clear the Mercy Rule odds evaluator callback on this game.
+    pub fn set_mercy_evaluator(&mut self, evaluator: Option<MercyEvaluator>) {
+        self.mercy_evaluator = evaluator;
+    }
+
+    /// Consult the installed [`ActionGate`] (if any) without keeping a second
+    /// mutable borrow across `self`. Kept cold so the common `None` fast path
+    /// in `apply_unbracketed` stays a single branch.
+    #[cold]
+    #[inline(never)]
+    pub fn check_host_gate(&mut self, pid: usize, action: &Action) -> Option<&'static str> {
+        let mut gate = self.host_gate.take()?;
+        let refusal = gate.refuses(self, pid, action);
+        if self.host_gate.is_none() {
+            self.host_gate = Some(gate);
+        }
+        refusal
     }
 
     // ------------------------------------------------------- turn engine
