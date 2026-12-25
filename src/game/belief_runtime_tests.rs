@@ -134,9 +134,10 @@ fn a_lost_scout_is_replaced() {
     // Not on a tile where somebody's Builder stands.
     game.remove_unit(scouts(&game)[0]);
     let builders: Vec<u32> = game
-        .nbrs(camp)
+        .wdisk(camp, 2)
         .into_iter()
-        .map(|beside| game.spawn_unit("builder", 0, beside))
+        .filter(|near| *near != camp)
+        .map(|near| game.spawn_unit("builder", 0, near))
         .collect();
     for _ in 0..100 {
         game.turn += 1;
@@ -280,6 +281,12 @@ fn the_top_difficulties_also_spawn_barbarians_twice_as_often() {
     }
 }
 
+/// How many soldiers the operation on hand at `camp` takes.
+fn party_size(game: &Game, camp: Pos) -> usize {
+    let wanted = game.barbarian_party_wanted(camp);
+    wanted.iter().map(|(_, count)| count).sum()
+}
+
 #[test]
 fn difficulty_scales_one_reported_barbarian_raid_party() {
     // BarbarianAttackForces bands its forces on difficulty and the bands
@@ -321,7 +328,7 @@ fn difficulty_scales_one_reported_barbarian_raid_party() {
         game.barb_camp_targets.insert(camp, target);
         game.open_barbarian_raid(camp);
         game.barb_camps.insert(camp, game.turn);
-        let wanted = game.barbarian_raid_force_size();
+        let wanted = party_size(&game, camp);
         for _ in 0..20 {
             game.barbarian_phase();
             if game
@@ -349,7 +356,8 @@ fn difficulty_scales_one_reported_barbarian_raid_party() {
     // with the default barbarian rung (Emperor) stays in the standard band.
     let mut settler_seat = Game::new_full(2, 40, 26, seed, 200, 0, true);
     settler_seat.difficulty = "settler".to_string();
-    assert_eq!(settler_seat.barbarian_raid_force_size(), 3);
+    let camp = *settler_seat.barb_camps.keys().next().unwrap();
+    assert_eq!(party_size(&settler_seat, camp), 3);
 }
 
 /// `BARBARIAN_TECH_PERCENT` 50: a technology is the Barbarians' once half the
