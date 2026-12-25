@@ -309,6 +309,8 @@ fn after_taking_a_city(edit: impl Fn(&mut Game)) -> Vec<EmergencyProposal> {
     }
     edit(&mut game);
     game.capture_city(city, 0);
+    // It is called when the city is kept.
+    game.do_keep_city(0, city).unwrap();
     game.pending_emergencies
 }
 
