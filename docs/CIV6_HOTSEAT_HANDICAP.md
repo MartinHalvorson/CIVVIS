@@ -71,6 +71,14 @@ An incomplete placement, a script failure or a missing civilian grant for a city
 observed in our new game makes `took` false. A loaded game keeps its existing
 bonuses. The check skips the opening grants that happened before the save.
 
+If Steam still supplies [version 8](CIV6_WORKSHOP.md) (build `a9829bfa8524`),
+the controller supplies the missing bonus scripts for a game launched with
+`--ai-fix-difficulty` or `--ai-fix-bonuses`. It leaves Steam's files and
+the old strategy scripts alone. Use the same flags to resume a saved game.
+The old report has no bonus badge, so check `ai_bonuses` in the run summary.
+A newer copy with the picker uses its own files. If the download is incomplete,
+let Steam finish the update before trying again.
+
 ## In the Steam mod
 
 In a new Ancient Era game choose **Advanced Setup → CIVVIS bonuses**. See
