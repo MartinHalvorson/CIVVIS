@@ -28716,10 +28716,10 @@ function drawPlayerHud() {
   const playerScroll = hud.querySelector(".diplomacy-ribbon")?.scrollTop || 0;
   const playerScrollLeft = hud.querySelector(".player-standings")?.scrollLeft || 0;
   const standingsExisted = Boolean(hud.querySelector(".player-standings"));
+  holdNukesColumn();
   // Asked with the reads above: after a write below, the table's width costs a
   // layout of the whole page.
   if (!standingsExisted) openRatedPlayerFloors(hud);
-  holdNukesColumn();
   syncPlayerHudShedColumns();
   if (!trackerIsDrawn) drawVictoryTracker();
   const acting = SPEC ? state.current : 0;
