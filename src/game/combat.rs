@@ -1928,7 +1928,7 @@ impl Game {
         self.leader_strength_against(owner, opponent) + self.common_vs_bonus(owner, opponent)
     }
 
-    fn common_vs_bonus(&self, owner: usize, opponent: usize) -> f64 {
+    pub(super) fn common_vs_bonus(&self, owner: usize, opponent: usize) -> f64 {
         if self.players[opponent].is_barbarian {
             self.policy_effect(owner, crate::name!("barbarian_combat"))
                 + self.caesar_strength_against_barbarians(owner)

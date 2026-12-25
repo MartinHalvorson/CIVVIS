@@ -549,6 +549,16 @@ fn listening_posts_and_city_state_scandals_change_diplomatic_information() {
         },
     );
     assert_eq!(game.diplomatic_visibility(0, 1), 2.0);
+    // A second post adds nothing: with a Trade Route and two posts in one
+    // rival's cities, all 18 logged readings stood at 2.
+    let mut second = game.spies[&spy_id].clone();
+    second.id = game.next_id;
+    second.level = 1;
+    game.next_id += 1;
+    let second_id = second.id;
+    game.spies.insert(second_id, second);
+    assert_eq!(game.diplomatic_visibility(0, 1), 2.0);
+    game.spies.remove(&second_id);
 
     game.players[0].envoys.push((minor, 3));
     game.players[1].envoys.push((minor, 7));

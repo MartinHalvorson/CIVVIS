@@ -3466,6 +3466,33 @@ The engine before this change measures **16,339 decisions /
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
 
+## v110 (2026-12-24) — Delegations end, visibility has a top, and Envoys go to a Suzerain's city-states
+
+Rules corrections (`src/game/actions.rs`, `src/game/visibility.rs`,
+`src/game/trade_routes.rs`). A Delegation ends with its sender's Diplomatic
+Service, neither mission goes to a rival after a denouncement, Diplomatic
+Visibility stops at four levels, and a city-state its Suzerain brought into a war
+still takes Envoys. Which of these moved the anchor was not traced.
+
+The engine before this change measures **16,235 decisions /
+`0x9038_2d5b_8a91_9b0b`**. The corrected engine measures **16,235 decisions /
+`0xb0d1_04c5_705c_7ed7`**. The
+legacy planning configuration and the five anchor profiles are unchanged. This
+re-pin records a rules boundary and does not establish stronger play.
+
+
+## v111 (2026-12-24) — religious units fight with the terms the game counts
+
+A rules correction (`src/game/religion.rs`, `src/game/leader_combat.rs`). In a
+fight between two religious units only the defender has Holy Ground, worth 15 or
+5, and Flanking, Support, visibility, difficulty, alliances and two leaders'
+traits count as in the host's 2,366 logged previews.
+
+The engine before this change measures **16,235 decisions /
+`0xb0d1_04c5_705c_7ed7`**. The corrected engine measures **MEASURED**. The legacy planning configuration and the five anchor profiles are
+unchanged. This re-pin records a rules boundary and does not establish stronger
+play.
+
 ## v112 (2026-12-24) — a starved city stands one deficit short of growing back
 
 A rules correction (`src/game/growth.rs`). A city whose Food runs out loses a

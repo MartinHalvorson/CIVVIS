@@ -774,9 +774,10 @@ impl Game {
     }
 
     /// Technology/civic visibility plus the non-stacking relationship sources
-    /// Civ VI exposes: an outgoing trade route, one Delegation/Embassy, an
-    /// Alliance, and active Listening Posts. Secret Agents and Master Spies
-    /// provide two levels instead of one while embedded in a rival city.
+    /// Civ VI exposes: an outgoing trade route, one Delegation/Embassy, and the
+    /// better of an Alliance and the best Listening Post, up to Top Secret.
+    /// Secret Agents and Master Spies provide two levels instead of one while
+    /// embedded in a rival city.
     pub fn diplomatic_visibility(&self, source: usize, target: usize) -> f64 {
         // A live host's own answer outranks the derivation: the mirror fills
         // `observed_visibility` from `GetVisibilityOn` and the derived sum
@@ -788,7 +789,7 @@ impl Game {
         {
             return *observed;
         }
-        self.tree_effect(source, "diplomatic_visibility")
+        let level = self.tree_effect(source, "diplomatic_visibility")
             + self.great_person_bonus(source, "great_person:diplomatic_visibility")
             + self.diplomatic_mission_to(source, target).is_some() as u8 as f64
             + self.routes.iter().any(|route| {
@@ -799,10 +800,11 @@ impl Game {
                         .get(&route.dest)
                         .is_some_and(|city| city.owner == target)
             }) as u8 as f64
-            + self.are_allied(source, target) as u8 as f64
             + self.trading_post_visibility(source, target)
             // `UNIQUE_LEADER_ADD_VISIBILITY`: Catherine starts one level up.
             + (self.has_flying_squadron(source) && self.has_met(source, target)) as u8 as f64
+            // One Listening Post counts, however many there are, and an ally's
+            // adds nothing: "it does no good to spy on your allies!"
             + self
                 .spies
                 .values()
@@ -815,8 +817,12 @@ impl Game {
                         && city.owner == target)
                         .then_some(if spy.level >= 2 { 2.0 } else { 1.0 })
                 })
-                .sum::<f64>()
+                .fold(self.are_allied(source, target) as u8 as f64, f64::max);
+        level.min(Self::TOP_SECRET)
     }
+
+    /// The last of the five `Visibilities`, counted from none.
+    const TOP_SECRET: f64 = 4.0;
 
     /// Whether a resource is revealed to a player by its technology/civic.
     pub fn resource_visible_to(&self, pid: usize, res: impl crate::specmap::SpecKey) -> bool {
