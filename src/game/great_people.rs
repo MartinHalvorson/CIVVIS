@@ -588,7 +588,7 @@ impl GpActivationBlocker<'_> {
 
 /// What a Great Person leaves on the whole empire for good, and the counter
 /// that keeps it.
-const LASTING_EFFECTS: [(&str, &str); 23] = [
+const LASTING_EFFECTS: [(&str, &str); 26] = [
     ("campus_tourism", "great_person:campus_tourism"),
     (
         "industrial_zone_tourism",
@@ -650,6 +650,13 @@ const LASTING_EFFECTS: [(&str, &str); 23] = [
     (
         "trade_partner_tourism_pct",
         "great_person:trade_partner_tourism_pct",
+    ),
+    ("land_unit_heal", "great_person:land_unit_heal"),
+    ("artifact_tourism_pct", "great_person:artifact_tourism_pct"),
+    // Hundredths of a Gold: the counters are whole numbers.
+    (
+        "domestic_route_gold_per_specialty_pct",
+        "great_person:domestic_route_gold_per_specialty_pct",
     ),
 ];
 
@@ -2214,6 +2221,11 @@ impl Game {
             self.players[pid].gold += self.game_speed.scale(*amount);
         }
         self.grant_great_person_gifts(pid, spec);
+        if spec.effects.contains_key("plot_luxury") {
+            if let Some(luxury) = self.luxury_to_send_home(pid) {
+                self.keep_luxury_at_the_capital(pid, luxury);
+            }
+        }
         if let Some(amount) = spec.effects.get("envoys") {
             self.players[pid].envoys_free += *amount as i64;
         }
