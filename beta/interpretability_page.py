@@ -203,7 +203,7 @@ def turn(source: pathlib.Path) -> dict | None:
         print("interpretability_page: the turn has no steps", file=sys.stderr)
         return None
     rows = []
-    for _, name, home in steps:
+    for _, name, home, *_ in steps:
         path = home.rsplit(":", 1)[0]
         rows.append([name, path[len("src/ai/"):] if path.startswith("src/ai/") else path, kind(name)])
     return {

@@ -9079,7 +9079,7 @@ pub struct PlayerAside {
     pub borders_enforced: Option<bool>,
     /// AI difficulty (1 to 8) received from a live game. Generic self-play
     /// level zero means no grants. A live Prince AI also has zero steps
-    /// above Prince, but gets the first step of yield bonuses.
+    /// above Prince, but gets the first step of yields and experience.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observed_bonus_difficulty: Option<usize>,
     /// Diplomatic Visibility this seat holds on each rival AS THE HOST REPORTS
@@ -14715,11 +14715,10 @@ impl Game {
     /// ladder makes an AI: bonus start units, era boosts, Combat Strength and
     /// experience. A seat dealt its own cheat level reads that level's rung
     /// (`Rules::cheat_rung`; level 0 is `None` except a mirrored Prince AI). Any other
-    /// major reads the game's rung (at a Prince table Prince's, which makes no
-    /// discrete grant) unless a person holds it or it is exempt.
-    /// The yield percentage is `handicap_yield_pct`'s to say, because an
-    /// undealt seat's may sit on another rung (`ai_yield_rung`) and a Prince
-    /// table with nobody outside the bargain pays none (`rung_yield_pct`).
+    /// major reads the game's rung unless a person holds it or it is exempt.
+    /// Read the actual awards via `handicap_yield_pct` and `handicap_xp_pct`.
+    /// A base Prince table skips both and a yield calibration may change
+    /// yields separately.
     pub fn ai_handicap_spec(&self, pid: usize) -> Option<&DifficultySpec> {
         if let Some(level) = self.seat_cheat_level(pid) {
             if level == 0 && self.players[pid].observed_bonus_difficulty == Some(4) {
@@ -15017,6 +15016,14 @@ impl Game {
             .is_some_and(|player| !player.is_minor && !player.is_barbarian)
     }
 
+    /// In all-CIVVIS self-play Prince is our base ruleset. Live opponents
+    /// and AI seats facing a human or an exempt seat use stock Prince.
+    fn base_prince_table(&self) -> bool {
+        self.difficulty == "prince"
+            && self.human_seats.is_empty()
+            && self.handicap_exempt.is_empty()
+    }
+
     /// The percentage the game's rung adds to an undealt AI seat's yields,
     /// before the calibration knobs of [`Game::handicap_yield_pct`].
     ///
@@ -15027,11 +15034,7 @@ impl Game {
     /// nobody is paid there. From King up such a table asks for the rung's
     /// bonuses and gets them.
     pub fn rung_yield_pct(&self) -> Yields {
-        if self.difficulty == "prince"
-            && self.ai_yield_rung.is_none()
-            && self.human_seats.is_empty()
-            && self.handicap_exempt.is_empty()
-        {
+        if self.base_prince_table() && self.ai_yield_rung.is_none() {
             return Yields::default();
         }
         self.handicap_yield_spec().ai_yield_pct
@@ -17206,6 +17209,17 @@ impl Game {
         // per player turn. The envoy award above is an ordinary envoy
         // mechanic, not a victory check, and keeps running either way.
         if !self.victory_conditions.religious {
+            return;
+        }
+        // ★ A SEAT'S PLAN IS NOT THE GAME. A planning copy and a board mirrored
+        // from Civilization VI hold only the cities the seat knows. Crowned
+        // from those, a finished world refuses every later order of the turn
+        // ("game over") while the real game goes on. Hot Seat
+        // `rhai5-ffa-20261225T042810Z` turn 160: the turn's first spread gave
+        // our faith the last majority on the map we knew, 37 of the turn's 86
+        // orders were dropped, 25 Apostles stood still, and Khmer founded
+        // another city the same round. Only the real board ends a game.
+        if self.planning_role == PlanningRole::Seat || !self.host_observed.is_empty() {
             return;
         }
         if self.is_finished() {
