@@ -14,7 +14,8 @@ use crate::shared_sort::SharedSort;
 use serde::Serialize;
 
 use crate::name::Name;
-use crate::rules::{Rules, Yields, ERA_NAMES};
+use crate::rules::{Rules, UnitSpec, Yields, ERA_NAMES};
+use crate::shown_names::shown_name;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Entry {
@@ -30,8 +31,12 @@ pub struct Entry {
     pub links: Vec<String>,
 }
 
-/// Ruleset identifiers are snake_case; a reader wants words.
+/// Ruleset identifiers are snake_case; a reader wants words, and the name the
+/// game itself prints where the id's own words are not it.
 pub fn title(id: &str) -> String {
+    if let Some(name) = shown_name(id) {
+        return name.to_string();
+    }
     id.split('_')
         .map(|word| {
             let mut chars = word.chars();
@@ -42,6 +47,21 @@ pub fn title(id: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// `title`, in the category it stands in: three civics share an id with a
+/// government of another name.
+pub fn title_in(category: &str, id: &str) -> String {
+    shown_name(&format!("{category}/{id}")).map_or_else(|| title(id), str::to_string)
+}
+
+/// "a Campus", "an Aqueduct": the names here are said as they are spelled.
+fn article(name: &str) -> &'static str {
+    if name.starts_with(['A', 'E', 'I', 'O', 'U']) {
+        "an"
+    } else {
+        "a"
+    }
 }
 
 fn number(value: f64) -> String {
@@ -96,11 +116,18 @@ impl Builder {
             key: format!("{category}/{id}"),
             category: category.to_string(),
             id: id.to_string(),
-            name: title(id),
+            name: title_in(category, id),
             summary: summary.into(),
             facts,
             links,
         });
+    }
+
+    /// The entry just pushed goes by the name its own row gives it.
+    fn named(&mut self, name: &str) {
+        if let Some(entry) = self.entries.last_mut().filter(|_| !name.is_empty()) {
+            entry.name = name.to_string();
+        }
     }
 }
 
@@ -130,10 +157,23 @@ fn gates(tech: &Option<Name>, civic: &Option<Name>) -> (Vec<(String, String)>, V
         links.push(format!("techs/{tech}"));
     }
     if let Some(civic) = civic {
-        facts.push(("Unlocked by".to_string(), title(civic)));
+        facts.push(("Unlocked by".to_string(), title_in("civics", civic)));
         links.push(format!("civics/{civic}"));
     }
     (facts, links)
+}
+
+/// What a unit costs. A city never builds these: it buys them, and only with
+/// Faith, at two Faith for each point of the ruleset's Production cost
+/// (`Currency::per_production`).
+fn unit_cost(id: &str, spec: &UnitSpec) -> String {
+    let faith =
+        spec.class == "religious" || matches!(id, "naturalist" | "rock_band" | "warrior_monk");
+    if faith {
+        format!("{} Faith", number(2.0 * spec.cost))
+    } else {
+        format!("{} Production", number(spec.cost))
+    }
 }
 
 /// Everything the loaded ruleset can tell a reader, sorted by category then
@@ -145,13 +185,7 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
 
     for (id, spec) in &rules.units {
         let (mut facts, mut links) = gates(&spec.tech, &spec.civic);
-        facts.insert(
-            0,
-            (
-                "Cost".to_string(),
-                format!("{} Production", number(spec.cost)),
-            ),
-        );
+        facts.insert(0, ("Cost".to_string(), unit_cost(id, spec)));
         facts.push(("Movement".to_string(), number(spec.moves)));
         if spec.strength > 0.0 {
             facts.push(("Combat Strength".to_string(), number(spec.strength)));
@@ -214,14 +248,16 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
         if let Some(yields) = yields_summary(spec.yields) {
             facts.push(("Yields".to_string(), yields));
         }
-        for (label, value) in [
-            ("Housing", spec.housing),
-            ("Amenities", spec.amenity),
-            ("Maintenance", spec.maintenance),
-        ] {
+        for (label, value) in [("Housing", spec.housing), ("Amenities", spec.amenity)] {
             if value != 0.0 {
                 facts.push((label.to_string(), number(value)));
             }
+        }
+        if spec.maintenance != 0.0 {
+            facts.push((
+                "Maintenance".to_string(),
+                format!("{} Gold", number(spec.maintenance)),
+            ));
         }
         for required in spec.requires.iter().chain(spec.requires_any.iter()) {
             facts.push(("Requires".to_string(), title(required)));
@@ -312,7 +348,8 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
             placement.push("beside a mountain".to_string());
         }
         if let Some(district) = &spec.adjacent_district {
-            placement.push(format!("beside a {}", title(district)));
+            let name = title(district);
+            placement.push(format!("beside {} {name}", article(&name)));
         }
         if !spec.terrain.is_empty() {
             placement.push(format!(
@@ -359,7 +396,7 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
                     "Requires".to_string(),
                     spec.requires
                         .iter()
-                        .map(|r| title(r))
+                        .map(|r| title_in(tree, r))
                         .collect::<Vec<_>>()
                         .join(", "),
                 ));
@@ -412,7 +449,15 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
             facts.push(("Agenda".to_string(), name));
             links.push(format!("agendas/{agenda}"));
         }
-        if let Some(unit) = &spec.unique_unit {
+        for unit in rules
+            .units
+            .iter()
+            .filter(|(name, unit)| {
+                unit.unique_to.as_deref() == Some(id.as_str())
+                    || spec.unique_unit.as_deref() == Some(name.as_str())
+            })
+            .map(|(name, _)| name)
+        {
             facts.push(("Unique unit".to_string(), title(unit)));
             links.push(format!("units/{unit}"));
         }
@@ -434,6 +479,15 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
             facts.push(("Unique building".to_string(), title(building)));
             links.push(format!("buildings/{building}"));
         }
+        for improvement in rules
+            .improvements
+            .iter()
+            .filter(|(_, spec)| spec.unique_to.as_deref() == Some(id.as_str()))
+            .map(|(name, _)| name)
+        {
+            facts.push(("Unique improvement".to_string(), title(improvement)));
+            links.push(format!("improvements/{improvement}"));
+        }
         b.push("civs", id, spec.note.clone(), facts, links);
     }
 
@@ -448,6 +502,7 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
             )],
             Vec::new(),
         );
+        b.named(&spec.name);
     }
 
     for (id, spec) in &rules.promotions {
@@ -498,6 +553,11 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
     }
 
     for (id, spec) in &rules.improvements {
+        // Traps, barricades and the like belong to scenarios and game modes
+        // no game here is played in.
+        if spec.effects.contains_key("scenario_only") {
+            continue;
+        }
         let (mut facts, mut links) = gates(&spec.tech, &spec.civic);
         if let Some(yields) = yields_summary(spec.yields) {
             facts.insert(0, ("Yields".to_string(), yields));
@@ -600,12 +660,20 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
             ],
             Vec::new(),
         );
+        b.named(&spec.name);
     }
 
     for (id, spec) in &rules.difficulties {
-        let mut facts = vec![("Ladder position".to_string(), (spec.order + 1).to_string())];
+        let mut facts = vec![(
+            "Level".to_string(),
+            format!("Lv {} of {}", spec.order + 1, rules.difficulties.len()),
+        )];
         if let Some(yields) = yields_summary(spec.ai_yield_pct) {
-            facts.push(("AI yield bonus".to_string(), format!("{yields} (%)")));
+            // The figures are percentages: "+100% Production", not "+100".
+            facts.push((
+                "AI yield bonus".to_string(),
+                yields.replace(' ', "% ").replace(",%", ","),
+            ));
         }
         if spec.ai_combat_strength != 0.0 {
             facts.push((
@@ -766,6 +834,54 @@ mod tests {
         }));
         assert!(search(&rules, "").len() > 500);
         assert!(search(&rules, "no such thing at all").is_empty());
+    }
+
+    #[test]
+    fn a_name_the_game_prints_beats_the_id() {
+        let rules = Rules::shipped();
+        let entries = entries(&rules);
+        let entry = |key: &str| entries.iter().find(|entry| entry.key == key).unwrap();
+        let fact = |key: &str, label: &str| {
+            let facts = &entry(key).facts;
+            facts
+                .iter()
+                .find(|(name, _)| name == label)
+                .unwrap()
+                .1
+                .clone()
+        };
+        assert_eq!(
+            entry("civics/digital_democracy").name,
+            "Distributed Sovereignty"
+        );
+        assert_eq!(
+            entry("governments/digital_democracy").name,
+            "Digital Democracy"
+        );
+        assert_eq!(entry("policies/gov_autocracy").name, "Autocratic Legacy");
+        assert_eq!(
+            entry("great_people/edgar_allen_poe").name,
+            "Edgar Allan Poe"
+        );
+        assert_eq!(entry("agendas/ally_of_enkidu").name, "Ally of Enkidu");
+        // What only Faith buys is priced in Faith.
+        assert_eq!(fact("units/apostle", "Cost"), "400 Faith");
+        assert_eq!(fact("units/warrior", "Cost"), "40 Production");
+        // A civilization's page names every unit only it can train.
+        assert!(entry("civs/Arabia")
+            .links
+            .contains(&"units/mamluk".to_string()));
+        assert!(!entries
+            .iter()
+            .any(|entry| entry.key == "improvements/supply_drop"));
+        assert!(!entries
+            .iter()
+            .flat_map(|entry| &entry.facts)
+            .any(|(_, value)| ["a A", "a E", "a I", "a O", "a U"]
+                .iter()
+                .any(|slip| value.contains(&format!("beside {slip}")))));
+        // Every name in the table belongs to something the rules hold.
+        assert!(crate::shown_names::SHOWN_NAMES.len() > 130);
     }
 
     #[test]

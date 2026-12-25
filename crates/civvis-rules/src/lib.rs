@@ -14,6 +14,7 @@ pub mod historical_scenarios;
 pub mod leader_roster;
 pub mod mods;
 pub mod pedia;
+pub mod shown_names;
 pub mod rules;
 pub mod setup;
 pub mod validate;
