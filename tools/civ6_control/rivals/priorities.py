@@ -271,6 +271,20 @@ PREFIXES = {
 }
 
 
+# What a person is told of a rival that comes close to winning (Warn.lua). The icons are borrowed from other notices:
+# ICON_NOTIFICATION_VICTORY_RELIGIOUS and _SCIENCE (Icons_Notifications.xml:112-113) are blank pictures in the game.
+NOTICES = """
+INSERT INTO Types (Type, Kind) VALUES
+('CIVVIS_NOTICE_RELIGION', 'KIND_NOTIFICATION'),
+('CIVVIS_NOTICE_SPACE', 'KIND_NOTIFICATION'),
+('CIVVIS_NOTICE_VOTES', 'KIND_NOTIFICATION');
+INSERT INTO Notifications (NotificationType, SeverityType, Icon) VALUES
+('CIVVIS_NOTICE_RELIGION', 'HIGH', 'ICON_NOTIFICATION_CHOOSE_RELIGION'),
+('CIVVIS_NOTICE_SPACE', 'HIGH', 'ICON_NOTIFICATION_SPY_DISRUPTED_ROCKETRY'),
+('CIVVIS_NOTICE_VOTES', 'HIGH', 'ICON_NOTIFICATION_WORLD_CONGRESS');
+""".strip()
+
+
 def sql() -> str:
     """Each native condition passes its row number to the same game event.
 
@@ -330,4 +344,5 @@ DROP TABLE CivvisItems;""")
               "AND ListType NOT IN (SELECT ListType FROM AiFavoredItems);"
               for table in ("Strategy_Priorities", "AiLists", "AiListTypes")]
     parts.append(FEARS)
+    parts.append(NOTICES)
     return "\n\n".join(parts) + "\n"

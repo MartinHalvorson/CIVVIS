@@ -46,11 +46,11 @@ TABLES = """Technologies TechnologyPrereqs Civics CivicPrereqs Governments Gover
     Building_YieldChanges Districts DistrictReplaces Projects ProjectPrereqs Units Improvements
     Improvement_ValidTerrains Improvement_ValidFeatures Terrains Features Yields Religions Victories Modifiers
     GameSpeeds Maps Map_GreatPersonClasses LeaderTraits CivilizationTraits ExcludedGreatPersonClasses
-    GreatPersonIndividuals GreatPersonClasses Eras Resources GlobalParameters Leaders""".split()
+    GreatPersonIndividuals GreatPersonClasses Eras Resources GlobalParameters Leaders Notifications""".split()
 # What a rival decides under every ruleset, and what must have happened in some game: without one of these the check
-# proves nothing. "taken" is a city the rival's own AI took back after an order.
+# proves nothing. "taken" is a city the rival's own AI took back after an order, "notice" something the person was told.
 DECISIONS = ("research", "civic", "government", "card", "build", "focus")
-ORDERS = (*DECISIONS, "war", "launch", "reload", "quiet", "taken")
+ORDERS = (*DECISIONS, "war", "launch", "reload", "quiet", "taken", "notice")
 
 
 def _find(path: Path) -> Path | None:
