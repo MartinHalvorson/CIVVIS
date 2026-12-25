@@ -30503,6 +30503,10 @@ function allianceWord(player) {
   const kind = held && typeof held === "object" ? held.kind : held;
   return typeof kind === "string" && kind ? `${titleCase(kind)} ally` : "Ally";
 }
+// Teammates are allies without a kind, and may sign an alliance that has one.
+function teammateWord(player) {
+  return player.alliance ? `Teammate, ${allianceWord(player)}` : "Teammate";
+}
 // Whoever answers a declaration of war on `player`: an Alliance is a Defensive
 // Pact, but it does not set friends of ours against us.
 function warAnsweredBy(player) {
@@ -30517,7 +30521,7 @@ function warAnsweredBy(player) {
 function ribbonStance(player) {
   const relationship = player.their_relationship || player.relationship || "neutral";
   if (player.at_war_with_me) return {tone: "war", word: "At war", mark: "⚔"};
-  if (player.teammate) return {tone: "friend", word: "Teammate", mark: "★"};
+  if (player.teammate) return {tone: "friend", word: teammateWord(player), mark: "★"};
   if (player.allied)
     return {tone: "friend", word: allianceWord(player), mark: "★"};
   if (player.friend || relationship === "declared_friend")
@@ -31299,7 +31303,7 @@ function drawDiplomacy() {
       const relationship = player.their_relationship || player.relationship || "neutral";
       const stance = atWar ? "war" : player.allied || player.friend ? "friend" : relationship;
       const stanceWord = atWar ? "At war"
-        : player.teammate ? "Teammate"
+        : player.teammate ? teammateWord(player)
         : player.allied ? allianceWord(player)
         : player.friend ? "Friend"
         : player.is_minor ? (player.suzerain === 0 ? "Your suzerainty" : "Independent")
@@ -34206,7 +34210,10 @@ function worldPoliticsMark(kind, level = "") {
 }
 function worldPoliticsBondTie(bond) {
   const left = bond.until === null || bond.until === undefined ? null : Math.max(0, bond.until - state.turn);
-  const kind = bond.kind === "team" ? "on the same team for the whole game"
+  // Teammates may sign an alliance besides, and that one runs out.
+  const kind = bond.kind === "team"
+    ? "on the same team for the whole game" +
+      (bond.alliance ? `, with ${boostArticle(bond.alliance)} ${bond.alliance} alliance at level ${bond.level}` : "")
     : bond.kind === "alliance" ? `${titleCase(bond.alliance)} alliance, level ${bond.level}`
     : "declared friends";
   return {
