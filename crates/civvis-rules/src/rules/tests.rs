@@ -607,9 +607,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // shape of their own name that shape.
     // 2026-12-24: start biases carry every terrain row with its own tier, and
     // Nan Madol, Nazca and Rapa Nui have theirs.
+    // 2026-12-24: Torres del Paine doubles the ground beside it, and no longer
+    // pays 1 Food and 1 Production for each of its tiles.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:2f3853f6f8193d13"
+        "fnv1a64:dbc17ea7d6d07d5a"
     );
 }
 

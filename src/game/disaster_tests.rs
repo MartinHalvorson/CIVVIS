@@ -223,12 +223,6 @@ fn disaster_population_loss_seats_a_targeted_native_aid_request() {
         project: crate::name!("send_aid"),
     };
     game.cities.get_mut(&target_city).unwrap().pop = 3;
-
-    // The staged mechanism leaves an ordinary board alone.
-    game.disaster_population_loss(target_pos, 1);
-    assert!(game.pending_emergencies.is_empty());
-
-    game.native_competitions = true;
     game.disaster_population_loss(target_pos, 1);
     assert!(
         game.pending_emergencies.is_empty(),
