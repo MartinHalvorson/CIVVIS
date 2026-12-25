@@ -856,8 +856,8 @@ pub const GENES: &[Gene] = &[
     // shipped plot appraisal prices a camp hex as its bare terrain, so the
     // one plot in the empire whose ownership is about a threat is the one
     // plot Gold never reaches; and Culture will not reach it either, because
-    // `border_influence_cost` charges a camp the shipped +100, a whole ring
-    // of distance, and the city grows around the hole instead. The gene buys
+    // `border_influence_cost` charges a camp the shipped +100, and the city
+    // fills the rest of the ring around the hole first. The gene buys
     // it when being rid of the outpost is worth more than the quote — the
     // outpost visible, and a soldier of ours in reach. The purchase itself
     // removes the outpost. Operator request, 2026-08-25.
