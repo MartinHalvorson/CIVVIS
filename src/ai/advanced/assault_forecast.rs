@@ -997,7 +997,8 @@ impl<'a> CorpsPoseCache<'a> {
         let max_moves_mp = (g.unit_max_moves(uid) * f64::from(MP)).round();
         let max_mp = max_moves_mp as u16;
         let max_attacks = g.battle_max_attacks(uid).clamp(1, 5) as u8;
-        let diag_def = (g.unit_strength(u, true) - 3.0 * u.fortify_turns.clamp(0, 2) as f64) as f32;
+        let diag_def =
+            (g.unit_strength(u, true) - g.rules.parameters.fortification(u.fortify_turns)) as f32;
         let city_n = self.city_ids.len();
         let mut city_melee = vec![0.0f32; city_n];
         let mut city_ranged = vec![0.0f32; city_n];
@@ -1627,8 +1628,9 @@ fn pose_layout(
             if i == j {
                 // The diagonal holds a unit's plain defence, for city strikes.
                 let u = &g.units[d];
-                melee_def[i * n + j] =
-                    (g.unit_strength(u, true) - 3.0 * u.fortify_turns.clamp(0, 2) as f64) as f32;
+                melee_def[i * n + j] = (g.unit_strength(u, true)
+                    - g.rules.parameters.fortification(u.fortify_turns))
+                    as f32;
                 continue;
             }
             if sides[i] == sides[j] {
@@ -1887,8 +1889,9 @@ fn extend_posed_with_extras(layout: &mut PoseLayout, board: &Game, extras: &[(Sh
     for i in old_n..new_n {
         let a = layout.ids[i];
         let u = &board.units[&a];
-        melee_def[i * new_n + i] =
-            (board.unit_strength(u, true) - 3.0 * u.fortify_turns.clamp(0, 2) as f64) as f32;
+        melee_def[i * new_n + i] = (board.unit_strength(u, true)
+            - board.rules.parameters.fortification(u.fortify_turns))
+            as f32;
         let shoots = layout.units[i].flags & (F_RANGED | F_SIEGE) != 0;
         for j in 0..old_n {
             if layout.sides[j] == OURS {

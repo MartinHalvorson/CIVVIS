@@ -1537,8 +1537,8 @@ impl Game {
         let defender = self.units[&defender_id].clone();
         let defender_religion = defender.religion.clone().unwrap();
         let (att, def) = self.theological_attack_and_defense(&attacker, &defender, target);
-        let dealt = damage(att, def, &mut self.rng);
-        let received = damage(def, att, &mut self.rng);
+        let dealt = damage(att, def, &self.rules.parameters, &mut self.rng);
+        let received = damage(def, att, &self.rules.parameters, &mut self.rng);
         self.apply_unit_damage(uid, defender_id, dealt);
         self.apply_unit_damage(defender_id, uid, received);
         {

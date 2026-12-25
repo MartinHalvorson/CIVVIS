@@ -1,0 +1,32 @@
+{
+  "city_amenities_for_free": 1,
+  "combat_base_damage": 30,
+  "combat_max_extra_damage": 0,
+  "dark_age_score_base_threshold": 18,
+  "diplomacy_peace_min_turns": 1,
+  "experience_maximum_one_combat": 10,
+  "favor_grievances_minimum": 0,
+  "favor_per_owned_original_capital": 2,
+  "fortify_bonus_per_turn": 4,
+  "fortify_turn_max": 1,
+  "happiness": {
+    "displeased": {
+      "from": -3
+    },
+    "ecstatic": {
+      "growth": 16,
+      "yields": 16
+    },
+    "happy": {
+      "growth": 8,
+      "yields": 8
+    },
+    "unhappy": null
+  },
+  "loyalty_after_transferred_by_combat_owner_before_occupation": 75,
+  "religion_spread_trade_route_pressure_for_destination": 2,
+  "religion_spread_trade_route_pressure_for_origin": 1,
+  "religion_spread_unit_capture": 0,
+  "tech_cost_percent_change_after_game_era": 30,
+  "trade_route_transportation_efficiency_max_ratio": 0.5
+}
