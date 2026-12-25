@@ -41,6 +41,13 @@ GAMEPLAY, INTERFACE = "CivvisRivals.lua", "CivvisReport.lua"
 #: The functions some ruleset lacks, and what the scripts do there. `if not culture.CanPolicyBeSlotted then return end`
 #: passed every check, and until version 8 no rival chose a policy card outside Gathering Storm.
 WITHOUT = {
+    "GetGovernors": "leave titles alone under Standard Rules, which have no Governors",
+    "GetGovernorPoints": "skip the opening without a title count",
+    "GetGovernorPointsSpent": "skip the opening without the number of titles already spent",
+    "HasGovernor": "make no appointments or promotions without a roster",
+    "CanAppoint": "leave appointment to the game's AI",
+    "CanEverAppointGovernor": "do not ask for a Governor the leader may not have",
+    "CanEarnPromotion": "leave promotions to the game's AI",
     "CanPolicyBeSlotted": "a card that is unlocked and not obsolete can be chosen",
     "IsPolicyBanned": "no card is banned: there is no World Congress",
     "GetCoastalLowlandType": "no tile floods, so no city needs a Flood Barrier",

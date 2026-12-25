@@ -180,6 +180,24 @@ def _installed() -> bool:
 
 @unittest.skipUnless(_installed(), "needs Civilization VI and lupa")
 class WholeGames(unittest.TestCase):
+    def test_governor_requests_use_row_indexes_and_only_in_gathering_storm(self) -> None:
+        with tempfile.TemporaryDirectory() as stage:
+            content = workshop.build_item(Path(stage) / "content")
+            jobs = play.games(env.assets_dir(), content)
+            for ruleset in play.RULESETS:
+                job = next(j for j in jobs if j["table"] == "single" and not j["blind"] and not j["modes"]
+                           and j["ruleset"] == ruleset and j["lineup"] == "mixed")
+                result = play._game(job)[1]
+                self.assertEqual(result["problems"], [])
+                for command in ("appoint", "promote"):
+                    self.assertEqual(bool(result["counts"].get(command)), ruleset == "RULESET_EXPANSION_2")
+            script = content / "CivvisReport.lua"
+            text = script.read_text(encoding="utf-8")
+            parameter = "[PlayerOperations.PARAM_GOVERNOR_TYPE] = pingala.Index"
+            self.assertEqual(text.count(parameter), 1)
+            script.write_text(text.replace(parameter, parameter.replace("Index", "Hash")), encoding="utf-8")
+            self.assertTrue(play._game(job)[1]["problems"])
+
     def test_a_dead_controller_cannot_pass_on_the_saved_choice_alone(self) -> None:
         with tempfile.TemporaryDirectory() as stage:
             old, new = (workshop.build_item(Path(stage) / name) for name in ("old", "new"))

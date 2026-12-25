@@ -115,6 +115,46 @@ local function newUnit(name, x, y)
 end
 
 local players = {}
+-- The first three Governor Titles. Ask by hash and order by index, as
+-- in the expansions. No rival may spend a title twice, including across
+-- a reload, or send orders on another seat's turn.
+local function titlePanel()
+    local panel = {spent = 0, earned = {}}
+    function panel:GetGovernorPoints() return math.min(4, math.floor(turn / 12)) end
+    function panel:GetGovernorPointsSpent() return self.spent end
+    function panel:HasGovernor(hash)
+        return byHash("Governors", hash, "HasGovernor").Index == self.governor
+    end
+    function panel:CanAppoint() return self.spent < self:GetGovernorPoints() end
+    function panel:CanEverAppointGovernor(hash)
+        return byHash("Governors", hash, "CanEverAppointGovernor").GovernorType == "GOVERNOR_THE_EDUCATOR"
+    end
+    function panel:CanEarnPromotion(hash, upgrade)
+        local name = byHash("GovernorPromotions", upgrade, "CanEarnPromotion").GovernorPromotionType
+        return self:HasGovernor(hash) and self:CanAppoint() and not self.earned[name]
+            and (name == "GOVERNOR_PROMOTION_EDUCATOR_CONNOISSEUR" or name == "GOVERNOR_PROMOTION_EDUCATOR_RESEARCHER")
+    end
+    return panel
+end
+local function spendTitle(id, operation, params)
+    assert(id == playing and id > 0 and not leftAlone(id), "a title of somebody else")
+    assert(options.ruleset == "RULESET_EXPANSION_2" and not options.modes.GAMEMODE_SECRETSOCIETIES,
+        "a title in the wrong game")
+    local panel = players[id]:GetGovernors()
+    assert(panel.requested ~= turn and panel:CanAppoint(), "no title to spend")
+    local who = byIndex("Governors", params.governor, "a Governor")
+    if operation == "appoint" then
+        assert(panel:CanEverAppointGovernor(who.Hash) and not panel:HasGovernor(who.Hash), "cannot appoint")
+        panel.governor = who.Index
+        count("appoint", who.GovernorType)
+    else
+        local upgrade = byIndex("GovernorPromotions", params.promotion, "a promotion")
+        assert(operation == "promote" and panel:CanEarnPromotion(who.Hash, upgrade.Hash), "cannot promote")
+        panel.earned[upgrade.GovernorPromotionType] = true
+        count("promote", upgrade.GovernorPromotionType)
+    end
+    panel.spent, panel.requested = panel.spent + 1, turn
+end
 -- The religion that spreads: the person's among the rivals, a rival's among the person's cities.
 local function spreading(id) return id == 0 and players[1].religion or now.faith end
 local function newPlayer(id, seat)
@@ -129,6 +169,7 @@ local function newPlayer(id, seat)
     me.GetCities().GetCapitalCity = function() return me.cities[1] end
     me.GetEra = function() return math.min(7, math.floor(turn / 15)) end
     me.GetFavor = constant(30)
+    if options.ruleset ~= "RULESET_STANDARD" then me.GetGovernors = constant(titlePanel()) end
     me.GetInfluence = constant({GetTokensToGive = constant(0)})
     me.GetTrade = constant({GetOutgoingRouteCapacity = constant(1), GetNumOutgoingRoutes = constant(1)})
     me.GetReligion = constant({GetFaithYield = constant(5),
@@ -629,6 +670,11 @@ local function start(scripts)
     for _, name in ipairs({"CivvisRivals", not options.blind and "CivvisReport" or nil}) do
         local context = setmetatable({}, {__index = game})
         if name == "CivvisReport" then
+            if options.ruleset ~= "RULESET_STANDARD" then
+                context.PlayerOperations = {PARAM_GOVERNOR_TYPE = "governor", PARAM_GOVERNOR_PROMOTION_TYPE = "promotion",
+                    APPOINT_GOVERNOR = "appoint", PROMOTE_GOVERNOR = "promote"}
+                context.UI = {RequestPlayerOperation = spendTitle}
+            end
             context.GameConfiguration = setmetatable({IsHotseat = constant(options.table == "hotseat")},
                 {__index = game.GameConfiguration})
             context.Locale = {Lookup = function(key) return (assert(key:match("^LOC_(.+)_NAME$"), "no such text: " .. key)) end}
