@@ -435,6 +435,34 @@ for _, quit in ipairs({ false, true }) do
 	assert(table.concat(inputs) == "map", "the person's shortcuts work again")
 end
 
+-- The gameplay clock can open the seat before the interface can operate
+-- its units. A controller tick in between must not play or end that turn.
+do
+	local h = game()
+	h.open(0); h.close(0)
+	h.active, h.human[1] = 1, true
+	fire(h.hooks.started, 1)
+	local a, begun = h.agent, 0
+	a.Events.LocalPlayerTurnBegin.Add(function()
+		assert(a.Game.GetLocalPlayer() == 1 and a.UI.CanEndTurn())
+		begun = begun + 1
+	end)
+	assert(h.X.CivvisSoloOpen.seat == 1)
+	assert(a.Game.GetLocalPlayer() ~= 1, "the core alone cannot open the agent's turn")
+	fire(h.hooks.complete, 1)
+	fire(h.hooks.activated, 2)
+	fire(h.hooks.peek)
+	assert(a.Game.GetLocalObserver() ~= 1 and not a.UI.CanEndTurn())
+	a.UI.RequestAction("end")
+	assert(begun == 0 and h.X.CivvisSoloOpen.close == nil)
+	fire(h.hooks.activated, 1)
+	assert(begun == 1)
+	a.UI.RequestAction("end")
+	assert(h.X.CivvisSoloOpen.close == "agent")
+	h.close(1)
+	assert(a.Game.GetLocalPlayer() ~= 1 and not a.UI.CanEndTurn())
+end
+
 -- A local human can have the same number as an installed agent. Only a turn
 -- opened for that agent should reach its LocalPlayerTurnEnd handler.
 do
