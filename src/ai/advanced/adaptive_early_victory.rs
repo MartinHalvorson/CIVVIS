@@ -137,7 +137,7 @@ impl AdvancedAi {
     /// (`table_guards_its_faith`) is seldom converted before the World Congress
     /// is won. The host's players on a live board do not, until the Congress is
     /// near from the start.
-    fn congress_decides_a_duel(g: &Game, pid: usize) -> bool {
+    pub(super) fn congress_decides_a_duel(g: &Game, pid: usize) -> bool {
         g.victory_conditions.diplomatic
             && (g.world_era >= INDUSTRIAL
                 || g.victory_conditions.religious && !super::battle_planner::mirrored_board(g, pid))
