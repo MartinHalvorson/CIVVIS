@@ -181,9 +181,8 @@ treatment can give it one. Two things have changed since that was written:
 So the native diplomatic lane is **short by roughly a third, not unreachable**,
 and the honest reading of the remaining gap is that it is about *pursuit* — the
 screen's field does not chase a diplomatic victory the way Firaxis' AI does —
-rather than about a missing points source. `native_competitions` ships **off**:
-switching it on would re-price every recorded native number to buy a third of a
-point and no measurable change in endings.
+rather than about a missing points source. The counts above are from before
+2026-12-24, when every game came to hold its competitions, as Civilization VI's do.
 
 Domination is 0% at every map and every clock — **one** game out of 1,513
 headless ones, on a board that did not exist when the first zero was measured,
