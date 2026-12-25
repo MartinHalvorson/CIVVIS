@@ -8607,6 +8607,33 @@ Emperor and Immortal follow from the same rows and are not measured.
 `src/game/start_units.rs`: `Game::deal_start_units` notes what is owed at setup,
 `Game::start_units_with_a_city` hands it out.
 
+## Warriors start beside the Settler (2026-12-25)
+
+`MajorStartingUnits` marks every Ancient Warrior `NotStartTile`. The engine put
+the first one on the Settler's tile, and a computer player's extra ones on top
+of it: five Warriors on one tile at Deity.
+
+In the first frame of 967 live games the Warrior stood one tile from the Settler
+every time. The game tries the tiles in a fixed order, and takes the first that
+a unit of that kind can stand on:
+
+| Warrior stood to the | games | the tiles tried before it |
+|---|---:|---|
+| west | 830 | |
+| north-west | 116 | water or a mountain, 116 of 116 |
+| south-west | 20 | water or mountains, 20 of 20 |
+
+The last game is the west again, across the seam of the map. The Maori's ten
+starts at sea follow the same order on water. Two Deity computer players logged
+before they moved show the rest: west, north-west, south-west, north-east and
+south-east, and with water to the north-east the fifth stood to the east.
+
+The Aztecs opened with an Eagle Warrior in 20 of 20 of those games and Gaul with
+a Gaesatae in 15 of 15. The engine gave both an ordinary Warrior.
+
+`Game::place_start_soldier`. If fewer than five tiles are free, the engine looks
+two and three tiles away; no log shows what the game does then.
+
 ## Barbarian camps and soldiers, as logged (2026-12-24)
 
 Civ VI writes what its Barbarians do to `Barbarians.csv` (camps wanted, standing

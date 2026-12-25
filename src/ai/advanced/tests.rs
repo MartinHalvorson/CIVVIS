@@ -1719,6 +1719,10 @@ fn advanced_settlers_wait_out_a_visible_hostile_capture_envelope() {
 #[test]
 fn a_warship_off_the_coast_threatens_a_settler_on_the_shore_and_nowhere_inland() {
     let mut game = Game::new(2, 20, 14, 91_481, 80, 0);
+    // The rival's first Warrior is a threat of its own.
+    for unit in game.player_unit_ids(1) {
+        game.remove_unit(unit);
+    }
     // A land tile with a water neighbour (the shore) and a land tile with
     // no water within two hexes (inland).
     let is_land = |game: &Game, p: Pos| {

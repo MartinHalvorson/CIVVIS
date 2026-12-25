@@ -3616,16 +3616,27 @@ The engine before this change measures **16,712 decisions /
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
 
-## v121 (2026-12-25) — a Trader walks the way that costs least
+## v121 (2026-12-25) — the first Warrior starts beside the Settler
+
+A rules correction (`src/game/start_units.rs`). Starting soldiers stand one to a tile
+around the Settler, in the game's order, where they all stood on its tile. The Aztecs
+and Gaul open with their own Warriors.
+
+The engine before this change measures **17,138 decisions /
+`0x139f_2cb6_6fff_58f8`**. The corrected engine measures
+**16,853 decisions /
+`0x16fa_24dc_f5a9_62cf`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v122 (2026-12-25) — a Trader walks the way that costs least
 
 A rules correction (`src/game/trade_routes/range.rs`). A Trade Route goes round hills and
 woods and along roads. Its turns, its road, the posts that pay it and the tile it is
 plundered on follow that way, and the road is laid tile by tile as the Trader goes. The
 first technology or civic of an era with a better road betters every road at home.
 
-The engine before this change measures **17,138 decisions /
-`0x139f_2cb6_6fff_58f8`**. The corrected engine measures
-**16,835 decisions /
-`0x1da7_2b3f_8937_8756`**. The legacy
+The engine before this change measures **BEFORE**. The corrected engine measures
+**MEASURED**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
