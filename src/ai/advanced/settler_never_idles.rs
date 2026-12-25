@@ -68,7 +68,7 @@ use super::settler_fallback_takes_seen_ground::Ground;
 use super::settling::SettlerDecisionCache;
 use super::{
     AdvancedAi, SettlerWalkCosts, SiteForecast, VictoryTarget, EARLY_SETTLER_HOME_RADIUS,
-    SETTLEMENT_GLOBAL_PREFILTER_LIMIT, SETTLER_DEAD_SITE_AVOID_TURNS, SETTLER_STEP_RISK_LIMIT,
+    SETTLEMENT_GLOBAL_PREFILTER_LIMIT, SETTLER_STEP_RISK_LIMIT,
 };
 use crate::ai::BasicAi;
 use crate::game::{Action, Game};
@@ -1205,10 +1205,7 @@ impl AdvancedAi {
                 think!(self.journal(), Expansion, Detail,
                        "Settler abandons loyalty-doomed watchdog arrival at {current:?}";
                        "{why}, so it retires the site before founding"; current);
-                self.settler_dead_sites.entry(uid).or_default().insert(
-                    current,
-                    g.turn + g.standard_duration(SETTLER_DEAD_SITE_AVOID_TURNS),
-                );
+                self.retire_settler_site(g, uid, current);
                 self.settler_targets.remove(&uid);
                 self.settler_relaxed_targets.remove(&uid);
                 return false;
