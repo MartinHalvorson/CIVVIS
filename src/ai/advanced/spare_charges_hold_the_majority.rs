@@ -58,13 +58,28 @@ const FEWEST_OWED: i32 = 5;
 /// share of every other faith's it removes.
 const SPREAD: (f64, f64) = (220.0, 0.25);
 
-/// One turn's errands: the city each spreader works on, and whether the corps
-/// has charges to spare.
+/// One turn's errands: the tile of the city each spreader works on, and
+/// whether the corps has charges to spare.
+///
+/// The live board is rebuilt several times a turn and numbers its units and
+/// cities afresh, so a city is kept by its tile and [`Self::remap`] carries
+/// each errand to its spreader's new number.
 #[derive(Clone, Debug, Default)]
 pub(super) struct CorpsErrands {
     turn: u32,
-    city_of: BTreeMap<u32, u32>,
+    city_of: BTreeMap<u32, Pos>,
     spare: bool,
+}
+
+impl CorpsErrands {
+    /// Follow the spreaders across a rebuilt board: `map` is each unit's old
+    /// number to its new one. A spreader that is gone drops its errand.
+    pub(super) fn remap(&mut self, map: &BTreeMap<u32, u32>) {
+        self.city_of = std::mem::take(&mut self.city_of)
+            .into_iter()
+            .filter_map(|(uid, city)| map.get(&uid).map(|new| (*new, city)))
+            .collect();
+    }
 }
 
 /// A spreader that takes errands.
@@ -97,8 +112,8 @@ impl AdvancedAi {
             return None;
         }
         self.refresh_corps_errands(g, pid, faith);
-        let cid = *self.corps_errands.borrow().city_of.get(&uid)?;
-        let city = g.cities.get(&cid)?;
+        let site = *self.corps_errands.borrow().city_of.get(&uid)?;
+        let city = &g.cities[&g.city_at(site)?];
         (city.owner != pid && g.city_religion(city) != Some(faith)).then_some(city.pos)
     }
 
@@ -127,7 +142,7 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
         faith: &str,
-        before: &BTreeMap<u32, u32>,
+        before: &BTreeMap<u32, Pos>,
     ) -> CorpsErrands {
         let (mut supply, mut walkers) = (0, Vec::new());
         for uid in g.player_unit_ids(pid) {
@@ -234,8 +249,8 @@ impl AdvancedAi {
         g: &Game,
         walkers: &[Walker],
         mut call: BTreeMap<u32, i32>,
-        before: &BTreeMap<u32, u32>,
-        city_of: &mut BTreeMap<u32, u32>,
+        before: &BTreeMap<u32, Pos>,
+        city_of: &mut BTreeMap<u32, Pos>,
     ) {
         let mut pairs = Vec::new();
         for walker in walkers {
@@ -244,7 +259,7 @@ impl AdvancedAi {
             }
             for cid in call.keys() {
                 let city = g.cities[cid].pos;
-                let kept = before.get(&walker.unit) == Some(cid);
+                let kept = before.get(&walker.unit) == Some(&city);
                 pairs.push((
                     walker.turns_to(g, city) - if kept { ERRAND_LEAD } else { 0 },
                     g.wdist(walker.pos, city),
@@ -260,7 +275,7 @@ impl AdvancedAi {
                 continue;
             };
             if *left > 0 && !city_of.contains_key(&unit) {
-                city_of.insert(unit, cid);
+                city_of.insert(unit, g.cities[&cid].pos);
                 *left -= charges;
             }
         }

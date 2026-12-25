@@ -24,7 +24,9 @@
 //!
 //! Where **Science is the only race open**, every seat runs it from the first
 //! turn. Until 2026-12-25 it opened on nothing without the Score victory or with
-//! two or three civilizations, and turned to Science at turn 120.
+//! two or three civilizations, and turned to Science at turn 120. Where
+//! **conquest is the only victory**, every seat plays for that. It opened on
+//! nothing there too.
 //!
 //! A game that **starts in a later era** has its World Congress open from the
 //! first turns, so a third seat plays for Diplomacy as well.
@@ -127,6 +129,9 @@ impl AdvancedAi {
             Some(majors) if majors > 1 && Self::only_space_is_raced_for(g, pid) => {
                 Some(VictoryTarget::Science)
             }
+            Some(majors) if majors > 1 && Self::only_conquest_wins(g, pid) => {
+                Some(VictoryTarget::Domination)
+            }
             Some(majors) if majors > 2 => Self::split_opening(g, pid, majors),
             Some(2) if Self::congress_decides_a_duel(g, pid) => Some(VictoryTarget::Diplomacy),
             Some(2) if Self::may_found(g, pid, 2) => Some(VictoryTarget::Religion),
@@ -156,6 +161,16 @@ impl AdvancedAi {
         rules.science
             && !(rules.culture || rules.diplomatic || rules.religious)
             && g.world_era <= MEDIEVAL
+            && !super::battle_planner::mirrored_board(g, pid)
+    }
+
+    /// Whether taking every capital is the one way to win. A live board was not
+    /// measured and opens as before.
+    fn only_conquest_wins(g: &Game, pid: usize) -> bool {
+        let rules = &g.victory_conditions;
+        rules.domination
+            && !(rules.science || rules.culture || rules.diplomatic || rules.religious)
+            && !rules.score
             && !super::battle_planner::mirrored_board(g, pid)
     }
 
