@@ -169,15 +169,11 @@ impl<'a> NextBuild<'a> {
         let repair = Item::Project {
             project: crate::name!("repair_outer_defenses"),
         };
-        let wall = |kind| Item::Building {
-            building: Name::new(kind),
-        };
         self.if_allowed(repair).or_else(|| {
             if self.emergency {
                 return None;
             }
-            let mut walls = ["walls", "medieval_walls", "renaissance_walls"].into_iter();
-            walls.find_map(|kind| self.if_allowed(wall(kind)))
+            self.g.next_wall(self.pid, self.cid)
         })
     }
 

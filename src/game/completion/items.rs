@@ -150,7 +150,7 @@ impl Game {
             self.earn_government_legacy(pid, spec.government_tier);
             bump(&mut self.players[pid], "district_governor_titles");
         }
-        if spec.outer_defense > 0 {
+        if spec.is_wall() {
             self.raise_walls(cid, spec.outer_defense);
         }
         if let Some(district) = spec.district {

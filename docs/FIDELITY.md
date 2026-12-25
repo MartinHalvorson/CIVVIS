@@ -2592,7 +2592,7 @@ rows were read from the installed files on 2026-12-24.
 | Palgum | `Buildings.RequiresAdjacentRiver` | a lake or an Oasis would do |
 | Navigation School | half a Science for each Coast plot, a quarter off ships | also paid its Harbor's adjacency again, as Science |
 | Mausoleum at Halicarnassus | `TERRAIN_COAST` and `PLOT_IS_LAKE` inverted | paid on lakes too |
-| Amundsen-Scott Research Station | `REQUIREMENT_CITY_HAS_X_TERRAIN_TYPE`, five Snow plots, asked of each city | counted Snow round the station and doubled every city |
+| Amundsen-Scott Research Station | `REQUIREMENT_CITY_HAS_X_TERRAIN_TYPE`, five Snow plots, asked of each city (which plots: "What a city has about it") | counted Snow round the station and doubled every city |
 | Colosseum | 2 Loyalty within six plots of the wonder | measured from the City Center |
 | Capital's Citizens | press for 1 more in the Capital, which moves with the Palace | nobody did once the first Capital fell |
 | Vietnam | `TRAIT_PLANT_MEDIEVAL_WOODS`, Medieval Faires | Conservation, like everyone |
@@ -2601,6 +2601,51 @@ rows were read from the installed files on 2026-12-24.
 
 🟡 No recorded game has sold a district for Faith, so that price rests on the
 rule units and buildings follow, which recorded games do show.
+
+## A soldier in the Encampment garrisons the city (2026-12-25)
+
+"Cities with a garrisoned unit" is `REQUIREMENT_CITY_HAS_GARRISON_UNIT` for
+Retainers, Limitanei, Martial Law and the Zulu's Isibongo. Its test is compiled. Read
+in the game's own library, it walks every defended district of the city that is not
+pillaged, and stops at the first with a unit of any strength on it. The Loyalty a
+garrison brings an occupied city (`IDENTITY_PER_TURN_FROM_MARTIAL_LAW`) walks the same
+list. So a soldier in the Encampment, or in Gaul's Oppidum, counts. CIVVIS looked at the
+City Center alone.
+
+The live logs agree. With Retainers in place, the Amenities a city has from policies
+moved like this from one turn to the next, over 26 games:
+
+| the only soldier in the city | one more | the same | one or more fewer |
+|---|---|---|---|
+| steps into the Encampment | 39 | 6 | 0 |
+| steps out of it | 0 | 2 | 9 |
+
+`Game::garrison_plots` and `Game::garrison_formation` hold the rule. A step onto a
+defending district or off it now drops the kept city yields, as one at a City Center does.
+
+## What a city has about it (2026-12-25)
+
+`REQUIREMENT_CITY_HAS_X_TERRAIN_TYPE` and `REQUIREMENT_CITY_HAS_X_FEATURE_TYPE` count
+the plots within three tiles of the City Center that the city's owner holds. The
+Research Station's text says as much: "within 3 tiles of a city and owned by this
+player". A plot that belongs to a neighbour city of the same player counts. One the city
+holds four or five tiles out does not. Two rules ask, and CIVVIS counted the city's own
+plots at any distance for both:
+
+- the Amundsen-Scott Research Station, which doubles its yields in a city with five
+  Snow or Snow Hills plots;
+- Hungary's Thermal Bath, which gives 2 more Amenities and 3 Tourism to a city with a
+  Geothermal Fissure. The Tourism is one modifier and comes once. CIVVIS paid it for
+  every fissure.
+
+## A Stadium in a city of 20 (2026-12-25)
+
+`STADIUM_10_POPULATION_TOURISM` gives 2 Tourism and `STADIUM_20_POPULATION_TOURISM` 5.
+They are two modifiers, and a city of 20 meets both, so its Stadium draws 7. CIVVIS paid
+the larger alone. In the live logs (67 games with a Stadium) Tourism rose by at least 5
+each of the 13 times a city with one grew from 19 Citizens to 20, and by at least 7 each
+of the 7 times one was finished in a city of 20 or more. The Prasat's rows are 10 and 10
+for a text of 10 and 20, and that total was right.
 
 ## Closed: where the Natural Wonders stand (2026-12-24)
 
@@ -3313,6 +3358,54 @@ Two things are ours. A party still on the road, or still on its way home, after 
 turns is given up, because the trees set no limit. And the pause between two reports
 follows the Barbarians' own level (`barbarian_difficulty`, as their party sizes do),
 where the library takes that of the player reported.
+
+## Where a Barbarian camp stands (2026-12-25)
+
+`GlobalParameters` holds the distances and the opening share. How one plot is
+weighed against another, and which plots are out, is in the game's own library
+alone, and was read there. The code is `src/game/barbarians/camp_places.rs`.
+
+A plot is out when somebody owns it, when a full civilization sees it, when a
+feature or a resource forbids the improvement, or by one of these:
+
+| Rule | The engine before |
+|---|---|
+| nearer than 4 tiles to a full civilization's City Center (`BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY`) | the same, and as far from a Settler |
+| a person's City Center, one tile more for each level below Prince that the game is played at (`BARBARIAN_CAMP_EXTRA_DISTANCE_PER_LOW_DIFFICULTY`) | no such rule |
+| within 7 tiles of a standing camp (`BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP`), so that two stand 8 apart at the least | 7 apart |
+| on a continent of 10 tiles or fewer that is a landmass of its own | no such rule |
+
+Of the others, the camp takes the one with the highest sum, by lot among equals:
+
+- the tiles to the nearest standing camp, to the second nearest, and to the nearest
+  camp there has ever been;
+- the tiles to the farthest City Center of a full civilization within 7 tiles, or 0
+  without one.
+
+CIVVIS counted the nearest camp there has ever been and nothing else.
+
+**The first camps.** They come in the Barbarians' first turn, when everybody has
+moved and most capitals are founded: `BARBARIAN_CAMP_FIRST_TURN_PERCENT_OF_TARGET_TO_ADD`
+33% of the camps wanted, rounded down. All are weighed before any stands, so the
+highest sum is the 7 tiles from a capital. Each comes to another continent, and
+one drawn within 7 tiles of the last is dropped. CIVVIS put them down at setup, on any
+legal plot.
+
+**Live.** 330 logged games show 984 camps:
+
+| | |
+|---|---|
+| Two camps at once, 7 tiles apart or nearer | none |
+| 8, 9 and 10 apart | 11, 15 and 18 pairs |
+| First seen by turn 12, from our capital: 4, 5, 6, 7, 8 tiles | 20, 13, 17, 44, 1 |
+| First seen later | 32, 26, 50, 189, 14 |
+
+A capital founded on turn 1 (237 games) has by turn 12 shown 42 camps for each
+thousand free land tiles 7 tiles away, 6 to 12 for the rings of 4 to 6, and none
+at 8 or 9.
+
+A game for one civilization gets one camp at the start here. The real game has no
+such game.
 
 ## Closed: Barbarian camps are as sparse, and raids as small, as in live games
 
@@ -5040,8 +5133,8 @@ meets, and only the `*_MODE.xml` files wait on `GAMEMODE_APOCALYPSE`. In the
 live lane, with every mode verified off, 42 of 110 games showed Meteor Sites:
 68 sites, all on unowned land. The export carries only plots the seat has
 revealed, so that is a floor; one game showed six by turn 165. A game expects
-4, 6, 10 or 15 showers at disaster intensity 1 to 4 (Light, Moderate, Heavy,
-Hyperreal; intensity 0 is CIVVIS's own "no disasters") and 20 under the
+3, 4, 6, 10 or 15 showers at disaster intensity 0 to 4 (Minimal, Light,
+Moderate, Heavy, Hyperreal) and 20 under the
 Apocalypse mode, on the shipped strike terrains outside anyone's territory.
 Live sites also sat on Floodplains and an Oasis, which
 `Improvement_ValidFeatures` does not list, so the event does not consult it.
@@ -5141,7 +5234,7 @@ the tiles export.
 
 | Shipped row | CIVVIS |
 |---|---|
-| `RandomEvent_Frequencies`: Minimal 3, Light 4, Moderate 6, Heavy 10, Hyperreal 15 per class | `per_intensity` in `data/disasters.json`: 0, 4, 6, 10, 15 at `--disasters 0..4` (0 is CIVVIS's "no disasters", as for the meteor) |
+| `RandomEvent_Frequencies`: Minimal 3, Light 4, Moderate 6, Heavy 10, Hyperreal 15 per class | `per_intensity_tiers` in `data/disasters.json`, at `--disasters 0..4` |
 | `RandomEvent_Features`: Forest for `RANDOM_EVENT_FOREST_FIRE`, Jungle for `RANDOM_EVENT_JUNGLE_FIRE`; no `AvoidTerritory` | the fire breaks out on any tile of its feature, owned or not |
 | `RandomEvent_Yields` Turn 0 / 2 / 6 | the tile turns Burning on the turn it catches, Burnt with +1 Food on its second turn, and its own feature again with +1 Production on its sixth |
 | `SPREAD` 50%, turns 1–2 | on each of its next two turns a burning tile lights each neighbour of its own feature half the time; a lit tile keeps its own clock |
@@ -10474,7 +10567,7 @@ we also have):
 |---|---|---|
 | camps wanted: 3 a full civilization, times the share of the land none of them sees, rounded down | 466 of 466 turns | 3 a civilization, always |
 | a world short of a camp gets one, every turn | the same 466 | a roll of one in two, then six random plots, most of them useless |
-| a new camp stands as far as it can from every camp so far, cleared ones too | the median of 32 stood on one of the three farthest plots | anywhere legal |
+| a new camp stands far from every camp so far, cleared ones too ([the whole rule](#where-a-barbarian-camp-stands-2026-12-25)) | the median of 32 stood on one of the three farthest plots | anywhere legal |
 | only a full civilization's sight and cities keep a camp away | 6 of 32 rose two or three tiles from a city-state's city | city-states too |
 | a spare soldier every 7 turns (melee), 5 (naval) or 12 (cavalry) on Online, the first a turn early | 15, 10 and 25 at Standard | 15, 10 and 25 at every speed |
 | one spare soldier in four is ranged, and five alive is the most | rolls of 100 under 25 | melee only, up to one party |

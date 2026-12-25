@@ -4930,7 +4930,7 @@ fn the_lobbys_disasters_and_barbarians_are_the_ones_the_world_is_made_with() {
     let stock = new_game_params(&current(), &json!({"disasters": 5, "barbarians": "off"}));
     assert_eq!((stock.disaster_intensity, stock.barbarians), (2, true));
     let ordinary = Session::new(stock);
-    assert!(!ordinary.game.barb_camps.is_empty());
+    assert!(ordinary.game.barb_pid.is_some());
     assert_eq!(ordinary.state()["barbarians"], true);
     assert_eq!(ordinary.state()["disaster_intensity"], 2);
 
