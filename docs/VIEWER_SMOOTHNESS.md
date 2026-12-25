@@ -2595,6 +2595,27 @@ field. The computer was busy with other work, so the times are long and spread
 world was 21 to 28 ms of the page's thread there. A repeat visit saves the
 answer to `/pace` and no more; that was not timed by itself.
 
+Whole first visits in a browser, a new profile each, on one hosted Windows on
+ARM runner, eight rounds of the four in turn (every visit in #9946):
+
+| medians, ms from the navigation | first world seen | turn 2 | turn 10 |
+| --- | --- | --- | --- |
+| front page, four processors, before | 724 | 1,146 | 1,654 |
+| after | 750 | 1,060 | 1,580 |
+| front page, two processors, before | 1,141 | 1,956 | 3,032 |
+| after | 1,202 | 1,787 | 2,936 |
+
+Turn 2 came sooner in every round. The first world did not move by more than
+the rounds differ: with two processors, single rounds were from 365 ms sooner
+to 385 later.
+
+**The same again on the pages with a world of their own.** They open with
+`/new`, and Three Fronts with `/view` behind it. Both were answered with the
+whole world; the page read the first for its error alone, after unpacking it,
+and the second not at all. They say `"state": false` too, and are answered
+with the error. On the same runner turn 2 of Three Fronts came at 896 ms in
+place of 918 with four processors, and at 1,398 in place of 1,455 with two.
+
 **What the engine's start is made of, and what does not shorten it.** Making a
 world and playing its first turn takes three times as long in an engine whose
 code is not compiled yet: 600 against 180 ms, and 550 against 160. A browser

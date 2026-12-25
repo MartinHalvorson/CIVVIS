@@ -17,11 +17,12 @@ local function problem(text)
 end
 -- Online games, a game set to Firaxis and the even slots of a split game belong to the
 -- game's own AI. While the scripts answer for such a rival they may not order, say or keep a thing.
+-- Player 0 is the person. The scripts may tell this one something, unless the whole game is left alone.
 local playing
 -- With `options.record`, every order as text, for `play.same`.
 local orders = {}
 local function leftAlone(id)
-    return options.table == "online" or options.lineup == "firaxis" or options.lineup == "split" and id % 2 == 0
+    return options.table == "online" or options.lineup == "firaxis" or options.lineup == "split" and id > 0 and id % 2 == 0
 end
 local function record(...)
     if options.record then orders[#orders+1] = table.concat({"turn", turn, "rival", tostring(playing), ...}, " ") end
@@ -125,6 +126,8 @@ local function newUnit(name, x, y, owner)
 end
 
 local players = {}
+-- The religion that spreads: the person's among the rivals, a rival's among the person's cities.
+local function spreading(id) return id == 0 and players[1].religion or now.faith end
 local function newPlayer(id, seat)
     local me = {id = id, traits = seat and seat.traits or {}, kept = {}, techs = {}, civics = {}, tech = -1, civic = -1,
         government = 0, governed = {[0] = true}, cards = {}, projects = {}, cities = {}, units = {}}
@@ -134,6 +137,7 @@ local function newPlayer(id, seat)
     me.GetTechs, me.GetCulture, me.GetStats = constant(techs), constant(culture), constant(stats)
     me.GetTreasury, me.GetDiplomacy = constant(treasury), constant(diplomacy)
     me.GetCities, me.GetUnits = constant(group(me.cities)), constant(group(me.units))
+    me.GetCities().GetCapitalCity = function() return me.cities[1] end
     me.GetEra = function() return math.min(7, math.floor(turn / 15)) end
     me.GetFavor, me.IsBarbarian = constant(30), constant(false)
     me.GetResources = constant({IsResourceVisible = function(_, index)
@@ -143,7 +147,7 @@ local function newPlayer(id, seat)
     me.GetTrade = constant({GetOutgoingRouteCapacity = constant(1), GetNumOutgoingRoutes = constant(1)})
     me.GetReligion = constant({GetFaithYield = constant(5),
         GetReligionTypeCreated = function() return seat and me.religion or not seat and now.faith or -1 end,
-        GetReligionInMajorityOfCities = function() return now.follows[id] and now.faith or me.religion or -1 end})
+        GetReligionInMajorityOfCities = function() return now.follows[id] and spreading(id) or me.religion or -1 end})
     function me:GetDistricts()
         local all = {}
         for _, city in ipairs(self.cities) do
@@ -154,7 +158,7 @@ local function newPlayer(id, seat)
     -- A property comes back as nothing at all before it is set.
     function me:GetProperty(key) if self.kept[key] ~= nil then return self.kept[key] end end
     function me:SetProperty(key, value)
-        assert(seat and (type(value) == "string" or type(value) == "number"), "a property of the wrong kind: " .. key)
+        assert((seat or playing == id) and (type(value) == "string" or type(value) == "number"), "a property of the wrong kind: " .. key)
         self.kept[key] = value
         if key:find("Memory") then self.memory = value end
     end
@@ -301,6 +305,9 @@ local function newPlayer(id, seat)
         now.war[other] = true
         count("war", other .. " by " .. kind)
     end
+    for _, object in ipairs({me, culture, techs, stats, treasury, diplomacy}) do
+        for name in pairs(options.lacks) do object[name] = nil end
+    end
     players[id] = me
     return me
 end
@@ -353,8 +360,8 @@ local function newCity(me)
         return city.buildings[byIndex("Buildings", index, "HasBuilding").BuildingType] == true
     end})
     city.GetReligion = constant({GetMajorityReligion = function()
-        return (now.follows[me.id] or id % 3 == 0) and now.faith or me.religion or -1
-    end})
+        return (now.follows[me.id] or id % 3 == 0) and spreading(me.id) or me.religion or -1
+    end, GetReligionsInCity = function() return {{Religion = spreading(me.id), Followers = city.people}} end})
     function city:GetPopulation() return self.people end
     function city:GetYield(index) byIndex("Yields", index, "GetYield") return 8 + 2 * self.people end
     -- Room for four and for two more with each of some buildings, and now and then too few amenities.
@@ -613,14 +620,30 @@ local events = {}
 -- interface has `IsHotseat`. The game script stopped on that call, and no Hot Seat rival
 -- of versions up to 8 had a strategy.
 local gameModes = {single = 3915931367, hotseat = 208129763, online = 1161765858}
-local sight = {IsVisible = constant(true), IsUnitVisible = constant(true)}
+local sight = {IsVisible = constant(true), IsUnitVisible = constant(true), IsRevealed = function(_, x) return x % 2 == 0 end}
+-- What the person is told (Warn.lua). The game keeps one notice of a kind at a place, and two of a kind can break its panel.
+local notices, told, sent = {}, {}, 0
+local function sendNotice(id, kind, title, text, x, y)
+    local row = byHash("Notifications", kind, "SendNotification")
+    assert(id == 0 and playing == 0, "a notice for somebody else")
+    for _, words in ipairs({title, text}) do
+        assert(type(words) == "string" and not words:find("LOC_") and not words:find("nil"), "words that say nothing: " .. tostring(words))
+    end
+    assert((x == nil) == (y == nil) and (not x or newPlot(x, y)), "half a place")
+    for _, notice in pairs(notices) do assert(notice.kind ~= row.NotificationType, "two notices of a kind: " .. title) end
+    assert(not told[title], "told twice: " .. title)
+    sent = sent + 1
+    told[title], notices[sent] = true, {kind = row.NotificationType}
+    count("notice", title)
+end
 local game = setmetatable({
     GameInfo = tables, ExposedMembers = shared, GameEvents = events, Players = {[0] = players[0], players[1], players[2]},
-    PlayersVisibility = {sight, sight}, DirectionTypes = {NUM_DIRECTION_TYPES = 6},
+    PlayersVisibility = {[0] = sight, sight, sight}, DirectionTypes = {NUM_DIRECTION_TYPES = 6},
     PlayerConfigurations = setmetatable({}, {__index = function(_, id)
         local seat = options.seats[id] or {leader = "LEADER_QIN", civ = "CIVILIZATION_CHINA"}
         return {GetLeaderTypeName = constant(seat.leader), GetCivilizationTypeName = constant(seat.civ),
-            GetCivilizationDescription = constant(seat.civ), GetLeaderName = constant(seat.leader)}
+            GetCivilizationDescription = constant(seat.civ), GetCivilizationShortDescription = constant("LOC_" .. seat.civ .. "_NAME"),
+            GetLeaderName = constant(seat.leader)}
     end}),
     PlayerManager = {GetAliveMajors = constant(majors), GetWasEverAliveMajors = constant(majors),
         GetAliveMinors = function()
@@ -647,7 +670,7 @@ local game = setmetatable({
                 if players[id].religion then all[#all+1] = {Religion = players[id].religion, Founder = id} end
             end
             return all
-        end}),
+        end, GetName = function(_, index) return byIndex("Religions", index, "GetName").ReligionType end}),
         GetGreatPeople = constant({CanRecruitPerson = constant(false), GetTimeline = function()
             local people = {}
             for row in tables.GreatPersonIndividuals() do people[#people+1] = {Individual = row.Index, Claimant = -1} end
@@ -713,6 +736,7 @@ local game = setmetatable({
     GlobalParameters = setmetatable({}, {__index = function(_, name)
         return (tables.GlobalParameters.names[name] or {}).Value
     end}),
+    NotificationManager = {SendNotification = sendNotice},
     -- The scripts guard much of what they ask. A guard must not hide a mistake here.
     pcall = function(...)
         local result = {pcall(...)}
@@ -746,6 +770,18 @@ local function start(scripts)
             end})
             context.GameConfiguration = setmetatable({IsHotseat = constant(options.table == "hotseat")},
                 {__index = game.GameConfiguration})
+            context.Locale = {Lookup = function(key) return (assert(key:match("^LOC_(.+)_NAME$"), "no such text: " .. key)) end}
+            context.NotificationManager = {
+                GetList = function(id)
+                    local list = {}
+                    for number in pairs(id == 0 and notices or {}) do list[#list+1] = number end
+                    return list
+                end,
+                Find = function(id, number) return id == 0 and notices[number] and {GetTypeName = constant(notices[number].kind)} end,
+                Dismiss = function(id, number)
+                    assert(id == 0 and notices[number], "no such notice")
+                    notices[number] = nil
+                end}
         end
         setfenv(assert(loadstring(scripts[name], "=" .. name)), context)()
     end
@@ -771,6 +807,12 @@ for current = 1, options.turns do
         for i = 1, #options.seats do opened[i] = opening(players[i]) end
         start(options.scripts)
         count("reload")
+    end
+    playing = 0
+    events.PlayerTurnStartComplete(0)
+    playing = nil
+    for key, reason in pairs(players[0].kept) do
+        if key:find("Fault") then problem("kept: " .. tostring(reason):gsub("^%d+: ", "")) end
     end
     for i = 1, #options.seats do
         local me = players[i]

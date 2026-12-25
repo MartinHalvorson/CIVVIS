@@ -184,7 +184,7 @@ fn reference_housing(
         let city = &game.cities[&slots[index].0];
         let best = available
             .iter()
-            .filter(|(_, count)| **count > 0)
+            .filter(|(kind, count)| **count > 0 && *kind != "artifact")
             .max_by(|(left, _), (right, _)| {
                 let left_value = game.great_work_tourism(pid, left)
                     * game.great_work_local_multiplier(city, left);

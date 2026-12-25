@@ -916,9 +916,13 @@ baseline while `paired-cost` compiles the candidate (each as one crate with
 only the two commands that are played, `tools/speed_program.py`, and without
 LTO, which reads the same difference from a shorter build), and `paired-cost` reads
 that job, downloads its binary and measures both on its own runner. A red
-`paired-cost-baseline` is a red `paired-cost`. It runs when a head is pushed
-and not again when the pull request is marked ready: a head is measured once.
-So is a change: a push that leaves the pull request's engine change as it was
+`paired-cost-baseline` is a red `paired-cost`. A draft is not measured: the
+check begins when the pull request is marked ready, which `ship` does, and runs
+again on every push after that. Until then a draft shows no `paired-cost`, and
+`ship` waits for it. (In busy hours up to a sixth of the runners' time went to
+measuring drafts that a later push replaced.) To read a change's cost before it
+is finished, begin the pull request's title with `Experiment`. A change is
+measured once: a push that leaves the pull request's engine change as it was
 (a merge of `main`, a mended test, a document) stands on the reading that
 passed, and one that cannot reach the `civvis` program (tests, `src/bin/`) is
 not measured. `tools/engine_change.py` decides both, and says how to have a

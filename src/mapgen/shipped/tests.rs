@@ -13,7 +13,7 @@ fn world(script: StockScript, w: i32, h: i32, seed: u64) -> StockWorld {
 }
 
 /// Every script the port draws.
-const SCRIPTS: [StockScript; 9] = [
+const SCRIPTS: [StockScript; 11] = [
     StockScript::Continents,
     StockScript::Pangaea,
     StockScript::SmallContinents,
@@ -23,6 +23,8 @@ const SCRIPTS: [StockScript; 9] = [
     StockScript::SevenSeas,
     StockScript::ContinentsIslands,
     StockScript::Primordial,
+    StockScript::TiltedAxis,
+    StockScript::Highlands,
 ];
 
 /// The number each script gives New, Standard and Old, from the head of its
@@ -35,6 +37,7 @@ fn a_new_world_has_more_hills_and_an_old_one_fewer() {
     assert_eq!(numbers(StockScript::Continents), [5, 3, 2]);
     assert_eq!(numbers(StockScript::IslandPlates), [3, 2, 1]);
     assert_eq!(numbers(StockScript::Primordial), [7, 5, 3]);
+    assert_eq!(numbers(StockScript::Highlands), [5, 5, 5]);
     for script in [
         StockScript::Continents,
         StockScript::Pangaea,
@@ -44,6 +47,7 @@ fn a_new_world_has_more_hills_and_an_old_one_fewer() {
         StockScript::SevenSeas,
         StockScript::ContinentsIslands,
         StockScript::Primordial,
+        StockScript::TiltedAxis,
     ] {
         let grid = Grid {
             w: 74,
@@ -557,6 +561,48 @@ fn render(world: &StockWorld) -> String {
     out
 }
 
+/// The rivers under a world in a fixture, as
+/// `tools/civ6_map_script_golden.py` writes them: north at the top, one
+/// character a plot, a dot or the sum of 1 for a river along its east side, 2
+/// for its south-east side and 4 for its south-west side.
+fn render_rivers(grid: Grid, courses: &[Vec<sea_rivers::RiverSide>]) -> String {
+    let mut sides = vec![0u8; grid.plots() as usize];
+    for (plot, side) in courses.iter().flatten() {
+        sides[*plot as usize] |= 1 << (side - EAST);
+    }
+    let mut out = String::new();
+    for y in (0..grid.h).rev() {
+        for x in 0..grid.w {
+            match sides[(y * grid.w + x) as usize] {
+                0 => out.push('.'),
+                sides => out.push(char::from(b'0' + sides)),
+            }
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// A drawn world as the river pass finds it when nothing has been raised in
+/// between.
+fn river_ground(world: &StockWorld) -> sea_rivers::Ground {
+    let is = |plot: i8| world.plot_types.iter().map(move |other| *other == plot);
+    sea_rivers::Ground {
+        water: is(PLOT_OCEAN).collect(),
+        elevation: world
+            .plot_types
+            .iter()
+            .map(|plot| match *plot {
+                PLOT_MOUNTAIN => 4,
+                PLOT_HILLS => 3,
+                PLOT_OCEAN => 1,
+                _ => 2,
+            })
+            .collect(),
+        table_mountain: is(PLOT_MOUNTAIN).collect(),
+    }
+}
+
 /// The port, held to the scripts it is a port of.
 ///
 /// Every file in `golden/` is a world one of Civilization VI's own map
@@ -565,13 +611,15 @@ fn render(world: &StockWorld) -> String {
 /// (`tools/civ6_map_script_golden.py write`, on a machine with the game
 /// installed). The same seed through the port has to come out the same
 /// world, plot for plot: land and sea, hills and mountains, climate, and the
-/// shallow water round every coast.
+/// shallow water round every coast. Two of the scripts lay their own rivers
+/// (`sea_rivers`), and their fixtures carry those as well.
 ///
 /// That holds the port to every loop bound, every table index and every
 /// order of dice in `Continents.lua`, `Pangaea.lua`, `Small_Continents.lua`,
 /// `Island_Plates.lua`, `InlandSea.lua`, `Lakes.lua`, `Seven_Seas.lua`,
-/// `Continents_Islands.lua`, `Primordial.lua`, `MapUtilities.lua`,
-/// `MountainsCliffs.lua` and `TerrainGenerator.lua`. It does not reach the
+/// `Continents_Islands.lua`, `Primordial.lua`, `Tilted_Axis.lua`,
+/// `Highlands_XP2.lua`, `MapUtilities.lua`, `MountainsCliffs.lua` and
+/// `TerrainGenerator.lua`. It does not reach the
 /// fractal, which both sides take from the same reading of the engine's
 /// source; see `fractal.rs`.
 ///
@@ -615,6 +663,8 @@ fn the_port_draws_the_world_the_shipped_script_draws() {
             "seven_seas" => StockScript::SevenSeas,
             "continents_islands" => StockScript::ContinentsIslands,
             "primordial" => StockScript::Primordial,
+            "tilted_axis" => StockScript::TiltedAxis,
+            "highlands" => StockScript::Highlands,
             other => panic!("{stem}: no stock script is called {other}"),
         };
         *fixtures.entry((name.to_string(), age.id())).or_insert(0) += 1;
@@ -624,7 +674,19 @@ fn the_port_draws_the_world_the_shipped_script_draws() {
             wrap_x: wraps_east_west(script),
         };
         let mut rng = Rng::new(seed.parse().unwrap());
-        let drawn = render(&generate(script, grid, age, false, &mut rng));
+        let world = generate(script, grid, age, false, &mut rng);
+        let mut drawn = render(&world);
+        if rivers_start_at_the_sea(script) {
+            let size = SIZES
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, (w, h))| (w * h - grid.plots()).abs())
+                .map_or(0, |(size, _)| size as i32);
+            let ground = river_ground(&world);
+            let courses = sea_rivers::rivers_from_the_sea(grid, &ground, size, &mut rng);
+            drawn.push('\n');
+            drawn.push_str(&render_rivers(grid, &courses));
+        }
         let wanted = std::fs::read_to_string(path).unwrap();
         if drawn != wanted {
             let row = drawn
@@ -633,7 +695,7 @@ fn the_port_draws_the_world_the_shipped_script_draws() {
                 .position(|(ours, theirs)| ours != theirs)
                 .unwrap_or(0);
             panic!(
-                "{stem}: the port and the shipped script part at row {row} from the north\n \
+                "{stem}: the port and the shipped script part at line {row}\n \
                  port:   {:?}\n script: {:?}",
                 drawn.lines().nth(row).unwrap_or(""),
                 wanted.lines().nth(row).unwrap_or(""),

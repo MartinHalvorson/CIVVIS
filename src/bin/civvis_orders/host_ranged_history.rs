@@ -62,7 +62,7 @@ impl History {
                 .filter_map(|uid| board.game.units.get(uid))
                 .filter(|unit| unit.owner == owner)
                 .map(|unit| &board.game.rules.units[unit.kind])
-                .filter(|spec| spec.class == "military")
+                .filter(|spec| spec.arms_cities())
                 // Nominal type strength only: no formation, promotion, damage,
                 // terrain, policy or current attack bonuses become history.
                 .map(|spec| spec.ranged_strength.round() as i64)

@@ -7768,7 +7768,7 @@ fn browser_key_bindings_match_the_requested_set() {
     assert!(EMBEDDED_INDEX.contains("function isSecondaryMapButton(ev)"));
     assert!(EMBEDDED_INDEX.contains("function issueSelectedUnitOrder(pos)"));
     assert!(EMBEDDED_INDEX.contains("issueSelectedUnitOrder(pos);"));
-    assert!(EMBEDDED_INDEX.contains("for (const p of (sel.reachable || [])) hl[key(p)] = 1;"));
+    assert!(EMBEDDED_INDEX.contains("for (const p of reachTiles()) hl[key(p)] = 1;"));
     let ordinary_click = EMBEDDED_INDEX
         .split_once("cv.addEventListener(\"click\", ev => {")
         .expect("the map must have an ordinary click handler")
@@ -16270,7 +16270,7 @@ fn the_leaders_a_player_has_met_ride_the_top_of_the_map() {
     assert!(EMBEDDED_INDEX.contains("fill: var(--civ-trim); clip-path: circle(50%);"));
     assert!(EMBEDDED_APP_JS
         .contains("const kind = held && typeof held === \"object\" ? held.kind : held;"));
-    assert_eq!(EMBEDDED_APP_JS.matches("allianceWord(player)").count(), 3);
+    assert_eq!(EMBEDDED_APP_JS.matches("allianceWord(player)").count(), 4);
     assert!(!EMBEDDED_APP_JS.contains("titleCase(player.alliance"));
     assert!(EMBEDDED_APP_JS.contains("`data-seat=\"${player.id}\">` +"));
     assert_eq!(

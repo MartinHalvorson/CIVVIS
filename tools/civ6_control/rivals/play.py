@@ -13,6 +13,7 @@ It needs the game installed and the `lupa` package (it bundles Lua 5.1).
 
 from __future__ import annotations
 
+import json
 import os
 import random
 import re
@@ -35,6 +36,10 @@ MODES = {"GAMEMODE_HEROES": 0, "GAMEMODE_SECRETSOCIETIES": 0, "GAMEMODE_MONOPOLI
          "GAMEMODE_TOWERDEFENSE": 0, "GAMEMODE_TREE_RANDOMIZER": 0, "GAMEMODE_DRAMATICAGES": 1, "GAMEMODE_APOCALYPSE": 2}
 # Two leaders every ruleset has.
 PLAIN = [("LEADER_TRAJAN", "CIVILIZATION_ROME"), ("LEADER_CLEOPATRA", "CIVILIZATION_EGYPT")]
+# Where Civ VI has each function (civ6_ai_fix_names.py). The stand-in leaves out what the ruleset's own engine
+# lacks: it once offered Gathering Storm's functions everywhere, so nothing showed that no rival chose a card without it.
+NAMES = json.loads((Path(__file__).parents[2] / "civ6_ai_fix_names.json").read_text(encoding="utf-8"))
+ENGINES = {"RULESET_STANDARD": "b", "RULESET_EXPANSION_1": "r", "RULESET_EXPANSION_2": "g"}
 # What the scripts and the stand-in read. One that a ruleset lacks stays nil, as in the game.
 TABLES = """Technologies TechnologyPrereqs Civics CivicPrereqs Governments Government_SlotCounts GovernmentSlots
     Policies ObsoletePolicies Buildings BuildingReplaces BuildingPrereqs MutuallyExclusiveBuildings
@@ -42,11 +47,11 @@ TABLES = """Technologies TechnologyPrereqs Civics CivicPrereqs Governments Gover
     Improvement_ValidTerrains Improvement_ValidFeatures Improvement_ValidResources
     Improvement_ValidBuildUnits Terrains Features Yields Religions Victories Modifiers
     GameSpeeds Maps Map_GreatPersonClasses LeaderTraits CivilizationTraits ExcludedGreatPersonClasses
-    GreatPersonIndividuals GreatPersonClasses Eras Resources GlobalParameters Leaders""".split()
-# Each of these must have happened in some game, or the check proves nothing. "taken" is a city
-# the rival's own AI took back after an order.
-ORDERS = ("research", "civic", "government", "card", "build", "focus", "war", "launch", "reload", "quiet", "taken",
-          "walk", "improve")
+    GreatPersonIndividuals GreatPersonClasses Eras Resources GlobalParameters Leaders Notifications""".split()
+# What a rival decides under every ruleset, and what must have happened in some game: without one of these the check
+# proves nothing. "taken" is a city the rival's own AI took back after an order, "notice" something the person was told.
+DECISIONS = ("research", "civic", "government", "card", "build", "focus")
+ORDERS = (*DECISIONS, "war", "launch", "reload", "quiet", "taken", "notice", "walk", "improve")
 
 
 def _find(path: Path) -> Path | None:
@@ -262,6 +267,8 @@ def _game(job: dict) -> tuple[dict, dict]:
     options = {**{k: job[k] for k in ("ruleset", "lineup", "table", "speed", "seed", "turns", "blind", "reload")},
                "record": job.get("record"),
                "off": lua.table_from({name: True for name in job["off"]}),
+               "lacks": lua.table_from({name: True for name, where in NAMES.items()
+                                        if not {"a", ENGINES[job["ruleset"]]} & set(where)}),
                "modes": lua.table_from(dict.fromkeys(job["modes"], 1)), "seats": lua.table_from(seats),
                "conditions": lua.table_from(conditions),
                "scripts": lua.table_from(_scripts(content)),
@@ -353,10 +360,10 @@ def play(content: Path, assets: Path | None = None, before: Path | None = None) 
     import civ6_env as env
 
     assets, content = assets or env.assets_dir(), content.resolve()
-    jobs, counts, problems, first = games(assets, content, before=before), Counter(), Counter(), {}
+    jobs, counts, problems, first = games(assets, content, before=before), {name: Counter() for name in RULESETS}, Counter(), {}
     with ProcessPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
         for job, result in pool.map(_game, jobs, chunksize=8):
-            counts.update(result["counts"])
+            counts[job["ruleset"]].update(result["counts"])
             for problem in result["problems"]:
                 turn, _, what = problem.partition(" ")
                 problems[what] += 1
@@ -364,6 +371,9 @@ def play(content: Path, assets: Path | None = None, before: Path | None = None) 
     if problems:
         raise ValueError("\n".join([f"{sum(problems.values())} faults in {len(jobs)} games outside the game:"]
                                    + [f"  {n}x {what} (first: {first[what]})" for what, n in problems.most_common(8)]))
-    if idle := [order for order in ORDERS if not counts[order]]:
+    total = sum(counts.values(), Counter())
+    idle = [order for order in ORDERS if not total[order]]
+    idle += [f"{order} ({name})" for order in DECISIONS if total[order] for name in RULESETS if not counts[name][order]]
+    if idle:
         raise ValueError(f"no game gave these orders, so this check proves nothing: {', '.join(idle)}")
-    return {"games": len(jobs), "orders": {order: counts[order] for order in ORDERS}}
+    return {"games": len(jobs), "orders": {order: total[order] for order in ORDERS}}

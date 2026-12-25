@@ -2015,8 +2015,9 @@ impl Game {
             h.usize(piece.era);
             h.bytes(piece.creator.as_bytes());
             h.usize(piece.object.map_or(0, |object| object.id() as usize + 1));
-            h.usize(piece.in_art_museum.map_or(0, |held| 1 + usize::from(held)));
+            h.usize(piece.kept_in.map_or(0, |hall| hall.id() as usize + 1));
             h.bool(piece.doubles_tourism);
+            h.bool(self.great_work_may_move(piece));
         }
         if player.counters.has_yield_rules() {
             if let Some(&until) = player.counters.get("warlords_throne_until") {
@@ -3330,14 +3331,18 @@ impl Game {
             // A city that cannot revolt gains what it lacks of 100.
             let may_be_locked = has_any_wonder
                 || player.is_city_state()
-                || self.is_loyal_colony(pid, city.original_owner, city.pos);
+                || self.never_revolts(pid, city.original_owner, city.pos);
             if may_be_locked {
                 ch.u64(city.loyalty.to_bits());
             }
             // What one leader's own rules put on it.
             ch.u64(self.toqui_loyalty(&toqui, city.pos).to_bits());
             ch.u64(self.court_loyalty(&courts, city.pos).to_bits());
+            ch.u64(self.radio_oranje_loyalty(pid, cid).to_bits());
             ch.u64(city.freed_by.map_or(u64::MAX, |by| by as u64));
+            for &refuser in &city.refused_by {
+                ch.u64(refuser as u64);
+            }
             ch.u64(Self::happiness_loyalty_delta(self.city_amenity_surplus(city)).to_bits());
             let starving = !(city.pop <= 1 && self.a_lone_citizen_is_fed(pid, city.pos))
                 && observed_own[idx].food + f64::EPSILON < 2.0 * city.pop as f64;
@@ -5762,12 +5767,14 @@ impl Game {
                         // Rivals in `view` have empty `policies`/`attached_modifiers`,
                         // so `player_income_yields` can only be non-zero for
                         // Science/Culture when `other` has a founder belief paying
-                        // Science or Culture.
+                        // Science or Culture, or is Kupe with no city in sight.
                         let rate = if view.players[other].religion.is_some()
                             && view.founder_belief_has_science_or_culture(other)
                         {
                             let extras = view.founder_belief_yields(other);
-                            let (mut science, mut culture) = (extras.science, extras.culture);
+                            let voyage = view.kupes_voyage_yield(other);
+                            let mut science = extras.science + voyage;
+                            let mut culture = extras.culture + voyage;
                             for &(s, c) in &e.city_rates {
                                 science += s;
                                 culture += c;
@@ -6630,6 +6637,8 @@ fn public_city(c: &RememberedCity) -> City {
         won_in_war: false,
         held_before: None,
         freed_by: None,
+        asks_to_join: false,
+        refused_by: Default::default(),
         reactor_age: 0,
         great_person_foreign_route_gold: 0.0,
         keepsakes: Default::default(),
