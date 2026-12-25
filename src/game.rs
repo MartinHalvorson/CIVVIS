@@ -30,8 +30,8 @@ use crate::rules::{
 use crate::specmap::SpecMap;
 
 use crate::setup::{
-    BaseRuleset, FutureEra, GameSpeed, MapPoles, MapScript, MapSize, MapTopology, TacticsRules,
-    TurnStructure,
+    BaseRuleset, FutureEra, GameSpeed, MapPoles, MapScript, MapSize, MapTopology, StartPosition,
+    TacticsRules, TurnStructure,
 };
 use crate::world::{
     DistrictFoundation, RememberedTile, SharedSight, Tile, TileBits, TileMemory, WorldMap,
@@ -10792,6 +10792,9 @@ pub struct GameOptions {
     /// and the extremes end in tundra, snow and sea ice; without them the
     /// world is warm from edge to edge.
     pub map_poles: MapPoles,
+    /// The lobby's Start Position: Balanced, Standard or Legendary. Read once,
+    /// while the world is made.
+    pub start_position: StartPosition,
     pub difficulty: String,
     /// The difficulty the BARBARIAN seat plays by — its raid band and spawn
     /// cadence — independent of `difficulty`. See
@@ -11037,6 +11040,7 @@ impl GameOptions {
             map_script: MapScript::Pangaea,
             map_topology: MapTopology::default(),
             map_poles: MapPoles::default(),
+            start_position: StartPosition::default(),
             difficulty: default_difficulty(),
             barbarian_difficulty: default_barbarian_difficulty(),
             speed: default_speed(),
