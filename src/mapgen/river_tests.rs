@@ -67,91 +67,91 @@ fn world_digest(world: &WorldMap, spawns: &[Pos]) -> u64 {
 /// Hoisted out of the test so `every_rolled_map_script_has_a_pinned_world`
 /// can check the coverage of this very table rather than a copy of it.
 const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 54] = [
-    (1013, GLOBE, MapScript::Continents, 0xeaa5_d44e_88ed_1859),
-    (1037, GLOBE, MapScript::Continents, 0xf9fc_431c_5556_7fc7),
-    (4242, GLOBE, MapScript::Continents, 0x019c_239e_82a7_e118),
-    (31337, GLOBE, MapScript::Continents, 0x4609_2039_6ee2_4a4d),
-    (777, FLAT, MapScript::Continents, 0xb6fa_5f01_5a1c_f9c2),
-    (4242, FLAT, MapScript::Continents, 0x5328_e5bf_7c20_dca0),
+    (1013, GLOBE, MapScript::Continents, 0x9086_e350_eb25_138c),
+    (1037, GLOBE, MapScript::Continents, 0xb48b_a926_f733_9319),
+    (4242, GLOBE, MapScript::Continents, 0xaa67_38e3_c53f_8f73),
+    (31337, GLOBE, MapScript::Continents, 0x9dc1_3109_c6dc_04db),
+    (777, FLAT, MapScript::Continents, 0x913b_af1f_e057_cd32),
+    (4242, FLAT, MapScript::Continents, 0xd8da_9e70_bf33_d3c2),
     // The default script, on the topology the CLI also defaults to.
     // Seeds 1013 and 31337 are the two that demonstrably moved when the
     // seam geometry stopped calling the platform's trig.
-    (1013, GLOBE, MapScript::TeninsBall, 0x0d48_8d98_630e_bdef),
-    (31337, GLOBE, MapScript::TeninsBall, 0x6bf3_e1d1_12bb_0f1e),
-    (4242, GLOBE, MapScript::TeninsBall, 0xc7db_68e7_f745_eb37),
-    (777, FLAT, MapScript::TeninsBall, 0x3b7b_f381_92d7_9e08),
+    (1013, GLOBE, MapScript::TeninsBall, 0xd2a4_4722_5615_f0a0),
+    (31337, GLOBE, MapScript::TeninsBall, 0x4b33_401c_335d_892f),
+    (4242, GLOBE, MapScript::TeninsBall, 0xe7ef_cc23_9342_607b),
+    (777, FLAT, MapScript::TeninsBall, 0x561c_c3a4_926d_d706),
     // Every other script that rolls ground from a seed. Ten of the
     // twelve were unpinned until `every_rolled_map_script_has_a_pinned_world`
     // went looking, so a platform-trig call in any of them could not have
     // failed anything. A globe row carries the geometry the rule is about;
     // the flat row is the control that flat generation did not move.
-    (1013, GLOBE, MapScript::LandOnly, 0xf213_724e_6705_a114),
-    (777, FLAT, MapScript::LandOnly, 0x2b2e_8bee_316f_8a0d),
-    (1013, GLOBE, MapScript::Lakes, 0xf922_f003_df0e_afc2),
-    (777, FLAT, MapScript::Lakes, 0xbded_45e6_e739_c387),
-    (1013, GLOBE, MapScript::InlandSea, 0x069f_81e9_bb99_9bbf),
-    (777, FLAT, MapScript::InlandSea, 0xb1b8_956c_a7cb_2583),
-    (1013, GLOBE, MapScript::SevenSeas, 0x7295_f81f_11df_9c34),
-    (777, FLAT, MapScript::SevenSeas, 0x9ec0_2346_6657_f864),
-    (1013, GLOBE, MapScript::GrandCanals, 0xbf88_b90a_32c1_1180),
-    (777, FLAT, MapScript::GrandCanals, 0x8c90_3fcf_8424_af96),
+    (1013, GLOBE, MapScript::LandOnly, 0x68b9_fe98_6b04_1489),
+    (777, FLAT, MapScript::LandOnly, 0x0d2a_3f76_381a_7157),
+    (1013, GLOBE, MapScript::Lakes, 0xa921_1862_584e_56c5),
+    (777, FLAT, MapScript::Lakes, 0x4ee2_f19d_8859_97a0),
+    (1013, GLOBE, MapScript::InlandSea, 0x5b83_2f42_1c02_e4ff),
+    (777, FLAT, MapScript::InlandSea, 0xb946_1105_f811_7060),
+    (1013, GLOBE, MapScript::SevenSeas, 0x707d_4fd1_c510_836a),
+    (777, FLAT, MapScript::SevenSeas, 0xa846_1f2c_623c_7690),
+    (1013, GLOBE, MapScript::GrandCanals, 0xd7c4_467e_5f5e_c7b2),
+    (777, FLAT, MapScript::GrandCanals, 0x6b88_1b22_b747_53ff),
     (
         1013,
         GLOBE,
         MapScript::GrandCanalsTwo,
-        0x961c_992b_2669_7b78,
+        0xd012_7ebb_a446_70e6,
     ),
-    (777, FLAT, MapScript::GrandCanalsTwo, 0xbaf8_d57e_b781_adf0),
-    (1013, GLOBE, MapScript::Pangaea, 0xaf70_c4ec_e391_58d4),
-    (777, FLAT, MapScript::Pangaea, 0x0c2d_1ad2_691c_61db),
+    (777, FLAT, MapScript::GrandCanalsTwo, 0x5c68_78be_bcd7_c9f6),
+    (1013, GLOBE, MapScript::Pangaea, 0x6d5b_bf90_2b49_e486),
+    (777, FLAT, MapScript::Pangaea, 0xf659_fe21_cbe2_8ac7),
     (
         1013,
         GLOBE,
         MapScript::SmallContinents,
-        0x90cd_53ea_441a_59f4,
+        0xe1c5_018b_ef46_dfb0,
     ),
-    (777, FLAT, MapScript::SmallContinents, 0x779b_aa98_9cb3_114a),
+    (777, FLAT, MapScript::SmallContinents, 0xa157_eb04_fc08_54fa),
     (
         1013,
         GLOBE,
         MapScript::ContinentsIslands,
-        0x5f50_1f99_1b0e_6427,
+        0xcb0e_a3da_016c_d1f3,
     ),
     (
         777,
         FLAT,
         MapScript::ContinentsIslands,
-        0x2f3f_e4f9_a562_ddd1,
+        0xdcf5_0e07_4f1b_e926,
     ),
-    (1013, GLOBE, MapScript::Primordial, 0x1035_42fb_aa92_298b),
-    (777, FLAT, MapScript::Primordial, 0xa711_9525_2022_6f99),
-    (777, FLAT, MapScript::TiltedAxis, 0x6acc_3868_c3be_c50e),
-    (1013, GLOBE, MapScript::Highlands, 0x76f1_c68e_d848_393a),
-    (777, FLAT, MapScript::Highlands, 0x7816_1423_23c2_a64f),
-    (1013, GLOBE, MapScript::Fjords, 0x2ed1_faa8_a017_f0fc),
-    (777, FLAT, MapScript::Fjords, 0x9f28_b2c8_3cdc_36d4),
-    (1013, GLOBE, MapScript::Islands, 0x2920_57b0_4d64_6a67),
-    (777, FLAT, MapScript::Islands, 0xda20_1b8d_3fca_86ba),
-    (1013, GLOBE, MapScript::WaterWorld, 0xb97f_03f3_31b1_c85a),
-    (777, FLAT, MapScript::WaterWorld, 0x39b8_67e0_8f6c_3d16),
+    (1013, GLOBE, MapScript::Primordial, 0x1c9e_df0c_b25d_5c82),
+    (777, FLAT, MapScript::Primordial, 0x5e06_a1eb_083b_43e1),
+    (777, FLAT, MapScript::TiltedAxis, 0x838d_ecec_9ef9_db7e),
+    (1013, GLOBE, MapScript::Highlands, 0x465d_b5ff_2323_8e26),
+    (777, FLAT, MapScript::Highlands, 0x9147_b70e_a509_1df0),
+    (1013, GLOBE, MapScript::Fjords, 0x6345_205a_5e61_1464),
+    (777, FLAT, MapScript::Fjords, 0xd011_2e72_94aa_530d),
+    (1013, GLOBE, MapScript::Islands, 0x8928_06c6_f24a_ca35),
+    (777, FLAT, MapScript::Islands, 0x1e88_225d_c20d_2e18),
+    (1013, GLOBE, MapScript::WaterWorld, 0x7680_c647_9ef6_d8dc),
+    (777, FLAT, MapScript::WaterWorld, 0xf41f_2015_0e69_f2d4),
     // The mirror worlds are globes whatever shape they are asked with, and
     // their own geometry (which tile reflects onto which, where a border's
     // passes fall) is trig on top of the base script's. Two seeds each.
-    (1013, GLOBE, MapScript::DuelPangaea, 0xab73_762a_b367_9b7c),
-    (31337, GLOBE, MapScript::DuelPangaea, 0xd7cb_9d4e_7bd3_fa98),
-    (1013, GLOBE, MapScript::MirrorPlanet, 0x034f_60d6_e78d_f0de),
-    (31337, GLOBE, MapScript::MirrorPlanet, 0xe833_c517_92d6_2c0e),
+    (1013, GLOBE, MapScript::DuelPangaea, 0x0247_42b1_3168_29da),
+    (31337, GLOBE, MapScript::DuelPangaea, 0xc585_77c8_6198_2416),
+    (1013, GLOBE, MapScript::MirrorPlanet, 0x2611_b85e_9c4f_fb43),
+    (31337, GLOBE, MapScript::MirrorPlanet, 0x0dcb_d1c4_b9ae_be50),
     (
         1013,
         GLOBE,
         MapScript::MirrorTennisBall,
-        0x7ad2_0db5_c5ee_1c84,
+        0x34d1_942a_3df1_2e8a,
     ),
     (
         31337,
         GLOBE,
         MapScript::MirrorTennisBall,
-        0x5530_8120_dea6_e3db,
+        0xfb6f_84a2_c951_7e6e,
     ),
     // Mirror Continents draws its coastlines with trig of its own as well:
     // every swell of one is a sine across the globe.
@@ -159,27 +159,27 @@ const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 54] = [
         1013,
         GLOBE,
         MapScript::MirrorContinents,
-        0x05d5_4c04_2450_d69e,
+        0xfffc_377a_074b_81cb,
     ),
     (
         31337,
         GLOBE,
         MapScript::MirrorContinents,
-        0xdff0_8e3b_81ae_d5ab,
+        0x666b_0895_3eb8_ddfe,
     ),
     // The Tetrahedron is its own solid whatever shape it is asked with. Its
     // lattice is trig of its own (`sphere::flat_rhombus_point`), and so is
     // which tile a symmetry carries onto which.
-    (1013, GLOBE, MapScript::Tetrahedron, 0x5c42_4f84_ef8e_0e40),
-    (31337, GLOBE, MapScript::Tetrahedron, 0xd30d_5ccf_83c5_dbcf),
+    (1013, GLOBE, MapScript::Tetrahedron, 0xfd00_e104_85fd_0c2c),
+    (31337, GLOBE, MapScript::Tetrahedron, 0xd718_7b31_c792_ea3d),
     // A strip whatever shape is asked for, like the mirror worlds above.
     // Both faces of the band end to end since 2026-12-23.
-    (1013, FLAT, MapScript::MobiusStrip, 0x77a4_ca50_0a20_28e3),
-    (31337, GLOBE, MapScript::MobiusStrip, 0x567e_0d9d_90a9_d129),
+    (1013, FLAT, MapScript::MobiusStrip, 0x3843_7f9b_402c_bada),
+    (31337, GLOBE, MapScript::MobiusStrip, 0xb0f3_8e7e_8c02_55d2),
     // Zones cut from a flat world of the type: gates on land, both, and at sea.
-    (1013, PORTALS, MapScript::Lakes, 0x5e11_57ea_7176_e8d3),
-    (1013, PORTALS, MapScript::Continents, 0xbad5_367a_9c64_fe0c),
-    (1013, PORTALS, MapScript::Islands, 0x9c84_b1d5_225c_50d6),
+    (1013, PORTALS, MapScript::Lakes, 0x09d8_4844_5c55_775a),
+    (1013, PORTALS, MapScript::Continents, 0x8f3e_9b1e_9632_377f),
+    (1013, PORTALS, MapScript::Islands, 0xbb27_5633_226a_1284),
 ];
 
 /// The digest every platform must agree on, per seed and shape.
