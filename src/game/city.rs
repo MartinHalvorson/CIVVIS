@@ -46,6 +46,7 @@ mod passages;
 /// The production catalogue: what a city may produce, its costs, and what
 /// blocks it. See `game/city/production.rs`.
 mod production;
+mod wonder_ground;
 pub(crate) use production::ProductionRuleTables;
 pub(in crate::game) use production::TradersInTraining;
 /// Rivers: river edges and components, dams, and the river Holy Site. See
@@ -2576,10 +2577,10 @@ impl Game {
 
     /// Ground that pays nothing at all whoever holds it: a flooded lowland
     /// waiting on a Flood Barrier, a plot inside a nuclear accident's fallout,
-    /// and a district that is placed but not yet built.
+    /// and a district or wonder that is placed but not yet built.
     #[inline]
     pub(super) fn tile_pays_nothing(&self, tile: &crate::world::Tile) -> bool {
-        tile.flooded || tile.fallout_until > self.turn || tile.district_foundation.is_some()
+        tile.flooded || tile.fallout_until > self.turn || tile.is_a_building_site()
     }
 
     /// ★★★★★ WHAT THE GROUND ITSELF PAYS, before any owner's techs and civics.
@@ -8404,7 +8405,7 @@ impl Game {
             || tile.flooded
             || tile.submerged
             || tile.district.is_some()
-            || tile.district_foundation.is_some()
+            || tile.is_a_building_site()
             || tile.wonder.is_some()
             || self.city_at(pos).is_some()
             || self.city_economic_improvement(city).is_some()
@@ -8799,7 +8800,7 @@ impl Game {
         let park = names.national_park;
         if t.flooded
             || t.district.is_some()
-            || t.district_foundation.is_some()
+            || t.is_a_building_site()
             || t.wonder.is_some()
             || t.improvement == Some(park)
             || self.city_id_at_index(pos_index).is_some()
@@ -9253,7 +9254,7 @@ impl Game {
             || tile.submerged
             || tile.improvement.as_deref() == Some("national_park")
             || tile.district.is_some()
-            || tile.district_foundation.is_some()
+            || tile.is_a_building_site()
             || tile.wonder.is_some()
             || self.city_at(pos).is_some()
         {

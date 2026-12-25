@@ -313,15 +313,16 @@ impl Game {
             self.give_up_a_lost_wonder(cid);
             return false;
         }
-        if !self.wonder_sites(cid, &wonder).contains(&pos) {
+        if !self.begin_wonder(cid, wonder, pos) || !self.wonder_sites(cid, &wonder).contains(&pos) {
             return false;
         }
         let spec = self.rules.wonders[wonder].clone();
         let news = format!("completed {}", pretty(&wonder));
         self.note(pid, "Cities", news, Some(pos));
-        // Chichen Itza stands in its Rainforest, the Mahabodhi Temple in its Woods.
-        self.clear_for_building(pos, !spec.feature.is_empty());
-        self.map.tiles.get_mut(&pos).unwrap().wonder = Some(wonder);
+        let tile = self.map.tiles.get_mut(&pos).unwrap();
+        tile.wonder_foundation = None;
+        tile.wonder = Some(wonder);
+        self.free_ground_of_the_beaten(wonder);
         let city = self.cities.get_mut(&cid).unwrap();
         city.wonders.insert(wonder, pos);
         self.add_historic_moment(pid, self.wonder_historic_moment(&wonder));

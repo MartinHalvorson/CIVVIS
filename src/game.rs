@@ -13623,12 +13623,12 @@ impl Game {
         Arc::make_mut(&mut self.observed_city_specialists).clear();
         for tile in self.map.tiles.values_mut() {
             tile.owner_city = None;
-            let had_infrastructure = tile.district.is_some()
-                || tile.district_foundation.is_some()
-                || tile.wonder.is_some();
+            let had_infrastructure =
+                tile.district.is_some() || tile.is_a_building_site() || tile.wonder.is_some();
             tile.district = None;
             tile.district_foundation = None;
             tile.wonder = None;
+            tile.wonder_foundation = None;
             if had_infrastructure {
                 tile.pillaged = false;
             }
@@ -13685,6 +13685,7 @@ impl Game {
                 tile.district = None;
                 tile.district_foundation = None;
                 tile.wonder = None;
+                tile.wonder_foundation = None;
                 tile.pillaged = false;
             }
         }

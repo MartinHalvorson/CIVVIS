@@ -206,7 +206,7 @@ impl AdvancedAi {
                         && !g.plot_is_never_cleared(city.owner, tile)
                         && !tile.flooded
                         && tile.district.is_none()
-                        && tile.district_foundation.is_none()
+                        && !tile.is_a_building_site()
                         && tile.wonder.is_none()
                 })
                 && g.nbrs(pos)

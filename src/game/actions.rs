@@ -2846,7 +2846,7 @@ impl Game {
             .and_then(|cid| self.cities.get(&cid))
             .is_none_or(|city| city.owner != pid)
             || tile.district.is_some()
-            || tile.district_foundation.is_some()
+            || tile.is_a_building_site()
             || tile.wonder.is_some()
             || self.city_at(pos).is_some()
             // The host will not clear or harvest under an improvement. Across
@@ -4908,6 +4908,11 @@ impl Game {
         if let Item::District { district, pos } = item {
             if !self.place_district_foundation(pid, cid, district, *pos) {
                 return Err("district placement failed".into());
+            }
+        }
+        if let Item::Wonder { wonder, pos } = item {
+            if !self.begin_wonder(cid, *wonder, *pos) {
+                return Err("wonder placement failed".into());
             }
         }
         let old = self.cities[&cid].queue.first().cloned();
