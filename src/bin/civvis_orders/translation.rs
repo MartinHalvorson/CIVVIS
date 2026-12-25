@@ -487,7 +487,7 @@ impl Bridge<'_> {
         if !runs || !on_district {
             return None;
         }
-        order("unit", Some(actor.id), "CONTRIBUTE_PROJECT", Some(here))
+        self.unit(unit, "CONTRIBUTE_PROJECT", Some(here))
     }
 
     /// The Aztecs' `DISTRICT_PRODUCTION`, sent only from the foundation itself.
@@ -502,7 +502,7 @@ impl Bridge<'_> {
         if self.state.seat.civ != "CIVILIZATION_AZTEC" || actor.moves <= 0.0 || !on_foundation {
             return None;
         }
-        order("unit", Some(actor.id), "CONTRIBUTE_DISTRICT", Some(here))
+        self.unit(unit, "CONTRIBUTE_DISTRICT", Some(here))
     }
 
     fn buy(
