@@ -3235,13 +3235,10 @@ impl Game {
                 // host-refused at t25/t26 and the actual picker rightly
                 // proposed nothing. An action this enumeration offers
                 // must be one the engine would take.
-                for dest in self.cities.keys() {
-                    if !self.can_establish_trade_route(pid, origin, *dest) {
-                        continue;
-                    }
+                for dest in self.trade_route_destinations(pid, origin) {
                     acts.push(Action::TradeRoute {
                         unit: uid,
-                        city: *dest,
+                        city: dest,
                     });
                 }
             }

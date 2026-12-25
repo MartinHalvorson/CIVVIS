@@ -891,4 +891,34 @@ lineup = "split"
 assert(asked.CivvisSoloSeated(1), "CIVVIS + Firaxis still needs agents")
 lineup = nil
 assert(asked.CivvisSoloSeated(1), "the default without a picker")
+-- The Workshop can find an old app database while the current control
+-- seat is playing. Even the first probe must leave its orders alias free.
+local function heartbeat(age, missing)
+	local seen, open, now = {}, {}, 1
+	local env = setmetatable({
+		CivvisControlConfig = { RequireHarness = true, OrdersDb = "/last.sqlite", HarnessRun = "last" },
+		Automation = { GetTime = function() return now end },
+		DB = { Query = function(sql)
+			seen[#seen + 1] = sql
+			local alias = sql:match("^ATTACH DATABASE .+ AS (%w+)")
+			if alias then open[alias] = true; return {} end
+			alias = sql:match("^DETACH DATABASE (%w+)")
+			if alias then open[alias] = nil; return {} end
+			if missing then error("no heartbeat table") end
+			if open[sql:match("FROM (%w+)%.harness")] then return { { age = age } } end
+		end },
+	}, { __index = _G })
+	run("CivvisSoloLive.lua", env)
+	local active = env.CivvisSoloLive()
+	assert(next(open) == nil, "the ping left an orders database attached")
+	assert(#seen == 3 and not seen[1]:match(" AS civvis$"), "the ping used the agents' alias")
+	assert(env.CivvisSoloLive() == active and #seen == 3, "no second query in the same tick")
+	now, age = 5, 25
+	assert(not env.CivvisSoloLive() and #seen == 6 and next(open) == nil, "check again when the app exits")
+	return active
+end
+assert(heartbeat(1))
+assert(not heartbeat(25))
+assert(not heartbeat(nil))
+assert(not heartbeat(1, true))
 print("solo_seat_test: ok")
