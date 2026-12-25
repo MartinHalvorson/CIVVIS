@@ -644,14 +644,11 @@ fn culture_religion_and_score_lanes_build_plaza_with_guards_and_lane_tiers() {
     );
 
     // Score and Adaptive (None) lanes take Ancestral Hall -> Intelligence Agency.
-    for ai in [
-        scientist(VictoryTarget::Score),
-        {
-            let mut adaptive = AdvancedAi::new();
-            adaptive.enable_plaza_serves_the_scientist_3();
-            adaptive
-        },
-    ] {
+    for ai in [scientist(VictoryTarget::Score), {
+        let mut adaptive = AdvancedAi::new();
+        adaptive.enable_plaza_serves_the_scientist_3();
+        adaptive
+    }] {
         let (mut g, city) = plaza_city(builder.clone());
         g.cities
             .get_mut(&city)

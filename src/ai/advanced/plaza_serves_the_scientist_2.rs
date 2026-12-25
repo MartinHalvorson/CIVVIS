@@ -228,7 +228,8 @@ impl AdvancedAi {
                 Some(PlazaLanePlan {
                     lane: if target.is_some() { "Score" } else { "Empire" },
                     tiers: SCIENCE_PLAZA_TIERS,
-                    second_tier_desc: "Intelligence Agency (a Spy slot and a level on every operation)",
+                    second_tier_desc:
+                        "Intelligence Agency (a Spy slot and a level on every operation)",
                     wait_for_theater: false,
                     wait_for_holy_site: false,
                     keep_theater_chain: false,
@@ -242,9 +243,7 @@ impl AdvancedAi {
     fn plaza_protected_lane_head(g: &Game, item: &Item, lane: PlazaLanePlan) -> bool {
         if lane.keep_theater_chain {
             let theater = match item {
-                Item::District { district, .. } => {
-                    g.district_family(*district) == "theater_square"
-                }
+                Item::District { district, .. } => g.district_family(*district) == "theater_square",
                 Item::Building { building } => [
                     crate::name!("amphitheater"),
                     crate::name!("art_museum"),
