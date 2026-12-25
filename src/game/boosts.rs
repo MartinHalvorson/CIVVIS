@@ -8,6 +8,7 @@
 //!
 
 use super::*;
+use crate::small_list::SmallList;
 
 #[derive(Clone)]
 enum ParsedBoostTrigger {
@@ -385,9 +386,7 @@ impl BoostTurnCache {
         let art_museum = crate::name!("art_museum");
         let arch_museum = crate::name!("archaeological_museum");
         let by_table = super::BuildingYieldTable::get(&g.rules);
-        let mut spec_seen = [crate::name!(""); 16];
-        let mut spec_len = 0usize;
-        let mut spec_overflow: Vec<Name> = Vec::new();
+        let mut specialty = SmallList::<Name, 16>::new(crate::name!(""));
         g.cities.with_ids_for_owner(pid, |cids| {
             self.city_count = cids.len() as i64;
             for &cid in cids {
@@ -401,19 +400,13 @@ impl BoostTurnCache {
                 for &d in c.districts.keys() {
                     let fam = by_table.district_family_of(d);
                     bump_name_count(&mut self.district_family_counts, fam);
-                    if !spec_seen[..spec_len].contains(&fam)
-                        && !spec_overflow.contains(&fam)
+                    if !specialty.contains(&fam)
                         && g.rules
                             .districts
                             .get_interned(fam)
                             .is_some_and(|spec| spec.specialty)
                     {
-                        if spec_len < spec_seen.len() {
-                            spec_seen[spec_len] = fam;
-                            spec_len += 1;
-                        } else {
-                            spec_overflow.push(fam);
-                        }
+                        specialty.push(fam);
                     }
                 }
                 for &b in &c.buildings {
@@ -433,7 +426,7 @@ impl BoostTurnCache {
                 }
             }
         });
-        self.specialty_districts = (spec_len + spec_overflow.len()) as i64;
+        self.specialty_districts = specialty.len() as i64;
     }
 
     fn ensure_units(&mut self, g: &Game, pid: usize, unit_flags: &[u8]) {
@@ -1203,13 +1196,11 @@ impl Game {
 
     fn boost_specialty_district_count(&self, pid: usize) -> i64 {
         self.cities.with_ids_for_owner(pid, |cids| {
-            let mut seen_stack = [crate::name!(""); 16];
-            let mut seen_len = 0usize;
-            let mut seen_overflow: Vec<Name> = Vec::new();
+            let mut seen = SmallList::<Name, 16>::new(crate::name!(""));
             for &cid in cids {
                 for &d in self.cities[&cid].districts.keys() {
                     let family = self.district_family(d);
-                    if seen_stack[..seen_len].contains(&family) || seen_overflow.contains(&family) {
+                    if seen.contains(&family) {
                         continue;
                     }
                     if self
@@ -1218,16 +1209,11 @@ impl Game {
                         .get_interned(family)
                         .is_some_and(|spec| spec.specialty)
                     {
-                        if seen_len < seen_stack.len() {
-                            seen_stack[seen_len] = family;
-                            seen_len += 1;
-                        } else {
-                            seen_overflow.push(family);
-                        }
+                        seen.push(family);
                     }
                 }
             }
-            (seen_len + seen_overflow.len()) as i64
+            seen.len() as i64
         })
     }
 

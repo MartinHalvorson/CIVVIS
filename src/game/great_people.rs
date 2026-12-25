@@ -11,6 +11,7 @@
 //! methods stay public; the code is otherwise unchanged.
 
 use super::*;
+use crate::small_list::SmallList;
 
 mod errands;
 mod gifts;
@@ -1307,9 +1308,7 @@ impl Game {
                 // Track active district families once during the district walk so the
                 // building pass below checks `building_district_is_active` in O(1) without
                 // re-walking `c.districts` / `c.defending_districts` / `self.map.tiles`.
-                let mut active_fams = [holy_site_name; 16];
-                let mut active_fams_len = 0usize;
-                let mut active_fams_overflow: Vec<Name> = Vec::new();
+                let mut active_fams = SmallList::<Name, 16>::new(holy_site_name);
                 let record_active_fams = gp_idx.is_some() && !c.buildings.is_empty();
                 for (d, position) in &c.districts {
                     if !self.district_is_active(c, d, *position) {
@@ -1319,17 +1318,7 @@ impl Game {
                     if record_active_fams {
                         let dfam =
                             dinfo_opt.map_or_else(|| self.district_family(*d), |di| di.family);
-                        if !active_fams[..active_fams_len].contains(&dfam)
-                            && (active_fams_overflow.is_empty()
-                                || !active_fams_overflow.contains(&dfam))
-                        {
-                            if active_fams_len < active_fams.len() {
-                                active_fams[active_fams_len] = dfam;
-                                active_fams_len += 1;
-                            } else {
-                                active_fams_overflow.push(dfam);
-                            }
-                        }
+                        active_fams.push_new(dfam);
                     }
                     if let (Some(idx), Some(dinfo)) = (gp_idx, dinfo_opt) {
                         if dinfo.gpp_len > 0 {
@@ -1491,10 +1480,7 @@ impl Game {
                                 continue;
                             }
                             if let Some(req_fam) = binfo.district_family {
-                                if !active_fams[..active_fams_len].contains(&req_fam)
-                                    && (active_fams_overflow.is_empty()
-                                        || !active_fams_overflow.contains(&req_fam))
-                                {
+                                if !active_fams.contains(&req_fam) {
                                     continue;
                                 }
                             }

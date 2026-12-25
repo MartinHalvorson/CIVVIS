@@ -22,6 +22,7 @@ use super::*;
 use crate::game::adjacency::PlotAdjacencies;
 use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
+use crate::small_list::SmallList;
 use crate::world::Tile;
 use std::rc::Rc;
 
@@ -1404,28 +1405,13 @@ impl AdvancedAi {
         pos: Pos,
         plots: &mut PlotAdjacencies,
     ) -> f64 {
-        let mut other_stack = [Pos::default(); 64];
-        let mut other_len = 0usize;
-        let mut other_overflow: Vec<Pos> = Vec::new();
+        let mut other_cities = SmallList::<Pos, 64>::new(Pos::default());
         for c in g.cities.values() {
             if self.settlement_reads_city(g, pid, c) {
-                if other_overflow.is_empty() && other_len < other_stack.len() {
-                    other_stack[other_len] = c.pos;
-                    other_len += 1;
-                } else {
-                    if other_overflow.is_empty() {
-                        other_overflow.reserve(g.cities.len());
-                        other_overflow.extend_from_slice(&other_stack[..other_len]);
-                    }
-                    other_overflow.push(c.pos);
-                }
+                other_cities.push(c.pos);
             }
         }
-        let other_cities = if other_overflow.is_empty() {
-            &other_stack[..other_len]
-        } else {
-            other_overflow.as_slice()
-        };
+        let other_cities: &[Pos] = &other_cities;
         let flat_dist = FlatDist::of(&g.map);
         let wonder_prox = super::settling::board_wonder_proximity(g);
         let mohenjo_daro = g.mohenjo_daro_waters_every_city(pid);
@@ -1739,28 +1725,13 @@ impl AdvancedAi {
             return positions.iter().copied().zip(values).collect();
         }
 
-        let mut other_stack = [Pos::default(); 64];
-        let mut other_len = 0usize;
-        let mut other_overflow: Vec<Pos> = Vec::new();
+        let mut other_cities = SmallList::<Pos, 64>::new(Pos::default());
         for c in g.cities.values() {
             if self.settlement_reads_city(g, pid, c) {
-                if other_overflow.is_empty() && other_len < other_stack.len() {
-                    other_stack[other_len] = c.pos;
-                    other_len += 1;
-                } else {
-                    if other_overflow.is_empty() {
-                        other_overflow.reserve(g.cities.len());
-                        other_overflow.extend_from_slice(&other_stack[..other_len]);
-                    }
-                    other_overflow.push(c.pos);
-                }
+                other_cities.push(c.pos);
             }
         }
-        let other_cities = if other_overflow.is_empty() {
-            &other_stack[..other_len]
-        } else {
-            other_overflow.as_slice()
-        };
+        let other_cities: &[Pos] = &other_cities;
         let flat_dist = FlatDist::of(&g.map);
         let wonder_prox = super::settling::board_wonder_proximity(g);
         let mohenjo_daro = g.mohenjo_daro_waters_every_city(pid);
