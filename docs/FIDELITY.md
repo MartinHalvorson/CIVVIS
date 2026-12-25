@@ -2462,8 +2462,9 @@ World here, which the game does not have.
 | on Hills | 55% | 21% | 46% |
 | on Woods, Rainforest, Marsh or another feature | 63% | 0 | 56% |
 
-CIVVIS's six stock scripts at Small, 12 worlds each. Of those 432 starts, 431
-pass every test. The nearest rival Capital is 11 to 17 tiles away for four in
+CIVVIS's six stock scripts at Small, 12 worlds each. In a later count, 24 worlds
+each, 858 of 864 starts pass every test; two have no luxury in reach, and one of
+those no water either. The nearest rival Capital is 11 to 17 tiles away for four in
 five on Continents, with a median of 12; 71 recorded six-player games give 11
 to 18 and 13. 🟡 Why fewer stand on Hills than in the
 recorded games is not settled.

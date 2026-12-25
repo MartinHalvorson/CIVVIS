@@ -207,7 +207,7 @@ fn a_ring_short_of_production_gets_one_resource_and_one_short_of_food_none() {
 }
 
 /// Every stock script, over whole worlds. A major that failed a test is one
-/// whose region had no better site, which is rare, and 55% of recorded starts
+/// whose region had no better site, 6 of 864 over 24 worlds a script, and 55% of recorded starts
 /// stand on Hills. A start without water is rarer still: the script asks for a
 /// luxury first, so its fallback takes a dry site beside one over a wet site
 /// with none.
@@ -215,7 +215,7 @@ fn a_ring_short_of_production_gets_one_resource_and_one_short_of_food_none() {
 fn rolled_majors_pass_the_scripts_tests() {
     let rules = Rules::embedded();
     let size = &crate::setup::CIV6_MAP_SIZES[2];
-    let (mut all, mut on_hills, mut dry) = (0, 0, 0);
+    let (mut all, mut passed, mut on_hills, mut dry) = (0, 0, 0, 0);
     for script in [
         MapScript::Continents,
         MapScript::Pangaea,
@@ -224,7 +224,6 @@ fn rolled_majors_pass_the_scripts_tests() {
         MapScript::InlandSea,
         MapScript::Lakes,
     ] {
-        let (mut starts, mut passed) = (0, 0);
         for seed in 0..6 {
             let (wm, spawns) = generate_with_script(
                 &rules,
@@ -248,7 +247,7 @@ fn rolled_majors_pass_the_scripts_tests() {
                 size.default_city_states,
             );
             for start in &spawns[..size.default_players] {
-                starts += 1;
+                all += 1;
                 passed += usize::from(tests.major(*start) == MAJOR_TESTS);
                 on_hills += usize::from(wm.tiles[start].hills);
                 if !tests.has_water(*start) {
@@ -259,12 +258,8 @@ fn rolled_majors_pass_the_scripts_tests() {
                 }
             }
         }
-        assert!(
-            passed * 100 >= starts * 95,
-            "{script:?}: {passed} of {starts}"
-        );
-        all += starts;
     }
+    assert!(passed * 100 >= all * 98, "{passed} of {all} pass");
     assert!(dry * 100 <= all, "{dry} of {all} without water");
     assert!(
         (all * 35..all * 65).contains(&(on_hills * 100)),

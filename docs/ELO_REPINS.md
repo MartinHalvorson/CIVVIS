@@ -3362,6 +3362,7 @@ anchor's games are other games.
 
 The engine before this change measures **17,215 decisions /
 `0x3389_93f7_5516_a0fb`**. The corrected engine measures
-**MEASURED**. The legacy planning configuration
+**15,830 decisions /
+`0xbf63_6109_97ff_c1fd`**. The legacy planning configuration
 and the five anchor profiles are unchanged. This re-pin records a rules boundary
 and does not establish stronger play.
