@@ -28,12 +28,13 @@ def needed(platform: str | None = None) -> bool:
 
 
 def prepare(folder: Path, library: Path, interface: bytes, timeout_s: float,
-            ids: list[str]) -> list[str]:
+            ids: list[str], *, state_only: bool = False) -> list[str]:
     """Write the script and its request in `folder`; the command that runs them
     with `folder` as the working directory."""
     Path(folder, SCRIPT_NAME).write_text(SCRIPT, encoding="ascii")
     Path(folder, REQUEST_NAME).write_text(
-        "\n".join([str(library), interface.decode("ascii"), str(int(timeout_s)), ",".join(ids)]),
+        "\n".join([str(library), interface.decode("ascii"), str(int(timeout_s)), ",".join(ids)])
+        + ("\nstate" if state_only else ""),
         encoding="utf-8")
     system = Path(os.environ.get("SystemRoot") or r"C:\Windows") / "System32"
     return [str(system / "cmd.exe"), "/d", "/c", "start", "", "/b", "/wait", "/machine", "amd64",
@@ -78,7 +79,7 @@ public static class CivvisUgc {
   }
   static string Failed(string why) { return "{\"error\": " + Quote(why) + "}"; }
 
-  public static string Run(string library, string version, double timeout, string ids) {
+  public static string Run(string library, string version, double timeout, string ids, bool stateOnly) {
     if (IntPtr.Size != 8) return Failed("the Steam helper did not start as a 64-bit program");
     if (LoadLibraryEx(library, IntPtr.Zero, 8) == IntPtr.Zero)
       return Failed("could not load Steam API library " + library + ": error " + Marshal.GetLastWin32Error());
@@ -91,6 +92,10 @@ public static class CivvisUgc {
       var pending = new List<ulong>();
       foreach (string raw in ids.Split(',')) {
         ulong id = ulong.Parse(raw, CultureInfo.InvariantCulture);
+        if (stateOnly) {
+          results.Add("\"" + id + "\": {\"state\": " + SteamAPI_ISteamUGC_GetItemState(ugc, id) + "}");
+          continue;
+        }
         if (SteamAPI_ISteamUGC_DownloadItem(ugc, id, true)) pending.Add(id);
         else results.Add("\"" + id + "\": " + Failed("Steam refused to download item " + id));
       }
@@ -119,7 +124,8 @@ public static class CivvisUgc {
   }
 }
 '@
-[Console]::Out.WriteLine([CivvisUgc]::Run($request[0], $request[1], [double]$request[2], $request[3]))
+$stateOnly = $request.Length -gt 4 -and $request[4] -eq 'state'
+[Console]::Out.WriteLine([CivvisUgc]::Run($request[0], $request[1], [double]$request[2], $request[3], $stateOnly))
 } catch {
 [Console]::Out.WriteLine('{"error": "the Steam helper failed: ' + $_.Exception.GetType().Name + '"}')
 }

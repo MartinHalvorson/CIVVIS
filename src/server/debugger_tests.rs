@@ -2131,8 +2131,22 @@ fn a_branched_timeline_forks_on_the_turn_it_was_branched_on() {
     // One that is played another way gives another print from the turn that
     // opens on another world, and for every turn after it: here the seat
     // does one thing by hand and ends the turn, where an agent played it.
-    let moved = something_to_do(&other);
-    assert_eq!(other.act(&moved), None);
+    // It is one the agent did not do: an agent may do one thing in a turn
+    // too, and the first on offer at that.
+    let by_the_agent: Vec<_> = one
+        .game
+        .log
+        .since(session.game.log.len())
+        .filter(|(seat, _)| *seat == 0)
+        .map(|(_, action)| action)
+        .collect();
+    let moved = other
+        .game
+        .legal_actions(0)
+        .into_iter()
+        .find(|action| !matches!(action, Action::EndTurn) && !by_the_agent.contains(&action))
+        .expect("an opening turn offers more than the agent did");
+    assert_eq!(other.act(&serde_json::to_value(moved).unwrap()), None);
     end_turn(&mut other);
     assert_ne!(world(&other), world(&one));
     let apart = prints(&other);

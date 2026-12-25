@@ -1930,7 +1930,7 @@ an `effects` key in `data/units.json`.
 | Khevsureti | +7 on Hills, which cost it 1 Movement | `KHEVSURETI_HILLS_BUFF`, `KHEVSURETI_IGNORE_HILLS` |
 | Highlander | +5 on Hills or in Woods | `HIGHLANDER_COMBAT_BONUS_FOREST_AND_HILLS` |
 | Rough Rider | +10 on Hills; a kill on its Capital's continent pays half the loser's strength in Culture | `ROUGH_RIDER_BONUS_ON_HILLS`, `ROUGH_RIDER_POST_COMBAT_CULTURE` |
-| Redcoat | +10 off its Capital's continent | `REDCOAT_FOREIGN_COMBAT` |
+| Redcoat | +10 off its Capital's continent, the sea included | `REDCOAT_FOREIGN_COMBAT` |
 | Garde Impériale | +10 on it | `GARDE_CONTINENT_COMBAT` |
 | Digger | +10 on coastal land and against a ship in shallow water, and +5 outside its own territory | `DIGGER_BONUS_ON_COAST`, `DIGGER_NON_DOMESTIC_BONUS` |
 | Cossack | +5 against a unit in its own territory, or from beside that territory; moves after attacking | `COSSACK_LOCAL_COMBAT`, `COSSACK_MOVE_AND_ATTACK` |
@@ -1938,7 +1938,7 @@ an `effects` key in `data/units.json`.
 | U-Boat | +10 on Ocean | `UBOAT_OCEAN_COMBAT` |
 | Mountie | +5 within 2 tiles of a National Park, and 5 more if it is its own; founds two National Parks and stays a soldier | `ALL_PARK_COMBAT_BONUS`, `OWNER_PARK_COMBAT_BONUS`; `Units.ParkCharges` 2 |
 | Berserker | +10 attacking, -5 under a melee blow | `UNIT_STRONG_WHEN_ATTACKING`, `UNIT_WEAK_WHEN_DEFENDING` |
-| Hul'che | +5 against a wounded unit | `HULCHE_BONUS_VS_WOUNDED_UNITS` |
+| Hul'che | +5 attacking a wounded unit | `HULCHE_BONUS_VS_WOUNDED_UNITS` |
 | Sabum Kibittum | +17 against light and heavy cavalry, the War Cart included | `SABUM_KIBITTUM_ANTI_CAVALRY` |
 | Dromon | +10 against units | `DROMON_COMBAT_STRENGTH_AGAINST_UNITS` |
 | P-51 Mustang | +5 against fighters, +50% experience | `ANTI_FIGHTER_AIRCRAFT_COMBAT_BONUS`, `MUSTANG_MORE_EXPERIENCE` |
@@ -1971,6 +1971,21 @@ How each is read:
   unit's Movement here and not in the host: a Carolean that dug in without
   moving counts all of it. A rival's Movement is not known on a live board, and
   it is taken as full.
+- **An "opponent is wounded" or "fortified" row is for attacks alone (2026-12-25).**
+  The library's `OPPONENT_IS_WOUNDED` and `OPPONENT_IS_FORTIFIED` read the defender
+  when the row's owner attacks and fail otherwise. The Hul'che's text says "when
+  fighting a wounded opponent" and CIVVIS paid it both ways. The logs quote 100 blows
+  by a Hul'che with it and none at one, because the host quotes only our attacks. The
+  other opponent rows (class, domain, tag, stronger, district, religion, Barbarian)
+  read whoever is across.
+- **The sea is on no continent, so it is never home (2026-12-25).** The Redcoat's row
+  is the home-continent test turned round, and it compares two numbers. CIVVIS gave
+  nothing against a target on water. The Royal Navy Dockyard's 2 Gold abroad asks
+  where its city is; CIVVIS asked about the Dockyard's own tile, which is water, and so
+  never paid it.
+- **Tegh is for a Nihang that is flanked (2026-12-25)**: +7 in every fight while two
+  or more fighting units of other players stand beside it, at war with it or not
+  (`PLOT_UNIT_FLANKED`). CIVVIS paid it for a Nihang whose own side flanked its target.
 - **A unit's `Percent` adds to its promotion's**: a Hypaspist cannot take
   Square, but a unit with both would have 2.5 times the Support bonus.
 - **An enemy's Varu or Toa now weakens a unit in every exchange**: against a
@@ -3433,18 +3448,54 @@ Continents, Online, Deity):
 
 | By turn | Land soldiers | Ships | Scouts and their successors | Seats that met siege, support or heavy cavalry |
 |---|---:|---:|---:|---:|
-| 20 | 1.8 / 2.5 | 0.3 / 0.3 | 1.3 / 2.3 | 0% / 0% |
-| 60 | 9.0 / 10.5 | 2.0 / 1.4 | 3.0 / 5.6 | 4% / 6% |
-| 100 | 14.6 / 16.0 | 3.8 / 3.7 | 4.2 / 7.9 | 12% / 8% |
-| 150 | 22.9 / 21.0 | 6.3 / 7.9 | 5.6 / 10.0 | 24% / 13% |
+| 20 | 1.8 / 2.2 | 0.3 / 0.3 | 1.3 / 1.8 | 0% / 0% |
+| 60 | 9.0 / 9.7 | 2.0 / 1.4 | 3.0 / 5.1 | 4% / 0% |
+| 100 | 14.6 / 15.0 | 3.8 / 3.7 | 4.2 / 7.0 | 12% / 6% |
+| 150 | 22.9 / 20.5 | 6.3 / 7.4 | 5.6 / 9.6 | 24% / 6% |
 
-🟡 Our seats meet nearly twice the Scouts. Why is not settled. Ours walk straight at
-the nearest city from their first turn.
+🟡 A seat still meets more Scouts here than in the game, and fewer city assaults reach
+it. Neither has been explained.
 
 Two things are ours. A party still on the road, or still on its way home, after 15
 turns is given up, because the trees set no limit. And the pause between two reports
 follows the Barbarians' own level (`barbarian_difficulty`, as their party sizes do),
 where the library takes that of the player reported.
+
+## How a Barbarian Scout looks for cities (2026-12-25)
+
+The Scouting tree of `BarbarianTribes` only takes a Scout home with its news. Until
+it has any, it moves by the exploring every computer player's units share, which is
+compiled and was read in the game's own library. CIVVIS sent it straight to the
+nearest city of a full civilization, wherever that was. The code is
+`src/game/barbarians/scouting.rs`.
+
+- It weighs the tiles it can stop on this turn, and takes the one from which it would
+  see the most tiles no Barbarian has seen. A tile that overlooks a road goes before
+  the first that does not. If it has movement left it chooses again, three times at
+  most.
+- It never stops on a player's land, because Barbarians are at war with every owner.
+  Nor does it stop where a unit it sees could attack next turn, within reach of
+  standing walls it sees, or where another Scout is going.
+- With nothing new in reach it makes for the nearest tile no Barbarian has seen.
+- With more than half its health gone it stays where it is.
+
+🟡 The game looks for that nearest tile region by region, its own first. Here it is
+the nearest of the landmass, or of the sea for a Galley.
+
+The same 24 simulated games beside 299 logged ones, for Scouts seen on two turns
+running:
+
+| | Live | Simulated |
+|---|---:|---:|
+| Stays where it is | 37% | 42% |
+| Moves 1, 2, 3 tiles | 32%, 24%, 6% | 31%, 21%, 5% |
+| 4 to 8 tiles from the seat's nearest city: comes nearer | 31% | 32% |
+| keeps its distance | 54% | 52% |
+| goes farther off | 15% | 16% |
+
+🟡 A Scout is seen on somebody's land 15% of the time in the logs and 6% here, nearly
+always within 2 tiles of a city of ours. It is seen within 3 tiles of one 54% of
+the time there and 28% here, so the game's Scouts stay about a city that ours leave.
 
 ## Where a Barbarian camp stands (2026-12-25)
 
@@ -4998,6 +5049,13 @@ projects it onto CIVVIS' schema, and reports every divergence:
 python tools/civ6_fidelity.py                      # markdown report
 python tools/civ6_fidelity.py --max-divergences 0  # CI ratchet
 ```
+
+What an ability is worth is an argument of a row of `Modifiers`, and the table
+`Abilities` compares 114 of them with the numbers the engine reads.
+`tools/civ6_ability_values.py` pairs each with its modifier. It has the abilities
+that a ruleset CIVVIS plays gives another amount, not all of them. Those whose
+rule is code have their amount in `data/abilities.json`, under the modifier's own
+name. A modifier that no card, trait, building or unit has any more is worth 0.
 
 It needs a local installation (auto-detected, or `--civ6` / `$CIV6_DIR`). It
 reads the game files and never copies them into the repository; only the

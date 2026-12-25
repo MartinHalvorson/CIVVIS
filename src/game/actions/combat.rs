@@ -140,14 +140,14 @@ impl Game {
     }
 
     /// What a shot at a city or an Encampment has beside its promotions: the
-    /// robot's cannon, the Ottomans' `GREAT_TURKISH_BOMBARD_STRENGTH`, +5 for
-    /// Siege units, and the shooter's own ability, less an enemy's beside it.
+    /// robot's cannon, the Ottomans' `GREAT_TURKISH_BOMBARD_STRENGTH` for Siege
+    /// units, and the shooter's own ability, less an enemy's beside it.
     pub(in crate::game) fn siege_trait_bonus(&self, unit: &Unit) -> f64 {
         self.gdr_siege_bonus(unit)
             + if self.rules.units[unit.kind].promotion_class == "siege"
                 && self.owns_civ_unique(unit.owner, "Ottomans")
             {
-                5.0
+                self.rules.abilities.great_turkish_bombard_strength
             } else {
                 0.0
             }
@@ -231,7 +231,7 @@ impl Game {
             bonus += 10.0;
         }
         if spec.promotion_class == "melee" && other.promotion_class == "anti_cavalry" {
-            bonus += 5.0;
+            bonus += self.rules.abilities.anti_spear;
         }
         if u.kind == "nihang" && other.promotion_class == "anti_cavalry" {
             bonus += 5.0;
@@ -245,7 +245,7 @@ impl Game {
                 })
             })
         {
-            bonus += 10.0;
+            bonus += self.rules.abilities.hoplite_neighbor_combat_modifier;
         }
         bonus += self.leader_strength_against_unit(u.owner, opponent, attacking)
             + self.ability_matchup(u, opponent, attacking);
@@ -549,13 +549,8 @@ impl Game {
                     && !self.is_embarked(u)
             })
             .count();
-        let tegh = if additional > 0 {
-            self.promotion_effect(&self.units[&uid], crate::name!("flanking_combat_strength"))
-        } else {
-            0.0
-        };
         if !self.flanking_support_unlocked(owner) {
-            return tegh;
+            return 0.0;
         }
         let multiplier =
             self.percent_multiplier(&self.units[&uid], crate::name!("flanking_multiplier"));
@@ -566,7 +561,7 @@ impl Game {
             _ => self.great_person_bonus(owner, "great_person:land_flanking_bonus_pct"),
         };
         let person_multiplier = 1.0 + taught / 100.0;
-        2.0 * additional as f64 * multiplier * person_multiplier + tegh
+        2.0 * additional as f64 * multiplier * person_multiplier
     }
 
     pub(in crate::game) fn support_bonus(&self, defender: &Unit) -> f64 {

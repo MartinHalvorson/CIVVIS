@@ -43,6 +43,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import civ6_ability_values as ability_values  # noqa: E402
 import civ6_env  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
@@ -207,6 +208,7 @@ TABLE_KEYS = {
     "StartingBuildings": ("Building", "Era", "District", "MinDifficulty"),
     "BarbarianAttackForces": "AttackForceType",
 }
+TABLE_KEYS.update(ability_values.TABLES)
 
 # Key columns the shipped schema leaves NULL on some rows. `_key` fills them
 # with "" rather than dropping the row: a `MajorStartingUnits` row with no
@@ -227,7 +229,8 @@ FILE_PATTERN = re.compile(
     r"(Units|Technologies|Civics|Buildings|Districts|Terrains|Features|Resources"
     r"|Improvements|Policies|Governments|Beliefs|UnitPromotions|Projects|GreatWorks"
     r"|GoodyHuts|Eras|GreatPeople(?:_[A-Za-z]+)?|GlobalParameters|WMDs|Maps"
-    r"|Happinesses|Happinesses_XP1|Routes|Alliances|Barbarians|Difficulties|Leaders|RandomEvents)"
+    r"|Happinesses|Happinesses_XP1|Routes|Alliances|Barbarians|Difficulties|Leaders|RandomEvents"
+    r"|Governors|UnitAbilities|Civilizations|CityStates|Moments|Emergencies)"
     r"(_Major)?\.xml$",
     re.IGNORECASE,
 )
@@ -288,7 +291,12 @@ class Database:
     def __init__(self) -> None:
         self.tables: dict[str, dict[tuple, dict]] = {}
         # Per table, each column's lower-case name -> the spelling in use.
-        self.columns: dict[str, dict[str, str]] = {"Units": {"domain": "Domain"}}
+        # The compiled database has ``BeliefModifiers.ModifierID``, the XML has
+        # ``ModifierId``.
+        self.columns: dict[str, dict[str, str]] = {
+            "Units": {"domain": "Domain"},
+            "BeliefModifiers": {"modifierid": "ModifierId"},
+        }
 
     def _key(self, table: str, row: dict) -> tuple | None:
         spec = TABLE_KEYS[table]
@@ -548,6 +556,7 @@ def load_cache_database(path: Path, *, require_gathering_storm: bool = True) -> 
                     for column, value in dict(record).items()
                     if value is not None
                 }
+                row = database._spelled(table, row)
                 key = database._key(table, row)
                 if key is None:
                     continue
@@ -3629,6 +3638,11 @@ def audits(database: Database) -> list[tuple[str, dict, dict]]:
         ("Beliefs", ours_beliefs(), project_beliefs(database)),
         ("Promotions", ours_promotions(), project_promotions(database)),
         ("Projects", ours_projects(), project_projects(database)),
+        (
+            "Abilities",
+            ability_values.ours_abilities(load_ours),
+            ability_values.project_abilities(database.tables, ERAS, load_ours),
+        ),
     ]
 
 

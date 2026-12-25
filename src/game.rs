@@ -420,6 +420,8 @@ use city_names::city_names;
 #[cfg(test)]
 mod city_name_tests;
 #[cfg(test)]
+mod league_abilities_tests;
+#[cfg(test)]
 mod league_constants_tests;
 
 #[cfg(test)]
@@ -15244,7 +15246,12 @@ impl Game {
                 let key = format!("fez_first_conversion:{cid}");
                 if self.players[pid].counters.insert(key, 1).is_none() {
                     let population = self.cities[&cid].pop as f64;
-                    self.players[pid].research_overflow += self.game_speed.scale(20.0 * population);
+                    let science = self
+                        .rules
+                        .abilities
+                        .minor_civ_fez_initiation_science_population
+                        * population;
+                    self.players[pid].research_overflow += self.game_speed.scale(science);
                 }
             }
         }
@@ -16015,13 +16022,13 @@ impl Game {
                         bonus += self
                             .policy_effect(pid, crate::name!("classical_wonder_production_pct"))
                             / 100.0;
-                        // Monument to the Gods rides the same window:
-                        // MONUMENT_TO_THE_GODS_ANCIENTCLASSICALWONDER_MODIFIER is
-                        // `MODIFIER_PLAYER_CITIES_ADJUST_WONDER_ERA_PRODUCTION`,
-                        // Amount 15, StartEra ANCIENT, EndEra CLASSICAL, IsWonder 1
-                        // — the identical StartEra/EndEra pair the policy cards
-                        // above already reduce to `era <= 1`. Not in
-                        // `Expansion2_RemoveData.xml`.
+                    }
+                    // Monument to the Gods rides the same window:
+                    // MONUMENT_TO_THE_GODS_ANCIENTCLASSICALWONDER_MODIFIER is
+                    // `MODIFIER_PLAYER_CITIES_ADJUST_WONDER_ERA_PRODUCTION`,
+                    // Amount 15, StartEra ANCIENT, EndEra CLASSICAL, IsWonder 1.
+                    // Not in `Expansion2_RemoveData.xml`.
+                    if era as f64 <= self.rules.abilities.monument_to_the_gods_end_era {
                         bonus += self.pantheon_effect(
                             pid,
                             crate::name!("ancient_classical_wonder_production_pct"),
