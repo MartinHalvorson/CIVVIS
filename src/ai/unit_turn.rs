@@ -2281,12 +2281,13 @@ impl BasicAi {
         // civilian or escort encountered on the way to become the immediate
         // target through the normal scan below.
         if self.barb && self.barbarian_tactics {
-            if let Some(home) = Self::barbarian_home(g, uid) {
+            let assigned = Self::barbarian_assigned_target(g, uid);
+            if let (Some(home), None) = (Self::barbarian_home(g, uid), assigned) {
                 if g.wdist(pos, home) > BARBARIAN_RETURN_RADIUS {
                     return Some(home);
                 }
             }
-            let target = Self::barbarian_assigned_target(g, uid)?;
+            let target = assigned?;
             if Self::barbarian_target_allowed(g, uid, target)
                 && (g
                     .city_at(target)
@@ -3304,11 +3305,17 @@ impl BasicAi {
         }
         // A raiding party fights on: the shipped operation asks for no
         // advantage before it attacks (`Barbarian Raid`, `StrengthAdvantage`
-        // -1) and has no step that sends a wounded raider away.
+        // -1) and has no step that sends a wounded raider away. Nor does one
+        // rest on its walk home, whose end the camp waits for.
         let raiding = self.barb
             && self.barbarian_tactics
             && Self::barbarian_assigned_target(g, uid).is_some();
-        if !raiding {
+        let on_operation = raiding
+            || self.barb
+                && self.barbarian_tactics
+                && Self::barbarian_home(g, uid)
+                    .is_some_and(|home| g.is_on_a_barbarian_operation(uid, home));
+        if !on_operation {
             if let Some(acted) = self.healing_step(g, pid, uid) {
                 return acted;
             }
@@ -3526,7 +3533,10 @@ impl BasicAi {
             }
             if let Some((utility, at, action)) = best {
                 let worth_it = utility > 0.0
-                    || (raiding && (g.barbarians_assault_cities() || g.city_at(at).is_none()));
+                    || (raiding
+                        && (g.city_at(at).is_none()
+                            || Self::barbarian_home(g, uid)
+                                .is_some_and(|home| g.barbarians_assault_cities(home))));
                 if worth_it && g.apply(pid, &action).is_ok() {
                     return true;
                 }

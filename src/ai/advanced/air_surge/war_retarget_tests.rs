@@ -338,3 +338,52 @@ fn a_seat_back_in_its_race_keeps_the_wing_that_is_at_war() {
     assert_eq!(surge.target_player, 1);
     assert_eq!(surge.phase, AirSurgePhase::Exploit);
 }
+
+/// The fixture on the live clock, at the turn a stalled conquest is handed over.
+fn conquest_at_the_handover() -> (Game, AdvancedAi) {
+    let (mut g, mut ai) = fixture();
+    ready_wing(&mut g);
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.max_turns = g.game_speed.turn_limit();
+    g.turn = 125;
+    ai.enable_stalled_conquest_takes_science();
+    ai.set_keeps_its_assignment();
+    let surge = ai.air_surge_plan.as_mut().unwrap();
+    surge.appointed_turn = 115;
+    surge.last_reviewed_turn = 125;
+    (g, ai)
+}
+
+#[test]
+fn a_conquest_handed_over_on_the_live_clock_finishes_its_surge() {
+    let (g, mut ai) = conquest_at_the_handover();
+    ai.hand_over_a_stalled_conquest(&g, 0);
+    assert_eq!(ai.victory_target, Some(VictoryTarget::Science));
+    ai.maintain_air_surge(&g, 0);
+    let surge = ai.air_surge_plan.as_ref().expect("the surge goes on");
+    assert_eq!((surge.target_player, surge.appointed_turn), (1, 115));
+    assert!(ai.air_surge_census.aborts.is_empty());
+}
+
+#[test]
+fn a_surge_from_a_later_campaign_still_ends_after_the_handover() {
+    let (g, mut ai) = conquest_at_the_handover();
+    ai.hand_over_a_stalled_conquest(&g, 0);
+    ai.air_surge_plan.as_mut().unwrap().appointed_turn = 124;
+    ai.maintain_air_surge(&g, 0);
+    assert!(ai.air_surge_plan.is_none());
+    assert_eq!(
+        ai.air_surge_census.aborts["the seat is back in its own race"],
+        1
+    );
+}
+
+#[test]
+fn off_the_live_clock_the_handover_ends_the_surge() {
+    let (g, mut ai) = conquest_at_the_handover();
+    ai.keeps_its_assignment = false;
+    ai.hand_over_a_stalled_conquest(&g, 0);
+    assert_eq!(ai.conquest_surge_appointed, None);
+    ai.maintain_air_surge(&g, 0);
+    assert!(ai.air_surge_plan.is_none());
+}

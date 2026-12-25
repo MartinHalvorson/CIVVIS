@@ -128,18 +128,23 @@ class ThePageOpensLeanOnASmallComputer(unittest.TestCase):
 
 
 class TheStylesheetLeavesOutWhatEveryFramePaysFor(unittest.TestCase):
-    def test_the_grain_and_every_blur(self):
+    def test_every_blur(self):
         index = text(WEB / "index.html")
-        self.assertIn("html.lean-fx body::after { display: none; }", index)
         self.assertIn("html.lean-fx *, html.lean-fx *::before, html.lean-fx *::after "
                       "{ backdrop-filter: none !important; }", index)
-        # The grain is still the page's `body::after`, the one blend over the whole window.
-        grain = index[index.index("  body::after {"):]
-        self.assertIn("mix-blend-mode: soft-light", grain[:grain.index("}")])
         # A blur the lean rule could not undo would be one marked important itself.
         blurs = re.findall(r"backdrop-filter:\s*([^;]+);", index)
         self.assertGreater(len(blurs), 20)
         self.assertEqual([blur for blur in blurs if "!important" in blur], ["none !important"])
+
+    def test_nothing_is_blended_over_the_page(self):
+        # A blend has the browser compose the whole window twice for every picture of the map. The
+        # grain that did (3.5%, soft light) moved a pixel in twenty by one step of 255.
+        index = text(WEB / "index.html")
+        sheet = re.sub(r"/\*.*?\*/", "", index[index.index("<style>"):index.index("</style>")], flags=re.S)
+        self.assertNotIn("mix-blend-mode", sheet)
+        self.assertNotIn("background-blend-mode", sheet)
+        self.assertNotIn("feTurbulence", index)
 
     def test_the_panels_that_always_stand_over_the_map_have_no_blur_on_any_page(self):
         # A `backdrop-filter` is drawn again for every picture of the map under it, paused or not.
@@ -148,10 +153,12 @@ class TheStylesheetLeavesOutWhatEveryFramePaysFor(unittest.TestCase):
         index = text(WEB / "index.html")
         sheet = re.sub(r"/\*.*?\*/", "", index[index.index("<style>"):index.index("</style>")], flags=re.S)
         rules = re.findall(r"([^{}]+)\{([^{}]*)\}", sheet)
-        for panel in ("#playerhud", "#victoryhud", "#zoomctl-main"):
+        for panel in ("#playerhud", "#victoryhud", "#zoomctl-main", ".launch", "#buildmark"):
             grounds = []
             for names, body in rules:
-                if any(name.split()[-1:] == [panel] for name in names.split(",")):
+                # A played game's launch buttons are discs on a bar that has a ground of its own.
+                if any(name.split()[-1:] == [panel] and name.split() != ["body.civ6-frame", ".launch"]
+                       for name in names.split(",")):
                     self.assertNotIn("backdrop-filter", body, names)
                     grounds += re.findall(r"background:([^;]+);", body)
             # The ground that wins, the last, lets no shape through: 95% or more at every stop.

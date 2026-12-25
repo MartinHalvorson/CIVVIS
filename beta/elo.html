@@ -1027,10 +1027,18 @@
           }
         }
         // A fit from new games only moves our lines alone.
+        // Its words stand left of its line, and are left out where they would
+        // run over the words of the one before: the note under the graph
+        // names every such day.
+        const said = narrow ? "new games only" : "rated from new games only";
+        let clear = -Infinity;
         for (const fit of halves[0].ours ? afresh : []) {
+          root.append(svg("line", { class: "elo-afresh", x1: x(fit.t), x2: x(fit.t), y1: top - 3, y2: halves[0].end }));
+          if (x(fit.t) - clear < said.length * 6 + 8) continue;
           const mark = svg("text", { class: "elo-tick", x: x(fit.t) + 3, y: top - 7, "text-anchor": "end" });
-          mark.textContent = narrow ? "new games only" : "rated from new games only";
-          root.append(svg("line", { class: "elo-afresh", x1: x(fit.t), x2: x(fit.t), y1: top - 3, y2: halves[0].end }), mark);
+          mark.textContent = said;
+          root.append(mark);
+          clear = x(fit.t);
         }
         for (const { lines: drawn, y, held, end: foot } of halves) {
           // Lines: an agent's as steps (a rating holds until the next fit),

@@ -44,6 +44,19 @@
 //! ([`AdvancedAi::stalled_duel_lane`]).
 //! In teams and on a live board nothing changes, nor for a bench seat told to
 //! play as a filmed one (`gene_screen --assigned-lanes-stay`).
+//!
+//! **On the live clock the air surge under way finishes** (2026-12-25). The
+//! hand-over comes at turn 119, about when a conquest's first Bombers do, and
+//! since #9919 a seat at peace that turns to Science drops its surge. In game
+//! rhai5-ffa-20261224T213307Z, before that rule, seat 1 handed over at 119 with
+//! its wing in production, opened its war at 122, held seven Persian cities by
+//! 146 and won by Science at 178. Over 480 filmed-style
+//! tables at Prince (540000000+ and 580000000+, 240 each) a Domination seat that
+//! keeps that surge takes 1.18 cities against 1.03 (+0.15, 95% ±0.15, +0.15 in
+//! each half); its side wins 409 against 406 (7 gained, 4 lost), and the seat's
+//! own wins, cities lost and Science do not move. Only the surge appointed
+//! before the hand-over is kept; one from a later campaign still ends. Off the
+//! live clock this was not measured and nothing changes.
 
 use super::*;
 
@@ -326,6 +339,11 @@ impl AdvancedAi {
                "Handing the Domination lane to {}", lane.as_str();
                "stalled-conquest-takes-science: turn {} and no rival capital is ours; a Domination victory needs every one",
                g.turn);
+        self.conquest_surge_appointed = self
+            .air_surge_plan
+            .as_ref()
+            .filter(|_| self.conquest_keeps_the_live_clock(g, pid))
+            .map(|surge| surge.appointed_turn);
         self.retarget(lane);
     }
 }

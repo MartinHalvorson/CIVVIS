@@ -1093,7 +1093,7 @@ pub struct StateUnit {
     pub rock_band_name: Option<String>,
     #[serde(default)]
     pub promotions: Option<Vec<String>>,
-    /// Current native Rock Band menu; empty is an observed lack of choices.
+    /// Current native promotion menu. Empty means the host offered no choices.
     #[serde(default)]
     pub offered_promotions: Option<Vec<String>>,
     /// Civilization VI separates builder and religious charges. CIVVIS has one
