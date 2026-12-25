@@ -798,6 +798,13 @@ fn refuse_unhonoured_entrant_flag(cmd: &str, args: &[String]) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    match question(&args) {
+        Some(Question::Help) => return print_help(),
+        Some(Question::Version) => {
+            return println!("{}", version_line(option_env!("CIVVIS_RELEASE")))
+        }
+        None => {}
+    }
     let cmd = args.first().map(|s| s.as_str()).unwrap_or("help");
     // Mods replace the ruleset for the whole process, so they have to be
     // installed before anything reads it.
@@ -868,7 +875,10 @@ fn main() {
         "play" => play_command(args),
         "pedia" => pedia_command(args),
         "validate" => validate_command(args),
-        _ => print_usage(),
+        _ => {
+            eprintln!("civvis has no command {cmd:?}. `civvis --help` lists them.");
+            std::process::exit(2);
+        }
     }
 }
 
@@ -2114,10 +2124,62 @@ fn validate_command(args: Vec<String>) {
     }
 }
 
-/// The usage line, for `help` and anything unrecognised.
-fn print_usage() {
+/// What someone asks of the program itself, before it does anything.
+#[derive(Debug, PartialEq, Eq)]
+enum Question {
+    Help,
+    Version,
+}
+
+/// Whether a command line asks for help or for the version. `--help` counts
+/// wherever it stands: `civvis play --help` used to start the game.
+fn question(args: &[String]) -> Option<Question> {
+    let first = args.first().map(String::as_str);
+    if matches!(first, None | Some("help")) || args.iter().any(|arg| arg == "--help" || arg == "-h")
+    {
+        Some(Question::Help)
+    } else if matches!(first, Some("version" | "--version" | "-V")) {
+        Some(Question::Version)
+    } else {
+        None
+    }
+}
+
+/// The answer to `--version`: the release this program was downloaded from
+/// (`release.yml` builds it with `CIVVIS_RELEASE`), or that it has none.
+fn version_line(release: Option<&str>) -> String {
+    match release.filter(|tag| !tag.is_empty()) {
+        Some(tag) => format!("civvis {tag}"),
+        None => match civvis::server::runtime_commit_or_none() {
+            Some(commit) => format!("civvis, built from {commit}"),
+            None => "civvis, built from source: no release number".to_owned(),
+        },
+    }
+}
+
+/// The commands a newcomer wants, as the download page (`beta/download.html`)
+/// gives them, and then every command with every flag.
+fn print_help() {
     println!(
-        "usage: civvis <simulate|soak|chaos-monkey|odds-audit|benchmark|site-bench|autosearch|play|evolve|validate|pedia> \
+        "CIVVIS, a Civilization VI simulator (https://civvis.ai)
+
+  civvis play                               Play in your browser (Ctrl+C here stops it)
+  civvis play --spectate                    Watch the AI play every side
+  civvis simulate --players 8 --turns 500   Play one whole game and print the result
+  civvis soak --games 24                    Play 24 games at once and flag anything odd
+  civvis benchmark                          Turns a second on this computer
+  civvis pedia archer                       Look up a unit, building or rule
+  civvis --version                          Which release this is
+
+Every command and flag:
+{}",
+        usage().replace(" [", "\n  [")
+    );
+}
+
+/// Every command and every flag, in one line.
+fn usage() -> &'static str {
+    "usage: civvis <simulate|soak|chaos-monkey|odds-audit|benchmark|site-bench|autosearch|play|evolve|validate|pedia> \
               [--players N] [--seed N] [--turns N] [--width N] [--height N] \
               [--city-states N] [--games N] [--port N] [--no-open] \
               [--map land_only|lakes|inland_sea|tenins_ball|grand_canals|grand_canals_2|pangaea|earth|true_start_earth|continents|small_continents|fjords|islands|water_world|duel_pangaea|mirror_planet|mirror_tennis_ball|mirror_continents|tetrahedron|mobius_strip|battlefield|tactics_planet|tactics_ocean|trafalgar] \
@@ -2145,20 +2207,56 @@ fn print_usage() {
               [--audit-kept-yields (site-bench: re-derive every reused yield and compare)] \
               [--shortcuts envelopes-across-own-moves (site-bench: this changes play)] \
               [--shortcut-seats 0,1 (site-bench: the player ids that take them; every seat when absent)]"
-    );
 }
 
 #[cfg(test)]
 mod tests {
 
     use super::{
-        game_options, jobs_arg, map_topology, simultaneous_soak_job_split,
-        single_simulation_jobs_arg, start_era, tactics_rules, turn_structure, ANCHOR_BEHAVIOUR_FNV,
-        ANCHOR_DECISIONS, SINGLE_SIMULATION_DEFAULT_MAX_JOBS,
+        game_options, jobs_arg, map_topology, question, simultaneous_soak_job_split,
+        single_simulation_jobs_arg, start_era, tactics_rules, turn_structure, version_line,
+        Question, ANCHOR_BEHAVIOUR_FNV, ANCHOR_DECISIONS, SINGLE_SIMULATION_DEFAULT_MAX_JOBS,
     };
     use civvis::ai::AdvancedAi;
     use civvis::game::{Action, Game};
     use civvis::setup::{GameSpeed, MapScript, MapSize, MapTopology, TurnStructure};
+
+    #[test]
+    fn a_question_about_the_program_never_starts_a_command() {
+        let ask = |line: &str| {
+            let args: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
+            question(&args)
+        };
+        for line in [
+            "",
+            "help",
+            "--help",
+            "-h",
+            "play --help",
+            "simulate --players 8 -h",
+        ] {
+            assert_eq!(ask(line), Some(Question::Help), "civvis {line}");
+        }
+        for line in ["--version", "-V", "version"] {
+            assert_eq!(ask(line), Some(Question::Version), "civvis {line}");
+        }
+        for line in [
+            "play",
+            "simulate --players 8 --turns 500",
+            "pedia version",
+            "pedia help",
+        ] {
+            assert_eq!(ask(line), None, "civvis {line}");
+        }
+    }
+
+    #[test]
+    fn a_release_says_its_number_and_a_build_of_your_own_says_it_has_none() {
+        assert_eq!(version_line(Some("v0.7.13")), "civvis v0.7.13");
+        for own in [None, Some("")] {
+            assert!(version_line(own).contains("built from"), "{own:?}");
+        }
+    }
 
     /// `--start-era random` spreads a sweep over the whole unit roster
     /// instead of teaching one era's matchups, and does it reproducibly: the
