@@ -1551,18 +1551,28 @@
     };
     const starts = new Map();
     const stops = new Map();
+    // A video a reader scrolls past is not started. Each player is most of
+    // half a second of a slow processor's work, and one scroll down the page
+    // started every one of them on its way. A tile gives its picture up once
+    // the page has stood still for a quarter of a second with it in view.
+    const wanted = new Set();
+    let moved = -Infinity, resting = 0;
+    const rest = () => {
+      const left = moved + 250 - performance.now();
+      resting = left > 0 ? setTimeout(rest, left) : 0;
+      if (resting) return;
+      for (const tile of wanted) starts.get(tile)(true);
+      wanted.clear();
+    };
+    if (!still) window.addEventListener("scroll", () => { moved = performance.now(); }, { passive: true });
     const seen = !still && "IntersectionObserver" in window && new IntersectionObserver((entries) => {
       for (const entry of entries) {
-        if (!small) {
-          if (!entry.isIntersecting) continue;
-          seen.unobserve(entry.target);
-          starts.get(entry.target)(true);
-        } else if (entry.isIntersecting && entry.intersectionRatio >= 0.49) {
-          starts.get(entry.target)(true);
-        } else if (!entry.isIntersecting && stops.has(entry.target)) {
-          stops.get(entry.target)();
-        }
+        const tile = entry.target;
+        if (entry.isIntersecting && (!small || entry.intersectionRatio >= 0.49)) wanted.add(tile);
+        else wanted.delete(tile);
+        if (!entry.isIntersecting && stops.has(tile)) stops.get(tile)();
       }
+      if (wanted.size && !resting) rest();
     }, { threshold: small ? [0, 0.5] : 0.5 });
     for (const tile of document.querySelectorAll(".watch-tile")) {
       const id = tile.dataset.video;
