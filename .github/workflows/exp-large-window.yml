@@ -1,7 +1,7 @@
 name: exp-large-window
 
 # An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
-# runner"): why is every second frame late in a full-HD window without a graphics processor?
+# runner"): the globe's fill in several builds, on frames of the published page
 
 on:
   pull_request:
@@ -26,121 +26,49 @@ jobs:
         shell: bash
         env:
           PYTHONUTF8: '1'
-          PAGES: '?fx=full,?mode=fronts&fx=full'
-          WINDOW: '1920,1080'
-          STYLE: 'body::after { display: none !important; } .launch, #buildmark { backdrop-filter: none !important; }'
         run: |
           cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
-          """What two published pages do while their game plays: how far apart their frames are, what the page's thread runs, and what every other thread does. Files from this machine's own server, one browser at a time."""
-          import statistics, collections, http.server, json, os, pathlib, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+          """The globe's fill in several builds, on frames of the published page: how long each takes and whether every pixel is the same. SOURCES holds the builds' sources, packed."""
+          import base64, collections, http.server, json, os, pathlib, shutil, statistics, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request, zlib
+          SOURCES = json.loads(zlib.decompress(base64.b64decode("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")))
           sys.path.insert(0, os.environ.get("BETA", "beta")); import headless
           SITE, EDGE = "https://www.civvis.ai", next(p for p in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p))
-          kept, lock, PAGES = {}, threading.Lock(), os.environ.get("PAGES", ",?mode=fronts").split(",")
-          class Site(http.server.BaseHTTPRequestHandler):
-              protocol_version = "HTTP/1.1"
-              def log_message(self, *_): pass
-              def do_POST(self): self.rfile.read(int(self.headers.get("Content-Length") or 0)); self.send_response(204); self.send_header("Content-Length", "0"); self.end_headers()
-              def do_GET(self):
-                  with lock:
-                      if self.path not in kept:
-                          try: r = urllib.request.urlopen(urllib.request.Request(SITE + self.path, headers={"User-Agent": "Mozilla/5.0"}), timeout=90); kept[self.path] = r.status, r.headers.get("Content-Type", ""), r.read()
-                          except urllib.error.HTTPError as e: kept[self.path] = e.code, "text/plain", b""
-                  status, kind, body = kept[self.path]
-                  try: self.send_response(status); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body))); self.send_header("Cache-Control", "no-cache"); self.end_headers(); self.wfile.write(body)
-                  except OSError: pass
-          class Server(http.server.ThreadingHTTPServer):
-              daemon_threads = True
-              def handle_error(self, *_): pass
-          class Dev(headless.Devtools):
-              def _listen(self):
-                  self.trace, self.done = [], threading.Event()
-                  while self.alive:
-                      m = json.loads(self.ws.recv())
-                      if "id" in m:
-                          with self.lock: waiting = self.answers.pop(m["id"], None)
-                          if waiting: waiting.put(m)
-                      elif m.get("method") == "Tracing.dataCollected": self.trace += m["params"]["value"]
-                      elif m.get("method") == "Tracing.tracingComplete": self.done.set()
-          site = Server(("127.0.0.1", 0), Site); threading.Thread(target=site.serve_forever, daemon=True).start(); base = f"http://127.0.0.1:{site.server_address[1]}"
-          FRAMES = """new Promise(done => { const t = [], from = state?.turn; let last = 0; const end = performance.now() + MS; const step = now => { if (last) t.push(now - last); last = now; if (now < end) requestAnimationFrame(step); else { t.sort((a, b) => a - b); const part = (a, b) => t.filter(x => x >= a && x < b).length; done({frames: t.length, median: +t[t.length >> 1].toFixed(1), p90: +t[Math.floor(t.length * .9)].toFixed(1), p99: +t[Math.floor(t.length * .99)].toFixed(1), worst: Math.round(t.at(-1)), late: Math.round(t.filter(x => x > 50).reduce((a, x) => a + x, 0)), 'under 20': part(0, 20), '20 to 35': part(20, 35), '35 to 51': part(35, 51), over: part(51, 1e9), turns: state?.turn - from, turn: state?.turn}); } }; requestAnimationFrame(step); })"""
-          METRICS = ("TaskDuration", "ScriptDuration", "LayoutDuration", "RecalcStyleDuration", "LayoutCount", "RecalcStyleCount")
-          def metrics(dev): return {m["name"]: m["value"] for m in dev.call("Performance.getMetrics")["metrics"]}
-          def cpu(dev, seconds):
-              dev.call("Profiler.enable"); dev.call("Profiler.setSamplingInterval", {"interval": 500}); dev.call("Profiler.start"); time.sleep(seconds); prof = dev.call("Profiler.stop")["profile"]
-              nodes, own, parent = {n["id"]: n for n in prof["nodes"]}, collections.Counter(), {}
-              for n in prof["nodes"]:
-                  for c in n.get("children", []): parent[c] = n["id"]
-              for i, d in zip(prof["samples"], prof["timeDeltas"]): own[i] += d / 1000
-              name = lambda n: f"{n['callFrame']['functionName'] or '?'}:{n['callFrame']['url'].split('/')[-1].split('?')[0]}:{n['callFrame']['lineNumber'] + 1}:{n['callFrame']['columnNumber']}"
-              flat, whole = collections.Counter(), collections.Counter()
-              for i, ms in own.items():
-                  flat[name(nodes[i])] += ms; seen = set(); at = i
-                  while at is not None: seen.add(name(nodes[at])); at = parent.get(at)
-                  for k in seen: whole[k] += ms
-              per = 1000 * seconds
-              print("  own time, ms a second: " + "; ".join(f"{k} {v / seconds:.1f}" for k, v in flat.most_common(45))); print("  with what it calls, ms a second: " + "; ".join(f"{k} {v / seconds:.1f}" for k, v in whole.most_common(75)), flush=True)
-          def traced(dev, seconds):
-              dev.trace.clear(); dev.done.clear(); dev.call("Tracing.start", {"categories": "-*,toplevel,blink,cc,gpu,viz,devtools.timeline,v8", "transferMode": "ReportEvents"}); time.sleep(seconds); dev.call("Tracing.end"); dev.done.wait(60)
-              names, procs, busy, own, stacks, count = {}, {}, collections.Counter(), collections.defaultdict(collections.Counter), {}, collections.Counter()
-              for e in dev.trace:
-                  if e.get("name") == "thread_name": names[e["pid"], e["tid"]] = e["args"]["name"]
-                  if e.get("name") == "process_name": procs[e["pid"]] = e["args"]["name"]
-              for e in sorted((e for e in dev.trace if e.get("ph") == "X"), key=lambda e: (e["ts"], -e.get("dur", 0))):
-                  k = e["pid"], e["tid"]; label = f"{procs.get(e['pid'], '?')}/{names.get(k, '?')}"; st = stacks.setdefault(k, []); d = e.get("dur", 0) / 1000
-                  while st and st[-1][0] <= e["ts"]: st.pop()
-                  if st: own[label][st[-1][1]] -= d
-                  else: busy[label] += e.get("tdur", e.get("dur", 0)) / 1000
-                  own[label][e["name"]] += d; count[label, e["name"]] += 1; st.append((e["ts"] + e.get("dur", 0), e["name"]))
-              for label, ms in busy.most_common(9): print(f"  {label}: {ms / seconds:.0f} ms a second on the processor; " + ", ".join(f"{k} {v / seconds:.0f} (x{count[label, k] / seconds:.0f})" for k, v in own[label].most_common(14) if v / seconds >= 1.5), flush=True)
-          def gaps(dev, seconds):
-              """What each thread was busy with in the gaps between pictures: the late ones against the others."""
-              dev.trace.clear(); dev.done.clear(); dev.call("Tracing.start", {"categories": "-*,toplevel,blink,cc,viz,devtools.timeline,v8", "transferMode": "ReportEvents"}); time.sleep(seconds); dev.call("Tracing.end"); dev.done.wait(60)
-              names, procs = {}, {}
-              for e in dev.trace:
-                  if e.get("name") == "thread_name": names[e["pid"], e["tid"]] = e["args"]["name"]
-                  if e.get("name") == "process_name": procs[e["pid"]] = e["args"]["name"]
-              events = sorted((e for e in dev.trace if e.get("ph") == "X" and e.get("dur")), key=lambda e: (e["ts"], -e["dur"])); swaps = [e["ts"] for e in events if e["name"] == "Display::DrawAndSwap"]
-              spans = [(a, b) for a, b in zip(swaps, swaps[1:])]; late = [s for s in spans if s[1] - s[0] > 25000]; good = [s for s in spans if s[1] - s[0] <= 25000]
-              print(f"  pictures {len(spans)} in {seconds} s: {len(late)} late (mean {statistics.mean([(b - a) / 1000 for a, b in late] or [0]):.0f} ms), {len(good)} in time")
-              import bisect
-              def shares(which):
-                  starts = [a for a, _ in which]; out = collections.Counter(); st = {}
-                  for e in events:
-                      k = e["pid"], e["tid"]; label = f"{procs.get(e['pid'], '?')}/{names.get(k, '?')}"; fn = (e.get("args") or {}).get("data") or {}; name = e["name"] + (f" {fn.get('functionName')}" if e["name"] == "FunctionCall" and isinstance(fn, dict) and fn.get("functionName") else "")
-                      stack = st.setdefault(k, [])
-                      while stack and stack[-1][0] <= e["ts"]: stack.pop()
-                      i = bisect.bisect_right(starts, e["ts"]) - 1
-                      if i >= 0 and e["ts"] < which[i][1]:
-                          d = e["dur"] / 1000; out[label, name] += d
-                          if stack: out[label, stack[-1][1]] -= d
-                      stack.append((e["ts"] + e["dur"], name))
-                  return out
-              for what, which in (("late", late), ("in time", good)):
-                  if not which: continue
-                  got, per = shares(which), collections.defaultdict(list)
-                  for (label, name), ms in got.most_common(): per[label].append((name, ms / len(which)))
-                  print(f"  a {what} gap, own ms by thread:")
-                  for label, parts in sorted(per.items(), key=lambda kv: -sum(m for _, m in kv[1]))[:9]: print(f"    {label} {sum(m for _, m in parts):.1f}: " + ", ".join(f"{n} {m:.1f}" for n, m in parts[:13] if m >= .15), flush=True)
-          for page_ in PAGES:
-              prof = tempfile.mkdtemp(prefix="exp-"); port = 9471
-              run = subprocess.Popen([EDGE, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", "--window-size=" + os.environ.get("WINDOW", "1366,720"), "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-              try:
-                  for _ in range(60):
-                      try: page = next(t for t in json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=5).read()) if t["type"] == "page"); break
-                      except (OSError, StopIteration): time.sleep(.5)
-                  dev = Dev(page["webSocketDebuggerUrl"]); dev.call("Page.enable"); dev.call("Performance.enable"); dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": "addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = " + json.dumps(os.environ.get("STYLE", "")) + "; document.head.append(s); })"}); dev.call("Page.navigate", {"url": base + "/test/" + page_}); start = time.time()
-                  while time.time() - start < 60:
-                      time.sleep(.5)
-                      try:
-                          if (dev.evaluate("typeof state === 'object' && state?.turn") or 0) >= 12: break
-                      except RuntimeError: pass
-                  print(f"\n== {page_ or 'front page'}", dev.evaluate("""(() => { const gl = document.createElement('canvas').getContext('webgl'), x = gl?.getExtension('WEBGL_debug_renderer_info'); return JSON.stringify({gl: x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : !!gl, cores: navigator.hardwareConcurrency, memory: navigator.deviceMemory, tiles: state.map?.tiles?.length, players: state.players?.length, html: document.documentElement.className, canvases: [...document.querySelectorAll('canvas')].map(c => `${c.id || c.className} ${c.width}x${c.height} ${c.getClientRects().length ? 'shown' : 'hidden'}`), elements: document.querySelectorAll('*').length}); })()"""), flush=True)
-                  for k in range(2):
-                      a = metrics(dev); got = dev.evaluate(FRAMES.replace("MS", "5000")); b = metrics(dev); print("  frames in 5 s:", json.dumps(got), "| a second:", ", ".join(f"{m} {(b[m] - a[m]) / 5 * (1 if m.endswith('Count') else 1000):.0f}" for m in METRICS), flush=True)
-                  cpu(dev, 5); traced(dev, 3); gaps(dev, 5)
-                  for what, js in [x.split("=>", 1) for x in os.environ.get("WITHOUT", "").split("||") if x]:
-                      print(f"  without {what}:", dev.evaluate(f"(() => {{ try {{ {js} }} catch (e) {{ return String(e); }} return 'done'; }})()"), json.dumps(dev.evaluate("new Promise(r => setTimeout(r, 400)).then(() => " + FRAMES.replace("MS", "4000") + ")")), flush=True)
-              finally: subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], capture_output=True); time.sleep(1.5); shutil.rmtree(prof, ignore_errors=True)
+          work = pathlib.Path(tempfile.mkdtemp()); subprocess.run(["rustup", "target", "add", "wasm32-unknown-unknown"], check=True)
+          BUILT = {}
+          for name, text in SOURCES.items():
+              (work / f"{name}.rs").write_text(text, encoding="utf-8", newline="\n")
+              subprocess.run(["rustc", "--edition", "2021", "--crate-type", "cdylib", "--target", "wasm32-unknown-unknown", "-C", "target-feature=+simd128", "-C", "opt-level=3", "-C", "panic=abort", "-C", "lto=fat", "-C", "strip=symbols", "-C", "link-arg=-zstack-size=4096", "-C", "link-arg=--export=__heap_base", "-o", str(work / f"{name}.wasm"), str(work / f"{name}.rs")], check=True)
+              BUILT[name] = base64.b64encode((work / f"{name}.wasm").read_bytes()).decode(); print(name, len(BUILT[name]) * 3 // 4, "bytes")
+          HOOK = """addEventListener('DOMContentLoaded', () => { const was = window.planetSoftFillFast; window.planetSoftFillFast = function (stage, ocean, basis, size, faces, ids, soft, slot, sheet) { const got = was.apply(this, arguments);
+            window.__last = {memory: soft.room.frame.buffer, words: soft.room.frame.byteOffset, out: soft.out.byteOffset, pixels: soft.out.length, note: {width: stage.width, rows: stage.rows, size, R: Math.round(stage.R), slot, chart: Boolean(stage.spread), inside: [...stage.to].reduce((n, to, i) => n + to - stage.from[i], 0)}};
+            if (window.__want) { window.__want = false; window.__got = {...window.__last, memory: window.__last.memory.slice(0)}; } return got; }; });"""
+          RUN = """(async built => { window.__want = true; window.__got = null; for (let i = 0; i < 200 && !window.__got; i++) await new Promise(r => setTimeout(r, 30)); const got = window.__got; if (!got) return null;
+            const arms = [];
+            for (const [name, code] of Object.entries(built)) { const module = new WebAssembly.Module(Uint8Array.from(atob(code), c => c.charCodeAt(0))), {fill, memory, __heap_base:start} = new WebAssembly.Instance(module, {}).exports; const base = start.value + 15 & ~15;
+              memory.grow(Math.max(0, got.memory.byteLength - memory.buffer.byteLength + 65535 >> 16)); new Uint8Array(memory.buffer).set(new Uint8Array(got.memory, base), base); arms.push({name, fill, memory, base, ms: []}); }
+            const mine = arms.map(() => 0); let differ = {};
+            for (let round = 0; round < 60; round++) for (let k = 0; k < arms.length; k++) { const arm = arms[(k + round) % arms.length], at = performance.now(); for (let n = 0; n < 2; n++) arm.fill(got.words); arm.ms.push((performance.now() - at) / 2); if (round % 10 === 9) await new Promise(r => setTimeout(r)); }
+            const first = new Uint32Array(arms[0].memory.buffer, got.out, got.pixels), out = {note: got.note, arms: {}};
+            for (const arm of arms) { const seen = new Uint32Array(arm.memory.buffer, got.out, got.pixels); let off = 0; for (let i = 0; i < got.pixels; i++) off += seen[i] !== first[i]; const ms = arm.ms.slice(12).sort((a, b) => a - b); out.arms[arm.name] = [+ms[ms.length >> 1].toFixed(2), +ms[0].toFixed(2), off, arm.base]; }
+            return out; })"""
+          for page_ in os.environ.get("PAGES", ",?mode=fronts").split(","):
+              for window in os.environ.get("WINDOWS", "1920,1080;1366,720;2560,1440").split(";"):
+                  prof = tempfile.mkdtemp(prefix="exp-"); port = 9471
+                  run = subprocess.Popen([EDGE, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", f"--window-size={window}", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                  try:
+                      for _ in range(60):
+                          try: page = next(t for t in json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=5).read()) if t["type"] == "page"); break
+                          except (OSError, StopIteration): time.sleep(.5)
+                      dev = headless.Devtools(page["webSocketDebuggerUrl"]); dev.call("Page.enable"); dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": HOOK}); dev.call("Page.navigate", {"url": SITE + "/test/" + page_}); start = time.time()
+                      for turn in (8, 60, 150):
+                          while time.time() - start < 90:
+                              time.sleep(.5)
+                              try:
+                                  if (dev.evaluate("typeof state === 'object' && state?.turn") or 0) >= turn: break
+                              except RuntimeError: pass
+                          got = dev.call("Runtime.evaluate", {"expression": RUN + "(" + json.dumps(BUILT) + ")", "awaitPromise": True, "returnByValue": True})
+                          got = got["result"].get("value") or got; print(f"{page_ or 'front page'} {window} turn {turn}", json.dumps(got.get("note")), "| median ms, least, pixels that differ, base:", json.dumps(got.get("arms", got)), flush=True)
+                  finally: subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], capture_output=True); time.sleep(1.5); shutil.rmtree(prof, ignore_errors=True)
           EOF_PY
           python "$(cygpath -m "$RUNNER_TEMP")/exp.py" 
       - uses: actions/upload-artifact@v4
