@@ -141,7 +141,7 @@ class TestProfilesAndCliArgs(unittest.TestCase):
     def test_expected_profiles_exist_with_calibrated_flags(self) -> None:
         self.assertEqual(
             set(dgs.PROFILES.keys()),
-            {"rhai-5-live", "deity-no-diplo-religion", "deity-duel-domination"},
+            {"rhai-5-live", "rhai-5-live-whole", "deity-no-diplo-religion", "deity-duel-domination"},
         )
         rhai = dgs.PROFILES["rhai-5-live"]
         self.assertIn("--rival-mod", rhai.gene_screen_args)
@@ -151,6 +151,12 @@ class TestProfilesAndCliArgs(unittest.TestCase):
         self.assertEqual(args[args.index("--rival-war-pace") + 1], "525")
         self.assertIn("120", rhai.gene_screen_args)
         self.assertIn("--trace", rhai.gene_screen_args)
+
+        whole = dgs.PROFILES["rhai-5-live-whole"]
+        fight = args[: args.index("--turns")]
+        self.assertEqual(whole.gene_screen_args[: len(fight)], fight)
+        self.assertEqual(whole.gene_screen_args[whole.gene_screen_args.index("--turns") + 1], "250")
+        self.assertNotIn("--victories", whole.gene_screen_args)
 
         nodip = dgs.PROFILES["deity-no-diplo-religion"]
         self.assertIn("domination,science,culture,score", nodip.gene_screen_args)
@@ -179,6 +185,15 @@ class TestProfilesAndCliArgs(unittest.TestCase):
         self.assertEqual(overridden[overridden.index("--target-mix") + 1], "science,domination")
         self.assertIn("--seat-civ", overridden)
         self.assertIn("Rome", overridden)
+
+
+    def test_whole_games_on_the_short_rhai_field_are_warned_about(self) -> None:
+        short, whole = dgs.PROFILES["rhai-5-live"], dgs.PROFILES["rhai-5-live-whole"]
+        self.assertIsNone(dgs.short_field_warning(short, None))
+        self.assertIsNone(dgs.short_field_warning(short, 120))
+        self.assertIn("rhai-5-live-whole", dgs.short_field_warning(short, 250) or "")
+        self.assertIsNone(dgs.short_field_warning(whole, None))
+        self.assertIsNone(dgs.short_field_warning(whole, 250))
 
 
 class TestVersionFamiliesAndGenomes(unittest.TestCase):
@@ -359,6 +374,23 @@ class TestFieldAgainstLiveGames(unittest.TestCase):
         self.assertEqual([c["mark"] for c in found.values() if c["off"]], [])
         self.assertAlmostEqual(found["wars_100"]["field"], 2.0)  # turns 110 and 115 are past the mark
         self.assertAlmostEqual(found["met_100"]["field"], 4.0)
+
+    def test_whole_games_whose_rivals_launch_early_are_called_off(self):
+        """A rival's Science win is read, any other end of the game is not."""
+        for end, off in ((174, False), (125, True)):
+            rows = []
+            for seed in range(60):
+                measured, rival = _make_game_rows(seed, alive=seed % 3 != 0, turn=end + seed % 5)
+                rival.update(win=seed % 2 == 0, victory="science" if seed % 4 == 0 else "culture")
+                rows += [measured, rival]
+            with tempfile.TemporaryDirectory() as tmp:
+                path = _write_jsonl(Path(tmp) / "w.jsonl", _make_header(["settle-sooner"], turns=250), rows)
+                records = dgs.extract_game_records(path)[1]
+            marks = {c["mark"]: c for c in dgs.field_check(dgs.PROFILES["rhai-5-live-whole"], records)}
+            self.assertEqual(marks["rival_science_turn"]["games"], 15)
+            self.assertEqual(marks["rival_science_turn"]["off"], off)
+            short = {c["mark"] for c in dgs.field_check(dgs.PROFILES["rhai-5-live"], records)}
+            self.assertNotIn("rival_science_turn", short)
 
     def test_a_game_without_a_war_counts_as_none(self):
         found = self.checked([[40, 70, 90], []], [20, 50, 70, 90])

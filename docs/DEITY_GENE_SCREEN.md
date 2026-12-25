@@ -25,6 +25,7 @@ definitions and flags.
 | Profile | Board & Opponents | Key `gene_screen` Flags | Primary Graded Metrics |
 |---|---|---|---|
 | `rhai-5-live` | Deity 6P Continents (74×46, 9 CS, Online, 120 turns) vs 5 RHAI v5.222 live-combat chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-host-tactics --rival-mod rhai-5-live --rival-war-pace 525 --turns 120 --trace` | `alive_t80_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio`, `win_pp` |
+| `rhai-5-live-whole` | The same board and rivals over whole games (250 turns, every victory open) | the flags of `rhai-5-live` with `--rival-luxury-sales 60 --rival-late-science 35 --rival-space-floor 66 --rival-victory-pace 1000 --rival-lanes culture:2,science:98 --turns 250 --trace` | `win_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio` |
 | `deity-no-diplo-religion` | Deity 6P Continents (74×46, 9 CS, Online, 250 turns), Diplomatic & Religious closed, vs 5 calibrated Firaxis chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-rung -2 --rival-pace --rival-live-yields --rival-space-floor 57 --rival-victory-pace 700 --rival-lanes science:100 --rival-host-tactics --rival-war-pace 100 --victories domination,science,culture,score --target-mix science,culture,domination,civvis --turns 250 --trace` | `win_pp`, `turn_margin`, `score_ratio`, `cities_taken`, `t100_production` |
 | `deity-duel-domination` | Deity 2P Pangaea Duel (44×26, 3 CS, Online, 250 turns, Domination/Score) vs 1 handicapped RHAI v5 chair | `--difficulty deity --players 2 --width 44 --height 26 --city-states 3 --map pangaea --rivals firaxis-faithful --handicap rivals --rival-chairs 1 --rival-pace --rival-mod rhai-5 --rival-host-tactics --rival-war-pace 1500 --victories domination,score --target-mix domination,civvis --turns 250 --trace` | `win_pp`, `cities_taken`, `kd_ratio`, `score_ratio` |
 
@@ -51,8 +52,32 @@ See [`docs/GENE_SCREEN.md`](GENE_SCREEN.md), "Rivals on the real economy".
 Note on `--turns 120` in `rhai-5-live`: the 120-turn horizon matches the live
 survival calibration window in [`docs/CHEAT_SCALE.md`](CHEAT_SCALE.md) (turn-80
 and turn-100 survival and cities lost) at roughly half the compute cost of full
-250-turn games. Pass `--turns 250` whenever measuring late-game win rates or
-avoiding proportional phase-clock shifts (`docs/GENE_SCREEN.md`).
+250-turn games. ⚠ Do not add `--turns 250` to it to read wins: nothing in it
+slows the rivals after turn 120, and they win by Science at a median turn 124,
+where live ones do at 173. A seat hardly wins there whatever it plays (0 of 187
+Science seats with Diplomatic Victory off). The tool warns.
+
+Note on `rhai-5-live-whole` (2026-12-25): this is the profile for win rates. Its
+early game is `rhai-5-live`; from turn 100 the rivals are held to the finish of
+29 live Deity games that RHAI v5 won by Science (2026-12-12 to 12-24: mean turn
+174, spread 15). Seats on the live rules, every victory open:
+
+| Settings (games) | Our wins | Rivals' Science wins, mean | Rivals win by |
+|---|---:|---:|---|
+| `rhai-5-live` played on to 250 (48) | 2%, with a milder rival pace | turn 134 | Science 44, Religion 3 |
+| late science 35, floor 66, pace 1000, Culture 4% (200) | 31% | turn 166 | Science 52, Culture 45, Diplomacy 41 |
+| the same, no Culture chairs (100) | 29% | turn 166 | Science 44, Diplomacy 24, Culture 3 |
+| the same, Culture 2%, floor 72 (100) | 22% | turn 175 | Diplomacy 41, Science 27, Culture 10 |
+| live, Deity six-player since 12-21, all opponents (41) | 39% | turn 165 | Science 10, Culture 2 |
+
+What it does not get right: simulated rivals win by Diplomacy in about a fifth
+of games, and none of 84 live RHAI games ended so (most had that victory off).
+A later finish makes it worse, so the profile stops at turn 166: 8 turns before
+the 29 games above, level with the ten rival launches since 12-21. With live rules in
+our seat both RHAI profiles also open about 3.1 wars on us by turn 100
+against 2.0 live, while being at war by turn 45 (0.45 against 0.42) and alive at
+turn 100 (0.61 against 0.67) agree. Read a win effect here as a comparison of
+two seats on the same maps, never as a forecast of the live rate.
 
 ## Screening Modes
 
