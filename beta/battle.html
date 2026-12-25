@@ -47,13 +47,19 @@
     margin: 0;
     overflow-x: hidden;
     color: var(--text);
+    font: 15px/1.55 var(--sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  /* The light at the top of a page has a box of its own. On `body` it was
+     painted over the whole page, 8,000 px of it on Tournaments, for the 340
+     it shows in, and all of it again whenever the page's height changed. */
+  body::before {
+    content: ""; position: absolute; z-index: -1; inset: 0 0 auto; height: 340px; pointer-events: none;
     background:
       radial-gradient(ellipse 90% 420px at 18% -80px, rgba(102, 192, 244, 0.11), transparent 70%),
       radial-gradient(ellipse 70% 340px at 84% -60px, rgba(215, 182, 106, 0.08), transparent 72%),
       linear-gradient(180deg, #131c28 0%, var(--bg) 340px);
-    font: 15px/1.55 var(--sans);
-    -webkit-font-smoothing: antialiased;
-    text-rendering: optimizeLegibility;
   }
   ::selection { background: rgba(102, 192, 244, 0.28); color: #fff; }
   @media (prefers-reduced-motion: reduce) {
@@ -387,6 +393,14 @@
      list folded. */
   .site-link[aria-current="page"],
   .site-folder:has([aria-current="page"]) > .site-link { box-shadow: inset 0 0 0 2px #fff; }
+  /* Under a finger the names stand taller and further apart: 24px high and
+     5px from the next is easy to miss on a phone. A mouse keeps the row as
+     it is. */
+  @media (pointer: coarse) {
+    .site-nav { gap: 8px 6px; }
+    .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
+    .site-menu { gap: 8px; }
+  }
 
   .intro, .bt-setup-hint { max-width: 860px; margin: 6px 0 0; color: var(--muted); font-size: 14.5px; line-height: 1.6; }
 
@@ -414,6 +428,8 @@
   .bt-workshop .bt-kicker { margin-bottom: 5px; color: #91d8ff; }
   .bt-workshop .bt-btn { grid-column: 2; grid-row: 1 / span 2; justify-content: center; align-items: center; min-height: 46px; }
   .bt-workshop .bt-check { margin: 8px 0 0; color: #afc6d8; font-size: 13px; line-height: 1.55; }
+  .bt-workshop .bt-check a { display: inline-block; color: #91d8ff; line-height: 24px; text-underline-offset: 3px; }
+  .bt-workshop .bt-check a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
   .bt-ai-help { grid-column: 1 / -1; margin-top: 8px; border-top: 1px solid #355b78; }
   .bt-ai-help summary { padding: 12px 0; color: #91d8ff; font: 700 14px/1.45 var(--sans); cursor: pointer; }
   .bt-ai-help[open] summary { margin-bottom: 8px; }
@@ -666,15 +682,18 @@
       <a class="bt-btn is-workshop" href="https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201" target="_blank" rel="noopener">Open Steam Workshop <span aria-hidden="true">↗</span></a>
       <div>
         <p class="intro">Close <cite>Civilization VI</cite> and click <b>Subscribe</b> on Steam. After the download, launch Civ VI and open <b>Single Player → Create Game</b>.</p>
-        <p class="bt-setup-hint">In Gathering Storm, <b>Choose AI</b> is below <b>Game Modes</b>. Leave <b>CIVVIS - Mixed AI Strategies</b> selected. Pick your difficulty and start with <b>Computer</b> opponents. They get the usual bonuses above Prince.</p>
+        <p class="bt-setup-hint">Under <b>Choose AI</b>, keep the default <b>CIVVIS - Mixed AI Strategies</b>. In Gathering Storm, look below <b>Game Modes</b>. Pick your difficulty and start with <b>Computer</b> opponents. They get the usual bonuses above Prince.</p>
         <p class="bt-check">After a computer turn, open <b>Reports → Global → CIVVIS AI fix</b> and look for <b>Connected</b>.</p>
+        <p class="bt-check"><a href="../charts/unreviewed-gen-ai-charts/#civ-fix">See CIVVIS vs. Firaxis results</a></p>
       </div>
       <details class="bt-ai-help">
         <summary>Other AI choices and setup help</summary>
+        <p>In <b>Advanced Setup</b>, look for <b>Choose AI</b> above <b>Game Difficulty</b>. We tested Single Player on macOS with Standard Rules, Rise and Fall, and Gathering Storm.</p>
         <p>For the widest mix in Gathering Storm, use at least <b>five Computer opponents</b> and enable <b>all victory types</b>. Rivals can change plans as the game unfolds.</p>
         <p>To face both AIs, choose <b>CIVVIS + Firaxis</b> and use at least two <b>Computer</b> opponents. They alternate in slot order, starting with CIVVIS.</p>
+        <p>On King, Emperor, Immortal and Deity, Civ VI gives CIVVIS and Firaxis opponents the same difficulty bonuses. The mod adds none.</p>
         <p>Choose <b>Firaxis (original AI)</b> to turn off CIVVIS strategies and the report for this game.</p>
-        <p><b>Local Hot Seat</b> with Computer players is experimental. The mod leaves Internet, LAN and Play by Cloud games unchanged.</p>
+        <p><b>Local Hot Seat</b> with Computer players is experimental. In Internet, LAN and Play by Cloud games, opponents keep the original AI. Turn the mod off before you host one, or everyone who joins must download it.</p>
         <p>If the menu is missing, open <b>Additional Content → Mods</b> from the main menu and make sure <b>CIVVIS AI fix</b> is enabled.</p>
       </details>
     </section>

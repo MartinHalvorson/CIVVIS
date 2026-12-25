@@ -1,6 +1,6 @@
 use super::*;
 
-fn controlled_game(seed: u64) -> (Game, u32, Pos) {
+pub(super) fn controlled_game(seed: u64) -> (Game, u32, Pos) {
     controlled_game_for(seed, false)
 }
 
@@ -33,14 +33,14 @@ fn controlled_game_for(seed: u64, minor: bool) -> (Game, u32, Pos) {
     (game, city, center)
 }
 
-fn ring(game: &Game, center: Pos, radius: i32) -> Vec<Pos> {
+pub(super) fn ring(game: &Game, center: Pos, radius: i32) -> Vec<Pos> {
     game.wdisk(center, radius)
         .into_iter()
         .filter(|position| game.wdist(*position, center) == radius)
         .collect()
 }
 
-fn claim(game: &mut Game, city: u32, position: Pos) {
+pub(super) fn claim(game: &mut Game, city: u32, position: Pos) {
     if game.map.tiles[&position].owner_city == Some(city) {
         return;
     }
@@ -75,8 +75,8 @@ fn only_a_full_civilization_moves_its_border_with_its_own_culture() {
 }
 
 /// The engine's own border curve, read off what it does: the next plot costs
-/// `10 + 6 × plots^1.3` past the first seven, truncated, and whatever Culture
-/// that leaves stays banked toward the plot after it.
+/// `10 + (6 × grown)^1.3`, rounded down, and whatever Culture that leaves
+/// stays banked toward the plot after it.
 #[test]
 fn a_plot_costs_the_shipped_curve_and_the_change_stays_banked() {
     let (mut game, city, center) = controlled_game(941_103);
@@ -85,8 +85,9 @@ fn a_plot_costs_the_shipped_curve_and_the_change_stays_banked() {
     }
     let owned = game.cities[&city].owned_tiles.len();
     assert_eq!(owned, 19, "the centre and two full rings");
-    // A literal, not the formula again: 10 + 6 × 12^1.3 is 161.7.
-    let need = 161.0;
+    game.cities.get_mut(&city).unwrap().border_tiles_grown = 12;
+    // A literal, not the formula again: 10 + 72^1.3 is 269.7.
+    let need = 269.0;
 
     // One turn's Culture, measured rather than assumed.
     game.cities.get_mut(&city).unwrap().border_culture = 0.0;
@@ -180,11 +181,11 @@ fn a_city_state_takes_no_ring_plot_that_a_neighbour_already_holds() {
     assert_eq!(game.cities[&minor_city].owned_tiles.len(), 6);
 }
 
+/// A ring costs `PLOT_INFLUENCE_DISTANCE_MULTIPLIER` 100 and
+/// `PLOT_INFLUENCE_RING_COST` 100, and a Resource is worth 105: ten logged
+/// players' cities finished a ring first in 453 of 454 such choices.
 #[test]
-fn a_resource_one_ring_out_outbids_a_barren_nearer_plot() {
-    // PLOT_INFLUENCE_RING_COST is 100 and PLOT_INFLUENCE_RESOURCE_COST is
-    // -105, so one Resource is worth marginally more than one ring of
-    // distance and the border reaches past a barren neighbour for it.
+fn nothing_outbids_the_last_free_tile_of_a_nearer_ring() {
     let (mut game, city, center) = controlled_game(941_001);
     let second_ring = ring(&game, center, 2);
     let last_inner = second_ring[0];
@@ -194,23 +195,74 @@ fn a_resource_one_ring_out_outbids_a_barren_nearer_plot() {
     game.map.tiles.get_mut(&last_inner).unwrap().terrain = crate::name!("mountain");
 
     let third_ring_resource = ring(&game, center, 3)[0];
-    game.map
-        .tiles
-        .get_mut(&third_ring_resource)
-        .unwrap()
-        .resource = Some(crate::name!("diamonds"));
+    let tile = game.map.tiles.get_mut(&third_ring_resource).unwrap();
+    tile.resource = Some(crate::name!("diamonds"));
 
     game.expand_borders(city);
 
-    assert_eq!(game.map.tiles[&third_ring_resource].owner_city, Some(city));
-    assert_eq!(game.map.tiles[&last_inner].owner_city, None);
+    assert_eq!(game.map.tiles[&last_inner].owner_city, Some(city));
+    assert_eq!(game.map.tiles[&third_ring_resource].owner_city, None);
+}
+
+/// Within a ring: a Resource at sea pays no price for the water, one its owner
+/// cannot see counts for nothing, a free tile beside a Resource is a point
+/// better, and what lies under Ice yields nothing.
+#[test]
+fn a_ring_is_filled_in_the_order_of_the_logged_games() {
+    let (mut game, city, center) = controlled_game(941_001);
+    let second_ring = ring(&game, center, 2);
+    let everywhere: Vec<Pos> = game.map.tiles.keys().copied().collect();
+    for position in everywhere {
+        let tile = game.map.tiles.get_mut(&position).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+    }
+    let cost = |game: &Game, position| game.border_influence_cost(0, center, position);
+    let owner = game.cities[&city].owner;
+    assert_eq!(owner, 0);
+    let (first, second) = (second_ring[0], second_ring[6]);
+    assert!(!game.nbrs(first).contains(&second));
+    assert_eq!(cost(&game, first), cost(&game, second));
+
+    let set = |game: &mut Game, position, terrain, feature, resource| {
+        let tile = game.map.tiles.get_mut(&position).unwrap();
+        (tile.terrain, tile.feature, tile.resource) = (terrain, feature, resource);
+    };
+    let (coast, grass) = (crate::name!("coast"), crate::name!("grassland"));
+    set(&mut game, first, coast, None, Some(crate::name!("fish")));
+    set(&mut game, second, grass, None, Some(crate::name!("wheat")));
+    assert_eq!(cost(&game, first), cost(&game, second));
+
+    set(&mut game, first, grass, None, Some(crate::name!("iron")));
+    set(&mut game, second, grass, None, None);
+    let bronze = game.rules.resources["iron"].tech.expect("Iron is hidden");
+    game.players[0].techs.remove(&bronze);
+    let unseen = cost(&game, first);
+    game.players[0].techs.insert(bronze);
+    assert_eq!(cost(&game, first), unseen - 105.0);
+
+    let beside = game
+        .nbrs(first)
+        .into_iter()
+        .find(|position| game.wdist(*position, center) == 3)
+        .unwrap();
+    set(&mut game, first, grass, None, None);
+    let plain = cost(&game, first);
+    set(&mut game, beside, grass, None, Some(crate::name!("wheat")));
+    assert_eq!(cost(&game, first), plain - 1.0);
+
+    set(&mut game, beside, grass, None, None);
+    set(&mut game, first, coast, Some(crate::name!("ice")), None);
+    set(&mut game, second, crate::name!("ocean"), None, None);
+    assert!(cost(&game, second) < cost(&game, first));
 }
 
 #[test]
 fn distance_still_decides_between_plots_of_equal_worth() {
-    // The ring cost only loses to a Resource or Natural Wonder. Between
-    // two identical plots the nearer one always wins, so ordinary growth
-    // still fills outward ring by ring.
+    // Ordinary growth fills outward ring by ring.
     let (mut game, city, center) = controlled_game(941_006);
     let second_ring = ring(&game, center, 2);
     let near = second_ring[0];
@@ -271,6 +323,8 @@ fn resource_influence_beats_a_richer_unresourced_tile_in_the_same_ring() {
     let second_ring = ring(&game, center, 2);
     let resource = second_ring[0];
     let rich = second_ring[1];
+    let bronze = game.rules.resources["iron"].tech.expect("Iron is hidden");
+    game.players[0].techs.insert(bronze);
     {
         let tile = game.map.tiles.get_mut(&resource).unwrap();
         tile.terrain = crate::name!("snow");

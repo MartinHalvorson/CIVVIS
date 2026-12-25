@@ -979,10 +979,12 @@ function paintIceSheets(sheets) {
     if (!group) groups.set(groupKey, group = {unit:sheet.unit, alpha:sheet.alpha, shapes:[]});
     group.shapes.push(sheet.shape);
   }
+  // Closed by a line back to its start: with round ends and joins that inks what
+  // `closePath` does, which takes longer the more shapes a path has (`appendHexPath`).
   const trace = (points, close) => {
     cx.moveTo(points[0][0], points[0][1]);
     for (let i = 1; i < points.length; i++) cx.lineTo(points[i][0], points[i][1]);
-    if (close) cx.closePath();
+    if (close) cx.lineTo(points[0][0], points[0][1]);
   };
   cx.save();
   cx.lineJoin = "round"; cx.lineCap = "round";
@@ -1776,6 +1778,13 @@ const PLANET_GPU_EARLY_KEPT_MS = 120000;
 const PLANET_GPU_EARLY = (() => {
   try {
     if (!PLANET_GPU_MAP || typeof document === "undefined" || document.hidden || typeof WebGL2RenderingContext === "undefined") return null;
+    // The first use of an ordinary canvas has the browser open a channel to the
+    // graphics process and wait until that one answers. The first such canvas
+    // was the one the globe's faces are painted on, 0.1 s of waiting on a 4 GB
+    // laptop while that process made the globe's surface. It is idle here.
+    const first = document.createElement("canvas");
+    first.width = first.height = 1;
+    first.getContext("2d")?.setTransform(1, 0, 0, 1, 0, 0);
     const lean = window.CIVVIS_LEAN_FX, antialias = !(lean && lean !== "full"); // `leanEffects`, before app.js
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 1;

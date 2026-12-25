@@ -2,7 +2,8 @@
 
 Civilization VI makes its own AI harder by handing it bonuses, not by making
 it play better. The scale of cheating counts those bonuses in the game's own
-steps over Prince, where it hands the AI nothing: King is 1 and Deity is 4.
+steps over Prince: King is 1 and Deity is 4. Prince is 0, though its AI already
+gets one step of yields.
 
 Operator, 2026-12-08: "add a lv 5 and lv 6 on the cheat scale (so what a lv 9
 ai and a lv 10 ai would cheat at). make sure we can model firaxis ai cheating
@@ -16,13 +17,28 @@ seat, and in the real game a CIVVIS seat or a row Civ VI's own AI plays.
 
 | Level | Name | Science, Culture, Faith | Production, Gold | Unit XP | Combat Strength | Extra Warriors | Builders | Extra Settlers |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0 | Lv 4 Prince | none | none | none | 0 | 0 | 0 | 0 |
-| 1 | Lv 5 King | +8% | +20% | +10% | +1 | 1 | 1 | 0 |
-| 2 | Lv 6 Emperor | +16% | +40% | +20% | +2 | 2 | 1 | 1 |
-| 3 | Lv 7 Immortal | +24% | +60% | +30% | +3 | 3 | 2 | 1 |
-| 4 | Lv 8 Deity | +32% | +80% | +40% | +4 | 4 | 2 | 2 |
-| 5 | Lv 9 | +40% | +100% | +50% | +5 | 5 | 3 | 2 |
-| 6 | Lv 10 | +48% | +120% | +60% | +6 | 6 | 3 | 3 |
+| 0 | Lv 4 Prince | +8% | +20% | none | 0 | 0 | 0 | 0 |
+| 1 | Lv 5 King | +16% | +40% | +10% | +1 | 1 | 1 | 0 |
+| 2 | Lv 6 Emperor | +24% | +60% | +20% | +2 | 2 | 1 | 1 |
+| 3 | Lv 7 Immortal | +32% | +80% | +30% | +3 | 3 | 2 | 1 |
+| 4 | Lv 8 Deity | +40% | +100% | +40% | +4 | 4 | 2 | 2 |
+| 5 | Lv 9 | +48% | +120% | +50% | +5 | 5 | 3 | 2 |
+| 6 | Lv 10 | +56% | +140% | +60% | +6 | 6 | 3 | 3 |
+
+**The yields were one step too low until 2026-12-24.** The game's rows read as
++8% and +20% a step over Prince, and the simulator paid them so. Real games pay
+one step more at every level from Prince
+([the readings](fidelity/native-difficulty-yields-2026-12-24.json)), as they do
+for Combat Strength. Older results at King and above met weaker rivals than the
+same command gives now. `--rival-rung -N` counts from the game's level, so
+`-3` now gives what `-2` gave; a field with `--rival-live-yields` steers to the
+real rivals' yields and hardly moves. Unit XP may carry the same extra step: the
+game shows it only in whole numbers, so nobody has measured it and it stays.
+
+**A seat of ours at Prince gets nothing.** Level 0 dealt to a seat, a person's
+seat and an exempt one are paid nothing at any level. So is every seat of a
+Prince table with no person and no exempt seat, the project's base-rules table:
+self-play at Prince is unchanged (`Game::rung_yield_pct`).
 
 Levels 0 to 4 are the game's own rungs, audited row by row against the
 shipped database ([FIDELITY.md](FIDELITY.md), "The difficulty ladder, table by
@@ -95,10 +111,14 @@ python3 tools/civ6_hotseat.py --players 6 --civvis-seats 2 \
     --difficulty DIFFICULTY_DEITY --firaxis-cheat-level 5
 ```
 
-The real-game side is covered by offline tests of the modifier amounts and
-the script's logic. Neither flag's effect has yet been measured in a live
-game, so check the harness's read-back line and an early yield or combat
-preview before relying on a Lv 9 or Lv 10 table.
+A Single Player game takes the same levels: `civ6_play.py --cheat-level` for our own
+seat (`match` for as much as the computer players get) and `--rival-cheat-level` for
+theirs ([In a Single Player game](CIV6_HOTSEAT_HANDICAP.md#in-a-single-player-game)).
+
+Lv 9 and Lv 10 were read back from real games on 2026-12-24, for our own seat and for
+computer players: the yields and Combat Strength in the game's own breakdowns, and the
+units as they arrived
+([Seen in the real game](CIV6_HOTSEAT_HANDICAP.md#seen-in-the-real-game-2026-12-24)).
 
 ## On the site
 
@@ -116,6 +136,49 @@ yields, free units or combat mechanics of its own carries those extra steps in
 **Cheating** rather than **Non-cheating** on the scoreboard. Hovering over the
 Scale of Cheating stars cell on the ELO tables explains the audited rules
 changes for every rated mod (`elo_page.MOD_CHEAT_NOTES`).
+
+### How a mod's steps are counted (2026-12-24)
+
+Operator, 2026-12-24: "please reevaluate the cheat level of rhai. maybe it
+should just be 4 star for lv 8, if there are no additoinal cheats used beyond
+the standard edity cheats." There are more, at every level from Prince, in both
+versions. The rule for how many stars they add:
+
+- Apply the mod's files, at its default settings, to a copy of the shipped
+  database, and list what only an AI player gets. A row that no player can ever
+  meet (it asks for an era before Medieval and a Future civic) steers the AI's
+  choices and is not a bonus. A rule changed for every player is not one either.
+- Price that in Gold a turn, other yields at 2 Gold (the game's own
+  `GOLD_EQUIVALENT_OTHER_YIELDS`), for the mod's rivals in our real games.
+- Divide by what one difficulty step is worth to the same rivals on the same
+  turn, and round to a whole step. A mod with any such bonus gets at least one.
+
+| Rivals, turns 75 to 150 | Army | Upkeep saved, Gold a turn | Steps, low to high | Middle |
+| --- | ---: | ---: | ---: | ---: |
+| RHAI v3.2.8, Prince | 9–12 | 8–23 | 0.2–0.9 | 0.5–0.6 |
+| RHAI v3.2.8, Deity | 24–26 | 32–90 | 0.3–1.6 | 0.7–1.1 |
+| RHAI v5.222, Prince | 16–18 | 14–37 | 0.3–1.2 | 0.7–0.8 |
+| RHAI v5.222, Deity | 26–28 | 34–86 | 0.4–2.2 | 0.9–1.4 |
+
+So both are one step. v5 stood at two until this count; two is only the high end
+of its last row, at turn 150.
+
+A step's worth is taken off the rivals' yields before their difficulty bonus, so
+these figures rest on that bonus. They were first worked out with none at Prince
+and +80% Gold at Deity, and are redone here with the +20% and +100% real games
+pay (see the level table). Each rose by 9% to 17%, and both versions
+stay at one step.
+
+This is an estimate, from real games of 2026-12, up to 22 a version at Prince and
+12 at Deity. Our logs show only the rival units our seat could see (a twentieth
+to a quarter), so upkeep is the seen units' saving times 70% to all of the army.
+Nobody logged what RHAI paid for a unit: v3 is taken to spend 10% to 40% of its
+Gold on upgrades, v5 30% to 80% on units and upgrades, and at the high end a
+tenth more for replacements. The extra Amenities run from nothing
+to half the cities one band happier. Left out, for want of a price: strategic
+resources, siege units that move and shoot, spies, Tourism, and the Settlers and
+Builders from Immortal up; and, on the other side, a difficulty step's Combat
+Strength, XP and starting units.
 
 ### Real Strategy v2.3.1 (`real-strategy`) — +0 steps (`0–4` stars)
 
@@ -140,13 +203,13 @@ excluded):
 
 | Difficulty | Vanilla step | Assigned cheat level | Stars | Audited RHAI v3.2.8 AI-only bonuses on top of Firaxis |
 | --- | ---: | ---: | --- | --- |
-| Lv 4 Prince | 0 | 1 | ★ | Always-on mod base (+1 step): +1 extra Amenity per Luxury (`LAI_Main3.sql`); free per-city strategics (+1/t Horses, Iron, Coal, Oil, Aluminum, Uranium and +2/t Niter from Turn 1, stacking again at Mil Eng / Industrialization / Chemistry / Combined Arms / Nuclear Fusion, plus +12 Aluminum and +4 Uranium at Future Tech); -1/-2/-4 unit maintenance; 35% gold and 35% resource upgrade discounts and -20% strategic unit cost; free permanent Rationalism at Ideology; +30% Aqueduct/Spaceport and +40% Canal production; +10 captured-city Loyalty and +1 Builder movement; AI-only policy/belief city yield boosts (+2 Gold Colonization/Veterancy, +1/+4 Science Natural Philosophy, +8 Production Craftsmen, +2 Science Future Counter Culture, duplicate first Envoy on Fascism/Oligarchy, +3–7 Faith on Defender of the Faith / Just War / Holy Order / worship beliefs, +3 Gold on tier-3 Ideologies); Gandhi AI +15×difficulty Production/city at Scientific Theory; 2 free Anti-Air Guns per Spaceport (`MajorStartingUnits`, `AiOnly=1`); free capital AA Gun / Mobile SAM at Advanced Ballistics / Guidance Systems / Nanotechnology (plus shared diplomacy and fuel-penalty tweaks) |
-| Lv 5 King | 1 | 2 | ★★ | Base mod cheats (+1 step) plus Classical +2 Oil/city (+10 stockpile cap) and +1 extra AA Gun per Spaceport |
-| Lv 6 Emperor | 2 | 3 | ★★★ | Base mod cheats (+1 step) plus Classical +1–2/city all strategics (+20 cap) and +4 extra AA Guns per Spaceport |
-| Lv 7 Immortal | 3 | 4 | ★★★★ | Base mod cheats (+1 step) plus 2nd extra Amenity per Luxury at Economics, Classical +3–7/city all strategics (+70 cap), 2 free tech Builders (Mil Eng & Industrialization), and +1 free Supply Convoy per Spaceport |
+| Lv 4 Prince | 0 | 1 | ★ | Always-on mod base (+1 step): each Luxury serves 1 more city (`LAI_Main3.sql`); extra strategics from each source (+1/t Horses, Iron, Coal, Oil, Aluminum, Uranium and +2/t Niter from Turn 1, stacking again at Mil Eng / Industrialization / Chemistry / Combined Arms / Nuclear Fusion, plus +12 Aluminum and +4 Uranium at Future Tech); -1/-2/-4 unit maintenance; 35% gold and 35% resource upgrade discounts and -20% strategic unit cost; free permanent Rationalism at Ideology; +30% Aqueduct/Spaceport and +40% Canal production; +10 captured-city Loyalty and +1 Builder movement; AI-only policy/belief city yield boosts (+2 Gold Colonization/Veterancy, before the Medieval era +1/+4 Science Natural Philosophy and +8 Production Craftsmen, +2 Science Future Counter Culture, duplicate first Envoy on Fascism/Oligarchy, +3–7 Faith on Defender of the Faith / Just War / Holy Order / worship beliefs, +3 Gold on tier-3 Ideologies); Gandhi AI +15×difficulty Production/city at Scientific Theory; 2 free Anti-Air Guns per Spaceport (`MajorStartingUnits`, `AiOnly=1`); free capital AA Gun / Mobile SAM at Advanced Ballistics / Guidance Systems / Nanotechnology (plus shared diplomacy and fuel-penalty tweaks) |
+| Lv 5 King | 1 | 2 | ★★ | Base mod cheats (+1 step) plus Classical +2 Oil a source (+10 stockpile cap) and +1 extra AA Gun per Spaceport |
+| Lv 6 Emperor | 2 | 3 | ★★★ | Base mod cheats (+1 step) plus Classical +1–2 a source all strategics (+20 cap) and +4 extra AA Guns per Spaceport |
+| Lv 7 Immortal | 3 | 4 | ★★★★ | Base mod cheats (+1 step) plus a 2nd extra city per Luxury at Economics, Classical +3–7 a source all strategics (+70 cap), 2 free tech Builders (Mil Eng & Industrialization), and +1 free Supply Convoy per Spaceport |
 | Lv 8 Deity | 4 | 5 | ★★★★★ | Immortal mod tier (+1 step) plus extra Apprenticeship free Builder, +7 extra AA Guns & +2 Supply Convoys per Spaceport, and free AA Gun / Mobile SAM on late buildings and Space projects |
 
-### RHAI v5.222 Beta (`rhai-5`) — +2 steps (`2–6` stars)
+### RHAI v5.222 Beta (`rhai-5`) — +1 step (`1–5` stars)
 
 Audited against the pinned Workshop files (`RHAI_V5_Beta.modinfo`, default
 single-player Gathering Storm settings from `core/GameSetup/RH_Parameter_Setup.sql`:
@@ -158,11 +221,71 @@ as `RH_POLV_AUX_REQ_S` are excluded):
 
 | Difficulty | Vanilla step | Assigned cheat level | Stars | Audited RHAI v5 AI-only bonuses on top of Firaxis |
 | --- | ---: | ---: | --- | --- |
-| Lv 4 Prince | 0 | 2 | ★★ | Always-on mod base (+2 steps): `RH_m023.lua` unit gold discounts (50% cost on first 2 Settlers, 65% after; 65–80% Builders; 30% off all bought units Medieval–Industrial and 50% off Modern+, stacking with 94–97% off AA/SAM and 90–95% off Nuclear Subs, anytime Faith-buying of Settlers/Builders without Monumentality, 70% hidden gold vault, instant remote tile improvements and buildings); -1 to -4 unit maintenance; 45% permanent gold / 35% resource upgrade discount plus +50%/+50% with military production cards (up to 95%/85% off); -20% strategic unit cost; ~25–40% Corps/Army production discounts and +30–100% Aqueduct/Spaceport/Canal/Nuclear production; +1 extra Amenity per Luxury; free per-city strategic resources; Siege Move-and-Shoot (`MODIFIER_PLAYER_UNIT_ADJUST_MOVE_AND_ATTACK`); +1–3 spy op levels, +2 spy escape and +1 permanent Diplomatic Visibility (+3 Combat Strength); free permanent Rationalism at Ideology; auto-themed museums/wonders; +10 captured-city Loyalty and +1 Builder movement; 0%-interest credit-buying of Encampment/Barracks/Armory (`RH_m019.lua`); free Settler on Monumentality |
-| Lv 5 King | 1 | 3 | ★★★ | Base mod cheats (+2 steps) plus +8% Tourism (`HIGH_DIFFICULTY_SLIGHT_TOURISM`) and Classical +2 Oil/city (+10 cap) |
-| Lv 6 Emperor | 2 | 4 | ★★★★ | Base mod cheats (+2 steps) plus +16% Tourism, Classical +1–2/city all strategics (+20 cap), early building-triggered Builders (Library/Shrine/Amphitheater/Barracks/Stable pre-Construction), 2 free tech Builders, and +2 Military Engineer charges |
-| Lv 7 Immortal | 3 | 5 | ★★★★★ | Base mod cheats plus Immortal tier (+2 steps): free Settlers on Government Plaza / Gov Plaza buildings / Diplomatic Quarter / Consulate / Chancery and free Builders on Industrial Zone / Commercial Hub / Harbor buildings (draining only unvaulted gold while `RH_m023.lua` skims up to 70% into `RH_VAULT_G`), 2nd extra Amenity per Luxury at Economics, +34% Tourism (+24% + 10% at Cultural Hegemony), Classical +3–7/city all strategics (+70 cap), and +1 free Supply Convoy per Spaceport |
-| Lv 8 Deity | 4 | 6 | ★★★★★★ | Immortal mod tier (+2 steps) plus +42% Tourism, extra Apprenticeship free Builder, and +2 free Supply Convoys per Spaceport |
+| Lv 4 Prince | 0 | 1 | ★ | Always-on mod base (+1 step): `RH_m023.lua` unit gold discounts (50% cost on first 2 Settlers, 65% after; 65–80% Builders; 30% off all bought units Medieval–Industrial and 50% off Modern+, stacking with 94–97% off AA/SAM and 90–95% off Nuclear Subs, 75% off the next unit for each one lost (12 at most, for 30 turns at Standard speed) and the price back for a bought unit lost within 10, anytime Faith-buying of Settlers/Builders without Monumentality, 70% hidden gold vault, instant remote tile improvements and buildings); -1 to -4 unit maintenance; 45% permanent gold / 35% resource upgrade discount plus +50%/+50% with military production cards (up to 95%/85% off); -20% strategic unit cost; ~25–40% Corps/Army production discounts and +30–100% Aqueduct/Spaceport/Canal/Nuclear production; each Luxury serves 1 more city; extra strategic resources from each source; Siege Move-and-Shoot (`MODIFIER_PLAYER_UNIT_ADJUST_MOVE_AND_ATTACK`); +1–3 spy op levels, +2 spy escape, and +1 Diplomatic Visibility (+3 Combat Strength) only over a civilization where it has a Spy with Linguist or Disguise; free permanent Rationalism at Ideology; auto-themed museums/wonders; +10 captured-city Loyalty and +1 Builder movement; 0%-interest credit-buying of Encampment/Barracks/Armory (`RH_m019.lua`); free Settler on Monumentality |
+| Lv 5 King | 1 | 2 | ★★ | Base mod cheats (+1 step) plus +8% Tourism (`HIGH_DIFFICULTY_SLIGHT_TOURISM`) and Classical +2 Oil a source (+10 cap) |
+| Lv 6 Emperor | 2 | 3 | ★★★ | Base mod cheats (+1 step) plus +16% Tourism, Classical +1–2 a source all strategics (+20 cap), early building-triggered Builders (Library/Shrine/Amphitheater/Barracks/Stable pre-Construction), 2 free tech Builders, and +2 Military Engineer charges |
+| Lv 7 Immortal | 3 | 4 | ★★★★ | Base mod cheats plus Immortal tier (+1 step): free Settlers on Government Plaza / Gov Plaza buildings / Diplomatic Quarter / Consulate / Chancery and free Builders on Industrial Zone / Commercial Hub / Harbor buildings (draining only unvaulted gold while `RH_m023.lua` skims up to 70% into `RH_VAULT_G`), a 2nd extra city per Luxury at Economics, +34% Tourism (+24% + 10% at Cultural Hegemony), Classical +3–7 a source all strategics (+70 cap), and +1 free Supply Convoy per Spaceport |
+| Lv 8 Deity | 4 | 5 | ★★★★★ | Immortal mod tier (+1 step) plus +42% Tourism, extra Apprenticeship free Builder, and +2 free Supply Convoys per Spaceport |
+
+### RHAI with no bonuses (`rhai-fair`, `rhai-5-fair`) — +0 steps (`0–4` stars)
+
+Operator, 2026-12-24: "yes non cheating RHAI should be on the table." Both
+versions, made on each host from the author's pinned files
+(`tools/civ6_control/rival_fair.py`; `rival_mods.py fetch rhai-5-fair`):
+
+- Every row that pays only an AI player is pointed at a requirement nobody meets:
+  112 `Modifiers` rows of v3, 167 of v5. AI-only penalties go with them. The
+  free Anti-Air Guns and Supply Convoys at a Spaceport are dropped.
+- v5's "Multiplayer Mode" is fixed at "Safe: + AI planning", of which the author
+  says "Nothing acts directly on units or cities". The scripts above it move
+  Gold, units and buildings for the AI, the Settler discount among them. They
+  also do its scripted buying and settling, which the author calls "The biggest
+  gain of any step". So this is v5 as a planner: it loses more than its bonuses.
+- What the mods change for every player stays (above, and below for v5), and so
+  does what only narrows the AI's choices.
+
+`tools/rival_mod_audit.py` applies a mod to a copy of the game's database at every
+speed and lists what only an AI player gets: 112 rows for v3, 159 for v5 at its
+default setting, none for either build. A game says which it played by the
+build's own mod ID.
+
+**Rules it changes for every player, ours too (read 2026-12-24).** The table
+above is what RHAI hands its AI players. Its data files also rewrite rows of the
+shipped rules that apply to all seats, so a live game against `rhai-5` is not a
+game under the shipped rules. Found by applying the pinned Workshop files, with
+default settings, to a copy of the shipped database and comparing every table:
+
+| Rule | Shipped | RHAI v5.222 |
+| --- | --- | --- |
+| Trade Policy resolution, option A: 4 Gold a route | paid to the city the route arrives at | paid to the city that sent it |
+| `DIPLOMACY_WAR_MIN_TURNS`, `DIPLOMACY_PEACE_MIN_TURNS` | 10, 10 | 15, 15 |
+| `COMBAT_STRENGTH_REDUCTION_INSUFFICIENT_FUEL` | 20 | 15 |
+| War weariness lost at peace: on signing, then each turn | 2000, 200 | 2200, 220 |
+| Grievances for a civilization's last city: major, city-state (percent) | 200, 100 | 220, 135 |
+| Grievances for razing (percent); points for a liberation | 200; 32 | 280; 96 |
+| City-state Production for military units, for Walls | +200%, +200% | +350%, +500% |
+| Ibn Khaldun, happy and ecstatic cities (percent) | 2, 4 | 4, 8 |
+| A friendship that runs out, or an alliance that is left, leaves the pair | Friendly | Neutral |
+| City-states at the Classical era | nothing | Ancient Walls, free |
+
+It also raises most of what leaders hold against each other (agenda and
+diplomacy penalties) by about a half. The other new rows do nothing for us: they
+ask for an AI player, add to a yield only the AI reads, or set a marker for the
+mod's scripts. Farms on Hills and a few more placements move from a table to a
+modifier, which human players still have.
+
+Two of these were checked against the logs. The Trade Policy payment: in games
+without `rhai-5` the receiving city's Gold shows 4 a route and the sender's does
+not move; in games with it the receiver shows nothing and the sender's route
+gains and loses exactly 4 as the resolution starts and ends (13 games between
+them). The war minimum: the engine still made peace at turn 88 of a war begun at
+75, so the parameter alone does not say when peace is open
+(`CivvisTrade.aiPeaceLocked`).
+
+So take a rule, or the size of one, from games without `rhai-5`: the engine keeps
+the shipped values. Fifteen of the twenty December games replayed for
+[the divergence scoreboard](fidelity/SCOREBOARD.md) had it; the scoreboard's
+newest three did not.
 
 **In the native simulator (2026-12-17).** `gene_screen --rivals … --rival-mod
 rhai-5` seats every rival chair under part of this audit, as runtime player
@@ -181,7 +304,7 @@ than the list price, so a discount buys more rather than only costing less:
 | Corps/Army | 30% off (the audit's ~25–40%) |
 | Siege Move-and-Shoot | every siege unit the chair owns |
 
-Not modelled yet: free per-city strategics and the extra Luxury Amenity,
+Not modelled yet: the extra strategics and the extra Luxury Amenity,
 Tourism, Faith-bought Settlers and Builders, free Settlers and Builders from
 buildings, the gold vault, credit-buying, instant remote improvements, spies,
 Diplomatic Visibility, captured Loyalty, Builder movement, free Rationalism
@@ -200,16 +323,20 @@ against five `firaxis-faithful` chairs (`--handicap rivals --rival-chairs 5
 | + `--rival-mod rhai-5` | 27 (56%) | 0 | Science t164 |
 | + `--rival-host-tactics --rival-war-pace 400` | 24 (50%) | 7 (15%) | Science t168 |
 | + `--rival-war-pace 1500` | 21 (44%) | 14 (29%) | Science t163 |
-| **+ `--rival-war-pace 1500`, no `--rival-rung` (the +2 steps)** | **4 (8%)** | **16 (33%)** | **Science t144** |
+| **+ `--rival-war-pace 1500`, no `--rival-rung` (+2 steps)** | **4 (8%)** | **16 (33%)** | **Science t144** |
 | Live RHAI v5.222, Lv 6–8 (12-15/16) | 0 of 10 | 7 of 20 at Lv 4–8 | Science, median t178 |
 
 The last setting is the RHAI v5 Deity field the training screen plays: the
-Firaxis-calibrated field (yields two rungs down) raised by the two steps the
-Scale gives RHAI v5, warring at fifteen times the live-fitted hazard with the
+Firaxis-calibrated field (yields two rungs down) raised by two steps, what the
+Scale gave RHAI v5 until 2026-12-24 (one now; the field keeps two, the setting it
+was compared with live games at), warring at fifteen times the live-fitted hazard with the
 host's tactics, as live RHAI does (it took our capital in 10 of 20 games and
 accepted 9% of our peace offers, against Firaxis's 28%).
 
 ### `--rival-mod rhai-5-live`: rivals that fight as hard as the live ones
+
+For whole games use the profile `rhai-5-live-whole` ([`docs/DEITY_GENE_SCREEN.md`](DEITY_GENE_SCREEN.md)):
+the field below is fitted to turn 120, and its rivals finish some 40 turns early.
 
 **Use this field for anything about survival** (2026-12-22). The one above opens
 as many wars as live RHAI and matches it to about turn 60, but its armies do not
@@ -217,16 +344,17 @@ hurt: by turn 100 our seat had lost a quarter of the cities it loses live. A
 change that saves cities reads as nothing there, because few are ever in danger.
 
 `rhai-5-live` is `rhai-5` plus how RHAI v5 fights. It needs `--handicap rivals`,
-`--rival-host-tactics` and `--rival-war-pace` (1200 here, not 1500, since chairs
-also join each other's wars):
+`--rival-host-tactics` and `--rival-war-pace 560`:
 
 | Part | Set from |
 | --- | --- |
-| Army: a chair short of the live army upgrades, buys and trains soldiers (`rival_army`) | the live rivals' mean army by turn, 33 games |
-| Land assaults on our cities (`RHAI_RATES`) | 35 live games, assault odds ×2.5 |
+| Army: a chair short of the live army upgrades, buys and trains soldiers; one with the live number of soldiers trains no more and drops its weakest (`rival_army`) | the live rivals' mean army and soldiers by turn: 47 games at Deity, 39 at Prince, a straight line between |
+| Land assaults on our cities (`RHAI_RATES`) | 35 live games, assault odds ×1.6 |
 | Advance on our cities | x1.6: 2.1 soldiers a rival within 3 tiles on a war turn, live 2.06 |
-| Joint wars: 35% to join a war just opened on us (`JOINS`) | 1.48 rivals at war with us on a live war turn, 1.15 before |
-| +3 Combat Strength | RHAI's extra level of Diplomatic Visibility |
+| Joint wars: 8% to join a war just opened on us (`JOINS`), and odds x1.8 while another major is at war with us (`RHAI_ALSO`) | 160 live chances to join, 13 taken; 129 wars in 8,235 rival-turns |
+| Wars between the chairs (`RHAI_PAIR_WAR`, `RHAI_PAIR_PEACE`) | 307 such wars in 43 live games |
+| Wars to take a city-state within 6 tiles: 3% a turn from turn 45 (`RHAI_TAKES_A_CITY_STATE`) | 65 live games: 16% of those we met by turn 40 are a rival's at turn 100, 33% at 150 |
+| +3 Combat Strength | RHAI's extra level of Diplomatic Visibility; read again 2026-12-24, RHAI has it only through a Spy with Linguist or Disguise, so this is more than the rule gives |
 | Genome: a frozen list (`rhai_live_chairs.txt`) | the published defaults of 2026-12-22 |
 
 The list is frozen because live RHAI stays as it is when our defaults move. The
@@ -247,7 +375,136 @@ of 12-20..22 against RHAI v5.222:
 | Rival army at turn 50 | 637 | 356 | 668 | 666 |
 
 Seeds 905531000+ (tuned) and 905541000+ (fresh). The live sample is small: its
-64% is good to about 8 points either way.
+64% is good to about 8 points either way. These games had a war rate of 1200 and
+chairs without Scouts; the field was refitted two days later.
+
+**Refitted 2026-12-24: the chairs' war rate is level, at 800.** At 1200 the chairs
+also carried the Deity opening's extra odds of war up to turn 45. Live RHAI has no
+opening rush, so its chairs no longer carry one. The rush was always too strong
+here, and got worse as the chairs met our seat sooner: on the same 47 maps, 64% of
+seats were at war by turn 45 on the build of the day before, 72% on this one
+without the chairs' Scouts (#9017), and 89% with them. What else moved between the
+two builds was not traced.
+
+| | Live (36 games) | 1200 with the rush (52) | **800, level (64)** | **800, fresh maps (100)** |
+| --- | ---: | ---: | ---: | ---: |
+| Rivals met by turn 30 / 60 / 100 | 1.0 / 2.2 / 3.7 | 1.0 / 2.1 / 3.4 | 1.1 / 2.1 / 3.6 | 0.8 / 1.9 / 3.8 |
+| Wars per 100 rival-turns met and at peace, t1-30 / 31-60 / 61-90 | 1.6 / 2.1 / 1.6 | 6.5 / 5.0 / 2.0 | 1.4 / 2.5 / 1.8 | 2.8 / 2.5 / 1.9 |
+| At war by turn 45 | 42% | 88% | 44% | 42% |
+| Wars on our seat by turn 100 | 1.97 | 2.85 | 2.25 | 2.19 |
+| Median first war | t47 | t31 | t47 | t48 |
+| Seat alive at turn 80 / 100 | 83% / 67% | 69% / 40% | 73% / 56% | 77% / 59% |
+
+The live column is the 36 games of 12-20..23 whose log starts at turn 1. The first
+two simulated columns share their maps (947100000+), which were hard ones: the
+build of the day before kept 51% of seats alive to turn 100 on 47 of them, and 66%
+on the 128 maps of #9045. The fresh maps are 948000000+, with the live list of
+12-24. What is still off there: our seat meets a quarter fewer rivals by turn 30
+than live, and those it meets declare a little sooner.
+
+A result on this field from a build of 2026-12-24 before this refit was judged on
+the third column. Older builds are nearer the live record.
+`tools/deity_gene_screen.py` now prints its baseline beside these live numbers and
+says when they part. `rhai-5-moods` was read again too, on the hard maps: at war by
+turn 45 in 30% of games, first war at a median turn 54, 1.64 wars and 61% alive by
+turn 100. `--rival-mod rhai-5`, at 1500, still has the rush and has not been read
+again since the Scouts.
+
+**Refitted again 2026-12-24: the chairs befriend our seat as rarely as live RHAI,
+and the war rate is 525.** They had used the friendship rate of Firaxis' own AI.
+In the same 36 live games RHAI struck its first friendship with us in none of 349
+rival-turns to turn 30 and in 23 of 5,256 after, under a third of that rate
+(`RHAI_WARM_HAZARD`). A friend declares no war, so with fewer friends the rate of
+800 gave more wars, and it came down.
+
+| By turn 100 | Live (36 games) | Firaxis friendships, 800 | RHAI friendships, 800 | 675 | **525** | **525, new maps** |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Turns at peace spent as friends, t31-60 / 61-90 | 3% / 9% | 17% / 27% | 6% / 10% | 6% / 11% | 7% / 11% | 6% / 7% |
+| Wars on our seat | 1.97 | 1.97 | 2.33 | 2.21 | 2.09 | 2.33 |
+| At war by turn 45 | 42% | 43% | 44% | 42% | 39% | 46% |
+| Seat alive | 67% | 54% | 52% | 49% | 53% | 53% |
+| Rivals within 7 tiles of our cities that went to war with us | 84% of 61 | - | - | - | 88% of 120 | 88% of 122 |
+| The other rivals we met | 12% of 90 | - | - | - | 26% of 267 | 34% of 244 |
+
+100 maps a column, the first four on 948000000+ and the last on 952000000+, all on
+one build of `main` (414e082c3c). That build is a little harder on our seat than
+the one of the table above: 59% were alive there on the first 100 maps, 54% here.
+
+**At Prince (2026-12-24) add `--rival-live-yields`, and `--no-host-join` for a Hot
+Seat table.** Until then the chairs kept the Deity army at every level. The army, the
+number of soldiers and the yields of `--rival-live-yields` now have a Prince reading
+each, all from 39 filmed six-player Online Hot Seat games of 12-17 to 12-24 (three
+CIVVIS seats each). Median RHAI seat at turn 50 / 100 / 150, three CIVVIS seats
+against three chairs, 40 maps (495000000+), all victories on:
+
+| At Prince | Army | Science | Technologies |
+| --- | ---: | ---: | ---: |
+| Filmed (52 / 70 / 60 rivals) | 204 / 558 / 914 | 16 / 51 / 95 | 11 / 28 / 41 |
+| Before, an older build | 512 / 1,349 / 1,802 | 10 / 81 / 222 | 10 / 26 / 44 |
+| **Now, with `--rival-live-yields`** | 196 / 491 / 869 | 21 / 60 / 101 | 12 / 27 / 41 |
+
+The Deity army also held the chairs' Science down: without `--rival-live-yields` the
+Prince army alone gave them 142 at turn 100.
+
+In Hot Seat our seats vote in the World Congress without seeing the rivals' votes.
+`gene_screen` moves a measured seat's vote onto the winning side unless told
+`--no-host-join`. On the same 40 maps that decided how the games ended:
+
+| Our wins | Diplomatic | Culture | Religious | Science | Median last turn |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Votes moved | 31 | 5 | 4 | 0 | 160 |
+| **`--no-host-join`** | 3 | 24 | 10 | 3 | 173 |
+| Filmed (19 of 23 games that ended) | 0 | 5 | 10 | 4 | 175 |
+
+⚠ Still off at Prince: the chairs won none of the 40 games, RHAI 4 of the 23. The war
+rates, `JOINS` and the +3 Combat Strength are Deity's at every level.
+
+**Still off: too many wars from rivals who live far away.** Live, a rival opens its
+first war on us 3.1 times in 100 turns once one of its cities stands within 7 tiles
+of ours, and 1.0 times before that. The chairs do so 4.0 and 1.7 times, and fewer of
+them become neighbors (1.2 a game, live 1.7). Each screen row now carries the turn
+a chair became one (`rival_contacts`, `near`). Survival is 1.5 standard errors
+under live on both map sets, so read a rule's difference between two arms here,
+not the level.
+
+**Refitted a third time 2026-12-24: armies of the live size, wars with each other,
+city-states taken, and a war rate of 560.** The field killed our seat too often
+after turn 100: 17% lived to turn 150, against 48% of 47 live games. Two causes were
+found. Wars on us came too often and several at a time. And the chairs had the
+technologies of live rivals, but nothing ever retired a soldier, so by turn 80 each
+had 40 where a live rival has 28, with old Warriors and Archers among them.
+
+| | Live (47 games) | Before, at 525 (100) | **Now, fresh maps (200)** |
+| --- | ---: | ---: | ---: |
+| A rival's soldiers / their strength, turn 80 | 28 / 1,081 | 40 / 1,181 | 27 / 1,012 |
+| Soldiers in sight within 3 tiles of our cities, per rival at war with us, t60-79 / 80-99 / 100-119 / 120-150 | 1.9 / 2.8 / 2.6 / 2.8 | 4.6 / 4.3 / 4.1 / 3.6 | 3.2 / 2.9 / 2.3 / 2.0 |
+| Wars per 100 rival-turns met and at peace, t31-60 / 61-90 / 91-120 / 121-150 | 2.0 / 1.5 / 0.9 / 0.9 | 2.2 / 2.1 / 1.4 / 1.3 | 1.9 / 1.6 / 1.1 / 1.3 |
+| Cities we lost per 100 war turns with a rival, t1-59 / 60-119 / 120-150 | 4.4 / 3.5 / 6.0 | 5.2 / 7.2 / 12.5 | 3.6 / 5.5 / 8.5 |
+| Turns a met rival is at war with another major, t31-60 / 61-90 / 91-120 / 121-150 | 21% / 36% / 50% / 59% | 0% | 24% / 45% / 66% / 77% |
+| City-states we met by turn 40 that a rival holds at turn 100 / 150 | 16% / 33% | 0% / 4% | 8% / 23% |
+| Seat alive at turn 100 / 150 | 70% / 48% | 56% / 17% | **79% / 39%** |
+
+The old column is seeds 905652000+ (its armies counted on 30 of them), the new one
+905653000+, both to turn 250 with the live seat's genome. The 47 live games are mixed: the 12 with the Diplomatic
+victory on, as in both simulated columns, kept 84% / 66% alive and won 8, and the
+new column wins 22%.
+
+**It missed one of the three marks set before the games.** Alive at turn 100 was to
+be 57% to 77%, and is 79%. Turn 150 (36% to 60%) and the war starts from turn 31 to
+150 (within 20% of live, 15% over) passed. So the field is a little gentle to turn 100
+and still too hard after it: past turn 60 our seat loses about half again as many
+cities per war turn as live, though from turn 80 no more soldiers stand near them.
+
+What did not matter, 100 maps an arm: assault odds of ×2.5, ×1.6 or ×1.0 (×1.6 was
+nearest live), a war footing of 30, 15, 10 or 6 turns, and wars between the chairs.
+Those wars and the city-states are in because live rivals fight them, not because they
+spare our seat: live, a rival at war with us and with others took our cities as often
+(2.4 per 100 war turns) as one at war with us alone (2.6).
+
+**A survival result on this field from before this refit was judged against too many
+soldiers and too many wars.** A rule that failed there on survival alone may be worth another
+test.
+
 
 The chairs hold about half as many cities as live rivals from turn 50,
 make over half again as much Science and win too late. **Ships account for
@@ -439,7 +696,8 @@ fresh maps are the stricter test.
   Deity seat before turn 60 (1.35 a game, live 0.88); 500 leaves the rivals' win
   turns where they are, but then only 22% of seats are eliminated.
 - **The Statue of Liberty, and Diplomatic win rates,** unless you add
-  `--rival-statue 70:90-138` (next section). Without it a faithful chair never
+  `--rival-statue 70:90-138`, or `100:89-116` at Deity with the Diplomatic
+  victory on (next section). Without it a faithful chair never
   builds the Statue (`rivals_leave_the_statue`, fitted to the Firaxis AI). Live
   RHAI finished it in 21 of 37 Immortal and Deity games.
 - **How rivals answer our diplomacy.** The chairs play our strategy, not RHAI's.
@@ -501,6 +759,19 @@ to all 42 games. The draw is one number per seed, so a lower share is a subset o
 the same games, and both columns come from one set of 160. The live column is good to about 17 points either way at turn 130.
 Compare it with new live games before you lean on the share.
 
+**With the Diplomatic victory on at Deity, use `100:89-116`** (2026-12-24). The 42
+games above mix games with that victory on and off, and RHAI v5 goes for the
+Statue much earlier when it is on:
+
+| RHAI v5, live | Games | Statue finished by a rival |
+| --- | ---: | --- |
+| Deity, every victory on | 10 | all 10, turns 98 to 125, median 107 |
+| Immortal, every victory on | 6 | 3, turns 125 to 137; the other three ended by turn 121 |
+
+Our seat finished it in none of them. With `100:89-116` on `rhai-5-live` chairs a
+rival finished it in all of 30 simulated games, turns 98 to 124, median 111. Both
+ends were fitted to those ten games, so check them against new ones.
+
 - **Fitted at Immortal and Deity only.** Live RHAI is later at lower levels: the
   median finish is t134 at Emperor (9 of 14 games), t157 at King (9 of 12) and
   t177 at Prince (8 of 11). The same setting there builds it too early.
@@ -534,6 +805,33 @@ held the Statue in 47 of the 48.
 (`civvis-20261224T030320Z`). That seat reached 19 points and lost to a rival's
 launch at t155; the simulated one ends on 13 at the median, so the field may be
 harsher than the live one. Read the flag again when more games are in.
+
+#### `--rival-apostle-attacks HEALTHY:HURT`: rivals that fight our preachers as live ones do
+
+**Add `--rival-apostle-attacks 50:100` to test anything about a Religion seat's
+Missionaries and Apostles** (2026-12-24). The two numbers are the share of its
+chances, in percent, a rival Apostle or Inquisitor takes to attack a religious
+unit of our seat: one with 70 or more hit points, then a hurt one. Without the
+flag a chair takes every chance, which is more often than live rivals do against
+a healthy unit.
+
+It was fitted to 11 live Deity games of a Russia seat aiming at Religion
+(2026-12-23 and 24), from turn 70 on. Each row is one of our Missionaries or
+Apostles that ended its turn with a rival Apostle or Inquisitor within five tiles:
+
+| | attacked, live | attacked, `50:100` | killed, live | killed, `50:100` |
+|---|---|---|---|---|
+| healthy, rival adjacent | 12% | 14% | 0.8% | 1.4% |
+| healthy, none adjacent | 1.7% | 2.3% | 0.3% | 0.2% |
+| hurt, any | 10% | 25% | 6.2% | 6.1% |
+
+At `50:75` a hurt unit is killed in 4.2% of its turns.
+
+**Its limits.** The hurt share is fitted to deaths, not to attacks: a chair still
+attacks hurt units more often than a live rival does, mostly from two or more
+tiles away, and kills with fewer of the attacks. The live hurt row is 679 turns.
+The flag sets how often a rival fights, not where it walks, and changes nothing
+between two rivals. Read it again when the live opponents change.
 
 #### A second check for the size of Deity rival economies
 

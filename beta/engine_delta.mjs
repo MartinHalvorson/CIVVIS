@@ -6,11 +6,11 @@
 // downloaded the next build's whole: 3.3 MB over the wire, about 9 s at
 // 3 Mbit/s, for a file that is the one it already holds with a few functions
 // changed and the numbers of the rest moved along. This writes, for each
-// engine the site served lately, what turns it into this build's: about
-// 200-250 KB gzipped (measured 2026-12-05 on three engines of the site, hours
-// apart). `worker.js` (`applyEngineDelta`) reads the old engine out of the
-// browser's cache, applies the difference, checks the result is this build's
-// engine byte for byte, and runs it.
+// engine the site served lately, what turns it into this build's: 0.4 to
+// 1.7 MB in brotli (2026-12-24, engines one publish to a day apart; it was
+// 200-250 KB on 2026-12-05). `worker.js` (`applyEngineDelta`) reads the old
+// engine out of the browser's cache, applies the difference, checks the
+// result is this build's engine byte for byte, and runs it.
 //
 // The format (`CVD1`) is bsdiff's idea with the parts kept apart. The new
 // file is a run of steps; each step is some bytes of its own (`extra`) and
@@ -37,6 +37,13 @@
 // has none and they lie beside it in one of their own (`split`): between
 // the front page's engine and the test lane's of 2026-12-23 they were 0.96
 // of the 2.70 MB a visit would have downloaded.
+//
+// Part of what is sent is only calls and data addresses that moved. Moving
+// them in the old engine first, by a map sent along, was measured on
+// 2026-12-24: 0.49 -> 0.16 MB between builds one publish apart, but 1.05 ->
+// 0.69 and 1.72 -> 1.36 MB between builds hours to a day apart, which is what
+// a visitor of the front page has. It takes a parser of WebAssembly in the
+// browser, and was not worth that.
 //
 // usage: node beta/engine_delta.mjs <lane> [site]
 //
@@ -76,7 +83,18 @@ class Bytes {
     while (value >= 0x80) { this.push((value & 0x7f) | 0x80); value = Math.floor(value / 128); }
     this.push(value);
   }
-  append(part) { for (let at = 0; at < part.length; at++) this.push(part[at]); }
+  append(part) {
+    const need = this.length + part.length;
+    if (need > this.bytes.length) {
+      let cap = this.bytes.length;
+      while (cap < need) cap *= 2;
+      const grown = new Uint8Array(cap);
+      grown.set(this.bytes.subarray(0, this.length));
+      this.bytes = grown;
+    }
+    this.bytes.set(part, this.length);
+    this.length = need;
+  }
   done() { return this.bytes.subarray(0, this.length); }
 }
 
@@ -468,18 +486,22 @@ export async function publish(lanePath, site, options = {}) {
     }
   }
 
+  const gzipAsync = promisify(zlib.gzip);
   // A difference is worth a file while it is at most half of what it saves:
-  // the engine, packed as it is. It was a twelfth of the engine's own size,
-  // 1.33 MB on 2026-12-22, when one change to how the engine is built put
-  // every older engine 1.74 MB away. All eleven were left out, and visits
-  // back downloaded the engine whole, 5.9 MB packed the same way.
-  const most = ceiling ?? zlib.gzipSync(engine, { level: 6 }).length / 2;
+  // the engine, packed as it is. Skip compressing the whole engine when there
+  // are no historical engines to diff against.
+  const most = wanted.length === 0 ? 0 : (ceiling ?? zlib.gzipSync(engine, { level: 6 }).length / 2);
+
+  // Prefetch historical engines concurrently so network latency overlaps
+  // instead of waiting serially per previous build.
+  const fetchedOlds = await Promise.all(wanted.map((from) => bytesOf(from)));
 
   const deltas = {};
   const copies = [];
   let spent = 0;
-  for (const from of wanted) {
-    const old = await bytesOf(from);
+  for (let idx = 0; idx < wanted.length; idx++) {
+    const from = wanted[idx];
+    const old = fetchedOlds[idx];
     if (!old) { say(`   ${from.slice(0, 16)}: its engine could not be had from the site`); continue; }
     const { forward: delta, gaps } = split(make(old, engine));
     if (sha256(apply(old, delta)) !== version) {
@@ -488,8 +510,10 @@ export async function publish(lanePath, site, options = {}) {
     if (sha256(invert(engine, delta, gaps)) !== from) {
       throw new Error(`the difference from ${from.slice(0, 16)} does not run backwards`);
     }
-    const packed = zlib.gzipSync(delta, { level: 9 });
-    const beside = zlib.gzipSync(gaps, { level: 9 });
+    const [packed, beside] = await Promise.all([
+      gzipAsync(delta, { level: 9 }),
+      gzipAsync(gaps, { level: 9 }),
+    ]);
     // Past the budget, the older engines go without.
     if (packed.length > most || spent + packed.length + beside.length > budget) {
       say(`   ${from.slice(0, 16)}: ${packed.length.toLocaleString("en-US")} bytes, left out`);
@@ -509,7 +533,13 @@ export async function publish(lanePath, site, options = {}) {
     // `_worker.js` serves it to browsers that accept brotli and `worker.js`
     // accepts raw CVD1 bytes directly without gunzipping. Seconds of one core
     // each, so they are packed at the same time.
-    copies.push(brotliCompress(delta, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 } }).then((brotli) => {
+    copies.push(brotliCompress(delta, {
+      params: {
+        [zlib.constants.BROTLI_PARAM_QUALITY]: 11,
+        [zlib.constants.BROTLI_PARAM_LGWIN]: 24,
+        [zlib.constants.BROTLI_PARAM_SIZE_HINT]: delta.length,
+      },
+    }).then((brotli) => {
       if (brotli.length < packed.length) fs.writeFileSync(path.join(folder, `${from.slice(0, 16)}.bin.br`), brotli);
       return `   ${from.slice(0, 16)}: ${packed.length.toLocaleString("en-US")} bytes` +
         (brotli.length < packed.length ? ` (${brotli.length.toLocaleString("en-US")} brotli)` : "") +

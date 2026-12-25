@@ -193,6 +193,7 @@ fn an_improvement_claims_the_land_around_it() {
         let (terrain, resource, tech, unit) = match improvement {
             "fort" => ("plains", None, "siege_tactics", "military_engineer"),
             "pasture" => ("plains", Some("sheep"), "animal_husbandry", "builder"),
+            "mine" => ("plains", Some("copper"), "mining", "builder"),
             _ => ("coast", Some("fish"), "sailing", "builder"),
         };
         let tile = game.map.tiles.get_mut(&site).unwrap();
@@ -226,8 +227,27 @@ fn an_improvement_claims_the_land_around_it() {
         ("Poland", "fort"),
         ("Maori", "fishing_boats"),
         ("Australia", "pasture"),
+        ("Gaul", "mine"),
     ] {
         assert!(claimed(civ, improvement), "{civ}");
         assert!(!claimed("Rome", improvement), "{improvement}");
     }
+}
+
+#[test]
+fn ambiorix_is_paid_culture_for_the_fighters_he_trains() {
+    let culture = |civ: &str, unit: &str| {
+        let (mut game, city) = capital(civ);
+        game.game_speed = GameSpeed::Online;
+        let before = game.players[0].civic_overflow;
+        let item = Item::Unit {
+            unit: Name::new(unit),
+        };
+        assert!(game.complete_item(0, city, &item));
+        game.players[0].civic_overflow - before
+    };
+    // A fifth of a Warrior's 40, which Online halves.
+    assert_eq!(culture("Gaul", "warrior"), 4.0);
+    assert_eq!(culture("Gaul", "builder"), 0.0);
+    assert_eq!(culture("Rome", "warrior"), 0.0);
 }

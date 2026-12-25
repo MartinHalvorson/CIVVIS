@@ -6,7 +6,7 @@
 //! parts, `remove_unit_recording_lifetime` with the lifetime stats it
 //! records) and the accounting cost a unit carries; setting its formation;
 //! handing it to another owner (`transfer_unit_owner`); and placing it on a
-//! tile it did not walk to (`relocate`, `forced_retreat_tile`).
+//! tile it did not walk to (`relocate`, `force_retreat`).
 //!
 //! Moved verbatim out of the main `impl Game` block in `game.rs`
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
@@ -14,41 +14,57 @@
 
 use super::*;
 
+/// Turns of fortification a unit gets at once for standing on an improvement
+/// or a Wonder (`GrantFortification`), by the id of its name.
 pub(crate) struct ImpFortificationTable {
     fort_by_id: Vec<i32>,
 }
 
 impl ImpFortificationTable {
     fn build(rules: &crate::rules::Rules) -> Self {
+        let grant = "grant_fortification";
+        let improvements = rules
+            .improvements
+            .iter()
+            .filter_map(|(&name, spec)| Some((name, *spec.effects.get(grant)?)));
+        let wonders = rules
+            .wonders
+            .iter()
+            .filter_map(|(&name, spec)| Some((name, *spec.effects.get(grant)?)));
         let mut fort_by_id = Vec::new();
-        for (&name, spec) in &rules.improvements {
-            if let Some(&val) = spec.effects.get("grant_fortification") {
-                let f = val.round().clamp(0.0, 2.0) as i32;
-                if f != 0 {
-                    let id = name.id() as usize;
-                    if id >= fort_by_id.len() {
-                        fort_by_id.resize(id + 1, 0);
-                    }
-                    fort_by_id[id] = f;
-                }
+        for (name, turns) in improvements.chain(wonders) {
+            let id = name.id() as usize;
+            if id >= fort_by_id.len() {
+                fort_by_id.resize(id + 1, 0);
             }
+            fort_by_id[id] = turns.round().clamp(0.0, 2.0) as i32;
         }
         Self { fort_by_id }
     }
 }
 
+/// `CLASS_RELIGIOUS_SPREAD`: Missionaries, Apostles and Inquisitors, whose
+/// charges a Mosque, Hagia Sophia and Exodus of the Evangelists add to. An
+/// Inquisitor spreads nothing, but its Remove Heresy spends the same charge.
+pub(super) fn carries_spread_charges(spec: &crate::rules::UnitSpec, kind: &str) -> bool {
+    spec.religious_spread > 0.0 || kind == "inquisitor"
+}
+
+/// Turns of fortification `tile` gives the unit standing on it. Pillaging takes
+/// them from an improvement; a Wonder is never pillaged.
 #[inline]
-fn improvement_fortification_cached(rules: &crate::rules::Rules, imp: Name) -> Option<i32> {
-    let table = rules
+pub(super) fn tile_fortification(rules: &Rules, tile: &crate::world::Tile) -> i32 {
+    let improvement = tile.improvement.filter(|_| !tile.pillaged);
+    let Some(name) = improvement.or(tile.wonder) else {
+        return 0;
+    };
+    rules
         .imp_fortification_table
-        .get_or_init(|| ImpFortificationTable::build(rules));
-    Some(
-        table
-            .fort_by_id
-            .get(imp.id() as usize)
-            .copied()
-            .unwrap_or(0),
-    )
+        .get_or_init(|| ImpFortificationTable::build(rules))
+        .fort_by_id
+        .get(name.id() as usize)
+        .copied()
+        .unwrap_or(0)
 }
 
 impl Game {
@@ -88,11 +104,16 @@ impl Game {
     pub(crate) fn spawn_unit(&mut self, kind: &str, owner: usize, pos: Pos) -> u32 {
         let spec = &self.rules.units[kind];
         if spec.class == "military" {
-            let best = self.players[owner]
-                .counters
-                .entry("strongest_unit_built".to_string())
-                .or_insert(0);
-            *best = (*best).max(spec.strength.round() as i64);
+            // An aircraft lends no city its strength. On 367 city-turns with
+            // an aircraft stronger than every other unit (4 logged games,
+            // 2026-12-24) counting it never gave the city's figure.
+            if spec.domain.as_deref() != Some("air") {
+                let best = self.players[owner]
+                    .counters
+                    .entry("strongest_unit_built".to_string())
+                    .or_insert(0);
+                *best = (*best).max(spec.strength.round() as i64);
+            }
             if spec.ranged_strength > 0.0 {
                 let best_ranged = self.players[owner]
                     .counters
@@ -110,7 +131,7 @@ impl Game {
         if kind == "military_engineer" && self.players[owner].civ == "England" {
             charges += 2;
         }
-        if spec.religious_spread > 0.0 {
+        if carries_spread_charges(spec, kind) {
             charges +=
                 self.empire_wonder_effect(owner, crate::name!("religious_spread_charges")) as i32;
             if let Some(city_id) = self.city_at(pos) {
@@ -124,7 +145,9 @@ impl Game {
             if self.dedication_active(owner, "exodus_of_the_evangelists") {
                 charges += 2;
             }
+            charges += self.leader_spread_charges(owner, kind);
         }
+        charges += self.leader_inquisitor_charges(owner, kind);
         let religion = if spec.class == "religious" {
             // Stock rule: purchased religious units belong to the majority
             // religion of their city, which is how civilizations that never
@@ -176,6 +199,7 @@ impl Game {
             air_patrol: false,
             air_patrol_pos: None,
             bonus_moves: 0.0,
+            wonder_lore: 0,
             xp_bonus_pct: 0.0,
             levied_from: None,
             levied_until: 0,
@@ -185,15 +209,22 @@ impl Game {
             // purchase instead of first earning combat experience.
             u.xp = Self::promotion_threshold(1);
         }
+        // `ADJUST_UNIT_GRANT_EXPERIENCE` at -1 on the unit's own ability.
+        if spec
+            .effects
+            .get_name(crate::name!("free_promotion"))
+            .unwrap_or(0.0)
+            > 0.0
+        {
+            u.xp = u.xp.max(Self::promotion_threshold(u.level));
+        }
         if spec.class == "military"
             && !spec.promotion_class.is_empty()
             && self.alliance_partner(owner, "military", 3).is_some()
         {
             u.xp = u.xp.max(Self::promotion_threshold(u.level));
         }
-        if kind == "apostle"
-            && self.empire_wonder_effect(owner, crate::name!("apostles_gain_martyr")) > 0.0
-        {
+        if kind == "apostle" && self.unit_modifier_grants_promotion(&u, "martyr") {
             u.promotions.insert(crate::name!("martyr"));
         }
         self.next_id += 1;
@@ -201,6 +232,7 @@ impl Game {
         let sight = spec.sight;
         self.occ.push(&self.map.tiles, pos, id);
         self.units.insert(id, u);
+        self.visit_wonders(id);
         self.reveal(owner, pos, sight);
         self.note_unit_created_moments(owner, kind);
         id
@@ -266,6 +298,7 @@ impl Game {
     }
 
     fn remove_unit_recording_lifetime(&mut self, uid: u32, record_lifetime: bool) {
+        self.note_barbarian_loss(uid);
         self.barb_scout_homes.remove(&uid);
         self.barb_raider_homes.remove(&uid);
         self.barb_scout_targets.remove(&uid);
@@ -287,7 +320,8 @@ impl Game {
                     .collect()
             })
             .unwrap_or_default();
-        if record_lifetime {
+        if record_lifetime && !self.visibility_suppressed && self.planning_role == PlanningRole::Off
+        {
             if let Some(unit) = self
                 .units
                 .get(&uid)
@@ -374,14 +408,53 @@ impl Game {
     /// The choice is the first legal one in map order — deliberately not a
     /// random pick, because combat already consumes the RNG and a retreat that
     /// drew from it would move every later roll in the game.
-    pub(super) fn forced_retreat_tile(&self, defender: u32, attacker_at: Pos) -> Option<Pos> {
+    ///
+    /// With a `partner`, the tile has to take the two of them.
+    fn forced_retreat_tile(
+        &self,
+        defender: u32,
+        partner: Option<u32>,
+        attacker_at: Pos,
+    ) -> Option<Pos> {
         let from = self.units.get(&defender)?.pos;
         let standing = self.wdist(attacker_at, from);
         self.wdisk(from, 1)
             .into_iter()
             .filter(|pos| *pos != from)
             .filter(|pos| self.wdist(attacker_at, *pos) > standing)
-            .find(|pos| self.can_enter(defender, from, *pos))
+            .find(|pos| {
+                let mut both = std::iter::once(defender).chain(partner);
+                both.all(|unit| self.can_enter(unit, from, *pos))
+            })
+    }
+
+    /// Push `defender` off its tile, away from `attacker_at`. The unit linked to
+    /// it goes along, or stays behind without the link where no tile takes both.
+    /// False when the defender has nowhere to go.
+    pub(super) fn force_retreat(&mut self, defender: u32, attacker_at: Pos) -> bool {
+        let Some(unit) = self.units.get(&defender) else {
+            return false;
+        };
+        let here = unit.pos;
+        let partner = unit
+            .linked_to
+            .filter(|peer| self.units.get(peer).is_some_and(|peer| peer.pos == here));
+        if partner.is_some() {
+            if let Some(to) = self.forced_retreat_tile(defender, partner, attacker_at) {
+                for unit in std::iter::once(defender).chain(partner) {
+                    self.relocate(unit, to);
+                }
+                return true;
+            }
+        }
+        let Some(to) = self.forced_retreat_tile(defender, None, attacker_at) else {
+            return false;
+        };
+        for unit in partner.into_iter().chain([defender]) {
+            self.units.get_mut(&unit).unwrap().linked_to = None;
+        }
+        self.relocate(defender, to);
+        true
     }
 
     /// Move a unit and keep the occupancy index and revealed ground with it.
@@ -396,12 +469,7 @@ impl Game {
             .tiles
             .index_of(pos)
             .map(|idx| &self.map.tiles.values().as_slice()[idx])
-            .filter(|tile| !tile.pillaged)
-            .and_then(|tile| tile.improvement)
-            .map_or(0, |imp| {
-                improvement_fortification_cached(&self.rules, imp)
-                    .unwrap_or_else(|| self.improvement_fortification_at(pos))
-            });
+            .map_or(0, |tile| tile_fortification(&self.rules, tile));
         let (old, owner) = self
             .units
             .update_in_place(&uid, |unit| {
@@ -414,6 +482,7 @@ impl Game {
             .unwrap();
         self.occ.remove(&self.map.tiles, old, uid);
         self.occ.push(&self.map.tiles, pos, uid);
+        self.visit_wonders(uid);
         if !self.visibility_suppressed {
             let sight = self.unit_sight(uid);
             self.reveal(owner, pos, sight);

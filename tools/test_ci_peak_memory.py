@@ -244,14 +244,16 @@ class TheGateMeasuresItsLargestBuild(unittest.TestCase):
         self.assertIsNotNone(found, f"{step!r} has no {key}")
         return found.group(1)
 
+    #: A pull request's share of the tests, and all of them on `main`: one of
+    #: the two builds in any run that needs Rust.
+    BUILDS = {"Run the library's unit tests": "github.event_name == 'pull_request' && ",
+              "Run all of the library's unit tests": "github.event_name != 'pull_request' && "}
+
     def test_the_watch_starts_before_the_build_and_the_report_follows_it(self):
-        watch, build, report = ("Watch how much memory the build uses",
-                                "Run the library's unit tests",
-                                "Say how much memory the build used")
-        self.assertEqual([name for name in self.order if name in {watch, build, report}],
-                         [watch, build, report])
-        self.assertEqual(self.order.index(build), self.order.index(watch) + 1)
-        self.assertEqual(self.order.index(report), self.order.index(build) + 1)
+        steps = ["Watch how much memory the build uses", *self.BUILDS, "Say how much memory the build used"]
+        first = self.order.index(steps[0])
+        self.assertEqual(self.order[first:first + len(steps)], steps)
+        self.assertEqual([name for name in self.order if name in steps], steps)
 
     def test_the_watch_is_left_running_and_holds_nothing_of_the_step(self):
         self.assertEqual(
@@ -264,7 +266,9 @@ class TheGateMeasuresItsLargestBuild(unittest.TestCase):
                          'python3 tools/ci_peak_memory.py report "$RUNNER_TEMP/peak-memory.json"')
 
     def test_both_run_exactly_when_the_build_does_and_the_report_after_a_failure_too(self):
-        builds = self.field("Run the library's unit tests", "if")
+        (builds,) = {self.field(name, "if").removeprefix(where) for name, where in self.BUILDS.items()}
+        self.assertEqual({name: self.field(name, "if") for name in self.BUILDS},
+                         {name: where + builds for name, where in self.BUILDS.items()})
         self.assertEqual(self.field("Watch how much memory the build uses", "if"), builds)
         self.assertEqual(self.field("Say how much memory the build used", "if"),
                          f"always() && ({builds})")

@@ -89,13 +89,11 @@ struct BorderPick {
 }
 
 impl AdvancedAi {
-    fn border_rival(g: &Game, pid: usize, other: usize) -> bool {
+    pub(super) fn border_rival(g: &Game, pid: usize, other: usize) -> bool {
         g.players.get(other).is_some_and(|player| {
             other != pid
                 && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && !player.is_free_city
+                && player.is_major()
                 && g.has_met(pid, other)
                 && !g.same_team(pid, other)
                 && !g.are_friends(pid, other)

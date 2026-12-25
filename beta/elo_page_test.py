@@ -619,10 +619,17 @@ class Scoreboard(unittest.TestCase):
         ratings, _ = elo_page.fit_tables(tables, prince, apart=apart)
         lead = elo_page.leading(ratings, apart)
         self.assertEqual((lead["id"], sorted(lead["gaps"])), ("holy", ["moonshot", "swing"]))
-        self.assertAlmostEqual(lead["gaps"]["moonshot"], 2.2414 * apart[holy, moon], delta=0.51)
+        self.assertAlmostEqual(lead["gaps"]["moonshot"], 2.3940 * apart[holy, moon], delta=0.51)
         self.assertGreater(lead["gaps"]["swing"], 2 * lead["gaps"]["moonshot"])
         self.assertIsNone(elo_page.leading({prince: (1000.0, 0.0), holy: (1500.0, 90.0)}, apart))
         self.assertIsNone(elo_page.leading(ratings, {}))
+        # Propagating held-opponent SE widens placed-entrant margins relative to zero SE.
+        person = ("person", "dev")
+        person_tables = [([(person, 1), (deity, 5)], person if k < 10 else deity) for k in range(30)]
+        fixed, _ = elo_page.fit_tables(person_tables, prince, held={prince: 1000.0, deity: 1600.0})
+        uncertain, _ = elo_page.fit_tables(person_tables, prince, held={prince: 1000.0, deity: 1600.0}, held_se={deity: 120.0})
+        self.assertAlmostEqual(fixed[person][0], uncertain[person][0], places=4)
+        self.assertGreater(uncertain[person][1], fixed[person][1] + 50.0)
 
     def test_one_seat_against_k_of_another_is_the_fit_the_benchmark_always_had(self):
         # 1 / (1 + k * 10^((them - us) / 400)): a seat that wins 2 in 7
@@ -833,6 +840,13 @@ class Scoreboard(unittest.TestCase):
         self.assertEqual([(p_["name"], p_["games"], p_["wins"], p_["bound"]) for p_ in read["people"]],
                          [("dev", 1, 0, "upper")])
 
+    def test_a_version_of_civvis_is_a_date_in_eight_digits(self):
+        # Operator 2026-12-24: "lets use 20261224 instead of 26-12-24".
+        for at, said in (("2026-12-24", "20261224"), ("2027-01-05T03:04:05Z", "20270105"), ("20261224", None), ("", None), (None, None)):
+            self.assertEqual(elo_page.version(at), said)
+        self.assertEqual([elo_page.player_name(8, "CIVVIS HolyRoller", "20270105"), elo_page.player_name(6, "Firaxis"), elo_page.level_name(10)],
+                         ["Lv 8 (Deity) CIVVIS HolyRoller 20270105", "Lv 6 (Emperor) Firaxis", "Lv 10 (Deity+2)"])
+
     def test_every_player_has_a_row_rated_yet_or_not(self):
         games = sorted(
             self.games("holy", 4, 20, 60, table="on") + self.games("holy", 8, 10, 60, table="on")
@@ -853,15 +867,23 @@ class Scoreboard(unittest.TestCase):
         # listed mods at every level; Dev.
         for agent in self.NAMES:
             self.assertIn(("agent", agent, 0), rows)
-        self.assertEqual([(r["level"], r["cheat"], r["note"]) for r in board["rows"] if r["kind"] == "level"],
-                         [(4, 0, "Lv 4 Prince"), (5, 1, "Lv 5 King"), (6, 2, "Lv 6 Emperor"), (7, 3, "Lv 7 Immortal"), (8, 4, "Lv 8 Deity")])
+        self.assertEqual([(r["level"], r["cheat"], r["player"]) for r in board["rows"] if r["kind"] == "level"],
+                         [(4, 0, "Lv 4 (Prince) Firaxis"), (5, 1, "Lv 5 (King) Firaxis"), (6, 2, "Lv 6 (Emperor) Firaxis"),
+                          (7, 3, "Lv 7 (Immortal) Firaxis"), (8, 4, "Lv 8 (Deity) Firaxis")])
         self.assertEqual([(r["id"], r["level"], r["cheat"]) for r in board["rows"] if r["kind"] == "mod"],
                          [(mod, level, elo_page.mod_cheat(mod, level))
-                          for mod in ("rhai", "rhai-5", "real-strategy") for level in (4, 5, 6, 7, 8)] + [("ai-plus", 8, 4)])
+                          for mod in ("rhai", "rhai-5", "real-strategy") for level in (4, 5, 6, 7, 8)]
+                         + [("rhai-fair", 4, 0), ("rhai-5-fair", 4, 0), ("ai-plus", 8, 4)])
+        # Operator 2026-12-24: "yes non cheating RHAI should be on the table":
+        # both versions, unrated yet, among the rows with no cheating.
+        self.assertEqual([(r["player"], r["elo"]) for r in board["rows"] if r.get("id") in elo_page.MODS_AT_PRINCE],
+                         [("Lv 4 (Prince) RHAI v3.2.8 Fair", dict.fromkeys(elo_page.SCOREBOARD)),
+                          ("Lv 4 (Prince) RHAI v5.222 Fair", dict.fromkeys(elo_page.SCOREBOARD))])
+        self.assertEqual([elo_page.mod_cheat(mod, level) for mod in elo_page.MODS_AT_PRINCE for level in (4, 8)], [0, 4, 0, 4])
         self.assertEqual([(r["level"], r["cheat"]) for r in board["rows"] if r["kind"] == "mod" and r["id"] == "rhai"],
                          [(4, 1), (5, 2), (6, 3), (7, 4), (8, 5)])
         self.assertEqual([(r["level"], r["cheat"]) for r in board["rows"] if r["kind"] == "mod" and r["id"] == "rhai-5"],
-                         [(4, 2), (5, 3), (6, 4), (7, 5), (8, 6)])
+                         [(4, 1), (5, 2), (6, 3), (7, 4), (8, 5)])
         self.assertEqual([(r["level"], r["cheat"]) for r in board["rows"] if r["kind"] == "mod" and r["id"] == "real-strategy"],
                          [(4, 0), (5, 1), (6, 2), (7, 3), (8, 4)])
         for r in board["rows"]:
@@ -869,7 +891,21 @@ class Scoreboard(unittest.TestCase):
                 self.assertTrue(r.get("cheat_note"), r)
             else:
                 self.assertNotIn("cheat_note", r)
-        self.assertEqual({r["name"] for r in board["rows"] if r["kind"] == "level"}, {"Firaxis AI"})
+        self.assertEqual({r["name"] for r in board["rows"] if r["kind"] == "level"}, {"Firaxis"})
+        # Every player by one standard (operator 2026-12-24: "Lv 8 (Deity)
+        # CIVVIS HolyRoller" or "Lv 4 (Prince) RHAI v5.222 Beta" or "Lv 6
+        # (Emperor) Firaxis" ... "like that for all players"): the level whose
+        # AI bonuses it gets, its maker and its AI, and CIVVIS's version, the
+        # day of the newest game behind its figures.
+        self.assertEqual({key: (rows[key]["player"], rows[key]["version"]) for key in (
+            ("agent", "holy", 0), ("agent", "siege", 1), ("agent", "tourist", 0), ("mod", "rhai-5", 1), ("person", "dev", 0),
+            ("centaur", "dev-54-holy", 0))}, {
+            ("agent", "holy", 0): ("Lv 4 (Prince) CIVVIS HolyRoller", {"elo": "20261201"}),
+            ("agent", "siege", 1): ("Lv 5 (King) CIVVIS SiegeTheDay", {"elo": "20261201"}),
+            ("agent", "tourist", 0): ("Lv 4 (Prince) CIVVIS TouristTrap", {}),
+            ("mod", "rhai-5", 1): ("Lv 4 (Prince) RHAI v5.222 Beta", {}),
+            ("person", "dev", 0): ("Lv 4 (Prince) Human Dev", {}),
+            ("centaur", "dev-54-holy", 0): ("Lv 4 (Prince) Centaur dev-54-holyroller", {"elo": "20261201"})})
         # A figure where the player's games in the category lead to Prince's, and nowhere else.
         holy = rows["agent", "holy", 0]
         self.assertEqual((holy["name"], holy["note"], holy["elo"]["continents6"]["games"], holy["elo"]["continents6"]["wins"]),
@@ -882,7 +918,7 @@ class Scoreboard(unittest.TestCase):
         self.assertEqual(rows["level", 4, 0]["elo"]["pangaea2_domination"]["elo"], 1000.0)
         self.assertIsNone(rows["level", 4, 0]["elo"]["continents6_no_diplo_religion"])
         self.assertEqual(sorted(rows["mod", "ai-plus", 4]["elo"]["continents6"]), ["bound", "elo", "games", "margin", "wins"])
-        self.assertEqual(sorted(rows["mod", "rhai-5", 2]["elo"]["continents6"]), ["bound", "elo", "games", "margin", "wins"])
+        self.assertEqual(sorted(rows["mod", "rhai-5", 1]["elo"]["continents6"]), ["bound", "elo", "games", "margin", "wins"])
         # A strategy given AI bonuses is a row of its own, beside itself with none.
         self.assertGreater(rows["agent", "siege", 1]["elo"]["pangaea2_domination"]["elo"],
                            rows["agent", "siege", 0]["elo"]["pangaea2_domination"]["elo"])
@@ -967,7 +1003,7 @@ class Scoreboard(unittest.TestCase):
         for turn, speed in ((None, None), (True, None), (-1, None), ("soon", None), (54, "GAMESPEED_SOMETHING")):
             self.assertIsNone(elo_page.online_turn(turn, speed), (turn, speed))
         # The table is the engine's own (`GameSpeed::cost_percent`).
-        setup = (ROOT / "src/setup.rs").read_text(encoding="utf-8")
+        setup = (ROOT / "crates/civvis-rules/src/setup.rs").read_text(encoding="utf-8")
         body = setup[setup.index("pub const fn cost_percent"):]
         body = body[:body.index("}")]
         engine = {f"GAMESPEED_{name.upper()}": int(n) for name, n in re.findall(r"Self::(\w+) => (\d+)", body)}
@@ -1069,7 +1105,7 @@ class Testable(unittest.TestCase):
     SEATED = {"moonshot", "tourist", "holy", "swing", "siege", "jack"}
     SIMULATOR = {"forward": "ForwardSettle", "stock": "ByTheBook", "oldguard": "OldGuard", "wheels": "TrainingWheels",
                  "foundry": "ProdMaxxer"}
-    UNRATED = {"foundry"}
+    UNRATED = set()
 
     def test_the_testable_strategies_are_the_ones_a_civilization_vi_seat_is_rated_as(self):
         self.assertEqual(elo_page.TESTABLE, {*elo_page.TWINS.values(), elo_page.ADAPTIVE})
@@ -1480,7 +1516,7 @@ class People(unittest.TestCase):
         # The one table (`beta/scoreboard/`): a person is a row of it, tinted
         # the page's own blue ("dev blue"), and said to be one.
         self.assertIn(".fair-elo-table tr.is-person, .fair-elo-table tr.is-centaur { --fair-ink: color-mix(in srgb, var(--accent) 16%, transparent); }", PAGE)
-        self.assertIn('const KINDS = { agent: "CIVVIS AI strategy", level: "Firaxis AI", mod: "AI mod", person: "Person",', PAGE)
+        self.assertIn('const KINDS = { agent: "CIVVIS AI strategy", level: "Civilization VI’s own AI", mod: "AI mod", person: "Person",', PAGE)
 
 
     def test_the_record_is_the_one_the_recorder_writes(self):

@@ -72,28 +72,28 @@
       "label": "Project starts",
       "title": "The project starts",
       "detail": "The first commit is civ65 v0.1, a headless engine in the style of Civilization VI. It is renamed CIVVIS the same day.",
-      "sources": [{"kind": "commit", "ref": "67c2dd9"}, {"kind": "commit", "ref": "73e42fc"}]
+      "sources": [{"kind": "commit", "ref": "67c2dd97c21bda34b03a28aa98d530a5669cd4f7"}, {"kind": "commit", "ref": "73e42fc5efd38429102567b39bfaf1a697f59876"}]
     },
     {
       "date": "2026-07-21",
       "category": "performance",
       "title": "A Rust core on day one",
       "detail": "The engine begins in Python, gets a Rust core at v0.3 and is pure Rust at v0.6, all on the first day.",
-      "sources": [{"kind": "commit", "ref": "78f9536"}, {"kind": "commit", "ref": "1490dbc"}]
+      "sources": [{"kind": "commit", "ref": "78f953617a6aaa41530e98da3bc1144b8550923e"}, {"kind": "commit", "ref": "1490dbc607663cbd591063d122c2359c4e806cae"}]
     },
     {
       "date": "2026-07-22",
       "category": "features",
       "title": "Watch a game in the browser",
       "detail": "Spectator mode: every seat is played by the AI and the game is drawn in a browser page the engine serves.",
-      "sources": [{"kind": "commit", "ref": "624df9a"}]
+      "sources": [{"kind": "commit", "ref": "624df9ad07d45ef5260f61390a015703f87bcff7"}]
     },
     {
       "date": "2026-07-22",
       "category": "capability",
       "title": "Strategies are rated, bred and gated",
       "detail": "Within two days the AI strategies have an Elo rating from games against each other, a genetic loop that evolves their weights, and a statistical gate a new champion has to pass.",
-      "sources": [{"kind": "commit", "ref": "2dcbaf1"}, {"kind": "commit", "ref": "f224d55"}, {"kind": "commit", "ref": "f3a4dae"}]
+      "sources": [{"kind": "commit", "ref": "2dcbaf1985105b029c43fc64217320bdbf13767e"}, {"kind": "commit", "ref": "f224d55207d59e1dca035a856a3effa17318ce01"}, {"kind": "commit", "ref": "f3a4dae1fc453b4ccefbf187387460d369960115"}]
     },
     {
       "date": "2026-07-25",
@@ -388,7 +388,7 @@
       "date": "2026-11-28",
       "category": "capability",
       "title": "Deity at even odds",
-      "detail": "Since 11-22: 59 wins in 340 Deity games, 17%, where an even seat among six would take 16.7%. Lv 4 Prince stands at 41 of 41. Tournament 8, a hundred Deity games with the Diplomatic victory off, ends 21 to 79.",
+      "detail": "Since 11-22: 59 wins in 340 Deity games, 17%, where an even seat among six would take 16.7%. Lv 4 Prince stands at 41 of 41. Tournament 7 (tag T8), a hundred Deity games with the Diplomatic victory off, ends 21 to 79.",
       "sources": [{"kind": "pr", "ref": 5997}, {"kind": "data", "ref": "data/tournaments.json"}]
     },
     {

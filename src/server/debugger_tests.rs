@@ -14,12 +14,18 @@ use crate::setup::{GameSpeed, MapScript, MapTopology};
 
 /// A small world with a person at seat zero.
 fn played() -> Session {
+    played_on(20, 14)
+}
+
+/// The same on a world of the size asked for. On the smallest one a neighbour
+/// can be conquered, and the game over, inside forty turns.
+fn played_on(width: i32, height: i32) -> Session {
     let mut params = stock_opening_params(20_261_118);
     params.spectate = false;
     params.num_players = 2;
     params.num_city_states = 1;
-    params.width = 20;
-    params.height = 14;
+    params.width = width;
+    params.height = height;
     params.map_topology = MapTopology::Flat;
     params.map_script = MapScript::Pangaea;
     params.game_speed = GameSpeed::Standard;
@@ -726,7 +732,7 @@ fn a_future_played_a_turn_at_a_time_is_the_one_played_in_one_go() {
             Some(turns as usize)
         );
     }
-    let mut session = played();
+    let mut session = played_on(34, 22);
     for _ in 0..24 {
         step_as(&mut session, "jack");
     }
@@ -1317,7 +1323,7 @@ fn a_black_swan_strikes_the_open_turn_and_lets_go_of_the_turns_ahead() {
 /// rules, the agents or the page's state document cannot go on from.
 #[test]
 fn a_game_is_played_on_through_every_black_swan() {
-    for seed in [20_261_118_u64, 20_261_124] {
+    for seed in [20_261_119_u64, 20_261_124] {
         let mut params = stock_opening_params(seed);
         params.spectate = false;
         params.num_players = 3;
@@ -1628,7 +1634,7 @@ fn every_goal_autosearch_offers_reads_a_number_the_engine_gives() {
 #[test]
 fn both_front_ends_serve_the_debugger() {
     assert!(include_str!("../wasm.rs").contains("(\"POST\", \"/debug\")"));
-    assert!(include_str!("../server.rs").contains("(\"POST\", \"/debug\")"));
+    assert!(include_str!("router.rs").contains("(\"POST\", \"/debug\")"));
     assert!(include_str!("../../beta/shim.js").contains("\"/debug\""));
 }
 
@@ -1638,7 +1644,7 @@ fn the_page_loads_the_bar_and_sends_only_operations_the_engine_answers() {
     let door = page.find("/assets/app_frontdoor.js").unwrap();
     let bar = page.find("/assets/app_debugger.js").unwrap();
     assert!(door < bar, "the bar reads what every other script declares");
-    let served = String::from_utf8(super::super::index_with_app_instance(page, 7)).unwrap();
+    let served = String::from_utf8(super::super::files::index_with_app_instance(page, 7)).unwrap();
     assert!(served.contains(r#"data-lazy-script="/assets/app_debugger.js?instance=7""#));
     let script = super::super::EMBEDDED_APP_DEBUGGER_JS;
     assert!(script.starts_with("\"use strict\";"));
@@ -2518,7 +2524,9 @@ fn a_walk_back_seats_the_agent_that_was_sitting_then() {
 #[test]
 fn a_half_of_a_split_seats_new_agents_until_it_is_kept() {
     let minded = |session: &Session| matches!(session.debugger.marks.last(), Some(mark) if mark.minds.is_some());
-    let mut session = played();
+    // The counting agent leaves its Settler in the open. On the smallest world
+    // a camp's Scout takes it, and the game is over, inside six turns.
+    let mut session = played_on(34, 22);
     let said = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     session.ais[1] = Box::new(Counting {
         taken: 0,

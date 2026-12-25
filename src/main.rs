@@ -72,14 +72,14 @@ use civvis::setup::{self, BaseRuleset, GameSpeed, MapPoles, MapScript, MapSize, 
 /// catching everything, which is how it stopped being read. The targeted
 /// `*_cannot_reach_the_frozen_anchor` tests below remain the second line.
 #[cfg(test)]
-const ANCHOR_BEHAVIOUR_FNV: u64 = 0xc1a4_b88a_1945_ada9;
+const ANCHOR_BEHAVIOUR_FNV: u64 = 0x4e90_841a_d0bd_5517;
 
 /// How many actions the anchor applies across `ANCHOR_PROFILES`. Pinned beside
 /// the hash because a fingerprint that moved tells you nothing about how far,
 /// and "9,256 decisions rather than 8,959" is a much better first sentence of a
 /// diagnosis than a changed 64-bit number.
 #[cfg(test)]
-const ANCHOR_DECISIONS: usize = 17_536;
+const ANCHOR_DECISIONS: usize = 16_539;
 
 fn arg(args: &[String], key: &str, default: i64) -> i64 {
     args.iter()
@@ -198,11 +198,8 @@ fn auto_dimension(args: &[String], key: &str, players: i64, width: bool) -> i32 
         // A globe stores itself in a rectangle of its own shape, so the size's
         // default dimensions depend on which world shape was asked for.
         // A world type that is always one shape is sized as that shape.
-        MapSize::for_players(players.max(1) as usize).dimensions(
-            map_script(args)
-                .fixed_topology()
-                .unwrap_or(map_topology(args)),
-        )
+        MapSize::for_players(players.max(1) as usize)
+            .dimensions(map_script(args).shape_built(map_topology(args)))
     };
     arg(
         args,
@@ -220,6 +217,10 @@ fn map_script(args: &[String]) -> MapScript {
 /// Fixed geography changes where the land comes from, not which shape it is
 /// sampled onto: even True Start Earth can be a flat atlas or a globe.
 fn map_topology(args: &[String]) -> MapTopology {
+    // Portals was a map type before it was a shape, and `--map` still takes it.
+    if arg_text(args, "--map", "") == MapTopology::Portals.id() {
+        return MapTopology::Portals;
+    }
     // New games open on a globe; Flat remains an explicit opt-in shape.
     MapTopology::from_id(&arg_text(args, "--shape", MapTopology::Planet.id()))
         .unwrap_or(MapTopology::Planet)
@@ -714,7 +715,7 @@ fn standings(g: &Game) {
     let minors: Vec<&str> = g
         .players
         .iter()
-        .filter(|p| p.is_minor && !p.is_barbarian)
+        .filter(|p| p.is_city_state())
         .map(|p| p.civ.as_str())
         .collect();
     if !minors.is_empty() {
@@ -1009,7 +1010,7 @@ fn site_bench_command(args: Vec<String>) {
         .enumerate()
         .filter(|(seat, _)| {
             let player = &report.session.game.players[*seat];
-            !player.is_minor && !player.is_barbarian
+            player.is_major()
         })
         .map(|(seat, seconds)| format!("{seat}={seconds:.3}"))
         .collect::<Vec<_>>()
@@ -1051,14 +1052,6 @@ fn simulate_command(args: Vec<String>) {
         arg(&args, "--seed", 0) as u64,
         setup::TurnStructure::Sequential,
     ));
-    // ⚠ Set here rather than carried in `GameOptions`, deliberately.
-    // This is a staged rules mechanism, not a setup-screen choice: it
-    // ships off, and either becomes unconditional on promotion — at
-    // which point the flag and this line both go — or is removed.
-    // Threading it through every `GameOptions` construction would be
-    // churn in four files that promotion has to undo. See
-    // `Game::native_competitions`.
-    g.native_competitions = args.iter().any(|a| a == "--native-competitions");
     // The two regimes want opposite parallelism. Sequential seats
     // cannot deliberate concurrently, so `--jobs` feeds the clone-
     // heavy WorkPool frontiers inside one seat's turn, whose measured
@@ -1197,11 +1190,6 @@ fn soak_command(args: Vec<String>) {
                 }
             }
             let mut g = Game::new_with(options);
-            // ⚠ Set here rather than carried in `GameOptions`, for the
-            // reason `simulate` gives above: this is a staged rules
-            // mechanism, and a soak is how its effect on the victory
-            // mix is measured before it is promoted.
-            g.native_competitions = args.iter().any(|a| a == "--native-competitions");
             let mut ais = AdvancedAi::fleet(&g);
             let simultaneous = if g.turn_structure == setup::TurnStructure::Simultaneous {
                 // Spread a non-divisible budget across the first live
@@ -1226,11 +1214,7 @@ fn soak_command(args: Vec<String>) {
         match result {
             Ok((g, census, simultaneous)) => {
                 let majors: Vec<_> = g.players.iter().filter(|p| !p.is_minor).collect();
-                let minors: Vec<_> = g
-                    .players
-                    .iter()
-                    .filter(|p| p.is_minor && !p.is_barbarian)
-                    .collect();
+                let minors: Vec<_> = g.players.iter().filter(|p| p.is_city_state()).collect();
                 // A soak line describes a terminal result. Tactics
                 // draws carry no winner but are finished battles.
                 let w = g.winner.map(|winner| &g.players[winner]);
@@ -2122,8 +2106,8 @@ fn print_usage() {
         "usage: civvis <simulate|soak|chaos-monkey|odds-audit|benchmark|site-bench|autosearch|play|evolve|validate|pedia> \
               [--players N] [--seed N] [--turns N] [--width N] [--height N] \
               [--city-states N] [--games N] [--port N] [--no-open] \
-              [--map land_only|lakes|inland_sea|tenins_ball|grand_canals|grand_canals_2|pangaea|earth|true_start_earth|continents|small_continents|fjords|islands|water_world|duel_pangaea|mirror_planet|mirror_tennis_ball|mirror_continents|tetrahedron|mobius_strip|portals|battlefield|tactics_planet|tactics_ocean|trafalgar] \
-              [--shape flat|planet|tetrahedron|mobius] [--poles poles|randomized] \
+              [--map land_only|lakes|inland_sea|tenins_ball|grand_canals|grand_canals_2|pangaea|earth|true_start_earth|continents|small_continents|fjords|islands|water_world|duel_pangaea|mirror_planet|mirror_tennis_ball|mirror_continents|tetrahedron|mobius_strip|battlefield|tactics_planet|tactics_ocean|trafalgar] \
+              [--shape flat|planet|tetrahedron|mobius|portals] [--poles poles|randomized] \
               [--difficulty settler|chieftain|warlord|prince|king|emperor|immortal|deity] \
               [--barbarian-difficulty <the same ladder; the barbarian seat's own rung, emperor by default>] \
               [--speed online|quick|standard|epic|marathon] \

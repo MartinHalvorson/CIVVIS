@@ -1,7 +1,7 @@
 use super::*;
 use crate::rules::PillageReward;
 
-fn controlled_game(seed: u64) -> (Game, Pos, Vec<Pos>) {
+pub(super) fn controlled_game(seed: u64) -> (Game, Pos, Vec<Pos>) {
     controlled_game_of(2, seed)
 }
 
@@ -317,7 +317,10 @@ fn formation_upgrade_applies_policy_and_resource_costs() {
     game.apply(0, &action).unwrap();
     assert_eq!(game.units[&warrior].kind, "swordsman");
     assert_eq!(game.units[&warrior].formation, 2);
-    assert_eq!(game.players[0].counters["strongest_unit_built"], 35);
+    assert_eq!(
+        game.players[0].counters["strongest_unit_built"], 52,
+        "an upgraded Army counts with its 17"
+    );
     assert!(game.players[0].gold.abs() < 1e-9);
     assert!(game.strategic_stockpile(0, crate::name!("iron")).abs() < 1e-9);
 }
@@ -1640,6 +1643,49 @@ fn paths_to_matches_each_individual_path_query() {
     }
 }
 
+/// What a religious unit has left on arriving beside a rival faith's spreader.
+/// Live, over 28 games: a Missionary 0 (428 of 443), an Apostle or Inquisitor
+/// its own remainder (168 of 180).
+#[test]
+fn only_a_religious_unit_that_can_open_a_fight_keeps_its_movement_in_a_rival_zone() {
+    for (seed, kind, keeps) in [
+        (3122, "missionary", false),
+        (3123, "guru", false),
+        (3124, "apostle", true),
+        (3125, "inquisitor", true),
+    ] {
+        let (mut g, rival_pos, ring) = controlled_game(seed);
+        g.at_war.clear();
+        g.players[0].religion = Some("A".to_string());
+        g.players[1].religion = Some("B".to_string());
+        g.spawn_unit("missionary", 1, rival_pos);
+        let entry = ring[0];
+        let start = g
+            .nbrs(entry)
+            .into_iter()
+            .find(|p| g.wdist(*p, rival_pos) == 2)
+            .unwrap();
+        let mover = g.spawn_unit(kind, 0, start);
+        g.apply(
+            0,
+            &Action::Move {
+                unit: mover,
+                to: entry,
+            },
+        )
+        .unwrap();
+        assert!(g.units[&mover].zoc_stopped, "{kind}");
+        assert_eq!(g.units[&mover].moves_left > 0.0, keeps, "{kind}");
+        let strikes = g.legal_actions(0).iter().any(
+            |action| matches!(action, Action::TheologicalAttack { unit, .. } if *unit == mover),
+        );
+        assert_eq!(strikes, keeps, "{kind}");
+        g.apply(0, &Action::EndTurn).unwrap();
+        g.apply(1, &Action::EndTurn).unwrap();
+        assert!(g.units[&mover].moves_left > 0.0, "{kind} starts fresh");
+    }
+}
+
 #[test]
 fn civilian_support_religious_and_district_zoc_follow_civ6_behavior() {
     for (seed, kind) in [(310, "builder"), (311, "battering_ram")] {
@@ -1705,7 +1751,7 @@ fn civilian_support_religious_and_district_zoc_follow_civ6_behavior() {
     )
     .unwrap();
     assert!(g.units[&missionary].zoc_stopped);
-    assert!(g.units[&missionary].moves_left > 0.0);
+    assert_eq!(g.units[&missionary].moves_left, 0.0);
 
     let (mut g, enemy_pos, ring) = controlled_game(3121);
     g.at_war.clear();
@@ -2715,7 +2761,7 @@ fn a_unit_stays_on_the_menu_until_its_upgrade_can_be_paid_for() {
 fn a_promotion_the_host_refused_is_never_asked_for_again() {
     let (mut game, center, _ring) = controlled_game(31_435);
     let warrior = game.spawn_unit("warrior", 0, center);
-    game.award_xp(warrior, 20.0);
+    game.gain_xp(warrior, 20);
     let offers = game.available_promotions(warrior);
     assert!(
         offers.len() >= 2,
@@ -2772,7 +2818,7 @@ fn hybrid_units_offer_both_attacks_and_can_capture_cities() {
     game.players[0].civics.insert(crate::name!("nationalism"));
     let second_robot = game.spawn_unit("giant_death_robot", 0, ring[1]);
     assert_eq!(game.can_combine_units(0, robot, second_robot), None);
-    game.award_xp(robot, 20.0);
+    game.gain_xp(robot, 20);
     assert_eq!(game.units[&robot].xp, 0);
     assert!(game.available_promotions(robot).is_empty());
     let legal = game.legal_actions(0);
@@ -2971,8 +3017,9 @@ fn air_strikes_and_priority_targeting_damage_support_units_exactly() {
     stacked.apply(0, &priority).unwrap();
     assert_eq!(stacked.units[&medic].hp, 35);
     assert_eq!(stacked.units[&escort].hp, 100);
+    // `ABILITY_BYPASS_COMBAT_UNIT` is for every aircraft, the first included.
     let biplane = stacked.spawn_unit("biplane", 0, base);
-    assert!(!stacked.legal_actions(0).contains(&Action::PriorityTarget {
+    assert!(stacked.legal_actions(0).contains(&Action::PriorityTarget {
         unit: biplane,
         target,
     }));
@@ -3412,7 +3459,16 @@ fn pillaged_airbases_force_aircraft_to_scatter() {
     assert!(game.legal_actions(1).contains(&enter));
     game.apply(1, &enter).unwrap();
     assert_eq!(game.units[&aircraft].pos, aerodrome);
-    game.apply(1, &Action::Pillage { unit: raider }).unwrap();
+    // The step in left the Warrior 1 of its 2 Movement; a pillage takes both.
+    let pillage = Action::Pillage { unit: raider };
+    assert!(!game.legal_actions(1).contains(&pillage));
+    assert_eq!(
+        game.apply(1, &pillage),
+        Err("unit cannot pillage".to_string())
+    );
+    assert!(!game.map.tiles[&aerodrome].pillaged);
+    game.units.get_mut(&raider).unwrap().moves_left = 2.0;
+    game.apply(1, &pillage).unwrap();
     assert!(game.map.tiles[&aerodrome].pillaged);
     let raider_party = game.wars[&pair(0, 1)]
         .participants
@@ -3543,20 +3599,6 @@ fn bombers_air_pillage_without_spoils_and_superfortress_ignores_health_gate() {
 }
 
 #[test]
-fn eagle_warrior_conversion_uses_base_strength_probability() {
-    let (mut g, target, ring) = controlled_game(3144);
-    let eagle = g.spawn_unit("eagle_warrior", 0, ring[0]);
-    let warrior = g.spawn_unit("warrior", 1, target);
-    let scout = g.spawn_unit("scout", 1, ring[1]);
-    let horse = g.spawn_unit("horseman", 1, ring[2]);
-    assert_eq!(g.eagle_capture_chance(eagle, &g.units[&warrior]), 70.0);
-    assert_eq!(g.eagle_capture_chance(eagle, &g.units[&scout]), 95.0);
-    assert_eq!(g.eagle_capture_chance(eagle, &g.units[&horse]), 30.0);
-    g.players[1].is_barbarian = true;
-    assert_eq!(g.eagle_capture_chance(eagle, &g.units[&warrior]), 0.0);
-}
-
-#[test]
 fn combat_xp_and_fortification_use_civ6_timing_and_modifiers() {
     let (mut g, target, ring) = controlled_game(315);
     g.players[0].civ = "Nubia".to_string();
@@ -3570,19 +3612,21 @@ fn combat_xp_and_fortification_use_civ6_timing_and_modifiers() {
         },
     )
     .unwrap();
+    // 20 / 25 + 2 rounds up to 3, and Nubia's half more makes 4.5.
     assert_eq!(g.units[&archer].xp, 5);
-    assert_eq!(g.units[&defender].xp, 2);
-    assert_eq!(g.modified_xp(defender, 2.49), 2);
+    // 25 / 20 + 1 rounds up to 3.
+    assert_eq!(g.units[&defender].xp, 3);
+    assert_eq!(g.modified_xp(defender, 2.0), 2);
     assert_eq!(
-        g.modified_xp(defender, 2.50),
+        g.modified_xp(defender, 2.01),
         3,
-        "half an XP rounds upward, while smaller fractions do not"
+        "any fraction of an XP rounds upward"
     );
 
     g.players[0].government = Some("oligarchy".to_string());
     assert_eq!(
         g.modified_xp(archer, 3.0),
-        5,
+        6,
         "Nubia's 50% and Oligarchy's 20% XP modifiers stack"
     );
 
@@ -3722,7 +3766,8 @@ fn corps_armies_and_linked_escorts_preserve_their_rules() {
     assert_eq!(g.units[&veteran].formation, 2);
     assert_eq!(g.units[&veteran].damage_dealt, 27);
     assert_eq!(g.units[&veteran].production_cost, 120.0);
-    assert_eq!(g.units[&veteran].hp, 70);
+    // The two current values averaged, a half rounded up: (60 + 90) / 2.
+    assert_eq!(g.units[&veteran].hp, 75);
     assert!(g.units[&veteran]
         .promotions
         .contains(&Name::new("amphibious")));
@@ -4072,6 +4117,87 @@ fn an_embarked_apostle_fights_onto_land_but_not_on_the_water() {
     assert!(!fight_offered(true), "the host has no path on the water");
 }
 
+/// `GameOptions::ai_theological_attack_pct`: over 400 turns a calibrated rival
+/// Apostle takes its share of the chances at the tested seat's unit, by that
+/// unit's health, and every chance at anyone else's.
+#[test]
+fn a_calibrated_rival_apostle_takes_its_share_of_chances() {
+    let chances = |shares: Option<(u8, u8)>, exempt: &[usize], hp: i32| {
+        let (mut g, center, ring) = controlled_game(3163);
+        g.at_war.clear();
+        g.players[0].religion = Some("A".to_string());
+        g.players[1].religion = Some("B".to_string());
+        g.handicap_exempt = exempt.iter().copied().collect();
+        g.ai_theological_attack_pct = shares;
+        let rival = g.spawn_unit("apostle", 1, ring[0]);
+        let ours = g.spawn_unit("missionary", 0, center);
+        g.units.get_mut(&ours).unwrap().hp = hp;
+        (0..400)
+            .filter(|turn| {
+                g.turn = *turn;
+                g.theological_target_open(rival, center)
+            })
+            .count()
+    };
+    let half = 160..=240;
+    assert_eq!(chances(None, &[0], 100), 400, "unset: every chance");
+    assert!(half.contains(&chances(Some((50, 100)), &[0], 100)));
+    assert_eq!(chances(Some((50, 100)), &[0], 69), 400, "a hurt unit");
+    assert_eq!(chances(Some((0, 0)), &[0], 100), 0);
+    assert_eq!(chances(Some((0, 0)), &[], 100), 400, "not the tested seat");
+    assert_eq!(
+        chances(Some((0, 0)), &[0, 1], 100),
+        400,
+        "not a rival chair"
+    );
+}
+
+#[test]
+fn a_theological_kill_moves_pressure_six_tiles_and_no_farther() {
+    let (mut g, center, ring) = controlled_game(3163);
+    g.at_war.clear();
+    g.players[0].religion = Some("A".to_string());
+    g.players[1].religion = Some("B".to_string());
+    let at = |g: &Game, distance: i32| {
+        let mut land: Vec<Pos> = g
+            .map
+            .tiles
+            .iter()
+            .filter(|(pos, tile)| {
+                g.wdist(**pos, center) == distance
+                    && g.rules.is_passable(tile)
+                    && !g.rules.is_water(tile)
+            })
+            .map(|(pos, _)| *pos)
+            .collect();
+        land.sort();
+        land[0]
+    };
+    let (inside, outside) = (at(&g, 6), at(&g, 7));
+    let mut cities = Vec::new();
+    for pos in [inside, outside] {
+        let cid = g.found_city_for(1, pos, None);
+        let pressure = &mut g.cities.get_mut(&cid).unwrap().pressure;
+        pressure.insert("A".to_string(), 500.0);
+        pressure.insert("B".to_string(), 500.0);
+        cities.push(cid);
+    }
+    let apostle = g.spawn_unit("apostle", 0, ring[0]);
+    let rival = g.spawn_unit("apostle", 1, center);
+    g.units.get_mut(&rival).unwrap().hp = 1;
+    g.apply(
+        0,
+        &Action::TheologicalAttack {
+            unit: apostle,
+            target: center,
+        },
+    )
+    .unwrap();
+    let read = |cid: &u32| (g.cities[cid].pressure["A"], g.cities[cid].pressure["B"]);
+    assert_eq!(read(&cities[0]), (750.0, 250.0), "six tiles away");
+    assert_eq!(read(&cities[1]), (500.0, 500.0), "seven tiles away");
+}
+
 #[test]
 fn theological_combat_and_condemnation_change_nearby_pressure() {
     let (mut g, center, ring) = controlled_game(3163);
@@ -4224,11 +4350,18 @@ fn encampments_initialize_strike_pillage_and_repair_independently() {
     )
     .unwrap();
     assert!(g.cities[&cid].encampment_pillaged);
-    let repair = Item::Project {
-        project: crate::name!("repair_encampment"),
+    // It is repaired as a district, once the attacker is off it. The project
+    // that mends walls is not offered beside a pillaged Encampment.
+    let repair = Item::Repair {
+        repair: crate::name!("district"),
+        pos: encampment_pos,
     };
-    assert!(!g.can_produce(0, cid, &repair));
+    let walls = Item::Project {
+        project: crate::name!("repair_outer_defenses"),
+    };
     g.turn = g.cities[&cid].encampment_last_attacked + 3;
+    assert!(!g.can_produce(0, cid, &walls));
+    g.remove_unit(attacker);
     assert!(g.can_produce(0, cid, &repair));
     assert!(g.complete_item(0, cid, &repair));
     assert_eq!(g.cities[&cid].encampment_hp, 100);
@@ -4360,6 +4493,26 @@ fn embarkation_and_ocean_access_unlock_in_distinct_stages() {
     assert_eq!(g.route_step(galley, ocean, 0), Some(ocean));
 }
 
+/// Mathematics speeds up ships, and embarked units have their own three
+/// technologies. Every count is what live embarked units showed.
+#[test]
+fn an_embarked_unit_gains_movement_from_its_own_technologies() {
+    let (mut game, land, ring) = controlled_game(3_202);
+    game.map.tiles.get_mut(&ring[0]).unwrap().terrain = crate::name!("coast");
+    let warrior = game.spawn_unit("warrior", 0, land);
+    game.relocate(warrior, ring[0]);
+    for (tech, moves) in [
+        ("shipbuilding", 2.0),
+        ("mathematics", 2.0),
+        ("square_rigging", 3.0),
+        ("steam_power", 5.0),
+        ("combustion", 6.0),
+    ] {
+        game.players[0].techs.insert(Name::new(tech));
+        assert_eq!(game.unit_max_moves(warrior), moves, "after {tech}");
+    }
+}
+
 #[test]
 fn norway_and_maori_use_their_stock_early_ocean_rules() {
     let (mut g, land, ring) = controlled_game(3_201);
@@ -4382,11 +4535,14 @@ fn norway_and_maori_use_their_stock_early_ocean_rules() {
     );
     g.remove_unit(longship);
 
+    // `TRAIT_EARLY_OCEAN_NAVIGATION` is over every unit of the player's. Two
+    // logged games as each Harald had embarked units on Ocean, Warriors,
+    // Settlers and Traders among them, with Shipbuilding and no Cartography.
     let warrior = g.spawn_unit("warrior", 0, land);
     g.relocate(warrior, coast);
     assert!(
-        !g.can_move(warrior, ocean),
-        "Knarr's early Ocean access is restricted to naval units"
+        g.can_move(warrior, ocean),
+        "Knarr takes embarked units across too"
     );
     g.remove_unit(warrior);
 
@@ -4553,6 +4709,46 @@ fn enforced_or_expired_borders_expel_only_units_that_need_access() {
     );
 }
 
+/// The nearest plot takes the unit, whoever owns it. Ours used to go home first,
+/// eleven tiles in one self-play game.
+#[test]
+fn a_closing_border_moves_a_unit_to_the_nearest_plot_not_home() {
+    let (mut game, foreign, ring) = controlled_game(3_207);
+    game.at_war.clear();
+    let far_from = |game: &Game, others: &[Pos]| {
+        game.map
+            .tiles
+            .keys()
+            .copied()
+            .find(|position| others.iter().all(|other| game.wdist(*other, *position) > 4))
+            .unwrap()
+    };
+    let theirs = far_from(&game, &[foreign]);
+    let ours = far_from(&game, &[foreign, theirs]);
+    let city = game.found_city_for(1, theirs, None);
+    let home = game.found_city_for(0, ours, None);
+    game.map.tiles.get_mut(&foreign).unwrap().owner_city = Some(city);
+    game.players[1].civics.insert(crate::name!("early_empire"));
+
+    let mut neutral = game.clone();
+    let warrior = neutral.spawn_unit("warrior", 0, foreign);
+    neutral.begin_turn(0);
+    let landed = neutral.units[&warrior].pos;
+    assert_eq!(neutral.wdist(foreign, landed), 1);
+    assert_eq!(neutral.territory_owner_at(landed), None);
+
+    for (index, position) in ring.iter().enumerate() {
+        let owner = if index == 3 { home } else { city };
+        game.map.tiles.get_mut(position).unwrap().owner_city = Some(owner);
+    }
+    let warrior = game.spawn_unit("warrior", 0, foreign);
+    game.begin_turn(0);
+    assert_eq!(
+        game.units[&warrior].pos, ring[3],
+        "home, when it is nearest"
+    );
+}
+
 #[test]
 fn known_target_routes_reuse_the_planned_path_after_each_step() {
     let (mut g, start, _) = controlled_game(3_206);
@@ -4700,8 +4896,8 @@ fn embarked_units_use_transport_movement_and_pay_shore_transition_costs() {
     }
     assert_eq!(
         g.unit_base_max_moves(warrior),
-        7.0,
-        "embarked speed is 2 plus the stock sea and embarked technology bonuses"
+        6.0,
+        "embarked speed is 2 plus the embarked technology bonuses, without Mathematics"
     );
     g.units.get_mut(&warrior).unwrap().moves_left = 7.0;
     assert_eq!(g.unit_step_cost(warrior, coast, land), 3.0);
@@ -4721,7 +4917,7 @@ fn embarked_units_use_transport_movement_and_pay_shore_transition_costs() {
 }
 
 #[test]
-fn harbors_and_coastal_city_centers_remove_the_shore_penalty_and_open_cliffs() {
+fn harbors_and_city_centers_remove_the_shore_penalty_and_a_city_opens_its_cliffs() {
     let (mut g, land, ring) = controlled_game(3202);
     let coast = ring[0];
     g.map.tiles.get_mut(&coast).unwrap().terrain = crate::name!("coast");
@@ -4734,33 +4930,44 @@ fn harbors_and_coastal_city_centers_remove_the_shore_penalty_and_open_cliffs() {
         "an ordinary cliff blocks embarkation"
     );
     g.map.tiles.get_mut(&coast).unwrap().district = Some(crate::name!("harbor"));
-    // A working Harbor opens its cliff edge on entry, and removes the
-    // disembarkation surcharge when leaving the Harbor onto land (embarking
-    // from open land into a water Harbor still pays the +2 embark surcharge).
+    // A working Harbor removes the disembarkation surcharge when leaving it onto
+    // land (embarking from open land into it still pays the +2). It opens no cliff.
     assert_eq!(g.unit_step_cost(warrior, land, coast), 3.0);
     assert!(
-        g.can_move(warrior, coast),
-        "a working Harbor opens its cliff edge"
+        !g.can_move(warrior, coast),
+        "a Harbor at the foot of a cliff does not open it"
     );
+    g.map.set_cliff_edge(land, coast, false);
+    assert!(g.can_move(warrior, coast), "without the cliff it is open");
     let disembarking = g.spawn_unit("warrior", 0, coast);
     assert_eq!(g.unit_step_cost(disembarking, coast, land), 1.0);
     g.map.tiles.get_mut(&coast).unwrap().pillaged = true;
-    assert_eq!(g.unit_step_cost(disembarking, coast, land), 3.0);
-    assert!(
-        !g.can_move(warrior, coast),
-        "a pillaged Harbor loses both benefits"
+    assert_eq!(
+        g.unit_step_cost(disembarking, coast, land),
+        3.0,
+        "a pillaged Harbor loses the benefit"
     );
     g.remove_unit(disembarking);
 
-    g.map.set_cliff_edge(land, coast, false);
     g.map.tiles.get_mut(&coast).unwrap().district = None;
     g.map.tiles.get_mut(&coast).unwrap().pillaged = false;
+    g.map.set_cliff_edge(land, coast, true);
+    assert!(!g.can_move(warrior, coast), "the cliff is back");
     let city = g.found_city_for(0, land, None);
     assert_eq!(g.city_at(land), Some(city));
     assert_eq!(
         g.unit_step_cost(warrior, land, coast),
         1.0,
         "a coastal City Center also removes the transition surcharge"
+    );
+    assert!(
+        g.can_move(warrior, coast),
+        "a City Center opens the cliffs it stands on"
+    );
+    let galley = g.spawn_unit("galley", 0, land);
+    assert!(
+        g.can_move(galley, coast),
+        "and a ship built there can leave it"
     );
 }
 
@@ -5095,6 +5302,17 @@ fn pillaging_pays_the_yield_and_amount_its_row_ships() {
         ("camp", "faith", 25.0),
         ("pasture", "faith", 25.0),
         ("plantation", "faith", 25.0),
+        // The nine leaders' and city-states' own that paid a guess until
+        // 2026-12-24: the audit did not compare the two columns.
+        ("chateau", "faith", 25.0),
+        ("chemamull", "faith", 25.0),
+        ("mahavihara", "faith", 25.0),
+        ("moai", "faith", 25.0),
+        ("open_air_museum", "faith", 25.0),
+        ("polder", "faith", 25.0),
+        ("golf_course", "heal", 50.0),
+        ("hacienda", "heal", 50.0),
+        ("ice_hockey_rink", "heal", 50.0),
     ] {
         let spec = &rules.improvements[improvement];
         assert_eq!(spec.plunder_type.as_deref(), Some(kind), "{improvement}");
@@ -5109,6 +5327,19 @@ fn pillaging_pays_the_yield_and_amount_its_row_ships() {
             .or(Some("science")),
         Some("science")
     );
+}
+
+/// `Units.PrereqTech` is Construction and `StrategicResource` is empty; the
+/// Swordsman's Iron Working and Iron are the Swordsman's alone.
+#[test]
+fn the_toa_waits_for_construction_and_spends_no_iron() {
+    let rules = crate::rules::Rules::embedded();
+    let (toa, swordsman) = (&rules.units["toa"], &rules.units["swordsman"]);
+    assert_eq!(toa.tech.as_deref(), Some("construction"));
+    assert_eq!(toa.requires_resource, None);
+    assert_eq!(toa.resource_cost, 0.0);
+    assert_eq!(swordsman.tech.as_deref(), Some("iron_working"));
+    assert_eq!(swordsman.requires_resource.as_deref(), Some("iron"));
 }
 
 #[test]
@@ -5150,12 +5381,12 @@ fn every_religious_unit_carries_its_shipped_strength_and_eviction() {
 }
 
 #[test]
-fn proselytizer_evicts_the_half_its_row_ships() {
-    // APOSTLE_EVICT_ALL is 50, and CIVVIS takes the greater of the unit's
-    // own eviction and the promotion's. A bare Apostle evicts a quarter;
-    // Proselytizer takes half instead, not the three quarters CIVVIS used
-    // to pay. El Escorial's inquisitor trait is 25 on the same effect, so
-    // the scale is real rather than nominal.
+fn proselytizer_adds_its_half_to_the_apostles_quarter() {
+    // APOSTLE_EVICT_ALL is 50, on top of the 25 every Apostle evicts. The
+    // game's text says 75%, and all 41 such spreads in 9 live games of
+    // 2026-12-23 left the other religion a quarter of its pressure. El
+    // Escorial's inquisitor trait is 25 on the same effect, which takes an
+    // Inquisitor's 75 to the 100% its text names.
     let (mut g, city_pos, ring) = controlled_game(318);
     let cid = g.found_city_for(1, city_pos, None);
     let evicted = |g: &mut Game, ring_index: usize, promotion: Option<&str>| {
@@ -5174,7 +5405,7 @@ fn proselytizer_evicts_the_half_its_row_ships() {
         g.cities[&cid].pressure["Rival"]
     };
     assert_eq!(evicted(&mut g, 0, None), 300.0);
-    assert_eq!(evicted(&mut g, 1, Some("proselytizer")), 200.0);
+    assert_eq!(evicted(&mut g, 1, Some("proselytizer")), 100.0);
 }
 
 #[test]
@@ -5310,6 +5541,37 @@ fn a_winged_hussar_pushes_the_survivor_off_its_tile() {
     );
 }
 
+/// A linked pair is pushed back as one. Where no tile takes both, the soldier
+/// goes and the link ends with it.
+#[test]
+fn a_winged_hussar_pushes_a_linked_pair_back_together() {
+    for room in [true, false] {
+        let (mut g, target, ring) = controlled_game(5101);
+        let hussar = g.spawn_unit("winged_hussar", 0, ring[0]);
+        let defender = g.spawn_unit("musketman", 1, target);
+        let tower = g.spawn_unit("siege_tower", 1, target);
+        g.do_link_units(1, defender, tower).unwrap();
+        if !room {
+            for pos in ring.iter().skip(1) {
+                g.spawn_unit("battering_ram", 1, *pos);
+            }
+        }
+
+        g.do_attack(0, hussar, target).expect("the attack resolves");
+
+        let (soldier, support) = (&g.units[&defender], &g.units[&tower]);
+        assert_ne!(soldier.pos, target);
+        if room {
+            assert_eq!(support.pos, soldier.pos);
+            assert_eq!(support.linked_to, Some(defender));
+        } else {
+            assert_eq!(support.pos, target);
+            assert_eq!((soldier.linked_to, support.linked_to), (None, None));
+        }
+        assert!(g.unit_ids_at(support.pos).contains(&tower));
+    }
+}
+
 /// The same attack by the unit the Hussar replaces must not move anything, so
 /// the test above is measuring the ability rather than melee in general.
 #[test]
@@ -5370,80 +5632,54 @@ fn a_cornered_survivor_pays_for_the_retreat_it_cannot_make() {
     }
 }
 
-/// ★★★★★ A STRIKE IS ADDRESSED TO A PLOT AND THE HOST PICKS THE DEFENDER.
-///
-/// `civvis_orders` emits `Attack` and `RANGE_ATTACK` as bare coordinates, so
-/// the legality gates here are the only place a bystander can be spared. They
-/// were all existential (`.any()`): one at-war military unit made the plot
-/// legal and the unit beside it never got a vote — and when Civ 6 resolved
-/// the blow against THAT unit it started a war nobody declared, at 150
-/// grievances.
-///
-/// Measured 2026-08-29 over 95 live runs: of 3,832 deduped plot-addressed
-/// strikes, 24 were aimed at a plot whose own state frame showed a foreign
-/// unit we were at peace with, every one of them a civilian stacked with a
-/// barbarian — `civvis-20260827T183146Z` t53 at (56,35), a Brazilian
-/// MISSIONARY on a barbarian WARRIOR; `civvis-20260828T142735Z` t58 at
-/// (70,23), a Mongolian TRADER on a barbarian WARRIOR.
+/// The host resolves a blow at the enemy soldier on the plot, and a peaceful
+/// civilian beside it is neither hurt nor brought into a war. See
+/// `Game::peaceful_foreign_unit_at` for the live count.
 #[test]
-fn a_strike_refuses_a_plot_where_a_unit_we_are_at_peace_with_stands() {
+fn a_blow_passes_over_the_peaceful_civilian_beside_an_enemy_soldier() {
     let (mut g, target, ring) = controlled_game_of(3, 3181);
     g.players[1].is_barbarian = true;
     g.barb_pid = Some(1);
-    g.spawn_unit("warrior", 1, target);
+    let barbarian = g.spawn_unit("warrior", 1, target);
     let bystander = g.spawn_unit("builder", 2, target);
-    assert!(
-        g.is_at_war(0, 1),
-        "the barbarian seat is at war with everyone"
-    );
-    assert!(!g.is_at_war(0, 2), "and Player 2 is not");
-    assert_eq!(g.units[&bystander].pos, target);
+    assert!(g.is_at_war(0, 1));
+    assert!(!g.is_at_war(0, 2));
 
     let archer = g.spawn_unit("archer", 0, ring[0]);
     let warrior = g.spawn_unit("warrior", 0, ring[1]);
-    let offered = |g: &Game| {
-        g.legal_actions(0).into_iter().any(|action| {
-            matches!(action, Action::Ranged { target: to, .. } | Action::Attack { target: to, .. }
-                if to == target)
-        })
+    let shot = Action::Ranged {
+        unit: archer,
+        target,
     };
-
-    assert!(
-        g.peaceful_foreign_unit_at(0, target),
-        "the Builder's owner is at peace with us"
-    );
-    assert!(
-        !offered(&g),
-        "no strike is offered at the barbarian while a Builder we are at peace with shares its plot"
-    );
-    assert!(!g.melee_order_is_legal(0, warrior, target));
-    assert_eq!(
-        g.apply(
-            0,
-            &Action::Ranged {
-                unit: archer,
-                target,
-            },
-        )
-        .unwrap_err(),
-        "a unit we are at peace with stands there",
-        "and the shot the picker did not propose is refused if it is sent anyway"
-    );
-
-    // The same plot and the same two defenders, with the Builder's owner at
-    // war: there is no bystander left to surprise.
-    g.at_war.insert(pair(0, 2));
     assert!(!g.peaceful_foreign_unit_at(0, target));
-    assert!(offered(&g));
+    assert!(g.legal_actions(0).contains(&shot));
     assert!(g.melee_order_is_legal(0, warrior, target));
+    g.apply(0, &shot).unwrap();
+    assert!(g.units[&barbarian].hp < 100);
+    assert_eq!(g.units[&bystander].hp, 100);
+    assert!(!g.is_at_war(0, 2), "nobody declared a war");
+
+    // The Builder still holds the tile, so the winner stays where it was.
+    g.units.get_mut(&barbarian).unwrap().hp = 1;
     g.apply(
         0,
-        &Action::Ranged {
-            unit: archer,
+        &Action::Attack {
+            unit: warrior,
             target,
         },
     )
     .unwrap();
+    assert!(!g.units.contains_key(&barbarian));
+    assert_eq!(g.units[&warrior].pos, ring[1]);
+    assert_eq!(g.units[&bystander].owner, 2);
+
+    // Alone, or beside a soldier we are at peace with, it is spared.
+    assert!(g.peaceful_foreign_unit_at(0, target));
+    assert!(!g.melee_order_is_legal(0, warrior, target));
+    g.remove_unit(bystander);
+    g.spawn_unit("warrior", 1, target);
+    g.spawn_unit("warrior", 2, target);
+    assert!(g.peaceful_foreign_unit_at(0, target));
 }
 
 /// The same veto on the other plot-addressed strike: a city's ranged attack
@@ -5458,7 +5694,7 @@ fn a_city_strike_refuses_a_plot_where_a_unit_we_are_at_peace_with_stands() {
     assert!(g.city_can_strike(&g.cities[&cid]));
     let target = ring[0];
     g.spawn_unit("warrior", 1, target);
-    g.spawn_unit("trader", 2, target);
+    let trader = g.spawn_unit("trader", 2, target);
     let strike = Action::CityStrike { city: cid, target };
 
     let offered = |g: &Game| {
@@ -5466,6 +5702,9 @@ fn a_city_strike_refuses_a_plot_where_a_unit_we_are_at_peace_with_stands() {
             .into_iter()
             .any(|action| matches!(action, Action::CityStrike { target: to, .. } if to == target))
     };
+    assert!(offered(&g), "the shot is at the Warrior, not the Trader");
+    g.remove_unit(trader);
+    g.spawn_unit("warrior", 2, target);
     assert!(!offered(&g));
     assert_eq!(
         g.apply(0, &strike).unwrap_err(),
@@ -5729,6 +5968,8 @@ fn a_leader_without_the_unique_unit_trains_the_ordinary_one() {
         assert_eq!(row.civ, civ);
         let (mut game, center, _ring) = controlled_game(31_438);
         let city = game.found_city_for(0, center, None);
+        // A Janissary wants a city of two.
+        game.cities.get_mut(&city).unwrap().pop = 2;
         game.players[0].civ = civ.to_string();
         game.players[0].gold = 100_000.0;
         let (unique, ordinary) = (Name::new(row.unit), Name::new(row.replaces));

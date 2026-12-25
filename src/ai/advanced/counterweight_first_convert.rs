@@ -54,25 +54,15 @@ impl AdvancedAi {
             return false;
         }
         let Some(founder) = g.players.iter().find(|p| {
-            p.id != pid
-                && p.alive
-                && !p.is_minor
-                && !p.is_barbarian
-                && p.religion.as_deref() == Some(faith)
+            p.id != pid && p.alive && p.is_major() && p.religion.as_deref() == Some(faith)
         }) else {
             return false;
         };
-        let living = g
-            .players
-            .iter()
-            .filter(|p| p.alive && !p.is_minor && !p.is_barbarian)
-            .count() as i32;
+        let living = g.players.iter().filter(|p| p.alive && p.is_major()).count() as i32;
         let others: Vec<usize> = g
             .players
             .iter()
-            .filter(|p| {
-                p.alive && !p.is_minor && !p.is_barbarian && p.id != pid && p.id != founder.id
-            })
+            .filter(|p| p.alive && p.is_major() && p.id != pid && p.id != founder.id)
             .map(|p| p.id)
             .collect();
         let dominated = others
@@ -98,7 +88,7 @@ impl AdvancedAi {
         let threat = g
             .players
             .iter()
-            .filter(|p| p.id != pid && p.alive && !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.id != pid && p.alive && p.is_major())
             .filter_map(|p| p.religion.as_deref())
             .filter(|faith| self.first_convert_live(g, pid, faith))
             .map(|faith| {
@@ -108,8 +98,7 @@ impl AdvancedAi {
                     .filter(|p| {
                         p.id != pid
                             && p.alive
-                            && !p.is_minor
-                            && !p.is_barbarian
+                            && p.is_major()
                             && p.religion.as_deref() != Some(faith)
                             && g.civ_follows_religion(p.id, faith)
                     })

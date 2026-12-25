@@ -62,6 +62,8 @@
   .fair-elo-table .fair-elo-kinds span { display: block; padding-bottom: 3px; border-bottom: 1px solid var(--border-strong); }
   .fair-elo-name span { white-space: nowrap; }
   .fair-elo-name wbr { display: none; }
+  /* A player's level before its name and, for CIVVIS, its version after it. */
+  .fair-elo-level, .fair-elo-version { opacity: 0.74; font-weight: 500; }
   .fair-elo-table td { height: 32px; border-top: 1px solid color-mix(in srgb, var(--border) 82%, transparent); background: var(--fair-ink, transparent); }
   .fair-elo-table tr.is-agent { --fair-ink: color-mix(in srgb, #74cbff 28%, transparent); }
   .fair-elo-table tr.is-agent td.is-ident { color: #bfe9ff; }
@@ -166,6 +168,19 @@
   .fair-elo-key b { color: var(--muted); font-weight: 600; }
   .fair-elo-empty { margin: 10px 8px; color: var(--muted); font-size: 13px; }
   .fair-elo-empty[hidden] { display: none; }
+  /* A name in full on one line, "Lv 4 (Prince) CIVVIS JackOfAllTrades
+     20261224", takes more than Home's card has beside the four kinds of game:
+     its level stands over it, and a strategy's victory beside the level. */
+  @container fair-elo (min-width: 680px) and (max-width: 1299px) {
+    .fair-elo-table thead th[data-fair-col] { width: 15%; }
+    .fair-elo-name { display: grid; grid-template-columns: max-content 1fr; align-items: baseline; line-height: 1.2; }
+    .fair-elo-level { font-size: 0.84em; }
+    .fair-elo-version { font-size: 0.92em; }
+    /* A centaur's, longer than any AI's, takes a second line for its date. */
+    .fair-elo-name .fair-elo-ai { grid-area: 2 / 1 / 3 / 3; max-width: 220px; white-space: normal; }
+    .fair-elo-table .is-ident { min-width: 228px; }
+    .fair-elo-table td.is-ident small { grid-area: 1 / 2; }
+  }
   /* A card with less room than the table's one line takes, the left column
      of Tournaments or a tablet, lets a column's name take more lines and
      its cells a little less padding, and a card under 774px a little less
@@ -186,6 +201,8 @@
     .fair-elo-table td.is-value small { min-width: 2.6em; margin-left: 2px; }
     .fair-elo-table td.is-cheat.is-on { font-size: 10px; }
     .fair-elo-table td.is-sorted.is-value { font-size: 17.5px; }
+    .fair-elo-name .fair-elo-ai { max-width: 204px; font-size: 12px; }
+    .fair-elo-table .is-ident { min-width: 211px; }
   }
   /* A phone, or any card too narrow for the table's one line. Until
      2026-12-22 the four kinds of game were off its right edge, to be
@@ -202,6 +219,9 @@
     .fair-elo-table .is-ident { min-width: 0; white-space: normal; line-height: 1.25; }
     .fair-elo-table td.is-ident small { display: block; margin-left: 0; font-size: 10.5px; }
     .fair-elo-table td.is-ident small[data-stars]::after { content: " " attr(data-stars); color: #f0a59f; font-weight: 700; }
+    .fair-elo-level { display: block; font-size: 0.86em; }
+    .fair-elo-tilt { display: none; }
+    .fair-elo-name .fair-elo-ai { white-space: normal; }
     .fair-elo-name wbr { display: inline; }
     .fair-elo-table .fair-elo-kinds { display: table-row; }
     .fair-elo-table thead th { padding-top: 4px; font-size: 10.5px; }

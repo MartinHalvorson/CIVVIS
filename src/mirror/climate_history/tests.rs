@@ -45,6 +45,53 @@ fn rivals_emit_what_the_world_total_grew_by_without_us() {
     assert_eq!(rate(5), None);
 }
 
+/// Game `civvis-t12-20261222T181724Z`, turns 137 to 145: nobody but us burned
+/// fuel, and the world's total grew by 1.5 times what we emitted. Read as
+/// rivals' smoke, half our own carbon was charged to them.
+#[test]
+fn the_surcharge_for_lost_forest_is_nobodys_smoke() {
+    let climate = |total: f64, ours: f64, surcharge: Option<f64>| StateClimate {
+        co2_total: Some(total),
+        co2_ours: Some(ours),
+        co2_surcharge_pct: surcharge,
+        ..Default::default()
+    };
+    let rivals = |surcharge| {
+        rivals_since(
+            &climate(300.0, 200.0, surcharge),
+            &climate(390.0, 260.0, surcharge),
+        )
+    };
+    assert_eq!(rivals(Some(50.0)), Some(0.0));
+    assert_eq!(rivals(Some(0.0)), Some(30.0));
+    assert_eq!(rivals(None), Some(30.0), "an export from before the field");
+    assert_eq!(rivals(Some(-20.0)), Some(52.5));
+
+    let mut read = serde_json::from_str::<serde_json::Value>(&board(201, 390.0, 260.0)).unwrap();
+    read["climate"]["co2_surcharge_pct"] = serde_json::json!(50);
+    read["climate"]["deforestation"] = serde_json::json!(3);
+    let mut state = super::super::state_from_json(&read.to_string()).unwrap();
+    note_rivals_since(&mut state, 200, &climate(300.0, 200.0, Some(50.0)));
+    assert_eq!(state.climate.unwrap().co2_rivals_per_turn, Some(0.0));
+}
+
+/// The surcharge went from 30% to 50% between two boards. The world's total
+/// leapt by 460 for the 40 points everybody emitted together.
+#[test]
+fn a_surcharge_that_rises_is_nobodys_smoke_either() {
+    let climate = |total: f64, ours: f64, surcharge: Option<f64>| StateClimate {
+        co2_total: Some(total),
+        co2_ours: Some(ours),
+        co2_surcharge_pct: surcharge,
+        ..Default::default()
+    };
+    let now = climate(3_060.0, 540.0, Some(50.0));
+    let rivals = |then: &StateClimate| rivals_since(then, &now).unwrap();
+    assert!((rivals(&climate(2_600.0, 510.0, Some(30.0))) - 10.0).abs() < 1e-6);
+    // A board from before the export carried the surcharge is read by ours.
+    assert!((rivals(&climate(2_970.0, 510.0, None)) - 30.0).abs() < 1e-6);
+}
+
 #[test]
 fn the_favor_charge_is_against_the_average_that_rivals_raise() {
     let charge = |rivals: Option<f64>| {

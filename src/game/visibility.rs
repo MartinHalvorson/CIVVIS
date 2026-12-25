@@ -14,6 +14,8 @@
 use std::sync::OnceLock;
 
 use super::*;
+
+mod first_meeting;
 use crate::shared_sort::SharedSort;
 
 type TurnVisStamp = (u64, u64, u64, u32, u8, bool);
@@ -483,6 +485,7 @@ struct VisibilityNames {
     see_through_woods: Name,
     camouflage: Name,
     destroyer: Name,
+    scout: Name,
 }
 
 impl VisibilityNames {
@@ -498,6 +501,7 @@ impl VisibilityNames {
             see_through_woods: crate::name!("see_through_woods"),
             camouflage: crate::name!("camouflage"),
             destroyer: crate::name!("destroyer"),
+            scout: crate::name!("scout"),
         })
     }
 }
@@ -683,12 +687,9 @@ impl Game {
         // Reaching for a seat mutably copies it, so ask before taking.
         // MOMENT_PLAYER_MET_MAJOR is +1 to each side, and completing the table
         // is MOMENT_PLAYER_MET_ALL_MAJORS at +3, or +5 first in the world.
-        let major = |player: &Player| !player.is_minor && !player.is_barbarian;
-        let living_major = |player: &Player| {
-            player.alive && !player.is_minor && !player.is_barbarian && !player.is_free_city
-        };
-        let major_civilization =
-            |player: &Player| !player.is_minor && !player.is_barbarian && !player.is_free_city;
+        let major = |player: &Player| player.is_major();
+        let living_major = |player: &Player| player.alive && player.is_major();
+        let major_civilization = |player: &Player| player.is_major();
         let city_state = |player: &Player| player.alive && player.is_minor && !player.is_barbarian;
         let between_majors = self.players.get(first).is_some_and(major)
             && self.players.get(second).is_some_and(major);
@@ -709,6 +710,9 @@ impl Game {
             let observer_is_major = self.players.get(observer).is_some_and(living_major);
             let subject_is_city_state = self.players.get(subject).is_some_and(city_state);
             if observer_is_major && subject_is_city_state {
+                if self.is_at_war(observer, subject) {
+                    self.players[observer].met_at_war.push(subject);
+                }
                 let first_discovery = !self.players.iter().any(|other| {
                     other.id != observer
                         && major_civilization(other)
@@ -756,11 +760,7 @@ impl Game {
             return;
         }
         let outstanding = self.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && !self.has_met(pid, other.id)
+            other.id != pid && other.alive && other.is_major() && !self.has_met(pid, other.id)
         });
         if outstanding {
             return;
@@ -774,9 +774,10 @@ impl Game {
     }
 
     /// Technology/civic visibility plus the non-stacking relationship sources
-    /// Civ VI exposes: an outgoing trade route, one Delegation/Embassy, an
-    /// Alliance, and active Listening Posts. Secret Agents and Master Spies
-    /// provide two levels instead of one while embedded in a rival city.
+    /// Civ VI exposes: an outgoing trade route, one Delegation/Embassy, and the
+    /// better of an Alliance and the best Listening Post, up to Top Secret.
+    /// Secret Agents and Master Spies provide two levels instead of one while
+    /// embedded in a rival city.
     pub fn diplomatic_visibility(&self, source: usize, target: usize) -> f64 {
         // A live host's own answer outranks the derivation: the mirror fills
         // `observed_visibility` from `GetVisibilityOn` and the derived sum
@@ -788,7 +789,7 @@ impl Game {
         {
             return *observed;
         }
-        self.tree_effect(source, "diplomatic_visibility")
+        let level = self.tree_effect(source, "diplomatic_visibility")
             + self.great_person_bonus(source, "great_person:diplomatic_visibility")
             + self.diplomatic_mission_to(source, target).is_some() as u8 as f64
             + self.routes.iter().any(|route| {
@@ -799,7 +800,11 @@ impl Game {
                         .get(&route.dest)
                         .is_some_and(|city| city.owner == target)
             }) as u8 as f64
-            + self.are_allied(source, target) as u8 as f64
+            + self.trading_post_visibility(source, target)
+            // `UNIQUE_LEADER_ADD_VISIBILITY`: Catherine starts one level up.
+            + (self.has_flying_squadron(source) && self.has_met(source, target)) as u8 as f64
+            // One Listening Post counts, however many there are, and an ally's
+            // adds nothing: "it does no good to spy on your allies!"
             + self
                 .spies
                 .values()
@@ -812,8 +817,12 @@ impl Game {
                         && city.owner == target)
                         .then_some(if spy.level >= 2 { 2.0 } else { 1.0 })
                 })
-                .sum::<f64>()
+                .fold(self.are_allied(source, target) as u8 as f64, f64::max);
+        level.min(Self::TOP_SECRET)
     }
+
+    /// The last of the five `Visibilities`, counted from none.
+    const TOP_SECRET: f64 = 4.0;
 
     /// Whether a resource is revealed to a player by its technology/civic.
     pub fn resource_visible_to(&self, pid: usize, res: impl crate::specmap::SpecKey) -> bool {
@@ -958,12 +967,12 @@ impl Game {
                 return cache[index] as i32;
             }
             let tile = &self.map.tiles.values().as_slice()[index];
-            let height = self.sight_height_at(index, tile);
+            let height = self.strike_target_height_at(tile);
             heights.sight[index] = height as i16;
             return height;
         }
         let tile = &self.map.tiles.values().as_slice()[index];
-        self.sight_height_at(index, tile)
+        self.strike_target_height_at(tile)
     }
 
     #[inline]
@@ -997,12 +1006,12 @@ impl Game {
                 return cache[index] as i32;
             }
             let tile = &self.map.tiles.values().as_slice()[index];
-            let height = self.blocker_height_at(index, tile, see_through_woods);
+            let height = self.blocker_height_at(tile, see_through_woods);
             cache[index] = height as i16;
             return height;
         }
         let tile = &self.map.tiles.values().as_slice()[index];
-        self.blocker_height_at(index, tile, see_through_woods)
+        self.blocker_height_at(tile, see_through_woods)
     }
 
     /// The shipped `Terrains.SightModifier`/`SightThroughModifier`, which carry
@@ -1019,14 +1028,17 @@ impl Game {
     }
 
     /// How high a viewer standing here looks out from — the shipped
-    /// `SightModifier`, plus this ruleset's City Center/Encampment vantage.
+    /// `SightModifier`, and at least a Hill's from a City Center or a standing
+    /// defended district. On top of Hills it adds nothing: in 60 live Deity
+    /// games a viewer in a Hills city saw over none of 34 Mountains and wooded
+    /// Hills two tiles off, and one in a flat city over all of 156 Hills.
     #[inline]
     pub(super) fn see_from_level(&self, pos: Pos) -> i32 {
         let Some(index) = self.map.tiles.index_of(pos) else {
             return 0;
         };
         let tile = &self.map.tiles.values().as_slice()[index];
-        Self::terrain_sight_level(tile) + self.district_viewpoint_bonus_at(index, tile)
+        self.see_from_level_at(index, tile)
     }
 
     #[inline]
@@ -1036,7 +1048,7 @@ impl Game {
 
     #[inline]
     pub(crate) fn see_from_level_at(&self, index: usize, tile: &Tile) -> i32 {
-        Self::terrain_sight_level(tile) + self.district_viewpoint_bonus_at(index, tile)
+        Self::terrain_sight_level(tile).max(self.district_viewpoint_at(index, tile))
     }
 
     #[inline]
@@ -1048,7 +1060,7 @@ impl Game {
         names: &VisibilityNames,
     ) -> i32 {
         Self::terrain_sight_level(tile)
-            + self.district_viewpoint_bonus_at_with_tables(index, tile, unit_vis, names)
+            .max(self.district_viewpoint_at_with_tables(index, tile, unit_vis, names))
     }
 
     #[inline]
@@ -1061,20 +1073,8 @@ impl Game {
     }
 
     #[inline]
-    fn sight_height_at(&self, index: usize, tile: &Tile) -> i32 {
-        Self::terrain_sight_level(tile)
-            + self.feature_sight_through_name(tile.feature)
-            + self.district_viewpoint_bonus_at(index, tile)
-    }
-
-    #[inline]
-    pub(crate) fn blocker_height_at(
-        &self,
-        index: usize,
-        tile: &Tile,
-        see_through_woods: bool,
-    ) -> i32 {
-        let base = Self::terrain_sight_level(tile) + self.district_viewpoint_bonus_at(index, tile);
+    pub(crate) fn blocker_height_at(&self, tile: &Tile, see_through_woods: bool) -> i32 {
+        let base = Self::terrain_sight_level(tile);
         let Some(feature) = tile.feature else {
             return base;
         };
@@ -1097,7 +1097,7 @@ impl Game {
             return 0;
         };
         let tile = &self.map.tiles.values().as_slice()[index];
-        self.sight_height_at(index, tile)
+        self.strike_target_height_at(tile)
     }
 
     #[inline]
@@ -1455,13 +1455,7 @@ impl Game {
         see_through_woods: bool,
     ) -> bool {
         let mut heights = HeightField::none();
-        // Read terrain directly instead of adding and removing the district
-        // vantage, which repeats its lookup for every candidate ranged shot.
-        let target_height = if let Some(tile) = self.map.get(to) {
-            self.strike_target_height_at(tile)
-        } else {
-            self.sight_height(to) - self.district_viewpoint_bonus(to)
-        };
+        let target_height = self.sight_height(to);
         self.tile_has_line_to(
             &mut heights,
             from,
@@ -1610,16 +1604,12 @@ impl Game {
             })
     }
 
-    fn district_viewpoint_bonus(&self, pos: Pos) -> i32 {
-        let Some(index) = self.map.tiles.index_of(pos) else {
-            return 0;
-        };
-        let tile = &self.map.tiles.values().as_slice()[index];
-        self.district_viewpoint_bonus_at(index, tile)
-    }
-
+    /// 1 on a City Center or a standing defended district, else 0: what the
+    /// place gives a viewer or a shooter, and never cover against either. In
+    /// 60 live Deity games a viewer saw past a foreign City Center on flat
+    /// ground to all but one of 900 tiles behind it.
     #[inline]
-    fn district_viewpoint_bonus_at(&self, index: usize, tile: &Tile) -> i32 {
+    fn district_viewpoint_at(&self, index: usize, tile: &Tile) -> i32 {
         if self.city_by_pos.get_index(index).is_some() {
             return 1;
         }
@@ -1629,11 +1619,11 @@ impl Game {
         if tile.pillaged || !UnitVisionTable::get(&self.rules).district_has_defenses(kind) {
             return 0;
         }
-        self.district_viewpoint_bonus_slow(tile, kind, VisibilityNames::get().encampment)
+        self.district_viewpoint_slow(tile, kind, VisibilityNames::get().encampment)
     }
 
     #[inline]
-    fn district_viewpoint_bonus_at_with_tables(
+    fn district_viewpoint_at_with_tables(
         &self,
         index: usize,
         tile: &Tile,
@@ -1649,12 +1639,12 @@ impl Game {
         if tile.pillaged || !unit_vis.district_has_defenses(kind) {
             return 0;
         }
-        self.district_viewpoint_bonus_slow(tile, kind, names.encampment)
+        self.district_viewpoint_slow(tile, kind, names.encampment)
     }
 
     #[cold]
     #[inline(never)]
-    fn district_viewpoint_bonus_slow(&self, tile: &Tile, kind: Name, encampment: Name) -> i32 {
+    fn district_viewpoint_slow(&self, tile: &Tile, kind: Name, encampment: Name) -> i32 {
         let pos = tile.pos;
         let active = |city: &City| {
             city.districts
@@ -1773,11 +1763,8 @@ impl Game {
                                 ring1_blocker[k] = if cached != HeightField::UNKNOWN {
                                     i32::from(cached)
                                 } else {
-                                    let h = self.blocker_height_at(
-                                        idx,
-                                        &tile_slice[idx],
-                                        see_through_woods,
-                                    );
+                                    let h =
+                                        self.blocker_height_at(&tile_slice[idx], see_through_woods);
                                     blocker_slice[idx] = h as i16;
                                     h
                                 };
@@ -1795,7 +1782,7 @@ impl Game {
                                     let sh = if cached != HeightField::UNKNOWN {
                                         i32::from(cached)
                                     } else {
-                                        let h = self.sight_height_at(idx, &tile_slice[idx]);
+                                        let h = self.strike_target_height_at(&tile_slice[idx]);
                                         sight_slice[idx] = h as i16;
                                         h
                                     };
@@ -1820,7 +1807,7 @@ impl Game {
                                     let sh = if cached != HeightField::UNKNOWN {
                                         i32::from(cached)
                                     } else {
-                                        let h = self.sight_height_at(idx, &tile_slice[idx]);
+                                        let h = self.strike_target_height_at(&tile_slice[idx]);
                                         sight_slice[idx] = h as i16;
                                         h
                                     };
@@ -1953,11 +1940,10 @@ impl Game {
             return 0;
         };
         let tile = &self.map.tiles.values().as_slice()[index];
-        let terrain = Self::terrain_sight_level(tile);
-        if unit_in_district && self.district_viewpoint_bonus_at(index, tile) > 0 {
-            terrain.max(1)
+        if unit_in_district {
+            self.see_from_level_at(index, tile)
         } else {
-            terrain
+            Self::terrain_sight_level(tile)
         }
     }
 
@@ -3056,8 +3042,7 @@ impl Game {
     }
 
     /// What a seat sees from everything but its units: its borders and the
-    /// ring beyond them, its suzerained city-states' cities, and its
-    /// established spies. Kept per seat behind a key of exactly those
+    /// ring beyond them, and its established spies. Kept per seat behind a key of exactly those
     /// inputs (`standing_sight_key`).
     ///
     /// ★★ THE SPIES' RAYS AGAIN FOR EVERY STEP. A seat's sight frame is
@@ -3096,9 +3081,8 @@ impl Game {
         bits
     }
 
-    /// Everything [`Self::standing_sight_uncached`] reads: this seat's borders,
-    /// which city-states it is suzerain of and their city centres, and which
-    /// spies of its stand established where. Border rings and suzerain disks
+    /// Everything [`Self::standing_sight_uncached`] reads: this seat's borders
+    /// and which spies of its stand established where. Border rings
     /// are unconditional (independent of terrain blockers), so on a complete
     /// dense map `geometry_stamp` is only folded when this seat actually has an
     /// active established spy casting sight rays.
@@ -3130,14 +3114,6 @@ impl Game {
         } else {
             vision_key(&[0x74, pid as u64, geometry_stamp, city_stamps.owned(pid)])
         };
-        for minor in self.players.iter().filter(|minor| {
-            minor.alive
-                && minor.is_minor
-                && !minor.is_barbarian
-                && self.suzerain_of(minor.id) == Some(pid)
-        }) {
-            key = vision_key(&[key, 4, minor.id as u64, city_stamps.centres(minor.id)]);
-        }
         if !self.spies.is_empty() {
             let mut has_active_spy = false;
             for spy in self.spies.values().filter(|spy| {
@@ -3165,6 +3141,7 @@ impl Game {
         pid: usize,
     ) -> TileBits {
         let mut visible = TileBits::with_capacity(self.map.tiles.len());
+        let cached_adj = self.map.cached_neighbor_indices();
         // Civ VI grants unconditional visibility to every owned border tile
         // and the one-tile ring beyond it, regardless of terrain blockers.
         self.cities.with_ids_for_owner(pid, |cids| {
@@ -3173,31 +3150,19 @@ impl Game {
                 for &position in &city.owned_tiles {
                     if let Some(index) = self.map.tiles.index_of(position) {
                         visible.insert(index);
-                        for &neighbor in self.map.neighbor_indices(index).as_slice() {
-                            visible.insert(neighbor as usize);
+                        if let Some(adj) = cached_adj {
+                            for &neighbor in adj[index].as_slice() {
+                                visible.insert(neighbor as usize);
+                            }
+                        } else {
+                            for &neighbor in self.map.neighbor_indices(index).as_slice() {
+                                visible.insert(neighbor as usize);
+                            }
                         }
                     }
                 }
             }
         });
-        // Suzerain diplomacy reveals exactly three tiles around the
-        // city-state itself. This is a fixed diplomatic reveal, rather than
-        // ownership of the city-state's units or their individual sight.
-        for minor in self.players.iter().filter(|minor| {
-            minor.alive
-                && minor.is_minor
-                && !minor.is_barbarian
-                && self.suzerain_of(minor.id) == Some(pid)
-        }) {
-            self.cities.with_ids_for_owner(minor.id, |cids| {
-                for cid in cids {
-                    let city = &self.cities[cid];
-                    self.map.for_each_disk(city.pos, 3, |position| {
-                        self.mark_visible(&mut visible, position)
-                    });
-                }
-            });
-        }
         // Spies are city-based rather than map Units in this engine, but have
         // the stock three-tile sight while established and uncaptured.
         if !self.spies.is_empty() {
@@ -3220,6 +3185,13 @@ impl Game {
 
     /// Seats whose live map vision is directly shared with `pid`. Visibility
     /// does not relay through a partner's other relationships.
+    ///
+    /// ★ A suzerain sees what its city-state sees: its land, the ring beyond
+    /// it, and what its units see wherever they are. Measured on 60 live Deity
+    /// games: of the tiles no unit or border of ours could show, the suzerain
+    /// saw all 36,000 on the city-state's land and in the ring, all 12,000
+    /// within a tile of its units and 0.1% of 109,000 away from both. The
+    /// engine showed a fixed three-tile disk around the city instead.
     pub(crate) fn visibility_viewers(&self, pid: usize) -> BTreeSet<usize> {
         let mut viewers = BTreeSet::from([pid]);
         let Some(player) = self.players.get(pid) else {
@@ -3241,7 +3213,29 @@ impl Game {
         {
             viewers.extend(emergency.members.iter().copied());
         }
+        if self.may_be_a_suzerain(pid) {
+            viewers.extend(
+                self.suzerained_minors(pid).into_iter().filter(|minor| {
+                    self.players[*minor].alive && !player.met_at_war.contains(minor)
+                }),
+            );
+        }
         viewers
+    }
+
+    /// Whether `pid` has what a suzerain needs, three Envoys at one city-state
+    /// or Amani posted: a cheap no for most seats on most turns, ahead of
+    /// asking every city-state who its suzerain is.
+    pub(super) fn may_be_a_suzerain(&self, pid: usize) -> bool {
+        self.players.get(pid).is_some_and(|seat| {
+            seat.alive
+                && seat.is_major()
+                && (seat.envoys.iter().any(|&(_, envoys)| envoys >= 3)
+                    || seat
+                        .governor_roster
+                        .get_interned(crate::name!("amani"))
+                        .is_some_and(|amani| amani.city.is_some()))
+        })
     }
 
     pub(crate) fn player_visibility_bits(&self, pid: usize) -> Arc<TileBits> {
@@ -3616,7 +3610,7 @@ impl Game {
             && self
                 .players
                 .get(pid)
-                .is_some_and(|player| !player.is_minor && !player.is_barbarian);
+                .is_some_and(|player| player.is_major());
         if keeps_observation_memory {
             self.memory_world_stamp()
         } else {
@@ -4132,8 +4126,7 @@ impl Game {
         if self.visibility_suppressed {
             return;
         }
-        let keeps_memory =
-            self.track_fog_memory && !self.players[pid].is_minor && !self.players[pid].is_barbarian;
+        let keeps_memory = self.track_fog_memory && self.players[pid].is_major();
         if !keeps_memory {
             self.refresh_visibility_explored_only(pid, visible, span);
             return;
@@ -4286,8 +4279,7 @@ impl Game {
         if !self.track_fog_memory
             || pid != self.current
             || pid >= self.players.len()
-            || self.players[pid].is_minor
-            || self.players[pid].is_barbarian
+            || !self.players[pid].is_major()
         {
             return (None, false);
         }
@@ -4971,7 +4963,7 @@ impl Game {
         while found_mask != 0 {
             let other = found_mask.trailing_zeros() as usize;
             found_mask &= found_mask - 1;
-            self.record_contact(pid, other);
+            self.record_contact_in_sight(pid, other);
         }
         true
     }
@@ -5287,7 +5279,7 @@ impl Game {
         while found_mask != 0 {
             let other = found_mask.trailing_zeros() as usize;
             found_mask &= found_mask - 1;
-            self.record_contact(pid, other);
+            self.record_contact_in_sight(pid, other);
         }
     }
 
@@ -5385,7 +5377,7 @@ impl Game {
             }
         }
         for other in (0..seats).filter(|other| found[*other]) {
-            self.record_contact(pid, other);
+            self.record_contact_in_sight(pid, other);
         }
     }
 
@@ -5556,7 +5548,7 @@ impl Game {
         // civilizations, and the browser refuses to view a minor seat at all.
         // Most seats in a game are minor, so keeping their memory was most of
         // the memory kept.
-        let observed_seat = !self.players[pid].is_minor && !self.players[pid].is_barbarian;
+        let observed_seat = self.players[pid].is_major();
         let tracks_tile_memory = self.planning_role != PlanningRole::Seat;
         let mut mutated = false;
         let mut seen_city_owners: Option<u64> = None;
@@ -5842,8 +5834,7 @@ impl Game {
                 .extend(newly_explored.iter().map(|&(_, pos)| pos));
         }
 
-        if newly_explored.is_empty() || self.players[pid].is_minor || self.players[pid].is_barbarian
-        {
+        if newly_explored.is_empty() || !self.players[pid].is_major() {
             if newly_explored.capacity() > 0 {
                 newly_explored.clear();
                 NEWLY_EXPLORED_SCRATCH.with(|cell| {
@@ -5858,11 +5849,11 @@ impl Game {
 
         let mut continent_mask: u64 = 0;
         let mut continent_overflow: Option<BTreeSet<usize>> = None;
-        let mut wonders: Vec<Name> = Vec::new();
+        let mut wonders: Vec<(Name, Pos)> = Vec::new();
         {
             let grid_tiles = self.map.tiles.values().as_slice();
             let unit_vis = UnitVisionTable::get(&self.rules);
-            for &(index, _) in &newly_explored {
+            for &(index, pos) in &newly_explored {
                 let tile = &grid_tiles[index as usize];
                 if let Some(continent) = tile.continent {
                     if continent < 64 {
@@ -5875,54 +5866,30 @@ impl Game {
                 }
                 if let Some(feature) = tile.feature {
                     if unit_vis.is_natural_wonder(feature) {
-                        wonders.push(feature);
+                        wonders.push((feature, pos));
                     }
                 }
             }
         }
 
         let mut key_buf = [0u8; 48];
-        let mut has_founded_city: Option<bool> = None;
+        let mut new_continents: Vec<usize> = Vec::new();
         while continent_mask != 0 {
             let continent = continent_mask.trailing_zeros() as usize;
             continent_mask &= continent_mask - 1;
             let key_str = format_continent_key(&mut key_buf, continent);
-            if self.players[pid].counters.contains_key(key_str) {
-                continue;
-            }
-            self.players[pid].counters.insert(key_str.to_string(), 1);
-            let founded = *has_founded_city
-                .get_or_insert_with(|| self.cities.with_ids_for_owner(pid, |ids| !ids.is_empty()));
-            if founded {
-                self.first_historic_moment(
-                    pid,
-                    &format!("continent:{continent}"),
-                    None,
-                    Some("MOMENT_FIND_NEW_CONTINENT_FIRST_IN_WORLD"),
-                );
-                self.dedication_trigger(pid, "continent_or_wonder", 1);
+            if !self.players[pid].counters.contains_key(key_str) {
+                new_continents.push(continent);
             }
         }
-        if let Some(overflow) = continent_overflow {
-            for continent in overflow {
-                let key_str = format_continent_key(&mut key_buf, continent);
-                if self.players[pid].counters.contains_key(key_str) {
-                    continue;
-                }
-                self.players[pid].counters.insert(key_str.to_string(), 1);
-                let founded = *has_founded_city.get_or_insert_with(|| {
-                    self.cities.with_ids_for_owner(pid, |ids| !ids.is_empty())
-                });
-                if founded {
-                    self.first_historic_moment(
-                        pid,
-                        &format!("continent:{continent}"),
-                        None,
-                        Some("MOMENT_FIND_NEW_CONTINENT_FIRST_IN_WORLD"),
-                    );
-                    self.dedication_trigger(pid, "continent_or_wonder", 1);
-                }
+        for continent in continent_overflow.into_iter().flatten() {
+            let key_str = format_continent_key(&mut key_buf, continent);
+            if !self.players[pid].counters.contains_key(key_str) {
+                new_continents.push(continent);
             }
+        }
+        if !new_continents.is_empty() {
+            self.note_new_continents(pid, &new_continents);
         }
 
         // Only ground nobody had seen can close the ring, so this is asked on
@@ -5951,8 +5918,8 @@ impl Game {
 
         if !wonders.is_empty() {
             wonders.sort_unstable();
-            wonders.dedup();
-            for wonder in wonders {
+            wonders.dedup_by_key(|(wonder, _)| *wonder);
+            for (wonder, tile) in wonders {
                 if !self.players[pid].discovered_natural_wonders.insert(wonder) {
                     continue;
                 }
@@ -5967,6 +5934,7 @@ impl Game {
                         "MOMENT_FIND_NATURAL_WONDER"
                     },
                 );
+                self.award_natural_wonder_xp(pid, tile);
                 self.dedication_trigger(pid, "continent_or_wonder", 1);
                 if self.grants_city_state_unique_bonus(pid, "Kandy") {
                     let era = self.world_era;
@@ -5975,6 +5943,44 @@ impl Game {
             }
         }
         (true, seen_city_owners, remembered_a_new_city)
+    }
+
+    /// `pid` sees ground on `continents` for the first time.
+    ///
+    /// The one its people start on is theirs and earns nothing, and so nobody
+    /// is the first to find it later: of 259 homelands of rivals sighted in
+    /// logged games none paid. Any other pays whoever sees it first, from the
+    /// first turn on.
+    fn note_new_continents(&mut self, pid: usize, continents: &[usize]) {
+        let known = &self.players[pid].counters;
+        // ';' is the character after ':'.
+        let knows_one = known.has_rule_in_range("discovered_continent:", "discovered_continent;");
+        let home = if knows_one {
+            None
+        } else {
+            let stands_on = |uid: &u32| self.map.tiles[&self.units[uid].pos].continent;
+            let units = self.player_unit_ids(pid);
+            let settler = units.iter().find(|uid| self.units[uid].kind == "settler");
+            settler
+                .and_then(stands_on)
+                .or_else(|| units.iter().find_map(stands_on))
+                .or(continents.first().copied())
+        };
+        for &continent in continents {
+            self.players[pid]
+                .counters
+                .insert(format!("discovered_continent:{continent}"), 1);
+            let found = home != Some(continent);
+            self.first_historic_moment(
+                pid,
+                &format!("continent:{continent}"),
+                None,
+                found.then_some("MOMENT_FIND_NEW_CONTINENT_FIRST_IN_WORLD"),
+            );
+            if found {
+                self.dedication_trigger(pid, "continent_or_wonder", 1);
+            }
+        }
     }
 
     /// Take note of the longitudes this seat's knowledge now reaches, and of
@@ -6295,6 +6301,76 @@ impl Game {
         self.refresh_visibility_parallel(members, memory_world, pool);
     }
 
+    /// Show `pid` the ground in `shown` once, as it stands now. What it had not
+    /// explored it now has: its Natural Wonders and continents are found and the
+    /// owners of its land are met. Nothing of it stays in sight, and what was
+    /// explored before keeps the memory it had.
+    fn show_ground(&mut self, pid: usize, shown: impl Iterator<Item = Pos>) {
+        if self.visibility_suppressed {
+            return;
+        }
+        let explored = &self.players[pid].explored;
+        let mut fresh: Vec<(u32, Pos)> = shown
+            .filter(|pos| !explored.contains(pos))
+            .filter_map(|pos| Some((self.map.tiles.index_of(pos)? as u32, pos)))
+            .collect();
+        if fresh.is_empty() {
+            return;
+        }
+        fresh.sort_unstable();
+        let mut bits = TileBits::with_capacity(self.map.tiles.len());
+        for &(index, _) in &fresh {
+            bits.insert(index as usize);
+        }
+        let span = (0, bits.words().len());
+        self.record_contacts_in_sight_bounded(
+            pid,
+            &bits,
+            span,
+            None,
+            ContactRosterSource::None,
+            None,
+        );
+        let _ = self.refresh_visibility_snapshot_inner(pid, &bits, &fresh, false, None);
+        self.forget_last_snapshots();
+    }
+
+    /// The Earth Satellite "reveals the geography of any unexplored corner of
+    /// the world". That is no voyage around it: in 9 logged games a launch
+    /// uncovered the last longitudes and none paid for a circumnavigation, then
+    /// or later.
+    pub(super) fn show_the_world(&mut self, pid: usize) {
+        let world: Vec<Pos> = self.map.tiles.keys().copied().collect();
+        if !self.host_runs(pid) {
+            let player = &mut self.players[pid];
+            player.went_around = true;
+            player.lap_bands.clear();
+            self.show_ground(pid, world.iter().copied());
+        }
+        self.players[pid].explored.extend(world);
+    }
+
+    /// A city-state shows its Suzerain everything it has explored, and not only
+    /// what it sees now. One first met at war shares neither.
+    pub(super) fn show_city_state_map(&mut self, pid: usize, minor: usize) {
+        if self.host_runs(pid) || self.players[pid].met_at_war.contains(&minor) {
+            return;
+        }
+        let known = self.players[minor].explored.clone();
+        self.show_ground(pid, known.iter().copied());
+    }
+
+    /// The maps of every city-state that follows `pid` as its turn begins,
+    /// however it came to: a Governor makes a Suzerain too.
+    pub(super) fn show_city_state_maps(&mut self, pid: usize) {
+        if !self.may_be_a_suzerain(pid) {
+            return;
+        }
+        for minor in self.suzerained_minors(pid) {
+            self.show_city_state_map(pid, minor);
+        }
+    }
+
     /// Permanently exchange the newest last-seen map state among players who
     /// share explored-map knowledge. Current visibility is still calculated
     /// separately and units are deliberately never copied into memory.
@@ -6349,18 +6425,7 @@ impl Game {
                 }
             }
         }
-        // Memory just arrived from somewhere other than a sweep, so no seat's
-        // last snapshot can be assumed to still describe it.
-        self.remembered_under.iter_mut().for_each(|slot| {
-            let under = Arc::make_mut(slot);
-            under.stamp = 0;
-            under.tiles = 0;
-            under.turn_vis_flags = 0;
-            under.explored_only = false;
-            under.explored_state_id = 0;
-            under.city_owners_mask = 0;
-            under.city_world_stamp = 0;
-        });
+        self.forget_last_snapshots();
         // Allies pool what they know, and a ring closed between two of them is
         // still a closed ring: each side has sailed its half and the charts
         // agree where they meet. Shared memory is the one path that grows
@@ -6371,6 +6436,21 @@ impl Game {
         for member in members {
             self.update_world_lap(*member, &pooled);
         }
+    }
+
+    /// Memory just arrived from somewhere other than a sweep, so no seat's last
+    /// snapshot can be assumed to still describe it.
+    fn forget_last_snapshots(&mut self) {
+        self.remembered_under.iter_mut().for_each(|slot| {
+            let under = Arc::make_mut(slot);
+            under.stamp = 0;
+            under.tiles = 0;
+            under.turn_vis_flags = 0;
+            under.explored_only = false;
+            under.explored_state_id = 0;
+            under.city_owners_mask = 0;
+            under.city_world_stamp = 0;
+        });
     }
 
     pub(super) fn backfill_visibility_memory(&mut self) {
@@ -6402,7 +6482,8 @@ impl Game {
     }
 
     /// Camouflaged recon and Naval Raider units are hidden unless an
-    /// adjacent unit, Naval Raider, or Destroyer detects them.
+    /// adjacent unit detects them. `CLASS_REVEAL_STEALTH` (a Destroyer, a Scout
+    /// or a Naval Raider) detects a raider as far as it sees.
     pub fn unit_visible_to(&self, uid: u32, viewer: usize) -> bool {
         let Some(unit) = self.units.get(&uid) else {
             return false;
@@ -6447,18 +6528,24 @@ impl Game {
             };
             let origin = other.air_patrol_pos.unwrap_or(other.pos);
             let distance = self.wdist_capped(origin, target, 1);
-            // The hull test comes before the sight disk: only Destroyers and
-            // other raiders spot a raider, and most units are neither.
+            // The hull test comes before the sight disk: only Destroyers, Scouts
+            // and other raiders spot a raider, and most units are none of them.
             distance <= 1
                 || (raider
-                    && (other.kind == names.destroyer || unit_vis.is_naval_raider(other.kind))
+                    && (other.kind == names.destroyer
+                        || other.kind == names.scout
+                        || unit_vis.is_naval_raider(other.kind))
                     && self.unit_visible_tiles(other.id).contains(&target))
         })
     }
 
     pub(super) fn share_emergency_visibility(&mut self) {
         for emergency in self.active_emergencies.clone() {
-            self.share_visibility_memories(&emergency.members.iter().copied().collect::<Vec<_>>());
+            if emergency.is_a_war() {
+                self.share_visibility_memories(
+                    &emergency.members.iter().copied().collect::<Vec<_>>(),
+                );
+            }
         }
     }
 }

@@ -399,14 +399,17 @@ def remap_river_masks(events, top):
         if isinstance(event, dict) and event.get("kind") == "tiles":
             by_turn.setdefault(event.get("turn"), []).append(event)
     for turn, chunks in by_turn.items():
+        remap_turn_rivers(chunks, top, "cf")
         lost = remap_turn_rivers(chunks, top)
         if lost is not None:
             lost_by_turn[turn] = lost
     return lost_by_turn[max(lost_by_turn)] if lost_by_turn else 0
 
 
-def remap_turn_rivers(chunks, top):
+def remap_turn_rivers(chunks, top, field="rv"):
     """`remap_river_masks` for ONE export turn's tile chunks, in place.
+
+    `field` is the edge mask to turn over: `rv` for rivers, `cf` for cliffs.
 
     A turn's river edges are decided from that turn's chunks alone, which is
     what lets `stage_events` redo just the turns that gained a chunk. Returns
@@ -425,7 +428,7 @@ def remap_turn_rivers(chunks, top):
             if isinstance(p, dict) and isinstance(p.get("x"), int) \
                     and isinstance(p.get("y"), int):
                 plots[(p["x"], p["y"])] = p
-    old = {xy: (p.get("rv") or 0) for xy, p in plots.items()}
+    old = {xy: (p.get(field) or 0) for xy, p in plots.items()}
     if not any(old.values()):
         return None
     segments = {}
@@ -443,8 +446,8 @@ def remap_turn_rivers(chunks, top):
                 carriers.append(start)
 
     for plot in plots.values():
-        if "rv" in plot:
-            plot["rv"] = 0
+        if field in plot:
+            plot[field] = 0
 
     for endpoints, carriers in segments.items():
         available = [point for point in carriers if point in plots and point[1] <= top]
@@ -473,7 +476,7 @@ def remap_turn_rivers(chunks, top):
         if direction is None:
             lost += 1
             continue
-        plots[carrier]["rv"] = (plots[carrier].get("rv") or 0) | encoded[direction]
+        plots[carrier][field] = (plots[carrier].get(field) or 0) | encoded[direction]
     return lost
 
 
@@ -532,6 +535,7 @@ def stage_events(lines, height):
         indices = tiles[turn]
         # Fresh copies: the reflection rewrites the chunks in place.
         chunks = [json.loads(lines[index]) for index in indices]
+        remap_turn_rivers(chunks, top, "cf")
         lost = remap_turn_rivers(chunks, top)
         if lost is None:
             cache["lost"].pop(turn, None)
@@ -800,7 +804,7 @@ def decider_lane(run_dir):
 
     `civvis_orders` opens `why.log` with a `{"kind": "genome", ...}` line whose
     `victory` is the lane it was launched on. The page prints it as our seat's
-    player ("CIVVIS Diplomatic"): the operator asked that a seat we control
+    player ("CIVVIS SwingVote"): the operator asked that a seat we control
     names the strategy actually being played (2026-11-13). Read from the
     decider's own first record, not from the supervisor's arguments, for the
     reason `civ6_ladder.decider_genome` gives: what was asked for is not

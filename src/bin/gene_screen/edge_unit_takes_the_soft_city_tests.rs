@@ -88,50 +88,14 @@ const EVENTS_KEPT: usize = 60;
 /// The recipe's profile for `turns`, recording the measured seat's journal
 /// for `seed` to `journal_base`.
 fn profile(turns: u32, seed: u64, walls: Option<u32>, journal_base: String) -> Profile {
-    let speed = GameSpeed::Online;
     Profile {
-        target_mix: civvis::ai::player::parse_targets("science").expect("a lane"),
-        players: 6,
-        width: 74,
-        height: 46,
         turns,
-        city_states: 9,
-        speed,
-        map: MapScript::Continents,
-        randomize_civs: true,
-        victories: civvis::game::VictoryConditions::default(),
-        field: Vec::new(),
-        native_competitions: true,
-        simultaneous: None,
-        field_genes: Vec::new(),
-        victory_mask: None,
-        difficulty: "deity".to_string(),
-        difficulty_rotate: None,
-        rivals: true,
-        faithful: true,
-        oldguard: false,
-        trace: false,
-        rival_rung: None,
-        rival_pace: true,
-        seat_pace: false,
-        rival_victory_pace: None,
-        rival_late_science: None,
-        rival_live_yields: false,
-        rival_space_floor: None,
         rival_war_pace: Some(100),
         rival_walls: walls,
-        rival_host_tactics: true,
-        rival_mod: None,
-        rival_lanes: None,
-        rival_statue: None,
-        rival_contests_diplomacy: false,
-        rival_no_era_boosts: false,
-        chair_tactics_census: false,
         seat_civ: Some(SEAT_CIV.to_string()),
-        rival_chairs: 5,
-        handicap_rivals: true,
         journal_seeds: BTreeSet::from([seed]),
         journal_base,
+        ..Profile::deity_field()
     }
 }
 
@@ -239,9 +203,7 @@ fn progress(line: &str) {
 }
 
 fn is_major(g: &Game, pid: usize) -> bool {
-    g.players
-        .get(pid)
-        .is_some_and(|p| !p.is_minor && !p.is_barbarian && !p.is_free_city)
+    g.players.get(pid).is_some_and(|p| p.is_major())
 }
 
 /// A visible Iron source inside the seat's borders or on unowned ground
@@ -307,7 +269,7 @@ fn look(g: &Game, w: &mut Watch) {
     let Some(seat) = w.seat.or_else(|| {
         g.players
             .iter()
-            .find(|p| p.civ == SEAT_CIV && !p.is_minor && !p.is_barbarian)
+            .find(|p| p.civ == SEAT_CIV && p.is_major())
             .map(|p| p.id)
     }) else {
         return;

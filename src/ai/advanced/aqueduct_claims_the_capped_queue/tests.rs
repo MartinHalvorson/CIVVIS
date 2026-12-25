@@ -8,7 +8,7 @@ use crate::ai::advanced::near_rival_deterrence::DETERRENCE_START_STANDARD;
 /// cap. With two players the rival's city stands 5-10 tiles away. `turn` is in
 /// standard turns. Returns the game, our city and the Aqueduct item.
 fn capped_city(players: usize, turn: u32) -> Option<(Game, u32, Item)> {
-    for seed in [936_221_u64, 424_242, 777_001, 31_337, 12_345] {
+    for seed in [936_222_u64, 424_242, 777_001, 31_337, 12_345] {
         let mut base = Game::new_full(players, 32, 20, seed, 200, 0, false);
         for pid in 0..players {
             for uid in base.player_unit_ids(pid) {

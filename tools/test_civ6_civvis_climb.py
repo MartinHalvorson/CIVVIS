@@ -12,6 +12,8 @@ spend a rung of the budget. Everything below is that sentence from a different a
 from pathlib import Path
 import argparse
 import collections
+import contextlib
+import io
 import json
 import os
 import re
@@ -413,10 +415,18 @@ class RestartInPlaceHandoffTests(unittest.TestCase):
         with mock.patch.object(climb.env, "game_pids", return_value=[456]), \
              mock.patch.object(climb.restart_handoff, "standing", return_value=None):
             self.assertFalse(climb.parked_for_restart("456"))
-        source = Path(climb.__file__).read_text(encoding="utf-8")
-        self.assertIn("    holder = busy()\n    if holder and not parked_for_restart(holder):\n"
-                      "        print(\"something already holds the game; refusing to stop "
-                      "an unowned run\",", source)
+        batch = batch_of()
+        for parked in (True, False):
+            with mock.patch.object(climb, "busy", return_value="456"), \
+                 mock.patch.object(climb, "parked_for_restart", return_value=parked), \
+                 contextlib.redirect_stdout(io.StringIO()) as said:
+                if parked:
+                    batch.check_the_seat_is_free()
+                    continue
+                with self.assertRaises(climb.BatchOver) as over:
+                    batch.check_the_seat_is_free()
+        self.assertEqual(over.exception.code, 3)
+        self.assertIn("something already holds the game", said.getvalue())
 
 
 class ExitConfirmationRecoveryTests(unittest.TestCase):
@@ -605,6 +615,12 @@ class ExitConfirmationRecoveryTests(unittest.TestCase):
         click.assert_called_once_with(140, 126, hold_s=0.12, check=True)
 
 
+def batch_of(*argv: str) -> "climb.Batch":
+    """A batch of the command line `argv`, before anything of it has run."""
+    args = climb.build_parser().parse_args(["--orders-bin", __file__, "--no-war-from-plan", *argv])
+    return climb.Batch(args, args.victory)
+
+
 class _NoWait:
     """The `time` module with `sleep` removed, and nothing else changed."""
 
@@ -690,6 +706,10 @@ class _Harness:
         climb.time = _NoWait(climb.time)
 
         self.steam = True
+        # Model the desktop separately from the Steam process. Never read the test host's console.
+        console = mock.patch.object(climb.launcher, "desktop_unavailable", return_value=False)
+        self.no_desktop = console.start()
+        self.addCleanup(console.stop)
         self.saved_steam = climb.launcher.steam_running
         self.saved_binary = climb.launcher.game_binary
         climb.launcher.steam_running = lambda: self.steam
@@ -1353,6 +1373,21 @@ class ClimbBudgetTests(_Harness, unittest.TestCase):
         self.assertEqual(rows, [], "a game that never started is not a ledger row")
         self.assertTrue(self.woke, "it should try to bring Steam back")
 
+    def test_missing_desktop_does_not_wake_steam_or_consume_an_attempt(self):
+        self.no_desktop.return_value = True
+        self.steam = False
+        code, rows = self.climb_with([], attempts=3)
+        self.assertEqual((code, rows), (3, []))
+        self.assertFalse(self.woke)
+        self.assertEqual(list(self.logs.iterdir()), [])
+
+    def test_the_first_game_after_desktop_recovery_is_attempt_one(self):
+        self.no_desktop.side_effect = [True, False]
+        code, rows = self.climb_with([{"last_turn": 178}], attempts=1)
+        self.assertEqual(code, 1)
+        self.assertEqual([row["attempt"] for row in rows], [1])
+        self.assertFalse(self.woke)
+
     def test_a_busy_host_spends_no_attempts(self):
         self.busy_host = "this host is too busy to play: its load is 90"
         code, rows = self.climb_with([], attempts=3)
@@ -1439,6 +1474,63 @@ class ClimbBudgetTests(_Harness, unittest.TestCase):
         self.assertEqual(len(plays), 2, plays)
         for command in plays:
             self.assertIn("--victories-off=VICTORY_RELIGIOUS", command)
+
+
+class AClosedVictoryIsNotPlayedFor(_Harness, unittest.TestCase):
+    """The lane and the victory switches are two policy keys. 10 of 36 Deity
+    games of 2026-12-20..24 were assigned a victory that was off, and played
+    that lane's own rules for it."""
+
+    def lane(self, lane, off):
+        said = []
+        return climb.open_victory_lane(lane, off, warn=said.append), said
+
+    def test_a_closed_lane_becomes_science(self):
+        for lane in ("religious", "diplomatic"):
+            got, said = self.lane(lane, ["VICTORY_RELIGIOUS", "VICTORY_DIPLOMATIC"])
+            self.assertEqual(got, "science")
+            self.assertIn(f"the {lane} victory is off", said[0])
+
+    def test_an_open_lane_is_left_alone(self):
+        for lane in climb.VICTORY_LANES:
+            self.assertEqual(self.lane(lane, []), (lane, []))
+        self.assertEqual(self.lane("religious", ["VICTORY_DIPLOMATIC"]), ("religious", []))
+        self.assertEqual(self.lane("civvis", list(climb.VICTORY_TYPES)), ("civvis", []))
+
+    def test_with_science_off_too_no_lane_is_assigned(self):
+        off = [v for v in climb.VICTORY_TYPES if v not in ("VICTORY_CONQUEST", "VICTORY_SCORE")]
+        for lane in ("science", "culture", "religious", "diplomatic"):
+            self.assertEqual(self.lane(lane, off)[0], "civvis")
+        self.assertEqual(self.lane("domination", off), ("domination", []))
+
+    def test_every_lane_but_civvis_names_a_victory(self):
+        self.assertEqual(set(climb.LANE_VICTORIES), set(climb.VICTORY_LANES) - {"civvis"})
+        self.assertEqual(set(climb.LANE_VICTORIES.values()), set(climb.VICTORY_TYPES))
+
+    def played(self, off, argv_extra=()):
+        commands = []
+
+        class RecordingPlayer(FakeProc):
+            def __init__(self, argv, *args, **kwargs):
+                commands.append(list(argv))
+                super().__init__(argv, *args, **kwargs)
+
+        with mock.patch.object(climb, "victories_off_policy", return_value=off), \
+             mock.patch.object(climb.subprocess, "Popen", RecordingPlayer):
+            _, rows = self.climb_with([{"last_turn": 190}], attempts=1,
+                                      argv_extra=["--victory", "religious", *argv_extra])
+        play, = [c for c in commands if any(str(w).endswith("civ6_play.py") for w in c)]
+        return play[play.index("--civvis-victory") + 1], rows[0]
+
+    def test_the_game_and_its_row_carry_the_lane_played(self):
+        lane, row = self.played(["VICTORY_RELIGIOUS", "VICTORY_DIPLOMATIC"])
+        self.assertEqual((lane, row["victory_target"], row["victory_dealt"]),
+                         ("science", "science", "religious"))
+
+    def test_an_open_religious_game_is_played_as_dealt(self):
+        lane, row = self.played(["VICTORY_DIPLOMATIC"])
+        self.assertEqual((lane, row["victory_target"]), ("religious", "religious"))
+        self.assertNotIn("victory_dealt", row)
 
 
 class FrozenBuildTests(_Harness, unittest.TestCase):
@@ -2083,19 +2175,13 @@ class BatchPinStalenessTests(unittest.TestCase):
         self.assertNotIn("sys.exit", code)
 
     def test_the_pin_line_carries_the_staleness(self) -> None:
-        source = (Path(__file__).resolve().parent
-                  / "civ6_civvis_climb.py").read_text(encoding="utf-8")
-        # ⚠ Assert on the PRINT EXPRESSION, not the neighbourhood. The first version
-        # of this test read 700 characters either side, so it passed unchanged when
-        # the staleness was computed and then never concatenated — which is exactly
-        # the bug it exists to catch.
-        start = source.index('print(f"batch pinned to {pinned}"')
-        statement = source[start:source.index("flush=True)", start)]
-        self.assertIn("staleness", statement,
-                      f"the computed staleness must reach the printed line: {statement}")
-        before = source[start - 700:start]
-        self.assertIn("commits_behind_main()", before)
-        self.assertIn("behind origin/main", before)
+        for behind, said_of_it in ((0, ""), (3, "  (3 behind origin/main)"),
+                                   (9, "  ⚠ 9 commits behind origin/main")):
+            with mock.patch.object(climb, "commits_behind_main", return_value=behind), \
+                 mock.patch.object(climb, "code_state", return_value="1000a13"), \
+                 contextlib.redirect_stdout(io.StringIO()) as said:
+                batch_of().pin()
+            self.assertEqual(said.getvalue().splitlines()[0], f"batch pinned to 1000a13{said_of_it}")
 
 
 class OneDeciderTests(_Harness, unittest.TestCase):
@@ -2123,7 +2209,10 @@ class OneDeciderTests(_Harness, unittest.TestCase):
 
         climb.subprocess.Popen = Recording
         try:
-            self.climb_with([{"last_turn": 40}], attempts=1, argv_extra=argv_extra)
+            # Every victory on, whatever this computer's own policy file says:
+            # a lane whose victory is off there is played as Science.
+            with mock.patch.object(climb, "victories_off_policy", return_value=[]):
+                self.climb_with([{"last_turn": 40}], attempts=1, argv_extra=argv_extra)
         finally:
             climb.subprocess.Popen = FakeProc
         return seen
@@ -3412,7 +3501,7 @@ class BatchRefreshSecondsTests(unittest.TestCase):
             host, tree, missing = Path(tmp) / "policy", Path(tmp) / "tree", Path(tmp) / "absent"
             tree.write_text("# the ladder's\nCIVVIS_DEAL_SESSIONS=all\nCIVVIS_WC_JOIN_CAST=1  # votes\n")
             self.assertEqual(climb.deal_sessions_mode(None, {}, missing, tree=tree), "all")
-            self.assertIs(climb.wc_join_cast_mode(None, {}, missing), False)
+            self.assertIs(climb.policy_switch("CIVVIS_WC_JOIN_CAST", None, {}, missing), False)
             self.assertIs(climb.policy_switch("CIVVIS_WC_JOIN_CAST", None, {}, missing, tree), True)
             self.assertIs(climb.policy_switch("CIVVIS_DV_JOIN_CAST", None, {}, missing, tree), False)
             host.write_text("CIVVIS_SEAT_LEADER=random\n")
@@ -3435,11 +3524,8 @@ class BatchRefreshSecondsTests(unittest.TestCase):
 
     def test_the_tree_policy_file_names_only_switches_the_climb_reads(self):
         # A key nothing reads would sit in `deploy/live-policy.txt` as a
-        # setting the ladder appears to play. The keys are discovered from the
-        # climb's own source, not listed here.
-        source = Path(climb.__file__).read_text(encoding="utf-8")
-        switches = set(re.findall(r'policy_switch\("(CIVVIS_[A-Z0-9_]+)"', source))
-        self.assertGreaterEqual(len(switches), 10, "the climb's switch keys were not found")
+        # setting the ladder appears to play.
+        switches = {switch.policy_key for switch in climb.civ6_switches.SWITCHES}
         self.assertTrue(climb.TREE_POLICY_FILE.is_file(), climb.TREE_POLICY_FILE)
         named = {}
         for number, line in enumerate(climb.TREE_POLICY_FILE.read_text(encoding="utf-8").splitlines(), 1):
@@ -3459,300 +3545,19 @@ class BatchRefreshSecondsTests(unittest.TestCase):
                                              tree=climb.TREE_POLICY_FILE), value)
                 continue
             self.assertIn(key, switches, f"{key} is not a key the climb reads")
-            self.assertIn(value.lower(), climb.DEAL_ASK_ON_TICK_ON + ("0", "false", "no", "off"))
+            self.assertIn(value.lower(), climb.SWITCH_ON + ("0", "false", "no", "off"))
             self.assertIs(
                 climb.policy_switch(key, None, {}, Path("/nonexistent/policy"), climb.TREE_POLICY_FILE),
-                value.lower() in climb.DEAL_ASK_ON_TICK_ON)
+                value.lower() in climb.SWITCH_ON)
 
-    def test_the_deferred_deal_question_is_opt_in_and_reaches_the_play_command(self):
-        import tempfile
-        base = climb.play_command(self._play_args(), "t",
-                                  Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertNotIn("--deal-ask-on-tick", base)
-        armed = climb.play_command(self._play_args(deal_ask_on_tick=True), "t",
+    def test_the_opt_in_switches_reach_the_play_command_when_they_are_on(self):
+        base = climb.play_command(self._play_args(), "t", Path("orders.sqlite"), Path("civvis_orders"))
+        flags = [switch.flag for switch in climb.civ6_switches.SWITCHES]
+        self.assertEqual([word for word in base if word in flags], [])
+        armed = climb.play_command(self._play_args(wc_join_cast=True, deal_ask_on_tick=True), "t",
                                    Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertEqual([word for word in armed if word != "--deal-ask-on-tick"], base)
-        self.assertEqual(armed.count("--deal-ask-on-tick"), 1)
-        with tempfile.TemporaryDirectory() as tmp:
-            policy = Path(tmp) / "policy"
-            missing = Path(tmp) / "absent"
-            self.assertIs(climb.deal_ask_on_tick_mode(None, {}, missing), False)
-            policy.write_text("# comment\nCIVVIS_DEAL_ASK_ON_TICK=1  # trial\n")
-            self.assertIs(climb.deal_ask_on_tick_mode(None, {}, policy), True)
-            self.assertIs(climb.deal_ask_on_tick_mode(False, {}, policy), False)
-            self.assertIs(
-                climb.deal_ask_on_tick_mode(None, {"CIVVIS_DEAL_ASK_ON_TICK": "off"}, policy),
-                False)
-            self.assertIs(
-                climb.deal_ask_on_tick_mode(None, {"CIVVIS_DEAL_ASK_ON_TICK": "yes"}, missing),
-                True)
-            self.assertIs(climb.deal_ask_on_tick_mode(True, {}, missing), True)
-
-    def test_declining_a_left_refusal_is_opt_in_and_reaches_the_play_command(self):
-        import tempfile
-        base = climb.play_command(self._play_args(), "t",
-                                  Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertNotIn("--deal-counter-refuse", base)
-        armed = climb.play_command(self._play_args(deal_counter_refuse=True), "t",
-                                   Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertEqual([word for word in armed if word != "--deal-counter-refuse"], base)
-        self.assertEqual(armed.count("--deal-counter-refuse"), 1)
-        with tempfile.TemporaryDirectory() as tmp:
-            policy = Path(tmp) / "policy"
-            missing = Path(tmp) / "absent"
-            self.assertIs(climb.deal_counter_refuse_mode(None, {}, missing), False)
-            policy.write_text("CIVVIS_DEAL_ASK_ON_TICK=1\n")
-            self.assertIs(climb.deal_counter_refuse_mode(None, {}, policy), False)
-            policy.write_text("CIVVIS_DEAL_ASK_ON_TICK=1\nCIVVIS_DEAL_COUNTER_REFUSE=on  # trial\n")
-            self.assertIs(climb.deal_counter_refuse_mode(None, {}, policy), True)
-            self.assertIs(climb.deal_counter_refuse_mode(False, {}, policy), False)
-            self.assertIs(climb.deal_counter_refuse_mode(
-                None, {"CIVVIS_DEAL_COUNTER_REFUSE": "0"}, policy), False)
-            self.assertIs(climb.deal_counter_refuse_mode(
-                None, {"CIVVIS_DEAL_COUNTER_REFUSE": "1"}, missing), True)
-            self.assertIs(climb.deal_ask_on_tick_mode(None, {}, policy), True)
-
-    def test_proposing_a_priced_luxury_refusal_is_opt_in_and_reaches_the_play_command(self):
-        import tempfile
-        base = climb.play_command(self._play_args(), "t",
-                                  Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertNotIn("--luxury-quote-proposals", base)
-        armed = climb.play_command(self._play_args(luxury_quote_proposals=True), "t",
-                                   Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertEqual([word for word in armed if word != "--luxury-quote-proposals"], base)
-        self.assertEqual(armed.count("--luxury-quote-proposals"), 1)
-        with tempfile.TemporaryDirectory() as tmp:
-            policy = Path(tmp) / "policy"
-            missing = Path(tmp) / "absent"
-            self.assertIs(climb.luxury_quote_proposals_mode(None, {}, missing), False)
-            policy.write_text("CIVVIS_DEAL_COUNTER_REFUSE=1\n")
-            self.assertIs(climb.luxury_quote_proposals_mode(None, {}, policy), False)
-            policy.write_text("CIVVIS_LUXURY_QUOTE_PROPOSALS=1  # trial\n")
-            self.assertIs(climb.luxury_quote_proposals_mode(None, {}, policy), True)
-            self.assertIs(climb.luxury_quote_proposals_mode(False, {}, policy), False)
-            self.assertIs(climb.luxury_quote_proposals_mode(
-                None, {"CIVVIS_LUXURY_QUOTE_PROPOSALS": "off"}, policy), False)
-            self.assertIs(climb.luxury_quote_proposals_mode(
-                None, {"CIVVIS_LUXURY_QUOTE_PROPOSALS": "on"}, missing), True)
-
-    def test_withdrawing_an_unanswered_proposal_is_opt_in_and_reaches_the_play_command(self):
-        import tempfile
-        base = climb.play_command(self._play_args(), "t",
-                                  Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertNotIn("--unanswered-proposal-withdraw", base)
-        armed = climb.play_command(self._play_args(unanswered_proposal_withdraw=True), "t",
-                                   Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertEqual([word for word in armed if word != "--unanswered-proposal-withdraw"],
-                         base)
-        self.assertEqual(armed.count("--unanswered-proposal-withdraw"), 1)
-        with tempfile.TemporaryDirectory() as tmp:
-            policy = Path(tmp) / "policy"
-            missing = Path(tmp) / "absent"
-            self.assertIs(climb.unanswered_proposal_withdraw_mode(None, {}, missing), False)
-            policy.write_text("CIVVIS_LUXURY_QUOTE_PROPOSALS=1\n")
-            self.assertIs(climb.unanswered_proposal_withdraw_mode(None, {}, policy), False)
-            policy.write_text("CIVVIS_UNANSWERED_PROPOSAL_WITHDRAW=1  # trial\n")
-            self.assertIs(climb.unanswered_proposal_withdraw_mode(None, {}, policy), True)
-            self.assertIs(climb.unanswered_proposal_withdraw_mode(False, {}, policy), False)
-            self.assertIs(climb.unanswered_proposal_withdraw_mode(
-                None, {"CIVVIS_UNANSWERED_PROPOSAL_WITHDRAW": "off"}, policy), False)
-            self.assertIs(climb.unanswered_proposal_withdraw_mode(
-                None, {"CIVVIS_UNANSWERED_PROPOSAL_WITHDRAW": "on"}, missing), True)
-
-    def test_joining_the_diplomatic_victory_winner_is_opt_in_and_reaches_the_play_command(self):
-        import tempfile
-        base = climb.play_command(self._play_args(), "t",
-                                  Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertNotIn("--dv-join-winner", base)
-        armed = climb.play_command(self._play_args(dv_join_winner=True), "t",
-                                   Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertEqual([word for word in armed if word != "--dv-join-winner"], base)
-        self.assertEqual(armed.count("--dv-join-winner"), 1)
-        with tempfile.TemporaryDirectory() as tmp:
-            policy = Path(tmp) / "policy"
-            missing = Path(tmp) / "absent"
-            self.assertIs(climb.dv_join_winner_mode(None, {}, missing), False)
-            policy.write_text("CIVVIS_UNANSWERED_PROPOSAL_WITHDRAW=1\n")
-            self.assertIs(climb.dv_join_winner_mode(None, {}, policy), False)
-            policy.write_text("CIVVIS_DV_JOIN_WINNER=1  # trial\n")
-            self.assertIs(climb.dv_join_winner_mode(None, {}, policy), True)
-            self.assertIs(climb.dv_join_winner_mode(False, {}, policy), False)
-            self.assertIs(climb.dv_join_winner_mode(
-                None, {"CIVVIS_DV_JOIN_WINNER": "off"}, policy), False)
-            self.assertIs(climb.dv_join_winner_mode(
-                None, {"CIVVIS_DV_JOIN_WINNER": "on"}, missing), True)
-
-    def test_joining_the_congress_plurality_is_opt_in_and_reaches_the_play_command(self):
-        import tempfile
-        base = climb.play_command(self._play_args(), "t",
-                                  Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertNotIn("--wc-join-plurality", base)
-        armed = climb.play_command(self._play_args(wc_join_plurality=True), "t",
-                                   Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertEqual([word for word in armed if word != "--wc-join-plurality"], base)
-        self.assertEqual(armed.count("--wc-join-plurality"), 1)
-        with tempfile.TemporaryDirectory() as tmp:
-            policy = Path(tmp) / "policy"
-            missing = Path(tmp) / "absent"
-            self.assertIs(climb.wc_join_plurality_mode(None, {}, missing), False)
-            policy.write_text("CIVVIS_DV_JOIN_WINNER=1\n")
-            self.assertIs(climb.wc_join_plurality_mode(None, {}, policy), False)
-            policy.write_text("CIVVIS_WC_JOIN_PLURALITY=1  # trial\n")
-            self.assertIs(climb.wc_join_plurality_mode(None, {}, policy), True)
-            self.assertIs(climb.wc_join_plurality_mode(False, {}, policy), False)
-            self.assertIs(climb.wc_join_plurality_mode(
-                None, {"CIVVIS_WC_JOIN_PLURALITY": "off"}, policy), False)
-            self.assertIs(climb.wc_join_plurality_mode(
-                None, {"CIVVIS_WC_JOIN_PLURALITY": "on"}, missing), True)
-
-    def test_carrying_the_tie_is_opt_in_and_reaches_the_play_command(self):
-        import tempfile
-        base = climb.play_command(self._play_args(), "t",
-                                  Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertNotIn("--wc-carry-tie", base)
-        armed = climb.play_command(self._play_args(wc_carry_tie=True), "t",
-                                   Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertEqual([word for word in armed if word != "--wc-carry-tie"], base)
-        self.assertEqual(armed.count("--wc-carry-tie"), 1)
-        with tempfile.TemporaryDirectory() as tmp:
-            policy = Path(tmp) / "policy"
-            missing = Path(tmp) / "absent"
-            self.assertIs(climb.wc_carry_tie_mode(None, {}, missing), False)
-            policy.write_text("CIVVIS_WC_JOIN_CAST=1\n")
-            self.assertIs(climb.wc_carry_tie_mode(None, {}, policy), False)
-            policy.write_text("CIVVIS_WC_CARRY_TIE=1\n")
-            self.assertIs(climb.wc_carry_tie_mode(None, {}, policy), True)
-            self.assertIs(climb.wc_carry_tie_mode(False, {}, policy), False)
-            self.assertIs(climb.wc_carry_tie_mode(
-                None, {"CIVVIS_WC_CARRY_TIE": "on"}, missing), True)
-
-    def test_carrying_an_offered_target_is_opt_in_and_reaches_the_play_command(self):
-        import tempfile
-        base = climb.play_command(self._play_args(), "t",
-                                  Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertNotIn("--wc-carry-offered", base)
-        armed = climb.play_command(self._play_args(wc_carry_offered=True), "t",
-                                   Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertEqual([word for word in armed if word != "--wc-carry-offered"], base)
-        self.assertEqual(armed.count("--wc-carry-offered"), 1)
-        with tempfile.TemporaryDirectory() as tmp:
-            policy = Path(tmp) / "policy"
-            missing = Path(tmp) / "absent"
-            self.assertIs(climb.wc_carry_offered_mode(None, {}, missing), False)
-            policy.write_text("CIVVIS_WC_JOIN_CAST=1\n")
-            self.assertIs(climb.wc_carry_offered_mode(None, {}, policy), False)
-            policy.write_text("CIVVIS_WC_CARRY_OFFERED=1\n")
-            self.assertIs(climb.wc_carry_offered_mode(None, {}, policy), True)
-            self.assertIs(climb.wc_carry_offered_mode(False, {}, policy), False)
-            self.assertIs(climb.wc_carry_offered_mode(
-                None, {"CIVVIS_WC_CARRY_OFFERED": "on"}, missing), True)
-
-    def test_joining_the_competitions_is_opt_in_and_reaches_the_play_command(self):
-        import tempfile
-        base = climb.play_command(self._play_args(), "t",
-                                  Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertNotIn("--wc-join-competitions", base)
-        armed = climb.play_command(self._play_args(wc_join_competitions=True), "t",
-                                   Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertEqual([word for word in armed if word != "--wc-join-competitions"], base)
-        self.assertEqual(armed.count("--wc-join-competitions"), 1)
-        with tempfile.TemporaryDirectory() as tmp:
-            policy = Path(tmp) / "policy"
-            missing = Path(tmp) / "absent"
-            self.assertIs(climb.wc_join_competitions_mode(None, {}, missing), False)
-            policy.write_text("CIVVIS_WC_JOIN_CAST=1\n")
-            self.assertIs(climb.wc_join_competitions_mode(None, {}, policy), False)
-            policy.write_text("CIVVIS_WC_JOIN_COMPETITIONS=1\n")
-            self.assertIs(climb.wc_join_competitions_mode(None, {}, policy), True)
-            self.assertIs(climb.wc_join_competitions_mode(False, {}, policy), False)
-            self.assertIs(climb.wc_join_competitions_mode(
-                None, {"CIVVIS_WC_JOIN_COMPETITIONS": "on"}, missing), True)
-
-    def test_the_military_edge_is_opt_in_and_reaches_the_play_command(self):
-        import tempfile
-        base = climb.play_command(self._play_args(), "t",
-                                  Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertNotIn("--wc-military-edge", base)
-        armed = climb.play_command(self._play_args(wc_military_edge=True), "t",
-                                   Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertEqual([word for word in armed if word != "--wc-military-edge"], base)
-        self.assertEqual(armed.count("--wc-military-edge"), 1)
-        with tempfile.TemporaryDirectory() as tmp:
-            policy = Path(tmp) / "policy"
-            missing = Path(tmp) / "absent"
-            self.assertIs(climb.wc_military_edge_mode(None, {}, missing), False)
-            policy.write_text("CIVVIS_DV_CLAIM_CAST=1\n")
-            self.assertIs(climb.wc_military_edge_mode(None, {}, policy), False)
-            policy.write_text("CIVVIS_WC_MILITARY_EDGE=1\n")
-            self.assertIs(climb.wc_military_edge_mode(None, {}, policy), True)
-            self.assertIs(climb.wc_military_edge_mode(False, {}, policy), False)
-            self.assertIs(climb.wc_military_edge_mode(
-                None, {"CIVVIS_WC_MILITARY_EDGE": "on"}, missing), True)
-
-    def test_the_cast_priced_claim_is_opt_in_and_reaches_the_play_command(self):
-        import tempfile
-        base = climb.play_command(self._play_args(), "t",
-                                  Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertNotIn("--dv-claim-cast", base)
-        armed = climb.play_command(self._play_args(dv_claim_cast=True), "t",
-                                   Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertEqual([word for word in armed if word != "--dv-claim-cast"], base)
-        self.assertEqual(armed.count("--dv-claim-cast"), 1)
-        with tempfile.TemporaryDirectory() as tmp:
-            policy = Path(tmp) / "policy"
-            missing = Path(tmp) / "absent"
-            self.assertIs(climb.dv_claim_cast_mode(None, {}, missing), False)
-            policy.write_text("CIVVIS_DV_JOIN_CAST=1\n")
-            self.assertIs(climb.dv_claim_cast_mode(None, {}, policy), False)
-            policy.write_text("CIVVIS_DV_CLAIM_CAST=1\n")
-            self.assertIs(climb.dv_claim_cast_mode(None, {}, policy), True)
-            self.assertIs(climb.dv_claim_cast_mode(False, {}, policy), False)
-            self.assertIs(climb.dv_claim_cast_mode(
-                None, {"CIVVIS_DV_CLAIM_CAST": "on"}, missing), True)
-
-    def test_the_diplomatic_victory_join_is_opt_in_and_reaches_the_play_command(self):
-        import tempfile
-        base = climb.play_command(self._play_args(), "t",
-                                  Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertNotIn("--dv-join-cast", base)
-        armed = climb.play_command(self._play_args(dv_join_cast=True), "t",
-                                   Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertEqual([word for word in armed if word != "--dv-join-cast"], base)
-        self.assertEqual(armed.count("--dv-join-cast"), 1)
-        with tempfile.TemporaryDirectory() as tmp:
-            policy = Path(tmp) / "policy"
-            missing = Path(tmp) / "absent"
-            self.assertIs(climb.dv_join_cast_mode(None, {}, missing), False)
-            policy.write_text("CIVVIS_WC_JOIN_CAST=1\n")
-            self.assertIs(climb.dv_join_cast_mode(None, {}, policy), False)
-            policy.write_text("CIVVIS_DV_JOIN_CAST=1\n")
-            self.assertIs(climb.dv_join_cast_mode(None, {}, policy), True)
-            self.assertIs(climb.dv_join_cast_mode(False, {}, policy), False)
-            self.assertIs(climb.dv_join_cast_mode(
-                None, {"CIVVIS_DV_JOIN_CAST": "on"}, missing), True)
-
-    def test_joining_the_cast_votes_is_opt_in_and_reaches_the_play_command(self):
-        import tempfile
-        base = climb.play_command(self._play_args(), "t",
-                                  Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertNotIn("--wc-join-cast", base)
-        armed = climb.play_command(self._play_args(wc_join_cast=True), "t",
-                                   Path("orders.sqlite"), Path("civvis_orders"))
-        self.assertEqual([word for word in armed if word != "--wc-join-cast"], base)
-        self.assertEqual(armed.count("--wc-join-cast"), 1)
-        with tempfile.TemporaryDirectory() as tmp:
-            policy = Path(tmp) / "policy"
-            missing = Path(tmp) / "absent"
-            self.assertIs(climb.wc_join_cast_mode(None, {}, missing), False)
-            policy.write_text("CIVVIS_WC_JOIN_PLURALITY=1\n")
-            self.assertIs(climb.wc_join_cast_mode(None, {}, policy), False)
-            policy.write_text("CIVVIS_WC_JOIN_CAST=1  # every regular resolution\n")
-            self.assertIs(climb.wc_join_cast_mode(None, {}, policy), True)
-            self.assertIs(climb.wc_join_cast_mode(False, {}, policy), False)
-            self.assertIs(climb.wc_join_cast_mode(
-                None, {"CIVVIS_WC_JOIN_CAST": "off"}, policy), False)
-            self.assertIs(climb.wc_join_cast_mode(
-                None, {"CIVVIS_WC_JOIN_CAST": "on"}, missing), True)
+        self.assertEqual([word for word in armed if word in flags], ["--deal-ask-on-tick", "--wc-join-cast"])
+        self.assertEqual([word for word in armed if word not in flags], base)
 
     def test_the_leader_score_line_reaches_the_play_command_only_when_set(self):
         """Legacy launchers retain their argv shape; live play ignores it and
@@ -4033,12 +3838,19 @@ class TheWedgeWatchdogGetsThisBatchsBuildToo(unittest.TestCase):
         self.assertNotIn("Popen", body)
 
     def test_the_batch_retires_it_beside_the_other_helpers(self):
-        source = (Path(__file__).resolve().parent
-                  / "civ6_civvis_climb.py").read_text(encoding="utf-8")
-        self.assertIn("ensure_popup_clear()\n"
-                      "    # The host restarts this one; see "
-                      "`retire_stale_wedge_watchdog`.\n"
-                      "    retire_stale_wedge_watchdog()", source)
+        calls = mock.Mock()
+        batch = batch_of()
+        with tempfile.TemporaryDirectory() as logs, contextlib.ExitStack() as patches:
+            batch.logs = Path(logs)
+            for name in ("ensure_mirror", "ensure_popup_clear", "retire_stale_wedge_watchdog",
+                         "start_ladder_backfill"):
+                patches.enter_context(mock.patch.object(climb, name, getattr(calls, name)))
+            for name in ("check_the_seat_is_free", "preflight", "pin"):
+                patches.enter_context(mock.patch.object(batch, name, getattr(calls, name)))
+            batch.prepare(patches)
+        self.assertEqual([call[0] for call in calls.mock_calls],
+                         ["check_the_seat_is_free", "start_ladder_backfill", "preflight", "ensure_mirror",
+                          "ensure_popup_clear", "retire_stale_wedge_watchdog", "pin"])
 
 
 class ExitWhileStaleIsFrozen(unittest.TestCase):
@@ -4968,9 +4780,8 @@ class ReservedSelfPlayHoldClimbTest(unittest.TestCase):
     between games without burning `blocked_streak` or failing the batch."""
 
     def test_wait_returns_zero_when_absent_or_expired_and_waits_until_clear(self):
-        import io
         from contextlib import redirect_stdout
-        import self_play_hour
+        import self_play_hold
 
         with tempfile.TemporaryDirectory() as tmp:
             hold = Path(tmp) / "reserved.json"
@@ -4980,20 +4791,20 @@ class ReservedSelfPlayHoldClimbTest(unittest.TestCase):
             )
 
             # Expired hold fails open immediately.
-            self_play_hour.acquire_hold(hold, ttl_seconds=1.0, pid=os.getpid(), now=100.0)
+            self_play_hold.acquire_hold(hold, ttl_seconds=1.0, pid=os.getpid(), now=100.0)
             self.assertEqual(
                 climb.wait_for_reserved_self_play_hold(hold, poll_s=0.1, sleep=lambda _s: None),
                 0,
             )
 
             # Live hold waits until released without raising or touching Civ VI.
-            self_play_hour.acquire_hold(hold, ttl_seconds=600.0, pid=os.getpid())
+            self_play_hold.acquire_hold(hold, ttl_seconds=600.0, pid=os.getpid())
             sleeps = []
 
             def fake_sleep(seconds: float) -> None:
                 sleeps.append(seconds)
                 if len(sleeps) >= 3:
-                    self_play_hour.release_hold(hold)
+                    self_play_hold.release_hold(hold)
 
             with redirect_stdout(io.StringIO()) as out:
                 waited = climb.wait_for_reserved_self_play_hold(hold, poll_s=12.0, sleep=fake_sleep)

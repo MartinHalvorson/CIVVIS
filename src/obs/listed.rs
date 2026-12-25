@@ -22,17 +22,42 @@ pub(super) enum Fields {
 }
 
 impl Listed {
-    pub(super) fn new(as_text: bool) -> Self {
+    pub(super) fn with_capacity(as_text: bool, items: usize, bytes_per_item: usize) -> Self {
         if as_text {
-            Self::Text(b"[".to_vec())
+            let mut text =
+                Vec::with_capacity(items.saturating_mul(bytes_per_item).saturating_add(2));
+            text.push(b'[');
+            Self::Text(text)
         } else {
-            Self::Tree(Vec::new())
+            Self::Tree(Vec::with_capacity(items))
         }
     }
 
     /// Add an entry with the fields `fill` puts in it.
     pub(super) fn push<T>(&mut self, fill: impl FnOnce(&mut Fields) -> T) -> T {
-        self.push_onto(&Map::new(), fill)
+        match self {
+            Self::Tree(list) => {
+                let mut fields = Fields::Tree(Map::new());
+                let answer = fill(&mut fields);
+                list.push(fields.into_value());
+                answer
+            }
+            Self::Text(list) => {
+                let mut text = std::mem::take(list);
+                if text.len() > 1 {
+                    text.push(b',');
+                }
+                text.push(b'{');
+                let mut fields = Fields::Text(text);
+                let answer = fill(&mut fields);
+                let Fields::Text(mut text) = fields else {
+                    unreachable!("text stays text");
+                };
+                text.push(b'}');
+                *list = text;
+                answer
+            }
+        }
     }
 
     /// Add an entry with the fields of `base` and those `fill` puts in it.

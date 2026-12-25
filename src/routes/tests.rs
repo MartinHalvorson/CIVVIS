@@ -45,7 +45,7 @@ fn without_seat_names(players: &Value) -> Value {
     let mut players = players.clone();
     for player in players.as_array_mut().unwrap() {
         let player = player.as_object_mut().unwrap();
-        for key in ["ai_name", "ai_username", "ai_strat_label"] {
+        for key in ["ai_name", "ai_player", "ai_username", "ai_strat_label"] {
             player.remove(key);
         }
     }
@@ -83,7 +83,9 @@ fn mirror_load_never_publishes_an_unseated_frame() {
 /// player ai strategy, then we should list out the actual strategy being
 /// used." 2026-11-16: "change civ 6 ai player name template to: "8 Deity
 /// Firaxis AI" or whatever for the level". And 2026-11-19: "we can change
-/// firaxis ai player name to 8 Deity AI Firaxis format".
+/// firaxis ai player name to 8 Deity AI Firaxis format". 2026-12-24: "lets
+/// standardize the player naming format to "Lv 8 (Deity) CIVVIS HolyRoller"
+/// or "Lv 4 (Prince) RHAI v5.222 Beta" or "Lv 6 (Emperor) Firaxis"".
 #[test]
 fn a_mirrored_table_names_civilization_vis_ai_and_the_lane_we_play() {
     let mut setup = params();
@@ -116,9 +118,9 @@ fn a_mirrored_table_names_civilization_vis_ai_and_the_lane_we_play() {
     assert_eq!(seats.len(), 4);
     for seat in &seats {
         if seat["id"] == json!(0) {
-            assert_eq!(seat["ai_username"], json!("CIVVIS Diplomatic"));
+            assert_eq!(seat["ai_player"], json!("Lv 4 (Prince) CIVVIS SwingVote"));
         } else {
-            assert_eq!(seat["ai_username"], json!("8 Deity AI Firaxis"));
+            assert_eq!(seat["ai_player"], json!("Lv 8 (Deity) Firaxis"));
             assert_eq!(seat["ai_strat_label"], json!("Civilization VI's own AI"));
         }
         // Nobody at this table is one of our rated agents, and nothing in
@@ -137,8 +139,11 @@ fn a_mirrored_table_names_civilization_vis_ai_and_the_lane_we_play() {
     )
     .unwrap();
     let seats = majors(&session.state());
-    assert_eq!(seats[0]["ai_username"], json!("CIVVIS Adaptive"));
-    assert_eq!(seats[1]["ai_username"], json!("7 Immortal AI Firaxis"));
+    assert_eq!(
+        seats[0]["ai_player"],
+        json!("Lv 4 (Prince) CIVVIS JackOfAllTrades")
+    );
+    assert_eq!(seats[1]["ai_player"], json!("Lv 7 (Immortal) Firaxis"));
 
     // A follower that names no lane, or one the decider would refuse, still
     // publishes its frame: our seat is then our agent without a lane.
@@ -149,8 +154,11 @@ fn a_mirrored_table_names_civilization_vis_ai_and_the_lane_we_play() {
     ] {
         load_uploaded(&mut session, &body).unwrap();
         let seats = majors(&session.state());
-        assert_eq!(seats[0]["ai_username"], json!("CIVVIS Advanced AI"));
-        assert_eq!(seats[1]["ai_username"], json!("7 Immortal AI Firaxis"));
+        assert_eq!(
+            seats[0]["ai_player"],
+            json!("Lv 4 (Prince) CIVVIS Advanced AI")
+        );
+        assert_eq!(seats[1]["ai_player"], json!("Lv 7 (Immortal) Firaxis"));
     }
 
     // The mod the game says its computer players use takes their name.
@@ -160,8 +168,14 @@ fn a_mirrored_table_names_civilization_vis_ai_and_the_lane_we_play() {
     )
     .unwrap();
     let seats = majors(&session.state());
-    assert_eq!(seats[0]["ai_username"], json!("CIVVIS Advanced AI"));
-    assert_eq!(seats[1]["ai_username"], json!("7 Immortal CIVVIS AI fix"));
+    assert_eq!(
+        seats[0]["ai_player"],
+        json!("Lv 4 (Prince) CIVVIS Advanced AI")
+    );
+    assert_eq!(
+        seats[1]["ai_player"],
+        json!("Lv 7 (Immortal) CIVVIS AI fix")
+    );
 
     // The same board as a world of our own is still dealt our agents: the
     // names above belong to the mirror, not to the save.

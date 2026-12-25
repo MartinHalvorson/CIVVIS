@@ -10,6 +10,7 @@ been: each half is asserted here, from the registry down to the in-game answer
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import sys
@@ -87,6 +88,9 @@ class RegistryTest(unittest.TestCase):
             with self.subTest(mod.name):
                 version = mod.release.split(" (")[0] if mod.release.startswith("v") else \
                     "(" + mod.release.removeprefix("Workshop ") + ")"
+                if mod.base:            # the same release, and what we took out
+                    self.assertEqual(mod.label, labels[mod.base].removesuffix(" Beta") + " Fair")
+                    version = version.removesuffix(" Beta") + " Fair"
                 self.assertTrue(mod.label.endswith(version), (mod.label, mod.release))
 
     def test_the_pages_name_each_mod_as_the_registry_does(self) -> None:
@@ -96,6 +100,8 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(elo_page.MODS, {name: rival_mods.REGISTRY[name].label for name in elo_page.MODS})
         self.assertTrue({"rhai", "rhai-5"} <= set(elo_page.MODS))
         self.assertTrue({"rhai", "rhai-5"} <= set(elo_page.MODS_LISTED))
+        # Operator 2026-12-24: "yes non cheating RHAI should be on the table".
+        self.assertEqual(list(elo_page.MODS_AT_PRINCE), [mod.name for mod in rival_mods.FAIR_MODS])
 
     def test_real_strategy_is_registered_at_its_last_release(self) -> None:
         mod = rival_mods.REGISTRY["real-strategy"]
@@ -294,7 +300,7 @@ class WorkshopTest(unittest.TestCase):
 
     def test_every_registered_mod_names_one_source(self) -> None:
         for mod in rival_mods.REGISTRY.values():
-            self.assertNotEqual(bool(mod.workshop_id), bool(mod.repository), mod.name)
+            self.assertEqual([bool(mod.workshop_id), bool(mod.repository), bool(mod.base)].count(True), 1, mod.name)
             self.assertIn(mod.kind, ("ai", "difficulty"), mod.name)
             self.assertRegex(mod.digest, r"^[0-9a-f]{64}$", mod.name)
 
@@ -466,7 +472,6 @@ class PlayTest(unittest.TestCase):
         self.assertEqual(modded["RivalMods"], ["real-strategy"])
 
     def test_an_unknown_name_is_refused_at_the_command_line(self) -> None:
-        import contextlib
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             civ6_play.main(["--rival-mods", "smarter-ai", "--status"])
 
@@ -474,21 +479,16 @@ class PlayTest(unittest.TestCase):
 class RecordTest(unittest.TestCase):
     """The opponent reaches the run's summary and its ledger row."""
 
-    def test_every_summary_carries_the_request_and_the_games_answer(self) -> None:
-        """Both summary builders (`_play`'s and `attached_summary`): the first live T12
-        game, civvis-t12-20261206T030650Z, wrote `rival_mods_active: None` because only
-        the attach summary read the seat's answer."""
-        import ast
-        tree = ast.parse((HERE / "civ6_play.py").read_text())
-        summaries = [
-            {k.value for k in node.keys if isinstance(k, ast.Constant)}
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Dict)
-            and "victories_off" in {k.value for k in node.keys if isinstance(k, ast.Constant)}]
-        self.assertGreaterEqual(len(summaries), 2, "the summary builders moved; find them again")
-        for keys in summaries:
-            self.assertLessEqual({"rival_mods", "rival_mods_active"}, keys)
-
+    def test_a_summary_carries_the_request_and_the_games_answer(self) -> None:
+        """The first live T12 game, civvis-t12-20261206T030650Z, wrote `rival_mods_active:
+        None` because only the attached run's summary read the seat's answer."""
+        args = civ6_play.build_parser().parse_args(["--tag", "civvis-t12-x"])
+        args.rival_mods = ["real-strategy"]  # as `main` leaves it
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
+            summary = civ6_play.run_summary(args, civ6_play.build_config(args),
+                                            {"rival_mods": ["real-strategy"]}, Path(directory), "stopped")
+        self.assertEqual((summary["rival_mods"], summary["rival_mods_active"]),
+                         (["real-strategy"], ["real-strategy"]))
     def test_a_modded_row_names_its_opponent_and_a_stock_row_is_unchanged(self) -> None:
         import civ6_ladder
         stock = {"tag": "civvis-t11-x", "last_turn": 250}

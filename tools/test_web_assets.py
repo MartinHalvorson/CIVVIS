@@ -20,7 +20,8 @@ them serves a page that 404s a script and paints half a client:
 1. `<script src="/assets/NAME.js">` in `web/index.html`
 2. `include_str!("../web/assets/NAME.js")` in `src/server.rs`, so the binary
    carries it
-3. a `("GET", "/assets/NAME.js")` route arm, so the binary hands it over
+3. a row for `"/assets/NAME.js"` in the table `FILES` of `src/server/files.rs`,
+   so the binary hands it over
 4. the file itself on disk
 
 These check all four agree, in both directions, so adding a script and
@@ -47,6 +48,7 @@ REPO = Path(__file__).resolve().parent.parent
 INDEX = REPO / "web" / "index.html"
 ASSETS = REPO / "web" / "assets"
 SERVER = REPO / "src" / "server.rs"
+FILES = REPO / "src" / "server" / "files.rs"
 
 # A top-level declaration: `const X`, `let X`, `var X`, `function X`, `class X`
 # written at column zero. Anything indented is inside a scope and cannot collide.
@@ -63,12 +65,13 @@ def page_scripts() -> list[str]:
 
 
 def worker_scripts() -> list[str]:
-    """`/assets/*_worker.js` scripts spawned via `new Worker(...)` by client scripts."""
+    """`/assets/*_worker.js` scripts spawned via `new Worker(...)` by client scripts,
+    and the `*_shared.js` one a page fetches when it is asked to use the worker."""
     found: set[str] = set()
     for name in page_scripts():
         path = ASSETS / name
         if path.is_file():
-            found.update(re.findall(r'"/assets/([A-Za-z0-9_.-]+_worker\.js)"',
+            found.update(re.findall(r'"/assets/([A-Za-z0-9_.-]+_(?:worker|shared)\.js)"',
                                     path.read_text(encoding="utf-8")))
     return sorted(found)
 
@@ -83,8 +86,8 @@ def embedded_scripts() -> set[str]:
 
 
 def served_scripts() -> set[str]:
-    text = SERVER.read_text(encoding="utf-8")
-    return set(re.findall(r'\("GET", "/assets/([A-Za-z0-9_.-]+\.js)"\)', text))
+    text = FILES.read_text(encoding="utf-8")
+    return set(re.findall(r'^ +\(?"/assets/([A-Za-z0-9_.-]+\.js)",', text, re.M))
 
 
 def declarations(path: Path, pattern: re.Pattern) -> dict[str, int]:
@@ -122,9 +125,9 @@ class TheScriptChainAgrees(unittest.TestCase):
         self.assertEqual(
             missing,
             [],
-            f"client references {missing} but server.rs has no "
-            f'("GET", "/assets/NAME") arm, so the browser gets a 404 and the page '
-            f"paints without them.",
+            f"client references {missing} but FILES in src/server/files.rs has no "
+            f"row for them, so the browser gets a 404 and the page paints without "
+            f"them.",
         )
 
     def test_the_debugger_bundle_is_lazy_loaded_on_the_front_door(self):
@@ -1333,11 +1336,19 @@ class QuickDealsEndsTheLaunchBar(unittest.TestCase):
 
 
 def final_standings_block() -> str:
-    """The watched result's two functions and the table's list of figures, as
+    """The watched result's functions and the table's list of figures, as
     `app_standings.js` has them."""
     standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
     block = standings[standings.index("function watchedResultHeadline(st, winnerIds, verdict) {"):]
     return block[:block.index("// --------------------------------------------- a live game shows its standings")]
+
+
+def seat_player_name() -> str:
+    """The functions that write a seat's player in full (`seatPlayerName`),
+    and on two lines (`playerNameLines`)."""
+    standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+    block = standings[standings.index("function seatPlayerName(player) {"):]
+    return block[:block.index("function seatPlayerLines(name) {")]
 
 
 FINAL_STANDINGS_SCENARIOS = r"""
@@ -1389,35 +1400,54 @@ const st = {turn:187, players:[
   {id:4, civ:"Geneva", score:999, is_minor:true}, {id:5, civ:"Barbarians", score:999, is_barbarian:true},
 ], cities:[capital(0, 0), capital(1, 1), capital(0, 2), capital(2, 3), {is_capital:false, owner:2, original_owner:2}]};
 
-// Two lines: the turn, bar, time; then player and civilization, star, how.
+// Two lines: the turn, bar, time; then how, which civilization, played by whom.
 const line = watchedResultHeadline(st, [0], "Science victory");
 const said = line.replace(/<[^>]+>/g, "");
-check(said === "Turn 187 | 9.86s Agent0 (Rome) ✦ Science", `the headline reads ${said}`);
+check(said === "Turn 187 | 9.86s Science - Rome played by Agent0", `the headline reads ${said}`);
 check(line.startsWith('<strong class="winner-title"><span class="winner-turn"><span>Turn 187</span> <span class="winner-bar" aria-hidden="true">|</span> <span>9.86s</span></span> '),
   "the turn, the bar and the time are the first line, each its own part");
-check(line.includes('<span class="winner-who">Agent0 (Rome)</span>') && line.endsWith('<span class="winner-kind">Science</span></strong>'), "who won it and how are the line under it");
-check(line.split('<span class="winner-mark" aria-hidden="true">✦</span>').length === 2, "one star parts the second line");
+check(line.endsWith('<span class="winner-kind">Science -</span> <span class="winner-who">Rome <small>played by</small> Agent0</span></strong>'), "how it was won and who won it are the line under it");
+check(!line.includes("✦"), "with a dash and no star");
 took = null;
-check(watchedResultHeadline(st, [0], "Science victory").includes('<span class="winner-turn">Turn 187</span> <span class="winner-who">'),
+check(watchedResultHeadline(st, [0], "Science victory").includes('<span class="winner-turn">Turn 187</span> <span class="winner-kind">'),
   "a game this page did not time says its turn, with no bar after it");
-check(watchedResultHeadline(st, [0, 1], "Science victory").includes("Agent0 (Rome) + Agent1 (Korea)"), "a team is each player with its civ");
+check(watchedResultHeadline(st, [0, 1], "Science victory").includes("Rome <small>played by</small> Agent0 + Korea <small>played by</small> Agent1"), "a team is each civ with its player");
 const unnamed = {turn:9, players:[{id:0, civ:"<Rome>"}]};
-check(watchedResultHeadline(unnamed, [0], "Mercy Rule - Science").replace(/<[^>]+>/g, "") === "Turn 9 &lt;Rome&gt; ✦ Mercy Rule - Science",
+check(watchedResultHeadline(unnamed, [0], "Mercy Rule - Science").replace(/<[^>]+>/g, "") === "Turn 9 Mercy Rule - Science - &lt;Rome&gt;",
   "a table that names nobody says the civ, escaped, and a notation is kept whole");
 
-// The line under the title: the count, the pause that holds it in gold, the wait between games.
-const hold = watchedResultHold();
-const parts = ['id="respawn"', 'class="primary winner-again" id="finale-pause" onclick="toggleSpecPause()"', "[between games]"].map(part => hold.indexOf(part));
-check(parts.every(at => at > 0) && parts[0] < parts[1] && parts[1] < parts[2], `the hold reads count, pause, wait: ${hold}`);
-check(hold.includes(">Pause</button>") && !hold.includes("New Game"), "its one button is Pause");
+// The line under the title is the count alone; the menu under the table is what
+// can be done about it, in the operator's order.
+check(watchedResultCount() === '<span class="winner-countdown" id="respawn" role="timer"></span>', "the count stands alone");
+const won = {winner:0, last_civ_standing:null};
+const menu = watchedResultMenu(won, oneMoreTurnMarkup(won) + "[charts]");
+const parts = ['id="play-on-one-more-turn"', 'id="always-one-more-turn"', "[charts]", 'id="finale-new-game" onclick="startNewSimulation()"',
+  'id="finale-pause" onclick="toggleSpecPause()"', "[between games]"].map(part => menu.indexOf(part));
+check(parts.every((at, i) => at > (i ? parts[i - 1] : 0)), `the menu reads one more turn, charts, new game, pause, wait: ${parts}`);
+// Always on is in One more turn's box, and in no button.
+check(/<span class="winner-playon-box[^>]*>\s*<button [^>]*>One more turn<small>\(continue playing\)<\/small><\/button><label class="winner-always"[^>]*><input [^>]*>Always on<\/label><\/span>/.test(menu), menu);
+// Gold: what happens next, and Pause.
+const golden = markup => [...markup.matchAll(/<(?:button|span) class="([^"]*)" id="([^"]*)"/g)].filter(([, names]) => names.split(" ").includes("primary")).map(([, , id]) => id).join();
+check(golden(menu) === "finale-new-game,finale-pause", `a new game is next: ${golden(menu)}`);
+alwaysPlayOn = true;
+check(golden(watchedResultMenu(won, oneMoreTurnMarkup(won))) === "play-on-box,finale-pause", "left Always on, one more turn is next");
+for (const end of [{winner:0, last_civ_standing:0}, {winner:null}])
+  check(golden(watchedResultMenu(end)) === "finale-new-game,finale-pause", "a last civilization and a draw have no further turn, so a new game is next");
+alwaysPlayOn = false;
 
 // The table.
 const table = finalStandingsMarkup(st, [0]);
 const rows = table.split("<tr").slice(2).map(row => row.replace(/<[^>]+>/g, "|"));
+// A name in full stands on two lines, in its column and under its civ on a
+// phone: on one the live card cut "Lv 4 (Prince) CIVVIS SwingVote 20261224"
+// off after "SwingV" (2026-12-24), before the AI and its version.
+const twoLines = playerNameLines("Lv 4 (Prince) CIVVIS SwingVote 20261224");
+check(twoLines === '<span class="player-line player-level">Lv 4 (Prince) CIVVIS </span><span class="player-line">SwingVote 20261224</span>', `two lines: ${twoLines}`);
+check(playerNameLines("Lv 6 (Emperor) Firaxis").endsWith('<span class="player-line">Firaxis</span>') && playerNameLines("Ada <b>") === "Ada &lt;b&gt;", "a level's own AI, and a name with no level");
 check(rows.length === 4, `four majors, got ${rows.length}`);
 check(["Korea", "Egypt", "Rome", "Nubia"].every((civ, at) => rows[at].includes(`|${civ}|`)), "rows stand in the order of the final score");
 const heads = table.slice(table.indexOf("<thead>"), table.indexOf("</thead>")).replace(/<[^>]+>/g, "|").split("|").filter(Boolean);
-check(heads.join(",") === "Civ,Player,Elo,Closest victory,Cities,Prod,Sci,Cul,Tour,FPT,GPT,Mil,Suz,Wonders,Score", `heads: ${heads}`);
+check(heads.join(",") === "Civ,Level-Player-Version,Elo,Closest victory,Cities,Prod,Sci,Cul,Tour,FPT,GPT,Mil,Suz,Wonders,Score", `heads: ${heads}`);
 // The winner's row is the one boxed, wherever its score puts it.
 const tagged = table.split("<tr").slice(2).map(row => row.slice(0, row.indexOf(">")));
 check(tagged[2].includes('class="final-winner"') && tagged.filter(tag => tag.includes("final-winner")).length === 1, "only the winner's row is boxed");
@@ -1478,11 +1508,13 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
     "lets split [it] into 2 lines. top line is player (civ) - victory type.
     second line is Turn N (dot symbol) 9.86s", then "lets use | instead of
     dot on the turn and time line and have the | centered", then "maybe have
-    turn|time on top. then player (civ) victory type. then the countdown pause
-    dropdown time line. we can drop "new game" and have pause / unpause be the
-    gold box. charts, then one more turn can remain at the bottom below the
-    table". A played game's card keeps its Victory or Defeat, its "wins" and
-    its verdict.
+    turn|time on top. then player (civ) victory type". Operator 2026-12-24:
+    "reorder the end game menu to: one more turn, charts, new game, pause,
+    between game countdown dropdown", "we should have the "next action" be
+    gold", "pause can always be gold", "move always on cleanly inside the one
+    more turn box", "make the table text a tad larger and more readable", and
+    of the second line "victory type - Civ (small text: played by) Player". A
+    played game's card keeps its Victory or Defeat, its "wins" and its verdict.
     """
 
     def setUp(self):
@@ -1492,8 +1524,8 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
     def test_the_card_is_the_lines_the_count_and_the_standings(self):
         headline = self.app[self.app.index("      const headline = SPEC ? "):self.app.index("      w.innerHTML = `<div class=\"winner-content\">\n        ${headline}")]
         watched, played = headline.split("\n        : `", 1)
-        # The count, which is where Game paused is said, stands under the lines with its Pause.
-        self.assertTrue(watched.endswith("watchedResultHeadline(st, winnerIds, verdict) + watchedResultHold()"), watched)
+        # The count, which is where Game paused is said, stands under the lines.
+        self.assertTrue(watched.endswith("watchedResultHeadline(st, winnerIds, verdict) + watchedResultCount()"), watched)
         self.assertNotIn("winner-kicker", watched)
         self.assertNotIn("winner-verdict", watched)
         for kept in ('<span class="winner-kicker">${kicker}</span>', '" wins"', '<span class="winner-verdict">${verdict}</span>'):
@@ -1505,20 +1537,79 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
         result = self.app[self.app.index("      const headline = SPEC ? "):self.app.index("      recordSimulationResult(st, signature, winnerIds);")]
         self.assertNotIn('id="respawn"', result)
         self.assertEqual(final_standings_block().count('id="respawn"'), 1)
-        # Under the table Charts, then One more turn, and no New Game anywhere.
-        self.assertIn("? `${gameStatsButton(st)}${oneMoreTurn}`\n", self.app)
-        self.assertNotIn("finale-new-game", self.app)
-        # The wait between games is in the watched card's line, so only a
-        # played card has it at the foot, and a card left with no answers
-        # draws no row for them.
+        # Under the table the menu: One more turn, Charts, then what every
+        # watched result has (watchedResultMenu, checked in node above).
+        self.assertIn("? watchedResultMenu(st, `${oneMoreTurn}${gameStatsButton(st)}`)\n", self.app)
+        # The wait between games is in the watched card's menu, so only a
+        # played card has it at the foot.
         self.assertIn('        ${SPEC ? "" : finaleCountdownChoiceMarkup()}\n', result)
-        self.assertIn("        ${winnerActions && `<span class=", result)
-        # A watched draw is held by the same line, and its Pause is labelled at once.
+        self.assertIn("        ${winnerActions}\n", result)
+        # A watched draw has the same count and menu, and its Pause is labelled at once.
         draw = self.app[self.app.index('<span class="winner-kicker">Battle drawn</span>'):self.app.index("recordSimulationResult(st, signature, []);")]
-        self.assertIn("${SPEC ? watchedResultHold() : `<button", draw)
+        self.assertIn("${SPEC ? watchedResultCount() + watchedResultMenu(st) : `<button", draw)
         self.assertIn("      updateSpecPauseButtons();\n", draw)
         self.assertNotIn("Played by", self.app)
         self.assertNotIn("winner-player", self.app)
+
+    def test_always_on_is_in_one_more_turns_box_and_starts_off(self):
+        """Operator, 2026-12-24: "lets add a "Always on" checkbox to the right
+        of one more turn", "default off but can be turned on", "move always on
+        cleanly inside the one more turn box"."""
+        standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+        block = standings[standings.index("function markNextAction() {"):standings.index("// The figures of the standings the table carries")]
+        script = r"""
+const kept = new Map(), sent = [];
+const localStorage = {getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value), removeItem: key => kept.delete(key)};
+let box = null, painted = 0, answer = async () => ({});
+// The two that wear the gold in turn.
+const gold = {"play-on-box": false, "finale-new-game": true};
+const golden = id => ({classList: {toggle: (name, on) => { if (name === "primary") gold[id] = on; }}});
+const document = {getElementById: id => id === "always-one-more-turn" ? box : id in gold ? golden(id) : null};
+const next = () => Object.keys(gold).filter(id => gold[id]).join();
+const paintExhibitionCountdown = () => { painted++; };
+const fetchJSON = (path, options) => { sent.push([path, JSON.parse(options.body)]); return answer(); };
+const check = (ok, note) => { if (!ok) throw new Error(note); };
+const page = () => new Function("localStorage", "document", "paintExhibitionCountdown", "fetchJSON", "state",
+  __BLOCK__ + "; return {playsOnByItself, alwaysPlayOnMarkup, chooseAlwaysPlayOn, syncAlwaysPlayOn, on: () => alwaysPlayOn};")(
+  localStorage, document, paintExhibitionCountdown, fetchJSON, won);
+const won = {winner: 1, last_civ_standing: null}, says = (on, server = 1) => ({always_play_on: on, server_instance: server});
+(async () => {
+  let p = page();
+  check(!p.on() && !p.playsOnByItself(won), "it starts off");
+  check(p.alwaysPlayOnMarkup().includes(">Always on</label>") && !p.alwaysPlayOnMarkup().includes(" checked"), "and its box is empty");
+  p.syncAlwaysPlayOn(says(false));
+  check(sent.length === 0, "a visitor who never ticked it says nothing");
+  // Ticked: kept in this browser, told to the server, and the count's words change at once.
+  let told; answer = () => new Promise(done => { told = done; });
+  const telling = p.chooseAlwaysPlayOn(true);
+  check(p.playsOnByItself(won) && painted === 1 && kept.get("civvis-always-one-more-turn") === "1", "ticked");
+  check(next() === "play-on-box", "the gold is on One more turn at once");
+  check(JSON.stringify(sent) === '[["/pace",{"always_play_on":true}]]', JSON.stringify(sent));
+  p.syncAlwaysPlayOn(says(false));
+  check(p.on(), "an answer that left before the server heard does not untick it");
+  told({}); await telling; answer = async () => ({});
+  check(!p.playsOnByItself({winner: null, last_civ_standing: null}), "a world still in play is not a result");
+  check(!p.playsOnByItself({winner: 1, last_civ_standing: 1}), "the last civilization has no further turn");
+  // The next visit opens with it on, and tells a server that has not heard, once.
+  p = page(); sent.length = 0;
+  check(p.on() && p.alwaysPlayOnMarkup().includes(" checked"), "it is kept");
+  p.syncAlwaysPlayOn(says(false)); await null; await null;
+  check(sent.length === 1 && p.on(), "a fresh server is told");
+  // After that the server is what is shown: somebody else watching it turned it off.
+  box = {checked: true}; await new Promise(done => setTimeout(done));
+  p.syncAlwaysPlayOn(says(false));
+  check(!p.on() && box.checked === false && sent.length === 1, "the server's setting is the one shown");
+  check(next() === "finale-new-game", "and the gold goes back to New game");
+  p.syncAlwaysPlayOn({server_instance: 1});
+  check(!p.on(), "a state that does not say changes nothing");
+  await p.chooseAlwaysPlayOn(false);
+  check(!kept.has("civvis-always-one-more-turn") && !page().on(), "unticked, it is off for the next visit too");
+})().catch(error => { console.error(error); process.exit(1); });
+""".replace("__BLOCK__", json.dumps(block))
+        run = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        # The count says what it ends in.
+        self.assertIn('words = playsOn ? "One more turn in" : "Next game in";', self.app)
 
     def test_the_line_and_the_band(self):
         # The turn and the time are a line of their own over the winner.
@@ -1533,45 +1624,46 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
         band = "  #winner:has(.game-stats) .winner-turn:has(.winner-bar) { grid-template-columns: auto auto minmax(0, 1fr); }\n"
         for rule in (centred, band):
             self.assertEqual(self.page.count(rule), 1, rule)
-        self.assertIn("  .winner-title .winner-mark { display: inline;", self.page)
-        # Pause stands on the same centre line, between equal columns, and is
-        # as wide as Unpause in both its readings.
-        self.assertIn("  .winner-content > .winner-hold {\n"
-                      "    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center;", self.page)
-        for rule in ("  .winner-hold > .winner-countdown { grid-column: 1; justify-self: end; }\n",
-                     "  .winner-hold > #finale-pause { grid-column: 2; min-width: 112px; margin: 0; }\n",
-                     "  .winner-hold > .winner-countdown-choice { grid-column: 3; justify-self: start; }\n"):
+        self.assertIn("  .winner-who small { color: #cbd3ce; font-size: .58em; }\n", self.page)
+        # The count keeps its height when it reads Game paused, and Pause its
+        # width when it reads Unpause, so nothing moves under the pointer.
+        # Gold is a colour alone: the words are one size with it or without.
+        for rule in ("  .winner-content > .winner-countdown { min-height: 30px; margin-top: 12px; }\n",
+                     "  .winner-actions-sim > #finale-pause { min-width: 112px; }\n",
+                     "    font-size: var(--type-control); font-weight: 750; letter-spacing: .03em; text-transform: none;\n"):
             self.assertEqual(self.page.count(rule), 1, rule)
-        # The narrow card's two-line sides come after the rules they weigh as much as.
-        self.assertLess(self.page.index("  .winner-hold > .winner-countdown-choice, .winner-content > .winner-countdown-choice {\n"),
-                        self.page.index("  @container winner-hold (max-width: 560px) {\n"))
-        # With the charts open the verdict folds into a band: the title, the
-        # hold, the answers; and the standings give way to the charts.
-        self.assertIn('      "title hold  actions"\n'
-                      '      "stats stats stats";\n', self.page)
+        # With the charts open the verdict folds into a band: the title and
+        # the count, the menu on a line of its own until there is room for all
+        # three on one; and the standings give way to the charts.
+        two = '      "title   count"\n      "actions actions"\n      "stats   stats";\n'
+        one = '        "title count actions"\n        "stats stats stats";\n'
+        self.assertLess(self.page.index(two), self.page.index(one))
+        self.assertIn("  @container winner-stats (min-width: 1500px) {\n", self.page)
         self.assertIn("  #winner:has(.game-stats) .winner-content > .final-standings { display: none; }\n", self.page)
         self.assertNotIn('"kicker mark   title  verdict count actions"', self.page)
 
     def test_the_card_is_as_wide_as_the_standings_need(self):
         wide = self.page.index("  #winner:has(.winner-content > .final-standings):not(:has(.game-stats)) {\n")
-        # Fifteen columns of a long game's figures ask for about 1,020 px:
-        # measured in Chrome, 2026-12-20, with four digits a yield and five
-        # for the military. At 1010px the last column, the score the rows are
-        # ordered by, was cut by 50 to 75 px in every window.
-        self.assertIn("width: min(1080px, calc(100% - 2 * var(--workspace-inline-inset)));", self.page[wide:wide + 200])
+        # Fifteen columns of a long game's figures ask for 1,087 px at their
+        # widest (the steps below), and the card's own sides for 50.
+        self.assertIn("width: min(1150px, calc(100% - 2 * var(--workspace-inline-inset)));", self.page[wide:wide + 200])
 
-    def test_a_narrower_window_takes_the_room_from_the_gaps_between_columns(self):
-        # A window that cannot give the card its 1080px closes the gaps first,
-        # in two steps, so the table still fits down to a 1280 px window. The
-        # steps come after the rule they narrow, and they leave the star's
-        # slot in the FPT column alone (its rule weighs more).
-        cells = "  .final-standings th, .final-standings td { padding: 3px 6px; text-align: right; font-variant-numeric: tabular-nums; }\n"
-        first = "  @media (max-width: 1399px) { .final-standings th, .final-standings td { padding-inline: 4px; } }\n"
-        second = "  @media (max-width: 1319px) { .final-standings th, .final-standings td { padding-inline: 3px; } }\n"
-        for rule in (cells, first, second):
+    def test_the_tables_type_and_gaps_are_set_by_the_room_the_card_has(self):
+        # Measured in Chrome, 2026-12-24, at the longest figures: 937 px at 13
+        # px type, which a 1280 px window has with its panel open, then 989,
+        # 1031 and 1087 px in the three steps up. Each step comes after the
+        # rule it widens, and they leave the star's slot in the FPT column
+        # alone (its rule weighs more).
+        steps = ["    font: 600 13px/1.2 var(--font-ui); letter-spacing: 0; container: final-standings / inline-size;\n",
+                 "  .final-standings th, .final-standings td { padding: 4px 2.5px; text-align: right; font-variant-numeric: tabular-nums; }\n",
+                 "  @container final-standings (min-width: 990px) { .final-standings table { font-size: 14px; } }\n",
+                 "  @container final-standings (min-width: 1034px) { .final-standings th, .final-standings td { padding-inline: 4px; } }\n",
+                 "  @container final-standings (min-width: 1090px) { .final-standings th, .final-standings td { padding-inline: 6px; } }\n"]
+        for rule in steps:
             self.assertEqual(self.page.count(rule), 1, rule)
-        self.assertLess(self.page.index(cells), self.page.index(first))
-        self.assertLess(self.page.index(first), self.page.index(second))
+        self.assertEqual(sorted(steps, key=self.page.index), steps)
+        # Only a card with less room than the first scrolls it sideways.
+        self.assertIn("  @container final-standings (max-width: 936px) {\n    .final-standings tr > :is(:first-child, :last-child) { position: sticky;", self.page)
         self.assertIn("  .final-stat.faith:has(.founded-religion-marker) { position: relative; padding-right: 17px; }\n", self.page)
 
     def test_the_winner_is_boxed_and_a_leader_tiled(self):
@@ -1602,7 +1694,7 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
     @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
     def test_the_line_and_the_table_as_they_are_built(self):
         done = subprocess.run(
-            [NODE, "-e", FINAL_STANDINGS_SCENARIOS.replace("__BLOCK__", final_standings_block())],
+            [NODE, "-e", FINAL_STANDINGS_SCENARIOS.replace("__BLOCK__", seat_player_name() + final_standings_block())],
             capture_output=True, text=True, timeout=60,
         )
         self.assertEqual(done.returncode, 0, done.stderr.strip())
@@ -3320,6 +3412,7 @@ class MaxSpeedReadsInTurnsOrSeconds(unittest.TestCase):
         opening = (cut(shim, "  const WATCH_PACE_KEY", "\n")
                    + cut(shim, "  const WATCH_PACES_MS", "\n") + cut(shim, "  const PUBLISHED_SITE_PACE_MS", "\n")
                    + cut(shim, "  const FINALE_KEY", "\n") + cut(shim, "  const DEFAULT_FINALE_MS", "\n")
+                   + cut(shim, "  const ALWAYS_PLAY_ON_KEY", "\n")
                    + cut(shim, "  function openingSettings() {", "\n  }\n"))
         script = r"""
 const offered = JSON.parse(process.argv[1]);
@@ -4040,35 +4133,55 @@ expect(JSON.stringify(timers) === JSON.stringify([["paintLiveClock", 500]]),
 liveClock.ms = 4_000; liveClock.runningSince = null;
 paintLiveClockWithFrame();
 expect(writes.lookups === 0 && writes.words === 0 && writes.hundredths === 0, "a stopped clock posted");
-// A running one posts with every frame that has a new hundredth, and writes
-// the words only when the second turns.
+// A running one posts with a frame every twentieth of a second or so, and
+// writes the words only when the second turns.
 liveClock.runningSince = now;
 paintLiveClockWithFrame();
 expect(plate.textContent === "4" && plate.dataset.hundredths === "00" &&
        writes.words === 1 && writes.hundredths === 0 && writes.lookups === 1, "the first frame");
-for (const [later, text, hundredths] of [[16, "4", "01"], [33, "4", "03"], [50, "4", "05"]]) {
+for (const [later, text, hundredths] of [[16, "4", "00"], [33, "4", "00"], [50, "4", "05"], [67, "4", "05"], [83, "4", "05"], [100, "4", "10"]]) {
   now = 1_000_000 + later;
   paintLiveClockWithFrame();
   expect(plate.textContent === text && plate.dataset.hundredths === hundredths, `the frame at ${later} ms`);
 }
-expect(writes.words === 1 && writes.hundredths === 3 && writes.lookups === 1,
-  `three frames wrote ${JSON.stringify(writes)}`);
-// Two frames inside one hundredth are one post.
-now = 1_000_000 + 52;
-paintLiveClockWithFrame();
-expect(writes.hundredths === 3, "a frame with nothing new posted");
+expect(writes.words === 1 && writes.hundredths === 2 && writes.lookups === 1,
+  `six frames wrote ${JSON.stringify(writes)}`);
 // The second turns: the words and the fraction come from one reading.
 now = 1_000_000 + 1_004;
 paintLiveClockWithFrame();
 expect(plate.textContent === "5" && plate.dataset.hundredths === "00" && writes.words === 2,
   "the second did not turn with its fraction");
-// The plate was rebuilt: the next frame finds the new value.
+// The plate was rebuilt: the next frame finds the new value, however soon it comes.
 plate.isConnected = false;
 plate = value();
 now = 1_000_000 + 1_250;
 paintLiveClockWithFrame();
-expect(writes.lookups === 2 && plate.textContent === "5" && plate.dataset.hundredths === "25",
+plate.isConnected = false;
+plate = value();
+now = 1_000_000 + 1_258;
+paintLiveClockWithFrame();
+expect(writes.lookups === 3 && plate.textContent === "5" && plate.dataset.hundredths === "25",
   "a rebuilt plate was not followed");
+// Ten seconds of a display's frames, at sixty a second and at a hundred and
+// twenty: twenty posts a second, and every second with the frame it turns in.
+for (const hz of [60, 120]) {
+  liveClock.ms = 10_000; liveClock.runningSince = now;
+  paintLiveClockWithFrame();
+  const from = writes.hundredths, start = now;
+  for (let frame = 1; frame <= 10 * hz; frame++) {
+    now = start + Math.round(frame * 1000 / hz);
+    paintLiveClockWithFrame();
+    expect(plate.textContent === String(Math.floor((10_000 + now - start) / 1000)), `a second came late at ${hz} frames a second`);
+  }
+  const posts = writes.hundredths - from;
+  expect(posts >= 190 && posts <= 215, `${posts} posts in ten seconds at ${hz} frames a second`);
+}
+// A world started over within the second: its clock has gone back, and says so.
+liveClock.ms = 700; liveClock.runningSince = now;
+paintLiveClockWithFrame();
+liveClock.ms = 100; liveClock.runningSince = now;
+paintLiveClockWithFrame();
+expect(plate.textContent === "0" && plate.dataset.hundredths === "10", "a clock that went back waited for its old reading");
 // The minute turns with a frame: the words grow their minutes there.
 liveClock.ms = 59_990; liveClock.runningSince = now;
 paintLiveClockWithFrame();
@@ -4170,6 +4283,10 @@ class LiveTimeCountsHundredthsWithTheFramesAlreadyPainting(unittest.TestCase):
     attribute the stylesheet prints, because the type fitter answers every
     change of words in the masthead by measuring all of it.
 
+    Not every such picture carries it either: each new pair of digits makes the
+    browser style, lay out and paint the page once more, so they come twenty
+    times a second, and ten on a lean page (docs/VIEWER_SMOOTHNESS.md).
+
     Operator, later the same day: "live time can just default to second and
     hundredths of a second. if we need minutes, we can add that in at 60s".
     The reading is `12.34` until it has a minute to show, then `1:00.00`.
@@ -4228,7 +4345,7 @@ class LiveTimeCountsHundredthsWithTheFramesAlreadyPainting(unittest.TestCase):
                       '        `<span class="live-fraction"><span data-hundredths="${liveTime.hundredths}"></span></span></b></div>`',
                       self.source)
         self.assertIn('.live-fraction > span::after { content: "." attr(data-hundredths); }', self.page)
-        # It changes with every painted frame, and printed text that changes is
+        # It changes with the painted frames, and printed text that changes is
         # laid out from the document down unless its box is sealed: placed, with
         # a size and contents that are nothing to the page outside.
         self.assertIn(".live-fraction > span { position: absolute; inset: 0; contain: layout size style; }", self.page)
@@ -5103,7 +5220,7 @@ class TheSolarSystemIsUnderTheRealEarthOnly(unittest.TestCase):
 
     def engine_scripts(self):
         """Every map script's id, and those the engine draws from the real Earth."""
-        setup = (REPO / "src" / "setup.rs").read_text(encoding="utf-8")
+        setup = (REPO / "crates" / "civvis-rules" / "src" / "setup.rs").read_text(encoding="utf-8")
         setup = setup[setup.index("impl MapScript {"):]
         ids = dict(re.findall(r'Self::(\w+) => "([a-z0-9_]+)",', self.cut(
             "pub const fn id(self) -> &'static str {", "\n    }\n", setup)))
@@ -5495,7 +5612,7 @@ class TheResultScreenIsAScreenOfCharts(unittest.TestCase):
         start = app.index("function compactStat(")
         compact = app[start:app.index("\n}\n", start)] + "\n}\n"
         done = subprocess.run(
-            [NODE, "-e", GAME_STATS_SCENARIOS.replace("__COMPACT__", compact).replace("__BLOCK__", block)],
+            [NODE, "-e", GAME_STATS_SCENARIOS.replace("__COMPACT__", seat_player_name() + compact).replace("__BLOCK__", block)],
             capture_output=True, text=True, timeout=120)
         self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
         self.assertIn("game stats checks passed", done.stdout)

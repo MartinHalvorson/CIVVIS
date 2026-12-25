@@ -16,15 +16,10 @@ use super::*;
 
 impl Game {
     pub fn upgrade_costs(&self, pid: usize, gold: f64, resources: f64) -> (f64, f64) {
-        // `MINOR_CIV_GOLD_MILITARY_UPGRADE`: a city-state upgrades for no Gold.
-        if self.players[pid].is_minor && !self.players[pid].is_barbarian {
-            return (
-                0.0,
-                resources
-                    * (1.0
-                        - self.policy_effect(pid, crate::name!("upgrade_resource_discount_pct"))
-                            / 100.0),
-            );
+        // `MINOR_CIV_GOLD_MILITARY_UPGRADE`: a city-state upgrades for no Gold,
+        // and for no resource either (`units_need_no_resource`).
+        if self.players[pid].is_city_state() {
+            return (0.0, 0.0);
         }
         (
             gold * (1.0
@@ -100,9 +95,7 @@ impl Game {
             .units
             .get(&target)
             .and_then(|spec| spec.requires_resource)
-            .is_none_or(|resource| {
-                self.stock_pays_full_price(self.strategic_stockpile(pid, resource), target)
-            })
+            .is_none_or(|resource| self.player_affords_unit(pid, target, resource))
     }
 
     /// Every number in the upgrade bill, as a named shipped row.
@@ -174,8 +167,24 @@ impl Game {
         target: impl AsName,
         formation: u8,
     ) -> Option<(f64, f64)> {
-        let kind = kind.as_name();
-        let target = target.as_name();
+        self.upgrade_price_at(pid, kind.as_name(), target.as_name(), formation, 1.0)
+    }
+
+    /// The same quote for `unit` itself: its formation, and whatever its
+    /// owner's leader takes off for a unit like it.
+    pub fn unit_upgrade_bill(&self, unit: &Unit, target: Name) -> Option<(f64, f64)> {
+        let share = self.leader_upgrade_share(unit);
+        self.upgrade_price_at(unit.owner, unit.kind, target, unit.formation, share)
+    }
+
+    fn upgrade_price_at(
+        &self,
+        pid: usize,
+        kind: Name,
+        target: Name,
+        formation: u8,
+        share: f64,
+    ) -> Option<(f64, f64)> {
         let source = self.rules.units.get_interned(kind)?;
         let generic = source.upgrade_to?;
         if self.player_unit_replacement(pid, generic) != target {
@@ -206,7 +215,12 @@ impl Game {
             self.unit_resource_base_cost(spec) * bodies
         };
         let (gold, resources) = self.upgrade_costs(pid, gold, material);
-        Some((self.upgrade_bill_floor(gold), resources.ceil()))
+        // A leader's share is taken of the finished resource bill and rounded
+        // down: 10 Niter becomes 2, and 1 becomes none.
+        Some((
+            self.upgrade_bill_floor(gold * share),
+            (resources.ceil() * share).floor(),
+        ))
     }
 
     /// The last two steps of `GetUpgradeCost`, which run *after* the formation
@@ -240,7 +254,7 @@ impl Game {
     pub fn unit_upgrade_resource_price(&self, pid: usize, uid: u32, target: Name) -> Option<f64> {
         let unit = self.units.get(&uid).filter(|unit| unit.owner == pid)?;
         self.host_upgrade_resource_price(uid, target).or_else(|| {
-            self.unit_upgrade_price_in_formation(pid, unit.kind, target, unit.formation)
+            self.unit_upgrade_bill(unit, target)
                 .map(|(_, resources)| resources)
         })
     }
@@ -302,8 +316,7 @@ impl Game {
                 return Err(Self::host_upgrade_refusal(reason));
             }
             if let Some(target) = verdict.to {
-                let quote =
-                    self.unit_upgrade_price_in_formation(pid, unit.kind, target, unit.formation);
+                let quote = self.unit_upgrade_bill(unit, target);
                 let gold = verdict
                     .cost
                     .or_else(|| quote.map(|(gold, _)| gold))
@@ -359,7 +372,7 @@ impl Game {
         // multiplied afterwards: the host applies the body count before the
         // minimum and the `PURCHASE_DIVISOR` rounding.
         let (gold, resources) = self
-            .unit_upgrade_price_in_formation(pid, unit.kind, target, unit.formation)
+            .unit_upgrade_bill(unit, target)
             .ok_or("no unlocked successor")?;
         if self.players[pid].gold + f64::EPSILON < gold {
             return Err("not enough gold");
@@ -428,6 +441,7 @@ impl Game {
         let pos = unit.pos;
         let unit = self.units.get_mut(&uid).unwrap();
         unit.kind = Name::new(&target);
+        unit.xp_bonus_pct += super::experience::UPGRADE_REMAINDER_PCT;
         // Promotions survive within the same promotion class; a successor with
         // its own charge budget starts that budget full.
         unit.promotions = keep.into_iter().collect();
@@ -440,19 +454,26 @@ impl Game {
         unit.attacks_left = 0;
         unit.fortified = false;
         unit.fortify_turns = 0;
+        // A Corps or Army that upgrades counts with its bonus: 10 or 17 more on
+        // every city's Strength. Joining units, or training a Fleet, does not
+        // (14 logged games, 2026-12-24).
+        let formation = self.unit_formation_bonus(&self.units[&uid]);
         let target_spec = &self.rules.units[&target];
         if target_spec.class == "military" {
-            let best = self.players[pid]
-                .counters
-                .entry("strongest_unit_built".to_string())
-                .or_insert(0);
-            *best = (*best).max(target_spec.strength.round() as i64);
+            if target_spec.domain.as_deref() != Some("air") {
+                let best = self.players[pid]
+                    .counters
+                    .entry("strongest_unit_built".to_string())
+                    .or_insert(0);
+                *best = (*best).max((target_spec.strength + formation).round() as i64);
+            }
             if target_spec.ranged_strength > 0.0 {
                 let best_ranged = self.players[pid]
                     .counters
                     .entry("strongest_ranged_built".to_string())
                     .or_insert(0);
-                *best_ranged = (*best_ranged).max(target_spec.ranged_strength.round() as i64);
+                *best_ranged =
+                    (*best_ranged).max((target_spec.ranged_strength + formation).round() as i64);
             }
         }
         self.note(

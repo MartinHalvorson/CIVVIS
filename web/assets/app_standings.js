@@ -23,6 +23,29 @@
 // +20 or +5 ot -7). avg of those").
 // FOOD keeps its key, so a saved layout or sort carries over to the new figure.
 
+// A player's whole name: its level, who made its AI, which AI it is and, for
+// CIVVIS, the version playing (operator 2026-12-24: "lets standardize the
+// player naming format to "Lv 8 (Deity) CIVVIS HolyRoller" or "Lv 4 (Prince)
+// RHAI v5.222 Beta" or "Lv 6 (Emperor) Firaxis". like that for all players").
+// `strategies::player_name` writes it. `ai_username` and `player_username` stay
+// the short handles, and are what a record is kept under.
+function seatPlayerName(player) {
+  return player?.player_username ? player.player_shown || player.player_username
+    : player?.ai_player || player?.ai_username || player?.ai_name || "AI player";
+}
+// The same name on the two lines a row of the standings has room for: the
+// level and the maker over the AI. On one line it took three columns' width.
+function playerNameLines(name) {
+  const cut = /^(Lv \d+ \([^)]*\)(?: CIVVIS| Human)?) (.+)$/.exec(name);
+  return cut
+    ? `<span class="player-line player-level">${escapeAttr(cut[1])} </span>` +
+      `<span class="player-line">${escapeAttr(cut[2])}</span>`
+    : escapeAttr(name);
+}
+function seatPlayerLines(name) {
+  return `<span class="diplomacy-player">${playerNameLines(name)}</span>`;
+}
+
 // Values move every turn. The headings and the controls between them only
 // change when the visible columns, sort or viewing seat do. Patch that row
 // separately so the HTML parser never has to rebuild it just to compare it.
@@ -233,34 +256,116 @@ addEventListener("scroll", hideHudExplain, true);
 // top. then player (civ) victory type"): the turn and the live time the game
 // took, parted by a bar that stands on the card's centre line ("lets use |
 // instead of dot on the turn and time line and have the | centered"); under
-// them who won it and as which civilization, and how, with the star in the
-// winner's colour between them. A table that names no players says the
-// civilization alone, and a game this page did not time whole says its turn
-// alone, with no bar.
+// them how it was won, by which civilization and, after a small "played by",
+// by whom (operator, 2026-12-24: "victory type - Civ (small text: played by)
+// Player"). A table that names no players says the civilization alone, and a
+// game this page did not time whole says its turn alone, with no bar.
 function watchedResultHeadline(st, winnerIds, verdict) {
-  const star = `<span class="winner-mark" aria-hidden="true">✦</span>`;
   const who = winnerIds.map(id => st.players[id]).filter(Boolean).map(player => {
-    const name = player.player_username || player.ai_username;
-    return name ? `${escapeAttr(name)} (${escapeAttr(player.civ)})` : escapeAttr(player.civ);
+    const named = player.player_username || player.ai_username;
+    return escapeAttr(player.civ) + (named ? ` <small>played by</small> ${escapeAttr(seatPlayerName(player))}` : "");
   }).join(" + ");
   const took = liveClockResult(), turn = `Turn ${reportedTurn(st)}`;
   const when = took ? `<span>${turn}</span> <span class="winner-bar" aria-hidden="true">|</span> <span>${took}</span>` : turn;
   return `<strong class="winner-title"><span class="winner-turn">${when}</span> ` +
-    `<span class="winner-who">${who}</span> ${star} ` +
-    `<span class="winner-kind">${escapeAttr(verdict.replace(/ victory$/, ""))}</span></strong>`;
+    `<span class="winner-kind">${escapeAttr(verdict.replace(/ victory$/, ""))} -</span> ` +
+    `<span class="winner-who">${who}</span></strong>`;
 }
 
-// The line under it, over the table: the count to the next game, the pause
-// that holds it, and how long a finished game is shown (operator, 2026-12-23:
-// "then the countdown pause dropdown time line. we can drop "new game" and have
-// pause / unpause be the gold box"). Pause is the simulation's own pause: a
-// paused result stays up, and its count starts again on Unpause. The count's
-// own words are painted by render() and paintExhibitionCountdown(), app.js.
-function watchedResultHold() {
-  return `<span class="winner-hold"><span class="winner-countdown" id="respawn" role="timer"></span>
+// The line under it, over the table: the count to what happens next. Its words
+// are painted by render() and paintExhibitionCountdown(), app.js.
+function watchedResultCount() {
+  return `<span class="winner-countdown" id="respawn" role="timer"></span>`;
+}
+
+// Everything a watched result can be told, in one row under the table (operator,
+// 2026-12-24: "reorder the end game menu to: one more turn, charts, new game,
+// pause, between game countdown dropdown"). `answers` is what this result has
+// before New game: One more turn and Charts after a win, nothing after a draw.
+//
+// Gold is what happens next if nobody chooses ("we should have the "next
+// action" be gold"): New game, or One more turn while it is left Always on.
+// Pause is gold beside it whichever that is ("pause can always be gold as that
+// is always an option for us"). It is the simulation's own pause: a paused
+// result stays up, and its count starts again on Unpause.
+function watchedResultMenu(st, answers = "") {
+  return `<span class="winner-actions winner-actions-sim">${answers}
+    <button class="winner-again${playsOnByItself(st) ? "" : " primary"}" id="finale-new-game" onclick="startNewSimulation()"
+      title="Start a new game now.">New game</button>
     <button class="primary winner-again" id="finale-pause" onclick="toggleSpecPause()"
-      title="Keep this result on screen. The next game waits until you unpause.">Pause</button>
+      title="Keep this result on screen. Nothing happens next until you unpause.">Pause</button>
     ${finaleCountdownChoiceMarkup()}</span>`;
+}
+// One more turn, with its Always on inside the same box. The box is drawn
+// round the two, for a checkbox cannot stand inside a button.
+function oneMoreTurnMarkup(st) {
+  return `<span class="winner-playon-box${playsOnByItself(st) ? " primary" : ""}" id="play-on-box" role="group" aria-label="One more turn">
+    <button class="winner-again winner-playon" id="play-on-one-more-turn"
+      onclick="playOnPastVictory('last_civ_standing', false)"
+      title="Keep this world playing until only one civilization remains.">One more turn<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}</span>`;
+}
+// The gold moves with Always on, on a card already drawn.
+function markNextAction() {
+  const playsOn = playsOnByItself(state);
+  document.getElementById("play-on-box")?.classList.toggle("primary", playsOn);
+  document.getElementById("finale-new-game")?.classList.toggle("primary", !playsOn);
+}
+
+// Always on, inside One more turn's box (operator, 2026-12-24: "lets add a
+// "Always on" checkbox to the right of one more turn", "default off but can be
+// turned on", then "move always on cleanly inside the one more turn box").
+// With it on, the count under a result ends in One more turn
+// instead of a new game: the result is still shown for as long as Between
+// games says, so the box can be reached to turn it off again, and then the
+// same world plays on until one civilization remains. That last result, and a
+// draw, have no further turn, so after them the next game starts as ever.
+//
+// Whoever owns the count does it: the site's shim (`withFinale`, beta/shim.js)
+// or the server's own stepper. The page keeps the choice in this browser,
+// tells a server process that has not heard it, and after that shows what the
+// server says, so two people watching one server see one setting.
+const ALWAYS_PLAY_ON_KEY = "civvis-always-one-more-turn";
+let alwaysPlayOn = false;
+try { alwaysPlayOn = localStorage.getItem(ALWAYS_PLAY_ON_KEY) === "1"; } catch (e) {}
+let alwaysPlayOnHeardBy;
+let alwaysPlayOnTelling = 0;
+function playsOnByItself(st) {
+  return alwaysPlayOn && st.winner !== null && st.winner !== undefined &&
+    (st.last_civ_standing === null || st.last_civ_standing === undefined);
+}
+function alwaysPlayOnMarkup() {
+  return `<label class="winner-always" title="Do this after every game: when the count ends, the same world plays on instead of a new game starting.">` +
+    `<input type="checkbox" id="always-one-more-turn" onchange="chooseAlwaysPlayOn(this.checked)"${alwaysPlayOn ? " checked" : ""}>Always on</label>`;
+}
+function chooseAlwaysPlayOn(on) {
+  alwaysPlayOn = on;
+  try {
+    if (on) localStorage.setItem(ALWAYS_PLAY_ON_KEY, "1");
+    else localStorage.removeItem(ALWAYS_PLAY_ON_KEY);
+  } catch (e) {}
+  markNextAction();
+  paintExhibitionCountdown();
+  return tellAlwaysPlayOn();
+}
+// The answer is a whole state that says nothing new of the world on screen, so
+// it is not drawn; a server that could not be told is believed on its next one.
+async function tellAlwaysPlayOn() {
+  alwaysPlayOnTelling++;
+  try {
+    await fetchJSON("/pace", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({always_play_on: alwaysPlayOn})});
+  } catch (e) {} finally { alwaysPlayOnTelling--; }
+}
+function syncAlwaysPlayOn(st) {
+  if (typeof st?.always_play_on !== "boolean" || alwaysPlayOnTelling) return;
+  const server = st.server_instance ?? null, heard = alwaysPlayOnHeardBy === server;
+  alwaysPlayOnHeardBy = server;
+  if (st.always_play_on === alwaysPlayOn) return;
+  if (!heard && alwaysPlayOn) { tellAlwaysPlayOn(); return; }
+  alwaysPlayOn = st.always_play_on;
+  const box = document.getElementById("always-one-more-turn");
+  if (box) box.checked = alwaysPlayOn;
+  markNextAction();
 }
 
 // The figures of the standings the table carries, in its order, each under
@@ -325,14 +430,14 @@ function finalStandingsMarkup(st, winnerIds) {
   const anyLost = majors.some(lostCapital);
   const winners = new Set(winnerIds);
   const tile = (leads, text) => leads ? `<b class="category-leader">${text}</b>` : `<b>${text}</b>`;
-  const head = `<th scope="col" class="final-civ">Civ</th><th scope="col" class="final-player">Player</th>` +
+  const head = `<th scope="col" class="final-civ">Civ</th><th scope="col" class="final-player">Level-Player-Version</th>` +
     (rated ? `<th scope="col" title="The published Elo rating each player sat down with. A game watched here changes no rating.">Elo</th>` : ``) +
     `<th scope="col" class="final-closest" title="The victory each civilization stood closest to, and the turns its planner put on it. The winner's is the victory it won, at 0 turns.">Closest victory</th>` +
     FINAL_STANDINGS_STATS.map(([kind, label]) =>
       `<th scope="col" title="${escapeAttr(PLAYER_HUD_HEAD_EXPLAIN[kind] || label)}">${label}</th>`).join("");
   const rows = majors.map((player, index) => {
     const won = winners.has(player.id);
-    const name = player.player_username || player.ai_username || player.ai_name || "AI player";
+    const name = seatPlayerName(player);
     const elo = playerHudEloValue(player);
     const closest = playerClosestVictory(player);
     const tone = closest ? CLOSEST_VICTORY_PLAN_CLASS[closest.victory] || "" : "";
@@ -356,8 +461,8 @@ function finalStandingsMarkup(st, winnerIds) {
       `<th scope="row" class="final-civ"><span class="final-jersey" style="background:${pcol(player.id)};color:${hudJerseyInk(player.id)}" ` +
       `title="Score rank ${index + 1}${player.alive === false ? " · defeated" : ""}">${escapeAttr(player.civ)}</span>` +
       // Under its civilization on a phone, where the Player column is not shown.
-      `<span class="final-name">${escapeAttr(name)}</span></th>` +
-      `<td class="final-player">${escapeAttr(name)}</td>` +
+      `<span class="final-name">${playerNameLines(name)}</span></th>` +
+      `<td class="final-player">${playerNameLines(name)}</td>` +
       (rated ? `<td class="final-stat elo" title="${escapeAttr(playerEloTitle(player))}">` +
         `${tile(elo !== null && elo === bestElo, playerEloLabel(player))}</td>` : ``) +
       `<td class="final-closest" title="${escapeAttr(closestVictoryTitle(player))}">` +
@@ -511,7 +616,7 @@ function setTextIfChanged(el, text, title) {
 // victory tracker (`responsiveTypeMutationObserver` in app.js). Record each
 // Text node's last fitted value in a WeakMap (seeded by `patchHudChildren`
 // before its first write) so the observer needs no `characterDataOldValue`.
-const TABULAR_HUD_SELECTOR = ".ribbon-stat b, .turn-count, .victory-entry, [data-live-time], .diplomacy-rank, .diplomacy-elo-value, .diplomacy-elo-delta-value, .diplomacy-expected span";
+const TABULAR_HUD_SELECTOR = ".ribbon-stat b, .turn-count, .turn-live, .victory-entry, [data-live-time], .diplomacy-rank, .diplomacy-elo-value, .diplomacy-elo-delta-value, .diplomacy-expected span";
 const tabularHudLastValue = new WeakMap();
 function hudTextSameTabularShape(prev, next) {
   if (typeof prev !== "string" || typeof next !== "string") return false;
@@ -551,8 +656,18 @@ const hudFitsKnown = new WeakMap();
 function hudFitsOf(root) {
   const epoch = responsiveTypeRootEpoch.get(root) || 0;
   let known = hudFitsKnown.get(root);
-  if (known?.epoch !== epoch) hudFitsKnown.set(root, known = {epoch, fits:new Map(), columns:new Map()});
+  if (known?.epoch !== epoch) hudFitsKnown.set(root, known = {epoch, fits:new Map(), columns:new Map(), worn:new Map(), full:new Map()});
   return known;
+}
+// Every column is a share of the table's width. A turn whose sizes are all known
+// reads no box, so a table that is given another width says so here: a wider
+// turn plate beside it, or a scroll bar at its edge.
+let standingsWidthFitted = 0;
+function noteStandingsWidth(entries) {
+  const table = entries.find(entry => entry.target.classList.contains("diplomacy-ribbon"));
+  if (!table || Math.abs(table.contentRect.width - standingsWidthFitted) < .5) return;
+  standingsWidthFitted = table.contentRect.width;
+  scheduleResponsiveType(document.getElementById("playerhud"));
 }
 function hudFitPlace(element, root) {
   // All the cell says, for the marks beside a name take their room from it.
@@ -576,20 +691,64 @@ function hudColumnCells(rule, root, targets) {
   }
   return cells;
 }
+// The sizes one rule's cells have held; a `together` column's for each set of
+// cells it has held, for a mark that comes and goes brings the old set back. It
+// is known again if that set had the size the column wears now (`worn`): with
+// another, every cell of it is owed one, and it is measured as a new set is.
+const HUD_COLUMNS_KEPT = 24;
+function hudFitsHeld(known, rule, root, targets, make = false) {
+  let held = known.fits;
+  let name = rule;
+  if (rule.together) {
+    held = known.columns.get(rule);
+    if (!held) { if (!make) return undefined; known.columns.set(rule, held = new Map()); }
+    name = hudColumnCells(rule, root, targets);
+    if (make && !held.has(name) && held.size >= HUD_COLUMNS_KEPT) held.delete(held.keys().next().value);
+  }
+  let fits = held.get(name);
+  if (!fits && make) held.set(name, fits = new Map());
+  return fits;
+}
+// A figure alone in its cell stands within a longer one that fitted there at
+// full size: the figures are as wide as each other, so "00" fits where "000" did.
+function hudFigureShape(element, rule, place) {
+  if (rule.together || !element.matches(TABULAR_HUD_SELECTOR)) return null;
+  const words = element.textContent;
+  if (!/\d/.test(words) || element.closest("[data-hud-col]").textContent !== words) return null;
+  const shape = words.replace(/\d/g, "0");
+  // The wash behind the figure that leads its column takes no room from it.
+  return {shape, among:place.slice(2 * shape.length + 1).replace(/^(\|*ribbon-stat \w+) category-leader/, "$1")};
+}
+function hudShapeWithin(shape, longer) {
+  let at = 0;
+  for (const letter of longer) if (letter === shape[at]) at++;
+  return at === shape.length;
+}
 function rememberHudFit(element, fit, root, targets) {
   const place = hudFitPlace(element, root);
   if (place === null) return;
   const known = hudFitsOf(root);
-  let fits = known.fits.get(fit.rule);
-  if (!fits) known.fits.set(fit.rule, fits = new Map());
-  fits.set(place, {css:fit.css, clipped:fit.clipped, box:fit.box});
-  if (fit.rule.together) known.columns.set(fit.rule, hudColumnCells(fit.rule, root, targets));
+  hudFitsHeld(known, fit.rule, root, targets, true).set(place, {css:fit.css, clipped:fit.clipped, box:fit.box});
+  if (fit.rule.together) known.worn.set(fit.rule, fit.css);
+  const figure = !fit.clipped && fit.css === `${fit.rule.max}px` ? hudFigureShape(element, fit.rule, place) : null;
+  if (!figure) return;
+  let full = known.full.get(fit.rule);
+  if (!full) known.full.set(fit.rule, full = new Map());
+  const longest = full.get(figure.among);
+  if (longest === undefined || hudShapeWithin(longest, figure.shape)) full.set(figure.among, figure.shape);
 }
 function recallHudFit(element, rule, root, targets) {
   const place = hudFitPlace(element, root);
   if (place === null) return false;
-  const known = hudFitsOf(root), fit = known.fits.get(rule)?.get(place);
-  if (!fit || (rule.together && known.columns.get(rule) !== hudColumnCells(rule, root, targets))) return false;
+  const known = hudFitsOf(root);
+  let fit = hudFitsHeld(known, rule, root, targets)?.get(place);
+  if (!fit) {
+    const figure = known.full.has(rule) ? hudFigureShape(element, rule, place) : null;
+    const longest = figure && known.full.get(rule).get(figure.among);
+    if (!longest || !hudShapeWithin(figure.shape, longest)) return false;
+    fit = {css:`${rule.max}px`, clipped:false, box:""};   // read when the boxes next are
+  }
+  if (rule.together && known.worn.get(rule) !== fit.css) return false;
   if (element.style.fontSize !== fit.css) element.style.fontSize = fit.css;
   if (fit.clipped) element.dataset.fitClipped = "true";
   else if ("fitClipped" in element.dataset) delete element.dataset.fitClipped;
@@ -636,8 +795,9 @@ function heldFinishedWorld(cur, next) {
   const left = Number(next.restart_in_ms ?? next.restart_in * 1000);
   if (!(left > 0) || cur.restart_in === undefined || !document.getElementById("respawn") ||
       next.ai_reasoning?.thoughts?.length || !samePaintedWorld(cur, next)) return 0;
-  for (const name of ["restart_in", "restart_in_ms", "restart_hold", "between_game_countdown_ms"]) cur[name] = next[name];
+  for (const name of ["restart_in", "restart_in_ms", "restart_hold", "between_game_countdown_ms", "always_play_on"]) cur[name] = next[name];
   updateBetweenGameCountdownControl(next);
+  syncAlwaysPlayOn(next);
   syncExhibitionCountdown(next);
   return Math.min(FINISHED_POLL_MS, left);
 }

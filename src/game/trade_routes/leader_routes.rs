@@ -95,6 +95,52 @@ fn all_six(yields: Yields, factor: f64) -> Yields {
 }
 
 impl Game {
+    /// `TRAIT_SATRAPIES_POLITICAL_PHILOSOPHY_TRADE_ROUTE`: Persia has a Trade
+    /// Route more with Political Philosophy.
+    pub(super) fn satrapies_trade_routes(&self, pid: usize) -> i64 {
+        i64::from(
+            self.owns_civ_unique(pid, "Persia")
+                && self.players[pid]
+                    .civics
+                    .contains(&crate::name!("political_philosophy")),
+        )
+    }
+
+    /// `TRAIT_SATRAPIES_IMPROVED_ROUTE_LEVEL` 1: "Roads built in your
+    /// territory are one level more advanced than usual."
+    pub(super) fn satrapies_road_level(&self, pid: usize) -> u8 {
+        u8::from(self.owns_civ_unique(pid, "Persia"))
+    }
+
+    /// `ELIZABETH_PLUNDER_ABILITY`: her ships plunder Trade Routes for twice
+    /// the Gold.
+    pub(super) fn leader_plunders_at_sea(&self, pid: usize) -> bool {
+        self.route_trait(pid) == Some(RouteTrait::Elizabeth)
+    }
+
+    /// `ELIZABETH_TRADE_ROUTES_MODIFIER`: two Trade Routes more once she has
+    /// had a Great Admiral.
+    pub(super) fn drake_trade_routes(&self, pid: usize) -> i64 {
+        let admirals = |player: &Player| player.gp_claimed.get("admiral").copied().unwrap_or(0);
+        if self.route_trait(pid) == Some(RouteTrait::Elizabeth) && admirals(&self.players[pid]) > 0
+        {
+            2
+        } else {
+            0
+        }
+    }
+
+    /// `TRAIT_ALLIANCE_POINTS_FROM_TRADE`: "Trading with Allies earns twice as
+    /// many bonus Alliance Points" for Cleopatra.
+    pub(in crate::game) fn alliance_trade_multiplier(&self, pid: usize, partner: usize) -> f64 {
+        let hers = |pid: usize| self.route_trait(pid) == Some(RouteTrait::Cleopatra);
+        if hers(pid) || hers(partner) {
+            2.0
+        } else {
+            1.0
+        }
+    }
+
     fn route_trait(&self, pid: usize) -> Option<RouteTrait> {
         let player = &self.players[pid];
         if player.is_minor {

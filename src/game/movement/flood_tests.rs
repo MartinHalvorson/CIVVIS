@@ -1,6 +1,6 @@
 use super::*;
 
-fn plain() -> Game {
+pub(super) fn plain() -> Game {
     let mut game = Game::new_full(2, 24, 16, 91332, 250, 0, false);
     for uid in game.units.keys().copied().collect::<Vec<_>>() {
         game.remove_unit(uid);
@@ -71,7 +71,8 @@ fn borrowed_tiles_keep_directional_road_prices_and_the_river_penalty() {
     for (from_road, to_road, outward, back) in [
         (0, 0, 4.0, 3.0),
         (0, 4, 4.0, 3.0),
-        (1, 4, 1.0, 1.0),
+        // An Ancient road carries no bridge (`SupportsBridges` 0).
+        (1, 4, 3.0, 3.0),
         (3, 5, 0.75, 0.75),
     ] {
         game.map.tiles.get_mut(&a).unwrap().road = from_road;
@@ -201,10 +202,17 @@ fn emergency_allowance_applies_only_in_target_territory_and_expires() {
         contributions: BTreeMap::new(),
         started: game.turn,
         ends: game.turn + 1,
+        religion: None,
+        turns_held: 0,
     });
     check_allowances(&game, uid, &[outside, inside]);
     let ordinary = game.unit_max_moves_at(uid, outside);
     assert_eq!(game.unit_max_moves_at(uid, inside), ordinary + 1.0);
+    // `EmergencyBuffs` has no Movement row for a City-State Emergency.
+    game.active_emergencies[0].kind = "city_state".into();
+    check_allowances(&game, uid, &[outside, inside]);
+    assert_eq!(game.unit_max_moves_at(uid, inside), ordinary);
+    game.active_emergencies[0].kind = "military".into();
     game.turn += 1;
     check_allowances(&game, uid, &[inside, outside]);
     assert_eq!(game.unit_max_moves_at(uid, inside), ordinary);

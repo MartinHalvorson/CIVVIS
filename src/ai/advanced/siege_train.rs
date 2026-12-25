@@ -5016,15 +5016,15 @@ impl AdvancedAi {
         if unit.attacks_left <= 0 || unit.moves_left <= 0.0 {
             return None;
         }
-        let (ranged, melee, siege) = {
+        let (ranged, melee, sets_up) = {
             let spec = &g.rules.units[unit.kind];
             (
                 spec.has_ranged_attack(),
                 spec.is_melee_capable(),
-                spec.siege,
+                spec.sets_up(),
             )
         };
-        if ranged && siege && unit.moved && !g.siege_may_attack_after_moving(&unit) {
+        if ranged && sets_up && unit.moved && !g.siege_may_attack_after_moving(&unit) {
             return None;
         }
         let radius = if ranged {
@@ -5572,7 +5572,7 @@ mod tests {
     /// `the_storming`'s board with its army removed: a 200-hit-point city
     /// of player 1 behind 100 points of wall, and nothing else.
     pub(super) fn walled_city() -> (Game, u32) {
-        let mut g = build(position("the_storming").expect("known"), 3).expect("buildable");
+        let mut g = build(position("the_storming").expect("known"), 4).expect("buildable");
         let seeded: Vec<u32> = (0..2).flat_map(|pid| g.player_unit_ids(pid)).collect();
         for uid in seeded {
             g.remove_unit(uid);

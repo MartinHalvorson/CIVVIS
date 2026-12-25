@@ -28,7 +28,10 @@ fn the_difficulty_ladder_is_ordered_and_neutral_at_prince() {
     assert_eq!(prince.order, 3);
     assert_eq!(prince.ai_combat_strength, 0.0);
     assert_eq!(prince.human_combat_strength, 0.0);
-    assert_eq!(prince.ai_yield_pct.science, 0.0);
+    // Prince pays the game's AI one step of yields and nothing else
+    // (docs/fidelity/native-difficulty-yields-2026-12-24.json).
+    assert_eq!(prince.ai_yield_pct.science, 8.0);
+    assert_eq!(prince.ai_yield_pct.production, 20.0);
     assert!(prince.ai_bonus_units.is_empty());
     for pair in levels.windows(2) {
         let (lower, higher) = (pair[0], pair[1]);
@@ -74,7 +77,7 @@ fn barbarians_play_at_their_own_difficulty() {
 }
 
 /// Above Prince the handicaps land on the AI seats: better yields, a
-/// stronger army, and extra units already on the map at turn one.
+/// stronger army, and extra soldiers already on the map at turn one.
 #[test]
 fn deity_hands_its_bonuses_to_the_ai_seats() {
     let deity = Game::new_with(options("deity", "standard", &[0]));
@@ -85,15 +88,35 @@ fn deity_hands_its_bonuses_to_the_ai_seats() {
     // Captured source: docs/fidelity/native-deity-combat-2026-11-05.json.
     assert_eq!(deity.handicap_combat_strength(1), 4.0);
     assert_eq!(deity.handicap_yield_pct(0).science, 0.0);
-    assert_eq!(deity.handicap_yield_pct(1).production, 80.0);
+    assert_eq!(deity.handicap_yield_pct(1).production, 100.0);
+    assert_eq!(prince.handicap_yield_pct(0), Default::default());
+    assert_eq!(prince.handicap_yield_pct(1).production, 20.0);
     assert_eq!(deity.handicap_xp_pct(1), 40.0);
     let extra_units = |g: &Game, pid: usize| g.player_unit_ids(pid).len();
     assert_eq!(extra_units(&prince, 1), extra_units(&prince, 0));
     assert_eq!(
         extra_units(&deity, 1),
-        // MajorStartingUnits at Deity: 4 Warriors, 2 Builders, 2 Settlers.
-        extra_units(&deity, 0) + 8,
+        // MajorStartingUnits at Deity: 4 Warriors now. 2 Builders and 2
+        // Settlers come with its first two cities.
+        extra_units(&deity, 0) + 4,
     );
+}
+
+/// A Prince table where nobody is outside the bargain is the project's
+/// base-rules table and pays no seat; a person or an exempt seat makes it the
+/// game's own Prince, whose AI is paid one step. King pays every AI either way.
+#[test]
+fn a_prince_table_of_ai_seats_alone_plays_base_rules() {
+    let field = Game::new_with(options("prince", "standard", &[]));
+    assert_eq!(field.rung_yield_pct(), Default::default());
+    assert_eq!(field.handicap_yield_pct(1), Default::default());
+    let mut exempt = options("prince", "standard", &[]);
+    exempt.handicap_exempt = BTreeSet::from([0]);
+    let exempt = Game::new_with(exempt);
+    assert_eq!(exempt.handicap_yield_pct(0), Default::default());
+    assert_eq!(exempt.handicap_yield_pct(1).science, 8.0);
+    let king = Game::new_with(options("king", "standard", &[]));
+    assert_eq!(king.handicap_yield_pct(1).production, 40.0);
 }
 
 /// Below Prince the same machinery runs the other way, and the bonuses
@@ -128,7 +151,8 @@ fn an_exempt_seat_plays_the_rung_without_its_handicap() {
     assert_eq!(g.handicap_combat_strength(1), spec.ai_combat_strength);
     assert_eq!(g.handicap_xp_pct(0), 0.0);
     assert_eq!(g.handicap_xp_pct(1), spec.ai_xp_pct);
-    let bonus: usize = spec.ai_bonus_units.values().sum();
+    // Its Settlers and Builders come later, with its cities.
+    let bonus = spec.ai_bonus_units["warrior"];
     assert!(bonus > 0, "Emperor hands the AI extra start units");
     assert_eq!(
         g.player_unit_ids(1).len(),
@@ -169,7 +193,7 @@ fn a_yield_rung_moves_the_ai_percentage_and_keeps_the_rungs_grants() {
     assert_eq!(g.handicap_xp_pct(1), immortal.ai_xp_pct);
     assert_eq!(g.handicap_yield_pct(0), Default::default());
     // The rival still opens with Immortal's bonus start units.
-    let bonus: usize = immortal.ai_bonus_units.values().sum();
+    let bonus = immortal.ai_bonus_units["warrior"];
     assert!(bonus > 0);
     assert_eq!(
         g.player_unit_ids(1).len(),
@@ -309,9 +333,12 @@ fn handicaps_reach_city_yields_and_unit_strength() {
         let cid = g.player_city_ids(1)[0];
         g.city_yields(cid)
     };
-    let (boosted, stock) = (ai_city(&deity), ai_city(&prince));
-    assert!((boosted.production - stock.production * 1.8).abs() < 1e-6);
-    assert!((boosted.science - stock.science * 1.32).abs() < 1e-6);
+    let (boosted, one_step) = (ai_city(&deity), ai_city(&prince));
+    prince.human_seats.insert(1);
+    let stock = ai_city(&prince);
+    assert!((one_step.production - stock.production * 1.2).abs() < 1e-6);
+    assert!((boosted.production - stock.production * 2.0).abs() < 1e-6);
+    assert!((boosted.science - stock.science * 1.4).abs() < 1e-6);
     assert_eq!(boosted.food, stock.food, "growth stays honest");
     let warrior = |g: &Game, pid: usize| {
         let uid = g
@@ -918,7 +945,7 @@ fn every_requested_city_state_is_seated_once() {
         let minors: Vec<&str> = g
             .players
             .iter()
-            .filter(|p| p.is_minor && !p.is_barbarian)
+            .filter(|p| p.is_city_state())
             .map(|p| p.civ.as_str())
             .collect();
         assert_eq!(minors.len(), 12, "seed {seed} seated {minors:?}");
@@ -940,7 +967,7 @@ fn city_states_stay_single() {
     let minors: Vec<usize> = g
         .players
         .iter()
-        .filter(|p| p.is_minor && !p.is_barbarian)
+        .filter(|p| p.is_city_state())
         .map(|p| p.id)
         .collect();
     assert!(!minors.is_empty());
@@ -1918,7 +1945,7 @@ fn trade_routes_and_envoys() {
     let minor = g
         .players
         .iter()
-        .find(|p| p.is_minor && !p.is_barbarian)
+        .find(|p| p.is_city_state())
         .expect("city-state")
         .id;
     match g.players[minor].civ.as_str() {
@@ -2163,7 +2190,8 @@ fn great_people() {
         .collect();
     g.retired_great_people.extend(classical_bench);
     let hypatia_cost = g.gp_cost(0, "scientist");
-    assert_eq!(hypatia_cost, 78.0);
+    // An Ancient world charges nobody for being ahead of it.
+    assert_eq!(hypatia_cost, 60.0);
     // Reaching the threshold auto-claims Hypatia. Because this Campus
     // already has a Library, her instant building is a no-op while her
     // permanent +1 Science to Libraries still applies.
@@ -2177,15 +2205,15 @@ fn great_people() {
     assert_eq!(g.players[0].boosted_techs, boosts_before);
     assert!((g.city_yields(cid).science - science_before - 1.0).abs() < 1e-9);
     // The global market advances to the next named Scientist rather than
-    // fabricating a generic doubled threshold, and prices them in their own
-    // era. Abu al-Qasim al-Zahrawi is the first Medieval Scientist the
+    // fabricating a generic doubled threshold, at the next Scientist's own
+    // base price. Abu al-Qasim al-Zahrawi is the first Medieval Scientist the
     // shipped game offers; before the era chain was filled in the market
     // skipped an era to Newton.
     assert_eq!(
         g.current_great_person("scientist").unwrap().0,
         "abu_al_qasim_al_zahrawi"
     );
-    assert_eq!(g.gp_cost(0, "scientist"), 307.0);
+    assert_eq!(g.gp_cost(0, "scientist"), 120.0);
 }
 
 #[test]
@@ -2222,11 +2250,11 @@ fn eras_and_culture_victory() {
         }
     };
     // An era is held open for its shipped 40-turn minimum (Eras_XP1
-    // GameEraMinimumTurns), so the Classical era cannot arrive on turn one.
-    g.turn = 29;
+    // GameEraMinimumTurns), counted from turn 1 and announced ten turns ahead.
+    g.turn = 30;
     round(&mut g);
     assert_eq!(g.world_era, 0);
-    g.turn = 39;
+    g.turn = 40;
     round(&mut g);
     assert_eq!(g.world_era, 1);
     assert_eq!(g.players[0].age, "golden");
@@ -2385,13 +2413,13 @@ fn loyalty_governors_congress() {
         }
     };
     // World Congress: a Medieval session opens on turn 30, accepts
-    // outcome-and-target ballots for five rounds, then enacts the result.
+    // outcome-and-target ballots for that round, then enacts the result.
     g.world_era = 2;
     g.turn = 29; // wraps to 30 after a full round
     let minor = g
         .players
         .iter()
-        .find(|p| p.is_minor && !p.is_barbarian)
+        .find(|p| p.is_city_state())
         .map(|p| p.id)
         .unwrap();
     g.players[0].envoys = vec![(minor, 3)];
@@ -2410,9 +2438,7 @@ fn loyalty_governors_congress() {
         },
     )
     .unwrap();
-    for _ in 0..5 {
-        round(&mut g);
-    }
+    round(&mut g);
     assert_eq!(g.players[0].dvp, 1);
     // At the Modern-era World Leader resolution, 20 points wins.
     g.players[0].dvp = 18;
@@ -2428,9 +2454,7 @@ fn loyalty_governors_congress() {
         },
     )
     .unwrap();
-    for _ in 0..5 {
-        round(&mut g);
-    }
+    round(&mut g);
     assert_eq!(g.winner, Some(0));
     assert_eq!(g.victory_type.as_deref(), Some("diplomatic"));
 }

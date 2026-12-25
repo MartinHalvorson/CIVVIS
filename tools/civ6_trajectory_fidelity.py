@@ -230,7 +230,7 @@ def map_sizes() -> dict[tuple[int, int], str]:
     tool without anyone remembering to come here, and a table that stops
     parsing fails loudly below instead of quietly matching nothing.
     """
-    source = (REPO / "src" / "setup.rs").read_text(encoding="utf-8")
+    source = (REPO / "crates" / "civvis-rules" / "src" / "setup.rs").read_text(encoding="utf-8")
     sizes: dict[tuple[int, int], str] = {}
     for block in re.finditer(
         r'id:\s*"(\w+)"\s*,\s*name:\s*"[^"]*"\s*,\s*width:\s*(\d+)\s*,\s*height:\s*(\d+)',
@@ -240,7 +240,7 @@ def map_sizes() -> dict[tuple[int, int], str]:
         sizes.setdefault((width, height), name)
     if not sizes:
         raise SystemExit(
-            "src/setup.rs parsed to no map sizes; the table moved and this "
+            "crates/civvis-rules/src/setup.rs parsed to no map sizes; the table moved and this "
             "tool would silently match nothing"
         )
     return sizes
@@ -290,14 +290,17 @@ def host_only_genes() -> list[str]:
 
 
 def neutral_rungs() -> set[str]:
-    """Difficulties that hand nothing to either side, from the shipped table.
+    """Difficulties where neither handicap mode pays a seat of ours, from the
+    shipped table.
 
     Read out of `data/difficulties.json` rather than restated, so a rung whose
     bonuses change reaches this tool on its own. A rung is neutral when it
-    carries no AI bonus of any kind AND no human bonus: on the stock ladder
-    that is Prince alone, since Settler, Chieftain and Warlord all hand the
-    HUMAN an experience bonus and every rung above Prince hands the AI yields,
-    experience and free units.
+    carries no AI unit or experience bonus AND no human bonus: on the stock
+    ladder that is Prince alone, since Settler, Chieftain and Warlord all hand
+    the HUMAN an experience bonus and every rung above Prince hands the AI
+    experience and free units. Prince's one step of AI yields does not count:
+    a live seat of ours is not paid it, and a simulated table of our seats
+    alone pays it to nobody (`Game::rung_yield_pct`).
     """
     body = json.loads((REPO / "data" / "difficulties.json").read_text(encoding="utf-8"))
     rows = body.items() if isinstance(body, dict) else [(r.get("name"), r) for r in body]
@@ -307,7 +310,7 @@ def neutral_rungs() -> set[str]:
             continue
         tilts = any(
             spec.get(key)
-            for key in ("ai_yield_pct", "ai_bonus_units", "ai_xp_pct", "human_xp_pct")
+            for key in ("ai_bonus_units", "ai_xp_pct", "human_xp_pct")
         )
         if not tilts:
             neutral.add(str(name).lower())

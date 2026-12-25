@@ -27,13 +27,14 @@ impl AdvancedAi {
             || !(plan.target_player.is_some_and(|target| {
                 g.players.get(target).is_some_and(|p| {
                     p.alive
-                        && !p.is_minor
-                        && !p.is_barbarian
+                        && p.is_major()
                         && (plan.strategy == GrandStrategy::Conquest || g.is_at_war(pid, target))
                 })
-            }) || g.players.iter().enumerate().any(|(target, p)| {
-                p.alive && !p.is_minor && !p.is_barbarian && g.is_at_war(pid, target)
-            }))
+            }) || g
+                .players
+                .iter()
+                .enumerate()
+                .any(|(target, p)| p.alive && p.is_major() && g.is_at_war(pid, target)))
         {
             return None;
         }
@@ -255,7 +256,7 @@ impl AdvancedAi {
     /// the same emergency floor used by the actual purchase pass. A host's
     /// price takes precedence, but never grants permission to upgrade here.
     pub(super) fn domination_upgrade_funding_shortfall(&self, g: &Game, pid: usize) -> bool {
-        let discount = g.policy_effect(pid, "unit_maintenance_discount");
+        let discount = g.unit_maintenance_discount(pid);
         let saves_upkeep = g.player_unit_ids(pid).into_iter().any(|uid| {
             let unit = &g.units[&uid];
             let bill = g
@@ -332,6 +333,121 @@ impl AdvancedAi {
             })
     }
 
+    /// Upgrade discount card (`force_modernization` or `professional_army`)
+    /// across every victory lane. Domination delegates directly to
+    /// `domination_upgrade_policy`; other lanes slot the card whenever they
+    /// have standing combat units ready to upgrade and the Gold to capture
+    /// the 50% Gold (and for Force Modernization, 50% strategic-resource)
+    /// discount without idling a Military slot while broke at peace.
+    pub(super) fn all_lane_upgrade_policy(&self, g: &Game, pid: usize) -> Option<&'static str> {
+        if self.active_victory_target(g) == Some(VictoryTarget::Domination) {
+            return self.domination_upgrade_policy(g, pid);
+        }
+        if !self.victory_planning || !g.players[pid].is_major() {
+            return None;
+        }
+        let available = g.available_policies(pid);
+        let card = ["force_modernization", "professional_army"]
+            .into_iter()
+            .find(|c| {
+                let name = Name::new(c);
+                available.contains(&name) || g.players[pid].policies.contains(&name)
+            })?;
+        let held = g.players[pid].policies.contains(&Name::new(card));
+        let is_force_mod = card == "force_modernization";
+
+        let mut offers: Vec<(f64, f64, f64)> = Vec::new();
+        for uid in g.player_unit_ids(pid) {
+            let unit = &g.units[&uid];
+            let from = &g.rules.units[unit.kind];
+            if from.class != "military"
+                || from.promotion_class == "recon"
+                || from.domain.as_deref() == Some("air")
+            {
+                continue;
+            }
+            let Some(target) = g.unit_upgrade_target(pid, unit.kind) else {
+                continue;
+            };
+            let to = &g.rules.units[target];
+            let gain = to.strength.max(to.ranged_attack_strength())
+                - from.strength.max(from.ranged_attack_strength());
+            if gain < 5.0 {
+                continue;
+            }
+            let Some(raw_res) = g.unit_upgrade_resource_price(pid, uid, target) else {
+                continue;
+            };
+            // Force Modernization halves the strategic resource bill as well as
+            // the Gold bill (Expansion2_Policies.xml:187,288,292).
+            let effective_res = if is_force_mod && !held {
+                (raw_res * 0.5).floor()
+            } else {
+                raw_res
+            };
+            if !self.air_resource_upgrade_preserves_wing(g, pid, uid, target, effective_res) {
+                continue;
+            }
+            if to.requires_resource.is_some_and(|resource| {
+                g.strategic_stockpile(pid, resource) + f64::EPSILON < effective_res
+            }) {
+                continue;
+            }
+            let Some(modeled) = g
+                .unit_upgrade_price_in_formation(pid, unit.kind, target, unit.formation)
+                .map(|(gold, _)| gold)
+            else {
+                continue;
+            };
+            let current_gold = g
+                .host_unit_facts
+                .get(&uid)
+                .and_then(|facts| facts.upgrade.as_ref())
+                .and_then(|offer| offer.cost)
+                .unwrap_or(modeled);
+            if !current_gold.is_finite() || current_gold <= 0.0 {
+                continue;
+            }
+            let (discounted_gold, gold_saving) = if held {
+                (current_gold, current_gold)
+            } else {
+                let d = (current_gold * 0.5).max(5.0);
+                (d, current_gold - d)
+            };
+            let res_saving = if is_force_mod && !held {
+                (raw_res - effective_res).max(0.0)
+            } else {
+                0.0
+            };
+            offers.push((discounted_gold, gold_saving, res_saving));
+        }
+        if offers.is_empty() {
+            return None;
+        }
+        offers.sort_by_shared(|a, b| a.0.total_cmp(&b.0));
+        let cheapest = offers[0].0;
+        let total_gold_saving: f64 = offers.iter().map(|o| o.1).sum();
+        let total_res_saving: f64 = offers.iter().map(|o| o.2).sum();
+
+        let gold = g.players[pid].gold;
+        let income = g.players[pid].gold_per_turn;
+        let floor = WARTIME_UPGRADE_FLOOR + (-income).max(0.0);
+
+        if held {
+            let funded_soon = gold + 2.0 * income.max(0.0) >= cheapest + floor || gold >= cheapest;
+            funded_soon.then_some(card)
+        } else {
+            // Slotting an upgrade card locks the Military slot until the next
+            // civic completes, so require an immediate affordable wave whose
+            // discount clearly pays for the slot.
+            let affordable_now = gold >= cheapest + floor;
+            let strong_wave = offers.len() >= 2
+                && affordable_now
+                && (total_gold_saving >= 100.0 || total_res_saving >= 10.0);
+            strong_wave.then_some(card)
+        }
+    }
+
     /// Spend the emergency reserve on a host-legal shooter who can help a
     /// fresh breach or a visible army closing on the original capital. The
     /// upkeep margin and normal campaign pass stay unchanged.
@@ -357,9 +473,9 @@ impl AdvancedAi {
             return false;
         }
         let wartime_plan = plan.target_player.is_some_and(|enemy| {
-            g.players.get(enemy).is_some_and(|rival| {
-                rival.alive && !rival.is_minor && !rival.is_barbarian && g.is_at_war(pid, enemy)
-            })
+            g.players
+                .get(enemy)
+                .is_some_and(|rival| rival.alive && rival.is_major() && g.is_at_war(pid, enemy))
         });
         use super::capital_crossbow_watch::CapitalCrossbowThreat;
         let capital_column = self
@@ -505,8 +621,7 @@ impl AdvancedAi {
         if !plan.target_player.is_some_and(|target| {
             g.players.get(target).is_some_and(|p| {
                 p.alive
-                    && !p.is_minor
-                    && !p.is_barbarian
+                    && p.is_major()
                     && (plan.strategy == GrandStrategy::Conquest || g.is_at_war(pid, target))
             })
         }) {

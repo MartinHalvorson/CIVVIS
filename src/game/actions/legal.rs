@@ -670,10 +670,7 @@ impl Game {
         u: &Unit,
         acts: &mut Vec<Action>,
     ) {
-        if matches!(u.kind.as_str(), "apostle" | "inquisitor")
-            && u.moves_left > 0.0
-            && u.attacks_left > 0
-        {
+        if Self::starts_theological_combat(u.kind) && u.moves_left > 0.0 && u.attacks_left > 0 {
             for target in self.nbrs(u.pos) {
                 let rival = self.unit_ids_at(target).iter().any(|id| {
                     let other = &self.units[id];
@@ -710,6 +707,7 @@ impl Game {
         if u.kind == "apostle"
             && u.moves_left > 0.0
             && p.counters.get("inquisition").copied().unwrap_or(0) == 0
+            && u.charges >= self.inquisition_launch_charges(pid)
             && p.holy_city
                 .and_then(|cid| self.cities.get(&cid))
                 .is_some_and(|city| self.wdist(u.pos, city.pos) <= 1)
@@ -719,6 +717,7 @@ impl Game {
         if u.kind == "apostle"
             && u.moves_left > 0.0
             && u.religion == p.religion
+            && u.charges >= crate::game::religion::APOSTLE_UNSPENT_CHARGES
             && self.religion_belief_count(pid) < 4
         {
             let taken = |belief: Name| {
@@ -856,7 +855,7 @@ impl Game {
         }
         if spec.has_ranged_attack()
             && !self.is_embarked(u)
-            && (!spec.siege || !u.moved || self.siege_may_attack_after_moving(u))
+            && (!spec.sets_up() || !u.moved || self.siege_may_attack_after_moving(u))
             && !self.shooter_stacked_in_city(uid)
         {
             let priority_target = self.unit_has_priority_target(u);
@@ -979,7 +978,7 @@ impl Game {
                 return acts;
             }
             for (governor, state) in &p.governor_roster {
-                if state.city != Some(city) {
+                if state.city != Some(city) && self.turn >= state.disabled_until {
                     acts.push(Action::ReassignGovernor {
                         governor: Name::new(governor),
                         city,
@@ -992,6 +991,7 @@ impl Game {
         for (governor, state) in &p.governor_roster {
             for &city in &cities {
                 if state.city != Some(city)
+                    && self.turn >= state.disabled_until
                     && !p
                         .governor_roster
                         .values()
@@ -1057,42 +1057,42 @@ impl Game {
         let has_lahore = can_cs && self.grants_city_state_unique_bonus(pid, "Lahore");
         let faith_buys_beyond_belief = (can_cs
             && self.grants_city_state_unique_bonus(pid, "Valletta"))
-            || self.buys_commercial_buildings_with_faith(pid);
+            || self.buys_commercial_buildings_with_faith(pid)
+            || Self::aksumite_museums(&self.players[pid]);
         let has_warrior_monks = self.player_has_warrior_monks_belief(pid);
         let has_monumentality =
             !p.dedications.is_empty() && self.dedication_active(pid, "monumentality");
         let rt = purchase_rule_tables(&self.rules);
-        let has_faith_land_combat = p.government.as_deref() == Some("theocracy")
-            || (!rt.faith_land_combat_buildings.is_empty()
-                && self.cities.with_ids_for_owner(pid, |cids| {
-                    let flc = rt.faith_land_combat_buildings.as_ref();
-                    if let &[(target, req_district, req_has_repl, val)] = flc {
-                        val > 0.0
-                            && cids.iter().any(|cid| {
-                                let city = &self.cities[cid];
-                                if city.buildings.is_empty() {
+        // `faith_buys_land_soldiers`, read off the rule tables.
+        let has_faith_land_combat = !rt.faith_land_combat_buildings.is_empty()
+            && self.cities.with_ids_for_owner(pid, |cids| {
+                let flc = rt.faith_land_combat_buildings.as_ref();
+                if let &[(target, req_district, req_has_repl, val)] = flc {
+                    val > 0.0
+                        && cids.iter().any(|cid| {
+                            let city = &self.cities[cid];
+                            if city.buildings.is_empty() {
+                                return false;
+                            }
+                            if let Some(req) = req_district {
+                                if !req_has_repl && !city.districts.0.iter().any(|&(d, _)| d == req)
+                                {
                                     return false;
                                 }
-                                if let Some(req) = req_district {
-                                    if !req_has_repl
-                                        && !city.districts.0.iter().any(|&(d, _)| d == req)
-                                    {
-                                        return false;
-                                    }
-                                }
-                                city.buildings.contains(&target)
-                                    && !city.pillaged_buildings.contains(&target)
-                                    && self.building_district_is_active(city, target)
-                            })
-                    } else {
-                        cids.iter().any(|cid| {
-                            let city = &self.cities[cid];
-                            !city.buildings.is_empty()
-                                && self.city_building_effect(city, names.faith_purchase_land_units)
-                                    > 0.0
+                            }
+                            city.buildings.contains(&target)
+                                && !city.pillaged_buildings.contains(&target)
+                                && self.building_district_is_active(city, target)
                         })
-                    }
-                }));
+                } else {
+                    cids.iter().any(|cid| {
+                        let city = &self.cities[cid];
+                        !city.buildings.is_empty()
+                            && self.city_building_effect(city, names.faith_purchase_land_units)
+                                > 0.0
+                    })
+                }
+            });
         let no_tree = p.techs.is_empty() && p.civics.is_empty();
         let has_corps_std = !no_tree && self.tree_effect(pid, names.corps_fleets) > 0.0;
         let has_armies_std = !no_tree && self.tree_effect(pid, names.armies_armadas) > 0.0;
@@ -1165,7 +1165,7 @@ impl Game {
             && self.blocked_production.is_empty()
             && self.host_buildable.is_empty();
         let tracing_policies = self.query_memo.policy_reads_on.get();
-        let minor_or_barb = p.is_minor || p.is_barbarian;
+        let minor_or_barb = !p.is_major();
         let uses_civ6 = !minor_or_barb && self.uses_civ6_content(pid);
         let has_no_settling = if !tracing_policies && !p.is_minor {
             (!p.policies.is_empty() || !p.attached_modifiers.is_empty())
@@ -1359,10 +1359,7 @@ impl Game {
                                 };
                                 if target_unlocked
                                     && row.upgrade_target_resource.is_none_or(|resource| {
-                                        self.stock_pays_full_price(
-                                            self.strategic_stockpile(pid, resource),
-                                            target,
-                                        )
+                                        self.player_affords_unit(pid, target, resource)
                                     })
                                 {
                                     continue;
@@ -1377,10 +1374,7 @@ impl Game {
                                     &target_spec.civic,
                                 )
                                 && target_spec.requires_resource.is_none_or(|resource| {
-                                    self.stock_pays_full_price(
-                                        self.strategic_stockpile(pid, resource),
-                                        target,
-                                    )
+                                    self.player_affords_unit(pid, target, resource)
                                 })
                             {
                                 continue;
@@ -1403,7 +1397,8 @@ impl Game {
                 || (has_faith_land_combat
                     && is_land_military
                     && (flags & PU_FAITH_PURCHASABLE) != 0)
-                || (is_indonesia && is_military && is_sea);
+                || (is_indonesia && is_military && is_sea)
+                || Self::aksumite_archaeologist(p, &row.unit);
             if can_gold || can_faith {
                 units.push(UnitPrefilter {
                     unit: row.unit,
@@ -1507,14 +1502,10 @@ impl Game {
             if self.map.tiles[pos].district_foundation.is_some() {
                 continue;
             }
-            let modelled = self
-                .game_speed
-                .scale(self.district_cost_for_placement(pid, district, true))
-                * 4.0;
             // The host's purchase menu prices a district too, when present.
             let priced = |currency: &str| match self.host_purchase_price(cid, item, currency) {
                 Some(host) => host,
-                None => Some(modelled),
+                None => Some(self.district_purchase_cost(pid, cid, district, currency)),
             };
             if faith_districts && priced("faith").is_some_and(|cost| p.faith + f64::EPSILON >= cost)
             {
@@ -1910,11 +1901,8 @@ impl Game {
             host_menu || !prefilter.units.is_empty() || (!p.is_minor && has_city_religion);
         let unit_purchase_ctx = need_unit_ctx.then(|| {
             let land_combat_slot_open = self.land_combat_purchase_slot_open(pid, city);
-            let religious_unit_faith_discount_pct = city_religion
-                .map(|religion| {
-                    self.religion_belief_effect(religion, names.religious_unit_faith_discount_pct)
-                })
-                .unwrap_or(0.0);
+            let religious_unit_faith_discount_pct =
+                self.own_religion_effect(pid, names.religious_unit_faith_discount_pct);
             let ngazargamu_discount = if prefilter.has_ngazargamu && !city.buildings.is_empty() {
                 let encampment_buildings = city
                     .buildings
@@ -2236,7 +2224,7 @@ impl Game {
                 );
             }
         }
-        if !prefilter.blocked_purchases_empty {
+        if !prefilter.blocked_purchases_empty || self.city_has_fallout(city) {
             purchases.retain(|action| !self.purchase_action_is_blocked(action));
             empire.retain(|action| !self.purchase_action_is_blocked(action));
         }
@@ -2249,7 +2237,8 @@ impl Game {
         let host_menu =
             !self.host_purchasable.is_empty() && self.host_purchasable.contains_key(&cid);
         let faith_buys_beyond_belief = self.grants_city_state_unique_bonus(pid, "Valletta")
-            || self.buys_commercial_buildings_with_faith(pid);
+            || self.buys_commercial_buildings_with_faith(pid)
+            || Self::aksumite_museums(&self.players[pid]);
         let city_district_families: Vec<Name> = self
             .cities
             .get(&cid)
@@ -2287,29 +2276,33 @@ impl Game {
             return;
         };
         // The host, Valletta and Mali can offer buildings without a majority
-        // religion. Otherwise only Jesuit Education and Worship can pay.
+        // religion. Otherwise only Jesuit Education and Worship can pay, and
+        // India has the first from any religion with a follower in the city.
         let mut founder_beliefs: Option<&[Name]> = None;
         let worship_only = if host_menu || faith_buys_beyond_belief {
             false
         } else {
-            let Some(religion) = self.city_religion(city) else {
-                return;
-            };
-            let Some(founder) = self.religion_founder(religion) else {
-                return;
-            };
-            let beliefs = self.players[founder].religion_beliefs.as_slice();
-            if beliefs.is_empty() {
+            let founder = self
+                .city_religion(city)
+                .and_then(|religion| self.religion_founder(religion));
+            let beliefs = founder.map_or(&[][..], |founder| {
+                self.players[founder].religion_beliefs.as_slice()
+            });
+            let effect = names.faith_purchase_science_culture_buildings;
+            let minority_jesuit = self.minority_follower_belief_effect(city, effect) > 0.0;
+            if beliefs.is_empty() && !minority_jesuit {
                 return;
             }
             founder_beliefs = Some(beliefs);
-            let jesuit = self
-                .rules
-                .effect_index
-                .beliefs
-                .get_key_value(names.faith_purchase_science_culture_buildings)
-                .is_some_and(|(&effect_name, ())| {
-                    self.founder_belief_effect_named(founder, effect_name) > 0.0
+            let jesuit = minority_jesuit
+                || founder.is_some_and(|founder| {
+                    self.rules
+                        .effect_index
+                        .beliefs
+                        .get_key_value(effect)
+                        .is_some_and(|(&effect_name, ())| {
+                            self.founder_belief_effect_named(founder, effect_name) > 0.0
+                        })
                 });
             !jesuit
         };
@@ -2551,6 +2544,9 @@ impl Game {
         if self.is_finished() || self.current != pid {
             return vec![];
         }
+        if !self.players[pid].alive {
+            return vec![Action::EndTurn];
+        }
         // Enumerating what a civilization may do asks the same questions of
         // the same cities many times over — what each produces, what each is
         // worth, how content each is. One memo scope over the whole
@@ -2575,13 +2571,14 @@ impl Game {
         };
         let p = &self.players[pid];
         let want_core = families.has(ActionFamilies::CORE);
+        let want_strikes = want_core || families.has(ActionFamilies::STRIKES);
         let want_units = families.has(ActionFamilies::UNITS);
         let mut acts = if want_core {
             self.legal_unit_upgrade_actions(pid)
         } else {
             Vec::new()
         };
-        let needs_visibility = want_core || want_units;
+        let needs_visibility = want_strikes || want_units;
         let current_visibility = if needs_visibility {
             self.player_vision_frame(pid)
         } else {
@@ -2695,19 +2692,22 @@ impl Game {
         };
         self.push_city_purchase_actions(pid, purchase_city_ids, &mut acts);
         if want_core {
-            self.push_core_actions(pid, p, &current_visibility, &visibility_viewers, &mut acts);
+            self.push_core_actions(pid, p, &mut acts);
+        }
+        if want_strikes {
+            self.push_strike_actions(pid, &current_visibility, &visibility_viewers, &mut acts);
         }
         if families.has(ActionFamilies::EMPIRE) && !p.is_minor {
             self.push_empire_actions(pid, p, &mut acts);
         }
-        if families.has(ActionFamilies::DEALS) && !p.is_minor && !p.is_barbarian {
+        if families.has(ActionFamilies::DEALS) && p.is_major() {
             self.push_deal_actions(pid, &mut acts);
         }
         if families.has(ActionFamilies::DIPLOMACY) && !p.is_barbarian {
             self.push_diplomacy_actions(pid, p, &mut acts);
         }
         acts.push(Action::EndTurn);
-        if !self.blocked_purchases.is_empty()
+        if (!self.blocked_purchases.is_empty() || self.map_max_fallout_until() > self.turn)
             && (families.has(ActionFamilies::PURCHASES) || families.has(ActionFamilies::EMPIRE))
         {
             acts.retain(|action| !self.purchase_action_is_blocked(action));
@@ -2817,7 +2817,7 @@ impl Game {
                     if !embarked
                         && spec.has_ranged_attack()
                         && u.attacks_left > 0
-                        && (!spec.siege || !u.moved || self.siege_may_attack_after_moving(u))
+                        && (!spec.sets_up() || !u.moved || self.siege_may_attack_after_moving(u))
                         && !self.shooter_stacked_in_city(uid)
                     {
                         let range = self.unit_attack_range(uid);
@@ -2969,6 +2969,7 @@ impl Game {
                     let target = &self.units[target_unit];
                     if target.owner != pid
                         && self.rules.units[target.kind].class == "religious"
+                        && !self.founded_the_faith_of(pid, target)
                         && (self.is_at_war(pid, target.owner)
                             || target.religion.as_deref().is_some_and(|religion| {
                                 self.congress_effect_active("world_religion", "B", religion)
@@ -2980,6 +2981,9 @@ impl Game {
                         });
                     }
                 }
+            }
+            if self.can_plunder_trade_route(pid, u) {
+                acts.push(Action::PlunderTradeRoute { unit: uid });
             }
             self.push_religious_special_actions(pid, p, uid, u, acts);
             if u.kind == "apostle"
@@ -3049,19 +3053,9 @@ impl Game {
 
     /// The rest of `CORE`: city-state actions, the research and civic choices,
     /// and what `pid`'s units and cities can do besides move.
-    fn push_core_actions(
-        &self,
-        pid: usize,
-        p: &Player,
-        current_visibility: &Arc<TileBits>,
-        visibility_viewers: &BTreeSet<usize>,
-        acts: &mut Vec<Action>,
-    ) {
+    fn push_core_actions(&self, pid: usize, p: &Player, acts: &mut Vec<Action>) {
         for city_state in self.players.iter().filter(|player| {
-            player.is_minor
-                && !player.is_barbarian
-                && player.alive
-                && self.suzerain_of(player.id) == Some(pid)
+            player.is_city_state() && player.alive && self.suzerain_of(player.id) == Some(pid)
         }) {
             if self
                 .levy_cost(pid, city_state.id)
@@ -3072,18 +3066,26 @@ impl Game {
                 });
             }
         }
-        if p.research.is_none() && !self.is_arena() {
+        // Another node may be taken up at any time. A live mirror switches
+        // through the host's quotes, which name what it accepts.
+        if !self.is_arena()
+            && (p.research.is_none() || !self.host_research_quotes.contains_key(&pid))
+        {
             for t in self.available_techs(pid) {
-                acts.push(Action::Research {
-                    tech: Name::new(&t),
-                });
+                if p.research.as_deref() != Some(t.as_str()) {
+                    acts.push(Action::Research {
+                        tech: Name::new(&t),
+                    });
+                }
             }
         }
-        if p.civic.is_none() && !self.is_arena() {
+        if !self.is_arena() {
             for c in self.available_civics(pid) {
-                acts.push(Action::Civic {
-                    civic: Name::new(&c),
-                });
+                if p.civic.as_deref() != Some(c.as_str()) {
+                    acts.push(Action::Civic {
+                        civic: Name::new(&c),
+                    });
+                }
             }
         }
         for uid in self.player_unit_ids(pid) {
@@ -3092,6 +3094,16 @@ impl Game {
                 acts.push(Action::Fortify { unit: uid });
             }
         }
+    }
+
+    /// The shots `pid`'s walled city centers and defending districts have.
+    fn push_strike_actions(
+        &self,
+        pid: usize,
+        current_visibility: &Arc<TileBits>,
+        visibility_viewers: &BTreeSet<usize>,
+        acts: &mut Vec<Action>,
+    ) {
         for cid in self.player_city_ids(pid) {
             if self.city_can_strike(&self.cities[&cid]) {
                 let cpos = self.cities[&cid].pos;
@@ -3178,7 +3190,7 @@ impl Game {
                 });
             }
         }
-        if !self.host_policy_change_blocked(pid) {
+        if self.can_change_policies(pid) {
             for card in self.available_policies(pid) {
                 let mut next = p.policies.clone();
                 next.insert(Name::new(&card));
@@ -3418,7 +3430,10 @@ impl Game {
                 }
             }
         }
-        if p.prophet_pending && self.religions_founded() < self.max_religions() {
+        if p.prophet_pending
+            && p.pantheon.is_some()
+            && self.religions_founded() < self.max_religions()
+        {
             let taken = |b: &str| {
                 self.players
                     .iter()
@@ -3475,6 +3490,7 @@ impl Game {
         for (governor, state) in &p.governor_roster {
             for city in self.player_city_ids(pid) {
                 if state.city != Some(city)
+                    && self.turn >= state.disabled_until
                     && !p
                         .governor_roster
                         .values()
@@ -3519,7 +3535,7 @@ impl Game {
             let settleable = !deal.peace
                 || (self.is_at_war(deal.from, deal.to)
                     && self.peace_available_at(deal.from, deal.to).is_none());
-            if settleable {
+            if settleable && self.alliance_still_open(deal) {
                 acts.push(Action::AcceptDeal { deal: deal.id });
             }
             acts.push(Action::RejectDeal { deal: deal.id });
@@ -3536,6 +3552,11 @@ impl Game {
                 dedication: Name::new(&dedication),
             });
         }
+        acts.extend(self.requests_open_to(pid).into_iter().map(|request| {
+            Action::CallSpecialSession {
+                request: request.id,
+            }
+        }));
         if let Some(congress) = self
             .congress
             .as_ref()
@@ -3547,13 +3568,11 @@ impl Game {
                     continue;
                 }
                 for choice in &resolution.choices {
+                    if !self.congress_choice_open_to(pid, &resolution.id, choice) {
+                        continue;
+                    }
                     if let Some(proposal) = self.emergency_proposal_for_resolution(&resolution.id) {
-                        let (outcome, target) = Self::congress_choice_parts(choice);
-                        let allowed = (proposal.eligible.contains(&pid)
-                            && ((outcome, target) == ("A", "support")
-                                || (outcome, target) == ("B", "oppose")))
-                            || (proposal.target == pid && (outcome, target) == ("B", "oppose"));
-                        if !allowed {
+                        if !self.emergency_vote_open_to(pid, proposal, choice) {
                             continue;
                         }
                     }
@@ -3598,7 +3617,7 @@ impl Game {
                         && !self.are_friends(pid, o.id)
                         && !self.are_allied(pid, o.id)
                     {
-                        if self.host_war_type_permission(pid, o.id, "surprise_war") != Some(false) {
+                        if self.surprise_war_allowed(pid, o.id) {
                             acts.push(Action::DeclareWar { player: o.id });
                         }
                         for casus_belli in [
@@ -3622,16 +3641,20 @@ impl Game {
                             });
                         }
                     }
-                    if !self.denounced_active(pid, o.id) && !self.are_friends(pid, o.id) {
+                    if !self.denounced_active(pid, o.id)
+                        && !self.denounced_active(o.id, pid)
+                        && !self.are_friends(pid, o.id)
+                    {
                         acts.push(Action::Denounce { player: o.id });
                     }
-                    if p.gold + f64::EPSILON >= DELEGATION_GOLD
+                    if p.gold + f64::EPSILON >= self.diplomatic_mission_gold(DELEGATION_GOLD)
+                        && self.diplomatic_mission_open(pid, o.id, "delegation")
                         && self.diplomatic_mission_to(pid, o.id).is_none()
                     {
                         acts.push(Action::SendDelegation { player: o.id });
                     }
-                    if p.gold + f64::EPSILON >= EMBASSY_GOLD
-                        && p.civics.contains(&crate::name!("diplomatic_service"))
+                    if p.gold + f64::EPSILON >= self.diplomatic_mission_gold(EMBASSY_GOLD)
+                        && self.diplomatic_mission_open(pid, o.id, "embassy")
                         && !self
                             .diplomatic_mission_to(pid, o.id)
                             .is_some_and(|mission| mission.kind == "embassy")
@@ -3644,12 +3667,7 @@ impl Game {
                             gold: o.gold.min(25.0),
                         });
                     }
-                    for promise in [
-                        "no_settling",
-                        "no_conversion",
-                        "no_spying",
-                        "no_city_state_attack",
-                    ] {
+                    for promise in ["no_settling", "no_conversion", "no_spying", "no_excavating"] {
                         if self.promise_request_available(pid, o.id, promise) {
                             acts.push(Action::RequestPromise {
                                 player: o.id,
@@ -3661,6 +3679,7 @@ impl Game {
                         acts.push(Action::ProposeDeal {
                             player: o.id,
                             give_gold: 0.0,
+                            give_gpt: 0.0,
                             request_gold: 0.0,
                             open_borders: false,
                             friendship: true,
@@ -3670,12 +3689,10 @@ impl Game {
                     }
                     if self.can_ally(pid, o.id) && !self.are_allied(pid, o.id) {
                         for kind in ["research", "cultural", "economic", "military", "religious"] {
-                            if kind == "research" && !self.can_ally_in_research(pid, o.id) {
-                                continue;
-                            }
                             acts.push(Action::ProposeDeal {
                                 player: o.id,
                                 give_gold: 0.0,
+                                give_gpt: 0.0,
                                 request_gold: 0.0,
                                 open_borders: self.tree_effect(pid, "open_borders") > 0.0,
                                 friendship: true,
@@ -3684,15 +3701,8 @@ impl Game {
                             });
                         }
                     }
-                    if self.defensive_pact_available(pid, o.id) {
-                        acts.push(Action::ProposeDefensivePact { player: o.id });
-                    }
                     for target in self.players.iter().filter(|target| {
-                        target.id != pid
-                            && target.id != o.id
-                            && target.alive
-                            && !target.is_minor
-                            && !target.is_barbarian
+                        target.id != pid && target.id != o.id && target.alive && target.is_major()
                     }) {
                         if self.joint_war_available(pid, o.id, target.id) {
                             acts.push(Action::ProposeJointWar {
@@ -3706,6 +3716,7 @@ impl Game {
                     && !self.are_friends(pid, o.id)
                     && !self.are_allied(pid, o.id)
                     && self.peace_treaty_until(pid, o.id).is_none()
+                    && self.surprise_war_allowed(pid, o.id)
                 {
                     acts.push(Action::DeclareWar { player: o.id });
                 }
@@ -3735,6 +3746,7 @@ impl Game {
             && self.wdist(unit.pos, target) == 1
             && self.enemy_combat_target_at(pid, target)
             && self.unit_can_melee_target_domain(uid, target)
+            && self.melee_target_territory_open(unit, target)
             && self.can_pay_melee_entry(uid, target)
             && !self.strike_blocked(uid, target)
     }
@@ -3749,13 +3761,7 @@ impl Game {
             return None;
         }
         self.rock_concert_venue_details(pid, Some(unit), unit.pos)
-            .map(|(tourism, _, _)| {
-                // Flower Power: ROCK_BAND_TOURISM_BOMB_VALUE_PEACE +50%.
-                tourism
-                    * (1.0
-                        + self.policy_effect(pid, crate::name!("rock_band_concert_tourism_pct"))
-                            / 100.0)
-            })
+            .map(|(tourism, _, _)| tourism)
     }
 
     /// Authoritative Gold/Faith quote for a unit purchase. Action enumeration
@@ -3875,8 +3881,7 @@ impl Game {
             .filter(|player| {
                 player.id != viewer
                     && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
+                    && player.is_major()
                     // There is nobody to negotiate with until the two
                     // civilizations have found each other.
                     && self.has_met(viewer, player.id)
@@ -4100,6 +4105,10 @@ impl Game {
                     }
                 }
             }
+        }
+        // `GameOptions::ai_luxury_sale_pct`: every quote stands unless set.
+        if self.ai_luxury_sale_pct.is_some() {
+            deals.retain(|deal| self.luxury_sale_stands(viewer, deal));
         }
         deals.sort_by_shared(|left, right| {
             right

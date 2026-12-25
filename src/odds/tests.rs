@@ -146,7 +146,10 @@ fn an_even_table_splits_one_win_and_both_answers_start_together() {
     for seat in odds.values() {
         assert!((seat.start - 1.0 / 6.0).abs() < 1e-9, "{:?}", seat);
         assert!((seat.now - seat.start).abs() < 0.02, "{:?}", seat);
-        assert_eq!(seat.handicap_elo, 0.0, "Prince hands out nothing");
+        assert_eq!(
+            seat.handicap_elo, 0.0,
+            "a Prince table of AI seats pays nobody"
+        );
     }
     assert!((total(&odds, |seat| seat.start) - 1.0).abs() < 1e-9);
     assert!((total(&odds, |seat| seat.now) - 1.0).abs() < 1e-9);
@@ -154,7 +157,8 @@ fn an_even_table_splits_one_win_and_both_answers_start_together() {
 
 /// The difficulty setting is priced into the start odds, and it is priced
 /// the way the ladder was measured: a human seat is nearly hopeless at
-/// Deity, favoured at Settler, and level at Prince.
+/// Deity, favoured at Settler, and a little under level at Prince, whose AI
+/// gets one step of yields.
 #[test]
 fn the_difficulty_setting_prices_the_human_seat() {
     let ladder = [
@@ -179,8 +183,8 @@ fn the_difficulty_setting_prices_the_human_seat() {
     }
     let prince = human_odds[3];
     assert!(
-        (prince - 0.25).abs() < 1e-9,
-        "Prince hands out nothing, so a four-seat table is even: {prince}"
+        (0.1..0.25).contains(&prince),
+        "Prince pays the AI one step of yields and nothing else: {prince}"
     );
     for (harder, easier) in human_odds.iter().skip(1).zip(&human_odds) {
         assert!(

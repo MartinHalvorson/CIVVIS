@@ -16,7 +16,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from civ6_control import install, rivals, workshop  # noqa: E402
+import ai_bonuses  # noqa: E402
+from civ6_control import install, rivals, solo, workshop  # noqa: E402
 from civ6_control.rivals import priorities, verify  # noqa: E402
 
 try:
@@ -50,10 +51,15 @@ class RivalsBuild(unittest.TestCase):
         listed = {p.text for p in mod.findall("Files/File")}
         self.assertEqual(listed, {p.name for p in self.content.iterdir()} - {manifest.name})
         actions = mod.findall("./FrontEndActions/*/File") + mod.findall("./InGameActions/*/File")
-        self.assertEqual({f.text for f in actions} | {"CivvisReport.lua"}, listed)
+        contexts = {f"{Path(f.text).stem}.lua" for f in actions if f.text.endswith(".xml")}
+        self.assertEqual({f.text for f in actions} | contexts, listed)
+        engine = solo.payload()
+        self.assertLess(engine.keys(), listed)
         for path in self.content.iterdir():
             self.assertIn(path.suffix, {".xml", ".lua", ".modinfo", ".sql"})
             text = path.read_text(encoding="utf-8")
+            if path.name in engine:
+                continue  # `test_the_engines_seats_sleep_without_the_app`
             self.assertNotRegex(text, r"(?i)github|ATTACH DATABASE|RequireHarness|OrdersDb|\.sqlite|https?://")
             if path.suffix == ".lua":
                 self.assertLess(path.stat().st_size, install.LUA_SIZE_KNOWN_GOOD)
@@ -63,13 +69,17 @@ class RivalsBuild(unittest.TestCase):
         gameplay = (self.content / "CivvisRivals.lua").read_text(encoding="utf-8")
         changes = re.findall(r"[:.]((?:Set|Change|Init|Create|Kill|Attach|Grant|Reveal|Restore|Finish|Trigger)\w*)\(", gameplay)
         # Choosing what to research or progress is a move every player has.
-        # Those are the only gameplay orders the script gives, each in one
+        # Those are the only orders on it the script gives, each in one
         # place, and only for a technology or civic the game says this rival
         # can take now. Everything else that changes a game (yields, units,
         # technologies, civics, boosts) stays out.
-        self.assertEqual(set(changes), {"SetProperty", "SetResearchingTech", "SetProgressingCivic", "AttachModifierByID"})
+        self.assertEqual(set(changes), {"SetProperty", "SetResearchingTech", "SetProgressingCivic", "AttachModifierByID",
+                                        "SetFavoredYield"})
         self.assertEqual(changes.count("SetResearchingTech"), 1)
         self.assertEqual(changes.count("SetProgressingCivic"), 1)
+        # And the yield buttons of its own cities' panel, on and off (Focus.lua).
+        self.assertEqual(re.findall(r"citizens:SetFavoredYield\(YieldTypes\.(\w+), \w+\)", gameplay), ["GOLD", "PRODUCTION"])
+        self.assertEqual(changes.count("SetFavoredYield"), 2)
         # Its own opinion of a leader about to win, and no other modifier: the
         # rows it names (test_ruleset_filter...) change nothing but that opinion.
         self.assertEqual(changes.count("AttachModifierByID"), 1)
@@ -154,10 +164,24 @@ class RivalsBuild(unittest.TestCase):
             self.assertEqual({k for k, _ in modes[3:]}, {"strong", "jack", *rivals.SPECIALISTS})
             # A leader's votes hold for every computer player: only for all-CIVVIS games.
             votes, = [a for a in mod.findall("./InGameActions/UpdateDatabase") if a.findtext("File") == "CivvisVotes.sql"]
-            rule, = mod.findall("./ActionCriteria/Criteria")
+            rule, picked = mod.findall("./ActionCriteria/Criteria")
             self.assertEqual((votes.get("criteria"), rule.get("any")), (rule.get("id"), "1"))
             self.assertEqual({tuple(x.text for x in match) for match in rule},
                              {("Game", "CIVVIS_LINEUP", mode) for mode, _ in modes if mode not in ("firaxis", "split")})
+            # Bonuses past the difficulty's own are the player's choice. Unasked, neither
+            # their rows nor their script is in the game.
+            self.assertEqual({tuple(x.text for x in match) for match in picked},
+                             {("Game", "CIVVIS_BONUSES", level) for level in rivals.BONUS_LEVELS})
+            self.assertEqual({a.findtext("File") for a in mod.findall("./InGameActions/*")
+                              if a.get("criteria") == picked.get("id")}, {"CivvisBonuses.sql", "CivvisBonuses.lua"})
+            level, = db.execute("""SELECT Domain, DefaultValue FROM Parameters WHERE ConfigurationId='CIVVIS_BONUSES'
+                AND SupportsSinglePlayer AND SupportsHotSeat
+                AND NOT (SupportsLANMultiplayer OR SupportsInternetMultiplayer OR SupportsPlayByCloud)""")
+            offered = dict(db.execute("SELECT Value, Name FROM DomainValues WHERE Domain=? ORDER BY SortIndex", level[:1]))
+            self.assertEqual((level[1], list(offered)), ("difficulty", ["difficulty", *rivals.BONUS_LEVELS]))
+            self.assertEqual(list(offered.values())[1:], list(ai_bonuses.NAMES[1:]))
+            self.assertIn(("CivvisBonuses", "Game", "CIVVIS_LINEUP", "NotEquals", "firaxis"),
+                          list(db.execute("SELECT * FROM ParameterDependencies")))
             self.assertIn(("CivvisOpenBook", "Game", "CIVVIS_LINEUP", "NotEquals", "firaxis"),
                           list(db.execute("SELECT * FROM ParameterDependencies")))
 
@@ -286,9 +310,10 @@ class RivalsBuild(unittest.TestCase):
             verify.verify(self.content, logs=self.stage)
         self.ai.write_text(self.header + self.record, encoding="utf-8")
         self.assertEqual(verify.verify(self.content, logs=self.stage)["native_following"], [(1, "CIVVIS_CAMPUS")])
-        (self.stage / "Lua.log").write_text("CIVVIS AI fix could not plan 2 1 test", encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "AI fix error"):
-            verify.verify(self.content, logs=self.stage)
+        for failure in ("could not plan 2 test", "could not direct cities 2 test", "could not go to war 2 test"):
+            (self.stage / "Lua.log").write_text(f"CIVVIS AI fix {failure}", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "AI fix error"):
+                verify.verify(self.content, logs=self.stage)
         self.modding.write_text(self.mod.replace("Applying Component -", "*"), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "Applying Component"):
             verify.verify(self.content, logs=self.stage)
@@ -379,6 +404,27 @@ class RivalsBuild(unittest.TestCase):
         (self.content / "CivvisRivals.lua").write_text("-- outdated", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "differs"):
             verify.subscription(self.stage)
+
+    def test_the_engines_seats_sleep_without_the_app(self):
+        payload = rivals.files()
+        engine = {name: payload[name] for name in solo.payload()}
+        self.assertEqual(engine, solo.payload(), "the item carries exactly what the app's own mod does")
+        for name, text in engine.items():
+            with self.subTest(file=name):
+                # Nothing but the database the app leaves at its one place on each system.
+                self.assertEqual(set(re.findall(r'"([^"]*\.sqlite)"', text)) - set(solo.SETTINGS.values()), set())
+                self.assertNotRegex(text, r"(?i)github|https?://|\bio\.|loadfile\(|dofile\(")
+                if name.endswith(".lua"):
+                    self.assertLessEqual(len(text.encode("utf-8")), install.LUA_SIZE_KNOWN_GOOD)
+        for seat in solo.SEATS:
+            # The agent is not even read unless the app is alive as the game loads.
+            text = engine[f"{install.SOLO_AGENT.format(seat=seat)}.lua"]
+            self.assertLess(text.index(f"CivvisSoloLive() and CivvisSoloSeated({seat}) then"),
+                            text.index(f'include("{solo.BODY}")'))
+            self.assertEqual(text.count("include("), 1)
+        trial = rivals.trial_files()
+        self.assertFalse([name for name in trial if "Solo" in name])
+        self.assertNotIn("Solo", "".join(trial.values()), "two mods would each open every turn")
 
     def test_in_place_upgrade_needs_a_new_subscriber_session(self):
         self.log_fixture()
@@ -490,14 +536,17 @@ class RivalsBuild(unittest.TestCase):
         rt.execute(rivals.trial_names((install.MOD_SOURCE / "workshop_rivals_test.lua").read_text(encoding="utf-8")))
 
     def test_a_trial_build_is_the_same_mod_and_shares_no_name(self):
-        published, trial = rivals.files(), rivals.trial_files()
+        # Without the app's half, which no trial has and whose agent knows both builds' names.
+        published, trial = rivals.own_ai(), rivals.trial_files()
         self.assertNotIn(rivals.MOD_ID, "".join(trial.values()))
         self.assertFalse(published.keys() & trial.keys())
         quoted = re.compile(r"""["'](C(?:IVVIS|ivvis|IVTRY)[A-Za-z0-9_]*)["']|ExposedMembers\.(\w+)|GameEvents\.(Civvis\w+)""")
         shared = {name for payload in (published,) for text in payload.values()
                   for found in quoted.findall(text) for name in found if name} & {
                   name for text in trial.values() for found in quoted.findall(text) for name in found if name}
-        self.assertEqual(shared, {"CIVVIS_LINEUP", "CIVVIS_OPEN_BOOK"}, "one lineup setting reaches both")
+        # The bonus script marks its seats, and both reports only read that.
+        self.assertEqual(shared, {"CIVVIS_LINEUP", "CIVVIS_OPEN_BOOK", "CivvisHandicapLevel"},
+                         "one lineup setting reaches both")
         self.assertEqual(published["CivvisRivals.lua"].split("\n", 1)[0], trial["CivvisTrialRivals.lua"].split("\n", 1)[0],
                          "one build, one stamp")
 
@@ -560,6 +609,29 @@ class NativeLists(unittest.TestCase):
             self.assertNotIn("PseudoYields", lists)
             for table in ("Strategy_Priorities", "AiListTypes"):
                 self.assertEqual(db.execute(f"SELECT ListType FROM {table} EXCEPT SELECT ListType FROM AiLists").fetchall(), [], table)
+
+    def test_no_plans_for_a_seat_the_engine_plays(self):
+        """`CivvisSolo.sql`: what a player may have is the sum of its lists, a playbook's included."""
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript(self.TABLES)
+            db.executescript("""
+                INSERT INTO AiLists VALUES ('BaseOperationsLimits','AiOperationTypes','TRAIT_LEADER_MAJOR_CIV'),
+                    ('PerWarOperationsLimits','PerWarOperationTypes','TRAIT_LEADER_MAJOR_CIV');
+                INSERT INTO AiFavoredItems(ListType, Item, Value) VALUES ('PerWarOperationsLimits','CITY_ASSAULT',1);""")
+            db.executescript(priorities.sql())
+            db.executescript(rivals.files()["CivvisSolo.sql"])
+            seat = db.execute("""
+                SELECT System, ListType FROM StrategyConditions JOIN Strategies USING(StrategyType)
+                JOIN Strategy_Priorities USING(StrategyType) JOIN AiListTypes USING(ListType) JOIN AiLists USING(ListType)
+                WHERE StringValue = 'CivvisSoloPlays' AND ConditionFunction = 'Call Lua Function'""").fetchall()
+            self.assertEqual({system for system, _ in seat}, {"AiOperationTypes", "PerWarOperationTypes"})
+            left = db.execute("""
+                SELECT System, Item, sum(Value) FROM AiLists JOIN AiFavoredItems USING(ListType)
+                WHERE System LIKE '%OperationTypes' GROUP BY System, Item""").fetchall()
+            self.assertEqual({(system, item) for system, item, _ in left},
+                             {("AiOperationTypes", "CITY_ASSAULT"), ("AiOperationTypes", "OP_SETTLE"),
+                              ("PerWarOperationTypes", "CITY_ASSAULT")})
+            self.assertTrue(all(value < 0 for *_, value in left), left)
 
     def test_ruleset_filter_and_special_replacements(self):
         shipped = set(json.loads((rivals.DATA / "civ6_type_names.json").read_text(encoding="utf-8")))

@@ -53,6 +53,7 @@ struct SameTurnBuilderWork {
 
 enum ProductionFocus {
     Requested,
+    FinishRequested,
     Starved,
 }
 
@@ -88,6 +89,13 @@ pub(super) struct HostMoveRefusals {
     /// put with their movement unspent while the unit ahead of them left.
     /// Removing an entry spends the one retry `release_chained_move` allows.
     pub(super) same_turn_chained_moves: std::collections::BTreeMap<(i64, (i32, i32)), (i32, i32)>,
+    /// Units that already received a movement or combat order in an earlier
+    /// frame of the current host turn (`MOVE_TO`, `CAPTURE`, `SWAP`, `ATTACK`,
+    /// `RANGE_ATTACK`, `AIR_ATTACK`, `PILLAGE`), mapped to the earliest frame
+    /// they were issued on. Even when an intermediate replan frame still
+    /// exports stale `moves == max_moves` while `activity` reads `operation`,
+    /// Civ VI cannot start a fresh `FORTIFY` after a same-turn move or attack.
+    pub(super) same_turn_moved_units: std::collections::BTreeMap<i64, u32>,
     /// The diplomacy arm also has one working deal per rival and keeps an ask
     /// pending or cooling down across same-turn frames. An identical
     /// `sell`/`buy` in a later frame therefore cannot be a new deal request.
@@ -182,6 +190,7 @@ impl HostMoveRefusals {
             self.same_turn_orders.clear();
             self.same_turn_builder_work.clear();
             self.same_turn_chained_moves.clear();
+            self.same_turn_moved_units.clear();
             self.same_turn_deal_orders.clear();
             self.same_turn_museum_swap_sent = false;
             self.same_turn_focus.clear();
@@ -260,7 +269,7 @@ impl HostMoveRefusals {
                 }
             }
 
-            if order.kind == "city_focus" && self.repeats_starving_focus(order, state) {
+            if order.kind == "city_focus" && self.redundant_production_focus(order, state) {
                 dropped += 1;
                 return false;
             }
@@ -417,7 +426,7 @@ impl HostMoveRefusals {
 
     /// Releasing the governor's focus restores the earlier surplus. That
     /// restored Food is no evidence that focusing again will feed the city.
-    fn repeats_starving_focus(
+    fn redundant_production_focus(
         &mut self,
         order: &Order,
         state: &civvis::mirror::StateSnapshot,
@@ -440,6 +449,20 @@ impl HostMoveRefusals {
                     *attempt = ProductionFocus::Starved;
                 }
                 false
+            }
+            Some("FAVOR_PRODUCTION_FINISH") => {
+                // Later frames can still show the original workers while
+                // the governor processes the first request. Try once per city.
+                let attempt = self
+                    .same_turn_focus
+                    .entry(id)
+                    .or_insert(ProductionFocus::Requested);
+                if matches!(attempt, ProductionFocus::Requested) {
+                    *attempt = ProductionFocus::FinishRequested;
+                    false
+                } else {
+                    true
+                }
             }
             Some("FAVOR_PRODUCTION" | "FAVOR_PRODUCTION_CAPPED" | "FAVOR_PRODUCTION_WONDER") => {
                 matches!(
@@ -658,9 +681,32 @@ impl HostMoveRefusals {
         // from where an earlier act leaves it. Only the FIRST is judged against
         // the unit's exported position next turn; the second would read a unit
         // that walked, struck and walked on as "never moved".
+        if self.same_turn != Some(state.turn) {
+            self.same_turn = Some(state.turn);
+            self.same_turn_moved_units.clear();
+        }
         let mut recorded = std::collections::BTreeSet::new();
         for order in orders {
-            if order.kind != "unit" || order.verb.as_deref() != Some("MOVE_TO") {
+            if order.kind != "unit" {
+                continue;
+            }
+            if let (Some(unit), Some(verb)) = (order.subject, order.verb.as_deref()) {
+                if matches!(
+                    verb,
+                    "MOVE_TO"
+                        | "CAPTURE"
+                        | "SWAP"
+                        | "ATTACK"
+                        | "RANGE_ATTACK"
+                        | "AIR_ATTACK"
+                        | "PILLAGE"
+                ) {
+                    self.same_turn_moved_units
+                        .entry(unit)
+                        .or_insert(state.frame);
+                }
+            }
+            if order.verb.as_deref() != Some("MOVE_TO") {
                 continue;
             }
             let (Some(unit), Some(dest)) = (order.subject, order.pos) else {
@@ -974,7 +1020,7 @@ impl HostOrderRefusals {
         }
         let legal = board
             .game
-            .legal_actions_within(0, civvis::game::ActionFamilies::CORE);
+            .legal_actions_within(0, civvis::game::ActionFamilies::STRIKES);
         let mut count = 0;
         for i in 0..orders.len() {
             let order = &orders[i];
@@ -1349,6 +1395,36 @@ mod production_focus_tests {
             frame(152, 0, vec![city(12, false, 9.0)]),
             (0, vec![favor(12)])
         );
+    }
+
+    #[test]
+    fn a_shorter_finish_is_tried_once_per_city_and_turn() {
+        let mut memory = HostMoveRefusals::default();
+        let mut ours = std::collections::BTreeMap::new();
+        let mut send = |turn, frame, id, verb: &str| {
+            let release = verb == "RELEASE_PRODUCTION";
+            let state = StateSnapshot {
+                turn,
+                frame,
+                cities: vec![city(id, release, if release { -1.0 } else { 3.0 })],
+                ..Default::default()
+            };
+            let mut orders = vec![Order {
+                kind: "city_focus",
+                subject: Some(id),
+                verb: Some(verb.into()),
+                pos: None,
+            }];
+            memory.suppress_same_turn_replays(&mut orders, &state, &mut ours)
+        };
+        let finish = "FAVOR_PRODUCTION_FINISH";
+        assert_eq!(send(36, 0, 12, finish), 0);
+        assert_eq!(send(36, 1, 12, finish), 1);
+        assert_eq!(send(36, 1, 13, finish), 0);
+        assert_eq!(send(36, 2, 12, "RELEASE_PRODUCTION"), 0);
+        assert_eq!(send(36, 3, 12, "FAVOR_PRODUCTION_CAPPED"), 1);
+        assert_eq!(send(36, 3, 12, finish), 1);
+        assert_eq!(send(37, 0, 12, finish), 0);
     }
 
     #[test]

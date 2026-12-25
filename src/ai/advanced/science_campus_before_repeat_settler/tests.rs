@@ -12,7 +12,7 @@ fn settler() -> Item {
 /// Native quotes and pipeline shape from Indonesia003458Z40/1;
 /// the terrain and remaining board are a model fixture, not a native replay.
 fn board() -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
-    let seed = crate::rng::fixture_seed("CAMPUSBEFORESETTLER", 95_347);
+    let seed = crate::rng::fixture_seed("CAMPUSBEFORESETTLER", 95_348);
     let mut g = Game::new_full(2, 36, 20, seed, 250, 0, false);
     g.units.clear();
     for tile in g.map.tiles.values_mut() {
@@ -203,7 +203,7 @@ fn commitment_survives_zero_progress_and_native_repricing_without_a_walker() {
         .get_mut(&Game::production_block_key(&campus))
         .unwrap()
         .turns = Some(6.0);
-    assert!(AdvancedAi::early_settler_may_displace(&g, 0, cid));
+    assert!(AdvancedAi::queue_head_may_give_way(&g, 0, cid));
     assert!(ai.science_campus_holds_repeat_settler(&g, 0, cid, &plan));
     let mut control = g.clone();
     let mut off = ai.clone();

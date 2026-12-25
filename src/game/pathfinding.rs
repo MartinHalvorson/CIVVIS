@@ -23,8 +23,10 @@
 //! methods stay public; the code is otherwise unchanged.
 
 use super::*;
+use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -191,38 +193,11 @@ impl TravRuleFlags {
     }
 
     #[inline]
-    fn get(rules: &Arc<crate::rules::Rules>) -> Arc<Self> {
-        struct Entry {
-            ptr: usize,
-            _weak: std::sync::Weak<crate::rules::Rules>,
-            flags: Arc<TravRuleFlags>,
-        }
+    fn get(rules: &Arc<crate::rules::Rules>) -> Rc<Self> {
         thread_local! {
-            static CACHE: RefCell<[Option<Entry>; 4]> = const { RefCell::new([const { None }; 4]) };
+            static TABLES: PerRules<Rc<TravRuleFlags>> = const { PerRules::new() };
         }
-        let ptr = Arc::as_ptr(rules) as usize;
-        CACHE.with(|cell| {
-            let mut slots = cell.borrow_mut();
-            if let Some(pos) = slots.iter().position(|s| {
-                // `rules` is live in this frame and `_weak` pins `ArcInner`
-                // until eviction, so matching `ptr` proves identity without
-                // an atomic `strong_count()` load on every hit.
-                s.as_ref().is_some_and(|e| e.ptr == ptr)
-            }) {
-                if pos != 0 {
-                    slots[..=pos].rotate_right(1);
-                }
-                return Arc::clone(&slots[0].as_ref().expect("matched trav rule flags").flags);
-            }
-            let built = Arc::new(Self::build(rules));
-            slots.rotate_right(1);
-            slots[0] = Some(Entry {
-                ptr,
-                _weak: Arc::downgrade(rules),
-                flags: Arc::clone(&built),
-            });
-            built
-        })
+        TABLES.with(|kept| kept.get(rules, |rules| Rc::new(Self::build(rules))))
     }
 
     /// 14-bit exact traversability bitmask for one tile across all 16
@@ -3905,7 +3880,7 @@ impl Game {
                                 };
                                 let preclamp_embark = source.embarked != destination.embarked
                                     && terms.amphibious <= 0.0
-                                    && !terms.has_knarr;
+                                    && !terms.ignores_shores;
                                 let new_rem = if preclamp_embark {
                                     (rem.min(dest_max) - cost).max(0.0)
                                 } else {
@@ -4159,7 +4134,7 @@ impl Game {
                             };
                             let preclamp_embark = source.embarked != destination.embarked
                                 && terms.amphibious <= 0.0
-                                && !terms.has_knarr;
+                                && !terms.ignores_shores;
                             let new_rem = if preclamp_embark {
                                 (rem.min(dest_max) - cost).max(0.0)
                             } else {
@@ -4418,7 +4393,7 @@ impl Game {
                     };
                     let preclamp_embark = source.embarked != destination.embarked
                         && terms.amphibious <= 0.0
-                        && !terms.has_knarr;
+                        && !terms.ignores_shores;
                     let new_rem = if preclamp_embark {
                         (rem.min(dest_max) - cost).max(0.0)
                     } else {
@@ -6386,19 +6361,15 @@ impl Game {
         movement::movement_tables(&self.rules).fill_traversable_slice(class, tiles, city_slots)
     }
 
-    /// Cached region labeling for dense maps with exact byte-for-byte
-    /// verification of both `traversable` and tile slot layout, returning both
-    /// shared `traversable` and `zones` arcs so `ZONE_CACHE` hits allocate zero
-    /// `Vec<u8>` buffers.
+    /// Cached region labeling with exact byte-for-byte verification of both
+    /// `traversable` and tile slot layout, returning both shared `traversable`
+    /// and `zones` arcs so `ZONE_CACHE` hits allocate zero `Vec<u8>` buffers.
+    /// A globe leaves cells empty, and equal layouts with empty cells need not
+    /// hold the same tiles, so there only the very same layout will do.
     fn label_routing_zones_pair(&self, traversable: &[u8]) -> (Arc<Vec<u8>>, Arc<Vec<u32>>) {
         let len = self.map.tiles.len();
         let traversable = &traversable[..len];
-        if !self.map.tiles.is_complete_dense() {
-            return (
-                Arc::new(traversable.to_vec()),
-                Arc::new(self.label_routing_zones(traversable)),
-            );
-        }
+        let complete = self.map.tiles.is_complete_dense();
         let slot_arc = self.map.tiles.slot_arc();
         let slot = slot_arc.as_slice();
         let key = ZoneCacheKey {
@@ -6416,7 +6387,8 @@ impl Game {
                 if let Some(e) = set.ways[w].as_ref() {
                     if e.key.hash == key.hash
                         && e.key == key
-                        && (Arc::ptr_eq(&e.slot, slot_arc) || e.slot.as_slice() == slot)
+                        && (Arc::ptr_eq(&e.slot, slot_arc)
+                            || (complete && e.slot.as_slice() == slot))
                         && e.traversable.as_slice() == traversable
                     {
                         let hit = (Arc::clone(&e.traversable), Arc::clone(&e.zones));
@@ -6473,7 +6445,7 @@ impl Game {
     /// scanline Hoshen-Kopelman union-find on dense flat cylinder/rectangle
     /// maps to avoid random reads over the 95 KB neighbor table and BFS queue
     /// traffic, falling back to map-order flood on sparse/sphere/Möbius maps.
-    fn label_routing_zones(&self, traversable: &[u8]) -> Vec<u32> {
+    pub(super) fn label_routing_zones(&self, traversable: &[u8]) -> Vec<u32> {
         let len = self.map.tiles.len();
         let traversable = &traversable[..len];
         if len == 0 {
@@ -7079,7 +7051,7 @@ impl Game {
                 };
                 let preclamp_embark = source.embarked != destination.embarked
                     && terms.amphibious <= 0.0
-                    && !terms.has_knarr;
+                    && !terms.ignores_shores;
                 let new_rem = if preclamp_embark {
                     (rem.min(dest_max) - cost).max(0.0)
                 } else {
@@ -7144,21 +7116,6 @@ impl Game {
         }
     }
 
-    #[inline]
-    fn resolve_closed_borders_bits(&self) -> Option<Arc<Vec<u64>>> {
-        let grid = &self.map.tiles;
-        let tile_len = grid.values().as_slice().len();
-        if tile_len == 0 {
-            return None;
-        }
-        let mut words = vec![0u64; tile_len.div_ceil(64)];
-        for &pos in &self.closed_borders {
-            let idx = grid.index_of(pos)?;
-            words[idx >> 6] |= 1u64 << (idx & 63);
-        }
-        Some(Arc::new(words))
-    }
-
     #[cold]
     #[inline(never)]
     fn flow_passer_enemy_patrol_blocks(
@@ -7185,7 +7142,7 @@ impl Game {
         tables: &movement::MovementTables,
         owner: usize,
         unit_is_religious: bool,
-        unit_is_military: bool,
+        can_capture_here: bool,
         occ: &[u32],
     ) -> bool {
         const PF_U_AIR: u8 = 1;
@@ -7200,7 +7157,7 @@ impl Game {
             if (oflags & PF_U_AIR) != 0 || unit_is_religious != ((oflags & PF_U_RELIGIOUS) != 0) {
                 continue;
             }
-            if (oflags & PF_U_MILITARY) != 0 || !unit_is_military {
+            if (oflags & PF_U_MILITARY) != 0 || !can_capture_here {
                 return true;
             }
         }
@@ -7310,24 +7267,15 @@ impl Game {
             || territory_access_fallback
                 .as_ref()
                 .is_some_and(|access| access.iter().any(|&ok| !ok));
-        let (closed_bits, closed_bounds) = if access_class == 0 && self.closed_borders_bind(u.owner)
-        {
-            if let Some(bits) = self.resolve_closed_borders_bits() {
-                (Some(bits), None)
-            } else {
-                (
-                    None,
-                    self.closed_borders
-                        .first()
-                        .copied()
-                        .zip(self.closed_borders.last().copied()),
-                )
-            }
+        let closed_bounds = if access_class == 0 && self.closed_borders_bind(u.owner) {
+            self.closed_borders
+                .first()
+                .copied()
+                .zip(self.closed_borders.last().copied())
         } else {
-            (None, None)
+            None
         };
-        let check_territory =
-            any_territory_denied || closed_bits.is_some() || closed_bounds.is_some();
+        let check_territory = any_territory_denied || closed_bounds.is_some();
         let city_slots = self.city_by_pos.slots().as_slice();
         let city_owners = if has_foreign_cities {
             self.cities.dense_owners()
@@ -7341,7 +7289,6 @@ impl Game {
             tables.unit_flags(u.kind)
         };
         let unit_is_religious = (uflags & PF_U_RELIGIOUS) != 0;
-        let unit_is_military = (uflags & PF_U_MILITARY) != 0;
         let uid = u.id;
         move |_from_index, to_index, from_tile, to_tile| {
             if trav_base_bit == 0 {
@@ -7402,14 +7349,7 @@ impl Game {
                         }
                     }
                     None => {
-                        if let Some(bits) = closed_bits.as_deref() {
-                            let blocked = (bits[to_index >> 6] & (1u64 << (to_index & 63))) != 0;
-                            #[cfg(debug_assertions)]
-                            debug_assert_eq!(blocked, self.closed_borders.contains(&pos));
-                            if blocked {
-                                return false;
-                            }
-                        } else if let Some((min_pos, max_pos)) = closed_bounds {
+                        if let Some((min_pos, max_pos)) = closed_bounds {
                             if pos >= min_pos
                                 && pos <= max_pos
                                 && self.closed_borders.contains(&pos)
@@ -7445,6 +7385,7 @@ impl Game {
                 return true;
             }
             if has_great_person_plots
+                && !unit_is_religious
                 && self
                     .great_person_plots
                     .get(&pos)
@@ -7456,6 +7397,7 @@ impl Game {
                 if mask != 0 {
                     let occ = self.occ.get_index(to_index);
                     if !occ.is_empty() {
+                        let can_capture_here = self.takes_civilians_on(tables, u, uflags, to_tile);
                         for oid in occ {
                             let o = &self.units[oid];
                             if (mask & (1u64 << o.owner)) == 0 {
@@ -7467,7 +7409,7 @@ impl Game {
                             {
                                 continue;
                             }
-                            if (oflags & PF_U_MILITARY) != 0 || !unit_is_military {
+                            if (oflags & PF_U_MILITARY) != 0 || !can_capture_here {
                                 return false;
                             }
                         }
@@ -7480,7 +7422,7 @@ impl Game {
                         tables,
                         u.owner,
                         unit_is_religious,
-                        unit_is_military,
+                        self.takes_civilians_on(tables, u, uflags, to_tile),
                         occ,
                     )
                 {
@@ -7924,5 +7866,20 @@ mod scanline_zones_tests {
                 }
             }
         }
+    }
+
+    /// A globe leaves cells of its grid empty, which once shut it out of this
+    /// cache altogether.
+    #[test]
+    fn a_globe_reuses_its_routing_zones() {
+        let mut g = Game::new_full(2, 20, 14, 91_611, 40, 0, false);
+        g.map = WorldMap::globe(6);
+        let mut open = vec![1u8; g.map.tiles.len()];
+        open[5] = 0;
+        let (_, first) = g.label_routing_zones_pair(&open);
+        assert!(Arc::ptr_eq(&first, &g.label_routing_zones_pair(&open).1));
+        // The same layout numbers belong to another globe's own tiles.
+        g.map = WorldMap::globe(6);
+        assert!(!Arc::ptr_eq(&first, &g.label_routing_zones_pair(&open).1));
     }
 }

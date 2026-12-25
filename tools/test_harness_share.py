@@ -186,7 +186,7 @@ class TheTree(unittest.TestCase):
         # `#[cfg(any())]` is what the split writes over a test that is not
         # its share's. In a commit it is a test switched off for everybody.
         held = []
-        for top in ("src", "tests"):
+        for top in ("src", "crates", "tests"):
             for path in sorted((ROOT / top).rglob("*.rs")):
                 data = path.read_bytes()
                 if share.NOT_THIS_SHARE not in data:
@@ -237,7 +237,7 @@ for path in sorted(pathlib.Path("src").rglob("*.rs")):
         off += line.strip() == b"#[cfg(any())]"
 building = "--no-run" in sys.argv
 given = {name: os.environ.get(name) for name in
-         ("CARGO_TARGET_DIR", "RUSTFLAGS", "CARGO_PROFILE_CI_LTO")}
+         ("CARGO_TARGET_DIR", "RUSTFLAGS", "CARGO_PROFILE_CI_LTO", "CARGO_PROFILE_CI_OPT_LEVEL")}
 with open("seen.txt", "a") as seen:
     seen.write(f"{'build' if building else 'run'} tests={tests} off={off} "
                f"times={sorted(p.stat().st_mtime_ns for p in pathlib.Path('src').rglob('*.rs'))} "
@@ -268,7 +268,7 @@ OLD = 1_600_000_000_000_000_000
 #: What the tool reads from its surroundings. A test says which of them it
 #: runs with: the suite itself runs on a gate runner and on people's machines.
 SURROUNDINGS = ("GITHUB_ACTIONS", "CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "RUSTFLAGS",
-                "CARGO_PROFILE_CI_LTO", "CARGO_HOME")
+                "CARGO_PROFILE_CI_LTO", "CARGO_PROFILE_CI_OPT_LEVEL", "CARGO_HOME", "RUSTC")
 
 
 class InATreeOfItsOwn(unittest.TestCase):
@@ -298,7 +298,8 @@ class InATreeOfItsOwn(unittest.TestCase):
 
     def surroundings(self, **env: str) -> dict:
         plain = {name: value for name, value in os.environ.items() if name not in SURROUNDINGS}
-        return {**plain, **env}
+        # A compiler that takes no list of passes, unless a test brings one.
+        return {**plain, "RUSTC": str(self.tmp / "no-compiler"), **env}
 
     def tool(self, *arguments: str, **env: str) -> subprocess.CompletedProcess:
         return subprocess.run(
@@ -598,7 +599,8 @@ class TheTestsOfTheFilesYouName(InATreeOfItsOwn):
                 self.assertNotIn("building into", done.stdout)
                 for line in self.seen():
                     self.assertEqual(self.given(line), {"CARGO_TARGET_DIR": wanted, "RUSTFLAGS": None,
-                                                        "CARGO_PROFILE_CI_LTO": None})
+                                                        "CARGO_PROFILE_CI_LTO": None,
+                                                        "CARGO_PROFILE_CI_OPT_LEVEL": None})
 
     def test_it_builds_as_the_gate_does_where_nothing_says_otherwise(self):
         self.assertEqual(self.only("src/game").returncode, 0)
@@ -616,11 +618,60 @@ class TheTestsOfTheFilesYouName(InATreeOfItsOwn):
         self.assertEqual(self.only("src/game", RUSTFLAGS="--cap-lints warn").returncode, 0)
         self.assertEqual(self.given(self.seen()[0])["RUSTFLAGS"], "--cap-lints warn")
 
-    def test_a_share_built_on_ones_own_machine_gets_no_settings_it_did_not_ask_for(self):
-        self.assertEqual(self.tool("1/2", "--", str(self.stand_in), "test").returncode, 0)
+    def compiler(self, code: str) -> str:
+        path = self.tmp / "a-compiler"
+        path.write_text(f'#!/bin/sh\necho "$@" >> "{self.tmp}/asked.txt"\n{code}\n', encoding="utf-8")
+        path.chmod(0o755)
+        return str(path)
+
+    def test_it_builds_at_opt_level_1_with_the_short_list_where_the_compiler_takes_it(self):
+        takes = self.compiler("exit 0")
+        short = " ".join(share.SHORT_LIST)
+        done = self.only("src/game", RUSTC=takes)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("at opt-level 1 with a short list of LLVM's passes", done.stdout)
+        (asked,) = (self.tmp / "asked.txt").read_text(encoding="utf-8").splitlines()
+        self.assertIn(f" -Copt-level=1 {short} ", asked)
         for line in self.seen():
             given = self.given(line)
-            self.assertEqual((given["RUSTFLAGS"], given["CARGO_PROFILE_CI_LTO"]), (None, None))
+            self.assertEqual((given["RUSTFLAGS"], given["CARGO_PROFILE_CI_OPT_LEVEL"], given["CARGO_PROFILE_CI_LTO"]),
+                             (f"--cap-lints allow {short}", "1", "off"))
+        # A level of one's own is kept, and nobody is asked about the list.
+        for env in ({"RUSTC": takes, "CARGO_PROFILE_CI_OPT_LEVEL": "3"}, {"RUSTC": self.compiler("exit 1")}):
+            for name in ("seen.txt", "asked.txt"):
+                (self.tmp / name).unlink()
+            done = self.only("src/game", **env)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertNotIn("short list", done.stdout)
+            self.assertEqual((self.tmp / "asked.txt").exists(), "CARGO_PROFILE_CI_OPT_LEVEL" not in env)
+            (self.tmp / "asked.txt").touch()
+            given = self.given(self.seen()[0])
+            self.assertEqual((given["RUSTFLAGS"], given["CARGO_PROFILE_CI_OPT_LEVEL"]),
+                             ("--cap-lints allow", env.get("CARGO_PROFILE_CI_OPT_LEVEL")))
+
+    def test_the_short_list_is_the_gates_and_survives_rustflags(self):
+        gates = (ROOT / "tools" / "rustc_threads.sh").read_text(encoding="utf-8")
+        clean = re.search(r"(?m)^        clean='(.*)'$", gates)[1]
+        words = re.search(r'(?m)^        set -- "\$@" (\S+) "(.*)"$', gates)
+        self.assertEqual(share.SHORT_LIST, (words[1], words[2].replace("$clean", clean)))
+        self.assertFalse(any(" " in word for word in share.SHORT_LIST), "cargo splits RUSTFLAGS at spaces")
+
+    @unittest.skipUnless(shutil.which("rustc"), "no Rust compiler here")
+    def test_what_the_compiler_is_asked_is_a_crate_it_takes(self):
+        """A mistake in the crate would read as a refusal, for good."""
+        env = self.surroundings(RUSTC="rustc")
+        with mock.patch.object(share, "SHORT_LIST", ()):
+            self.assertTrue(share.takes_the_short_list(env))
+        with mock.patch.object(share, "SHORT_LIST", ("-Cno-prepopulate-passes", "-Cpasses=no-such-pass")):
+            self.assertFalse(share.takes_the_short_list(env))
+
+    def test_a_share_built_on_ones_own_machine_gets_no_settings_it_did_not_ask_for(self):
+        self.assertEqual(self.tool("1/2", "--", str(self.stand_in), "test", RUSTC=self.compiler("exit 0")).returncode, 0)
+        self.assertFalse((self.tmp / "asked.txt").exists())
+        for line in self.seen():
+            given = self.given(line)
+            self.assertEqual((given["RUSTFLAGS"], given["CARGO_PROFILE_CI_LTO"], given["CARGO_PROFILE_CI_OPT_LEVEL"]),
+                             (None, None, None))
 
     def test_how_many_ran_is_said_and_nothing_is_made_of_it(self):
         # A filter of one's own runs a few of what was built.
@@ -1063,7 +1114,8 @@ class TheTestsOfWhatChanged(InATreeOfItsOwn):
         self.assertTrue(build.endswith(" args=test --profile ci --locked --lib --no-fail-fast --no-run"), build)
         given = eval(re.search(r" given=(\{.*?\}) args=", build).group(1))  # the stand-in's own dict
         self.assertEqual(given, {"CARGO_TARGET_DIR": str(self.tmp / "target" / "harness-share"),
-                                 "RUSTFLAGS": "--cap-lints allow", "CARGO_PROFILE_CI_LTO": "off"})
+                                 "RUSTFLAGS": "--cap-lints allow", "CARGO_PROFILE_CI_LTO": "off",
+                                 "CARGO_PROFILE_CI_OPT_LEVEL": None})
         self.assertIn("building into target/harness-share", done.stdout)
         # A filter of one's own runs fewer than were built, and that is no failure.
         (self.tmp / "seen.txt").unlink()
@@ -1073,6 +1125,40 @@ class TheTestsOfWhatChanged(InATreeOfItsOwn):
         self.assertTrue(self.seen()[0].endswith(" args=test --lib --no-run -- city"))
         self.assertEqual(self.changed(STAND_IN_RUN="101").returncode, 101)
         self.assertEqual(self.changed(STAND_IN_BUILD="101").returncode, 101)
+
+    def test_a_changed_workspace_crate_or_data_it_reads_runs_its_tests(self):
+        self.git("checkout", "-q", "main")
+        (self.tmp / "crates" / "civvis-rules" / "src").mkdir(parents=True)
+        (self.tmp / "data").mkdir(exist_ok=True)
+        (self.tmp / "crates" / "civvis-rules" / "Cargo.toml").write_text(
+            '[package]\nname = "civvis-rules"\nversion = "0.6.0"\n', encoding="utf-8"
+        )
+        (self.tmp / "crates" / "civvis-rules" / "src" / "rules.rs").write_bytes(
+            b'const UNITS: &str = include_str!("../../../data/units.json");\n#[test]\nfn units() {}\n'
+        )
+        (self.tmp / "data" / "units.json").write_bytes(b'{"warrior": {}}\n')
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "main has workspace crate")
+        self.git("checkout", "-q", "-B", "work")
+
+        self.assert_nothing_to_build("no file of the library differs")
+        # Editing a data file read by the workspace crate triggers `cargo test -p civvis-rules`.
+        self.edit("data/units.json")
+        done = self.changed()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("changed: workspace crate civvis-rules (data/units.json)", done.stdout)
+        self.assertTrue(any("args=test -p civvis-rules --profile ci --locked --no-fail-fast" in line
+                            for line in self.seen()), self.seen())
+
+        # Editing the workspace crate directly also triggers it.
+        (self.tmp / "seen.txt").unlink()
+        self.git("checkout", "-q", "--", "data/units.json")
+        self.edit("crates/civvis-rules/src/rules.rs")
+        done = self.changed()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("changed: workspace crate civvis-rules (crates/civvis-rules/src/rules.rs)", done.stdout)
+        self.assertTrue(any("args=test -p civvis-rules --profile ci --locked --no-fail-fast" in line
+                            for line in self.seen()), self.seen())
 
     def test_a_file_changed_while_the_build_ran_keeps_the_change(self):
         self.edit("src/game/city.rs")
@@ -1098,9 +1184,9 @@ class WhatIsBesideAFileOfTheRealTree(unittest.TestCase):
         self.assertEqual(share.beside(ROOT, [ROOT / "src" / "lib.rs"]), [])
 
     def test_counting_a_file_and_a_directory(self):
-        rules = ROOT / "src" / "rules"
-        self.assertEqual(share.tests_in(rules), sum(share.tests_in(path) for path in rules.rglob("*.rs")))
-        self.assertGreater(share.tests_in(rules / "tests.rs"), 0)
+        mapgen = ROOT / "src" / "mapgen"
+        self.assertEqual(share.tests_in(mapgen), sum(share.tests_in(path) for path in mapgen.rglob("*.rs")))
+        self.assertGreater(share.tests_in(mapgen / "river_tests.rs"), 0)
         self.assertEqual(share.tests_in(ROOT / "src" / "no_such_file.rs"), 0)
 
 
@@ -1134,7 +1220,7 @@ class WhereItIsSaid(unittest.TestCase):
             self.assertIn(line, text)
         self.assertIn(str(share.OWN_TARGET), text.split('"""', 2)[1])
         for path in ("src/game/city/tests.rs", "src/ai/advanced/tests/settling_tests.rs", "src/mapgen",
-                     "src/game/city", "src/rules/tests.rs", "src/server/tests.rs",
+                     "src/game/city", "crates/civvis-rules/src/rules/tests.rs", "src/server/tests.rs",
                      "src/game/victory_conditions.rs"):
             self.assertTrue((ROOT / path).exists(), f"the tool's examples name {path}")
 
@@ -1191,7 +1277,22 @@ class TheGate(unittest.TestCase):
         for name, text in self.jobs.items():
             for line in text.split("\n"):
                 if "cargo test" in line and "--lib" in line and "harness_share.py" not in line:
-                    self.fail(f"{name} builds the library's whole harness: {line.strip()}")
+                    self.assertEqual((name, line.strip()), ("cargo-test", f"run: {self.COMMAND}"))
+                    (step,) = [step for step in text.split("\n      - ") if line in step.split("\n")]
+                    self.assertEqual(re.findall(r"(?m)^        if: (.*)$", step), [
+                        "github.event_name != 'pull_request' && steps.scope.outputs.rust_gate == 'true'"])
+
+    def test_main_builds_every_test_in_one_job(self):
+        """Nobody waits for `main`'s run and its jobs wait for runners, and
+        one build costs a third less runner time than two (#9388). A push has
+        every test once: the whole in `cargo-test`, and no job with a share."""
+        gate = self.jobs["cargo-test"]
+        self.assertEqual(gate.count(f"\n        run: {self.COMMAND}\n"), 1)
+        for name in self.shares:
+            (step,) = [step for step in self.jobs[name].split("\n      - ")
+                       if "run: python3 tools/harness_share.py " in step]
+            asked = step if name == "cargo-test" else self.jobs[name].split("    steps:\n", 1)[0]
+            self.assertRegex(asked, r"(?m)^ +if: github\.event_name == 'pull_request' && ", name)
 
     def test_every_share_is_built_with_the_same_settings(self):
         wanted = ("      CARGO_INCREMENTAL: 0\n",
@@ -1216,32 +1317,39 @@ class TheGate(unittest.TestCase):
                 continue
             self.assertIn(f"--rust-lane {name} ", gate)
             text = self.jobs[name]
-            # The share is built whenever the change needs Rust, on the
-            # condition `cargo-test` builds its own on and no other.
+            # The share is built whenever a pull request needs Rust, on the
+            # condition `cargo-test` builds its own on and no other. (The
+            # whole of this job is a pull request's.)
             conditions = []
             for body in (gate, text):
                 (step,) = [step for step in body.split("\n      - ")
                            if "run: python3 tools/harness_share.py " in step]
                 conditions.append(re.findall(r"(?m)^        if: (.*)$", step))
             self.assertEqual(conditions[1], [
-                "github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'"])
-            self.assertEqual(conditions[0], conditions[1])
+                "steps.scope.outputs.rust_gate == 'true'"])
+            self.assertEqual(conditions[0], [f"github.event_name == 'pull_request' && {conditions[1][0]}"])
             self.assertNotIn("continue-on-error", text)
             self.assertNotIn("|| true", text)
 
-    def test_each_measures_its_build_and_samples_its_tests_one_to_a_process(self):
+    def test_each_measures_its_build_and_mains_samples_its_tests_one_to_a_process(self):
+        again = "cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast"
         for name in self.shares:
             text = self.jobs[name]
+            mains = (f"run: {self.COMMAND}\n",) if name == "cargo-test" else ()
             order = [text.index(step) for step in (
                 "tools/ci_peak_memory.py watch ",
                 "python3 tools/harness_share.py ",
+                *mains,
                 "tools/ci_peak_memory.py report ",
-                "cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast",
+                *((again,) if mains else ()),
             )]
             self.assertEqual(order, sorted(order), name)
-            self.assertIn("uses: taiki-e/install-action@nextest\n"
-                          "        if: github.event_name != 'pull_request' && endsWith(github.sha, '0')",
-                          text, name)
+            # The sample is of `main`, which has the one job.
+            self.assertEqual("nextest" in text, bool(mains), name)
+        self.assertIn("uses: taiki-e/install-action@nextest\n"
+                      "        if: github.event_name != 'pull_request' && endsWith(github.sha, '0') "
+                      "&& steps.scope.outputs.rust_gate == 'true'",
+                      self.jobs["cargo-test"])
 
 
 if __name__ == "__main__":

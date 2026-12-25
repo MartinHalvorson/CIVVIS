@@ -195,6 +195,15 @@ PLANET_MINI_INDEX = index; index.lookFor = null; globalThis.requestIdleCallback 
 globalThis.setTimeout = (f, ms) => { assert.ok(ms > 0); waited.push(f); }; planetMiniLooked(small, index, "c"); while (waited.length) waited.shift()(); assert.ok(index.look);
 """)
 
+    def test_a_page_that_is_never_idle_has_it_within_a_second_or_two(self):
+        """A slow computer's page has no idle moment in a running game: each slice comes when its wait is over."""
+        self.check_js(r"""
+let waited = 0; const asked = globalThis.requestIdleCallback; globalThis.requestIdleCallback = (f, how) => { asked(f, how); waited += how.timeout; };
+tick = 1; assert.equal(planetMiniLooked(azimuthalMiniProjection(90, 90, {basis:basis()}), index, "a"), null);
+while (idle.length) idle.shift()();
+assert.ok(index.look); assert.ok(waited + clock < 2000, "it took " + (waited + clock) + " ms"); assert.ok(waited > 9 * clock / 2, "and leaves the page most of the time");
+""")
+
     def test_a_world_of_cells_smaller_than_a_pixel_is_painted(self):
         self.check_js(r"""
 const huge = {entries:Array(PLANET_MINI_LOOK_MOST + 1).fill(index.entries[0]), look:new Uint16Array(4)};
@@ -210,6 +219,15 @@ assert.equal(planetMiniLooked(azimuthalMiniProjection(90, 90, {basis:basis()}), 
         # What the picture depends on is all in the key.
         for part in ("projection.kind", "projection.width", "projection.height", "DPR", "index.colorSerial", "bOut[2]", "bRight[2]"):
             self.assertIn(part, drawn[drawn.index("const bgKey ="):drawn.index("const landmarks =")])
+
+    def test_the_minimap_and_all_that_is_laid_on_it_are_in_memory(self):
+        page = FILES["app.js"]
+        in_memory = 'getContext("2d", {willReadFrequently:true})'
+        self.assertIn(f"let mx2 = mini.{in_memory};", page)
+        laid = set(re.findall(r"mx2\.drawImage\(([\w.]+)", "".join(p.read_text(encoding="utf-8") for p in ASSETS.glob("*.js"))))
+        self.assertEqual(laid, {"PLANET_MINI_BG.canvas", "bg.canvas"})
+        self.assertIn("PLANET_MINI_BG = {canvas:c, ctx:c." + in_memory, page)
+        self.assertIn("bg = drawMini._bg = {canvas:c, ctx:c." + in_memory, page)
 
 
 if __name__ == "__main__":

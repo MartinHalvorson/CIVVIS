@@ -5,7 +5,7 @@ fn host_envoy_fixture(allowed: bool, war: bool) -> (Game, usize) {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     game.record_contact(0, minor);
@@ -73,13 +73,49 @@ fn host_envoy_grant_does_not_bypass_contact_supply_or_life() {
     assert!(!game.can_send_envoy(0, minor));
 }
 
+/// `LOC_CITY_STATES_DIPLO_WAR`: "as long as you were not the aggressor, you can
+/// still send Envoys to sway its allegiance".
+#[test]
+fn a_suzerains_war_leaves_its_city_state_open_to_envoys() {
+    let mut game = Game::new_full(2, 24, 16, 90_731, 120, 1, false);
+    let minor = game
+        .players
+        .iter()
+        .find(|player| player.is_city_state())
+        .unwrap()
+        .id;
+    game.record_contact(0, minor);
+    game.record_contact(1, minor);
+    game.players[1].envoys = vec![(minor, 3)];
+    game.players[0].envoys.clear();
+    game.players[0].envoys_free = 4;
+    game.at_war.insert(pair(0, 1));
+    assert_eq!(game.suzerain_of(minor), Some(1));
+    assert!(game.is_at_war(0, minor));
+
+    let mut declared = game.clone();
+    for _ in 0..4 {
+        assert!(game
+            .legal_actions_within(0, ActionFamilies::EMPIRE)
+            .contains(&Action::SendEnvoy { player: minor }));
+        game.apply(0, &Action::SendEnvoy { player: minor }).unwrap();
+    }
+    assert_eq!(game.suzerain_of(minor), Some(0));
+    assert!(!game.is_at_war(0, minor), "it follows its new Suzerain");
+
+    declared.at_war.insert(pair(0, minor));
+    assert!(declared
+        .apply(0, &Action::SendEnvoy { player: minor })
+        .is_err());
+}
+
 #[test]
 fn envoys_require_contact_in_both_enumeration_and_apply() {
     let mut game = Game::new_full(1, 24, 16, 90_731, 120, 2, false);
     let city_states: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .collect();
     assert_eq!(city_states.len(), 2);

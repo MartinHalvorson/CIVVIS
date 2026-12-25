@@ -151,6 +151,25 @@ class TheGames(unittest.TestCase):
         g2, u2 = control_times.game_times(resumed, modded_tags=frozenset({"civvis-20261124T130000Z"}))
         self.assertEqual((len(g2), u2, g2[0]["seconds"]), (1, 0, 660.0))
 
+    def test_a_game_against_one_rated_mod_is_timed_apart(self):
+        # From 2026-12-13 nearly every game was against an AI mod, and the
+        # chart had stopped. Two mods at once, or one nobody rates, are in
+        # neither reading, and a mod is known by the line or by the summary.
+        rows = [
+            run("civvis-20261224T010000Z", "2026-12-24T01:12:00Z"),
+            run("civvis-20261224T020000Z", "2026-12-24T02:15:00Z", rival_mods=["rhai-5"]),
+            run("civvis-20261224T030000Z", "2026-12-24T03:05:00Z", outcome="unfinished", seconds=300.0),
+            run("civvis-20261224T030000Z-cont1", "2026-12-24T03:20:00Z", seconds=700.0),
+            run("civvis-20261224T040000Z", "2026-12-24T04:10:00Z", rival_mods=["rhai", "ai-plus"]),
+            run("civvis-20261224T050000Z", "2026-12-24T05:10:00Z", rival_mods=["deity-plus-plus"]),
+            run("civvis-20261224T060000Z", "2026-12-24T06:10:00Z", rival_mods=["rhai"], players=2),
+        ]
+        faced = control_times.mods_faced(rows, {"civvis-20261224T030000Z-cont1": ["ai-plus"]})
+        self.assertEqual(faced, {"civvis-20261224T020000Z": "rhai-5", "civvis-20261224T030000Z": "ai-plus", "civvis-20261224T060000Z": "rhai"})
+        modded = frozenset({"civvis-20261224T030000Z-cont1"})
+        times = lambda **more: [game["seconds"] for game in control_times.game_times(rows, modded_tags=modded, **more)[0]]
+        self.assertEqual((times(), times(against=faced)), ([720.0], [900.0, 1000.0]))
+
     def test_the_line_the_harness_writes_is_the_line_the_page_reads(self):
         # The names on the run's line are the ladder's (`tools/civ6_ladder.py`
         # `result_row`), from the summary the harness writes: read here from
@@ -302,6 +321,19 @@ class TheRecord(unittest.TestCase):
         # A record of nothing else has no figure to show.
         self.assertIsNone(control_times.record(shared, 18000.0))
 
+    def test_games_against_mods_are_apart_from_every_figure(self):
+        usual = played("2026-12-22", [12, 13, 14])
+        # Two days, one of a single game: the line is of their reading, so it
+        # ends on the week's figure however few games the last day had.
+        modded = [{**row, "rival_mods": ["rhai-5"]} for row in played("2026-12-23", [15, 16, 17, 18]) + played("2026-12-24", [19])]
+        plain, told = control_times.record(usual, 18000.0), control_times.record(usual + modded, 18000.0, against=control_times.mods_faced(modded, {}))
+        self.assertEqual({key: value for key, value in told.items() if key != "mods"}, {key: value for key, value in plain.items() if key != "mods"})
+        self.assertIsNone(plain["mods"])
+        mods = told["mods"]
+        self.assertEqual([(day["day"], day["games"], day["lately"][:2]) for day in mods["days"]], [("2026-12-23", 4, [4, 960]), ("2026-12-24", 1, [5, 1020])])
+        self.assertEqual((mods["week"]["from"], mods["week"]["to"], mods["week"]["games"], mods["week"]["p"][1]), ("2026-12-23", "2026-12-24", 5, 1020))
+        self.assertIsNone(control_times.record(usual + modded[:2], 18000.0, against=control_times.mods_faced(modded[:2], {}))["mods"])
+
     def test_without_a_timed_game_there_is_no_record(self):
         self.assertIsNone(control_times.record([]))
         self.assertIsNone(control_times.record([run("civvis-20261124T200000Z", "2026-11-24T20:03:00Z", outcome="abandoned")]))
@@ -389,7 +421,7 @@ class ThePage(unittest.TestCase):
         # A chart is drawn to the width it has, and a hidden page has none.
         tail = PAGE[PAGE.index('document.getElementById("perf-empty").hidden = true;'):]
         shown = tail.index('document.getElementById("perf-record").hidden = false;')
-        self.assertLess(shown, tail.index("if (drawControl) drawControl();"))
+        self.assertLess(shown, tail.index("if (drawControl) later(drawControl);"))
         self.assertIn("if (drawControl) charts.push(drawControl);", tail)
         self.assertIn("for (const chart of charts) chart();", tail)
         self.assertIn("drawControl = drawControlPlot;", SCRIPT)
@@ -453,6 +485,46 @@ class ThePage(unittest.TestCase):
         self.assertEqual((labels[:2], says[0]), (["A game, last 11 days", "A turn, last 11 days"], "27 games · Dec 12–22"))
         self.assertEqual(began, "now 3.0x faster a game, 2.2x a turn")
         self.assertIn("or of the days it takes to hold 50 games, four weeks at most", note)
+
+    def test_games_against_mods_are_a_line_and_a_tile_once_they_are_the_newer(self):
+        usual = [row for day in ("2026-12-13", "2026-12-14", "2026-12-15") for row in played(day, [12, 13, 14])]
+        against = lambda *days: [{**row, "rival_mods": ["rhai-5"], **{key: row[key].replace("civvis-", "civvis-t12-") for key in ("tag", "game")}}
+                                 for day in days for row in played(day, [16, 17, 18])]
+        dev = pages_draw_test.browser(self)
+
+        def look(modded: list[dict], width: int) -> dict:
+            record = control_times.record(usual + modded, 18000.0, against=control_times.mods_faced(modded, {}))
+            page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-control-")) / "index.html"
+            self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
+            page.write_text(performance_page.fill(PAGE, {"control": record}), encoding="utf-8")
+            pages_draw_test.opened(dev, page.as_uri(), width)
+            return dev.evaluate("""(() => { const box = document.getElementById("perf-control"), of = (name) => [...box.querySelectorAll(name)].map((node) => node.textContent);
+              const now = [...box.querySelectorAll("text.perf-now")].map((node) => node.getBoundingClientRect()), edge = document.getElementById("perf-control-plot").getBoundingClientRect();
+              return { say: document.getElementById("perf-control-say").textContent, lines: [...box.querySelectorAll("path.perf-mods")].map((path) => path.getAttribute("d").split("L").length),
+                key: !document.getElementById("perf-control-mods").hidden, ends: of("text.perf-now"), labels: of(".perf-tile-label"), says: of(".perf-tile-say"), clocks: of(".perf-tile-clock"),
+                values: of(".perf-tile-value"), note: document.getElementById("perf-control-note").textContent,
+                apart: now.every((one, i) => now.every((other, k) => k <= i || Math.abs(one.top - other.top) >= 13)), inside: now.every((one) => one.right <= edge.right + 1),
+                rows: [...box.querySelectorAll("#perf-control-table tbody tr")].map((row) => [row.cells[0].textContent, row.cells[7].textContent]) }; })()""")
+
+        for width in (1280, 320):
+            seen = look(against("2026-12-14", "2026-12-16", "2026-12-17"), width)
+            self.assertEqual((seen["lines"], seen["key"], seen["apart"], seen["inside"]), ([3], True, True, True), width)
+            self.assertTrue(seen["say"].endswith(" Against AI mods it now takes 17.0 min."), seen["say"])
+            self.assertEqual((seen["labels"][2], seen["values"][2], seen["clocks"][2], seen["says"][2]), ("Against AI mods", "17.0 min", "5.67 s a turn", "9 games \u00b7 Dec 14\u201317 \u00b7 Lv 8"))
+            # The first tile is of games that stopped, and says so.
+            self.assertEqual((seen["values"][0], seen["says"][0]), ("13.0 min", "9 games \u00b7 Dec 13\u201315, none since"))
+            self.assertEqual(sorted(seen["ends"]), ["13.0 min", "17.0 min"])
+            self.assertIn("The orange line is the same median for the games against an AI mod ELO Rankings rates, Dec 14\u201317; no other figure counts them.", seen["note"])
+            self.assertEqual(seen["rows"][:4], [["2026-12-17", "Lv 8 \u00b7 AI mods"], ["2026-12-16", "Lv 8 \u00b7 AI mods"], ["2026-12-15", "Lv 8"], ["2026-12-14", "Lv 8"]])
+        # Older than the rest they are a line and no headline; and with none
+        # the part is as it was.
+        older = look(against("2026-12-13", "2026-12-14"), 1280)
+        self.assertEqual((older["lines"], older["labels"][2], older["ends"]), ([2], "Newest day", ["13.0 min", "13.0 min"]))
+        self.assertNotIn("AI mods", older["say"])
+        self.assertNotIn("none since", older["says"][0])
+        none = look([], 1280)
+        self.assertEqual((none["lines"], none["key"], none["labels"][2]), ([], False, "Newest day"))
+        self.assertNotIn("orange", none["note"])
 
     def test_busy_games_are_rings_that_say_they_are_not_counted(self):
         usual = [row for date in range(8, 17) for row in played(f"2026-12-{date:02d}", [12, 13, 14, 15])]

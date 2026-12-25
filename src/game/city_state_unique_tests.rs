@@ -3,7 +3,7 @@ use crate::ai::{AdvancedAi, BasicAi, GrandStrategy};
 use crate::name::Name;
 use crate::setup::GameSpeed;
 
-fn game_with_capitals(players: usize, seed: u64) -> (Game, Vec<u32>) {
+pub(super) fn game_with_capitals(players: usize, seed: u64) -> (Game, Vec<u32>) {
     let mut game = Game::new_full(players, 28, 18, seed, 300, 0, false);
     let mut cities = Vec::new();
     for pid in 0..players {
@@ -53,7 +53,7 @@ fn install_alliance(game: &mut Game, first: usize, second: usize, kind: &str, le
     game.players[second].alliances.insert(first, alliance);
 }
 
-fn install_district(game: &mut Game, city_id: u32, district: &str) -> Pos {
+pub(super) fn install_district(game: &mut Game, city_id: u32, district: &str) -> Pos {
     let center = game.cities[&city_id].pos;
     let position = game.cities[&city_id]
         .owned_tiles
@@ -717,6 +717,11 @@ fn geneva_kabul_and_yerevan_apply_yields_experience_and_promotion_choice() {
     game.at_war.insert(pair(0, 1));
     assert_close(game.city_yields(cities[0]).science, science_without);
     game.at_war.clear();
+    // `PLAYER_IS_AT_PEACE_WITH_ALL_MAJORS`: a city-state's war is no matter.
+    let other = add_city_state(&mut game, "Hattusa");
+    game.at_war.insert(pair(0, other));
+    assert_close(game.city_yields(cities[0]).science, science_without * 1.15);
+    game.at_war.clear();
 
     game.players[minor].civ = "Carthage".to_string();
     let attacker = game.spawn_test_unit("warrior", 0, game.cities[&cities[0]].pos);
@@ -1173,6 +1178,14 @@ fn valletta_purchases_city_center_and_encampment_buildings_but_never_the_walls()
         Some(130.0)
     );
     assert_eq!(game.building_faith_purchase_cost(0, city, "library"), None);
+    // Theocracy takes 15% off and the price falls to a multiple of five:
+    // 110.5 here, and 65 for a Water Mill of 80 in the logged games.
+    let government = game.players[0].government.replace("theocracy".to_string());
+    assert_eq!(
+        game.building_faith_purchase_cost(0, city, "granary"),
+        Some(110.0)
+    );
+    game.players[0].government = government;
     // A city defence is Production-only in both currencies, which is what
     // `building_gold_purchase_cost` has always said and what this path used to
     // contradict.
@@ -1748,8 +1761,8 @@ fn a_city_state_runs_the_shipped_default_kit() {
     }
     assert_close(game.item_prod_mult(minor, city, Some(&warrior)), 1.0);
 
-    // Upgrades cost a city-state no Gold; a major still pays.
-    assert_eq!(game.upgrade_costs(minor, 100.0, 5.0), (0.0, 5.0));
+    // Upgrades cost a city-state neither Gold nor resources; a major still pays.
+    assert_eq!(game.upgrade_costs(minor, 100.0, 5.0), (0.0, 0.0));
     assert_eq!(game.upgrade_costs(0, 100.0, 5.0), (100.0, 5.0));
 
     // And its cities make half the Production.
@@ -1826,7 +1839,7 @@ fn holy_cities_press_four_times_and_jerusalem_makes_every_holy_site_one() {
     assert_close(gained(&mut game), 2.0);
     let jerusalem = add_city_state(&mut game, "Jerusalem");
     make_suzerain(&mut game, 0, jerusalem);
-    assert_close(gained(&mut game), 8.0);
+    assert_close(gained(&mut game), 4.0);
 }
 
 #[test]
@@ -2554,4 +2567,33 @@ fn a_city_state_type_read_after_the_cheaper_test_answers_the_same() {
     assert_eq!(compared, 6 * 3 * 3);
     assert!(suzerainties > 0, "no Suzerainty was ever counted");
     assert!(paying > 0, "no Envoy ever paid");
+}
+
+/// 158 of 158 live city-turns with a resource under the City Center left it
+/// out of Johannesburg's count, 2026-12-24.
+#[test]
+fn johannesburg_counts_improved_resources_and_not_the_one_under_the_city() {
+    let (mut game, cities) = game_with_capitals(1, 89_011);
+    let city = cities[0];
+    let center = game.cities[&city].pos;
+    let owned: Vec<Pos> = game.cities[&city].owned_tiles.to_vec();
+    for at in &owned {
+        let tile = game.map.tiles.get_mut(at).unwrap();
+        tile.resource = None;
+        tile.improvement = None;
+    }
+    let minor = add_city_state(&mut game, "Johannesburg");
+    let paid = |game: &Game| {
+        let mut suzerain = game.clone();
+        make_suzerain(&mut suzerain, 0, minor);
+        suzerain.city_yields(city).production - game.city_yields(city).production
+    };
+    let none = paid(&game);
+    game.map.tiles.get_mut(&center).unwrap().resource = Some(crate::name!("wheat"));
+    assert_eq!(paid(&game), none);
+    let field = owned.into_iter().find(|at| *at != center).unwrap();
+    let tile = game.map.tiles.get_mut(&field).unwrap();
+    tile.resource = Some(crate::name!("wheat"));
+    tile.improvement = Some(crate::name!("farm"));
+    assert_eq!(paid(&game), none + 1.0);
 }

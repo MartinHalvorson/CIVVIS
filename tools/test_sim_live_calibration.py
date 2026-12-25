@@ -171,10 +171,14 @@ class TheScreensField(unittest.TestCase):
     files that decide it. If one of these fails, the batches have moved to a
     different field: relabel the ranking and the site, then change the test."""
 
-    def test_prince_hands_no_seat_anything(self):
+    def test_prince_hands_no_seat_of_the_batches_anything(self):
         rungs = json.loads((ROOT / "data" / "difficulties.json").read_text())
         handicaps = {key for key in rungs["prince"] if key.startswith(("ai_", "human_", "starting_"))}
-        self.assertEqual(handicaps, set(), "Prince now carries a handicap; GENE_SCREEN.md says it carries none")
+        self.assertEqual(handicaps, {"ai_yield_pct"},
+                         "Prince's handicap changed; GENE_SCREEN.md says it is a step of yields, "
+                         "paid to nobody at a table of our seats alone")
+        self.assertIn("fn a_prince_table_of_ai_seats_alone_plays_base_rules()",
+                      (ROOT / "src" / "tests.rs").read_text())
         self.assertTrue(rungs["deity"]["ai_yield_pct"] and rungs["deity"]["ai_bonus_units"])
 
     def test_the_screen_defaults_to_prince_with_deity_barbarians(self):
@@ -182,7 +186,11 @@ class TheScreensField(unittest.TestCase):
         self.assertRegex(game, r'pub fn default_difficulty\(\) -> String \{\s*"prince"\.to_string\(\)')
         screen = (ROOT / "src" / "bin" / "gene_screen.rs").read_text()
         self.assertIn('const SCREEN_BARBARIAN_DIFFICULTY: &str = "deity";', screen)
-        self.assertIn('text(&args, "--difficulty").unwrap_or_else(civvis::game::default_difficulty)', screen)
+        options = (ROOT / "src" / "bin" / "gene_screen" / "options.rs").read_text()
+        self.assertIn("difficulty: civvis::game::default_difficulty(),", options)
+        self.assertRegex(
+            options,
+            r'text\(args, "--difficulty"\)\s*\.unwrap_or_else\(civvis::game::default_difficulty\)')
 
     def test_the_continuous_batch_passes_no_field_flags(self):
         source = (ROOT / "tools" / "continuous_batch_scheduler.py").read_text()

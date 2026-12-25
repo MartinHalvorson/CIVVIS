@@ -46,6 +46,7 @@ mod tests {
             target: None,
             scores: scores.iter().copied().enumerate().collect(),
             ends: game.turn,
+            members: Default::default(),
         });
         game
     }
@@ -168,6 +169,7 @@ mod tests {
             ends: game.turn,
             ours: 10.,
             leader: 10.,
+            rival: None,
         }]);
         game.close_native_competition();
         assert_eq!(game.tourism_per_turn_model(0), 0.);

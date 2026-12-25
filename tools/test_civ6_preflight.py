@@ -280,8 +280,7 @@ class SealCacheTest(unittest.TestCase):
     def test_the_climb_asks_for_the_cache(self) -> None:
         source = (Path(civ6_preflight.__file__).resolve().parent
                   / "civ6_civvis_climb.py").read_text(encoding="utf-8")
-        self.assertIn('"--skip-engine",\n                     "--cache-seal",', source)
-        self.assertIn('"--cache-seal", "--skip-decider"', source)
+        self.assertRegex(source, r'"--skip-engine",\s+"--cache-seal", "--skip-decider"')
 
     def test_skip_decider_omits_generic_decider_probe_without_warning(self) -> None:
         import io

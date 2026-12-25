@@ -1,8 +1,9 @@
 //! The treaties each met rival could sign with a seat.
 //!
-//! Open Borders needs Early Empire on both sides, an Alliance Civil Service,
-//! a Research Alliance Scientific Theory as well, and neither side may hold
-//! two Alliances of a kind. A decision view hides what a rival has learned,
+//! Open Borders needs Early Empire on both sides, an Alliance of any kind
+//! Civil Service (`DiplomaticActions` names no technology for one, the
+//! Research Alliance included), and neither side may hold two Alliances of a
+//! kind. A decision view hides what a rival has learned,
 //! so a seat took no rival to be able to sign any of them, and simulated
 //! games had no Alliance at all.
 //!
@@ -17,7 +18,6 @@ use super::*;
 pub(in crate::game) struct TreatyTerms {
     borders: bool,
     alliance: bool,
-    research: bool,
     /// The kinds of Alliance the rival already has with somebody.
     kinds_taken: BTreeSet<String>,
 }
@@ -30,8 +30,7 @@ impl Game {
         pid: usize,
     ) -> Option<(usize, BTreeMap<usize, TreatyTerms>)> {
         let player = &self.players[pid];
-        if player.is_minor
-            || player.is_barbarian
+        if !player.is_major()
             || !self.host_observed.is_empty()
             || self.tree_effect(pid, "open_borders") <= 0.0
         {
@@ -41,18 +40,13 @@ impl Game {
             .players
             .iter()
             .filter(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && self.has_met(pid, other.id)
+                other.id != pid && other.alive && other.is_major() && self.has_met(pid, other.id)
             })
             .map(|other| {
                 let alliance = self.can_ally(pid, other.id);
                 let shown = TreatyTerms {
                     borders: self.can_open_borders(pid, other.id),
                     alliance,
-                    research: self.can_ally_in_research(pid, other.id),
                     kinds_taken: if alliance {
                         other
                             .alliances
@@ -84,7 +78,7 @@ impl Game {
                     .is_some_and(|terms| terms.borders))
     }
 
-    /// Whether both have what an Alliance needs.
+    /// Whether both have what an Alliance needs, whatever its kind.
     pub(crate) fn can_ally(&self, pid: usize, other: usize) -> bool {
         let civil_service = crate::name!("civil_service");
         self.players[pid].civics.contains(&civil_service)
@@ -92,15 +86,6 @@ impl Game {
                 || self
                     .terms_with(pid, other)
                     .is_some_and(|terms| terms.alliance))
-    }
-
-    /// Whether both have what a Research Alliance needs beyond the rest.
-    pub(crate) fn can_ally_in_research(&self, pid: usize, other: usize) -> bool {
-        self.tree_effect(pid, "research_agreements") > 0.0
-            && (self.tree_effect(other, "research_agreements") > 0.0
-                || self
-                    .terms_with(pid, other)
-                    .is_some_and(|terms| terms.research))
     }
 
     /// Whether `other` already has a live Alliance of `kind`, as far as `pid`

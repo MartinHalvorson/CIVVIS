@@ -69,7 +69,7 @@ it has. So does a clone that has never fetched the `ledger` branch.
 
 from __future__ import annotations
 
-import hashlib
+import functools
 import json
 import os
 import pathlib
@@ -77,6 +77,8 @@ import re
 import subprocess
 import sys
 
+import fill_cache
+import page_slot
 import performance_page
 
 #: How many civs the table shows: the ones that have won, best win rate first.
@@ -127,9 +129,7 @@ MARGIN_Z = 1.96
 
 CIV6_RUNGS = ["settler", "chieftain", "warlord", "prince", "king", "emperor", "immortal", "deity"]
 
-SLOT = re.compile(
-    r'(<script type="application/json" id="rankings-data">)(.*?)(</script>)', re.S
-)
+SLOT = page_slot.named("rankings-data")
 
 
 def roster(source: pathlib.Path) -> dict[str, dict[str, str]]:
@@ -218,39 +218,15 @@ def strategies(source: pathlib.Path, published: pathlib.Path = pathlib.Path("dat
     }
 
 
-def _results_cache_path(source: pathlib.Path) -> pathlib.Path | None:
-    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
-    if not cache_dir:
-        return None
-    rev = subprocess.run(
-        ["git", "-C", str(source), "rev-parse", "--verify", "--quiet", "refs/remotes/origin/ledger"],
-        capture_output=True, text=True, check=False,
-    )
-    if rev.returncode != 0 or not rev.stdout.strip():
-        return None
-    void_path = source / VOID_GAMES
-    void_sig = ""
-    try:
-        st = void_path.stat()
-        void_sig = f"{st.st_size}:{st.st_mtime_ns}"
-    except OSError:
-        pass
-    h = hashlib.sha256(f"{source.resolve()}\0{rev.stdout.strip()}\0{void_sig}".encode("utf-8")).hexdigest()[:16]
-    return pathlib.Path(cache_dir) / f"results_{h}.json"
-
-
 def results(source: pathlib.Path) -> list[dict] | None:
     """The verification games' result lines, less the games `VOID_GAMES`
     names, or `None` when this clone holds no ledger (or its ledger predates
     the results file)."""
-    cache_path = _results_cache_path(source)
-    if cache_path and cache_path.is_file():
-        try:
-            cached = json.loads(cache_path.read_text(encoding="utf-8"))
-            if isinstance(cached, list):
-                return cached or None
-        except (OSError, ValueError):
-            pass
+    at = fill_cache.place("results", source.resolve(), lambda: _ledger_rev(source), fill_cache.stamp(source / VOID_GAMES))
+    return fill_cache.kept(at, lambda: _read_results(source)) or None
+
+
+def _read_results(source: pathlib.Path) -> list[dict] | None:
     try:
         shown = subprocess.run(
             ["git", "-C", str(source), "show", RESULTS_REF], capture_output=True, check=False
@@ -268,16 +244,7 @@ def results(source: pathlib.Path) -> list[dict] | None:
         if isinstance(row, dict):
             rows.append(row)
     void = void_games(source)
-    rows = [row for row in rows if str(row.get("game") or row.get("tag")) not in void]
-    if cache_path:
-        try:
-            cache_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = cache_path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(rows, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-            tmp.replace(cache_path)
-        except OSError:
-            pass
-    return rows or None
+    return [row for row in rows if str(row.get("game") or row.get("tag")) not in void]
 
 
 def void_games(source: pathlib.Path) -> frozenset[str]:
@@ -457,11 +424,7 @@ _MODDED_TAGS_MEMO: dict[tuple[str, str], dict[str, bool]] = {}
 
 
 def _ledger_rev(source: pathlib.Path) -> str | None:
-    rev = subprocess.run(
-        ["git", "-C", str(source), "rev-parse", "--verify", "--quiet", "refs/remotes/origin/ledger"],
-        capture_output=True, text=True, check=False,
-    )
-    return rev.stdout.strip() if rev.returncode == 0 and rev.stdout.strip() else None
+    return fill_cache.revision(source, "refs/remotes/origin/ledger")
 
 
 def _modded_run_tags(source: pathlib.Path, tags: list[str]) -> frozenset[str]:
@@ -481,20 +444,10 @@ def _modded_run_tags(source: pathlib.Path, tags: list[str]) -> frozenset[str]:
         return frozenset()
     memo_key = (str(source.resolve()), rev)
     checked = _MODDED_TAGS_MEMO.get(memo_key)
-    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
-    cache_path = None
-    if cache_dir:
-        h = hashlib.sha256(f"{memo_key[0]}\0{rev}".encode("utf-8")).hexdigest()[:16]
-        cache_path = pathlib.Path(cache_dir) / f"modded_tags_{h}.json"
+    kept_at = fill_cache.place("modded_tags", *memo_key)
     if checked is None:
-        checked = {}
-        if cache_path and cache_path.is_file():
-            try:
-                cached = json.loads(cache_path.read_text(encoding="utf-8"))
-                if isinstance(cached, dict):
-                    checked = {str(k): bool(v) for k, v in cached.items()}
-            except (OSError, ValueError):
-                pass
+        cached = fill_cache.held(kept_at)
+        checked = {str(k): bool(v) for k, v in cached.items()} if isinstance(cached, dict) else {}
         _MODDED_TAGS_MEMO[memo_key] = checked
     wanted = sorted({t for t in tags if isinstance(t, str) and t})
     missing = [t for t in wanted if t not in checked]
@@ -538,14 +491,7 @@ def _modded_run_tags(source: pathlib.Path, tags: list[str]) -> frozenset[str]:
                     except ValueError:
                         is_modded = False
                 checked[tag] = is_modded
-        if cache_path:
-            try:
-                cache_path.parent.mkdir(parents=True, exist_ok=True)
-                tmp = cache_path.with_suffix(".tmp")
-                tmp.write_text(json.dumps(checked, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-                tmp.replace(cache_path)
-            except OSError:
-                pass
+        fill_cache.keep(kept_at, checked)
     return frozenset(t for t in wanted if checked.get(t))
 
 
@@ -776,9 +722,7 @@ def for_page(page: str, data: dict) -> dict:
 
 
 #: The home page's own slot: the videos of its six that follow a record.
-VIDEOS_SLOT = re.compile(
-    r'(<script type="application/json" id="home-videos">)(.*?)(</script>)', re.S
-)
+VIDEOS_SLOT = page_slot.named("home-videos")
 
 
 def videos(source: pathlib.Path) -> dict | None:
@@ -809,9 +753,9 @@ def videos(source: pathlib.Path) -> dict | None:
 
 
 #: The home page's slot for the Firaxis Civ 6 AI benchmark, over its videos.
-BENCHMARK_SLOT = re.compile(
-    r'(<script type="application/json" id="home-benchmark">)(.*?)(</script>)', re.S
-)
+BENCHMARK_SLOT = page_slot.named("home-benchmark")
+#: The files it is worked out from, beside the run ledger.
+BENCHMARK_READS = (pathlib.Path("data/tournaments.json"), pathlib.Path("data/strategy_elo.json"), VOID_GAMES)
 
 
 def benchmark(source: pathlib.Path) -> dict | None:
@@ -822,20 +766,22 @@ def benchmark(source: pathlib.Path) -> dict | None:
     with it the levels' names (`rungs`: `8` is Deity), which that page has
     from its level picker and this one has nowhere else. `None` when the
     run ledger or the tournaments cannot be read."""
+    at = fill_cache.place("home_benchmark", source.resolve(), lambda: _ledger_rev(source),
+                          *(fill_cache.stamp(source / name) for name in BENCHMARK_READS))
+    return fill_cache.kept(at, lambda: _benchmark(source))
+
+
+def _benchmark(source: pathlib.Path) -> dict | None:
     # Read here and not at the top of the file: that module reads this one.
     import research_page
 
     rates = research_page.tournament_rates(source, results(source))
-    if not rates:
-        return None
-    return {**rates, "rungs": {str(level): CIV6_RUNGS[level - 1].title() for level in research_page.RATE_LEVELS}}
+    return {**rates, "rungs": {str(level): CIV6_RUNGS[level - 1].title() for level in research_page.RATE_LEVELS}} if rates else None
 
 
 #: Tournaments' slot for our win rate against each AI mod, under the
 #: Firaxis benchmark.
-MOD_BENCHMARK_SLOT = re.compile(
-    r'(<script type="application/json" id="mod-benchmark">)(.*?)(</script>)', re.S
-)
+MOD_BENCHMARK_SLOT = page_slot.named("mod-benchmark")
 
 
 def mod_benchmark(source: pathlib.Path, rows: list[dict] | None = None) -> dict | None:
@@ -883,12 +829,8 @@ def mod_benchmark(source: pathlib.Path, rows: list[dict] | None = None) -> dict 
     }
 
 
-def fill(page: str, data: dict | None, slot: re.Pattern[str] = SLOT) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
-    # `<` is escaped so no name or sentence can close the script element.
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, count = slot.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if count else None
+#: The page with its slot filled, or `None` when it has no slot.
+fill = functools.partial(page_slot.fill, SLOT)
 
 
 def main(argv: list[str]) -> int:
@@ -913,19 +855,19 @@ def main(argv: list[str]) -> int:
     # The home page's fastest game, on the page that has its slot.
     if VIDEOS_SLOT.search(text):
         records = videos(source)
-        text = fill(text, records, VIDEOS_SLOT)
+        text = page_slot.fill(VIDEOS_SLOT, text, records)
         shown.append("the fastest game's video" if records else "no video")
     # The home page's Firaxis Civ 6 AI benchmark, on the page that has its
     # slot.
     if BENCHMARK_SLOT.search(text):
         rates = benchmark(source)
-        text = fill(text, rates, BENCHMARK_SLOT)
+        text = page_slot.fill(BENCHMARK_SLOT, text, rates)
         shown.append("the Firaxis AI benchmark" if rates else "no Firaxis AI benchmark")
     # Under it on Tournaments, our win rate against each AI mod, on the page
     # that has its slot.
     if MOD_BENCHMARK_SLOT.search(text):
         mods = mod_benchmark(source)
-        text = fill(text, mods, MOD_BENCHMARK_SLOT)
+        text = page_slot.fill(MOD_BENCHMARK_SLOT, text, mods)
         shown.append("the AI mods' win rates" if mods else "no AI mod win rates")
     if not shown:
         # A page with none of the slots: nothing to fill.

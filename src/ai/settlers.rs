@@ -15,13 +15,12 @@
 //! method of `ai` had; the code is otherwise unchanged.
 
 use super::*;
+use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
+use std::rc::Rc;
 
-/// Per-`Rules` dense flags for settler reachability & room checks, kept in a
-/// 4-slot MRU TLS ring so alternating world `Rules` and view `Rules` never thrash.
+/// Per-`Rules` dense flags for settler reachability & room checks.
 struct SettlerRulesFlags {
-    rules_ptr: usize,
-    rules_weak: std::sync::Weak<crate::rules::Rules>,
     /// `bit 0 = passable`, `bit 1 = unknown`, `bit 2 = water`.
     terrain_flags: Vec<u8>,
     /// `bit 0 = impassable`, `bit 1 = natural_wonder`.
@@ -29,7 +28,7 @@ struct SettlerRulesFlags {
 }
 
 impl SettlerRulesFlags {
-    fn build(rules: &std::sync::Arc<crate::rules::Rules>) -> Self {
+    fn build(rules: &crate::rules::Rules) -> Self {
         let mut terrain_flags = Vec::new();
         for (name, spec) in &rules.terrains {
             let id = name.id() as usize;
@@ -49,8 +48,6 @@ impl SettlerRulesFlags {
             feature_flags[id] = u8::from(spec.impassable) | (u8::from(spec.natural_wonder) << 1);
         }
         Self {
-            rules_ptr: std::sync::Arc::as_ptr(rules) as usize,
-            rules_weak: std::sync::Arc::downgrade(rules),
             terrain_flags,
             feature_flags,
         }
@@ -58,29 +55,9 @@ impl SettlerRulesFlags {
 
     fn with_rules<R>(rules: &std::sync::Arc<crate::rules::Rules>, f: impl FnOnce(&Self) -> R) -> R {
         thread_local! {
-            static TABLES: std::cell::RefCell<[Option<SettlerRulesFlags>; 4]> =
-                const { std::cell::RefCell::new([None, None, None, None]) };
+            static TABLES: PerRules<Rc<SettlerRulesFlags>> = const { PerRules::new() };
         }
-        let rules_ptr = std::sync::Arc::as_ptr(rules) as usize;
-        TABLES.with(|cell| {
-            {
-                let mut slots = cell.borrow_mut();
-                if let Some(pos) = slots.iter().position(|slot| {
-                    slot.as_ref().is_some_and(|cached| {
-                        cached.rules_ptr == rules_ptr && cached.rules_weak.strong_count() > 0
-                    })
-                }) {
-                    if pos != 0 {
-                        slots[..=pos].rotate_right(1);
-                    }
-                } else {
-                    slots.rotate_right(1);
-                    slots[0] = Some(Self::build(rules));
-                }
-            }
-            let slots = cell.borrow();
-            f(slots[0].as_ref().expect("settler rules flags initialized"))
-        })
+        f(&TABLES.with(|kept| kept.get(rules, |rules| Rc::new(Self::build(rules)))))
     }
 
     #[inline]
@@ -455,10 +432,13 @@ impl BasicAi {
         !g.rules.is_water(tile)
             && g.rules.is_passable(tile)
             && !g.tile_is_natural_wonder(tile)
-            && !g
-                .cities
-                .values()
-                .any(|city| (g.wdist_capped(city.pos, pos, cap) as f64) < min_dist)
+            && !g.cities.values().any(|city| {
+                let distance = g.wdist_capped(city.pos, pos, cap);
+                // A deliberately wider spacing remains a preference. At
+                // stock spacing the third ring opens across a channel.
+                f64::from(distance) < min_dist
+                    && !(distance == 3 && cap == 4 && g.across_channel(city.pos, pos))
+            })
     }
 
     /// Count only mutually usable city sites on the capital's connected dry
@@ -477,19 +457,15 @@ impl BasicAi {
         let tiles = g.map.tiles.values().as_slice();
         let min_dist = self.w.min_city_dist;
         let cap = min_dist.ceil() as i32;
-        // A tile at integer hex distance `d` fails `d < min_dist` iff
-        // `d <= cap - 1` (for `min_dist > 0.0`). Precomputing the union of
-        // city exclusion disks turns O(|landmass| * |cities|) into O(1) bit checks.
-        let excl_radius = cap - 1;
+        // Precomputing the union of what each city rules out turns
+        // O(|landmass| * |cities|) into O(1) bit checks. Sites compared with
+        // each other below share a landmass, so plain distance is the rule.
+        let spacing = g.founding_spacing(min_dist);
         let mut city_excluded = crate::world::TileBits::with_capacity(tiles.len());
-        if excl_radius >= 0 && min_dist > 0.0 {
-            for city in g.cities.values() {
-                g.map.for_each_disk(city.pos, excl_radius, |p| {
-                    if let Some(idx) = g.map.tiles.index_of(p) {
-                        city_excluded.insert(idx);
-                    }
-                });
-            }
+        for city in g.cities.values() {
+            g.for_each_excluded_site(&spacing, city.pos, |idx| {
+                city_excluded.insert(idx);
+            });
         }
         let mut sites = Vec::with_capacity(wanted);
         SettlerRulesFlags::with_rules(&g.rules, |rules_flags| {
@@ -576,6 +552,9 @@ impl BasicAi {
             cities_len: u32,
             pid: u16,
             min_city_dist_bits: u64,
+            /// A channel can open or close at a tile the flood never looked
+            /// at, so the examined tiles alone cannot vouch for the answer.
+            land_areas_stamp: u64,
             flags_bits: u8,
             width: i32,
             height: i32,
@@ -612,6 +591,7 @@ impl BasicAi {
         let slot_ptr = std::sync::Arc::as_ptr(slot_arc) as usize;
         let tiles = g.map.tiles.values().as_slice();
         let ocean = crate::name!("ocean");
+        let spacing = g.founding_spacing(self.w.min_city_dist);
         let base_key = (tiles_state_id != 0).then(|| {
             let flags_bits = u8::from(shipbuilding)
                 | (u8::from(cartography) << 1)
@@ -625,6 +605,7 @@ impl BasicAi {
                 cities_len: g.cities.len() as u32,
                 pid: pid as u16,
                 min_city_dist_bits: self.w.min_city_dist.to_bits(),
+                land_areas_stamp: spacing.stamp(),
                 flags_bits,
                 width: g.map.width,
                 height: g.map.height,
@@ -726,10 +707,6 @@ impl BasicAi {
             .values()
             .all(|city| g.map.tiles.index_of(city.pos).is_some());
         if all_cities_indexed {
-            let min_dist = self.w.min_city_dist;
-            let cap = min_dist.ceil() as i32;
-            let excl_radius = cap - 1;
-
             struct PracticalFloodScratch {
                 seen_gen: Vec<u32>,
                 gen: u32,
@@ -795,13 +772,9 @@ impl BasicAi {
                             scratch.seen_gen[idx] = gen;
                             scratch.frontier.push_back((idx, 0));
                         }
-                        if excl_radius >= 0 && min_dist > 0.0 {
-                            g.map.for_each_disk(city.pos, excl_radius, |p| {
-                                if let Some(idx) = g.map.tiles.index_of(p) {
-                                    scratch.city_excluded[idx >> 6] |= 1u64 << (idx & 63);
-                                }
-                            });
-                        }
+                        g.for_each_excluded_site(&spacing, city.pos, |idx| {
+                            scratch.city_excluded[idx >> 6] |= 1u64 << (idx & 63);
+                        });
                     }
                     while let Some((idx, steps)) = if shortest_routes {
                         scratch.frontier.pop_front()
@@ -1149,6 +1122,8 @@ impl BasicAi {
             format!("population {} is below the Settler floor", city.pop)
         } else if !gates.in_window {
             "the expansion window is closed".to_string()
+        } else if !self.city_trains_settlers(g, pid, cid) {
+            "the city cannot train a Settler".to_string()
         } else if !self.has_practical_settle_site(g, pid) {
             "no practical settle site".to_string()
         } else {
@@ -1175,6 +1150,34 @@ impl BasicAi {
             && gates.none_in_flight
             && gates.grown
             && gates.in_window
+            && self.city_trains_settlers(g, pid, cid)
             && self.has_practical_settle_site(g, pid)
     }
+
+    /// Whether this city can train a Settler at all: the Settler step's last
+    /// question, which it did not ask.
+    ///
+    /// Isolationism, a Dark Age card the deck picks once expansion looks
+    /// complete, forbids training Settlers. The step went on answering
+    /// "Settler", the board refused the order, and the governor does not ask
+    /// twice, so the city built nothing. On the live Deity seat of run
+    /// `civvis-20261222T183345Z` the card was in the deck from t95 to t118 and
+    /// one city was idle for thirteen turns of it, with nineteen items on its
+    /// menu. The steps that stand aside for a due Settler (Campus, Commercial
+    /// Hub, Factory, Granary, Aqueduct, Trader) also waited, in every city, for
+    /// one that could not come. The host's own menu refuses a Settler for
+    /// other reasons too: 1,976 of 38,076 city-turns over 60 live games.
+    pub(super) fn city_trains_settlers(&self, g: &Game, pid: usize, cid: u32) -> bool {
+        !self.settler_due_asks_the_city
+            || g.can_produce(
+                pid,
+                cid,
+                &Item::Unit {
+                    unit: crate::name!("settler"),
+                },
+            )
+    }
 }
+
+#[cfg(test)]
+mod due_tests;

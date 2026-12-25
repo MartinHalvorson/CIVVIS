@@ -95,9 +95,8 @@ use crate::reasoning::plain;
 use crate::shared_sort::SharedSort;
 use crate::think;
 use crate::Pos;
-use std::cell::RefCell;
 use std::collections::BTreeSet;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
 const RAIDER_U_MILITARY: u8 = 1;
 const RAIDER_U_AIR: u8 = 2;
@@ -111,12 +110,11 @@ struct RaiderUnitEntry {
 }
 
 struct RaiderUnitMetaTable {
-    rules: Weak<crate::rules::Rules>,
     entries: Vec<RaiderUnitEntry>,
 }
 
 impl RaiderUnitMetaTable {
-    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+    fn build(rules: &crate::rules::Rules) -> Self {
         let mut max_id = 0usize;
         for &name in rules.units.keys() {
             max_id = max_id.max(name.id() as usize + 1);
@@ -140,10 +138,7 @@ impl RaiderUnitMetaTable {
                 moves: spec.moves,
             };
         }
-        Self {
-            rules: Arc::downgrade(rules),
-            entries,
-        }
+        Self { entries }
     }
 
     #[inline]
@@ -176,39 +171,15 @@ impl RaiderUnitMetaTable {
     }
 }
 
-thread_local! {
-    static RAIDER_UNIT_META: RefCell<[Option<RaiderUnitMetaTable>; 2]> =
-        const { RefCell::new([None, None]) };
-}
-
 #[inline]
 fn with_raider_unit_meta<R>(
-    rules: &Arc<crate::rules::Rules>,
+    rules: &crate::rules::Rules,
     f: impl FnOnce(&RaiderUnitMetaTable) -> R,
 ) -> R {
-    let ptr = Arc::as_ptr(rules);
-    RAIDER_UNIT_META.with(|cell| {
-        let mut slots = cell.borrow_mut();
-        if let Some(t) = slots[0].as_ref() {
-            if t.rules.as_ptr() == ptr && t.rules.strong_count() > 0 {
-                return f(t);
-            }
-        }
-        if let Some(t) = slots[1].as_ref() {
-            if t.rules.as_ptr() == ptr && t.rules.strong_count() > 0 {
-                slots.swap(0, 1);
-                return f(slots[0].as_ref().expect("raider unit meta swapped"));
-            }
-        }
-        let built = RaiderUnitMetaTable::build(rules);
-        if Arc::strong_count(rules) > 1 {
-            slots[1] = slots[0].take();
-            slots[0] = Some(built);
-            f(slots[0].as_ref().expect("raider unit meta initialized"))
-        } else {
-            f(&built)
-        }
-    })
+    let table = rules
+        .raider_unit_meta_table
+        .get_or_init(|| RaiderUnitMetaTable::build(rules));
+    f(table)
 }
 
 /// Raiders farther than this many times their movement allowance from a
@@ -263,9 +234,22 @@ struct Raider {
     /// map with canonical origin: exact equivalent of unioning
     /// `g.wdisk(pos, radius)` filtered by `!is_water`.
     land_floor_radius: Option<i32>,
+    /// For a land soldier out of sight, under a Builder's war reach: its
+    /// movement and the ground we see now. It stands on none of that ground,
+    /// so it takes only a tile with unseen ground inside its movement.
+    unseen: Option<(i32, Arc<crate::world::TileBits>)>,
 }
 
 impl Raider {
+    /// Whether some tile it could be standing on is close enough to `pos`.
+    fn could_come_from_the_fog(&self, g: &Game, pos: Pos) -> bool {
+        self.unseen.as_ref().is_none_or(|(moves, seen)| {
+            g.wdisk(pos, *moves)
+                .into_iter()
+                .any(|from| g.map.get(from).is_some() && !g.sees(seen, from))
+        })
+    }
+
     fn reaches(&self, g: &Game, pos: Pos) -> bool {
         let tables = g.movement_tables();
         let in_base = match &self.reach {
@@ -311,7 +295,8 @@ impl BarbarianReach {
     #[inline]
     fn raider_covers(g: &Game, raider: &Raider, pos: Pos) -> bool {
         if !raider.sea {
-            return raider.pos == pos || raider.reaches(g, pos);
+            return (raider.pos == pos || raider.reaches(g, pos))
+                && raider.could_come_from_the_fog(g, pos);
         }
         let tables = g.movement_tables();
         if let Some(idx) = g.map.tiles.index_of(pos) {
@@ -545,6 +530,9 @@ impl AdvancedAi {
             );
         let mut memo_guard = None;
         let mut visible_cache: Option<Arc<crate::world::TileBits>> = None;
+        // A Builder asks where a soldier it no longer sees could come from;
+        // see `advanced/builders_dodge_the_war_reach.rs`.
+        let seen_ground = (war_only && has_memory).then(|| self.battlefront_visibility(g, pid));
         with_raider_unit_meta(&g.rules, |unit_meta| {
             let mut add_raider = |kind: &crate::name::Name,
                                   owner: usize,
@@ -673,6 +661,11 @@ impl AdvancedAi {
                     newly_hidden: !seen_now && pad <= 2,
                     reach,
                     land_floor_radius,
+                    // A ship or a scout may hide on ground we see.
+                    unseen: seen_ground
+                        .as_ref()
+                        .filter(|_| !seen_now && !sea && !is_recon)
+                        .map(|seen| (meta.moves.ceil() as i32, Arc::clone(seen))),
                 });
             };
 
@@ -1088,9 +1081,7 @@ impl AdvancedAi {
             let spec = &g.rules.units[hostile.kind];
             if hostile.owner == pid
                 || !owner.alive
-                || owner.is_minor
-                || owner.is_barbarian
-                || owner.is_free_city
+                || !owner.is_major()
                 || !g.is_at_war(pid, hostile.owner)
                 || spec.class != "military"
                 || spec.domain.as_deref() == Some("air")
@@ -1888,10 +1879,7 @@ impl AdvancedAi {
         think!(self.journal(), Expansion, Detail, "Settler gives up on {target:?}";
                "retreated {count} times while walking there; the approach is not clearing, so the \
                 site is retired for {SETTLER_DEAD_SITE_AVOID_TURNS} standard turns"; target);
-        self.settler_dead_sites.entry(uid).or_default().insert(
-            target,
-            g.turn + g.standard_duration(SETTLER_DEAD_SITE_AVOID_TURNS),
-        );
+        self.retire_settler_site(g, uid, target);
         self.settler_targets.remove(&uid);
         self.settler_stalls.remove(&uid);
         self.settler_blocked_turns.remove(&uid);

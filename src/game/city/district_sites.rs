@@ -13,7 +13,7 @@
 //! `pub(in crate::game)`, the same reach; the code is otherwise unchanged.
 
 use std::cell::RefCell;
-use std::sync::{OnceLock, Weak};
+use std::sync::OnceLock;
 
 use super::*;
 use crate::game::player_view::{TerrainFlagsTable, VIEW_T_PASSABLE, VIEW_T_UNKNOWN, VIEW_T_WATER};
@@ -182,7 +182,6 @@ struct SiteResourceMeta {
 }
 
 struct SiteRuleTables {
-    rules: Weak<Rules>,
     feature_flags: Vec<u8>,
     terrain_adj_flags: Vec<u16>,
     resource_meta: Vec<Option<SiteResourceMeta>>,
@@ -195,7 +194,7 @@ struct SiteRuleTables {
 }
 
 impl SiteRuleTables {
-    fn build(rules: &Arc<Rules>) -> Self {
+    fn build(rules: &Rules) -> Self {
         let names = DistrictSiteNames::get();
         let mut feature_flags = Vec::new();
         for (&f, spec) in &rules.features {
@@ -313,7 +312,6 @@ impl SiteRuleTables {
                     > 0.0;
         }
         Self {
-            rules: Arc::downgrade(rules),
             feature_flags,
             terrain_adj_flags,
             resource_meta,
@@ -327,44 +325,12 @@ impl SiteRuleTables {
     }
 }
 
-type SiteRuleTableSlot = Option<SiteRuleTables>;
-
-thread_local! {
-    static SITE_RULE_TABLES: RefCell<[SiteRuleTableSlot; 2]> =
-        const { RefCell::new([None, None]) };
-}
-
 #[inline]
-fn with_site_rule_tables<R>(rules: &Arc<Rules>, f: impl FnOnce(&SiteRuleTables) -> R) -> R {
-    if Arc::strong_count(rules) > 1 {
-        let rules_ptr = Arc::as_ptr(rules);
-        return SITE_RULE_TABLES.with(|cell| {
-            {
-                let slots = cell.borrow();
-                if let Some(tbl) = slots[0].as_ref() {
-                    if std::ptr::eq(tbl.rules.as_ptr(), rules_ptr) {
-                        return f(tbl);
-                    }
-                }
-            }
-            let mut slots = cell.borrow_mut();
-            if let Some(idx) = slots.iter().position(|slot| {
-                slot.as_ref()
-                    .is_some_and(|t| std::ptr::eq(t.rules.as_ptr(), rules_ptr))
-            }) {
-                if idx > 0 {
-                    slots.swap(0, idx);
-                }
-                return f(slots[0].as_ref().expect("site rule tables hit"));
-            }
-            let built = SiteRuleTables::build(rules);
-            slots.rotate_right(1);
-            slots[0] = Some(built);
-            f(slots[0].as_ref().expect("site rule tables initialized"))
-        });
-    }
-    let built = SiteRuleTables::build(rules);
-    f(&built)
+fn with_site_rule_tables<R>(rules: &Rules, f: impl FnOnce(&SiteRuleTables) -> R) -> R {
+    let tables = rules
+        .site_rule_tables
+        .get_or_init(|| SiteRuleTables::build(rules));
+    f(tables)
 }
 
 #[derive(Default)]
@@ -623,7 +589,7 @@ impl Game {
     /// (`ai/advanced/district_planning.rs`).
     pub(crate) fn city_accepts_new_district_site(&self, city: &City, dname: Name) -> bool {
         let spec = &self.rules.districts[dname];
-        if !spec.buildable {
+        if !spec.buildable || self.leader_never_builds(city.owner, dname) {
             return false;
         }
         if let Some(limit) = spec.max_per_city {
@@ -830,6 +796,7 @@ impl Game {
                     continue;
                 }
                 if tile.flooded
+                    || tile.fallout_until > self.turn
                     || tile.district.is_some()
                     || tile.wonder.is_some()
                     || tile.improvement == Some(names.national_park)
@@ -1328,6 +1295,7 @@ impl Game {
             return;
         }
         let accepts_new = accepts_new_city_gates
+            && !self.leader_never_builds(city.owner, dname)
             && spec.max_per_empire.is_none_or(|limit| {
                 self.cities.with_ids_for_owner(city.owner, |cids| {
                     let mut empire_family_count = 0usize;
@@ -1770,6 +1738,7 @@ impl Game {
                 continue;
             }
             if t.flooded
+                || t.fallout_until > self.turn
                 || t.district.is_some()
                 || t.wonder.is_some()
                 || t.improvement == Some(national_park)
@@ -2070,6 +2039,7 @@ impl Game {
                 .map(|i| &tiles_slice[i])
                 .unwrap_or_else(|| &self.map.tiles[&pos]);
             if tile.flooded
+                || tile.fallout_until > self.turn
                 || tile.district.is_some()
                 || tile.district_foundation.is_some()
                 || tile.wonder.is_some()
@@ -2427,6 +2397,13 @@ impl Game {
     /// Gathering Storm's district discount compares the number of completed
     /// specialty districts (B) with the number of unlocked district families
     /// (A), then discounts an underbuilt family T when C(T) < B / A.
+    ///
+    /// Completed districts are counted when a technology or a civic completes
+    /// (`refresh_district_tally`), and districts under construction at once.
+    /// So a Harbor that finishes makes the next one cheap again until the
+    /// next technology. Of 10,953 prices offered in 14 logged games
+    /// (2026-12-24), 169 disagreed when every district counted on the turn it
+    /// finished, and 59 disagree this way.
     #[cfg(test)]
     pub(in crate::game) fn district_underbuilt_discount(
         &self,
@@ -2448,6 +2425,47 @@ impl Game {
         if !spec.specialty || district == names.preserve || district == names.thanh {
             return 0.0;
         }
+        let available = self.available_district_families(pid);
+        let a = available.len();
+        if a == 0 {
+            return 0.0;
+        }
+        let target_family = self.district_family(district);
+        let counted;
+        let tally = match &self.players[pid].district_tally {
+            Some(tally) => tally,
+            None => {
+                counted = self.count_districts(pid, &available);
+                &counted
+            }
+        };
+        let completed = usize::from(tally.completed);
+        let mut target_placed = tally
+            .families
+            .iter()
+            .find(|(family, _)| *family == target_family)
+            .map_or(0, |(_, count)| usize::from(*count));
+        self.cities.with_ids_for_owner(pid, |cids| {
+            for cid in cids {
+                target_placed += self.city_foundation_count(&self.cities[cid], Some(target_family));
+            }
+        });
+        if completed < a
+            || target_placed as f64 + f64::EPSILON >= completed as f64 / a as f64
+            || (purchased && target_placed == 0)
+        {
+            return 0.0;
+        }
+        if target_family == names.government_plaza || target_family == names.diplomatic_quarter {
+            0.25
+        } else {
+            0.40
+        }
+    }
+
+    /// The specialty district families this player has unlocked.
+    fn available_district_families(&self, pid: usize) -> Vec<Name> {
+        let names = DistrictSiteNames::get();
         let bits = self.player_tech_civic_bits(pid);
         let player_civ = self.players[pid].civ.as_str();
         let mut uses_civ6_cache: Option<bool> = None;
@@ -2477,39 +2495,46 @@ impl Game {
                 }
             }
         }
-        let a = available.len();
-        if a == 0 {
-            return 0.0;
-        }
-        let mut completed = 0usize;
-        let mut target_placed = 0usize;
-        let target_family = self.district_family(district);
+        available
+    }
+
+    /// This player's districts as they stand: how many of each family, and how
+    /// many belong to an `available` one.
+    fn count_districts(&self, pid: usize, available: &[Name]) -> DistrictTally {
+        let thanh = DistrictSiteNames::get().thanh;
+        let mut tally = DistrictTally::default();
         self.cities.with_ids_for_owner(pid, |cids| {
             for cid in cids {
-                let city = &self.cities[cid];
-                for &built in city.districts.keys() {
+                for &built in self.cities[cid].districts.keys() {
                     let family = self.district_family(built);
-                    if built != names.thanh && available.contains(&family) {
-                        completed += 1;
+                    if built != thanh && available.contains(&family) {
+                        tally.completed += 1;
                     }
-                    if family == target_family {
-                        target_placed += 1;
+                    match tally
+                        .families
+                        .iter_mut()
+                        .find(|(known, _)| *known == family)
+                    {
+                        Some((_, count)) => *count += 1,
+                        None => tally.families.push((family, 1)),
                     }
                 }
-                target_placed += self.city_foundation_count(city, Some(target_family));
             }
         });
-        if completed < a
-            || target_placed as f64 + f64::EPSILON >= completed as f64 / a as f64
-            || (purchased && target_placed == 0)
-        {
-            return 0.0;
-        }
-        if target_family == names.government_plaza || target_family == names.diplomatic_quarter {
-            0.25
-        } else {
-            0.40
-        }
+        tally
+    }
+
+    /// Count this player's districts again for the discount, on a completed
+    /// technology or civic. The host completes those before its cities work,
+    /// so a district finished in the same turn joins its own family's count
+    /// and not the total.
+    pub(in crate::game) fn refresh_district_tally(&mut self, pid: usize) {
+        let available = self.available_district_families(pid);
+        let mut tally = self.count_districts(pid, &available);
+        tally.completed = tally
+            .completed
+            .saturating_sub(self.players[pid].districts_finished_now);
+        self.players[pid].district_tally = Some(tally);
     }
 
     pub(in crate::game) fn district_cost_for_placement(

@@ -77,7 +77,9 @@
 //!               [--rival-late-science PCT] [--rival-space-floor TECHS] [--rival-live-yields]
 //!               [--rival-lanes LANE:WEIGHT,...] [--rival-no-era-boosts]
 //!               [--rival-statue PCT:FROM-TO] [--rival-contests-diplomacy]
-//!               [--rival-war-pace PCT] [--rival-walls PCT] [--seat-civ CIV]
+//!               [--rival-apostle-attacks HEALTHY:HURT] [--rival-luxury-sales PCT]
+//!               [--rival-war-pace PCT] [--rival-peace-rate PERMILLE] [--rival-walls PCT]
+//!               [--seat-civ CIV]
 //!   gene_screen --analyze PATH [PATH ...] [--json OUT] [--interactions]
 //!               [--denial] [--top N] [--by-civ TAG] [--mask KEY]
 //!   gene_screen --list
@@ -97,7 +99,8 @@
 //!
 //! Those shares are the fieldless screen of August and September 2026. Since
 //! the ledger batches draw a lane for each measured seat (`--target-mix`,
-//! `player::TRAINING_TARGETS`, one seat in seven per lane) the standard screen
+//! `player::TRAINING_TARGETS`, one seat in seven per lane until 2026-12-24 and
+//! one in eight since ProdMaxxer's plan joined them) the standard screen
 //! itself ends about a quarter of its games diplomatically: 24-26% Diplomatic,
 //! 23-27% Culture, 4-8% Religious and 38-43% Science in the seven batches of
 //! 2026-11-23 to 12-01 (`endings.by_kind` in each `docs/gene_screens` batch
@@ -118,13 +121,9 @@
 //! says `foldover` or `prior`) still analyse: their rows are seats with a
 //! genome and an outcome like any other, and the estimator here never needed
 //! the pairing. Only the sampling changed.
-use civvis::ai::player::ViewYields;
-use civvis::ai::{run_game_observed, AdvancedAi, Ai, VictoryTarget};
+use civvis::ai::player::{SeatPlan, ViewYields};
+use civvis::ai::{AdvancedAi, VictoryTarget};
 use civvis::game::{Game, GameOptions, DIPLOMATIC_VICTORY_POINTS};
-use civvis::host_tactics::{
-    HostTactics, HostTacticsSeat, TacticsCensus, FIRAXIS_RATES, RHAI_RATES,
-};
-use civvis::reasoning::{Journal, Level, Topic};
 use civvis::rng::Rng;
 use civvis::setup::{GameSpeed, MapScript};
 use serde::{Deserialize, Serialize};
@@ -136,6 +135,9 @@ use std::time::Instant;
 #[cfg(test)]
 #[path = "gene_screen/combat_genes_outclassed_tests.rs"]
 mod combat_genes_outclassed_tests;
+#[cfg(test)]
+#[path = "gene_screen/deity_field.rs"]
+mod deity_field;
 #[path = "gene_screen/edge_ledger.rs"]
 mod edge_ledger;
 #[cfg(test)]
@@ -144,33 +146,49 @@ mod edge_ledger_tests;
 #[cfg(test)]
 #[path = "gene_screen/edge_unit_takes_the_soft_city_tests.rs"]
 mod edge_unit_takes_the_soft_city_tests;
+#[path = "gene_screen/fair_deal.rs"]
+mod fair_deal;
+#[cfg(test)]
+#[path = "gene_screen/fair_deal_tests.rs"]
+mod fair_deal_tests;
+#[path = "gene_screen/gene_draw.rs"]
+mod gene_draw;
 #[cfg(test)]
 #[path = "gene_screen/host_only_tests.rs"]
 mod host_only_tests;
 #[cfg(test)]
 #[path = "gene_screen/host_tactics_tests.rs"]
 mod host_tactics_tests;
+#[path = "gene_screen/one_game.rs"]
+mod one_game;
 #[cfg(test)]
 #[path = "gene_screen/one_upgrade_lifts_every_city_tests.rs"]
 mod one_upgrade_lifts_every_city_tests;
+#[path = "gene_screen/options.rs"]
+mod options;
+#[path = "gene_screen/play.rs"]
+mod play;
+#[path = "gene_screen/readings.rs"]
+mod readings;
 #[path = "gene_screen/replay.rs"]
 mod replay;
-#[path = "gene_screen/rival_army.rs"]
-mod rival_army;
 #[path = "gene_screen/rival_lanes.rs"]
 mod rival_lanes;
-#[path = "gene_screen/rival_moods.rs"]
-mod rival_moods;
 #[path = "gene_screen/rival_statue.rs"]
 mod rival_statue;
-#[path = "gene_screen/rival_war_pace.rs"]
-mod rival_war_pace;
+use civvis::rival_war_pace::{self, rival_moods};
 #[path = "gene_screen/seat_fit.rs"]
 mod seat_fit;
 #[path = "gene_screen/sha256.rs"]
 mod sha256;
+#[path = "gene_screen/starting_land.rs"]
+mod starting_land;
 #[path = "gene_screen/unit_ledger.rs"]
 mod unit_ledger;
+use gene_draw::GeneDraw;
+use one_game::{play_game, play_game_with_target};
+use options::{refuse, Run};
+use play::Session;
 #[cfg(test)]
 #[path = "gene_screen/war_gate_tests.rs"]
 mod war_gate_tests;
@@ -203,12 +221,30 @@ static VIEW_YIELDS: std::sync::OnceLock<ViewYields> = std::sync::OnceLock::new()
 static HOST_ONLY_KEEP: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
 
 /// ⭐ `--no-host-join` (2026-12-15): the probe escape from the live host's
-/// World Congress join (`Game::congress_host_joiners`). Without the flag
-/// every seat our strategies play has its ballots moved onto the side the
-/// other cast votes carry, as the live host does; with it no seat does, which
-/// is how a probe prices the join. A process-wide switch like
-/// [`VIEW_YIELDS`]: a screen runs without it.
+/// World Congress join (`Game::congress_host_joiners`). Without the flag the
+/// measured seats of a game with rival chairs join as [`host_joiners`] says;
+/// with it no seat does, which is how a probe prices the join. A process-wide
+/// switch like [`VIEW_YIELDS`]: a screen runs without it.
 static HOST_JOIN_OFF: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
+/// The seats whose World Congress ballots move onto the side the other cast
+/// votes carry, as the live host moves ours: the measured seats of a table
+/// with rival chairs, and nobody where all of them are ours.
+///
+/// ⭐ From 2026-12-15 to 12-24 all six seats of a self-play game moved. Live,
+/// one seat of six can: the rivals vote first and cannot answer it. With six
+/// moving, every ballot ended on the winning side and paid its Diplomatic
+/// Victory point: of the same 160 deals with every victory on, 140 ended by
+/// Diplomacy with it and 53 without (`data/interpretability/congress_votes.json`),
+/// so the screen priced every rule in a race no seat of Civilization VI plays (operator
+/// 2026-12-24, asked whether self-play should stop moving votes after seeing
+/// the others': "yes").
+fn host_joiners(players: usize, rival_chair: impl Fn(usize) -> bool) -> BTreeSet<usize> {
+    if HOST_JOIN_OFF.get().is_some() || !(0..players).any(&rival_chair) {
+        return BTreeSet::new();
+    }
+    (0..players).filter(|&index| !rival_chair(index)).collect()
+}
 
 /// Switch off the host-only genes one measured seat withholds under
 /// `--host-only-p` and return their tags. The draw is the seat's own, from the
@@ -979,7 +1015,7 @@ const HANDICAP_RIVALS: &str = "rivals";
 /// EVERY major alike, because no seat is a person's — so an Emperor screen
 /// prices genes among six equally boosted seats, which is not what the live
 /// Civilization VI seat meets: there WE get nothing and every rival AI gets
-/// Emperor's +16% science/culture, +40% production/gold and its bonus start
+/// Emperor's +24% science/culture, +60% production/gold and its bonus start
 /// units. `--handicap rivals` exempts every MEASURED seat from the handicap
 /// (`GameOptions::handicap_exempt`) so only the rival chairs play with it,
 /// and `--rival-chairs N` seats up to `players - 1` of them, so a six-player
@@ -1084,6 +1120,13 @@ const OLDGUARD_KIND: &str = "oldguard";
 /// and keep the anchor's pace.
 fn oldguard_settles_like_deity(kind: &str, difficulty: &str) -> bool {
     kind == OLDGUARD_KIND && difficulty == "deity"
+}
+
+/// The two percentages of `--rival-apostle-attacks HEALTHY:HURT`.
+fn attack_shares(spec: &str) -> Option<(u8, u8)> {
+    let (healthy, hurt) = spec.split_once(':')?;
+    let read = |share: &str| share.trim().parse().ok().filter(|share: &u8| *share <= 100);
+    Some((read(healthy)?, read(hurt)?))
 }
 
 /// ⭐ A CALIBRATED CHAIR LEAVES THE STATUE OF LIBERTY TO OTHERS
@@ -1193,7 +1236,8 @@ const RHAI_LIVE_EDGE: f64 = 3.0;
 ///
 /// ⭐ `rhai-5-live` (2026-12-22): those rules, and the chairs fight as live RHAI
 /// does. They keep its army (`rival_army`), attack our cities at its rates
-/// (`RHAI_RATES`), join each other's wars, carry [`RHAI_LIVE_EDGE`] and play a
+/// (`RHAI_RATES`), join each other's wars, carry [`RHAI_LIVE_EDGE`], split their
+/// votes on World Leader (since 2026-12-24) and play a
 /// frozen genome ([`rhai_live_genome`]). It needs `--rival-host-tactics` and `--rival-war-pace`.
 ///
 /// ⭐ `rhai-5-moods` (2026-12-22): `rhai-5-live` whose wars and friendships
@@ -1256,13 +1300,14 @@ fn rival_seat_on(
     // ...and votes on World Leader the way the live field does: `A` on
     // itself until a rival nears twenty points. See
     // `AdvancedAi::set_rival_votes_host_world_leader`.
-    ai.set_rival_votes_host_world_leader();
+    ai.set_rival_votes_host_world_leader(seed);
     // ...and races for the Great Prophet on every lane, as the live Deity
     // field does: our genome keeps a Science chair out of the race and a
     // Culture chair out of it at Deity, which left the third and fourth
-    // religions 17 and 29 turns behind the live field. See
+    // religions 17 and 29 turns behind the live field. Each chair enters at
+    // its own turn of the live field's spread. See
     // `AdvancedAi::set_rival_races_for_the_prophet`.
-    ai.set_rival_races_for_the_prophet();
+    ai.set_rival_races_for_the_prophet(seed, offset);
     // ...and plans on the game's drawn future tree, as the Firaxis AI does,
     // where our seats plan on the nodes the host has shown them. See
     // `AdvancedAi::set_rival_knows_the_drawn_tree`.
@@ -1668,6 +1713,16 @@ struct TraceSample {
     treasury: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     net_gold: Option<f64>,
+    /// ⭐ The kinds of luxury the empire has, how many of them a running deal
+    /// brings in, and its cities' Amenities over what they need, summed. The
+    /// live reads are `luxury_counts` and the cities' `amenities` less
+    /// `amenities_needed`. Absent in older batches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    luxuries: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    luxuries_bought: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    amenity_balance: Option<i64>,
 }
 
 impl TraceSample {
@@ -1761,6 +1816,9 @@ impl TraceSample {
             route_other_yields: Some(route_yields.total() - route_yields.gold),
             treasury: Some(g.players[pid].gold),
             net_gold: Some(g.players[pid].gold_per_turn),
+            luxuries: Some(g.empire_luxuries(pid)),
+            luxuries_bought: Some(g.bought_luxuries(pid)),
+            amenity_balance: Some(g.amenity_balance(pid)),
         }
     }
 }
@@ -1818,6 +1876,11 @@ struct Row {
     /// census, for calibrating the knob. Empty — and absent — otherwise.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     war_starts: Vec<u32>,
+    /// ⭐ With `war_starts`: `[start, end]` of each of those wars that ended in
+    /// peace. A war that ran to the end of the game, or of either side, is in
+    /// `war_starts` alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    war_peaces: Vec<[u32; 2]>,
     /// ⭐ `--trace` or `--rival-war-pace`: cities this seat founded and
     /// somebody else held at raw turn 100, and cities it had captured by
     /// then — the live ladder's turn-100 marks. `None` otherwise.
@@ -2081,6 +2144,14 @@ struct Row {
     /// written before 2026-12-23, and not written then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cities_150: Option<usize>,
+    /// The districts finished and the Production a turn at that mark
+    /// ([`unit_ledger::built`]), or the final ones when the game ended before
+    /// it. `None` in every file written before 2026-12-24, and not written
+    /// then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    districts_150: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    production_150: Option<f64>,
     /// Cities at RAW game turn `LIVE_BAND_GAME_TURN`, the mark the live
     /// ladder reads. Only `civ6_trajectory_fidelity.py` consumes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2147,6 +2218,9 @@ struct Row {
     /// field existed.
     #[serde(default)]
     civ: String,
+    /// The land it started on ([`starting_land`]). Empty in older files.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    starting_land: Vec<f64>,
     /// The war this seat chose and what it took: surprise wars the
     /// `opportunistic-war` gene opened (`raid_wars`), Settlers and Builders
     /// captured by entering their tile (`captured:*`), tiles and district
@@ -2499,7 +2573,14 @@ fn binary_mtime_secs(path: &std::path::Path) -> Option<u64> {
 /// build, and the tables it reads. A tracked change under any of these makes
 /// the revision a lie; a change anywhere else — an analysis tool, a document —
 /// cannot reach a game.
-const BUILD_INPUTS: &[&str] = &["src", "Cargo.toml", "Cargo.lock", "build.rs", "data"];
+const BUILD_INPUTS: &[&str] = &[
+    "src",
+    "crates",
+    "Cargo.toml",
+    "Cargo.lock",
+    "build.rs",
+    "data",
+];
 
 /// Stamp the running binary: its gene set, its own bytes, and the revision it
 /// was built from.
@@ -2546,6 +2627,11 @@ fn stamp_build(genes: &[Gene]) -> Build {
         return build;
     }
     let tree = env!("CARGO_MANIFEST_DIR");
+    // The tree is only a fair guess for the engine that was compiled in it.
+    if !civvis::engine_compiled_in(tree) {
+        build.commit_source = "unstamped-engine-of-another-checkout".to_string();
+        return build;
+    }
     let Some(head) = git(tree, &["rev-parse", "HEAD"]) else {
         return build;
     };
@@ -2786,11 +2872,22 @@ struct Header {
     /// before a space project, or 0 for none, which every earlier file played.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     rival_space_floor: u32,
+    /// ⭐ `--rival-luxury-sales` (2026-12-24): how often a rival chair sold
+    /// the measured seat a luxury it asked for, in percent. `None` is the open
+    /// market every earlier file played, and 0 is no sale at all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rival_luxury_sales: Option<u32>,
     /// ⭐ `--rival-war-pace` (2026-11-04): the odds multiplier, in percent, on
     /// the rival chairs' live-fitted declaration hazard, or 0 for no knob,
     /// which every earlier file played. See [`rival_war_pace`].
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     rival_war_pace: u32,
+    /// ⭐ `--rival-peace-rate` (2026-12-24): the chance in a thousand that a
+    /// rival chair takes a measured seat's peace offer on its turn, or 0 for
+    /// the chair's own answer, which every earlier file played. See
+    /// [`rival_war_pace`].
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    rival_peace_rate: u32,
     /// ⭐ `--rival-walls` (2026-11-04): the share of a chair's cities, in
     /// percent, that may raise walls, or 0 for every city, which every earlier
     /// file played. See [`rival_war_pace::veto_walls`].
@@ -2821,6 +2918,11 @@ struct Header {
     /// (`Game::contests_the_leader`). False, and absent, in every earlier file.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     rival_contests_diplomacy: bool,
+    /// ⭐ `--rival-apostle-attacks` (2026-12-24): the chances, in percent, a rival
+    /// chair takes to attack a healthy and a hurt religious unit of our seat
+    /// (`Game::rival_apostle_passes`). Absent, as in every earlier file, is all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rival_apostle_attacks: Option<(u8, u8)>,
     /// ⭐ `--rival-no-era-boosts` (2026-12-22): the rival chairs enter a new
     /// era without the free Eurekas and Inspirations of
     /// `DifficultySpec::ai_era_boosts`. False, and absent, in every earlier file.
@@ -2948,24 +3050,34 @@ fn present(args: &[String], flag: &str) -> bool {
 /// two ran the uncalibrated field and every seat was a shuffled civ, and
 /// their opposite-signed results were taken for noise.
 ///
-/// The known set is every `"--…"` literal in this file's own source, so it
-/// cannot drift from what the screen reads.
+/// The known set is every `"--…"` literal in the source that reads the command
+/// line, so it cannot drift from what the screen reads.
 fn unknown_flags(args: &[String]) -> Vec<String> {
-    const FILE: &str = include_str!("gene_screen.rs");
+    const SOURCES: [&str; 5] = [
+        include_str!("gene_screen.rs"),
+        include_str!("gene_screen/gene_draw.rs"),
+        include_str!("gene_screen/options.rs"),
+        include_str!("gene_screen/play.rs"),
+        include_str!("gene_screen/replay.rs"),
+    ];
     // The tests name flags this screen does not read; only the screen's own
     // code counts.
-    let source = FILE
-        .split("\n#[cfg(test)]\nmod tests")
-        .next()
-        .unwrap_or(FILE);
-    let known: std::collections::BTreeSet<&str> = source
-        .match_indices("\"--")
-        .filter_map(|(at, _)| {
-            let rest = &source[at + 1..];
-            let end = rest[2..]
-                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
-                .map_or(rest.len(), |end| end + 2);
-            (end > 2).then(|| &rest[..end])
+    let own_code = |file: &'static str| {
+        file.split("\n#[cfg(test)]\nmod tests")
+            .next()
+            .unwrap_or(file)
+    };
+    let known: BTreeSet<&str> = SOURCES
+        .into_iter()
+        .map(own_code)
+        .flat_map(|source| {
+            source.match_indices("\"--").filter_map(move |(at, _)| {
+                let rest = &source[at + 1..];
+                let end = rest[2..]
+                    .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+                    .map_or(rest.len(), |end| end + 2);
+                (end > 2).then(|| &rest[..end])
+            })
         })
         .collect();
     args.iter()
@@ -3206,7 +3318,7 @@ fn seat_from_bits(genes: &[Gene], genome: &[bool], live_order: bool) -> Advanced
 }
 
 struct Profile {
-    target_mix: Vec<Option<VictoryTarget>>,
+    target_mix: Vec<SeatPlan>,
     players: usize,
     width: i32,
     height: i32,
@@ -3266,10 +3378,16 @@ struct Profile {
     /// ⭐ `--rival-space-floor`: the techs a rival chair needs before a space
     /// project (`GameOptions::ai_space_tech_floor`).
     rival_space_floor: Option<u32>,
+    /// ⭐ `--rival-luxury-sales`: how often a rival chair sells the measured
+    /// seat a luxury (`GameOptions::ai_luxury_sale_pct`).
+    rival_luxury_sales: Option<u32>,
     /// ⭐ `--rival-war-pace`: the rival chairs' declaration odds on the
     /// measured seats, in percent of the live-fitted hazard
     /// ([`rival_war_pace`]). `None` is no knob.
     rival_war_pace: Option<u32>,
+    /// ⭐ `--rival-peace-rate`: the rival chairs' answer to a measured seat's
+    /// peace offer, in thousandths ([`rival_war_pace`]). `None` is no knob.
+    rival_peace_rate: Option<u32>,
     /// ⭐ `--rival-walls`: the share of a chair's cities that may raise walls
     /// ([`rival_war_pace::veto_walls`]). `None` is no knob.
     rival_walls: Option<u32>,
@@ -3288,6 +3406,8 @@ struct Profile {
     rival_statue: Option<rival_statue::RivalStatue>,
     /// ⭐ `--rival-contests-diplomacy`: see the header field.
     rival_contests_diplomacy: bool,
+    /// ⭐ `--rival-apostle-attacks`: see the header field.
+    rival_apostle_attacks: Option<(u8, u8)>,
     /// ⭐ `--rival-no-era-boosts`: no free boosts for the chairs at a new era
     /// ([`without_era_boosts`]).
     rival_no_era_boosts: bool,
@@ -3407,65 +3527,6 @@ fn statue_progress(game: &Game, seat: usize) -> f64 {
         .fold(0.0, f64::max)
 }
 
-/// One seat's road to the Statue of Liberty: the first turn of each step
-/// (Civil Engineering, a Harbor, Production in the Statue, the finished
-/// Statue; see `Row::statue_civic_turn`), and the turns and Production its
-/// building city put in.
-#[derive(Clone, Copy, Default)]
-struct StatueRoad {
-    marks: [Option<u32>; 4],
-    building_turns: u32,
-    building_production: f64,
-}
-
-/// Record, per seat, the first turn of each step on its road to the Statue,
-/// and every turn one of its cities has the Statue at the head of its queue.
-fn note_statue_marks(roads: &mut [StatueRoad], game: &Game, seats: &[usize]) {
-    for &seat in seats {
-        let Some(road) = roads.get_mut(seat) else {
-            continue;
-        };
-        if let Some(city) = game.player_city_ids(seat).into_iter().find(|cid| {
-            game.cities.get(cid).is_some_and(|city| {
-                city.queue.first().is_some_and(|item| {
-                    matches!(item, civvis::game::Item::Wonder { wonder, .. } if wonder.as_str() == "statue_of_liberty")
-                })
-            })
-        }) {
-            road.building_turns += 1;
-            road.building_production += game.city_yields(city).production;
-        }
-        let mark = &mut road.marks;
-        if mark.iter().all(Option::is_some) {
-            continue;
-        }
-        let cities: Vec<_> = game
-            .player_city_ids(seat)
-            .into_iter()
-            .filter_map(|cid| game.cities.get(&cid))
-            .collect();
-        let reached = [
-            game.players[seat]
-                .civics
-                .contains(&civvis::name!("civil_engineering")),
-            cities
-                .iter()
-                .any(|city| game.city_has_district_family(city, civvis::name!("harbor"))),
-            statue_progress(game, seat) > 0.0,
-            cities.iter().any(|city| {
-                city.wonders
-                    .keys()
-                    .any(|wonder| wonder.as_str() == "statue_of_liberty")
-            }),
-        ];
-        for (slot, now) in mark.iter_mut().zip(reached) {
-            if slot.is_none() && now {
-                *slot = Some(game.turn);
-            }
-        }
-    }
-}
-
 /// One Aid Request of a game, as the measured seat saw it; see
 /// `Row::aid_requests`.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -3478,71 +3539,6 @@ struct AidRequest {
     /// This seat's score and the best other major's at the last reading.
     ours: f64,
     best_rival: f64,
-}
-
-/// Follow the Aid Request that is running, for one seat: a new entry the turn
-/// it opens, and its scores every turn after.
-fn note_aid_request(requests: &mut Vec<AidRequest>, game: &Game, seat: usize) {
-    let Some(running) = game
-        .competition
-        .as_ref()
-        .filter(|running| running.target.is_some())
-    else {
-        return;
-    };
-    if requests.last().is_none_or(|last| last.ends != running.ends) {
-        requests.push(AidRequest {
-            opened: game.turn,
-            ends: running.ends,
-            target: running.target,
-            ..AidRequest::default()
-        });
-    }
-    let request = requests.last_mut().expect("just pushed");
-    request.ours = running.scores.get(&seat).copied().unwrap_or(0.0);
-    request.best_rival = running
-        .scores
-        .iter()
-        .filter(|(pid, _)| **pid != seat)
-        .map(|(_, score)| *score)
-        .fold(0.0, f64::max);
-}
-
-fn note_city_milestones(
-    milestones: &mut [[Option<u32>; 2]],
-    counts: impl Iterator<Item = usize>,
-    turn: u32,
-) {
-    for (marks, count) in milestones.iter_mut().zip(counts) {
-        for (mark, needed) in marks.iter_mut().zip([2, 3]) {
-            if mark.is_none() && count >= needed {
-                *mark = Some(turn.saturating_sub(1));
-            }
-        }
-    }
-}
-
-fn drain_journal(journal: &Journal, cursor: u64, lines: &mut Vec<String>) -> u64 {
-    let delta = journal.since(cursor);
-    for thought in delta.thoughts {
-        if !matches!(
-            thought.topic,
-            Topic::Strategy | Topic::Military | Topic::Diplomacy | Topic::Research | Topic::Cities
-        ) || thought.level > Level::Decision
-        {
-            continue;
-        }
-        let detail = if thought.detail.is_empty() {
-            String::new()
-        } else {
-            format!(" | {}", thought.detail)
-        };
-        lines.push(format!(
-            "t{} p{} {:?} {}{detail}",
-            thought.turn, thought.player, thought.topic, thought.headline
-        ));
-    }
-    delta.cursor
 }
 
 /// ⭐ `--seat-civ`: the lobby's civilization list for this game. The measured
@@ -3591,653 +3587,6 @@ fn seated_civs(profile: &Profile, game: usize, seed: u64) -> Vec<String> {
         .collect()
 }
 
-fn play_game(
-    profile: &Profile,
-    genes: &[Gene],
-    game: usize,
-    seed: u64,
-    genomes: &[Vec<bool>],
-) -> Vec<Row> {
-    play_game_with_target(profile, genes, game, seed, genomes, None)
-}
-
-fn play_game_with_target(
-    profile: &Profile,
-    genes: &[Gene],
-    game: usize,
-    seed: u64,
-    genomes: &[Vec<bool>],
-    change: Option<&replay::Target>,
-) -> Vec<Row> {
-    let started = Instant::now();
-    let cpu_started = thread_cpu_seconds();
-    let request = |index| replay::target_for(seed, index, &profile.target_mix, change);
-    // ⭐ THE MASK IS PER GAME, FROM THE SEED: the batch-level set minus the
-    // lanes this game's mask closes, score always on.
-    let closed: Vec<String> = profile
-        .victory_mask
-        .as_ref()
-        .map(|mask| {
-            mask.closed(seed, profile.victories)
-                .into_iter()
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
-    let victories = profile
-        .victory_mask
-        .as_ref()
-        .map_or(profile.victories, |mask| {
-            mask.apply(seed, profile.victories)
-        });
-    // ⭐ THE MAJORS' RUNG, per game from the seed under a rotation. The
-    // barbarian seat keeps its own tournament rung, independent of the majors.
-    let difficulty = profile
-        .difficulty_rotate
-        .as_ref()
-        .map_or(profile.difficulty.as_str(), |rotation| rotation.rung(seed))
-        .to_string();
-    // ⭐ THE RIVAL CHAIRS: `rival_chairs` majors play a fixed opponent of a
-    // kind drawn from the seed, in chairs that rotate with the game index.
-    // Major `index` is rival chair `offset`, or measured when `None`.
-    let rival_chair = |index: usize| {
-        profile
-            .rivals
-            .then(|| rival_offset(profile.players, game, profile.rival_chairs, index))
-            .flatten()
-    };
-    // ⭐ `--handicap rivals`: the majors are pids `0..players`, and every one
-    // that is not a rival chair plays the rung without its handicap. Set
-    // through the options, because the bonus start units are placed at setup.
-    let handicap_exempt: BTreeSet<usize> = if profile.handicap_rivals {
-        (0..profile.players)
-            .filter(|&index| rival_chair(index).is_none())
-            .collect()
-    } else {
-        BTreeSet::new()
-    };
-    // ⭐ `--rival-rung`: the rival chairs' yield bonus on its own rung, resolved
-    // against this game's rung so a rotation keeps the gap on every rung.
-    let ai_yield_rung = profile.rival_rung.as_ref().map(|rung| {
-        let rules = civvis::rules::Rules::shared();
-        rung.resolve(&difficulty, &difficulty_ladder(&rules))
-    });
-    let mut world = Game::new_with(tournament_options(GameOptions {
-        speed: profile.speed.id().to_string(),
-        map_script: profile.map,
-        randomize_civs: profile.randomize_civs,
-        civs: seated_civs(profile, game, seed),
-        victory_conditions: victories,
-        difficulty: difficulty.clone(),
-        handicap_exempt,
-        ai_yield_rung,
-        ai_space_project_cost_pct: profile.rival_victory_pace,
-        ai_late_science_pct: profile.rival_late_science,
-        ai_yield_curve: profile.rival_live_yields.then(Default::default),
-        ai_space_tech_floor: profile.rival_space_floor,
-        ai_leaves_the_statue: rivals_leave_the_statue(profile.faithful, profile.oldguard),
-        ai_statue_opens: profile.rival_statue.as_ref().and_then(|s| s.opens(seed)),
-        ai_contests_diplomacy: profile.rival_contests_diplomacy,
-        ..GameOptions::new(
-            profile.players,
-            profile.width,
-            profile.height,
-            seed,
-            profile.turns,
-            profile.city_states,
-        )
-    }));
-    // ⚠ Set on the world rather than through `GameOptions`, which has no such
-    // field: `civvis simulate --native-competitions` reaches it exactly the
-    // same way. Nothing in the engine changes for this — the flag has shipped
-    // since the competitions landed, off by default and waiting for an
-    // instrument that could price it.
-    world.native_competitions = profile.native_competitions;
-    // ⭐ The live host's World Congress join (`Game::congress_host_joiners`):
-    // live, every seat our strategies play has its ballots moved onto the
-    // side the rivals' cast votes carry (`CivvisWcJoinCast`, `DvJoinCast`).
-    // The seats here that are ours are the majors outside the rival chairs.
-    // `--no-host-join` leaves it empty.
-    if HOST_JOIN_OFF.get().is_none() {
-        world.congress_host_joiners = (0..profile.players)
-            .filter(|&index| rival_chair(index).is_none())
-            .collect();
-    }
-    // Test scaffolding: see `test_setup`. Nothing outside tests.
-    test_setup(&mut world);
-    // ⭐ `--rival-mod`: the chairs carry the mod's AI-only rules as runtime
-    // player attachments, which the engine's consumers already sum.
-    let rival_bundles = profile.rival_mod.as_deref().and_then(rival_mod_bundles);
-    for &bundle in rival_bundles.unwrap_or(&[]) {
-        for index in (0..profile.players).filter(|&index| rival_chair(index).is_some()) {
-            world
-                .attach_modifier_to_player(index, bundle)
-                .unwrap_or_else(|why| panic!("--rival-mod: {why}"));
-        }
-    }
-    let rhai_moods = profile.rival_mod.as_deref() == Some(RHAI_MOODS);
-    let rhai_live = rhai_moods || profile.rival_mod.as_deref() == Some(RHAI_LIVE);
-    if rhai_live {
-        // The measured seats are off the handicap, so the rung's bonus is the
-        // chairs' alone.
-        let rules = std::sync::Arc::make_mut(&mut world.rules);
-        if let Some(rung) = rules.difficulties.get_mut(difficulty.as_str()) {
-            rung.ai_combat_strength += RHAI_LIVE_EDGE;
-        }
-    }
-    if profile.rival_no_era_boosts {
-        without_era_boosts(&mut world, &difficulty);
-    }
-    let pinned = pinned_seats(profile.players, game, &profile.field);
-    let kind = batch_rival_mode_kind(profile.faithful, profile.oldguard, seed);
-    let mut majors = Vec::new();
-    let mut host_only_off: Vec<Vec<String>> = vec![Vec::new(); world.players.len()];
-    let mut ais: Vec<AdvancedAi> = (0..world.players.len())
-        .map(|pid| {
-            if world.players[pid].is_minor || world.players[pid].is_barbarian {
-                AdvancedAi::new()
-            } else {
-                let index = majors.len();
-                majors.push(pid);
-                match (pinned.get(index).copied().flatten(), rival_chair(index)) {
-                    (Some(target), _) => field_seat(target, &profile.field_genes),
-                    // ⭐ A faithful chair is built from the registry alone:
-                    // `genomes[index]` — the arm's draw — never reaches it.
-                    (None, Some(offset)) => {
-                        let mut ai = if rhai_live && profile.faithful {
-                            let genome = rhai_live_genome(genes);
-                            rival_seat_on(genes, &genome, seed, offset, profile.rival_pace)
-                        } else if profile.faithful {
-                            faithful_rival_seat(genes, seed, offset, profile.rival_pace)
-                        } else {
-                            rival_seat(kind, rival_lane_seed(seed, offset), genes, &genomes[index])
-                        };
-                        if let Some(lanes) = &profile.rival_lanes {
-                            lanes.assign(&mut ai, seed, offset);
-                        }
-                        if oldguard_settles_like_deity(kind, &difficulty) {
-                            ai.enable_rapid_city_expansion_2();
-                        }
-                        // A mod's purchase discounts only change what a chair
-                        // buys if it tests its reserve against the quoted
-                        // price rather than the list price.
-                        if rival_bundles.is_some() {
-                            ai.enable_gold_unit_buys_read_the_host_quote();
-                        }
-                        ai
-                    }
-                    (None, None) => {
-                        let mut ai = seat_with_genome(genes, &genomes[index]);
-                        if let Some(&keep) = HOST_ONLY_KEEP.get() {
-                            host_only_off[pid] = withhold_host_only(keep, seed, index, &mut ai);
-                        }
-                        if profile.seat_pace {
-                            ai.set_seat_city_pace();
-                        }
-                        if let Some(target) = request(index) {
-                            ai.retarget(target);
-                        }
-                        ai
-                    }
-                }
-            }
-        })
-        .collect();
-    // A target guides this player's strategy. Every major still takes
-    // part in the regular World Congress, including field and rival seats.
-    for &pid in &majors {
-        ais[pid].enable_tournament_ballots();
-    }
-    // ⭐ `--no-kept-yields` / `--audit-kept-yields`: see `VIEW_YIELDS`.
-    if let Some(&mode) = VIEW_YIELDS.get() {
-        for ai in &mut ais {
-            ai.set_view_yields(mode);
-        }
-    }
-    // ⭐ `--journal`: one shared log for this game's measured seats and the
-    // seat `--live-genome` pins (every seat but a rival chair), drained every
-    // turn so the ring (`reasoning::RING_CAPACITY`) never drops a turn.
-    let journal = profile
-        .journal_seeds
-        .contains(&seed)
-        .then(Journal::recording);
-    if let Some(journal) = &journal {
-        for (index, &pid) in majors.iter().enumerate() {
-            if rival_chair(index).is_none() {
-                ais[pid].attach_journal(journal.handle());
-            }
-        }
-    }
-    let mut journal_cursor = 0;
-    let mut journal_lines: Vec<String> = Vec::new();
-    // ⭐ THE SCIENCE-PACE READ: every seat's tech count at the start of the
-    // turn equivalent to Standard turn `SCIENCE_PACE_STANDARD_TURN` on this
-    // batch's clock. A game that ends before it leaves this `None`, and the
-    // row then carries the final count, which is what the seat knew then.
-    let pace_turn = world.standard_duration(SCIENCE_PACE_STANDARD_TURN);
-    let mut techs_at_pace: Option<Vec<usize>> = None;
-    let mut cities_at_pace: Option<Vec<usize>> = None;
-    // The opening band, read the same way at its own mark. See
-    // `OPENING_BAND_STANDARD_TURN`.
-    let band_turn = world.standard_duration(OPENING_BAND_STANDARD_TURN);
-    let mut cities_at_band: Option<Vec<usize>> = None;
-    // The same two readings at the RAW turns the live ladder uses, for the
-    // fidelity ledger. See `LIVE_BAND_GAME_TURN`.
-    let mut cities_at_live_band: Option<Vec<usize>> = None;
-    let mut techs_at_live_pace: Option<Vec<usize>> = None;
-    // The turns each seat founded its second and third city. See
-    // `note_city_milestones`.
-    let mut city_milestones: Vec<[Option<u32>; 2]> = vec![[None; 2]; world.players.len()];
-    // Every major's road to the Statue, the pinned live seat's included. See
-    // `note_statue_marks`.
-    let mut statue_marks: Vec<StatueRoad> = vec![StatueRoad::default(); world.players.len()];
-    // Each seat's `AidRequest`s; see `note_aid_request`.
-    let mut aid_requests: Vec<Vec<AidRequest>> = vec![Vec::new(); world.players.len()];
-    let mut trajectories = vec![Vec::new(); world.players.len()];
-    let mut traces: Vec<Vec<TraceSample>> = vec![Vec::new(); world.players.len()];
-    // ⭐ The edge ledger's marks (`edge_ledger::MARKS`), on this game's clock.
-    let mut edge_due = edge_ledger::due_marks(world.game_speed);
-    let mut edge_marks: Vec<Vec<edge_ledger::EdgeMark>> = vec![Vec::new(); world.players.len()];
-    let mut project_turns: Vec<BTreeMap<String, u32>> = vec![BTreeMap::new(); world.players.len()];
-    // ⭐ `--trace` / `--rival-war-pace`: the live ladder's war census for each
-    // measured seat — the turns it entered a war with another major, and its
-    // cities lost and taken at raw turn 100.
-    let war_census =
-        profile.trace || profile.rival_war_pace.is_some() || profile.rival_walls.is_some();
-    let mut war_starts: Vec<Vec<u32>> = vec![Vec::new(); world.players.len()];
-    let mut at_war_with: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); world.players.len()];
-    let mut marks_100: Option<Vec<(usize, usize)>> = None;
-    // ⭐ `--rival-war-pace`: the rival chairs roll the live declaration
-    // hazard ahead of their turns. Without the flag nothing is wrapped and the
-    // loop below plays the bare seats, byte for byte as before.
-    let measured: Vec<usize> = majors
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| {
-            pinned.get(*index).copied().flatten().is_none() && rival_chair(*index).is_none()
-        })
-        .map(|(_, &pid)| pid)
-        .collect();
-    let chairs: BTreeSet<usize> = majors
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| rival_chair(*index).is_some())
-        .map(|(_, &pid)| pid)
-        .collect();
-    let mut mood_census = rival_moods::Census::with_opinions(rhai_moods.then_some(seed));
-    let mut observe = |g: &Game| {
-        test_observe(g);
-        if profile.rival_mod.is_some() {
-            for &seat in &measured {
-                mood_census.note(g, seat, chairs.iter().copied());
-            }
-        }
-        if war_census {
-            for &seat in &measured {
-                for &other in &majors {
-                    let war = other != seat && g.is_at_war(seat, other);
-                    if war && at_war_with[seat].insert(other) {
-                        war_starts[seat].push(g.turn);
-                    } else if !war {
-                        at_war_with[seat].remove(&other);
-                    }
-                }
-            }
-            if marks_100.is_none() && g.turn >= 100 {
-                marks_100 = Some(
-                    (0..g.players.len())
-                        .map(|seat| {
-                            let lost = g
-                                .cities
-                                .values()
-                                .filter(|city| city.original_owner == seat && city.owner != seat)
-                                .count();
-                            let taken = g.players[seat]
-                                .counters
-                                .get("captures")
-                                .copied()
-                                .unwrap_or(0)
-                                .max(0) as usize;
-                            (lost, taken)
-                        })
-                        .collect(),
-                );
-            }
-        }
-        if let Some(journal) = &journal {
-            journal_cursor = drain_journal(journal, journal_cursor, &mut journal_lines);
-        }
-        if profile.trace {
-            for &pid in &majors {
-                for project in &g.players[pid].science_projects {
-                    project_turns[pid]
-                        .entry(project.to_string())
-                        .or_insert(g.turn);
-                }
-            }
-        }
-        if g.turn.is_multiple_of(25) {
-            for &pid in &majors {
-                trajectories[pid].push(civvis::ai::player::PaceSample::observe(g, pid));
-            }
-        }
-        if profile.trace && TRACE_TURNS.contains(&g.turn) {
-            for &pid in &majors {
-                traces[pid].push(TraceSample::observe(g, pid));
-            }
-        }
-        while let Some(&(mark, turn)) = edge_due.first() {
-            if g.turn < turn {
-                break;
-            }
-            edge_due.remove(0);
-            for (pid, sample) in edge_ledger::observe(g, &majors, mark) {
-                edge_marks[pid].push(sample);
-            }
-        }
-        if techs_at_pace.is_none() && g.turn >= pace_turn {
-            techs_at_pace = Some(g.players.iter().map(|p| p.techs.len()).collect());
-            cities_at_pace = Some(
-                g.players
-                    .iter()
-                    .map(|p| g.player_city_ids(p.id).len())
-                    .collect(),
-            );
-        }
-        if cities_at_band.is_none() && g.turn >= band_turn {
-            cities_at_band = Some(
-                g.players
-                    .iter()
-                    .map(|p| g.player_city_ids(p.id).len())
-                    .collect(),
-            );
-        }
-        if cities_at_live_band.is_none() && g.turn >= LIVE_BAND_GAME_TURN {
-            cities_at_live_band = Some(
-                g.players
-                    .iter()
-                    .map(|p| g.player_city_ids(p.id).len())
-                    .collect(),
-            );
-        }
-        if techs_at_live_pace.is_none() && g.turn >= LIVE_PACE_GAME_TURN {
-            techs_at_live_pace = Some(g.players.iter().map(|p| p.techs.len()).collect());
-        }
-        note_city_milestones(
-            &mut city_milestones,
-            g.players.iter().map(|p| g.player_city_ids(p.id).len()),
-            g.turn,
-        );
-        note_statue_marks(&mut statue_marks, g, &majors);
-        for &seat in &majors {
-            note_aid_request(&mut aid_requests[seat], g, seat);
-        }
-    };
-    let mut rival_war_turns: Vec<Vec<u32>> = vec![Vec::new(); world.players.len()];
-    let mut rival_friend_census: Vec<Vec<[u32; 2]>> = vec![Vec::new(); world.players.len()];
-    // ⭐ `--rival-host-tactics` / `--chair-tactics-census`: the chairs play
-    // inside `HostTacticsSeat`, which reads their turns and, with the switch,
-    // governs their soldiers near a measured seat. Without either flag
-    // nothing is wrapped and the game is byte for byte what it was.
-    let host_tactics =
-        (profile.rival_host_tactics || profile.chair_tactics_census).then(|| HostTactics {
-            seed,
-            victims: measured.clone(),
-            gate: profile.rival_host_tactics,
-            rates: if rhai_live { RHAI_RATES } else { FIRAXIS_RATES },
-        });
-    let host_for = |pid: usize| host_tactics.clone().filter(|_| chairs.contains(&pid));
-    let mut chair_tactics = TacticsCensus::default();
-    if profile.rival_war_pace.is_some() || profile.rival_walls.is_some() {
-        let pct = profile.rival_war_pace.unwrap_or(0);
-        let mut paced: Vec<rival_war_pace::PacedSeat> = ais
-            .drain(..)
-            .enumerate()
-            .map(|(pid, ai)| {
-                let pace = chairs.contains(&pid).then(|| rival_war_pace::Pace {
-                    pct,
-                    walls_pct: profile.rival_walls,
-                    seed,
-                    targets: measured.clone(),
-                    // The Deity opening rush (see `rival_war_pace`).
-                    opening: difficulty == "deity",
-                    // An oldguard chair declares for itself after it.
-                    own_wars: profile.oldguard && difficulty == "deity",
-                    live_army: rhai_live,
-                    moods: rhai_moods,
-                });
-                rival_war_pace::PacedSeat::new(ai, pace)
-            })
-            .collect();
-        if host_tactics.is_some() {
-            let mut wrapped: Vec<HostTacticsSeat<rival_war_pace::PacedSeat>> = paced
-                .into_iter()
-                .enumerate()
-                .map(|(pid, seat)| HostTacticsSeat::new(seat, host_for(pid)))
-                .collect();
-            run_game_observed(&mut world, &mut wrapped, &mut observe);
-            for seat in &wrapped {
-                chair_tactics.absorb(&seat.census);
-            }
-            paced = wrapped.into_iter().map(|seat| seat.inner).collect();
-        } else {
-            run_game_observed(&mut world, &mut paced, &mut observe);
-        }
-        for seat in &mut paced {
-            for &(turn, _, target) in &seat.declared {
-                rival_war_turns[target].push(turn);
-            }
-            for (&target, bands) in &seat.bond_census {
-                let census = &mut rival_friend_census[target];
-                census.resize(bands.len(), [0; 2]);
-                for (cell, band) in census.iter_mut().zip(bands) {
-                    cell[0] += band[0];
-                    cell[1] += band[1];
-                }
-            }
-        }
-        ais = paced.into_iter().map(|seat| seat.ai).collect();
-    } else if host_tactics.is_some() {
-        let mut wrapped: Vec<HostTacticsSeat<AdvancedAi>> = ais
-            .drain(..)
-            .enumerate()
-            .map(|(pid, ai)| HostTacticsSeat::new(ai, host_for(pid)))
-            .collect();
-        run_game_observed(&mut world, &mut wrapped, &mut observe);
-        for seat in &wrapped {
-            chair_tactics.absorb(&seat.census);
-        }
-        ais = wrapped.into_iter().map(|seat| seat.inner).collect();
-    } else if let Some(planners) = profile.simultaneous {
-        civvis::simultaneous::run_simultaneous_observed(
-            &mut world,
-            &mut ais,
-            planners,
-            &mut observe,
-        );
-    } else {
-        run_game_observed(&mut world, &mut ais, &mut observe);
-    }
-    for ai in &ais {
-        let seat = ai.view_yields();
-        VIEW_YIELD_READS[0].fetch_add(seat.reused, std::sync::atomic::Ordering::Relaxed);
-        VIEW_YIELD_READS[1].fetch_add(seat.derived, std::sync::atomic::Ordering::Relaxed);
-    }
-    test_observe(&world);
-    if let Some(journal) = &journal {
-        drain_journal(journal, journal_cursor, &mut journal_lines);
-        let path = format!("{}.journal.{seed}.txt", profile.journal_base);
-        if let Err(error) = std::fs::write(&path, journal_lines.join("\n") + "\n") {
-            eprintln!("cannot write {path}: {error}");
-        }
-    }
-    let secs = started.elapsed().as_secs_f64();
-    let cpu_secs = cpu_started
-        .zip(thread_cpu_seconds())
-        .map(|(from, to)| to - from);
-    majors
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| pinned.get(*index).copied().flatten().is_none())
-        .map(|(index, &seat)| {
-            let this_rival = rival_chair(index);
-            let mut row = row_for_seat(
-                &world,
-                game,
-                seed,
-                seat,
-                match (this_rival, kind) {
-                    // Only a random rival has a genome in header order.
-                    (Some(_), "random") | (None, _) => genome_string(&genomes[index]),
-                    (Some(_), _) => String::new(),
-                },
-                secs,
-            );
-            row.cpu_secs = cpu_secs;
-            row.victories_off = closed.clone();
-            row.trajectory = trajectories[seat].clone();
-            row.host_only_off = std::mem::take(&mut host_only_off[seat]);
-            row.trace = std::mem::take(&mut traces[seat]);
-            row.edge_marks = std::mem::take(&mut edge_marks[seat]);
-            row.project_turns = std::mem::take(&mut project_turns[seat]);
-            row.rival_war_turns = std::mem::take(&mut rival_war_turns[seat]);
-            row.rival_friend_census = std::mem::take(&mut rival_friend_census[seat]);
-            (row.rival_moods, row.rival_openings, row.rival_contacts) = mood_census.take(seat);
-            if war_census && this_rival.is_none() {
-                row.war_starts = std::mem::take(&mut war_starts[seat]);
-                row.cities_lost_100 = marks_100.as_ref().map(|marks| marks[seat].0);
-                row.cities_taken_100 = marks_100.as_ref().map(|marks| marks[seat].1);
-            }
-            row.victory_portfolio = Some(ais[seat].victory_portfolio_report());
-            // The deaths since the seat's last turn are counted first: the
-            // game is over, so nothing it decides can follow.
-            ais[seat].settle_last_orders(&world, seat);
-            row.last_orders = ais[seat].strategy_census().last_orders.map();
-            let claims = ais[seat].strategy_census().claims;
-            row.claim_crossings = claims.map();
-            row.unit_turns = Some(claims.unit_turns);
-            row.unordered_unit_turns = Some(claims.unordered_unit_turns);
-            row.player_target = request(index)
-                .map_or("civvis", VictoryTarget::as_str)
-                .to_string();
-            row.difficulty = difficulty.clone();
-            row.techs_150 = Some(
-                techs_at_pace
-                    .as_ref()
-                    .map_or(world.players[seat].techs.len(), |counts| counts[seat]),
-            );
-            row.cities_60 = Some(
-                cities_at_band
-                    .as_ref()
-                    .map_or_else(|| world.player_city_ids(seat).len(), |counts| counts[seat]),
-            );
-            row.cities_150 = Some(
-                cities_at_pace
-                    .as_ref()
-                    .map_or_else(|| world.player_city_ids(seat).len(), |counts| counts[seat]),
-            );
-            // ⚠ `None` rather than the final count when the game ended before
-            // the mark: the live side records nothing for a run that never
-            // reached it, and a fallback here would compare a finished game
-            // with an unfinished one.
-            row.cities_at_game_turn_60 = cities_at_live_band.as_ref().map(|counts| counts[seat]);
-            [row.city_two_turn, row.city_three_turn] = city_milestones[seat];
-            [
-                row.statue_civic_turn,
-                row.statue_harbor_turn,
-                row.statue_started_turn,
-                row.statue_built_turn,
-            ] = statue_marks[seat].marks;
-            row.aid_requests = std::mem::take(&mut aid_requests[seat]);
-            let road = statue_marks[seat];
-            if road.building_turns > 0 {
-                row.statue_build_turns = Some(road.building_turns);
-                row.statue_city_production =
-                    Some(road.building_production / f64::from(road.building_turns));
-            }
-            row.techs_at_game_turn_150 = techs_at_live_pace.as_ref().map(|counts| counts[seat]);
-            row.districts = Some(
-                world
-                    .cities
-                    .values()
-                    .filter(|city| city.owner == seat)
-                    .map(|city| city.districts.len())
-                    .sum(),
-            );
-            row.specialty_districts = Some(
-                world
-                    .cities
-                    .values()
-                    .filter(|city| city.owner == seat)
-                    .map(|city| world.city_specialty_district_count(city))
-                    .sum(),
-            );
-            row.buildings = Some(
-                world
-                    .cities
-                    .values()
-                    .filter(|city| city.owner == seat)
-                    .map(|city| city.buildings.len())
-                    .sum(),
-            );
-            row.cities_taken = Some(
-                world.players[seat]
-                    .counters
-                    .get("captures")
-                    .copied()
-                    .unwrap_or(0)
-                    .max(0) as usize,
-            );
-            // Founded by this seat, held by somebody else when the game ended.
-            row.cities_lost = Some(
-                world
-                    .cities
-                    .values()
-                    .filter(|city| city.original_owner == seat && city.owner != seat)
-                    .count(),
-            );
-            row.loyalty_revolts = Some(
-                world.players[seat]
-                    .counters
-                    .get("loyalty_revolts")
-                    .copied()
-                    .unwrap_or(0)
-                    .max(0) as usize,
-            );
-            row.capital_held =
-                Some(world.cities.values().any(|city| {
-                    city.is_capital && city.original_owner == seat && city.owner == seat
-                }));
-            match this_rival {
-                Some(offset) => {
-                    row.player_target = String::new();
-                    // ⭐ NOT a measured seat: `kind` is what every estimator
-                    // filters on, so the fixed opponent prices no gene.
-                    row.kind = "rival".to_string();
-                    row.rival_mix = kind.to_string();
-                    if let Some(lanes) = &profile.rival_lanes {
-                        row.rival_target = lanes.name(seed, offset).to_string();
-                    } else if kind == "firaxis-mix" {
-                        row.rival_target = firaxis_mix_target(rival_lane_seed(seed, offset))
-                            .as_str()
-                            .to_string();
-                    } else if kind == FAITHFUL_KIND {
-                        row.rival_target = faithful_lane_name(seed, offset).to_string();
-                    }
-                }
-                None if profile.rivals => {
-                    row.rival_mix = "measured".to_string();
-                    if host_tactics.is_some() {
-                        row.chair_tactics = chair_tactics.report();
-                    }
-                }
-                None => {}
-            }
-            row
-        })
-        .collect()
-}
-
 /// One finished game read from one seat's point of view.
 fn row_for_seat(
     game: &Game,
@@ -4250,7 +3599,7 @@ fn row_for_seat(
     let majors: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_major())
         .map(|player| player.id)
         .collect();
     let scores: BTreeMap<usize, i64> = majors.iter().map(|&pid| (pid, game.score(pid))).collect();
@@ -4293,6 +3642,7 @@ fn row_for_seat(
         rival_openings: Vec::new(),
         rival_contacts: Vec::new(),
         war_starts: Vec::new(),
+        war_peaces: Vec::new(),
         cities_lost_100: None,
         cities_taken_100: None,
         kind: "game".to_string(),
@@ -4322,14 +3672,14 @@ fn row_for_seat(
         religions_founded: game
             .players
             .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian && p.religion.is_some())
+            .filter(|p| p.is_major() && p.religion.is_some())
             .count(),
         rival_majority_bloc: {
             let mut blocs: BTreeMap<&str, usize> = BTreeMap::new();
             for other in game
                 .players
                 .iter()
-                .filter(|p| p.id != seat && p.alive && !p.is_minor && !p.is_barbarian)
+                .filter(|p| p.id != seat && p.alive && p.is_major())
             {
                 if let Some(faith) = game.majority_religion_of(other.id) {
                     *blocs.entry(faith).or_insert(0) += 1;
@@ -4340,12 +3690,12 @@ fn row_for_seat(
         rivals_alive: game
             .players
             .iter()
-            .filter(|p| p.id != seat && p.alive && !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.id != seat && p.alive && p.is_major())
             .count(),
         rivals_on_our_faith: religion.as_deref().map_or(0, |ours| {
             game.players
                 .iter()
-                .filter(|p| p.id != seat && p.alive && !p.is_minor && !p.is_barbarian)
+                .filter(|p| p.id != seat && p.alive && p.is_major())
                 .filter(|p| game.majority_religion_of(p.id) == Some(ours))
                 .count()
         }),
@@ -4388,6 +3738,7 @@ fn row_for_seat(
             .sum(),
         military: game.military_power(seat),
         civ: game.players[seat].civ.clone(),
+        starting_land: Vec::new(),
         raid_wars: counter("raid_wars"),
         denial_denunciations: counter("denial_denunciations"),
         denial_spy_posts: counter("denial_spy_posts"),
@@ -4446,6 +3797,8 @@ fn row_for_seat(
         techs_150: None,
         cities_60: None,
         cities_150: None,
+        districts_150: None,
+        production_150: None,
         cities_at_game_turn_60: None,
         city_two_turn: None,
         city_three_turn: None,
@@ -4514,7 +3867,6 @@ fn normal_quantile_upper(p: f64) -> f64 {
 
 /// Solve `A x = b` in place by Gaussian elimination with partial pivoting.
 /// Returns `None` when the matrix is singular to working precision.
-#[cfg(test)]
 fn solve(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Option<Vec<f64>> {
     let n = b.len();
     for col in 0..n {
@@ -5052,6 +4404,11 @@ impl<'a> Seats<'a> {
     fn contrast(&self, column: usize, outcome: &[f64]) -> (f64, f64) {
         self.column(column).contrast(outcome)
     }
+
+    /// `outcome` as a fair deal would have it: see [`fair_deal`].
+    fn fair(&self, outcome: &[f64]) -> fair_deal::Fair {
+        fair_deal::allow_for_the_deal(&self.rows, self.groups(), outcome)
+    }
 }
 
 /// The two columns [1, sign] for one gene in seat order. Every outcome
@@ -5112,6 +4469,13 @@ impl GeneColumn {
                 (mean(on, n_on) - mean(off, n_off), f64::INFINITY)
             }
         }
+    }
+
+    /// [`GeneColumn::contrast`] on a win column the deal was taken out of. The
+    /// floor below reads whole wins, so it is taken from the games as played.
+    fn fair_contrast(&self, fair: &[f64], as_played: &[f64]) -> (f64, f64) {
+        let (delta, se) = self.contrast(fair);
+        (delta, se.max(self.empty_arm_floor(as_played)))
     }
 
     /// A floor under the clustered error for a binary outcome one of whose
@@ -5183,7 +4547,7 @@ impl Seats<'_> {
     /// Every gene's win Δ at once: the regression of the win on an intercept
     /// and every screened sign, so a gene is not credited with the chance
     /// imbalance of its neighbours. `None` until the seats can support it.
-    fn adjusted(&self, outcome: &[f64]) -> Option<Vec<(f64, f64)>> {
+    fn adjusted(&self, outcome: &[f64], as_played: &[f64]) -> Option<Vec<(f64, f64)>> {
         debug_assert_eq!(outcome.len(), self.design.len());
         let design = seat_fit::signed_design(&self.design)?;
         let fit = clustered_estimates(&design, &self.design, outcome, self.groups())?;
@@ -5197,7 +4561,7 @@ impl Seats<'_> {
                     // same floor. See `empty_arm_floor`.
                     (
                         2.0 * b,
-                        (2.0 * se).max(self.column(column).empty_arm_floor(outcome)),
+                        (2.0 * se).max(self.column(column).empty_arm_floor(as_played)),
                     )
                 })
                 .collect(),
@@ -5280,6 +4644,10 @@ struct Estimates {
     seats: usize,
     overall_win: f64,
     overall_share: f64,
+    /// The share of who won, and of the score, that the deal alone predicted
+    /// ([`fair_deal`]); it is out of every win and score column above.
+    deal_win: Option<f64>,
+    deal_share: Option<f64>,
 }
 
 fn estimate(header: &Header, rows: &[Row]) -> Estimates {
@@ -5291,30 +4659,32 @@ fn estimate(header: &Header, rows: &[Row]) -> Estimates {
     } else {
         0.0
     };
-    let adjusted = seats.adjusted(&seats.wins);
+    let fair_wins = seats.fair(&seats.wins);
+    let fair_shares = seats.fair(&seats.shares);
+    let adjusted = seats.adjusted(&fair_wins.values, &seats.wins);
     let genes = seats
         .columns
         .iter()
         .enumerate()
         .map(|(column, &index)| {
-            let (mut wins_on, mut n_on, mut wins_off, mut n_off) = (0usize, 0usize, 0usize, 0usize);
-            for (row, seat) in seats.signs().zip(&seats.rows) {
+            let (mut wins_on, mut n_on, mut wins_off, mut n_off) = (0.0, 0usize, 0.0, 0usize);
+            for (row, win) in seats.signs().zip(&fair_wins.values) {
                 if row[column] > 0.0 {
                     n_on += 1;
-                    wins_on += usize::from(seat.win);
+                    wins_on += win;
                 } else {
                     n_off += 1;
-                    wins_off += usize::from(seat.win);
+                    wins_off += win;
                 }
             }
             let design = seats.column(column);
-            let (win_delta, win_se) = design.contrast(&seats.wins);
-            let (share_delta, share_se) = design.contrast(&seats.shares);
+            let (win_delta, win_se) = design.fair_contrast(&fair_wins.values, &seats.wins);
+            let (share_delta, share_se) = design.contrast(&fair_shares.values);
             let (done_delta, done_se) = design.contrast(&seats.done);
             let (forgotten_delta, forgotten_se) = design.contrast(&seats.forgotten);
             let pace =
                 |outcome: &Option<Vec<f64>>| outcome.as_ref().map(|values| design.contrast(values));
-            let rate = |wins: usize, n: usize| if n > 0 { wins as f64 / n as f64 } else { 0.0 };
+            let rate = |wins: f64, n: usize| if n > 0 { wins / n as f64 } else { 0.0 };
             GeneEstimate {
                 tag: header.genes[index].clone(),
                 n_on,
@@ -5346,6 +4716,8 @@ fn estimate(header: &Header, rows: &[Row]) -> Estimates {
         seats: n,
         overall_win,
         overall_share,
+        deal_win: fair_wins.explained,
+        deal_share: fair_shares.explained,
     }
 }
 
@@ -5399,6 +4771,8 @@ struct FamilyEstimate {
 /// file) is left out of that family rather than filed under either.
 fn estimate_families(header: &Header, rows: &[Row]) -> Vec<FamilyEstimate> {
     let seats = Seats::of(header, rows);
+    let wins = seats.fair(&seats.wins).values;
+    let shares = seats.fair(&seats.shares).values;
     header
         .families()
         .into_iter()
@@ -5432,8 +4806,8 @@ fn estimate_families(header: &Header, rows: &[Row]) -> Vec<FamilyEstimate> {
                     FamilyCell {
                         label: labels[level].clone(),
                         seats: n,
-                        win: mean(&seats.wins),
-                        share: mean(&seats.shares),
+                        win: mean(&wins),
+                        share: mean(&shares),
                     }
                 })
                 .collect();
@@ -5456,8 +4830,8 @@ fn estimate_families(header: &Header, rows: &[Row]) -> Vec<FamilyEstimate> {
                         .slope(&y)
                         .unwrap_or((cells[b].win - cells[a].win, f64::INFINITY))
                 };
-                let (win_delta, win_se) = fit(&seats.wins);
-                let (share_delta, share_se) = fit(&seats.shares);
+                let (win_delta, win_se) = fit(&wins);
+                let (share_delta, share_se) = fit(&shares);
                 FamilyContrast {
                     a: labels[a].clone(),
                     b: labels[b].clone(),
@@ -5805,6 +5179,7 @@ struct WinTable {
 fn win_table<'a>(header: &Header, rows: impl IntoIterator<Item = &'a Row>) -> WinTable {
     let seats = Seats::of(header, rows);
     let n = seats.rows.len();
+    let fair_wins = seats.fair(&seats.wins).values;
     let estimates = seats
         .columns
         .iter()
@@ -5812,7 +5187,7 @@ fn win_table<'a>(header: &Header, rows: impl IntoIterator<Item = &'a Row>) -> Wi
         .map(|(column, &index)| {
             let gene = seats.column(column);
             let n_on = gene.design.iter().filter(|row| row[1] > 0.0).count();
-            let (win_delta, win_se) = gene.contrast(&seats.wins);
+            let (win_delta, win_se) = gene.fair_contrast(&fair_wins, &seats.wins);
             WinEstimate {
                 tag: header.genes[index].clone(),
                 n_on,
@@ -6222,6 +5597,14 @@ fn print_table(header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
         100.0 * estimates.overall_share,
         100.0 / header.players as f64
     );
+    if let Some(explained) = estimates.deal_win {
+        println!(
+            "allowed for the deal: the assigned and open victories, rivals in the same race and \
+             the civilization predict {:.1}% of who wins; every win and score column has that \
+             taken out",
+            100.0 * explained
+        );
+    }
     if header.design == "independent" {
         let screened = header.screened_mask();
         let mut by_p: BTreeMap<String, usize> = BTreeMap::new();
@@ -7016,6 +6399,12 @@ fn write_json_summary(path: &str, header: &Header, rows: &[Row], analysis: &Scre
         "rival_mix": rival_report(header, rows).map(|report| report.json()),
         "overall_win": estimates.overall_win,
         "overall_share": estimates.overall_share,
+        // What the deal alone predicted, already out of the win and score
+        // columns; null on a file too small or too old to allow for it.
+        "deal_explains": {
+            "win": estimates.deal_win,
+            "share": estimates.deal_share,
+        },
         "family_wise_z": family_z,
         // The `resolution:` line this run prints, kept rather than left in the
         // terminal. Everything an artifact needs to be read honestly on its
@@ -7140,13 +6529,16 @@ fn read_rows(paths: &[String]) -> (Header, Vec<Row>) {
                                 || first.rival_late_science != found.rival_late_science
                                 || first.rival_live_yields != found.rival_live_yields
                                 || first.rival_space_floor != found.rival_space_floor
+                                || first.rival_luxury_sales != found.rival_luxury_sales
                                 || first.rival_war_pace != found.rival_war_pace
+                                || first.rival_peace_rate != found.rival_peace_rate
                                 || first.rival_walls != found.rival_walls
                                 || first.rival_host_tactics != found.rival_host_tactics
                                 || first.rival_mod != found.rival_mod
                                 || first.rival_lanes != found.rival_lanes
                                 || first.rival_statue != found.rival_statue
                                 || first.rival_contests_diplomacy != found.rival_contests_diplomacy
+                                || first.rival_apostle_attacks != found.rival_apostle_attacks
                                 || first.rival_no_era_boosts != found.rival_no_era_boosts
                                 || first.seat_civ != found.seat_civ
                                 || first.all_seats != found.all_seats
@@ -7255,6 +6647,7 @@ fn shape_of(header: &Header) -> &'static str {
         && header.rival_lanes.is_empty()
         && header.rival_statue.is_empty()
         && !header.rival_contests_diplomacy
+        && header.rival_apostle_attacks.is_none()
         && !header.rival_no_era_boosts
         && header.native_competitions
             == (header.player_contract == civvis::ai::player::CONTRACT)
@@ -7359,7 +6752,8 @@ fn ending_census(rows: &[Row]) -> serde_json::Value {
 
 /// ⭐ WHO WINS, BY THE LANE A SEAT WAS DEALT (2026-12-11). Each measured seat
 /// draws its target from `--target-mix` (`player::target_for`), and
-/// `civvis` is the unassigned seat that picks its own. Over 125,000 seats of
+/// `civvis` is the unassigned seat that picks its own, and `production` the
+/// one that plays ProdMaxxer's plan. Over 125,000 seats of
 /// the 12-08..12-11 batches the Diplomatic lane won 33.4% and the Culture
 /// lane 14.2%, against 16.7% by symmetry. The Domination lane won 10.9%, all
 /// by Science. That is what this records, per report, so the Tournaments
@@ -8225,6 +7619,11 @@ fn calibration_read(header: &Header) -> String {
             header.rival_space_floor
         ));
     }
+    if let Some(share) = header.rival_luxury_sales {
+        line.push_str(&format!(
+            ", a luxury sold to a short seat {share}% of the time"
+        ));
+    }
     if !header.seat_civ.is_empty() {
         line.push_str(&format!(", the measured seat plays {}", header.seat_civ));
     }
@@ -8258,10 +7657,22 @@ fn calibration_read(header: &Header) -> String {
     if header.rival_contests_diplomacy {
         line.push_str(", the chairs contest the leader of the Diplomatic race");
     }
+    if let Some((healthy, hurt)) = header.rival_apostle_attacks {
+        line.push_str(&format!(
+            ", the chairs take {healthy}% of their chances at a healthy religious unit of ours \
+             and {hurt}% at a hurt one"
+        ));
+    }
     if header.rival_war_pace > 0 {
         line.push_str(&format!(
             ", wars on the measured seats at {}% of the live declaration odds",
             header.rival_war_pace
+        ));
+    }
+    if header.rival_peace_rate > 0 {
+        line.push_str(&format!(
+            ", the chairs take {} in 1,000 of our peace offers",
+            header.rival_peace_rate
         ));
     }
     line
@@ -8938,7 +8349,7 @@ fn usage() -> ! {
          [--target-games N] [--out PATH] [--append] [--quiet] [--p-on 0.25] [--p-default-on 0.75]\n       \
          a standard self-play screen draws five costly, losing default-off genes at 0.05 (see docs/GENE_SCREEN.md); \
          pass --p-on 0.25 for the uniform default-off rate\n       \
-         [--target-mix civvis,science,culture,religion,diplomatic,domination,score] (independent per seat; repetitions weight a target)\n       \
+         [--target-mix civvis,science,culture,religion,diplomatic,domination,score,production] (independent per seat; repetitions weight a target)\n       \
          (6 majors, 74x46 continents, 9 city-states, online/250, all six lanes, every seat its own \
          random genome, shuffled civs — the one shape the ledger accepts)\n       \
          probe only, NOT a ledger source: [--turn-structure simultaneous [--planners N]] (every seat plans against the board at the top of the turn, the seats in parallel across N threads, default one per major; a different, faster game) [--contested] [--contested-field lane,lane] \
@@ -8973,6 +8384,8 @@ fn usage() -> ! {
          row as `trace`; rows are unchanged without it; [--journal SEED[,SEED]] writes those seeds' \
          measured and pinned seats' reasoning (strategy, war, diplomacy, research and city decisions) to \
          <out>.journal.<seed>.txt\n       \
+         [--slice I/N] plays game I of the batch and every N-th after it, so N processes with the same \
+         flags (each its own --out) play the batch between them, game for game what one process plays\n       \
          [--replay-game INDEX] runs only the zero-based game in the original --games N --start-seed S batch. \
          Pass its original setup flags. Writes one diagnostic JSON document to a new --out path.\n       \
          [--replay-flip SEAT:TAG] toggles one gene outside a version family on one measured seat \
@@ -9003,6 +8416,76 @@ fn usage() -> ! {
     std::process::exit(2)
 }
 
+/// `--list`: every gene of the build, the versions that exclude each other,
+/// and how often a standard screen turns each one on.
+fn print_genes(genes: &[Gene]) {
+    println!(
+        "{} genes (bit order) · default = the deployment genome (docs/gene_ledger.json) · \
+         p = base on-probability ({P_ON} / {P_DEFAULT_ON} for a default-on gene; \
+         see --help for tournament cost limits)",
+        genes.len()
+    );
+    let tags: Vec<String> = genes.iter().map(|gene| gene.tag.to_string()).collect();
+    for family in families_of(&tags) {
+        println!(
+            "family {}: {} — a seat plays at most one version",
+            tags[family[0]],
+            family
+                .iter()
+                .map(|&i| tags[i].as_str())
+                .collect::<Vec<_>>()
+                .join(" · ")
+        );
+    }
+    for (i, gene) in genes.iter().enumerate() {
+        let verdict = civvis::ai::ledger_verdict(gene.tag)
+            .map(|row| row.verdict.as_str())
+            .unwrap_or("unmeasured");
+        println!(
+            "{i:>3}  {:<28} {:<32} universe:{} stock:{} default:{} ledger:{:<10} p:{:.2}",
+            gene.tag,
+            gene.field,
+            if gene.after_setup_on { "on " } else { "off" },
+            if gene.stock_on { "on " } else { "off" },
+            if gene.default_on { "on " } else { "off" },
+            verdict,
+            if gene.default_on { P_DEFAULT_ON } else { P_ON },
+        );
+    }
+}
+
+/// `--analyze`: the table of the rows in `paths`, and what else is asked of
+/// them.
+fn analyze(args: &[String], paths: &[String]) {
+    let (header, mut rows) = read_rows(paths);
+    if let Some(key) = text(args, "--mask") {
+        rows = rows_in_mask(rows, &key);
+        if !rows.iter().any(|row| row.kind == "game") {
+            refuse(format!(
+                "--mask {key}: no game in these rows closed exactly those lanes"
+            ));
+        }
+    }
+    let analysis = ScreenAnalysis::new(&header, &rows);
+    print_table(&header, &rows, &analysis);
+    if let Some(path) = text(args, "--json") {
+        write_json_summary(&path, &header, &rows, &analysis);
+    }
+    if let Some(tag) = text(args, "--by-civ") {
+        print_by_civ(&header, &rows, &tag);
+    }
+    let top = number(args, "--top", 20).max(1) as usize;
+    if present(args, "--denial") {
+        print_denial(&header, &rows, present(args, "--top").then_some(top));
+    }
+    if present(args, "--interactions") {
+        let won = |row: &Row| f64::from(u8::from(row.win));
+        print_interactions(&header, &rows, "win rate", 100.0, "pp", won, top);
+        let share = |row: &Row| row.score_share;
+        print_interactions(&header, &rows, "score share", 100.0, "pp", share, top);
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if present(&args, "--help") || present(&args, "-h") {
@@ -9010,98 +8493,21 @@ fn main() {
     }
     let unknown = unknown_flags(&args);
     if !unknown.is_empty() {
-        eprintln!(
+        refuse(format!(
             "gene_screen: unknown flag(s) {}: this build does not read them, and \
              ignoring them would run a different screen (see --help)",
             unknown.join(" ")
-        );
-        std::process::exit(2);
+        ));
     }
-    let games_to_play = number(&args, "--games", 200).max(1) as usize;
-    let replay_flags = [
-        "--replay-game",
-        "--replay-flip",
-        "--replay-target",
-        "--replay-family",
-    ];
-    let replay_game = replay_flags
-        .iter()
-        .any(|flag| present(&args, flag))
-        .then(|| {
-            replay::index(&args, games_to_play).unwrap_or_else(|error| {
-                eprintln!("gene_screen: {error}");
-                std::process::exit(2);
-            })
-        });
-    let mut genes = gene_table();
-    // `--live-genome`: price genes against the genome the live seat plays.
-    // The live seat forces some 300 tags beside the ledger's defaults, and a
-    // gene that only matters beside a forced one (a faith war only opens
-    // under `faith-war-before-the-flip-2`) reads as something else against
-    // the deployment genome.
-    if let Some(path) = text(&args, "--live-genome") {
-        let on = std::fs::read_to_string(&path)
-            .map_err(|error| error.to_string())
-            .and_then(|text| live_genome_tags(&text))
-            .and_then(|on| {
-                // An empty file would turn every gene off: refuse it.
-                if on.is_empty() {
-                    Err("names no tags".to_string())
-                } else {
-                    Ok(on)
-                }
-            })
-            .unwrap_or_else(|error| {
-                eprintln!("--live-genome {path}: {error}");
-                std::process::exit(2);
-            });
-        let unknown = apply_live_genome(&mut genes, &on);
-        eprintln!(
-            "live genome: {} of {} genes on from {path}; {} named tag(s) this build does not carry",
-            genes.iter().filter(|gene| gene.default_on).count(),
-            genes.len(),
-            unknown.len()
-        );
-    }
-    let genes = genes;
-
+    let run = Run::from_args(&args);
+    let replay_game = replay::asked(&args).then(|| {
+        replay::index(&args, run.games)
+            .unwrap_or_else(|error| refuse(format!("gene_screen: {error}")))
+    });
+    let genes = options::genes_in_force(&args);
     if present(&args, "--list") {
-        println!(
-            "{} genes (bit order) · default = the deployment genome (docs/gene_ledger.json) · \
-             p = base on-probability ({P_ON} / {P_DEFAULT_ON} for a default-on gene; \
-             see --help for tournament cost limits)",
-            genes.len()
-        );
-        let tags: Vec<String> = genes.iter().map(|gene| gene.tag.to_string()).collect();
-        for family in families_of(&tags) {
-            println!(
-                "family {}: {} — a seat plays at most one version",
-                tags[family[0]],
-                family
-                    .iter()
-                    .map(|&i| tags[i].as_str())
-                    .collect::<Vec<_>>()
-                    .join(" · ")
-            );
-        }
-        for (i, gene) in genes.iter().enumerate() {
-            let verdict = civvis::ai::ledger_verdict(gene.tag)
-                .map(|row| row.verdict.as_str())
-                .unwrap_or("unmeasured");
-            println!(
-                "{i:>3}  {:<28} {:<32} universe:{} stock:{} default:{} ledger:{:<10} p:{:.2}",
-                gene.tag,
-                gene.field,
-                if gene.after_setup_on { "on " } else { "off" },
-                if gene.stock_on { "on " } else { "off" },
-                if gene.default_on { "on " } else { "off" },
-                verdict,
-                if gene.default_on { P_DEFAULT_ON } else { P_ON },
-            );
-        }
-        return;
+        return print_genes(&genes);
     }
-
     if let Some(index) = args.iter().position(|arg| arg == "--analyze") {
         let paths: Vec<String> = args[index + 1..]
             .iter()
@@ -9112,1122 +8518,45 @@ fn main() {
             eprintln!("--analyze needs at least one JSONL path");
             usage();
         }
-        let (header, rows) = read_rows(&paths);
-        let rows = match text(&args, "--mask") {
-            Some(key) => {
-                let rows = rows_in_mask(rows, &key);
-                if !rows.iter().any(|row| row.kind == "game") {
-                    eprintln!("--mask {key}: no game in these rows closed exactly those lanes");
-                    std::process::exit(2);
-                }
-                rows
-            }
-            None => rows,
-        };
-        let analysis = ScreenAnalysis::new(&header, &rows);
-        print_table(&header, &rows, &analysis);
-        if let Some(path) = text(&args, "--json") {
-            write_json_summary(&path, &header, &rows, &analysis);
-        }
-        if let Some(tag) = text(&args, "--by-civ") {
-            print_by_civ(&header, &rows, &tag);
-        }
-        if present(&args, "--denial") {
-            let top = args
-                .iter()
-                .any(|arg| arg == "--top")
-                .then(|| number(&args, "--top", 20).max(1) as usize);
-            print_denial(&header, &rows, top);
-        }
-        if present(&args, "--interactions") {
-            let top = number(&args, "--top", 20).max(1) as usize;
-            print_interactions(
-                &header,
-                &rows,
-                "win rate",
-                100.0,
-                "pp",
-                |row| f64::from(u8::from(row.win)),
-                top,
-            );
-            print_interactions(
-                &header,
-                &rows,
-                "score share",
-                100.0,
-                "pp",
-                |row| row.score_share,
-                top,
-            );
-        }
-        return;
+        return analyze(&args, &paths);
     }
 
-    for retired in [
-        "--pairs",
-        "--target-pairs",
-        "--anchor-pairs",
-        "--design",
-        "--single-seat",
-        "--field",
-        "--baseline",
-        "--p-helps",
-        "--p-hurts",
-        "--p-unresolved",
-    ] {
-        if present(&args, retired) {
-            eprintln!(
-                "{retired} belonged to the paired designs, which are gone: every seat now draws its own \
-                 genome independently. Size the batch with --games N (one game = {SCREEN_PLAYERS} seats at \
-                 the screen) and tune the draw with --p-on / --p-default-on."
-            );
-            std::process::exit(2);
-        }
-    }
-
-    let start_seed = number(&args, "--start-seed", 26_081_900) as u64;
-    // ⭐ PRE-REGISTER THE SIZE. A single-session batch declares it by playing
-    // it, so `--games` is the default target and no operator has to remember a
-    // second flag. `--target-games` is for the screen deliberately split over
-    // `--append` sessions: each segment declares its share of the whole on its
-    // own disjoint start seed, and `--analyze` sums them. Either way the
-    // header carries the intention before the first game finishes, so a run
-    // that stops early is visibly partial instead of quietly complete.
-    let target_games = number(&args, "--target-games", games_to_play as i64).max(1) as usize;
-    // ⚠ THE SCREEN IS ONE SHAPE (operator, 2026-08-22). Every default below
-    // is a leg of it, and a batch that changes one is a probe, not the screen:
-    // `tools/genes.py` refuses a source that does not match. The shape is
-    // Civilization VI's own six-player row (`CIV6_MAP_SIZES`, "small": 74x46,
-    // nine city-states, three continents) so the games the ledger is read from
-    // are the games the deployment shape plays, not a cheaper stand-in.
-    let players = number(&args, "--players", SCREEN_PLAYERS as i64).max(2) as usize;
-    let target_mix_text = text(&args, "--target-mix")
-        .unwrap_or_else(|| civvis::ai::player::TRAINING_TARGETS.to_string());
-    let target_mix = civvis::ai::player::parse_targets(&target_mix_text).unwrap_or_else(|why| {
-        eprintln!("{why}");
-        std::process::exit(2);
+    options::refuse_retired(&args);
+    let mut profile = Profile::from_args(&args, &genes);
+    let draw = GeneDraw::from_args(&args, &genes);
+    options::set_process_switches(&args);
+    // Checked before the output is opened.
+    let replay = replay_game.map(|game| {
+        replay::Request::from_args(&args, game, &run, &profile, &draw)
+            .unwrap_or_else(|error| refuse(format!("gene_screen: {error}")))
     });
-    let width = number(&args, "--width", SCREEN_WIDTH as i64) as i32;
-    let height = number(&args, "--height", SCREEN_HEIGHT as i64) as i32;
-    let city_states = number(&args, "--city-states", SCREEN_CITY_STATES as i64).max(0) as usize;
-    let jobs = number(&args, "--jobs", civvis::parallel::default_jobs() as i64).max(1) as usize;
-    let quiet = present(&args, "--quiet");
-    // See `HOST_JOIN_OFF`.
-    if present(&args, "--no-host-join") {
-        let _ = HOST_JOIN_OFF.set(());
-    }
-    // See `VIEW_YIELDS`. The audit wins when both are given: it is the one
-    // that can fail.
-    if present(&args, "--audit-kept-yields") {
-        let _ = VIEW_YIELDS.set(ViewYields::Audited);
-    } else if present(&args, "--no-kept-yields") {
-        let _ = VIEW_YIELDS.set(ViewYields::Derived);
-    }
-    // ⚠ Stock seating is a FIXED civ per seat (Rome, Egypt, Greece, China…),
-    // and on the first 250-pair run seats 0 and 2 won twice as often as seat 3
-    // whoever sat there. Shuffling per map is a leg of the screen;
-    // `--stock-civs` is the probe escape.
-    let randomize_civs = !present(&args, "--stock-civs");
-    // ⚠ THE LANES DECIDE WHICH GENES CAN EVEN ACT, so the screen leaves all six
-    // live and the ledger reads one world. Restricting them (`--victories
-    // domination,score`) once gave the war and siege genes a game that did not
-    // end by conversion at turn 149; that was a second regime, its columns were
-    // never comparable with the six-lane ones, and it is now a probe rather
-    // than a ledger source. Continents is what de-biases the religion lane
-    // now: 48% of Pangaea endings were conversions against 28% here.
-    let victories = match text(&args, "--victories") {
-        None => civvis::game::VictoryConditions::default(),
-        Some(list) => civvis::game::VictoryConditions::parse(&list).unwrap_or_else(|why| {
-            eprintln!(
-                "--victories: {why}; choose from {:?}",
-                civvis::game::VictoryConditions::NAMES
-            );
-            std::process::exit(2);
-        }),
-    };
-    // ⭐ THE ROTATING VICTORY MASK. Per game, from the seed, N of the five
-    // real conditions are closed and score stays on; every lane is live
-    // across the batch, so this is still the standard shape (`shape_of`).
-    let victory_mask = text(&args, "--victory-mask").map(|spec| {
-        let mask = VictoryMask::parse(&spec).unwrap_or_else(|why| {
-            eprintln!("--victory-mask: {why}");
-            std::process::exit(2);
-        });
-        let lanes = mask.lanes(victories);
-        if mask.fewest_open(victories) == 0 {
-            eprintln!(
-                "--victory-mask {spec}: only {} real conditions are enabled ({}); a mask must \
-                 leave at least one open every game (a fixed restriction is --victories)",
-                lanes.len(),
-                lanes.join(",")
-            );
-            std::process::exit(2);
-        }
-        if let Some(lane) = mask
-            .cycle
-            .iter()
-            .flatten()
-            .find(|lane| !victories.is_enabled(lane))
-        {
-            eprintln!(
-                "--victory-mask {spec}: {lane} is already disabled by --victories, so no game \
-                 could close it"
-            );
-            std::process::exit(2);
-        }
-        mask
-    });
-    // ⭐ THE MAJORS' RUNG. One rung for every game, or a weighted rotation
-    // drawn per game from the seed. Provenance in the header, not a shape
-    // leg; the barbarian seat keeps its own rung either way.
-    let rules = civvis::rules::Rules::embedded();
-    let known_rungs = difficulty_ladder(&rules);
-    let difficulty = text(&args, "--difficulty").unwrap_or_else(civvis::game::default_difficulty);
-    if !known_rungs.contains(&difficulty.as_str()) {
-        eprintln!("unknown --difficulty {difficulty:?}; choose one of {known_rungs:?}");
-        std::process::exit(2);
-    }
-    let difficulty_rotate = text(&args, "--difficulty-rotate").map(|spec| {
-        DifficultyRotation::parse(&spec, &known_rungs).unwrap_or_else(|why| {
-            eprintln!("--difficulty-rotate: {why}");
-            std::process::exit(2);
-        })
-    });
-    if difficulty_rotate.is_some() && present(&args, "--difficulty") {
-        eprintln!("--difficulty and --difficulty-rotate name the majors' rung two ways; pass one");
-        std::process::exit(2);
-    }
-    // ⭐ THE RIVAL MIX. One chair per game plays a fixed opponent that is
-    // never measured; see `RIVAL_KINDS`.
-    // ⭐ `firaxis-faithful` seats the deployment genome in every rival chair
-    // instead of the rotation; see `FAITHFUL_KIND`.
-    // ⭐ `oldguard` seats `AdvancedAi::legacy()` in every rival chair; see
-    // `OLDGUARD_KIND`.
-    let (rivals, faithful, oldguard) = match text(&args, "--rivals").as_deref() {
-        None | Some("none") => (false, false, false),
-        Some("firaxis-mix") => (true, false, false),
-        Some(FAITHFUL_KIND) => (true, true, false),
-        Some(OLDGUARD_KIND) => (true, false, true),
-        Some(other) => {
-            eprintln!(
-                "unknown --rivals {other:?}; use firaxis-mix, {FAITHFUL_KIND}, {OLDGUARD_KIND}, or none"
-            );
-            std::process::exit(2);
-        }
-    };
-    let trace = present(&args, "--trace");
-    let handicap_arg = text(&args, "--handicap");
-    let rival_chairs_arg =
-        present(&args, "--rival-chairs").then(|| number(&args, "--rival-chairs", 1).max(0) as u64);
-    // ⭐ THE CALIBRATION KNOBS (2026-10-31): the faithful field held DOWN to
-    // the live Immortal field. Both need the faithful chairs, and the rung
-    // needs `--handicap rivals`, or it would reach a measured seat too.
-    let rival_rung = text(&args, "--rival-rung").map(|spec| {
-        RivalRung::parse(&spec, &known_rungs).unwrap_or_else(|why| {
-            eprintln!("{why}");
-            std::process::exit(2);
-        })
-    });
-    let rival_pace = present(&args, "--rival-pace");
-    // ⭐ `--seat-pace`: every measured seat settles to the live seat's own
-    // city curve. Opt-in, for absolute-rate reads of genes that do not change
-    // expansion: it masks any gene that does.
-    let seat_pace = present(&args, "--seat-pace");
-    // ⭐ `--journal SEED[,SEED]`: the measured seats of these seeds, and the
-    // seat `--live-genome` pins, write their reasoning journal beside the
-    // rows. Diagnostic only: no row changes.
-    let journal_seeds: BTreeSet<u64> = text(&args, "--journal")
-        .map(|spec| {
-            spec.split(',')
-                .map(|seed| {
-                    seed.trim().parse().unwrap_or_else(|_| {
-                        eprintln!("--journal takes seeds separated by commas, not {seed:?}");
-                        std::process::exit(2);
-                    })
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    // ⭐ `--rival-victory-pace PCT`: the rival chairs' space projects cost PCT
-    // percent. The native field turns its science into a launch faster than
-    // the live Firaxis AI (see docs/GENE_SCREEN.md).
-    let rival_victory_pace = present(&args, "--rival-victory-pace")
-        .then(|| number(&args, "--rival-victory-pace", 100).clamp(1, 1000) as u32);
-    // ⭐ `--rival-late-science PCT`: the rival chairs keep PCT percent of their
-    // Science from Online turn 100 (`GameOptions::ai_late_science_pct`).
-    let rival_late_science = present(&args, "--rival-late-science")
-        .then(|| number(&args, "--rival-late-science", 100).clamp(1, 1000) as u32);
-    // ⭐ `--rival-live-yields`: the rival chairs make the live AI's
-    // Production, Science and Culture a citizen, whatever genome they play
-    // (`GameOptions::ai_yield_curve`).
-    let rival_live_yields = present(&args, "--rival-live-yields");
-    // ⭐ `--rival-space-floor TECHS`: no rival space project before TECHS techs
-    // (`GameOptions::ai_space_tech_floor`).
-    let rival_space_floor = present(&args, "--rival-space-floor")
-        .then(|| number(&args, "--rival-space-floor", 0).clamp(0, 200) as u32)
-        .filter(|floor| *floor > 0);
-    if (rival_victory_pace.is_some()
-        || rival_late_science.is_some()
-        || rival_space_floor.is_some()
-        || rival_live_yields)
-        && (!(faithful || oldguard) || handicap_arg.as_deref() != Some(HANDICAP_RIVALS))
-    {
-        eprintln!(
-            "--rival-victory-pace, --rival-late-science, --rival-space-floor and \
-             --rival-live-yields act on the handicapped rival chairs, \
-             so they need --rivals {FAITHFUL_KIND}|{OLDGUARD_KIND} and --handicap rivals"
-        );
-        std::process::exit(2);
-    }
-    // ⭐ `--rival-war-pace PCT`: the rival chairs declare on the measured
-    // seats with the live-fitted hazard, its odds at PCT percent. See
-    // `rival_war_pace`.
-    let rival_war_pace = present(&args, "--rival-war-pace")
-        .then(|| number(&args, "--rival-war-pace", 100).clamp(1, 10_000) as u32);
-    // ⭐ `--rival-walls PCT`: only PCT percent of a chair's cities may raise
-    // walls; the rest build a soldier (`rival_war_pace::veto_walls`).
-    let rival_walls = present(&args, "--rival-walls")
-        .then(|| number(&args, "--rival-walls", 100).clamp(0, 100) as u32);
-    // ⭐ `--seat-civ CIV`: every measured seat plays CIV (the live seat's
-    // civilization), the rest of the field drawn as before. See `seated_civs`.
-    let seat_civ = text(&args, "--seat-civ");
-    if let Some(civ) = &seat_civ {
-        if !civvis::leader_roster::all()
-            .iter()
-            .any(|record| record.available && record.civ == *civ)
-        {
-            eprintln!("--seat-civ {civ}: not a selectable civilization");
-            std::process::exit(2);
-        }
-    }
-    if seat_civ.is_some() && !rivals {
-        eprintln!(
-            "--seat-civ names the measured seat beside the rival chairs, so it needs --rivals"
-        );
-        std::process::exit(2);
-    }
-    // ⭐ `--rival-host-tactics`: the chairs' land fighters near a measured
-    // seat strike, pick targets and hold at the live host's fitted rates
-    // (`civvis::host_tactics`). `--chair-tactics-census` reads how the chairs
-    // fight onto each measured row and changes nothing.
-    let rival_host_tactics = present(&args, "--rival-host-tactics");
-    let chair_tactics_census = present(&args, "--chair-tactics-census");
-    // ⭐ `--rival-mod NAME`: every rival chair plays under that Civilization
-    // VI AI mod's AI-only rules (`rival_mod_bundles`).
-    let rival_mod = text(&args, "--rival-mod");
-    if let Some(name) = &rival_mod {
-        if rival_mod_bundles(name).is_none() {
-            eprintln!(
-                "unknown --rival-mod {name:?}; use {}",
-                RIVAL_MODS.join(", ")
-            );
-            std::process::exit(2);
-        }
-        if !rivals {
-            eprintln!("--rival-mod sets the rival chairs' rules, so it needs --rivals");
-            std::process::exit(2);
-        }
-        if (name == RHAI_LIVE || name == RHAI_MOODS)
-            && !(rival_host_tactics
-                && present(&args, "--rival-war-pace")
-                && handicap_arg.as_deref() == Some(HANDICAP_RIVALS))
-        {
-            eprintln!(
-                "--rival-mod {name} needs --handicap rivals, --rival-host-tactics and --rival-war-pace"
-            );
-            std::process::exit(2);
-        }
-    }
-    // ⭐ `--rival-lanes LANE:WEIGHT,…`: the victories the faithful chairs play
-    // for, in place of the field's own draw. See `rival_lanes`.
-    let rival_lanes = text(&args, "--rival-lanes").map(|spec| {
-        rival_lanes::RivalLanes::parse(&spec).unwrap_or_else(|why| {
-            eprintln!("--rival-lanes: {why}");
-            std::process::exit(2);
-        })
-    });
-    if let Some(lanes) = &rival_lanes {
-        if !faithful {
-            eprintln!("--rival-lanes sets the faithful chairs' lanes, so it needs --rivals {FAITHFUL_KIND}");
-            std::process::exit(2);
-        }
-        if let Some(off) = lanes.targets().find(|t| !victories.is_enabled(t.as_str())) {
-            eprintln!(
-                "--rival-lanes {}: --victories leaves that victory off, so its chairs could not win",
-                off.as_str()
-            );
-            std::process::exit(2);
-        }
-    }
-    // ⭐ `--rival-statue PCT:FROM-TO`: see `rival_statue`. Only the handicapped
-    // calibrated chairs leave the Statue alone, so only they can take it up.
-    let rival_statue = text(&args, "--rival-statue").map(|spec| {
-        rival_statue::RivalStatue::parse(&spec).unwrap_or_else(|why| {
-            eprintln!("--rival-statue: {why}");
-            std::process::exit(2);
-        })
-    });
-    if rival_statue.is_some()
-        && (!rivals_leave_the_statue(faithful, oldguard)
-            || handicap_arg.as_deref() != Some(HANDICAP_RIVALS))
-    {
-        eprintln!(
-            "--rival-statue lets the calibrated chairs build what they leave alone, so it needs \
-             --rivals {FAITHFUL_KIND}|{OLDGUARD_KIND} and --handicap rivals"
-        );
-        std::process::exit(2);
-    }
-    // ⭐ `--rival-contests-diplomacy`: see `Game::contests_the_leader`.
-    let rival_contests_diplomacy = present(&args, "--rival-contests-diplomacy");
-    if rival_contests_diplomacy
-        && (!rivals_leave_the_statue(faithful, oldguard)
-            || handicap_arg.as_deref() != Some(HANDICAP_RIVALS))
-    {
-        eprintln!(
-            "--rival-contests-diplomacy acts on the calibrated chairs, so it needs --rivals \
-             {FAITHFUL_KIND}|{OLDGUARD_KIND} and --handicap rivals"
-        );
-        std::process::exit(2);
-    }
-    // ⭐ `--rival-no-era-boosts`: see `without_era_boosts`.
-    let rival_no_era_boosts = present(&args, "--rival-no-era-boosts");
-    if rival_no_era_boosts && (!rivals || handicap_arg.as_deref() != Some(HANDICAP_RIVALS)) {
-        eprintln!(
-            "--rival-no-era-boosts acts on the handicapped rival chairs, so it needs --rivals and \
-             --handicap rivals"
-        );
-        std::process::exit(2);
-    }
-    if (rival_host_tactics || chair_tactics_census) && !rivals {
-        eprintln!(
-            "--rival-host-tactics and --chair-tactics-census act on the rival chairs, so they need --rivals"
-        );
-        std::process::exit(2);
-    }
-    if (rival_war_pace.is_some() || rival_walls.is_some()) && !rivals {
-        eprintln!(
-            "--rival-war-pace and --rival-walls act on the rival chairs, so they need --rivals"
-        );
-        std::process::exit(2);
-    }
-    if rival_rung.is_some() && !(faithful || oldguard) {
-        eprintln!("--rival-rung calibrates a fixed rival field, so it needs --rivals {FAITHFUL_KIND}|{OLDGUARD_KIND}");
-        std::process::exit(2);
-    }
-    if rival_pace && !faithful {
-        eprintln!(
-            "--rival-pace calibrates the faithful field, so it needs --rivals {FAITHFUL_KIND}"
-        );
-        std::process::exit(2);
-    }
-    if rival_rung.is_some() && handicap_arg.as_deref() != Some(HANDICAP_RIVALS) {
-        eprintln!(
-            "--rival-rung moves the handicapped seats' yield bonus, so it needs --handicap rivals: \
-             otherwise every measured seat would play it too"
-        );
-        std::process::exit(2);
-    }
-    let speed = match text(&args, "--speed") {
-        None => GameSpeed::Online,
-        Some(id) => GameSpeed::from_id(&id).unwrap_or_else(|| {
-            eprintln!("unknown --speed {id:?}; use online|quick|standard|epic|marathon");
-            std::process::exit(2);
-        }),
-    };
-    let turns = if present(&args, "--turns") {
-        number(&args, "--turns", 250).max(1) as u32
-    } else {
-        speed.turn_limit()
-    };
-    let map = match text(&args, "--map") {
-        None => SCREEN_MAP,
-        Some(id) => MapScript::from_id(&id).unwrap_or_else(|| {
-            eprintln!("unknown --map {id:?}");
-            std::process::exit(2);
-        }),
-    };
-    // ⭐ THE FAST SELF-PLAY PROBE. `--turn-structure simultaneous` plays every
-    // game under the simultaneous turn structure (`src/simultaneous.rs`): each
-    // seat plans its whole turn against the board as it stood at the top of
-    // the turn, so the seats deliberate at once, across `--planners` threads
-    // (default one per major), and their plans are committed in seat order
-    // through the ordinary rules. A 6-major game ran in 8-11 s on 4 planners
-    // against 23-29 s sequential (2026-11-22). It is a different game, which
-    // is why the batch is a probe and never a ledger source; the planner count
-    // is an execution detail and changes nothing in it.
-    let simultaneous = match text(&args, "--turn-structure").as_deref() {
-        None | Some("sequential") => None,
-        Some("simultaneous") => Some(number(&args, "--planners", players as i64).max(1) as usize),
-        Some(other) => {
-            eprintln!("--turn-structure: `{other}` is neither `sequential` nor `simultaneous`");
-            std::process::exit(2);
-        }
-    };
-    // ⭐ THE CONTESTED FIELD. `--contested` is the default field — one
-    // diplomatic pursuer and one culture pursuer, the two lanes that take 83%
-    // of the live seat's early losses. `--contested-field a,b` names it
-    // exactly. Both make the batch a probe: it is measuring denial against a
-    // board that threatens something, which is a different question from the
-    // one the ledger's columns answer, and `shape_of` says so.
-    let field: Vec<VictoryTarget> = match (
-        present(&args, "--contested"),
-        text(&args, "--contested-field"),
-    ) {
-        (false, None) => Vec::new(),
-        (_, Some(list)) => list
-            .split(',')
-            .map(str::trim)
-            .filter(|lane| !lane.is_empty())
-            .map(|lane| {
-                lane.parse::<VictoryTarget>().unwrap_or_else(|why| {
-                    eprintln!(
-                        "--contested-field: {why}; lanes are {}",
-                        VictoryTarget::ALL
-                            .iter()
-                            .map(|target| target.as_str())
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    );
-                    std::process::exit(2);
-                })
-            })
-            .collect(),
-        (true, None) => CONTESTED_FIELD
-            .iter()
-            .map(|lane| lane.parse::<VictoryTarget>().expect("a known lane"))
-            .collect(),
-    };
-    // ⚠ A field needs somebody to measure. Two, in fact: with one drawn seat
-    // every gene's on-arm and off-arm would be different GAMES rather than
-    // different seats of the same game, and the clustered error this screen is
-    // built on would have nothing left to cluster.
-    if field.len() + 2 > players {
-        eprintln!(
-            "--contested-field pins {} of {players} seats and the screen measures the rest;              leave at least two drawn seats (raise --players, or name fewer lanes)",
-            field.len()
-        );
-        std::process::exit(2);
-    }
-    for lane in &field {
-        if !victories.is_enabled(lane.as_str()) {
-            eprintln!(
-                "--contested-field {}: that lane is disabled by --victories, so the pinned seat                  would pursue a victory the game cannot award",
-                lane.as_str()
-            );
-            std::process::exit(2);
-        }
-    }
-    if victory_mask.is_some() && !field.is_empty() {
-        eprintln!(
-            "--victory-mask cannot be combined with a contested field: the mask would close the \
-             pinned pursuer's lane in some games and it would chase a victory the game cannot award"
-        );
-        std::process::exit(2);
-    }
-    if rivals && !field.is_empty() {
-        eprintln!("--rivals cannot be combined with a contested field: the field already pins rival seats");
-        std::process::exit(2);
-    }
-    // Two players is a duel: one rival chair and one measured seat. Until
-    // 2026-12-22 this asked for three, so the live duel had no screen.
-    if rivals && players < 2 {
-        eprintln!("--rivals seats at least one fixed opponent per game and measures the rest; needs --players 2 or more");
-        std::process::exit(2);
-    }
-    // ⭐ THE HANDICAPPED RIVALS: who plays the rung's bonuses, and how many
-    // chairs the rival takes. See `rival_settings`.
-    let (handicap_rivals, rival_chairs) =
-        rival_settings(handicap_arg.as_deref(), rival_chairs_arg, rivals, players).unwrap_or_else(
-            |why| {
-                eprintln!("{why}");
-                std::process::exit(2);
-            },
-        );
-    // The pursuers' own genome over the deployment one. `none` reproduces the
-    // weaker deployment-genome-only field the constant's doc measured.
-    let field_genes: Vec<String> = if field.is_empty() {
-        Vec::new()
-    } else {
-        match text(&args, "--contested-field-genes").as_deref() {
-            // The default and `none` are the same thing: the deployment genome,
-            // for the reason `CONTESTED_FIELD_GENES` records.
-            None | Some("none") => Vec::new(),
-            Some("lanes") => CONTESTED_FIELD_GENES
-                .iter()
-                .map(|tag| (*tag).to_string())
-                .collect(),
-            Some(list) => list
-                .split(',')
-                .map(str::trim)
-                .filter(|tag| !tag.is_empty())
-                .map(|tag| {
-                    if !genes.iter().any(|gene| gene.tag == tag) {
-                        eprintln!(
-                            "--contested-field-genes: unknown gene {tag:?}; `gene_screen --list` names them"
-                        );
-                        std::process::exit(2);
-                    }
-                    tag.to_string()
-                })
-                .collect(),
-        }
-    };
-    // ⚠ THE DIPLOMATIC LANE NEEDS A ROUTE TO 20 POINTS TO EXIST AT ALL.
-    // `docs/FIDELITY.md` is blunt about it: the competition sources that pay
-    // Diplomatic Victory Points through the whole second half of a real game
-    // are the difference between the live board and this one, and
-    // `Game::native_competitions` — which runs the two of them CIVVIS models —
-    // ships OFF. A contested field turns it on, because pinning a seat to a
-    // lane it cannot finish is the cosmetic version of this feature. It stays
-    // on for the observed-player contract. Historical anchors still default
-    // off in Game; old files retain their historical shape and cannot pool
-    // with this new contract. Explicit disabling is a nonstandard probe.
-    let native_competitions = !present(&args, "--no-native-competitions");
-    let drawn = players - field.len() - if rivals { rival_chairs } else { 0 };
-    let p_on = real(&args, "--p-on", P_ON);
-    let p_default_on = real(&args, "--p-default-on", P_DEFAULT_ON);
-    // ⭐ THE FIDELITY RUN: every seat plays the genome the ladder ships.
-    //
-    // A screen draws each seat's genome — a default-on gene at
-    // `--p-default-on`, the rest at `--p-on` — because pricing a gene needs
-    // seats on both sides of it. That makes every measured seat a NEIGHBOUR of
-    // the deployment genome and none of them the deployment genome itself,
-    // which is fine for a screen and wrong for the one question
-    // `civ6_trajectory_fidelity.py` asks: does a simulated game go the way a
-    // live one does? The live seat plays exactly one genome.
-    //
-    // An unscreened gene is already pinned to its deployment state by
-    // `on_probabilities` (1.0 on, 0.0 off), so this needs no new genome
-    // machinery: it screens NOTHING, which the ordinary path refuses on
-    // purpose, and every seat falls through to the shipped genome.
-    let deployment_genome = present(&args, "--deployment-genome");
-    if !deployment_genome {
-        for (name, p) in [("--p-on", p_on), ("--p-default-on", p_default_on)] {
-            if !(p > 0.0 && p < 1.0) {
-                eprintln!(
-                    "{name} must be strictly between 0 and 1 (both arms need seats), got {p}"
-                );
-                std::process::exit(2);
-            }
-        }
-    }
-    // ⭐ `--host-only-p`: see `HOST_ONLY_KEEP`.
-    if let Some(p) = text(&args, "--host-only-p") {
-        let keep = p
-            .parse::<f64>()
-            .ok()
-            .filter(|keep| *keep > 0.0 && *keep < 1.0)
-            .unwrap_or_else(|| {
-                eprintln!("--host-only-p must be strictly between 0 and 1, got {p}");
-                std::process::exit(2);
-            });
-        eprintln!(
-            "host-only: every measured seat keeps each of {} host-only genes with probability {keep}",
-            civvis::ai::host_only_tags().len()
-        );
-        let _ = HOST_ONLY_KEEP.set(keep);
-    }
-    let screened: Vec<bool> = match text(&args, "--genes") {
-        _ if deployment_genome => vec![false; genes.len()],
-        None => vec![true; genes.len()],
-        Some(list) => {
-            let wanted: Vec<&str> = list
-                .split(',')
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .collect();
-            for name in &wanted {
-                if !genes
-                    .iter()
-                    .any(|gene| gene.tag == *name || gene.field == *name)
-                {
-                    eprintln!("unknown gene {name:?}; `gene_screen --list` names them");
-                    std::process::exit(2);
-                }
-            }
-            genes
-                .iter()
-                .map(|gene| {
-                    wanted
-                        .iter()
-                        .any(|name| gene.tag == *name || gene.field == *name)
-                })
-                .collect()
-        }
-    };
-    let screened_count = screened.iter().filter(|&&s| s).count();
-    if screened_count == 0 && !deployment_genome {
-        eprintln!("nothing to screen");
-        std::process::exit(2);
-    }
-    if deployment_genome && text(&args, "--genes").is_some() {
-        eprintln!("--deployment-genome screens nothing, so --genes cannot be given with it");
-        std::process::exit(2);
-    }
-    let tags: Vec<String> = genes.iter().map(|gene| gene.tag.to_string()).collect();
-    let families = families_of(&tags);
-    // ⭐ At most three versions of a gene at a time: the fourth waits for the
-    // third-best to leave (`tools/genes.py versions --add <base>`).
-    for family in &families {
-        if family.len() > MAX_VERSIONS {
-            eprintln!(
-                "{} has {} versions; at most {MAX_VERSIONS} at a time — drop the third-best by \
-                 tracked wins before adding another (`python3 tools/genes.py versions --add {}`)",
-                genes[family[0]].tag,
-                family.len(),
-                genes[family[0]].tag
-            );
-            std::process::exit(2);
-        }
-    }
-    // ⚠ A version screened without its family measures nothing: a sibling
-    // held ON at its default forces every screened version off (the family
-    // is one level per seat), so the row comes back +0.0 and reads as inert.
-    // Versions are priced in the standard batch beside everything else; a
-    // probe that names one must name them all.
-    for family in &families {
-        let named: Vec<&str> = family
-            .iter()
-            .filter(|&&i| screened[i])
-            .map(|&i| genes[i].tag)
-            .collect();
-        let held_on: Vec<&str> = family
-            .iter()
-            .filter(|&&i| !screened[i] && genes[i].default_on)
-            .map(|&i| genes[i].tag)
-            .collect();
-        if !named.is_empty() && !held_on.is_empty() {
-            let whole: Vec<&str> = family.iter().map(|&i| genes[i].tag).collect();
-            eprintln!(
-                "{} is a version of {}, and {} is held on at its default: a held-on version \
-                 forces its siblings off, so screen the family together — --genes {}",
-                named.join(","),
-                genes[family[0]].tag,
-                held_on.join(","),
-                whole.join(",")
-            );
-            std::process::exit(2);
-        }
-    }
-    let probabilities = on_probabilities(&genes, &screened, p_on, p_default_on, &families);
-
-    // Validate before opening the output. Both the field and the rivals
-    // rotate with the original worker index.
-    let no_changes = (None, None, None);
-    let (replay_flip, replay_target, replay_family) = replay_game.map_or(no_changes, |game| {
-        let pinned = pinned_seats(players, game, &field);
-        let measured = |seat: usize| {
-            seat < players
-                && pinned[seat].is_none()
-                && !(rivals && rival_offset(players, game, rival_chairs, seat).is_some())
-        };
-        let flip = text(&args, "--replay-flip").map(|value| {
-            replay::Flip::parse(&value, &tags, &families, measured).unwrap_or_else(|error| {
-                eprintln!("gene_screen: {error}");
-                std::process::exit(2);
-            })
-        });
-        let target = text(&args, "--replay-target").map(|value| {
-            let seed = start_seed + game as u64;
-            let enabled = victory_mask
-                .as_ref()
-                .map_or(victories, |mask| mask.apply(seed, victories));
-            replay::Target::parse(&value, seed, &target_mix, enabled, measured).unwrap_or_else(
-                |error| {
-                    eprintln!("gene_screen: {error}");
-                    std::process::exit(2);
-                },
-            )
-        });
-        let family = text(&args, "--replay-family").map(|value| {
-            replay::Family::parse(&value, &tags, &families, measured).unwrap_or_else(|error| {
-                eprintln!("gene_screen: {error}");
-                std::process::exit(2);
-            })
-        });
-        (flip, target, family)
-    });
-    let out_path = text(&args, "--out").unwrap_or_else(|| match replay_game {
-        Some(game) if replay_flip.is_some() => {
-            format!("gene_screen-replay-{start_seed}-{game}-flip.json")
-        }
-        Some(game) if replay_target.is_some() => {
-            format!("gene_screen-replay-{start_seed}-{game}-target.json")
-        }
-        Some(game) if replay_family.is_some() => {
-            format!("gene_screen-replay-{start_seed}-{game}-family.json")
-        }
-        Some(game) => format!("gene_screen-replay-{start_seed}-{game}.json"),
-        None => format!("gene_screen-{start_seed}.jsonl"),
+    profile.journal_base = text(&args, "--out").unwrap_or_else(|| match &replay {
+        Some(request) => request.default_path(run.start_seed),
+        None => format!("gene_screen-{}.jsonl", run.start_seed),
     });
     let append = present(&args, "--append");
-    if replay_game.is_none()
-        && !append
-        && std::fs::metadata(&out_path)
-            .map(|meta| meta.len() > 0)
-            .unwrap_or(false)
-    {
-        eprintln!(
-            "{out_path} already holds rows; pass --append to add to it (with a disjoint --start-seed) or --out for a new file"
-        );
-        std::process::exit(2);
+    let out = play::open_output(&profile.journal_base, append, replay.is_some());
+    let session = Session::new(options::target_mix(&args), run, profile, genes, draw);
+    session.announce();
+    match replay {
+        Some(request) => session.replay(request, out),
+        None => session.play_batch(out),
     }
-    let mut out = std::fs::OpenOptions::new()
-        .create(true)
-        .create_new(replay_game.is_some())
-        .append(true)
-        .open(&out_path)
-        .unwrap_or_else(|error| {
-            eprintln!("cannot open {out_path}: {error}");
-            std::process::exit(2);
-        });
-    // The rival-pacing and host-tactics probes wrap the seats for the
-    // sequential runner; the simultaneous one plans the bare seats.
-    if simultaneous.is_some()
-        && (rival_war_pace.is_some() || rival_walls.is_some() || rival_host_tactics)
-    {
-        eprintln!(
-            "--turn-structure simultaneous plays the bare seats; it does not combine with \
-             --rival-war-pace, --rival-walls or --rival-host-tactics"
-        );
-        std::process::exit(2);
-    }
-    let header = Header {
-        target_mix: target_mix_text,
-        player_contract: civvis::ai::player::CONTRACT.to_string(),
-        kind: "header".to_string(),
-        genes: genes.iter().map(|gene| gene.tag.to_string()).collect(),
-        screened: genes
-            .iter()
-            .zip(&screened)
-            .filter(|(_, &s)| s)
-            .map(|(gene, _)| gene.tag.to_string())
-            .collect(),
-        players,
-        width,
-        height,
-        turns,
-        city_states,
-        speed: speed.id().to_string(),
-        map: map.id().to_string(),
-        baseline: "best".to_string(),
-        start_seed,
-        randomize_civs,
-        victories: civvis::game::VictoryConditions::NAMES
-            .iter()
-            .filter(|name| victories.is_enabled(name))
-            .copied()
-            .collect::<Vec<_>>()
-            .join(","),
-        all_seats: true,
-        contested_field: field
-            .iter()
-            .map(|target| target.as_str())
-            .collect::<Vec<_>>()
-            .join(","),
-        native_competitions,
-        turn_structure: if simultaneous.is_some() {
-            "simultaneous".to_string()
-        } else {
-            String::new()
-        },
-        contested_field_genes: field_genes.join(","),
-        victory_mask: victory_mask
-            .as_ref()
-            .map(VictoryMask::id)
-            .unwrap_or_default(),
-        victory_mask_games: victory_mask
-            .as_ref()
-            .map(|mask| mask.games_by_mask(start_seed, games_to_play, victories))
-            .unwrap_or_default(),
-        difficulty: if difficulty_rotate.is_some() {
-            String::new()
-        } else {
-            difficulty.clone()
-        },
-        difficulty_rotate: difficulty_rotate
-            .as_ref()
-            .map(DifficultyRotation::id)
-            .unwrap_or_default(),
-        barbarian_difficulty: SCREEN_BARBARIAN_DIFFICULTY.to_string(),
-        difficulty_games: difficulty_rotate
-            .as_ref()
-            .map(|rotation| rotation.games_by_rung(start_seed, games_to_play))
-            .unwrap_or_default(),
-        rivals: if rivals {
-            batch_rival_mode_mix(faithful, oldguard).to_string()
-        } else {
-            String::new()
-        },
-        rival_games: if rivals {
-            rival_mode_games(faithful, oldguard, start_seed, games_to_play)
-        } else {
-            BTreeMap::new()
-        },
-        handicap: if handicap_rivals {
-            HANDICAP_RIVALS.to_string()
-        } else {
-            String::new()
-        },
-        rival_chairs: if rivals { rival_chairs } else { 0 },
-        rival_rung: rival_rung.as_ref().map(RivalRung::id).unwrap_or_default(),
-        rival_pace,
-        seat_pace,
-        rival_victory_pace: rival_victory_pace.unwrap_or(0),
-        rival_late_science: rival_late_science.unwrap_or(0),
-        rival_live_yields,
-        rival_space_floor: rival_space_floor.unwrap_or(0),
-        rival_war_pace: rival_war_pace.unwrap_or(0),
-        rival_walls: rival_walls.unwrap_or(0),
-        rival_host_tactics,
-        rival_mod: rival_mod.clone().unwrap_or_default(),
-        rival_lanes: rival_lanes
-            .as_ref()
-            .map(rival_lanes::RivalLanes::id)
-            .unwrap_or_default(),
-        rival_statue: rival_statue
-            .as_ref()
-            .map(rival_statue::RivalStatue::id)
-            .unwrap_or_default(),
-        rival_contests_diplomacy,
-        rival_no_era_boosts,
-        seat_civ: seat_civ.clone().unwrap_or_default(),
-        deployment_genome,
-        design: "independent".to_string(),
-        prior: probabilities,
-        families: families
-            .iter()
-            .map(|family| family.iter().map(|&i| tags[i].clone()).collect())
-            .collect(),
-        p_on,
-        p_default_on,
-        build: stamp_build(&genes),
-        batch: Batch {
-            target_games,
-            // ⚠ MEASURED seats, not chairs. A pinned pursuer plays the game and
-            // is never observed, so counting it here would report a screen as
-            // complete a third before it was.
-            target_seats: target_games * drawn,
-            target_pairs: 0,
-            target_comparisons: 0,
-            seed_first: start_seed,
-            seed_last: start_seed + target_games as u64 - 1,
-        },
-    };
-    let probabilities = &header.prior;
-    // ⚠ PRINTED BEFORE THE BATCH, not after it. An eight-hour screen whose
-    // build could not be identified is eight hours the ledger will refuse, and
-    // the operator can see that in the first line instead of at the end.
-    println!("{}", build_line(&header));
-    println!("{}", field_line(&header));
-    if let Some(planners) = simultaneous {
-        println!(
-            "turn structure: simultaneous across {planners} planner(s) — the fast self-play \
-             probe: every seat plans against the board as it stood at the top of the turn; \
-             a different game, so never a ledger source"
-        );
-    }
-    println!("{}", mask_line(&header));
-    println!("{}", difficulty_line(&header));
-    println!("{}", rivals_line(&header));
-    if replay_game.is_none() {
-        writeln!(
-            out,
-            "{}",
-            serde_json::to_string(&header).expect("header serializes")
-        )
-        .expect("write header");
-    }
-
-    let profile = Profile {
-        target_mix,
-        players,
-        width,
-        height,
-        turns,
-        city_states,
-        speed,
-        map,
-        randomize_civs,
-        victories,
-        field: field.clone(),
-        native_competitions,
-        simultaneous,
-        field_genes: field_genes.clone(),
-        victory_mask,
-        difficulty,
-        difficulty_rotate,
-        rivals,
-        faithful,
-        oldguard,
-        trace,
-        rival_rung: rival_rung.clone(),
-        rival_pace,
-        seat_pace,
-        rival_victory_pace,
-        rival_late_science,
-        rival_live_yields,
-        rival_space_floor,
-        rival_war_pace,
-        rival_walls,
-        rival_host_tactics,
-        rival_mod,
-        rival_lanes,
-        rival_statue,
-        rival_contests_diplomacy,
-        rival_no_era_boosts,
-        chair_tactics_census,
-        seat_civ,
-        rival_chairs,
-        handicap_rivals,
-        journal_seeds,
-        journal_base: out_path.clone(),
-    };
-    let uniform: Vec<f64> = probabilities
-        .iter()
-        .zip(&screened)
-        .map(|(&p, &s)| if s { 0.5 } else { p })
-        .collect();
-    // The game index controls the draw and rival seats as well as the map seed.
-    let draw = |game: usize| -> Vec<Vec<bool>> {
-        let seed = start_seed + game as u64;
-        (0..players)
-            .map(|seat| {
-                // ⭐ A `random` rival plays every screened gene at one
-                // half — the draw's own machinery, a flat prior.
-                if rivals
-                    && !faithful
-                    && !oldguard
-                    && rival_kind(seed) == "random"
-                    && rival_offset(players, game, rival_chairs, seat).is_some()
-                {
-                    draw_genome(start_seed, game, players, seat, &uniform, &families)
-                } else {
-                    draw_genome(start_seed, game, players, seat, probabilities, &families)
-                }
-            })
-            .collect()
-    };
-    if let Some(game) = replay_game {
-        let seed = start_seed + game as u64;
-        println!("replaying game {game} of {games_to_play}, seed {seed}");
-        let mut genomes = draw(game);
-        let change = replay_flip
-            .map(|flip| flip.apply(&mut genomes))
-            .or_else(|| replay_family.map(|family| family.apply(&mut genomes)));
-        let rows = play_game_with_target(
-            &profile,
-            &genes,
-            game,
-            seed,
-            &genomes,
-            replay_target.as_ref(),
-        );
-        replay::write(
-            &mut out,
-            &header,
-            games_to_play,
-            game,
-            &rows,
-            change,
-            replay_target.as_ref(),
-        )
-        .expect("write replay");
-        out.flush().expect("flush replay");
-        println!("diagnostic replay written to {out_path}");
-        return;
-    }
-    let play = |game: usize| {
-        play_game(
-            &profile,
-            &genes,
-            game,
-            start_seed + game as u64,
-            &draw(game),
-        )
-    };
-    println!(
-        "gene screen: {games_to_play} games ({} measured seats of {} chairs, every drawn seat its own genome, on at p={p_on} / {p_default_on} default-on) · {} of {} genes screened · {players}p {width}x{height} {} · {} · {turns} turns · {city_states} city-states · {} civs · seeds {start_seed}..{} · {jobs} jobs · rows → {out_path}",
-        games_to_play * drawn,
-        games_to_play * players,
-        screened_count,
-        genes.len(),
-        map.id(),
-        speed.id(),
-        if randomize_civs { "shuffled" } else { "stock-seated" },
-        start_seed + games_to_play as u64 - 1
-    );
-
-    let started = Instant::now();
-    let done = std::sync::atomic::AtomicUsize::new(0);
-    let out = std::sync::Mutex::new(out);
-    let played: Vec<Vec<Row>> = civvis::parallel::map_reporting(
-        games_to_play,
-        jobs,
-        play,
-        |_game, game_rows| {
-            let mut out = out.lock().expect("row writer");
-            for row in game_rows {
-                writeln!(
-                    out,
-                    "{}",
-                    serde_json::to_string(row).expect("row serializes")
-                )
-                .expect("write row");
-            }
-            out.flush().expect("flush rows");
-            let finished = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-            if !quiet {
-                let elapsed = started.elapsed().as_secs_f64();
-                let row = &game_rows[0];
-                // The measured seats' civs, so a reader can see what was
-                // measured (a shuffled civ or the one asked for).
-                let measured = game_rows
-                    .iter()
-                    .map(|row| format!("{} {}", row.seat, row.civ))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                println!(
-                    "[{finished:>5}/{games_to_play}] game {} seed {} ({} seats; measured {measured}) · {} · t{} · {} · {:.0}s ({:.2} games/s, ~{:.0}s left)",
-                    row.game,
-                    row.seed,
-                    game_rows.len(),
-                    if row.victory.is_empty() { "-" } else { &row.victory },
-                    row.turn,
-                    match game_rows.iter().find(|r| r.win) {
-                        Some(winner) => format!("winner seat {} ({})", winner.seat, winner.civ),
-                        None => "no winner".to_string(),
-                    },
-                    row.secs,
-                    finished as f64 / elapsed.max(1e-9),
-                    elapsed / finished as f64 * (games_to_play - finished) as f64
-                );
-            }
-        },
-    );
-    let rows: Vec<Row> = played.into_iter().flatten().collect();
-    println!(
-        "\n{games_to_play} games ({} seats) in {:.0}s ({:.2} games/s)",
-        rows.len(),
-        started.elapsed().as_secs_f64(),
-        games_to_play as f64 / started.elapsed().as_secs_f64().max(1e-9),
-    );
-    println!(
-        "city yields on the planning views ({}): {} answered from what a view kept, {} derived",
-        match VIEW_YIELDS.get().copied().unwrap_or_default() {
-            ViewYields::Kept => "kept",
-            ViewYields::Derived => "--no-kept-yields",
-            ViewYields::Audited => "--audit-kept-yields, every reuse derived again and compared",
-        },
-        VIEW_YIELD_READS[0].load(std::sync::atomic::Ordering::Relaxed),
-        VIEW_YIELD_READS[1].load(std::sync::atomic::Ordering::Relaxed),
-    );
-    print_table(&header, &rows, &ScreenAnalysis::new(&header, &rows));
 }
 
 #[cfg(test)]
 mod tests {
+    use super::readings::{drain_journal, note_city_milestones};
     use super::*;
+    use civvis::reasoning::{Journal, Level, Topic};
+
+    #[test]
+    fn attack_shares_are_two_percentages() {
+        assert_eq!(attack_shares("50:100"), Some((50, 100)));
+        for bad in ["50", "50:101", "50:-1", "x:50", ""] {
+            assert_eq!(attack_shares(bad), None, "{bad:?}");
+        }
+    }
 
     #[test]
     fn an_unknown_flag_is_refused_and_every_read_flag_is_known() {
@@ -10260,6 +8589,8 @@ mod tests {
         assert!(unknown_flags(&args(&[
             "--rival-war-pace",
             "200",
+            "--rival-peace-rate",
+            "65",
             "--rival-walls",
             "55",
             "--seat-civ",
@@ -10278,6 +8609,31 @@ mod tests {
             ])),
             vec!["--rival-moods".to_string(), "--gams".to_string()]
         );
+    }
+
+    /// A module left out of the search would have its own flags refused.
+    #[test]
+    fn a_flag_read_in_any_module_is_known() {
+        let modules = concat!(env!("CARGO_MANIFEST_DIR"), "/src/bin/gene_screen");
+        let mut read = 0;
+        for module in std::fs::read_dir(modules).expect("the screen's modules") {
+            let path = module.expect("a module").path();
+            if !path.is_file() || path.to_string_lossy().ends_with("_tests.rs") {
+                continue;
+            }
+            let source = std::fs::read_to_string(&path).expect("a module is text");
+            let call = "(args, \"";
+            for (at, _) in source.match_indices("(args, \"--") {
+                let flag: String = source[at + call.len()..]
+                    .chars()
+                    .take_while(|c| *c != '"')
+                    .collect();
+                let unknown = unknown_flags(std::slice::from_ref(&flag));
+                assert!(unknown.is_empty(), "{flag} in {}", path.display());
+                read += 1;
+            }
+        }
+        assert!(read > 40, "only {read} flags found in {modules}");
     }
 
     #[test]
@@ -10405,13 +8761,16 @@ mod tests {
             rival_late_science: 0,
             rival_live_yields: false,
             rival_space_floor: 0,
+            rival_luxury_sales: None,
             rival_war_pace: 0,
+            rival_peace_rate: 0,
             rival_walls: 0,
             rival_host_tactics: false,
             rival_mod: String::new(),
             rival_lanes: String::new(),
             rival_statue: String::new(),
             rival_contests_diplomacy: false,
+            rival_apostle_attacks: None,
             rival_no_era_boosts: false,
             seat_civ: String::new(),
             design: "independent".into(),
@@ -10528,6 +8887,7 @@ mod tests {
             rival_openings: Vec::new(),
             rival_contacts: Vec::new(),
             war_starts: Vec::new(),
+            war_peaces: Vec::new(),
             cities_lost_100: None,
             cities_taken_100: None,
             kind: "game".into(),
@@ -10562,6 +8922,8 @@ mod tests {
             techs_150: None,
             cities_60: None,
             cities_150: None,
+            districts_150: None,
+            production_150: None,
             cities_at_game_turn_60: None,
             city_two_turn: None,
             city_three_turn: None,
@@ -10597,6 +8959,7 @@ mod tests {
             wonders: 0,
             military: 0.0,
             civ: String::new(),
+            starting_land: Vec::new(),
             raid_wars: 0,
             denial_denunciations: 0,
             denial_spy_posts: 0,
@@ -10737,7 +9100,7 @@ mod tests {
         let target = replay::Target::parse(
             "0:diplomacy",
             row.seed,
-            &[None],
+            &[SeatPlan::Open],
             civvis::game::VictoryConditions::default(),
             |seat| seat == 0,
         )
@@ -10972,7 +9335,7 @@ mod tests {
         });
         let seats = Seats::of(&header, &rows);
         let fitted = seats
-            .adjusted(&seats.shares)
+            .adjusted(&seats.shares, &seats.shares)
             .expect("1,200 seats support 5 genes");
         for (i, (effect, se)) in fitted.iter().enumerate() {
             assert!(
@@ -11620,7 +9983,9 @@ mod tests {
             (20, [1, 1, 3]),
             (31, [3, 1, 3]),
         ] {
-            note_city_milestones(&mut marks, counts.into_iter(), turn);
+            for (seat, count) in marks.iter_mut().zip(counts) {
+                note_city_milestones(seat, count, turn);
+            }
         }
         assert_eq!(
             marks[0],
@@ -11675,11 +10040,11 @@ mod tests {
     fn a_live_mark_is_read_without_a_speed_conversion() {
         assert_eq!(LIVE_BAND_GAME_TURN, 60, "civ6_play::OPENING_TEMPO_TURN");
         assert_eq!(LIVE_PACE_GAME_TURN, 150, "civ6_ladder::tech_marks");
-        let source = include_str!("gene_screen.rs");
+        let source = include_str!("gene_screen/readings.rs");
         for constant in ["LIVE_BAND_GAME_TURN", "LIVE_PACE_GAME_TURN"] {
             let reads: Vec<&str> = source
                 .lines()
-                .filter(|line| line.contains(constant) && line.contains("g.turn >="))
+                .filter(|line| line.contains(&format!("AtTurn::new({constant},")))
                 .collect();
             assert_eq!(reads.len(), 1, "{constant} is read once: {reads:?}");
             assert!(
@@ -11732,7 +10097,10 @@ mod tests {
     /// duplicate would drift the first time Firaxis moved a district.
     #[test]
     fn the_specialty_count_is_asked_of_the_engine() {
-        let source = include_str!("gene_screen.rs");
+        let source = concat!(
+            include_str!("gene_screen.rs"),
+            include_str!("gene_screen/one_game.rs")
+        );
         assert!(
             source.contains("world.city_specialty_district_count(city)"),
             "gene_screen asks the engine which districts are specialty"
@@ -11782,19 +10150,28 @@ mod tests {
             "cities":8,"alive":true,"secs":50.0,"techs":41}"#;
         let old: Row = serde_json::from_str(legacy).unwrap();
         assert_eq!((old.cities_60, old.cities_150), (None, None));
+        assert_eq!((old.districts_150, old.production_150), (None, None));
         assert_eq!(old.cities, 8, "the end-of-game count is a different number");
         let text = serde_json::to_string(&old).unwrap();
         assert!(
-            !text.contains("cities_60") && !text.contains("cities_150"),
+            !["cities_60", "cities_150", "districts_150", "production_150"]
+                .iter()
+                .any(|name| text.contains(name)),
             "an old row stays byte for byte what it was: {text}"
         );
         let mut row = test_row(0, 0, "10", true);
         row.cities_60 = Some(5);
         row.cities_150 = Some(9);
+        row.districts_150 = Some(12);
+        row.production_150 = Some(97.5);
         let text = serde_json::to_string(&row).unwrap();
         assert!(text.contains("\"cities_60\":5,\"cities_150\":9"), "{text}");
         let back: Row = serde_json::from_str(&text).unwrap();
         assert_eq!((back.cities_60, back.cities_150), (Some(5), Some(9)));
+        assert_eq!(
+            (back.districts_150, back.production_150),
+            (Some(12), Some(97.5))
+        );
     }
 
     /// The band mark is the one the live corpus records against, and the two
@@ -12839,6 +11216,9 @@ mod tests {
             route_other_yields: Some(4.0),
             treasury: Some(120.5),
             net_gold: Some(-3.5),
+            luxuries: Some(4),
+            luxuries_bought: Some(1),
+            amenity_balance: Some(-2),
         }];
         let text = serde_json::to_string(&traced).expect("serializes");
         let back: Row = serde_json::from_str(&text).expect("parses");
@@ -12941,6 +11321,9 @@ mod tests {
         assert!(rivals_line(&late).contains("the live AI's yields a citizen"));
         late.rival_space_floor = 58;
         assert!(rivals_line(&late).contains("space projects from 58 techs"));
+        assert!(!rivals_line(&late).contains("luxury"));
+        late.rival_luxury_sales = Some(0);
+        assert!(rivals_line(&late).contains("a luxury sold to a short seat 0% of the time"));
     }
 
     /// The faithful header names its one kind in the banner and the report.
@@ -12997,6 +11380,23 @@ mod tests {
         }
         assert_eq!(lanes["diplomatic"], 32 * 5);
         assert_eq!(lanes["domination"], 5);
+    }
+
+    /// Live, one seat's votes move after the others are cast. A table of our
+    /// own seats has no such seat, and one with rivals moves only ours.
+    #[test]
+    fn only_a_seat_facing_rival_chairs_moves_its_votes_after_theirs() {
+        assert!(host_joiners(6, |_| false).is_empty());
+        for game in 0..12 {
+            let chair = |index: usize| rival_offset(6, game, 5, index).is_some();
+            let ours: BTreeSet<usize> = (0..6).filter(|&index| !chair(index)).collect();
+            assert_eq!(ours.len(), 1);
+            assert_eq!(host_joiners(6, chair), ours, "game {game}");
+        }
+        assert_eq!(
+            host_joiners(4, |index| index % 2 == 0),
+            BTreeSet::from([1, 3])
+        );
     }
 
     /// ⭐ `--handicap rivals` and `--rival-chairs` need the mix, the chairs
@@ -14237,6 +12637,8 @@ mod tests {
                 let mut row = test_row(game, seat, if on { "1" } else { "0" }, false);
                 row.cities_60 = Some(3);
                 row.cities_150 = Some(if on { 9 } else { 7 });
+                row.districts_150 = Some(if on { 13 } else { 10 });
+                row.production_150 = Some(if on { 97.0 } else { 73.0 });
                 row.cities_taken = Some(if on { 2 } else { 1 });
                 row.cities_lost = Some(0);
                 row.loyalty_revolts = Some(if on { 0 } else { 1 });
@@ -14261,6 +12663,8 @@ mod tests {
         for (name, expected) in [
             ("cities_60", 0.0),
             ("cities_150", 2.0),
+            ("districts_150", 3.0),
+            ("production_150", 24.0),
             ("cities_taken", 1.0),
             ("cities_lost", 0.0),
             ("loyalty_revolts", -1.0),
@@ -14431,14 +12835,25 @@ mod tests {
         let majors: Vec<usize> = world
             .players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_major())
             .map(|player| player.id)
             .collect();
         let mut steps: BTreeMap<String, [u32; 2]> = BTreeMap::new();
         let (mut killed, mut lost) = (0u32, 0u32);
         let mut seats = Vec::new();
         let mut sample = String::new();
+        let mut finished = 0;
         for &seat in &majors {
+            // What it built is read off the same board: a seat that holds a
+            // city makes something a turn.
+            let (districts, production) = unit_ledger::built(&world, seat);
+            let own = world.cities.values().filter(|city| city.owner == seat);
+            assert_eq!(
+                districts,
+                own.map(|city| city.districts.len()).sum::<usize>()
+            );
+            assert_eq!(production > 0.0, !world.player_city_ids(seat).is_empty());
+            finished += districts;
             let before = ais[seat].strategy_census().last_orders.deaths();
             ais[seat].settle_last_orders(&world, seat);
             let mut row = row_for_seat(&world, 0, seed, seat, String::new(), 0.0);
@@ -14489,6 +12904,7 @@ mod tests {
             seats.join("; ")
         );
         assert!(lost > 0, "the game has to have a fight in it: {report}");
+        assert!(finished > 0, "somebody has to finish a district: {report}");
         assert!(deaths > 0, "{report}");
         assert!(
             f64::from(other) <= 0.25 * f64::from(deaths),

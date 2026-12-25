@@ -308,7 +308,7 @@ impl AdvancedAi {
             let pressure = if g
                 .players
                 .get(hit_city.owner)
-                .is_some_and(|player| !player.is_minor && !player.is_barbarian)
+                .is_some_and(|player| player.is_major())
             {
                 self.remembered_rival_pressure(g, hit_city.owner, pressures)
             } else {
@@ -425,11 +425,7 @@ impl AdvancedAi {
         let mut best: Option<(f64, NuclearWarGoal)> = None;
         let mut pressures = Vec::new();
         for rival in g.players.iter().filter(|rival| {
-            rival.id != pid
-                && rival.alive
-                && !rival.is_minor
-                && !rival.is_barbarian
-                && !g.same_team(pid, rival.id)
+            rival.id != pid && rival.alive && rival.is_major() && !g.same_team(pid, rival.id)
         }) {
             let at_war = g.is_at_war(pid, rival.id);
             if strategy == GrandStrategy::Recovery && !at_war {
@@ -516,6 +512,11 @@ impl AdvancedAi {
         best.map(|(_, goal)| goal)
     }
 
+    /// Lower is a better operational objective. Unlike a nearest-city rule,
+    /// this combines approach geometry, live defenses, staged forces,
+    /// occupation pressure, development, and victory-denial value. It is the
+    /// campaign analogue of a chess engine's move ordering: forces search the
+    /// most forcing and profitable front first rather than the first legal one.
     pub(super) fn campaign_city_value(
         &self,
         g: &Game,

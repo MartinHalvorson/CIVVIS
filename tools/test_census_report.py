@@ -342,9 +342,21 @@ class AStopwatchIsNotADeterminismReading(unittest.TestCase):
     def test_the_live_repository_has_one_and_it_is_the_sphere_benchmark(self):
         """Pinned on the repository, not on a fixture: if this stops matching,
         the workflow silently goes back to asserting nanoseconds."""
-        timed = [row["test"] for row in census.censuses()
-                 if census.is_stopwatch(row["note"])]
-        self.assertEqual(timed, ["sphere_distance_cache_order_benchmark"])
+        rows = [row for row in census.censuses() if census.is_stopwatch(row["note"])]
+        self.assertEqual([row["test"] for row in rows], ["sphere_distance_cache_order_benchmark"])
+        self.assertEqual(rows[0].get("package"), "civvis-foundation")
+
+    def test_a_workspace_crate_census_passes_its_package_flag(self):
+        seen = {}
+
+        def capture(argv, **kwargs):
+            seen["argv"] = argv
+            return Done(NOCAPTURE)
+
+        with mock.patch.object(census.subprocess, "run", capture):
+            census.run_one("sphere_distance_cache_order_benchmark", 60, "civvis-foundation")
+        self.assertIn("-p", seen["argv"])
+        self.assertEqual(seen["argv"][seen["argv"].index("-p") + 1], "civvis-foundation")
 
     def test_a_timing_reading_that_moved_does_not_fail_the_gate(self):
         with TemporaryDirectory() as raw:

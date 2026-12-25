@@ -65,19 +65,24 @@ impl Game {
         let Some(city) = self.cities.get(&cid) else {
             return HealingLocation::NeutralTerritory;
         };
-        let tile_owner = city.owner;
-        if tile_owner == owner {
-            return HealingLocation::FriendlyTerritory;
+        if self.heals_as_at_home(owner, city.owner) {
+            HealingLocation::FriendlyTerritory
+        } else {
+            HealingLocation::EnemyTerritory
         }
-        if self
-            .players
-            .get(tile_owner)
-            .is_some_and(|player| player.is_minor)
-            && self.suzerain_of(tile_owner) == Some(owner)
-        {
-            return HealingLocation::FriendlyTerritory;
+    }
+
+    /// Whether `land`'s territory is friendly to `owner`: its own, an ally's,
+    /// or that of a city-state it is Suzerain of.
+    fn heals_as_at_home(&self, owner: usize, land: usize) -> bool {
+        if land == owner {
+            return true;
         }
-        HealingLocation::EnemyTerritory
+        match self.players.get(land) {
+            Some(seat) if seat.is_minor => self.suzerain_of(land) == Some(owner),
+            Some(_) => self.are_allied(owner, land),
+            None => false,
+        }
     }
 
     /// Generations for every mutable input to the cached safe-healing target
@@ -182,10 +187,10 @@ impl Game {
     /// 1 or more. Domination duel civvis-t12-20261212T191501Z ran its Oil to
     /// 0 at turn 204, and four Rocket Artillery sat at 37-57 hp in our cities
     /// to the score loss at 251 while the Siege of Istanbul waited for a fit
-    /// gun. The -1 Strength per unpaid unit is modelled separately in
+    /// gun. The Strength an unpaid bill costs is modelled separately in
     /// `process_strategic_resources`.
     pub(crate) fn unit_fuel_starved(&self, unit: &Unit) -> bool {
-        if unit.free_upkeep {
+        if unit.free_upkeep || self.units_need_no_resource(unit.owner) {
             return false;
         }
         let spec = &self.rules.units[unit.kind];
@@ -262,12 +267,22 @@ impl Game {
         let owner_city = tile
             .and_then(|tile| tile.owner_city)
             .and_then(|city_id| self.cities.get(&city_id));
+        // Twilight Valor: nothing its owner has heals outside the owner's own
+        // territory, not even beside a Medic.
+        if owner_city.is_none_or(|city| city.owner != owner)
+            && self.policy_effect(owner, crate::name!("no_healing_abroad")) > 0.0
+        {
+            return 0;
+        }
         if !player.governor_roster.is_empty()
             && owner_city.is_some_and(|city| {
                 city.owner == owner
                     && self.governor_effect(owner, city.id, names.unit_heal_full) > 0.0
             })
         {
+            return 100;
+        }
+        if self.dead_sea_heals(unit, pos) {
             return 100;
         }
         if spec.class == "religious" {
@@ -355,16 +370,9 @@ impl Game {
             0
         };
         if naval_or_embarked {
-            let friendly = owner_city.is_some_and(|city| {
-                city.owner == owner
-                    || (self
-                        .players
-                        .get(city.owner)
-                        .is_some_and(|seat| seat.is_minor)
-                        && self.suzerain_of(city.owner) == Some(owner))
-            });
+            let friendly = owner_city.is_some_and(|city| self.heals_as_at_home(owner, city.owner));
             if friendly {
-                20 + emergency_heal + support_heal + holy_site_heal
+                20 + emergency_heal + support_heal + holy_site_heal + unit.water_of_life()
             } else {
                 // Auxiliary Ships, Supply Fleet and Supercarrier do not heal a
                 // ship as if it were home: they pay 5 in enemy territory and
@@ -382,10 +390,24 @@ impl Game {
                         _ => 0,
                     }
                 };
-                promoted + emergency_heal + support_heal + holy_site_heal
+                // `MELEE_SHIP_HEAL_NEUTRAL`: Norway's melee ships, 10.
+                let knarr = if location == HealingLocation::NeutralTerritory
+                    && spec.promotion_class == "naval_melee"
+                    && self.has_ability(owner, "knarr")
+                {
+                    10
+                } else {
+                    0
+                };
+                promoted
+                    + knarr
+                    + emergency_heal
+                    + support_heal
+                    + holy_site_heal
+                    + unit.water_of_life()
             }
         } else {
-            location.rate() + emergency_heal + support_heal + holy_site_heal
+            location.rate() + emergency_heal + support_heal + holy_site_heal + unit.water_of_life()
         }
     }
 }

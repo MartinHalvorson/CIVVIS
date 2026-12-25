@@ -11,6 +11,7 @@
 //! the code is otherwise unchanged.
 
 use super::*;
+use crate::game::EmergencyProposal;
 
 impl BasicAi {
     /// Run each available agent once. The baseline establishes sources before
@@ -160,9 +161,7 @@ impl BasicAi {
                         .get(&deal.from)
                         .copied()
                         .unwrap_or(0.0);
-                    let special_accept = if deal.defensive_pact {
-                        grievance < 75.0 && partner_power < g.military_power(pid) * 1.8 + 20.0
-                    } else if let Some(target) = deal.joint_war_target {
+                    let special_accept = if let Some(target) = deal.joint_war_target {
                         let joint_power = g.military_power(pid) + partner_power;
                         let target_power = g.military_power(target);
                         g.players[pid]
@@ -177,12 +176,7 @@ impl BasicAi {
                             // An early Basic AI still needs nearby expansion
                             // room; later on it can safely give this promise.
                             "no_settling" => g.player_city_ids(pid).len() >= 3,
-                            "no_city_state_attack" => !g.players.iter().any(|city_state| {
-                                city_state.is_minor
-                                    && !city_state.is_barbarian
-                                    && g.is_at_war(pid, city_state.id)
-                            }),
-                            "no_conversion" | "no_spying" => true,
+                            "no_conversion" | "no_spying" | "no_excavating" => true,
                             _ => false,
                         }
                     } else {
@@ -202,7 +196,7 @@ impl BasicAi {
             };
             let _ = g.apply(pid, &action);
         }
-        if let Some(session) = g.congress.clone() {
+        if let Some(session) = g.congress_session_for(pid) {
             for resolution in session.resolutions {
                 if resolution.ballots.contains_key(&pid) {
                     continue;
@@ -210,22 +204,17 @@ impl BasicAi {
                 let own_a = format!("A:{pid}");
                 let emergency_choice = g
                     .emergency_proposal_for_resolution(&resolution.id)
-                    .and_then(|proposal| {
-                        if proposal.target == pid {
-                            Some("B:oppose".to_string())
-                        } else if proposal.eligible.contains(&pid) {
-                            Some("A:support".to_string())
-                        } else {
-                            None
-                        }
-                    });
+                    .and_then(|proposal| request_choice(g, pid, proposal));
                 if g.emergency_proposal_for_resolution(&resolution.id)
                     .is_some()
                     && emergency_choice.is_none()
                 {
                     continue;
                 }
+                let competition_choice =
+                    Game::competition_voted_on(&resolution.id).map(|_| "A:support".to_string());
                 let choice = emergency_choice
+                    .or(competition_choice)
                     .or_else(|| {
                         resolution
                             .ballots
@@ -276,7 +265,7 @@ impl BasicAi {
                             })
                             .or_else(|| {
                                 let preferred = match resolution.id.as_str() {
-                                    "global_energy_treaty" => Some("A:coal_power_plant"),
+                                    "global_energy_treaty" => Some("B:coal_power_plant"),
                                     "public_works_program" => resolution
                                         .choices
                                         .iter()
@@ -285,7 +274,7 @@ impl BasicAi {
                                     "deforestation_treaty" => resolution
                                         .choices
                                         .iter()
-                                        .find(|choice| choice.starts_with("A:"))
+                                        .find(|choice| choice.starts_with("B:"))
                                         .map(|name| name.as_str()),
                                     _ => None,
                                 }?;
@@ -312,6 +301,18 @@ impl BasicAi {
                         votes,
                     },
                 );
+            }
+        }
+        while let Some(request) = g
+            .requests_open_to(pid)
+            .into_iter()
+            .find(|request| request_choice(g, pid, request).as_deref() == Some("A:support"))
+            .map(|request| request.id)
+        {
+            if g.apply(pid, &Action::CallSpecialSession { request })
+                .is_err()
+            {
+                break;
             }
         }
         self.bilateral_trade(g, pid);
@@ -348,6 +349,8 @@ impl BasicAi {
                 .filter(|other| {
                     !g.players[*other].is_minor
                         && !g.is_at_war(pid, *other)
+                        && !g.denounced_active(pid, *other)
+                        && !g.denounced_active(*other, pid)
                         && g.players[pid].grievances.get(other).copied().unwrap_or(0.0) < 50.0
                 })
                 .min_by(|first, second| {
@@ -393,32 +396,32 @@ impl BasicAi {
                     && !g.is_at_war(pid, *other)
                     && g.players[pid].grievances.get(other).copied().unwrap_or(0.0) < 50.0
             }) {
-                let alliance = if g.are_friends(pid, partner)
-                    && g.can_ally(pid, partner)
-                    && g.alliance_with(pid, partner).is_none()
-                {
-                    let kinds = ["economic", "cultural", "military", "religious", "research"];
-                    kinds
-                        .into_iter()
-                        .cycle()
-                        .skip(pid % kinds.len())
-                        .take(kinds.len())
-                        .find(|kind| {
-                            (*kind != "research" || g.can_ally_in_research(pid, partner))
-                                && !g.players[pid].alliances.values().any(|alliance| {
+                let alliance =
+                    if g.are_friends(pid, partner)
+                        && g.can_ally(pid, partner)
+                        && g.alliance_with(pid, partner).is_none()
+                    {
+                        let kinds = ["economic", "cultural", "military", "religious", "research"];
+                        kinds
+                            .into_iter()
+                            .cycle()
+                            .skip(pid % kinds.len())
+                            .take(kinds.len())
+                            .find(|kind| {
+                                !g.players[pid].alliances.values().any(|alliance| {
                                     alliance.ends > g.turn && alliance.kind == *kind
-                                })
-                                && !g.alliance_kind_taken(pid, partner, kind)
-                        })
-                        .map(str::to_string)
-                } else {
-                    None
-                };
+                                }) && !g.alliance_kind_taken(pid, partner, kind)
+                            })
+                            .map(str::to_string)
+                    } else {
+                        None
+                    };
                 let _ = g.apply(
                     pid,
                     &Action::ProposeDeal {
                         player: partner,
                         give_gold: 0.0,
+                        give_gpt: 0.0,
                         request_gold: 0.0,
                         // `no_free_passage`: passage is sold, not bundled.
                         open_borders: g.players[pid]
@@ -429,23 +432,6 @@ impl BasicAi {
                         alliance,
                     },
                 );
-            }
-        }
-        // A Defensive Pact is deliberately separate from an Alliance. Once
-        // an allied partner is in place, offer the explicit 30-turn treaty
-        // instead of treating every Alliance as an automatic call to war.
-        if g.turn % 15 == pid as u32 % 15 {
-            if let Some(partner) = others.iter().copied().find(|other| {
-                !g.players[*other].is_minor
-                    && g.are_allied(pid, *other)
-                    && g.defensive_pact_until(pid, *other).is_none()
-                    && !g.pending_deals.iter().any(|deal| {
-                        deal.defensive_pact
-                            && ((deal.from == pid && deal.to == *other)
-                                || (deal.from == *other && deal.to == pid))
-                    })
-            }) {
-                let _ = g.apply(pid, &Action::ProposeDefensivePact { player: partner });
             }
         }
         let at_war = others.iter().any(|o| g.is_at_war(pid, *o));
@@ -466,20 +452,13 @@ impl BasicAi {
                 })
                 .unwrap();
             if my_power > self.w.war_ratio * g.military_power(weakest) + self.w.war_margin {
-                let formal = g.players[pid]
-                    .denounced_until
-                    .get(&weakest)
-                    .is_some_and(|until| *until > g.turn && *until <= g.turn + 25);
+                let formal = g.formal_war_open(pid, weakest);
                 let action = if formal {
                     Action::DeclareWarWithCasusBelli {
                         player: weakest,
                         casus_belli: "formal_war".to_string(),
                     }
-                } else if !g.players[pid]
-                    .denounced_until
-                    .get(&weakest)
-                    .is_some_and(|until| *until > g.turn)
-                {
+                } else if !g.denounced_active(pid, weakest) {
                     Action::Denounce { player: weakest }
                 } else {
                     return;
@@ -515,7 +494,7 @@ impl BasicAi {
         let best = g
             .players
             .iter()
-            .filter(|minor| minor.is_minor && !minor.is_barbarian && minor.alive)
+            .filter(|minor| minor.is_city_state() && minor.alive)
             .filter_map(|minor| {
                 let cost = g.levy_cost(pid, minor.id)?;
                 if cost > spendable + f64::EPSILON {
@@ -755,5 +734,26 @@ impl BasicAi {
                    sold.join(", "));
         }
         raised
+    }
+}
+
+/// How Basic votes on a request put to a Special Session.
+fn request_choice(g: &Game, pid: usize, proposal: &EmergencyProposal) -> Option<String> {
+    if crate::game::emergency_is_aid(&proposal.kind) {
+        if g.is_at_war(pid, proposal.target) {
+            Some("B:oppose".to_string())
+        } else {
+            Some("A:support".to_string())
+        }
+    } else if proposal.target == pid
+        || g.are_friends(pid, proposal.target)
+        || g.are_allied(pid, proposal.target)
+    {
+        // A Betrayal Emergency asks the target's friends too.
+        Some("B:oppose".to_string())
+    } else if proposal.eligible.contains(&pid) {
+        Some("A:support".to_string())
+    } else {
+        None
     }
 }

@@ -620,7 +620,8 @@ def boost_totals(events_path: Path) -> dict | None:
     the 08-30..09-01 live corpus: 13–40% of techs, 5–12% of civics.
 
     `at_t100` / `at_t150` carry the same four counts at the first frame of
-    that turn or later, so a screen can read the pace without the outcome.
+    that turn (`MARK_TURN_WINDOW`), so a screen can read the pace without the
+    outcome.
 
     `None` when no `state` frame carries a `techs` list, which is a run
     whose mod predates state export, not an empire that researched nothing.
@@ -649,7 +650,7 @@ def boost_totals(events_path: Path) -> dict | None:
         if isinstance(turn, int):
             for mark in BOOST_MARK_TURNS:
                 key = f"t{mark}"
-                if turn >= mark and key not in marks:
+                if mark <= turn <= mark + MARK_TURN_WINDOW and key not in marks:
                     marks[key] = _boost_counts(
                         techs, civics, ever_boosted_techs, ever_boosted_civics)
     if not seen_state or techs is None:
@@ -709,12 +710,14 @@ def tech_marks(events_path: Path) -> dict | None:
     marks are enough to see the pace and where it is lost, and they match
     `boost_totals`' `at_t100` / `at_t150` so the two readings share a frame.
 
-    The reading is the FIRST `state` frame whose turn is >= the mark — the
+    The reading is the FIRST `state` frame of the mark's turn — the
     opening board of that turn, before the seat acted (docs/LIVE_TACTICS.md
     §8; a later frame of the same turn repeats the board with our own moves
-    on it). "At or after" rather than "exactly" because a frame can be
-    missing on the mark turn itself; a run stopped before the mark reads
-    nothing rather than its last board. Our count is the length of the
+    on it). A frame can be missing on the mark turn itself, so one up to
+    `MARK_TURN_WINDOW` later stands for it; a run stopped before the mark
+    reads nothing rather than its last board. (To 2026-12-24 any later frame
+    did, and a game resumed at t187 read its 49 techs there as its t100: 78
+    games, September to early November.) Our count is the length of the
     `techs` list, the rival's the maximum over rivals with a readable count
     (`_rival_tech_count`), so an unreadable seat lowers the field rather than
     turning it into -1.
@@ -734,7 +737,7 @@ def tech_marks(events_path: Path) -> dict | None:
         if not isinstance(turn, int):
             continue
         for mark in BOOST_MARK_TURNS:
-            if turn >= mark and mark not in marks:
+            if mark <= turn <= mark + MARK_TURN_WINDOW and mark not in marks:
                 rivals = [_rival_tech_count(r)
                           for r in event.get("rivals") or []
                           if isinstance(r, dict)]
@@ -874,7 +877,7 @@ def culture_marks(events_path: Path) -> dict | None:
     a frame with `tech_marks` and `boost_totals` so the three readings describe
     the same board.
 
-    The reading is the FIRST `state` frame whose turn is >= the mark, matching
+    The reading is the FIRST `state` frame of the mark's turn, matching
     `tech_marks`: the opening board of that turn, before the seat acted.
 
     `None` when no `state` frame carried our own `foreign_tourists` at all --
@@ -913,7 +916,7 @@ def culture_marks(events_path: Path) -> dict | None:
         if not isinstance(turn, int):
             continue
         for mark in BOOST_MARK_TURNS:
-            if turn >= mark and mark not in marks:
+            if mark <= turn <= mark + MARK_TURN_WINDOW and mark not in marks:
                 marks[mark] = _culture_race(
                     event, event.get("rivals") or [])
         if len(marks) == len(BOOST_MARK_TURNS):
@@ -1958,6 +1961,24 @@ THEOLOGICAL_COMBATANTS = frozenset({
 })
 
 
+def _attacker_on_our_land(event: dict, owner: dict, local_player: int | None) -> int | None:
+    """The player whose attack on us a `combat` event is, when it fell on our
+    own ground (see `invasion_reading`), or None. `owner` is who owns each
+    tile, by its `(x, y)`."""
+    attacker = event.get("attacker") if isinstance(event.get("attacker"), dict) else {}
+    defender = event.get("defender") if isinstance(event.get("defender"), dict) else {}
+    if all(side.get("type") == "unit" and isinstance(side.get("kind"), str)
+           and side["kind"] in THEOLOGICAL_COMBATANTS
+           for side in (attacker, defender)):
+        return None
+    who = attacker.get("player")
+    if type(who) is not int or local_player is None or who == local_player:
+        return None
+    on_ours = [owner.get((side.get("x"), side.get("y"))) == local_player
+               for side in (attacker, defender)]
+    return who if defender.get("type") in ("city", "district") or any(on_ours) else None
+
+
 def invasion_reading(events) -> dict | None:
     """When another civilization first invaded us (operator 2026-11-24: "a
     chart of the win odds by the turn that a civ is first invaded by another
@@ -1999,18 +2020,8 @@ def invasion_reading(events) -> dict | None:
                 if isinstance(rival, dict) and type(rival.get("player")) is int:
                     majors.setdefault(rival["player"], rival.get("civ"))
         elif kind == "combat" and event.get("against_us") is True and type(turn) is int:
-            attacker = event.get("attacker") if isinstance(event.get("attacker"), dict) else {}
-            defender = event.get("defender") if isinstance(event.get("defender"), dict) else {}
-            if all(side.get("type") == "unit" and isinstance(side.get("kind"), str)
-                   and side["kind"] in THEOLOGICAL_COMBATANTS
-                   for side in (attacker, defender)):
-                continue
-            who = attacker.get("player")
-            if type(who) is not int or who == local_player or who in first or local_player is None:
-                continue
-            on_ours = [owner.get((side.get("x"), side.get("y"))) == local_player
-                       for side in (attacker, defender)]
-            if defender.get("type") in ("city", "district") or any(on_ours):
+            who = _attacker_on_our_land(event, owner, local_player)
+            if who is not None and who not in first:
                 first[who] = turn
     if local_player is None or opened is None:
         return None
@@ -2030,6 +2041,105 @@ def invasion_reading(events) -> dict | None:
 def first_invasion(events_path: Path) -> dict | None:
     """The run's first invasion, for its summary (see `invasion_reading`)."""
     return invasion_reading(events_of(events_path))
+
+
+#: `rival_turns`: the turns each rival we had met is read on, and how many
+#: turns on from each its attacks are looked for: one span ends where the next
+#: begins, so no attack is told twice.
+RIVAL_TURNS = (20, 40, 60, 80, 100)
+RIVAL_TURNS_SPAN = 20
+
+
+def rival_turns_reading(events) -> dict | None:
+    """What each rival was to us every twenty turns, and which attacked us
+    (see `rival_turns`). `None` without a `seat` event naming us or a board
+    that carries `rivals`."""
+    local_player = width = first = through = None
+    owner: dict = {}
+    boards: dict[int, dict] = {}
+    attacks: dict[tuple[int, int], int] = {}
+    declared: dict[tuple[int, int], int] = {}
+    leaders: dict[str, str] = {}
+
+    def span(turn: int) -> int | None:
+        """The turn of `RIVAL_TURNS` whose span holds `turn`."""
+        return next((mark for mark in RIVAL_TURNS if mark < turn <= mark + RIVAL_TURNS_SPAN), None)
+
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        kind, turn = event.get("kind"), event.get("turn")
+        if kind == "seat" and type(event.get("local_player")) is int:
+            local_player = event["local_player"]
+        elif kind == "tiles":
+            for plot in event.get("plots") or []:
+                if isinstance(plot, dict) and type(plot.get("o")) is int:
+                    owner[(plot.get("x"), plot.get("y"))] = plot["o"]
+        elif kind == "tiles_done" and type(event.get("width")) is int:
+            width = event["width"]
+        elif type(turn) is not int:
+            continue
+        elif kind == "state" and "rivals" in event:
+            first = turn if first is None else first
+            through = turn if through is None else max(through, turn)
+            for rival in event["rivals"] or []:
+                if isinstance(rival, dict) and type(rival.get("player")) is int and rival.get("leader"):
+                    leaders.setdefault(str(rival["player"]), str(rival["leader"]))
+            if turn in RIVAL_TURNS:
+                boards.setdefault(turn, event)
+        elif span(turn) is None:
+            continue
+        elif kind == "combat" and event.get("against_us") is True:
+            who = _attacker_on_our_land(event, owner, local_player)
+            if who is not None:
+                attacks.setdefault((span(turn), who), turn)
+        elif (kind == "order_verified" and event.get("order_kind") == "war"
+                and str(event.get("verb")).startswith("DECLARE") and type(event.get("subject")) is int):
+            declared.setdefault((span(turn), event["subject"]), turn)
+    if local_player is None or first is None:
+        return None
+    read = []
+    for mark, board in sorted(boards.items()):
+        ours = _readable_metric(board.get("military"))
+        cities = [city for city in board.get("cities") or [] if isinstance(city, dict)]
+        for rival in board.get("rivals") or []:
+            if not isinstance(rival, dict) or type(rival.get("player")) is not int:
+                continue
+            who = rival["player"]
+            state = str(rival.get("diplomatic_state") or "").removeprefix("DIPLO_STATE_").lower()
+            # A map goes round the world: a neighbour across its seam is near.
+            theirs = [{**city, "x": city["x"] + across}
+                      for city in rival.get("cities") or [] if isinstance(city, dict) and type(city.get("x")) is int
+                      for across in ((0, -width, width) if width else (0,))]
+            read.append([mark, who, "war" if rival.get("at_war") is True else state or None, ours,
+                         _readable_metric(rival.get("military")),
+                         min((tiles for tiles in (_nearest(city, theirs) for city in cities) if tiles is not None), default=None),
+                         attacks.get((mark, who), 0), declared.get((mark, who), 0)])
+    return {"from": first, "through": through, "leaders": leaders, "rivals": read}
+
+
+def rival_turns(events_path: Path) -> dict | None:
+    """What each rival we had met was to us at each of `RIVAL_TURNS`, and
+    whether it attacked us in the twenty turns after: `rivals`, a row each of
+    the turn, the player, how it stood with us (its `diplomatic_state`, or
+    `war`), our military strength and its, the tiles between our nearest city
+    and the nearest of its we had seen, the turn it first attacked us on our own
+    land in the span (`first_invasion`'s rule) and the turn we declared war on
+    it, 0 for neither. A span is only whole when `through`, the last turn on
+    record, is past its end. `leaders` is the leader of each player met by
+    the record's end, which also names the winner of a game a rival won (the
+    `team` of the `outcome`): Canada attacked us in none of 128 such games and
+    Hungary in 36% of 111, and Kongo's Nzinga Mbande won 48% of 69.
+
+    ⭐ WHY (2026-12-24). A Deity game first invaded by turn 75 is won a quarter
+    as often as one never invaded, and nothing said which rivals attack. Over
+    1,958 six-player Deity games a declared friend or an ally attacked within
+    twenty turns 0.3% of the time, an unfriendly rival 10% and one that had
+    denounced us 26%: the game gives a declared friend no war to declare on us.
+    Of the neighbours of one game on one turn that were no friends, those
+    weaker than us attacked 4.9% of the time and the rest 16.5%. At turn 40, 8%
+    of the neighbours were friends."""
+    return rival_turns_reading(events_of(events_path))
 
 
 def _conquest_reading(board: dict, local_player: int, majors: set) -> dict:
@@ -2577,28 +2687,116 @@ SUMMARY_MARKS = (
     # What our cities' Production went to in each half of the first hundred
     # turns (`beta/civs_page.py`'s chart of what it buys).
     ("production_spent", production_spent),
+    # What each rival was to us every twenty turns, and which attacked us
+    # (`beta/rival_attacks.py`).
+    ("rival_turns", rival_turns),
 )
+
+
+def _readings(readers, path: Path) -> dict:
+    """What each of `readers` finds in `path`.
+
+    Every path that writes a summary comes through here, and a parser surprise
+    would otherwise cost the game its ledger row: a reader that fails costs its
+    own field only.
+    """
+    found = {}
+    for field, read in readers:
+        try:
+            reading = read(path)
+        except Exception as error:  # noqa: BLE001 - evidence must never cost the row
+            print(f"{field} unavailable: {error}", file=sys.stderr, flush=True)
+            continue
+        if reading:
+            found[field] = reading
+    return found
 
 
 def progress_marks(events_path: Path) -> dict:
     """The three progress readings of one run, for its summary and ledger row,
     and with them what the summary alone carries (`SUMMARY_MARKS`).
 
-    A reading that cannot be taken is left out. This is the one place that
-    swallows a failure: every path that writes a summary calls it, and a parser
-    surprise here would otherwise cost the game its ledger row.
+    A reading that cannot be taken is left out (`_readings`).
     """
-    marks = {}
-    for field, read in PROGRESS_MARKS + SUMMARY_MARKS:
-        try:
-            reading = read(events_path)
-        except Exception:  # noqa: BLE001 - evidence must never cost the row
-            continue
-        if reading:
-            marks[field] = reading
+    marks = _readings(PROGRESS_MARKS + SUMMARY_MARKS, events_path)
     if "build_order" in marks:
         marks["build_order_reading"] = BUILD_ORDER_READING
     return marks
+
+
+#: The clocks a deep game is read by, each absent from a run too short or too
+#: old to show it, so an old run reads as silence and not as zeros.
+GAME_MARKS = (
+    # The research gap at t100 and t150: our completed techs against the best
+    # rival's.
+    ("tech_marks", tech_marks),
+    # The leading rival's share of the culture victory and the staycationer bar
+    # we set against it. The Emperor record's rival victories are majority
+    # culture and land ~30 turns earlier than the science ones.
+    ("culture_marks", culture_marks),
+    # The first Spaceport turn, launches completed of four, and the turn of the
+    # latest one. Emperor games that reach t200 get 1–3 launches in before a
+    # rival wins at t213–228.
+    ("launch_marks", launch_marks),
+    # Whether we got the space race's Great People, and the bank we held when
+    # each came on offer.
+    ("space_person_marks", space_person_marks),
+)
+
+
+def game_marks(events_path: Path) -> dict:
+    """How the game stood on every clock it is graded on, for a run however it ended."""
+    return {**_readings(GAME_MARKS, events_path), **progress_marks(events_path)}
+
+
+def run_facts(run_dir: Path) -> dict:
+    """What a run's own logs say of it, by summary field.
+
+    Read from this run's files so that the numbers describe the run being
+    recorded, not a tool's later reading of it.
+    """
+    events, updates = run_dir / "events.jsonl", run_dir / "runtime_updates.jsonl"
+    facts = _readings((
+        # How much of what CIVVIS said the engine actually did, in all and per
+        # order kind with each kind's refusal reasons. `check --min-applied`
+        # and `live_actuation.py` floor these.
+        ("order_accounting", orders_ledger),
+        ("orders", orders_by_kind),
+        # Who drove unit movement: old runs with host-selected routes stay
+        # distinguishable.
+        ("seat_autonomy", seat_autonomy),
+        # Our own score doubling means nothing while the best rival holds a
+        # four-hundred-point lead at the cap.
+        ("standing", final_standing),
+        # Deal sessions asked and answered, deals closed, and what the peace
+        # offers got.
+        ("deals", deal_totals),
+        # Kills, losses, damage both ways, and the cities that changed hands.
+        ("combat", combat_totals),
+        # The Eureka and Inspiration share of what was researched.
+        ("boosts", boost_totals),
+    ), events)
+    facts.update(facts.pop("order_accounting", {}))
+    if "standing" in facts:
+        facts["rival_best"] = facts.pop("standing")[1]
+    facts.update(game_marks(events))
+    # Which code decided this run: the brain's start row plus every mid-game
+    # handoff. On the ledger, so "was the verification game testing the latest
+    # code" is a column, not a log excavation.
+    facts.update(_readings((("decider_revisions", decider_revisions),
+                            ("decider_binaries", decider_binaries)), updates))
+    # And which genome. `why.log` never reaches the ledger branch, so without
+    # `genome_treatments` the pulled cache can only say what was ASKED, never
+    # what PLAYED -- and a stale binary plays a shorter list. `treatments` is
+    # what the ledger left on plus any forced row, `ledger_withheld` what it
+    # held off.
+    facts.update(_readings((("genome", decider_genome),), run_dir / "why.log"))
+    if "genome" in facts:
+        genome = facts["genome"]
+        facts["genome_treatments"] = {
+            key: genome.pop(key, None)
+            for key in ("treatments", "production_on", "ledger_withheld", "forced")}
+    return facts
 
 
 def open_events(events_path: Path):

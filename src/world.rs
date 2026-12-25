@@ -10,6 +10,7 @@ use crate::{hex, Pos};
 
 mod portals;
 use portals::PortalMap;
+pub(crate) use portals::Zone as PortalZone;
 
 type WriteLogSlice<'a> = &'a [(u64, u64, Option<Pos>)];
 
@@ -2271,6 +2272,10 @@ pub struct WorldMap {
     adjacency_indices: std::sync::Arc<Vec<NeighborIndices>>,
     adjacency_slot: std::sync::Arc<Vec<u32>>,
     adjacency_topology: Topology,
+    /// Each river's floodplain, in the order the rivers were laid. Two that
+    /// touch still flood apart, so the tiles alone cannot say which is which.
+    /// Empty on a board nobody generated: a mirrored game, a posed battle.
+    floodplains: std::sync::Arc<Vec<Vec<Pos>>>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -2281,6 +2286,9 @@ struct WorldMapSer {
     /// Absent in saves written before Planet existed, which were all cylinders.
     #[serde(default, skip_serializing_if = "is_cylinder")]
     topology: Topology,
+    /// Absent in saves written before each river flooded on its own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    floodplains: Vec<Vec<Pos>>,
 }
 
 fn is_cylinder(topology: &Topology) -> bool {
@@ -2294,7 +2302,9 @@ impl From<WorldMapSer> for WorldMap {
             .topology
             .lattice()
             .map(|(solid, frequency)| crate::sphere::lattice(solid, frequency));
-        WorldMap::from_parts(tiles, s.topology, globe)
+        let mut map = WorldMap::from_parts(tiles, s.topology, globe);
+        map.floodplains = std::sync::Arc::new(s.floodplains);
+        map
     }
 }
 
@@ -2304,6 +2314,7 @@ impl From<WorldMap> for WorldMapSer {
             width: m.width,
             height: m.height,
             topology: m.topology,
+            floodplains: std::sync::Arc::unwrap_or_clone(m.floodplains),
             tiles: m.tiles.into_values().collect(),
         }
     }
@@ -2424,7 +2435,42 @@ impl WorldMap {
             tiles,
             topology,
             globe,
+            floodplains: std::sync::Arc::default(),
         }
+    }
+
+    /// Record which tiles each river floods. See [`Self::floodplains`].
+    pub(crate) fn set_floodplains(&mut self, rivers: Vec<Vec<Pos>>) {
+        self.floodplains = std::sync::Arc::new(rivers);
+    }
+
+    /// Every river's floodplain, each as its tiles. A board that was never told
+    /// takes each patch of touching Floodplains for one river.
+    pub fn floodplains(&self) -> std::borrow::Cow<'_, [Vec<Pos>]> {
+        if !self.floodplains.is_empty() {
+            return std::borrow::Cow::Borrowed(self.floodplains.as_slice());
+        }
+        let mut left: std::collections::BTreeSet<Pos> = self
+            .tiles
+            .iter()
+            .filter(|(_, tile)| tile.is_floodplain())
+            .map(|(position, _)| *position)
+            .collect();
+        let mut rivers = Vec::new();
+        while let Some(source) = left.pop_first() {
+            let mut river = vec![source];
+            let mut reached = 0;
+            while let Some(position) = river.get(reached).copied() {
+                reached += 1;
+                river.extend(
+                    self.neighbors(position)
+                        .into_iter()
+                        .filter(|next| left.remove(next)),
+                );
+            }
+            rivers.push(river);
+        }
+        std::borrow::Cow::Owned(rivers)
     }
 
     fn build_adjacency(
@@ -3042,6 +3088,27 @@ impl WorldMap {
     /// The neighbour `heading` steps around the tile, used by anything that
     /// travels in a fixed direction. A cylinder or an arena counts from due
     /// east; a globe counts around the tile's own outline.
+    /// [`Self::step`] by the compass: a [`hex::DIRS`] heading means the same
+    /// way on every map. On a globe, whose tiles have no first neighbour, it
+    /// is the neighbour that lies nearest to that way.
+    pub fn compass_step(&self, pos: Pos, heading: usize) -> Option<Pos> {
+        if self.sphere().is_none() {
+            return self.step(pos, heading);
+        }
+        let (longitude, latitude) = self.lon_lat(pos);
+        let wanted = 60.0 * (heading % 6) as f64;
+        self.neighbors(pos).into_iter().min_by(|a, b| {
+            let off = |to: Pos| {
+                let (to_longitude, to_latitude) = self.lon_lat(to);
+                let east = (to_longitude - longitude + 540.0).rem_euclid(360.0) - 180.0;
+                let east = east * trig::cos(latitude.to_radians());
+                let way = trig::atan2(to_latitude - latitude, east).to_degrees();
+                ((way - wanted + 540.0).rem_euclid(360.0) - 180.0).abs()
+            };
+            off(*a).total_cmp(&off(*b))
+        })
+    }
+
     pub fn step(&self, pos: Pos, heading: usize) -> Option<Pos> {
         if self.sphere().is_some() {
             let neighbors = self.neighbors(pos);
@@ -3197,6 +3264,14 @@ impl WorldMap {
 }
 
 impl Tile {
+    /// One of the three Floodplains, the ground a river floods.
+    pub fn is_floodplain(&self) -> bool {
+        matches!(
+            self.feature.as_deref(),
+            Some("floodplains" | "grassland_floodplains" | "plains_floodplains")
+        )
+    }
+
     pub fn has_river(&self) -> bool {
         self.riverside || self.river_edges.iter().any(|edge| *edge)
     }

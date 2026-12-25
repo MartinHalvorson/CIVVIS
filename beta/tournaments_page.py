@@ -132,18 +132,19 @@ there.
 from __future__ import annotations
 
 import datetime
+import functools
 import json
 import math
 import pathlib
 import re
 import sys
 
+import elo_page
 import home_rankings as ranks
+import page_slot
 import research_page
 
-SLOT = re.compile(
-    r'(<script type="application/json" id="tournaments-data">)(.*?)(</script>)', re.S
-)
+SLOT = page_slot.named("tournaments-data")
 
 #: A result video is a video on YouTube, named by its eleven-character id in
 #: either of the two addresses YouTube gives for one.
@@ -254,9 +255,11 @@ def durations(played: list) -> tuple[str, str]:
 
     The wall time runs from the first game's start to the last game's end.
     The run time adds up each game's clocked play seconds (`seconds`) where
-    recorded, falling back to start-to-end span for older rows without a clock."""
+    recorded, falling back to start-to-end span for older rows without a clock.
+    It is `""` where no game of the series could be timed: a game was played,
+    so its time is not known, and is not 0."""
     spans = []
-    run_seconds = 0.0
+    run_seconds, timed = 0.0, 0
     for key, result in played:
         start, end = began(key), ended(result)
         if not (start and end and end >= start):
@@ -265,12 +268,18 @@ def durations(played: list) -> tuple[str, str]:
         clocked = result.get("seconds")
         if isinstance(clocked, (int, float)) and not isinstance(clocked, bool) and clocked > 0:
             run_seconds += float(clocked)
+            timed += 1
         else:
-            run_seconds += (end - start).total_seconds()
+            span = (end - start).total_seconds()
+            # Unclocked multi-run (-cont) tags spanning > 4h include crash/reload
+            # downtime rather than play time, so only count them in wall time.
+            if "-cont" not in str(result.get("tag") or "") or span <= 4 * 3600:
+                run_seconds += span
+                timed += 1
     if not spans:
         return "", ""
     wall = max(end for _, end in spans) - min(start for start, _ in spans)
-    return lasted(wall.total_seconds()), lasted(run_seconds)
+    return lasted(wall.total_seconds()), lasted(run_seconds) if timed else ""
 
 
 def ending(row: dict) -> tuple[bool, str]:
@@ -355,10 +364,19 @@ def by_player(played: list, seated: dict) -> dict | None:
     summaries names its players. `seated` answers each run's `by_player`
     block (who sat at the table: a name, its kind and its seats; and who
     won), asked of the run a game ended in and, where that one does not say,
-    of its first. Each player's tables, seats, wins, and wins per seat in
-    percent, most wins first, then the better rate, then by name."""
-    rows: dict[str, dict] = {}
+    of its first. Each player, named in full (`elo_page.player_name`), with
+    its tables, seats, wins, and wins per seat in percent, most wins first,
+    then the better rate, then by name."""
+    rows: dict[tuple, dict] = {}
     read = 0
+
+    def sat(player: dict, result: dict) -> tuple:
+        """Who the player is on the page: the level whose AI bonuses it got,
+        a CIVVIS agent's its own (`cheat`), and its maker and AI."""
+        if player.get("kind") == "civvis":
+            return elo_page.BASELINE_LEVEL + int(player.get("cheat") or 0), "CIVVIS " + player["name"]
+        return ranks.level(result.get("difficulty")), "Firaxis" if player["name"] == "Firaxis AI" else player["name"]
+
     for key, result in played:
         block = seated.get(result.get("tag") or key) or seated.get(key)
         if not isinstance(block, dict) or not isinstance(block.get("players"), list):
@@ -368,15 +386,22 @@ def by_player(played: list, seated: dict) -> dict | None:
             if not isinstance(player, dict) or not isinstance(player.get("name"), str) or not player["name"]:
                 continue
             seats = player.get("seats")
-            row = rows.setdefault(player["name"], {"name": player["name"], "kind": player.get("kind") or "",
-                                                   "games": 0, "seats": 0, "wins": 0})
+            row = rows.setdefault(sat(player, result), {"kind": player.get("kind") or "", "last": "",
+                                                        "games": 0, "seats": 0, "wins": 0})
+            row["last"] = max(row["last"], str(result.get("utc") or ""))
             row["games"] += 1
             row["seats"] += seats if isinstance(seats, int) and seats > 0 else 1
-        if block.get("winner") in rows:
-            rows[block["winner"]]["wins"] += 1
+        won = next((player for player in block["players"] if isinstance(player, dict) and player.get("name")
+                    and player["name"] == block.get("winner")), None)
+        if won:
+            rows[sat(won, result)]["wins"] += 1
     if not rows:
         return None
-    for row in rows.values():
+    for (level, who), row in rows.items():
+        # A CIVVIS agent's version is the day of the newest game it sat at.
+        last = row.pop("last")
+        dated = elo_page.version(last) if row["kind"] == "civvis" else None
+        row["name"] = elo_page.player_name(level, who, dated) if level else who
         row["share"] = round(100 * row["wins"] / row["seats"], 1) if row["seats"] else None
     ordered = sorted(rows.values(), key=lambda row: (-row["wins"], -(row["share"] or 0), row["name"]))
     return {"games": read, "players": ordered}
@@ -562,9 +587,36 @@ def passed_over(spec: dict, rows: list[dict]) -> bool:
     return any(key >= end and utc > before for key, utc in played)
 
 
+def mod_test(rows: list[dict], spec: dict | None, names: list[str], modding) -> dict | None:
+    """The games whose rivals played one of `spec`'s `mods`, as one series in
+    the order played (`series_view`), or `None` without one. They carry plain
+    tags, so the mod is what tells them: `modding` answers each run's
+    `rival_mods`, asked of the runs recorded from `since` on, and a resumed
+    game may name the published build in one run and the trial in the next, so
+    a game is one of them when any of its runs is.
+
+    Its civs are picked and not drawn. When one has played half the games or
+    more the series says so in its note: 26 of the first 34 were Russia's."""
+    if not isinstance(spec, dict) or not spec.get("mods"):
+        return None
+    recent = [row for row in rows if str(row.get("utc") or "") >= str(spec.get("since") or "") and ranks.game_key(row)]
+    said = modding(sorted({row.get("tag") or ranks.game_key(row) for row in recent}))
+    wanted = set(spec["mods"])
+    keys = {ranks.game_key(row) for row in recent if wanted & set(said.get(row.get("tag") or ranks.game_key(row)) or ())}
+    series = ranks.tournament_series([row for row in recent if ranks.game_key(row) in keys],
+                                     [{**spec, "start": "", "match": {}, "indefinite": True}], detail=True)
+    if not series:
+        return None
+    view = series_view(series[0], spec, None, names, {}, {}, {})
+    civs = tally([game["civ"] for game in (game(result, names) for _, result in series[0]["played"]) if game["civ"]])
+    if civs and view["games"] >= 5 and 2 * civs[0][1] >= view["games"]:
+        view["note"] = f"{civs[0][0]} played {civs[0][1]} of the {view['games']} games, so this is not an even draw of civs"
+    return view
+
+
 def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict | None = None,
            descriptions: dict | None = None, listed: dict | None = None, switches=lambda tags: {},
-           seating=lambda tags: {}, modding=lambda tags: {}) -> dict:
+           seating=lambda tags: {}, modding=lambda tags: {}, tested: dict | None = None) -> dict:
     """The page's three lists of tournaments, the benchmark and its
     categories, and the totals over every tournament's games. `videos`,
     `descriptions` and `listed` are the definitions file's own: a result
@@ -575,7 +627,8 @@ def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict |
     each run's players and winner (`by_player`), for a definition that counts
     its wins by player. `modding` answers the AI mods each run's rivals played
     (`rival_mods`), asked of the series that rate Firaxis' AI by level: a
-    definition that counts by player tests the mods and keeps every game."""
+    definition that counts by player tests the mods and keeps every game.
+    `tested` is the definition of the games against our own mod (`mod_test`)."""
     series = ranks.tournament_series(rows, specs, detail=True, switches=switches) or []
     started = {row["definition"] for row in series}
     videos = videos if isinstance(videos, dict) else {}
@@ -644,7 +697,8 @@ def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict |
     newest = max(ended.values(), default="")
     listed_games = {key for row in series for key, _ in row["played"]}
     since = sorted(utc for key, utc in ended.items() if key not in listed_games and utc > last) if last else []
-    for view in views + [bench] * bool(bench) + categories:
+    ours = mod_test(rows, tested, names, modding)
+    for view in views + [bench] * bool(bench) + [ours] * bool(ours) + categories:
         ending = (view["last"] or "").replace(" ", "T")
         # To the minute, as `last` is: a game of the same minute is its own.
         view["resting"] = view["end"] is None and resting(ending, newest, sum(utc[:16] > ending for utc in ended.values()))
@@ -655,6 +709,7 @@ def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict |
         "scheduled": scheduled,
         "finished": [view for view in views if view["end"] is not None],
         "benchmark": bench,
+        "mod_test": ours,
         "categories": categories,
         "kinds": {"level": KIND_LEVEL, "kinds": kinds(drawn, switches(told) if told else {}, modded)},
         "totals": {
@@ -685,18 +740,15 @@ def tournaments(source: pathlib.Path) -> dict | None:
         return record(rows, specs, names, defined.get("videos"), defined.get("descriptions"),
                       defined.get("hyperparameters"), lambda tags: research_page.victories_of(source, tags),
                       lambda tags: research_page.summaries(source, tags, lambda summary: summary.get("by_player")),
-                      lambda tags: research_page.summaries(source, tags, lambda summary: summary.get("rival_mods")))
+                      lambda tags: research_page.summaries(source, tags, lambda summary: summary.get("rival_mods")),
+                      defined.get("mod_test"))
     except Exception as error:  # noqa: BLE001 - see the module's last paragraph
         print(f"tournaments_page: the tournaments could not be read ({error!r}); no record", file=sys.stderr)
         return None
 
 
-def fill(page: str, data: dict | None) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
-    # `<` is escaped so no name or sentence can close the script element.
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, count = SLOT.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if count else None
+#: The page with its slot filled, or `None` when it has no slot.
+fill = functools.partial(page_slot.fill, SLOT)
 
 
 def main(argv: list[str]) -> int:

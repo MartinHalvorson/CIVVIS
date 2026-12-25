@@ -67,7 +67,7 @@ whether it is armed live. `--turn` prints the order an AI seat plays its turn.
 It reads the source each time and writes no file, so it cannot be stale.
 Every shipping Rust module opens with a `//!` line saying what it is for, and
 `tools/test_codemap.py` fails when one does not. For what live games actually
-did, `python3 tools/civ6_events.py kinds|failures|noops|strikes|plots|stalls` reads
+did, `python3 tools/civ6_events.py kinds|failures|noops|strikes|plots|stalls|steps` reads
 their event logs and `tools/civ6_agent_errors.py` adds up the Lua errors the
 agent caught.
 
@@ -153,8 +153,9 @@ order, and read the same report on the next games to confirm it.
   the dedicated `main` management worktree to exact `origin/main`. It never
   changes task branches or their files. It refuses to overwrite a dirty `main`;
   before repairing a clean divergent `main`, it preserves the old commit under
-  `refs/civvis/recovery/main/`. `start` refuses to create a task unless this
-  synchronization has succeeded.
+  `refs/civvis/recovery/main/`. `start` refuses to create a task unless
+  `origin/main` was fetched; a dirty `main` it reports and leaves alone, since
+  the task's worktree is made from `origin/main` and not from it.
 - Do not perform broad formatting, generated-file rewrites, or unrelated
   cleanup in a feature PR. CIVVIS has several large conflict hotspots, notably
   `src/game.rs`, `src/ai.rs`, and `web/index.html`.
@@ -172,6 +173,11 @@ green; something simply asserts a fact that nothing verifies.
   no unique ability (#1941, #1943). `tools/test_ci_wiring.py` now fails when a
   tool's own header claims CI use and no workflow runs it — wire it, or record
   in `CANNOT_RUN_IN_CI` why a runner cannot.
+- **A guard that reads the whole tree holds a pull request to the files it
+  changes** (`_common.pull_request_files`), and the run on `main` to all of
+  them. Two pull requests that are green apart can break a new rule together,
+  and a whole-tree check then stops every pull request in the repository over
+  a line none of them touched (#9397 with #9371, 2026-12-24).
 - **A sentence that states a fact is enforced by a test, or it is a guess with
   good posture.** `civ6_fidelity.py` printed "(Gathering Storm load order)"
   unconditionally and reported 210 divergences against a Vanilla database;
@@ -207,6 +213,17 @@ green; something simply asserts a fact that nothing verifies.
   instructions is not worth its lines, however good the argument for it: seven
   that had merged on the argument alone save 0.2% between them (#8148,
   `docs/SIMULATOR_PERFORMANCE.md`, 2026-12-16).
+- **A change to the live decider that should not change play is replayed.**
+  Build `civvis_orders` before and after it and run
+  `python3 tools/compare_deciders.py OLD NEW`, then again with
+  `--whole-games`: both decide the same recorded live turns, first each from
+  scratch, then a game at a time with the memory a live game has. Every reply
+  and reason must be the same byte for byte. It takes about a minute on a fleet
+  Mac. Name what the changed code writes in the note with `--reach`, or a turn
+  that never got there passes for proof.
+  After the merge `live-decisions` replays fourteen recorded Deity games on
+  `main` and puts the count of changed orders on the commit. A note from it on
+  your pull request means live play moved: check that you meant it to.
 - **Discover, never list.** A hand-written list of files to check is complete
   the day it is written and silently shrinks afterwards. It has cost this
   repository three times: twenty-five ungated `tools/` suites, one of `beta/`'s
@@ -230,8 +247,9 @@ green; something simply asserts a fact that nothing verifies.
   where the whole harness is about ten minutes and one compiler
   process of 10.6 GB (`docs/VERSION_CONTROL.md`, "Before marking the PR
   ready"). A machine that cannot hold the whole build can hold this one.
-- Before a PR becomes ready, run the validation required by `CONTRIBUTING.md`
-  and record the results in the PR. Bringing the branch up to the latest
+- Before a PR becomes ready, run the checks its `## Validation` list names and
+  record the results there. The list does not ask for the whole Rust suite:
+  the gate runs that on every PR. Bringing the branch up to the latest
   `origin/main` is `ship`'s step, not yours: it merges `main` and starts the
   gate again, unless the head you pushed already has a gate run that is still
   fresh, which it then keeps (`docs/VERSION_CONTROL.md`, "Update and
@@ -259,8 +277,8 @@ green; something simply asserts a fact that nothing verifies.
   in-flight CI run and restarts the ~7-minute gate; chasing a busy trunk this
   way once killed 44% of a day's CI runs and kept PRs from converging at all.
   `main` advancing while you wait is normal and safe: `strict` is `false`, a
-  green run auto-merges even a few commits behind, and the push to `main`
-  reruns the full gate on the actual squash result. Merge `main` once before
+  green run auto-merges even a few commits behind, and the gate on `main`
+  tests the actual squash result. Merge `main` once before
   marking ready, and again only for a real conflict or when `ship` reports the
   branch past the staleness limit.
 - Merge only through a green PR using squash merge. Delete the remote task

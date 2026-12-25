@@ -142,18 +142,43 @@ local labels = {holy="Religion", tourist="Culture", moonshot="Science", swing="D
 -- player AI is evaluating our lists. Only a true strategy callback counts.
 local lineups = {mixed="Mixed AI Strategies", split="CIVVIS + Firaxis", strong="Strongest", jack="JackOfAllTrades"}
 for i, key in ipairs(lanes) do lineups[key] = books[i][1] end
+-- "CIVVIS bonuses" (Bonuses.lua), read back from the opponents who got them: nobody
+-- plays against them without being told here.
+local bonusLevels = {"Lv 5 (King)", "Lv 6 (Emperor)", "Lv 7 (Immortal)", "Lv 8 (Deity)", "Lv 9 (Deity+1)", "Lv 10 (Deity+2)"}
+local function showBonuses()
+    local top
+    for _, player in ipairs(PlayerManager.GetAliveMajors()) do
+        local level = player:GetID() ~= Game.GetLocalPlayer() and tonumber(read(player, "GetProperty", nil, "CivvisHandicapLevel"))
+        if level and level > (top or 0) then top = level end
+    end
+    Controls.Bonuses:SetText(top and "Bonuses: " .. (bonusLevels[top] or top) or "")
+end
+
 local function connection()
     local badge = Controls.Connection
     local status = ExposedMembers and ExposedMembers.CivvisRivalsStatus
     local ok, mode, answered, failed
     if status then ok, mode, answered, failed = pcall(status) end
     mode = mode or lineup
-    local prefix = (lineups[mode] or lineups.mixed) .. "   /   "
-    local computer = false
+    local label = lineups[mode] or lineups.mixed
+    local prefix = label .. "   /   "
+    -- An app-controlled seat can be marked human during its turn. Its roster
+    -- survives closing the app, but the list left to AI fix does not.
+    local seats = ExposedMembers and ExposedMembers.CivvisSoloSeats
+    local rest = ExposedMembers and ExposedMembers.CivvisAiFixRest
+    local solo = type(seats) == "table" and type(rest) == "string" and not GameConfiguration.IsAnyMultiplayer()
+    local computer, app = false, false
     for _, player in ipairs(PlayerManager.GetAliveMajors()) do
         if eligible(player) then computer = true break end
+        local id = player:GetID()
+        if solo and seats[id] == true and id ~= Game.GetLocalPlayer() and inLineup(player)
+            and not string.find(rest, "," .. id .. ",", 1, true) then app = true end
     end
-    if not computer and mode == "split" then
+    if not computer and app then
+        badge:SetText(label .. " / CIVVIS app")
+        badge:SetToolTipString("The app plays your CIVVIS rivals. If you close it, AI fix chooses their strategies and Civ VI makes their moves.")
+        return
+    elseif not computer and mode == "split" then
         badge:SetText("No CIVVIS opponents")
         badge:SetToolTipString("No remaining computer opponent is using CIVVIS strategies.")
         return
@@ -259,6 +284,7 @@ local function collect()
 end
 
 local function display(direction)
+    showBonuses()
     index = 1 + ((index - 1 + direction) % #pages)
     local page = pages[index]
     Controls.Title:SetText(page[1])

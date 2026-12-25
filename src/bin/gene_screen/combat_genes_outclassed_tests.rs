@@ -120,50 +120,18 @@ const ROME: Recipe = Recipe {
 };
 
 fn profile(recipe: &Recipe) -> Profile {
-    let speed = GameSpeed::Online;
     Profile {
         target_mix: civvis::ai::player::parse_targets(recipe.target).expect("a lane"),
         players: recipe.players,
         width: recipe.width,
         height: recipe.height,
-        turns: recipe.turns.unwrap_or(speed.turn_limit()),
+        turns: recipe.turns.unwrap_or(GameSpeed::Online.turn_limit()),
         city_states: recipe.city_states,
-        speed,
         map: recipe.map,
-        randomize_civs: true,
-        victories: civvis::game::VictoryConditions::default(),
-        field: Vec::new(),
-        native_competitions: true,
-        simultaneous: None,
-        field_genes: Vec::new(),
-        victory_mask: None,
-        difficulty: "deity".to_string(),
-        difficulty_rotate: None,
-        rivals: true,
-        faithful: true,
-        oldguard: false,
-        trace: false,
-        rival_rung: None,
-        rival_pace: true,
-        seat_pace: false,
-        rival_victory_pace: None,
-        rival_late_science: None,
-        rival_live_yields: false,
-        rival_space_floor: None,
         rival_war_pace: recipe.rival_war_pace,
-        rival_walls: None,
-        rival_host_tactics: true,
-        rival_mod: None,
-        rival_lanes: None,
-        rival_statue: None,
-        rival_contests_diplomacy: false,
-        rival_no_era_boosts: false,
-        chair_tactics_census: false,
         seat_civ: recipe.seat_civ.map(str::to_string),
         rival_chairs: recipe.rival_chairs,
-        handicap_rivals: true,
-        journal_seeds: BTreeSet::new(),
-        journal_base: String::new(),
+        ..Profile::deity_field()
     }
 }
 

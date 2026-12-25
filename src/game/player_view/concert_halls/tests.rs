@@ -87,3 +87,47 @@ fn a_seat_with_no_band_to_send_reads_no_stages() {
     let halls = game.player_decision_view(0).concert_halls;
     assert_eq!(halls.keys().copied().collect::<Vec<_>>(), vec![stage]);
 }
+
+#[test]
+fn a_band_knows_whose_land_is_closed_once_it_knows_a_stage_there() {
+    let (mut game, _, band, stage) = a_rival_theater();
+    game.players[1]
+        .policies
+        .insert(crate::name!("music_censorship"));
+    assert!(game.bars_foreign_rock_bands(1, 0));
+    let hidden = game.player_decision_view(0);
+    assert!(!hidden.bars_foreign_rock_bands(1, 0), "no stage is known");
+
+    reveal(&mut game, stage);
+    let view = game.player_decision_view(0);
+    assert!(view.bars_foreign_rock_bands(1, 0));
+    assert!(view.players[1].policies.is_empty(), "still not shown");
+    assert!(!view.bars_foreign_rock_bands(0, 1));
+
+    game.players[1].policies.clear();
+    let view = game.player_decision_view(0);
+    assert!(!view.bars_foreign_rock_bands(1, 0), "the card was dropped");
+
+    game.players[1]
+        .policies
+        .insert(crate::name!("music_censorship"));
+    game.remove_unit(band);
+    game.players[0].civics.insert(crate::name!("cold_war"));
+    let view = game.player_decision_view(0);
+    assert!(!view.bars_foreign_rock_bands(1, 0), "no band to ask with");
+}
+
+#[test]
+fn a_known_wonder_shows_that_its_land_is_closed() {
+    let (mut game, host, _, stage) = a_rival_theater();
+    let city = game.cities.get_mut(&host).unwrap();
+    city.buildings.retain(|name| *name != "amphitheater");
+    city.wonders.insert(crate::name!("great_library"), (18, 11));
+    game.map.tiles.get_mut(&(18, 11)).unwrap().wonder = Some(crate::name!("great_library"));
+    game.players[1]
+        .policies
+        .insert(crate::name!("music_censorship"));
+    assert!(!game.player_decision_view(0).bars_foreign_rock_bands(1, 0));
+    reveal(&mut game, stage);
+    assert!(game.player_decision_view(0).bars_foreign_rock_bands(1, 0));
+}

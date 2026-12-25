@@ -7,7 +7,7 @@ fn rival_amani_fixture() -> (Game, usize, u32) {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     let city = game.player_city_ids(minor)[0];
@@ -43,15 +43,18 @@ fn rival_effective_envoys_preserve_suzerainty_and_derived_war() {
     assert_eq!(view.envoys_at(1, minor), 20);
     assert_eq!(view.suzerain_of(minor), Some(1));
     assert!(view.is_at_war(0, minor));
-    assert!(!view.can_send_envoy(0, minor));
-    assert!(!view
+    // Its Suzerain's war does not close it to Envoys.
+    let send = Action::SendEnvoy { player: minor };
+    assert!(view.can_send_envoy(0, minor));
+    assert!(view
         .legal_actions_within(0, ActionFamilies::EMPIRE)
-        .contains(&Action::SendEnvoy { player: minor }));
-    assert_eq!(
-        view.apply(0, &Action::SendEnvoy { player: minor }),
-        Err("invalid city-state".into())
-    );
-    assert_eq!(view.players[0].envoys_free, 10);
+        .contains(&send));
+    assert_eq!(view.apply(0, &send), Ok(()));
+    assert_eq!(view.players[0].envoys_free, 9);
+    // A war of its own does.
+    view.at_war.insert((0, minor));
+    assert!(!view.can_send_envoy(0, minor));
+    assert_eq!(view.apply(0, &send), Err("invalid city-state".into()));
 }
 
 #[test]
@@ -149,6 +152,8 @@ fn refreshed_observation_tracks_a_neutralized_amani_and_real_tie() {
 fn observed_dispatcher_does_not_repeat_a_ghost_wartime_envoy() {
     use crate::ai::{AdvancedAi, Ai, VictoryTarget};
     let (mut game, minor, _) = rival_amani_fixture();
+    // A war on the city-state itself: the one that closes it to Envoys.
+    game.at_war.insert((0, minor));
     let settler = game
         .player_unit_ids(0)
         .into_iter()

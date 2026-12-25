@@ -3,9 +3,10 @@ use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 use crate::ai::advanced::VictoryTarget;
 
 /// Six majors with founded capitals, our seat on the Domination target, the
-/// clock at the hand-over turn.
+/// clock at the hand-over turn, one rung above level terms.
 fn stalled() -> (Game, AdvancedAi) {
     let mut g = Game::new_full(6, 60, 40, 936_511, 650, 0, false);
+    g.difficulty = "king".to_string();
     for pid in 0..g.players.len() {
         if let Some(settler) = g
             .player_unit_ids(pid)
@@ -28,6 +29,7 @@ fn deity_waits_for_specialization_while_king_with_early_spec_hands_over_at_clock
     g.max_turns = g.game_speed.turn_limit();
     ai.enable_stalled_conquest_takes_science();
     ai.enable_domination_specializes_earlier();
+    g.at_war.insert((0, 1));
     g.turn = g.standard_duration(STALLED_CONQUEST_STANDARD);
     assert_eq!(g.turn, 119);
     g.difficulty = "deity".to_string();
@@ -48,6 +50,7 @@ fn deity_waits_for_specialization_while_king_with_early_spec_hands_over_at_clock
     king.game_speed = crate::setup::GameSpeed::Online;
     king.max_turns = king.game_speed.turn_limit();
     king.difficulty = "king".to_string();
+    king.at_war.insert((0, 1));
     king.turn = king.standard_duration(STALLED_CONQUEST_STANDARD);
     king_ai.enable_stalled_conquest_takes_science();
     king_ai.enable_domination_specializes_earlier();
@@ -186,6 +189,7 @@ fn a_capital_less_conquest_plays_science() {
 fn an_early_turn_a_held_capital_or_another_lane_keeps_the_target() {
     let (mut g, mut ai) = stalled();
     ai.enable_stalled_conquest_takes_science();
+    g.at_war.insert((0, 1));
     g.turn -= 1;
     ai.hand_over_a_stalled_conquest(&g, 0);
     assert_eq!(ai.victory_target, Some(VictoryTarget::Domination), "early");
@@ -229,6 +233,143 @@ fn an_early_turn_a_held_capital_or_another_lane_keeps_the_target() {
     culture.enable_stalled_conquest_takes_science();
     culture.hand_over_a_stalled_conquest(&g, 0);
     assert_eq!(culture.victory_target, Some(VictoryTarget::Culture));
+}
+
+/// The same table on level terms at Online speed, at `turn`.
+fn level(turn: u32) -> (Game, AdvancedAi) {
+    let (mut g, mut ai) = stalled();
+    g.difficulty = "prince".to_string();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.max_turns = g.game_speed.turn_limit();
+    g.turn = turn;
+    ai.enable_stalled_conquest_takes_science();
+    (g, ai)
+}
+
+fn lane(g: &Game, ai: &AdvancedAi) -> VictoryTarget {
+    let mut ai = ai.clone();
+    ai.hand_over_a_stalled_conquest(g, 0);
+    ai.victory_target.unwrap()
+}
+
+#[test]
+fn an_idle_conquest_is_left_from_turn_75() {
+    let (mut g, ai) = level(74);
+    assert_eq!(lane(&g, &ai), VictoryTarget::Domination, "too early");
+    g.turn = 75;
+    assert_eq!(lane(&g, &ai), VictoryTarget::Culture);
+    let off = AdvancedAi::targeting(VictoryTarget::Domination);
+    assert_eq!(lane(&g, &off), VictoryTarget::Domination, "gene off");
+
+    for rung in ["king", "immortal", "deity"] {
+        let mut above = g.clone();
+        above.difficulty = rung.to_string();
+        assert_eq!(lane(&above, &ai), VictoryTarget::Science, "{rung}");
+        above.turn = 74;
+        assert_eq!(lane(&above, &ai), VictoryTarget::Domination, "{rung}");
+    }
+    let mut live = g.clone();
+    live.host_observed = std::sync::Arc::new([(0, 0)].into());
+    assert_eq!(lane(&live, &ai), VictoryTarget::Domination, "a live board");
+    live.difficulty = "deity".to_string();
+    assert_eq!(lane(&live, &ai), VictoryTarget::Domination, "live at Deity");
+    let mut closed = g.clone();
+    closed.victory_conditions.culture = false;
+    assert_eq!(lane(&closed, &ai), VictoryTarget::Science);
+
+    let mut campaign = ai.clone();
+    campaign.retarget_against(VictoryTarget::Domination, 1);
+    assert_eq!(lane(&g, &campaign), VictoryTarget::Domination, "a campaign");
+}
+
+/// A duel at `rung` and Online speed, every victory open, at turn 75.
+fn idle_duel(rung: &str) -> (Game, AdvancedAi) {
+    let mut g = Game::new_full(2, 44, 26, 936_511, 250, 0, false);
+    for pid in 0..g.players.len() {
+        let settler = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|unit| g.units[unit].kind == "settler");
+        if let Some(unit) = settler {
+            let _ = g.apply(pid, &Action::FoundCity { unit });
+        }
+    }
+    g.difficulty = rung.to_string();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.max_turns = g.game_speed.turn_limit();
+    g.turn = 75;
+    for victory in ["science", "culture", "religious", "diplomatic"] {
+        assert!(g.victory_conditions.is_enabled(victory), "{victory}");
+    }
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_stalled_conquest_takes_science();
+    (g, ai)
+}
+
+/// With Religion closed the seat leaves for Culture at any difficulty. With it
+/// open the usual clock holds against a bonus.
+#[test]
+fn an_idle_duel_with_religion_closed_is_left_for_culture() {
+    for rung in ["prince", "king", "immortal", "deity"] {
+        let (mut g, ai) = idle_duel(rung);
+        g.victory_conditions.religious = false;
+        assert_eq!(lane(&g, &ai), VictoryTarget::Culture, "{rung}");
+        let mut early = g.clone();
+        early.turn = 74;
+        assert_eq!(lane(&early, &ai), VictoryTarget::Domination, "{rung}");
+        g.victory_conditions.diplomatic = false;
+        assert_eq!(lane(&g, &ai), VictoryTarget::Culture, "{rung}");
+        g.victory_conditions.culture = false;
+        assert_eq!(lane(&g, &ai), VictoryTarget::Domination, "{rung}");
+    }
+    let (g, ai) = idle_duel("immortal");
+    assert_eq!(lane(&g, &ai), VictoryTarget::Domination, "Religion is open");
+}
+
+/// On level terms with Religion open it leaves for Diplomacy. With Diplomacy
+/// closed the usual clock and Science hold.
+#[test]
+fn an_idle_duel_on_level_terms_is_left_for_diplomacy() {
+    let (open, ai) = idle_duel("prince");
+    assert_eq!(lane(&open, &ai), VictoryTarget::Diplomacy);
+    let mut early = open.clone();
+    early.turn = 74;
+    assert_eq!(lane(&early, &ai), VictoryTarget::Domination, "too early");
+    let mut war = open.clone();
+    war.at_war.insert((0, 1));
+    assert_eq!(lane(&war, &ai), VictoryTarget::Domination, "at war");
+    war.turn = 125;
+    assert_eq!(lane(&war, &ai), VictoryTarget::Diplomacy);
+    let mut live = open.clone();
+    live.host_observed = std::sync::Arc::new([(0, 0)].into());
+    assert_eq!(lane(&live, &ai), VictoryTarget::Domination, "a live board");
+
+    let mut closed = open.clone();
+    closed.victory_conditions.diplomatic = false;
+    assert_eq!(lane(&closed, &ai), VictoryTarget::Domination);
+    closed.turn = 125;
+    assert_eq!(lane(&closed, &ai), VictoryTarget::Science);
+}
+
+#[test]
+fn a_conquest_under_way_waits_for_the_usual_clock_and_then_plays_culture() {
+    let (g, ai) = level(75);
+    let mut war = g.clone();
+    war.at_war.insert((0, 1));
+    assert_eq!(lane(&war, &ai), VictoryTarget::Domination, "at war");
+    war.turn = 125;
+    assert_eq!(lane(&war, &ai), VictoryTarget::Culture);
+
+    // A city a rival founded is a foothold, capital or not.
+    let mut foothold = g.clone();
+    let ours = foothold.player_city_ids(0)[0];
+    foothold.cities.get_mut(&ours).unwrap().original_owner = 1;
+    foothold.cities.get_mut(&ours).unwrap().is_capital = false;
+    assert_eq!(
+        lane(&foothold, &ai),
+        VictoryTarget::Domination,
+        "a foothold"
+    );
 }
 
 #[test]

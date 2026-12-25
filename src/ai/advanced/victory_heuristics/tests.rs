@@ -9,7 +9,7 @@ pub(super) fn found_capitals(game: &mut Game) {
     let majors: Vec<_> = game
         .players
         .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_major())
         .map(|player| player.id)
         .collect();
     for pid in majors {

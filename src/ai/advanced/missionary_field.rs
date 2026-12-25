@@ -295,7 +295,10 @@ impl AdvancedAi {
             };
         }
         let threats = self.religious_field_threats(g, pid, uid);
-        if threats.is_empty() {
+        // A unit pressing the last rival (`apostle_army/last_rival.rs`) walks
+        // its route here too: the ordinary step prices soldiers as if they
+        // could attack it, and turned the wave round.
+        if threats.is_empty() && self.condemners_of(g, pid, uid, false).is_empty() {
             return ReligiousMarchContext {
                 apostle,
                 field_active: false,
@@ -380,10 +383,10 @@ impl AdvancedAi {
             return self.apply_apostle_march_decision(g, pid, uid, decision);
         }
         if !ctx.field_active {
-            return self.base.step_toward_range(g, pid, uid, target, stop_range);
+            return self.quiet_march_step(g, pid, uid, target, stop_range);
         }
         Self::pick_religious_field_step(g, uid, target, stop_range, ctx)
-            .is_some_and(|position| self.base.path_move(g, pid, uid, position))
+            .is_some_and(|position| self.field_march_step(g, pid, uid, position))
     }
 
     /// The fog tile a version-one last-charge Missionary walks toward: the

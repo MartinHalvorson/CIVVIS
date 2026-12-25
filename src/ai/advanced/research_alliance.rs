@@ -31,14 +31,15 @@
 //!
 //! 1. **The kind is Research**, whatever the grand strategy names, for as
 //!    long as [`Self::research_alliance_lane`] says a Research Alliance is
-//!    still worth waiting for: none is held, and level 2 — the first level
-//!    that pays — can still be reached before the turn limit. While our own
-//!    tree lacks `scientific_theory` the desk **waits** and proposes no other
-//!    kind: an empire holds one alliance per partner
+//!    still worth having: none is held, and level 2 — the first level
+//!    that pays — can still be reached before the turn limit. No other kind
+//!    is proposed meanwhile: an empire holds one alliance per partner
 //!    (`Player.alliances: BTreeMap<usize, AllianceState>`), so an economic or
 //!    cultural alliance with the best science partner is the Research
 //!    Alliance that can never be seated. Once level 2 is out of reach the
-//!    stock kind resumes.
+//!    stock kind resumes. Civil Service on both sides is all it needs
+//!    (`DiplomaticActions`); until 2026-12-24 the engine asked for Scientific
+//!    Theory too, and the desk waited for it.
 //! 2. **The twelve-turn cadence is not waited for.** The stock desk asks on
 //!    `g.turn % 12 == pid % 12`; a legal research partner known on the wrong
 //!    turn is asked eleven turns late, and every one of those turns is an
@@ -127,9 +128,6 @@ pub(crate) enum ResearchAllianceLane {
     /// The gene is off, a Research Alliance already stands, or level 2 is out
     /// of reach before the turn limit: the desk runs exactly as shipped.
     Stock,
-    /// A Research Alliance is worth waiting for and not yet legal on our own
-    /// tree: propose no other kind, so the partner's slot stays open for it.
-    Wait,
     /// Propose a Research Alliance, this turn, cadence or not.
     Research,
 }
@@ -199,9 +197,6 @@ impl AdvancedAi {
             || !level_two_reachable(g.turn, g.max_turns)
         {
             return ResearchAllianceLane::Stock;
-        }
-        if g.tree_effect(pid, "research_agreements") <= 0.0 {
-            return ResearchAllianceLane::Wait;
         }
         ResearchAllianceLane::Research
     }

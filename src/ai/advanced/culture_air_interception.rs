@@ -18,7 +18,7 @@ impl AdvancedAi {
 
     fn culture_air_clock(&self, g: &Game, pid: usize, target: usize) -> Option<f64> {
         let rival = g.players.get(target)?;
-        if target == pid || !rival.alive || rival.is_minor || rival.is_barbarian {
+        if target == pid || !rival.alive || !rival.is_major() {
             return None;
         }
         let clock = g.culture_turns_to_victory(target)?;

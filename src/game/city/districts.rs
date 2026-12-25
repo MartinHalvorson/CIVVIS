@@ -1645,12 +1645,33 @@ impl Game {
                     family,
                     names,
                     None,
-                    detail,
+                    detail.as_deref_mut(),
                     &mut paid,
                 );
             }
+            if let Some(appeal) = self.appeal_adjacency(pid, family, dpos) {
+                Self::pay_appeal_adjacency(appeal, detail, &mut paid);
+            }
         }
         paid
+    }
+
+    /// Add Australia's Appeal line, with its row in the ledger if one is kept.
+    fn pay_appeal_adjacency(
+        paid: Yields,
+        detail: Option<&mut Vec<AdjacencySource>>,
+        adj: &mut Yields,
+    ) {
+        adj.add(paid);
+        if let Some(detail) = detail {
+            detail.push(AdjacencySource {
+                source: "appeal".to_string(),
+                count: 1,
+                percent: 0.0,
+                yields: paid,
+                raw: paid,
+            });
+        }
     }
 
     /// Base adjacency of a placed district, excluding the final percentage
@@ -2314,6 +2335,9 @@ impl Game {
                     &mut adj,
                 );
             }
+            if let Some(paid) = self.appeal_adjacency(pid, family, tile.pos) {
+                adj.add(paid);
+            }
             if summary.mountains > 0
                 && (family == names.commercial_hub
                     || family == names.industrial_zone
@@ -2556,6 +2580,9 @@ impl Game {
                     detail.as_deref_mut(),
                     &mut adj,
                 );
+            }
+            if let Some(paid) = self.appeal_adjacency(pid, family, tile.pos) {
+                Self::pay_appeal_adjacency(paid, detail.as_deref_mut(), &mut adj);
             }
             if summary.mountains > 0
                 && (family == names.commercial_hub

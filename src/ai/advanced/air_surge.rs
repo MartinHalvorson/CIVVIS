@@ -992,7 +992,6 @@ impl AdvancedAi {
             || g.turn < self.air_surge_cooldown_until
             || g.turn < self.peace_until
             || g.player_city_ids(pid).len() < 2
-            || self.threatened_city(g, pid).is_some()
             || g.emergency_objective(pid).is_some()
             || Self::air_surge_bomber(g, pid).is_none()
         {
@@ -1014,7 +1013,10 @@ impl AdvancedAi {
         if g.turn.saturating_add(reserve) >= g.max_turns {
             return false;
         }
+        // The homeland is asked about last: that weighs every enemy in sight
+        // against every city, and most turns the technologies already say no.
         if Self::air_surge_missing_techs(g, pid) > AIR_SURGE_TECH_HORIZON
+            || self.threatened_city(g, pid).is_some()
             || !self.air_surge_affordable(g, pid)
         {
             return false;
@@ -1032,11 +1034,7 @@ impl AdvancedAi {
         g.players
             .iter()
             .filter(|player| {
-                player.id != pid
-                    && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
-                    && g.is_at_war(pid, player.id)
+                player.id != pid && player.alive && player.is_major() && g.is_at_war(pid, player.id)
             })
             .map(|player| player.id)
             .collect()
@@ -1156,8 +1154,7 @@ impl AdvancedAi {
         for target in g.players.iter().filter(|player| {
             player.id != pid
                 && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
+                && player.is_major()
                 && front.is_none_or(|enemy| player.id == enemy)
                 && self.campaign_target_legal(g, pid, player.id)
         }) {
@@ -2167,7 +2164,7 @@ impl AdvancedAi {
             || city.owner == pid
             || g.players
                 .get(city.owner)
-                .is_none_or(|owner| !owner.alive || owner.is_minor || owner.is_barbarian)
+                .is_none_or(|owner| !owner.alive || !owner.is_major())
             || (fought && city.owner != surge.target_player)
             || (!g.is_at_war(pid, city.owner) && !self.campaign_target_legal(g, pid, city.owner))
             || !Self::air_surge_in_range(g, pid, city.pos)

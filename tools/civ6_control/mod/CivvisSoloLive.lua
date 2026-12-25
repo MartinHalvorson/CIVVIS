@@ -1,0 +1,47 @@
+-- Whether the CIVVIS program is running beside a Single Player game a person set
+-- up (`RequireHarness`): a `harness` row whose `beat` is fresh, read as the agents
+-- read it (CivvisControlAgent.lua, CivvisHarness), at most every 3 s. The installer
+-- puts this in front of the script that opens the rivals' turns and of each seat's.
+CivvisSoloBeat = { ok = false };
+function CivvisSoloLive()
+	local set = CivvisControlConfig or {};
+	if set.RequireHarness ~= true then return true; end
+	local beat = CivvisSoloBeat;
+	local told, now = pcall(function() return tonumber(Automation.GetTime()); end);
+	now = told and now or 0;
+	if beat.at ~= nil and now >= beat.at and now - beat.at < 3 then return beat.ok; end
+	beat.at, beat.ok = now, false;
+	local path = string.gsub(tostring(set.OrdersDb or ""), "['\\]", "");
+	local run = string.gsub(tostring(set.HarnessRun or ""), "['\\]", "");
+	if path == "" or run == "" then return false; end
+	pcall(function()
+		if not beat.attached then
+			-- One connection serves every context: a second ATTACH of the alias fails.
+			pcall(function() DB.Query("ATTACH DATABASE '" .. path .. "' AS civvis"); end);
+		end
+		local rows = DB.Query("SELECT CAST(strftime('%s','now') AS INTEGER) - beat AS age"
+			.. " FROM civvis.harness WHERE run = '" .. run .. "'");
+		beat.attached = true;
+		for _, row in ipairs(rows) do
+			local age = tonumber(row.age);
+			if age ~= nil and age >= -5 and age <= (tonumber(set.HarnessFreshSeconds) or 20) then beat.ok = true; end
+		end
+	end);
+	return beat.ok;
+end
+-- Whether the game has a full player at this seat, as StagingRoom.lua:1071-1072 asks it.
+-- A standard game has six of the twelve seats, and an agent copy for one of the others
+-- would only listen. A game that cannot say yet gets the copy: it does nothing by itself.
+function CivvisSoloSeated(seat)
+	-- Check the real game here. Once loaded, the Single Player adapter tells
+	-- the agent it is in Hot Seat, even when the app was left open by mistake.
+	if GameConfiguration.IsAnyMultiplayer() or GameConfiguration.GetValue("CIVVIS_LINEUP") == "firaxis" then
+		return false;
+	end
+	local told, there = pcall(function()
+		local config = PlayerConfigurations[seat];
+		return config ~= nil and config:IsParticipant()
+			and config:GetCivilizationLevelTypeID() == CivilizationLevelTypes.CIVILIZATION_LEVEL_FULL_CIV;
+	end);
+	return not told or there;
+end

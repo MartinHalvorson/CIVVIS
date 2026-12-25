@@ -183,3 +183,57 @@ fn ages_religions_and_wounds_decide_the_rest() {
     game.turn = 99;
     assert_eq!(edge(&game), [5.0, 5.0, 0.0, 0.0]);
 }
+
+/// `civvis-t12-20261220T174847Z`: "+5 from Adventures of Enkidu" in 94 previews
+/// of Gilgamesh's. His ally Dido had it too (`civvis-t12-20261221T014648Z`), and
+/// so did the units of rival allies of his that we struck.
+#[test]
+fn gilgamesh_and_his_ally_fight_better_against_a_common_foe() {
+    let allied = |ours: &str, ally: &str| {
+        let mut game = Game::new_full(3, 20, 14, 591_106, 250, 0, false);
+        for id in game.units.keys().copied().collect::<Vec<_>>() {
+            game.remove_unit(id);
+        }
+        for (player, civ) in game.players.iter_mut().zip([ours, "Rome", ally]) {
+            player.civ = civ.into();
+        }
+        for (one, other) in [(0, 2), (2, 0)] {
+            game.players[one].alliances.insert(
+                other,
+                AllianceState {
+                    kind: "research".to_string(),
+                    points: 0.0,
+                    level: 1,
+                    ends: game.turn + 30,
+                },
+            );
+        }
+        game.at_war.insert(pair(0, 1));
+        game.at_war.insert(pair(1, 2));
+        let foe = game.spawn_test_unit("warrior", 1, THEIRS);
+        (game, foe)
+    };
+    let has = |game: &Game, foe: u32| {
+        let foe = &game.units[&foe];
+        [true, false].map(|attacking| game.leader_strength_against_unit(0, foe, attacking))
+    };
+    for (ours, ally, bonus) in [
+        ("Sumeria", "Phoenicia", 5.0),
+        ("Phoenicia", "Sumeria", 5.0),
+        ("Phoenicia", "Rome", 0.0),
+    ] {
+        let (game, foe) = allied(ours, ally);
+        assert_eq!(has(&game, foe), [bonus; 2], "{ours} with {ally}");
+    }
+    // Not against a foe the ally is at peace with, nor barbarians, nor once
+    // the alliance has ended.
+    let (mut game, foe) = allied("Sumeria", "Phoenicia");
+    game.at_war.remove(&pair(1, 2));
+    assert_eq!(has(&game, foe), [0.0; 2]);
+    let (mut game, foe) = allied("Sumeria", "Phoenicia");
+    game.players[1].is_barbarian = true;
+    assert_eq!(has(&game, foe), [0.0; 2]);
+    let (mut game, foe) = allied("Sumeria", "Phoenicia");
+    game.turn += 30;
+    assert_eq!(has(&game, foe), [0.0; 2]);
+}

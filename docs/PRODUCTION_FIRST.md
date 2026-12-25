@@ -14,8 +14,20 @@ that.
 
 **The deployment genome plays the gene too, since 2026-12-23.** The 10,000-game
 batch `20261223T141447Z-4213` priced the first version at +3.4 points of win
-rate over 14,934 seats (z 9.4) and switched it on. From then on `jack` and
-`foundry` are one player with two names. Everywhere below, `jack` is the
+rate over 14,934 seats (z 9.4) and switched it on. That made `jack` and `foundry`
+one player with two names, and the plan above was hardly played: a seat with no
+assigned lane opens on a race on turn 1 and keeps it (`adaptive-early-victory`),
+so its industry only served that race. In 41,718 seats of batch
+`20261224T150535Z-b9f9` the plan came up in 2.6%, by chance, where each lane had
+about 14%. It won 14.4% of them; seats assigned Science won 14.7% and Domination
+10.8%.
+
+**Since 2026-12-24 the plan is ProdMaxxer's own** (`AdvancedAi::play_industry_first`,
+`industry_first` on its roster row): it opens on no race, grows its industry, and
+names its victory when the opening closes, Science if the lobby has it, else
+Culture, Diplomacy or Score. `jack` is unchanged. Tournament seats are dealt the
+plan as often as each lane, one in eight (`production` in `--target-mix`), and
+`docs/ELO.md`, "The watched table", says how it gets its seat there. Everywhere below, `jack` is the
 deployment genome as it was before, without the gene.
 
 ## What it does
@@ -28,7 +40,7 @@ deployment genome as it was before, without the gene.
 | Builders' work | Each does the run of up to three jobs that adds the most a turn, walking included | |
 | Research | Once Construction is in: Apprenticeship, Education, Industrialization | |
 | Citizens | Each city's governor leans on Production | +0.4 a point |
-| Victory | On turn 120 a seat with no assigned lane turns to Science, unless it opened on Religion or Culture (`docs/VICTORY_GENES.md`, section 12) | 48% of the clock |
+| Victory | On turn 120 a seat with no assigned lane turns to Science, unless it opened on Religion, Culture or Diplomacy (`docs/VICTORY_GENES.md`, section 12) | 48% of the clock |
 
 Builders, research and citizens go back to the shared controller on turn 120.
 Queues go back too in a seat assigned a lane other than Science.

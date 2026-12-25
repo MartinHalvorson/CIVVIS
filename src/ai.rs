@@ -1,5 +1,6 @@
 //! Scripted AIs (mirrors civvis/ai/). BasicAi reads full state (no fog) —
 //! sparring partner, not a fair-play agent.
+pub mod decision_ranker;
 pub mod finishing;
 pub mod player;
 use crate::game::{
@@ -65,12 +66,12 @@ const FRONT_ARRIVAL_MARGIN: u32 = 2;
 /// army is built wherever a queue is free.
 const FRONT_FLOOR_SHARE: f64 = 0.75;
 
-/// The gates of `BasicAi::pick_item`'s Settler step; see
-/// `BasicAi::settler_gates`.
 /// Turns between one city's `journal_settler_hold` lines: a sample of every
 /// game for the census without a line per city per turn.
 const SETTLER_HOLD_JOURNAL_STRIDE: u32 = 3;
 
+/// The gates of the Settler step, `NextBuild::settler`; see
+/// `BasicAi::settler_gates`.
 struct SettlerGates {
     room: bool,
     stranded: usize,
@@ -369,11 +370,6 @@ const NAVAL_RECON_MIN_WATERWAY_TILES: usize = 4;
 /// the generic navy policy may still ask for more combat ships.
 const NAVAL_RECON_WARTIME_ARM_MAX: usize = 2;
 
-/// Once a scout reaches the nearest fog, inspect this many additional rings
-/// before choosing where to go.  A short horizon is enough to distinguish a
-/// dead-end nibble of fog from the edge of a broad unexplored region, without
-/// making every scout sweep the whole world every turn.
-const EXPLORATION_FRONTIER_LOOKAHEAD: i32 = 4;
 /// Once the capital's connected land has at most this many independently
 /// settleable sites left, the island-exploration gene starts looking offshore.
 const ISLAND_EXPLORATION_HOME_SITE_LIMIT: usize = 2;
@@ -481,6 +477,7 @@ mod settlers;
 mod siege_support;
 #[cfg(test)]
 mod spreader_march_tests;
+mod trade_raids;
 
 /// The baseline controller's unit turn: `military_step`, tactics, retreat and
 /// healing, barbarians, exploration and villages. See `ai/unit_turn.rs`.
@@ -502,10 +499,10 @@ pub use advanced::{
     deployment_treatments, gene, gene_ledger, gene_ledger_rows, host_only_tags, ledger_default_on,
     ledger_verdict, live_tags, repair_tags, repair_tags_on, screenable_genes, AdvancedAi,
     AirCityAssault, ArmyUpgradeMaterialWant, Axis, BarterSpare, ForceDomain, ForceGroup,
-    ForcePosture, Gene, GeneLedgerApplied, GeneVerdict, GrandStrategy, GunResourceWant, Kind,
-    Measure, StrategicPlan, StrategyCensus, Verdict, VictoryTarget, GENES, LAND_GRAB_CITY_CEILING,
-    LAND_GRAB_CITY_FLOOR, LAND_GRAB_PIPELINE_BASE, LAND_GRAB_TILES_PER_CITY,
-    PRODUCTION_CITY_TARGET_FLOOR,
+    ForcePosture, Gene, GeneLedgerApplied, GeneVerdict, GrandStrategy, GunResourceWant,
+    HostFrameMovement, Kind, Measure, StrategicPlan, StrategyCensus, Verdict, VictoryTarget, GENES,
+    LAND_GRAB_CITY_CEILING, LAND_GRAB_CITY_FLOOR, LAND_GRAB_PIPELINE_BASE,
+    LAND_GRAB_TILES_PER_CITY, PRODUCTION_CITY_TARGET_FLOOR,
 };
 pub(crate) use policy_deck::*;
 pub use weights::*;
@@ -545,10 +542,10 @@ const DISTRICT_PRIORITY: [&str; 4] = ["campus", "commercial_hub", "holy_site", "
 
 /// The Amenity deficit from which the repair district outranks a city's lane
 /// whatever the city holds: the ×0.80 band, not the ×0.90 one. See the
-/// `amenity_districts` push in `pick_item`.
+/// `NextBuild::amenity_district`.
 const AMENITY_DISTRICT_FIRST_BAND: f64 = 2.0;
 /// Specialty districts a city must already hold before a one-Amenity shortfall
-/// outranks its lane. See the `amenity_districts` push in `pick_item`.
+/// outranks its lane. See `NextBuild::amenity_district`.
 const AMENITY_DISTRICT_LANE_SERVED: usize = 2;
 
 /// The population at which Civilization VI lets a city start a Settler. See
@@ -2820,6 +2817,14 @@ pub struct BasicAi {
     /// rating experiment does not move. Operator directive 2026-08-24; the
     /// victim's seat counts it as `religious_lost_to_barbarians`.
     pub(crate) barbarian_heretic_hunt: bool,
+    /// Combat units plunder the enemy Trade Routes they can reach. See
+    /// `ai/trade_raids.rs`. On in every current controller; off on the frozen
+    /// anchor (`AdvancedAi::legacy`), as the religious hunt is.
+    pub(crate) plunders_trade_routes: bool,
+    /// A Settler is due only in a city that can train one. See
+    /// [`BasicAi::city_trains_settlers`]. Default-ON in every current
+    /// controller; OFF on the frozen anchor (`AdvancedAi::legacy`).
+    pub(crate) settler_due_asks_the_city: bool,
     /// The camp errand's claims for the current turn: camp -> (turn,
     /// claimant unit). One hunter per camp and two camps at a time, so the
     /// bounty never becomes an army diversion.
@@ -2881,6 +2886,10 @@ pub struct BasicAi {
     /// while fewer stand. Lent by the Advanced gene to a Culture seat's
     /// delegated call; zero (off) by default.
     pub(crate) dig_museums_wanted: usize,
+    /// The spare project that feeds the victory this seat plays for. Lent by
+    /// the Advanced seat for its delegated call; `None` by default. See
+    /// `AdvancedAi::goal_project`.
+    pub(crate) goal_project: Option<&'static str>,
     /// `pingala-runway-reads-the-rate`: the spared Governor's runway
     /// (`pingala_loyalty_runway`) is compared with the turns until the city
     /// flips at its measured Loyalty rate, where [`Self::loyalty_emergency`]
@@ -4219,6 +4228,8 @@ impl BasicAi {
             legacy_movement: false,
             fog_honest_targets: false,
             barbarian_heretic_hunt: true,
+            plunders_trade_routes: true,
+            settler_due_asks_the_city: true,
             deals_for_our_gain: false,
             deals_at_the_ceiling: false,
             barbarian_bargain: false,
@@ -4237,6 +4248,7 @@ impl BasicAi {
             launch_pad_resumes_its_foundation: false,
             digs_one_museum: false,
             dig_museums_wanted: 0,
+            goal_project: None,
             pingala_runway_reads_the_rate: false,
             pressed_site_sends_the_governor: false,
             founder_takes_the_faith_beliefs: false,
@@ -4293,7 +4305,7 @@ impl BasicAi {
         g.players
             .iter()
             .map(|p| {
-                if p.is_minor || p.is_barbarian {
+                if !p.is_major() {
                     BasicAi::new()
                 } else {
                     BasicAi::with_weights(w.clone())
@@ -5042,6 +5054,8 @@ impl BasicAi {
                 .get_mut()
                 .retain(|_, marked| *marked + 1 >= turn);
         }
+        // The watch is a hash map; the journal tells the units in one order.
+        blocked.sort_unstable_by_key_shared(|(uid, ..)| *uid);
         for (uid, from, step, kind) in blocked {
             think!(self.journal, Military, Detail,
                    "{kind} {uid} stops re-asking a move the host keeps refusing";
@@ -5358,7 +5372,9 @@ impl BasicAi {
             let diplomatic_liberation = can_liberate
                 && (prefer_diplomacy
                     || g.active_emergencies.iter().any(|emergency| {
-                        emergency.city == cid && emergency.members.contains(&pid)
+                        emergency.is_a_war()
+                            && emergency.city == cid
+                            && emergency.members.contains(&pid)
                     })
                     || g.players[founder].is_minor
                     || !g.players[founder].alive
@@ -5720,7 +5736,7 @@ impl BasicAi {
                 break;
             }
             let strike = g
-                .legal_actions_within(pid, ActionFamilies::CORE)
+                .legal_actions_within(pid, ActionFamilies::STRIKES)
                 .into_iter()
                 .find(|action| {
                     matches!(
@@ -5896,13 +5912,7 @@ impl BasicAi {
                 && g.cities[cid].is_capital
                 && self.book_pos < 4
             {
-                let opening_major_war = g.players.iter().any(|player| {
-                    player.id != pid
-                        && player.alive
-                        && !player.is_minor
-                        && !player.is_barbarian
-                        && g.is_at_war(pid, player.id)
-                });
+                let opening_major_war = g.at_war_with_a_major(pid);
                 if !opening_major_war {
                     let opening_item = self.pick_item(
                         g,
@@ -6699,6 +6709,17 @@ impl BasicAi {
     /// building. `producible_items` supplies fully validated sites; filtering
     /// globally queued names keeps two cities from entering the same race.
     fn cheapest_available_wonder(g: &Game, pid: usize, cid: u32) -> Option<Item> {
+        Self::available_wonders(g, pid, cid)
+            .into_iter()
+            .min_by(|left, right| {
+                g.item_cost_for_city(pid, cid, left)
+                    .total_cmp(&g.item_cost_for_city(pid, cid, right))
+                    .then_with(|| format!("{left:?}").cmp(&format!("{right:?}")))
+            })
+    }
+
+    /// The Wonders this city can start that no city is building.
+    fn available_wonders(g: &Game, pid: usize, cid: u32) -> Vec<Item> {
         let queued: HashSet<Name> = g
             .cities
             .values()
@@ -6710,11 +6731,7 @@ impl BasicAi {
         g.producible_items(pid, cid)
             .into_iter()
             .filter(|item| matches!(item, Item::Wonder { wonder, .. } if !queued.contains(wonder)))
-            .min_by(|left, right| {
-                g.item_cost_for_city(pid, cid, left)
-                    .total_cmp(&g.item_cost_for_city(pid, cid, right))
-                    .then_with(|| format!("{left:?}").cmp(&format!("{right:?}")))
-            })
+            .collect()
     }
 
     fn units(&mut self, g: &mut Game, pid: usize) {
@@ -7414,25 +7431,21 @@ impl BasicAi {
             has_sphere: bool,
             entries: Vec<(usize, crate::world::TileBits)>,
         }
-        struct DryRulesEntry {
-            rules: std::sync::Weak<crate::rules::Rules>,
-            dry_by_id: Vec<bool>,
-        }
         struct LandmassScratch {
             frontier: Vec<usize>,
             visited_gen: u32,
             visited: Vec<u32>,
-            dry_slots: [Option<DryRulesEntry>; 4],
             caches: [Option<LandmassBoardCache>; 4],
         }
         thread_local! {
+            static DRY_TERRAINS: crate::per_rules::PerRules<std::rc::Rc<Vec<bool>>> =
+                const { crate::per_rules::PerRules::new() };
             static LANDMASS_SCRATCH: std::cell::RefCell<LandmassScratch> =
                 const {
                     std::cell::RefCell::new(LandmassScratch {
                         frontier: Vec::new(),
                         visited_gen: 0,
                         visited: Vec::new(),
-                        dry_slots: [None, None, None, None],
                         caches: [None, None, None, None],
                     })
                 };
@@ -7463,43 +7476,23 @@ impl BasicAi {
                     }
                 }
             }
-            let dry_idx = if let Some(pos) = scratch.dry_slots.iter().position(|slot| {
-                slot.as_ref().is_some_and(|entry| {
-                    std::ptr::eq(entry.rules.as_ptr(), rules_ptr) && entry.rules.strong_count() > 0
+            let dry_by_id = DRY_TERRAINS.with(|kept| {
+                kept.get(&g.rules, |rules| {
+                    let ids = rules.terrains.iter().map(|(name, _)| name.id() as usize);
+                    let mut dry = vec![false; ids.max().unwrap_or(0) + 1];
+                    for (name, spec) in &rules.terrains {
+                        dry[name.id() as usize] = !spec.unknown && !spec.water;
+                    }
+                    std::rc::Rc::new(dry)
                 })
-            }) {
-                if pos != 0 {
-                    scratch.dry_slots[..=pos].rotate_right(1);
-                }
-                0
-            } else {
-                let mut max_id = 0usize;
-                for (name, _) in &g.rules.terrains {
-                    max_id = max_id.max(name.id() as usize);
-                }
-                let mut dry_by_id = vec![false; max_id + 1];
-                for (name, spec) in &g.rules.terrains {
-                    dry_by_id[name.id() as usize] = !spec.unknown && !spec.water;
-                }
-                scratch.dry_slots.rotate_right(1);
-                scratch.dry_slots[0] = Some(DryRulesEntry {
-                    rules: std::sync::Arc::downgrade(&g.rules),
-                    dry_by_id,
-                });
-                0
-            };
+            });
             let mut landmass = crate::world::TileBits::with_capacity(tiles.len());
             let LandmassScratch {
                 frontier,
                 visited_gen,
                 visited,
-                dry_slots,
                 caches,
             } = &mut *scratch;
-            let dry_by_id = &dry_slots[dry_idx]
-                .as_ref()
-                .expect("dry_slots initialized")
-                .dry_by_id;
             if visited.len() < tiles.len() {
                 visited.resize(tiles.len(), 0);
             }
@@ -7796,11 +7789,12 @@ impl BasicAi {
     /// the stock tour).
     fn rock_band_ranked_venues(&self, g: &Game, pid: usize, uid: u32) -> Vec<Pos> {
         let ranked = self.rock_band_scored_venues(g, pid, uid);
-        if self.band_plays_at_level_three {
+        let ranked = if self.band_plays_at_level_three {
             Self::rock_band_level_three_first(g, pid, uid, ranked)
         } else {
             ranked
-        }
+        };
+        Self::rock_band_enemy_land_last(g, pid, uid, ranked)
     }
 
     fn rock_band_scored_venues(&self, g: &Game, pid: usize, uid: u32) -> Vec<Pos> {
@@ -8246,7 +8240,7 @@ impl BasicAi {
     /// Whether an Amenity shortfall of `deficit` in a city holding `specialty`
     /// specialty districts asks for the repair district ahead of the lane: the
     /// deeper band, or a merely displeased city whose lane has been served.
-    /// See the `amenity_districts` push in `pick_item`.
+    /// See `NextBuild::amenity_district`.
     pub(crate) fn amenity_repair_outranks_lane(deficit: f64, specialty: usize) -> bool {
         deficit >= AMENITY_DISTRICT_FIRST_BAND
             || (deficit > 0.0 && specialty >= AMENITY_DISTRICT_LANE_SERVED)
@@ -8621,6 +8615,9 @@ impl BasicAi {
 
 #[cfg(test)]
 mod military_purchase_tests;
+
+#[cfg(test)]
+mod gold_buys_the_right_museum_tests;
 
 #[cfg(test)]
 mod gold_spending_quote_tests;

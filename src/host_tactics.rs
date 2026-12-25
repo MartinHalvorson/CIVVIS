@@ -153,14 +153,15 @@ pub const FIRAXIS_RATES: HostRates = HostRates {
 ///
 /// The two factors are dials. `close_factor` puts as many of a chair's soldiers
 /// within three tiles of our cities as live (2.06 a rival on a war turn);
-/// `assault_factor` adjusts how often they strike. `docs/CHEAT_SCALE.md`
-/// compares the resulting attacks, including the gap at sea.
+/// `assault_factor` adjusts how often they strike (2.5 until 2026-12-24, while
+/// the chairs had too many soldiers). `docs/CHEAT_SCALE.md` compares the
+/// resulting attacks, including the gap at sea.
 pub const RHAI_RATES: HostRates = HostRates {
     assault: [0.1346, 0.2593, 0.3762, 0.5342, 0.5426, 0.5463],
     strike: [[0.2516, 0.4858], [0.1868, 0.6340]],
     siege_holds: 0.6810,
     open_reach: true,
-    assault_factor: 2.5,
+    assault_factor: 1.6,
     close_factor: 1.6,
 };
 
@@ -634,7 +635,7 @@ fn exact_targets(g: &Game, uid: u32, victims: &[u32]) -> Vec<Target> {
     let shoots = shooter(g, unit);
     let range = if shoots { g.unit_attack_range(uid) } else { 1 };
     let fires_after_moving =
-        !g.rules.units[unit.kind].siege || g.siege_may_attack_after_moving(unit);
+        !g.rules.units[unit.kind].sets_up() || g.siege_may_attack_after_moving(unit);
     let arrivals: Vec<(Pos, f64)> = if unit.moves_left > 0.0 {
         g.approach_arrivals(uid)
             .into_iter()
@@ -903,7 +904,7 @@ fn city_in_reach(g: &Game, uid: u32, foes: &[usize]) -> Option<(Pos, Pos, bool)>
     let shoots = shooter(g, unit);
     let range = if shoots { g.unit_attack_range(uid) } else { 1 };
     let fires_after_moving =
-        !g.rules.units[unit.kind].siege || g.siege_may_attack_after_moving(unit);
+        !g.rules.units[unit.kind].sets_up() || g.siege_may_attack_after_moving(unit);
     let mut cities: Vec<Pos> = g
         .cities
         .values()
@@ -1334,7 +1335,7 @@ fn open_ground(g: &Game, unit: &Unit, distance: i32) -> (bool, bool) {
     }
     let range = g.unit_attack_range(unit.id).max(1);
     let still = distance <= range;
-    if spec.siege && !g.siege_may_attack_after_moving(unit) {
+    if spec.sets_up() && !g.siege_may_attack_after_moving(unit) {
         return (still, still);
     }
     (distance <= range + (moves - 1).max(0), still)

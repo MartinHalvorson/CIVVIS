@@ -8,6 +8,13 @@
 //! `SelectedUnit_Expansion2.lua:65-70` highlights every plot a selected band
 //! can play. The live bridge reads those highlights
 //! (`HostUnitFacts::concert_plots`); this gives a simulated seat the same.
+//!
+//! The highlights also show whose land is closed. A rival with Music
+//! Censorship keeps every foreign Rock Band out, and its stages are not
+//! highlighted. The live mirror reads that off the same list
+//! (`mirror/band_closed_hosts.rs`), because a rival's policies are never
+//! shown. A simulated seat was told nothing, so its bands walked to the
+//! border and stood there: 31 refused steps a game over nine full games.
 
 use super::*;
 
@@ -64,6 +71,43 @@ impl Game {
             }
         }
         halls
+    }
+
+    /// The rivals whose land is closed to `pid`'s Rock Bands, as pairs for
+    /// [`Game::rock_band_barred_hosts`]. Read once the seat holds a band, and
+    /// only of a rival with a stage the seat has revealed: a concert hall or
+    /// a finished World Wonder. With no known stage there is no missing
+    /// highlight to read.
+    pub(super) fn hosts_closed_to_bands(
+        &self,
+        pid: usize,
+        view: &Game,
+    ) -> BTreeSet<(usize, usize)> {
+        if !view
+            .units
+            .values()
+            .any(|unit| unit.owner == pid && unit.kind == "rock_band")
+        {
+            return BTreeSet::new();
+        }
+        self.cities
+            .values()
+            .filter(|city| city.owner != pid && !self.players[city.owner].is_minor)
+            .filter(|city| self.bars_foreign_rock_bands(city.owner, pid))
+            .filter(|city| {
+                city.owned_tiles
+                    .iter()
+                    .any(|position| view.concert_halls.contains_key(position))
+                    || city.wonders.values().any(|position| {
+                        self.players[pid].explored.contains(position)
+                            && view
+                                .map
+                                .get(*position)
+                                .is_some_and(|tile| tile.wonder.is_some())
+                    })
+            })
+            .map(|city| (pid, city.owner))
+            .collect()
     }
 }
 

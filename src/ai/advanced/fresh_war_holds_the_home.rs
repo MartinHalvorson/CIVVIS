@@ -36,6 +36,11 @@
 //!   city nearest those sightings buys the strongest ranged land unit the
 //!   treasury affords ([`AdvancedAi::fresh_war_defender_purchase`]), in the
 //!   same lane as the surprise-war purchases, after the city-saving ones.
+//!   Against visible land troops on the live board, compare the shots the
+//!   defenders can land on those troops without giving up range. A
+//!   Catapult's 35 is only 18 there.
+//!   Liverpool bought one for 240 Gold on turn 91 of a Deity game when an
+//!   Archer with a shot of 25 cost 120 and two land units were three tiles away.
 //!
 //! It does not touch the grand strategy, the production queues or the army's
 //! orders. Settlers already built go to other sites or wait.
@@ -63,8 +68,7 @@ fn met_majors(g: &Game, pid: usize) -> Vec<usize> {
         .filter(|other| {
             other.id != pid
                 && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
+                && other.is_major()
                 && g.players[pid].met.contains(&other.id)
         })
         .map(|other| other.id)
@@ -176,6 +180,71 @@ impl AdvancedAi {
         self.fresh_war_holds_the_home && self.fresh_war_held_ground.contains(&pos)
     }
 
+    /// Past sightings still pick the city, but only soldiers we see now
+    /// tell us what its new defender will shoot at. A ship as close as the
+    /// nearest land unit keeps the siege option at full value. Look at
+    /// every hostile major. In Neribtum the new declarer's land units
+    /// were 18 tiles away, with a different enemy's Frigate four away.
+    fn fresh_war_faces_land(&self, g: &Game, pid: usize, at: Pos) -> bool {
+        if pid != crate::game::MIRRORED_SEAT || g.host_observed.is_empty() {
+            return false;
+        }
+        let visible = self.battlefront_visibility(g, pid);
+        g.units
+            .values()
+            .filter(|u| {
+                u.owner != pid && g.players[u.owner].is_major() && g.is_at_war(pid, u.owner)
+            })
+            .filter_map(|u| {
+                let spec = &g.rules.units[u.kind];
+                (spec.class == "military"
+                    && spec.domain.as_deref() != Some("air")
+                    && g.unit_visible_to(u.id, pid)
+                    && g.sees(&visible, u.pos))
+                .then(|| (g.wdist(at, u.pos), spec.domain.as_deref() != Some("sea")))
+            })
+            .min()
+            .is_some_and(|(_, land)| land)
+    }
+
+    /// Compare the same legal offers again when the strongest base shot
+    /// belongs to a siege unit. Keep at least its range. At Edirne the
+    /// Skirmisher's 30 beat the Trebuchet's field shot of 28, but it could
+    /// only shoot adjacent units and had to let an attacker close first.
+    fn fresh_war_best_shot(
+        g: &Game,
+        offers: &[(f64, Name)],
+        against_land: bool,
+        reach: i32,
+    ) -> Option<(f64, Name)> {
+        let mut best: Option<(f64, f64, Name)> = None;
+        for &(price, name) in offers {
+            let spec = &g.rules.units[name];
+            if spec.range < reach {
+                continue;
+            }
+            // Game::ranged_pair_bases applies the host's 17-point
+            // bombard penalty against land units. Price the same shot.
+            let mut power = spec.ranged_attack_strength();
+            if against_land && spec.bombard_strength > 0.0 {
+                power -= 17.0;
+            }
+            let better = best
+                .as_ref()
+                .is_none_or(|(best_power, best_price, best_name)| {
+                    power > *best_power + 1e-9
+                        || ((power - *best_power).abs() <= 1e-9
+                            && (price < *best_price - 1e-9
+                                || ((price - *best_price).abs() <= 1e-9
+                                    && name.as_str() < best_name.as_str())))
+                });
+            if better {
+                best = Some((power, price, name));
+            }
+        }
+        best.map(|(_, price, name)| (price, name))
+    }
+
     /// Once per window, buy the strongest ranged land unit the treasury
     /// affords in the city nearest the declarer's sightings (the cheapest of
     /// equals). Returns whether it bought. `false` with the gene off.
@@ -207,7 +276,7 @@ impl AdvancedAi {
             (near, *cid)
         });
         for city in cities {
-            let mut best: Option<(f64, f64, Name)> = None;
+            let mut offers = Vec::new();
             for (name, spec) in &g.rules.units {
                 if spec.class != "military"
                     || !spec.has_ranged_attack()
@@ -225,22 +294,18 @@ impl AdvancedAi {
                 {
                     continue;
                 }
-                let power = spec.ranged_attack_strength();
-                let better = best
-                    .as_ref()
-                    .is_none_or(|(best_power, best_price, best_name)| {
-                        power > *best_power + 1e-9
-                            || ((power - *best_power).abs() <= 1e-9
-                                && (price < *best_price - 1e-9
-                                    || ((price - *best_price).abs() <= 1e-9
-                                        && name.as_str() < best_name.as_str())))
-                    });
-                if better {
-                    best = Some((power, price, *name));
-                }
+                offers.push((price, *name));
             }
-            let Some((_, price, unit)) = best else {
+            let Some(raw) = Self::fresh_war_best_shot(g, &offers, false, 0) else {
                 continue;
+            };
+            let strongest = &g.rules.units[raw.1];
+            let (price, unit) = if strongest.bombard_strength > 0.0
+                && self.fresh_war_faces_land(g, pid, g.cities[&city].pos)
+            {
+                Self::fresh_war_best_shot(g, &offers, true, strongest.range).unwrap_or(raw)
+            } else {
+                raw
             };
             let bought = g
                 .apply(

@@ -1068,7 +1068,7 @@ fn district_completion_applies_government_envoy_and_culture_bomb_effects() {
 }
 
 #[test]
-fn gaul_specialty_districts_culture_bomb_from_nonadjacent_sites() {
+fn a_gallic_campus_claims_no_land() {
     let mut game = Game::new_full(1, 20, 14, 5154, 100, 0, false);
     let settler = game
         .player_unit_ids(0)
@@ -1115,8 +1115,9 @@ fn gaul_specialty_districts_culture_bomb_from_nonadjacent_sites() {
             pos: site,
         },
     ));
-    assert_eq!(game.map.tiles[&claim].owner_city, Some(city));
-    assert!(game.cities[&city].owned_tiles.contains(&claim));
+    // `GAUL_MINE_CULTURE_BOMB` is for Mines alone.
+    assert_eq!(game.map.tiles[&claim].owner_city, None);
+    assert!(!game.cities[&city].owned_tiles.contains(&claim));
 }
 
 #[test]
@@ -1267,6 +1268,74 @@ fn underbuilt_specialty_districts_receive_the_stock_discount() {
         preserve_scaled,
         "Preserves participate in A/B/C but cannot themselves receive the discount"
     );
+}
+
+/// civvis-20261224T024734Z, turns 88 to 89: a Theater finished, no technology
+/// or civic did, and the next Theater fell from 97 to 57 until one had.
+#[test]
+fn a_finished_district_joins_the_discount_count_at_the_next_technology() {
+    let mut game = Game::new_full(1, 20, 14, 5156, 100, 0, false);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    let city = game.found_city_for(0, game.units[&settler].pos, None);
+    game.players[0].civ = "Rome".to_string();
+    game.players[0].techs.clear();
+    game.players[0].civics.clear();
+    game.players[0]
+        .techs
+        .extend([crate::name!("writing"), crate::name!("astrology")]);
+    let discount = |game: &Game, district: &str| {
+        game.district_underbuilt_discount_name(0, Name::new(district), false)
+    };
+    for _ in 0..2 {
+        crate::game::install_test_district(&mut game, city, "campus");
+    }
+    game.cities.get_mut(&city).unwrap().pop = 10;
+    for position in game.cities[&city].owned_tiles.clone() {
+        let tile = game.map.tiles.get_mut(&position).unwrap();
+        if tile.district.is_none() && position != game.cities[&city].pos {
+            tile.terrain = crate::name!("grassland");
+            tile.hills = false;
+            tile.feature = None;
+            tile.resource = None;
+        }
+    }
+    // Two families unlocked, two Campuses counted.
+    game.refresh_district_tally(0);
+    assert_eq!(discount(&game, "holy_site"), 0.40);
+    assert_eq!(discount(&game, "campus"), 0.0);
+
+    // A foundation counts at once.
+    let site = game.district_sites(city, crate::name!("holy_site"))[0];
+    let holy_site = Item::District {
+        district: crate::name!("holy_site"),
+        pos: site,
+    };
+    game.do_produce(0, city, &holy_site).unwrap();
+    assert_eq!(discount(&game, "holy_site"), 0.0);
+
+    // Finished, it is no foundation any more and not yet counted.
+    assert!(game.complete_item(0, city, &holy_site));
+    assert_eq!(game.players[0].districts_finished_now, 1);
+    assert_eq!(discount(&game, "holy_site"), 0.40);
+
+    // A technology in the same turn processing counts it for its family only.
+    game.refresh_district_tally(0);
+    assert_eq!(discount(&game, "holy_site"), 0.0);
+    let tally = game.players[0].district_tally.clone().unwrap();
+    assert_eq!(tally.completed, 2);
+
+    // By the next turn it is one of three.
+    game.begin_turn(0);
+    game.refresh_district_tally(0);
+    assert_eq!(
+        game.players[0].district_tally.as_ref().unwrap().completed,
+        3
+    );
+    assert_eq!(discount(&game, "holy_site"), 0.40);
 }
 
 #[test]
@@ -1515,10 +1584,10 @@ fn repeatable_districts_preserve_every_position_and_stack_local_effects() {
             pos: spaceport_position,
         },
     ));
+    // `Districts.OnePerCity`: a city has one Spaceport.
     assert!(game
         .district_sites(city, crate::name!("spaceport"))
-        .into_iter()
-        .any(|position| position != spaceport_position));
+        .is_empty());
 
     let restored: Game = serde_json::from_value(serde_json::to_value(&game).unwrap()).unwrap();
     assert_eq!(
@@ -1656,8 +1725,7 @@ fn alerted_naval_barbarian_camps_reconnoiter_and_produce_ships() {
     let target = game.units[&settler].pos;
     game.found_city_for(0, target, None);
     game.barb_camp_targets.insert(camp, target);
-    game.barb_alerted_until
-        .insert(camp, game.turn + BARBARIAN_SCOUT_ALERT_TURNS);
+    game.open_barbarian_raid(camp);
     game.barb_camps.insert(camp, game.turn);
 
     let naval_before = game
@@ -1712,6 +1780,8 @@ fn barbarian_scout_reports_a_city_and_alerts_its_home_camp() {
     game.relocate(scout, report_position);
     game.barbarian_scout_phase(barbarian);
     assert_eq!(game.barb_camp_targets.get(&home), Some(&city_position));
+    game.barb_boldness.insert(home, 10);
+    game.advance_barbarian_raids();
     assert!(game.barb_alerted_until[&home] > game.turn);
     assert!(game.barb_camps[&home] <= game.turn + 1);
 }
@@ -1871,6 +1941,8 @@ fn a_barbarian_scout_reports_the_settler_it_sees_with_no_city_anywhere() {
     game.relocate(scout, doorstep);
     game.barbarian_scout_phase(barbarian);
     assert_eq!(game.barb_camp_targets.get(&home), Some(&road));
+    game.barb_boldness.insert(home, 10);
+    game.advance_barbarian_raids();
     assert!(game.barb_alerted_until[&home] > game.turn);
     let _ = settler;
 }
@@ -1975,8 +2047,7 @@ fn a_scout_report_raises_one_finite_home_bound_raiding_party() {
         game.remove_unit(scout);
     }
     game.barb_camp_targets.insert(home, target);
-    game.barb_alerted_until
-        .insert(home, game.turn + BARBARIAN_SCOUT_ALERT_TURNS);
+    game.open_barbarian_raid(home);
     game.barb_camps.insert(home, game.turn);
 
     let wanted = game.barbarian_raid_force_size();
@@ -2013,9 +2084,15 @@ fn a_scout_report_raises_one_finite_home_bound_raiding_party() {
     let restored: Game = serde_json::from_value(serde_json::to_value(&game).unwrap()).unwrap();
     assert_eq!(restored.barb_raider_homes, game.barb_raider_homes);
 
-    let alert_end = game.barb_alerted_until[&home];
-    game.turn = alert_end;
-    game.barbarian_phase();
+    for _ in 0..40 {
+        game.turn += 1;
+        // The camp's new Scout has nothing to report in this test.
+        game.barb_scout_homes.clear();
+        game.barbarian_phase();
+        if !game.barb_alerted_until.contains_key(&home) {
+            break;
+        }
+    }
     assert!(!game.barb_alerted_until.contains_key(&home));
     assert!(
         !game.barb_camp_targets.contains_key(&home),
@@ -2026,13 +2103,15 @@ fn a_scout_report_raises_one_finite_home_bound_raiding_party() {
         game.turn += 1;
         game.barbarian_phase();
     }
-    assert_eq!(
-        game.barb_raider_homes
-            .values()
-            .filter(|camp| **camp == home)
-            .count(),
-        raised,
-        "an unalerted camp does not turn one report into an endless army"
+    let after = game
+        .barb_raider_homes
+        .values()
+        .filter(|camp| **camp == home)
+        .count();
+    assert!(
+        (raised..=raised + 1).contains(&after),
+        "an unalerted camp raises one spare soldier on its own clock, \
+         not an endless army: {after} from {raised}"
     );
 }
 
@@ -3506,9 +3585,9 @@ fn dark_to_golden_threshold_creates_a_three_dedication_heroic_age() {
         .techs
         .insert(crate::name!("horseback_riding"));
     // Half the majors reaching Classical starts the ten-turn warning.
-    game.turn = 40;
+    game.turn = 41;
     game.process_eras();
-    game.turn = 50;
+    game.turn = 51;
     game.process_eras();
     assert_eq!(game.players[0].age, "heroic");
     assert_eq!(game.players[0].dedication_choices, 3);
@@ -3531,7 +3610,9 @@ fn dark_to_golden_threshold_creates_a_three_dedication_heroic_age() {
 
 #[test]
 fn alliance_routes_progression_and_favor_match_gathering_storm() {
-    let game = emergency_game_with_capitals(2, 88_102, 300);
+    let mut game = emergency_game_with_capitals(2, 88_102, 300);
+    // Not Egypt: Cleopatra's trade with an ally earns twice the points.
+    game.players[1].civ = "Greece".to_string();
     let first = game.player_city_ids(0)[0];
     let second = game.player_city_ids(1)[0];
     let mut routed = game.clone();
@@ -3598,7 +3679,7 @@ fn alliance_routes_progression_and_favor_match_gathering_storm() {
         .insert(crate::name!("civil_service"));
     routed.record_contact(0, 1);
     routed
-        .do_propose_deal(0, 1, 0.0, 0.0, false, true, false, Some("economic"))
+        .do_propose_deal(0, 1, 0.0, 0.0, 0.0, false, true, false, Some("economic"))
         .unwrap();
     let renewal = routed.pending_deals.last().unwrap().id;
     routed.do_accept_deal(1, renewal).unwrap();
@@ -3675,10 +3756,9 @@ fn research_alliance_shares_eurekas_and_level_three_science() {
         .contains(&crate::name!("writing")));
 
     // ALLIANCE_SCIENCE_SHARING_FROM_ALLY is MODIFIER_ALLIANCE_PLAYERS_
-    // SCIENCE_FROM_ALLY at 10 with NO requirement set -- the exact shape of
-    // the Cultural tier's CULTURE_FROM_ALLY 10 and TOURISM_FROM_ALLY 20. It
-    // is a tenth of what the ALLY makes, unconditionally, not a tenth added
-    // to your own cities and not gated on researching the same technology.
+    // SCIENCE_FROM_ALLY at 10, a tenth of what the ALLY makes and not a tenth
+    // added to your own cities. Unlike the Cultural tier's two, its effect has
+    // a condition of its own, which only the text names (tested below).
     let copied = game
         .player_city_ids(1)
         .into_iter()
@@ -3693,6 +3773,16 @@ fn research_alliance_shares_eurekas_and_level_three_science() {
         alliance.level = 3;
         alliance.points = 240.0;
     }
+    // "When you or your ally are researching a tech that the other has
+    // completed, or are researching the same tech."
+    let mut apart = game.clone();
+    game.players[0].research = Some("writing".to_string());
+    assert!(game.allies_share_a_study(0, 1) && game.allies_share_a_study(1, 0));
+    apart.players[0].research = Some("mining".to_string());
+    apart.players[1].research = Some("pottery".to_string());
+    assert!(!apart.allies_share_a_study(0, 1));
+    apart.players[1].research = Some("mining".to_string());
+    assert!(apart.allies_share_a_study(0, 1), "the same tech");
     let mut baseline = game.clone();
     baseline.players[0].alliances.clear();
     baseline.players[1].alliances.clear();
@@ -4004,6 +4094,7 @@ fn emergencies_wait_for_medieval_and_queue_behind_a_regular_session() {
     );
     assert_eq!(medieval.pending_emergencies.len(), 1);
     medieval.turn = medieval.congress.as_ref().unwrap().closes;
+    medieval.call_every_request();
     medieval.process_congress();
     assert!(medieval.congress.as_ref().unwrap().resolutions[0]
         .id
@@ -4013,6 +4104,9 @@ fn emergencies_wait_for_medieval_and_queue_behind_a_regular_session() {
 #[test]
 fn city_state_emergency_votes_form_a_coalition_and_reward_liberation() {
     let mut game = emergency_game_with_capitals(5, 88_104, 300);
+    // Only those who have met the target vote.
+    game.record_contact(0, 2);
+    game.record_contact(0, 3);
     game.world_era = 2;
     game.players[1].is_minor = true;
     game.players[2].envoys.push((1, 3));
@@ -4023,8 +4117,6 @@ fn city_state_emergency_votes_form_a_coalition_and_reward_liberation() {
     // the war.
     game.players[4].envoys.push((1, 1));
     install_alliance(&mut game, 0, 4, "military", 1, 0.0);
-    game.players[0].defensive_pacts.insert(4, game.turn + 30);
-    game.players[4].defensive_pacts.insert(0, game.turn + 30);
     game.players[2].diplomatic_favor = 10.0;
     let objective = game.player_city_ids(1)[0];
     let first_sight = *game.map.tiles.keys().next().unwrap();
@@ -4038,7 +4130,11 @@ fn city_state_emergency_votes_form_a_coalition_and_reward_liberation() {
     assert_eq!(game.pending_emergencies.len(), 1);
     let queued: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
     assert_eq!(queued.pending_emergencies, game.pending_emergencies);
-    assert_eq!(queued.congress, game.congress);
+    // The session opens before the next round's first player acts.
+    assert_eq!((&queued.congress, &game.congress), (&None, &None));
+    game.call_every_request();
+    game.turn += 1;
+    game.process_congress();
     let resolution = game.congress.as_ref().unwrap().resolutions[0].id.clone();
     assert_eq!(game.pending_emergencies[0].kind, "city_state");
     assert!(game.legal_actions(0).contains(&Action::CongressVote {
@@ -4119,8 +4215,8 @@ fn city_state_emergency_votes_form_a_coalition_and_reward_liberation() {
         "an Emergency does not trigger the target's Defensive Pact"
     );
     assert!(
-        game.has_defensive_pact(0, 4),
-        "the uninvolved pact remains in force"
+        game.are_allied(0, 4),
+        "the uninvolved alliance remains in force"
     );
     for member in [2, 3] {
         assert!(!game.players[member].diplomatic_missions.contains_key(&0));
@@ -4172,19 +4268,29 @@ fn city_state_emergency_votes_form_a_coalition_and_reward_liberation() {
     let target = game.spawn_test_unit("warrior", 0, target_position_2);
     let mut baseline = game.clone();
     baseline.active_emergencies.clear();
-    assert_eq!(
-        game.unit_base_max_moves(member),
-        baseline.unit_base_max_moves(member) + 1.0
-    );
-    // The Emergency takes its 2 off the target; the member's own is unmoved.
-    assert_eq!(
-        game.matchup_bonus(member, &game.units[&target], true),
-        baseline.matchup_bonus(member, &baseline.units[&target], true)
-    );
-    assert_eq!(
-        game.matchup_bonus(target, &game.units[&member], false),
-        baseline.matchup_bonus(target, &baseline.units[&member], false) - 2.0
-    );
+    // `EmergencyBuffs` has one row for `EMERGENCY_CAPTURE_CITY_STATE`,
+    // `EMERGENCY_PREVENT_FREE_CITY_BUFF` (the Loyalty above). The Movement and
+    // Combat Strength rows are `EMERGENCY_MILITARY`'s:
+    // `MILITARY_EMERGENCY_MEMBER_MOVEMENT_BUFF` 1 and
+    // `..._MEMBER_COMBAT_STRENGTH_ATTACK`/`_DEFEND` -2.
+    assert_eq!(game.active_emergencies[0].kind, "city_state");
+    let mut military = game.clone();
+    military.active_emergencies[0].kind = "military".to_string();
+    for (game, movement, strength) in [(&game, 0.0, 0.0), (&military, 1.0, -2.0)] {
+        assert_eq!(
+            game.unit_base_max_moves(member),
+            baseline.unit_base_max_moves(member) + movement
+        );
+        // The Emergency takes its 2 off the target; the member's own is unmoved.
+        assert_eq!(
+            game.matchup_bonus(member, &game.units[&target], true),
+            baseline.matchup_bonus(member, &baseline.units[&target], true)
+        );
+        assert_eq!(
+            game.matchup_bonus(target, &game.units[&member], false),
+            baseline.matchup_bonus(target, &baseline.units[&member], false) + strength
+        );
+    }
 
     let restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
     assert_eq!(restored.active_emergencies, game.active_emergencies);
@@ -4225,8 +4331,13 @@ fn city_state_emergency_votes_form_a_coalition_and_reward_liberation() {
 #[test]
 fn military_emergency_times_out_into_target_favor_and_city_strike_strength() {
     let mut game = emergency_game_with_capitals(3, 88_105, 300);
+    game.record_contact(0, 2);
     game.world_era = 2;
     game.players[2].diplomatic_favor = 10.0;
+    // Its members have a city on the continent of the one that fell.
+    for tile in game.map.tiles.values_mut() {
+        tile.continent = Some(0);
+    }
     let position = game
         .map
         .tiles
@@ -4238,6 +4349,9 @@ fn military_emergency_times_out_into_target_favor_and_city_strike_strength() {
     game.capture_city(objective, 0);
     game.do_keep_city(0, objective).unwrap();
     assert_eq!(game.pending_emergencies[0].kind, "military");
+    game.call_every_request();
+    game.turn += 1;
+    game.process_congress();
     let resolution = game.congress.as_ref().unwrap().resolutions[0].id.clone();
     game.do_congress_vote(0, &resolution, "B:oppose", 1)
         .unwrap();
@@ -4291,12 +4405,12 @@ fn a_pending_offer_cannot_settle_a_war_before_its_minimum_turns() {
         from: 0,
         to: 1,
         give_gold: 50.0,
+        give_gpt: 0.0,
         request_gold: 0.0,
         open_borders: false,
         friendship: false,
         peace: true,
         alliance: None,
-        defensive_pact: false,
         joint_war_target: None,
         promise: None,
         demand: false,
@@ -4333,22 +4447,24 @@ fn emergency_combat_qualifies_a_remote_member_and_blocks_deal_peace() {
         contributions: BTreeMap::new(),
         started: game.turn,
         ends: game.turn + 30,
+        religion: None,
+        turns_held: 0,
     });
 
     assert!(game
-        .do_propose_deal(0, 1, 0.0, 0.0, false, false, true, None)
+        .do_propose_deal(0, 1, 0.0, 0.0, 0.0, false, false, true, None)
         .is_err());
     game.pending_deals.push(DiplomaticDeal {
         id: 902,
         from: 0,
         to: 1,
         give_gold: 0.0,
+        give_gpt: 0.0,
         request_gold: 0.0,
         open_borders: false,
         friendship: false,
         peace: true,
         alliance: None,
-        defensive_pact: false,
         joint_war_target: None,
         promise: None,
         demand: false,
@@ -4380,9 +4496,15 @@ fn emergency_combat_qualifies_a_remote_member_and_blocks_deal_peace() {
         })
         .expect("test map has an open land skirmish");
     let attacker = game.spawn_test_unit("warrior", 0, attacker_pos);
-    game.spawn_test_unit("warrior", 1, defender_pos);
+    let defender = game.spawn_test_unit("warrior", 1, defender_pos);
+    // `MILITARY_EMERGENCY_SCORE_KILLED_ENEMY` 5; there is no row for a blow
+    // that leaves the enemy standing.
+    let mut wounded = game.clone();
+    wounded.do_attack(0, attacker, defender_pos).unwrap();
+    assert!(wounded.active_emergencies[0].contributions.is_empty());
+    game.units.get_mut(&defender).unwrap().hp = 1;
     game.do_attack(0, attacker, defender_pos).unwrap();
-    assert!(game.active_emergencies[0].contributions[&0] > 0);
+    assert_eq!(game.active_emergencies[0].contributions[&0], 5);
 
     game.resolve_emergency(901, true);
     assert_eq!(game.players[0].diplomatic_favor, 100.0);
@@ -4889,7 +5011,7 @@ fn a_city_strike_counts_the_defending_unit_but_not_city_defense() {
 }
 
 #[test]
-fn a_defensive_pact_is_one_conflict_with_an_early_exit() {
+fn an_ally_that_answers_is_in_one_conflict_with_an_early_exit() {
     let mut game = emergency_game_with_capitals(3, 5_506, 300);
     game.turn = 40;
     game.record_contact(0, 1);
@@ -4901,8 +5023,6 @@ fn a_defensive_pact_is_one_conflict_with_an_early_exit() {
     };
     game.players[1].alliances.insert(2, alliance.clone());
     game.players[2].alliances.insert(1, alliance);
-    game.players[1].defensive_pacts.insert(2, 100);
-    game.players[2].defensive_pacts.insert(1, 100);
     game.do_declare_war(0, 1).unwrap();
 
     assert_eq!(game.wars.len(), 2, "the engine retains two combat fronts");
@@ -4968,8 +5088,6 @@ fn a_conflicts_fronts_keep_each_pairs_own_losses() {
     };
     game.players[1].alliances.insert(2, alliance.clone());
     game.players[2].alliances.insert(1, alliance);
-    game.players[1].defensive_pacts.insert(2, 100);
-    game.players[2].defensive_pacts.insert(1, 100);
     game.do_declare_war(0, 1).unwrap();
     let capital = |player: usize| {
         game.cities
@@ -5100,7 +5218,7 @@ fn a_peace_treaty_binds_for_the_shipped_ten_turns() {
 }
 
 #[test]
-fn defensive_pacts_do_not_reopen_a_front_inside_its_peace_treaty() {
+fn an_ally_does_not_break_its_own_peace_treaty_to_answer() {
     let mut game = emergency_game_with_capitals(3, 5_506, 300);
     game.turn = 20;
     game.record_contact(0, 1);
@@ -5117,8 +5235,6 @@ fn defensive_pacts_do_not_reopen_a_front_inside_its_peace_treaty() {
     };
     game.players[1].alliances.insert(2, alliance.clone());
     game.players[2].alliances.insert(1, alliance);
-    game.players[1].defensive_pacts.insert(2, 80);
-    game.players[2].defensive_pacts.insert(1, 80);
 
     game.turn = 31;
     game.do_declare_war(0, 2).unwrap();
@@ -5451,6 +5567,11 @@ fn tagma_replaces_knights_buffs_its_formation_and_is_the_hippodrome_reward() {
         .map(|unit| game.units[&unit].kind.as_str())
         .collect();
     assert_eq!(granted, vec!["tagma"]);
+    // It costs no Iron to keep, where one that is trained does.
+    assert!(game
+        .units
+        .values()
+        .all(|unit| unit.kind != "tagma" || unit.free_upkeep == (unit.pos != adjacent)));
 }
 
 #[test]

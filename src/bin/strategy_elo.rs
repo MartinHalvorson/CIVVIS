@@ -294,22 +294,17 @@ impl OneSeat {
             name.push('+');
             name.push_str(tag);
         }
-        let (mut seat, _) =
+        let (seat, _) =
             strategies::planner_named(&name).expect("a planner of the roster and registered rules");
-        // With a victory of its own to win, an agent sits out the World
-        // Congress unless told otherwise. The live seat votes in all of it.
-        seat.enable_tournament_ballots();
         Box::new(seat)
     }
 
     /// What Civilization VI gives the live seat's game and the simulator
     /// leaves off: the host's own moves with its ballots, once the rivals
-    /// have cast theirs (`Game::congress_host_joiners`), and the World
-    /// Congress's scored competitions.
+    /// have cast theirs (`Game::congress_host_joiners`).
     fn join_as_live(game: &mut Game, plan: &Plan) {
         game.congress_host_joiners
             .extend(plan.challengers.iter().copied());
-        game.native_competitions = true;
     }
 }
 
@@ -492,12 +487,15 @@ fn seats_plan_through_fog(game: &Game, fleet: &[Box<dyn Ai + Send>]) -> bool {
     game.players
         .iter()
         .zip(fleet)
-        .filter(|(player, _)| !player.is_minor && !player.is_barbarian)
+        .filter(|(player, _)| player.is_major())
         .all(|(_, agent)| agent.uses_player_observation())
 }
 
 /// The game one table is: the size's own map, Online speed, the plan's rung
-/// for the majors and `TABLE_BARBARIANS` for the Barbarians.
+/// for the majors and `TABLE_BARBARIANS` for the Barbarians. Its civilizations
+/// are drawn from the seed, as a lobby draws them. Until 2026-12-25 every table
+/// seated the roster's first ones in their order, and the first of them won a
+/// third of the six-player tables.
 fn table_setup(options: &Options, plan: &Plan) -> GameOptions {
     let size = MapSize::for_players(options.players);
     let mut setup = GameOptions::new(
@@ -509,6 +507,7 @@ fn table_setup(options: &Options, plan: &Plan) -> GameOptions {
         size.default_city_states,
     );
     setup.speed = SPEED.to_string();
+    setup.randomize_civs = true;
     setup.difficulty = plan.rung.clone();
     setup.barbarian_difficulty = TABLE_BARBARIANS.to_string();
     setup.victory_conditions.diplomatic = options.diplomatic;
@@ -526,7 +525,7 @@ fn seated(options: &Options, plan: &Plan, game: &Game) -> Vec<Box<dyn Ai + Send>
     game.players
         .iter()
         .map(|player| -> Box<dyn Ai + Send> {
-            if player.is_minor || player.is_barbarian {
+            if !player.is_major() {
                 Box::new(BasicAi::new())
             } else {
                 agent_for(options, &plan.seats[player.id])
@@ -543,7 +542,7 @@ fn play(options: &Options, plan: &Plan) -> Value {
     let majors: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_major())
         .map(|player| player.id)
         .collect();
     assert_eq!(
@@ -602,6 +601,7 @@ fn play(options: &Options, plan: &Plan) -> Value {
         "barbarians": game.barbarian_difficulty,
         "fog_honest": fog_honest,
         "seats": plan.seats,
+        "civs": civilizations(&game, options.players),
         "challengers": plan.challengers,
         "winner": winner,
         "victory": victory,
@@ -610,17 +610,26 @@ fn play(options: &Options, plan: &Plan) -> Value {
     })
 }
 
+/// The civilization in each major seat.
+fn civilizations(game: &Game, majors: usize) -> Vec<String> {
+    let seats = game.players.iter().take(majors);
+    seats.map(|player| player.civ.clone()).collect()
+}
+
 /// Log lines this run's settings can be rated with. A table played at another
 /// size or length is a different instrument, and so is one played with the
 /// Diplomatic victory switched the other way (a line from before the switch
 /// was logged is a stock game, every victory on), a rung table whose rival
 /// was another reference agent, or one of the retired shape. A pool table
 /// never seats the reference as such, so it survives a change of reference.
+/// A log with tables whose civilizations were drawn (they name them) rates
+/// those alone: the ones before seated the same few at every table.
 fn read_log(options: &Options) -> Vec<Value> {
     let Ok(body) = std::fs::read_to_string(&options.log) else {
         return Vec::new();
     };
-    body.lines()
+    let mut lines: Vec<Value> = body
+        .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
         .filter(|line| {
             line["players"].as_u64() == Some(options.players as u64)
@@ -631,7 +640,11 @@ fn read_log(options: &Options) -> Vec<Value> {
                 && (line["kind"] == "pool"
                     || line["reference"].as_str() == Some(options.reference.as_str()))
         })
-        .collect()
+        .collect();
+    if lines.iter().any(|line| line["civs"].is_array()) {
+        lines.retain(|line| line["civs"].is_array());
+    }
+    lines
 }
 
 fn known(key: &str) -> bool {
@@ -1165,6 +1178,65 @@ mod tests {
         }
     }
 
+    /// A seat meets many civilizations over a run, never one twice at a table,
+    /// and two agents' tables of one seed seat the same ones.
+    #[test]
+    fn a_tables_civilizations_are_drawn_from_its_seed() {
+        let options = options(None);
+        let civs = |seed: u64| -> Vec<String> {
+            let plan = Plan {
+                kind: "pool",
+                rung: PRINCE.to_string(),
+                index: 0,
+                seed,
+                seats: Vec::new(),
+                challengers: Vec::new(),
+            };
+            let game = Game::new_with(table_setup(&options, &plan));
+            civilizations(&game, options.players)
+        };
+        let tables: Vec<Vec<String>> = (0..12).map(civs).collect();
+        for seat in 0..options.players {
+            let met: std::collections::BTreeSet<&String> =
+                tables.iter().map(|table| &table[seat]).collect();
+            assert!(met.len() > 6, "seat {seat} met {met:?}");
+        }
+        for table in &tables {
+            let apart: std::collections::BTreeSet<&String> = table.iter().collect();
+            assert_eq!(apart.len(), options.players, "{table:?}");
+        }
+        assert_eq!(civs(3), tables[3]);
+    }
+
+    /// A log's tables with drawn civilizations are not fitted with the ones
+    /// from before, which seated the same few every time.
+    #[test]
+    fn a_fit_reads_the_drawn_tables_alone_once_a_log_has_them() {
+        let mut options = options(None);
+        let dir = std::env::temp_dir().join(format!("civvis-elo-civs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        options.log = dir.join("games.jsonl").to_string_lossy().into_owned();
+        let line = |index: usize, civs: Option<[&str; 4]>| {
+            let mut line = json!({
+                "kind": "pool", "rung": PRINCE, "index": index, "players": options.players,
+                "turns": options.turns, "diplomatic": options.diplomatic, "setup": null,
+            });
+            if let Some(civs) = civs {
+                line["civs"] = json!(civs);
+            }
+            line.to_string()
+        };
+        let old = [line(0, None), line(1, None)].join("\n");
+        std::fs::write(&options.log, &old).unwrap();
+        assert_eq!(read_log(&options).len(), 2);
+        let drawn = line(2, Some(["Rome", "Nubia", "Cree", "Inca"]));
+        std::fs::write(&options.log, format!("{old}\n{drawn}\n")).unwrap();
+        let read = read_log(&options);
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0]["index"], 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// Every agent a table can seat plans on what its civilization can see:
     /// each roster row at a pool table, and the reference agent that stands
     /// in for a difficulty rung. A table says so of itself from the agents
@@ -1234,10 +1306,11 @@ mod tests {
         }
     }
 
-    /// Until 2026-12-23 19:00Z the seat sat out every session: an agent with a
-    /// victory of its own votes only when told to, and nothing told it.
+    /// Until 2026-12-23 19:00Z the seat sat out every session, and until
+    /// 2026-12-24 every agent with a victory of its own did at every rated
+    /// table: one votes only when told to, and nothing told it.
     #[test]
-    fn the_one_seat_votes_in_the_world_congress_as_the_live_seat_does() {
+    fn every_agent_votes_in_the_world_congress_as_the_live_seat_does() {
         let mut options = options(Some(&SETUPS[0]));
         options.one_seat = Some(OneSeat {
             id: "moonshot".to_string(),
@@ -1245,10 +1318,9 @@ mod tests {
         });
         let plan = one_seat_plan(&options, 0, "king", "moonshot", 2);
         let mut game = Game::new_with(table_setup(&options, &plan));
-        assert!(game.congress_host_joiners.is_empty() && !game.native_competitions);
+        assert!(game.congress_host_joiners.is_empty());
         OneSeat::join_as_live(&mut game, &plan);
         assert!(game.congress_host_joiners.iter().copied().eq([2]));
-        assert!(game.native_competitions);
         game.congress = Some(civvis::game::CongressSession {
             convened: game.turn,
             closes: game.turn + 5,
@@ -1259,16 +1331,25 @@ mod tests {
                 ballots: Default::default(),
             }],
         });
-        // The agent as the roster builds it says nothing; the one seat votes.
-        for (mut seat, votes) in [
-            (strategies::find("moonshot").unwrap().build(), false),
-            (options.one_seat.as_ref().unwrap().build(), true),
-        ] {
+        let planners = ROSTER.iter().filter(|row| {
+            matches!(
+                row.chassis,
+                strategies::Chassis::Deployment | strategies::Chassis::Stock
+            )
+        });
+        let mut seats: Vec<(&str, Box<dyn Ai + Send>)> =
+            planners.map(|row| (row.id, row.build())).collect();
+        assert!(seats.iter().any(|(id, _)| *id == "holy") && seats.len() > 5);
+        let (named, written) = strategies::build_named("moonshot@culture").unwrap();
+        assert_eq!(written, "moonshot@culture");
+        seats.push(("moonshot@culture", named));
+        seats.push(("the one seat", options.one_seat.as_ref().unwrap().build()));
+        for (id, mut seat) in seats {
             let mut board = game.clone();
             board.current = 2;
             seat.take_turn(&mut board, 2);
             let session = board.congress.as_ref().unwrap();
-            assert_eq!(session.resolutions[0].ballots.contains_key(&2), votes);
+            assert!(session.resolutions[0].ballots.contains_key(&2), "{id}");
         }
     }
 

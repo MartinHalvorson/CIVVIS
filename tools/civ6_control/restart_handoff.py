@@ -39,11 +39,11 @@ from __future__ import annotations
 
 import json
 import os
-import tempfile
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
+
+import _common
 
 HANDOFF_ENV = "CIVVIS_LIVE_RESTART_FILE"
 MODE_ENV = "CIVVIS_LIVE_RESTART_MODE"
@@ -80,6 +80,8 @@ MODES = (MODE_RESTART, MODE_HOST, MODE_SAME_MAP, MODE_RESTART_FROM_CORE,
 SETTING_KEYS = (
     "RuleSet", "MapScript", "MapSize", "Difficulty", "GameSpeed", "Leader",
     "StartEra", "MaxTurns", "HumanPlayers", "GameModes",
+    # Database rows and a script Civ VI loads with the mod (ai_bonuses.py).
+    "HotseatAgentCheatLevels", "HotseatFiraxisCheatLevels", "AiFixBonuses",
 )
 
 
@@ -116,32 +118,8 @@ def restart_mode(path: Path | None = None) -> int:
     return mode if mode in MODES else MODE_OFF
 
 
-def utc_stamp() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
 def settings_of(config: dict[str, Any]) -> dict[str, Any]:
     return {key: config.get(key) for key in SETTING_KEYS}
-
-
-def _atomic_json(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary: str | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            "w", encoding="utf-8", dir=path.parent,
-            prefix=f".{path.name}.", suffix=".tmp", delete=False,
-        ) as handle:
-            temporary = handle.name
-            json.dump(payload, handle, indent=2, sort_keys=True)
-            handle.write("\n")
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, path)
-    except OSError:
-        if temporary:
-            Path(temporary).unlink(missing_ok=True)
-        raise
 
 
 def write(tag: str, orders_db: Path | str, config: dict[str, Any],
@@ -153,10 +131,10 @@ def write(tag: str, orders_db: Path | str, config: dict[str, Any],
         "orders_db": str(orders_db),
         "civ_pids": sorted(int(pid) for pid in civ_pids),
         "settings": settings_of(config),
-        "parked_utc": utc_stamp(),
+        "parked_utc": _common.utc_stamp(),
         "parked_epoch": time.time() if now is None else now,
     }
-    _atomic_json(path or handoff_path(), payload)
+    _common.write_json_atomic(path or handoff_path(), payload)
     return payload
 
 

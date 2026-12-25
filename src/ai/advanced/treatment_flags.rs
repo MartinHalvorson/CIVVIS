@@ -436,15 +436,15 @@ impl AdvancedAi {
         /// breach counts Particle-Beam GDRs and in-range Bombers; see
         /// `advanced/capital_breach_reads_wing_and_robot.rs`.
         capital_breach_reads_wing_and_robot => enable_capital_breach_reads_wing_and_robot, disable_capital_breach_reads_wing_and_robot;
-        /// Opt-in gene `culture-lane-hands-over-to-a-near-rival`: a Culture
-        /// seat with a rival city near its capital in the opening takes
-        /// Science; see `advanced/culture_lane_hands_over_to_a_near_rival.rs`.
-        culture_lane_hands_over_to_a_near_rival => enable_culture_lane_hands_over_to_a_near_rival, disable_culture_lane_hands_over_to_a_near_rival;
         /// Opt-in gene `deity-culture-lane-takes-science`: at Deity a Culture
         /// seat takes Science on its first turn; see
-        /// `advanced/culture_lane_hands_over_to_a_near_rival.rs`.
+        /// `advanced/deity_culture_lane_takes_science.rs`.
         deity_culture_lane_takes_science => enable_deity_culture_lane_takes_science, disable_deity_culture_lane_takes_science;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `friend-gift-grants-borders`: the gift that warms a
+        /// cold rival grants our Open Borders too; see
+        /// `bin/civvis_orders/friend_price.rs`.
+        friend_gift_grants_borders => enable_friend_gift_grants_borders, disable_friend_gift_grants_borders;
         /// Opt-in gene `friendship-asks-the-neutral`: a rival the host reads
         /// as Neutral is asked for a friendship too; see
         /// `advanced/friendship_asks_the_neutral.rs`.
@@ -565,6 +565,10 @@ impl AdvancedAi {
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in gene `luxury-asks-twice-a-week`: a second Gold round for a
+        /// luxury three turns after the first; see
+        /// `bin/civvis_orders/luxury_second_round.rs`.
+        luxury_asks_twice_a_week => enable_luxury_asks_twice_a_week, disable_luxury_asks_twice_a_week;
         /// Opt-in gene `medina-spares-the-lane-multipliers`; see
         /// `advanced/medina_quarter.rs`.
         medina_spares_the_lane_multipliers => enable_medina_spares_the_lane_multipliers, disable_medina_spares_the_lane_multipliers;
@@ -738,6 +742,10 @@ impl AdvancedAi {
         /// three or more majors; see
         /// `advanced/outgrown_hold_lets_the_first_campus_through.rs`.
         outgrown_hold_lets_the_first_campus_through => enable_outgrown_hold_lets_the_first_campus_through, disable_outgrown_hold_lets_the_first_campus_through;
+        /// Opt-in gene `outgunned-seat-opens-armed`: at Deity, Oligarchy before
+        /// Classical Republic and four early Archers; see
+        /// `advanced/outgunned_seat_opens_armed.rs`.
+        outgunned_seat_opens_armed => enable_outgunned_seat_opens_armed, disable_outgunned_seat_opens_armed;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `royal-society-feeds-the-launch`; see
         /// `advanced/royal_society_feeds_the_launch.rs`.
@@ -871,6 +879,9 @@ impl AdvancedAi {
         /// then play for Science. See `advanced/production_first.rs`.
         production_first => enable_production_first, disable_production_first;
         // ---- append: s-s --------------------------------------------
+        /// `science-seat-appoints-pingala-first`: see
+        /// `advanced/culture_pingala_first.rs`.
+        science_seat_appoints_pingala_first => enable_science_seat_appoints_pingala_first, disable_science_seat_appoints_pingala_first;
         /// Opt-in gene `space-person-is-worth-the-wait`; see
         /// `advanced/space_person_is_worth_the_wait.rs`.
         space_person_is_worth_the_wait => enable_space_person_is_worth_the_wait, disable_space_person_is_worth_the_wait;
@@ -1543,9 +1554,8 @@ impl AdvancedAi {
         base.quest_camp_errand => enable_quest_camp_errand, disable_quest_camp_errand;
         /// Buy the plot a Barbarian Outpost stands on for the city inside whose
         /// three rings it sits, when being rid of the outpost is worth more than
-        /// the plot's quote. The outpost must be one we can see and one a soldier
-        /// of ours can reach and disperse — Civilization VI removes an outpost on
-        /// entry, never because the ground changed hands. See
+        /// the plot's quote. The outpost must be one we can see, with a soldier
+        /// of ours in reach. The purchase removes it. See
         /// [`AdvancedAi::camp_buyout_clearance`]. Opt-in gene `camp-tile-buyout`.
         /// Filed above the markers: the append-point check reads a method line's
         /// first identifier.

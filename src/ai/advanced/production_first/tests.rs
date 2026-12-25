@@ -145,7 +145,7 @@ fn the_choice_pays_back_soonest() {
 /// attack and the threatened one are left alone.
 #[test]
 fn only_idle_and_safe_cities_are_claimed() {
-    let (mut game, ranked) = industrial_empire(3);
+    let (mut game, ranked) = industrial_empire(6);
     let ai = armed();
     // Four cities with one district slot open, so each has a choice.
     let open = &ranked[2..];
@@ -376,16 +376,14 @@ fn the_citizens_lean_until_the_opening_closes() {
 fn the_industry_turns_to_science_unless_a_lane_was_assigned() {
     let (mut game, _) = producer_empire("PRODUCTIONFIRST", 7, 1);
     let mut ai = armed();
-    ai.retarget(VictoryTarget::Diplomacy);
-    ai.chose_its_lane = true;
     ai.production_first_names_its_victory(&game);
-    assert_eq!(ai.victory_target, Some(VictoryTarget::Diplomacy), "open");
+    assert_eq!(ai.victory_target, None, "open");
 
     game.turn = 120;
     let mut closed = game.clone();
     closed.victory_conditions.science = false;
     ai.production_first_names_its_victory(&closed);
-    assert_eq!(ai.victory_target, Some(VictoryTarget::Diplomacy));
+    assert_eq!(ai.victory_target, None);
 
     ai.production_first_names_its_victory(&game);
     assert_eq!(ai.victory_target, Some(VictoryTarget::Science));
@@ -399,8 +397,12 @@ fn the_industry_turns_to_science_unless_a_lane_was_assigned() {
     assigned.production_first_names_its_victory(&game);
     assert_eq!(assigned.victory_target, Some(VictoryTarget::Religion));
 
-    // An opening on Religion or Culture is the seat's own and already paid for.
-    for lane in [VictoryTarget::Religion, VictoryTarget::Culture] {
+    // The lane a seat opened on is its own and already paid for.
+    for lane in [
+        VictoryTarget::Religion,
+        VictoryTarget::Culture,
+        VictoryTarget::Diplomacy,
+    ] {
         let mut opened = armed();
         opened.retarget(lane);
         opened.chose_its_lane = true;
@@ -408,10 +410,49 @@ fn the_industry_turns_to_science_unless_a_lane_was_assigned() {
         assert_eq!(opened.victory_target, Some(lane));
         assert!(opened.chose_its_lane, "it may still leave a contested race");
     }
+}
 
-    let mut undecided = armed();
-    undecided.production_first_names_its_victory(&game);
-    assert_eq!(undecided.victory_target, Some(VictoryTarget::Science));
+/// ProdMaxxer's plan needs no gene, opens on no race where a seat without the
+/// plan does, and names the first victory the lobby allows when it closes.
+#[test]
+fn the_plan_opens_on_no_race_and_names_its_victory_late() {
+    let lobby = || {
+        let mut game = Game::new_full(4, 40, 26, 11, 250, 0, false);
+        game.game_speed = crate::setup::GameSpeed::Online;
+        game
+    };
+    let mut free = AdvancedAi::new();
+    free.enable_adaptive_early_victory();
+    let mut planned = free.clone();
+    planned.play_industry_first();
+    assert!(!planned.production_first, "a plan, not the gene");
+    free.choose_early_victory(&lobby(), 0);
+    planned.choose_early_victory(&lobby(), 0);
+    assert!(free.victory_target.is_some(), "fixture: the lobby is raced");
+    assert_eq!(planned.victory_target, None);
+
+    let (mut game, ranked) = producer_empire("PRODUCTIONFIRST", 7, 1);
+    planned.production_first_citizens(&mut game, 0);
+    assert_eq!(game.players[0].city_directives.len(), ranked.len());
+    planned.production_first_names_its_victory(&game);
+    assert_eq!(planned.victory_target, None, "open");
+    game.turn = 120;
+    for (closed, victory) in [
+        ("none", VictoryTarget::Science),
+        ("science", VictoryTarget::Culture),
+        ("culture", VictoryTarget::Diplomacy),
+        ("diplomatic", VictoryTarget::Score),
+    ] {
+        match closed {
+            "science" => game.victory_conditions.science = false,
+            "culture" => game.victory_conditions.culture = false,
+            "diplomatic" => game.victory_conditions.diplomatic = false,
+            _ => {}
+        }
+        let mut late = planned.clone();
+        late.production_first_names_its_victory(&game);
+        assert_eq!(late.victory_target, Some(victory), "without {closed}");
+    }
 }
 
 /// A seat assigned Diplomacy plays as if the rule were off; one that chose

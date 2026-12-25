@@ -39,6 +39,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+import _common
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 NOTICES = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
 VENDOR = ROOT / "beta" / "chess" / "vendor"
@@ -63,7 +65,7 @@ README_SAYS = (
 #: What a pull request has to change for the README's notice to be its doing.
 README_INPUTS = ("README.md", "tools/test_third_party_notices.py")
 #: Where the policy job lists what a pull request changes, NUL-separated
-#: (`collaboration-policy.yml`, "List what this pull request changes").
+#: (`tests.yml`, "List what this pull request changes").
 CHANGED_FILES = "CIVVIS_CHANGED_FILES"
 #: The title of the warning a run gives when it lets a pull request through
 #: a fault that is on `main`.
@@ -90,16 +92,8 @@ def pull_request_changes(*paths: str, environ=None) -> bool | None:
     None when that is not known: no list was written (a developer's machine,
     a push to `main`) or it cannot be read. Not known is never read as "no".
     """
-    environ = os.environ if environ is None else environ
-    listing = environ.get(CHANGED_FILES, "")
-    if not listing:
-        return None
-    try:
-        raw = pathlib.Path(listing).read_bytes()
-    except OSError:
-        return None
-    changed = {name for name in raw.decode("utf-8", "surrogateescape").split("\0") if name}
-    return any(path in changed for path in paths)
+    changed = _common.pull_request_files(None if environ is None else environ.get(CHANGED_FILES, ""))
+    return None if changed is None else any(path in changed for path in paths)
 
 
 def whose_fault(problem: str | None, changes: bool | None) -> str:
@@ -118,8 +112,17 @@ def whose_fault(problem: str | None, changes: bool | None) -> str:
 
 def locked_crates() -> list[tuple[str, str]]:
     lock = (ROOT / "Cargo.lock").read_text(encoding="utf-8")
-    found = re.findall(r'\[\[package\]\]\nname = "([^"]+)"\nversion = "([^"]+)"', lock)
-    return [(name, version) for name, version in found if name != "civvis"]
+    found = []
+    for block in lock.split("[[package]]\n")[1:]:
+        body = block.split("\n[[", 1)[0]
+        # Local workspace members (civvis and crates/*) have no `source =`.
+        if "\nsource = " not in body:
+            continue
+        name = re.search(r'^name = "([^"]+)"$', body, re.M)
+        version = re.search(r'^version = "([^"]+)"$', body, re.M)
+        if name and version:
+            found.append((name.group(1), version.group(1)))
+    return found
 
 
 class Licence(unittest.TestCase):
@@ -128,8 +131,13 @@ class Licence(unittest.TestCase):
         self.assertTrue(licence.startswith("MIT License\n\nCopyright (c) 2026 The CIVVIS authors\n"))
         self.assertIn("Permission is hereby granted, free of charge, to any person obtaining a copy", licence)
         self.assertIn('THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND', licence)
-        package = (ROOT / "Cargo.toml").read_text(encoding="utf-8").split("\n[", 1)[0]
-        self.assertIn('\nlicense = "MIT"\n', package)
+        manifests = [ROOT / "Cargo.toml"]
+        if (ROOT / "crates").is_dir():
+            manifests.extend(sorted((ROOT / "crates").glob("*/Cargo.toml")))
+        for manifest in manifests:
+            with self.subTest(manifest=manifest.relative_to(ROOT).as_posix()):
+                package = manifest.read_text(encoding="utf-8").split("\n[", 1)[0]
+                self.assertIn('\nlicense = "MIT"\n', package)
 
 
 class Notices(unittest.TestCase):
@@ -299,8 +307,8 @@ class TheReadmePinHoldsWhoeverChangedTheReadme(unittest.TestCase):
                 if outcome == "failed":
                     self.assertIn("README.md ends with `## Play`", result.failures[0][1])
 
-    def test_the_list_is_the_one_the_policy_job_writes(self):
-        workflow = (ROOT / ".github" / "workflows" / "collaboration-policy.yml").read_text(encoding="utf-8")
+    def test_the_list_is_the_one_the_gate_writes(self):
+        workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
         self.assertIn(f'echo "{CHANGED_FILES}=$RUNNER_TEMP/changed-files" >> "$GITHUB_ENV"', workflow)
         self.assertIn("git diff --name-only -z ", workflow)
         # And only for a pull request: a push to main has no list, so main

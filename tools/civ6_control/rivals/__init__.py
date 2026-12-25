@@ -1,4 +1,7 @@
-"""Build the standalone CIVVIS AI fix item. Only Civ VI data and scripts ship."""
+"""Build the CIVVIS AI fix item. Only Civ VI data and scripts ship.
+
+It needs no app. With the CIVVIS app running beside a Single Player game, the engine-seat
+scripts it also carries (`civ6_control/solo.py`) let the full engine play the same seats."""
 
 from __future__ import annotations
 
@@ -11,7 +14,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from civ6_control import install
+from civ6_control import install, solo
 from . import levers, priorities  # noqa: F401 (levers: read as rivals.levers)
 
 SOURCE = Path(__file__).resolve().parent
@@ -41,7 +44,7 @@ The default lineup deals different specialties to your rivals. Race HolyRoller t
 
 After a CIVVIS turn, open Reports → Global → CIVVIS AI fix. The connection indicator shows when the game has received a strategy. Compare your pace to CIVVIS tournaments and learn to counter each playbook. Advanced Setup lets you pick a style or see how opponents you have met change course.
 
-Adapted from the CIVVIS simulator. Civ VI still executes the moves and applies your chosen difficulty. This item adds no units, yields or difficulty bonuses. Use one major AI overhaul at a time. Keep the mod enabled when continuing a save."""
+Adapted from the CIVVIS simulator. Civ VI still executes the moves and applies your chosen difficulty. This item adds no units, yields or bonuses unless you pick a higher level under CIVVIS bonuses in Advanced Setup. Use one major AI overhaul at a time. Keep the mod enabled when continuing a save."""
 
 
 def ratings(data: Path = DATA) -> dict:
@@ -95,8 +98,8 @@ def build_id(payload: dict[str, str]) -> str:
     return digest.hexdigest()[:12]
 
 
-def files() -> dict[str, str]:
-    """The exact portable payload, with the SQL condition IDs and Lua in lockstep."""
+def own_ai() -> dict[str, str]:
+    """The item's own AI, which needs no app, with the SQL condition IDs and Lua in lockstep."""
     def source(name):
         return (SOURCE / name).read_text(encoding="utf-8")
 
@@ -106,7 +109,7 @@ def files() -> dict[str, str]:
         "local ratings = " + install.lua_value(ratings()),
         "local conditions = " + install.lua_value(list(priorities.PRIORITIES)),
         source("Plan.lua"), source("Observe.lua"), source("Research.lua"), source("Civics.lua"),
-        source("Coalition.lua"), source("CivvisRivals.lua"),
+        source("Coalition.lua"), source("Focus.lua"), source("CivvisRivals.lua"),
     ])
     payload = {
         MANIFEST: source(MANIFEST),
@@ -121,6 +124,55 @@ def files() -> dict[str, str]:
     # Hashed before the line is added: a file cannot hold its own digest.
     stamp = build_id(payload)
     payload["CivvisRivals.lua"] = f'local build = "{stamp}"\n' + payload["CivvisRivals.lua"]
+    return payload
+
+
+#: What the setup screen's "CIVVIS bonuses" can be set to past the difficulty's own.
+BONUS_LEVELS = tuple(f"lv{level}" for level in range(5, 11))
+
+
+def bonuses() -> dict[str, str]:
+    """The AI's bonuses past the difficulty's own, for the CIVVIS opponents of a player who
+    asks for them on the setup screen: the control mod's rows and script (docs/CHEAT_SCALE.md),
+    told by `Bonuses.lua` who gets them."""
+    def source(folder, name):
+        return (folder / name).read_text(encoding="utf-8")
+
+    shared = install.HOTSEAT_HANDICAP
+    return {"CivvisBonuses.sql": source(install.MOD_SOURCE, f"{shared}.sql"),
+            "CivvisBonuses.lua": (source(SOURCE, "Observe.lua") + source(SOURCE, "Bonuses.lua")
+                                  + install.installed_lua(source(install.MOD_SOURCE, f"{shared}.lua")))}
+
+
+def bonus_criteria() -> str:
+    """A game nobody asked for bonuses in loads neither file."""
+    matches = "".join("      <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_BONUSES"
+                      f"</ConfigurationId><Value>{level}</Value></ConfigurationValueMatches>\n"
+                      for level in BONUS_LEVELS)
+    return f'    <Criteria id="CivvisBonusesPicked" any="1">\n{matches}    </Criteria>\n'
+
+
+BONUS_ACTIONS = """    <UpdateDatabase id="CivvisBonusesModifiers" criteria="CivvisBonusesPicked">
+      <Properties><LoadOrder>100000</LoadOrder></Properties>
+      <File>CivvisBonuses.sql</File>
+    </UpdateDatabase>
+    <AddGameplayScripts id="CivvisBonusesScript" criteria="CivvisBonusesPicked">
+      <File>CivvisBonuses.lua</File>
+    </AddGameplayScripts>
+"""
+
+
+def files() -> dict[str, str]:
+    """The exact portable payload: the item's own AI, the bonuses a player can add, and the
+    full engine's half (`civ6_control/solo.py`), asleep unless the CIVVIS app runs beside the
+    game. Then the item's own AI leaves the engine's seats alone."""
+    extra = bonuses()
+    payload = {**own_ai(), **extra, **solo.payload()}
+    listed = "".join(f"    <File>{name}</File>\n" for name in extra) + solo.listed()
+    payload[MANIFEST] = payload[MANIFEST].replace(
+        "  </ActionCriteria>\n", bonus_criteria() + "  </ActionCriteria>\n").replace(
+        "  </InGameActions>\n", BONUS_ACTIONS + solo.actions() + "  </InGameActions>\n").replace(
+        "  </Files>\n", listed + "  </Files>\n")
     info = ET.fromstring(payload[MANIFEST])
     if info.get("id") != MOD_ID or {f.text for f in info.iter("File")} != payload.keys() - {MANIFEST}:
         raise ValueError("AI fix manifest and payload disagree")
@@ -131,7 +183,9 @@ def files() -> dict[str, str]:
 #: game events, saved properties, `ExposedMembers` keys and file names. The two
 #: setup values stay shared, so one lineup setting reaches both builds.
 _TRIAL_NAMES = ((re.compile(r"\bCIVVIS_(?!LINEUP\b|OPEN_BOOK\b)"), "CIVTRY_"),
-                (re.compile(r"\bCivvisAiFix(?=Only\b|Build\b)"), "CivvisAiFixTrial"),
+                # A trial has no engine seats. Keep both of the app's seat lists private.
+                (re.compile(r"\bCivvisSoloSeats\b"), "CivvisTrialEngineSeats"),
+                (re.compile(r"\bCivvisAiFix(?=Only\b|Build\b|Rest\b)"), "CivvisAiFixTrial"),
                 (re.compile(r"\bCivvis(?=Rivals|Report|Priorities|Votes)"), "CivvisTrial"))
 
 
@@ -151,7 +205,8 @@ def trial_files() -> dict[str, str]:
     build and the published build are one build in the report. It has no setup
     screen of its own.
     """
-    payload = {trial_names(name): trial_names(text) for name, text in files().items()
+    # Without the engine's seats, which are one mod's alone: two would each open every turn.
+    payload = {trial_names(name): trial_names(text) for name, text in own_ai().items()
                if name != "CivvisSetup.sql"}
     manifest = trial_names(MANIFEST)
     info = payload[manifest].replace(MOD_ID, TRIAL_ID).replace(

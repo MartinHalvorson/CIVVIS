@@ -121,9 +121,9 @@ pub(super) fn jobs(g: &Game, pid: usize) -> Vec<Job> {
 
 /// The most a run of up to `charges` more jobs adds for each turn spent on
 /// it, one that has already added `gain` in `turns` and ends on the last of
-/// `done`.
+/// `done`. `walks` holds the turns from each job to each other.
 fn best_run(
-    g: &Game,
+    walks: &[[f64; SHORTLIST]; SHORTLIST],
     open: &[(f64, Job)],
     done: &mut Vec<usize>,
     turns: f64,
@@ -134,19 +134,18 @@ fn best_run(
     let Some(last) = done.last().filter(|_| charges > 0) else {
         return best;
     };
-    let from = open[*last].1.at;
+    let walks_on = &walks[*last];
     for next in 0..open.len() {
         if done.contains(&next) {
             continue;
         }
         let job = open[next].1;
-        let walk = (f64::from(g.wdist(from, job.at)) * HEX_TURNS).ceil();
         done.push(next);
         let run = best_run(
-            g,
+            walks,
             open,
             done,
-            turns + walk + 1.0,
+            turns + walks_on[next] + 1.0,
             gain + job.gain,
             charges - 1,
         );
@@ -170,6 +169,26 @@ impl AdvancedAi {
         let job = self.production_first_pick(g, pid, uid, &listed);
         self.production_first_jobs = Some((g.turn, listed));
         job
+    }
+
+    /// The next job of this turn's list once `refused` could not be walked to.
+    fn production_first_job_but(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        refused: &[Pos],
+    ) -> Option<Job> {
+        if refused.len() >= SHORTLIST {
+            return None;
+        }
+        let (_, listed) = self.production_first_jobs.as_ref()?;
+        let open: Vec<Job> = listed
+            .iter()
+            .copied()
+            .filter(|job| !refused.contains(&job.at))
+            .collect();
+        self.production_first_pick(g, pid, uid, &open)
     }
 
     fn production_first_pick(&self, g: &Game, pid: usize, uid: u32, listed: &[Job]) -> Option<Job> {
@@ -218,10 +237,20 @@ impl AdvancedAi {
         });
         open.truncate(SHORTLIST);
         let more = (unit.charges.max(1) as usize).min(LONGEST_RUN) - 1;
+        let mut walks = [[0.0; SHORTLIST]; SHORTLIST];
+        if more > 0 {
+            for (a, (_, from)) in open.iter().enumerate() {
+                for (b, (_, to)) in open[..a].iter().enumerate() {
+                    let turns = (f64::from(g.wdist(from.at, to.at)) * HEX_TURNS).ceil();
+                    walks[a][b] = turns;
+                    walks[b][a] = turns;
+                }
+            }
+        }
         (0..open.len())
             .map(|first| {
                 let (turns, job) = open[first];
-                let run = best_run(g, &open, &mut vec![first], turns, job.gain, more);
+                let run = best_run(&walks, &open, &mut vec![first], turns, job.gain, more);
                 (run, first)
             })
             .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
@@ -239,10 +268,22 @@ impl AdvancedAi {
         if !self.production_first_open(g) || g.units[&uid].moves_left <= 0.0 {
             return None;
         }
-        let job = self.production_first_job(g, pid, uid)?;
-        if job.at != g.units[&uid].pos {
+        let mut job = self.production_first_job(g, pid, uid)?;
+        // A step refused, as one into a hostile's reach is, opens the next best
+        // run; with none left the Builder keeps its first job and waits.
+        let first = job.at;
+        let mut refused = Vec::new();
+        while job.at != g.units[&uid].pos {
             self.builder_targets.insert(uid, job.at);
-            return Some(self.builder_step_toward_job(g, pid, uid, job.at));
+            if self.builder_step_toward_job(g, pid, uid, job.at) {
+                return Some(true);
+            }
+            refused.push(job.at);
+            let Some(next) = self.production_first_job_but(g, pid, uid, &refused) else {
+                self.builder_targets.insert(uid, first);
+                return Some(false);
+            };
+            job = next;
         }
         self.builder_targets.remove(&uid);
         self.production_first_jobs = None;

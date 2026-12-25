@@ -278,8 +278,7 @@ fn opponents(g: &Game, pid: usize) -> Vec<usize> {
         .filter(|p| {
             p.id != pid
                 && p.alive
-                && !p.is_minor
-                && !p.is_barbarian
+                && p.is_major()
                 && !g.same_team(pid, p.id)
                 && g.has_met(pid, p.id)
         })
@@ -316,11 +315,14 @@ impl AdvancedAi {
     /// [`Self::victory_forecasts`], each with the clock fitted to how
     /// self-play games really ended from a board like this one, or, where
     /// there is no fit, the forecaster's own read with the economy still
-    /// growing. Display only, so the planner's choices do not move with it.
+    /// growing. No clock runs past the game's last turn, and the Score clock
+    /// is the top score's ([`last_turn::hold`]). Display only, so the
+    /// planner's choices do not move with it.
     pub fn victory_clocks(g: &Game, pid: usize) -> Vec<VictoryEstimate> {
         let _memo = g.query_memo();
         let mut clocks = Self::forecast_portfolio(g, pid, YieldGrowth::EXPECTED);
         learned_clock::publish(g, pid, empire_yields(g, pid), &mut clocks);
+        last_turn::hold(g, pid, &mut clocks);
         clocks
     }
 
@@ -358,8 +360,7 @@ impl AdvancedAi {
         let unknown = g.players.iter().any(|other| {
             other.id != pid
                 && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
+                && other.is_major()
                 && !g.same_team(pid, other.id)
                 && !g.has_met(pid, other.id)
         });
@@ -387,19 +388,25 @@ impl AdvancedAi {
         Self::tech_work_many(g, pid, &[goal])
     }
 
+    /// Science still to be paid for every technology on the way to `goals`,
+    /// each counted once, summed in the order of their names.
     fn tech_work_many(g: &Game, pid: usize, goals: &[Name]) -> f64 {
         let player = &g.players[pid];
-        let mut required = std::collections::BTreeSet::new();
+        let techs = &g.rules.techs;
+        // By place in `Rules::techs`, which is kept in the order of the names.
+        let mut needed = vec![false; techs.len()];
         for goal in goals {
-            if let Some(ancestors) = g.rules.tech_ancestors.get(goal) {
-                required.extend(ancestors.iter().cloned());
+            if let Some(goal) = techs.position_of(*goal) {
+                for &at in &g.rules.tech_paths[goal] {
+                    needed[usize::from(at)] = true;
+                }
             }
-            required.insert(goal.to_string());
         }
-        required
+        techs
             .iter()
-            .filter(|tech| !player.techs.contains(&Name::new(tech)))
-            .map(|tech| {
+            .zip(needed)
+            .filter(|((tech, _), needed)| *needed && !player.techs.contains(*tech))
+            .map(|((tech, _), _)| {
                 let invested = if player.research.as_deref() == Some(tech.as_str()) {
                     player.research_progress
                 } else {
@@ -567,12 +574,7 @@ impl AdvancedAi {
         }
         let tourism = g.tourism_per_turn(pid).max(0.0);
         let religious = g.religious_tourism_per_turn(pid).clamp(0.0, tourism);
-        let starting = g
-            .players
-            .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian)
-            .count()
-            .max(1);
+        let starting = g.players.iter().filter(|p| p.is_major()).count().max(1);
         let native_rate = rivals
             .iter()
             .map(|other| {
@@ -734,11 +736,7 @@ impl AdvancedAi {
         let capitals: Vec<_> = g
             .cities
             .values()
-            .filter(|city| {
-                city.is_capital
-                    && !g.players[city.original_owner].is_minor
-                    && !g.players[city.original_owner].is_barbarian
-            })
+            .filter(|city| city.is_capital && g.players[city.original_owner].is_major())
             .collect();
         let held = capitals
             .iter()
@@ -749,11 +747,7 @@ impl AdvancedAi {
             held as f64 / capitals.len().max(1) as f64,
             "capital_access",
         );
-        let required = g
-            .players
-            .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian && p.alive)
-            .count();
+        let required = g.players.iter().filter(|p| p.is_major() && p.alive).count();
         if capitals.len() < required {
             return forecast;
         }
@@ -1014,6 +1008,7 @@ impl AdvancedAi {
 
 mod clock_model;
 mod clock_probe;
+mod last_turn;
 mod learned_clock;
 
 #[cfg(test)]

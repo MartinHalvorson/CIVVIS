@@ -4,6 +4,77 @@ use civvis::mirror::{
     StateTradeRoute, StateUnit, TilesChunk,
 };
 
+/// The modules that judge orders. Their kinds and verbs are not ours to send.
+const JUDGES: &[&str] = &[
+    "board_changes.rs",
+    "host_log.rs",
+    "order_audit.rs",
+    "readback.rs",
+    "unit_readback.rs",
+    "verification.rs",
+];
+
+/// The source of everything that writes an order: `civvis_orders.rs` and the
+/// modules beside it, so that an order moved into a module of its own is still
+/// seen. Left out are the tests and the [`JUDGES`].
+fn order_writers() -> String {
+    let bin = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bin");
+    let mut source = include_str!("../civvis_orders.rs").to_string();
+    let mut folders = vec![bin.join("civvis_orders")];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).expect("the bridge's modules are readable") {
+            let path = entry.expect("a readable folder entry").path();
+            if path.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            if name.ends_with(".rs") && !name.ends_with("tests.rs") && !JUDGES.contains(&&*name) {
+                source.push('\n');
+                source.push_str(&std::fs::read_to_string(&path).expect("a readable module"));
+            }
+        }
+    }
+    source
+}
+
+/// Source text without its comments: they quote verbs, and they quote ordinary
+/// shouted words too ("ZERO captures"), which a scan for literals cannot tell apart.
+fn without_comments(source: &str) -> String {
+    let code = |line: &'_ str| match line.find("//") {
+        Some(at) if line[..at].matches('"').count().is_multiple_of(2) => line[..at].to_string(),
+        _ => line.to_string(),
+    };
+    source.lines().map(code).collect::<Vec<_>>().join("\n")
+}
+
+/// The part of the translation table that writes units' orders: the table without
+/// the calls that make an order of another kind, and the verbs of a Builder's work.
+/// What a new arm says is therefore a unit's verb unless its call says otherwise.
+fn unit_orders_of_the_table() -> String {
+    let mut table = without_comments(include_str!("translation.rs"));
+    for call in ["player(", "minor(", "dispose(", "seat(", "order("] {
+        let mut from = 0;
+        while let Some(start) = table[from..].find(call).map(|at| from + at) {
+            from = start + call.len();
+            if table[from..].trim_start().starts_with("\"unit\"") {
+                continue;
+            }
+            let mut depth = 1;
+            let closes = |ch: char| {
+                depth += i32::from(ch == '(') - i32::from(ch == ')');
+                depth == 0
+            };
+            let end = table[from..].find(closes).expect("a call that closes");
+            table.replace_range(from..from + end, "");
+        }
+    }
+    let names = include_str!("translation/names.rs");
+    let improve = names.split("fn civ6_improve_verb(").nth(1);
+    let improve = improve.and_then(|rest| rest.split("\n}\n").next());
+    table + improve.expect("the verbs of a Builder's work")
+}
+
 fn order(
     kind: &str,
     subject: Option<i64>,
@@ -303,16 +374,16 @@ fn a_move_superseded_by_a_later_same_turn_replan_is_not_a_host_noop() {
     after.units = vec![unit(7, "UNIT_WARRIOR", 13, 11)];
 
     assert_eq!(
-        verify_unit_order(
+        verify_order_later(
             &walk,
             before.turn,
             &before,
             &after,
             &no_tiles(),
             &[],
-            LaterFrames {
+            Later {
                 moved: true,
-                ..LaterFrames::default()
+                ..Later::default()
             },
         ),
         failed("superseded_by_move")
@@ -586,7 +657,15 @@ fn a_purchased_unit_cannot_verify_a_same_turn_production_order() {
     // evidence for the production postcondition.
     assert_eq!(check(&produce, &before, &after, &[]), Verdict::Verified);
 
-    let checks = verify_orders(&pending, &after, &no_tiles(), &[], &pending.orders);
+    let checks = judge_alone(
+        &pending,
+        &after,
+        &no_tiles(),
+        &[],
+        &pending.orders,
+        &[],
+        LaterFrames::default(),
+    );
     assert_eq!(checks[0].order, produce);
     assert_eq!(
         checks[0].verdict,
@@ -622,17 +701,16 @@ fn a_later_same_turn_fortify_frame_proves_a_transient_fortify() {
         before,
     };
     let later = later_fortified_units(&[same_turn.clone()], 30, pending.frame);
-    let checks = verify_orders_with_later_fortifications(
+    let checks = judge_alone(
         &pending,
         &after,
         &no_tiles(),
         &[],
         &pending.orders,
-        LaterOrderEvidence {
-            states: &[],
-            fortified: &later,
-            moved: &std::collections::BTreeSet::new(),
-            policy_deck: false,
+        &[],
+        LaterFrames {
+            fortified: later.clone(),
+            ..Default::default()
         },
     );
     assert_eq!(checks[0].verdict, Verdict::Verified);
@@ -654,17 +732,16 @@ fn a_later_same_turn_fortify_frame_proves_a_transient_fortify() {
         orders: vec![order("unit", Some(7), Some("FORTIFY"), None)],
         before: already_fortified,
     };
-    let checks = verify_orders_with_later_fortifications(
+    let checks = judge_alone(
         &repeated,
         &after,
         &no_tiles(),
         &[],
         &repeated.orders,
-        LaterOrderEvidence {
-            states: &[],
-            fortified: &later,
-            moved: &std::collections::BTreeSet::new(),
-            policy_deck: false,
+        &[],
+        LaterFrames {
+            fortified: later.clone(),
+            ..Default::default()
         },
     );
     assert_eq!(checks[0].verdict, failed("not_fortified"));
@@ -685,17 +762,16 @@ fn a_later_same_turn_fortify_frame_proves_a_transient_fortify() {
     };
     let mut walked_away = std::collections::BTreeSet::new();
     walked_away.insert(7);
-    let checks = verify_orders_with_later_fortifications(
+    let checks = judge_alone(
         &overridden,
         &after,
         &no_tiles(),
         &[],
         &overridden.orders,
-        LaterOrderEvidence {
-            states: &[],
-            fortified: &std::collections::BTreeSet::new(),
-            moved: &walked_away,
-            policy_deck: false,
+        &[],
+        LaterFrames {
+            moved: walked_away.clone(),
+            ..Default::default()
         },
     );
     assert_eq!(
@@ -795,23 +871,27 @@ fn a_later_same_turn_policy_replan_is_not_a_missing_card_failure() {
         failed("missing=POLICY_GOD_KING"),
         "without same-turn context, the final state correctly lacks the old card"
     );
-    assert!(later_policy_deck_matches(
-        &[later_pending],
-        64,
-        pending.frame,
-        &after
-    ));
-    let checks = verify_orders_with_later_fortifications(
+    let superseded = |later: PendingOrders, after: &StateSnapshot| {
+        let answer = HostAnswer {
+            after,
+            tiles: &no_tiles(),
+            evidence: &[],
+            states: &[],
+            arrivals: &Default::default(),
+        };
+        LaterFrames::of(&pending, &[later], &answer).policy_deck
+    };
+    assert!(superseded(later_pending, &after));
+    let checks = judge_alone(
         &pending,
         &after,
         &no_tiles(),
         &[],
         &pending.orders,
-        LaterOrderEvidence {
-            states: &[],
-            fortified: &std::collections::BTreeSet::new(),
-            moved: &std::collections::BTreeSet::new(),
+        &[],
+        LaterFrames {
             policy_deck: true,
+            ..Default::default()
         },
     );
     assert_eq!(checks[0].verdict, failed("superseded_by_policy_deck"));
@@ -823,17 +903,13 @@ fn a_later_same_turn_policy_replan_is_not_a_missing_card_failure() {
         "POLICY_COLONIZATION".to_string(),
         "POLICY_URBAN_PLANNING".to_string(),
     ];
-    assert!(!later_policy_deck_matches(
-        &[PendingOrders {
-            turn: 64,
-            frame: 2,
-            orders: vec![later],
-            before: pending.before.clone(),
-        }],
-        64,
-        pending.frame,
-        &unchanged
-    ));
+    let not_landed = PendingOrders {
+        turn: 64,
+        frame: 2,
+        orders: vec![later],
+        before: pending.before.clone(),
+    };
+    assert!(!superseded(not_landed, &unchanged));
 
     let deferred = event(
         r#"{"kind":"policy_deck_deferred","turn":64,"desired":["POLICY_CHARISMATIC_LEADER","POLICY_COLONIZATION","POLICY_GOD_KING","POLICY_URBAN_PLANNING"],"why":"same_turn_transaction_in_flight"}"#,
@@ -1595,18 +1671,14 @@ fn recruits_consumed_before_next_turn_are_verified_from_later_frames() {
                     None,
                 )],
             };
-            let checks = verify_orders_with_later_fortifications(
+            let checks = judge_alone(
                 &pending,
                 &after,
                 &no_tiles(),
                 &[],
                 &[],
-                LaterOrderEvidence {
-                    states: &[observed],
-                    fortified: &std::collections::BTreeSet::new(),
-                    moved: &std::collections::BTreeSet::new(),
-                    policy_deck: false,
-                },
+                &[observed],
+                LaterFrames::default(),
             );
             assert_eq!(
                 checks[0].verdict,
@@ -1849,7 +1921,7 @@ fn unit_states_are_read_back_from_the_unit() {
 /// for the axis that had no guard.
 ///
 /// ⚠⚠ The kind list has been discovered-not-listed since it was written;
-/// the unit VERBS never were. `verify_unit_order` ends in
+/// the unit VERBS never were. `UnitReadback::verdict` ends in
 /// `_ => Verdict::Unverifiable`, so a verb added to `translate` without a
 /// matching arm leaves the actuation contract in silence — no failure, no
 /// notice, and no row in any rate, because `Unverifiable` orders are
@@ -1870,18 +1942,9 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
     //
     // Two shapes carry a verb: the literal `verb: Some("FORTIFY"…)` inside
     // such a block, and a `let verb = if … { "CAPTURE" } else { "MOVE_TO" }`
-    // above one. Both are read. Comments are stripped first — they quote
-    // verbs, and they quote ordinary shouted words too ("ZERO captures"),
-    // which a bare literal scan cannot tell apart.
-    let source = include_str!("../civvis_orders.rs");
-    let code: String = source
-        .lines()
-        .map(|line| match line.find("//") {
-            Some(at) if line[..at].matches('"').count() % 2 == 0 => &line[..at],
-            _ => line,
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
+    // above one. Both are read. The translation table makes its orders by
+    // calls instead, and is read by `unit_orders_of_the_table`.
+    let code = without_comments(&order_writers());
     fn upper_literals(block: &str, into: &mut std::collections::BTreeSet<String>) {
         for (at, _) in block.match_indices('"') {
             let rest = &block[at + 1..];
@@ -1933,6 +1996,7 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
         &code[from..from + end]
     }
     let mut verbs: std::collections::BTreeSet<String> = Default::default();
+    upper_literals(&unit_orders_of_the_table(), &mut verbs);
     for (index, _) in code.match_indices("Order {") {
         let block = balanced(&code, index + "Order ".len());
         if !block.contains("kind: \"unit\"") {
@@ -2000,7 +2064,7 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
         .filter(|verb| !verb.starts_with("SPY_"))
         .collect();
     assert!(
-        issued.len() > 10,
+        issued.len() > 30,
         "the scan found only {issued:?}; it has stopped seeing the verbs"
     );
     let after = frame(2);
@@ -2030,7 +2094,7 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
         let verdict = check(&probe, &before, &after, evidence);
         assert!(
             (verdict != Verdict::Unverifiable) != unverifiable_unit_verb(verb),
-            "unit verb {verb:?} is neither checked by `verify_unit_order` nor listed in \
+            "unit verb {verb:?} is neither checked by `verify_order_later` nor listed in \
                  UNVERIFIABLE_UNIT_VERBS with a reason (got {verdict:?})"
         );
     }
@@ -2522,8 +2586,8 @@ fn native_war_type_permissions_reopen_only_the_exact_refused_type() {
 
 #[test]
 fn every_issued_order_kind_is_checked_or_declared_unverifiable() {
-    // Discover, never list: every `kind: "..."` literal this file can emit.
-    let source = include_str!("../civvis_orders.rs");
+    // Discover, never list: every `kind: "..."` literal the bridge can emit.
+    let source = order_writers();
     let mut kinds: std::collections::BTreeSet<&str> = Default::default();
     // An `Order` literal is `kind: <expr>, subject: ...`; the expression is
     // a string literal or an `if` choosing between literals (`purchase` /
@@ -2531,7 +2595,8 @@ fn every_issued_order_kind_is_checked_or_declared_unverifiable() {
     // comparison operand (`== "faith"`) names a kind.
     for (index, _) in source.match_indices("kind: ") {
         let rest = &source[index + 6..];
-        let Some(end) = rest.find("subject:") else {
+        // Up to the next field, `subject: …` or the shorthand `subject,`.
+        let Some(end) = rest.find("subject") else {
             continue;
         };
         let expr = &rest[..end];
@@ -2557,34 +2622,47 @@ fn every_issued_order_kind_is_checked_or_declared_unverifiable() {
             }
         }
     }
-    assert!(kinds.len() > 20, "the scan found only {kinds:?}");
+    // In the translation table a kind is the first argument of the call that makes
+    // the order: `bridge.city("produce", …)`.
+    let table = include_str!("translation.rs");
+    for call in table.split('(').skip(1) {
+        let Some((kind, rest)) = call
+            .trim_start()
+            .strip_prefix('"')
+            .and_then(|s| s.split_once('"'))
+        else {
+            continue;
+        };
+        if rest.starts_with(',') && kind.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
+            kinds.insert(kind);
+        }
+    }
+    assert!(kinds.len() > 40, "the scan found only {kinds:?}");
     let mut before = frame(1);
     before.units = vec![unit(1, "UNIT_WARRIOR", 1, 1)];
     let mut after = frame(2);
     after.units = before.units.clone();
+    // Some kinds are answered from a part of the board that a bare frame lacks:
+    // the dedications, the hotseat deals, and a plot the host has shown again.
+    after.dedications = Some(vec!["COMMEMORATION_SCIENTIFIC".to_string()]);
+    after.deals = Some(serde_json::json!({ "v": 1 }));
+    let shown_again: TilesChunk = serde_json::from_value(serde_json::json!({
+        "turn": 2, "width": 4, "height": 4,
+        "plots": [{ "x": 1, "y": 1, "vis": true, "o": 0, "oc": 1 }]
+    }))
+    .expect("a readable plot");
+    let tiles = Snapshot::from_chunks(&[shown_again]);
     for kind in kinds {
         if VERDICT_ROW_KINDS.contains(&kind) {
             continue;
         }
-        let probe = if kind == "unit" {
-            order("unit", Some(1), Some("MOVE_TO"), Some((1, 1)))
-        } else if kind == "dedication" {
-            order(
-                kind,
-                Some(1),
-                Some("COMMEMORATION_SCIENTIFIC"),
-                Some((1, 1)),
-            )
-        } else {
-            order(kind, Some(1), Some(""), Some((1, 1)))
+        let verb = match kind {
+            "unit" => "MOVE_TO",
+            "dedication" => "COMMEMORATION_SCIENTIFIC",
+            _ => "",
         };
-        let verdict = if kind == "dedication" {
-            let mut dedication_after = after.clone();
-            dedication_after.dedications = Some(vec!["COMMEMORATION_SCIENTIFIC".to_string()]);
-            check(&probe, &before, &dedication_after, &[])
-        } else {
-            check(&probe, &before, &after, &[])
-        };
+        let probe = order(kind, Some(1), Some(verb), Some((1, 1)));
+        let verdict = verify_order(&probe, before.turn, &before, &after, &tiles, &[]);
         assert!(
             (verdict != Verdict::Unverifiable) != unverifiable_kind(kind),
             "order kind {kind:?} is neither checked by `verify_order` nor listed in \
@@ -2685,6 +2763,10 @@ fn a_city_disposition_is_verified_by_who_holds_the_city_next_frame() {
     assert_eq!(
         check(&order("LIBERATE"), &before, &foreign(3), &[]),
         failed("liberated_to_another")
+    );
+    assert_eq!(
+        check(&order("RESTORE"), &before, &foreign(3), &[]),
+        Verdict::Verified
     );
     assert_eq!(
         check(&order("LIBERATE"), &before, &kept, &[]),
@@ -3197,18 +3279,14 @@ fn later_same_turn_queue_and_interturn_wall_damage_verify_bombarded_repairs() {
         orders: vec![repair.clone()],
         before: before.clone(),
     };
-    let checks = verify_orders_with_later_fortifications(
+    let checks = judge_alone(
         &pending,
         &after_same_dmg,
         &no_tiles(),
         &[],
         &pending.orders,
-        LaterOrderEvidence {
-            states: &[same_turn],
-            fortified: &std::collections::BTreeSet::new(),
-            moved: &std::collections::BTreeSet::new(),
-            policy_deck: false,
-        },
+        &[same_turn],
+        LaterFrames::default(),
     );
     assert_eq!(
         checks[0].verdict,
@@ -3328,18 +3406,14 @@ fn retreating_rock_band_capture_verifies_via_same_turn_displacement_and_arrival(
 
     // 1. Same-turn displacement of the retreating Rock Band verifies CAPTURE
     // even when the Rock Band remains visible at full HP in its home city.
-    let via_displacement = verify_orders_with_later_fortifications(
+    let via_displacement = judge_alone(
         &pending,
         &next_turn,
         &Snapshot::from_chunks(&[]),
         &[],
         &pending.orders,
-        LaterOrderEvidence {
-            states: std::slice::from_ref(&same_turn_after),
-            fortified: &std::collections::BTreeSet::new(),
-            moved: &std::collections::BTreeSet::new(),
-            policy_deck: false,
-        },
+        std::slice::from_ref(&same_turn_after),
+        LaterFrames::default(),
     );
     assert_eq!(via_displacement[0].verdict, Verdict::Verified);
 
@@ -3361,7 +3435,15 @@ fn retreating_rock_band_capture_verifies_via_same_turn_displacement_and_arrival(
     // 3. Without same-turn displacement or arrival evidence, a Rock Band that
     // merely walked away on the rival's own turn between t123 and t124 does not
     // falsely verify a failed CAPTURE.
-    let unverified = verify_orders(&pending, &next_turn, &Snapshot::from_chunks(&[]), &[], &[]);
+    let unverified = judge_alone(
+        &pending,
+        &next_turn,
+        &Snapshot::from_chunks(&[]),
+        &[],
+        &[],
+        &[],
+        LaterFrames::default(),
+    );
     assert_eq!(unverified[0].verdict, failed("not_captured"));
 }
 
@@ -3514,13 +3596,349 @@ fn consumed_builder_move_to_verifies_when_improved_on_destination() {
         before,
     };
     let improved = event(r#"{"kind":"improved","turn":80,"x":11,"y":10,"im":"IMPROVEMENT_MINE"}"#);
-    let checks = verify_orders(
+    let checks = judge_alone(
         &pending,
         &after,
         &Snapshot::from_chunks(&[]),
         &[improved],
         &pending.orders,
+        &[],
+        LaterFrames::default(),
     );
     assert_eq!(checks[0].verdict, Verdict::Verified);
     assert_eq!(checks[1].verdict, Verdict::Verified);
+}
+
+#[test]
+fn sibling_kill_still_unverifiable_when_a_different_hostile_walks_onto_the_tile_interturn() {
+    let mut before = frame(68);
+    before.seat.local_player = 0;
+    before.units = vec![
+        unit(393220, "UNIT_ARCHER", 42, 33),
+        unit(1441792, "UNIT_ARCHER", 42, 34),
+    ];
+    let mut killed_galley = unit(786439, "UNIT_GALLEY", 41, 33);
+    killed_galley.player = 4;
+    before.hostiles = vec![killed_galley];
+
+    // Another hostile ship (different id) enters (41, 33) during the interturn.
+    let mut after = frame(69);
+    after.seat.local_player = 0;
+    after.units = before.units.clone();
+    let mut replacement = unit(999999, "UNIT_GALLEY", 41, 33);
+    replacement.player = 4;
+    after.hostiles = vec![replacement];
+
+    let ranged = order("unit", Some(393220), Some("RANGE_ATTACK"), Some((41, 33)));
+    let sibling_kill = event(
+        r#"{"kind":"combat","turn":68,"attacker":{"id":1441792,"player":0},"defender":{"id":786439,"player":4,"x":41,"y":33},"defender_killed":true}"#,
+    );
+    assert_eq!(
+        check(
+            &ranged,
+            &before,
+            &after,
+            std::slice::from_ref(&sibling_kill)
+        ),
+        Verdict::Unverifiable
+    );
+
+    // If the exact same defender id is still alive on `after`, do not excuse it.
+    let mut still_alive = unit(786439, "UNIT_GALLEY", 41, 33);
+    still_alive.player = 4;
+    still_alive.hp = 50.0;
+    after.hostiles = vec![still_alive];
+    assert_eq!(
+        check(&ranged, &before, &after, &[sibling_kill]),
+        failed("attacker_unproven")
+    );
+}
+
+fn grass_snapshot(turn: u32, w: i32, h: i32) -> Snapshot {
+    Snapshot::from_chunks(&[TilesChunk {
+        turn,
+        width: w,
+        height: h,
+        chunk: 1,
+        plots: (0..h)
+            .flat_map(|y| {
+                (0..w).map(move |x| {
+                    serde_json::from_value(serde_json::json!({
+                        "x": x, "y": y, "t": "TERRAIN_GRASS"
+                    }))
+                    .unwrap()
+                })
+            })
+            .collect(),
+    }])
+}
+
+#[test]
+fn filter_live_fortify_drops_fortify_after_attack_range_attack_or_pillage() {
+    let snapshot = grass_snapshot(147, 12, 12);
+    let mut state = frame(147);
+    let mut treb = unit(10, "UNIT_TREBUCHET", 5, 5);
+    treb.moves = 2.0;
+    treb.max_moves = Some(2.0);
+    let mut cav = unit(11, "UNIT_HORSEMAN", 6, 5);
+    cav.moves = 4.0;
+    cav.max_moves = Some(4.0);
+    let mut idle = unit(12, "UNIT_WARRIOR", 7, 5);
+    idle.moves = 2.0;
+    idle.max_moves = Some(2.0);
+    state.units = vec![treb, cav, idle];
+    let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let planned = mirror.game.clone();
+
+    let mut orders = vec![
+        Order {
+            kind: "unit",
+            subject: Some(10),
+            verb: Some("RANGE_ATTACK".into()),
+            pos: Some((5, 7)),
+        },
+        Order {
+            kind: "unit",
+            subject: Some(10),
+            verb: Some("FORTIFY".into()),
+            pos: None,
+        },
+        Order {
+            kind: "unit",
+            subject: Some(11),
+            verb: Some("PILLAGE".into()),
+            pos: None,
+        },
+        Order {
+            kind: "unit",
+            subject: Some(11),
+            verb: Some("FORTIFY".into()),
+            pos: None,
+        },
+        Order {
+            kind: "unit",
+            subject: Some(12),
+            verb: Some("FORTIFY".into()),
+            pos: None,
+        },
+    ];
+    let dropped = filter_live_fortify_orders(&mut orders, &mirror, &planned, 0, &state);
+    assert_eq!(dropped, 2);
+    assert_eq!(orders.len(), 3);
+    assert!(orders
+        .iter()
+        .any(|o| o.subject == Some(12) && o.verb.as_deref() == Some("FORTIFY")));
+    assert!(!orders
+        .iter()
+        .any(|o| o.subject == Some(10) && o.verb.as_deref() == Some("FORTIFY")));
+    assert!(!orders
+        .iter()
+        .any(|o| o.subject == Some(11) && o.verb.as_deref() == Some("FORTIFY")));
+}
+
+#[test]
+fn cross_frame_fortify_after_earlier_frame_move_is_dropped_even_with_full_moves() {
+    let mut ai = civvis::ai::AdvancedAi::new();
+    ai.enable_fortify_waits_a_turn();
+    let mut refusals = HostMoveRefusals::default();
+    let mut state0 = frame(28);
+    state0.frame = 0;
+    state0.seat.moves_at_turn_start = true;
+    let mut u0 = unit(131073, "UNIT_WARRIOR", 54, 42);
+    u0.moves = 2.0;
+    u0.max_moves = Some(2.0);
+    state0.units = vec![u0];
+    let f0_orders = vec![Order {
+        kind: "unit",
+        subject: Some(131073),
+        verb: Some("MOVE_TO".into()),
+        pos: Some((54, 43)),
+    }];
+    refusals.record(&f0_orders, &state0, &Default::default());
+
+    // Frame 1 still exports stale full moves (`2/2`) while `activity == "operation"`.
+    let mut state1 = frame(28);
+    state1.frame = 1;
+    state1.seat.moves_at_turn_start = true;
+    let mut u1 = unit(131073, "UNIT_WARRIOR", 54, 43);
+    u1.moves = 2.0;
+    u1.max_moves = Some(2.0);
+    u1.activity = Some("operation".into());
+    state1.units = vec![u1];
+    let mut f1_orders = vec![Order {
+        kind: "unit",
+        subject: Some(131073),
+        verb: Some("FORTIFY".into()),
+        pos: None,
+    }];
+    let mut notes = Vec::new();
+    repeated_orders::drop_repeated_orders(&ai, &state1, &mut refusals, &mut f1_orders, &mut notes);
+    assert!(
+        f1_orders.is_empty(),
+        "cross-frame FORTIFY after MOVE_TO must drop"
+    );
+    assert!(notes
+        .iter()
+        .any(|n| n.contains("fortify_after_move_dropped=1")));
+}
+
+#[test]
+fn translate_running_pos_and_noop_drop_collapse_round_trip_while_keeping_act_and_retreat() {
+    let snapshot = grass_snapshot(63, 12, 12);
+    let a_off = (5, 5);
+    let b_off = (6, 5);
+    let c_off = (5, 6);
+    let a = civvis::hex::offset_to_axial(a_off.0, a_off.1);
+    let b = civvis::hex::offset_to_axial(b_off.0, b_off.1);
+    let mut state = frame(63);
+    let mut u1_s = unit(1001, "UNIT_ARCHER", a_off.0, a_off.1);
+    u1_s.moves = 2.0;
+    let mut u2_s = unit(1002, "UNIT_HORSEMAN", c_off.0, c_off.1);
+    u2_s.moves = 4.0;
+    state.units = vec![u1_s, u2_s];
+    let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let u1 = mirror.uid_of[&1001];
+    let u2 = mirror.uid_of[&1002];
+
+    // Pure round-trip A -> B -> A for u1, followed by u2 moving onto B:
+    // running_pos keeps the return leg B -> A, coalescing folds u1 to MOVE_TO A,
+    // and drop_noop_opening_moves removes u1's bounce so u2 cleanly takes B.
+    let mut running = std::collections::BTreeMap::new();
+    let raw: Vec<Order> = [
+        civvis::game::Action::Move { unit: u1, to: b },
+        civvis::game::Action::Move { unit: u1, to: a },
+        civvis::game::Action::Move { unit: u2, to: b },
+    ]
+    .iter()
+    .filter_map(|act| translate_with_pos(act, &mirror, &state, &mut running))
+    .collect();
+    assert_eq!(
+        raw.len(),
+        3,
+        "return step B -> A must not be dropped as self_tile_move"
+    );
+    let (mut orders, _, _) =
+        coalesce_unit_paths_except(raw, true, &Default::default(), &Default::default());
+    let dropped = drop_noop_opening_moves(&mut orders, &state);
+    assert_eq!(dropped, 1);
+    assert_eq!(orders.len(), 1);
+    assert_eq!(orders[0].subject, Some(1002));
+    assert_eq!(orders[0].pos, Some(b_off));
+
+    // Act-and-retreat: A -> B, PILLAGE, B -> A must keep all three orders.
+    let mut running2 = std::collections::BTreeMap::new();
+    let retreat: Vec<Order> = [
+        civvis::game::Action::Move { unit: u1, to: b },
+        civvis::game::Action::Pillage { unit: u1 },
+        civvis::game::Action::Move { unit: u1, to: a },
+    ]
+    .iter()
+    .filter_map(|act| translate_with_pos(act, &mirror, &state, &mut running2))
+    .collect();
+    let (mut retreat_orders, _, _) =
+        coalesce_unit_paths_except(retreat, true, &Default::default(), &Default::default());
+    assert_eq!(drop_noop_opening_moves(&mut retreat_orders, &state), 0);
+    assert_eq!(retreat_orders.len(), 3);
+    assert_eq!(retreat_orders[2].pos, Some(a_off));
+}
+
+#[test]
+fn same_frame_duplicate_move_collision_and_stacked_ranged_deferral() {
+    let snapshot = grass_snapshot(50, 12, 12);
+    let p_archer = (4, 4);
+    let p_horse = (6, 4);
+    let p_settler = (6, 5);
+    let shared_dest = (5, 4);
+    let mid_step = (5, 5);
+    let mut state = frame(50);
+    let mk = |id, kind: &str, (x, y), moves| {
+        let mut u = unit(id, kind, x, y);
+        u.moves = moves;
+        u.max_moves = Some(moves);
+        u
+    };
+    state.units = vec![
+        mk(101, "UNIT_ARCHER", p_archer, 2.0),
+        mk(102, "UNIT_WARRIOR", p_archer, 2.0),
+        mk(103, "UNIT_HORSEMAN", p_horse, 4.0),
+        mk(104, "UNIT_SETTLER", p_settler, 2.0),
+    ];
+    let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+
+    // Stationary RANGE_ATTACK while stacked with Warrior on exported board is deferred,
+    // even if Warrior moves off in the same frame.
+    let mut ranged_orders = vec![
+        Order {
+            kind: "unit",
+            subject: Some(102),
+            verb: Some("MOVE_TO".into()),
+            pos: Some(shared_dest),
+        },
+        Order {
+            kind: "unit",
+            subject: Some(101),
+            verb: Some("RANGE_ATTACK".into()),
+            pos: Some((8, 4)),
+        },
+    ];
+    assert_eq!(
+        defer_same_frame_stacked_ranged_attacks(&mut ranged_orders, &mirror),
+        1
+    );
+    assert_eq!(ranged_orders.len(), 1);
+
+    // If the shooter itself steps off first, keep its queued RANGE_ATTACK.
+    let mut step_then_shoot = vec![
+        Order {
+            kind: "unit",
+            subject: Some(101),
+            verb: Some("MOVE_TO".into()),
+            pos: Some(mid_step),
+        },
+        Order {
+            kind: "unit",
+            subject: Some(101),
+            verb: Some("RANGE_ATTACK".into()),
+            pos: Some((8, 4)),
+        },
+    ];
+    assert_eq!(
+        defer_same_frame_stacked_ranged_attacks(&mut step_then_shoot, &mirror),
+        0
+    );
+    assert_eq!(step_then_shoot.len(), 2);
+
+    // Two same-layer military units (Warrior 102 + Horseman 103) landing on `shared_dest`:
+    // Horseman trims back to its free intermediate step `mid_step`, while civilian Settler 104
+    // (different layer) is allowed to share `shared_dest`.
+    let mut walk_steps = std::collections::BTreeMap::new();
+    walk_steps.insert(103i64, vec![mid_step, shared_dest]);
+    let mut move_orders = vec![
+        Order {
+            kind: "unit",
+            subject: Some(102),
+            verb: Some("MOVE_TO".into()),
+            pos: Some(shared_dest),
+        },
+        Order {
+            kind: "unit",
+            subject: Some(103),
+            verb: Some("MOVE_TO".into()),
+            pos: Some(shared_dest),
+        },
+        Order {
+            kind: "unit",
+            subject: Some(104),
+            verb: Some("MOVE_TO".into()),
+            pos: Some(shared_dest),
+        },
+    ];
+    assert_eq!(
+        resolve_same_frame_move_collisions(&mut move_orders, &walk_steps, &mirror, &state),
+        1
+    );
+    assert_eq!(move_orders.len(), 3);
+    assert_eq!(move_orders[0].pos, Some(shared_dest));
+    assert_eq!(move_orders[1].pos, Some(mid_step));
+    assert_eq!(move_orders[2].pos, Some(shared_dest));
 }

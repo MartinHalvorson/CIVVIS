@@ -9,7 +9,14 @@ local function read(object, method, fallback, ...)
     return fallback
 end
 
-local localGame = not GameConfiguration.IsAnyMultiplayer() or GameConfiguration.IsHotseat()
+local function isLocalGame()
+    if not GameConfiguration.IsAnyMultiplayer() then return true end
+    if GameConfiguration.IsHotseat then return GameConfiguration.IsHotseat() end
+    -- Gameplay lacks the UI helper. GAME_MODE records the HOTSEAT hash in GameCoreAppConfig.log.
+    return GameConfiguration.GetValue("GAME_MODE") == 208129763
+end
+
+local localGame = isLocalGame()
 local lineup = localGame and GameConfiguration.GetValue("CIVVIS_LINEUP")
 local civvisGame = localGame and lineup ~= "firaxis"
 
@@ -26,31 +33,54 @@ local function originalMajors()
     return result
 end
 
-local split
+local assigned
 local function civvisSeat(id)
-    if lineup ~= "split" then return true end
-    if not split then
-        local order = {}
+    if not assigned then
+        -- The Single Player app temporarily marks its computers as human.
+        -- Count them in the original order. The eligibility check below
+        -- still leaves their turns to the app.
+        local single = not GameConfiguration.IsAnyMultiplayer()
+        local solo = single and ExposedMembers and ExposedMembers.CivvisSoloSeats
+        local order, people = {}, 0
         for _, player in ipairs(originalMajors()) do
-            if not player:IsHuman() then order[#order+1] = player:GetID() end
+            local seat = player:GetID()
+            if not player:IsHuman() or (type(solo) == "table" and solo[seat] == true) then
+                order[#order+1] = seat
+            else
+                people = people + 1
+            end
         end
+        -- A save can load with a mark still on. Wait for the interface
+        -- to clear it before caching the split or dealing the openings.
+        if #order == 0 or (single and people > 1) then return false end
         table.sort(order)
-        split = {}
-        for i = 1, #order, 2 do split[order[i]] = true end
+        assigned = {}
+        local step = lineup == "split" and 2 or 1
+        for i = 1, #order, step do assigned[order[i]] = true end
     end
-    return split[id] == true
+    return assigned[id] == true
 end
 
--- Only the separate strength test (tools/civ6_ai_fix_bench.py) supplies this
--- additional filter. It can arrive after the scripts have been initialized.
+-- Only the strength test (tools/civ6_ai_fix_bench.py) assigns a subset of
+-- the seats to each build. It can arrive after the scripts have loaded.
 local function inTest(id)
     local only = ExposedMembers and ExposedMembers.CivvisAiFixOnly
     return type(only) ~= "string" or string.find(only, "," .. id .. ",", 1, true) ~= nil
 end
 
-local function eligible(player)
-    return player and player:IsAlive() and player:IsMajor() and not player:IsHuman()
+-- Give each CIVVIS rival its place in the opening rotation, including
+-- those the app plays. The mod may have to take over later.
+local function inLineup(player)
+    return player and player:IsAlive() and player:IsMajor()
         and civvisSeat(player:GetID()) and inTest(player:GetID())
+end
+
+-- CivvisAiFixRest lists the seats left to the mod this turn. It goes
+-- away when the app stops. Never play a turn that is still marked.
+local function eligible(player)
+    if not inLineup(player) or player:IsHuman() then return false end
+    local rest = ExposedMembers and ExposedMembers.CivvisAiFixRest
+    return type(rest) ~= "string" or string.find(rest, "," .. player:GetID() .. ",", 1, true) ~= nil
 end
 
 local districtFields = {

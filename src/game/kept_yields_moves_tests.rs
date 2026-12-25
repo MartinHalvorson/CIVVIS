@@ -5,7 +5,7 @@ use super::*;
 
 /// Two capitals, with seat 0 to act, keeping both seats' yields.
 fn two_capitals() -> (Game, u32, u32) {
-    let mut game = Game::new_full(2, 24, 16, 91_171, 100, 0, false);
+    let mut game = Game::new_full(2, 24, 16, 91_172, 100, 0, false);
     for pid in 0..2 {
         while game.current != pid {
             let current = game.current;

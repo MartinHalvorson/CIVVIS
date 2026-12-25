@@ -9,7 +9,8 @@ fn two_player_game() -> Game {
 }
 
 fn finish_minimum_era_countdown(game: &mut Game) {
-    let since = game.world_era_since;
+    // The first era's clock starts on the first playable turn.
+    let since = game.world_era_since.max(1);
     game.turn = since + 30;
     game.process_eras();
     game.turn = since + 40;
@@ -92,14 +93,14 @@ fn an_era_turns_over_at_its_shipped_maximum() {
     let mut game = two_player_game();
     game.world_era = 0;
     game.world_era_since = 0;
-    game.turn = 59;
+    game.turn = 60;
     game.process_eras();
     assert_eq!(
         game.world_era, 0,
-        "the Ancient era is still open on turn 59"
+        "the Ancient era is still open 59 turns after the first"
     );
 
-    game.turn = 60;
+    game.turn = 61;
     game.process_eras();
     assert_eq!(
         game.world_era, 1,
@@ -196,9 +197,51 @@ fn a_legacy_save_recovers_the_exact_dynamic_threshold() {
 
     assert_eq!(game.players[0].age, "normal");
     assert_eq!(
-        game.players[0].normal_age_threshold, 10,
+        game.players[0].normal_age_threshold, 9,
         "the next threshold keeps Gathering Storm's shipped -5 past-Dark adjustment"
     );
+}
+
+/// Thresholds logged by live Online games (docs/FIDELITY.md, "What an age asks").
+#[test]
+fn an_online_game_asks_the_live_era_score() {
+    let ask = |era, cities, dark, golden| {
+        Game::age_thresholds(GameSpeed::Online, era, cities, dark, golden)
+    };
+    // Every one of 313 logged games opens at 8 and 19.
+    assert_eq!(ask(0, 1, 0, 0), (8, 19));
+    // civvis-20261223T080602Z, less the score each era opened with: Golden
+    // with three cities, then Dark with five, Golden with eight.
+    assert_eq!(ask(1, 3, 0, 1), (37 - 19, 48 - 19));
+    assert_eq!(ask(2, 5, 1, 1), (44 - 29, 55 - 29));
+    assert_eq!(ask(3, 8, 1, 2), (85 - 62, 96 - 62));
+    // `SCALING_SLIGHT` on the bases 14 and 28, for the other speeds.
+    for (speed, bases) in [
+        (GameSpeed::Quick, (12, 25)),
+        (GameSpeed::Standard, (14, 28)),
+        (GameSpeed::Epic, (15, 30)),
+        (GameSpeed::Marathon, (16, 33)),
+    ] {
+        assert_eq!(Game::age_thresholds(speed, 1, 1, 0, 0), bases);
+        let shifted = (bases.0 + 7, bases.1 + 7);
+        assert_eq!(Game::age_thresholds(speed, 1, 3, 0, 1), shifted);
+    }
+}
+
+#[test]
+fn a_new_game_opens_with_its_own_speeds_thresholds() {
+    for (speed, normal, golden) in [("online", 8, 19), ("standard", 11, 25)] {
+        let game = Game::new_with(super::GameOptions {
+            speed: speed.to_string(),
+            ..super::GameOptions::new(2, 30, 18, 517, 300, 0)
+        });
+        for player in game.players.iter().filter(|player| !player.is_minor) {
+            assert_eq!(
+                (player.normal_age_threshold, player.golden_age_threshold),
+                (normal, golden)
+            );
+        }
+    }
 }
 
 #[test]
@@ -405,22 +448,26 @@ fn dark_age_policy_cards_are_offered_only_inside_a_dark_age() {
 }
 
 #[test]
-fn gathering_storm_retired_dark_age_cards_are_never_available() {
+fn dark_age_cards_the_engine_lacks_are_never_offered() {
     let mut game = two_player_game();
     game.world_era = 2;
     game.players[0].age = "dark".to_string();
 
     let available = game.available_policies(0);
-    for card in ["twilight_valor", "letters_of_marque"] {
-        assert!(
-            !game.rules.policies.contains_key(card),
-            "{card} is deleted by Byzantium & Gaul's Gathering Storm removal data"
-        );
-        assert!(
-            !available.contains(&Name::new(card)),
-            "{card} must not be offered after its source row was removed"
-        );
-    }
+    let card = "letters_of_marque";
+    assert!(
+        !game.rules.policies.contains_key(card),
+        "{card} has no rule behind it yet"
+    );
+    assert!(
+        !available.contains(&Name::new(card)),
+        "{card} must not be offered without one"
+    );
+    // Twilight Valor has had its rules since 2026-12-24: Classical to Renaissance.
+    let valor = crate::name!("twilight_valor");
+    assert!(available.contains(&valor));
+    game.world_era = 4;
+    assert!(!game.available_policies(0).contains(&valor));
 }
 
 #[test]
@@ -431,9 +478,9 @@ fn every_dark_age_card_is_a_wildcard_with_a_cost() {
         .iter()
         .filter(|(_, spec)| spec.dark_age)
         .collect();
-    // The eleven Gathering Storm cards that remain after Byzantium & Gaul
-    // removes Twilight Valor and Letters of Marque.
-    assert_eq!(dark.len(), 11);
+    // Thirteen ship. Letters of Marque is not modelled; only the Dramatic Ages
+    // mode deletes it.
+    assert_eq!(dark.len(), 12);
     for (name, spec) in dark {
         assert_eq!(spec.slot, "wildcard", "{name} must take a Wildcard slot");
         assert!(
@@ -981,6 +1028,8 @@ fn founded_projects_pay_their_world_and_ordinary_rows() {
             .unwrap();
         game.apply(pid, &Action::FoundCity { unit: settler })
             .unwrap();
+        // Nothing is left for the satellite to find, which pays on its own.
+        game.show_the_world(pid);
         game.players[pid].era_score = 0;
     }
     let first_city = game.player_city_ids(0)[0];
@@ -1192,7 +1241,7 @@ fn envoys_and_levies_pay_city_state_moments() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_free_city && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     game.players[0].met.insert(minor);
@@ -1218,6 +1267,54 @@ fn envoys_and_levies_pay_city_state_moments() {
 }
 
 #[test]
+fn as_many_envoys_as_a_hostile_suzerain_topple_it() {
+    let mut game = Game::new_full(2, 30, 18, 516, 300, 1, false);
+    let minor = game
+        .players
+        .iter()
+        .find(|player| player.is_city_state())
+        .unwrap()
+        .id;
+    // Everyone has met, as whoever sends an Envoy has: a first meeting brings one.
+    for (seat, others) in [(0, [1, minor]), (1, [0, minor]), (minor, [0, 1])] {
+        game.players[seat].met.extend(others);
+    }
+    let toppled = "MOMENT_PLAYER_GAVE_ENVOY_CANCELED_SUZERAIN_DURING_WAR";
+    let canceled = "MOMENT_PLAYER_GAVE_ENVOY_CANCELED_LEVY";
+    game.land_envoys(1, minor, 4);
+    let army = game
+        .units
+        .values()
+        .find(|unit| unit.owner == minor)
+        .map(|unit| unit.id)
+        .unwrap();
+    game.units.get_mut(&army).unwrap().levied_from = Some(minor);
+    game.at_war.insert((0, 1));
+
+    game.land_envoys(0, minor, 3);
+    assert_eq!(game.suzerain_of_uncached(minor), Some(1));
+    assert_eq!(awards(&game, 0, toppled), 0, "still one Envoy short");
+    assert_eq!(awards(&game, 0, canceled), 0);
+
+    game.land_envoys(0, minor, 1);
+    assert_eq!(game.suzerain_of_uncached(minor), None);
+    assert_eq!(awards(&game, 0, toppled), 1, "a tie leaves it without one");
+    assert_eq!(awards(&game, 0, canceled), 1);
+
+    game.land_envoys(0, minor, 1);
+    assert_eq!(game.suzerain_of_uncached(minor), Some(0));
+    assert_eq!(awards(&game, 0, toppled), 1, "nobody was left to topple");
+    assert_eq!(awards(&game, 0, canceled), 1);
+
+    // At peace with the Suzerain only the levy counts.
+    game.at_war.clear();
+    game.land_envoys(1, minor, 1);
+    assert_eq!(game.suzerain_of_uncached(minor), None);
+    assert_eq!(awards(&game, 1, toppled), 0);
+    assert_eq!(awards(&game, 1, canceled), 1);
+}
+
+#[test]
 fn emergency_winners_pay_member_and_target_moments() {
     let mut game = two_player_game();
     let target_city = found_capital(&mut game, 1);
@@ -1233,6 +1330,8 @@ fn emergency_winners_pay_member_and_target_moments() {
         contributions,
         started: 0,
         ends: 30,
+        religion: None,
+        turns_held: 0,
     };
 
     game.active_emergencies
@@ -1871,4 +1970,109 @@ fn only_the_first_fully_promoted_governor_earns_the_moment() {
             .get("historic_moment_awards:MOMENT_GOVERNOR_FULLY_PROMOTED_FIRST"),
         Some(&1)
     );
+}
+
+/// How often `pid` was awarded `moment`.
+fn awards(game: &Game, pid: usize, moment: &str) -> i64 {
+    let key = format!("historic_moment_awards:{moment}");
+    game.players[pid].counters.get(&key).copied().unwrap_or(0)
+}
+
+/// Two players on one grassland continent, 60 by 26 tiles, nobody on it yet
+/// and nothing seen.
+fn unseen_grassland() -> Game {
+    let mut game = Game::new_full(2, 60, 26, 7_110, 300, 0, false);
+    for uid in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(uid);
+    }
+    for tile in game.map.tiles.values_mut() {
+        *tile = crate::world::Tile::new(tile.pos);
+        tile.terrain = crate::name!("grassland");
+        tile.continent = Some(0);
+    }
+    game.map.clear_rivers();
+    for pid in 0..2 {
+        let player = &mut game.players[pid];
+        player.explored.clear();
+        player.counters = Default::default();
+        player.era_score = 0;
+    }
+    game
+}
+
+fn at(col: i32, row: i32) -> crate::Pos {
+    crate::hex::offset_to_axial(col, row)
+}
+
+#[test]
+fn a_floodable_river_a_volcano_and_each_natural_wonder_pay_one_city() {
+    let mut game = unseen_grassland();
+    let river = at(10, 5);
+    assert!(game.map.set_river_edge(river, at(11, 5), true));
+    for (tile, feature) in [
+        (river, "grassland_floodplains"),
+        (at(10, 7), "volcano"),
+        (at(12, 6), "uluru"),
+        (at(30, 6), "crater_lake"),
+    ] {
+        game.map.tiles.get_mut(&tile).unwrap().feature = Some(Name::new(feature));
+    }
+    let river = "MOMENT_CITY_BUILT_NEAR_FLOODABLE_RIVER";
+    let volcano = "MOMENT_CITY_BUILT_NEAR_VOLCANO";
+    let wonder = "MOMENT_CITY_BUILT_NEAR_NATURAL_WONDER";
+    let counts = |game: &Game, pid| [river, volcano, wonder].map(|of| awards(game, pid, of));
+    game.place_city(0, at(11, 6), None);
+    assert_eq!(counts(&game, 0), [1, 1, 1]);
+    game.place_city(0, at(9, 6), None);
+    game.place_city(0, at(13, 6), None);
+    assert_eq!(counts(&game, 0), [1, 1, 1], "beside the same three");
+    game.place_city(0, at(31, 6), None);
+    assert_eq!(counts(&game, 0), [1, 1, 2], "another Natural Wonder");
+    // Each player has their own first.
+    game.place_city(1, at(10, 6), None);
+    assert_eq!(counts(&game, 1), [1, 1, 1]);
+}
+
+#[test]
+fn a_homeland_is_nobodys_find_and_another_continent_pays_who_sees_it_first() {
+    let find = "MOMENT_FIND_NEW_CONTINENT_FIRST_IN_WORLD";
+    let mut game = unseen_grassland();
+    for tile in game.map.tiles.values_mut() {
+        let col = crate::hex::axial_to_offset(tile.pos.0, tile.pos.1).0;
+        tile.continent = Some(match col {
+            0..=19 => 0,
+            20..=39 => 1,
+            _ => 2,
+        });
+    }
+    // The second player's people start across the border, in sight of ours.
+    game.place_new_unit("settler", 1, at(28, 13)).unwrap();
+    game.place_new_unit("settler", 0, at(8, 13)).unwrap();
+    game.refresh_all_visibility();
+    assert_eq!([awards(&game, 0, find), awards(&game, 1, find)], [0, 0]);
+
+    // Their homeland is no find of ours, the empty continent is.
+    game.place_new_unit("scout", 0, at(22, 13)).unwrap();
+    game.refresh_all_visibility();
+    assert_eq!(awards(&game, 0, find), 0, "somebody's home");
+    game.place_new_unit("scout", 0, at(42, 13)).unwrap();
+    game.refresh_all_visibility();
+    assert_eq!(awards(&game, 0, find), 1);
+    game.place_new_unit("scout", 1, at(44, 13)).unwrap();
+    game.refresh_all_visibility();
+    assert_eq!(awards(&game, 1, find), 0, "found before");
+}
+
+#[test]
+fn a_second_continent_in_sight_of_the_start_pays_before_a_city_stands() {
+    let mut game = unseen_grassland();
+    for tile in game.map.tiles.values_mut() {
+        if crate::hex::axial_to_offset(tile.pos.0, tile.pos.1).0 >= 20 {
+            tile.continent = Some(1);
+        }
+    }
+    game.place_new_unit("settler", 0, at(19, 13)).unwrap();
+    game.refresh_all_visibility();
+    let find = "MOMENT_FIND_NEW_CONTINENT_FIRST_IN_WORLD";
+    assert_eq!(awards(&game, 0, find), 1);
 }

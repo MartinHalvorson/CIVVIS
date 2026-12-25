@@ -6,7 +6,7 @@ local setup = assert(file:read("*a"):match("^(.-)\nlocal h = world%(%)"),
     "expected the Workshop game fixture before its first match")
 file:close()
 local report = assert(loadstring(setup .. "\nreturn report"))()
-local text = assert(report:match("(local cardDistricts, cardBuildings.-local function chooseCards%(id%).-\nend\n)"))
+local text = assert(report:match("(local cardDistricts, cardBuildings.-local function chooseCards%b().-\nend\n)"))
 assert(report:find("ExposedMembers.CivvisRivalsCards = chooseCards", 1, true))
 
 local function constant(value) return function() return value end end
@@ -22,7 +22,7 @@ local ECO, MIL, DIP, WILD = 1, 2, 3, 4
 local slotNames = {"SLOT_ECONOMIC", "SLOT_MILITARY", "SLOT_DIPLOMATIC", "SLOT_WILDCARD"}
 local policies = {}
 for _, name in ipairs({"NATURAL_PHILOSOPHY", "FIVE_YEAR_PLAN", "RATIONALISM", "AESTHETICS", "GRAND_OPERA", "URBAN_PLANNING",
-    "CIVIL_PRESTIGE", "LIBERALISM", "ISOLATIONISM", "LIMES", "DIPLOMATIC_LEAGUE"}) do
+    "CIVIL_PRESTIGE", "LIBERALISM", "ISOLATIONISM", "LIMES", "DIPLOMATIC_LEAGUE", "COLONIZATION"}) do
     policies[#policies+1] = {PolicyType = "POLICY_" .. name, GovernmentSlotType =
         name == "LIMES" and "SLOT_MILITARY" or name == "DIPLOMATIC_LEAGUE" and "SLOT_DIPLOMATIC"
         or name == "ISOLATIONISM" and "SLOT_WILDCARD" or "SLOT_ECONOMIC"}
@@ -30,7 +30,17 @@ end
 for _, name in ipairs({"RAJ", "COLLECTIVE_ACTIVISM", "INTERNATIONAL_SPACE_AGENCY", "WISSELBANKEN"}) do
     policies[#policies+1] = {PolicyType = "POLICY_" .. name, GovernmentSlotType = "SLOT_DIPLOMATIC"}
 end
+for _, name in ipairs({"CONSCRIPTION", "LEVEE_EN_MASSE", "AGOGE", "INTEGRATED_SPACE_CELL"}) do
+    policies[#policies+1] = {PolicyType = "POLICY_" .. name, GovernmentSlotType = "SLOT_MILITARY"}
+end
+for _, name in ipairs({"HERITAGE_TOURISM", "SATELLITE_BROADCASTS"}) do
+    policies[#policies+1] = {PolicyType = "POLICY_" .. name, GovernmentSlotType = "SLOT_ECONOMIC"}
+end
+policies[#policies+1] = {PolicyType = "POLICY_FUTURE_VICTORY_SCIENCE", GovernmentSlotType = "SLOT_WILDCARD"}
 local info = {
+    Units = {UNIT_SETTLER = {Hash = -502}},
+    Technologies = named("TechnologyType", {{TechnologyType = "TECH_MASONRY"}, {TechnologyType = "TECH_WRITING"}}),
+    Projects = {PROJECT_LAUNCH_MARS_BASE = {Index = 44}},
     Policies = named("PolicyType", policies),
     GovernmentSlots = {},
     Districts = named("DistrictType", {{DistrictType = "DISTRICT_CAMPUS"}, {DistrictType = "DISTRICT_SEOWON"},
@@ -45,6 +55,9 @@ local info = {
     Yields = {YIELD_SCIENCE = {Index = 11}, YIELD_CULTURE = {Index = 12}, YIELD_PRODUCTION = {Index = 13}},
 }
 for i, name in ipairs(slotNames) do info.GovernmentSlots[i] = {GovernmentSlotType = name} end
+info.Buildings[-200] = {BuildingType = "BUILDING_TSIKHE", OuterDefenseHitPoints = 200}
+info.Buildings[350] = {BuildingType = "BUILDING_WALLS", OuterDefenseHitPoints = 100, PrereqTech = "TECH_MASONRY"}
+info.Buildings.BUILDING_WALLS = info.Buildings[350]
 local YIELD = {DISTRICT_CAMPUS = 11, DISTRICT_SEOWON = 11, DISTRICT_THEATER = 12, DISTRICT_INDUSTRIAL_ZONE = 13, DISTRICT_HARBOR = 11}
 
 -- A city: {pop=, CAMPUS=neighbors' yield, ..., has={"LIBRARY"}, open=true for a district under construction}.
@@ -74,6 +87,7 @@ local function choose(slots, cities, options)
         CivicCompletedThisTurn = constant(options.civic ~= false),
         GetNumPolicySlotsOpen = constant(options.open or open),
         PolicyChangeMade = constant(options.changed == true),
+        GovernmentChangeMade = constant(options.government == true),
         GetSlotType = function(_, i) return slots[i+1][1] end,
         GetSlotPolicy = function(_, i) return slots[i+1][2] and info.Policies["POLICY_" .. slots[i+1][2]].Index or -1 end,
         IsPolicyUnlocked = function(_, hash) return known[hash] == true end, IsPolicyObsolete = is("obsolete"), IsPolicyBanned = is("banned"),
@@ -82,6 +96,33 @@ local function choose(slots, cities, options)
     local cityList = {}
     for i, spec in ipairs(cities) do cityList[i] = city(spec) end
     local player = {GetCulture = constant(culture), GetCities = constant({Members = function() return ipairs(cityList) end})}
+    if options.research then
+        player.GetTechs = constant({GetResearchingTech = constant(options.research), HasTech = function(_, index)
+            assert(index == info.Technologies.TECH_MASONRY.Index)
+            return options.masonry
+        end})
+    end
+    if options.mars then
+        player.GetStats = constant({GetNumProjectsAdvanced = function(_, index)
+            assert(index == 44, "use the index of the Mars Colony project")
+            return options.mars
+        end})
+    end
+    if options.treasury then
+        local t = options.treasury
+        player.GetTreasury = constant({GetGoldBalance = constant(t.gold), GetGoldYield = constant(t.income),
+            GetTotalMaintenance = constant(t.cost), GetUnitMaintenance = constant(t.upkeep)})
+        local centers = {}
+        for i, spec in ipairs(cities) do
+            local id = 100 + i
+            cityList[i].GetDistrictID = constant(id)
+            if not spec.missing then centers[id] = {IsUnderSiege = constant(spec.siege or false)} end
+            cityList[i].GetBuildQueue = constant({GetSize = constant(spec.size or 1),
+                GetCurrentProductionTypeHash = constant(spec.current)})
+        end
+        player.GetDistricts = constant({FindID = function(_, id) return centers[id] end})
+        player.GetUnits = constant({Members = function() return ipairs(t.units or {}) end})
+    end
     local manager = {}
     if options.holders then
         local minors = {}
@@ -113,7 +154,7 @@ local function choose(slots, cities, options)
     if options.unreadable then culture.GetSlotPolicy = constant(10000) end
     local env = setmetatable({GameInfo = info, PlayerManager = manager, Players = {[1] = player}, Game = game,
         GameConfiguration = {GetRuleSet = options.ruleset and constant(options.ruleset)},
-        eligible = constant(options.eligible ~= false),
+        eligible = constant(options.eligible ~= false), unitInfo = function(unit) return unit end,
         read = function(object, method, fallback, ...)
             if object and object[method] then
                 local result = object[method](object, ...)
@@ -123,7 +164,7 @@ local function choose(slots, cities, options)
         end}, {__index = _G})
     local run = assert(loadstring(text .. "return chooseCards"))
     setfenv(run, env)
-    run()(1)
+    run()(1, options.job)
     assert(asks <= 1, "one request covers every slot")
     if not asked then assert(asks == 0) return nil end
     -- The government screen clears every slot and names what goes in each.
@@ -156,15 +197,23 @@ assert(not choose(usual, {{HARBOR = 9}, {}, {}}))
 -- Only while a change is free, only for a rival this mod plays, only what the
 -- game lets that rival slot.
 assert(not choose(usual, scholar, {cost = 15}))
-assert(not choose(usual, scholar, {changed = true}))
+-- The game's own AI often chooses first. A better card still takes its place, but a
+-- change that is not free, or would leave a slot empty, stays out all the same.
+same(choose(usual, scholar, {changed = true}), {"LIMES", "NATURAL_PHILOSOPHY", "DIPLOMATIC_LEAGUE"})
+assert(not choose(usual, scholar, {changed = true, cost = 15}))
+assert(not choose(usual, scholar, {changed = true, permission = false}))
+-- The cards of a new government are for slots that do not show yet.
+assert(not choose(usual, scholar, {government = true}))
+assert(not choose(usual, scholar, {changed = true, government = true}))
+assert(not choose({{ECO, "CIVIL_PRESTIGE"}, {MIL}}, {{CAMPUS = 3, THEATER = 9}, {CAMPUS = 3}}, {changed = true}))
 assert(not choose(usual, scholar, {permission = false}))
 assert(not choose(usual, scholar, {badPermission = true}))
 assert(not choose(usual, scholar, {civic = false}))
-for _, method in ipairs({"IsAllowStrategicCommands", "GetCostToUnlockPolicies", "PolicyChangeMade",
+for _, method in ipairs({"IsAllowStrategicCommands", "GetCostToUnlockPolicies", "GovernmentChangeMade",
     "GetSlotType", "GetSlotPolicy", "GetNumPolicySlots", "CivicCompletedThisTurn"}) do
     assert(not choose(usual, scholar, {missing = method}), method)
 end
-for _, method in ipairs({"GetCostToUnlockPolicies", "PolicyChangeMade", "GetSlotType", "GetSlotPolicy", "GetNumPolicySlots"}) do
+for _, method in ipairs({"GetCostToUnlockPolicies", "GovernmentChangeMade", "GetSlotType", "GetSlotPolicy", "GetNumPolicySlots"}) do
     assert(not choose(usual, scholar, {unknown = method}), method)
 end
 assert(not choose(usual, scholar, {unreadable = true}))
@@ -189,7 +238,7 @@ local vacancy = {{MIL, "LIMES"}, {ECO}}
 same(choose(vacancy, scholar, {civic = false}), {"LIMES", "NATURAL_PHILOSOPHY"})
 assert(not choose(vacancy, scholar, {civic = false, open = 0}))
 assert(not choose(vacancy, scholar, {civic = false, missing = "GetNumPolicySlotsOpen"}))
-assert(not choose(vacancy, scholar, {civic = false, changed = true}))
+same(choose(vacancy, scholar, {civic = false, changed = true}), {"LIMES", "NATURAL_PHILOSOPHY"})
 assert(not choose(vacancy, scholar, {civic = false, cost = 1}))
 assert(not choose({{ECO, "CIVIL_PRESTIGE"}, {MIL}}, {{CAMPUS = 3, THEATER = 9}, {CAMPUS = 3}}))
 assert(not choose({{ECO, "NATURAL_PHILOSOPHY"}, {MIL}}, {{CAMPUS = 6, THEATER = 4}}))
@@ -246,7 +295,7 @@ same(choose(league, {}, council()), {"RAJ"})
 same(choose({{WILD, "DIPLOMATIC_LEAGUE"}}, {}, council()), {"RAJ"})
 same(choose({{DIP}, {MIL, "LIMES"}}, {}, council({envoys = 1})), {"RAJ", "LIMES"})
 assert(not choose({{DIP}, {MIL}}, {}, council()))
-assert(not choose(league, {}, council({changed = true})))
+same(choose(league, {}, council({changed = true})), {"RAJ"})
 assert(not choose(league, {}, council({permission = false})))
 assert(not choose(league, {}, {known = {"RAJ"}, holders = {1, 1}}))
 for _, block in ipairs({{eligible = false}, {cost = 1}, {known = {}}, {envoys = 1}, {unmet = 12}, {noList = true},
@@ -290,4 +339,156 @@ assert(not choose({{WILD, activism}}, scholar, council({known = {"NATURAL_PHILOS
 same(choose({{WILD, activism}}, scholar, council({known = {"NATURAL_PHILOSOPHY"}, culture = 80})),
     {"NATURAL_PHILOSOPHY"})
 assert(not choose({{WILD, activism}}, {{THEATER = 4}}, council({known = {"AESTHETICS"}})))
+
+-- A treasury losing five Gold a turn has eight turns left. A vacant slot
+-- needs no sacrifice. Otherwise, give up only an idle wall bonus.
+local early, lateUpkeep = "CONSCRIPTION", "LEVEE_EN_MASSE"
+local walls = {{MIL, "LIMES"}}
+local quiet = {{current = 0, size = 0}, {current = -710}}
+local function deficit(changes)
+    local options = {known = {early}, treasury = {gold = 40, income = 15, cost = 20, upkeep = 7}}
+    for k, v in pairs(changes or {}) do options[k] = v end
+    return options
+end
+same(choose(walls, quiet, deficit()), {early})
+same(choose(walls, quiet, deficit({known = {early, lateUpkeep}, obsolete = early})), {lateUpkeep})
+same(choose(walls, quiet, deficit({known = {early, lateUpkeep}})), {lateUpkeep})
+same(choose({{WILD, "LIMES"}}, quiet, deficit()), {early})
+same(choose({{MIL, "LIMES"}, {MIL}}, quiet, deficit()), {"LIMES", early})
+same(choose({{MIL, "LIMES"}, {WILD}}, quiet, deficit()), {"LIMES", early})
+same(choose({{MIL, "LIMES"}, {MIL}}, {{current = 350}}, deficit({civic = false})), {"LIMES", early})
+same(choose({{MIL, "AGOGE"}, {WILD}}, quiet, deficit()), {"AGOGE", early})
+assert(not choose({{MIL, "AGOGE"}}, quiet, deficit()))
+assert(not choose({{ECO}}, quiet, deficit()))
+assert(not choose({{MIL}, {ECO}}, quiet, deficit()))
+assert(not choose({{MIL, early}, {MIL, "LIMES"}}, quiet, deficit({known = {lateUpkeep}})))
+-- With money to spare a science card can take an idle wildcard Limes.
+-- While any city needs walls, look for another slot instead.
+local campus = {{CAMPUS = 8, current = -710}}
+local wildLimes = {{WILD, "LIMES"}}
+local surplus = {known = {"NATURAL_PHILOSOPHY"}, treasury = {gold = 103, income = 74, cost = 23}}
+same(choose(wildLimes, campus, surplus), {"NATURAL_PHILOSOPHY"})
+same(choose({{WILD, "LIMES"}, {ECO, "LIBERALISM"}}, {{CAMPUS = 8, current = 350}}, surplus),
+    {"LIMES", "NATURAL_PHILOSOPHY"})
+for _, active in ipairs({{current = 350}, {current = -200}, {current = -710, siege = true},
+    {current = -710, size = 2}, {current = -710, missing = true}, {current = 0}, {}}) do
+    assert(not choose(walls, {quiet[1], active}, deficit()))
+    assert(not choose(wildLimes, {campus[1], active}, surplus))
+end
+-- Classical Republic has no military slot. Limes can occupy its wildcard
+-- before the rival even knows Masonry. Only that slot can help a Settler.
+do
+    local republic = {{ECO, "URBAN_PLANNING"}, {ECO, "NATURAL_PHILOSOPHY"}, {DIP, "DIPLOMATIC_LEAGUE"}, {WILD, "LIMES"}}
+    local train = {current = info.Units.UNIT_SETTLER.Hash}
+    local function expansion(changes)
+        local o = {known = {"COLONIZATION"}, research = info.Technologies.TECH_WRITING.Index,
+            masonry = false, treasury = surplus.treasury}
+        for k, v in pairs(changes or {}) do o[k] = v end
+        return o
+    end
+    same(choose(republic, {quiet[1], train}, expansion({changed = true})),
+        {"URBAN_PLANNING", "NATURAL_PHILOSOPHY", "DIPLOMATIC_LEAGUE", "COLONIZATION"})
+    same(choose(wildLimes, {train, train}, expansion()), {"COLONIZATION"})
+    assert(not choose(walls, {train}, expansion()))
+    assert(not choose({{ECO, "COLONIZATION"}, {WILD, "LIMES"}}, {train}, expansion()))
+    assert(not choose(wildLimes, quiet, expansion()))
+    assert(not choose(wildLimes, {{size = 0, current = train.current}}, expansion()))
+    for _, city in ipairs({{current = 350}, {current = -200}, {current = -710, siege = true},
+        {current = train.current, size = 2}, {current = 0, size = 1}, {missing = true}, {}}) do
+        assert(not choose(wildLimes, {train, city}, expansion()))
+    end
+    for _, block in ipairs({{masonry = true}, {research = info.Technologies.TECH_MASONRY.Index}, {research = -1},
+        {research = 99999}, {research = false}, {eligible = false}, {government = true}, {permission = false}, {cost = 1}, {civic = false},
+        {known = {}}, {banned = "COLONIZATION"}, {obsolete = "COLONIZATION"}, {unfit = "COLONIZATION"},
+        {treasury = deficit().treasury}}) do
+        assert(not choose(wildLimes, {train}, expansion(block)))
+    end
+    local unknown = expansion()
+    unknown.masonry = nil
+    assert(not choose(wildLimes, {train}, unknown))
+    info.Buildings.BUILDING_WALLS.PrereqTech = "TECH_WRITING"
+    assert(not choose(wildLimes, {train}, expansion()))
+    info.Buildings.BUILDING_WALLS.PrereqTech = "TECH_MASONRY"
+    -- An existing card upgrade or an urgent cut to upkeep still comes first.
+    same(choose(wildLimes, {train, campus[1]}, expansion({known = {"NATURAL_PHILOSOPHY", "COLONIZATION"}})),
+        {"NATURAL_PHILOSOPHY"})
+    same(choose({{ECO, "CIVIL_PRESTIGE"}, {WILD, "LIMES"}}, {train, campus[1]},
+        expansion({known = {"NATURAL_PHILOSOPHY", "COLONIZATION"}})), {"NATURAL_PHILOSOPHY", "LIMES"})
+    same(choose(wildLimes, {train}, expansion({known = {early, "COLONIZATION"}, treasury = deficit().treasury})), {early})
+end
+for _, block in ipairs({{eligible = false}, {government = true}, {permission = false}, {cost = 1}, {civic = false},
+    {known = {}}, {banned = early}, {obsolete = early}, {unfit = early}}) do
+    assert(not choose(walls, quiet, deficit(block)))
+end
+for _, method in ipairs({"IsPolicyUnlocked", "IsPolicyObsolete", "IsPolicyBanned", "CanPolicyBeSlotted"}) do
+    assert(not choose(walls, quiet, deficit({unknown = method})), method)
+end
+for name, value in pairs({gold = 40.01, income = 20, cost = 14, upkeep = 0}) do
+    local options = deficit()
+    options.treasury[name] = value
+    assert(not choose(walls, quiet, options), name)
+    options.treasury[name] = nil
+    assert(not choose(walls, quiet, options), name)
+end
+-- A single complete request can both cut upkeep and increase Science.
+-- A wildcard cutting upkeep cannot be spent a second time.
+local broke = deficit({known = {early, "NATURAL_PHILOSOPHY"}})
+broke.treasury.gold = 0
+same(choose({{MIL, "LIMES"}, {ECO}}, campus, broke), {early, "NATURAL_PHILOSOPHY"})
+same(choose({{MIL, "LIMES"}, {WILD}}, campus, broke), {early, "NATURAL_PHILOSOPHY"})
+same(choose({{MIL, "LIMES"}, {ECO}}, {{CAMPUS = 8, current = 350}}, broke), {"LIMES", "NATURAL_PHILOSOPHY"})
+assert(not choose({{WILD, early}}, campus, broke))
+assert(not choose({{WILD, lateUpkeep}}, campus, broke))
+assert(not choose({{WILD, "LIMES"}}, {{CAMPUS = 8, current = 350}}, broke))
+broke.treasury.income = broke.treasury.cost
+-- Current income already includes the discount. Dropping the card would
+-- run this rival out of gold again. Ignore units with free upkeep.
+broke.treasury.units = {{Maintenance = 2}, {Maintenance = 0}}
+assert(not choose({{WILD, early}}, campus, broke))
+broke.treasury.gold = 16
+assert(not choose({{WILD, lateUpkeep}}, campus, broke))
+same(choose({{WILD, early}}, campus, broke), {"NATURAL_PHILOSOPHY"})
+broke.treasury.gold = 17
+same(choose({{WILD, lateUpkeep}}, campus, broke), {"NATURAL_PHILOSOPHY"})
+-- Aerospace Contractors is a wildcard. Tourism only gives way in the space race.
+do
+    local supply, art, music = "FUTURE_VICTORY_SCIENCE", "HERITAGE_TOURISM", "SATELLITE_BROADCASTS"
+    local wild = {{WILD, art}}
+    local racing = {job = "LASER", mars = 1, known = {supply}}
+    -- Firaxis may already have filled the same slots in this free window.
+    same(choose(wild, {}, {job = "LASER", mars = 1, known = {supply}, changed = true}), {supply})
+    for _, job in ipairs({"RESEARCH", "LAUNCH", "LASER"}) do
+        same(choose(wild, {}, {job = job, mars = 1, known = {supply}}), {supply})
+    end
+    same(choose({{WILD, music}, {WILD}}, {}, racing), {music, supply})
+    same(choose({{ECO, art}, {WILD, "LIBERALISM"}}, {}, racing), {"LIBERALISM", supply})
+    same(choose({{WILD, "CIVIL_PRESTIGE"}, {ECO, music}}, {}, racing), {supply, "CIVIL_PRESTIGE"})
+    assert(not choose({{ECO, art}}, {}, racing))
+    assert(not choose({{ECO, art}, {WILD, "INTEGRATED_SPACE_CELL"}}, {}, racing))
+    assert(not choose({{WILD, "LIBERALISM"}, {WILD, "LEVEE_EN_MASSE"}}, {}, racing))
+    assert(not choose({{WILD, supply}, {WILD, music}}, {}, racing))
+    assert(not choose({{WILD, art}, {MIL}}, {}, racing), "never send a partial change")
+    for _, change in ipairs({{job = "TOUR"}, {job = "PORT"}, {mars = 0}, {mars = false}, {known = {}},
+            {eligible = false}, {government = true}, {changed = true, government = true}, {permission = false},
+            {cost = 8}, {banned = supply}, {unfit = supply}, {obsolete = supply}}) do
+        assert(not choose(wild, {}, setmetatable(change, {__index = racing})))
+    end
+    local mars = info.Projects.PROJECT_LAUNCH_MARS_BASE
+    info.Projects.PROJECT_LAUNCH_MARS_BASE = nil
+    assert(not choose(wild, {}, racing))
+    info.Projects.PROJECT_LAUNCH_MARS_BASE = mars
+    -- Keep the aluminum even while a high-value science card competes for a wildcard.
+    local science = {job = "LASER", mars = 1, known = {supply, "NATURAL_PHILOSOPHY"}}
+    -- Real free changes had both Tourism cards. We used to spend both
+    -- on yields before checking whether the expedition needed Aluminum.
+    same(choose(wild, campus, science), {supply})
+    same(choose({{ECO, art}, {WILD, music}}, campus, science), {"NATURAL_PHILOSOPHY", supply})
+    same(choose({{ECO}, {WILD, art}}, {}, racing), {art, supply})
+    assert(not choose({{WILD, supply}}, campus, science))
+    same(choose({{WILD, supply}, {ECO, music}}, campus, science), {supply, "NATURAL_PHILOSOPHY"})
+    local saving = deficit({job = "LAUNCH", mars = 1, known = {supply, early}})
+    same(choose({{WILD}}, quiet, saving), {early})
+    same(choose({{WILD}, {WILD, music}}, quiet, saving), {early, supply})
+    same(choose({{MIL, "LIMES"}, {WILD, art}}, quiet, saving), {early, supply})
+end
 print("ok: policy cards")

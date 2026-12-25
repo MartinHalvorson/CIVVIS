@@ -510,9 +510,16 @@ fn live_policy_counterfactuals_replay_serially_on_workers() {
 /// exactly the set of paths the board happens to open.
 #[test]
 fn a_reading_inert_policy_card_moves_the_empire_reading_by_exactly_zero() {
-    let seed = crate::rng::fixture_seed("INERTCARD", 7_320_018);
+    let seed = crate::rng::fixture_seed("INERTCARD", 7_320_019);
     let mut game = Game::new_full(4, 44, 30, seed, 300, 6, true);
     game.set_fog_memory(false);
+    // Two seats play with the runtime bundles of a RHAI rival, which require
+    // technologies and no card.
+    for pid in [2, 3] {
+        for bundle in ["rhai5", "rhai5_maintenance_2", "rhai5_maintenance_4"] {
+            game.attach_modifier_to_player(pid, bundle).unwrap();
+        }
+    }
     let mut ais: Vec<AdvancedAi> = game.players.iter().map(|_| AdvancedAi::new()).collect();
     while game.winner.is_none() && game.turn <= 110 {
         let pid = game.current;
@@ -560,7 +567,7 @@ fn a_reading_inert_policy_card_moves_the_empire_reading_by_exactly_zero() {
                 reading_with_policy_trace(&game, pid, &weights, net_maintenance, false);
             assert!(
                 !reads.is_opaque(),
-                "an ordinary seat carries no runtime attachment"
+                "no seat carries an attachment that requires a card"
             );
             let mut inert: Vec<&str> = Vec::new();
             let mut live: Vec<&str> = Vec::new();
@@ -1093,7 +1100,7 @@ fn baseline_envoys_skip_an_unmet_city_state_and_reach_a_known_one() {
     let city_states: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .collect();
     assert_eq!(city_states.len(), 2);
@@ -1411,7 +1418,7 @@ fn walled_war_game(seed: u64) -> (Game, u32, u32) {
 }
 
 fn island_colony_game(players: usize) -> (Game, Pos, Pos) {
-    let mut g = Game::new_full(players, 18, 10, 91, 120, 0, false);
+    let mut g = Game::new_full(players, 18, 10, 93, 120, 0, false);
     let founding_settler = g
         .player_unit_ids(0)
         .into_iter()
@@ -3170,6 +3177,35 @@ fn a_live_wonder_engineer_does_not_cycle_through_host_rejected_wonders() {
         Some(Item::Wonder { .. })
     ));
 
+    // The dearest Wonder the Engineer's own charges finish, not the cheapest.
+    let taken = available.cities[&city].queue[0].clone();
+    let Item::Wonder { wonder, .. } = &taken else {
+        unreachable!()
+    };
+    let (board, city) = activation_board();
+    let charge = 175.0 * 2.0;
+    let covers = |item: &Item| {
+        let Item::Wonder { wonder, .. } = item else {
+            return false;
+        };
+        let early = if board.wonder_era(wonder.as_str()) <= 1 {
+            2.0
+        } else {
+            1.0
+        };
+        board.item_cost_for_city(0, city, item) <= board.game_speed.scale(charge * early)
+    };
+    let dearest = board
+        .producible_items(0, city)
+        .into_iter()
+        .filter(covers)
+        .map(|item| board.item_cost_for_city(0, city, &item))
+        .fold(0.0, f64::max);
+    let cheapest = BasicAi::cheapest_available_wonder(&board, 0, city).unwrap();
+    assert!(covers(&taken), "{wonder} is paid for by the charges");
+    assert_eq!(board.item_cost_for_city(0, city, &taken), dearest);
+    assert!(dearest > board.item_cost_for_city(0, city, &cheapest));
+
     let (mut refused, city) = activation_board();
     std::sync::Arc::make_mut(&mut refused.blocked_wonders)
         .entry(city)
@@ -3218,11 +3254,26 @@ fn a_live_wonder_engineer_does_not_cycle_through_host_rejected_wonders() {
     );
     at_war.at_war.insert((0, 1));
     at_war.at_war.insert((1, 0));
+    for unit in at_war.units.keys().copied().collect::<Vec<_>>() {
+        at_war.remove_unit(unit);
+    }
+    let home = at_war.cities[&war_city].pos;
+    let mut behind = at_war.clone();
+    at_war.spawn_test_unit("warrior", 0, home);
+    let beside = at_war.nbrs(home)[0];
+    at_war.spawn_test_unit("warrior", 1, beside);
     assert!(
         !ai.prioritize_live_great_person_activation(&mut at_war, 0),
-        "wonder-rushing Great Engineers must not start a brand-new wonder during a major war"
+        "no brand-new wonder in a city with an enemy at its gates"
     );
     assert!(at_war.cities[&war_city].queue.is_empty());
+
+    // The same war with no enemy near the city: the Engineer is put to use.
+    assert!(ai.prioritize_live_great_person_activation(&mut behind, 0));
+    assert!(matches!(
+        behind.cities[&war_city].queue.first(),
+        Some(Item::Wonder { .. })
+    ));
 }
 
 #[test]
@@ -3511,7 +3562,7 @@ fn city_states_keep_a_bounded_force_that_scales_with_local_threat() {
     let minor = g
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .unwrap();
     assert_eq!(BasicAi::minor_military_budget(&g, minor), 3);
@@ -5424,7 +5475,7 @@ fn a_campus_city_builds_its_industry_before_the_army() {
 /// stock choice once its quota is met or while it holds one city.
 #[test]
 fn a_builderless_empire_trains_a_builder_before_the_army() {
-    let (mut game, cid) = founded_capital_fixture("BUILDERFIRST", 91_831);
+    let (mut game, cid) = founded_capital_fixture("BUILDERFIRST", 91_833);
     game.cities.get_mut(&cid).unwrap().pop = 3;
     game.players[0].gold = 500.0;
     game.players[0].gold_per_turn = 5.0;
@@ -5651,7 +5702,7 @@ fn the_monument_comes_before_the_military_floor() {
 /// A capital holding a Monument and a Campus, with the Writing, Currency
 /// and Astrology it needs for a Library and two more districts.
 fn campus_city_fixture() -> (Game, u32) {
-    let (mut game, cid) = founded_capital_fixture("DISTRICTBUILDINGS", 91_812);
+    let (mut game, cid) = founded_capital_fixture("DISTRICTBUILDINGS", 91_815);
     let site = game.cities[&cid]
         .owned_tiles
         .iter()
@@ -5885,7 +5936,7 @@ fn an_unmet_city_state_sends_a_scout_on_a_long_contact_sweep() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .expect("fixture has one city-state");
     let minor_city = game.player_city_ids(minor)[0];
@@ -6507,6 +6558,7 @@ fn pending_prophet_after_preferred_beliefs_are_taken() -> Game {
         .unwrap()
         .districts
         .insert(crate::name!("holy_site"), holy_site);
+    game.players[2].pantheon = Some("god_of_the_open_sky".into());
     game.players[2].prophet_pending = true;
     game.current = 2;
     game
@@ -7275,7 +7327,7 @@ fn safe_healing_targets_share_clones_and_refresh_every_board_input() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .expect("the fixture seats one city-state");
     // Keep the identical table on every board below. That makes every
@@ -8266,7 +8318,7 @@ fn explore_commit_sweeps_more_ground() {
                             minors_met[slot] += game
                                 .players
                                 .iter()
-                                .filter(|p| p.is_minor && !p.is_barbarian && game.has_met(0, p.id))
+                                .filter(|p| p.is_city_state() && game.has_met(0, p.id))
                                 .count() as f64;
                             majors_met[slot] += game
                                 .players
@@ -8434,9 +8486,7 @@ fn a_developed_empire_with_most_city_states_unmet_adds_exactly_one_third_scout()
     let minors = game
         .players
         .iter()
-        .filter(|player| {
-            player.alive && player.is_minor && !player.is_barbarian && !player.is_free_city
-        })
+        .filter(|player| player.alive && player.is_city_state())
         .map(|player| player.id)
         .collect::<Vec<_>>();
     assert_eq!(minors.len(), 6, "the fixture needs six city-states");
@@ -11195,6 +11245,26 @@ fn city_states_invest_surplus_gold_without_abandoning_their_reserve() {
     assert!(g.cities[&cid].buildings.iter().any(|b| b == "monument"));
 }
 
+/// A land tile and five land neighbours of it, all walkable and empty.
+pub(crate) fn six_open_tiles(g: &Game) -> Vec<Pos> {
+    let open = |pos: &Pos| {
+        g.map
+            .get(*pos)
+            .is_some_and(|tile| g.rules.is_passable(tile) && !g.rules.is_water(tile))
+            && g.unit_ids_at(*pos).is_empty()
+    };
+    g.map
+        .tiles
+        .keys()
+        .filter(|pos| open(pos))
+        .find_map(|pos| {
+            let mut tiles = vec![*pos];
+            tiles.extend(g.nbrs(*pos).into_iter().filter(open));
+            (tiles.len() >= 6).then(|| tiles[..6].to_vec())
+        })
+        .expect("a map with six open tiles together")
+}
+
 #[test]
 fn headless_ai_spends_promotions_and_forms_unlocked_corps() {
     let mut g = Game::new_full(1, 20, 14, 33, 30, 0, false);
@@ -11215,16 +11285,7 @@ fn headless_ai_spends_promotions_and_forms_unlocked_corps() {
     assert_eq!(g.units[&veteran].level, 2);
     assert_eq!(g.units[&veteran].promotions.len(), 1);
 
-    let pos = g
-        .map
-        .tiles
-        .iter()
-        .find(|(pos, tile)| {
-            g.rules.is_passable(tile) && !g.rules.is_water(tile) && g.unit_ids_at(**pos).is_empty()
-        })
-        .map(|(pos, _)| *pos)
-        .unwrap();
-    for _ in 0..6 {
+    for pos in six_open_tiles(&g) {
         g.spawn_test_unit("warrior", 0, pos);
     }
     g.players[0].civics.insert(crate::name!("nationalism"));
@@ -11282,6 +11343,13 @@ fn headless_ai_resolves_mandatory_capture_choices() {
         .unwrap();
     g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
     let city = g.player_city_ids(0)[0];
+    // Player 1 keeps a city: its last one is charged to the whole world.
+    let theirs = g
+        .player_unit_ids(1)
+        .into_iter()
+        .find(|id| g.units[id].kind == "settler")
+        .unwrap();
+    g.found_city_for(1, g.units[&theirs].pos, None);
     {
         let captured = g.cities.get_mut(&city).unwrap();
         // This is an unresolved capture of player 1's original city;

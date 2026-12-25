@@ -40,6 +40,29 @@ each gene keeps moving with trunk. A rating therefore describes the agent as it
 played when its tables were logged, and a large behaviour change calls for
 fresh tables (`--log` to a new file).
 
+## What a player is called
+
+Every player has one name, wherever it is shown (operator 2026-12-24: "lets
+standardize the player naming format to "Lv 8 (Deity) CIVVIS HolyRoller" or
+"Lv 4 (Prince) RHAI v5.222 Beta" or "Lv 6 (Emperor) Firaxis". like that for all
+players. so it is easily apparent what cheat level each player gets, who made
+the AI, and anything else relevant"). The column is **Level-Player-Version**.
+
+- **Level**: the one whose AI bonuses the player gets, `Lv 4 (Prince)` for
+  none, so for every person and every CIVVIS agent given none. The two steps
+  past Deity are `Lv 9 (Deity+1)` and `Lv 10 (Deity+2)`. A mod's bonuses of its
+  own are not in it; they are stars on the Scale of Cheating.
+- **Player**: who made it and which AI it is: `Firaxis`, `RHAI`, `CIVVIS
+  HolyRoller`, and `Human` or `Centaur` with their name.
+- **Version**: a mod's own; for CIVVIS a date in eight digits, `20261224` or
+  `20270105` (operator 2026-12-24: "lets use 20261224 instead of 26-12-24"). A
+  live game shows the day of the build playing it. A rating shows the day of
+  the newest game, or self-play run, it counts.
+
+`strategies::player_name` writes it for the viewer and `elo_page.player_name`
+for the site. `ai_username` and `player_username` stay the short handles, which
+records are kept under.
+
 ## How a rating is measured
 
 Every table is a full game: four majors on the Tiny map, Online speed, 250
@@ -53,6 +76,16 @@ against the Barbarians its genes were priced against
 default for a normal game, Emperor's. Each logged table says which it met
 (`"barbarians"`; a line without the field met Emperor's), and the fit reads
 both: the older tables leave with their runs as the window moves.
+
+The civilizations are drawn from the table's seed, as a lobby draws them, and
+each logged table names them (`"civs"`). Until 2026-12-25 they were not: every
+table seated Rome, Egypt, Greece and China in that order, with Sumeria and the
+Aztecs after them at six players, and Rome and Egypt alone in a duel. The
+agents are dealt evenly over the seats, so none was favoured, but a rating said
+how an agent does with those few. In the 2026-12-22 run Rome's seat won 62% of
+the duels, 37% of the four-player tables and 32% of the six-player ones. A log
+that has tables of the new kind is fitted on them alone, and a setup that was
+not replayed since still shows its rating with the few.
 
 Every major at a table plans through fog. Until 2026-12-13 it did not: a
 roster row was built to plan on the whole board, civvis.ai turned that over at
@@ -345,6 +378,32 @@ Prince reference now wins 14 tables in 973, against about 50 in 600 before. In
 eight of the eleven named setups it won none, and those fits are bounds. To
 measure them from both sides they need a stronger reference than Prince.
 
+The 2026-12-25 run (`2026-12-25-c93012f`) is a quarter of a full one, of the two
+four-player fits alone, and is fitted alone. The setups' tables follow. Four
+things changed under it: the civilizations are drawn now, computer players'
+yield bonus went up one step at every level (#9562), maps follow the shipped
+scripts (#9474), and with up to four players everybody defends their cities
+against conversion (#9506). The four seats won 127, 121, 111 and 121 of its 480
+pool tables, where Rome's had won 328 of 960.
+
+| Entrant | Every victory, 12-22 | 12-25 | Diplomacy off, 12-22 | 12-25 |
+|---|---|---|---|---|
+| `holy` HolyRoller | 1826 ±95 | 1563 ±110 | 1979 | 1645 ±151 |
+| `tourist` TouristTrap | 1582 ±99 | 1563 ±117 | 1798 | 1688 ±157 |
+| `forward` ForwardSettle | 1668 ±93 | 1553 ±112 | 1697 | 1676 ±150 |
+| `jack` JackOfAllTrades | 1657 ±93 | 1531 ±115 | 1708 | 1653 ±153 |
+| `siege` SiegeTheDay | 1374 ±96 | 1508 ±115 | 1679 | 1603 ±151 |
+| `swing` SwingVote | 1658 ±95 | 1445 ±116 | 1710 | 1622 ±153 |
+| `moonshot` MoonshotMaven | 1480 ±97 | 1305 ±122 | 1774 | 1401 ±159 |
+| `foundry` ProdMaxxer | | 1300 ±115 | | 1386 ±153 |
+| King (rung) | 1169 ±141 | 1321 ±135 | 1206 | 1318 ±188 |
+| Emperor (rung) | 1514 ±117 | 1613 ±130 | 1626 | 1667 ±159 |
+| Immortal (rung) | 1670 ±97 | 1766 ±122 | 1904 | 1854 ±155 |
+| Deity (rung) | 1936 ±94 | 1997 ±116 | 2136 | 2039 ±158 |
+
+Most of a margin is the anchor's, since the Prince reference won 10 tables of
+446 and 5 of 440, and it moves every entrant alike. The first five are level.
+
 **The benchmark games.** The tournaments against Civilization VI's own AI
 (the Indefinite Benchmarking Tourney and the ones before it) rate the
 Firaxis levels themselves, measured on the real AI rather than on our
@@ -446,11 +505,13 @@ Unreviewed Gen AI Charts draws it (`data/research/simulated_levels.json`).
 **The seat must vote.** An agent with a victory of its own that is not
 Diplomacy sits out every World Congress session unless
 `AdvancedAi::enable_tournament_ballots` is called. `gene_screen` calls it, and
-`--one-seat` does since 2026-12-23. The tables rated above it do not: there
-HolyRoller, MoonshotMaven, TouristTrap and SiegeTheDay never vote, where
-Civilization VI makes every player vote on every proposal. The first count of
-this table was made with such a seat, and gave Deity 4% with every victory
-allowed.
+since 2026-12-24 `strategies::build_named` does for every agent of the roster
+but the scripted and frozen ones, so rated tables and the website seat agents
+that vote (operator: "yes"). In every table rated before that, HolyRoller,
+MoonshotMaven, TouristTrap and SiegeTheDay never voted, where Civilization VI
+makes every player vote on every proposal: a rating from before and one from
+after are of different games. The first count of this table was made with a
+seat that did not vote, and gave Deity 4% with every victory allowed.
 
 **Elo over time.** Every published fit is a point in
 `data/strategy_elo_history.json` (`tools/strategy_elo_history.py`: the
@@ -773,6 +834,7 @@ Prince's, and a dash until then:
 | A strategy given AI bonuses | 1-4 | a hot seat table played with `--agent-cheat-level` (`docs/CIV6_HOTSEAT_HANDICAP.md`) |
 | Firaxis AI, Lv 4 Prince to Lv 8 Deity | 0-4 | every game against it |
 | An AI mod at each level (`elo_page.MODS`, named with the version played: Real Strategy v2.3.1, RHAI v3.2.8, RHAI v5.222 Beta, AI+ of 2019-03-15) | 0-6 | T12's games, T13's tables |
+| Either RHAI version with its AI-only bonuses taken out (`elo_page.MODS_AT_PRINCE`: RHAI v3.2.8 Fair, RHAI v5.222 Fair), at Prince, and at any other level it is rated at | 0-4 | the same |
 | Dev, and anyone else on the people's record | 0 | their games against the Firaxis AI, and the games they left unfinished by their standing |
 | A centaur, `dev-48-jackofalltrades`: a person who began the game, the Online turn they handed it over at, the agent closing it out; listed under Include centaur games | 0 | the same record, `closer` and `taken_over` |
 
@@ -784,10 +846,12 @@ alone (no Firaxis AI seat) is not in this reading; it still rates them in the
 one table's self-play columns. The mods rated are T13's AI mods (Real Strategy
 v2.3.1, RHAI v3.2.8, RHAI v5.222 Beta and AI+ of 2019-03-15). Mods without
 AI-only cheats (Real Strategy v2.3.1 and AI+) sit on the scale by their
-Civilization VI difficulty level (0–4); RHAI v3.2.8 (+1 mod step: 1–5 stars)
-and RHAI v5.222 Beta (+2 mod steps: 2–6 stars) carry their audited AI-only
+Civilization VI difficulty level (0–4); RHAI v3.2.8 and RHAI v5.222 Beta (+1
+mod step each: 1–5 stars) carry their audited AI-only
 bonuses in `elo_page.MOD_CHEAT_LEVELS` (`docs/CHEAT_SCALE.md`), so every level
 of both RHAI versions stands under **Cheating** rather than **Non-cheating**.
+Their rows under **Non-cheating** are our two builds without those bonuses
+(`docs/CHEAT_SCALE.md`, "RHAI with no bonuses").
 Hovering over the Scale of Cheating cell on any ELO table explains the audited
 rules changes for every rated mod (`elo_page.MOD_CHEAT_NOTES`). The difficulty
 mods and other bonus-only AI mods remain in no reading.
@@ -1048,12 +1112,16 @@ honest part: after one game it is wider than the gap between any two agents.
 ## The watched table
 
 A world nobody is playing, which is what civvis.ai opens on, is a contest
-between the agents. `Session::deal_watched_table` takes as many of them off the
-top of the published ranking as the world has majors (`strategies::ranked`,
-strongest first) and deals them round the seats by the world's seed
-(`strategies::table`), so each agent holds one civilization and none of them
-always moves first. A table larger than the roster seats the ranking again from
-the top. A battlefield keeps the house fleet: the ratings were measured on whole
+between the agents. `Session::deal_watched_table` seats the top of the published
+ranking (`strategies::ranked`, strongest first) in every seat but one, and gives
+that one to a rated deployment agent from below the cut, drawn by the world's
+seed (`strategies::table`). Until 2026-12-24 the cut was final: ProdMaxxer and
+SiegeTheDay never sat down at six seats, while JackOfAllTrades and ForwardSettle,
+one player since 2026-12-05, held two. A player under two names is now seated
+once, under the first. The seed also deals the agents round the seats, so none of
+them always moves first. An agent waits for its first rating, because a table
+with an unrated seat shows no opening odds. A table larger than the roster seats
+the ranking again from the top. A battlefield keeps the house fleet: the ratings were measured on whole
 games.
 
 Each agent plays exactly as its roster row is written, because that is what its
@@ -1062,7 +1130,7 @@ reaches a watched table only through a row that names the gene.
 
 What the page shows of it:
 
-- The standings carry **PLAYER** (the handle) and **ELO** (the published
+- The standings carry **LEVEL-PLAYER-VERSION** (the player's whole name, below) and **ELO** (the published
   rating) after Watch as and before the start odds. ELO exists only at a table
   with a rated seat.
 - A table whose every major is rated sits down at those ratings, with each
@@ -1074,15 +1142,20 @@ What the page shows of it:
   rating: it moves no number in `data/strategy_elo.json`.
 
 A mirrored game of Civilization VI (`civvis play --mirror`, the page beside a
-validation game) is not a watched table and is dealt nobody. PLAYER there says
-who is really at each seat: every rival reads **8 Deity AI Firaxis**, the
-number and name of whatever level the host reports (`strategies::civ6_ai_seat_json`), and our own seat reads
-the lane the live decider is playing, **CIVVIS Diplomatic** for
-`--victory diplomatic` (`strategies::live_seat_json`). `tools/follow.py` reads
+validation game) is not a watched table and is dealt nobody. LEVEL-PLAYER-VERSION there says
+who is really at each seat: every rival reads **Lv 8 (Deity) Firaxis**, at
+whatever level the host reports (`strategies::civ6_ai_seat_json`), and our own seat reads
+the agent the live decider is playing, **Lv 4 (Prince) CIVVIS SwingVote** for
+`--victory diplomatic` (`strategies::live_seat_json`). The names go with the
+victory as they do in Hot Seat and on the ELO tables: MoonshotMaven for
+Science, TouristTrap for Culture, HolyRoller for Religion, SwingVote for
+Diplomacy, SiegeTheDay for Domination, JackOfAllTrades for whichever is open.
+`tools/follow.py` reads
 the lane from the decider's own first record in `why.log` and sends it with
-each frame as `mirror_strategy`. Neither is a roster agent, so neither carries
-a rating and the table has no ELO column: the rung ratings above were measured
-on our stand-in for Civilization VI's AI, not on that AI.
+each frame as `mirror_strategy`. Our seat plays its agent with the live game's
+extra rules on, and the rung ratings above were measured on our stand-in for
+Civilization VI's AI, not on that AI, so neither carries a rating and the table
+has no ELO column.
 - The result card names the agent that won, and its final standings list
   every seat's player and the rating it sat down with. A game watched there
   changes no rating: ratings are measured over pool tables and published in

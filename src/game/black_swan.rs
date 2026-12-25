@@ -177,7 +177,7 @@ impl Game {
     fn swan_majors(&self) -> Vec<usize> {
         self.players
             .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_major())
             .map(|player| player.id)
             .filter(|pid| self.cities.values().any(|city| city.owner == *pid))
             .collect()
@@ -279,7 +279,7 @@ impl Game {
         let told: Vec<usize> = self
             .players
             .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_major())
             .map(|player| player.id)
             .collect();
         let news = format!("Black swan: {}", swan.text);
@@ -365,7 +365,7 @@ impl Game {
             "nuclear_device"
         }]
         .clone();
-        let major = !self.players[attacker].is_barbarian && !self.players[attacker].is_minor;
+        let major = self.players[attacker].is_major();
         let blast: Vec<Pos> = self.wdisk(target, spec.blast_radius);
         let fallout_until = self.turn.saturating_add(spec.fallout_duration);
         let struck_cities: Vec<(usize, String)> = blast
@@ -379,6 +379,7 @@ impl Game {
             .iter()
             .flat_map(|position| self.units_at(*position))
             .collect();
+        let stood = self.owners_of(&exposed);
         let mut victims: BTreeSet<usize> = exposed
             .iter()
             .filter_map(|uid| self.units.get(uid))
@@ -392,8 +393,8 @@ impl Game {
                     .and_then(|cid| self.cities.get(&cid))
                     .map(|city| city.owner),
             );
-            self.detonate_tile(position, fallout_until, major.then_some(attacker));
         }
+        self.detonate(&blast, fallout_until, major.then_some(attacker));
         victims.retain(|owner| *owner != attacker && !self.players[*owner].is_barbarian);
         let mut struck_names: Vec<String> = Vec::new();
         for (owner, name) in struck_cities {
@@ -433,6 +434,7 @@ impl Game {
             let excess = self.chronicle.nuclear_strikes.len() - STRIKES_KEPT;
             self.chronicle.nuclear_strikes_mut().drain(..excess);
         }
+        self.lost_among(stood);
         strike
     }
 
@@ -530,11 +532,13 @@ impl Game {
     /// The ground a leak has reached by its `ring`th turn takes fallout.
     fn swan_contaminate(&mut self, site: Pos, ring: i32) {
         let until = self.turn.saturating_add(LEAK_FALLOUT);
-        for position in self.wdisk(site, ring) {
-            if let Some(tile) = self.map.tiles.get_mut(&position) {
+        let ground = self.wdisk(site, ring);
+        for position in &ground {
+            if let Some(tile) = self.map.tiles.get_mut(position) {
                 tile.fallout_until = tile.fallout_until.max(until);
             }
         }
+        self.leave_contaminated_work(&ground);
     }
 
     /// Radiation leak: `LEAK_SITES` cities around the world, drawn apart from
@@ -724,10 +728,7 @@ impl Game {
                 .values()
                 .filter(|city| {
                     let holder = &self.players[city.owner];
-                    holder.alive
-                        && !holder.is_minor
-                        && !holder.is_barbarian
-                        && self.wdist(from, city.pos) <= reach
+                    holder.alive && holder.is_major() && self.wdist(from, city.pos) <= reach
                 })
                 .max_by_key(|city| (city.pop, std::cmp::Reverse(city.id)))
                 .map(|city| city.pos);

@@ -1876,6 +1876,14 @@ class TheBuildGuard(unittest.TestCase):
             self.assertEqual(gene_ledger.same_reporting_epoch([new], [old, older]), [])
             self.assertEqual(gene_ledger.same_reporting_epoch([new], [same, old]), [same])
             self.assertEqual(gene_ledger.same_reporting_epoch([], [old, older]), [old, older])
+            # Another mix is another epoch, except one shown to move no reading:
+            # ProdMaxxer's plan beside the seven others (2026-12-24).
+            seven = "civvis,science,culture,religion,diplomatic,domination,score"
+            before = batch("before.json", **{**observed, "target_mix": seven})
+            eight = batch("eight.json", **{**observed, "target_mix": seven + ",production"})
+            self.assertEqual(gene_ledger.same_reporting_epoch([eight], [before, same]), [before])
+            self.assertEqual(gene_ledger.player_epoch({**observed, "target_mix": seven + ",production"}),
+                             gene_ledger.player_epoch({**observed, "target_mix": seven}))
             self.assertEqual(
                 gene_ledger.latest_reporting_batches(
                     [new], gene_ledger.same_reporting_epoch([new], [old, older])),
@@ -2695,6 +2703,11 @@ class TheTableIsDerived(unittest.TestCase):
                          {"diff": -0.75, "se": 0.25, "z": -3.0, "n_on": 30, "n_off": 30})
         self.assertIsNone(rows["nulled"]["science_pace"])
         self.assertIsNone(rows["old"]["science_pace"])
+        # A published batch says the counts and the quotient once, on the row.
+        short = dict(gene, science_pace={"diff": -0.75, "se": 0.25})
+        rows = ranking.measurements_from_source({"profile": {"players": 6}, "genes": [short]}, "s.json", "standard")
+        self.assertEqual(rows["paced"]["science_pace"],
+                         {"diff": -0.75, "se": 0.25, "z": -3.0, "n_on": 30, "n_off": 30})
 
     def test_load_sources_preserves_explicit_arm_sizes_without_legacy_pairs(self):
         source = {

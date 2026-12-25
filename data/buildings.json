@@ -112,7 +112,7 @@
     "housing": 1,
     "effects": {
       "fresh_water_tile_food": 1,
-      "requires_fresh_water_city": 1
+      "requires_river_city": 1
     }
   },
   "tsikhe": {
@@ -231,7 +231,6 @@
       "scientist": 1
     },
     "effects": {
-      "science_equal_harbor_adjacency": 1,
       "coastal_or_lake_tile_science": 0.5,
       "naval_unit_production_pct": 25,
       "rock_concert_tourism": 500
@@ -689,6 +688,7 @@
     },
     "effects": {
       "melee_anti_cavalry_ranged_xp_pct": 25,
+      "hetairoi_siege_xp_pct": 25,
       "science_per_unit_cost_pct": 25,
       "strategic_stockpile": 10
     }
@@ -819,9 +819,6 @@
     },
     "great_work_slots": {
       "art": 3
-    },
-    "effects": {
-      "rock_concert_tourism": 500
     }
   },
   "archaeological_museum": {
@@ -845,9 +842,6 @@
     },
     "great_work_slots": {
       "artifact": 3
-    },
-    "effects": {
-      "rock_concert_tourism": 500
     }
   },
   "broadcast_center": {
@@ -1088,8 +1082,7 @@
     "maintenance": 2,
     "regional_range": 6,
     "effects": {
-      "rainforest_marsh_science": 1,
-      "rock_concert_tourism": 500
+      "rainforest_marsh_science": 1
     }
   },
   "stadium": {
@@ -1147,8 +1140,7 @@
     "regional_range": 6,
     "effects": {
       "geothermal_fissure_amenity": 2,
-      "geothermal_fissure_tourism": 3,
-      "rock_concert_tourism": 500
+      "geothermal_fissure_tourism": 3
     }
   },
   "ferris_wheel": {
@@ -1177,8 +1169,7 @@
     "regional_range": 9,
     "effects": {
       "reef_science": 1,
-      "coast_resource_science": 1,
-      "rock_concert_tourism": 500
+      "coast_resource_science": 1
     }
   },
   "aquatics_center": {
@@ -1298,7 +1289,6 @@
     "maintenance": 2,
     "effects": {
       "influence_points": 3,
-      "enemy_spy_level_reduction": 1,
       "spy_capture_or_kill_science_per_level": 50
     }
   },

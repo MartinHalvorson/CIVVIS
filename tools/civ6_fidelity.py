@@ -106,6 +106,7 @@ CROSS_EXPANSION = re.compile(r"_Expansion[12]\.xml$", re.IGNORECASE)
 # Tables we project onto CIVVIS' schema, and the primary key of each.
 TABLE_KEYS = {
     "Units": "UnitType",
+    "Units_XP2": "UnitType",
     "UnitUpgrades": ("Unit", "UpgradeUnit"),
     "Technologies": "TechnologyType",
     "Civics": "CivicType",
@@ -114,6 +115,7 @@ TABLE_KEYS = {
     "TechnologyRandomCosts": ("TechnologyType", "Cost"),
     "CivicRandomCosts": ("CivicType", "Cost"),
     "Buildings": "BuildingType",
+    "Building_TourismBombs_XP2": "BuildingType",
     "Districts": "DistrictType",
     "TechnologyPrereqs": ("Technology", "PrereqTech"),
     "CivicPrereqs": ("Civic", "PrereqCivic"),
@@ -132,6 +134,7 @@ TABLE_KEYS = {
     "Resource_ValidFeatures": ("ResourceType", "FeatureType"),
     "Improvements": "ImprovementType",
     "Improvements_MODE": "ImprovementType",
+    "Improvement_Tourism": ("ImprovementType", "TourismSource"),
     "Improvement_YieldChanges": ("ImprovementType", "YieldType"),
     "Improvement_ValidTerrains": ("ImprovementType", "TerrainType"),
     "Improvement_ValidFeatures": ("ImprovementType", "FeatureType"),
@@ -177,6 +180,7 @@ TABLE_KEYS = {
     "Building_RequiredFeatures": ("BuildingType", "FeatureType"),
     "Policies": "PolicyType",
     "ObsoletePolicies": ("PolicyType", "ObsoletePolicy"),
+    "Policy_GovernmentExclusives_XP2": ("PolicyType", "GovernmentType"),
     "Governments": "GovernmentType",
     "Government_SlotCounts": ("GovernmentType", "GovernmentSlotType"),
     "Beliefs": "BeliefType",
@@ -218,7 +222,7 @@ FILE_PATTERN = re.compile(
     r"(Units|Technologies|Civics|Buildings|Districts|Terrains|Features|Resources"
     r"|Improvements|Policies|Governments|Beliefs|UnitPromotions|Projects|GreatWorks"
     r"|GoodyHuts|Eras|GreatPeople(?:_[A-Za-z]+)?|GlobalParameters|WMDs|Maps"
-    r"|Happinesses|Routes|Alliances|Barbarians|Difficulties|Leaders)"
+    r"|Happinesses|Routes|Alliances|Barbarians|Difficulties|Leaders|RandomEvents)"
     r"(_Major)?\.xml$",
     re.IGNORECASE,
 )
@@ -278,6 +282,8 @@ class Database:
 
     def __init__(self) -> None:
         self.tables: dict[str, dict[tuple, dict]] = {}
+        # Per table, each column's lower-case name -> the spelling in use.
+        self.columns: dict[str, dict[str, str]] = {"Units": {"domain": "Domain"}}
 
     def _key(self, table: str, row: dict) -> tuple | None:
         spec = TABLE_KEYS[table]
@@ -339,6 +345,17 @@ class Database:
             for key in [key for key in rows if doomed.intersection(key)]:
                 del rows[key]
 
+    def _spelled(self, table: str, row: dict) -> dict:
+        """`row` with each column named as the table's earlier rows name it.
+
+        SQLite ignores the case of a column name; a dictionary does not.
+        `Expansion1_Units.xml` writes the Supply Convoy's `DOMAIN`, and
+        `Expansion2_Districts.xml` sets the Aerodrome's `Airslots` to 2, which
+        this audit read as a new column beside an `AirSlots` still at 4.
+        """
+        names = self.columns.setdefault(table, {})
+        return {names.setdefault(column.lower(), column): value for column, value in row.items()}
+
     def apply_file(self, path: Path) -> None:
         try:
             root = ET.parse(path).getroot()
@@ -357,20 +374,15 @@ class Database:
             rows = self.tables.setdefault(table, {})
             for node in table_node:
                 if node.tag in ("Row", "Replace"):
-                    row = self._fields(node)
-                    # Expansion2/Data/Expansion1_Units.xml:44 spells the
-                    # Supply Convoy's Domain in capitals. SQLite resolves
-                    # that identifier to Units.Domain in the compiled cache.
-                    if table == "Units" and "DOMAIN" in row and "Domain" not in row:
-                        row["Domain"] = row.pop("DOMAIN")
+                    row = self._spelled(table, self._fields(node))
                     key = self._key(table, row)
                     if key is None:
                         continue
                     rows.setdefault(key, {}).update(row)
                 elif node.tag == "Update":
                     where_node, set_node = node.find("Where"), node.find("Set")
-                    where = self._fields(where_node) if where_node is not None else {}
-                    updates = self._fields(set_node) if set_node is not None else {}
+                    where = self._spelled(table, self._fields(where_node)) if where_node is not None else {}
+                    updates = self._spelled(table, self._fields(set_node)) if set_node is not None else {}
                     for row in rows.values():
                         if all(row.get(k) == v for k, v in where.items()):
                             row.update(updates)
@@ -378,7 +390,7 @@ class Database:
                     # Expansion2_Policies.xml:210–212 names one predecessor
                     # in a child element. Reading only the attributes made
                     # the predicate empty and erased all ObsoletePolicies.
-                    where = self._fields(node)
+                    where = self._spelled(table, self._fields(node))
                     doomed = [
                         key
                         for key, row in rows.items()
@@ -540,6 +552,18 @@ def load_cache_database(path: Path, *, require_gathering_storm: bool = True) -> 
     return database
 
 
+def game_mode_criteria(manifest: ET.Element) -> set[str]:
+    """The manifest's criteria that hold only with an optional game mode on."""
+    return {
+        criteria.attrib.get("id", "")
+        for criteria in manifest.iterfind("ActionCriteria/Criteria")
+        if any(
+            (node.text or "").strip().startswith("GAMEMODE_")
+            for node in criteria.iterfind("ConfigurationValueMatches/ConfigurationId")
+        )
+    }
+
+
 def content_pack_database_files(pack_root: Path) -> list[Path]:
     """Return a content pack's gameplay files in the order Civ VI loads them.
 
@@ -586,7 +610,15 @@ def content_pack_database_files(pack_root: Path) -> list[Path]:
         if in_game_actions is not None
         else []
     )
+    optional_modes = game_mode_criteria(root)
     for action in actions:
+        if action.attrib.get("criteria") in optional_modes:
+            # Not every such file says `_MODE`: Dramatic Ages retires Twilight
+            # Valor in `Byzantium_Gaul_RemoveData_Expansion1.xml`.
+            seen.update(
+                pack_root / (node.text or "").strip() for node in action.findall("File")
+            )
+            continue
         action_files: list[tuple[int, int, Path]] = []
         for index, file_node in enumerate(action.findall("File")):
             relative = (file_node.text or "").strip()
@@ -939,9 +971,16 @@ def project_units(database: Database) -> dict[str, dict]:
         slug(row["Unit"], "UNIT_"): slug(row["UpgradeUnit"], "UNIT_")
         for row in database.rows("UnitUpgrades")
     }
+    materials = {row["UnitType"]: row for row in database.rows("Units_XP2")}
     projected = {}
     for row in database.rows("Units"):
+        # A `Units_XP2` row can name an amount for a unit that spends nothing
+        # (the Catapult's 20, the Toa's 5): `StrategicResource` decides.
+        resource = slug(row.get("StrategicResource") or "", "RESOURCE_")
+        material = materials.get(row["UnitType"], {}) if resource else {}
         entry = {
+            "requires_resource": resource,
+            "resource_cost": number(material.get("ResourceCost")),
             "cost": number(row.get("Cost")),
             "maintenance": number(row.get("Maintenance")),
             "moves": number(row.get("BaseMoves")),
@@ -989,8 +1028,37 @@ def project_units(database: Database) -> dict[str, dict]:
                 else 0
             ),
         }
+        # Religious units carry neither column: a building opens them.
+        if row.get("PrereqTech"):
+            entry["tech"] = slug(row["PrereqTech"], "TECH_")
+        if row.get("PrereqCivic"):
+            entry["civic"] = slug(row["PrereqCivic"], "CIVIC_")
+        # Upkeep may be paid in a resource the unit does not cost to train.
+        upkeep = materials.get(row["UnitType"], {}).get("ResourceMaintenanceAmount")
+        entry["resource_maintenance"] = number(upkeep)
         projected[slug(row["UnitType"], "UNIT_")] = entry
     return projected
+
+
+def plunder(row: dict) -> list:
+    """What a raider is paid for pillaging this row: [yield, amount], or [] for nothing."""
+    kind = slug(row.get("PlunderType") or "", "PLUNDER_")
+    if kind in ("", "none", "no_plunder"):
+        return []
+    return [kind, number(row.get("PlunderAmount"))]
+
+
+# `Improvement_Tourism.TourismSource` -> the effect that pays it in improvements.json.
+TOURISM_EFFECTS = {
+    "appeal": "appeal_tourism",
+    "faith": "faith_tourism_after_flight",
+    "food": "food_tourism_after_flight",
+}
+
+
+def ours_plunder(entry: dict) -> list:
+    kind = entry.get("plunder_type") or "none"
+    return [] if kind == "none" else [kind, entry.get("plunder_amount", 0)]
 
 
 # `Technologies_XP2` / `Civics_XP2` in the compiled cache carry 74 and 66 rows,
@@ -1240,6 +1308,7 @@ def project_features(database: Database) -> dict[str, dict]:
             "natural_wonder": truthy(row.get("NaturalWonder")),
             "volcano": name in volcanoes,
             "defense": number(row.get("DefenseModifier")),
+            "sight_through": number(row.get("SightThroughModifier")),
             "chop": chops.get(name, {}),
         }
         if adjacent.get(name):
@@ -1394,6 +1463,12 @@ def project_improvements(database: Database) -> dict[str, dict]:
             builder_built.add(slug(row["ImprovementType"], "IMPROVEMENT_"))
     civvis_features = set(load_ours("features"))
     projected = {}
+    # Culture is every other improvement's source, and CIVVIS pays it for any
+    # Culture an improvement adds, so only the three that differ are compared.
+    tourism = {
+        slug(row["ImprovementType"], "IMPROVEMENT_"): slug(row["TourismSource"], "TOURISMSOURCE_")
+        for row in database.rows("Improvement_Tourism")
+    }
     for row in database.rows("Improvements"):
         name = slug(row["ImprovementType"], "IMPROVEMENT_")
         bases, flat_land, hills, mountain = collapse_terrains(terrains.get(name, []))
@@ -1410,6 +1485,8 @@ def project_improvements(database: Database) -> dict[str, dict]:
             "yields": yields.get(name, {}),
             # The game column counts half-Housing steps: Farms carry 1 for
             # their +0.5, Seasteads 4 for their +2.
+            "plunder": plunder(row),
+            "tourism_from": tourism.get(name, "").removeprefix("culture"),
             "housing": number(row.get("Housing")),
             "terrain": bases,
             "feature": valid_features,
@@ -1713,7 +1790,7 @@ ENGINE_PARAMETERS = {
     "EXPERIENCE_MAX_BARB_LEVEL": 2,  # award_unit_combat_xp
     "EXPERIENCE_BARB_SOFT_CAP": 1,
     "EXPERIENCE_MAXIMUM_ONE_COMBAT": 8,
-    "CULTURE_COST_FIRST_PLOT": 10,  # border growth: 10 + 6 * plots^1.3
+    "CULTURE_COST_FIRST_PLOT": 10,  # border growth: 10 + (6 * grown)^1.3
     "CULTURE_COST_LATER_PLOT_MULTIPLIER": 6,
     "CULTURE_COST_LATER_PLOT_EXPONENT": 1.3,
     "GOVERNMENT_BASE_ANARCHY_TURNS": 2,  # game.rs do_government / process_anarchy
@@ -1726,11 +1803,12 @@ ENGINE_PARAMETERS = {
     "TRADE_ROUTE_TURN_DURATION_BASE": 20,  # game.rs trade_route_duration
     "BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY": 4,  # game.rs spawn_camp
     "BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP": 7,
-    # A third of the target is seated before turn one, and every turn after it
-    # the world rolls one in two for one more -- both in the fog, since a camp
-    # may not be placed where any non-Barbarian unit or city is looking.
+    # A third of what the world wants is seated before turn one, and one camp a
+    # turn after it until the world has them all.
+    # BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING (2) is shipped and not here: the
+    # game added a camp on every one of the 466 logged turns that was short of
+    # one, so the engine does not roll for it.
     "BARBARIAN_CAMP_FIRST_TURN_PERCENT_OF_TARGET_TO_ADD": 33,  # game.rs new_with
-    "BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING": 2,  # game.rs barbarian_phase
     "BARBARIAN_TECH_PERCENT": 50,  # game/barbarians.rs barbarian_known_techs
     "BARBARIAN_NUM_RANDOM_UNIT_CHOICES": 3,
     # Verified against the engine during the 2026-07-26 tournament-rules sweep.
@@ -1957,6 +2035,14 @@ RANDOM_EVENT_DAMAGES = {
     "DISTRICT_PILLAGED": "district_pillaged",
     "BUILDING_PILLAGED": "building_pillaged",
     "UNIT_KILLED_CIVILIAN": "civilian_killed",
+    "POPULATION_LOSS": "citizen_killed",
+}
+# Rows with a range of HP beside their chance.
+RANDOM_EVENT_WOUNDS = {
+    "UNIT_DAMAGE_LAND": "land_units",
+    "UNIT_DAMAGE_NAVAL": "naval_units",
+    "CITY_GARRISON": "city_garrison",
+    "CITY_WALLS": "city_walls",
 }
 
 
@@ -1984,16 +2070,15 @@ def project_random_events(database: Database) -> dict[str, dict]:
             {
                 **{field: 0.0 for field in RANDOM_EVENT_DAMAGES.values()},
                 "coastal_lowland_pillaged": 0.0,
-                "land_units": [0.0, 0.0, 0.0],
-                "naval_units": [0.0, 0.0, 0.0],
+                **{field: [0.0, 0.0, 0.0] for field in RANDOM_EVENT_WOUNDS.values()},
             },
         )
         kind = row.get("DamageType", "")
         chance = number(row.get("Percentage")) / 100
         if kind in RANDOM_EVENT_DAMAGES:
             fields[RANDOM_EVENT_DAMAGES[kind]] = chance
-        elif kind in ("UNIT_DAMAGE_LAND", "UNIT_DAMAGE_NAVAL"):
-            fields["land_units" if kind.endswith("LAND") else "naval_units"] = [
+        elif kind in RANDOM_EVENT_WOUNDS:
+            fields[RANDOM_EVENT_WOUNDS[kind]] = [
                 chance,
                 float(number(row.get("MinHP"))),
                 float(number(row.get("MaxHP"))),
@@ -2024,8 +2109,8 @@ def ours_random_events() -> dict[str, dict]:
                     {field: damage[severity].get(field, 0.0) for field in RANDOM_EVENT_DAMAGES.values()}
                 )
                 row["coastal_lowland_pillaged"] = damage[severity].get("coastal_lowland_pillaged", 0.0)
-                for units in ("land_units", "naval_units"):
-                    row[units] = list(damage[severity].get(units, [0.0, 0.0, 0.0]))
+                for wounded in RANDOM_EVENT_WOUNDS.values():
+                    row[wounded] = list(damage[severity].get(wounded, [0.0, 0.0, 0.0]))
             out[f"{name}:{severity + 1}"] = row
     return out
 
@@ -2220,6 +2305,10 @@ def building_extras(database: Database):
 
 def project_buildings(database: Database) -> dict[str, dict]:
     yields, gpp, works = building_extras(database)
+    concerts = {
+        slug(row["BuildingType"], "BUILDING_"): number(row.get("TourismBombValue"))
+        for row in database.rows("Building_TourismBombs_XP2")
+    }
     projected = {}
     for row in database.rows("Buildings"):
         if truthy(row.get("IsWonder")):
@@ -2235,6 +2324,7 @@ def project_buildings(database: Database) -> dict[str, dict]:
             "citizen_slots": number(row.get("CitizenSlots")),
             "yields": yields.get(name, {}),
             "regional_range": number(row.get("RegionalRange")),
+            "rock_concert_tourism": concerts.get(name, 0),
         }
         if row.get("PrereqTech"):
             entry["tech"] = slug(row["PrereqTech"], "TECH_")
@@ -2348,9 +2438,16 @@ def project_policies(database: Database) -> dict[str, dict]:
             predecessors.setdefault(successor, set()).add(slug(row["PolicyType"], "POLICY_"))
         if person := row.get("RequiresAvailableGreatPersonClass"):
             needs_class[row["PolicyType"]] = slug(person, "GREAT_PERSON_CLASS_")
+    governments = {
+        row["PolicyType"]: slug(row["GovernmentType"], "GOVERNMENT_")
+        for row in database.rows("Policy_GovernmentExclusives_XP2")
+    }
     projected = {}
     for row in database.rows("Policies"):
-        entry = {"slot": POLICY_SLOTS.get(row.get("GovernmentSlotType"), "?")}
+        entry = {
+            "slot": POLICY_SLOTS.get(row.get("GovernmentSlotType"), "?"),
+            "only_under": governments.get(row["PolicyType"], ""),
+        }
         if row.get("PrereqCivic"):
             entry["civic"] = slug(row["PrereqCivic"], "CIVIC_")
         if "ObsoletePolicies" in database.tables:
@@ -2476,6 +2573,7 @@ def project_districts(database: Database) -> dict[str, dict]:
             "maintenance": number(row.get("Maintenance")),
             "appeal": number(row.get("Appeal")),
             "air_slots": number(row.get("AirSlots")),
+            "plunder": plunder(row),
         }
         # MaxPerPlayer is -1 for "as many as you like"; CIVVIS leaves the field
         # off. Only the Government Plaza and the Diplomatic Quarter carry a 1.
@@ -2505,6 +2603,9 @@ UNIT_DEFAULTS = {
     "obsolete_tech": None,
     "cost_per_copy": 0,
     "cost_progression_max_pct": 0,
+    "requires_resource": "",
+    "resource_cost": 0,
+    "resource_maintenance": 0,
 }
 
 # Every column of the shipped `Units` table, and what this audit does with it.
@@ -2517,6 +2618,7 @@ UNIT_COLUMNS_PROJECTED = {
     "RangedCombat", "Bombard", "Range", "BuildCharges", "SpreadCharges",
     "ReligiousHealCharges", "ZoneOfControl", "WMDCapable", "ReligiousStrength",
     "MandatoryObsoleteTech", "CostProgressionModel", "CostProgressionParam1",
+    "PrereqTech", "PrereqCivic", "StrategicResource",
 }
 UNIT_COLUMNS_NOT_AUDITED = {
     # Presentation or AI tuning: no rule of play.
@@ -2526,9 +2628,7 @@ UNIT_COLUMNS_NOT_AUDITED = {
     "ImmediatelyName": "naming prompt",
     # Carried in data/units.json under the name shown; not compared here.
     "Domain": "units.json domain", "PromotionClass": "units.json promotion_class",
-    "PrereqTech": "units.json tech", "PrereqCivic": "units.json civic",
     "PrereqDistrict": "units.json requires_district",
-    "StrategicResource": "units.json requires_resource",
     "TraitType": "units.json unique_to", "AntiAirCombat": "units.json anti_air_strength",
     "ObsoleteTech": "soft obsolescence; the Mandatory column closes the menu",
     "ObsoleteCivic": "soft obsolescence; the Mandatory column closes the menu",
@@ -2588,6 +2688,8 @@ HANDICAP_MODIFIERS = {
     "LOW_DIFFICULTY_COMBAT_SCALING": "human_combat_strength",
     "LOW_DIFFICULTY_UNIT_XP_SCALING": "human_xp_pct",
     "BARBARIAN_CAMP_GOLD_SCALING": "human_camp_gold",
+    "LOW_DIFFICULTY_HUMAN_MARTIAL_LAW": "human_garrison_loyalty",
+    "HIGH_DIFFICULTY_HUMAN_MARTIAL_LAW": "human_garrison_loyalty",
 }
 HANDICAP_YIELDS = ("science", "culture", "production", "gold", "faith")
 
@@ -2602,8 +2704,9 @@ def handicap_amount(argument: dict, ladder: list[str], rung: str) -> float:
 
     `LinearScaleFromDefaultHandicap` is `Value + Extra * distance`, the
     distance being the rung's steps above the origin: `SecondExtra` when the
-    row names one, Prince otherwise. King's +8% Science is 0 + 8 * 1, Deity's
-    +32% is 0 + 8 * 4, and Settler's +3 Combat Strength is 0 + (-1) * (0 - 3).
+    row names one, Prince otherwise. King's +10% unit XP is 0 + 10 * 1 and
+    Settler's +3 Combat Strength is 0 + (-1) * (0 - 3). The game pays one step
+    more than this on the rows `projected_handicap_amount` calibrates.
     """
     value = number(argument.get("Value"))
     if argument.get("Type") != "LinearScaleFromDefaultHandicap":
@@ -2618,6 +2721,14 @@ NATIVE_COMBAT_RUNGS = {"DIFFICULTY_PRINCE": 0, "DIFFICULTY_KING": 1, "DIFFICULTY
                        "DIFFICULTY_IMMORTAL": 3, "DIFFICULTY_DEITY": 4}
 
 
+# A step of each yield row, as shipped. A computer player's recorded yields
+# read one step more than the row gives, from Prince (+8% and +20%) to Deity
+# (+40% and +100%): docs/fidelity/native-difficulty-yields-2026-12-24.json.
+NATIVE_YIELD_STEPS = {"HIGH_DIFFICULTY_SCIENCE_SCALING": 8, "HIGH_DIFFICULTY_CULTURE_SCALING": 8,
+                      "HIGH_DIFFICULTY_FAITH_SCALING": 8, "HIGH_DIFFICULTY_PRODUCTION_SCALING": 20,
+                      "HIGH_DIFFICULTY_GOLD_SCALING": 20}
+
+
 def projected_handicap_amount(modifier: str, argument: dict,
                               ladder: list[str], rung: str) -> float:
     """Keep raw scaling separate from a demonstrated native runtime result.
@@ -2626,6 +2737,8 @@ def projected_handicap_amount(modifier: str, argument: dict,
     Deity, but the native previews name +0, +1, +2, +3 and +4. See
     docs/fidelity/native-deity-combat-2026-11-05.json for Deity and
     docs/fidelity/native-difficulty-combat-2026-12-23.json for the five.
+    The five yield rows read one step high in the same way
+    (`NATIVE_YIELD_STEPS`).
     Calibrate only those observed rungs and the unchanged source-row form.
     Other rungs, modifiers, explicit origins or changed arguments retain their
     raw projection; the readback does not establish their DLL interpretation.
@@ -2640,6 +2753,15 @@ def projected_handicap_amount(modifier: str, argument: dict,
             and ladder.index(rung) - ladder.index(DEFAULT_HANDICAP)
             == NATIVE_COMBAT_RUNGS[rung]):
         return float(NATIVE_COMBAT_RUNGS[rung])
+    if (modifier in NATIVE_YIELD_STEPS
+            and rung in NATIVE_COMBAT_RUNGS
+            and argument.get("Type") == "LinearScaleFromDefaultHandicap"
+            and number(argument.get("Value")) == 0
+            and number(argument.get("Extra")) == NATIVE_YIELD_STEPS[modifier]
+            and not argument.get("SecondExtra")
+            and ladder.index(rung) - ladder.index(DEFAULT_HANDICAP)
+            == NATIVE_COMBAT_RUNGS[rung]):
+        return raw + NATIVE_YIELD_STEPS[modifier]
     return raw
 
 
@@ -2716,15 +2838,18 @@ def project_difficulties(database: Database) -> dict[str, dict]:
             continue
         if modifier_id not in attached:
             for entry in projected.values():
-                entry[field] = 0
+                entry.setdefault(field, 0)
             continue
         owner = modifiers.get(modifier_id, {})
         requirement_set = owner.get("OwnerRequirementSetId") or owner.get("SubjectRequirementSetId")
         for rung in ladder:
             applies = rung_satisfies(database, requirement_set, ladder, rung)
-            projected[slug(rung, "DIFFICULTY_")][field] = (
-                projected_handicap_amount(modifier_id, amount, ladder, rung) if applies else 0
-            )
+            entry = projected[slug(rung, "DIFFICULTY_")]
+            # Two modifiers may share a field, each for its own rungs: the one
+            # that does not apply here leaves the other's amount alone.
+            entry.setdefault(field, 0)
+            if applies:
+                entry[field] = projected_handicap_amount(modifier_id, amount, ladder, rung)
     # The AI's extra start units: `Quantity` at `MinDifficulty`, plus
     # `DifficultyDelta` per rung above it, floored (Emperor's 1.5 Builders is
     # one Builder). Only the Ancient rows are a rung's grant; the later eras
@@ -2783,6 +2908,7 @@ def ours_difficulties() -> dict[str, dict]:
         for field in (
             "ai_combat_strength", "ai_xp_pct",
             "human_combat_strength", "human_xp_pct", "human_camp_gold",
+            "human_garrison_loyalty",
         ):
             entry[field] = spec.get(field, 0)
         entry["ai_era_tech_boosts"] = entry["ai_era_civic_boosts"] = spec.get("ai_era_boosts", 0)
@@ -2858,6 +2984,9 @@ def ours_units() -> dict[str, dict]:
         # Air units carry their strike power in ``bombard_strength``; the game
         # database stores the same number in ``Bombard`` for bombers and in
         # ``RangedCombat`` for fighters, so both map onto the same fields.
+        for gate in ("tech", "civic"):
+            if entry.get(gate):
+                row[gate] = entry[gate]
         out[name] = row
     return out
 
@@ -2903,6 +3032,7 @@ def ours_features() -> dict[str, dict]:
             "natural_wonder": entry.get("natural_wonder", False),
             "volcano": entry.get("volcano", False),
             "defense": entry.get("defense", 0),
+            "sight_through": entry.get("sight_through", 0),
             "chop": entry.get("chop", {}),
         }
         if entry.get("adjacent_yields"):
@@ -2942,6 +3072,10 @@ def ours_improvements() -> dict[str, dict]:
     for name, entry in load_ours("improvements").items():
         row = {
             "yields": {k: v for k, v in entry.get("yields", {}).items() if v},
+            "plunder": ours_plunder(entry),
+            "tourism_from": next(
+                (source for source, effect in TOURISM_EFFECTS.items() if entry.get("effects", {}).get(effect)), ""
+            ),
             "housing": entry.get("housing", 0) * 2,
             "terrain": lakes_are_coast(set(entry.get("terrain", []))),
             # Civic-gated features (Lumber Mills on Rainforest behind
@@ -2979,6 +3113,7 @@ def ours_buildings() -> dict[str, dict]:
             "citizen_slots": entry.get("citizen_slots", 0),
             "yields": {k: v for k, v in entry.get("yields", {}).items() if v},
             "regional_range": entry.get("regional_range", 0),
+            "rock_concert_tourism": entry.get("effects", {}).get("rock_concert_tourism", 0),
         }
         for key in (
             "tech",
@@ -3066,6 +3201,7 @@ def ours_policies() -> dict[str, dict]:
         replaces = entry.get("replaces", [])
         row = {
             "slot": entry.get("slot", "?"),
+            "only_under": entry.get("only_under", ""),
             "replaces": [replaces] if isinstance(replaces, str) else sorted(replaces),
             "requires_great_person": entry.get("requires_great_person"),
         }
@@ -3126,7 +3262,14 @@ def ours_projects() -> dict[str, dict]:
 
 
 def ours_districts() -> dict[str, dict]:
-    return {name: {"cost": entry.get("cost", 0)} for name, entry in load_ours("districts").items()}
+    out = {}
+    for name, entry in load_ours("districts").items():
+        row = {key: entry.get(key, 0) for key in ("cost", "maintenance", "appeal", "air_slots")}
+        row["plunder"] = ours_plunder(entry)
+        if entry.get("max_per_empire"):
+            row["max_per_empire"] = entry["max_per_empire"]
+        out[name] = row
+    return out
 
 
 # -------------------------------------------------------------------- auditing
@@ -3242,6 +3385,15 @@ def compare(table: str, ours: dict[str, dict], theirs: dict[str, dict]) -> dict:
     }
 
 
+def tables_that_compared_nothing(results: list[dict]) -> list[str]:
+    """Tables CIVVIS has rows for, none of which met a shipped one."""
+    return [
+        result["table"]
+        for result in results
+        if result["only_ours"] and not result["compared"]
+    ]
+
+
 def report(results: list[dict], install: Path) -> str:
     lines = ["# Rules-data fidelity audit", ""]
     # Verified rather than asserted: `refuse_a_reference_from_another_ruleset`
@@ -3258,7 +3410,9 @@ def report(results: list[dict], install: Path) -> str:
             "native readbacks of +0 to +4 from Prince to Deity in "
             "`docs/fidelity/native-difficulty-combat-2026-12-23.json` and "
             "`docs/fidelity/native-deity-combat-2026-11-05.json`; its raw XML "
-            "projection is one lower at each."
+            "projection is one lower at each. The unchanged yield rows use the "
+            "step more a computer player's recorded yields show "
+            "(`docs/fidelity/native-difficulty-yields-2026-12-24.json`)."
         )
         lines.append("")
     lines.append("| Table | Compared | Divergent | Waived | Only in CIVVIS | Only in Civ VI |")
@@ -3424,6 +3578,11 @@ def main() -> int:
         Path(args.json).write_text(json.dumps(results, indent=2, default=list), encoding="utf-8")
 
     print(f"\n{total} divergent fields across {len(results)} tables", file=sys.stderr)
+    # A table that compared nothing reports no divergences either. RandomEvents
+    # did so for as long as its file was missing from FILE_PATTERN.
+    if empty := tables_that_compared_nothing(results):
+        print(f"FAIL: no row in common for: {', '.join(empty)}", file=sys.stderr)
+        return 1
     if args.max_divergences is not None and total > args.max_divergences:
         print(
             f"FAIL: {total} divergences exceeds the ratchet of {args.max_divergences}",

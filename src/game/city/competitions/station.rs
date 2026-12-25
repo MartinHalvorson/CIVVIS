@@ -69,6 +69,7 @@ mod tests {
             ends: game.turn,
             target: None,
             scores: scores.into_iter().enumerate().collect(),
+            members: Default::default(),
         });
         game
     }
@@ -99,6 +100,7 @@ mod tests {
             ends: game.turn + 1,
             target: None,
             scores: [4., 3., 2., 1.].into_iter().enumerate().collect(),
+            members: Default::default(),
         });
         game.close_native_competition();
         for pid in 0..4 {
@@ -238,6 +240,7 @@ mod tests {
             ends: game.turn,
             ours: 90.0,
             leader: 90.0,
+            rival: None,
         }]);
         game.close_native_competition();
         assert_eq!(game.exoplanet_speed(0), 1.0);

@@ -107,6 +107,18 @@ class ManualLobbyFrozenTest(unittest.TestCase):
         self.assertEqual([call.args for call in harness.call_args_list],
                          [(None,), (["--status"],)])
 
+    def test_single_player_is_the_rivals_program_until_the_game_closes(self):
+        import civ6_solo  # noqa: PLC0415
+
+        with mock.patch.object(civ6_solo, "main", return_value=0) as main, \
+                mock.patch.dict(os.environ):
+            os.environ.pop("CIVVIS_SCREEN_FREE", None)
+            self.assertEqual(app.main(["single-player", "--tag", "t"]), 0)
+            self.assertEqual(os.environ["CIVVIS_SCREEN_FREE"], "1")
+        main.assert_called_once_with(["--person", "--with-game", "--tag", "t"])
+        args = civ6_solo.parser().parse_args(main.call_args.args[0])
+        self.assertTrue(args.person and args.with_game)
+
     def test_mods_and_steam_workshop_commands_route_without_loading_harness(self):
         from civ6_control import player_mods, steam_workshop  # noqa: PLC0415
 
@@ -233,7 +245,7 @@ class BundleInputsTest(unittest.TestCase):
         self.assertIn("science.txt", [path.name for path in shipped])
         self.assertEqual({path.parent for path in shipped}, {hotseat.LANE_FORCE_DIR})
         source = Path(package_hotseat.__file__).read_text(encoding="utf-8")
-        self.assertIn('"lanes": {path.name: sha256(path) for path in lanes},', source)
+        self.assertIn('"lanes": {path.name: sha256_file(path) for path in lanes},', source)
         spec = self.spec("darwin")
         for path in shipped:
             self.assertIn(repr((str(path), "deploy/lane-force-on")), spec)
@@ -364,6 +376,7 @@ class DoctorTest(unittest.TestCase):
                         mock.patch.object(civ6_env, "windows_processes",
                                           return_value=[(4, "System"), (pid, exe)]), \
                         mock.patch.object(hotseat, "RUN_ROOT", runs_apostrophe), \
+                        mock.patch.object(hotseat, "read_current", return_value=None), \
                         mock.patch.object(app, "_dir_writable", return_value=False), \
                         mock.patch.dict(os.environ, {
                             "CIV6_INSTALL": str(install_dir), "CIV6_DIR": "",
@@ -432,6 +445,25 @@ class DoctorTest(unittest.TestCase):
 
 
 @unittest.skipIf(os.name == "nt", "the fake decider is a POSIX script")
+class UninstallTest(unittest.TestCase):
+    def test_it_also_stops_starting_with_civ(self) -> None:
+        """Left on, the switch would put the mod back the next time Civ VI starts."""
+        import civ6_env
+        import start_with_civ
+        from civ6_control import solo
+        with mock.patch.object(start_with_civ, "turn_off") as off, \
+                mock.patch.object(solo, "remove", return_value=False), \
+                mock.patch.object(modinstall, "uninstall", return_value=False), \
+                mock.patch.object(modinstall, "install_dir", return_value=Path("/game/mod")), \
+                mock.patch("builtins.print"):
+            with mock.patch.object(civ6_env, "game_pids", return_value=[1]):
+                self.assertEqual(app.uninstall([]), 1)
+            off.assert_not_called()
+            with mock.patch.object(civ6_env, "game_pids", return_value=[]):
+                self.assertEqual(app.uninstall([]), 0)
+            off.assert_called_once_with()
+
+
 class SelfcheckTest(unittest.TestCase):
     """The whole self-check from a checkout, deciding with a stand-in binary."""
 
@@ -446,7 +478,7 @@ class SelfcheckTest(unittest.TestCase):
                            "--timeout", "60")
             output = done.stdout + done.stderr
             self.assertEqual(done.returncode, 0, output)
-            self.assertIn("11 of 11 checks passed", output)
+            self.assertIn("12 of 12 checks passed", output)
             self.assertIn("PASS  the window's Play: ready -> installing -> launching -> "
                           "stopping -> stopped; the harness ran `--manual-lobby --front-lobby --quick-game --fast-turns "
                           "--fast-animations --standard-mods`, the game was asked for once", output)
@@ -467,6 +499,8 @@ class SelfcheckTest(unittest.TestCase):
             self.assertIn("RequireHarness in every prelude", output)
             self.assertIn("screen-free, 6 screen modules stood in, 0 loaded for real", output)
             self.assertIn("turn 1: 2 orders", output)
+            self.assertRegex(output, r"PASS  single player: .*single_playing -> stopping -> stopped; "
+                                     r"\d+ mod files in CivvisSinglePlayer, 2 rivals' engines, 2 orders")
             self.assertFalse((scratch / "install" / "DLC" / modinstall.MOD_NAME).exists(),
                              "the mod is uninstalled again")
             self.assertFalse((scratch / "game.lock").exists(), "the lock is released")

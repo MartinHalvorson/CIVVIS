@@ -46,8 +46,6 @@ fn stored_city_matches_fields(stored: &City, city: &City) -> bool {
 }
 
 struct HousingNames {
-    oasis: Name,
-    lake: Name,
     coast: Name,
     ocean: Name,
     aqueduct: Name,
@@ -76,8 +74,6 @@ impl HousingNames {
     fn get() -> &'static Self {
         static NAMES: OnceLock<HousingNames> = OnceLock::new();
         NAMES.get_or_init(|| Self {
-            oasis: crate::name!("oasis"),
-            lake: crate::name!("lake"),
             coast: crate::name!("coast"),
             ocean: crate::name!("ocean"),
             aqueduct: crate::name!("aqueduct"),
@@ -138,8 +134,6 @@ impl Game {
         let need_fresh_nbr = observed_fresh.is_none() && !fresh;
         let mut coastal = false;
         let names = HousingNames::get();
-        let oasis = names.oasis;
-        let lake = names.lake;
         let coast = names.coast;
         let ocean = names.ocean;
         let fallback_nbrs;
@@ -152,7 +146,7 @@ impl Game {
         };
         for &n in nbrs {
             let t = &tiles[n as usize];
-            if need_fresh_nbr && !fresh && (t.terrain == lake || t.feature == Some(oasis)) {
+            if need_fresh_nbr && !fresh && self.rules.is_fresh_water_source(t) {
                 fresh = true;
             }
             if !coastal && (t.terrain == coast || t.terrain == ocean) {
@@ -304,26 +298,24 @@ impl Game {
         let (fresh, coastal) = self.city_water(city);
         let owner = city.owner;
         let player = &self.players[owner];
-        let mut has_city_governor = false;
-        let mut has_enabled_city_governor = false;
-        if !player.governor_roster.is_empty() {
-            for state in player.governor_roster.values() {
-                if state.city == Some(city.id) {
-                    has_city_governor = true;
-                    if self.turn >= state.disabled_until {
-                        has_enabled_city_governor = true;
-                        break;
-                    }
-                }
-            }
-        }
+        // The Audience Chamber asks for an established Governor, and Civil
+        // Prestige for one with two titles: 19 of 19 live postings with two
+        // or more were paid on the turn established, 0 of 12 with one.
+        let has_city_governor = player
+            .governor_roster
+            .values()
+            .any(|state| state.city == Some(city.id));
+        let governor_titles = if has_city_governor {
+            self.city_governor_titles(city)
+        } else {
+            0
+        };
         // The specialty requirements for Classical Republic and the Housing
         // cards use functioning districts. Count them, detect an active
         // Aqueduct, and accumulate district Housing in one pass.
         let mut has_aqueduct = false;
         let mut specialty_districts = 0;
         let has_pillaged = !city.pillaged_buildings.is_empty();
-        let governor_active = has_enabled_city_governor && player.governors.contains(&city.id);
         let government = self.gov_effects(owner);
         let flat_cylinder_width = (self.map.sphere().is_none()
             && self.map.topology == crate::world::Topology::Cylinder)
@@ -488,7 +480,7 @@ impl Game {
                         if coastal {
                             s.buildings += row.coastal;
                         }
-                        if governor_active {
+                        if governor_titles >= 1 {
                             s.buildings += row.governor;
                         }
                     }
@@ -510,6 +502,16 @@ impl Game {
                     }
                     if has_active_temple {
                         s.buildings += self.religion_belief_effect(religion, names.temple_housing);
+                    }
+                }
+                if self.gains_every_follower_belief(owner) {
+                    if has_active_shrine {
+                        s.buildings +=
+                            self.minority_follower_belief_effect(city, names.shrine_housing);
+                    }
+                    if has_active_temple {
+                        s.buildings +=
+                            self.minority_follower_belief_effect(city, names.temple_housing);
                     }
                 }
             }
@@ -535,7 +537,7 @@ impl Game {
                 if p_sums[3] != 0.0 && specialty_districts >= 1 {
                     s.civics += p_sums[3];
                 }
-                if governor_active {
+                if governor_titles >= 2 {
                     s.civics += p_sums[4];
                 }
             }
@@ -544,7 +546,7 @@ impl Game {
             || self.query_memo.policy_reads_on.get()
         {
             s.civics +=
-                self.city_policy_housing_slow(owner, specialty_districts, governor_active, names);
+                self.city_policy_housing_slow(owner, specialty_districts, governor_titles, names);
         }
         if !city.products.is_empty() || !self.game_modes.is_empty() {
             s.other += self.city_resource_industry_effects(city).housing;
@@ -787,7 +789,7 @@ impl Game {
         &self,
         owner: usize,
         specialty_districts: usize,
-        governor_active: bool,
+        governor_titles: usize,
         names: &HousingNames,
     ) -> f64 {
         let mut civics = self.policy_effect(owner, names.city_housing);
@@ -801,7 +803,7 @@ impl Game {
         if legacy != 0.0 && specialty_districts >= 1 {
             civics += legacy;
         }
-        if governor_active {
+        if governor_titles >= 2 {
             civics += self.policy_effect(owner, names.governor_housing);
         }
         civics

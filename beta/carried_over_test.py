@@ -53,6 +53,30 @@ class TheShare(unittest.TestCase):
         with_single = {**base, "solo": [(0.5, 500, 100)]}
         self.assertEqual(carried_over.share(base), carried_over.share(with_single))
 
+    def test_small_cohorts_have_no_neyman_scott_bias(self):
+        # 1000 matched pairs (N=2, W=1) with true beta = 1.0 and edge gap = 1.0:
+        # P(higher wins | W=1) = 1 / (1 + e^-1) = 0.73105858. Unconditional MLE
+        # converges to 2*beta = 2.0 (100% inflation); exact conditional logistic
+        # regression recovers beta = 1.0.
+        n_pairs = 1000
+        high_wins = round(n_pairs / (1.0 + math.exp(-1.0)))
+        pairs = {}
+        for i in range(n_pairs):
+            if i < high_wins:
+                pairs[f"p{i}"] = [(0.0, 1, 0), (1.0, 1, 1)]
+            else:
+                pairs[f"p{i}"] = [(0.0, 1, 1), (1.0, 1, 0)]
+        found, margin = carried_over.share(pairs)
+        self.assertAlmostEqual(found, 1.0, delta=0.02)
+        self.assertLess(margin, 0.2)
+        # Symmetry check: cohorts with W > N - W use the flipped DP identically.
+        flipped = {f"f{i}": [(0.0, 2, 1 if i < high_wins else 2), (1.0, 1, 1 if i < high_wins else 0)] for i in range(n_pairs)}
+        found_f, _ = carried_over.share(flipped)
+        # Exact P(row2 wins | W=2 in (2,1)) = 2*e^b / (1 + 2*e^b) => e^b = p / (2*(1-p))
+        p_obs = high_wins / n_pairs
+        expected_b = math.log(p_obs / (2.0 * (1.0 - p_obs)))
+        self.assertAlmostEqual(found_f, expected_b, delta=0.02)
+
 
 class TheEdges(unittest.TestCase):
     def test_turns_are_joined_until_their_seats_can_say(self):

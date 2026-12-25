@@ -46,62 +46,194 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 #[global_allocator]
 static GLOBAL: pools::Pooled<std::alloc::System> = pools::Pooled::new(std::alloc::System);
 
+pub(crate) use civvis_foundation::fast_map;
+pub use civvis_foundation::{
+    effect_map, explored_set, fractal, hex, idmap, name, reasoning, rng, shared_sort, specmap,
+    sphere, think, Pos,
+};
+pub use civvis_rules::{
+    city_states, civ6, historical_scenarios, leader_roster, mods, pedia, rules, setup, validate,
+};
+
+/// Whether every crate of the engine was compiled in `checkout`, the
+/// `CARGO_MANIFEST_DIR` of the program that asks.
+///
+/// ⚠ Two worktrees that build into one `--target-dir` can swap engines. Cargo
+/// names a workspace's artifacts alike in every worktree and tells a stale one
+/// by its files' times alone, so when the second worktree's files are older
+/// than the first one's build, the second program links the first one's engine
+/// (2026-12-24). An A/B built that way plays one engine twice.
+pub fn engine_compiled_in(checkout: &str) -> bool {
+    all_compiled_in(
+        checkout,
+        env!("CARGO_MANIFEST_DIR"),
+        [civvis_rules::COMPILED_IN, civvis_foundation::COMPILED_IN],
+    )
+}
+
+/// `parts` are the crates under `crates/`, two directories below the checkout.
+fn all_compiled_in(checkout: &str, engine: &str, parts: [&str; 2]) -> bool {
+    let checkout = std::path::Path::new(checkout);
+    std::path::Path::new(engine) == checkout
+        && parts
+            .iter()
+            .all(|part| std::path::Path::new(part).ancestors().nth(2) == Some(checkout))
+}
+
+#[cfg(test)]
+mod compiled_in_tests {
+    use super::*;
+
+    #[test]
+    fn one_crate_from_another_checkout_is_enough_to_say_no() {
+        let parts = |rules, foundation| [rules, foundation];
+        let (rules, foundation) = ("/b/crates/civvis-rules", "/b/crates/civvis-foundation");
+        assert!(all_compiled_in("/b", "/b", parts(rules, foundation)));
+        assert!(!all_compiled_in("/b", "/a", parts(rules, foundation)));
+        let borrowed = "/a/crates/civvis-rules";
+        assert!(!all_compiled_in("/b", "/b", parts(borrowed, foundation)));
+        let borrowed = "/a/crates/civvis-foundation";
+        assert!(!all_compiled_in("/b", "/b", parts(rules, borrowed)));
+    }
+
+    #[test]
+    fn these_tests_run_on_this_checkouts_own_engine() {
+        assert!(
+            engine_compiled_in(env!("CARGO_MANIFEST_DIR")),
+            "part of the engine was compiled in another checkout: use a --target-dir of its own"
+        );
+    }
+}
+
+impl civvis_rules::rules::RuleTile for crate::world::Tile {
+    #[inline(always)]
+    fn terrain(&self) -> crate::name::Name {
+        self.terrain
+    }
+
+    #[inline(always)]
+    fn hills(&self) -> bool {
+        self.hills
+    }
+
+    #[inline(always)]
+    fn feature(&self) -> Option<crate::name::Name> {
+        self.feature
+    }
+
+    #[inline(always)]
+    fn resource(&self) -> Option<crate::name::Name> {
+        self.resource
+    }
+
+    #[inline(always)]
+    fn improvement(&self) -> Option<crate::name::Name> {
+        self.improvement
+    }
+
+    #[inline(always)]
+    fn assumed_traversable(&self) -> bool {
+        self.assumed_traversable
+    }
+}
+
+impl civvis_rules::setup::WorldTopology for crate::world::WorldMap {
+    #[inline(always)]
+    fn map_topology(&self) -> crate::setup::MapTopology {
+        match self.topology {
+            crate::world::Topology::Mobius => crate::setup::MapTopology::Mobius,
+            crate::world::Topology::Portals { .. } => crate::setup::MapTopology::Portals,
+            _ => crate::setup::MapTopology::of_solid(self.sphere().map(|sphere| sphere.solid())),
+        }
+    }
+}
+
 pub mod action_space;
 pub mod actionlog;
 pub mod ai;
 pub mod belief;
 pub mod chaos_monkey;
-pub mod city_states;
-pub mod civ6;
 pub mod doctrine;
-pub mod effect_map;
 pub mod elo;
 pub mod evolve;
-pub mod explored_set;
-pub(crate) mod fast_map;
-pub mod fractal;
 pub mod game;
-pub mod hex;
-pub mod historical_scenarios;
 pub mod historical_terrain;
 /// Rival chairs that fight like the live host: the harness switch
 /// `--rival-host-tactics` and the census that reads any opponent's tactics.
 pub mod host_tactics;
-pub mod idmap;
-pub mod leader_roster;
 pub mod mapgen;
 pub mod mirror;
-pub mod name;
 pub mod obs;
 pub mod odds;
 pub mod parallel;
+mod per_rules;
 pub mod protocol;
+/// Rival declaration pace, RHAI army scaling, and diplomatic mood harness
+/// shared by `gene_screen` and `decision_corpus`.
+pub mod rival_war_pace;
 pub mod routes;
 #[rustfmt::skip]
 pub mod obs_tensor;
-pub mod mods;
-pub mod pedia;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod pools;
-pub mod reasoning;
-pub mod rng;
-pub mod rules;
 pub mod server;
-pub mod setup;
-pub mod shared_sort;
 pub mod simultaneous;
 pub mod skirmish;
-pub mod specmap;
-pub mod sphere;
 pub mod strategic;
 pub mod strategies;
 pub mod trade_decider;
 pub mod trafalgar;
-pub mod validate;
 pub mod valuenet;
 pub mod world;
 
-pub type Pos = (i32, i32);
-
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[test]
+fn every_firaxis_improvement_type_has_a_ruleset_entry_or_named_alias() {
+    // This is the game-data type inventory rather than a hand-picked list
+    // of common Builder actions. Use the actual native board translator:
+    // an alias listed only in this test can pass while the live board drops it.
+    let type_names: Vec<String> =
+        serde_json::from_str(include_str!("../data/civ6_type_names.json")).unwrap();
+    let improvement_types: Vec<_> = type_names
+        .iter()
+        .filter(|name| name.starts_with("IMPROVEMENT_"))
+        .collect();
+    assert_eq!(
+        improvement_types.len(),
+        72,
+        "the audited Firaxis type inventory changed"
+    );
+
+    let rules = rules::Rules::embedded();
+    for type_name in improvement_types {
+        let improvement = mirror::civvis_improvement_name(type_name);
+        assert!(
+            rules.improvements.contains_key(improvement.as_str()),
+            "{type_name} has no CIVVIS improvement entry ({improvement})"
+        );
+    }
+
+    // The scenario and Secret Society markers are real serialized map
+    // objects, but must not leak into the ordinary Builder menu.
+    for improvement in [
+        "ancient_tower_defense",
+        "ancient_trap_defense",
+        "buried_treasure",
+        "floating_treasure",
+        "grieving_gift",
+        "improvised_trap",
+        "modern_tower_defense",
+        "modern_trap_defense",
+        "popped_goody",
+        "supply_drop",
+        "vampire_castle",
+    ] {
+        assert!(
+            rules.improvements[improvement].unbuildable,
+            "scenario-only {improvement} must not become a standard Builder action"
+        );
+    }
+}

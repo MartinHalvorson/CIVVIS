@@ -23,7 +23,6 @@ const BY_MODIFIED_BY_RULES: u16 = 1 << 9;
 const BY_HAS_ADJ_BONUS: u16 = 1 << 10;
 const BY_DISTRICT_SPECIALTY: u16 = 1 << 11;
 const BY_HAS_EXTRA_EFFECTS: u16 = 1 << 12;
-const BY_GP_FACTORY: u16 = 1 << 13;
 
 #[derive(Clone, Copy, Default)]
 struct BuildingYieldEntry {
@@ -39,7 +38,7 @@ struct BuildingYieldEntry {
     coastal_or_lake_tile_science: f64,
     culture_per_population: f64,
     electricity_culture: f64,
-    adj_bonuses: [f64; 6],
+    adj_bonuses: [f64; 5],
 }
 
 pub(crate) struct BuildingYieldTable {
@@ -114,9 +113,6 @@ impl BuildingYieldTable {
             if bfam == names.workshop {
                 flags |= BY_GP_WORKSHOP;
             }
-            if bfam == names.factory {
-                flags |= BY_GP_FACTORY;
-            }
             if bname == names.military_academy
                 || bname == names.seaport
                 || bname == names.renaissance_walls
@@ -157,7 +153,7 @@ impl BuildingYieldTable {
             let mut culture_per_population = 0.0;
             let mut electricity_culture = 0.0;
             let mut powered_yields = Yields::default();
-            let mut adj_bonuses = [0.0; 6];
+            let mut adj_bonuses = [0.0; 5];
             if !spec.effects.is_empty() {
                 faith_per_era_since_built = spec
                     .effects
@@ -219,9 +215,6 @@ impl BuildingYieldTable {
                             .unwrap_or(0.0),
                         spec.effects
                             .get_name(names.faith_equal_campus_adjacency)
-                            .unwrap_or(0.0),
-                        spec.effects
-                            .get_name(names.science_equal_harbor_adjacency)
                             .unwrap_or(0.0),
                         spec.effects
                             .get_name(names.gold_equal_campus_adjacency)
@@ -457,15 +450,12 @@ struct YieldSourceNames {
     commercial_hub: Name,
     theater_square: Name,
     holy_site: Name,
-    harbor: Name,
-    government_plaza: Name,
     encampment: Name,
     city_center: Name,
     library: Name,
     university: Name,
     research_lab: Name,
     workshop: Name,
-    factory: Name,
     military_academy: Name,
     seaport: Name,
     renaissance_walls: Name,
@@ -494,7 +484,6 @@ struct YieldSourceNames {
     production_equal_harbor_adjacency: Name,
     production_equal_industrial_adjacency: Name,
     faith_equal_campus_adjacency: Name,
-    science_equal_harbor_adjacency: Name,
     gold_equal_campus_adjacency: Name,
     culture_equal_commercial_adjacency: Name,
     trade_gold: Name,
@@ -533,15 +522,12 @@ fn yield_source_names() -> &'static YieldSourceNames {
         commercial_hub: Name::new("commercial_hub"),
         theater_square: Name::new("theater_square"),
         holy_site: Name::new("holy_site"),
-        harbor: Name::new("harbor"),
-        government_plaza: Name::new("government_plaza"),
         encampment: Name::new("encampment"),
         city_center: Name::new("city_center"),
         library: Name::new("library"),
         university: Name::new("university"),
         research_lab: Name::new("research_lab"),
         workshop: Name::new("workshop"),
-        factory: Name::new("factory"),
         military_academy: Name::new("military_academy"),
         seaport: Name::new("seaport"),
         renaissance_walls: Name::new("renaissance_walls"),
@@ -570,7 +556,6 @@ fn yield_source_names() -> &'static YieldSourceNames {
         production_equal_harbor_adjacency: Name::new("production_equal_harbor_adjacency"),
         production_equal_industrial_adjacency: Name::new("production_equal_industrial_adjacency"),
         faith_equal_campus_adjacency: Name::new("faith_equal_campus_adjacency"),
-        science_equal_harbor_adjacency: Name::new("science_equal_harbor_adjacency"),
         gold_equal_campus_adjacency: Name::new("gold_equal_campus_adjacency"),
         culture_equal_commercial_adjacency: Name::new("culture_equal_commercial_adjacency"),
         trade_gold: Name::new("trade_gold"),
@@ -798,17 +783,9 @@ impl Game {
             }
             if has_rule_counters
                 && (flags
-                    & (BY_GP_LIBRARY
-                        | BY_GP_UNIVERSITY
-                        | BY_GP_RESEARCH_LAB
-                        | BY_GP_WORKSHOP
-                        | BY_GP_FACTORY))
+                    & (BY_GP_LIBRARY | BY_GP_UNIVERSITY | BY_GP_RESEARCH_LAB | BY_GP_WORKSHOP))
                     != 0
             {
-                if (flags & BY_GP_FACTORY) != 0 {
-                    yields.production +=
-                        self.great_person_bonus(city.owner, "great_person:factory_production");
-                }
                 if (flags & BY_GP_LIBRARY) != 0 {
                     let v = *gp_library.get_or_insert_with(|| {
                         player
@@ -912,9 +889,8 @@ impl Game {
                         yields.production +=
                             entry.adj_bonuses[1] * (paid.production - base.production);
                         yields.faith += entry.adj_bonuses[2] * science;
-                        yields.science += entry.adj_bonuses[3] * gold;
-                        yields.gold += entry.adj_bonuses[4] * science;
-                        yields.culture += entry.adj_bonuses[5] * gold;
+                        yields.gold += entry.adj_bonuses[3] * science;
+                        yields.culture += entry.adj_bonuses[4] * gold;
                     }
                 }
             }
@@ -1032,9 +1008,7 @@ impl Game {
                         .unwrap_or(0) as f64,
                 )
             };
-        let gp_factory = self.great_person_bonus(city.owner, "great_person:factory_production");
         let any_gp_building = gp_library != 0.0
-            || gp_factory != 0.0
             || gp_university != 0.0
             || gp_research_lab != 0.0
             || gp_workshop != 0.0;
@@ -1116,9 +1090,6 @@ impl Game {
                 }
                 if gp_research_lab != 0.0 && self.building_is_family(b, names.research_lab) {
                     yields.science += gp_research_lab;
-                }
-                if gp_factory != 0.0 && self.building_is_family(b, names.factory) {
-                    yields.production += gp_factory;
                 }
                 if gp_workshop != 0.0 && self.building_is_family(b, names.workshop) {
                     yields.culture += gp_workshop;
@@ -1265,13 +1236,11 @@ impl Game {
         let harbor_production = amount(names.production_equal_harbor_adjacency);
         let industrial_production = amount(names.production_equal_industrial_adjacency);
         let campus_faith = amount(names.faith_equal_campus_adjacency);
-        let harbor_science = amount(names.science_equal_harbor_adjacency);
         let campus_gold = amount(names.gold_equal_campus_adjacency);
         let commercial_culture = amount(names.culture_equal_commercial_adjacency);
         if harbor_production == 0.0
             && industrial_production == 0.0
             && campus_faith == 0.0
-            && harbor_science == 0.0
             && campus_gold == 0.0
             && commercial_culture == 0.0
         {
@@ -1288,13 +1257,12 @@ impl Game {
         yields.production += harbor_production * gold;
         yields.production += industrial_production * (paid.production - base.production);
         yields.faith += campus_faith * science;
-        yields.science += harbor_science * gold;
         yields.gold += campus_gold * science;
         yields.culture += commercial_culture * gold;
     }
 
     /// What the trade routes `cid` sends pay it.
-    pub(super) fn add_trade_route_yields(
+    pub(in crate::game) fn add_trade_route_yields(
         &self,
         cid: u32,
         city: &City,
@@ -1365,7 +1333,6 @@ impl Game {
         let mut torre_per_luxury: Option<f64> = None;
         let mut gov_cache = None;
         let mut trading_post_ctx = None;
-        let mut route_gold_wonder: Option<bool> = None;
         for r in self.routes[first_idx..].iter().filter(|r| r.origin == cid) {
             if let Some(dc) = self.cities.get(&r.dest) {
                 // Trade Overview's CalculateOriginYields… already includes
@@ -1397,10 +1364,7 @@ impl Game {
                 if has_hunza {
                     rys.gold += (self.wdist(city.pos, dc.pos) / 5) as f64;
                 }
-                if !domestic
-                    && self.players[dc.owner].is_minor
-                    && !self.players[dc.owner].is_barbarian
-                {
+                if !domestic && self.players[dc.owner].is_city_state() {
                     let specialty_districts = *kumasi_specialty.get_or_insert_with(|| {
                         city.districts
                             .iter()
@@ -1419,32 +1383,8 @@ impl Game {
                         rys.gold += specialty_districts;
                     }
                 }
-                let route_multiplier =
-                    if *route_gold_wonder.get_or_insert_with(|| self.route_gold_wonder_stands()) {
-                        self.route_district_gold_multiplier(city.pos, dc.pos)
-                    } else {
-                        1.0
-                    };
-                if route_multiplier > 1.0 {
-                    let by_table = BuildingYieldTable::get(&self.rules);
-                    let district_gold = dc
-                        .districts
-                        .iter()
-                        .filter(|(district, position)| {
-                            self.district_is_active(dc, district, **position)
-                        })
-                        .map(|(district, _)| {
-                            let fam = by_table.district_family_of(*district);
-                            if fam == names.commercial_hub || fam == names.harbor {
-                                3.0
-                            } else if fam == names.government_plaza {
-                                2.0
-                            } else {
-                                0.0
-                            }
-                        })
-                        .sum::<f64>();
-                    rys.gold += district_gold * (route_multiplier - 1.0);
+                if !domestic {
+                    rys.gold += self.route_way_gold(cid, dc);
                 }
                 let (trade_gold, trade_food, trade_prod, trade_faith) = *common_pol
                     .get_or_insert_with(|| {
@@ -1523,7 +1463,7 @@ impl Game {
                     }
                     rys.gold += *origin_land_gold.get_or_insert_with(|| {
                         self.trading_dome_origin_route_gold_for_city(city)
-                            + self.desert_origin_route_gold(city)
+                            + self.origin_land_route_gold(city)
                     });
                     // E-Commerce pays only on international routes.
                     let [ig, ip, ic, is, luxury, strategic] = *intl_pol.get_or_insert_with(|| {
@@ -1625,6 +1565,9 @@ impl Game {
                             _ => {}
                         }
                     }
+                }
+                if !domestic && !self.active_emergencies.is_empty() {
+                    rys.production += self.emergency_route_production(owner, dc.owner);
                 }
                 if self.players[dc.owner].is_minor {
                     rys.gold += *cs_route_pol.get_or_insert_with(|| {

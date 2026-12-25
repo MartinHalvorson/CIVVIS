@@ -130,6 +130,32 @@ impl Game {
         }
     }
 
+    /// What a Golden or Heroic Age's Dedication adds to `resource`: per source
+    /// worked, by the same effect as [`Self::england_source_bonus`], and per
+    /// turn whatever the empire works.
+    ///
+    /// `COMMEMORATION_AERONAUTICAL_GA_ALUMINUM` 2 a source, Sky and Stars;
+    /// `COMMEMORATION_AUTOMATON_GA_URANIUM_MINES` 1 a source and
+    /// `..._FREE_URANIUM` 3 a turn, Automaton Warfare. None of them scales with
+    /// the game speed (`docs/FIDELITY.md`, "Golden Ages that paid too little").
+    #[inline]
+    fn dedication_resource(
+        &self,
+        pid: usize,
+        resource: Name,
+        names: &StrategicNames,
+    ) -> (f64, f64) {
+        if self.players[pid].dedications.is_empty() {
+            (0.0, 0.0)
+        } else if resource == names.aluminum && self.dedication_active(pid, "sky_and_stars") {
+            (2.0, 0.0)
+        } else if resource == names.uranium && self.dedication_active(pid, "automaton_warfare") {
+            (1.0, 3.0)
+        } else {
+            (0.0, 0.0)
+        }
+    }
+
     /// A strategic resource under a district accumulates as if it were
     /// improved, from the turn the district is placed until it is pillaged.
     /// Only one placed before the resource was revealed can stand on it. See
@@ -167,7 +193,7 @@ impl Game {
             return 0.0;
         }
         let player = &self.players[pid];
-        let is_major = !player.is_minor && !player.is_barbarian;
+        let is_major = player.is_major();
         let can_have_cs_bonus = !player.is_minor || !player.alliances.is_empty();
         let has_governors = !player.governor_roster.is_empty();
         let accumulation_effect = names.strategic_resource_accumulation;
@@ -301,8 +327,7 @@ impl Game {
                 .iter()
                 .filter(|minor| {
                     minor.alive
-                        && minor.is_minor
-                        && !minor.is_barbarian
+                        && minor.is_city_state()
                         && (amani_minor == Some(minor.id) || self.raw_envoys_at(pid, minor.id) >= 3)
                         && self.suzerain_of(minor.id) == Some(pid)
                 })
@@ -366,7 +391,8 @@ impl Game {
         } else {
             0.0
         };
-        improved * (base + extra + self.england_source_bonus(pid, resource, names))
+        let (per_source, per_turn) = self.dedication_resource(pid, resource, names);
+        improved * (base + extra + self.england_source_bonus(pid, resource, names) + per_source)
             + government_bonus
             + governor_accumulation
             + spaceport
@@ -376,6 +402,7 @@ impl Game {
             + amani
             + hattusa
             + great_person
+            + per_turn
     }
 
     /// Compute [`Self::modeled_strategic_resource_rate`] for several unlocked
@@ -457,7 +484,7 @@ impl Game {
             return;
         }
         let player = &self.players[pid];
-        let is_major = !player.is_minor && !player.is_barbarian;
+        let is_major = player.is_major();
         let can_have_cs_bonus = !player.is_minor || !player.alliances.is_empty();
         let has_governors = !player.governor_roster.is_empty();
         let accumulation_effect = names.strategic_resource_accumulation;
@@ -573,8 +600,7 @@ impl Game {
         if any_positive_base && is_major && (amani_minor.is_some() || has_3_envoys) {
             for minor in &self.players {
                 if minor.alive
-                    && minor.is_minor
-                    && !minor.is_barbarian
+                    && minor.is_city_state()
                     && (amani_minor == Some(minor.id) || self.raw_envoys_at(pid, minor.id) >= 3)
                     && self.suzerain_of(minor.id) == Some(pid)
                 {
@@ -737,8 +763,9 @@ impl Game {
             } else {
                 0.0
             };
+            let (per_source, per_turn) = self.dedication_resource(pid, resource, names);
             out[i] = improved[i]
-                * (base[i] + extra + self.england_source_bonus(pid, resource, names))
+                * (base[i] + extra + self.england_source_bonus(pid, resource, names) + per_source)
                 + government_bonus
                 + governor_accumulation[i]
                 + spaceport
@@ -747,7 +774,8 @@ impl Game {
                 + suzerain_city_states
                 + amani
                 + hattusa
-                + great_person;
+                + great_person
+                + per_turn;
         }
     }
 
@@ -794,8 +822,8 @@ impl Game {
     }
 
     /// Accumulate improved strategic resources, then pay fuel maintenance.
-    /// Every unit using an under-supplied fuel receives the same -1 Strength
-    /// per unpaid unit, capped at -20, matching Gathering Storm's shortage rule.
+    /// Every unit using an under-supplied fuel loses the same Strength, the
+    /// unpaid share of 20 (`game/fuel_shortage.rs`).
     pub(super) fn process_strategic_resources(&mut self, pid: usize) {
         if self.players[pid].is_barbarian {
             self.players[pid].strategic_resource_shortages.clear();
@@ -837,7 +865,7 @@ impl Game {
         self.units.with_owner_ids(pid, |uids| {
             for &uid in uids {
                 let unit = &self.units[&uid];
-                if unit.free_upkeep {
+                if unit.free_upkeep || self.units_need_no_resource(pid) {
                     continue;
                 }
                 let spec = &self.rules.units[unit.kind];
@@ -895,11 +923,11 @@ impl Game {
             let paid = acc.min(demand);
             maintenance_emissions += paid * plant_emissions[i] * 0.5 * unit_co2_mult;
             player.strategic_resources.insert(resource, acc - paid);
-            let unpaid = (demand - paid).ceil() as i32;
-            if unpaid > 0 {
+            let penalty = fuel_shortage::unpaid_fuel_penalty(paid, demand);
+            if penalty > 0 {
                 player
                     .strategic_resource_shortages
-                    .insert(resource, unpaid.min(20));
+                    .insert(resource, penalty);
             }
         }
         player.co2_emissions += maintenance_emissions;

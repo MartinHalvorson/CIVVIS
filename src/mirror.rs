@@ -44,6 +44,8 @@ mod band_closed_hosts;
 mod band_concert_history;
 mod board;
 pub(crate) use board::*;
+mod board_numbers;
+pub use board_numbers::{board_numbers, BoardNumber, BOARD_NUMBERS};
 mod capital_identity;
 mod cities;
 use cities::*;
@@ -260,6 +262,10 @@ pub struct Plot {
     /// [`apply_rivers`].
     #[serde(default)]
     pub rv: u8,
+    /// This plot's cliff edges, in the same bits as `rv`. Absent (0) on a plot
+    /// with none, and in every log from before 2026-12-24. See [`apply_cliffs`].
+    #[serde(default)]
+    pub cf: u8,
     /// Whether any of the six edges carries a river.
     ///
     /// Not derivable from `rv`: a river along only this plot's E, SE or SW edge
@@ -1719,7 +1725,11 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-fn native_base_game(
+/// The first number a unit or city of the export takes on the planning board,
+/// as in the live games up to 2026-12-24.
+const FIRST_LIVE_ID: u32 = 50;
+
+pub(crate) fn native_base_game(
     players: usize,
     width: i32,
     height: i32,
@@ -1749,6 +1759,16 @@ fn native_base_game(
             key.city_states,
         );
         Arc::make_mut(&mut game.rules).enable_unknown_terrain();
+        // This board plans and never plays. Every decision starts from this one
+        // clone, so whatever the stream holds here is rolled again each time.
+        // Up to 2026-12-24 that was what map making had left over: over ten
+        // recorded Deity games (3,175 decisions) the first blow rolled 25 of
+        // 24..=35 and the answer 34, and a change to the map scripts made it 34
+        // and 26. The mean blow is what a plan should count on, and a stream of
+        // its own keeps map making out of live orders.
+        game.rng = crate::rng::Rng::new(key.seed).with_mean_blows();
+        // The host holds the competitions.
+        game.native_competitions = false;
         let result = game.clone_for_native_rebuild();
         *cached = Some((key, game));
         result
@@ -1871,7 +1891,7 @@ pub fn minor_actor_assignments<'a>(
     let mut city_state_seats = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id);
     let free_city_seat = game
         .players
@@ -1924,7 +1944,7 @@ fn retire_gone_city_state_seats(
     let open: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .filter(|seat| !assigned.contains(seat))
         .collect();
@@ -2416,18 +2436,7 @@ fn civvis_congress_effect(
             },
         ),
         "WC_RES_ESPIONAGE_PACT" => ("espionage_pact", suffix("UNITOPERATION_SPY_")?),
-        // The engine keys the visual-art objects — sculpture, portrait,
-        // landscape, religious art — as one "art" class.
-        "WC_RES_HERITAGE_ORG" => (
-            "heritage_organization",
-            match target {
-                "GREATWORKOBJECT_SCULPTURE"
-                | "GREATWORKOBJECT_PORTRAIT"
-                | "GREATWORKOBJECT_LANDSCAPE"
-                | "GREATWORKOBJECT_RELIGIOUS" => "art".to_string(),
-                _ => suffix("GREATWORKOBJECT_")?,
-            },
-        ),
+        "WC_RES_HERITAGE_ORG" => ("heritage_organization", suffix("GREATWORKOBJECT_")?),
         "WC_RES_WORLD_IDEOLOGY" => (
             "world_ideology",
             civvis_node_name(&rules.governments, target, "GOVERNMENT_")?,
@@ -2655,6 +2664,10 @@ pub struct Seat {
     pub leader: String,
     #[serde(default)]
     pub difficulty: String,
+    /// A computer player's seat in a person's game (`tools/civ6_solo.py`): the host pays
+    /// it the difficulty's bonuses. Every other seat we play is a person's.
+    #[serde(default)]
+    pub computer: bool,
     #[serde(default)]
     pub speed: String,
     #[serde(default)]
@@ -2665,6 +2678,10 @@ pub struct Seat {
     /// exporters omit the field, which leaves Monopolies off.
     #[serde(default)]
     pub modes: Vec<String>,
+    /// The ids of the AI mods the other seats play with (`Modding.IsModActive`
+    /// over the known ones), empty for the game's own AI or an older exporter.
+    #[serde(default)]
+    pub rival_mods: Vec<String>,
     /// The six victory checkboxes as the host reports them
     /// (`Game.IsVictoryEnabled`, the shipped WorldRankings check). The mod has
     /// exported these all along and the mirror dropped them, so a live board's
@@ -3203,6 +3220,7 @@ const RIVAL_KEYS: &[&str] = &[
     // Hotseat: a person plays it, read as `Game::observed_person_rivals`.
     "person",
     "fellow_seat",
+    "cheat_level",
     "techs",
     "civics",
     "cities",
@@ -3350,6 +3368,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         // if a new StateSnapshot field is missing here — this list is a second
         // copy of the struct's names and nothing keeps them in step automatically.
         "envoys_free",
+        "cheat_level",
         // The hotseat deal board (`StateSnapshot::deals`), read by the trade
         // decider, not mirrored onto the game.
         "deals",
@@ -3413,6 +3432,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "turns_to_establish",
         "neutralized_turns",
         "promotions",
+        "can_earn_embrasure",
     ];
     const RIVAL_ROUTE: &[&str] = &[
         "origin_x",
@@ -3739,6 +3759,7 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
     state.refused_promotions = refused_promotions_through(path, turn);
     state.refused_strikes = refused_strikes_on(path, state.turn);
     state.refused_builder_sites = native_builder_denials::before(&raw, best_start, &state);
+    state.held_builder_steps = native_builder_denials::held_steps::before(&raw, best_start, &state);
     great_people_used::through(path, &raw, best_start).record_on(&mut state);
     state.previewed_cards = previewed_cards::through(&raw, best_start, &state.rivals);
     state.host_previews = host_previews_on(path, state.turn);
@@ -6150,12 +6171,14 @@ fn host_envoy_report(state: &StateSnapshot) -> String {
         return String::new();
     };
     let placed: i64 = state.minors.iter().map(|m| m.envoys.max(0)).sum();
-    // ⚠ `suzerain` is a SEAT ID defaulting to `minus_one`, not a flag. Seat 0 is
-    // ours, and an unclaimed city-state reads -1 — so testing `== 0` counts only
-    // the ones we actually hold. A truthiness test here would report every
-    // masterless city-state as ours, which is the instrument lying in the one
-    // direction that would make this whole finding look already-solved.
-    let suzerain = state.minors.iter().filter(|m| m.suzerain == 0).count();
+    // On the mirrored board we play seat zero. The host names the
+    // Suzerain by the native player ID, which changes between Hot Seats.
+    let local = state.seat.local_player;
+    let suzerain = state
+        .minors
+        .iter()
+        .filter(|m| m.suzerain >= 0 && m.suzerain == local)
+        .count();
     format!(
         "; envoys unspent {free} placed {placed} suzerain {suzerain}/{}",
         state.minors.len()
@@ -7607,11 +7630,19 @@ fn step_human_seat(ctx: &mut HostStepCtx<'_>) {
     // board paid seat 0 King's own AI bonus: measured over the 150 turns of
     // run civvis-20260826T184456Z with `tools/civ6_yield_drift.py`, the
     // model's city production, gold read exactly 1.20× the host's and science,
-    // culture and faith 1.08× — `ai_yield_pct` to the digit, food untouched
+    // culture and faith 1.08× — the `ai_yield_pct` King had then (one step
+    // short of what the game pays; data corrected 2026-12-24), food untouched
     // because food is never handicapped — in 288 of 299 persistent episodes.
     // The board's corrected totals hid it; every plan the seat priced on its
     // own model was priced in a currency 8–20 % richer than the host pays.
-    ctx.game.human_seats.insert(0);
+    //
+    // A computer player's seat (`Seat::computer`) is the other way round. At Deity the
+    // host paid the engine's rivals 2.0 times the Production and 1.4 times the Science
+    // and Culture this board showed, in all five seats from t10 to t50 of
+    // single-20261225T001615Z, so they planned as if they were half as rich.
+    if !ctx.state.seat.computer {
+        ctx.game.human_seats.insert(0);
+    }
 }
 
 fn step_map_script(ctx: &mut HostStepCtx<'_>) {
@@ -7931,10 +7962,12 @@ fn step_host_envoys(ctx: &mut HostStepCtx<'_>) {
 /// Who each met rival is fighting besides us. See [`apply_rival_wars`].
 /// And, on a hotseat board, which of them a person plays and which another
 /// CIVVIS seat plays: see [`apply_person_rivals`] and [`apply_fellow_seats`].
+/// And whom the control mod gave AI bonuses: see [`apply_cheat_levels`].
 fn step_rival_wars(ctx: &mut HostStepCtx<'_>) {
     apply_rival_wars(ctx.game, ctx.state, ctx.seat_of_host);
     apply_person_rivals(ctx.game, ctx.state, ctx.seat_of_host);
     apply_fellow_seats(ctx.game, ctx.state, ctx.seat_of_host);
+    apply_cheat_levels(ctx.game, ctx.state, ctx.seat_of_host);
 }
 
 fn step_host_war_types(ctx: &mut HostStepCtx<'_>) {
@@ -8165,6 +8198,13 @@ pub fn rebuild_from_state(
     for uid in starting {
         game.remove_unit(uid);
     }
+    // The export's units are numbered from here, not from where the removed ones
+    // stopped: `patrol_step` picks an idle soldier's first post by its number.
+    // On 2026-12-24 a change to how the simulator places its own Barbarian camps
+    // moved the start from 50 to 48, and 559 of 3,175 recorded Deity decisions
+    // sent soldiers elsewhere.
+    let after_cities = game.cities.keys().max().map_or(0, |id| id + 1);
+    game.next_id = after_cities.max(FIRST_LIVE_ID);
 
     let mut unit_ids = std::collections::BTreeMap::new();
     let mut foreign_unit_ids: std::collections::BTreeMap<i64, u32> = Default::default();
@@ -8291,16 +8331,11 @@ pub fn rebuild_from_state(
     if let Some(civ6) = &state.government {
         match civvis_node_name(&game.rules.governments, civ6, "GOVERNMENT_") {
             Some(name) => {
-                // ⚠⚠ AND DROP CARDS THE NEW CONSTITUTION CANNOT HOLD. A
-                // government defines the slot SHAPE, and `policies_fit` is
-                // enforced only when a card is SLOTTED — so a deck legal under
-                // the old government survived the change and CIVVIS re-sent it
-                // every turn. See `prune_policies_to_government`.
-                let changed = game.players[0].government.as_ref() != Some(&name);
+                // The cards are the host's own deck, so they fit. Pruning
+                // them here, before any city stands, counted no slot of the
+                // Potala Palace or its like: civvis-20261223T054123Z lost
+                // Scripture, Wars of Religion and Raj from turn 138 on.
                 game.players[0].government = Some(name);
-                if changed {
-                    game.prune_policies_to_government(0);
-                }
             }
             None => {
                 if !unmapped.contains(civ6) {
@@ -9161,15 +9196,38 @@ fn record_host_observed(game: &mut crate::game::Game, snapshot: &Snapshot) {
         .filter(|unit| unit.owner != crate::game::MIRRORED_SEAT)
         .map(|unit| unit.pos)
         .collect();
+    let mut sight_exported = false;
     for (x, y) in snapshot.revealed_positions() {
         if !snapshot.plot((x, y)).is_some_and(|plot| plot.vis) {
             continue;
         }
+        sight_exported = true;
         let pos = crate::hex::offset_to_axial(x, y);
         if game.map.get(pos).is_some() {
             observed.insert(pos);
         }
     }
+    // A city-state met during a war never shows its Suzerain what it sees
+    // (`Player::met_at_war`). The export does not date the meeting, and does
+    // not have to: the centre of a sharing one is always in sight. An export
+    // that marks no plot as in sight says nothing either way.
+    let withheld = game
+        .players
+        .iter()
+        .filter(|seat| seat.is_city_state())
+        .map(|seat| seat.id)
+        .filter(|&seat| {
+            let mut centres = game
+                .cities
+                .values()
+                .filter(|city| city.owner == seat)
+                .peekable();
+            sight_exported
+                && centres.peek().is_some()
+                && centres.all(|city| !observed.contains(&city.pos))
+        })
+        .collect();
+    game.players[crate::game::MIRRORED_SEAT].met_at_war = withheld;
     game.host_observed = Arc::new(observed);
 }
 
@@ -9802,12 +9860,7 @@ impl LiveMirror {
         if let Some(civ6) = &state.government {
             if let Some(name) = civvis_node_name(&self.game.rules.governments, civ6, "GOVERNMENT_")
             {
-                // Same rule on the sync path: see the rebuild path above.
-                let changed = self.game.players[0].government.as_ref() != Some(&name);
                 self.game.players[0].government = Some(name);
-                if changed {
-                    self.game.prune_policies_to_government(0);
-                }
             } else if !self.unmapped.contains(civ6) {
                 self.unmapped.push(civ6.clone());
             }
@@ -10593,11 +10646,9 @@ impl LiveMirror {
                 // rivals second with NO guard, so the board could see a major's
                 // Trader stacked on a barbarian and never the city-state's.
                 //
-                // A unit the mirror cannot see is a unit no veto can refuse to
-                // shoot. Measured 2026-08-29: `civvis-20260827T145140Z` t52 struck
-                // the plot Bologna's TRADER stood on and `civvis-20260829T022207Z`
-                // t66 the plot Kumasi's did — both invisible on our own board, both
-                // a surprise war on the host. `rebuild_from_state` has always
+                // `civvis-20260827T145140Z` t52 struck the plot Bologna's TRADER
+                // stood on and `civvis-20260829T022207Z` t66 the plot Kumasi's did,
+                // both invisible on our own board. `rebuild_from_state` has always
                 // planted minors through the same `plant_unit` as rivals, with no
                 // such guard; `sync` was the odd one out. See
                 // `Game::peaceful_foreign_unit_at`.
@@ -10687,6 +10738,9 @@ mod flood_state_tests;
 
 #[cfg(test)]
 mod fallout_tests;
+
+#[cfg(test)]
+mod planning_dice_tests;
 
 #[cfg(test)]
 mod war_type_permission_tests;

@@ -212,11 +212,20 @@ function closeFrontDoor() {
   door.hidden = true;
   document.body.classList.remove("frontdoor-open", "frontdoor-over-game");
 }
+function fdRefreshWatch() {
+  const sub = fdElement("fd-watch-sub");
+  if (!sub) return;
+  const n = Array.isArray(state?.players) ? state.players.length : 0;
+  const words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+  const label = n >= 2 ? `${words[n] || n} AIs` : "AIs";
+  sub.textContent = `This game is live: ${label} playing right now`;
+}
 function openFrontDoor(panel = "menu") {
   const door = fdElement("frontdoor");
   if (!door) return;
   door.hidden = false;
   document.body.classList.add("frontdoor-open");
+  fdRefreshWatch();
   fdRefreshContinue();
   if (panel === "create") fdRenderCreate();
   fdShow(panel);
@@ -344,6 +353,7 @@ fdWire();
 if (frontDoorWanted()) {
   document.body.classList.add("frontdoor-open");
   fdElement("frontdoor").hidden = false;
+  fdRefreshWatch();
   fdShow("menu");
   fdRefreshContinue();
 }

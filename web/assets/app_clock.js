@@ -220,16 +220,26 @@ window.addEventListener("pagehide", () => {
 // one will post... only when frames are already updating"). A frame the map
 // is painting anyway carries the clock's reading with it, so a busy world
 // shows the fraction running and a still one keeps the half-second tick
-// above. A stopped clock has nothing new to post. On lean devices throttle
-// sub-second hundredth attribute writes to ~10 Hz (while snapping whole seconds)
-// to avoid 60 Hz style recalcs on #playerhud.
-let liveClockFramePaintedAt = -Infinity, liveClockFrameSecond = -1;
+// above. A stopped clock has nothing new to post.
+//
+// Not every such frame carries it either. A picture of the map alone changes
+// nothing in the document; with two new digits in it the browser styles, lays
+// out and paints the page once more, 3.5 ms of its thread each time on a 4 GB
+// laptop. Every third frame of sixty reads as a running stopwatch, and so does
+// ten a second on a lean page. A new second is posted with its own frame. And
+// every third where there are fewer: at twenty pictures a second every one of them
+// was 45 ms after the last, and paid for the page as well as for the map.
+const LIVE_CLOCK_POST_MS = 45, LIVE_CLOCK_LEAN_POST_MS = 100, LIVE_CLOCK_POST_FRAMES = 3;
+let liveClockFramePaintedAt = -Infinity, liveClockFrameSecond = -1, liveClockFramesSince = 0;
 function paintLiveClockWithFrame() {
   if (liveClock.runningSince === null) return;
-  if (typeof leanEffects === "function" && leanEffects()) {
-    const ms = liveClockMs(), sec = Math.floor(ms / 1000);
-    if (liveClockValue?.isConnected && sec === liveClockFrameSecond && ms - liveClockFramePaintedAt < 100) return;
-    liveClockFramePaintedAt = ms; liveClockFrameSecond = sec;
-  }
+  liveClockFramesSince++;
+  const ms = liveClockMs(), sec = Math.floor(ms / 1000);
+  const apart = typeof leanEffects === "function" && leanEffects() ? LIVE_CLOCK_LEAN_POST_MS : LIVE_CLOCK_POST_MS;
+  // A restarted world's clock has gone back, and says so at once.
+  const since = ms - liveClockFramePaintedAt;
+  if (liveClockValue?.isConnected && sec === liveClockFrameSecond && since >= 0 &&
+      (liveClockFramesSince < LIVE_CLOCK_POST_FRAMES || since < apart)) return;
+  liveClockFramePaintedAt = ms; liveClockFrameSecond = sec; liveClockFramesSince = 0;
   paintLiveClock();
 }

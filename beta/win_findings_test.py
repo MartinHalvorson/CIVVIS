@@ -120,6 +120,40 @@ class Findings(unittest.TestCase):
                 self.press("ai", window_)
                 self.assertEqual(self.dev.evaluate("document.querySelector('#res-side-ai [data-count]').textContent.split(' \u00b7 ')[1]"), dates, (level, window_))
 
+    def rated(self, on: dict, off: dict | None) -> str | None:
+        """What is said over the tables of two kinds of game: each level's
+        `(wins, games)` in the last 30 days, and in all where they differ."""
+        def table(levels: dict) -> dict:
+            rows = [{"level": n, "windows": [{"days": days, "wins": wins, "games": games} for days, (wins, games) in
+                                             ((2, (0, 0)), (7, (0, 0)), (30, held[0]), (None, held[-1]))]} for n, *held in
+                    ((n, *(held if isinstance(held, list) else [held])) for n, held in sorted(levels.items(), reverse=True))]
+            return {"games": 1, "levels": rows}
+        tables = {"on": table(on), **({"off": table(off)} if off else {})}
+        page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-win-rates-")) / "index.html"
+        self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
+        page.write_text(research_page.fill(PAGE, {**RECORD, "tournament_rates": {**RECORD["tournament_rates"], "tables": tables}}), encoding="utf-8")
+        opened(self.dev, page.as_uri(), 1280)
+        return self.said("tourney")
+
+    def test_the_levels_civvis_beats_are_said_over_the_tables(self):
+        # As the tables stood on 2026-12-23: twenty cells, and what they come
+        # to was the reader's to work out.
+        on = {8: [(64, 189), (88, 315)], 7: (10, 31), 6: (25, 32), 5: (24, 29), 4: (35, 35)}
+        off = {8: [(35, 270), (35, 316)], 7: (9, 36), 6: (14, 40), 5: (21, 30), 4: (34, 34)}
+        self.assertEqual(self.rated(on, off), "In the last 30 days, CIVVIS won most games up to Lv 6 Emperor, and 34% against Lv 8 Deity. "
+                                              "With the Diplomatic victory off: most up to Lv 5 King, and 13%.")
+        # A level with too few games in the month: every game counts instead,
+        # in both halves of the sentence.
+        self.assertEqual(self.rated({**on, 5: [(3, 4), (24, 29)]}, off), "In all its games, CIVVIS won most games up to Lv 6 Emperor, and 28% against Lv 8 Deity. "
+                                                                        "With the Diplomatic victory off: most up to Lv 5 King, and 11%.")
+        # 13 of 20 could be half of them, and a level over one that is not
+        # beaten is not reached.
+        self.assertEqual(self.rated({8: (19, 20), 5: (13, 20), 4: (20, 20)}, {8: (20, 20), 4: (2, 20)}),
+                         "In the last 30 days, CIVVIS won most games up to Lv 4 Prince, and 95% against Lv 8 Deity. With the Diplomatic victory off: most at no level, and 100%.")
+        self.assertIsNone(self.rated({8: (1, 3)}, off))
+        self.assertIsNone(self.rated(on, None))
+        self.assertEqual(self.dev.console, [])
+
     def test_the_votes_are_said_only_where_the_columns_are_the_votes(self):
         self.assertEqual(self.said("self_play"), "The green spikes are World Congress votes. 80% of Diplomatic victories land on turns 162, 182 and 202.")
         # Three turns that are no votes apart are the tallest here.

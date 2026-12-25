@@ -217,6 +217,10 @@ pub struct StateClimate {
     pub co2_total: Option<f64>,
     #[serde(default)]
     pub co2_ours: Option<f64>,
+    /// `GetCO2FootprintModifier`: the percentage by which lost Woods,
+    /// Rainforest and Marsh lift the world's total, and nobody's own.
+    #[serde(default)]
+    pub co2_surcharge_pct: Option<f64>,
     /// What the rest of the world emitted a turn since the turn before. Not
     /// exported: `climate_history` reads it off two boards.
     #[serde(skip)]
@@ -343,6 +347,10 @@ pub struct StateGreatWork {
 /// event predates this contract. `Some([])` means the player has appointed none.
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub struct StateGovernor {
+    /// Firaxis's CanEarnPromotion for Victor on this frame. Missing on
+    /// older boards and whenever the host did not answer.
+    #[serde(default)]
+    pub can_earn_embrasure: Option<bool>,
     #[serde(default, rename = "type")]
     pub kind: String,
     #[serde(default = "minus_one_i64")]
@@ -1523,6 +1531,11 @@ pub struct StateRival {
     /// [`Game::observed_fellow_seats`] by [`apply_fellow_seats`].
     #[serde(default)]
     pub fellow_seat: Option<bool>,
+    /// The level of the AI's bonuses the control mod gave this rival past its
+    /// difficulty (`--rival-cheat-level`, `--firaxis-cheat-level`): see
+    /// [`StateSnapshot::cheat_level`]. `None` for a rival it gave none.
+    #[serde(default)]
+    pub cheat_level: Option<usize>,
     /// Whether this rival currently grants OUR seat Open Borders — the shipped
     /// overview's "received" direction (`HasOpenBordersFrom`). The import
     /// records the grant on the mirrored seat and stops sealing that rival's
@@ -1602,10 +1615,12 @@ pub struct StateRival {
     pub their_delegation: Option<bool>,
     #[serde(default)]
     pub their_embassy: Option<bool>,
-    /// `PromiseTypes` member names (`DONT_SETTLE_NEAR_ME`, …) for promises we
-    /// made to them and they made to us (`IsPromiseMade`,
-    /// `DiplomacyActionView_AllianceRow.lua:61-70`). `Some(vec![])` is the
-    /// host's "none"; `None` an older export.
+    /// `PromiseTypes` member names (`DONT_SETTLE_NEAR_ME`, …) standing with
+    /// this rival (`IsPromiseMade`, `DiplomacyActionView_AllianceRow.lua:61-70`).
+    /// The names are the export's and say the opposite of what the host means:
+    /// `promises_made` is what we asked of them, `promises_received` what they
+    /// asked of us and we refused. `Some(vec![])` is the host's "none"; `None`
+    /// an older export.
     #[serde(default)]
     pub promises_made: Option<Vec<String>>,
     #[serde(default)]
@@ -1962,6 +1977,12 @@ pub struct StateSnapshot {
     /// with the units' movement and attacks as they now stand.
     #[serde(default)]
     pub frame: u32,
+    /// The level of the AI's bonuses this seat plays with (docs/CHEAT_SCALE.md),
+    /// read back from the game: 1 to 6, or 0 for what Civ VI's AI gets at
+    /// Prince. `None` for a seat given none, which is every ranked game.
+    /// Mirrored into [`Game::seat_cheat_levels`] by [`apply_cheat_levels`].
+    #[serde(default)]
+    pub cheat_level: Option<usize>,
     /// Civ 6 type names of COMPLETED research, e.g. `TECH_BRONZE_WORKING`.
     #[serde(default)]
     pub techs: Vec<String>,
@@ -2581,6 +2602,10 @@ pub struct StateSnapshot {
     #[serde(default)]
     pub refused_builder_sites:
         std::collections::BTreeSet<(i64, crate::Pos, super::BuilderWorkVerb)>,
+    /// Capture-risk holds issued earlier this turn, keyed by native Builder
+    /// id and requested destination. The reader checks origin and movement.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub held_builder_steps: std::collections::BTreeSet<(i64, crate::Pos)>,
     /// The host's answers to this turn's `preview` orders, keyed
     /// `(unit, x, y, verb)` in Civilization VI ids and offset plots. Per turn:
     /// a simulation is a reading of the board as it stood when it was asked.

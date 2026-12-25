@@ -178,6 +178,8 @@ async function downloadOnce(wasmUrl, attempt) {
       // again. One that arrived whole and does not compile is.
       if (await whole) throw error;
       throw retryable(stalled ? new Error("the engine's download stopped") : error);
+    } finally {
+      counter.cancel().catch(() => {});
     }
   } finally {
     clearTimeout(timer);
@@ -190,7 +192,7 @@ async function downloadOnce(wasmUrl, attempt) {
 // build's downloaded the next build's whole: megabytes for a file that is
 // mostly the one it holds. A build is published with the differences from
 // the engines the site served before it (`beta/engine_delta.mjs`, where the
-// format is set out), about 200-250 KB each. When the page's browser holds
+// format is set out), 0.4 to 1.7 MB each. When the page's browser holds
 // one of those engines the page says so before its first request
 // (`engineFrom`: the held engine's address and the difference's), and this
 // build's engine is made here: the old one read out of the browser's cache,

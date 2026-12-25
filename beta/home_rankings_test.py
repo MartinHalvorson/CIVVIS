@@ -147,13 +147,14 @@ class HomeRankings(unittest.TestCase):
         self.assertEqual((levels["Settler"], levels["Prince"], levels["King"], levels["Deity"]), (1, 4, 5, 8))
         self.assertEqual(sorted(levels.values()), list(range(1, 9)))
         # Civilization VI's own AI at a level is named here as the viewer
-        # names it beside a live game: number, name, then whose AI it is
-        # ("8 Deity AI Firaxis"). The words after the level are read out of
-        # the engine's template, so the two cannot come to disagree.
-        template = re.search(r'format!\("\{\} \{\}( [^"]+)", at \+ 1, CIV6_RUNGS\[at\]\.1\)', strategies_rs)
-        self.assertEqual(template[1], " AI Firaxis")
+        # names it beside a live game: the level, then whose AI it is ("Lv 8
+        # (Deity) Firaxis"). The viewer's half is pinned in
+        # `src/strategies.rs`, and the two are held to the same words here.
+        self.assertEqual(elo_page.player_name(8, "Firaxis"), "Lv 8 (Deity) Firaxis")
+        self.assertIn('json!("Lv 8 (Deity) Firaxis")', strategies_rs)
         # ELO Rankings names each level the same way, among the agents.
-        self.assertIn(f'const levelName = (l) => l.level + " " + l.name + "{template[1]}";', ELO)
+        self.assertIn('const levelName = (l) => "Lv " + l.level + " (" + l.name + ")";', ELO)
+        self.assertIn('name: levelName(l) + " Firaxis"', ELO)
         self.assertNotIn('"Civ VI "', ELO)
         named = [name for row in rungs for name in row["name"].split(" · ")]
         self.assertEqual(sorted(named), sorted(rung.title() for rung in published["ladder"]))
@@ -698,7 +699,7 @@ class HomeRankings(unittest.TestCase):
         self.assertIn("if (round && playing && Date.now() - asked > 1000) {", keep)
         self.assertIn('send({ event: "command", func: "seekTo", args: [start, true] });', keep)
         self.assertNotIn("innerHTML", keep)
-        self.assertIn("starts.get(entry.target)(true);", LANDING)
+        self.assertIn("for (const tile of wanted) starts.get(tile)(true);", LANDING)
         self.assertIn("if (seen) { starts.set(tile, play); seen.observe(tile); }", LANDING)
         self.assertIn("play(false);", LANDING)
         # Whoever asked their system for less motion keeps the pictures.

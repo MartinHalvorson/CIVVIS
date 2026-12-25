@@ -26,6 +26,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE / "civ6_control"))
 
 import civ6_hotseat as hotseat  # noqa: E402
+import hotseat_options  # noqa: E402
 import civvis_hotseat_app as app  # noqa: E402
 import civvis_play_app as window  # noqa: E402
 import package_hotseat  # noqa: E402
@@ -33,6 +34,8 @@ from civ6_control import launcher  # noqa: E402
 
 SOURCE = (HERE / "civvis_play_app.py").read_text(encoding="utf-8")
 HARNESS_SOURCE = (HERE / "civ6_hotseat.py").read_text(encoding="utf-8")
+HARNESS_PARSER = hotseat_options.build_parser(hotseat.__doc__, hotseat.SCREEN_FREE_FLAG)
+HARNESS_FLAGS = {flag for option in HARNESS_PARSER._actions for flag in option.option_strings}
 
 
 class FakeChild:
@@ -226,15 +229,13 @@ class HarnessWordsTest(unittest.TestCase):
         self.assertEqual(window.STEAM_URL, f"steam://rungameid/{launcher.STEAM_APP_ID}")
 
     def test_every_option_becomes_flags_the_harness_takes(self):
-        known = set(re.findall(r'ap\.add_argument\("(--[a-z-]+)"', HARNESS_SOURCE))
-        known.add(hotseat.SCREEN_FREE_FLAG)
         for opponents, _label, agents in window.OPPONENTS:
             for wait, _ in window.WAITS:
                 for sound, _ in window.SOUNDS:
                     for fast in (False, True):
                         flags = window.Options(opponents, wait, sound, fast).flags()
                         named = [flag for flag in flags if flag.startswith("--")]
-                        self.assertLessEqual(set(named), known, flags)
+                        self.assertLessEqual(set(named), HARNESS_FLAGS, flags)
                         # Your own map is the harness's default; only the
                         # dark cover is asked for by name.
                         self.assertNotIn("--see-through", flags)
@@ -249,7 +250,7 @@ class HarnessWordsTest(unittest.TestCase):
                 self.assertLessEqual(set(listed), set(hotseat.AGENT_LANES) | {hotseat.STRONGEST})
                 self.assertEqual(len(listed), len(hotseat.MANUAL_SEATS),
                                  "one agent for each seat the install can play")
-        self.assertEqual(tuple(key for key, _ in window.SOUNDS), hotseat.COVER_SOUNDS)
+        self.assertEqual(tuple(key for key, _ in window.SOUNDS), hotseat_options.COVER_SOUNDS)
         self.assertEqual(window.Options().sound, hotseat.COVER_SOUND)
         # Owner 2026-12-03: by default the player keeps their own map during
         # the other seats' turns.
@@ -260,6 +261,16 @@ class HarnessWordsTest(unittest.TestCase):
                                         "--fast-turns", "--fast-animations",
                                         window.STANDARD_MODS_FLAG])
 
+    def test_a_single_player_game_is_its_own_program_with_no_hot_seat_options(self):
+        import civ6_solo  # noqa: PLC0415
+        import civvis_hotseat_app  # noqa: PLC0415
+
+        options = window.Options(setup=window.SINGLE_SETUP, bbs=True, sound="silent")
+        self.assertEqual(options.flags(), [])
+        command = window.harness_command(options, "tag-1")
+        self.assertEqual(command[-3:], [civvis_hotseat_app.SINGLE_PLAYER_COMMAND, "--tag", "tag-1"])
+        self.assertEqual(window.SINGLE_STATUS, civ6_solo.STATUS)
+
     def test_a_quick_game_is_the_first_choice_and_one_more_flag(self):
         """The player who presses Play and nothing else gets a game: the
         harness is asked for the quick game unless they chose to set it up."""
@@ -268,8 +279,8 @@ class HarnessWordsTest(unittest.TestCase):
         mine = window.Options(setup="mine").flags()
         self.assertEqual(mine[0], window.FRONT_LOBBY)
         self.assertNotIn(window.QUICK_GAME, mine)
-        self.assertIn(f'ap.add_argument("{window.QUICK_GAME}"', HARNESS_SOURCE)
-        self.assertEqual([key for key, _ in window.SETUPS], ["quick", "crowded", "mine", "resume"])
+        self.assertIn(window.QUICK_GAME, HARNESS_FLAGS)
+        self.assertEqual([key for key, _ in window.SETUPS], ["quick", "crowded", "single", "mine", "resume"])
         labels = dict(window.SETUPS)
         self.assertIn("starts by itself", labels["quick"])
         self.assertEqual(labels["crowded"], "Crowded 7/4P Pangaea")
@@ -280,7 +291,7 @@ class HarnessWordsTest(unittest.TestCase):
             self.assertIn(word, window.QUICK_NOTE, "the game a quick game is, said before Play")
         # The table's words are the harness's, which the window spells out so
         # it can start without importing the harness.
-        self.assertIn(hotseat.QUICK_TABLE_WORDS, window.QUICK_NOTE)
+        self.assertIn(hotseat_options.QUICK_TABLE_WORDS, window.QUICK_NOTE)
         with tempfile.TemporaryDirectory() as temporary:
             saved = Path(temporary) / "options.json"
             window.Options(setup="mine").save(saved)
@@ -619,7 +630,7 @@ class HarnessWordsTest(unittest.TestCase):
         self.assertEqual(window.extra_flags({window.EXTRA_FLAGS_ENV: "--auto-human gated --turns 8"}),
                          ["--auto-human", "gated", "--turns", "8"])
         for flag in ("--auto-human", "--turns"):
-            self.assertIn(f'ap.add_argument("{flag}"', HARNESS_SOURCE)
+            self.assertIn(flag, HARNESS_FLAGS)
 
     def test_a_check_game_can_have_the_screens_written_down(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -793,11 +804,19 @@ class SeatPickerTest(unittest.TestCase):
         handles = {k: handle for k, (handle, _) in window.AGENTS.items()}
         choices = window.seat_choices(lanes, handles, {"holy": 1559.4, "jack": 1153.3})
         self.assertEqual([key for key, _ in choices][:2], ["holy", "jack"])
-        self.assertEqual(choices[0][1], "HolyRoller · religion · Elo 1559")
-        self.assertEqual(choices[-1], (window.FIRAXIS, "Civ VI's own AI"))
+        self.assertEqual(choices[0][1], "Lv 4 (Prince) CIVVIS HolyRoller · religion · Elo 1559")
+        self.assertEqual(choices[-1], (window.FIRAXIS, "Firaxis, at the game's level"))
+        self.assertEqual(sorted(window.FIRAXIS_CROWDED_LABELS.values()), ["Lv 4 (Prince) Firaxis", "Lv 8 (Deity) Firaxis"])
         self.assertEqual(len(choices), len(window.AGENTS) + 1)
+        # A computer rival of a Single Player game keeps the bonuses of the
+        # difficulty chosen in Civ VI, whoever plays it.
+        self.assertEqual(window.seat_text(choices[0][1], window.SINGLE_SETUP),
+                         "CIVVIS HolyRoller · religion · Elo 1559, at the game's level")
+        for setup in [key for key, *_ in window.SETUPS if key != window.SINGLE_SETUP]:
+            self.assertEqual(window.seat_text(choices[0][1], setup), choices[0][1])
+        self.assertEqual(window.seat_text(choices[-1][1], window.SINGLE_SETUP), choices[-1][1])
         unrated = window.seat_choices(lanes, handles, {})
-        self.assertEqual(unrated[0][1], "HolyRoller · religion", "no rating, no number")
+        self.assertEqual(unrated[0][1], "Lv 4 (Prince) CIVVIS HolyRoller · religion", "no rating, no number")
         published = window.published_ratings(window.PUBLISHED_ELO)
         self.assertLessEqual(set(window.AGENTS), set(published), "the roster is rated")
 
@@ -1254,6 +1273,138 @@ class SessionTest(unittest.TestCase):
         deadline = time.monotonic() + 10
         while self.session.want.launched_how is None and time.monotonic() < deadline:
             time.sleep(0.01)
+
+    def test_a_single_player_game_needs_no_restart_unless_its_mod_is_new(self):
+        self.session.options = window.Options(setup=window.SINGLE_SETUP)
+        self.session.play()
+        self.take(civ_running=True)
+        self.assertEqual(self.started, [[]], "started beside a game that is open")
+        up = dict(civ_running=True, harness_installed=True, menu_ready=True)
+        self.assertEqual(self.take(**up), "single_ready")
+        self.assertEqual(self.take(**up, single={"phase": "restart"}), "single_restart")
+        self.assertEqual(self.launched, [], "their game is never closed or started over")
+        self.assertEqual(self.take(harness_installed=True, single={"phase": "ready"}), "launching",
+                         "they quit it: it is started again for them")
+        self.wait_for_launch()
+        self.assertEqual(len(self.launched), 1)
+        playing = self.reading(**up, single={"phase": "playing", "seats": [1, 2, 3], "turn": 7})
+        self.session.take(playing)
+        said = self.session.view()
+        self.assertEqual(said.phase, "single_playing")
+        self.assertIn("Turn 7. CIVVIS plays your 3 computer rivals", said.body)
+        self.session.take(self.reading(**up, single={"phase": "playing", "seats": [], "turn": 1}))
+        self.assertEqual(self.session.view().phase, "single_none")
+        self.child.exit = 0
+        self.session.take(self.reading(harness_installed=True, ended_reason="Civ VI closed"))
+        said = self.session.view()
+        self.assertEqual(said.phase, "stopped")
+        self.assertIn("was closed", said.body)
+
+    def test_a_game_that_was_open_before_play_stays_closed_once_it_is_quit(self):
+        self.session.options = window.Options(setup=window.SINGLE_SETUP)
+        self.session.play()
+        self.take(civ_running=True)
+        up = dict(civ_running=True, harness_installed=True, menu_ready=True)
+        self.take(**up)
+        self.take(**up, single={"phase": "playing", "seats": [1], "turn": 7})
+        # Its program looks for the game every few seconds: this window sees it gone first.
+        gone = dict(harness_installed=True, single={"phase": "playing", "seats": [1], "turn": 9})
+        self.assertEqual(self.take(**gone), "closed")
+        self.assertEqual(self.take(**gone), "closed")
+        self.assertIsNone(self.session.want.launched_at, "they quit it")
+        self.child.exit = 0
+        self.assertEqual(self.take(harness_installed=True, ended_reason="Civ VI closed"), "stopped")
+
+    def test_a_game_that_must_start_again_does_though_its_program_was_first_to_see_it_go(self):
+        self.session.options = window.Options(setup=window.SINGLE_SETUP)
+        self.session.play()
+        self.take(civ_running=True)
+        up = dict(civ_running=True, harness_installed=True, menu_ready=True)
+        self.take(**up, single={"phase": "restart"})
+        self.take(**up, single={"phase": "ready"})  # the game went during this reading
+        self.take(harness_installed=True, single={"phase": "ready"})
+        self.assertIsNotNone(self.session.want.launched_at)
+
+    def test_an_engine_that_started_with_the_game_is_not_called_another_window(self):
+        said = self.reading(other_harness="single-20261224T190000Z")
+        view = window.derive(said, window.Want())
+        self.assertEqual((view.phase, view.secondary[1]), ("other", "stop_other"))
+        self.assertNotIn("another window", view.body)
+        self.assertIn("another window", window.derive(
+            self.reading(other_harness="hotseat-1"), window.Want()).body)
+
+    def test_stopping_a_single_player_game_says_who_plays_on(self):
+        self.session.options = window.Options(setup=window.SINGLE_SETUP)
+        self.session.play()
+        self.take()
+        self.session.stop()
+        self.child.exit = 0
+        self.session.take(self.reading(harness_installed=True, civ_running=True, mod_installed=True))
+        said = self.session.view()
+        self.assertIn("own AI plays your rivals", said.body)
+        self.assertNotIn("person's again", said.body)
+
+    def test_closing_the_window_asks_first_where_it_ends_something(self):
+        playing = {"phase": "playing", "seats": [1, 2], "turn": 40}
+        self.assertIn("its own AI plays your rivals", window.closing_loss(
+            self.reading(civ_running=True, single=playing)))
+        self.assertIn("every seat becomes a person's", window.closing_loss(
+            self.reading(civ_running=True, lobby={"kind": "hotseat_lobby"})))
+        for nothing in (dict(), dict(single=playing), dict(civ_running=True, single={"phase": "ready"}),
+                        dict(civ_running=True, single={**playing, "seats": []})):
+            self.assertIsNone(window.closing_loss(self.reading(**nothing)), nothing)
+
+    def test_closing_the_window_leaves_the_engine_that_starts_with_the_game(self):
+        from civ6_control import solo
+        env, hotseat, launcher, modinstall = window.backend()
+        agent = self.runs / "with-civ.plist"
+        for on, closing, goes in ((True, True, False), (True, False, True),
+                                  (False, True, True), (False, False, True)):
+            with self.subTest(on=on, closing=closing), \
+                    mock.patch.object(env, "game_pids", return_value=[]), \
+                    mock.patch.object(hotseat, "read_current", return_value=None), \
+                    mock.patch.object(modinstall, "uninstall", return_value=False) as hot_seat, \
+                    mock.patch.object(solo, "remove", return_value=True) as single, \
+                    mock.patch.object(window.start_with_civ, "agent", return_value=agent), \
+                    mock.patch.object(window.start_with_civ, "turn_off") as switch:
+                agent.touch() if on else agent.unlink(missing_ok=True)
+                self.assertIn("is removed" if goes else "nothing to remove",
+                              window.remove_mod(closing=True) if closing else window.remove_mod())
+                self.assertEqual((switch.called, single.called), (goes, goes))
+                hot_seat.assert_called_once()
+
+    def test_the_window_that_closes_asks_and_tidies_so(self):
+        """`App.close` on a stand-in for the window, with no display."""
+        def close(running: bool, answer: bool):
+            self.session.running = lambda: running
+            self.session.installed_here = True
+            self.session.stop = mock.Mock()
+            self.session.snapshot = self.reading(
+                civ_running=running, single={"phase": "playing", "seats": [1], "turn": 3})
+            app = mock.Mock(session=self.session, _closing_in_progress=False, closing=False)
+            box = mock.Mock()
+            box.askokcancel.return_value = answer
+            threads = []
+            with mock.patch.dict(sys.modules, {"tkinter": mock.Mock(messagebox=box)}), \
+                    mock.patch.object(window, "remove_mod") as tidied, \
+                    mock.patch.object(window.threading, "Thread",
+                                      side_effect=lambda target, daemon: threads.append(target)
+                                      or mock.Mock()):
+                window.App.close(app)
+                for work in threads:
+                    work()
+            return app, box, tidied
+
+        app, box, tidied = close(running=True, answer=False)
+        self.assertIn("own AI plays your rivals", box.askokcancel.call_args.args[1])
+        self.assertFalse(app.closing, "they would rather play on")
+        app, box, tidied = close(running=True, answer=True)
+        self.assertTrue(app.closing)
+        self.session.stop.assert_called_once()
+        tidied.assert_not_called()
+        app, box, tidied = close(running=False, answer=True)
+        box.askokcancel.assert_not_called()
+        tidied.assert_called_once_with(closing=True)
 
     def test_before_the_first_reading_nothing_is_said_to_be_missing(self):
         """Live 2026-12-01: every window opened on "Civilization VI was not

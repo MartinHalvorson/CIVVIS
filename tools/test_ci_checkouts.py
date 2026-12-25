@@ -1,4 +1,4 @@
-"""Nine jobs check out the tree without the evidence archives, and none needs them.
+"""Ten jobs check out the tree without the evidence archives, and none needs them.
 
 `docs/eval` and `docs/gene_screens` are the record of finished experiments.
 On 2026-12-23 they were 1,765 MB of the tree's 1,920 MB, and grew by some
@@ -6,28 +6,40 @@ On 2026-12-23 they were 1,765 MB of the tree's 1,920 MB, and grew by some
 to 98 s a job, 15% of all the runner time of the hour measured. A job that
 compiles Rust, checks the Lua or reads the history opens none of it.
 
-The rest still take the whole tree: `repository-ratchets` and
-`collaboration-policy` read the archives (`genes.py check`,
-`eval_manifest.py`), and `published-build` makes the site's pages from them.
+`repository-ratchets`, which also runs the tooling's own tests, reads the notes
+of `docs/eval` and a few of the self-play reports (`eval_manifest.py`,
+`genes.py check`), so it leaves out the archives and the reports and brings
+back the ones it reads (`tools/checkout_reports.py`). The site's pages are made from the archives. Of
+the two jobs that may test them (`published-build` and `cargo-test`), the one
+that does brings the rest of the tree when it knows, all but the compressed
+archives of `docs/eval` (`.github/actions/site-checks`).
 
 The risk of a job whose tree is not the repository's is a file that is there
 for everybody and missing on the runner. So this holds, on anybody's machine:
 
-* the nine leave out the same two directories, and nothing else;
+* the ten leave out the same two directories, and nothing else;
 * every archive file the Rust sources name is one they keep, or one that is
   only cited and never opened;
 * no script those jobs run reads the archives.
 
 A job that comes to need them drops the `sparse-checkout` lines and its name
-here. A Rust test that reads one more file adds it to `KEPT` and to the nine.
+here. A Rust test that reads one more file adds it to `KEPT` and to the ten.
+
+What is left is some 3,770 files, and GitHub takes 12 s to put them together.
+So the ten, the one that reads some, and `collaboration-policy` begin with the git objects `main` had an
+hour ago, which `git-objects-auto-1h.yml` keeps in the Actions cache, and ask
+for the rest. Three things have to agree for that, in two files: the cache's
+path, its key, and the template folder the checkout copies.
 """
 
 from pathlib import Path
+import os
 import re
 import subprocess
 import tempfile
 import unittest
 
+import checkout_reports
 from test_ci_gate import workflow_jobs
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -41,14 +53,47 @@ CITED = ("docs/eval/2026-08-18-we-screen-against-a-religion-game-and-lose-a-dipl
 
 LEAN = {
     "tests.yml": ("cargo-test", "rust-unit-tests-second", "rust-target-tests",
-                  "rust-warnings", "control-mod"),
+                  "rust-warnings", "control-mod", "published-build"),
     "speed.yml": ("paired-cost", "paired-cost-baseline"),
     "quality.yml": ("rust-quality",),
     "overwrite-guard.yml": ("overwrite-guard",),
 }
 PATTERNS = ["/*", *(f"!/{directory}/" for directory in ARCHIVES),
             *(f"/{path}" for path in KEPT)]
+#: The jobs that leave out the reports and archives and bring back what they read.
+READS_SOME = (("tests.yml", "repository-ratchets"),)
+#: Reads the description and the history, no report: it leaves out the same
+#: files so that the copy kept for the other holds all of its own.
+READS_NONE = (("collaboration-policy.yml", "collaboration-policy"),)
+#: The workflow that keeps a recent `main`'s git objects, and the first two
+#: steps of a job that uses them.
+KEEPER = WORKFLOWS / "git-objects-auto-1h.yml"
+BRINGS_THE_OBJECTS = """\
+      - id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-none
+          restore-keys: git-objects-
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
+      - uses: actions/checkout@v4
+        with:
+"""
+STARTS_FROM_THEM = """\
+        env:
+          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
+"""
 READS_AN_ARCHIVE = re.compile(r"docs/(?:eval|gene_screens)\b|[\"'](?:eval|gene_screens)[\"']")
+
+
+def reads_an_archive(source: str):
+    """Where a script's code names an archive the jobs leave out, if it does.
+    Comments do not count, nor does a file the jobs keep."""
+    code = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("#"))
+    for path in KEPT:
+        code = code.replace(path, "")
+    return READS_AN_ARCHIVE.search(code)
 
 
 def lean_jobs():
@@ -58,6 +103,10 @@ def lean_jobs():
             yield workflow, name, jobs[name]
 
 
+def without_comments(job: str) -> str:
+    return re.sub(r"(?m)^ *#.*\n", "", job)
+
+
 def sparse_patterns(job: str):
     """What a job's checkout asks for, or None when it takes the whole tree."""
     found = re.search(r"(?m)^          sparse-checkout: \|\n((?:            \S.*\n?)+)", job)
@@ -65,7 +114,7 @@ def sparse_patterns(job: str):
 
 
 class LeanCheckoutTests(unittest.TestCase):
-    def test_the_nine_leave_out_the_archives_and_nothing_else(self):
+    def test_the_ten_leave_out_the_archives_and_nothing_else(self):
         for workflow, name, job in lean_jobs():
             with self.subTest(workflow=workflow, job=name):
                 self.assertEqual(sparse_patterns(job), PATTERNS)
@@ -78,6 +127,35 @@ class LeanCheckoutTests(unittest.TestCase):
                 if name not in names:
                     with self.subTest(workflow=workflow, job=name):
                         self.assertNotEqual(sparse_patterns(job), PATTERNS)
+
+    def test_the_sites_checks_bring_all_but_the_archives_before_anything_reads(self):
+        checks = (ROOT / ".github/actions/site-checks/action.yml").read_text(encoding="utf-8")
+        steps = re.sub(r"(?m)^ *#.*\n", "", checks).split("  steps:\n", 1)[1].split("    - name: ")[1:]
+        archives = [pattern for pattern in checkout_reports.LEFT_OUT if pattern.startswith(f"/{checkout_reports.ARCHIVES}/")]
+        self.assertEqual(len(archives), 2)
+        self.assertEqual(steps[0], "Bring the reports the pages are made from\n      shell: bash\n      run: git sparse-checkout set --no-cone '/*' "
+                         + " ".join(f"'!{pattern}'" for pattern in archives) + "\n")
+
+    def test_the_one_that_reads_some_reports_brings_them_before_anything_reads(self):
+        for workflow, name in (*READS_SOME, *READS_NONE):
+            with self.subTest(workflow=workflow, job=name):
+                job = workflow_jobs(WORKFLOWS / workflow)[name]
+                self.assertEqual(sparse_patterns(job), ["/*", *(f"!{pattern}" for pattern in checkout_reports.LEFT_OUT)])
+                self.assertIn("          sparse-checkout-cone-mode: false\n", job)
+                ran = re.findall(r"python3 ((?:tools|beta)/\w+\.py)", re.sub(r"(?m)^ *#.*$", "", job))
+                if (workflow, name) in READS_NONE:
+                    self.assertEqual(ran, ["tools/civvis_collab.py"])
+                else:
+                    self.assertEqual(ran[0], "tools/checkout_reports.py")
+
+    def test_the_tooling_suite_has_every_report_when_it_answers_for_the_tree(self):
+        """`CIVVIS_CHANGED_FILES` is what narrows the personal-information
+        check. The step comes after it is set, and without it asks for all."""
+        job = workflow_jobs(WORKFLOWS / "tests.yml")["repository-ratchets"]
+        listed = job.index('echo "CIVVIS_CHANGED_FILES=')
+        brought = job.index('run: python3 tools/checkout_reports.py $([ -n "$CIVVIS_CHANGED_FILES" ] || echo --all)\n')
+        self.assertLess(listed, brought)
+        self.assertLess(brought, job.index("run: python3 tools/run_tool_tests.py\n"))
 
     def test_git_reads_the_patterns_as_meant(self):
         """`git` itself says which files the patterns take, on this tree."""
@@ -123,10 +201,69 @@ class LeanCheckoutTests(unittest.TestCase):
             scripts = set(re.findall(r"(?:tools|beta)/[\w/]+\.(?:py|sh|lua)", text))
             for script in sorted(scripts):
                 with self.subTest(workflow=workflow, job=name, script=script):
-                    source = (ROOT / script).read_text(encoding="utf-8")
-                    code = "\n".join(line for line in source.splitlines()
-                                     if not line.lstrip().startswith("#"))
-                    self.assertIsNone(READS_AN_ARCHIVE.search(code))
+                    self.assertIsNone(reads_an_archive((ROOT / script).read_text(encoding="utf-8")))
+
+    def test_a_script_may_name_a_file_the_jobs_keep(self):
+        """`ci_scope.py` lists the files Rust reads, and `KEPT` are among them."""
+        for path in KEPT:
+            self.assertIsNone(reads_an_archive(f'READ = ("{path}",)\n'))
+            self.assertIsNotNone(reads_an_archive(f'READ = ("{path}", "docs/eval/another.md")\n'))
+        for path in CITED:
+            self.assertIsNotNone(reads_an_archive(f'READ = ("{path}",)\n'))
+
+
+class KeptObjectsTests(unittest.TestCase):
+    def test_every_checkout_of_nearly_the_whole_tree_starts_from_the_kept_objects(self):
+        found = []
+        for path in sorted(WORKFLOWS.glob("*.yml")):
+            for name, job in workflow_jobs(path).items():
+                if path == KEEPER or f"            {PATTERNS[0]}\n" not in job:
+                    continue
+                if name.startswith("hotseat-bundle"):       # not on Ubuntu, where the path is
+                    continue
+                with self.subTest(workflow=path.name, job=name):
+                    found.append((path.name, name))
+                    steps = without_comments(job).split("    steps:\n", 1)[1]
+                    self.assertTrue(steps.startswith(BRINGS_THE_OBJECTS), steps[:600])
+                    checkout = steps[len(BRINGS_THE_OBJECTS):].split("\n      - ", 1)[0] + "\n"
+                    self.assertTrue(checkout.endswith(STARTS_FROM_THEM), checkout)
+                    self.assertIn("    runs-on: ubuntu-latest\n", job)
+        self.assertEqual(sorted(found), sorted([*((workflow, name) for workflow, names in LEAN.items() for name in names),
+                                                *READS_SOME, *READS_NONE]))
+
+    def test_they_are_kept_where_the_jobs_look_for_them(self):
+        keeper = without_comments(KEEPER.read_text(encoding="utf-8"))
+        self.assertEqual(sparse_patterns(keeper), ["/*", *(f"!{pattern}" for pattern in checkout_reports.LEFT_OUT)])
+        self.assertIn("          path: ~/git-objects\n          key: git-objects-${{ github.run_id }}", keeper)
+        self.assertIn("    if: github.ref == 'refs/heads/main'\n", keeper)
+        # Nothing but objects is put there: the checkout's configuration may
+        # hold a credential, and every pull request can read the cache.
+        self.assertIn("          persist-credentials: false\n", keeper)
+        self.assertEqual(re.findall(r"(?:mv|cp)\b.*", keeper), ['mv .git/objects "$kept/objects"'])
+
+    def test_git_finds_an_object_the_template_points_at(self):
+        """The keeper's own commands, then `git init` as a checkout runs it."""
+        script = KEEPER.read_text(encoding="utf-8").split("- name: Lay the objects out for a template\n        run: |\n", 1)[1]
+        script = "\n".join(line[10:] for line in script.split("      - uses:", 1)[0].splitlines())
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory).resolve()
+            env = {**{name: value for name, value in os.environ.items() if not name.startswith("GIT_")},
+                   "HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1"}
+
+            def run(*command, cwd, **more):
+                done = subprocess.run(command, cwd=cwd, env={**env, **more}, capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                return done.stdout.strip()
+
+            for name in ("main", "job", "none"):
+                (home / name).mkdir()
+            run("git", "init", "-q", cwd=home / "main")
+            (home / "main/file").write_text("kept\n")
+            blob = run("git", "hash-object", "-w", "file", cwd=home / "main")
+            run("bash", "-e", "-c", script, cwd=home / "main")
+            run("git", "init", "-q", cwd=home / "job", GIT_TEMPLATE_DIR=str(home / "git-objects/template"))
+            self.assertEqual(run("git", "cat-file", "blob", blob, cwd=home / "job"), "kept")
+            self.assertTrue((home / "job/.git/info").is_dir())
 
 
 if __name__ == "__main__":

@@ -6,9 +6,19 @@
 //! units, cities producing nothing, treasuries nobody spends - which are the
 //! shape most engine and AI defects actually take from the outside.
 //!
+//! `audit/turns.rs` also compares the board before and after each player's
+//! turn, which is where a rule about who may do what to whom shows.
+//!
 //! Usage: audit [--games N] [--start-seed N] [--players N] [--turns N]
 //!              [--width N] [--height N] [--city-states N] [--speed ID]
-//!              [--genome deployment|stock] [--quiet]
+//!              [--genome deployment|stock] [--roster-order] [--quiet]
+//!              [--map ID] [--shape ID] [--start-era ID] [--game-modes A,B]
+//!
+//! Each seed draws its own civilizations, map type and shape, so a batch plays
+//! all of them, and each game's line names its map and shape. Until 2026-12-25
+//! every game seated the first civilizations of the roster on a flat Pangaea;
+//! the older numbers below come from those, and `--roster-order --map pangaea
+//! --shape flat` plays them again.
 //!
 //! ## ⚠⚠ WHICH AGENT THIS AUDITS, AND WHY THE DEFAULT CHANGED
 //!
@@ -73,9 +83,17 @@
 use std::collections::{BTreeMap, HashSet};
 
 use civvis::ai::{AdvancedAi, Ai, CommitmentCensus};
-use civvis::game::{default_speed, Action, Game, GameOptions, WarRecord};
+use civvis::game::{default_speed, Action, Game, GameOptions, WarRecord, GAME_MODES};
 use civvis::rules::Rules;
-use civvis::setup::MapSize;
+use civvis::setup::{self, MapScript, MapSize, MapTopology};
+
+#[path = "audit/pieces.rs"]
+mod pieces;
+#[path = "audit/standing.rs"]
+mod standing;
+#[path = "audit/turns.rs"]
+mod turns;
+use turns::{audit_player_turn, Before, Reported};
 
 fn number(args: &[String], flag: &str, default: i64) -> i64 {
     args.iter()
@@ -93,8 +111,60 @@ fn text(args: &[String], flag: &str, default: &str) -> String {
         .unwrap_or_else(|| default.to_string())
 }
 
+/// The worlds a batch is spread over: every map type that is no battle, and the
+/// live games' Continents twice. Their number shares no factor with that of the
+/// shapes, so counting through both meets every pair.
+const MAPS: [MapScript; 21] = [
+    MapScript::Pangaea,
+    MapScript::Continents,
+    MapScript::SmallContinents,
+    MapScript::Islands,
+    MapScript::TeninsBall,
+    MapScript::Lakes,
+    MapScript::InlandSea,
+    MapScript::Fjords,
+    MapScript::WaterWorld,
+    MapScript::LandOnly,
+    MapScript::GrandCanals,
+    MapScript::GrandCanalsTwo,
+    MapScript::Earth,
+    MapScript::TrueStartEarth,
+    MapScript::DuelPangaea,
+    MapScript::MirrorPlanet,
+    MapScript::MirrorTennisBall,
+    MapScript::MirrorContinents,
+    MapScript::Tetrahedron,
+    MapScript::MobiusStrip,
+    MapScript::Continents,
+];
+
+/// And the shapes they are laid on. The host's own is the flat one, the site
+/// opens on the planet.
+const SHAPES: [MapTopology; 5] = [
+    MapTopology::Flat,
+    MapTopology::Planet,
+    MapTopology::Portals,
+    MapTopology::Tetrahedron,
+    MapTopology::Mobius,
+];
+
+/// The setting `flag` names, or nothing when it is left to the seed. A name
+/// `read` does not know ends the run.
+fn asked<T>(args: &[String], flag: &str, read: impl Fn(&str) -> Option<T>) -> Option<T> {
+    let id = text(args, flag, "drawn");
+    if id == "drawn" {
+        return None;
+    }
+    Some(read(&id).unwrap_or_else(|| {
+        eprintln!("{flag} does not know {id:?}");
+        std::process::exit(2);
+    }))
+}
+
 /// How long a unit or city may sit doing nothing before it is worth reporting.
 const IDLE_TURNS: u32 = 25;
+/// How often every city's menu is asked again, item by item.
+const MENU_CHECK_TURNS: u32 = 10;
 const WAR_MIN_TURNS: u32 = 10;
 
 /// A unit walking in a circle looks busy from the outside and is invisible to
@@ -595,10 +665,7 @@ fn stalled_settler_context(g: &Game, id: u32) -> String {
             !g.rules.is_water(tile)
                 && g.rules.is_passable(tile)
                 && !g.tile_is_natural_wonder(tile)
-                && !g
-                    .cities
-                    .values()
-                    .any(|city| g.wdist(city.pos, **position) < 4)
+                && !g.within_city_range(**position)
                 && tile
                     .owner_city
                     .is_none_or(|city| g.cities[&city].owner == pid)
@@ -881,6 +948,20 @@ fn audit_turn(g: &Game, history: &mut History, found: &mut Findings, motion: &mu
             );
         }
 
+        // A city may start whatever it is offered. An AI that picks an item the
+        // engine then refuses builds nothing that turn, too short for the idle
+        // check below.
+        if g.turn.is_multiple_of(MENU_CHECK_TURNS) {
+            for item in g.producible_items(city.owner, *id) {
+                if !g.can_produce(city.owner, *id, &item) {
+                    found.violation(
+                        "city offered an item it may not build",
+                        format!("city {id} ({}): {item:?}", city.name),
+                    );
+                }
+            }
+        }
+
         // An empty queue is a city converting Production into nothing.
         if city.queue.is_empty() {
             let producible = g.producible_items(city.owner, *id);
@@ -1123,11 +1204,7 @@ fn tourism_trade_route(g: &Game, source: usize, target: usize) -> bool {
 /// `stalled`, one past the ETA it was priced at is `late`.
 fn commitment_totals(g: &Game, ais: &[AdvancedAi]) -> CommitmentCensus {
     let mut census = CommitmentCensus::default();
-    for player in g
-        .players
-        .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
-    {
+    for player in g.players.iter().filter(|player| player.is_major()) {
         if let Some(ai) = ais.get(player.id) {
             census.absorb(&ai.commitment_census());
         }
@@ -1145,11 +1222,7 @@ fn audit_strategy_mix(g: &Game, ais: &[AdvancedAi], found: &mut Findings) {
         ("conquest", 0),
         ("recovery", 0),
     ];
-    for player in g
-        .players
-        .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
-    {
+    for player in g.players.iter().filter(|player| player.is_major()) {
         let Some(census) = ais.get(player.id).map(|ai| ai.strategy_census()) else {
             continue;
         };
@@ -1194,7 +1267,7 @@ fn audit_tourism(g: &Game, found: &mut Findings) {
     let majors: Vec<usize> = g
         .players
         .iter()
-        .filter(|p| p.alive && !p.is_minor && !p.is_barbarian)
+        .filter(|p| p.alive && p.is_major())
         .map(|p| p.id)
         .collect();
     if majors.len() < 2 {
@@ -1295,6 +1368,22 @@ fn main() {
     });
     let turns = number(&args, "--turns", i64::from(speed_turns.turns)).max(1) as u32;
     let quiet = args.iter().any(|arg| arg == "--quiet");
+    let roster_order = args.iter().any(|arg| arg == "--roster-order");
+    let map = asked(&args, "--map", MapScript::from_id);
+    let shape = asked(&args, "--shape", MapTopology::from_id);
+    let era = asked(&args, "--start-era", setup::start_era_from_id);
+    let modes: Vec<String> = text(&args, "--game-modes", "")
+        .split(',')
+        .filter(|mode| !mode.is_empty())
+        .map(str::to_string)
+        .collect();
+    if let Some(mode) = modes
+        .iter()
+        .find(|mode| !GAME_MODES.contains(&mode.as_str()))
+    {
+        eprintln!("unknown game mode {mode:?}; choose from {GAME_MODES:?}");
+        std::process::exit(2);
+    }
     // ⚠⚠ WHICH AGENT IS BEING AUDITED. `AdvancedAi::fleet` is
     // `AdvancedAi::new()` per seat -- the STOCK controller, with no repair
     // bundle and no ledger. That is not what ships: the native deployment
@@ -1318,6 +1407,14 @@ fn main() {
             city_states,
         );
         options.speed = speed.clone();
+        // The roster's own order seats the same few civilizations in every game,
+        // and the rules of all the others go unplayed.
+        options.randomize_civs = !roster_order;
+        let draw = seed as usize;
+        options.map_script = map.unwrap_or(MAPS[draw % MAPS.len()]);
+        options.map_topology = shape.unwrap_or(SHAPES[draw % SHAPES.len()]);
+        options.start_era = era.unwrap_or(0);
+        options.game_modes = modes.iter().cloned().collect();
         let mut g = Game::new_with(options);
         let mut ais = AdvancedAi::fleet(&g);
         if genome != "stock" {
@@ -1329,12 +1426,15 @@ fn main() {
         let mut found = Findings::default();
         let mut motion = MotionBreakdown::default();
         let mut last_turn = g.turn;
+        let mut reported = Reported::default();
         while g.winner.is_none() {
             let pid = g.current;
+            let before = Before::read(&g, pid);
             ais[pid].take_turn(&mut g, pid);
             if g.winner.is_none() && g.current == pid {
                 let _ = g.apply(pid, &Action::EndTurn);
             }
+            audit_player_turn(&g, &before, &mut reported, &mut found);
             if g.turn != last_turn {
                 last_turn = g.turn;
                 audit_turn(&g, &mut history, &mut found, &mut motion);
@@ -1363,7 +1463,9 @@ fn main() {
 
         if !quiet {
             println!(
-                "seed {seed:<5} t{:<4} {:<10} {:<10} violations={} symptoms={}",
+                "seed {seed:<5} {} {} t{:<4} {:<10} {:<10} violations={} symptoms={}",
+                g.map_script.id(),
+                MapTopology::of_world(&g.map).id(),
                 g.reported_turn(),
                 g.victory_type.clone().unwrap_or_default(),
                 g.winner
@@ -1537,6 +1639,7 @@ mod tests {
             losses: BTreeMap::new(),
             participants: Vec::new(),
             peace_terms: Vec::new(),
+            capture_refunds: Vec::new(),
             highlights: vec![
                 WarHighlight {
                     turn: 20,
@@ -1627,7 +1730,7 @@ mod tests {
         let minor = g
             .players
             .iter()
-            .find(|player| player.is_minor && !player.is_barbarian)
+            .find(|player| player.is_city_state())
             .map(|player| player.id)
             .unwrap();
         let units = vec![

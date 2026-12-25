@@ -21,22 +21,19 @@ import functools
 import http.server
 import io
 import json
-import os
 import pathlib
 import re
 import shutil
-import subprocess
 import tempfile
 import threading
 import time
 import unittest
 from unittest import mock
-import urllib.request
 
 import general_page
 import home_rankings
 import self_play_page
-from verify import Devtools, find_chrome, free_port, fresh_profile, tether
+from headless import Chrome, chrome_installed, free_port
 
 BETA = pathlib.Path(__file__).resolve().parent
 ROOT = BETA.parent
@@ -551,7 +548,7 @@ class Pages(unittest.TestCase):
             self.assertIn(f'<span class="gen-swatch" aria-hidden="true"></span>{name}</h2>', PAGE)
             self.assertIn(f'<span class="games-swatch" aria-hidden="true"></span>{name}</span>', HOME)
         # One row of switches over all six charts, and a table for each.
-        self.assertEqual(re.findall(r'data-view="([a-z]+)" aria-pressed="(true|false)"', PAGE), [("week", "true"), ("day", "false")])
+        self.assertEqual(re.findall(r'data-view="([a-z]+)" aria-pressed="(true|false)"', PAGE), [("week", "true"), ("day", "false"), ("total", "false")])
         self.assertEqual(re.findall(r'data-range="([a-z0-9]+)" aria-pressed="(true|false)"', PAGE), [("30", "false"), ("90", "false"), ("all", "true")])
         self.assertEqual(PAGE.count('class="gen-table-toggle" aria-pressed="false"'), 6)
         self.assertLess(PAGE.index('<div class="gen-filters">'), PAGE.index('<section class="gen-card'))
@@ -738,7 +735,6 @@ class Drawn(unittest.TestCase):
         cls.stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-general-"))
         if (BETA / "assets").is_dir():
             shutil.copytree(BETA / "assets", cls.stage / "assets")
-        cls.profile = fresh_profile("civvis-general-profile-")
         cls.chrome = None
         cls.server = None
         cls.record = made()
@@ -773,44 +769,21 @@ class Drawn(unittest.TestCase):
             path = cls.stage / f"{name}.html"
             path.write_text(general_page.fill(page, data), encoding="utf-8")
             cls.pages[name] = f"http://127.0.0.1:{http_port}/{name}.html"
-        chrome = os.environ.get("CIVVIS_TEST_CHROME") or find_chrome()
-        if not pathlib.Path(chrome).exists() and not shutil.which(chrome):
+        if not chrome_installed():
             return
-        port = free_port()
-        cls.chrome = subprocess.Popen(
-            [chrome, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={cls.profile}",
-             "--no-first-run", "--disable-gpu", "--window-size=1500,1200", "about:blank"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        tether(cls.chrome)
-        target, deadline = None, time.time() + 60
-        while time.time() < deadline and target is None:
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=2) as answer:
-                    pages = [page for page in json.load(answer) if page.get("type") == "page"]
-                target = next((page for page in pages if page.get("webSocketDebuggerUrl")), None)
-            except OSError:
-                time.sleep(0.2)
-        if target is None:
-            cls.chrome.terminate()
-            cls.chrome = None
-            raise AssertionError("Chrome never offered a debuggable page within 60s")
-        cls.dev = Devtools(target["webSocketDebuggerUrl"])
+        cls.chrome = Chrome("general", "--disable-gpu", "--window-size=1500,1200")
+        cls.dev = cls.chrome.dev
         cls.dev.call("Page.enable")
         cls.dev.call("Runtime.enable")
 
     @classmethod
     def tearDownClass(cls):
         if cls.chrome:
-            cls.chrome.terminate()
-            try:
-                cls.chrome.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                cls.chrome.kill()
+            cls.chrome.close()
         if cls.server:
             cls.server.shutdown()
             cls.server.server_close()
         shutil.rmtree(cls.stage, ignore_errors=True)
-        shutil.rmtree(cls.profile, ignore_errors=True)
 
     def opened(self, name: str, width: int, read: str) -> dict:
         """One of the pages opened in a window `width` wide, as `read` reads it."""
@@ -1193,6 +1166,45 @@ class Drawn(unittest.TestCase):
         first = datetime.date.fromisoformat(part["from"])
         self.assertEqual(said["first"], [f"{first:%b} {first.day}, {first.year}", f"{daily[0]:,} in the 7 days to it", f"{daily[0]:,} that day"])
         self.assertIsNone(said["gone"])
+
+    def test_cumulative_view_avg_legend_and_synced_crosshairs(self):
+        self.opened("general", 1280, PAGE_READ)
+        # Inspecting one card syncs crosshairs on the other cards at the same date.
+        synced = self.dev.evaluate("""(() => {
+          const firaxis = document.getElementById("firaxis").querySelector(".gen-plot");
+          firaxis.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+          const spCross = document.querySelector("#self-play .gen-cross").getAttribute("visibility");
+          const fCross = document.querySelector("#firaxis .gen-cross").getAttribute("visibility");
+          const spTipHidden = document.querySelector("#self-play .gen-tip").hidden;
+          firaxis.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+          const cleared = document.querySelector("#self-play .gen-cross").getAttribute("visibility");
+          return { spCross, fCross, spTipHidden, cleared }; })()""")
+        self.assertEqual(synced, {"spCross": "visible", "fCross": "visible", "spTipHidden": True, "cleared": "hidden"})
+        # Switching to Each day reveals the 7-day average legend on non-few cards;
+        # Cumulative switches all six cards to lines and hides the legend.
+        modes = self.dev.evaluate("""(() => {
+          // A card of few games says what a bar is, only while it draws bars.
+          const barsSaid = (view) => { document.querySelector(`[data-view="${view}"]`).click();
+            return [...document.querySelectorAll(".gen-card")].filter((card) => card.querySelector(".gen-note").innerText.includes("A bar is one day")).map((card) => [card.id, card.querySelectorAll(".gen-bar").length > 0]); };
+          const bars = { week: barsSaid("week"), total: barsSaid("total") };
+          document.querySelector('[data-view="day"]').click();
+          const dayKeyVisible = !document.querySelector("#firaxis .gen-avg-key").hidden;
+          const fewKeyHidden = document.querySelector("#centaur-games .gen-avg-key").hidden;
+          document.querySelector('[data-view="total"]').click();
+          const totalLines = document.querySelectorAll(".gen-card .gen-line").length;
+          const totalKeyHidden = document.querySelector("#firaxis .gen-avg-key").hidden;
+          const plot = document.getElementById("firaxis").querySelector(".gen-plot");
+          plot.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+          const tip = [...document.querySelectorAll("#firaxis .gen-tip p")].map((p) => p.textContent);
+          return { bars, dayKeyVisible, fewKeyHidden, totalLines, totalKeyHidden, tip }; })()""")
+        self.assertEqual(modes["bars"]["total"], [])
+        self.assertIn(["centaur-games", True], modes["bars"]["week"])
+        self.assertTrue(all(drawn for _, drawn in modes["bars"]["week"]), modes["bars"])
+        self.assertTrue(modes["dayKeyVisible"])
+        self.assertTrue(modes["fewKeyHidden"])
+        self.assertEqual(modes["totalLines"], 6)
+        self.assertTrue(modes["totalKeyHidden"])
+        self.assertEqual(modes["tip"][1], f"{self.record['firaxis']['total']:,} cumulative to now")
 
     def test_a_date_stands_at_one_place_under_every_chart(self):
         # Each chart ran from its own first game: a day in one stood over

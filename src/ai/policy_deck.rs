@@ -315,11 +315,15 @@ pub(crate) fn choose_dedications(g: &mut Game, pid: usize, choice: DedicationCho
             DedicationChoice::Banking => banking,
         };
         if rank {
-            offered.sort_by_shared(|left, right| {
-                g.projected_dedication_score(pid, right)
-                    .cmp(&g.projected_dedication_score(pid, left))
-                    .then(left.cmp(right))
-            });
+            let mut scored: Vec<(i64, Name)> = offered
+                .into_iter()
+                .map(|d| {
+                    let s = g.projected_dedication_score(pid, &d);
+                    (s, d)
+                })
+                .collect();
+            scored.sort_by_shared(|left, right| right.0.cmp(&left.0).then(left.1.cmp(&right.1)));
+            offered = scored.into_iter().map(|(_, d)| d).collect();
             if choice == DedicationChoice::Banking {
                 industrial_age::prefer_active_route_on_tie(g, pid, &mut offered);
                 information_age::prefer_spy_on_tie(g, pid, &mut offered);
@@ -327,13 +331,8 @@ pub(crate) fn choose_dedications(g: &mut Game, pid: usize, choice: DedicationCho
         }
         let mut progressed = false;
         for dedication in offered {
-            if g.apply(
-                pid,
-                &Action::ChooseDedication {
-                    dedication: Name::new(&dedication),
-                },
-            )
-            .is_ok()
+            if g.apply(pid, &Action::ChooseDedication { dedication })
+                .is_ok()
             {
                 progressed = true;
                 break;
@@ -1396,7 +1395,7 @@ pub(super) fn revise_policy_deck_with_bonus(
     force_review: bool,
     card_bonus: &dyn Fn(&Game) -> Option<(Name, f64)>,
 ) {
-    if g.host_policy_change_blocked(pid) {
+    if g.policy_deck_closed(pid) {
         return;
     }
     let force_review = force_review || g.host_policy_change_window(pid) == Some(true);
