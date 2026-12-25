@@ -6,6 +6,7 @@ import gzip
 import json
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -237,6 +238,33 @@ class InPlace(unittest.TestCase):
         rivals.build(item)
         self.assertEqual(solo.mod_in_place(lambda _: None), (item, True))
         self.assertFalse(helper.exists())
+
+    def test_a_folder_onedrive_marked_read_only_does_not_stop_the_update(self) -> None:
+        """Windows, 2026-12-25: the first Play after Steam brought version 9 failed, because
+        the helper of version 8 lay in a Documents folder that OneDrive keeps."""
+        rmdir = Path.rmdir
+
+        def windows(folder: Path) -> None:
+            if not folder.stat().st_mode & stat.S_IWUSR:
+                raise PermissionError(13, "Access is denied")
+            rmdir(folder)
+
+        helper, _ = solo.mod_in_place(lambda _: None)
+        item = rivals.build(self.root / "steam" / rivals.PUBLIC_ITEM)
+        helper.chmod(0o555)
+        with mock.patch.object(Path, "rmdir", windows):
+            self.assertEqual(solo.mod_in_place(lambda _: None), (item, True))
+        self.assertFalse(helper.exists())
+
+    def test_a_folder_that_will_not_go_is_left_empty_and_play_goes_on(self) -> None:
+        helper, _ = solo.mod_in_place(lambda _: None)
+        item = rivals.build(self.root / "steam" / rivals.PUBLIC_ITEM)
+        with mock.patch.object(Path, "rmdir", side_effect=PermissionError(13, "Access is denied")):
+            self.assertEqual(solo.mod_in_place(lambda _: None), (item, True))
+        self.assertEqual(list(helper.iterdir()), [], "no mod to Civ VI")
+        self.assertEqual(solo.mod_in_place(lambda _: None), (item, False))
+        shutil.rmtree(item)
+        self.assertEqual(solo.mod_in_place(lambda _: None), (helper, True), "and it is used again")
 
     def test_a_partial_or_duplicate_install_does_not_remove_a_working_helper(self) -> None:
         helper, _ = solo.mod_in_place(lambda _: None)
