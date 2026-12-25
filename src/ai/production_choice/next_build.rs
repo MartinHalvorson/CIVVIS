@@ -126,7 +126,10 @@ impl<'a> NextBuild<'a> {
         let Holdings {
             cities, settlers, ..
         } = self.has;
-        let ask = || (self.ai).settler_due(self.g, self.pid, self.cid, cities, settlers);
+        let ask = || {
+            self.ai
+                .settler_due(self.g, self.pid, self.cid, cities, settlers)
+        };
         *self.settler_due.get_or_init(ask)
     }
 
@@ -193,7 +196,7 @@ impl<'a> NextBuild<'a> {
     /// `launch-pad-keeps-its-rung`: the city's own unfinished Spaceport, until the empire
     /// has its first.
     fn resume_launch_pad(&self) -> Option<Item> {
-        (self.ai).launch_pad_resume_item(self.g, self.pid, self.cid)
+        self.ai.launch_pad_resume_item(self.g, self.pid, self.cid)
     }
 
     // ---- what may come before the army
@@ -234,7 +237,8 @@ impl<'a> NextBuild<'a> {
         if !self.ai.housing_cap_builds_the_aqueduct {
             return None;
         }
-        (self.ai).housing_cap_aqueduct_step(self.g, self.pid, self.cid)
+        self.ai
+            .housing_cap_aqueduct_step(self.g, self.pid, self.cid)
     }
 
     /// `builders-cover-the-worked-backlog`: the charges in hand cover too little of the bare
@@ -448,7 +452,7 @@ impl<'a> NextBuild<'a> {
         if self.ai.minor || !wanted {
             return None;
         }
-        (self.ai)
+        self.ai
             .siege_support_unit(self.g, self.pid, self.cid)
             .map(unit)
     }
@@ -470,7 +474,7 @@ impl<'a> NextBuild<'a> {
             return None;
         }
         let (melee, ranged) = (self.has.melee, self.has.ranged);
-        (self.ai)
+        self.ai
             .combined_arms_unit(self.g, self.pid, self.cid, melee, ranged)
             .map(unit)
     }
@@ -480,7 +484,8 @@ impl<'a> NextBuild<'a> {
     /// The district or building that a Great Person on the map needs. We have paid for that
     /// person already.
     fn great_person_site(&self) -> Option<Item> {
-        (self.ai).live_great_person_activation_item(self.g, self.pid, self.cid)
+        self.ai
+            .live_great_person_activation_item(self.g, self.pid, self.cid)
     }
 
     fn one_time_works(&self) -> Option<Item> {
@@ -522,7 +527,7 @@ impl<'a> NextBuild<'a> {
 
     /// A Culture seat fills its empty Museum before it trains another Spy.
     fn museum_digger(&self) -> Option<Item> {
-        (self.ai).culture_museum_digger(self.g, self.pid, self.cid)
+        self.ai.culture_museum_digger(self.g, self.pid, self.cid)
     }
 
     fn spy(&self) -> Option<Item> {
@@ -803,7 +808,8 @@ impl<'a> NextBuild<'a> {
     /// `campus-buildings-first`: a Library, University or Research Lab before another
     /// district.
     fn campus_building(&self) -> Option<Item> {
-        (self.ai).campus_buildings_first_item(self.g, self.pid, self.cid)
+        self.ai
+            .campus_buildings_first_item(self.g, self.pid, self.cid)
     }
 
     /// `industry-in-the-district-list`: a Workshop or Factory before another district.
