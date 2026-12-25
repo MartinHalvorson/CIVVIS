@@ -615,6 +615,7 @@ mod deforestation;
 /// Disasters and climate: natural disasters and their damage, climate
 /// change and sea level, reactor accidents. See `game/disasters.rs`.
 mod disasters;
+pub use disasters::DisasterSites;
 /// Forest and jungle fires: ignite, spread, burn out and regrow. See
 /// `game/fires.rs`.
 mod fires;
@@ -12458,11 +12459,9 @@ pub struct Game {
     /// The lobby's disaster-intensity setting, 0 (none) to 4 (hyperreal).
     #[serde(default = "default_disaster_intensity")]
     pub disaster_intensity: u8,
-    /// Chaos Monkey's dial: how many times as often every class of random
-    /// disaster strikes as the intensity setting alone would have it. One is
-    /// the game as Gathering Storm ships it; the lobby's top setting,
-    /// hyperreal, is 2.75 times standard, and this goes on from there
-    /// (`Game::disaster_rate`). It is read on every turn's roll, so it may be
+    /// Chaos Monkey's dial: how many times a turn the disaster wheel spins
+    /// (`Game::process_disasters`). One is the game as Gathering Storm ships
+    /// it, whatever the intensity setting. It is read every turn, so it may be
     /// turned mid-game, and a save carries it only when it is not one.
     #[serde(default = "default_disaster_frequency")]
     pub disaster_frequency: f64,
@@ -12470,6 +12469,9 @@ pub struct Game {
     /// Gathering Storm ruleset, which is what a tournament lobby plays.
     #[serde(default)]
     pub game_modes: CowSet<String>,
+    /// Which volcanoes are awake, and what each river and volcano has done.
+    #[serde(default)]
+    pub disaster_sites: DisasterSites,
     /// Storm systems currently crossing the map.
     #[serde(default)]
     pub storms: Vec<Storm>,
@@ -12555,13 +12557,14 @@ pub struct TradeRoute {
 
 /// One of Gathering Storm's four terrain-bound storm systems. Unlike every
 /// other disaster a storm is not over when it lands: it drifts across the map
-/// for three turns, so it is state rather than an event.
+/// for three turns, blown by the wind (`Game::winds`), so it is state rather
+/// than an event.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Storm {
     /// The disaster class, and so the key into `rules.disasters`.
     pub kind: String,
     pub pos: Pos,
-    /// Index into [`hex::DIRS`]; a storm holds its course.
+    /// The way it last moved, an index into [`hex::DIRS`].
     pub heading: usize,
     pub severity: u8,
     /// The turn the system dissipates.
@@ -12621,7 +12624,7 @@ pub struct Drought {
 }
 
 /// The five Gathering Storm disaster-intensity settings, as a multiplier on
-/// every class's per-game rate. Zero is the lobby's "no disasters"; the rest
+/// `per_game` for a class without the shipped rows. Zero is the lobby's "no disasters"; the rest
 /// climb the way the shipped intensity ladder does.
 const DISASTER_INTENSITY_SCALE: [f64; 5] = [0.0, 0.5, 1.0, 1.75, 2.75];
 
@@ -12634,14 +12637,9 @@ enum Fertility {
     Production,
 }
 
-/// The share of the map's volcanoes that are active at each intensity — the
-/// shipped 45%-to-95% band.
-const ACTIVE_VOLCANO_SHARE: [f64; 5] = [0.0, 0.45, 0.62, 0.79, 0.95];
-
-/// How much each irreversible climate phase raises disaster frequency, and how
-/// much it pushes severity toward the top tier.
-const CLIMATE_DISASTER_SCALE: f64 = 0.125;
-const CLIMATE_SEVERITY_BIAS: f64 = 0.15;
+/// The share of the map's volcanoes awake at each intensity before one goes
+/// back to sleep: `RealismSettings.PercentVolcanoesActive`, Light to Hyperreal.
+const ACTIVE_VOLCANO_SHARE: [f64; 5] = [0.0, 0.60, 0.70, 0.80, 0.95];
 
 /// The most permanent Food repeated disasters can leave on one tile.
 const DISASTER_FERTILITY_CAP: f64 = 3.0;
@@ -12660,9 +12658,9 @@ fn default_disaster_intensity() -> u8 {
 /// as shipped. See [`Game::disaster_frequency`].
 pub const DEFAULT_DISASTER_FREQUENCY: f64 = 1.0;
 
-/// The most Chaos Monkey's dial may ask for. At a thousand times the
-/// standard game a 250-turn world takes over two hundred disasters a turn,
-/// which is past anything worth watching and still a bounded turn.
+/// The most Chaos Monkey's dial may ask for. At a thousand spins of the wheel
+/// a turn a world takes hundreds of disasters a turn, which is past anything
+/// worth watching and still a bounded turn.
 pub const MAX_DISASTER_FREQUENCY: f64 = 1000.0;
 
 fn default_disaster_frequency() -> f64 {
@@ -12928,6 +12926,8 @@ struct GameSer {
     disaster_frequency: f64,
     #[serde(default)]
     game_modes: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "disasters::no_disaster_yet")]
+    disaster_sites: DisasterSites,
     #[serde(default)]
     storms: Vec<Storm>,
     #[serde(default)]
@@ -13114,6 +13114,7 @@ impl From<GameSer> for Game {
             disaster_intensity: s.disaster_intensity,
             disaster_frequency: s.disaster_frequency,
             game_modes: s.game_modes.into(),
+            disaster_sites: s.disaster_sites,
             storms: s.storms,
             droughts: s.droughts,
             fires: s.fires,
@@ -13503,6 +13504,7 @@ impl From<Game> for GameSer {
             disaster_intensity: g.disaster_intensity,
             disaster_frequency: g.disaster_frequency,
             game_modes: g.game_modes.into_inner(),
+            disaster_sites: g.disaster_sites,
             storms: g.storms,
             droughts: g.droughts,
             fires: g.fires,
@@ -13996,6 +13998,7 @@ impl Game {
             disaster_intensity,
             disaster_frequency: DEFAULT_DISASTER_FREQUENCY,
             game_modes: game_modes.into(),
+            disaster_sites: DisasterSites::default(),
             storms: Vec::new(),
             droughts: Vec::new(),
             fires: Vec::new(),
@@ -20023,8 +20026,9 @@ impl Game {
             self.turn += 1;
             self.follow_live_yields();
             self.process_deforestation();
+            let phase = self.climate_phase;
             self.process_climate();
-            self.process_disasters();
+            self.process_disasters(self.climate_phase != phase);
             self.process_meteors();
             self.process_black_swans();
             self.barbarian_phase();

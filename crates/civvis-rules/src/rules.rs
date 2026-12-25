@@ -3279,6 +3279,16 @@ pub struct DisasterSpec {
     /// Category 4 hurricanes to 3 Category 5, not 2 to 1.
     #[serde(default)]
     pub per_intensity_tiers: Vec<Vec<f64>>,
+    /// The same table for a volcano that is a Natural Wonder, by its feature.
+    /// The game gives each of the three its own rows: Vesuvius only ever has
+    /// the worst eruption.
+    #[serde(default)]
+    pub natural_wonders: BTreeMap<Name, Vec<Vec<f64>>>,
+    /// How much likelier each severity grows with every degree the world has
+    /// warmed (`RandomEvents.ChanceIncreasePerDegree`), as a share: 0.5 is
+    /// half as likely again. An absent list is a class that does not care.
+    #[serde(default)]
+    pub warming: Vec<f64>,
     #[serde(default = "one_u8")]
     pub severities: u8,
     /// What each severity does to a tile it reaches, mildest first: the
@@ -3316,6 +3326,14 @@ pub struct DisasterSpec {
     /// Turns the effect persists — droughts linger, storms drift.
     #[serde(default)]
     pub duration: Vec<u32>,
+    /// Movement a storm spends on each turn after its first
+    /// (`RandomEvents.Movement`): one at sea, two on land.
+    #[serde(default)]
+    pub movement: u32,
+    /// Tiles a storm covers at once (`RandomEvents.Hexes`), by severity. In
+    /// place of `radius`, because 3 is no disc.
+    #[serde(default)]
+    pub hexes: Vec<u32>,
     /// Tile radius of the affected area.
     #[serde(default)]
     pub radius: Vec<i32>,
@@ -3377,6 +3395,15 @@ impl DisasterSpec {
 
     pub fn radius(&self, severity: u8) -> i32 {
         Self::tier(&self.radius, severity)
+    }
+
+    pub fn hexes(&self, severity: u8) -> u32 {
+        Self::tier(&self.hexes, severity)
+    }
+
+    /// See [`Self::warming`].
+    pub fn warming(&self, severity: u8) -> f64 {
+        Self::tier(&self.warming, severity)
     }
 }
 

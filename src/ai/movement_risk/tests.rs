@@ -97,20 +97,29 @@ fn movement_risk_hazards_hurt_garrisons_and_expire() {
 fn movement_risk_forecasts_a_visible_storm_without_foreseeing_random_events() {
     let (mut g, pos) = board();
     g.spawn_test_unit("warrior", 0, pos);
-    let heading = 0;
-    let next = g.map.step(pos, heading).unwrap();
     g.storms.push(crate::game::Storm {
         kind: "tornado".into(),
         pos,
-        heading,
+        heading: 0,
         severity: 1,
         ends: g.turn + 3,
     });
+    // The wind has three ways to take it and favours two of them.
+    let next = g
+        .nbrs(pos)
+        .into_iter()
+        .max_by(|a, b| {
+            g.expected_storm_hits(&g.storms[0], *a)
+                .total_cmp(&g.expected_storm_hits(&g.storms[0], *b))
+        })
+        .unwrap();
     // A tornado family harms no land unit (no `UNIT_DAMAGE_LAND` row); an
-    // outbreak takes 40 to 60 HP from every one.
+    // outbreak takes 40 to 60 HP from every one, each time it passes over.
     assert_eq!(BasicAi::movement_hazard_damage(&g, 0, next), 0.0);
     g.storms[0].severity = 2;
-    assert_eq!(BasicAi::movement_hazard_damage(&g, 0, next), 50.0);
+    let hits = g.expected_storm_hits(&g.storms[0], next);
+    assert!(hits >= 0.25, "{hits}");
+    assert_eq!(BasicAi::movement_hazard_damage(&g, 0, next), 50.0 * hits);
     g.storms[0].ends = g.turn + 1;
     assert_eq!(BasicAi::movement_hazard_damage(&g, 0, next), 0.0);
     g.storms.clear();
