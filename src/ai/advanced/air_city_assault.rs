@@ -864,6 +864,20 @@ impl AdvancedAi {
     }
 
     fn air_assault_capture(&self, g: &Game, pid: usize, uid: u32, cid: u32) -> Option<Vec<Action>> {
+        self.capture_from_ring(g, pid, uid, cid, None)
+    }
+
+    /// With a floor on the required blow, the actual ring step must leave
+    /// enough damage on a low roll and enough health on a high reply.
+    /// Existing air maneuvers continue to use their observed-board test.
+    pub(super) fn capture_from_ring(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        cid: u32,
+        required: Option<i32>,
+    ) -> Option<Vec<Action>> {
         if Self::should_defer_city_capture(g, pid, cid) {
             return None;
         }
@@ -898,6 +912,21 @@ impl AdvancedAi {
             // Even a city at zero HP is still an enemy city. Ordinary movement
             // cannot enter it in the model, and the host needs an attack move
             // to transfer ownership.
+            if let Some(need) = required {
+                let (attack, defence) = after.city_melee_exchange_strengths(uid, cid)?;
+                let low = crate::game::CombatForecast::roll_range(crate::game::expected_damage(
+                    attack, defence,
+                ))
+                .0;
+                let high = crate::game::CombatForecast::roll_range(crate::game::expected_damage(
+                    defence, attack,
+                ))
+                .1;
+                if low < need || after.units[&uid].hp - high < min_hp {
+                    refused[2] += 1;
+                    continue;
+                }
+            }
             let finish = Action::Attack { unit: uid, target };
             if after.apply(pid, &finish).is_err() {
                 refused[1] += 1;
