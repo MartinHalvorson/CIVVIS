@@ -218,6 +218,9 @@ pub(crate) const IDLE_ARMY_MIN_POINTS: f64 = 8.0;
 /// The owner's military, as a share of ours, under which an idle army leaves
 /// for its city without asking whether every border city of ours is held.
 pub(crate) const IDLE_ARMY_NO_ANSWER: f64 = 0.5;
+/// The owner's military, as a multiple of ours, at which an idle army breaks
+/// off the war it began.
+pub(crate) const IDLE_ARMY_LEAVES_AT: f64 = 1.25;
 
 /// A city on the board and what it pays.
 #[derive(Clone, Debug, PartialEq)]
@@ -635,6 +638,9 @@ impl AdvancedAi {
         take: &ScoreTake,
         threatened: bool,
     ) -> Result<(), String> {
+        if self.idle_army_is_committed(g, pid, take) {
+            return Ok(());
+        }
         let ours = g.military_power(pid);
         let ratio = self.score_take_power_ratio();
         if g.military_power(take.rival) > ratio * ours {
@@ -698,6 +704,30 @@ impl AdvancedAi {
         Ok(())
     }
 
+    /// Whether the idle army's war for this city has begun and goes on: from
+    /// the declaration the city stays named until it is taken, raises walls,
+    /// a city of ours falls, or its owner's military stands
+    /// [`IDLE_ARMY_LEAVES_AT`] times above ours.
+    ///
+    /// The circumstances are the declaration's, not the march's. In the first
+    /// real game (`single-20261225T052542Z`) 28 Warriors came into sight each
+    /// time the army stood two tiles from the city; their strengths added up
+    /// to 700 against the one taker's 69, the plan let the city go, the army
+    /// turned round, lost sight of them and came back: twelve turns of war
+    /// and no assault, where the forecast, those Warriors counted, read the
+    /// city taken by turn +4 for certain.
+    fn idle_army_is_committed(&self, g: &Game, pid: usize, take: &ScoreTake) -> bool {
+        self.idle_army_takes()
+            && g.is_at_war(pid, take.rival)
+            && self
+                .score_take_state
+                .war_base
+                .as_ref()
+                .is_some_and(|(civ, _)| *civ == g.players[take.rival].civ)
+            && g.military_power(take.rival) <= IDLE_ARMY_LEAVES_AT * g.military_power(pid)
+            && !Self::our_cities_falling(g, pid)
+    }
+
     /// The graded versions' local circumstances: the owner's soldiers in
     /// sight near the city no stronger than the corps, every city of ours in
     /// the owner's reach walled and garrisoned, the treasury carrying the
@@ -718,10 +748,17 @@ impl AdvancedAi {
             ));
         }
         let trainable = Self::score_take_trainable(g, pid);
+        // The idle army is every soldier in reach, not the few the capture
+        // asks for.
+        let bodies = if self.idle_army_takes() {
+            usize::MAX
+        } else {
+            take.standing
+        };
         let standing: f64 = self
             .score_take_standing(g, pid, city.pos, SCORE_TAKE_REACH)
             .iter()
-            .take(take.standing)
+            .take(bodies)
             .map(|(_, strength, hp, _)| effective_strength(*strength, *hp))
             .sum();
         let new = (take.bodies - take.standing) as f64;
@@ -864,6 +901,16 @@ impl AdvancedAi {
                 .iter()
                 .any(|p| p.civ == *civ && p.alive && g.is_at_war(pid, p.id))
         });
+        // A war that is over is nobody's ledger, and commits no army.
+        if let Some((civ, _)) = self.score_take_state.war_base.as_ref() {
+            if !g
+                .players
+                .iter()
+                .any(|p| p.civ == *civ && p.alive && g.is_at_war(pid, p.id))
+            {
+                self.score_take_state.war_base = None;
+            }
+        }
         let plan = self.plan.clone();
         let threatened = plan
             .as_ref()
@@ -1170,6 +1217,12 @@ impl AdvancedAi {
         let points = Self::score_city_points(g, cid);
         if g.apply(pid, &action).is_err() {
             return false;
+        }
+        // From here the idle army's war for this city is begun
+        // (`idle_army_is_committed`).
+        if !denounce {
+            let base = self.one_war_ledger(g, pid, rival);
+            self.score_take_state.war_base = Some((civ.clone(), base));
         }
         let what = if denounce {
             "Denouncing"
