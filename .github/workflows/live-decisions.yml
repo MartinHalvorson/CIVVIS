@@ -1,0 +1,91 @@
+name: live-decisions
+
+# Decides fourteen recorded Deity games with the newest `main` and counts the
+# orders that differ from the last `main` this recorded
+# (tools/live_decisions.py). The count goes on the commit, as the status
+# `live-decisions`, and on the pull requests in between when a hundredth of
+# the decisions or more moved.
+#
+# After the merge and not before it: a changed order is no fault, so there is
+# nothing here to block. What it finds is live play that moved when nobody
+# meant it to (#9603, 559 of 3,175 orders), and a decider that stops in a real
+# game, which fails the run.
+#
+# One run at a time, on the newest commit (tools/test_workflow_concurrency.py,
+# the second kind): it compares with the record in the cache, whichever commit
+# that is of, and never with the push before.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "data/**"
+      - "deploy/live-force-on.txt"
+      - "deploy/lane-force-on/**"
+      - "Cargo.*"
+      - "tools/live_decisions.py"
+      - ".github/workflows/live-decisions.yml"
+  # A change to the check itself is tried before it merges. Such a run says
+  # what it counted and puts it nowhere.
+  pull_request:
+    paths:
+      - "tools/live_decisions.py"
+      - ".github/workflows/live-decisions.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  statuses: write
+  pull-requests: write
+
+concurrency:
+  group: live-decisions-${{ github.event.pull_request.number || 'main' }}
+  cancel-in-progress: false
+
+jobs:
+  live-decisions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: 0
+      # The orders are the same whatever these are, and the build is half.
+      CARGO_PROFILE_CI_LTO: "off"
+      CARGO_PROFILE_CI_CODEGEN_UNITS: "16"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-gate-toolchain
+      - name: Build the live decider
+        run: cargo build --profile ci --bin civvis_orders --locked
+      # The ledger holds gigabytes of game logs: take the list, and then the
+      # files that are asked for.
+      - name: Fetch the recorded games
+        run: |
+          git config remote.origin.promisor true
+          git config remote.origin.partialclonefilter blob:none
+          git fetch --quiet --depth 1 --filter=blob:none origin +refs/heads/ledger:refs/remotes/origin/ledger
+          python3 tools/live_decisions.py games --out "$RUNNER_TEMP/games"
+      - name: The last record
+        uses: actions/cache/restore@v4
+        with:
+          path: record
+          key: live-decisions-${{ github.sha }}-${{ github.run_id }}
+          restore-keys: live-decisions-
+      - name: Decide them
+        run: |
+          mkdir -p record
+          [ ! -f record/new.json.gz ] || mv record/new.json.gz "$RUNNER_TEMP/old.json.gz"
+          python3 tools/live_decisions.py record --binary target/ci/civvis_orders \
+            --games "$RUNNER_TEMP/games" --out record/new.json.gz
+      - name: Say what changed
+        env:
+          PUBLISH: ${{ github.event_name != 'pull_request' && format('--publish={0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) || '' }}
+        run: |
+          set -o pipefail
+          python3 tools/live_decisions.py compare "$RUNNER_TEMP/old.json.gz" record/new.json.gz \
+            ${PUBLISH:+"$PUBLISH"} | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/cache/save@v4
+        if: github.event_name != 'pull_request'
+        with:
+          path: record
+          key: live-decisions-${{ github.sha }}-${{ github.run_id }}
