@@ -154,8 +154,13 @@ fn air_pillage_land_occupant_rule_does_not_change_ground_pillage() {
 }
 
 #[test]
-fn observed_ground_pillage_requires_its_full_movement_cost_before_doing_damage() {
-    for (depredation, cost) in [(false, 3.0), (true, 1.0)] {
+fn ground_pillage_requires_its_full_movement_cost_before_doing_damage() {
+    for (depredation, cost, observed) in [
+        (false, 3.0, false),
+        (true, 1.0, false),
+        (false, 3.0, true),
+        (true, 1.0, true),
+    ] {
         let (mut game, _, target) = fixture(false);
         let raider = game.spawn_test_unit("horseman", 0, target);
         if depredation {
@@ -168,13 +173,9 @@ fn observed_ground_pillage_requires_its_full_movement_cost_before_doing_damage()
         let action = Action::Pillage { unit: raider };
         let short = cost - 0.5;
         game.units.get_mut(&raider).unwrap().moves_left = short;
-        let mut standalone = game.clone();
-        assert!(standalone.legal_actions(0).contains(&action));
-        standalone.apply(0, &action).unwrap();
-        assert!(standalone.map.tiles[&target].pillaged);
-        assert_eq!(standalone.units[&raider].moves_left, 0.0);
-
-        game.host_observed = std::sync::Arc::new(std::collections::BTreeSet::from([target]));
+        if observed {
+            game.host_observed = std::sync::Arc::new(std::collections::BTreeSet::from([target]));
+        }
         let gold = game.players[0].gold;
         assert!(!game.legal_actions(0).contains(&action));
         assert!(!game.legal_doctrine_actions(0, raider).contains(&action));
@@ -197,12 +198,19 @@ fn observed_ground_pillage_requires_its_full_movement_cost_before_doing_damage()
 /// less than 3)": a Warrior, Archer or Musketman pillages from a full turn's
 /// movement, and from nothing less.
 #[test]
-fn observed_foot_soldier_pillages_with_its_full_movement() {
-    for kind in ["warrior", "archer", "musketman"] {
+fn a_foot_soldier_pillages_with_its_full_movement() {
+    for (kind, observed) in [
+        ("warrior", false),
+        ("archer", false),
+        ("musketman", false),
+        ("warrior", true),
+    ] {
         let (mut game, _, target) = fixture(false);
         let raider = game.spawn_test_unit(kind, 0, target);
         let action = Action::Pillage { unit: raider };
-        game.host_observed = std::sync::Arc::new(std::collections::BTreeSet::from([target]));
+        if observed {
+            game.host_observed = std::sync::Arc::new(std::collections::BTreeSet::from([target]));
+        }
         let full = game.unit_max_moves(raider);
         assert!(full < 3.0, "{kind} must be slower than the pillage cost");
 
