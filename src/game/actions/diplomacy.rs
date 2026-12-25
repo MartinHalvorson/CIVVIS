@@ -326,7 +326,7 @@ impl Game {
             "territorial_war" => {
                 self.players[pid]
                     .civics
-                    .contains(&crate::name!("mobilization"))
+                    .contains(&self.territorial_war_civic(pid))
                     && waited
                     && self.territorial_war_available(pid, other)
             }
@@ -488,9 +488,9 @@ impl Game {
                 }
             }
         }
-        let declaration_grievances = profile.declaration_grievances();
         for declarer in &declared_principals {
-            self.add_grievances(other, *declarer, declaration_grievances);
+            let charged = self.war_profile_of(*declarer, profile);
+            self.add_grievances(other, *declarer, charged.declaration_grievances());
         }
         if self.players[other].is_minor {
             self.city_state_declaration_grievances(other, &declared_principals);

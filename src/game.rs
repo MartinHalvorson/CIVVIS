@@ -5488,8 +5488,8 @@ pub struct Unit {
     /// Patron Saint grants a second choice after this unit's first promotion.
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub extra_first_promotion: bool,
-    /// Exempt from strategic-resource maintenance (the meteor goody's
-    /// GOODY_METEOR_UNIT_REFUND_COST travels with the granted unit).
+    /// Exempt from strategic-resource maintenance: what a meteor and a
+    /// Hippodrome bring, for as long as the unit lives.
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub free_upkeep: bool,
     /// 0 = unit, 1 = Corps/Fleet, 2 = Army/Armada.

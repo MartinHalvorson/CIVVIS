@@ -7161,8 +7161,9 @@ now asks `Game::unit_maintenance_discount`, which has cards and leader both.
 - his levies at 75% off, added to the Foreign Ministry's 50%, and the Faith,
   Science and Culture for a levied unit's kill;
 - Caesar's Gold and Combat Strength, for no logged game was played as him. The
-  Gold is paid at the game's speed, as a camp's own is. His text says 700 with
-  Steel; the rows add up to 900 (300, 200 and 400), and we follow the rows;
+  Gold is paid at the game's speed, as a camp's own is. It is 700 with Steel, not
+  900: the 200 of Metal Casting is for a player without Steel
+  (`REQUIRES_PLAYER_HAS_NO_STEEL`);
 - Victoria's melee unit and Trade Route for the first city on each foreign
   continent. Gathering Storm deletes the base game's rows, which gave a unit in
   every such city;
@@ -7259,15 +7260,14 @@ in-game text.
 | `TRAIT_GREAT_SCIENTIST_UNIVERSITY_MODIFIER`, `TRAIT_GREAT_ENGINEER_FACTORY_MODIFIER` 1 | Sweden: a point from each University and each Factory |
 | `TRAIT_GREATPERSON_FAVOR_MODIFIER` 50 | Sweden: 50 Favor for a Great Person "on Standard Speed", so 25 on Online, as other one-time payouts |
 | `BYZANTIUM_GREATPROPHETPOINTS` 1 | Byzantium: a point from each city with a Holy Site |
-| `TRAIT_LINCOLN_INDUSTRIAL_ZONE_LOYALTY` 3, `_FREE_MELEE_UNIT` | Lincoln: 3 Loyalty in a city with an Industrial Zone, and a melee unit with the district and with each building in it |
+| `TRAIT_LINCOLN_INDUSTRIAL_ZONE_LOYALTY` 3, `_FREE_MELEE_UNIT` | Lincoln: 3 Loyalty in a city with an Industrial Zone, and a melee unit with the district and with each building in it. The unit has 5 Combat Strength more and needs no resource to maintain (`ABILITY_LINCOLN_MELEE_UNITS`) |
 
 A pillaged University, Factory, Holy Site or Plaza pays nothing. "Coastal" is any
 water beside the City Center, as elsewhere in the engine.
 
 **Not modelled:** Qin's Builders on Wonders and his Canals at Masonry; Dido's
 move of the capital and the embarked Settlers' rules beyond their sight; that
-Lincoln's unit has 5 Combat Strength more and needs no resource to maintain, and
-that his Plantations cost 2 Loyalty; and Bolivar's Comandante Generals. Those
+Lincoln's Plantations cost 2 Loyalty; and Bolivar's Comandante Generals. Those
 came to his capital on the first turn of every new world era in both logged games
 played as him (12 of 12), but the engine keeps no unit for a General.
 
@@ -7697,8 +7697,19 @@ theirs begins, at any game speed (`TurnsActive` 10):
   longer, and a war he starts himself brings nothing, unless an ally answers for
   the one he attacks (once, in `civvis-20261102T065458Z` on t177).
 
-**From the rows alone:** Chandragupta's 5 Strength, everything of Robert's (no
-game logged a War of Liberation), and Curtin's freed city.
+**What such a war is counted as.** `TRAIT_FALLBABYLON_WARMONGER_MAX` holds Cyrus to
+100 percent, so that his Surprise War "only counts as a Formal War for the purpose
+of warmongering and war weariness". Five logged ones added 100 Grievances (one of
+them with 100 more, unexplained), where Chandragupta's three added 150. We charged
+150, and a Surprise War's price for each city taken and each blow struck.
+`TRAIT_TERRITORIAL_WAR_PREREQ_OVERRIDE` lets Chandragupta declare a War of
+Territorial Expansion with Military Training, where everybody else needs
+Mobilization.
+
+**From the rows alone:** Chandragupta's 5 Strength and his earlier civic, what
+Cyrus's cities and blows cost, everything of Robert's (no game logged a War of
+Liberation), and Curtin's freed city. What a Surprise War of Cyrus costs his enemy
+in War Weariness is not known; we leave it at 150 percent.
 
 **Not explained:** Curtin's cities had the +100% from t196 to t205 of
 `civvis-t12-20261214T043318Z` with no attack on him and no freed city in the log.
