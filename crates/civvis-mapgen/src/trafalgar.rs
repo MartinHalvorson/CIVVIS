@@ -472,7 +472,7 @@ pub fn fleet(pid: usize) -> &'static [Ship] {
 }
 
 /// The chart cell at an offset coordinate, or `None` off the chart.
-fn cell(col: i32, row: i32) -> Option<u8> {
+pub fn cell(col: i32, row: i32) -> Option<u8> {
     let line = CHART.get(usize::try_from(row).ok()?)?.as_bytes();
     line.get(usize::try_from(col).ok()?).copied()
 }

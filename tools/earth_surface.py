@@ -6,7 +6,7 @@ half-degree grid, from four public datasets.
 
 Requires `numpy` and `h5py` (the relief grid is netCDF-4/HDF5) and downloads
 its inputs on first run into `--cache`. Nothing in the engine needs any of
-that: the committed text file is the only thing `src/mapgen.rs` reads.
+that: the committed text file is the only thing `crates/civvis-mapgen/src/mapgen.rs` reads.
 
 Sources, all public domain or CC-equivalent:
 
@@ -49,7 +49,7 @@ SOURCES = {
     "koppen.txt": "http://koeppen-geiger.vu-wien.ac.at/data/Koeppen-Geiger-ASCII.txt",
 }
 
-# Surface classes, in the order `src/mapgen.rs` decodes them.
+# Surface classes, in the order `crates/civvis-mapgen/src/mapgen.rs` decodes them.
 SEA, LAKE, GRASS, PLAINS, DESERT, TUNDRA, SNOW, MOUNTAIN = range(8)
 NONE, FOREST, JUNGLE, MARSH = range(4)
 SURFACE_NAMES = ["sea", "lake", "grassland", "plains", "desert", "tundra", "snow", "mountain"]

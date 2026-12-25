@@ -2867,7 +2867,7 @@ impl Game {
     /// movement field is a remaining-movement observation, not a fresh-turn
     /// allowance.
     #[inline]
-    pub(crate) fn unit_max_moves(&self, uid: u32) -> f64 {
+    pub fn unit_max_moves(&self, uid: u32) -> f64 {
         // `Unit:GetMaxMoves()` (`UnitPanel.lua:2242`) when the host exported
         // it: the allowance with every road, promotion, Great General, policy
         // and embarkation effect the host applies, in place of the board's
