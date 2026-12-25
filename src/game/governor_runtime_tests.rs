@@ -2161,9 +2161,9 @@ fn mines_and_quarries_lower_the_appeal_of_their_neighbours() {
     // and an Ice Hockey Rink; the +1 tier is the Chateau and Golf Course.
     game.map.tiles.get_mut(&site).unwrap().improvement = Some(crate::name!("sphinx"));
     assert_eq!(game.tile_appeal(centre), before + 2);
-    // Pillaging stops the grant and costs the tile its own Appeal point.
+    // Pillage costs the tile's neighbours a point and leaves them the grant.
     game.map.tiles.get_mut(&site).unwrap().pillaged = true;
-    assert_eq!(game.tile_appeal(centre), before - 1);
+    assert_eq!(game.tile_appeal(centre), before + 1);
 }
 
 #[test]
