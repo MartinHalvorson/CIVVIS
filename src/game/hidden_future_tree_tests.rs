@@ -240,3 +240,50 @@ fn a_later_turn_plans_on_the_same_guess() {
     tuesday.plan_on_the_shown_research_tree(0, &mut belief);
     assert!(Arc::ptr_eq(&monday.rules, &tuesday.rules));
 }
+
+/// What a seat is shown is kept until something it is made of changes.
+#[test]
+fn a_kept_tree_is_the_one_a_fresh_seat_is_shown() {
+    let mut g = at_the_future_era(880_151);
+    let mut belief = SeatResearchBelief::default();
+    let same_as_fresh = |g: &Game, pid: usize, belief: &mut SeatResearchBelief| {
+        let kept = planned(g, pid, belief);
+        let (observations, eligibility) = g.shown_research_tree(pid);
+        assert_eq!(kept.host_research_eligibility[&pid], eligibility);
+        assert!(kept.host_revealed_research.iter().eq(observations.keys()));
+        for (name, requires) in &observations {
+            assert_eq!(&kept.rules.techs[name].requires, requires, "{name}");
+        }
+        kept
+    };
+    let first = same_as_fresh(&g, 0, &mut belief);
+    let again = same_as_fresh(&g, 0, &mut belief);
+    assert!(Arc::ptr_eq(
+        &first.host_research_eligibility,
+        &again.host_research_eligibility
+    ));
+
+    let hidden: Vec<Name> = randomized(&g)
+        .into_iter()
+        .filter(|name| !first.host_revealed_research.contains(name))
+        .collect();
+    g.players[0].boosted_techs.insert(hidden[0]);
+    same_as_fresh(&g, 0, &mut belief);
+    let opened = *g
+        .shown_research_tree(0)
+        .1
+        .iter()
+        .find(|(_, can)| **can)
+        .expect("a technology to research")
+        .0;
+    g.players[0].techs.insert(opened);
+    same_as_fresh(&g, 0, &mut belief);
+    g.players[0].techs.remove(&opened);
+    same_as_fresh(&g, 0, &mut belief);
+    // One memory lent to another seat, or to a game of other rules.
+    g.players[1].techs.insert(hidden[1]);
+    same_as_fresh(&g, 1, &mut belief);
+    let spec = Arc::make_mut(&mut g.rules).techs.get_mut(&hidden[1]);
+    spec.unwrap().requires.truncate(1);
+    same_as_fresh(&g, 1, &mut belief);
+}
