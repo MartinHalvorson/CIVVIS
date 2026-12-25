@@ -3295,7 +3295,19 @@ The siege place is a Catapult or its successors for a Melee tribe, heavy cavalry
 a Cavalry one and a ranged ship for a Naval one. Only the Melee tribe has a support
 unit, the Battering Ram. A class the Barbarians have no unit of yet is left out.
 
-LIVECOUNT
+Different Barbarian units one seat has seen, live / simulated: 196 logged games on six-player
+maps, one seat each, against 24 simulated ones on the same setting (144 seats,
+Continents, Online, Deity):
+
+| By turn | Land soldiers | Ships | Scouts and their successors | Seats that met siege, support or heavy cavalry |
+|---|---:|---:|---:|---:|
+| 20 | 1.8 / 2.5 | 0.3 / 0.3 | 1.3 / 2.3 | 0% / 0% |
+| 60 | 9.0 / 10.5 | 2.0 / 1.4 | 3.0 / 5.6 | 4% / 6% |
+| 100 | 14.6 / 16.0 | 3.8 / 3.7 | 4.2 / 7.9 | 12% / 8% |
+| 150 | 22.9 / 21.0 | 6.3 / 7.9 | 5.6 / 10.0 | 24% / 13% |
+
+🟡 Our seats meet nearly twice the Scouts. Why is not settled. Ours walk straight at
+the nearest city from their first turn.
 
 Two things are ours. A party still on the road, or still on its way home, after 15
 turns is given up, because the trees set no limit. And the pause between two reports
