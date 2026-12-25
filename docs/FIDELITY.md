@@ -8427,3 +8427,12 @@ civilization" (`LOC_DIPLOACTION_INVALID_REASON_YOU_HAVE_THIS_ALLIANCE`). The
 engine asked that when an alliance was offered and not when it was signed, so two
 offers of one kind that crossed were both signed. It asks both times now
 (`Game::alliance_still_open`).
+
+## A Winged Hussar pushes a pair back as one (2026-12-25)
+
+"Pushes defending enemy units back from their hex in any battle where they score
+more damage" (Winged Hussar, `HUSSAR_FORCE_RETREAT`). The engine moved the
+defender alone, so a support unit linked to it stood a tile away and still
+linked. The two now go together to a tile that takes both. Where none does, the
+defender goes and the link ends; the game's text does not say what happens then,
+and no live game has shown it (`Game::force_retreat`).

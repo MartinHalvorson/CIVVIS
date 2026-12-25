@@ -5,7 +5,7 @@
 //!
 //! The march already keeps a cached site against a better-scoring one: the
 //! cached site is re-checked every frame and kept unless a check fails
-//! (`target_drop_reason` in `settling.rs`). With `settler-target-hysteresis`
+//! (`settler_site_objection` in `settling/settler_turn.rs`). With `settler-target-hysteresis`
 //! and `settler-stall-counts-turns` live, nearly every drop is journalled:
 //! of 284 changes of destination, 277 sit next to a line that names the old
 //! or the new site. What wastes the walk is which checks fail.
