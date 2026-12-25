@@ -586,6 +586,9 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: a flood's fertility is rated for each of the three
     // Floodplains, as `RandomEvent_Yields` does, not by their average, and a
     // Dam or the Great Bath halves it (`MitigatedYieldReduction`).
+    // 2026-12-24: a disaster kills the citizen working the tile it strikes, at
+    // the odds of its `POPULATION_LOSS` row, and wounds a City Center and its
+    // walls (`CITY_GARRISON`, `CITY_WALLS`).
     // 2026-12-24: the notes of the Netherlands, Khmer and the leaders whose new
     // cities start with a gift say what the engine now does.
     // 2026-12-24: Shipbuilding embarks Traders and Builders too (`EmbarkAll`).
@@ -609,9 +612,21 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Nan Madol, Nazca and Rapa Nui have theirs.
     // 2026-12-24: Torres del Paine doubles the ground beside it, and no longer
     // pays 1 Food and 1 Production for each of its tiles.
+    //
+    // 2026-12-24, plundered Trade Routes: Total War pays half as much again for
+    // one, and Francis Drake's and Ching Shih's ships 50% and 60% more. Biremes
+    // and Mandekalu Cavalry keep the Traders within four tiles safe.
+    // 2026-12-24: Vilnius says what it does (its Theater Squares, by Alliance
+    // level), which is what the rules already gave it.
+    //
+    // 2026-12-24: disasters carry `ChanceIncreasePerDegree`, `Movement` and
+    // `Hexes`, and the three volcanic Natural Wonders their own rows. Hurricanes
+    // form on deep Ocean alone, droughts on Grassland and Plains.
+    // 2026-12-25: the Golden Gate Bridge and the Panama Canal are portals on a
+    // Trade Route's way, worth 15, and do not double its Gold outright.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:dbc17ea7d6d07d5a"
+        "fnv1a64:e04639300dc92553"
     );
 }
 
@@ -2644,4 +2659,24 @@ fn the_rocketry_path_is_rocketry_and_everything_before_it() {
     shorter.techs.get_mut("rocketry").unwrap().requires.clear();
     shorter.index_tech_ancestors();
     assert_eq!(shorter.rocketry_path, vec![Name::new("rocketry")]);
+    let rocketry = shorter.techs.position_str("rocketry").unwrap();
+    assert_eq!(shorter.tech_paths[rocketry], vec![rocketry as u16]);
+}
+
+#[test]
+fn a_technology_path_is_the_technology_and_everything_before_it() {
+    let future = Rules::for_game(7, None, crate::setup::FutureEra::Classic);
+    for rules in [Rules::shared(), future] {
+        assert_eq!(rules.tech_paths.len(), rules.techs.len());
+        for (path, tech) in rules.tech_paths.iter().zip(rules.techs.keys()) {
+            let mut before = rules.tech_ancestors[tech.as_str()].clone();
+            before.insert(tech.to_string());
+            let named: BTreeSet<String> = path
+                .iter()
+                .map(|&at| rules.techs.keys().nth(usize::from(at)).unwrap().to_string())
+                .collect();
+            assert_eq!(named, before, "the path to {tech}");
+            assert_eq!(path.len(), before.len(), "each once");
+        }
+    }
 }

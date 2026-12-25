@@ -1228,3 +1228,86 @@ fn a_supply_convoy_speeds_up_land_units_and_no_ship() {
     assert_eq!(after[1], before[1] + 1.0, "beside it at sea, embarked");
     assert_eq!(after[2], before[2], "a ship");
 }
+
+/// `plain_board` with the two players at war, and a city of the second one far
+/// off, so that losing its units does not end the game.
+fn war_board(seed: u64) -> (Game, Pos, Vec<Pos>) {
+    let (mut g, center, ring) = plain_board(seed);
+    let far = g.map.tiles.keys().copied();
+    let far = far.max_by_key(|pos| (g.wdist(*pos, center), *pos)).unwrap();
+    g.found_city_for(1, far, None);
+    g.at_war.insert((0, 1));
+    (g, center, ring)
+}
+
+#[test]
+fn a_captured_civilian_keeps_a_linked_one_off_its_tile() {
+    for guarded in [false, true] {
+        let (mut g, center, ring) = war_board(91_752);
+        let soldier = g.spawn_unit("swordsman", 0, ring[0]);
+        let settler = g.spawn_unit("settler", 0, ring[0]);
+        g.units.get_mut(&soldier).unwrap().linked_to = Some(settler);
+        g.units.get_mut(&settler).unwrap().linked_to = Some(soldier);
+        let victim = g.spawn_unit("warrior", 1, center);
+        g.units.get_mut(&victim).unwrap().hp = 1;
+        let builder = guarded.then(|| g.spawn_unit("builder", 1, center));
+        let attack = Action::Attack {
+            unit: soldier,
+            target: center,
+        };
+        g.apply(0, &attack).unwrap();
+        assert!(!g.units.contains_key(&victim));
+        assert_eq!(g.units[&soldier].pos, center);
+        if let Some(builder) = builder {
+            assert_eq!(
+                (g.units[&builder].owner, g.units[&builder].pos),
+                (0, center)
+            );
+            assert_eq!(g.units[&settler].pos, ring[0]);
+            assert_eq!(g.units[&soldier].linked_to, None);
+            assert_eq!(g.units[&settler].linked_to, None);
+        } else {
+            assert_eq!(g.units[&settler].pos, center);
+            assert_eq!(g.units[&soldier].linked_to, Some(settler));
+        }
+    }
+}
+
+#[test]
+fn a_death_robot_takes_civilians_at_sea_and_an_embarked_unit_does_not() {
+    for (kind, takes) in [("giant_death_robot", true), ("swordsman", false)] {
+        let (mut g, center, ring) = war_board(91_753);
+        g.map.tiles.get_mut(&center).unwrap().terrain = crate::name!("coast");
+        g.players[0].techs.insert(crate::name!("shipbuilding"));
+        let mover = g.spawn_unit(kind, 0, ring[0]);
+        assert!(g.can_move(mover, center), "{kind} crosses an empty coast");
+        let builder = g.spawn_unit("builder", 1, center);
+        assert_eq!(g.can_move(mover, center), takes, "{kind}");
+        // Each route search has the step's rule.
+        assert_eq!(g.path_to(mover, center).is_some(), takes, "{kind}");
+        let unit = &g.units[&mover];
+        let [from, to] = [ring[0], center].map(|pos| g.map.tiles.index_of(pos).unwrap());
+        let tiles = &g.map.tiles;
+        let passes = g.neighbor_passer_indexed_for(unit, false);
+        let (start, end) = (&tiles[&ring[0]], &tiles[&center]);
+        assert_eq!(passes(from, to, start, end), takes, "{kind}");
+        let reached = g.flow_past(mover, ring[0], 20.0, false);
+        let at_sea = reached.iter().any(|(pos, _)| *pos == center);
+        assert_eq!(at_sea, takes, "{kind}");
+        drop(passes);
+        if !takes {
+            continue;
+        }
+        let balloon = g.spawn_unit("observation_balloon", 1, center);
+        let ship = g.spawn_unit("galley", 1, center);
+        g.units.get_mut(&ship).unwrap().hp = 1;
+        let attack = Action::Attack {
+            unit: mover,
+            target: center,
+        };
+        g.apply(0, &attack).unwrap();
+        assert_eq!(g.units[&mover].pos, center);
+        assert_eq!(g.units[&builder].owner, 0);
+        assert!(!g.units.contains_key(&balloon) && !g.units.contains_key(&ship));
+    }
+}

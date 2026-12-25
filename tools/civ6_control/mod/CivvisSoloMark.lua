@@ -314,9 +314,21 @@ X.CivvisSoloSpeak = function(me)
 	end
 end
 pcall(function()
-	Events.DiplomacyStatement.Add(function(from, to)
+	Events.DiplomacyStatement.Add(function(from, to, said)
 		-- Not `GetLocalPlayer`: while End Turn is pressed that is the seat itself.
-		if to == hearer then telling[from], showing = nil, from; end
+		if to ~= hearer then return; end
+		telling[from], showing = nil, from;
+		-- A friendship offered, for when to ask again (CivvisSoloSeat.lua, `befriend`). One
+		-- sent while the person had the trade table open with that rival never came up
+		-- (single-20261225T033350Z t66), so it counts when it is heard.
+		if type(said) ~= "table" or said.Initiator ~= from
+			or DiplomacyManager.GetKeyName(said.StatementType) ~= "DECLARE_FRIEND" then return; end
+		local wooed, turn = X.CivvisSoloWooed or {}, Game.GetCurrentGameTurn();
+		X.CivvisSoloWooed = wooed;
+		local last = wooed[from];
+		if last == nil or last.turn ~= turn then
+			wooed[from] = { turn = turn, times = (last ~= nil and last.times or 0) + 1 };
+		end
 	end);
 end);
 -- One that never comes up is closed again after `LATE` seconds, for nobody can answer
@@ -623,7 +635,7 @@ local function start()
 	-- An earlier game may have been left in the middle of a rival's turn.
 	X.CivvisSoloSeats, X.CivvisAiFixRest, X.CivvisSoloOpen = {}, nil, nil;
 	X.CivvisSoloAsks, X.CivvisSoloMail, X.CivvisSoloFights = nil, {}, nil;
-	X.CivvisSoloFriends = nil;
+	X.CivvisSoloWelcome, X.CivvisSoloWooed = nil, nil;
 	if GameConfiguration.IsAnyMultiplayer() then return; end
 	local found, list, others, lineup = rivals();
 	-- The seats' agents load only beside the program (CivvisSoloAgent{seat}.lua). It

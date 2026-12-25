@@ -1086,8 +1086,44 @@ class FinishedWorktreesHaveBoundedRetention(unittest.TestCase):
                                              CIVVIS_WORKTREE_PRUNE_PRESSURE_GB="0"))
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             self.assertEqual(capture.read_text().splitlines(), [
-                "--repo", str(repo.resolve()), "--reap", "--apply", "--idle-minutes", "1440", "--no-scan",
+                "--repo", str(repo.resolve()), "--reap", "--apply", "--idle-minutes", "1440",
+                "--settled-idle-minutes", "720", "--no-scan",
             ])
+
+    def test_the_audit_can_ask_gh_from_launchds_path(self):
+        """launchd's PATH is the system's folders and `gh` is in none of them
+        on a Mac, so the audit could not ask whether a pull request merged,
+        and said nothing about it. Where there is no `gh` the job says so.
+        """
+        for installed in (True, False):
+            with self.subTest(gh=installed), TemporaryDirectory() as raw:
+                root = Path(raw)
+                ops = root / "repo" / "tools" / "ops"
+                ops.mkdir(parents=True)
+                shutil.copy2(WORKTREE_PRUNE, ops / WORKTREE_PRUNE.name)
+                (root / "repo" / "tools" / "civvis_worktree_audit.py").write_text(
+                    "import shutil\nprint('gh', shutil.which('gh'))\nprint('git', shutil.which('git'))\n")
+                # The system's folders, less the `gh` a hosted runner has there.
+                system, home = root / "system", root / "home"
+                system.mkdir()
+                for name in ("zsh", "df", "awk"):
+                    (system / name).symlink_to(shutil.which(name))
+                (system / "python3").symlink_to(sys.executable)
+                mine = home / ".local" / "bin"
+                mine.mkdir(parents=True)
+                for folder in (system, mine):
+                    (folder / "git").write_text("#!/bin/sh\n")
+                    (folder / "git").chmod(0o755)
+                if installed:
+                    (mine / "gh").write_text("#!/bin/sh\n")
+                    (mine / "gh").chmod(0o755)
+                elif any(Path(folder, "gh").exists() for folder in ("/opt/homebrew/bin", "/usr/local/bin")):
+                    continue
+                done = zsh(ops / WORKTREE_PRUNE.name, env={"PATH": str(system), "HOME": str(home)})
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertIn(f"gh {mine / 'gh' if installed else None}\n", done.stdout)
+                self.assertIn(f"git {system / 'git'}\n", done.stdout, "the system's tools come first")
+                self.assertEqual("gh is not on PATH" in done.stderr, not installed, done.stderr)
 
     def test_an_invalid_retention_window_refuses_before_running_the_audit(self):
         with TemporaryDirectory() as raw:
@@ -1129,6 +1165,7 @@ class DiskPressureShortensTheRetentionWindow(unittest.TestCase):
         if capture.exists():
             arguments = capture.read_text().splitlines()
             window = arguments[arguments.index("--idle-minutes") + 1]
+            self.settled = arguments[arguments.index("--settled-idle-minutes") + 1]
         return done, window
 
     def test_under_the_line_the_window_is_twelve_hours(self):
@@ -1138,6 +1175,7 @@ class DiskPressureShortensTheRetentionWindow(unittest.TestCase):
             self.assertEqual(window, "720")
             self.assertIn("disk pressure", done.stdout)
             self.assertIn("instead of 1440", done.stdout)
+            self.assertEqual(self.settled, "60")
 
     def test_the_pressure_window_and_line_are_settable(self):
         with TemporaryDirectory() as raw:
@@ -1159,12 +1197,22 @@ class DiskPressureShortensTheRetentionWindow(unittest.TestCase):
             done, window = self.run_prune(raw, CIVVIS_WORKTREE_PRUNE_PRESSURE_GB="0")
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             self.assertEqual(window, "1440")
+            self.assertEqual(self.settled, "720")
             self.assertNotIn("disk pressure", done.stdout)
+
+    def test_a_settled_window_set_by_hand_holds_with_and_without_pressure(self):
+        for line in ("0", "1000000000"):
+            with self.subTest(pressure_line=line), TemporaryDirectory() as raw:
+                done, _ = self.run_prune(raw, CIVVIS_WORKTREE_PRUNE_PRESSURE_GB=line,
+                                         CIVVIS_SETTLED_PR_IDLE_MINUTES="200")
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertEqual(self.settled, "200")
 
     def test_an_invalid_pressure_setting_refuses_before_running_the_audit(self):
         for key, value, words in (
             ("CIVVIS_WORKTREE_PRUNE_PRESSURE_GB", "lots", "whole number"),
             ("CIVVIS_WORKTREE_PRUNE_PRESSURE_MINUTES", "0", "positive integer"),
+            ("CIVVIS_SETTLED_PR_IDLE_MINUTES", "0", "positive integer"),
         ):
             with self.subTest(key=key), TemporaryDirectory() as raw:
                 done, window = self.run_prune(raw, **{key: value})

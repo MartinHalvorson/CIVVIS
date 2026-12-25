@@ -1215,11 +1215,7 @@ mod tests {
         let mut options = options(None);
         let dir = std::env::temp_dir().join(format!("civvis-elo-civs-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        options.log = dir
-            .join("games.jsonl")
-            .to_string_lossy()
-            .into_owned()
-            .into();
+        options.log = dir.join("games.jsonl").to_string_lossy().into_owned();
         let line = |index: usize, civs: Option<[&str; 4]>| {
             let mut line = json!({
                 "kind": "pool", "rung": PRINCE, "index": index, "players": options.players,

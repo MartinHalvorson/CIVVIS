@@ -1803,11 +1803,12 @@ ENGINE_PARAMETERS = {
     "TRADE_ROUTE_TURN_DURATION_BASE": 20,  # game.rs trade_route_duration
     "BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY": 4,  # game.rs spawn_camp
     "BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP": 7,
-    # A third of the target is seated before turn one, and every turn after it
-    # the world rolls one in two for one more -- both in the fog, since a camp
-    # may not be placed where any non-Barbarian unit or city is looking.
+    # A third of what the world wants is seated before turn one, and one camp a
+    # turn after it until the world has them all.
+    # BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING (2) is shipped and not here: the
+    # game added a camp on every one of the 466 logged turns that was short of
+    # one, so the engine does not roll for it.
     "BARBARIAN_CAMP_FIRST_TURN_PERCENT_OF_TARGET_TO_ADD": 33,  # game.rs new_with
-    "BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING": 2,  # game.rs barbarian_phase
     "BARBARIAN_TECH_PERCENT": 50,  # game/barbarians.rs barbarian_known_techs
     "BARBARIAN_NUM_RANDOM_UNIT_CHOICES": 3,
     # Verified against the engine during the 2026-07-26 tournament-rules sweep.
@@ -2034,6 +2035,14 @@ RANDOM_EVENT_DAMAGES = {
     "DISTRICT_PILLAGED": "district_pillaged",
     "BUILDING_PILLAGED": "building_pillaged",
     "UNIT_KILLED_CIVILIAN": "civilian_killed",
+    "POPULATION_LOSS": "citizen_killed",
+}
+# Rows with a range of HP beside their chance.
+RANDOM_EVENT_WOUNDS = {
+    "UNIT_DAMAGE_LAND": "land_units",
+    "UNIT_DAMAGE_NAVAL": "naval_units",
+    "CITY_GARRISON": "city_garrison",
+    "CITY_WALLS": "city_walls",
 }
 
 
@@ -2061,16 +2070,15 @@ def project_random_events(database: Database) -> dict[str, dict]:
             {
                 **{field: 0.0 for field in RANDOM_EVENT_DAMAGES.values()},
                 "coastal_lowland_pillaged": 0.0,
-                "land_units": [0.0, 0.0, 0.0],
-                "naval_units": [0.0, 0.0, 0.0],
+                **{field: [0.0, 0.0, 0.0] for field in RANDOM_EVENT_WOUNDS.values()},
             },
         )
         kind = row.get("DamageType", "")
         chance = number(row.get("Percentage")) / 100
         if kind in RANDOM_EVENT_DAMAGES:
             fields[RANDOM_EVENT_DAMAGES[kind]] = chance
-        elif kind in ("UNIT_DAMAGE_LAND", "UNIT_DAMAGE_NAVAL"):
-            fields["land_units" if kind.endswith("LAND") else "naval_units"] = [
+        elif kind in RANDOM_EVENT_WOUNDS:
+            fields[RANDOM_EVENT_WOUNDS[kind]] = [
                 chance,
                 float(number(row.get("MinHP"))),
                 float(number(row.get("MaxHP"))),
@@ -2101,8 +2109,8 @@ def ours_random_events() -> dict[str, dict]:
                     {field: damage[severity].get(field, 0.0) for field in RANDOM_EVENT_DAMAGES.values()}
                 )
                 row["coastal_lowland_pillaged"] = damage[severity].get("coastal_lowland_pillaged", 0.0)
-                for units in ("land_units", "naval_units"):
-                    row[units] = list(damage[severity].get(units, [0.0, 0.0, 0.0]))
+                for wounded in RANDOM_EVENT_WOUNDS.values():
+                    row[wounded] = list(damage[severity].get(wounded, [0.0, 0.0, 0.0]))
             out[f"{name}:{severity + 1}"] = row
     return out
 

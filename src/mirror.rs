@@ -1725,6 +1725,10 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
+/// The first number a unit or city of the export takes on the planning board,
+/// as in the live games up to 2026-12-24.
+const FIRST_LIVE_ID: u32 = 50;
+
 pub(crate) fn native_base_game(
     players: usize,
     width: i32,
@@ -1755,6 +1759,14 @@ pub(crate) fn native_base_game(
             key.city_states,
         );
         Arc::make_mut(&mut game.rules).enable_unknown_terrain();
+        // This board plans and never plays. Every decision starts from this one
+        // clone, so whatever the stream holds here is rolled again each time.
+        // Up to 2026-12-24 that was what map making had left over: over ten
+        // recorded Deity games (3,175 decisions) the first blow rolled 25 of
+        // 24..=35 and the answer 34, and a change to the map scripts made it 34
+        // and 26. The mean blow is what a plan should count on, and a stream of
+        // its own keeps map making out of live orders.
+        game.rng = crate::rng::Rng::new(key.seed).with_mean_blows();
         // The host holds the competitions.
         game.native_competitions = false;
         let result = game.clone_for_native_rebuild();
@@ -3208,6 +3220,8 @@ const RIVAL_KEYS: &[&str] = &[
     // Hotseat: a person plays it, read as `Game::observed_person_rivals`.
     "person",
     "fellow_seat",
+    "cheat_level",
+    "bonus_difficulty",
     "techs",
     "civics",
     "cities",
@@ -3355,6 +3369,8 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         // if a new StateSnapshot field is missing here — this list is a second
         // copy of the struct's names and nothing keeps them in step automatically.
         "envoys_free",
+        "cheat_level",
+        "bonus_difficulty",
         // The hotseat deal board (`StateSnapshot::deals`), read by the trade
         // decider, not mirrored onto the game.
         "deals",
@@ -3418,6 +3434,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "turns_to_establish",
         "neutralized_turns",
         "promotions",
+        "can_earn_embrasure",
     ];
     const RIVAL_ROUTE: &[&str] = &[
         "origin_x",
@@ -6156,12 +6173,14 @@ fn host_envoy_report(state: &StateSnapshot) -> String {
         return String::new();
     };
     let placed: i64 = state.minors.iter().map(|m| m.envoys.max(0)).sum();
-    // ⚠ `suzerain` is a SEAT ID defaulting to `minus_one`, not a flag. Seat 0 is
-    // ours, and an unclaimed city-state reads -1 — so testing `== 0` counts only
-    // the ones we actually hold. A truthiness test here would report every
-    // masterless city-state as ours, which is the instrument lying in the one
-    // direction that would make this whole finding look already-solved.
-    let suzerain = state.minors.iter().filter(|m| m.suzerain == 0).count();
+    // On the mirrored board we play seat zero. The host names the
+    // Suzerain by the native player ID, which changes between Hot Seats.
+    let local = state.seat.local_player;
+    let suzerain = state
+        .minors
+        .iter()
+        .filter(|m| m.suzerain >= 0 && m.suzerain == local)
+        .count();
     format!(
         "; envoys unspent {free} placed {placed} suzerain {suzerain}/{}",
         state.minors.len()
@@ -7945,10 +7964,12 @@ fn step_host_envoys(ctx: &mut HostStepCtx<'_>) {
 /// Who each met rival is fighting besides us. See [`apply_rival_wars`].
 /// And, on a hotseat board, which of them a person plays and which another
 /// CIVVIS seat plays: see [`apply_person_rivals`] and [`apply_fellow_seats`].
+/// And whom the control mod gave AI bonuses: see [`apply_cheat_levels`].
 fn step_rival_wars(ctx: &mut HostStepCtx<'_>) {
     apply_rival_wars(ctx.game, ctx.state, ctx.seat_of_host);
     apply_person_rivals(ctx.game, ctx.state, ctx.seat_of_host);
     apply_fellow_seats(ctx.game, ctx.state, ctx.seat_of_host);
+    apply_cheat_levels(ctx.game, ctx.state, ctx.seat_of_host);
 }
 
 fn step_host_war_types(ctx: &mut HostStepCtx<'_>) {
@@ -8179,6 +8200,13 @@ pub fn rebuild_from_state(
     for uid in starting {
         game.remove_unit(uid);
     }
+    // The export's units are numbered from here, not from where the removed ones
+    // stopped: `patrol_step` picks an idle soldier's first post by its number.
+    // On 2026-12-24 a change to how the simulator places its own Barbarian camps
+    // moved the start from 50 to 48, and 559 of 3,175 recorded Deity decisions
+    // sent soldiers elsewhere.
+    let after_cities = game.cities.keys().max().map_or(0, |id| id + 1);
+    game.next_id = after_cities.max(FIRST_LIVE_ID);
 
     let mut unit_ids = std::collections::BTreeMap::new();
     let mut foreign_unit_ids: std::collections::BTreeMap<i64, u32> = Default::default();
@@ -10712,6 +10740,9 @@ mod flood_state_tests;
 
 #[cfg(test)]
 mod fallout_tests;
+
+#[cfg(test)]
+mod planning_dice_tests;
 
 #[cfg(test)]
 mod war_type_permission_tests;

@@ -14,7 +14,8 @@
 //! - **Byzantium**, `BYZANTIUM_GREATPROPHETPOINTS`: a Great Prophet point from a
 //!   Holy Site.
 //! - **Lincoln**: 3 Loyalty in a city with an Industrial Zone, and a melee unit
-//!   with the Industrial Zone and with each building in it.
+//!   with the Industrial Zone and with each building in it, which has 5 Combat
+//!   Strength more and needs no strategic resource to maintain.
 //! - **Catherine de Medici**, `FLYING_SQUADRON_TRAIT`: one level of visibility
 //!   more with everybody she has met, a Spy and a place for it with Castles,
 //!   and a promotion for every new Spy.
@@ -29,11 +30,11 @@ use super::*;
 const NOBEL_FAVOR: f64 = 50.0;
 /// `TRAIT_LINCOLN_INDUSTRIAL_ZONE_LOYALTY`.
 const INDUSTRIAL_ZONE_LOYALTY: f64 = 3.0;
+/// `LINCOLN_MELEE_BUFF`.
+const EMANCIPATED_STRENGTH: f64 = 5.0;
 
 /// `REQUIRES_OBJECT_6_TILES_FROM_CAPITAL_NOT_CAPITAL`.
 const SIX_SKY_TILES: i32 = 6;
-/// `TRADE_ROUTE_BASE_RANGE`.
-const TRADE_ROUTE_RANGE: i32 = 15;
 
 /// The places of the classes in `GP_KIND_NAMES`.
 const ENGINEER: usize = 2;
@@ -132,9 +133,14 @@ impl Game {
         if near || overseas {
             self.place_new_unit("builder", pid, at);
         }
-        if self.owns_civ_unique(pid, "Rome") && self.wdist(at, capital) <= TRADE_ROUTE_RANGE {
+        if self.owns_civ_unique(pid, "Rome") {
+            let Some(way) = self.trade_route_way(pid, at, capital) else {
+                return;
+            };
             let level = self.road_level_for(pid);
-            self.build_road(at, capital, level);
+            for pos in std::iter::once(at).chain(way.tiles.iter().copied()) {
+                self.lay_road(pos, level);
+            }
         }
     }
 
@@ -227,7 +233,25 @@ impl Game {
             && self.district_is_family(district, crate::name!("industrial_zone"))
             && !self.host_gives_to(pid)
         {
-            self.grant_strongest(pid, self.cities[&cid].pos, |class| class == "melee");
+            let raised = self.grant_strongest(pid, self.cities[&cid].pos, |class| class == "melee");
+            if let Some(unit) = raised.and_then(|uid| self.units.get_mut(&uid)) {
+                unit.free_upkeep = true;
+            }
+        }
+    }
+
+    /// `ABILITY_LINCOLN_MELEE_UNITS`, the ability of the units just raised. No
+    /// other melee unit of his is free of resource maintenance: a meteor brings
+    /// Heavy Cavalry, and a Hippodrome is Byzantium's.
+    #[inline]
+    pub(super) fn emancipated_strength(&self, unit: &Unit) -> f64 {
+        if unit.free_upkeep
+            && self.rules.units[unit.kind].promotion_class == "melee"
+            && self.led_by_default(unit.owner, "America", "LEADER_ABRAHAM_LINCOLN")
+        {
+            EMANCIPATED_STRENGTH
+        } else {
+            0.0
         }
     }
 }

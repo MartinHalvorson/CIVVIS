@@ -1386,27 +1386,6 @@ struct UnitTurnFlags {
     decline_settlers: bool,
 }
 
-/// One exact attack candidate after its ordinary one-unit evaluation.  Keeping
-/// the components lets the bounded friendly-volley extension replace the
-/// reply price with the reply after both teammates have acted, rather than
-/// pretending the opponent moves in the middle of a friendly volley.
-struct TacticalAttackCandidate {
-    score: f64,
-    target: Pos,
-    action: Action,
-    /// A simulated direct kill with a positive immediate exchange and a
-    /// survivable post-strike tile. It outranks a nonlethal option:
-    /// a unit that can be removed now does not get another turn to heal,
-    /// retreat, pillage, or join a focus fire sequence.
-    lethal_kill: bool,
-    /// Exact attack value, required threshold, local-odds caution, priced
-    /// forcing reply, and any cooperative-volley setup credit.
-    parts: [f64; 5],
-    /// Preserve the generator's deterministic order when scores and targets
-    /// tie (for example, a hybrid unit's ranged and melee actions).
-    order: usize,
-}
-
 /// The exact immediate result of a ground tactical attack.  The score remains
 /// available to callers that price a normal exchange; the kill bit is kept
 /// separate so a later reply estimate cannot erase an enemy that is already
@@ -2807,6 +2786,8 @@ pub struct AdvancedAi {
     /// the host accepts them as separate asynchronous operations; this adapter
     /// is therefore bridge-specific and remains off in engine play.
     pub live_governor_assignment_adapter: bool,
+    /// The host offered Victor an extra shot at this post on this turn.
+    native_embrasure: Option<(u32, Pos)>,
     /// Let more than one settler exist at a time, up to the shortfall against
     /// the city target.
     ///
@@ -5823,6 +5804,10 @@ pub struct AdvancedAi {
     /// The seat chose `victory_target` itself (`choose_early_victory`); no
     /// one assigned it. Read by `production-first`.
     chose_its_lane: bool,
+    /// `charge-spent-at-the-gate`: a Religion seat's spreader beside a rival
+    /// city it still owes spends a charge there first. See
+    /// `advanced/charge_spent_at_the_gate.rs`. Off by default.
+    charge_spent_at_the_gate: bool,
     // ---- append: e-f ------------------------------------------------
     /// `friend-gift-grants-borders`: the live bridge's gift to a cold rival
     /// grants our Open Borders too. See
@@ -9940,6 +9925,8 @@ mod science_ladder_takes_the_merchant_republic;
 /// eureka a short node would outrun, and buy the permission the other
 /// triggers need. Three opt-in genes; see `advanced/boost_research.rs`.
 mod boost_research;
+/// `charge-spent-at-the-gate`: see `advanced/charge_spent_at_the_gate.rs`.
+mod charge_spent_at_the_gate;
 mod chase_every_boost;
 /// `chemistry-before-the-rocket`: see `advanced/chemistry_before_the_rocket.rs`.
 mod chemistry_before_the_rocket;
@@ -10060,6 +10047,7 @@ mod outmatched_war_prices_the_army;
 /// planned moves actually crossed. Opt-in gene `own-column-is-not-a-refusal`;
 /// see `advanced/own_column.rs`.
 mod own_column;
+pub use own_column::HostFrameMovement;
 /// Recon disruption: the pass picket. One opt-in gene; see
 /// `advanced/recon_disruption.rs`.
 mod recon_disruption;
@@ -10522,6 +10510,9 @@ mod science_gold_buys_the_library;
 /// `science-lane-outlasts-the-futile-counter`: see
 /// `advanced/science_lane_outlasts_the_futile_counter.rs`.
 mod science_lane_outlasts_the_futile_counter;
+/// A trailing Science seat leaves for Culture on level terms: see
+/// `advanced/science_leaves_for_culture.rs`.
+mod science_leaves_for_culture;
 mod science_power_fuel;
 mod science_suppression_pads;
 mod science_threat_denial;
@@ -11513,6 +11504,8 @@ impl AdvancedAi {
         // The same gate for the barbarian religious hunt (2026-08-24): on in
         // every current controller, off on the anchor.
         ai.base.barbarian_heretic_hunt = false;
+        // And for the raids on Trade Routes (2026-12-24).
+        ai.base.plunders_trade_routes = false;
         // Nor does it ask whether a city can train the Settler it is due
         // (2026-12-24): the same gate, off on the anchor.
         ai.base.settler_due_asks_the_city = false;
@@ -15303,17 +15296,11 @@ impl AdvancedAi {
         // enumerated what the data held on the day it was written, so every
         // later addition was legal, offered by `Game::legal_actions`, and never
         // once bought. The list never lost a class, which is precisely why it
-        // would have gone unnoticed. `legal_actions` derives the same set from
-        // `rules.great_people`; so does this now. Iteration order does not
-        // matter here — the winner is chosen by `max_by` with an explicit
-        // `(kind, currency)` tie-break below.
-        let classes: std::collections::BTreeSet<String> = g
-            .rules
-            .great_people
-            .values()
-            .map(|person| person.kind.clone())
-            .collect();
-        for kind in &classes {
+        // would have gone unnoticed. `legal_actions` reads the classes the
+        // rules list from `rules.great_people`; so does this now. Iteration
+        // order does not matter here — the winner is chosen by `max_by` with
+        // an explicit `(kind, currency)` tie-break below.
+        for kind in g.rules.great_people_by_kind.keys() {
             let kind = kind.as_str();
             let Some((_, person)) = g.current_great_person(kind) else {
                 continue;
@@ -17415,7 +17402,7 @@ impl AdvancedAi {
     /// hold the city during the turns it takes to complete.
     fn active_queue_is_defensive(g: &Game, item: &Item) -> bool {
         match item {
-            Item::Repair { .. } => true,
+            Item::Repair { repair, .. } => !g.rules.wonders.contains_key(repair),
             Item::Project { project } => matches!(
                 project.as_str(),
                 "repair_outer_defenses" | "repair_encampment"
@@ -18952,6 +18939,11 @@ impl AdvancedAi {
                                     self.coordinated_settler_site(g, pid, cid).is_some()
                                 }
                                 Item::Unit { .. } => true,
+                                Item::Repair { repair, .. }
+                                    if g.rules.wonders.contains_key(repair) =>
+                                {
+                                    false
+                                }
                                 Item::Building { .. }
                                 | Item::District { .. }
                                 | Item::Repair { .. }
@@ -21323,6 +21315,10 @@ impl AdvancedAi {
             Item::District { district, pos } => {
                 self.district_production_value(&frame, district, pos)
             }
+            // It costs what the Wonder cost, and gives back what it gave.
+            Item::Repair { repair, .. } if g.rules.wonders.contains_key(repair) => {
+                self.wonder_production_value(&frame, repair)
+            }
             Item::Repair { repair, .. } => {
                 if Self::repairs_the_city_center(g, cid, item) {
                     // Nothing else the city could build outlives its fall.
@@ -22899,7 +22895,7 @@ impl AdvancedAi {
                 break;
             }
             let mut best: BTreeMap<(u32, Pos), (f64, Pos, Action)> = BTreeMap::new();
-            for action in g.legal_actions_within(pid, ActionFamilies::CORE) {
+            for action in g.legal_actions_within(pid, ActionFamilies::STRIKES) {
                 let (city, source, target) = match action {
                     Action::EncampmentStrike { city, target } => {
                         let Some(source) = g.city_district_family_position(
@@ -22945,7 +22941,7 @@ impl AdvancedAi {
     fn advanced_city_strikes(&self, g: &mut Game, pid: usize) {
         loop {
             let candidates: Vec<Action> = g
-                .legal_actions_within(pid, ActionFamilies::CORE)
+                .legal_actions_within(pid, ActionFamilies::STRIKES)
                 .into_iter()
                 .filter(|action| matches!(action, Action::CityStrike { .. }))
                 .collect();

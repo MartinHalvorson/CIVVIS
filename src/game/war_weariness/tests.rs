@@ -66,6 +66,12 @@ fn a_blow_costs_by_era_and_by_how_the_war_was_declared() {
         assert_eq!(cost(&game, 1, rome), points, "{casus_belli}, struck back");
     }
 
+    // `TRAIT_FALLBABYLON_WARMONGER_MAX`: Cyrus tires of it as of a Formal War.
+    let mut persia = game.clone();
+    persia.players[0].civ = "Persia".to_string();
+    at_war(&mut persia, 0, 1, "surprise_war");
+    assert_eq!(cost(&persia, 0, egypt), 44.0);
+
     at_war(&mut game, 0, 1, "surprise_war");
     game.world_era = 0;
     assert_eq!(cost(&game, 0, egypt), 32.0, "the Ancient era adds nothing");

@@ -98,9 +98,11 @@ class FairPlay(unittest.TestCase):
         self.assertEqual(sorted(set(CHANGES.findall(code(MOD / "CivvisHotseatHandicap.lua")))),
                          ["UnitManager.InitUnitValidAdjacentHex", "player:AttachModifierByID", "player:SetProperty"])
         turns = code(MOD / "CivvisSolo.lua")
-        # Moves are only ever taken away, at the end of the seat's turn.
+        # Moves are only ever taken away, at the end of the seat's turn. For friends and
+        # allies see test_rivals_become_friends_only_as_a_person_could.
         self.assertEqual(sorted(set(CHANGES.findall(turns))),
-                         ["PlayerManager.SetLocalPlayerAndObserver", "UnitManager.FinishMoves"])
+                         ["PlayerManager.SetLocalPlayerAndObserver", "UnitManager.FinishMoves",
+                          "diplomacy:SetHasAllied", "diplomacy:SetHasDeclaredFriendship"])
 
     def test_a_rival_declares_only_a_war_the_game_allows(self):
         turns = code(MOD / "CivvisSolo.lua")
@@ -123,7 +125,7 @@ class FairPlay(unittest.TestCase):
 
     def test_a_rival_does_to_another_only_what_the_game_allows(self):
         # `SendAction` carries out what it is given, so the shipped screen's own question
-        # comes first, and a friendship is made only with an engine that asked for it too.
+        # comes first.
         seat = code(MOD / "CivvisSoloSeat.lua")
         self.assertEqual(seat.count("SendAction("), 1)
         asked = seat.index("local valid, why = Players[CivvisSolo.seat]:GetDiplomacy():IsDiplomaticActionValid(choice, to, true)")
@@ -131,8 +133,29 @@ class FairPlay(unittest.TestCase):
         self.assertRegex(seat[refused:seat.index("SendAction(")],
                          r"return false;\s+end\s+local function send\(\)\s+CivvisSolo\.shipped\.DiplomacyManager\.$")
         self.assertEqual(re.findall(r'CivvisSolo\.act\((?:to|\w+), (?:kind|"\w+"), "(\w+)"\)', seat),
-                         ["DIPLOACTION_DECLARE_FRIENDSHIP", "DIPLOACTION_DENOUNCE"])
-        self.assertIn("if theirs ~= nil and math.abs(turn - theirs) <= 10 then", seat)
+                         ["DIPLOACTION_DENOUNCE"])
+
+    def test_rivals_become_friends_only_as_a_person_could(self):
+        # The other engine has said yes, and the game offers it (an alliance takes a
+        # friendship and Civil Service on both sides); nobody asks the person this way.
+        seat = code(MOD / "CivvisSoloSeat.lua")
+        pact = seat[seat.index("function CivvisSolo.pact("):seat.index("function CivvisSolo.court(")]
+        order = [pact.index(step) for step in (
+            "or not word.from[CivvisSolo.seat] then", 'return false, "pact_not_welcome";',
+            'IsDiplomaticActionValid("DIPLOACTION_" .. action, to, true) ~= true then', "return false;",
+            'OnStart = "CivvisSoloPact"')]
+        self.assertEqual(order, sorted(order))
+        self.assertEqual(seat.count('"CivvisSoloPact"'), 1)
+        turns = code(MOD / "CivvisSolo.lua")
+        made = turns[turns.index("GameEvents.CivvisSoloPact.Add("):]
+        self.assertLess(made.index("diplomacy:IsAtWarWith(order.Target) then return; end"), made.index("SetHas"))
+        agent = code(MOD / "CivvisControlAgent.lua")
+        asked = seat[seat.index("function CivvisSolo.befriend("):seat.index("DiplomacyManager = CivvisSolo.over(")]
+        self.assertLess(asked.index('IsDiplomaticActionValid("DIPLOACTION_DECLARE_FRIENDSHIP", to, true) ~= true'),
+                        asked.index('CivvisSolo.say(to, "DECLARE_FRIEND");'), "the person answers it themselves")
+        self.assertNotIn("CivvisSoloPact", asked)
+        self.assertIn('(kind == "friendship" or kind == "alliance") and cfg.SoloSeat == true '
+                      "and CivvisSolo ~= nil and CivvisSolo.fellow(subject) then", agent)
 
     def test_a_game_that_asks_for_no_bonus_installs_nothing_that_gives_one(self):
         tables = {

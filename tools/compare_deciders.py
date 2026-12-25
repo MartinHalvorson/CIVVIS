@@ -3,12 +3,18 @@
 
     cargo build --profile ci --bin civvis_orders     # before the change, then after it
     python3 tools/compare_deciders.py OLD NEW
+    python3 tools/compare_deciders.py OLD NEW --whole-games
     python3 tools/compare_deciders.py OLD NEW --with luxury-swap-asks --reach luxury_swap
 
 For a change to the live decider that should not change play, such as a section
-of `decide` moved to a module. Both builds decide the same recorded turns from
-scratch with the live genes, and each pair of replies is compared byte for
-byte: the orders, the note and the thoughts. Nothing is written to the runs.
+of `decide` moved to a module. Both builds decide the same recorded turns with
+the live genes, and each pair of answers is compared byte for byte: the orders,
+the note and the reasons (`--explain`). Nothing is written to the runs.
+
+Without `--whole-games` each turn is decided from scratch, by an agent that
+remembers nothing. With it, one process answers every turn of a game in turn, as
+in a live game, so what the decider carries from turn to turn is compared too:
+the queues it asked for, the orders the host refused, a plan begun earlier.
 
 Build OLD from the commit right before the change. Built from an older `main`,
 it differs by whatever `main` changed since.
@@ -29,7 +35,9 @@ import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from itertools import zip_longest
 from pathlib import Path
+from typing import NamedTuple
 
 REPO = Path(__file__).resolve().parent.parent
 LIVE_GENES = REPO / "deploy" / "live-force-on.txt"
@@ -77,17 +85,49 @@ def positions(root: Path, games: int, turns: int) -> list[tuple[Path, int]]:
     return found
 
 
-def decide(binary: Path, run: Path, turn: int, victory: str, genes: list[str]) -> tuple[int, str]:
-    """What `binary` answers to one recorded turn: its exit status and its reply."""
-    command = [str(binary), "--mirror", str(run), "--turn", str(turn), "--victory", victory]
+def whole_games(root: Path, games: int) -> list[tuple[Path, list[int]]]:
+    """The `games` newest long games, each with every turn it recorded."""
+    return [(run, recorded_turns(run)) for run, _ in positions(root, games, 1)]
+
+
+class Answer(NamedTuple):
+    """What a build says to the turns it was asked for."""
+
+    status: int
+    #: One to a turn.
+    replies: list[str]
+    reasons: str
+
+
+def decide(binary: Path, run: Path, turns: list[int], victory: str, genes: list[str]) -> Answer:
+    """Ask `binary` for `turns` of `run`: one from scratch, or several of one process."""
+    if len(turns) == 1:
+        mode, asked = ["--turn", str(turns[0])], None
+    else:
+        mode, asked = ["--serve", "--fresh-board"], "".join(f"{turn}\n" for turn in turns)
+    command = [str(binary), "--mirror", str(run), *mode, "--victory", victory, "--explain"]
     for gene in genes:
         command += ["--with", gene]
-    done = subprocess.run(command, text=True, capture_output=True, timeout=600)
-    return done.returncode, done.stdout
+    done = subprocess.run(command, input=asked, text=True, capture_output=True, timeout=600)
+    # Beside the reasons stands the list of genes, which may differ between builds.
+    reasons = [line for line in done.stderr.splitlines() if line.startswith("[why]")]
+    return Answer(done.returncode, done.stdout.splitlines(), "\n".join(reasons))
 
 
-def first_difference(old: str, new: str) -> str:
-    """The two replies around the first character that differs."""
+def differing_turns(turns: list[int], old: Answer, new: Answer) -> list[int]:
+    """The turns the builds reply to differently. An answer cut short differs from there on."""
+    pairs = zip_longest(turns, old.replies, new.replies)
+    return [turn for turn, before, after in pairs if before != after]
+
+
+def first_difference(old: Answer, new: Answer) -> str:
+    """The two answers around the first character that differs."""
+    if old.replies == new.replies:
+        return around_the_difference(old.reasons, new.reasons)
+    return around_the_difference("\n".join(old.replies), "\n".join(new.replies))
+
+
+def around_the_difference(old: str, new: str) -> str:
     at = next((i for i, (a, b) in enumerate(zip(old, new)) if a != b), min(len(old), len(new)))
     start = max(0, at - 60)
     return f"    old …{old[start:at + 120]!r}\n    new …{new[start:at + 120]!r}"
@@ -101,6 +141,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--runs", type=Path, default=RUNS, help="folder of recorded games (default: %(default)s)")
     parser.add_argument("--games", type=int, default=6, help="how many games (default: %(default)s)")
     parser.add_argument("--turns", type=int, default=14, help="turns of each game (default: %(default)s)")
+    parser.add_argument("--whole-games", action="store_true",
+                        help="play every turn of each game through one process, as a live game does")
     parser.add_argument("--victory", action="append", help=f"victory target, repeatable (default: {', '.join(VICTORIES)})")
     parser.add_argument("--with", dest="genes", action="append", default=[], metavar="GENE",
                         help="a gene to turn on beside the live list, repeatable")
@@ -111,8 +153,9 @@ def main(argv: list[str] | None = None) -> int:
 
     live = [gene for gene in re.split(r"[,\s]+", LIVE_GENES.read_text(encoding="utf-8")) if gene]
     genes = live + [gene for gene in args.genes if gene not in live]
-    cases = [(run, turn, victory) for run, turn in positions(args.runs, args.games, args.turns)
-             for victory in args.victory or VICTORIES]
+    asked = (whole_games(args.runs, args.games) if args.whole_games
+             else [(run, [turn]) for run, turn in positions(args.runs, args.games, args.turns)])
+    cases = [(run, turns, victory) for run, turns in asked for victory in args.victory or VICTORIES]
     if not cases:
         print(f"no recorded game of {SHORTEST_GAME} turns in {args.runs}")
         return 2
@@ -120,21 +163,22 @@ def main(argv: list[str] | None = None) -> int:
     def both(case):
         return case, decide(args.old, *case, genes), decide(args.new, *case, genes)
 
-    different = unanswered = 0
+    different = answered = 0
     reached = dict.fromkeys(args.reach, 0)
     with ThreadPoolExecutor(args.jobs) as pool:
-        for (run, turn, victory), old, new in pool.map(both, cases):
+        for (run, turns, victory), old, new in pool.map(both, cases):
             if old != new:
-                different += 1
-                print(f"DIFFERENT {run.name} turn {turn} for {victory} (exit {old[0]}, {new[0]})")
-                print(first_difference(old[1], new[1]))
-            elif old[0] != 0 or not old[1].strip():
-                unanswered += 1
+                changed = differing_turns(turns, old, new)
+                different += len(changed) or 1
+                at = f"turn {changed[0]}" if changed else "same replies"
+                print(f"DIFFERENT {run.name} {at} for {victory} (exit {old.status}, {new.status})")
+                print(first_difference(old, new))
+            answered += sum(bool(reply.strip()) for reply in old.replies) if old.status == 0 else 0
             for text in reached:
-                reached[text] += text in old[1]
-    answered = len(cases) - unanswered
+                reached[text] += sum(text in reply for reply in old.replies)
+    unanswered = sum(len(turns) for _, turns, _ in cases) - answered
     print(f"{answered} decisions of {len({run for run, _, _ in cases})} recorded games: {different} differ"
-          + (f"; {unanswered} more had no reply from either build" if unanswered else ""))
+          + (f"; {unanswered} more had no reply from the old build" if unanswered else ""))
     for text, count in reached.items():
         print(f"  {text}: in {count} replies" + ("" if count else ", so its code is not proved"))
     if different:

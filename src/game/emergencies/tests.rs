@@ -354,10 +354,9 @@ fn two_ask_for_aid() -> Game {
     for pid in [0, 1] {
         let city = game.player_city_ids(pid)[0];
         game.cities.get_mut(&city).unwrap().pop = 9;
-        let position = game.cities[&city].pos;
-        game.disaster_population_loss(position, 1);
+        game.disaster_population_loss(city, 1);
         // A second loss is the same request.
-        game.disaster_population_loss(position, 1);
+        game.disaster_population_loss(city, 1);
     }
     game
 }
@@ -413,8 +412,8 @@ fn requests_run_side_by_side_and_pay_on_their_own() {
     assert_eq!(scores[0], BTreeMap::from([(3, 200.0)]));
     assert_eq!(scores[1], BTreeMap::from([(2, 300.0), (3, 200.0)]));
     // Its target asks for no more while it runs.
-    let position = game.cities[&game.player_city_ids(0)[0]].pos;
-    game.disaster_population_loss(position, 1);
+    let city = game.player_city_ids(0)[0];
+    game.disaster_population_loss(city, 1);
     assert!(game.pending_emergencies.is_empty());
     let points = |game: &Game| [2, 3].map(|pid| game.players[pid].dvp);
     let before = points(&game);
@@ -423,13 +422,13 @@ fn requests_run_side_by_side_and_pay_on_their_own() {
     game.close_native_competition();
     assert!(game.aid_requests.is_empty());
     assert_eq!(points(&game), [before[0] + 2, before[1] + 2]);
-    game.disaster_population_loss(position, 1);
+    game.disaster_population_loss(city, 1);
     assert!(
         game.pending_emergencies.is_empty(),
         "locked out for 30 turns"
     );
     game.turn = opened + 30;
-    game.disaster_population_loss(position, 1);
+    game.disaster_population_loss(city, 1);
     assert_eq!(game.pending_emergencies.len(), 1);
 }
 

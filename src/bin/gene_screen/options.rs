@@ -73,6 +73,7 @@ pub(super) fn genes_in_force(args: &[String]) -> Vec<Gene> {
         // It would turn every gene off.
         refuse(format!("--live-genome {path}: names no tags"));
     }
+    let left_out = defaults_left_out(&genes, &on);
     let unknown = apply_live_genome(&mut genes, &on);
     eprintln!(
         "live genome: {} of {} genes on from {path}; {} named tag(s) this build does not carry",
@@ -80,7 +81,29 @@ pub(super) fn genes_in_force(args: &[String]) -> Vec<Gene> {
         genes.len(),
         unknown.len()
     );
+    if left_out > FEW_DEFAULTS {
+        eprintln!(
+            "⚠ {left_out} rules that are on by default are off in {path}. The list is the \
+             seat's whole genome, not an addition to the defaults: a live seat plays the \
+             defaults (docs/gene_ledger.json, `deployment_genome`) and deploy/live-force-on.txt \
+             together."
+        );
+    }
     genes
+}
+
+/// How many defaults a list may leave out before it reads as an addition to
+/// them. A live seat's own list withholds a few, and an arm of a test takes out
+/// up to a block of 25; `deploy/live-force-on.txt` alone, which two sessions
+/// passed by mistake, left out 101 on 2026-11-13 and 195 on 2026-12-24.
+const FEW_DEFAULTS: usize = 40;
+
+/// The genes that are on by default and off under the list `on`.
+fn defaults_left_out(genes: &[Gene], on: &LiveGenome) -> usize {
+    genes
+        .iter()
+        .filter(|gene| gene.default_on && !on.contains_key(gene.tag))
+        .count()
 }
 
 /// The switches the seats read as they are built, set once for the process.
@@ -115,9 +138,41 @@ pub(super) fn set_process_switches(args: &[String]) {
     }
 }
 
+/// The games of a batch that one process plays: every `of`-th, from `index`.
+///
+/// ⚠ A SLICE IS NOT A SMALLER BATCH. A game's index in its batch decides its
+/// rival chairs, its measured seat and its draw as well as its map, so the
+/// same seeds started as batches of their own are other games: on 2026-12-25
+/// games 1 and 2 of a batch of three, each played as a batch of one, had
+/// another civilization in the measured seat. The slices of one batch are its
+/// own games, and their rows together are the rows of the whole.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Slice {
+    pub(super) index: usize,
+    pub(super) of: usize,
+}
+
+impl Slice {
+    pub(super) const WHOLE: Slice = Slice { index: 0, of: 1 };
+
+    /// `I/N`, with `I` from 0 to `N`-1.
+    pub(super) fn parse(spec: &str) -> Option<Slice> {
+        let (index, of) = spec.split_once('/')?;
+        let (index, of) = (index.parse().ok()?, of.parse().ok()?);
+        (index < of).then_some(Slice { index, of })
+    }
+
+    /// The indices of its games in a batch of `games`.
+    pub(super) fn games(self, games: usize) -> Vec<usize> {
+        (self.index..games).step_by(self.of).collect()
+    }
+}
+
 /// How many games, from which seed, and how they are run.
 pub(super) struct Run {
     pub(super) games: usize,
+    /// Which of them this process plays.
+    pub(super) slice: Slice,
     /// The size the whole screen was registered at, over all its sessions.
     pub(super) target_games: usize,
     pub(super) start_seed: u64,
@@ -128,8 +183,23 @@ pub(super) struct Run {
 impl Run {
     pub(super) fn from_args(args: &[String]) -> Run {
         let games = number(args, "--games", 200).max(1) as usize;
+        let slice = match (present(args, "--slice"), text(args, "--slice")) {
+            (false, _) => Slice::WHOLE,
+            (true, spec) => spec
+                .as_deref()
+                .and_then(Slice::parse)
+                .filter(|slice| slice.index < games)
+                .unwrap_or_else(|| {
+                    refuse(format!(
+                        "gene_screen: --slice takes I/N, game I of the {games} and every N-th \
+                         after it (I from 0 to N-1, and below {games}), got {}",
+                        spec.unwrap_or_default()
+                    ))
+                }),
+        };
         Run {
             games,
+            slice,
             // ⭐ PRE-REGISTER THE SIZE. A single-session batch declares it by
             // playing it, so `--games` is the default target and no operator has
             // to remember a second flag. `--target-games` is for the screen
@@ -208,6 +278,7 @@ impl Profile {
             rival_contests_diplomacy: false,
             rival_apostle_attacks: None,
             rival_no_era_boosts: false,
+            seat_cheat_level: None,
             chair_tactics_census: false,
             seat_civ: None,
             rival_chairs: 1,
@@ -412,6 +483,16 @@ impl Profile {
             })
         });
         self.rival_no_era_boosts = present(args, "--rival-no-era-boosts");
+        self.seat_cheat_level = text(args, "--seat-cheat-level").map(|spec| {
+            spec.parse()
+                .ok()
+                .filter(|level| (1..=6).contains(level))
+                .unwrap_or_else(|| {
+                    refuse(format!(
+                        "--seat-cheat-level takes a level from 1 to 6 (Deity's own is 4); {spec:?} is not"
+                    ))
+                })
+        });
         self.seat_civ = text(args, "--seat-civ");
     }
 
@@ -506,6 +587,12 @@ impl Profile {
             refuse(
                 "--rival-no-era-boosts acts on the handicapped rival chairs, so it needs --rivals and \
                  --handicap rivals",
+            );
+        }
+        if self.seat_cheat_level.is_some() && !self.handicap_rivals {
+            refuse(
+                "--seat-cheat-level gives the exempt measured seats a level of their own, so it needs \
+                 --rivals and --handicap rivals",
             );
         }
         if (self.rival_host_tactics || self.chair_tactics_census) && !self.rivals {
@@ -664,4 +751,52 @@ fn victory_mask(spec: &str, victories: VictoryConditions) -> VictoryMask {
         ));
     }
     mask
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `deploy/live-force-on.txt` is an addition to the defaults, and
+    /// `--live-genome` takes a whole genome: read alone it plays a seat no live
+    /// game has.
+    #[test]
+    fn the_live_list_read_alone_leaves_defaults_out_and_the_union_does_not() {
+        let genes = gene_table();
+        let live = live_genome_tags(
+            &include_str!("../../../deploy/live-force-on.txt")
+                .lines()
+                .map(|line| line.split('#').next().unwrap_or(""))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+        .expect("the live list");
+        assert!(defaults_left_out(&genes, &live) > FEW_DEFAULTS);
+        let mut union = live;
+        for gene in genes.iter().filter(|gene| gene.default_on) {
+            union.entry(gene.tag.to_string()).or_insert(None);
+        }
+        assert_eq!(defaults_left_out(&genes, &union), 0);
+    }
+
+    #[test]
+    fn the_slices_of_a_batch_play_each_of_its_games_once() {
+        for (games, of) in [(1, 1), (7, 3), (96, 8), (5, 5)] {
+            let mut played: Vec<usize> = (0..of)
+                .flat_map(|index| Slice { index, of }.games(games))
+                .collect();
+            played.sort_unstable();
+            assert_eq!(played, (0..games).collect::<Vec<_>>(), "{games} over {of}");
+        }
+        assert_eq!(Slice { index: 1, of: 3 }.games(7), [1, 4]);
+        assert_eq!(Slice::WHOLE.games(3), [0, 1, 2]);
+    }
+
+    #[test]
+    fn a_slice_is_one_of_n_counted_from_zero() {
+        assert_eq!(Slice::parse("2/8"), Some(Slice { index: 2, of: 8 }));
+        for bad in ["8/8", "0/0", "1", "-1/3", "a/3", "1/3/5", ""] {
+            assert_eq!(Slice::parse(bad), None, "{bad:?}");
+        }
+    }
 }

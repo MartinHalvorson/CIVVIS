@@ -91,7 +91,11 @@ fn the_field_comes_to_what_live_rivals_make_a_citizen() {
 #[test]
 fn rhai_rivals_follow_their_own_curve() {
     assert_eq!(live_yields(7, 100.0, true), Some([5.12, 1.73, 1.58]));
-    // Below Deity: the unmodded AI there, moved by what RHAI changes at Deity.
+    // Prince has its own reading, and a level below it plays that one.
+    assert_eq!(live_yields(3, 100.0, true), Some([2.28, 1.24, 0.73]));
+    assert_eq!(live_yields(0, 100.0, true), live_yields(3, 100.0, true));
+    assert_eq!(live_yields(3, 100.0, false), Some([1.98, 1.64, 1.44]));
+    // Between: the unmodded AI there, moved by what RHAI changes at Deity.
     let king = live_yields(4, 100.0, true).unwrap();
     assert!((king[1] - 1.75 * 1.73 / 2.46).abs() < 1e-9);
     let factors = |curve: RivalYieldCurve| {

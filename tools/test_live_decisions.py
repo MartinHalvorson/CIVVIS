@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""`live_decisions.py` replays a recorded game as it was played and counts what moved."""
+
+from __future__ import annotations
+
+from contextlib import redirect_stdout
+import gzip
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import live_decisions as live
+
+#: A decider that says how many events it has seen, and gives up on turn `STOP`.
+DECIDER = """#!{python}
+import json, sys
+folder = sys.argv[sys.argv.index("--mirror") + 1]
+lane = sys.argv[sys.argv.index("--victory") + 1]
+for asked in sys.stdin:
+    if int(asked) == {stop}:
+        sys.exit("the board made no sense")
+    seen = len(open(folder + "/events.jsonl").readlines())
+    print(json.dumps({{"orders": [
+        {{"kind": "order_verified", "subject": seen}},
+        {{"kind": "unit", "verb": "MOVE_TO", "subject": 7, "x": seen, "y": 1}},
+        {{"kind": "produce", "verb": lane, "subject": 1}}]}}), flush=True)
+"""
+
+
+def row(tag: str, target: str = "science", **changed) -> dict:
+    return {"tag": tag, "target": target, "difficulty": "DIFFICULTY_DEITY", "players": 6,
+            "turns": 150, "utc": tag, **changed}
+
+
+def made(commit: str, *orders: list, trouble: str = "") -> dict:
+    """A record of one game with a decision a turn."""
+    decisions = [[turn, 0, [list(order) for order in turns]] for turn, turns in enumerate(orders, 1)]
+    return {"commit": commit, "games": [
+        {"game": "g", "lane": "science", "trouble": trouble, "decisions": decisions}]}
+
+
+MOVE = ("unit", "MOVE_TO", "7", "3", "1")
+STAY = ("unit", "FORTIFY", "7", "None", "None")
+
+
+class TheGames(unittest.TestCase):
+    def test_the_newest_long_deity_games_of_each_lane(self):
+        rows = [row("a"), row("b"), row("c"), row("d", turns=60), row("e", difficulty="DIFFICULTY_KING"),
+                row("f", players=2), row("g", target="culture"), row("h", target=None)]
+        self.assertEqual(["g", "c", "b"], [game["tag"] for game in live.newest_games(rows, 2)])
+
+    def test_a_seat_has_the_live_list_and_its_lane_s(self):
+        genes = live.live_genes("science")
+        self.assertEqual(len(genes), len(set(genes)))
+        shared = live.live_genes("no such lane")
+        self.assertEqual(shared, genes[:len(shared)])
+        self.assertGreater(len(genes), len(shared))
+
+
+class TheReplay(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        events = [{"kind": "seat"}, {"kind": "state", "turn": 1}, {"kind": "city"},
+                  {"kind": "state", "turn": 2, "frame": 0}, {"kind": "state", "turn": 2, "frame": 1},
+                  {"kind": "state", "turn": 400}]
+        with gzip.open(self.folder / "science--g.gz", "wt") as log:
+            log.writelines(json.dumps(event) + "\n" for event in events)
+
+    def decider(self, stop: int = -1) -> Path:
+        path = self.folder / f"decider{stop}"
+        path.write_text(DECIDER.format(python=sys.executable, stop=stop))
+        path.chmod(0o755)
+        return path
+
+    def test_each_frame_is_decided_on_what_was_known_then(self):
+        game = live.record(self.decider(), self.folder, "new", 1)["games"][0]
+        self.assertEqual("", game["trouble"])
+        self.assertEqual([[1, 0], [2, 0], [2, 1]], [decision[:2] for decision in game["decisions"]])
+        self.assertEqual(["2", "4", "5"], [decision[2][1][3] for decision in game["decisions"]])
+        self.assertEqual(["produce", "science"], game["decisions"][0][2][0][:2])
+
+    def test_a_build_that_stops_in_a_game_is_told(self):
+        game = live.record(self.decider(stop=2), self.folder, "new", 1)["games"][0]
+        self.assertEqual(1, len(game["decisions"]))
+        self.assertIn("no answer on turn 2", game["trouble"])
+        self.assertIn("the board made no sense", game["trouble"])
+
+    def test_no_games_is_no_record(self):
+        with self.assertRaises(SystemExit):
+            live.record(self.decider(), self.folder / "nowhere", "new", 1)
+
+
+class TheCount(unittest.TestCase):
+    def test_a_moved_order_is_counted_once_and_shown(self):
+        result = live.compare(made("old", [MOVE], [MOVE, STAY]), made("new", [MOVE], [MOVE, MOVE]))
+        self.assertEqual((1, 2), (result["changed"], result["decisions"]))
+        self.assertEqual({"-unit:FORTIFY": 1, "+unit:MOVE_TO": 1}, dict(result["kinds"]))
+        self.assertEqual("1 of 2 recorded live decisions differ from old", live.line_of(result))
+        self.assertIn("| `g` | 2.0 | unit FORTIFY 7 | unit MOVE_TO 7 (3, 1) |", live.report(result))
+
+    def test_a_game_the_older_record_lacks_is_left_out(self):
+        result = live.compare({"commit": "", "games": []}, made("new", [MOVE]))
+        self.assertEqual((0, 0), (result["games"], result["decisions"]))
+        self.assertIn("First record", live.line_of(result))
+
+    def test_a_stop_fails_the_check(self):
+        with tempfile.TemporaryDirectory() as folder:
+            new = Path(folder) / "new.gz"
+            for trouble, status in (("exit 101", 1), ("", 0)):
+                with gzip.open(new, "wt") as sink:
+                    json.dump(made("new", [MOVE], trouble=trouble), sink)
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(status, live.main(["compare", str(Path(folder) / "none.gz"), str(new)]))
+
+
+class TheNote(unittest.TestCase):
+    def published(self, changed: int) -> list:
+        calls = []
+
+        def answer(*words, body=None):
+            calls.append((words[0], body))
+            if "/compare/" in words[0]:
+                return {"commits": [{"sha": sha, "commit": {"message": f"{sha} (#{number})\n\nmore (#1)"}}
+                                    for sha, number in (("engine", 11), ("page", 12))]}
+            return {"files": [{"filename": "src/game.rs" if words[0].endswith("engine") else "web/a.js"}]}
+        turns = [[MOVE]] * 200
+        result = live.compare(made("old", *turns), made("new", *([[STAY]] * changed + turns[changed:])))
+        with mock.patch.object(live, "gh", answer), mock.patch.object(live, "repository_slug", return_value="o/r"):
+            live.publish(result, "https://run")
+        return calls
+
+    def test_the_commit_always_has_its_count(self):
+        (path, body), = self.published(1)
+        self.assertEqual("repos/o/r/statuses/new", path)
+        self.assertEqual(("success", "live-decisions"), (body["state"], body["context"]))
+        self.assertIn("1 of 200", body["description"])
+
+    def test_the_pull_requests_hear_of_a_hundredth(self):
+        path, body = self.published(2)[-1]
+        self.assertEqual("repos/o/r/issues/11/comments", path)
+        self.assertIn("**2 of 200 recorded live decisions changed**", body["body"])
+        self.assertNotIn("issues/12/comments", " ".join(path for path, _ in self.published(2)))
+
+
+if __name__ == "__main__":
+    unittest.main()

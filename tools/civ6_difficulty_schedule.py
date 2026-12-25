@@ -63,6 +63,9 @@ def _native_seat(seat, tag: str, wanted: dict) -> bool:
 
 def _native_result(record: dict, tag: str, wanted: dict) -> bool:
     result = record.get("outcome")
+    # A game off the record (AI bonuses for our seat, ai_bonuses.py) fills no slot.
+    if record.get("diagnostic"):
+        return False
     if (not _native_seat(record.get("seat"), tag, wanted) or not isinstance(result, dict)
             or result.get("ctx") != "agent" or result.get("run") != tag):
         return False

@@ -1557,6 +1557,18 @@ const HEALTH_FIGURE_MIN_DEVICE_PX = 6;
 function healthFigureLegible(context, size, scale = canvasScale(context)) {
   return size * scale >= HEALTH_FIGURE_MIN_DEVICE_PX;
 }
+// A bar grows with the map, and the browser makes a font for every size it is asked for:
+// a zoom asked for some hundred that nothing would use again, and as it keeps fifty to a
+// canvas the plates' own went with them. So the letters keep to one size and the canvas
+// grows them, round the point they are written at. The caller restores it.
+const HEALTH_FIGURE_FONT = '900 10px "Arial Narrow",Inter,sans-serif';
+function inOneFont(context, font, size, x, y) {
+  const grown = size / parseFloat(font.slice(font.indexOf(" ")));
+  context.save();
+  context.translate(x * (1 - grown), y * (1 - grown)); context.scale(grown, grown);
+  context.font = font;
+  return grown;
+}
 // How many device pixels one unit of a canvas is. Each answer is an object of
 // the browser's own, about a kilobyte that stays until the browser next clears
 // up, so a painter that has just set the scale itself hands it on instead: the
@@ -2321,13 +2333,17 @@ function* planetMiniLookMap(index) {
   }
   index.look = map;
 }
-const PLANET_MINI_LOOK_SLICE_MS = 4, PLANET_MINI_LOOK_WAIT_MS = 2000;
+// ★★ A SLOW COMPUTER'S PAGE IS NEVER IDLE while a game runs, so there the wait is what
+// each slice takes. At two seconds the map was not there 102 turns into a game, and
+// their minimaps cost 25 ms each, not 11 (2026-12-25, docs/VIEWER_SMOOTHNESS.md).
+const PLANET_MINI_LOOK_SLICE_MS = 4;
+const PLANET_MINI_LOOK_WAIT_MS = 50;
 function planetMiniLookSoon(index, projection, width, height) {
   if (index.lookFor) { index.lookFor = [projection, width, height]; return; }
   index.lookFor = [projection, width, height];
   const drawnUp = planetMiniLookMap(index);
   const ask = () => typeof requestIdleCallback === "function"
-    ? requestIdleCallback(some, {timeout:PLANET_MINI_LOOK_WAIT_MS}) : setTimeout(some, 50);
+    ? requestIdleCallback(some, {timeout:PLANET_MINI_LOOK_WAIT_MS}) : setTimeout(some, PLANET_MINI_LOOK_WAIT_MS);
   const some = () => {
     if (PLANET_MINI_INDEX !== index) return;                // of a world that has gone
     const until = performance.now() + PLANET_MINI_LOOK_SLICE_MS;
@@ -5060,6 +5076,7 @@ function dropFlatChart() {
   const chart = flatChart;
   for (const name of ["canvas", "work"]) if (chart[name]) { chart[name].width = 0; chart[name] = null; }
   chart.view = ""; chart.state = chart.tiles = chart.beside = chart.over = null;
+  dropFlatStand();
 }
 // How far from the tile's middle it looks another way, in hex sides.
 function flatTileChange(tile, old) {
@@ -5172,12 +5189,16 @@ function paintFlatChart(now0, whole) {
     if (!done) chart.tiles = null;
   }
 }
-function showFlatChart() {
-  const {canvas, x, y, stats} = flatChart, scale = DPR * cam.scale, round = Math.floor(WW() * scale), stretch = cam.scale / flatChart.scale;
+function flatChartCorner() {
+  const {canvas, x, y} = flatChart, scale = DPR * cam.scale, stretch = cam.scale / flatChart.scale, width = canvas.width * stretch, height = canvas.height * stretch;
   // On whole pixels, as a sheet is: between two of them the picture would be soft.
-  const page = cx.canvas, place = stretch === 1 ? Math.round : at => at, width = canvas.width * stretch, height = canvas.height * stretch;
-  const left = place(DPR * MAPW / 2 + scale * (wrapX(x) - cam.x) - width / 2);
-  const top = place(DPR * MAPH / 2 + scale * YS * (y - cam.y) - height / 2);
+  const place = stretch === 1 ? Math.round : at => at;
+  return {width, height, stretch, left: place(DPR * MAPW / 2 + scale * (wrapX(x) - cam.x) - width / 2),
+          top: place(DPR * MAPH / 2 + scale * YS * (y - cam.y) - height / 2)};
+}
+function showFlatChart() {
+  const {canvas, stats} = flatChart, {left, top, width, height, stretch} = flatChartCorner();
+  const page = cx.canvas, round = Math.floor(WW() * DPR * cam.scale);
   stats.shown++;
   cx.setTransform(1, 0, 0, 1, 0, 0);
   cx.globalAlpha = 1; cx.lineCap = "butt"; cx.lineJoin = "miter";
@@ -5191,6 +5212,86 @@ function showFlatChart() {
     cx.restore();
   }
   flatWorldTransform();
+}
+// --- What stands still on a flat map, kept between two turns -------------------
+//
+// ★★ A watched world drifts a pixel or so from picture to picture and some units walk.
+// For that every city, nameplate and unit was drawn again two or three times a turn,
+// which was most of such a picture on a slow computer. A lean page now keeps the
+// picture as it stands when all that rests is drawn and nothing that moves is, and the
+// pictures up to the next turn show that, moved by the pixels the ground has moved
+// (`flatChartCorner`), with those that walk, strike or flash on top (`restlessUnits`).
+//
+// - Only the animation loop is shown it. Every other `draw` paints from the state.
+// - The rings of land that changes hands and of camps on the alert lie under the
+//   cities, so they go on in steps: with every turn, or after `FLAT_STAND_MS`.
+// - What drifts into view at the edge has its ground at once, and its marks with the
+//   next picture that is drawn whole; more than `FLAT_STAND_FAR` is never owed them.
+const FLAT_STAND_FAR = 12;                // pixels of the canvas
+const FLAT_STAND_MS = 150;                // and two pictures at least
+const FLAT_STAND_PAUSE = 8;               // whole drawings without one once nobody was shown the last
+const flatStand = {
+  canvas: null,
+  state: null,
+  ground: null,
+  restless: null,
+  boxes: null,
+  left: 0,
+  top: 0,
+  at: 0,
+  served: 0,
+  pause: 0,
+};
+const restlessUnits = units => new Set(units.filter(unit => anim.moves.has(unit.id) || anim.slotMoves.has(unit.id) ||
+  anim.strike?.id === unit.id || unitHasHealth(unit) && unit.hp <= 25).map(unit => unit.id));
+function flatStandAsks(ground) {
+  return leanEffects() && ground === flatChart.over && flatChart.scale === cam.scale && !sel && !selCity && !rdrag && !sitePick;
+}
+function flatStandShift() {
+  const {left, top} = flatChartCorner();
+  return [left - flatStand.left, top - flatStand.top];
+}
+function flatStandServes(now0) {
+  const kept = flatStand, page = cx.canvas;
+  if (flatGround.moving === null || !kept.canvas || kept.state !== state || !flatStandAsks(kept.ground)) return false;
+  if (kept.canvas.width !== page.width || kept.canvas.height !== page.height || flatChartView() !== flatChart.view) return false;
+  if (kept.served > 1 && now0 - kept.at > FLAT_STAND_MS || anim.strike && !kept.restless.has(anim.strike.id)) return false;
+  return flatStandShift().every(far => Math.abs(far) <= FLAT_STAND_FAR);
+}
+function keepFlatStand(ground, restless, now0) {
+  const kept = flatStand, page = cx.canvas, {served} = kept;
+  // In the animation loop only where the last one lasted: a hand moves the map too far for any.
+  if (flatGround.moving !== null && served < 2) return;
+  if (kept.state && !served) kept.pause = FLAT_STAND_PAUSE;
+  kept.state = null;
+  if (kept.pause > 0) { kept.pause--; return; }
+  kept.canvas ||= document.createElement("canvas");
+  if (kept.canvas.width !== page.width || kept.canvas.height !== page.height) { kept.canvas.width = page.width; kept.canvas.height = page.height; }
+  const g = kept.canvas.getContext("2d", {alpha: false}), {left, top} = flatChartCorner();
+  g.globalCompositeOperation = "copy"; g.drawImage(page, 0, 0);
+  Object.assign(kept, {state, ground, restless, boxes: cityPlateBoxes, left, top, at: now0, served: 0});
+}
+function showFlatStand() {
+  const kept = flatStand, [right, down] = flatStandShift(), {width, height} = cx.canvas;
+  if (right || down) {
+    cx.save(); cx.setTransform(1, 0, 0, 1, 0, 0); cx.beginPath();
+    if (right) cx.rect(right > 0 ? 0 : width + right, 0, Math.abs(right), height);
+    if (down) cx.rect(0, down > 0 ? 0 : height + down, width, Math.abs(down));
+    cx.clip(); showFlatChart(); cx.restore();
+  }
+  cx.setTransform(1, 0, 0, 1, 0, 0); cx.globalAlpha = 1; cx.lineCap = "butt"; cx.lineJoin = "miter";
+  cx.drawImage(kept.canvas, right, down);
+  flatWorldTransform();
+  // A nameplate is found where it is shown (`cityPlateAt`).
+  cityPlateBoxes = kept.boxes.map(box => ({...box, x: box.x + right / DPR, y: box.y + down / DPR}));
+  flatGround.now = {x: cam.x, y: cam.y, scale: cam.scale, at: performance.now()}; flatGround.shown = true;
+  kept.served++;
+  return kept.ground;
+}
+function dropFlatStand() {
+  const kept = flatStand;
+  if (kept.canvas) kept.canvas.width = 0;
+  kept.canvas = kept.state = kept.ground = kept.restless = kept.boxes = null;
 }
 // A view wider than the world shows it once: every tile where it is nearest to
 // the camera, and so an edge that runs along the hexes on both sides.
@@ -5721,19 +5822,36 @@ function stampCityNameplateShell(ctx, bx, by, tw, bannerHeight, popWidth, minorP
 // A capital's star is not in the plate's font, nor a building's sign in any the
 // page names: the first of each sends the browser looking for a font that has
 // it, 79 ms for the star on a slow computer, and that came in the middle of the
-// first zoom on a city. They are looked for once the page has been up a while,
-// each in an idle moment of its own.
-const CITY_SIGN_FONT = "'Segoe UI Symbol', 'Segoe UI Emoji', sans-serif", CITY_SIGNS_AFTER_MS = 3000;
-const CITY_SIGNS = [["800 12px Georgia, serif", "★"], ["12px " + CITY_SIGN_FONT, "⬡"], ["12px " + CITY_SIGN_FONT, "🏛"], ["12px " + CITY_SIGN_FONT, "🛠"]];
-function findCitySigns() {
-  if (!CITY_SIGNS.length || typeof requestIdleCallback !== "function") return;
+// first zoom on a city. So did the narrow figures of a health bar, 30 ms. They
+// are looked for once the page has been up a while: by a worker, which has
+// nothing to paint meanwhile, and what it has found is found for the page too
+// (283 ms of first uses came to 38, docs/VIEWER_SMOOTHNESS.md). The page asks
+// for each after it, in an idle moment of its own: that is quick then, and where
+// there is no such worker it is how they are found.
+const CITY_SIGN_FONT = "'Segoe UI Symbol', 'Segoe UI Emoji', sans-serif", MAP_LETTERS_AFTER_MS = 1500;
+const MAP_LETTERS = [["800 12px Georgia, serif", "★ CITY"], ["700 12px Georgia, serif", "12"], [HEALTH_FIGURE_FONT, "72"], ["12px " + CITY_SIGN_FONT, "⬡"], ["12px " + CITY_SIGN_FONT, "🏛"], ["12px " + CITY_SIGN_FONT, "🛠"], ["10px " + CITY_SIGN_FONT, "🛡"]];
+const MAP_LETTERS_WORKER = `onmessage = event => {
+  const g = new OffscreenCanvas(1, 1).getContext("2d");
+  for (const [font, letters] of event.data) { g.font = font; g.measureText(letters); }
+  postMessage(0);
+};`;
+function findMapLetters() {
+  if (!MAP_LETTERS.length || typeof requestIdleCallback !== "function") return;
   requestIdleCallback(() => {
-    const g = document.createElement("canvas").getContext("2d"), [font, sign] = CITY_SIGNS.shift();
-    g.font = font; g.measureText(sign);
-    findCitySigns();
+    const g = document.createElement("canvas").getContext("2d"), [font, letters] = MAP_LETTERS.shift();
+    g.font = font; g.measureText(letters);
+    findMapLetters();
   });
 }
-setTimeout(findCitySigns, CITY_SIGNS_AFTER_MS);
+function sendForMapLetters() {
+  try {
+    const source = URL.createObjectURL(new Blob([MAP_LETTERS_WORKER], {type: "text/javascript"}));
+    const worker = new Worker(source);
+    worker.onmessage = worker.onerror = () => { worker.terminate(); URL.revokeObjectURL(source); findMapLetters(); };
+    worker.postMessage(MAP_LETTERS);
+  } catch (_) { findMapLetters(); }
+}
+setTimeout(sendForMapLetters, MAP_LETTERS_AFTER_MS);
 
 // ── a nameplate's glow ───────────────────────────────────────────────────────
 // A page that is not lean has a soft glow of the owner's colour round each

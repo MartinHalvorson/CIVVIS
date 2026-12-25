@@ -441,7 +441,17 @@ fn one_more_turn_plays_on_until_one_civ_remains() {
     game.players[0].friends_until.insert(1, 500);
     game.players[1].friends_until.insert(0, 500);
     game.players[0].open_borders_until.insert(2, 500);
-    game.players[1].defensive_pacts.insert(2, 500);
+    for (seat, other) in [(1, 2), (2, 1)] {
+        game.players[seat].alliances.insert(
+            other,
+            AllianceState {
+                kind: "military".to_string(),
+                points: 0.0,
+                level: 1,
+                ends: 500,
+            },
+        );
+    }
     game.peace_treaties.insert((0, 2), 500);
     assert!(game.set_winner(1, "diplomatic"));
 
@@ -461,7 +471,7 @@ fn one_more_turn_plays_on_until_one_civ_remains() {
             .is_err());
     }
     assert!(!game.are_friends(0, 1));
-    assert!(!game.has_defensive_pact(1, 2));
+    assert!(!game.are_allied(1, 2));
     assert!(game.peace_treaties.is_empty());
     assert!(game.players[0].open_borders_until.is_empty());
 
@@ -1063,10 +1073,11 @@ fn science_requires_the_space_race_and_exoplanet_arrival() {
         .into_iter()
         .map(|city_id| g.city_yields(city_id).science)
         .sum::<f64>();
-    let culture_before = g.players[0].culture_lifetime;
+    let culture = |g: &Game| g.players[0].civic_progress + g.players[0].civic_overflow;
+    let culture_before = culture(&g);
     assert!(g.complete_item(0, cid, &moon));
     assert!(
-        (g.players[0].culture_lifetime - culture_before - 10.0 * science).abs() < 1e-9,
+        (culture(&g) - culture_before - 10.0 * science).abs() < 1e-9,
         "Moon Landing grants Culture equal to ten turns of Science"
     );
     assert!(!g.can_produce(0, cid, &exoplanet));
@@ -1900,7 +1911,7 @@ fn liberation_restores_the_founder_and_awards_diplomatic_favor() {
     let city = g.found_city_for(1, position, Some("Occupied".to_string()));
     g.capture_city(city, 2);
     g.do_keep_city(2, city).unwrap();
-    g.players[1].grievances.insert(0, 40.0);
+    g.players[1].grievances.insert(0, 30.0);
 
     g.capture_city(city, 0);
     assert!(g.legal_actions(0).contains(&Action::LiberateCity { city }));
@@ -2165,52 +2176,29 @@ fn original_capitals_revolt_to_free_cities_before_joining_a_rival() {
 }
 
 #[test]
-fn a_city_state_weighs_its_own_citizens_and_carries_its_base_strength() {
+fn a_city_state_never_revolts() {
     let mut g = game_with_capitals(2, 4_245, 300);
     g.players[1].is_minor = true;
     let state = g.player_city_ids(1)[0];
     let major = g.player_city_ids(0)[0];
     let neighbor = g.nbrs(g.cities[&state].pos)[0];
     g.cities.get_mut(&major).unwrap().pos = neighbor;
-    g.cities.get_mut(&major).unwrap().pop = 6;
-    g.cities.get_mut(&state).unwrap().pop = 6;
 
-    // Its own Citizens are the whole domestic side of the balance. Before
-    // they counted, a city-state compared 0 against its neighbours and read
-    // a permanent -20 that nothing ever applied. Here it holds its ground
-    // against an equally sized Capital one tile away, whose Citizens press
-    // at double rate, and the +20 base carries it clear.
-    let change = g.city_loyalty_per_turn(&g.cities[&state].clone());
-    assert!(
-        change > 0.0,
-        "a city-state that counts nothing for itself reads a permanent -20; got {change}"
-    );
-    // And that domestic side really is its own Population.
-    g.cities.get_mut(&state).unwrap().pop = 12;
-    assert!(
-        g.city_loyalty_per_turn(&g.cities[&state].clone()) > change,
-        "its own Citizens have to move the balance"
-    );
-
-    // And it is not exempt from the rules: swamp it and it revolts into a
-    // Free City exactly as a major's city does. Foreign pressure alone tops
-    // out at the -20 the +20 base cancels, so the push over the edge is the
-    // Unrest amenity band (-6), the way a starving, miserable city goes —
-    // its Food is not banded by loyalty (the host never touches Food), so
-    // starvation cannot be manufactured from loyalty 1 alone.
+    // A great Capital next door and Unrest at home: a major's city would go.
     g.cities.get_mut(&major).unwrap().pop = 60;
     g.cities.get_mut(&state).unwrap().pop = 1;
     g.cities.get_mut(&state).unwrap().loyalty = 1.0;
     g.players[1].bankruptcy_amenity_penalty = 6;
     g.process_loyalty(1);
-    let free_cities = g
-        .players
-        .iter()
-        .find(|player| player.is_free_city)
-        .unwrap()
-        .id;
-    assert_eq!(g.cities[&state].owner, free_cities);
+    assert_eq!(g.cities[&state].owner, 1);
     assert_eq!(g.cities[&state].loyalty, 100.0);
+    assert_eq!(g.city_loyalty_per_turn(&g.cities[&state].clone()), 0.0);
+
+    // The same city under a major does.
+    g.players[1].is_minor = false;
+    g.cities.get_mut(&state).unwrap().loyalty = 1.0;
+    g.process_loyalty(1);
+    assert!(g.players[g.cities[&state].owner].is_free_city);
 }
 
 #[test]

@@ -356,19 +356,6 @@ impl Game {
         }
     }
 
-    pub(in crate::game) fn eagle_capture_chance(&self, uid: u32, opponent: &Unit) -> f64 {
-        let unit = &self.units[&uid];
-        if unit.kind != "eagle_warrior"
-            || self.players[opponent.owner].is_barbarian
-            || self.rules.units[opponent.kind].class != "military"
-        {
-            return 0.0;
-        }
-        let attacker = self.rules.units[unit.kind].strength;
-        let defender = self.rules.units[opponent.kind].strength;
-        (50.0 + (attacker - defender) * 2.5).clamp(0.0, 100.0)
-    }
-
     /// Everything a defeated unit pays its killer.
     ///
     /// ⚠ Named for promotions and never only about them — the policy card
@@ -581,19 +568,21 @@ impl Game {
 
     pub(in crate::game) fn pillage_encampment(&mut self, uid: u32, cid: u32, target: Pos) {
         let defender = self.cities[&cid].owner;
-        let garrison: Vec<u32> = self
+        // A levied garrison is its Suzerain's, and falls with the fort too.
+        let garrison: Vec<(u32, usize)> = self
             .unit_ids_at(target)
             .iter()
-            .filter(|id| {
-                self.units[id].owner == defender
-                    && self.rules.units[self.units[id].kind].class == "military"
+            .map(|id| (*id, &self.units[id]))
+            .filter(|(_, unit)| {
+                (unit.owner == defender || unit.levied_from == Some(defender))
+                    && self.rules.units[unit.kind].class == "military"
             })
-            .copied()
+            .map(|(id, unit)| (id, unit.owner))
             .collect();
-        for id in garrison {
+        for (id, owner) in garrison {
             self.tally_combat_death(self.units[&uid].owner, id);
             self.remove_unit(id);
-            self.on_unit_lost(defender);
+            self.on_unit_lost(owner);
         }
         let mut state = self.defending_district_state(cid, target).unwrap();
         state.hp = 0;
@@ -920,8 +909,10 @@ impl Game {
             if !d_dead {
                 self.award_unit_combat_xp(did, &attacker, false, false, attacker_dead);
             }
-            // A survivor that loses to a Winged Hussar is pushed off its tile,
-            // and pays for standing its ground when there is nowhere to go.
+            // A survivor that loses to a Winged Hussar is pushed off its tile.
+            // Cornered, it pays for the retreat it could not make. That can
+            // finish it, so the death is handled by the same path every other
+            // kill takes rather than a second copy of it here.
             if !d_dead
                 && !attacker_dead
                 && self.rules.units[attacker.kind]
@@ -930,23 +921,13 @@ impl Game {
                     .copied()
                     .unwrap_or(0.0)
                     > 0.0
+                && !self.force_retreat(did, attacker.pos)
             {
-                match self.forced_retreat_tile(did, attacker.pos) {
-                    Some(to) => self.relocate(did, to),
-                    None => {
-                        // Cornered. Civilization VI charges the defender for the
-                        // retreat it could not make; this can finish it, so the
-                        // death is handled by the same path every other kill
-                        // takes rather than a second copy of it here.
-                        self.apply_unit_damage(uid, did, FORCED_RETREAT_BLOCKED_DAMAGE);
-                    }
-                }
+                self.apply_unit_damage(uid, did, FORCED_RETREAT_BLOCKED_DAMAGE);
             }
-            let capture_chance = self.eagle_capture_chance(uid, &d);
-            let captured_as_builder = d_dead
-                && !attacker_dead
-                && capture_chance > 0.0
-                && self.rng.uniform(0.0, 100.0) < capture_chance;
+            let prisoner = (d_dead && !attacker_dead)
+                .then(|| self.takes_prisoner(&attacker, &d))
+                .flatten();
             if d_dead {
                 self.note_underdog_kill(pid, &attacker, &d);
                 self.note_great_person_assisted_kill(pid, &attacker);
@@ -955,8 +936,8 @@ impl Game {
                 self.kill_rewards(&attacker, &d);
                 self.remove_unit(did);
                 self.on_unit_lost(downer);
-                if captured_as_builder {
-                    self.spawn_unit("builder", pid, target);
+                if let Some(kind) = prisoner {
+                    self.place_prisoner(pid, kind, target);
                 }
             }
             if attacker_dead {
@@ -1046,6 +1027,14 @@ impl Game {
             .and_then(|unit| unit.linked_to)
             .filter(|_| self.is_linked_leader(uid));
         self.resolve_entered_units(uid, pos);
+        // A civilian taken here fills the place of one that came along. The
+        // winner goes in all the same: all 22 with a unit linked to them did in
+        // 598 live games. The other stays behind, and the link ends.
+        if let Some(peer) = linked.filter(|peer| !self.can_stop(*peer, pos)) {
+            for unit in [uid, peer] {
+                self.units.get_mut(&unit).unwrap().linked_to = None;
+            }
+        }
         self.relocate(uid, pos);
         let linked = linked.filter(|peer| {
             self.units
@@ -1230,8 +1219,12 @@ impl Game {
                     }
                 }
                 let downer = self.units[&did].owner;
+                let prisoner = self.takes_prisoner(&attacker, &defender);
                 self.remove_unit(did);
                 self.on_unit_lost(downer);
+                if let Some(kind) = prisoner {
+                    self.place_prisoner(pid, kind, target);
+                }
             }
         } else if let Some(cid) = city_id {
             let starting_hp = self.cities[&cid].hp;
@@ -2018,8 +2011,8 @@ impl Game {
                     aggrieved.insert(owner);
                 }
             }
-            self.detonate_tile(position, fallout_until, Some(pid));
         }
+        self.detonate(&blast, fallout_until, Some(pid));
         // A detonation belongs in the account of the war it was used in — on
         // the city it hit where it hit one, and otherwise on the front whose
         // land took it.

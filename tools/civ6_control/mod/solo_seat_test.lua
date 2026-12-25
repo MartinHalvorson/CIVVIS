@@ -18,14 +18,14 @@ local function fire(list, ...) for _, f in ipairs(list) do f(...) end end
 -- game turns down before it ends a turn; `set` is a person's own game, where nothing
 -- acts without the CIVVIS program (`set.age`: its last beat, nil for none).
 local function game(refuse, set, X0)
-	local g = { slot = {}, human = {}, active = nil, localPlayer = 0, refuse = refuse or 0,
+	local g = { pacts = {}, slot = {}, human = {}, active = nil, localPlayer = 0, refuse = refuse or 0,
 		sent = {}, closed = {}, sessions = {}, finished = 0, log = {}, talks = {}, deals = {}, acts = {}, tables = {}, purse = 1000 }
 	function g.table(a, b)
 		local key = a .. ">" .. b
 		g.tables[key] = g.tables[key] or {}
 		return g.tables[key]
 	end
-	local hooks = { started = {}, complete = {}, fought = {}, CivvisSoloPressed = {}, CivvisSoloWar = {}, activated = {}, deactivated = {}, peek = {}, over = {}, begin = {}, loaded = {}, enacted = {}, shut = {}, said = {}, plays = {} }
+	local hooks = { started = {}, complete = {}, fought = {}, CivvisSoloPressed = {}, CivvisSoloWar = {}, CivvisSoloPact = {}, activated = {}, deactivated = {}, peek = {}, over = {}, begin = {}, loaded = {}, enacted = {}, shut = {}, said = {}, plays = {} }
 	-- What the interface asks waits while the game is busy (`busy`, in seconds).
 	local queue = {}
 	local function core(f) if (g.busy or 0) > 0 then queue[#queue + 1] = f else f() end end
@@ -52,9 +52,22 @@ local function game(refuse, set, X0)
 			IsTurnActive = function() return g.active == id end,
 			GetDiplomacy = function() return {
 				CanDeclareWarOn = function(_, to) return to ~= 5 end,
-				IsDiplomaticActionValid = function(_, _, to) return to ~= 5, to == 5 and { FailureReasons = { "too soon" } } or nil end,
+				-- An alliance takes a friendship first, and two friends declare no other.
+				IsDiplomaticActionValid = function(_, action, to)
+					if to == 5 then return false, { FailureReasons = { "too soon" } } end
+					local friends = false
+					for _, pact in ipairs(g.pacts) do friends = friends or pact == id .. "+" .. to or pact == to .. "+" .. id end
+					if action:find("ALLIANCE") then return friends and not g.noAlliance end
+					if action:find("FRIEND") then return not friends end
+					return true
+				end,
 				DeclareWarOn = function(_, to, war, all) g.war = id .. ">" .. to .. " " .. war .. " " .. tostring(all) end,
 				IsAtWarWith = function(_, to) return g.war ~= nil and g.war:find(id .. ">" .. to, 1, true) == 1 end,
+				HasMet = function() return true end,
+				-- The interface has no `HasDeclaredFriendship` (single-20261225T033350Z t65).
+				GetDeclaredFriendshipTurn = function(_, to) return g.befriended and g.befriended[id .. "+" .. to] or -1 end,
+				SetHasDeclaredFriendship = function(_, to, yes) assert(yes == true and g.core); g.pacts[#g.pacts + 1] = id .. "+" .. to end,
+				SetHasAllied = function(_, to, kind) assert(type(kind) == "number" and g.core); g.pacts[#g.pacts + 1] = id .. "+" .. to .. " " .. kind end,
 			} end,
 			GetUnits = function() return { Members = function() return pairs({ {}, {} }) end } end,
 		}
@@ -71,7 +84,7 @@ local function game(refuse, set, X0)
 		Automation = { Log = function(t) g.log[#g.log + 1] = t end, GetTime = function() return g.now or 0 end },
 		SlotStatus = { SS_TAKEN = 3, SS_COMPUTER = 1 },
 		ActionTypes = { ACTION_ENDTURN = "end" }, InterfaceModeTypes = { SELECTION = "selection" },
-		GameInfo = set and set.info,
+		GameInfo = set and set.info or { Alliances = { ALLIANCE_RESEARCH = { Index = 0 } } },
 		PlayerConfigurations = setmetatable({}, { __index = function(_, id)
 			return { SetSlotStatus = function(_, s) g.slot[id] = s end, GetSlotStatus = function() return g.slot[id] end,
 				GetCivilizationTypeName = function() return id == 2 and "CIVILIZATION_KONGO" or "CIVILIZATION_ROME" end,
@@ -111,9 +124,9 @@ local function game(refuse, set, X0)
 				-- A question in the same breath as the talk is not heard.
 				g.asked = a .. ">" .. b
 				-- The person hears it only once the core has something to do.
-				if b == 0 then g.unheard = a end
+				if b == 0 then g.unheard, g.saying = a, { Initiator = a, StatementType = kind } end
 			end,
-			GetKeyName = function(key) return "key " .. key end,
+			GetKeyName = function(key) return key == "DECLARE_FRIEND" and key or "key " .. key end,
 			-- Without effect unless the local player is one of the two.
 			SendAction = function(a, b, kind)
 				local me = g.localPlayer or 0
@@ -172,7 +185,7 @@ local function game(refuse, set, X0)
 		end, RequestAction = function(action)
 			if g.unheard then
 				g.woken = (g.woken or 0) + 1
-				if not g.deaf then local from = g.unheard; g.unheard = nil; fire(hooks.said, from, 0) end
+				if not g.deaf then local from = g.unheard; g.unheard = nil; fire(hooks.said, from, 0, g.saying) end
 				return
 			end
 			g.sent[#g.sent + 1] = { action = action, as = g.localPlayer }
@@ -182,7 +195,7 @@ local function game(refuse, set, X0)
 		end, HasSentTurnComplete = function() return true end, GetInterfaceMode = function() return "move" end },
 		GameEvents = { PlayerTurnStarted = event(hooks.started), PlayerTurnStartComplete = event(hooks.complete),
 			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays),
-			CivvisSoloPressed = event(hooks.CivvisSoloPressed), CivvisSoloWar = event(hooks.CivvisSoloWar) },
+			CivvisSoloPressed = event(hooks.CivvisSoloPressed), CivvisSoloWar = event(hooks.CivvisSoloWar), CivvisSoloPact = event(hooks.CivvisSoloPact) },
 		Events = { PlayerTurnActivated = event(hooks.activated), PlayerTurnDeactivated = event(hooks.deactivated),
 			LocalPlayerTurnEnd = event(hooks.over), LocalPlayerTurnBegin = event(hooks.begin), LoadGameViewStateDone = event(hooks.loaded), LoadScreenClose = event(hooks.loaded),
 			DiplomacyDealEnacted = event(hooks.enacted), DiplomacySessionClosed = event(hooks.shut),
@@ -220,7 +233,7 @@ local function game(refuse, set, X0)
 		fire(hooks.started, id); fire(hooks.complete, id); fire(hooks.activated, id)
 		if id == 0 then fire(hooks.begin) end
 		-- What waited for the person comes up while the core opens their turn.
-		if g.unheard and not g.deaf then local from = g.unheard; g.unheard = nil; fire(hooks.said, from, 0) end
+		if g.unheard and not g.deaf then local from = g.unheard; g.unheard = nil; fire(hooks.said, from, 0, g.saying) end
 	end
 	function g.close(id)
 		g.active = nil
@@ -301,6 +314,33 @@ assert(g.X.CivvisSoloOpen == nil and g.slot[1] == 1, "the next player's turn rel
 assert(a.Game.GetLocalPlayer() == 0, "and the agent stands down")
 assert(a.CivvisControlConfig.OrphanSessionSeconds == math.huge, "a person may read an offer for as long as they like")
 assert(g.slot[3] == 3, "seat 3 is marked during seat 2's turn")
+
+-- A local human can have the same number as an installed agent. Only a turn
+-- opened for that agent should reach its LocalPlayerTurnEnd handler.
+do
+	local h = game(0, { age = 1, lineup = "mixed" })
+	h.slot[0], h.slot[1], h.localPlayer = 1, 3, 1
+	fire(h.hooks.loaded)
+	local ended = 0
+	h.agent.Events.LocalPlayerTurnEnd.Add(function() ended = ended + 1 end)
+	h.open(1)
+	assert(h.human[1] and h.shared.Game.GetLocalPlayer() == 1 and h.agent.Game.GetLocalPlayer() ~= 1, "leave the person in control")
+	h.close(1)
+	assert(ended == 0, "no turn of ours ended")
+
+	h = game()
+	local other = h.other(2)
+	other.Events.LocalPlayerTurnEnd.Add(function() ended = ended + 1 end)
+	h.agent.Events.LocalPlayerTurnEnd.Add(function() ended = ended + 1 end)
+	h.toFirst()
+	h.open(2) -- the core has moved on before the interface hears that seat 1 finished
+	fire(h.hooks.deactivated, 1)
+	assert(ended == 1, "the agent still hears its own turn end")
+	fire(h.hooks.deactivated, 1)
+	assert(ended == 1, "only once")
+	h.close(2)
+	assert(ended == 1, "the other copy never played the Firaxis turn")
+end
 
 -- What changes the game is only done by the core, once it is through with the seat's orders:
 -- from the interface's thread it wrote the same lists as a core still at work, and Civ VI
@@ -630,28 +670,62 @@ g = game(2, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 g.agent.DiplomacyManager.RequestSession(1, 4, "DENOUNCE"); g.agent.UI.RequestAction("end")
 for _ = 1, 8 do g.frame(0.5) end
 assert(#g.sent >= 3 and table.concat(g.acts, ",") == "1>4 denounces")
--- A friendship takes both of them, and neither old wishes nor a rival Civ VI plays.
+-- A friendship takes the word of the other engine, given in the last two turns; none is
+-- made with a rival Civ VI plays, and the game must offer it.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); two = g.other(2)
-g.agent.DiplomacyManager.RequestSession(1, 2, "DECLARE_FRIEND"); assert(#g.acts == 0)
-g.agent.DiplomacyManager.RequestSession(1, 3, "DECLARE_FRIEND"); assert(#g.acts == 0)
-g.agent.UI.RequestAction("end"); frames(g, 6); g.close(1); g.open(2); g.frame(0.01); g.turn = 18
-two.DiplomacyManager.RequestSession(2, 1, "DECLARE_FRIEND"); assert(#g.acts == 0, "eleven turns ago")
-g.turn = 17; two.DiplomacyManager.RequestSession(2, 1, "DECLARE_FRIEND"); assert(#g.acts == 0)
-two.UI.RequestAction("end"); frames(g, 6)
-assert(table.concat(g.acts, ",") == "2>1 befriends" and #g.talks == 0)
+local function pact(agent, ...) local ok, why = agent.CivvisSolo.pact(...); g.work(); return ok, why end
+assert(select(2, pact(g.agent, 2)) == "pact_not_welcome")
+two.CivvisSolo.welcome("FROM=3,1"); two.CivvisSolo.welcome("FROM=3"); assert(not pact(g.agent, 2), "it took its word back")
+two.CivvisSolo.welcome("FROM=3,1"); g.turn = 10; assert(not pact(g.agent, 2), "three turns ago")
+g.turn = 9; g.noAlliance = true
+assert(select(2, pact(g.agent, 2, "ALLIANCE_RESEARCH")) == "friendship_made" and g.pacts[1] == "1+2" and #g.acts == 0)
+assert(select(2, pact(g.agent, 2)) == "pact_not_offered" and #g.pacts == 1, "friends already")
+-- The alliance it asked for follows once the game offers it, for twelve turns.
+g.agent.CivvisSolo.court(); g.work(); assert(#g.pacts == 1)
+two.CivvisSolo.welcome("FROM=1"); g.turn = 11; g.noAlliance = nil
+g.agent.CivvisSolo.court(); g.work(); assert(g.pacts[2] == "1+2 0" and #g.pacts == 2)
+g.agent.CivvisSolo.court(); g.work(); assert(#g.pacts == 2, "once")
+g.X.CivvisSoloWelcome[5] = { turn = 11, from = { [1] = true } }
+assert(select(2, pact(g.agent, 5)) == "pact_not_offered")
+g.agent.CivvisSolo.courting[2] = { alliance = "ALLIANCE_RESEARCH", turn = 11 }; g.turn = 24
+g.agent.CivvisSolo.court(); assert(next(g.agent.CivvisSolo.courting) == nil)
+g.war = "1>2 SURPRISE_WAR true"; g.agent.UI.RequestPlayerOperation(1, "script", { OnStart = "CivvisSoloPact", Target = 2 }); g.work()
+assert(#g.pacts == 2, "nor with an enemy")
+-- The person is asked on the leader's screen. After a no the rival waits fifteen turns, then
+-- thirty; a question that another rival's offer kept away was never put.
+g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+local function woo(turn)
+	g.close(0); g.turn = turn; g.X.CivvisSoloOpen = { seat = 1, turn = turn }
+	local ok, why = g.agent.CivvisSolo.befriend(0); g.X.CivvisSoloOpen = nil; g.open(0); return ok, why
+end
+assert(woo(8) and #g.talks == 1 and g.talks[1] == "1>0 DECLARE_FRIEND" and #g.pacts == 0 and #g.acts == 0)
+assert(select(2, woo(22)) == "friendship_cooldown" and woo(23) and #g.talks == 2)
+assert(select(2, woo(52)) == "friendship_cooldown" and woo(53) and #g.talks == 3)
+g.pacts[1], g.befriended = "1+0", { ["1+0"] = 54 }
+assert(select(2, woo(60)) == "friendship_not_offered" and #g.talks == 3)
+g.pacts = {}; assert(woo(76) and #g.talks == 4, "a friendship that ran out begins anew")
+assert(select(2, woo(90)) == "friendship_cooldown" and woo(91))
+-- One that never came up on the screen was not asked.
+g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); g.deaf = true
+assert(woo(8) and #g.talks == 1 and (g.X.CivvisSoloWooed or {})[1] == nil); g.unheard, g.deaf = nil, nil
+assert(woo(20) and #g.talks == 2 and g.X.CivvisSoloWooed[1].times == 1)
+g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+offers(g, 0); g.X.CivvisSoloAsks[3] = { { to = 0, kind = "DECLARE_FRIEND", turn = 7 } }
+theirs(g); assert(#g.deals == 1 and #g.talks == 0 and (g.X.CivvisSoloWooed or {})[3] == nil)
 -- The next game of the same evening: nothing asked for in the last one counts in it, and
 -- the first turn says and closes nothing for a rival of that one, even if it begins
 -- before the interface has loaded.
 local last = game(0, person); fire(last.hooks.loaded); last.toFirst()
-last.agent.DiplomacyManager.RequestSession(1, 2, "DECLARE_FRIEND")
+last.agent.CivvisSolo.welcome("FROM=2")
 last.X.CivvisSoloAsks = { [1] = { { to = 0, kind = "DENOUNCE", turn = 40 } } }
 g = game(0, person, last.X); g.turn = 1
 g.open(0); g.frame(0.01)
 assert(#g.talks == 0 and g.told == nil and g.X.CivvisSoloOpen == nil)
 g.turn = 7; fire(g.hooks.loaded); two = g.other(2); g.close(0); g.open(1); g.frame(0.01)
 g.agent.UI.RequestAction("end"); frames(g, 6); g.close(1); g.open(2); g.frame(0.01)
-two.DiplomacyManager.RequestSession(2, 1, "DECLARE_FRIEND"); two.UI.RequestAction("end"); frames(g, 6)
-assert(#g.acts == 0 and #g.talks == 0, "seat 1 of this game has asked for no friendship")
+assert(select(2, two.CivvisSolo.pact(1)) == "pact_not_welcome", "seat 1 of this game has given no word")
+two.UI.RequestAction("end"); frames(g, 6)
+assert(#g.acts == 0 and #g.talks == 0)
 -- The person may take as long as they like over a leader's screen, but one with nothing
 -- left on it to press is closed.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
@@ -792,10 +866,13 @@ g = game(0, set); fire(g.hooks.loaded); g.toFirst()
 g = game(0, set, g.X); fire(g.hooks.loaded); g.frame(0.1); g.close(0)
 assert(g.X.CivvisSoloOpen == nil and g.slot[1] == 3)
 
--- An agent copy is loaded for a full player's seat only, and for any seat of a game
--- that cannot say.
+-- In Single Player, load the agent for a full seat or a seat whose roster
+-- details have yet to arrive. The game mode is already known.
 local seats = { [1] = { true, 1 }, [6] = { false, 1 }, [7] = { true, 2 } }
+local multi, lineup = false, "mixed"
 local asked = setmetatable({ CivilizationLevelTypes = { CIVILIZATION_LEVEL_FULL_CIV = 1 },
+	GameConfiguration = { IsAnyMultiplayer = function() return multi end,
+		GetValue = function(key) assert(key == "CIVVIS_LINEUP"); return lineup end },
 	PlayerConfigurations = setmetatable({}, { __index = function(_, seat)
 		return seats[seat] and { IsParticipant = function() return seats[seat][1] end,
 			GetCivilizationLevelTypeID = function() return seats[seat][2] end } or nil end }) },
@@ -806,4 +883,42 @@ for seat, there in pairs({ [1] = true, [6] = false, [7] = false, [8] = false }) 
 end
 asked.PlayerConfigurations = nil
 assert(asked.CivvisSoloSeated(6) == true)
+multi = true
+assert(not asked.CivvisSoloSeated(1), "no Single Player agent in multiplayer, even before the roster is known")
+multi, lineup = false, "firaxis"
+assert(not asked.CivvisSoloSeated(1), "original AI")
+lineup = "split"
+assert(asked.CivvisSoloSeated(1), "CIVVIS + Firaxis still needs agents")
+lineup = nil
+assert(asked.CivvisSoloSeated(1), "the default without a picker")
+-- The Workshop can find an old app database while the current control
+-- seat is playing. Even the first probe must leave its orders alias free.
+local function heartbeat(age, missing)
+	local seen, open, now = {}, {}, 1
+	local env = setmetatable({
+		CivvisControlConfig = { RequireHarness = true, OrdersDb = "/last.sqlite", HarnessRun = "last" },
+		Automation = { GetTime = function() return now end },
+		DB = { Query = function(sql)
+			seen[#seen + 1] = sql
+			local alias = sql:match("^ATTACH DATABASE .+ AS (%w+)")
+			if alias then open[alias] = true; return {} end
+			alias = sql:match("^DETACH DATABASE (%w+)")
+			if alias then open[alias] = nil; return {} end
+			if missing then error("no heartbeat table") end
+			if open[sql:match("FROM (%w+)%.harness")] then return { { age = age } } end
+		end },
+	}, { __index = _G })
+	run("CivvisSoloLive.lua", env)
+	local active = env.CivvisSoloLive()
+	assert(next(open) == nil, "the ping left an orders database attached")
+	assert(#seen == 3 and not seen[1]:match(" AS civvis$"), "the ping used the agents' alias")
+	assert(env.CivvisSoloLive() == active and #seen == 3, "no second query in the same tick")
+	now, age = 5, 25
+	assert(not env.CivvisSoloLive() and #seen == 6 and next(open) == nil, "check again when the app exits")
+	return active
+end
+assert(heartbeat(1))
+assert(not heartbeat(25))
+assert(not heartbeat(nil))
+assert(not heartbeat(1, true))
 print("solo_seat_test: ok")

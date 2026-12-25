@@ -66,12 +66,12 @@ const FRONT_ARRIVAL_MARGIN: u32 = 2;
 /// army is built wherever a queue is free.
 const FRONT_FLOOR_SHARE: f64 = 0.75;
 
-/// The gates of `BasicAi::pick_item`'s Settler step; see
-/// `BasicAi::settler_gates`.
 /// Turns between one city's `journal_settler_hold` lines: a sample of every
 /// game for the census without a line per city per turn.
 const SETTLER_HOLD_JOURNAL_STRIDE: u32 = 3;
 
+/// The gates of the Settler step, `NextBuild::settler`; see
+/// `BasicAi::settler_gates`.
 struct SettlerGates {
     room: bool,
     stranded: usize,
@@ -370,11 +370,6 @@ const NAVAL_RECON_MIN_WATERWAY_TILES: usize = 4;
 /// the generic navy policy may still ask for more combat ships.
 const NAVAL_RECON_WARTIME_ARM_MAX: usize = 2;
 
-/// Once a scout reaches the nearest fog, inspect this many additional rings
-/// before choosing where to go.  A short horizon is enough to distinguish a
-/// dead-end nibble of fog from the edge of a broad unexplored region, without
-/// making every scout sweep the whole world every turn.
-const EXPLORATION_FRONTIER_LOOKAHEAD: i32 = 4;
 /// Once the capital's connected land has at most this many independently
 /// settleable sites left, the island-exploration gene starts looking offshore.
 const ISLAND_EXPLORATION_HOME_SITE_LIMIT: usize = 2;
@@ -482,6 +477,7 @@ mod settlers;
 mod siege_support;
 #[cfg(test)]
 mod spreader_march_tests;
+mod trade_raids;
 
 /// The baseline controller's unit turn: `military_step`, tactics, retreat and
 /// healing, barbarians, exploration and villages. See `ai/unit_turn.rs`.
@@ -503,10 +499,10 @@ pub use advanced::{
     deployment_treatments, gene, gene_ledger, gene_ledger_rows, host_only_tags, ledger_default_on,
     ledger_verdict, live_tags, repair_tags, repair_tags_on, screenable_genes, AdvancedAi,
     AirCityAssault, ArmyUpgradeMaterialWant, Axis, BarterSpare, ForceDomain, ForceGroup,
-    ForcePosture, Gene, GeneLedgerApplied, GeneVerdict, GrandStrategy, GunResourceWant, Kind,
-    Measure, StrategicPlan, StrategyCensus, Verdict, VictoryTarget, GENES, LAND_GRAB_CITY_CEILING,
-    LAND_GRAB_CITY_FLOOR, LAND_GRAB_PIPELINE_BASE, LAND_GRAB_TILES_PER_CITY,
-    PRODUCTION_CITY_TARGET_FLOOR,
+    ForcePosture, Gene, GeneLedgerApplied, GeneVerdict, GrandStrategy, GunResourceWant,
+    HostFrameMovement, Kind, Measure, StrategicPlan, StrategyCensus, Verdict, VictoryTarget, GENES,
+    LAND_GRAB_CITY_CEILING, LAND_GRAB_CITY_FLOOR, LAND_GRAB_PIPELINE_BASE,
+    LAND_GRAB_TILES_PER_CITY, PRODUCTION_CITY_TARGET_FLOOR,
 };
 pub(crate) use policy_deck::*;
 pub use weights::*;
@@ -546,10 +542,10 @@ const DISTRICT_PRIORITY: [&str; 4] = ["campus", "commercial_hub", "holy_site", "
 
 /// The Amenity deficit from which the repair district outranks a city's lane
 /// whatever the city holds: the ×0.80 band, not the ×0.90 one. See the
-/// `amenity_districts` push in `pick_item`.
+/// `NextBuild::amenity_district`.
 const AMENITY_DISTRICT_FIRST_BAND: f64 = 2.0;
 /// Specialty districts a city must already hold before a one-Amenity shortfall
-/// outranks its lane. See the `amenity_districts` push in `pick_item`.
+/// outranks its lane. See `NextBuild::amenity_district`.
 const AMENITY_DISTRICT_LANE_SERVED: usize = 2;
 
 /// The population at which Civilization VI lets a city start a Settler. See
@@ -2821,6 +2817,10 @@ pub struct BasicAi {
     /// rating experiment does not move. Operator directive 2026-08-24; the
     /// victim's seat counts it as `religious_lost_to_barbarians`.
     pub(crate) barbarian_heretic_hunt: bool,
+    /// Combat units plunder the enemy Trade Routes they can reach. See
+    /// `ai/trade_raids.rs`. On in every current controller; off on the frozen
+    /// anchor (`AdvancedAi::legacy`), as the religious hunt is.
+    pub(crate) plunders_trade_routes: bool,
     /// A Settler is due only in a city that can train one. See
     /// [`BasicAi::city_trains_settlers`]. Default-ON in every current
     /// controller; OFF on the frozen anchor (`AdvancedAi::legacy`).
@@ -4228,6 +4228,7 @@ impl BasicAi {
             legacy_movement: false,
             fog_honest_targets: false,
             barbarian_heretic_hunt: true,
+            plunders_trade_routes: true,
             settler_due_asks_the_city: true,
             deals_for_our_gain: false,
             deals_at_the_ceiling: false,
@@ -5053,6 +5054,8 @@ impl BasicAi {
                 .get_mut()
                 .retain(|_, marked| *marked + 1 >= turn);
         }
+        // The watch is a hash map; the journal tells the units in one order.
+        blocked.sort_unstable_by_key_shared(|(uid, ..)| *uid);
         for (uid, from, step, kind) in blocked {
             think!(self.journal, Military, Detail,
                    "{kind} {uid} stops re-asking a move the host keeps refusing";
@@ -5733,7 +5736,7 @@ impl BasicAi {
                 break;
             }
             let strike = g
-                .legal_actions_within(pid, ActionFamilies::CORE)
+                .legal_actions_within(pid, ActionFamilies::STRIKES)
                 .into_iter()
                 .find(|action| {
                     matches!(
@@ -6483,13 +6486,12 @@ impl BasicAi {
         }
         let mut count = 0;
         for origin in g.cities.values().filter(|c| c.owner == pid) {
-            for &dest in g.cities.keys() {
-                if g.can_establish_trade_route(pid, origin.id, dest) {
-                    count += 1;
-                    if count == limit {
-                        return count;
-                    }
-                }
+            count += g
+                .trade_route_destinations(pid, origin.id)
+                .take(limit - count)
+                .count();
+            if count == limit {
+                return count;
             }
         }
         count
@@ -6531,18 +6533,14 @@ impl BasicAi {
         g.cities.get(&cid).is_some_and(|city| city.owner == pid)
             && !Self::barbarian_local_alarm(g, pid, cid)
             && Self::barbarian_threat_pressure(g, pid, cid) == 0
-            && g.cities
-                .keys()
-                .any(|destination| g.can_establish_trade_route(pid, cid, *destination))
+            && g.trade_route_destinations(pid, cid).next().is_some()
     }
 
     pub(crate) fn safe_trade_origin_for_controller(&self, g: &Game, pid: usize, cid: u32) -> bool {
         g.cities.get(&cid).is_some_and(|city| city.owner == pid)
             && !self.barbarian_local_alarm_for_controller(g, pid, cid)
             && self.barbarian_threat_pressure_for_controller(g, pid, cid) == 0
-            && g.cities
-                .keys()
-                .any(|destination| g.can_establish_trade_route(pid, cid, *destination))
+            && g.trade_route_destinations(pid, cid).next().is_some()
     }
 
     fn has_safe_trade_origin(&self, g: &Game, pid: usize) -> bool {
@@ -7591,10 +7589,8 @@ impl BasicAi {
         if let Some(origin) = g.city_at(upos).filter(|c| g.cities[c].owner == pid) {
             // best destination: most districts in range (domestic or foreign)
             let mut best: Option<(usize, usize, u32)> = None;
-            for (cid, c) in &g.cities {
-                if !g.can_establish_trade_route(pid, origin, *cid) {
-                    continue;
-                }
+            for cid in g.trade_route_destinations(pid, origin) {
+                let c = &g.cities[&cid];
                 let alliance_connection = g.alliance_with(pid, c.owner).is_some_and(|_| {
                     !g.routes.iter().any(|route| {
                         route.owner == pid
@@ -7604,7 +7600,7 @@ impl BasicAi {
                                 .is_some_and(|destination| destination.owner == c.owner)
                     })
                 }) as usize;
-                let key = (alliance_connection, c.districts.len() + 1, *cid);
+                let key = (alliance_connection, c.districts.len() + 1, cid);
                 if best.map(|old| key > old).unwrap_or(true) {
                     best = Some(key);
                 }
@@ -7628,11 +7624,7 @@ impl BasicAi {
             .cities
             .values()
             .filter(|c| c.owner == pid)
-            .filter(|origin| {
-                g.cities
-                    .values()
-                    .any(|destination| g.can_establish_trade_route(pid, origin.id, destination.id))
-            })
+            .filter(|origin| g.trade_route_destinations(pid, origin.id).next().is_some())
             .min_by_key(|c| (g.wdist(upos, c.pos), c.id))
             .map(|c| c.pos);
         match target {
@@ -8237,7 +8229,7 @@ impl BasicAi {
     /// Whether an Amenity shortfall of `deficit` in a city holding `specialty`
     /// specialty districts asks for the repair district ahead of the lane: the
     /// deeper band, or a merely displeased city whose lane has been served.
-    /// See the `amenity_districts` push in `pick_item`.
+    /// See `NextBuild::amenity_district`.
     pub(crate) fn amenity_repair_outranks_lane(deficit: f64, specialty: usize) -> bool {
         deficit >= AMENITY_DISTRICT_FIRST_BAND
             || (deficit > 0.0 && specialty >= AMENITY_DISTRICT_LANE_SERVED)

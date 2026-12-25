@@ -126,6 +126,8 @@ fn a_warm_world_ends_flood_and_storm_fertility() {
             heading: 0,
             severity: 1,
             ends: game.turn + 3,
+            struck: Vec::new(),
+            forecast: Default::default(),
         };
         game.strike_storm(&storm, &spec);
         assert_eq!(silt(&game, &bank).0 > 0.0, enriched, "storm, phase {phase}");
@@ -216,4 +218,25 @@ fn iteru_stops_the_damage_and_keeps_the_silt() {
     let (pillaged, share) = after_floods(&mut game, &bank, 10);
     assert_eq!(pillaged, 0, "Egypt's Farms stand");
     assert_eq!(share, 1.0, "and take all of the silt");
+}
+
+/// 43 logged games had the Moment, each once, in the first of 1,871 turns
+/// with a Dam or the Great Bath; the 3,131 such turns after it had no second.
+#[test]
+fn a_flood_held_back_is_one_moment_a_player() {
+    let mut game = game();
+    let bank = riverbank(&mut game, "floodplains");
+    let city = game.place_city(0, bank[0], None);
+    let city_ref = game.cities.get_mut(&city).unwrap();
+    city_ref.wonders.insert(crate::name!("great_bath"), bank[1]);
+    game.map.tiles.get_mut(&bank[1]).unwrap().owner_city = Some(city);
+    let moments = |game: &Game| {
+        let key = "historic_moment_awards:MOMENT_MITIGATED_RIVER_FLOOD";
+        game.players[0].counters.get(key).copied()
+    };
+    assert_eq!(moments(&game), None);
+    for seed in 1..=3 {
+        game.resolve_flood(&bank[1..2], 2, &mut Rng::new(seed));
+        assert_eq!(moments(&game), Some(1), "flood {seed}");
+    }
 }

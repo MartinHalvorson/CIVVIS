@@ -615,6 +615,7 @@ mod deforestation;
 /// Disasters and climate: natural disasters and their damage, climate
 /// change and sea level, reactor accidents. See `game/disasters.rs`.
 mod disasters;
+pub use disasters::DisasterSites;
 /// Forest and jungle fires: ignite, spread, burn out and regrow. See
 /// `game/fires.rs`.
 mod fires;
@@ -693,6 +694,11 @@ mod start_units;
 /// Strategic resources: connections, per-turn income, stockpiles. See
 /// `game/strategic_resources.rs`.
 mod strategic_resources;
+/// Science and Culture going into the technology and civic under study. See
+/// `game/study.rs`.
+mod study;
+#[cfg(test)]
+mod study_tests;
 /// Villages and Barbarian Outposts that borders reach. See
 /// `game/swallowed_sites.rs`.
 mod swallowed_sites;
@@ -702,12 +708,15 @@ mod tourism;
 /// Trade routes: establishing, pricing, running and cancelling them. See
 /// `game/trade_routes.rs`.
 mod trade_routes;
+pub use trade_routes::RouteWay;
 /// The turn: beginning a turn, a city's turn and upkeep, modernizing unit
 /// queues, and fallout damage. See `game/turn.rs`.
 mod turn;
 /// What a unique unit fights with beside its numbers. See
 /// `game/unit_abilities.rs`.
 mod unit_abilities;
+/// Units taken in battle instead of killed. See `game/unit_capture.rs`.
+mod unit_capture;
 /// Unit upgrades: the upgrade graph, prices, host refusals, and upgrading.
 /// See `game/unit_upgrades.rs`.
 mod unit_upgrades;
@@ -1080,8 +1089,8 @@ const GOD_OF_WAR_HOLY_SITE_RANGE: i32 = 8;
 const STANDARD_DEAL_TURNS: u32 = 30;
 /// `DiplomaticActions.Cost` of `DIPLOACTION_DIPLOMATIC_DELEGATION` and
 /// `_RESIDENT_EMBASSY`, at Standard speed ([`Game::diplomatic_mission_gold`]).
-const DELEGATION_GOLD: f64 = 25.0;
-const EMBASSY_GOLD: f64 = 50.0;
+pub(crate) const DELEGATION_GOLD: f64 = 25.0;
+pub(crate) const EMBASSY_GOLD: f64 = 50.0;
 /// Civ VI's published grievance caps and one-off values. City occupation and
 /// razing begin from a population-scaled share of the capture cap; the
 /// casus-belli profile below applies the published proportional modifiers.
@@ -1091,6 +1100,10 @@ const CITY_RAZE_GRIEVANCES: f64 = 150.0;
 const CITY_STATE_SUZERAIN_WAR_GRIEVANCES: f64 = 100.0;
 const CITY_STATE_ENVOY_WAR_GRIEVANCES: f64 = 50.0;
 const CITY_STATE_CONQUEST_GRIEVANCES: f64 = 50.0;
+/// `WARMONGER_LIBERATE_POINTS`, taken off what every other major holds against
+/// the liberator: once for a major's city, three times for a city-state.
+const LIBERATION_RELIEF: f64 = 32.0;
+const CITY_STATE_LIBERATION_RELIEF: f64 = 3.0 * LIBERATION_RELIEF;
 /// Turns from one Special Session to the next, at every speed.
 /// `WORLD_CONGRESS_MIN_TIME_BETWEEN_SPECIAL_SESSIONS` is 15 and has no row in
 /// `GameSpeed_Durations`. It runs from the results, the turn after the session,
@@ -1293,18 +1306,9 @@ const BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY: i32 = 4;
 /// Shipped `BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP`: camps stand seven
 /// tiles apart, so a region that already has one is done.
 const BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP: i32 = 7;
-/// Shipped `BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING`: every turn the world is
-/// under its camp target it rolls one in this many to seat one more. It is a
-/// per-turn roll, not a schedule — the first camps a civilization has not seen
-/// yet appear over the opening handful of turns, not once a decade.
-const BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING: usize = 2;
 /// Shipped `BARBARIAN_CAMP_COASTAL_SPAWN_ROLL`: one in six eligible coastal
 /// camps is a naval outpost. The classification persists for the camp's life.
 const BARBARIAN_CAMP_COASTAL_SPAWN_ROLL: usize = 6;
-/// How many plots of the whole map one try for a new camp draws. Fitted to the
-/// new camps the live seat sees near its cities, not shipped data: see
-/// `Game::spawn_camp`.
-const BARBARIAN_CAMP_PLOT_DRAWS: usize = 6;
 /// A camp without a Scout raises one, one turn in this many. Fitted to the
 /// Scouts the live seat meets, not shipped data.
 const BARBARIAN_SCOUT_REPLACEMENT_ODDS: usize = 5;
@@ -1352,14 +1356,20 @@ pub fn blow_centre(att: f64, def: f64) -> f64 {
     BLOW_MEAN * blow_scale(att, def)
 }
 
-/// One roll of the blow's die.
+/// One roll of the blow's die, or its mean on a board that only plans
+/// ([`Rng::with_mean_blows`]).
 #[inline]
 fn blow_roll(rng: &mut Rng) -> f64 {
-    BLOW_LOW
+    let face = BLOW_LOW
         + rng
             .uniform(0.0, f64::from(BLOW_FACES))
             .floor()
-            .min(BLOW_HIGH - BLOW_LOW)
+            .min(BLOW_HIGH - BLOW_LOW);
+    if rng.mean_blows() {
+        BLOW_MEAN
+    } else {
+        face
+    }
 }
 
 pub fn damage(att: f64, def: f64, rng: &mut Rng) -> i32 {
@@ -1770,6 +1780,8 @@ struct PlayerFastEntry {
     pantheon_idx: Option<usize>,
     gov_idx: Option<usize>,
     era: usize,
+    /// [`Game::game_progress_ratio`].
+    progress: f64,
     tech_bits: u128,
     civic_bits: u128,
     techs_snapshot: Vec<Name>,
@@ -2317,9 +2329,6 @@ impl<K: std::hash::Hash + Eq, V> MemoMap<K, V> for crate::fast_map::FastMap<K, V
         self.insert(key, value);
     }
 }
-
-/// Kept trade-route walks by their two ends. See `Game::route_walk`.
-type RouteWalks = crate::fast_map::FastMap<(Pos, Pos), std::sync::Arc<[Pos]>>;
 
 /// The movement floods [`Game::threat_reach`] has already answered, and the
 /// board they were answered on.
@@ -2947,13 +2956,6 @@ pub struct QueryCache {
     // The tile-grid epoch `rival_yields` was derived under. A tile that
     // changed hands, was improved or was pillaged moves it, whoever wrote it.
     rival_yields_epoch: std::cell::Cell<u64>,
-    /// Whether any tile holds a wonder that multiplies a trade route's district
-    /// Gold, and the tile grid's epoch it was read at. See
-    /// `Game::route_gold_wonder_stands`.
-    route_gold_wonders: std::cell::Cell<Option<(u64, bool)>>,
-    /// Each trade route's straight walk (`Game::route_walk`), by its two
-    /// ends, and the tile grid's epoch every kept walk was taken at.
-    route_walks: std::cell::RefCell<(u64, RouteWalks)>,
     /// The cities each city's Trade Routes reach (`Game::trade_route_reaches`).
     trade_reaches: std::cell::RefCell<trade_routes::TradeReaches>,
     /// The attack-envelope key's fold over the units (every unit but one
@@ -3398,7 +3400,6 @@ impl Clone for QueryCache {
             unit_territory_access_stable: std::cell::RefCell::new(
                 self.unit_territory_access_stable.borrow().clone(),
             ),
-            route_gold_wonders: std::cell::Cell::new(self.route_gold_wonders.get()),
             units_fold: std::cell::Cell::new(self.units_fold.get()),
             settlement_loyalty_index: std::cell::RefCell::new(
                 self.settlement_loyalty_index.borrow().clone(),
@@ -5488,8 +5489,8 @@ pub struct Unit {
     /// Patron Saint grants a second choice after this unit's first promotion.
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub extra_first_promotion: bool,
-    /// Exempt from strategic-resource maintenance (the meteor goody's
-    /// GOODY_METEOR_UNIT_REFUND_COST travels with the granted unit).
+    /// Exempt from strategic-resource maintenance: what a meteor and a
+    /// Hippodrome bring, for as long as the unit lives.
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub free_upkeep: bool,
     /// 0 = unit, 1 = Corps/Fleet, 2 = Army/Armada.
@@ -7753,6 +7754,13 @@ pub struct City {
     /// A city won over by Loyalty, traded or freed is not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub won_in_war: bool,
+    /// Who held this city before the occupation it was just taken out of
+    /// (`GetOwnerBeforeOccupation`), kept while `captured_from` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_before: Option<usize>,
+    /// The civilization that gave this city back to its present owner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub freed_by: Option<usize>,
     /// Turns elapsed since this city's active Nuclear Power Plant was built or
     /// last recommissioned.
     #[serde(default)]
@@ -8024,10 +8032,6 @@ pub struct DiplomaticDeal {
     pub friendship: bool,
     pub peace: bool,
     pub alliance: Option<String>,
-    /// A Mobilization-era defensive pact proposal.  It uses the ordinary
-    /// proposal/accept/reject lifecycle so neither party is silently bound.
-    #[serde(default)]
-    pub defensive_pact: bool,
     /// The third party a Foreign Trade joint-war offer would immediately
     /// declare against when the invited partner accepts.
     #[serde(default)]
@@ -9073,6 +9077,11 @@ pub struct PlayerAside {
     /// every native game.
     #[serde(default)]
     pub borders_enforced: Option<bool>,
+    /// AI difficulty (1 to 8) received from a live game. Generic self-play
+    /// level zero means no grants. A live Prince AI also has zero steps
+    /// above Prince, but gets the first step of yield bonuses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_bonus_difficulty: Option<usize>,
     /// Diplomatic Visibility this seat holds on each rival AS THE HOST REPORTS
     /// IT (`GetVisibilityOn`, the `GameInfo.Visibilities` index), when a live
     /// mirror has said so. A native game derives the level in
@@ -9849,10 +9858,6 @@ pub struct Player {
     /// received them.
     #[serde(default)]
     pub diplomatic_missions: CowMap<usize, DiplomaticMission>,
-    /// Bilateral Defensive Pact expiry turns.  The same state is written on
-    /// both signatories so save/load and unilateral expiry stay deterministic.
-    #[serde(default)]
-    pub defensive_pacts: CowMap<usize, u32>,
     /// Promises this civilization made, grouped by the civilization that
     /// asked for them and then by promise kind.
     #[serde(default)]
@@ -9892,6 +9897,7 @@ pub struct Player {
     pub dvp: i64, // diplomatic victory points
     #[serde(default = "normal_age")]
     pub age: String,
+    /// Culture put into civics, however it was paid: a home tourist per 100.
     #[serde(default)]
     pub culture_lifetime: f64,
     #[serde(default)]
@@ -10079,7 +10085,6 @@ impl Player {
             open_borders_until: CowMap::new(),
             alliances: CowMap::new(),
             diplomatic_missions: CowMap::new(),
-            defensive_pacts: CowMap::new(),
             promises: CowMap::new(),
             diplomatic_incidents: CowMap::new(),
             broken_promises_until: CowMap::new(),
@@ -10291,7 +10296,9 @@ pub enum Action {
     SendEmbassy {
         player: usize,
     },
-    /// Ask an existing ally to sign the Mobilization-era Defensive Pact.
+    /// Always refused: Gathering Storm deletes `DIPLOACTION_DEFENSIVE_PACT`, for
+    /// an Alliance is one. Saved games hold every order given, and those of
+    /// before 2026-12-24 can hold this one.
     ProposeDefensivePact {
         player: usize,
     },
@@ -10401,6 +10408,11 @@ pub enum Action {
     TradeRoute {
         unit: u32,
         city: u32,
+    },
+    /// End the enemy Trade Routes whose Traders are on this unit's tile, for
+    /// Gold: Civilization VI's `UNITCOMMAND_PLUNDER_TRADE_ROUTE`.
+    PlunderTradeRoute {
+        unit: u32,
     },
     /// Move an idle Trader to another of this player's cities, whatever the
     /// distance, for the rest of its turn: Civilization VI's
@@ -10522,6 +10534,11 @@ pub enum Action {
         city: u32,
     },
     LiberateCity {
+        city: u32,
+    },
+    /// Give a captured city back to whoever held it before the war, when that is
+    /// not its founder: the capture screen's second Liberate button.
+    RestoreCity {
         city: u32,
     },
     EndTurn,
@@ -11145,6 +11162,9 @@ impl ActionFamilies {
     /// Wars, peace treaties, denunciations, missions, demands, promises and
     /// proposed diplomatic agreements against every known rival.
     pub const DIPLOMACY: ActionFamilies = ActionFamilies(256);
+    /// Shots by walled city centers, Encampments and other defending
+    /// districts: the part of `CORE` a commander asks for on its own.
+    pub const STRIKES: ActionFamilies = ActionFamilies(512);
     /// The historical "cheap" query: preserve its old core-plus-diplomacy
     /// result while omitting unit orders, purchases and empire management.
     pub const CHEAP: ActionFamilies = ActionFamilies(497);
@@ -12434,7 +12454,12 @@ pub struct Game {
     /// The turn each camp next raises a unit of its own accord
     /// (`BarbarianTribes.TurnsToWarriorSpawn`).
     pub barb_next_recruit: CowMap<Pos, u32>,
+    /// Every plot a camp has been seated on, cleared camps included: a new one
+    /// goes as far from all of them as it can.
+    pub barb_camp_sites: CowMap<Pos, u32>,
     pub routes: Vec<TradeRoute>,
+    /// The way each route's Trader walks (`trade_routes/range.rs`).
+    pub route_ways: Vec<RouteWay>,
     pub world_era: usize,
     /// Turn `world_era` last changed. Shipped `Eras_XP1.GameEraMinimumTurns`
     /// holds an era open for 40 standard turns before the next one may start.
@@ -12458,11 +12483,9 @@ pub struct Game {
     /// The lobby's disaster-intensity setting, 0 (none) to 4 (hyperreal).
     #[serde(default = "default_disaster_intensity")]
     pub disaster_intensity: u8,
-    /// Chaos Monkey's dial: how many times as often every class of random
-    /// disaster strikes as the intensity setting alone would have it. One is
-    /// the game as Gathering Storm ships it; the lobby's top setting,
-    /// hyperreal, is 2.75 times standard, and this goes on from there
-    /// (`Game::disaster_rate`). It is read on every turn's roll, so it may be
+    /// Chaos Monkey's dial: how many times a turn the disaster wheel spins
+    /// (`Game::process_disasters`). One is the game as Gathering Storm ships
+    /// it, whatever the intensity setting. It is read every turn, so it may be
     /// turned mid-game, and a save carries it only when it is not one.
     #[serde(default = "default_disaster_frequency")]
     pub disaster_frequency: f64,
@@ -12470,6 +12493,9 @@ pub struct Game {
     /// Gathering Storm ruleset, which is what a tournament lobby plays.
     #[serde(default)]
     pub game_modes: CowSet<String>,
+    /// Which volcanoes are awake, and what each river and volcano has done.
+    #[serde(default)]
+    pub disaster_sites: DisasterSites,
     /// Storm systems currently crossing the map.
     #[serde(default)]
     pub storms: Vec<Storm>,
@@ -12555,17 +12581,23 @@ pub struct TradeRoute {
 
 /// One of Gathering Storm's four terrain-bound storm systems. Unlike every
 /// other disaster a storm is not over when it lands: it drifts across the map
-/// for three turns, so it is state rather than an event.
+/// for three turns, blown by the wind (`Game::winds`), so it is state rather
+/// than an event.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Storm {
     /// The disaster class, and so the key into `rules.disasters`.
     pub kind: String,
     pub pos: Pos,
-    /// Index into [`hex::DIRS`]; a storm holds its course.
+    /// The way it last moved, an index into [`hex::DIRS`].
     pub heading: usize,
     pub severity: u8,
     /// The turn the system dissipates.
     pub ends: u32,
+    /// The tiles it has struck since it began to move, each of them once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub struck: Vec<Pos>,
+    #[serde(skip)]
+    pub forecast: disasters::StormForecast,
 }
 
 /// The turn a host answered on, and its levy price: `None` is a refusal.
@@ -12621,7 +12653,7 @@ pub struct Drought {
 }
 
 /// The five Gathering Storm disaster-intensity settings, as a multiplier on
-/// every class's per-game rate. Zero is the lobby's "no disasters"; the rest
+/// `per_game` for a class without the shipped rows. Zero is the lobby's "no disasters"; the rest
 /// climb the way the shipped intensity ladder does.
 const DISASTER_INTENSITY_SCALE: [f64; 5] = [0.0, 0.5, 1.0, 1.75, 2.75];
 
@@ -12634,14 +12666,9 @@ enum Fertility {
     Production,
 }
 
-/// The share of the map's volcanoes that are active at each intensity — the
-/// shipped 45%-to-95% band.
-const ACTIVE_VOLCANO_SHARE: [f64; 5] = [0.0, 0.45, 0.62, 0.79, 0.95];
-
-/// How much each irreversible climate phase raises disaster frequency, and how
-/// much it pushes severity toward the top tier.
-const CLIMATE_DISASTER_SCALE: f64 = 0.125;
-const CLIMATE_SEVERITY_BIAS: f64 = 0.15;
+/// The share of the map's volcanoes awake at each intensity before one goes
+/// back to sleep: `RealismSettings.PercentVolcanoesActive`, Light to Hyperreal.
+const ACTIVE_VOLCANO_SHARE: [f64; 5] = [0.0, 0.60, 0.70, 0.80, 0.95];
 
 /// The most permanent Food repeated disasters can leave on one tile.
 const DISASTER_FERTILITY_CAP: f64 = 3.0;
@@ -12660,9 +12687,9 @@ fn default_disaster_intensity() -> u8 {
 /// as shipped. See [`Game::disaster_frequency`].
 pub const DEFAULT_DISASTER_FREQUENCY: f64 = 1.0;
 
-/// The most Chaos Monkey's dial may ask for. At a thousand times the
-/// standard game a 250-turn world takes over two hundred disasters a turn,
-/// which is past anything worth watching and still a bounded turn.
+/// The most Chaos Monkey's dial may ask for. At a thousand spins of the wheel
+/// a turn a world takes hundreds of disasters a turn, which is past anything
+/// worth watching and still a bounded turn.
 pub const MAX_DISASTER_FREQUENCY: f64 = 1000.0;
 
 fn default_disaster_frequency() -> f64 {
@@ -12899,8 +12926,12 @@ struct GameSer {
     barb_boldness: Vec<(Pos, i32)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     barb_next_recruit: Vec<(Pos, u32)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    barb_camp_sites: Vec<(Pos, u32)>,
     #[serde(default)]
     routes: Vec<TradeRoute>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    route_ways: Vec<RouteWay>,
     #[serde(default)]
     world_era: usize,
     #[serde(default)]
@@ -12926,6 +12957,8 @@ struct GameSer {
     disaster_frequency: f64,
     #[serde(default)]
     game_modes: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "disasters::no_disaster_yet")]
+    disaster_sites: DisasterSites,
     #[serde(default)]
     storms: Vec<Storm>,
     #[serde(default)]
@@ -13099,7 +13132,9 @@ impl From<GameSer> for Game {
             barb_raid_stages: s.barb_raid_stages.into_iter().collect(),
             barb_boldness: s.barb_boldness.into_iter().collect(),
             barb_next_recruit: s.barb_next_recruit.into_iter().collect(),
+            barb_camp_sites: s.barb_camp_sites.into_iter().collect(),
             routes: s.routes,
+            route_ways: s.route_ways,
             world_era: s.world_era,
             world_era_since: s.world_era_since,
             world_era_countdown_end: s.world_era_countdown_end,
@@ -13111,6 +13146,7 @@ impl From<GameSer> for Game {
             disaster_intensity: s.disaster_intensity,
             disaster_frequency: s.disaster_frequency,
             game_modes: s.game_modes.into(),
+            disaster_sites: s.disaster_sites,
             storms: s.storms,
             droughts: s.droughts,
             fires: s.fires,
@@ -13487,7 +13523,9 @@ impl From<Game> for GameSer {
             barb_raid_stages: g.barb_raid_stages.into_iter().collect(),
             barb_boldness: g.barb_boldness.into_iter().collect(),
             barb_next_recruit: g.barb_next_recruit.into_iter().collect(),
+            barb_camp_sites: g.barb_camp_sites.into_iter().collect(),
             routes: g.routes,
+            route_ways: g.route_ways,
             world_era: g.world_era,
             world_era_since: g.world_era_since,
             world_era_countdown_end: g.world_era_countdown_end,
@@ -13499,6 +13537,7 @@ impl From<Game> for GameSer {
             disaster_intensity: g.disaster_intensity,
             disaster_frequency: g.disaster_frequency,
             game_modes: g.game_modes.into_inner(),
+            disaster_sites: g.disaster_sites,
             storms: g.storms,
             droughts: g.droughts,
             fires: g.fires,
@@ -13979,7 +14018,9 @@ impl Game {
             barb_raid_stages: CowMap::new(),
             barb_boldness: CowMap::new(),
             barb_next_recruit: CowMap::new(),
+            barb_camp_sites: CowMap::new(),
             routes: Vec::new(),
+            route_ways: Vec::new(),
             world_era: start_era,
             world_era_since: 0,
             world_era_countdown_end: None,
@@ -13991,6 +14032,7 @@ impl Game {
             disaster_intensity,
             disaster_frequency: DEFAULT_DISASTER_FREQUENCY,
             game_modes: game_modes.into(),
+            disaster_sites: DisasterSites::default(),
             storms: Vec::new(),
             droughts: Vec::new(),
             fires: Vec::new(),
@@ -14183,7 +14225,7 @@ impl Game {
                 continue;
             }
             g.spawn_unit("settler", i, *pos);
-            g.spawn_unit("warrior", i, *pos);
+            g.place_start_soldier("warrior", i, *pos);
             // Above Prince the AI seats open with extra soldiers, and their
             // first cities bring extra Settlers and Builders, as the shipped
             // `Eras.xml` bonus start table describes. An exempt seat opens
@@ -14277,8 +14319,8 @@ impl Game {
             // one of them lands in the dark beyond the starting positions —
             // nothing has moved yet, so the world's sight is worked out once
             // and the whole opening is placed against it.
-            let opening = g.barbarian_camp_target() * 33 / 100;
-            let watched = g.watched_by_the_living();
+            let watched = g.watched_by_the_majors();
+            let opening = g.barbarian_camps_wanted(&watched) * 33 / 100;
             for _ in 0..opening.max(1) {
                 g.spawn_camp_unwatched(&watched);
             }
@@ -14671,7 +14713,7 @@ impl Game {
     /// on no AI side of the bargain. One answer for every discrete grant the
     /// ladder makes an AI: bonus start units, era boosts, Combat Strength and
     /// experience. A seat dealt its own cheat level reads that level's rung
-    /// (`Rules::cheat_rung`; level 0 is `None`), whoever plays it. Any other
+    /// (`Rules::cheat_rung`; level 0 is `None` except a mirrored Prince AI). Any other
     /// major reads the game's rung (at a Prince table Prince's, which makes no
     /// discrete grant) unless a person holds it or it is exempt.
     /// The yield percentage is `handicap_yield_pct`'s to say, because an
@@ -14679,6 +14721,9 @@ impl Game {
     /// table with nobody outside the bargain pays none (`rung_yield_pct`).
     pub fn ai_handicap_spec(&self, pid: usize) -> Option<&DifficultySpec> {
         if let Some(level) = self.seat_cheat_level(pid) {
+            if level == 0 && self.players[pid].observed_bonus_difficulty == Some(4) {
+                return self.rules.difficulties.get("prince");
+            }
             return (level > 0).then(|| self.rules.cheat_rung(level)).flatten();
         }
         (self.takes_handicap(pid) && !self.is_human_seat(pid)).then(|| self.difficulty_spec())
@@ -16201,6 +16246,7 @@ impl Game {
             pantheon_idx,
             gov_idx,
             era,
+            progress: self.count_progress(player),
             tech_bits,
             civic_bits,
             techs_snapshot: player.techs.iter().copied().collect(),
@@ -16251,6 +16297,7 @@ impl Game {
         {
             let (era, tech_bits, civic_bits) = self.compute_tech_civic_bits_and_era(player);
             entry.era = era;
+            entry.progress = self.count_progress(player);
             entry.tech_bits = tech_bits;
             entry.civic_bits = civic_bits;
             entry.techs_snapshot.clear();
@@ -16499,6 +16546,11 @@ impl Game {
     #[inline]
     pub(in crate::game) fn player_fast_era(&self, pid: usize) -> Option<usize> {
         self.with_player_fast(pid, |entry| entry.era)
+    }
+
+    #[inline]
+    pub(in crate::game) fn player_fast_progress(&self, pid: usize) -> Option<f64> {
+        self.with_player_fast(pid, |entry| entry.progress)
     }
 
     #[inline]
@@ -17791,14 +17843,18 @@ impl Game {
         (1.0 + bonus) * building_rate
     }
 
+    /// Combat Strength of any of `pid`'s land units while it is embarked.
+    fn embarked_strength_of(&self, pid: usize) -> f64 {
+        let era = self.player_era(pid).min(8);
+        UnitPowerTable::get(&self.rules).era_embarked_strength[era]
+    }
+
     pub fn unit_strength(&self, u: &Unit, defending: bool) -> f64 {
         let tables = embarkation::embark_unit_tables(&self.rules);
         if self.unit_is_embarked_at_with_tables(u, u.pos, tables) {
             // Embarked strength climbs the shipped era ladder: 10 in the
             // Ancient era up to 55 from the Atomic era on.
-            let era_idx = self.player_era(u.owner).min(8);
-            let embarked = UnitPowerTable::get(&self.rules).era_embarked_strength[era_idx];
-            return embarked
+            return self.embarked_strength_of(u.owner)
                 + self.unit_formation_bonus(u)
                 + if defending {
                     self.ground_strength(u, u.pos)
@@ -18737,20 +18793,27 @@ impl Game {
             if self.do_move_step(pid, uid, step, index == last).is_err() {
                 break; // out of MP or stopped by ZOC mid-path
             }
-            if self.can_stop(uid, step) {
+            if self.pair_can_stop(uid, step) {
                 anchor = step;
             }
         }
         if let Some(at) = self.units.get(&uid).map(|unit| unit.pos) {
-            if at != anchor && !self.can_stop(uid, at) {
-                self.relocate(uid, anchor);
-                self.units.update_in_place(&uid, |unit| {
-                    // It spent this turn's movement on the attempt either way,
-                    // and a walk that reaches here has already paid for the
-                    // tiles it crossed. Zero rather than restored, so no
-                    // truncated crossing can hand movement back.
-                    unit.moves_left = 0.0;
-                });
+            if at != anchor && !self.pair_can_stop(uid, at) {
+                // All of them go back: a balloon left behind stood on another
+                // unit, still linked to cavalry that was a tile away.
+                for member in self.company_of(uid) {
+                    self.relocate(member, anchor);
+                }
+                let peer = self.units[&uid].linked_to;
+                for walker in std::iter::once(uid).chain(peer) {
+                    self.units.update_in_place(&walker, |unit| {
+                        // It spent this turn's movement on the attempt either way,
+                        // and a walk that reaches here has already paid for the
+                        // tiles it crossed. Zero rather than restored, so no
+                        // truncated crossing can hand movement back.
+                        unit.moves_left = 0.0;
+                    });
+                }
             }
         }
         Ok(())
@@ -19981,7 +20044,9 @@ impl Game {
         // closing snapshots. Refresh after every civilization has completed
         // its actions so the next observation sees the latest total and peak.
         self.sync_war_log();
+        self.recall_routes_to_enemies();
         let ending = self.current;
+        self.traders_step(ending);
         let n = self.players.len();
         let mut nxt = None;
         for i in 1..=n {
@@ -20018,8 +20083,9 @@ impl Game {
             self.turn += 1;
             self.follow_live_yields();
             self.process_deforestation();
+            let phase = self.climate_phase;
             self.process_climate();
-            self.process_disasters();
+            self.process_disasters(self.climate_phase != phase);
             self.process_meteors();
             self.process_black_swans();
             self.barbarian_phase();
@@ -20134,6 +20200,7 @@ impl Game {
             // Production, healing, levies, policy effects, and governors can
             // alter a live total at the beginning of the next seat's turn.
             self.sync_war_log();
+            self.recall_routes_to_enemies();
         }
     }
 
@@ -20320,8 +20387,6 @@ mod produce_reach_tests;
 #[cfg(test)]
 mod refused_deck_tests;
 #[cfg(test)]
-mod route_wonder_tests;
-#[cfg(test)]
 mod yield_carry_tests;
 
 #[cfg(test)]
@@ -20379,6 +20444,8 @@ mod diplomatic_relations_tests;
 #[cfg(test)]
 mod favor_income_tests;
 
+#[cfg(test)]
+mod shown_ground_tests;
 #[cfg(test)]
 mod world_lap_tests;
 

@@ -4,8 +4,12 @@ use crate::mirror::{
 };
 
 fn board() -> Game {
+    board_of(2)
+}
+
+fn board_of(players: usize) -> Game {
     let seed = crate::rng::fixture_seed("FOGGEDELIMINATION", 3627);
-    let mut g = Game::new_full(2, 40, 24, seed, 400, 0, false);
+    let mut g = Game::new_full(players, 40, 24, seed, 400, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {
         g.remove_unit(uid);
     }
@@ -120,6 +124,52 @@ fn complete_boards_keep_their_existing_elimination_behavior() {
     g.capture_city(city, 0);
     g.do_keep_city(0, city).unwrap();
     assert!(!g.players[1].alive);
+}
+
+#[test]
+fn an_eliminated_civilization_leaves_no_agreement_behind() {
+    let mut g = board();
+    let until = g.turn + 30;
+    for (seat, other) in [(0, 1), (1, 0)] {
+        let alliance = AllianceState {
+            kind: "economic".to_string(),
+            points: 0.0,
+            level: 1,
+            ends: until,
+        };
+        let player = &mut g.players[seat];
+        player.alliances.insert(other, alliance);
+        player.friends_until.insert(other, until);
+        player.open_borders_until.insert(other, until);
+    }
+    let city = g.player_city_ids(1)[0];
+    g.capture_city(city, 0);
+    g.do_keep_city(0, city).unwrap();
+    assert!(!g.players[1].alive);
+    for (seat, other) in [(0, 1), (1, 0)] {
+        let player = &g.players[seat];
+        assert!(!player.alliances.contains_key(&other));
+        assert!(!player.friends_until.contains_key(&other));
+        assert!(!player.open_borders_until.contains_key(&other));
+    }
+}
+
+#[test]
+fn a_civilization_out_on_its_own_turn_can_only_end_it() {
+    let mut g = board_of(3);
+    g.found_city_for(2, (30, 5), None);
+    g.record_contact(1, 2);
+    g.current = 1;
+    let denounce = Action::Denounce { player: 2 };
+    assert!(g.clone().apply(1, &denounce).is_ok());
+    let city = g.player_city_ids(1)[0];
+    g.capture_city(city, 0);
+    g.do_keep_city(0, city).unwrap();
+    assert!(!g.players[1].alive && !g.is_finished());
+    assert_eq!(g.legal_actions(1), [Action::EndTurn]);
+    assert!(g.apply(1, &denounce).is_err());
+    g.apply(1, &Action::EndTurn).unwrap();
+    assert_ne!(g.current, 1);
 }
 
 fn host_board() -> (Snapshot, StateSnapshot) {

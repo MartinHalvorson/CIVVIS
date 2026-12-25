@@ -488,6 +488,7 @@ impl Game {
         self.forget_districts_finished(pid);
         self.process_anarchy(pid);
         self.process_levies(pid);
+        self.show_city_state_maps(pid);
         self.process_spies(pid);
         self.advance_exoplanet(pid);
         if self.is_finished() {
@@ -573,10 +574,13 @@ impl Game {
             cul += self.cached_owner_city_science_culture_sums(partner).1 * 0.10;
         }
         // ALLIANCE_SCIENCE_SHARING_FROM_ALLY is the Research tier's twin of the
-        // Cultural one above, at the same Level 3 and the same 10 percent.
+        // Cultural one above, at the same Level 3 and the same 10 percent, but
+        // only on turns when the two can help each other.
         if has_alliances {
             if let Some(partner) = self.alliance_partner(pid, "research", 3) {
-                sci += self.cached_owner_city_science_culture_sums(partner).0 * 0.10;
+                if self.allies_share_a_study(pid, partner) {
+                    sci += self.cached_owner_city_science_culture_sums(partner).0 * 0.10;
+                }
             }
         }
         // An arena is granted its economy rather than earning it. Both sides
@@ -610,7 +614,6 @@ impl Game {
             }
             let (religious_tourism, film_studio_religious) =
                 self.religious_tourism_components_per_turn(pid);
-            self.players[pid].culture_lifetime += cul;
             self.add_passive_tourism(
                 pid,
                 tourism,
@@ -643,6 +646,7 @@ impl Game {
         }
         self.settle_gold_budget(pid, gold);
         self.players[pid].faith += faith;
+        self.study_with_science(pid, sci);
         let mut completed_tech = None;
         if let Some(cost) = self.players[pid]
             .research
@@ -650,17 +654,15 @@ impl Game {
             .map(|tech| self.tech_cost(tech))
         {
             let p = &mut self.players[pid];
-            p.research_progress += sci;
             if p.research_progress >= cost {
                 let tech = p.research.take().expect("checked research is Some");
                 let first = p.techs.insert(Name::new(&tech));
-                p.research_overflow = p.research_progress - cost;
+                p.research_overflow += p.research_progress - cost;
                 p.research_progress = 0.0;
                 completed_tech = Some((tech, first));
             }
-        } else {
-            self.players[pid].research_overflow += sci;
         }
+        let tech_finished = completed_tech.is_some();
         if let Some((node, first)) = completed_tech {
             self.note(
                 pid,
@@ -677,6 +679,7 @@ impl Game {
             }
             self.drop_obsolete_production(pid);
         }
+        self.study_with_culture(pid, cul);
         let mut completed_civic = None;
         if let Some(cost) = self.players[pid]
             .civic
@@ -684,20 +687,21 @@ impl Game {
             .map(|cv| self.civic_cost(cv))
         {
             let p = &mut self.players[pid];
-            p.civic_progress += cul;
             if p.civic_progress >= cost {
                 let cv = p.civic.take().expect("checked civic is Some");
                 let first = p.civics.insert(Name::new(&cv));
-                p.civic_overflow = p.civic_progress - cost;
+                p.civic_overflow += p.civic_progress - cost;
                 p.civic_progress = 0.0;
                 completed_civic = Some((cv, first));
             }
-        } else {
-            self.players[pid].civic_overflow += cul;
         }
+        let civic_finished = completed_civic.is_some();
         if let Some((node, first)) = completed_civic {
             self.note(pid, "Culture", format!("adopted {}", pretty(&node)), None);
             self.apply_tree_completion(pid, false, &node, first);
+        }
+        if self.players[pid].is_city_state() {
+            self.city_state_learns(pid, tech_finished, civic_finished);
         }
         self.forget_districts_finished(pid);
     }

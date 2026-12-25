@@ -250,16 +250,6 @@ impl AdvancedAi {
                 _ => 55.0,
             };
         }
-        if deal.defensive_pact {
-            // The engine only offers a pact to an existing Ally. Its value is
-            // protection against a surprise declaration, but it is never
-            // worth protecting the campaign target (handled above).
-            value += if partner_power > my_power * 0.8 {
-                95.0
-            } else {
-                55.0
-            };
-        }
         if let Some(target) = deal.joint_war_target {
             let strategic_target = plan.target_player == Some(target)
                 || self.rival_victory_pressure(g, target).progress >= 78;
@@ -282,6 +272,35 @@ impl AdvancedAi {
             value += if conflicts_with_plan { -130.0 } else { 20.0 };
         }
         value - grievance * 0.8
+    }
+
+    /// Whether this seat would accept a Declaration of Friendship from `from`, by the same
+    /// judgement that answers one in our own game (`incoming_deal_value`). In a person's
+    /// Single Player game two engines cannot send each other one, so each says beforehand
+    /// whose it would take (`hotseat_deals::pact_welcome`).
+    pub fn welcomes_a_pact(&self, g: &Game, pid: usize, from: usize) -> bool {
+        let Some(plan) = self.plan.as_ref() else {
+            return false;
+        };
+        let offer = DiplomaticDeal {
+            id: 0,
+            from,
+            to: pid,
+            give_gold: 0.0,
+            give_gpt: 0.0,
+            request_gold: 0.0,
+            open_borders: false,
+            friendship: true,
+            peace: false,
+            alliance: None,
+            joint_war_target: None,
+            promise: None,
+            demand: false,
+            expires: g.turn,
+        };
+        !g.is_at_war(pid, from)
+            && self.incoming_deal_value(g, pid, &offer, plan) >= 0.0
+            && !self.edge_rush_refuses_deal(g, from, true, false)
     }
 
     pub(super) fn strategic_bilateral_trade(
@@ -1743,6 +1762,8 @@ impl AdvancedAi {
                         && other.is_major()
                         && g.has_met(pid, other.id)
                         && !g.is_at_war(pid, other.id)
+                        && !g.denounced_active(pid, other.id)
+                        && !g.denounced_active(other.id, pid)
                         && Some(other.id) != denied_partner
                         && g.players[pid]
                             .grievances

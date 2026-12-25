@@ -239,6 +239,28 @@ ledger.onUnitRemoved(0, 12)
 check("a stale travel mark does not excuse a later loss",
 	has(lastEvent("unit_lost"), '"cause"'), false)
 
+-- 5d. An upgraded soldier returns under a new id, and a Corps absorbs its
+--     partner: neither is a loss. The mark holds for the turn it was made on,
+--     and a refused request takes it back.
+ledger.kinds["13"] = "UNIT_WARRIOR"
+ledger.expectChange(13, "upgraded")
+ledger.onUnitRemoved(0, 13)
+check("an upgraded soldier names its cause", has(lastEvent("unit_lost"), '"cause":"upgraded"'), true)
+ledger.onUnitRemoved(0, 13)
+check("the upgrade mark is spent", has(lastEvent("unit_lost"), '"cause"'), false)
+ledger.expectChange(14, "joined_formation")
+ledger.onUnitRemoved(0, 14)
+check("a Corps partner names its cause",
+	has(lastEvent("unit_lost"), '"cause":"joined_formation"'), true)
+ledger.expectChange(15, "upgraded")
+ledger.expectChange(15, nil)
+ledger.onUnitRemoved(0, 15)
+check("a refused upgrade does not excuse a loss", has(lastEvent("unit_lost"), '"cause"'), false)
+ledger.expectChange(16, "upgraded")
+ledger.expected_change["16"].turn = 40
+ledger.onUnitRemoved(0, 16)
+check("yesterday's upgrade does not excuse a loss", has(lastEvent("unit_lost"), '"cause"'), false)
+
 -- 5b. Our settler is TAKEN by the barbarians: the game's own word, ours only.
 ledger.kinds["8"] = "UNIT_SETTLER"
 before = #LOG

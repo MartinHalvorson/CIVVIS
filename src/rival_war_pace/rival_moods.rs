@@ -448,9 +448,9 @@ impl Moods {
             .pending_deals
             .iter()
             .filter(|deal| deal.from == seat && deal.to == chair)
-            .filter(|deal| deal.friendship || deal.alliance.is_some() || deal.defensive_pact)
+            .filter(|deal| deal.friendship || deal.alliance.is_some())
             .map(|deal| {
-                let plain = deal.alliance.is_none() && !deal.defensive_pact;
+                let plain = deal.alliance.is_none();
                 (deal.id, plain && yes)
             })
             .collect();

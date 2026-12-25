@@ -845,6 +845,40 @@ fn a_returning_levy_never_shares_a_tile_with_its_own_class() {
     assert!(game.units.contains_key(&resident), "the resident stays put");
 }
 
+/// A Caravel once came back onto another civilization's chariot, four tiles
+/// off, with free water beside it.
+#[test]
+fn a_returning_levy_goes_to_the_nearest_free_tile() {
+    let (mut game, _city, home) = one_city(774_408);
+    let minor = game.players.len();
+    game.players.push(Player::new(minor, "Valletta", true));
+    game.players[0].envoys.push((minor, 3));
+    let far = |pos: &Pos| game.wdist(*pos, home) > 5 && game.nbrs(*pos).len() == 6;
+    let position = game.map.tiles.keys().copied().find(far).unwrap();
+    for spot in game.wdisk(position, 1) {
+        let mut tile = crate::world::Tile::new(spot);
+        tile.terrain = crate::name!("plains");
+        *game.map.tiles.get_mut(&spot).unwrap() = tile;
+        for unit in game.units_at(spot) {
+            game.remove_unit(unit);
+        }
+    }
+    let levied = game.spawn_unit("warrior", minor, position);
+    game.players[0].gold = 100.0;
+    game.do_levy_military(0, minor).unwrap();
+    game.spawn_unit("warrior", minor, position);
+
+    // One neighbour is free. The others hold soldiers of the Suzerain.
+    let ring = game.nbrs(position).to_vec();
+    for spot in &ring[..5] {
+        game.spawn_unit("warrior", 0, *spot);
+    }
+    game.turn += STANDARD_DEAL_TURNS;
+    game.process_levies(0);
+    let unit = &game.units[&levied];
+    assert_eq!((unit.owner, unit.pos), (minor, ring[5]));
+}
+
 #[test]
 fn a_levy_outliving_its_city_state_disbands_instead_of_stranding() {
     let (mut game, _city, _position) = one_city(774_406);
@@ -1901,7 +1935,8 @@ fn flood_defenses_mitigate_damage_and_great_bath_adds_permanent_faith() {
     assert_eq!(game.map.tiles[&position].disaster_faith, 1.0);
     game.resolve_flood(&[position], 3, &mut rng);
     assert_eq!(game.map.tiles[&position].disaster_faith, 2.0);
-    assert_eq!(game.players[0].era_score, score_before + 2);
+    // The Moment for a flood held back comes once, whatever comes after it.
+    assert_eq!(game.players[0].era_score, score_before + 1);
 
     game.cities
         .get_mut(&city)

@@ -111,10 +111,14 @@ python3 tools/civ6_hotseat.py --players 6 --civvis-seats 2 \
     --difficulty DIFFICULTY_DEITY --firaxis-cheat-level 5
 ```
 
-The real-game side is covered by offline tests of the modifier amounts and
-the script's logic. Neither flag's effect has yet been measured in a live
-game, so check the harness's read-back line and an early yield or combat
-preview before relying on a Lv 9 or Lv 10 table.
+A Single Player game takes the same levels: `civ6_play.py --cheat-level` for our own
+seat (`match` for as much as the computer players get) and `--rival-cheat-level` for
+theirs ([In a Single Player game](CIV6_HOTSEAT_HANDICAP.md#in-a-single-player-game)).
+
+Lv 9 and Lv 10 were read back from real games on 2026-12-24, for our own seat and for
+computer players: the yields and Combat Strength in the game's own breakdowns, and the
+units as they arrived
+([Seen in the real game](CIV6_HOTSEAT_HANDICAP.md#seen-in-the-real-game-2026-12-24)).
 
 ## On the site
 
@@ -331,20 +335,25 @@ accepted 9% of our peace offers, against Firaxis's 28%).
 
 ### `--rival-mod rhai-5-live`: rivals that fight as hard as the live ones
 
+For whole games use the profile `rhai-5-live-whole` ([`docs/DEITY_GENE_SCREEN.md`](DEITY_GENE_SCREEN.md)):
+the field below is fitted to turn 120, and its rivals finish some 40 turns early.
+
 **Use this field for anything about survival** (2026-12-22). The one above opens
 as many wars as live RHAI and matches it to about turn 60, but its armies do not
 hurt: by turn 100 our seat had lost a quarter of the cities it loses live. A
 change that saves cities reads as nothing there, because few are ever in danger.
 
 `rhai-5-live` is `rhai-5` plus how RHAI v5 fights. It needs `--handicap rivals`,
-`--rival-host-tactics` and `--rival-war-pace 525`:
+`--rival-host-tactics` and `--rival-war-pace 560`:
 
 | Part | Set from |
 | --- | --- |
-| Army: a chair short of the live army upgrades, buys and trains soldiers (`rival_army`) | the live rivals' mean army by turn, 33 games |
-| Land assaults on our cities (`RHAI_RATES`) | 35 live games, assault odds ×2.5 |
+| Army: a chair short of the live army upgrades, buys and trains soldiers; one with the live number of soldiers trains no more and drops its weakest (`rival_army`) | the live rivals' mean army and soldiers by turn: 47 games at Deity, 39 at Prince, a straight line between |
+| Land assaults on our cities (`RHAI_RATES`) | 35 live games; an assault starts at ×0.2 of the rate read there and goes on at 0.9 |
 | Advance on our cities | x1.6: 2.1 soldiers a rival within 3 tiles on a war turn, live 2.06 |
-| Joint wars: 35% to join a war just opened on us (`JOINS`) | 1.48 rivals at war with us on a live war turn, 1.15 before |
+| Joint wars: 8% to join a war just opened on us (`JOINS`), and odds x1.8 while another major is at war with us (`RHAI_ALSO`) | 160 live chances to join, 13 taken; 129 wars in 8,235 rival-turns |
+| Wars between the chairs (`RHAI_PAIR_WAR`, `RHAI_PAIR_PEACE`) | 307 such wars in 43 live games |
+| Wars to take a city-state within 6 tiles: 3% a turn from turn 45 (`RHAI_TAKES_A_CITY_STATE`) | 65 live games: 16% of those we met by turn 40 are a rival's at turn 100, 33% at 150 |
 | +3 Combat Strength | RHAI's extra level of Diplomatic Visibility; read again 2026-12-24, RHAI has it only through a Spy with Linguist or Disguise, so this is more than the rule gives |
 | Genome: a frozen list (`rhai_live_chairs.txt`) | the published defaults of 2026-12-22 |
 
@@ -421,6 +430,35 @@ rival-turns to turn 30 and in 23 of 5,256 after, under a third of that rate
 one build of `main` (414e082c3c). That build is a little harder on our seat than
 the one of the table above: 59% were alive there on the first 100 maps, 54% here.
 
+**At Prince (2026-12-24) add `--rival-live-yields`, and `--no-host-join` for a Hot
+Seat table.** Until then the chairs kept the Deity army at every level. The army, the
+number of soldiers and the yields of `--rival-live-yields` now have a Prince reading
+each, all from 39 filmed six-player Online Hot Seat games of 12-17 to 12-24 (three
+CIVVIS seats each). Median RHAI seat at turn 50 / 100 / 150, three CIVVIS seats
+against three chairs, 40 maps (495000000+), all victories on:
+
+| At Prince | Army | Science | Technologies |
+| --- | ---: | ---: | ---: |
+| Filmed (52 / 70 / 60 rivals) | 204 / 558 / 914 | 16 / 51 / 95 | 11 / 28 / 41 |
+| Before, an older build | 512 / 1,349 / 1,802 | 10 / 81 / 222 | 10 / 26 / 44 |
+| **Now, with `--rival-live-yields`** | 196 / 491 / 869 | 21 / 60 / 101 | 12 / 27 / 41 |
+
+The Deity army also held the chairs' Science down: without `--rival-live-yields` the
+Prince army alone gave them 142 at turn 100.
+
+In Hot Seat our seats vote in the World Congress without seeing the rivals' votes.
+`gene_screen` moves a measured seat's vote onto the winning side unless told
+`--no-host-join`. On the same 40 maps that decided how the games ended:
+
+| Our wins | Diplomatic | Culture | Religious | Science | Median last turn |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Votes moved | 31 | 5 | 4 | 0 | 160 |
+| **`--no-host-join`** | 3 | 24 | 10 | 3 | 173 |
+| Filmed (19 of 23 games that ended) | 0 | 5 | 10 | 4 | 175 |
+
+⚠ Still off at Prince: the chairs won none of the 40 games, RHAI 4 of the 23. The war
+rates, `JOINS` and the +3 Combat Strength are Deity's at every level.
+
 **Still off: too many wars from rivals who live far away.** Live, a rival opens its
 first war on us 3.1 times in 100 turns once one of its cities stands within 7 tiles
 of ours, and 1.0 times before that. The chairs do so 4.0 and 1.7 times, and fewer of
@@ -428,6 +466,75 @@ them become neighbors (1.2 a game, live 1.7). Each screen row now carries the tu
 a chair became one (`rival_contacts`, `near`). Survival is 1.5 standard errors
 under live on both map sets, so read a rule's difference between two arms here,
 not the level.
+
+**Refitted a third time 2026-12-24: armies of the live size, wars with each other,
+city-states taken, and a war rate of 560.** The field killed our seat too often
+after turn 100: 17% lived to turn 150, against 48% of 47 live games. Two causes were
+found. Wars on us came too often and several at a time. And the chairs had the
+technologies of live rivals, but nothing ever retired a soldier, so by turn 80 each
+had 40 where a live rival has 28, with old Warriors and Archers among them.
+
+| | Live (47 games) | Before, at 525 (100) | **Now, fresh maps (200)** |
+| --- | ---: | ---: | ---: |
+| A rival's soldiers / their strength, turn 80 | 28 / 1,081 | 40 / 1,181 | 27 / 1,012 |
+| Soldiers in sight within 3 tiles of our cities, per rival at war with us, t60-79 / 80-99 / 100-119 / 120-150 | 1.9 / 2.8 / 2.6 / 2.8 | 4.6 / 4.3 / 4.1 / 3.6 | 3.2 / 2.9 / 2.3 / 2.0 |
+| Wars per 100 rival-turns met and at peace, t31-60 / 61-90 / 91-120 / 121-150 | 2.0 / 1.5 / 0.9 / 0.9 | 2.2 / 2.1 / 1.4 / 1.3 | 1.9 / 1.6 / 1.1 / 1.3 |
+| Cities we lost per 100 war turns with a rival, t1-59 / 60-119 / 120-150 | 4.4 / 3.5 / 6.0 | 5.2 / 7.2 / 12.5 | 3.6 / 5.5 / 8.5 |
+| Turns a met rival is at war with another major, t31-60 / 61-90 / 91-120 / 121-150 | 21% / 36% / 50% / 59% | 0% | 24% / 45% / 66% / 77% |
+| City-states we met by turn 40 that a rival holds at turn 100 / 150 | 16% / 33% | 0% / 4% | 8% / 23% |
+| Seat alive at turn 100 / 150 | 70% / 48% | 56% / 17% | **79% / 39%** |
+
+The old column is seeds 905652000+ (its armies counted on 30 of them), the new one
+905653000+, both to turn 250 with the live seat's genome. The 47 live games are mixed: the 12 with the Diplomatic
+victory on, as in both simulated columns, kept 84% / 66% alive and won 8, and the
+new column wins 22%.
+
+**It missed one of the three marks set before the games.** Alive at turn 100 was to
+be 57% to 77%, and is 79%. Turn 150 (36% to 60%) and the war starts from turn 31 to
+150 (within 20% of live, 15% over) passed. So the field is a little gentle to turn 100
+and still too hard after it: past turn 60 our seat loses about half again as many
+cities per war turn as live, though from turn 80 no more soldiers stand near them.
+
+What did not matter, 100 maps an arm: assault odds of ×2.5, ×1.6 or ×1.0 (×1.6 was
+nearest live), a war footing of 30, 15, 10 or 6 turns, and wars between the chairs.
+Those wars and the city-states are in because live rivals fight them, not because they
+spare our seat: live, a rival at war with us and with others took our cities as often
+(2.4 per 100 war turns) as one at war with us alone (2.6).
+
+**A survival result on this field from before this refit was judged against too many
+soldiers and too many wars.** A rule that failed there on survival alone may be worth another
+test.
+
+**Attacks that start rarely and go on (2026-12-24, after the refit above).** What was still
+too hard after turn 60 was how often the chairs struck. A live rival starts an attack on a
+city rarely and then keeps at it: a city struck on one turn is struck again on the next two
+times in three. `assault_factor` multiplied that rate as well as the rate of a first strike,
+so nearly every turn in reach became an assault. Now it touches the first strike alone. Also,
+a chair with the live number of soldiers trained no more, even when they were old and weak;
+now it trains better ones until it has the live strength too.
+
+| Per rival at war with us | Live (34 games) | Before (200 maps) | **Now, the same maps** |
+| --- | ---: | ---: | ---: |
+| Blows on our cities per war turn, t1-59 / 60-79 / 80-99 / 100-119 / 120-150 | .31 / .35 / .40 / .45 / .49 | .67 / .83 / .82 / .70 / .66 | .40 / .49 / .39 / .44 / .48 |
+| A city struck is struck again next turn, t1-59 / 60-99 / 100-150 | 68% / 65% / 67% | 67% / 73% / 69% | 64% / 59% / 54% |
+| Cities we lost per 100 war turns, t1-59 / 60-119 / 120-150 | 4.4 / 3.5 / 6.0 | 4.1 / 5.9 / 8.1 | 2.6 / 3.3 / 6.5 |
+| Its army's strength at turn 50 / 60 / 70 | 665 / 839 / 1,003 | 568 / 753 / 901 | 620 / 811 / 964 |
+| Wars per 100 rival-turns met and at peace, t31-60 / 61-90 / 91-120 / 121-150 | 2.0 / 1.5 / 0.9 / 0.9 | 1.9 / 1.5 / 1.2 / 1.0 | 2.1 / 1.5 / 1.2 / 1.1 |
+| Seat alive at turn 100 / 150 | see below | 78% / 39% | 90% / 62% |
+
+Seeds 905656000-199, to turn 250, with the live seat's genome; the settings were chosen on 40
+other maps. All four marks set before the games passed: nearer live than before over all these
+rates, cities lost after turn 60 within 35% of live, strength at turns 50 to 70 within 8%, war
+starts within 20%.
+
+**Survival was reported, not fitted.** Of the 47 live games 70% and 48% were alive at turns 100
+and 150, but most of them were played by older versions of our seat; the 12 with the Diplomatic
+victory on, as here, kept 84% and 66%.
+
+**Still off: early losses.** Before turn 60 the chairs take 2.6 cities per 100 war turns, live
+rivals 4.4 (14 cities in 34 games). They strike no less often, but 53% of the live blows fell on
+cities without walls, against 41% here.
+
 
 The chairs hold about half as many cities as live rivals from turn 50,
 make over half again as much Science and win too late. **Ships account for
@@ -563,12 +670,13 @@ on Science nine times in ten, for two reasons:
   fitted before RHAI v5). `--rival-lanes` states the mix. It needs `--rivals
   firaxis-faithful` and refuses a victory the lobby has closed.
 - **The bar was too high.** The free boosts fell on techs and civics of any era,
-  and an Inspiration credits 40% of its civic's cost to lifetime Culture. The
-  chairs held two to three times the live rivals' home tourists for the Culture
-  they earned, and a Culture victory has to pass the largest of those. They are
-  the base game's `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS`, and the expansions
-  delete both attachments (`DLC/Expansion2/Data/Expansion1_Leaders.xml:136`).
-  RHAI does not restore them.
+  and an Inspiration credits 40% of its civic's cost to the Culture that home
+  tourists are counted from. The chairs held two to three times the live rivals'
+  home tourists for the Culture they earned, and a Culture victory has to pass the
+  largest of those. They are the base game's
+  `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS`, and the expansions delete both
+  attachments (`DLC/Expansion2/Data/Expansion1_Leaders.xml:136`). RHAI does not
+  restore them.
 
 **Check the first turn.** The row's `rival_target` records the draw. Compare
 it with `victory_portfolio.trace[0].primary` to see what the chair actually
@@ -728,6 +836,19 @@ held the Statue in 47 of the 48.
 (`civvis-20261224T030320Z`). That seat reached 19 points and lost to a rival's
 launch at t155; the simulated one ends on 13 at the median, so the field may be
 harsher than the live one. Read the flag again when more games are in.
+
+#### `--seat-cheat-level N`: our seat with bonuses of its own
+
+**Add `--seat-cheat-level 4` to a Deity field to play our seat with the bonuses
+its rivals get** (2026-12-24). It takes a place on this page's scale, 1 to 6, and
+pays every measured seat that level's yields, starting units, Combat Strength and
+experience, as `--cheat-level` does in the real game. The rivals and their
+calibration do not change, so the same seeds without the flag are the other half
+of a paired test. It needs `--handicap rivals`, and the header records it.
+
+Use it to ask how much of a result is the rivals' bonuses and how much is our
+play. `--handicap all` cannot answer that: the calibrated rivals need a seat
+outside the handicap, so `rhai-5-live` refuses it.
 
 #### `--rival-apostle-attacks HEALTHY:HURT`: rivals that fight our preachers as live ones do
 
