@@ -29,6 +29,7 @@ pub(super) fn without_answers(game: &Game) -> Game {
     let host: &mut crate::game::HostMirror = &mut game;
     host.host_buildable = Default::default();
     host.host_purchasable = Default::default();
+    host.host_plot_purchases = Default::default();
     host.host_district_capacity = Default::default();
     host.host_district_plots = Default::default();
     host.host_district_sites = Default::default();

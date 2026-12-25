@@ -103,9 +103,12 @@ impl AdvancedAi {
         follow(&mut *self.banked_work_tried, |(cid, item)| {
             Some((city(cid)?, item))
         });
-        follow(&mut self.frontier_watch_sightings, |(cid, rival)| {
-            Some((city(cid)?, rival))
-        });
+        for sightings in [
+            &mut self.frontier_watch_sightings,
+            &mut self.frontier_massings,
+        ] {
+            follow(sightings, |(cid, rival)| Some((city(cid)?, rival)));
+        }
         for cities in [
             &mut self.campaign_cities_reached,
             &mut self.campaign_cities_pressured_v3,
@@ -291,6 +294,7 @@ mod tests {
         ai.banked_work_tried
             .insert((old, "builder".into()), (54, 30.0));
         ai.frontier_watch_sightings.insert((old, 2), 53);
+        ai.frontier_massings.insert((old, 2), 52);
         ai.campaign_city_health_v3.insert(old, (120, 40));
         ai.campaign_cities_reached.insert(old);
         ai.campaign_cities_pressured_v3.insert(old);
@@ -307,6 +311,7 @@ mod tests {
             [((new, "builder".to_string()), (54, 30.0))].into()
         );
         assert_eq!(ai.frontier_watch_sightings, [((new, 2), 53)].into());
+        assert_eq!(ai.frontier_massings, [((new, 2), 52)].into());
         assert_eq!(ai.campaign_city_health_v3, [(new, (120, 40))].into());
         assert_eq!(ai.campaign_cities_reached, [new].into());
         assert_eq!(ai.campaign_cities_pressured_v3, [new].into());
