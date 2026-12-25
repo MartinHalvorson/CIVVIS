@@ -90,9 +90,10 @@ fn reason(
         | Action::DisbandUnit { unit } => unit_or(*unit, "unit_action_untranslated"),
         Action::Fortify { unit } => unit_or(*unit, "fortify_ineligible_on_host"),
         Action::Produce { .. } => "produce_not_mapped".to_string(),
-        Action::KeepCity { .. } | Action::RazeCity { .. } | Action::LiberateCity { .. } => {
-            "city_not_mapped".to_string()
-        }
+        Action::KeepCity { .. }
+        | Action::RazeCity { .. }
+        | Action::LiberateCity { .. }
+        | Action::RestoreCity { .. } => "city_not_mapped".to_string(),
         Action::FoundReligion { .. } => "prophet_not_on_founding_site".to_string(),
         _ => action_variant(action),
     }

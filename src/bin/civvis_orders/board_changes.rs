@@ -113,7 +113,8 @@ pub(super) fn our_denounce_turn_of(
 /// has left — which is accepted there and only there; else `not_razed`.
 /// LIBERATE: not ours, and the founder the decision frame named
 /// (`original_owner`) holds the plot, else `liberated_to_another` /
-/// `not_liberated`.
+/// `not_liberated`. RESTORE is the same for whoever held the city before the
+/// war, whom the order does not name.
 pub(super) fn verify_city_disposition(
     order: &IssuedOrder,
     before: &civvis::mirror::StateSnapshot,
@@ -145,14 +146,16 @@ pub(super) fn verify_city_disposition(
             }
             Some(_) => failed("not_razed"),
         },
-        "LIBERATE" => {
+        "LIBERATE" | "RESTORE" => {
             let Some(plot) = plot else {
                 return failed("no_plot");
             };
             if now.is_some() {
                 return failed("not_liberated");
             }
-            let founder = was.and_then(|w| w.original_owner);
+            let founder = was
+                .and_then(|w| w.original_owner)
+                .filter(|_| verb == "LIBERATE");
             match foreign_city_owner_at(after, plot) {
                 Some(owner) if founder.is_none_or(|f| f == owner) => Verdict::Verified,
                 Some(_) => failed("liberated_to_another"),
