@@ -640,7 +640,56 @@ impl Game {
         }
     }
 
+    /// SCRATCH: `CIVVIS_DOOM=from:gold:hurt`: a city of ours (never the capital)
+    /// with its walls gone and `hurt` hit points lost to an enemy goes to the
+    /// major at peace with us that earns most, for `gold` over 30 turns.
+    fn scratch_doomed_city_sale(&mut self, pid: usize) {
+        let Some((from, gold, hurt)) = crate::scratch::doom() else { return };
+        if self.planning_role != PlanningRole::Off || !self.handicap_exempt.contains(&pid) || !self.players[pid].alive {
+            return;
+        }
+        for (buyer, gold, ends) in crate::scratch::debts(self.seed) {
+            if self.turn < ends && self.players[buyer].alive && !self.is_at_war(pid, buyer) {
+                let before = self.players[pid].gold;
+                self.transfer_gold(buyer, pid, gold);
+                crate::scratch::paid(self.seed, self.players[pid].gold - before);
+            }
+        }
+        if self.turn < from {
+            return;
+        }
+        let majors: Vec<usize> = (0..self.players.len())
+            .filter(|&p| p != pid && self.players[p].alive && !self.players[p].is_minor && !self.players[p].is_barbarian)
+            .collect();
+        if !majors.iter().any(|&p| self.is_at_war(pid, p)) {
+            return;
+        }
+        for cid in self.player_city_ids(pid) {
+            let city = &self.cities[&cid];
+            let (hp, wall, people) = (city.hp, city.wall_hp, city.pop);
+            if city.is_capital || self.city_has_palace(city) || wall > 0 || f64::from(200 - hp) < hurt {
+                continue;
+            }
+            let name = city.name.to_string();
+            let buyer = majors
+                .iter()
+                .copied()
+                .filter(|&p| self.has_met(pid, p) && !self.is_at_war(pid, p))
+                .max_by(|a, b| self.empire_gold_per_turn(*a).total_cmp(&self.empire_gold_per_turn(*b)));
+            let Some(buyer) = buyer else {
+                crate::scratch::note(self.seed, format!("DOX t{} {name} hp {hp} no buyer", self.turn));
+                continue;
+            };
+            let income = self.empire_gold_per_turn(buyer);
+            let items = DealItems { cities: vec![cid], ..DealItems::default() };
+            self.transfer_city_items(pid, buyer, &items);
+            crate::scratch::owe(self.seed, (buyer, gold / 30.0, self.turn + 30));
+            crate::scratch::note(self.seed, format!("DOM t{} {name} hp {hp} people {people} to {buyer} income {income:.0}", self.turn));
+        }
+    }
+
     pub(super) fn begin_turn(&mut self, pid: usize) {
+        self.scratch_doomed_city_sale(pid);
         self.scratch_favor_sale(pid);
         self.scratch_last_copy_sale(pid);
         self.scratch_luxury_round(pid);

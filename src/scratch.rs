@@ -86,3 +86,13 @@ pub fn lux() -> Option<(i64, f64, u64)> {
         Some((bits.next()?.parse().ok()?, bits.next()?.parse().ok()?, bits.next()?.parse().ok()?))
     })
 }
+
+/// `CIVVIS_DOOM=from:gold:hurt`: sell a falling city from that turn.
+pub fn doom() -> Option<(u32, f64, f64)> {
+    static ON: std::sync::OnceLock<Option<(u32, f64, f64)>> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let word = std::env::var("CIVVIS_DOOM").ok()?;
+        let mut bits = word.split(':');
+        Some((bits.next()?.parse().ok()?, bits.next()?.parse().ok()?, bits.next()?.parse().ok()?))
+    })
+}
