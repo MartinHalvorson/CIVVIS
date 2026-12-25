@@ -1464,12 +1464,8 @@ pub struct GreatWorkPiece {
 ///
 /// The killer decides; the victim's domain does not enter into it, so a
 /// Crossbowman that sinks a Galley earns General points. Air units, carriers
-/// and the Giant Death Robot (`CLASS_GIANT_DEATH_ROBOT` alone) are on neither
-/// list, and CIVVIS files the Robot under `melee`, so it is named here.
-fn wolin_great_person_class(kind: &str, spec: &crate::rules::UnitSpec) -> Option<&'static str> {
-    if kind == "giant_death_robot" {
-        return None;
-    }
+/// and the Giant Death Robot are on neither list.
+fn wolin_great_person_class(spec: &crate::rules::UnitSpec) -> Option<&'static str> {
     match spec.promotion_class.as_str() {
         "melee" | "ranged" | "anti_cavalry" | "heavy_cavalry" | "light_cavalry" | "recon"
         | "siege" | "warrior_monk" | "nihang" => Some("general"),
@@ -19427,7 +19423,7 @@ impl Game {
                 self.rules
                     .units
                     .get(kind)
-                    .and_then(|spec| wolin_great_person_class(kind, spec))
+                    .and_then(wolin_great_person_class)
             });
             if let Some(point_kind) = point_kind {
                 *self.players[pid]

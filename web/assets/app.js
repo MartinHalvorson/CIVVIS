@@ -33738,6 +33738,7 @@ const WAR_LOSS_CATEGORIES = [
   ["air_fighter", "Air fighter"],
   ["air_bomber", "Air bomber"],
   ["warrior_monk", "Warrior monk"],
+  ["giant_death_robot", "Giant Death Robot"],
   ["other", "Other"],
 ];
 const WAR_LOSS_CATEGORY_INDEX = new Map(WAR_LOSS_CATEGORIES.map(([kind], index) => [kind, index]));
