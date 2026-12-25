@@ -375,6 +375,7 @@ fn every_targeted_spy_operation_has_an_executable_effect() {
         tile.improvement = Some(crate::name!("farm"));
         tile.pillaged = false;
     }
+    game.map.set_floodplains(vec![vec![dam, floodplain]]);
     game.cities
         .get_mut(&target)
         .unwrap()

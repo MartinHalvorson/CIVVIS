@@ -624,7 +624,12 @@ sees what that rival can see, and saves are ordinary Single Player saves.
    and policy cards to its units and Governors.
 3. The rival's agent (`CivvisSoloBody.lua`, the same agent as in our own games) writes
    what it sees to the game's log, and its engine answers with orders.
-4. The turn is ended for it, with the next rival's seat marked first.
+4. After marking the next rival, the game core finishes the current rival's moves.
+   The interface waits until that rival is the local player and its orders have
+   finished processing before it sends **End Turn**. The observer stays with the
+   person so the map keeps their fog of war. A waiting strip covers the handoff
+   while the rival's totals and map icons are hidden. The person gets control
+   back as the next turn starts.
 
 **Each rival gets a goal of its own** (`share_out` in `tools/civ6_solo.py`). Asked to
 choose, every engine at a Civ VI table took the others for strangers and opened on

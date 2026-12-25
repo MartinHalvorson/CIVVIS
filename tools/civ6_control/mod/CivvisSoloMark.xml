@@ -2,6 +2,11 @@
 <!-- Script-only context: the loader binds the same-named .lua alongside it.
      Written open-and-close for the reason given in CivvisControlSetup.xml. -->
 <Context>
+	<Container ID="TurnWait" Anchor="C,T" Size="parent,35" Hidden="1">
+		<Box Size="parent,34" Color="12,28,43,255" ConsumeMouse="1"/>
+		<Box Size="parent,1" Anchor="C,B" Color="226,195,125,180"/>
+		<Label Anchor="C,C" Style="FontNormal16" FontStyle="Shadow" Color="226,195,125,255" String="LOC_ACTION_PANEL_WAITING_FOR_PLAYERS"/>
+	</Container>
 	<!-- One line for the person, hidden unless a rival's turn will not end (`warn`). -->
 	<Container ID="Notice" Anchor="C,T" Offset="0,120" Size="600,60" Hidden="1">
 		<Label ID="NoticeText" Anchor="C,T" Style="FontNormal18" FontStyle="Shadow" WrapWidth="580" Align="Center" String=""/>
