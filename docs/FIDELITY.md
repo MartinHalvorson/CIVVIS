@@ -9295,6 +9295,40 @@ engine had let both on all of these. The settlement planner reads the features
 too; it does not know what its player can see, so it still counts Antiquity Sites
 as free ground.
 
+**What has to be cleared first, and when.** A second count, on the same day, looked
+up every plot in a city's three rings in the game's list for each district but the
+Dam: 1,542,357 readings, every tenth turn of 330 games. Plots with one reason against
+them and no other:
+
+| On the plot | offered | refused | CIVVIS before |
+|---|---:|---:|---|
+| nothing against it | 649,342 | 527 | |
+| a Bonus resource before its harvest technology (`Resource_Harvests.PrereqTech`) | 0 | 699 | waited for its improvement's: Stone for Mining, not Masonry |
+| a Bonus resource, for the Maori | 0 | 1,144 | barred since the count above |
+| the feature a Deforestation Treaty protects (outcome A) | 0 | 1,251 | barred Builders only |
+| Geothermal Fissure, or Woods or Rainforest on fire or burnt over | 0 | 4,310 | barred since the count above |
+| an Antiquity Site or a Shipwreck in sight | 0 | 10,148 | barred since the count above |
+
+A Wonder waits for the same things. The game does not name a Wonder's plots, only
+whether a city may build it, so these are cities where every plot CIVVIS allowed had
+the same thing against it:
+
+| On every plot | offered | not offered |
+|---|---:|---:|
+| nothing against at least one | 141,702 | 11,738 |
+| a Bonus resource too early | 0 | 14 |
+| Woods, Rainforest or Marsh before the technology that clears it | 0 | 208 |
+| the same, under a Wonder that asks for it (Chichen Itza, Etemenanki) | 350 | 18 |
+| Woods or Rainforest under the treaty | 2 | 110 |
+| Rainforest or Marsh under the treaty, a Wonder that asks for it | 17 | 0 |
+
+CIVVIS asked neither the technology nor the treaty of a Wonder. One that asks for a
+feature stands on it and clears nothing. Not known: whether the treaty stops
+Vietnam's districts and the Mbanza, which have to stand on Woods or Rainforest. No
+logged game had both; CIVVIS lets them, as the game does for Wonders. The audit
+(`tools/civ6_fidelity.py`) now compares which features take buildings; the Reef's and
+the Volcano's rows were the only ones left to mark.
+
 **The Canal** needs exactly two separate ways out, each open water or a City
 Center, with land between them on both sides. That is the game's own text
 ("straight through the hex or bend by 60 degrees", no "three-way Canal junctures",
@@ -9310,6 +9344,32 @@ on at one end at least:
 | straight, and a Canal stands or could stand beside | 112 of 122 |
 | at a bend | 10 of 120 |
 | straight, with no such tile | 21 of 1,228 |
+
+Each end is open water, a city, a Canal, or a plot of the same empire that could
+take a Canal with the wonder's own tile counted as one of its two waters. That is
+how the 43 placed ones with known surroundings stood in 330 games, and it is the
+text's condition too. The wonder comes with a Canal on each end that has none of the
+three. CIVVIS used to cut Canals on up to two neighbours that could take one *without*
+the wonder, wherever they lay. These Canals leave the Woods or
+Rainforest they cross (12 of 12), which an ordinary Canal clears (0 of 44 kept).
+
+🟡 The game lays them out, unfinished, on the turn the wonder is begun, and takes them
+back if a rival finishes it first. CIVVIS adds them with the finished wonder.
+
+**What a building clears.** The improvement goes, Woods, Rainforest and Marsh go
+(except under Vietnam's districts, the Mbanza and a Wonder that asks for them), and so
+does a Bonus resource, on the turn the site is laid out:
+
+| Laid out over a Bonus resource | the resource is gone | still there |
+|---|---:|---:|
+| a district other than a Canal | 2,400 | 0 |
+| a Canal not beside a Panama Canal | 52 | 0 |
+| a Canal of the Panama Canal | 10 | 6 |
+| a Wonder | 557 | 1 |
+
+CIVVIS left it under the building, where a Batey beside it and the suzerain of
+Buenos Aires still counted it. What decides the 6 is not known; CIVVIS clears
+those too. Luxury and strategic resources stay for their owner.
 
 **The Golden Gate Bridge** needs land on two opposite sides, with water between
 them both ways round.
@@ -9360,7 +9420,8 @@ names no district for the Nuclear and Thermonuclear Device either; no logged
 menu holds one, so they keep the Industrial Zone here.
 
 The rules are in `src/game/city/passages.rs`, `district_sites.rs`, `production.rs`
-and `production/menu.rs`; the tests in `src/game/city/menu_rules_tests.rs`.
+and `production/menu.rs`; the tests in `src/game/city/menu_rules_tests.rs` and
+`site_clearing_tests.rs`.
 
 ## Barbarian camps and soldiers, as logged (2026-12-24)
 
