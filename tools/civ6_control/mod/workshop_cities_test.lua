@@ -22,6 +22,7 @@ local function rows(key, list)
 end
 local info = {
     Buildings = rows("BuildingType", {
+        {BuildingType = "BUILDING_MARKET"}, {BuildingType = "BUILDING_SUKIENNICE"}, {BuildingType = "BUILDING_LIGHTHOUSE"},
         {BuildingType = "BUILDING_LIBRARY"}, {BuildingType = "BUILDING_UNIVERSITY"}, {BuildingType = "BUILDING_MADRASA"},
         {BuildingType = "BUILDING_RESEARCH_LAB"}, {BuildingType = "BUILDING_WORKSHOP"}, {BuildingType = "BUILDING_FACTORY"},
         {BuildingType = "BUILDING_COAL_POWER_PLANT"}, {BuildingType = "BUILDING_FOSSIL_FUEL_POWER_PLANT"}, {BuildingType = "BUILDING_POWER_PLANT"},
@@ -50,15 +51,18 @@ local info = {
         {BuildingType = "BUILDING_GOV_CULTURE", PrereqDistrict = "DISTRICT_GOVERNMENT"},
         {BuildingType = "BUILDING_GOV_MILITARY", PrereqDistrict = "DISTRICT_GOVERNMENT"}}),
     BuildingReplaces = rows("CivUniqueBuildingType", {{CivUniqueBuildingType = "BUILDING_MADRASA", ReplacesBuildingType = "BUILDING_UNIVERSITY"},
+        {CivUniqueBuildingType = "BUILDING_SUKIENNICE", ReplacesBuildingType = "BUILDING_MARKET"},
         {CivUniqueBuildingType = "BUILDING_STAVE_CHURCH", ReplacesBuildingType = "BUILDING_TEMPLE"}}),
     Religions = rows("ReligionType", {{ReligionType = "RELIGION_PANTHEON", Pantheon = true}, {ReligionType = "RELIGION_BUDDHISM", Pantheon = false}}),
     Districts = rows("DistrictType", {{DistrictType = "DISTRICT_CAMPUS"}, {DistrictType = "DISTRICT_SEOWON"},
+        {DistrictType = "DISTRICT_COMMERCIAL_HUB"}, {DistrictType = "DISTRICT_COTHON"},
         {DistrictType = "DISTRICT_THEATER"}, {DistrictType = "DISTRICT_HOLY_SITE"}, {DistrictType = "DISTRICT_LAVRA"},
         {DistrictType = "DISTRICT_INDUSTRIAL_ZONE"}, {DistrictType = "DISTRICT_DIPLOMATIC_QUARTER"},
         {DistrictType = "DISTRICT_AERODROME"}, {DistrictType = "DISTRICT_ENCAMPMENT"}, {DistrictType = "DISTRICT_HARBOR"},
         {DistrictType = "DISTRICT_GOVERNMENT", PrereqCivic = "CIVIC_STATE_WORKFORCE", MaxPerPlayer = 1},
         {DistrictType = "DISTRICT_SPACEPORT"}}),
     DistrictReplaces = rows("CivUniqueDistrictType", {
+        {CivUniqueDistrictType = "DISTRICT_COTHON", ReplacesDistrictType = "DISTRICT_HARBOR"},
         {CivUniqueDistrictType = "DISTRICT_SEOWON", ReplacesDistrictType = "DISTRICT_CAMPUS"},
         {CivUniqueDistrictType = "DISTRICT_LAVRA", ReplacesDistrictType = "DISTRICT_HOLY_SITE"},
     }),
@@ -143,6 +147,11 @@ local function city(id, spec)
         end}),
         GetYield = function(_, index) assert(index == 13) return spec.pace or 10 end,
         GetBuildQueue = constant({GetCurrentProductionTypeHash = constant(spec.now and find(spec.now).Hash or 0),
+            GetTurnsLeft = function(_, what)
+                assert(info.Districts[what] and what == info.Districts[what].DistrictType
+                    or info.Buildings[what] and what == info.Buildings[what].Hash)
+                return spec.turns or 8
+            end,
             GetBuildingCost = constant(spec.cost or 300), GetBuildingProgress = function(_, index) return done(index, info.Buildings) end,
             GetProjectCost = constant(100), GetDistrictCost = constant(200), HasBeenPlaced = constant(spec.placed or false),
             GetProjectProgress = function(_, index) return done(index, info.Projects) end,
@@ -177,6 +186,7 @@ local function direct(cities, options)
             GetCities = constant({Members = function() return ipairs(options.liberty == id and {city(1, {built = {"BUILDING_STATUE_LIBERTY"}})} or {}) end})}
     end
     local player = {GetID = constant(1), GetTeam = constant(1), GetCities = constant({GetCount = constant(options.count or #cities), Members = function() return ipairs(list) end}),
+        GetTrade = constant({GetNumOutgoingRoutes = constant(options.routes or 0), GetOutgoingRouteCapacity = constant(options.capacity or 0)}),
         GetUnits = constant({Members = function() return ipairs(crew) end}),
         GetReligion = constant({GetReligionTypeCreated = constant(options.faith and info.Religions[options.faith].Index or -1)}),
         GetTechs = constant({HasTech = function(_, index) return (options.knows or {})[info.Technologies[index].TechnologyType] == true end}),
@@ -186,7 +196,8 @@ local function direct(cities, options)
         GetDiplomacy = constant({IsAtWarWith = function(_, id) assert(id ~= 1, "never asks about itself") return options.war == id end,
             HasMet = function(_, id) return options.unmet ~= id end})}
     local speeds = options.speed == false and {} or {[-27] = {CostMultiplier = options.speed or 50}}
-    local env = setmetatable({GameInfo = setmetatable({GameSpeeds = speeds}, {__index = info}),
+    local modifiers = options.base and {} or {MARKET_TRADE_ROUTE_CAPACITY = {}}
+    local env = setmetatable({GameInfo = setmetatable({GameSpeeds = speeds, Modifiers = modifiers}, {__index = info}),
         GameConfiguration = {GetStartTurn = constant(options.start or 1), GetGameSpeedType = constant(-27)},
         Players = {[1] = player}, GlobalParameters = {DIPLOMATIC_VICTORY_POINTS_REQUIRED = 20},
         Game = {GetCurrentGameTurn = constant(options.turn or 60), IsVictoryEnabled = function(name)
@@ -229,6 +240,7 @@ local function direct(cities, options)
                 GetOwner = constant(1), GetAdjacencyYield = function(_, owner, town, district, yield)
                     assert(owner == 1 and list[town] and info.Districts[district])
                     local wanted = {DISTRICT_THEATER = 12, DISTRICT_SPACEPORT = 13, DISTRICT_INDUSTRIAL_ZONE = 13,
+                        DISTRICT_COTHON = 14, DISTRICT_COMMERCIAL_HUB = 14,
                         DISTRICT_HARBOR = 14, DISTRICT_HOLY_SITE = 15, DISTRICT_LAVRA = 15}
                     return yield == (wanted[info.Districts[district].DistrictType] or 11) and tiles[index] or 99
                 end}
@@ -240,6 +252,8 @@ local function direct(cities, options)
                     return {plots = town.spec.shore}
                 end
                 assert(kind == "build" and params.district)
+                local offered = town.spec.offers
+                if offered then return {plots = offered[info.Districts[params.district].DistrictType]} end
                 return town.spec.tiles and {plots = town.spec.tiles} or {}
             end,
             RequestOperation = function(town, kind, params)
@@ -275,6 +289,41 @@ local function gets(spec, options, want)
     assert(got == want, tostring(got) .. " instead of " .. tostring(want))
 end
 local LIBRARY, UNIVERSITY, CAMPUS, WALLS = "BUILDING_LIBRARY", "BUILDING_UNIVERSITY", "DISTRICT_CAMPUS", "BUILDING_WALLS"
+
+do
+    local hub, harbor, cothon = "DISTRICT_COMMERCIAL_HUB", "DISTRICT_HARBOR", "DISTRICT_COTHON"
+    local market, unique, light = "BUILDING_MARKET", "BUILDING_SUKIENNICE", "BUILDING_LIGHTHOUSE"
+    local full = {job = "INDUSTRY", capacity = 1, routes = 1}
+    local new = {can = {hub, harbor}, built = {LIBRARY}, offers = {[hub] = {1, 4}, [harbor] = {3}}}
+    local finish = {has = {hub}, can = {unique}, turns = 11}
+    gets(new, full, harbor .. " 3")
+    gets(new, {job = "ENVOYS", capacity = 1, routes = 1, base = true}, harbor .. " 3")
+    gets({can = {hub, cothon}, built = {LIBRARY}, offers = {[hub] = {1, 2}, [cothon] = {4}}}, full, hub .. " 2")
+    gets({can = {hub, cothon}, built = {LIBRARY}, offers = {[cothon] = {4}}}, full, cothon .. " 4")
+    gets({can = {hub, LIBRARY}, tiles = {1}}, full, LIBRARY)
+    gets({can = {hub}, built = {LIBRARY}, tiles = {}}, full, nil)
+    gets({can = {hub}, built = {LIBRARY}, has = {cothon}, tiles = {1}}, full, nil)
+    gets({can = {light}, has = {cothon}}, full, light)
+    gets({can = {light}, has = {cothon, hub}, built = {unique}}, full, nil)
+    gets({ever = {market}, has = {hub}}, full, nil)
+    gets(finish, full, unique)
+    gets(finish, {job = "CONGRESS", capacity = 1, routes = 1, base = true}, nil)
+    gets({has = {hub}, can = {market}, turns = -1}, full, nil)
+    gets({has = {hub}, can = {market}, turns = 21}, full, nil)
+    gets({has = {hub}, can = {market}, turns = 40}, {job = "INDUSTRY", capacity = 1, routes = 1, speed = 100}, market)
+    for _, skip in ipairs({{capacity = 2}, {routes = 0}, {support = "GUARD"}, {support = "SCREEN"}, {war = 2},
+        {count = 3, turn = 44}, {job = "LAUNCH"}, {job = "STATUE"}, {job = "TEMPLE"}}) do
+        gets(new, setmetatable(skip, {__index = full}), nil)
+    end
+    for _, now in ipairs({"UNIT_SETTLER", "UNIT_BUILDER", "UNIT_WARRIOR", WALLS, UNIVERSITY}) do
+        gets({now = now, can = {market}, has = {hub}}, full, nil)
+    end
+    local got = direct({new, finish, {can = {light}, has = {cothon}, turns = 9}}, full)
+    assert(not got[1] and not got[2] and got[3] == light)
+    for _, now in ipairs({unique, market, light, hub, harbor, cothon}) do
+        assert(not direct({new, {now = now}}, full)[1])
+    end
+end
 
 -- An idle city: the first school it can start, then the lane's other buildings.
 gets({can = {WALLS, "BUILDING_WORKSHOP", UNIVERSITY, LIBRARY}}, nil, LIBRARY)

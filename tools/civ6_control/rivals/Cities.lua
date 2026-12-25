@@ -109,7 +109,7 @@ local function districtOrder(player, city, row, yield, fits)
     if not best then return nil end
     local order = buildOrder(row, "DISTRICT")
     order[CityOperationTypes.PARAM_X], order[CityOperationTypes.PARAM_Y] = best:GetX(), best:GetY()
-    return order
+    return order, most
 end
 
 local function nextOrder(player, city, queue, plan, settled)
@@ -670,6 +670,79 @@ local function launchSite(player)
     return launchSites[id]
 end
 
+-- Trade district follows the Campus. An existing Hub or Harbor can earn a
+-- route sooner. In the original game the district itself supplies the route.
+local markets = {"BUILDING_MARKET", "BUILDING_LIGHTHOUSE"}
+local commerce = {"DISTRICT_COMMERCIAL_HUB", "DISTRICT_HARBOR"}
+local routeWork
+local function tradeOrder(player, city, queue, limit)
+    local buildings, district = city:GetBuildings(), false
+    local function built(name)
+        for _, choice in ipairs(cityChoices[name] or {}) do
+            if buildings:HasBuilding(choice.row.Index) then return true end
+        end
+    end
+    for _, d in city:GetDistricts():Members() do
+        local name = districtBase[d:GetType()]
+        if name == commerce[1] or name == commerce[2] then district = true end
+    end
+    if district then
+        if not (GameInfo.Modifiers and GameInfo.Modifiers.MARKET_TRADE_ROUTE_CAPACITY)
+            or built(markets[1]) or built(markets[2]) then return end
+    elseif not built("BUILDING_LIBRARY") then return end
+
+    -- The production panel asks by name for a district, by hash for a
+    -- building. Choose the site with the higher Gold adjacency in this city.
+    local order, finish, gold
+    for _, name in ipairs(district and markets or commerce) do
+        for _, choice in ipairs(cityChoices[name] or {}) do
+            local row = choice.row
+            if canMake(queue, row) then
+                local turns = read(queue, "GetTurnsLeft", -1, row.DistrictType or row.Hash)
+                if turns > 0 and turns <= limit then
+                    if district then return buildOrder(row, "BUILDING"), turns, true end
+                    local offer, worth = districtOrder(player, city, row, "YIELD_GOLD")
+                    if offer and (not gold or worth > gold) then order, finish, gold = offer, turns, worth end
+                end
+            end
+        end
+    end
+    return order, finish, false
+end
+
+-- One outlet at a time. Leave work in progress alone. Wait for a Trader
+-- to use the last slot before asking for another.
+local function tradeOutlet(player, taken, site)
+    local trade = read(player, "GetTrade")
+    local capacity = read(trade, "GetOutgoingRouteCapacity", 0)
+    if capacity < 1 or read(trade, "GetNumOutgoingRoutes", 0) < capacity then return end
+    if not routeWork then
+        routeWork = {}
+        for _, plan in ipairs({markets, commerce}) do
+            for _, name in ipairs(plan) do
+                for _, choice in ipairs(cityChoices[name] or {}) do routeWork[choice.row.Hash] = true end
+            end
+        end
+    end
+    local limit = 20 * speedCost() / 50
+    local best, order, finish, building
+    for _, city in player:GetCities():Members() do
+        local queue = city:GetBuildQueue()
+        local current = queue:GetCurrentProductionTypeHash()
+        if routeWork[current] then return end
+        if (not current or current == 0) and not taken[city:GetID()] and city:GetID() ~= site then
+            local request, turns, outlet = tradeOrder(player, city, queue, limit)
+            if request and (not best or outlet and not building or outlet == building and turns < finish) then
+                best, order, finish, building = city, request, turns, outlet
+            end
+        end
+    end
+    if best then
+        taken[best:GetID()] = true
+        CityManager.RequestOperation(best, CityOperationTypes.BUILD, order)
+    end
+end
+
 local function directCities(id, lane, job, support)
     local player = Players[id]
     if not eligible(player) or not (CityManager and CityManager.RequestOperation) then return end
@@ -691,6 +764,9 @@ local function directCities(id, lane, job, support)
         firstTemple(player, taken, atWar)
         governmentPlaza(player, taken, ports, atWar, lane)
         sendBuilders(player, taken, atWar, site)
+        if not atWar and support ~= "SCREEN" and (job == "INDUSTRY" or job == "ENVOYS" or job == "CONGRESS") then
+            tradeOutlet(player, taken, site)
+        end
     end
     local campus, zone = GameInfo.Projects.PROJECT_ENHANCE_DISTRICT_CAMPUS, GameInfo.Projects.PROJECT_ENHANCE_DISTRICT_INDUSTRIAL_ZONE
     local science, engineer = false, false

@@ -387,6 +387,11 @@ local function newCity(me)
         end,
         GetCurrentProductionTypeHash = function() return city.making end}
     city.GetBuildQueue = constant(queue)
+    function queue:GetTurnsLeft(what)
+        local row = type(what) == "string" and tables.Districts.names[what] or tables.Buildings.hashes[what]
+        assert(row, "GetTurnsLeft needs a district name or building hash")
+        return math.ceil(((row.Cost or 50) - (city.done[row.Hash] or 0)) / (8 + 2 * city.people))
+    end
     for what, kind in pairs({Unit = "Units", Building = "Buildings", District = "Districts", Project = "Projects"}) do
         queue["Get" .. what .. "Cost"] = function(_, index) return byIndex(kind, index, "a cost").Cost end
         queue["Get" .. what .. "Progress"] = function(_, index) return city.done[byIndex(kind, index, "progress").Hash] or 0 end
