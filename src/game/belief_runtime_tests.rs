@@ -2222,19 +2222,31 @@ fn the_army_combat_beliefs_do_not_reach_an_apostle() {
 
     let apostle = game.spawn_unit("apostle", 0, foreign);
     game.units.get_mut(&apostle).unwrap().religion = Some(religion.clone());
-    let bare = game.theological_strength(&game.units[&apostle]);
+    let bare = game.theological_strength(&game.units[&apostle], foreign);
 
     game.players[0].religion_beliefs = vec!["just_war".into()];
     assert_eq!(
-        game.theological_strength(&game.units[&apostle]),
+        game.theological_strength(&game.units[&apostle], foreign),
         bare,
         "Just War is an army belief"
     );
     game.players[0].religion_beliefs = vec!["defender_of_the_faith".into()];
     assert_eq!(
-        game.theological_strength(&game.units[&apostle]),
+        game.theological_strength(&game.units[&apostle], foreign),
         bare,
         "so is Defender of the Faith"
+    );
+
+    // An Inquisitor has no CLASS_RELIGIOUS, and gets it: the host named it for
+    // four of them.
+    let inquisitor = game.spawn_unit("inquisitor", 0, game.cities[&cities[0]].pos);
+    game.units.get_mut(&inquisitor).unwrap().religion = Some(religion.clone());
+    let at = game.units[&inquisitor].pos;
+    let defended = game.theological_strength(&game.units[&inquisitor], at);
+    game.players[0].religion_beliefs = vec![];
+    assert_eq!(
+        defended - game.theological_strength(&game.units[&inquisitor], at),
+        5.0
     );
 
     // The army still gets it, so the exclusion is narrow rather than a

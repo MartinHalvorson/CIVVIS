@@ -5489,7 +5489,7 @@ verb. The `combat_damage` scoreboard row will move on the next
 Corrected 2026-12-23: a ranged unit beside its target with no verb joined was
 priced as a melee blow, which it does not have, and two religious units as two
 equal strengths of 0. The first is a shot now, and the second
-`theological_exchange_with_host_edge`, or no row where a faith is not known.
+`theological_exchange_preview`, or no row where a faith is not known.
 
 ### Shipped: the air verbs cross (2026-09-02)
 
@@ -6816,9 +6816,9 @@ taken out, against 1 in 12,608 turns that did not.
 lost for each pillage of a racer's pad: a repair, not a project begun again.
 
 Open: which work a Great Work Heist takes (the victim's newest of that kind
-here), who chooses the Holy City, an Artifact's era and origin, theological
-combat, the World Religion resolution's +10 for Warrior Monks, and the Dark Age
-cards Twilight Valor and Letters of Marque.
+here), who chooses the Holy City, an Artifact's era and origin, the World
+Religion resolution's +10 for Warrior Monks, and the Dark Age cards Twilight
+Valor and Letters of Marque.
 
 ## A blow passes over a peaceful civilian (2026-12-24)
 
@@ -7224,6 +7224,46 @@ same. It is not one of the cheap repairs that go before everything else.
 The shipped panel orders the repair with no plot, because the city "already has the
 building" (`BuildBuilding` in `ProductionPanel.lua`). The control mod looked for
 ground instead and would have refused its own order; it asks the city first now.
+
+## A religious fight, term by term (2026-12-24)
+
+The host previews a fight between two religious units with every term it counts.
+In 2,366 of them, from 64 logged games, the terms add up to its totals, to the
+rounding of one point. So the list below is all there is.
+
+| Term | Host | CIVVIS before |
+|---|---|---|
+| Holy Ground | the defender only: 15 on the land of its Holy City (242), or else 5 on that of a city of its faith (487), never both | both sides, all added: 5, 5 beside a Holy Site, and 15 |
+| Flanking | +2 for each other religious unit of the attacker's beside the target (943) | none; +2 for each unit of its faith, anybody's, beside the attacker |
+| Support | +2 for each other religious unit of the defender's beside it (440) | the same, anybody's of its faith |
+| Visibility | +3 a level, on either side (489 and 857) | none |
+| Difficulty | as in any fight (0 to +4) | none |
+| Military Alliance | +5 (2) | none |
+| Philip II's +5, Ba Trieu's +10 and +5 | on every religious unit (6 and 27) | none |
+| Wars of Religion's +4, Defender of the Faith's +5 | on Inquisitors only (40 and 4) | none |
+| A Varu beside it | -5 (2) | none |
+
+`COMBAT_RELIGIOUS_FOLLOWING_CITY_TILE` is 5 and `COMBAT_RELIGIOUS_HOLY_CITY_TILE`
+15. The Civilopedia also says "in or adjacent to a Holy Site following their
+Religion"; no row has a number for that and no fight had a third amount. One
+reading of 13 stands alone.
+
+- **An attacker has no Holy Ground.** 561 attackers struck from right beside a city
+  of their own faith and none had it. An Apostle on its Holy City's land used to
+  attack 25 too strong here, about 2.7 times the damage.
+- **Plots are the defender's.** An Inquisitor's +35 at home came in 12 of 12 strikes
+  into its own land and in 0 of 4 out of it. A Grand Inquisitor's +10 reached 8
+  Apostles who stood outside his player's land and struck into it.
+- **Flanking does not wait for Military Tradition**: 137 fights had it before the
+  civic. Where none of the attacker's units nearby had a move left since the last
+  reading, the count is right in 146 of 147. For Support it is right in 2,313 of
+  2,366. Soldiers never count, nor another player's units of the same faith.
+- **Inquisitors are not `CLASS_RELIGIOUS`**, the class both army beliefs and Wars of
+  Religion leave out, so those reach them and no other religious unit.
+
+Not modelled: +6 for a religious unit that has rested and fortified (12 defenders).
+`theology-fights-count-the-host-edge` gave the AI's own reading some of this, and
+has nothing left to add.
 
 ## Four leaders' missing rows (2026-12-24)
 
