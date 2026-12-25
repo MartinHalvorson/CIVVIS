@@ -258,3 +258,38 @@ fn a_ruined_center_trains_through_its_districts_alone() {
     assert_eq!(train(&mut game, city, "archer"), ENCAMPMENT);
     assert_eq!(train(&mut game, city, "galley"), HARBOR);
 }
+
+/// Production and Gold bring the same unit, for the same citizen, and it is counted alike.
+#[test]
+fn a_bought_unit_is_like_a_trained_one() {
+    let (mut game, city) = world();
+    game.players[0].civics.insert(crate::name!("nationalism"));
+    build(&mut game, city, "encampment", ENCAMPMENT);
+    let academy = crate::name!("military_academy");
+    game.cities.get_mut(&city).unwrap().buildings.push(academy);
+    game.board_written();
+    for (kind, formation) in [("builder", 0), ("settler", 0), ("archer", 0), ("archer", 1)] {
+        let kind = Name::new(kind);
+        let item = match formation {
+            0 => Item::Unit { unit: kind },
+            _ => Item::Formation {
+                unit: kind,
+                formation,
+            },
+        };
+        let (mut trained, mut bought) = (game.clone(), game.clone());
+        assert!(trained.complete_item(0, city, &item));
+        let purchase = Action::Buy {
+            city,
+            unit: kind,
+            formation,
+            currency: "gold".into(),
+        };
+        bought.apply(0, &purchase).unwrap();
+        let left = |game: &Game| {
+            let (units, cities) = (&game.units, &game.cities);
+            serde_json::to_value((units, cities, &game.players[0].counters)).unwrap()
+        };
+        assert_eq!(left(&bought), left(&trained), "{item:?}");
+    }
+}
