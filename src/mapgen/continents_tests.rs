@@ -107,3 +107,22 @@ fn a_world_without_a_sea_is_divided_too() {
     assign_continents(&mut world, &land, 4);
     assert_eq!(continents(&world, &land).len(), 4);
 }
+
+/// `Map.FindSecondContinent`: a strait has two continents in reach and is
+/// itself on no seam.
+#[test]
+fn only_land_lies_on_a_seam() {
+    let (west, east) = (block(5..15, 4..16), block(17..27, 4..16));
+    let land: BTreeSet<Pos> = west.union(&east).copied().collect();
+    let mut world = world(&land);
+    assign_continents(&mut world, &land, 2);
+    let seams = continent_seams(&world);
+    assert!(!seams.is_empty());
+    for at in world.tiles.keys() {
+        assert_eq!(
+            seams.get(at).copied(),
+            second_continent_distance(&world, *at)
+        );
+        assert!(land.contains(at) || !seams.contains_key(at), "{at:?}");
+    }
+}

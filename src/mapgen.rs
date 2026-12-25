@@ -2614,26 +2614,24 @@ const LAND_PER_FISSURE: f64 = 200.0;
 const FIXED_GEOGRAPHY_LAND_PER_VOLCANO: f64 = 180.0;
 const FIXED_GEOGRAPHY_LAND_PER_FISSURE: f64 = 140.0;
 
-/// `Map.FindSecondContinent` reports whether two continents fall within a
-/// range of a plot. This returns the smallest range, up to the three the
-/// scripts ask about, at which it would say yes.
-///
-/// 🟡 The function is compiled. Two continents in range is the reading its name
-/// gives, and it is the only one under which a water plot can answer at all.
+/// The continent of a tile of land. Lakes have one too, which no seam counts.
+fn continent_on_land(tile: &Tile) -> Option<usize> {
+    tile.continent.filter(|_| !is_water(tile))
+}
+
+/// `Map.FindSecondContinent` says whether land of another continent lies within
+/// a range of a plot of land. Water never says yes. This returns the smallest
+/// range, up to the three the scripts ask about, at which it would.
 fn second_continent_distance(wm: &WorldMap, pos: Pos) -> Option<i32> {
-    let mut nearest: BTreeMap<usize, i32> = BTreeMap::new();
-    for other in wm.disk(pos, 3) {
-        if let Some(continent) = wm.tiles.get(&other).and_then(|tile| tile.continent) {
-            let distance = wm.distance(pos, other);
-            nearest
-                .entry(continent)
-                .and_modify(|best| *best = (*best).min(distance))
-                .or_insert(distance);
-        }
-    }
-    let mut distances: Vec<i32> = nearest.into_values().collect();
-    distances.sort_unstable();
-    distances.get(1).copied()
+    let own = continent_on_land(wm.tiles.get(&pos)?)?;
+    wm.disk(pos, 3)
+        .into_iter()
+        .filter(|other| {
+            let other = wm.tiles.get(other).and_then(continent_on_land);
+            other.is_some_and(|other| other != own)
+        })
+        .map(|other| wm.distance(pos, other))
+        .min()
 }
 
 /// Plots a second continent reaches, with the range at which it does.
@@ -2647,7 +2645,7 @@ fn continent_seams(wm: &WorldMap) -> BTreeMap<Pos, i32> {
             let mut c2 = vec![NONE; n];
             let mut dist = vec![0u8; n];
             for (i, tile) in tiles.iter().enumerate() {
-                if let Some(cid) = tile.continent {
+                if let Some(cid) = continent_on_land(tile) {
                     c1[i] = cid as u32;
                 }
             }
@@ -2715,7 +2713,7 @@ fn continent_seams(wm: &WorldMap) -> BTreeMap<Pos, i32> {
             }
             let mut seams = BTreeMap::new();
             for (i, &d) in dist.iter().enumerate() {
-                if d != 0 {
+                if d != 0 && continent_on_land(&tiles[i]).is_some() {
                     seams.insert(tiles[i].pos, i32::from(d));
                 }
             }
@@ -2755,7 +2753,6 @@ fn add_terrain_from_continents(
     rng: &mut Rng,
 ) {
     let desired_near_seams = desired_volcanoes * 2.0 / 3.0;
-    // Counted over every plot, the water included.
     let plots_per_volcano = seams.len() as f64 / desired_near_seams.max(f64::MIN_POSITIVE);
     let mut placed: Vec<Pos> = Vec::new();
     let mut lonely: BTreeMap<Option<usize>, Vec<Pos>> = BTreeMap::new();
