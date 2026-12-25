@@ -684,3 +684,141 @@ fn a_religion_seats_standing_hub_claims_its_market_above_the_floor() {
         );
     }
 }
+
+/// Append a living major rival and open war with seat 0 on the 1-major fixture.
+fn add_wartime_major(game: &mut Game) -> usize {
+    let rival = game.players.len();
+    let mut player = game.players[0].clone();
+    player.id = rival;
+    player.alive = true;
+    player.is_minor = false;
+    player.is_barbarian = false;
+    player.met.clear();
+    player.met.insert(0);
+    game.players.push(player);
+    game.players[0].met.insert(rival);
+    game.at_war.insert((0, rival));
+    game.at_war.insert((rival, 0));
+    assert!(game.at_war_with_a_major(0));
+    rival
+}
+
+/// During a major war, a calm rear city with a standing Commercial Hub claims
+/// its Market on an idle queue, while a front city with a visible enemy within
+/// six tiles, a city training a soldier, or a city building a Workshop keeps
+/// its queue.
+#[test]
+fn safe_rear_city_claims_market_and_trade_floor_at_war_while_front_and_soldiers_hold() {
+    let soldier = unit("crossbowman");
+    let (mut game, ranked) = empire("TRADEWAR", &soldier);
+    let rival = add_wartime_major(&mut game);
+
+    let front_idx = 0;
+    let front_pos = game.cities[&ranked[front_idx]].pos;
+    let enemy_pos = game
+        .nbrs(front_pos)
+        .into_iter()
+        .find(|pos| !game.rules.is_water(&game.map.tiles[pos]))
+        .expect("land tile beside front city");
+    game.spawn_test_unit("knight", rival, enemy_pos);
+
+    let rear_indices: Vec<usize> = (1..ranked.len())
+        .filter(|&idx| game.wdist(enemy_pos, game.cities[&ranked[idx]].pos) > 6)
+        .collect();
+    assert!(
+        rear_indices.len() >= 3,
+        "fixture: at least three cities beyond 6 tiles of the front enemy"
+    );
+    let (rear_idle, rear_soldier, rear_workshop) =
+        (rear_indices[0], rear_indices[1], rear_indices[2]);
+
+    for idx in [front_idx, rear_idle, rear_soldier, rear_workshop] {
+        install_test_district(&mut game, ranked[idx], "commercial_hub");
+    }
+    install_test_district(&mut game, ranked[rear_workshop], "industrial_zone");
+    game.players[0].techs.insert(Name::new("apprenticeship"));
+
+    game.cities
+        .get_mut(&ranked[front_idx])
+        .unwrap()
+        .queue
+        .clear();
+    game.cities
+        .get_mut(&ranked[rear_idle])
+        .unwrap()
+        .queue
+        .clear();
+    game.cities.get_mut(&ranked[rear_soldier]).unwrap().queue = vec![soldier.clone()];
+    game.cities.get_mut(&ranked[rear_workshop]).unwrap().queue = vec![building("workshop")];
+
+    let ai = floor_controller(VictoryTarget::Science);
+    ai.claim_trade_district(&mut game, 0, &plan());
+    let after = heads(&game, &ranked);
+    assert_eq!(
+        after[front_idx], None,
+        "front city with visible enemy does not claim"
+    );
+    assert_eq!(
+        after[rear_idle],
+        Some(building("market")),
+        "safe rear idle city claims its Market at war"
+    );
+    assert!(
+        ai.trade_district_claim_holds(&game, 0, ranked[rear_idle], &plan(), &building("market")),
+        "claimed wartime Market holds against governor rescoring"
+    );
+    assert_eq!(
+        after[rear_soldier],
+        Some(soldier.clone()),
+        "military unit training keeps its queue during war"
+    );
+    assert_eq!(
+        after[rear_workshop],
+        Some(building("workshop")),
+        "Workshop keeps its queue during war"
+    );
+}
+
+/// During a major war with `trade-district-before-the-library` below the trade
+/// floor, an idle safe rear city claims a Commercial Hub when no city is
+/// threatened, and stands down once any city is threatened.
+#[test]
+fn wartime_trade_floor_district_requires_unthreatened_empire_and_safe_rear() {
+    let soldier = unit("crossbowman");
+    let (mut game, ranked) = empire("TRADEWARFLOOR", &soldier);
+    let _rival = add_wartime_major(&mut game);
+
+    let ai = floor_controller(VictoryTarget::Religion);
+    assert!(ai.trade_floor_open(&game, 0));
+    let rear_idx = (1..ranked.len())
+        .find(|&idx| {
+            ai.trade_claim_item(&game, 0, ranked[idx], &plan())
+                .is_some()
+        })
+        .expect("at least one rear city can place a trade district within 20 turns");
+    game.cities
+        .get_mut(&ranked[rear_idx])
+        .unwrap()
+        .queue
+        .clear();
+
+    // When a frontier city is threatened, no new wartime trade district starts.
+    let mut threatened_plan = plan();
+    threatened_plan.threatened_city = Some(ranked[0]);
+    let mut blocked = game.clone();
+    ai.claim_trade_district(&mut blocked, 0, &threatened_plan);
+    assert_eq!(
+        heads(&blocked, &ranked)[rear_idx],
+        None,
+        "threatened empire holds new wartime trade district claims"
+    );
+
+    // With no threatened city, the safe rear idle city claims the floor Hub.
+    ai.claim_trade_district(&mut game, 0, &plan());
+    assert!(
+        heads(&game, &ranked)[rear_idx]
+            .as_ref()
+            .is_some_and(|item| AdvancedAi::is_trade_district(&game, item)),
+        "unthreatened empire's safe rear city starts its trade-floor Hub at war"
+    );
+}
