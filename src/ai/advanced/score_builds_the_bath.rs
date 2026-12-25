@@ -12,6 +12,11 @@
 //! Housing and its Amenity. It does not count against the population limit
 //! on districts.
 //!
+//! ⚠ Corrected 2026-12-24: a Bath scores nothing at the tally, because it takes
+//! no population slot (docs/FIDELITY.md, "What a district scores"). Its Housing
+//! and its Amenity are the whole of what it pays, and the measurements below
+//! are of those.
+//!
 //! Eight games of 2026-11-13 (`civvis-20261113T104009Z` to `T135337Z`, 78
 //! cities):
 //!
@@ -232,7 +237,7 @@ impl AdvancedAi {
                 think!(self.journal(), Economy, Decision,
                     "{name} builds its {label} at once";
                     "score-seat-builds-the-bath: {cost:.0} Production in {turns:.1} turns for \
-                     its Housing and an Amenity (four points at a tally){}",
+                     its Housing and an Amenity{}",
                     displaced.map_or(String::new(), |item| format!(
                         "; {} keeps its progress", Self::plain_item(&item))));
             }

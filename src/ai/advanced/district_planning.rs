@@ -655,7 +655,7 @@ impl AdvancedAi {
     /// treated as its completed family.  Live yield calculations intentionally
     /// ignore unfinished districts; this is a planning-only counterfactual so
     /// the Aqueduct placed first can pay the Industrial Zone it unlocks.
-    fn projected_district_yields(g: &Game, district: Name, pos: Pos) -> Yields {
+    pub(super) fn projected_district_yields(g: &Game, district: Name, pos: Pos) -> Yields {
         let mut yields = g.rules.districts[district].yields;
         yields.add(g.district_adjacency_assuming(
             district,
@@ -1323,6 +1323,13 @@ impl AdvancedAi {
         cost: f64,
         cache: &mut DistrictPlanCache,
     ) -> Option<f64> {
+        // Version 3 only funds the first district the coordinated plan would
+        // ask an idle city to start now. A purchased plot is useful only once
+        // its district can enter the next production decision, and this
+        // preserves the full ordinary reserve until then.
+        if self.district_planning_3 && !g.cities[&city].queue.is_empty() {
+            return None;
+        }
         let planned = cache
             .cities
             .entry(city)
@@ -1330,11 +1337,7 @@ impl AdvancedAi {
         let row_index = planned
             .iter()
             .position(|row| row.pos == pos && row.purchase.is_some())?;
-        // Version 3 only funds the first district the coordinated plan would
-        // ask an idle city to start now. A purchased plot is useful only once
-        // its district can enter the next production decision, and this
-        // preserves the full ordinary reserve until then.
-        if self.district_planning_3 && (row_index != 0 || !g.cities[&city].queue.is_empty()) {
+        if self.district_planning_3 && row_index != 0 {
             return None;
         }
         let row = &planned[row_index];

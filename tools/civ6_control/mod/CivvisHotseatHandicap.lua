@@ -61,12 +61,13 @@ local function reportOnce(pid, status, fields)
 	report(pid, status, fields);
 end
 
--- `base` is the level the game already gives the seat (0 for a Hot Seat human,
--- which it gives nothing). Over 0 the whole of `level` is attached; over a
--- Firaxis row's own level only the steps from there, and a raise that adds no
--- Builder or Settler has no clone for one.
+-- `base` is the level the game already gives the seat, nil for a Hot Seat human,
+-- which it gives nothing: the whole of `level` is attached. Over a Firaxis row's
+-- own level only the steps from there are (0 is Prince, whose AI has one step
+-- of yields already), and a raise that adds no Builder or Settler has no clone
+-- for one.
 local function apply(pid, player, level, base)
-	local whole = base == 0;
+	local whole = base == nil;
 	local prefix = "CIVVIS_HANDICAP_" .. (whole and tostring(level)
 		or ("RAISE_" .. tostring(base) .. "_TO_" .. tostring(level))) .. "_";
 	local modifiers = {};
@@ -105,7 +106,7 @@ local function apply(pid, player, level, base)
 	end
 	player:SetProperty(levelKey, level);
 	-- One extra Warrior a step: the whole level's, or the steps of a raise.
-	player:SetProperty(pendingKey, level - base);
+	player:SetProperty(pendingKey, level - (base or 0));
 	said[pid] = true;
 	local fields = { { "level", tonumber(player:GetProperty(levelKey)) or level },
 		{ "attachments", #modifiers } };
@@ -226,13 +227,14 @@ local function turnStarted(pid)
 			return;
 		end
 		if level == 0 then
-			-- Prince or below: Civ VI's own AI gets no bonus there either.
+			-- Prince or below has no package here. (Civ VI's own AI gets one step
+			-- of yields at Prince and nothing below it.)
 			reportOnce(pid, "none", { { "difficulty", difficulty } });
 			return;
 		end
 	end
 	if level == nil or level < 1 or level > TOP_LEVEL or level % 1 ~= 0 then return; end
-	local base = 0;
+	local base = nil;
 	if firaxis then
 		if player:IsHuman() then
 			reportOnce(pid, "refused", { { "level", level },
