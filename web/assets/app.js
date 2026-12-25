@@ -27358,13 +27358,14 @@ function drawMini() {
     }
     try {
       mx2.setTransform(DPR, 0, 0, DPR, 0, 0);
-      mx2.fillStyle = "#000"; mx2.fillRect(0, 0, miniWidth, miniHeight);
+      const looked = canCacheBg && typeof flatMiniLooked === "function" && flatMiniLooked(tiles, layout, visible, chart, miniWidth, miniHeight);
+      if (!looked) { mx2.fillStyle = "#000"; mx2.fillRect(0, 0, miniWidth, miniHeight); }
       if (chart) {
         mx2.translate(miniWidth / 2, miniHeight / 2);
         mx2.rotate(chart);
         mx2.translate(-miniWidth / 2, -miniHeight / 2);
       }
-      drawFlatMiniTiles(tiles, layout, visible);
+      if (!looked) drawFlatMiniTiles(tiles, layout, visible);
       drawMiniNaturalWonderPerimeters(tiles, layout);
     } finally { mx2 = mainMx; }
     if (canCacheBg) { bg.tiles = tiles; bg.visible = visible; bg.key = bgKey; }

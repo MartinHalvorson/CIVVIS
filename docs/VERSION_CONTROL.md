@@ -745,7 +745,9 @@ every core and not on one (`tools/rustc_threads.sh`, which has the figures):
 `rust-quality`. `paired-cost` does not (10 s in 141, and it measures speed). The
 option is unstable, so it is tried on an empty crate first, and a compiler that
 refuses it builds the old way and says so in a notice. Unstable language
-features stay refused.
+features stay refused. The same file gives the unit tests a short list of
+LLVM's passes in place of all of opt-level 1 (a half builds in 183 s, not 261,
+and runs in 67, not 62), tried and given up in the same way.
 
 The gate builds a pull request's unit tests in two shares, and nothing else
 does. One

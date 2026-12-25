@@ -607,6 +607,19 @@ two.DiplomacyManager.RequestSession(2, 1, "DECLARE_FRIEND"); assert(#g.acts == 0
 g.turn = 17; two.DiplomacyManager.RequestSession(2, 1, "DECLARE_FRIEND"); assert(#g.acts == 0)
 two.UI.RequestAction("end"); frames(g, 6)
 assert(table.concat(g.acts, ",") == "2>1 befriends" and #g.talks == 0)
+-- The next game of the same evening: nothing asked for in the last one counts in it, and
+-- the first turn says and closes nothing for a rival of that one, even if it begins
+-- before the interface has loaded.
+local last = game(0, person); fire(last.hooks.loaded); last.toFirst()
+last.agent.DiplomacyManager.RequestSession(1, 2, "DECLARE_FRIEND")
+last.X.CivvisSoloAsks = { [1] = { { to = 0, kind = "DENOUNCE", turn = 40 } } }
+g = game(0, person, last.X); g.turn = 1
+g.open(0); g.frame(0.01)
+assert(#g.talks == 0 and g.told == nil and g.X.CivvisSoloOpen == nil)
+g.turn = 7; fire(g.hooks.loaded); two = g.other(2); g.close(0); g.open(1); g.frame(0.01)
+g.agent.UI.RequestAction("end"); frames(g, 6); g.close(1); g.open(2); g.frame(0.01)
+two.DiplomacyManager.RequestSession(2, 1, "DECLARE_FRIEND"); two.UI.RequestAction("end"); frames(g, 6)
+assert(#g.acts == 0 and #g.talks == 0, "seat 1 of this game has asked for no friendship")
 -- The person may take as long as they like over a leader's screen, but one with nothing
 -- left on it to press is closed.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
