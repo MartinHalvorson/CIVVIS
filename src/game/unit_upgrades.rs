@@ -16,15 +16,10 @@ use super::*;
 
 impl Game {
     pub fn upgrade_costs(&self, pid: usize, gold: f64, resources: f64) -> (f64, f64) {
-        // `MINOR_CIV_GOLD_MILITARY_UPGRADE`: a city-state upgrades for no Gold.
+        // `MINOR_CIV_GOLD_MILITARY_UPGRADE`: a city-state upgrades for no Gold,
+        // and for no resource either (`units_need_no_resource`).
         if self.players[pid].is_city_state() {
-            return (
-                0.0,
-                resources
-                    * (1.0
-                        - self.policy_effect(pid, crate::name!("upgrade_resource_discount_pct"))
-                            / 100.0),
-            );
+            return (0.0, 0.0);
         }
         (
             gold * (1.0
@@ -100,9 +95,7 @@ impl Game {
             .units
             .get(&target)
             .and_then(|spec| spec.requires_resource)
-            .is_none_or(|resource| {
-                self.stock_pays_full_price(self.strategic_stockpile(pid, resource), target)
-            })
+            .is_none_or(|resource| self.player_affords_unit(pid, target, resource))
     }
 
     /// Every number in the upgrade bill, as a named shipped row.

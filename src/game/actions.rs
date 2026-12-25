@@ -1364,6 +1364,7 @@ impl Game {
             | Action::Spread { unit }
             | Action::TheologicalAttack { unit, .. }
             | Action::CondemnHeretic { unit, .. }
+            | Action::PlunderTradeRoute { unit }
             | Action::HealReligious { unit }
             | Action::RemoveHeresy { unit }
             | Action::LaunchInquisition { unit }
@@ -1501,7 +1502,9 @@ impl Game {
             Action::Denounce { player } => self.do_denounce(pid, *player),
             Action::SendDelegation { player } => self.do_send_delegation(pid, *player),
             Action::SendEmbassy { player } => self.do_send_embassy(pid, *player),
-            Action::ProposeDefensivePact { player } => self.do_propose_defensive_pact(pid, *player),
+            Action::ProposeDefensivePact { .. } => {
+                Err("an Alliance is the only Defensive Pact there is".into())
+            }
             Action::ProposeJointWar { player, target } => {
                 self.do_propose_joint_war(pid, *player, *target)
             }
@@ -1592,6 +1595,7 @@ impl Game {
             Action::CondemnHeretic { unit, target_unit } => {
                 self.do_condemn_heretic(pid, *unit, *target_unit)
             }
+            Action::PlunderTradeRoute { unit } => self.do_plunder_trade_route(pid, *unit),
             Action::HealReligious { unit } => self.do_heal_religious(pid, *unit),
             Action::RemoveHeresy { unit } => self.do_remove_heresy(pid, *unit),
             Action::LaunchInquisition { unit } => self.do_launch_inquisition(pid, *unit),
@@ -6227,6 +6231,7 @@ impl Game {
                 Action::UpgradeUnit { unit }
                 | Action::DisbandUnit { unit }
                 | Action::CondemnHeretic { unit, .. }
+                | Action::PlunderTradeRoute { unit }
                 | Action::AirRebase { unit, .. }
                 | Action::AirPatrol { unit, .. } => {
                     sim_moves.insert(*unit, 0.0);
@@ -6677,31 +6682,6 @@ impl Game {
     /// semantics should use this predicate.
     pub fn are_allied(&self, first: usize, second: usize) -> bool {
         self.same_team(first, second) || self.alliance_with(first, second).is_some()
-    }
-
-    /// The expiry of an active, reciprocal Defensive Pact.  A typed Alliance
-    /// is a prerequisite to signing one; it is not itself an automatic call
-    /// to war.  Keeping the distinction here prevents every alliance from
-    /// behaving like an invisible defensive pact.
-    pub fn defensive_pact_until(&self, first: usize, second: usize) -> Option<u32> {
-        let until = self
-            .players
-            .get(first)?
-            .defensive_pacts
-            .get(&second)
-            .copied()?;
-        (until > self.turn
-            && self.are_allied(first, second)
-            && self
-                .players
-                .get(second)
-                .and_then(|player| player.defensive_pacts.get(&first))
-                .is_some_and(|other_until| *other_until > self.turn))
-        .then_some(until)
-    }
-
-    pub fn has_defensive_pact(&self, first: usize, second: usize) -> bool {
-        self.defensive_pact_until(first, second).is_some()
     }
 
     /// An outgoing delegation/embassy has one visibility level.  The precise
@@ -7225,7 +7205,6 @@ impl Game {
         &mut self,
         from: usize,
         to: usize,
-        defensive_pact: bool,
         joint_war_target: Option<usize>,
         promise: Option<String>,
         demand_gold: Option<f64>,
@@ -7243,7 +7222,6 @@ impl Game {
             friendship: false,
             peace: false,
             alliance: None,
-            defensive_pact,
             joint_war_target,
             promise,
             demand: demand_gold.is_some(),
@@ -7318,31 +7296,6 @@ impl Game {
         self.do_send_diplomatic_mission(pid, other, "embassy")
     }
 
-    pub(super) fn defensive_pact_available(&self, first: usize, second: usize) -> bool {
-        self.major_diplomatic_counterpart(first, second)
-            && !self.is_at_war(first, second)
-            && self.are_allied(first, second)
-            && self.players[first]
-                .civics
-                .contains(&crate::name!("mobilization"))
-            && self.players[second]
-                .civics
-                .contains(&crate::name!("mobilization"))
-            && !self.has_defensive_pact(first, second)
-    }
-
-    pub(super) fn do_propose_defensive_pact(
-        &mut self,
-        pid: usize,
-        other: usize,
-    ) -> Result<(), String> {
-        if !self.defensive_pact_available(pid, other) {
-            return Err("a Defensive Pact is unavailable".into());
-        }
-        self.queue_special_diplomatic_deal(pid, other, true, None, None, None);
-        Ok(())
-    }
-
     pub(super) fn joint_war_available(&self, first: usize, second: usize, target: usize) -> bool {
         first != second
             && first != target
@@ -7377,7 +7330,7 @@ impl Game {
         if !self.joint_war_available(pid, partner, target) {
             return Err("a Joint War is unavailable".into());
         }
-        self.queue_special_diplomatic_deal(pid, partner, false, Some(target), None, None);
+        self.queue_special_diplomatic_deal(pid, partner, Some(target), None, None);
         Ok(())
     }
 
@@ -7392,14 +7345,7 @@ impl Game {
         }
         self.reserve_promise_request(pid, other, promise);
         self.players[pid].diplomatic_favor -= PROMISE_REQUEST_FAVOR;
-        self.queue_special_diplomatic_deal(
-            pid,
-            other,
-            false,
-            None,
-            Some(promise.to_string()),
-            None,
-        );
+        self.queue_special_diplomatic_deal(pid, other, None, Some(promise.to_string()), None);
         Ok(())
     }
 
@@ -7416,7 +7362,7 @@ impl Game {
         {
             return Err("that demand is unavailable".into());
         }
-        self.queue_special_diplomatic_deal(pid, other, false, None, None, Some(gold));
+        self.queue_special_diplomatic_deal(pid, other, None, None, Some(gold));
         Ok(())
     }
 

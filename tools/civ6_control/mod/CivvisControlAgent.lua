@@ -829,6 +829,62 @@ function CivvisK.attempt(fn)
 	return ok;
 end
 
+-- ★★★ "CONSIDERED" IS SAID ONLY WHILE THE GAME CORE IS IDLE. Everything else the
+-- agent does is a request the core works off in its own time. These two calls are
+-- not: `SetGovernmentChangeConsidered` and `SetGivingTokensConsidered` change the
+-- player and take the notice out of the game's list at once, on the interface's
+-- thread. If the core is walking that list then, Civ VI is gone. Two Single Player
+-- games of 2026-12-24 ended that way (turns 103 and 124, one and the same stack),
+-- both on the frame that changed the government: the request for the change set the
+-- core to work, and the next line took the notice away under it. Called over and
+-- over while `UI.IsGameCoreBusy()`, the call brought Civ VI down within 6 seconds;
+-- called 19,368 times in 330 seconds while it was not, never.
+--
+-- So it is said now if the core is idle, or else at the first frame that finds it
+-- idle (`considerOwed`, from the tick and the interface's own clock). `asked` marks
+-- a caller that has just sent the core a request: the core may not have picked it
+-- up yet, so an idle core says nothing there.
+CivvisK.owed = {};
+CivvisK.CONSIDERED = {
+	government = function(player)
+		player:GetCulture():SetGovernmentChangeConsidered(true);
+	end,
+	envoy = function(player)
+		local influence = player:GetInfluence();
+		if not influence:IsGivingTokensConsidered() then
+			influence:SetGivingTokensConsidered(true);
+		end
+	end,
+};
+function CivvisK.coreBusy()
+	local ran, busy = pcall(function() return UI.IsGameCoreBusy(); end);
+	return ran and busy == true;
+end
+-- Whose turn it is, and which: what is owed is owed to that prompt only.
+function CivvisK.considerTurn()
+	local ran, key = pcall(function()
+		return Game.GetLocalPlayer() .. ":" .. Game.GetCurrentGameTurn();
+	end);
+	return ran and key or "";
+end
+function CivvisK.consider(what, player, asked)
+	if asked or CivvisK.coreBusy() then
+		CivvisK.owed[what] = { player = player, turn = CivvisK.considerTurn() };
+		return true;
+	end
+	CivvisK.owed[what] = nil;
+	return (pcall(CivvisK.CONSIDERED[what], player));
+end
+function CivvisK.considerOwed()
+	if next(CivvisK.owed) == nil or CivvisK.coreBusy() then return; end
+	local turn = CivvisK.considerTurn();
+	for what, owed in pairs(CivvisK.owed) do
+		CivvisK.owed[what] = nil;
+		-- The prompt of a turn that is over is asked afresh by the next one.
+		if owed.turn == turn then pcall(CivvisK.CONSIDERED[what], owed.player); end
+	end
+end
+
 -- ★ AN ORDER THAT THROWS SAYS WHAT THREW, AND WHICH ORDER IT WAS.
 --
 -- Both places that hand a row to `applyOrder` wrap it in one `pcall` per
@@ -2895,7 +2951,7 @@ end
 -- Over the 42 recorded live runs of 2026-09-10/11, **82.5% of FORTIFY orders
 -- fail** (7,711 against 1,637 verified) and FORTIFY is 36% of every failed
 -- order, second only to MOVE_TO. Of the 5,442 that read `not_fortified`, 95%
--- are a MOVE followed by a FORTIFY — the case `later_moved_units` flagged in
+-- are a MOVE followed by a FORTIFY — the case the decider's check flagged in
 -- August as "should have stuck; a real question" — and 72% are still not
 -- fortified three turns later, so they are not an early verdict.
 --
@@ -5486,6 +5542,14 @@ local function buildParams(row, city, requestedX, requestedY)
 		local alreadyPlaced = try(function()
 			return city:GetBuildQueue():HasBeenPlaced(row.Hash);
 		end, false);
+		-- A ruined Wonder is repaired where it stands. `BuildBuilding` in
+		-- ProductionPanel.lua: "If it's a Wonder and the city already has the
+		-- building then it doesn't need to be replaced."
+		if not alreadyPlaced then
+			alreadyPlaced = try(function()
+				return city:GetBuildings():HasBuilding(row.Hash) == true;
+			end, false);
+		end
 		if building ~= nil and building.IsWonder and not alreadyPlaced then
 			local where, offered, offeredPlots = productionPlot(city,
 				CityOperationTypes.PARAM_BUILDING_TYPE, row.Hash,
@@ -6289,7 +6353,7 @@ local function chooseGovernment(player)
 		return nil;
 	end
 	if cfg.CivvisDecides and cfg.GovernmentLadderSwitches ~= true then
-		pcall(function() culture:SetGovernmentChangeConsidered(true); end);
+		CivvisK.consider("government", player);
 		return nil;
 	end
 	local current = try(function() return culture:GetCurrentGovernment(); end, -1);
@@ -6300,11 +6364,11 @@ local function chooseGovernment(player)
 		end
 	end
 	if best == nil or best.Index == current then
-		pcall(function() culture:SetGovernmentChangeConsidered(true); end);
+		CivvisK.consider("government", player);
 		return nil;
 	end
 	local ok = CivvisK.attempt(function() culture:RequestChangeGovernment(best.Hash); end);
-	pcall(function() culture:SetGovernmentChangeConsidered(true); end);
+	CivvisK.consider("government", player, true);
 	return ok and best.GovernmentType or nil;
 end
 
@@ -6712,13 +6776,8 @@ local function chooseEnvoy(player, pid, turn)
 	-- `EnvoyPlace` and `EnvoyConsider` already switch the two mutations
 	-- independently, so that experiment is a config change, not a code change.
 	if cfg.EnvoyConsider ~= false then
-		CivvisK.guard(function()
-			-- Re-fetch: mirror the shipped screen exactly.
-			local fresh = player:GetInfluence();
-			if fresh ~= nil and not fresh:IsGivingTokensConsidered() then
-				fresh:SetGivingTokensConsidered(true);
-			end
-		end);
+		-- Re-fetches the influence object, as the shipped screen does.
+		CivvisK.consider("envoy", player, placed > 0 or levied ~= nil);
 	end
 
 	envoyTally.placed = envoyTally.placed + placed;
@@ -6751,15 +6810,9 @@ end
 -- ceiling, and the same small operation is needed by the CIVVIS blocker arm
 -- below without adding another file-scope local.
 CivvisMarkEnvoyConsidered = function(player)
-	local ran, marked = pcall(function()
-		local fresh = player:GetInfluence();
-		if fresh == nil then return false; end
-		if not fresh:IsGivingTokensConsidered() then
-			fresh:SetGivingTokensConsidered(true);
-		end
-		return true;
-	end);
-	return ran and marked == true;
+	local ran, fresh = pcall(function() return player:GetInfluence(); end);
+	if not ran or fresh == nil then return false; end
+	return CivvisK.consider("envoy", player);
 end
 
 local function currentBlocker(pid)
@@ -22066,7 +22119,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		end
 		-- Tell the game the prompt has been dealt with either way, or it re-raises
 		-- the blocker every turn.
-		pcall(function() culture:SetGovernmentChangeConsidered(true); end);
+		CivvisK.consider("government", player, true);
 		return ok and accepted ~= false, not ok and "throw" or (accepted == false and "government_rejected" or resolved);
 	end
 
@@ -35514,6 +35567,7 @@ local function tick()
 	inTick = true;
 	CivvisQueue.controllerTicks = (CivvisQueue.controllerTicks or 0) + 1;
 	CivvisQueue.lastTickAt = CivvisClock.now();
+	CivvisK.considerOwed();
 	pcall(CivvisSeat.beat);
 	local ok, err = pcall(function()
 		-- ★★★★ RETIRE, WHICH IS HOW A QUIT GAME GETS A RESULT AT ALL.
@@ -37471,6 +37525,7 @@ CivvisQueue.pulseTickDue = function()
 	return true;
 end;
 CivvisQueue.onPeekPulse = function()
+	CivvisK.considerOwed();
 	if finished or inTick or cfg.Play == false or not cfg.CivvisDecides then return; end
 	-- Orders the brain wrote for a held turn stay landed until it resumes; the
 	-- UI pulse above owns the held game's ticks.
