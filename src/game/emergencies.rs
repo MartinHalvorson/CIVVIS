@@ -66,10 +66,15 @@ impl Emergency {
         emergency_is_a_war(&self.kind)
     }
 
-    /// Whether `pid` sees now what the other members see (`ShareVis`).
+    /// Whether its members see now what the others see (`ShareVis`).
+    #[inline]
+    pub(super) fn shares_sight(&self, turn: u32) -> bool {
+        self.ends > turn && self.is_a_war()
+    }
+
     #[inline]
     pub(super) fn shares_sight_with(&self, pid: usize, turn: u32) -> bool {
-        self.ends > turn && self.members.contains(&pid) && self.is_a_war()
+        self.shares_sight(turn) && self.members.contains(&pid)
     }
 
     /// Whether the crisis gives its members Movement in the target's land and

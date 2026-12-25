@@ -756,7 +756,7 @@ impl Game {
             let turn = self.turn;
             let mut active = 0u64;
             for emergency in &self.active_emergencies {
-                if emergency.ends > turn {
+                if emergency.shares_sight(turn) {
                     active += 1;
                     stamp = vision_key(&[stamp, 0x65, emergency.members.len() as u64]);
                     for member in &emergency.members {
