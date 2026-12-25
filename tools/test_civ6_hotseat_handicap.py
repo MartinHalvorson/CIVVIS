@@ -172,7 +172,17 @@ class HandicapSQLTest(unittest.TestCase):
                        ((id_,) for id_ in traits))
         db.execute("INSERT INTO ModifierStrings VALUES (?, 'Preview', 'DIFFICULTY')",
                    ("HIGH_DIFFICULTY_COMBAT_SCALING",))
-        db.executescript((install.MOD_SOURCE / "CivvisHotseatHandicap.sql").read_text())
+        script = (install.MOD_SOURCE / "CivvisHotseatHandicap.sql").read_text()
+        db.executescript(script)
+        # A combined game loads the same definitions from control and AI fix.
+        tables = ("Modifiers", "ModifierArguments", "ModifierStrings")
+
+        def definitions():
+            return [db.execute(f"SELECT * FROM {table} ORDER BY 1, 2").fetchall() for table in tables]
+
+        first = definitions()
+        db.executescript(script)
+        self.assertEqual(definitions(), first)
         # The game's own rungs and the two steps past Deity: one ladder, the
         # data the simulator plays by (`Rules::cheat_rung`).
         ladders = hotseat.cheat_ladder()

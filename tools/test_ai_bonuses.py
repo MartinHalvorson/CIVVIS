@@ -70,6 +70,23 @@ class LevelTest(unittest.TestCase):
                          {mod: {level: step for level in range(4, 9)}
                           for mod, step in ai_bonuses.MOD_STEPS.items()})
 
+    def test_match_uses_the_highest_selected_level_and_counts_a_mod_once(self):
+        for flags, expected in (
+                (["--rival-cheat-level", "5"], 5),
+                (["--rival-cheat-level", "0,6,5,0,0"], 6),
+                (["--rival-cheat-level", "0"], 4),
+                (["--rival-mods", "civvis-ai-fix", "--ai-fix-bonuses", "5"], 5),
+                (["--rival-mods", "rhai-5", "--rival-cheat-level", "5"], 6),
+                (["--rival-mods", "rhai-5", "--rival-cheat-level", "6"], 6),
+                (["--rival-mods", "rhai-5-fair", "--rival-cheat-level", "5"], 5)):
+            with self.subTest(flags=flags):
+                cfg = play.build_config(game("--cheat-level", "match", *flags))
+                self.assertEqual(ai_bonuses.asked(cfg)[0], expected)
+                fixed = play.build_config(game("--cheat-level", "3", *flags))
+                self.assertEqual(ai_bonuses.asked(fixed)[0], 3)
+                off = play.build_config(game("--cheat-level", "0", *flags))
+                self.assertNotIn(0, ai_bonuses.asked(off))
+
     def test_a_computer_player_can_only_be_raised(self):
         self.assertEqual(ai_bonuses.rival_levels([5], "DIFFICULTY_DEITY", 4), {"1": 5, "2": 5, "3": 5})
         self.assertEqual(ai_bonuses.rival_levels([5, 0, 6], "DIFFICULTY_DEITY", 4), {"1": 5, "3": 6})
@@ -139,8 +156,46 @@ class GameTest(unittest.TestCase):
             with self.subTest(flags=flags), self.assertRaises(ValueError):
                 play.build_config(game(*flags))
 
+    def test_reattaching_uses_the_installed_level_and_keeps_the_run_unranked(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            args = game("--attach-running", "--civvis-decides", "--civvis-bin", __file__)
+            run = root / args.tag
+            run.mkdir()
+            installed = play.build_config(game("--civvis-decides", "--cheat-level", "4",
+                                               "--orders-db", str(run / "orders.sqlite")))
+            events = [{"kind": "seat_bonus", "seat": 0, "level": 4, "status": "carried"},
+                      {"kind": "victory", "turn": 20, "won": True}]
+            (run / "events.jsonl").write_text("".join(json.dumps(dict(e, run=args.tag)) + "\n" for e in events))
+            with (mock.patch.object(play, "RUN_ROOT", root),
+                  mock.patch.object(play.modinstall, "installed_config", return_value=installed),
+                  mock.patch.object(play.modinstall, "install_dir", return_value=root),
+                  mock.patch.object(play.watch, "EventLogBridge"),
+                  mock.patch.object(civ6_ladder, "record_summary"),
+                  mock.patch.object(civ6_ladder, "publish_run"),
+                  contextlib.redirect_stdout(io.StringIO())):
+                self.assertEqual(play._attach_running_game(args), 0)
+            summary = json.loads((run / "summary.json").read_text())
+            self.assertEqual(summary["diagnostic"]["cheat_levels"], {"0": 4})
+            self.assertEqual(summary["ai_bonuses"], {"asked": {"0": 4}, "given": {"0": 4}, "took": True})
+
     def test_a_loaded_save_is_given_nothing_new(self):
         self.assertFalse(play.build_config(game("--cheat-level", "4", "--load-save", "x"))["HotseatAgentCheatNewGame"])
+
+    def test_a_bonus_run_exports_the_board_that_relays_the_grants(self):
+        self.assertFalse(play.build_config(game())["ExportState"])
+        for flags in (["--cheat-level", "match"], ["--rival-cheat-level", "6"],
+                      ["--rival-mods", "civvis-ai-fix", "--ai-fix-bonuses", "5"]):
+            with self.subTest(flags=flags):
+                self.assertTrue(play.build_config(game(*flags))["ExportState"])
+
+    def test_cannot_reuse_the_previous_workshop_level_on_restart(self):
+        def settings(*flags):
+            config = play.build_config(game("--rival-mods", "civvis-ai-fix", *flags))
+            return restart_handoff.settings_of(config)
+        five = settings("--ai-fix-bonuses", "5")
+        self.assertNotEqual(settings(), five)
+        self.assertNotEqual(settings("--ai-fix-bonuses", "6"), five)
 
     def test_a_running_game_of_other_bonuses_is_not_restarted_in_place(self):
         plain, given = (restart_handoff.settings_of(play.build_config(game(*flags)))
@@ -167,6 +222,53 @@ class RecordTest(unittest.TestCase):
             ai_bonuses.mark(Path(folder), config)
             self.assertEqual(json.loads((Path(folder) / ai_bonuses.MARK).read_text()), {"label": "first"})
 
+    def test_incomplete_grant_is_not_a_success_even_if_the_level_was_stamped(self):
+        config = play.build_config(game("--cheat-level", "4"))
+        events = [{"seat": 0, "status": "applied", "level": 4},
+                  {"seat": 0, "status": "warriors", "added": 3, "pending": 1}]
+        self.assertFalse(ai_bonuses.readback(events, config)["took"])
+        self.assertFalse(ai_bonuses.readback(events[:1], config)["took"])
+        short = [events[0], {**events[1], "pending": 0}]
+        self.assertFalse(ai_bonuses.readback(short, config)["took"])
+        events.append({"seat": 0, "status": "warriors", "added": 1, "pending": 0})
+        self.assertTrue(ai_bonuses.readback(events, config)["took"])
+        events.append({"seat": 0, "status": "failed", "why": "no plot"})
+        self.assertFalse(ai_bonuses.readback(events, config)["took"])
+
+    def test_only_observed_founded_cities_count_across_frames(self):
+        state = {}
+        ai_bonuses.observe_cities(state, {"cities": []})
+        self.assertFalse(state)
+        for ids in ((7,), (7, 8), (8, 9)):
+            cities = [{"id": i, "original_owner": 0} for i in ids]
+            cities.append({"id": 10, "original_owner": 1})
+            ai_bonuses.observe_cities(state, {"cheat_level": 4, "cities": cities})
+        self.assertEqual(state["bonus_cities"], {7, 8, 9})
+
+    def test_the_first_city_must_get_its_civilians_only_once(self):
+        config = play.build_config(game("--cheat-level", "4"))
+        level = {"seat": 0, "status": "applied", "level": 4}
+        start = [level, {"seat": 0, "status": "warriors", "added": 4, "pending": 0}]
+        pair = {"seat": 0, "status": "city_units", "city": 1, "settlers": 1, "builders": 1}
+        self.assertTrue(ai_bonuses.readback([*start, pair], config, founded=1)["took"])
+        for reports in ([], [{**pair, "builders": 0}], [pair, pair], [pair, {**pair, "city": 2}]):
+            with self.subTest(reports=reports):
+                result = ai_bonuses.readback([*start, *reports], config, founded=1)
+                self.assertFalse(result["took"])
+                self.assertTrue(result["problems"])
+        # A continued game owes no new opening units for cities already built.
+        carried = [{**level, "status": "carried"}]
+        self.assertTrue(ai_bonuses.readback(carried, config, founded=1)["took"])
+
+    def test_only_the_extra_units_are_due_on_a_computer_seat(self):
+        config = play.build_config(game("--rival-cheat-level", "5,0,0,0,0"))
+        level = {"seat": 1, "status": "applied", "level": 5, "base": 4}
+        start = [level, {"seat": 1, "status": "warriors", "added": 1, "pending": 0}]
+        third = {"seat": 1, "status": "city_units", "city": 3, "settlers": 0, "builders": 1}
+        self.assertTrue(ai_bonuses.readback([*start, third], config)["took"])
+        for bad in ({"settlers": 1}, {"builders": 0}, {"city": 1}):
+            self.assertFalse(ai_bonuses.readback([*start, {**third, **bad}], config)["took"])
+
     def test_the_summary_says_what_the_game_took(self):
         config = play.build_config(game("--cheat-level", "4", "--rival-cheat-level", "5,0,0,0,0"))
         heard = [{"seat": -1, "status": "loaded"},
@@ -175,8 +277,10 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(ai_bonuses.readback(heard, config),
                          {"asked": {"0": 4, "1": 5}, "given": {"0": 4}, "took": False})
         heard.append({"seat": 1, "status": "applied", "level": 5, "base": 4, "attachments": 8})
+        self.assertFalse(ai_bonuses.readback(heard, config)["took"])
+        heard.append({"seat": 1, "status": "warriors", "added": 1, "pending": 0})
         self.assertTrue(ai_bonuses.readback(heard, config)["took"])
-        self.assertEqual(ai_bonuses.said(heard[-1]),
+        self.assertEqual(ai_bonuses.said(heard[-2]),
                          "computer player 1: AI bonuses of Lv 9 (Deity+1) given (8 effects, past its own level 4)")
         refused = {"seat": 1, "status": "refused", "level": 5, "why": "not an Ancient Era start"}
         self.assertIn("not an Ancient Era start", ai_bonuses.readback([refused], config)["problems"][0])
