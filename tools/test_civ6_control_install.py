@@ -1088,7 +1088,8 @@ class ProtectedInstallTest(unittest.TestCase):
         source = (install.MOD_SOURCE / "CivvisControlAgent.lua").read_text()
         exporter = source.split("local function exportState", 1)[1]
         block = exporter.split("emergencies = try(function()", 1)[1].split("end, nil),", 1)[0]
-        self.assertIn("Game.GetEmergencyManager():GetEmergencyInfoTable(pid)", block)
+        self.assertIn("local manager = Game.GetEmergencyManager and Game.GetEmergencyManager()", block)
+        self.assertIn("manager:GetEmergencyInfoTable(pid)", block)
         for field in ("crisis.EmergencyType", "crisis.TargetID", "crisis.TurnsLeft",
                       "crisis.HasBegun", "crisis.bSuccess", "crisis.MemberIDs",
                       "crisis.ScoresTables", "crisis.MemberTiers", "crisis.GoalsTable",
@@ -1350,7 +1351,8 @@ class ProtectedInstallTest(unittest.TestCase):
         self.assertIn("voteWorldCongress(pid, turn)", forfeit)
         self.assertIn('emit("wc_vote"', forfeit)
         # And the state now carries the points and the favor.
-        self.assertIn("dvp = try(function() return player:GetStats():GetDiplomaticVictoryPoints(); end, nil)", source)
+        self.assertIn("dvp = CivvisK.diplomaticPoints(player)", source)
+        self.assertIn("stats:GetDiplomaticVictoryPoints()", source)
 
     def test_the_ballot_claims_below_the_denial_floor_when_the_bank_is_large(self) -> None:
         """Keep the self-claim path below the configured denial threshold.
@@ -1420,8 +1422,8 @@ class ProtectedInstallTest(unittest.TestCase):
         self.assertLess(spend, probe)
         self.assertIn("n = (budget < 3) and budget or 3;", arm)
 
-        self.assertIn("favor = try(function() return player:GetFavor(); end, nil)", source)
-        self.assertIn("dvp = try(function() return other:GetStats():GetDiplomaticVictoryPoints(); end, nil)", source)
+        self.assertIn("favor = try(function() return player.GetFavor and player:GetFavor(); end, nil)", source)
+        self.assertIn("dvp = CivvisK.diplomaticPoints(other)", source)
 
     def test_controller_exports_the_strategic_stockpiles(self) -> None:
         # The board carried no strategic resources at all, so no resource unit
