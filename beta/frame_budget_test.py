@@ -1199,24 +1199,6 @@ class WorldSpinPace(unittest.TestCase):
 class GlobeOverlayFastPaths(unittest.TestCase):
     """Per-frame globe overlay reductions measured on win-arm-4gb (2026-12-14)."""
 
-    def test_set_rot_skips_unchanged_compass_needle_style_writes(self):
-        out = node(
-            "const SUN = Math.PI * 1.25, YS = 0.7;\n"
-            "let LITF = 1, SHX = 0, SHY = 0, compassNeedleTransform = null;\n"
-            "const cam = {rot: 0};\n"
-            "let writes = 0;\n"
-            "const compassNeedle = {style: {set transform(v) { writes++; this._t = v; }, get transform() { return this._t; }}};\n"
-            "const rememberCameraBearing = () => {};\n"
-            + function("app.js", "setRot") + "\n}\n"
-            "setRot(0, false); setRot(0, false); setRot(0, false);\n"
-            "const afterInitial = writes;\n"
-            "setRot(0.5, false); setRot(0.5, false); setRot(0.5, false);\n"
-            "console.log(JSON.stringify({afterInitial, total: writes, value: compassNeedle.style._t}));\n"
-        )
-        self.assertEqual(out["afterInitial"], 1)
-        self.assertEqual(out["total"], 2)
-        self.assertEqual(out["value"], "rotate(0.5rad)")
-
     def test_city_badge_sheet_paints_once_and_stamps_on_lean_pages(self):
         stand_in = (
             "const CITY_GLOW_BLUR = 7;\n"

@@ -4917,7 +4917,6 @@ const SUN = Math.PI * 1.25; // world azimuth of the light (upper-left)
 // relighting correctly — so half a rotation put every tree's shadow on its
 // sunlit side.
 let SHX = 0, SHY = 0;   // screen offset of a cast shadow: away from the sun
-let compassNeedleTransform = null;
 function setRot(r, persist = true) {
   // A bearing that has not changed is not news. Every frame of a globe's turn
   // reconstructs the camera and hands the same roll back through here, so
@@ -4930,17 +4929,9 @@ function setRot(r, persist = true) {
   LITF = Math.cos(SUN + r) <= 0 ? 1 : -1;
   SHX = -Math.cos(SUN + r); SHY = -Math.sin(SUN + r) * YS;
   // The needle answers to the same yaw the board does, so it stays honest
-  // through drag inertia as well as Q and E; skip unchanged writes on spin.
-  if (compassNeedle && (moved || compassNeedleTransform === null)) {
-    const transform = `rotate(${r}rad)`;
-    if (transform !== compassNeedleTransform) compassNeedle.style.transform = compassNeedleTransform = transform;
-  }
-  if (persist && moved) {
-    // Stored against the world it belongs to. A remembered bearing is the one
-    // you left this map at, not one inherited from the last map you watched.
-    localStorage.setItem("civvis-rot", String(r));
-    if (HOME_ROT_WORLD !== null) localStorage.setItem("civvis-rot-world", String(HOME_ROT_WORLD));
-  }
+  // through drag inertia as well as Q and E (app_camera.js).
+  turnCompassNeedle(r);
+  if (persist && moved) rememberCameraBearing(r);
 }
 function setTilt(tilt, persist = true) {
   cam.tilt = clampCameraTilt(tilt);
@@ -5066,6 +5057,7 @@ function resetMapFacing(deltaTilt = 0) {
 // it: reloading the page returns to the bearing you left off at, while the
 // next world starts from its own instead of inheriting this one's.
 function adoptWorldFacing(st) {
+  settleBearing(); // the last world's, before it is asked for
   HOME_ROT_WORLD = st?.seed ?? null;
   FOUND_NORTH = foundNorth(st);
   WENT_AROUND = wentAround(st);
@@ -25626,7 +25618,7 @@ function drawPlanetMap() {
     }
     if (cityState) cx.restore();
   }
-  const visibleUnits = empireLens ? [] : state.units;
+  const visibleUnits = empireLens ? [] : mapUnits();
   const unitAlpha = mapLens === "settler" ? SETTLER_LENS_UNIT_ALPHA : 1;
   drawPlanetClaims(cellByKey, onSheet, now);
   drawSitePicksPlanet(cellByKey, onSheet);
@@ -26238,10 +26230,23 @@ function drawFlatTileMarks(t, k, x, y, cityTiles, campSet, districtBuildings) {
   if (t.district) drawDistrict(t, x, y - built, districtBuildings.get(k));
   if (t.wonder) drawWorldWonderMarker(t.wonder, x, y - built);
 }
+// The units on the map, with the Traders on the road among them. A Trader that
+// serves a route is no unit in the game, so nothing else here lists it.
+let mapUnitsCache = {state: null, units: []};
+function mapUnits() {
+  if (mapUnitsCache.state !== state) {
+    const traders = (state.road_traders || []).map(trader => ({
+      id: `trader-${trader.owner}-${trader.id}`, type: "trader", owner: trader.owner,
+      pos: trader.pos, hp: 100, level: 1, fortified: false,
+    }));
+    mapUnitsCache = {state, units: traders.length ? state.units.concat(traders) : state.units};
+  }
+  return mapUnitsCache.units;
+}
 // Everything over that ground which moves, or answers to a selection.
 function drawFlatOverGround(ground, now0) {
   const {tiles, visible, visSet, workedSet} = ground;
-  const drawnUnits = mapLens === "empire" ? [] : state.units;
+  const drawnUnits = mapLens === "empire" ? [] : mapUnits();
   cx.textAlign = "center"; cx.textBaseline = "middle";
   const hl = {};
   if (sel) {
@@ -32244,6 +32249,8 @@ function drawUbar() {
       h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>☼ Theological attack @ ${a.target.join(",")}</button>`;
     if (a.type === "condemn_heretic")
       h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>⚔ Condemn Heretic #${a.target_unit}</button>`;
+    if (a.type === "plunder_trade_route")
+      h += `<button class="primary" title="Ends the Trade Route on this tile and takes Gold for it; uses the rest of this unit's turn" onclick='send(${JSON.stringify(a)})'>⚔ Plunder Trade Route</button>`;
     if (a.type === "heal_religious")
       h += `<button onclick='send(${JSON.stringify(a)})'>✚ Heal religious units</button>`;
     if (a.type === "remove_heresy")

@@ -147,3 +147,14 @@ fn the_hosts_menu_decides_when_a_ruin_can_be_repaired() {
     assert!(game.can_produce(0, ours, &ruin));
     assert_eq!(game.producible_repairs(0, ours), [ruin]);
 }
+
+#[test]
+fn a_ruined_palace_does_not_go_with_the_city() {
+    let (mut game, ours, theirs) = two_capitals(81_005);
+    let palace = crate::name!("palace");
+    game.cities.get_mut(&theirs).unwrap().ruined.insert(palace);
+    game.transfer_city(theirs, 0, true);
+    assert_eq!(game.cities[&theirs].owner, 0);
+    assert!(game.cities[&theirs].ruined.is_empty());
+    assert!(game.city_has_palace(&game.cities[&ours]));
+}

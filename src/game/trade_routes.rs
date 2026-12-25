@@ -122,6 +122,7 @@ impl Game {
             + self.golden_age_trade_routes(pid)
             + self.pax_britannica_trade_routes(pid)
             + self.satrapies_trade_routes(pid)
+            + self.drake_trade_routes(pid)
             + self.founder_of_carthage_trade_routes(pid)
             + self.nihithaw_trade_routes(pid);
         let tree_capacity = self.tree_effect(pid, "trade_route_capacity") as i64;
@@ -230,7 +231,8 @@ impl Game {
         if new <= old {
             return;
         }
-        for route in &mut self.routes {
+        let mut routes = std::mem::take(&mut self.routes);
+        for route in &mut routes {
             if route.ends <= self.turn {
                 continue;
             }
@@ -238,7 +240,7 @@ impl Game {
             else {
                 continue;
             };
-            let steps = self.map.distance(a.pos, b.pos).max(1) as u32;
+            let steps = self.trader_steps(a.pos, b.pos);
             let before = Self::round_trip_duration(steps, old);
             // A mirrored route has a placeholder deadline beyond the game.
             if route.ends - self.turn > before {
@@ -247,6 +249,7 @@ impl Game {
             let after = Self::round_trip_duration(steps, new);
             route.ends = route.ends.saturating_add(after - before);
         }
+        self.routes = routes;
     }
 
     /// Origin yields from the destination's districts and governor.
@@ -604,12 +607,10 @@ impl Game {
             self.build_road(self.cities[&origin].pos, self.cities[&dest].pos, level);
         }
         self.claim_nihithaw_land(pid, self.cities[&origin].pos, self.cities[&dest].pos);
-        let distance = self
-            .wdist(self.cities[&origin].pos, self.cities[&dest].pos)
-            .max(1) as u32;
+        let steps = self.trader_steps(self.cities[&origin].pos, self.cities[&dest].pos);
         let ends = self
             .turn
-            .saturating_add(self.trade_route_duration(distance, self.world_era));
+            .saturating_add(self.trade_route_duration(steps, self.world_era));
         self.routes.push(TradeRoute {
             origin,
             dest,
@@ -1321,6 +1322,7 @@ impl Game {
 
 mod leader_routes;
 mod nihithaw;
+mod plunder;
 mod range;
 pub(super) use range::TradeReaches;
 #[cfg(test)]

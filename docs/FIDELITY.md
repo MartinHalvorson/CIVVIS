@@ -1221,6 +1221,7 @@ real traits are in `src/game/leader_combat.rs`:
 | Suleiman the Magnificent | +4 outside Golden Ages against civilizations outside them | no, database only |
 | Nader Shah | +5 attacking a unit at full health | no, database only |
 | Tomyris | +5 attacking a wounded unit | no, database only |
+| Gilgamesh | +5 for his units and his ally's, striking or struck, against a unit of somebody both are at war with; once, whatever the number of allies, and never against barbarians | yes (added 2026-12-24) |
 
 What still differs, largest first: a rival's Oligarchy and Wars of Religion
 (the policies and governments of others are not always visible), Great
@@ -1362,7 +1363,8 @@ yields forecast exactly:
 `City::ruined` holds them, apart from `pillaged_buildings`, whose readers look
 every name up among the ordinary buildings. The host does offer a ruined Wonder
 for repair, at its whole price with nothing in the bank (1,872 readings), and
-never a ruined Palace (643). The board does not offer the Wonder's repair yet.
+never a ruined Palace (643). The board offers the Wonder's repair since 2026-12-24
+("What a strike ruins, and the way back").
 
 `City::center_pillaged` holds the ruin. The live board sets it, and so does the
 simulator's own nuclear strike, with the city's health and walls at 0
@@ -1729,6 +1731,12 @@ rule from what the host paid:
   every resource the city owns, one under a district too, and have not shown
   that those are the ones.
 - Wilhelmina and Poundmaker: both ends.
+
+**Two rows beside the yields** (from the rows and the texts alone): Elizabeth has
+two Trade Routes more once she has had a Great Admiral
+(`ELIZABETH_TRADE_ROUTES_MODIFIER`), and a route between Cleopatra and an ally, in
+either direction, earns their alliance twice the points
+(`TRAIT_ALLIANCE_POINTS_FROM_TRADE`).
 
 Cleopatra, Elizabeth, Portugal, Tokugawa abroad and Nader Shah's captured
 cities are in none of these logs, so they rest on the shipped rows. Not
@@ -2964,6 +2972,9 @@ Two shipped constants were missing beside it. `IDENTITY_PER_TURN_FROM_CITY_STATE
 is **20** and `IDENTITY_PER_TURN_FROM_FREE_CITIES` is **10** — "Base strength as
 a City-State" and "Desire for independence" in the pressure breakdown. Only the
 Free City half was paid.
+
+**Superseded on 2026-12-24:** city-states did revolt, in every game, and no
+longer can. See "A city-state never revolts" below.
 
 CIVVIS now counts a minor's own Citizens as its domestic pressure while still
 projecting nothing outward, pays the +20, and runs city-states through the same
@@ -4334,6 +4345,23 @@ Two honest boundaries around it:
   chances (`RandomEvents.MitigatedYieldReduction` is 50); Egypt's Iteru
   and Liang's Reinforced Materials stop the damage alone. No sheltered
   city loses citizens to a flood.
+- **Disasters take citizens and wound cities (2026-12-24).**
+  `RandomEvent_Damages.POPULATION_LOSS` is a chance, for each struck tile,
+  that the citizen working it dies; a City Center is always worked. The
+  ruleset held a fixed count instead and took it only when the City Center
+  itself was struck. Measured in 60 logged games of 2026-12-22:
+  - Fire (101%): 35 times a city had one or two worked Woods or Rainforest
+    tiles catch. In 25 it lost exactly that many citizens. In the other 10 its
+    population stood level, and its food store shows that it grew that turn.
+  - Floods that struck a City Center (15% Major, 25% 1000-year): the rows
+    predict 21 citizens lost over 34 floods with 75 worked floodplains; 23
+    were. Without the City Center's own roll they predict 15.
+
+  `CITY_GARRISON` and `CITY_WALLS` take HP from a struck City Center, each
+  rolled apart: 30 to 50 in a Major flood, 50 to 70 in a 1000-year one, 40 to
+  60 and 60 to 80 in the two worse eruptions. No storm carries them. Every
+  garrison loss logged in a flood lies between 30 and 66. A city keeps its last
+  citizen, and its HP stops at 0; neither limit was measured.
 - **A warm world ends it.** From the fourth sea-level rise floods and
   storms leave no fertility (`HaltsFloodFertility`,
   `HaltsStormFertility`). Not modelled: from the fifth, storms and
@@ -4371,10 +4399,10 @@ spreads stayed in the fire's own feature. On 60 of them, a burning tile lit
 each eligible neighbour on a given turn 49% of the time with one such
 neighbour (164 tile-turns) and 54% with two (60).
 
-Two rows are not modelled. `POPULATION_LOSS` needs a city centre on the
-tile, and founding a city clears the feature a fire needs. And
-`ChanceIncreasePerDegree="50"` goes through the one climate multiplier
-every class shares, as the storms' and floods' own values do.
+`POPULATION_LOSS` 101 kills the citizen working the tile as it catches (see
+"Disasters take citizens and wound cities"). `ChanceIncreasePerDegree="50"`
+goes through the one climate multiplier every class shares, as the storms' and
+floods' own values do.
 
 **Both halves of every Dedication.** A Dedication in Civ VI is two rules,
 not one: the Normal-Age half that turns the behaviour it names into Era
@@ -7128,6 +7156,74 @@ Read off texts alone: a contaminated Aerodrome trains no aircraft
 (`LOC_UNIT_TRAIN_REQUIRED_DISTRICT_CONTAMINATED`), and Wonders are kept off
 contaminated plots.
 
+## Plundered Trade Routes (2026-12-24)
+
+`src/game/trade_routes/plunder.rs`, `src/ai/trade_raids.rs`. A Trader left the
+board when its route began and came back when it ended, so no war or raider ever
+touched one: CIVVIS had no order for `UNITCOMMAND_PLUNDER_TRADE_ROUTE`. In 330
+logged Online games 5,153 of our routes were followed from turn to turn, and 1,044
+of them ended with the Trader taken.
+
+| Rule | Shipped | Live games |
+|---|---|---|
+| A Trader walks one tile a turn, out and home again | - | 96,310 of 96,388 steps between two turns |
+| The route ends at home, after the first whole trips past the minimum of the era it ends in | `TRADE_ROUTE_TURN_DURATION_BASE` 20, `Eras_XP2.TradeRouteMinimumEndTurnChange` | 2,949 of 3,109 finished routes last whole trips, 2,918 of them just as many as the era's minimum asks |
+| The trip is the tiles it walks, not the distance | - | 980 of those 2,949 walked further than the line |
+| An enemy combat unit on its tile plunders it: the route ends and the Trader is lost | the command's text, "plundered your Trader unit" | a raider stood where the Trader was in 644 of the 1,026 losses with an enemy in sight |
+| One order takes every Trader on the tile | - | 113 of 121 that shared a tile with one taken went with it |
+| Barbarians do it too | - | 98 losses had a Barbarian on or beside the tile |
+| It pays 5 for each point of the route's Gold and 10 for each point of its other yields, 50 at the least | none, it is in the program | exact in 44 of 461 turns, for 50 up to 240 Gold; a flat 50 or 75 fits 19. The other turns also hold what the raider bought or sold |
+| Total War +50% | `TOTAL_WAR_PLUNDER_BONUS` 50 | 13 of those 44 are half as much again (75, 90, 105, 165), every one to a rival with The Scorched Earth |
+| Francis Drake +50%, Ching Shih +60%, Elizabeth +100%, for naval units | `ABILITY_*_PLUNDER_BONUS` | none logged |
+| Safe: a Golden Age with Reform the Coinage; at sea under Mogadishu's Suzerain; within 4 tiles of the owner's Bireme at sea or Mandekalu Cavalry on land | `ADJUST_TRADE_ROUTE_PLUNDER_IMMUNITY` rows | none logged |
+
+The Gold was read on Online only. CIVVIS takes it for the half of a Standard price,
+as for pillaging, so Standard pays 10, 20 and 100. 🟡 It also ends the raider's
+turn, as Condemn Heretic does, which the Civilopedia says "works similarly"; the
+logs do not show the raider's movement left.
+
+**Not modelled.** Gilgamesh's `TRAIT_ADJUST_JOINTWAR_PLUNDER`, which shares it with
+an ally. The road is still laid all at once when the route starts, and the Trader
+still walks toward its goal by the nearest tile: in 649 of 702 logged routes it took
+the cheapest way by movement, with a road tile costing 1.
+On a board that mirrors a live game the host moves the Traders and the order is not
+offered yet.
+
+
+## What a strike ruins, and the way back (2026-12-24)
+
+`src/game/nuclear_blast.rs`. A detonation pillaged the districts and buildings in
+its blast and passed over the Wonders and the Palace, so only a mirrored board ever
+held a ruined one, and nothing could repair it. Read off 330 logged games, in which
+our City Centers were ruined 311 times:
+
+| Rule | Live games |
+|---|---|
+| Everything in the blast is ruined and nothing outside it, Wonders like districts | one circle of radius 1 or 2 parts the two exactly in 280 of the 285 strikes on cities with a district or Wonder. In 172 of them it has to lie off the center, so a ring round the center looks half spared |
+| The Palace is ruined with its City Center | 58 of 58 capitals |
+| A ruined Wonder is repaired at its full price | 90 for the Great Bath, 200 for the Colosseum, 725 for the Hermitage on Online: half of `Buildings.Cost`, as Online asks for any Wonder, for all 28 seen |
+| The repair is on the menu when the district the Wonder had to be built beside (`AdjacentDistrict`) stands there whole, and so does the building it needed (`BuildingPrereqs`) | all 4,637 readings: offered on 3,430, left out on 1,207 |
+| Contamination does not keep it off the menu | offered from the turn of the strike |
+
+The Eiffel Tower and St. Basil's wait for the City Center itself. A Wonder that asks
+for no neighbour never waits.
+
+**A ruined Palace stays ruined.** Its repair was on the menu in none of 1,242
+readings. One city, Pella, did repair its City Center: from the next turn it was
+offered its Monument, Granary, Walls and Water Mill and not its Palace, which was
+still in ruins four turns later, when the next device fell. 🟡 That is one city; no
+other lived to repair its center. A Palace that moves to another city stands whole.
+
+🟡 No city ordered a Wonder's repair, so whether contaminated ground takes the
+Production (`NUKES_3` says "Production cannot be applied to anything in tiles
+containing contamination") is not known. CIVVIS follows the menu.
+
+The controllers weigh the repair as they would the Wonder itself, for it costs the
+same. It is not one of the cheap repairs that go before everything else.
+
+The shipped panel orders the repair with no plot, because the city "already has the
+building" (`BuildBuilding` in `ProductionPanel.lua`). The control mod looked for
+ground instead and would have refused its own order; it asks the city first now.
 
 ## Four leaders' missing rows (2026-12-24)
 
@@ -7760,7 +7856,8 @@ theirs begins, at any game speed (`TurnsActive` 10):
 **What such a war is counted as.** `TRAIT_FALLBABYLON_WARMONGER_MAX` holds Cyrus to
 100 percent, so that his Surprise War "only counts as a Formal War for the purpose
 of warmongering and war weariness". Five logged ones added 100 Grievances (one of
-them with 100 more, unexplained), where Chandragupta's three added 150. We charged
+them 200, under the Public Relations resolution, which doubles them), where
+Chandragupta's three added 150. We charged
 150, and a Surprise War's price for each city taken and each blow struck.
 `TRAIT_TERRITORIAL_WAR_PREREQ_OVERRIDE` lets Chandragupta declare a War of
 Territorial Expansion with Military Training, where everybody else needs
@@ -7959,3 +8056,111 @@ Four things are not settled.
 
 A camp's Scout now walks its whole movement each turn, not one tile: live Scouts
 cover two or three tiles on 39% of the turns they are watched.
+
+## Units taken in battle (2026-12-24)
+
+`src/game/unit_capture.rs`. Three rows of `ADJUST_UNIT_COMBAT_UNIT_CAPTURE` turn a
+beaten unit into one of the winner's instead of killing it. We had one, and gave it
+to one side:
+
+| Row | Who has the odds | What becomes of the beaten unit |
+|---|---|---|
+| `CAPTURE_COMBAT_UNITS_AS_WORKERS` | an Eagle Warrior that strikes, and whoever strikes an Eagle Warrior | a Builder |
+| `CAPTURE_PRIZE_SHIPS` | a Sea Dog that strikes a ship, and a ship that strikes a Sea Dog | the same ship |
+| `TRAIT_CAVALRY_CAPTURE_CAVALRY` | Genghis Khan's light and heavy cavalry and Keshigs that strike cavalry, ranged cavalry included | the same unit |
+
+**The odds** are in the host's previews ("7% chance of capturing enemy"): 50%, and
+2.5 for each point by which the attacker's own Combat Strength, or Ranged Strength
+if it shoots, is above the defender's. A Corps's 10 and an Army's 17 count, and an
+embarked unit has its embarked strength; promotions, wounds, terrain and difficulty
+do not. 41 of the 42 previews in eleven logged games agree, from 0 to 100; a Corps
+of Cavalry on an Eagle Warrior had 92 where the rule says 100.
+
+**What the rows do not say:**
+
+- The first two have no requirement, and the host shows the odds to an Archer, a
+  Crossbowman or a Horseman that strikes an Eagle Warrior. In
+  `civvis-t12-20261222T152134Z` a Horseman of ours did on t71, and a Builder of ours
+  with no movement stood on the tile in the next frame. No preview shows odds to
+  the side that is struck.
+- None of 241 blows of Eagle Warriors on barbarians had odds; one on a Free City's
+  Courser had.
+- A captured cavalry stands where it was beaten, with 25 hit points, no movement and
+  no promotion (`civvis-t9-20261203T004851Z` t161, `civvis-t9-20261203T085120Z`
+  t127), so the winner stays where it struck from.
+
+**Assumed:** a unit on land does not take a Sea Dog, and an air strike takes nobody.
+No logged capture had a second enemy on the tile: here a captured fighting unit takes
+a Settler or Builder it stood with, and a Builder made of the beaten unit stands
+beside the tile if another unit is still on it.
+
+## The Ptolemaic Cleopatra's Floodplains (2026-12-24)
+
+From the rows of `TRAIT_LEADER_CLEOPATRA_ALT` alone: a resource she can see on
+Floodplains of any kind pays 1 Food and 1 Culture more
+(`src/game/city/leader_land.rs`), and Floodplains she owns give the tiles beside
+them 1 Appeal where all others take 1 (`src/game/leader_appeal.rs`). Egypt's other
+leaders have neither, and a game that names no leader plays the other Cleopatra.
+
+## Closed: city-states learn what half of the majors know, and never revolt
+
+A city-state here studied on its own few Science and never left the Ancient era:
+Warriors behind Ancient Walls at turn 150. A live one keeps the pace of the
+majors, whatever the difficulty and whichever mod the rivals play.
+
+The log has no technologies of a city-state, but it has its score: 5 a city, 1 a
+citizen, 2 a district, 2 a technology, 3 a civic. For one met by turn 14 every
+later step can be read. Deity, Immortal and lower, six players, Online:
+
+| Turn | Live: technologies / civics | The rivals we had met | Before | After |
+|---|---:|---:|---:|---:|
+| 60 | 17.8 / 13.6 | 20.3 / 14.0 | 9 | 24 |
+| 100 | 32.8 / 24.1 | 35.2 / 24.9 | 12 | 39 |
+| 150 | 50.4 / 35.4 | 51.6 / 36.4 | 16 | 59 |
+
+**The rule.** On 1,538 city-state turns of 28 games the log named every
+technology and civic of all five rivals. The count of those known to at least
+three of the six majors is the city-state's own, 1.8 to 2.6 technologies apart on
+average from turn 60 to 180; with two majors the gap is twice that, and with four
+it grows from 1.3 to 9.5. It is the Barbarians' rule (`BARBARIAN_TECH_PERCENT`
+50). At most one technology and one civic come on a turn: two on one turn are 1%
+of 69,000 steps, and what it is owed arrives on consecutive turns. The shipped rule is compiled, so the share
+and the pace are read from the games (`Game::city_state_learns`).
+
+**No strategic resources.** `CivilizationLevels` gives a city-state
+`IgnoresUnitStrategicResourceRequirements` (`Civilizations.xml:189`; the Free
+Cities have it false, `Expansion1_Civilizations.xml:17`). It paid Iron and Niter
+here and so raised Warriors after it knew Iron Working. It now trains, upgrades
+and fuels its units without them (`Game::units_need_no_resource`).
+
+City-states our seat has met, Deity against RHAI v5: 65 live games, 60 simulated
+maps each way (city strength as on the banner).
+
+| Turn | City strength: live | Before | After | Walls: live | Before | After |
+|---|---:|---:|---:|---:|---:|---:|
+| 60 | 45 | 28 | 49 | 100 | 100 | 100 |
+| 100 | 66 | 37 | 62 | 200 | 100 | 171 |
+| 120 | 80 | 40 | 69 | 300 | 100 | 198 |
+| 150 | 99 | 48 | 89 | 400 | 116 | 400 |
+
+Their armies fit too. A city-state we lead, whose units the log lists in full,
+has 5.8 soldiers at turn 60, 3.0 at turn 100 and 2.3 at turn 120, mostly
+Men-at-Arms; here 4.8, 3.7 and 3.0, where it was 5.5 Warriors, Archers and
+Spearmen at turn 120.
+
+**Still off.** They know about 2.5 technologies too many against what half of
+the majors know (0.9 more here, 1.6 fewer live), and simulated majors learn
+faster than live ones to turn 60. Without research of their own the count fits
+better, but Strength at turn 60 is 37 and every city-state of a game knows the
+same; live, two of one game differ by 2 to 4 technologies. So they keep it.
+Simulated rivals conquered 8 in 60 games; live RHAI v5 rivals at Deity had taken
+a third of those we had met by turn 150.
+
+**A city-state never revolts.** One outweighed by its neighbours went to the Free
+Cities here: 129 of the 131 that changed hands in 20 simulated Deity games, most
+of them from turn 90 to 130. Live, over 165,536 city-state turns of 141 games of
+every level and rival mod, 171 lost their city: 137 to a rival, 10 to us, 1 seen
+in the Free Cities' hands, 23 unknown. `IDENTITY_PER_TURN_FROM_CITY_STATES` 20
+cancels the most the neighbours can press (-20), but not hunger or unrest on top
+of it, and the rows do not say what does. So its Loyalty is held at 100
+(`Game::loyalty_change_for_city_with_ctx`).

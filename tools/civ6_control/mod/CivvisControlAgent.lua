@@ -5486,6 +5486,14 @@ local function buildParams(row, city, requestedX, requestedY)
 		local alreadyPlaced = try(function()
 			return city:GetBuildQueue():HasBeenPlaced(row.Hash);
 		end, false);
+		-- A ruined Wonder is repaired where it stands. `BuildBuilding` in
+		-- ProductionPanel.lua: "If it's a Wonder and the city already has the
+		-- building then it doesn't need to be replaced."
+		if not alreadyPlaced then
+			alreadyPlaced = try(function()
+				return city:GetBuildings():HasBuilding(row.Hash) == true;
+			end, false);
+		end
 		if building ~= nil and building.IsWonder and not alreadyPlaced then
 			local where, offered, offeredPlots = productionPlot(city,
 				CityOperationTypes.PARAM_BUILDING_TYPE, row.Hash,
@@ -20669,6 +20677,17 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		return ok, ok and "peace_submitted" or reason;
 	end
 
+	-- Between two CIVVIS rivals of a Single Player game no session asks for a friendship
+	-- or an alliance: see `CivvisSolo.pact` (CivvisSoloSeat.lua).
+	if kind == "pact_welcome" then
+		if cfg.SoloSeat ~= true then return false, "pact_welcome_unused"; end
+		CivvisSolo.welcome(verb);
+		return true, "pact_welcome_noted";
+	end
+	if (kind == "friendship" or kind == "alliance") and cfg.SoloSeat == true and CivvisSolo ~= nil and CivvisSolo.fellow(subject) then
+		return CivvisSolo.pact(subject, kind == "alliance" and verb or nil);
+	end
+
 	-- Delegations and embassies: diplomatic visibility and a relationship
 	-- modifier for pocket change. `verb` is the session name
 	-- (DIPLOMATIC_DELEGATION or RESIDENT_EMBASSY) handed to DiplomacyManager
@@ -31700,6 +31719,37 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 		end
 	end
 
+	-- At t75 of civvis-20261224T012700Z we refused both retreats of a lone
+	-- Builder and a barbarian took it where it stood. If there is no clear
+	-- escape, keep the planner's proven leg only when every raider still in
+	-- reach is adjacent now and would be two tiles away by distance alone.
+	-- A positive path for even one raider, or a new threat, keeps the hold.
+	local function retreatsFromAdjacentRaiders(leg)
+		if leg.builderReachKind ~= "path" or leg.reachKind ~= "base_moves" then return false; end
+		return try(function()
+			local builder = liveUnit(pid, leg.builder);
+			if builder:GetFormationUnitCount() ~= 1 then return false; end
+			for _, unit in player:GetUnits():Members() do
+				if unit:GetID() ~= leg.builder and unit:GetX() == leg.fromX and unit:GetY() == leg.fromY then
+					return false;
+				end
+			end
+			for _, threat in ipairs(threats) do
+				local reaches, why = threatReaches(threat, leg.sentX, leg.sentY);
+				if reaches then
+					local definition = GameInfo.Units[threat.unit:GetUnitType()];
+					if why ~= "base_moves" or definition.Domain ~= "DOMAIN_LAND"
+							or definition.BaseMoves ~= 2
+							or Map.GetPlotDistance(leg.fromX, leg.fromY, threat.x, threat.y) ~= 1
+							or Map.GetPlotDistance(leg.sentX, leg.sentY, threat.x, threat.y) ~= 2 then
+						return false;
+					end
+				end
+			end
+			return true;
+		end, false) == true;
+	end
+
 	-- If an already travelling Builder is inside the visible envelope, try the
 	-- same bounded host-proven escape used by Settlers.  A Builder in one of our
 	-- own city centers is treated as a safe origin: moving it out of the city is
@@ -31730,6 +31780,16 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 						reach = heldLeg.reachKind,
 						threat_kind = heldLeg.threat.name, threat = heldLeg.threat.id,
 						threat_pos = { heldLeg.threat.x, heldLeg.threat.y },
+					});
+					held[builderId] = nil;
+				elseif retreatsFromAdjacentRaiders(heldLeg) then
+					heldLeg.row.x, heldLeg.row.y = heldLeg.sentX, heldLeg.sentY;
+					emit("builder_capture_retreat", {
+						turn = turn, builder = builderId,
+						from = { heldLeg.fromX, heldLeg.fromY },
+						sent = { heldLeg.sentX, heldLeg.sentY },
+						hostile = heldLeg.threat.id, hostile_type = heldLeg.threat.name,
+						hostile_pos = { heldLeg.threat.x, heldLeg.threat.y },
 					});
 					held[builderId] = nil;
 				end
