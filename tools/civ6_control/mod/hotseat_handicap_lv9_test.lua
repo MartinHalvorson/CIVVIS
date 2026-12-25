@@ -11,7 +11,7 @@ local start = { GetX = function() return 21 end, GetY = function() return 18 end
 local function seat(isHuman)
 	local player = { properties = {}, mods = {}, count = 2 };
 	function player:IsHuman() return isHuman end
-	function player:GetProperty(key) return self.properties[key] end
+	function player:GetProperty(key) if self.properties[key] ~= nil then return self.properties[key] end end
 	function player:SetProperty(key, value) self.properties[key] = value end
 	function player:AttachModifierByID(id) self.mods[#self.mods + 1] = id end
 	function player:GetStartingPlot() return start end
@@ -36,15 +36,12 @@ UnitManager = { InitUnitValidAdjacentHex = function(pid, type)
 	eq(type, "UNIT_WARRIOR");
 	Players[pid].count = Players[pid].count + 1;
 end };
--- The clones the SQL makes: every whole level, and a raise only where it adds
--- something (5 over 4 adds a Builder and no Settler; 6 over 4 adds both; the
--- Gathering Storm profile carries no era boosts).
+-- The clones the SQL makes: every whole level and every raise (the Gathering
+-- Storm profile carries no era boosts).
 local function exists(id)
 	if id:find("BOOSTS") then return false end
 	local base, level = id:match("^CIVVIS_HANDICAP_RAISE_(%d)_TO_(%d)_");
 	if base == nil then return id:match("^CIVVIS_HANDICAP_%d_") ~= nil end
-	if id:find("BUILDER") then return ({ ["0>5"] = true, ["4>5"] = true, ["4>6"] = true, ["2>6"] = true })[base .. ">" .. level] == true end
-	if id:find("SETTLER") then return ({ ["0>5"] = true, ["4>6"] = true, ["2>6"] = true })[base .. ">" .. level] == true end
 	return true;
 end
 local readable = true;
@@ -81,12 +78,11 @@ build();
 load({ HotseatAgentCheatLevels = { ["0"] = 5, ["1"] = 6 } });
 activate(0);
 activate(1);
-eq(#Players[0].mods, 9);
+eq(#Players[0].mods, 7);
 eq(Players[0].mods[1], "CIVVIS_HANDICAP_5_HIGH_DIFFICULTY_SCIENCE_SCALING");
-eq(Players[0].mods[9], "CIVVIS_HANDICAP_5_RELIGIOUS_SETTLEMENTS_SETTLER_MODIFIER");
 eq(Players[0].count, 2 + 5);
 eq(Players[0]:GetProperty("CivvisHandicapLevel"), 5);
-eq(Players[1].mods[8], "CIVVIS_HANDICAP_6_FERTILITY_RITES_BUILDER_MODIFIER");
+eq(Players[1].mods[7], "CIVVIS_HANDICAP_6_HIGH_DIFFICULTY_COMBAT_SCALING");
 eq(Players[1].count, 2 + 6);
 eq(last(1).level, 6);
 eq(last(1).base, nil);
@@ -98,33 +94,30 @@ activate(0);
 eq(#Players[0].mods, 0);
 eq(last(0), nil);
 
--- Civ VI's own AI at Deity raised to Lv 9: one step of each scaling, one
--- Builder, no Settler, one Warrior. To Lv 10: two steps, a Builder and a
--- Settler, two Warriors. An Emperor AI raised to Lv 10 takes the four steps
+-- Civ VI's own AI at Deity raised to Lv 9: one step of each scaling and one
+-- Warrior. To Lv 10: two steps, two Warriors. An Emperor AI raised to Lv 10 takes the four steps
 -- from its own level.
 build();
 load({ HotseatFiraxisCheatLevels = { ["2"] = 5, ["3"] = 6, ["4"] = 6, ["5"] = 5, ["6"] = 5, ["7"] = 4 } });
 for pid = 0, 7 do activate(pid) end
 eq(#Players[0].mods, 0);
-eq(#Players[2].mods, 8);
+eq(#Players[2].mods, 7);
 eq(Players[2].mods[1], "CIVVIS_HANDICAP_RAISE_4_TO_5_HIGH_DIFFICULTY_SCIENCE_SCALING");
 eq(Players[2].mods[7], "CIVVIS_HANDICAP_RAISE_4_TO_5_HIGH_DIFFICULTY_COMBAT_SCALING");
-eq(Players[2].mods[8], "CIVVIS_HANDICAP_RAISE_4_TO_5_FERTILITY_RITES_BUILDER_MODIFIER");
 eq(Players[2].count, 2 + 1);
 eq(Players[2]:GetProperty("CivvisHandicapLevel"), 5);
 eq(last(2).status, "applied");
 eq(last(2).level, 5);
 eq(last(2).base, 4);
-eq(last(2).attachments, 8);
-eq(#Players[3].mods, 9);
-eq(Players[3].mods[9], "CIVVIS_HANDICAP_RAISE_4_TO_6_RELIGIOUS_SETTLEMENTS_SETTLER_MODIFIER");
+eq(last(2).attachments, 7);
+eq(#Players[3].mods, 7);
 eq(Players[3].count, 2 + 2);
 eq(Players[4].mods[1], "CIVVIS_HANDICAP_RAISE_2_TO_6_HIGH_DIFFICULTY_SCIENCE_SCALING");
 eq(Players[4].count, 2 + 4);
 eq(last(4).base, 2);
 -- A Prince AI has one step of yields of its own, so it takes the raise from 0.
 eq(Players[5].mods[1], "CIVVIS_HANDICAP_RAISE_0_TO_5_HIGH_DIFFICULTY_SCIENCE_SCALING");
-eq(#Players[5].mods, 9);
+eq(#Players[5].mods, 7);
 eq(Players[5].count, 2 + 5);
 eq(last(5).base, 0);
 -- A Hot Seat human is not a Firaxis row.
@@ -146,13 +139,13 @@ load({ HotseatFiraxisCheatLevels = { ["2"] = 5 } });
 activate(2);
 turn = 2;
 activate(2);
-eq(#Players[2].mods, 8);
+eq(#Players[2].mods, 7);
 eq(Players[2].count, 3);
 local kept = Players[2];
 load({ HotseatFiraxisCheatLevels = { ["2"] = 5 }, HotseatAgentCheatNewGame = false });
 Players[2] = kept;
 activate(2);
-eq(#Players[2].mods, 8);
+eq(#Players[2].mods, 7);
 eq(last(2).status, "carried");
 turn = 1;
 

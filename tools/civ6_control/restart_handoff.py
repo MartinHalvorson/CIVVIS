@@ -80,6 +80,8 @@ MODES = (MODE_RESTART, MODE_HOST, MODE_SAME_MAP, MODE_RESTART_FROM_CORE,
 SETTING_KEYS = (
     "RuleSet", "MapScript", "MapSize", "Difficulty", "GameSpeed", "Leader",
     "StartEra", "MaxTurns", "HumanPlayers", "GameModes",
+    # Database rows and a script Civ VI loads with the mod (ai_bonuses.py).
+    "HotseatAgentCheatLevels", "HotseatFiraxisCheatLevels",
 )
 
 
