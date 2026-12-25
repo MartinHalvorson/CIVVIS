@@ -7,7 +7,7 @@ const THEIRS: &str = "Hinduism";
 /// rival 1, at war with us, has one city of its own faith and a Warrior
 /// beside it. Returns the game and rival 1's city.
 fn one_left() -> (Game, u32) {
-    let mut g = Game::new_full(3, 60, 24, 936_313, 250, 0, false);
+    let mut g = Game::new_full(3, 60, 24, 936_314, 250, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {
         g.remove_unit(uid);
     }

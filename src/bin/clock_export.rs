@@ -201,6 +201,7 @@ fn main() {
             let game = Game::new_with(GameOptions {
                 start_era,
                 mercy_rule: (mercy_rule > 0.0).then_some(mercy_rule),
+                mercy_evaluator: Some(civvis::odds::mercy_leader),
                 required_victory_types: required_victories,
                 // Seats dealt round the teams in turn: three teams of two at six majors.
                 teams: (0..if teams > 0 { players } else { 0 })

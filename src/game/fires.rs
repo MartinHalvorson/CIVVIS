@@ -22,7 +22,7 @@
 //!
 //! `RANDOM_EVENT_JUNGLE_FIRE` has the same rows over `FEATURE_JUNGLE`. How
 //! often each class breaks out is `RandomEvent_Frequencies`, carried as
-//! `per_intensity` in `data/disasters.json` and rolled by
+//! `per_intensity_tiers` in `data/disasters.json` and rolled by
 //! `Game::process_disasters` like every other class.
 //!
 //! Measured from live games' tiles exports (2026-11-12..15, every mode off):

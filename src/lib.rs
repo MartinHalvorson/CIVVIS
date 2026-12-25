@@ -51,9 +51,11 @@ pub use civvis_foundation::{
     specmap, sphere, think, Pos,
 };
 pub(crate) use civvis_foundation::{fast_map, small_list};
+pub use civvis_mapgen::{historical_terrain, mapgen, trafalgar};
 pub use civvis_rules::{
     city_states, civ6, historical_scenarios, leader_roster, mods, pedia, rules, setup, validate,
 };
+pub use civvis_world::world;
 
 /// Whether every crate of the engine was compiled in `checkout`, the
 /// `CARGO_MANIFEST_DIR` of the program that asks.
@@ -67,12 +69,17 @@ pub fn engine_compiled_in(checkout: &str) -> bool {
     all_compiled_in(
         checkout,
         env!("CARGO_MANIFEST_DIR"),
-        [civvis_rules::COMPILED_IN, civvis_foundation::COMPILED_IN],
+        &[
+            civvis_mapgen::COMPILED_IN,
+            civvis_world::COMPILED_IN,
+            civvis_rules::COMPILED_IN,
+            civvis_foundation::COMPILED_IN,
+        ],
     )
 }
 
 /// `parts` are the crates under `crates/`, two directories below the checkout.
-fn all_compiled_in(checkout: &str, engine: &str, parts: [&str; 2]) -> bool {
+fn all_compiled_in(checkout: &str, engine: &str, parts: &[&str]) -> bool {
     let checkout = std::path::Path::new(checkout);
     std::path::Path::new(engine) == checkout
         && parts
@@ -86,14 +93,21 @@ mod compiled_in_tests {
 
     #[test]
     fn one_crate_from_another_checkout_is_enough_to_say_no() {
-        let parts = |rules, foundation| [rules, foundation];
-        let (rules, foundation) = ("/b/crates/civvis-rules", "/b/crates/civvis-foundation");
-        assert!(all_compiled_in("/b", "/b", parts(rules, foundation)));
-        assert!(!all_compiled_in("/b", "/a", parts(rules, foundation)));
-        let borrowed = "/a/crates/civvis-rules";
-        assert!(!all_compiled_in("/b", "/b", parts(borrowed, foundation)));
-        let borrowed = "/a/crates/civvis-foundation";
-        assert!(!all_compiled_in("/b", "/b", parts(rules, borrowed)));
+        let base = [
+            "/b/crates/civvis-mapgen",
+            "/b/crates/civvis-world",
+            "/b/crates/civvis-rules",
+            "/b/crates/civvis-foundation",
+        ];
+        assert!(all_compiled_in("/b", "/b", &base));
+        assert!(!all_compiled_in("/b", "/a", &base));
+        for index in 0..base.len() {
+            let mut borrowed = base;
+            borrowed[index] = borrowed[index].strip_prefix("/b").unwrap();
+            let owned = format!("/a{}", borrowed[index]);
+            borrowed[index] = owned.as_str();
+            assert!(!all_compiled_in("/b", "/b", &borrowed));
+        }
     }
 
     #[test]
@@ -102,49 +116,6 @@ mod compiled_in_tests {
             engine_compiled_in(env!("CARGO_MANIFEST_DIR")),
             "part of the engine was compiled in another checkout: use a --target-dir of its own"
         );
-    }
-}
-
-impl civvis_rules::rules::RuleTile for crate::world::Tile {
-    #[inline(always)]
-    fn terrain(&self) -> crate::name::Name {
-        self.terrain
-    }
-
-    #[inline(always)]
-    fn hills(&self) -> bool {
-        self.hills
-    }
-
-    #[inline(always)]
-    fn feature(&self) -> Option<crate::name::Name> {
-        self.feature
-    }
-
-    #[inline(always)]
-    fn resource(&self) -> Option<crate::name::Name> {
-        self.resource
-    }
-
-    #[inline(always)]
-    fn improvement(&self) -> Option<crate::name::Name> {
-        self.improvement
-    }
-
-    #[inline(always)]
-    fn assumed_traversable(&self) -> bool {
-        self.assumed_traversable
-    }
-}
-
-impl civvis_rules::setup::WorldTopology for crate::world::WorldMap {
-    #[inline(always)]
-    fn map_topology(&self) -> crate::setup::MapTopology {
-        match self.topology {
-            crate::world::Topology::Mobius => crate::setup::MapTopology::Mobius,
-            crate::world::Topology::Portals { .. } => crate::setup::MapTopology::Portals,
-            _ => crate::setup::MapTopology::of_solid(self.sphere().map(|sphere| sphere.solid())),
-        }
     }
 }
 
@@ -157,11 +128,9 @@ pub mod doctrine;
 pub mod elo;
 pub mod evolve;
 pub mod game;
-pub mod historical_terrain;
 /// Rival chairs that fight like the live host: the harness switch
 /// `--rival-host-tactics` and the census that reads any opponent's tactics.
 pub mod host_tactics;
-pub mod mapgen;
 pub mod mirror;
 pub mod obs;
 pub mod odds;
@@ -182,9 +151,7 @@ pub mod skirmish;
 pub mod strategic;
 pub mod strategies;
 pub mod trade_decider;
-pub mod trafalgar;
 pub mod valuenet;
-pub mod world;
 
 #[cfg(test)]
 mod tests;

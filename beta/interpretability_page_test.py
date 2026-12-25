@@ -1199,7 +1199,10 @@ class Drawn(unittest.TestCase):
                 # One column out of line is no phase.
                 ({"expansion": [90, 90, 40, 90, 90, 90], "science": [10, 10, 60, 10, 10, 10]}, "Expansion throughout."),
                 ({"expansion": [90, 90, 90, 40, 30, 30], "science": [0, 0, 0, 30, 45, 45], "religion": [10, 10, 10, 30, 25, 25]},
-                 "Expansion to turn 15. By turn 30 no posture has half: Science leads, with 45%.")):
+                 "Expansion to turn 15. By turn 30 no posture has half: Science leads, with 45%."),
+                # A share that rounds to a half is not told as "50%" where none has it.
+                ({"expansion": [90, 90, 90, 40, 30, 25], "science": [0, 0, 0, 30, 45, 49.6], "religion": [10, 10, 10, 30, 25, 25]},
+                 "Expansion to turn 15. By turn 30 no posture has half: Science leads, with just under half.")):
             self.assertEqual(told(**postures), most + says)
 
     def test_the_whole_plan_follows_the_victories_allowed(self):

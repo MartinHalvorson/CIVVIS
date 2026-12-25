@@ -47,7 +47,7 @@ impl BasicAi {
             .copied()
             .filter(|cid| {
                 let city = &g.cities[cid];
-                g.city_amenity_surplus(city) < 0 && !Self::city_holds_a_soldier(g, pid, city.pos)
+                g.city_amenity_surplus(city) < 0 && !Self::city_holds_a_soldier(g, city)
             })
             .collect();
         if short.is_empty() {

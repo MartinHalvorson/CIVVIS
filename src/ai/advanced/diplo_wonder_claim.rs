@@ -701,7 +701,7 @@ impl AdvancedAi {
             Item::Unit { unit } | Item::Formation { unit, .. } => {
                 g.rules.units[unit].class == "military"
             }
-            Item::Building { building } => g.rules.buildings[building].outer_defense > 0,
+            Item::Building { building } => g.rules.is_wall(*building),
             Item::Repair { .. } => true,
             Item::Project { project } => *project == "repair_outer_defenses",
             _ => false,

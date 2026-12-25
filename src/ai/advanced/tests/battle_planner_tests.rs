@@ -1718,7 +1718,7 @@ fn both_settlement_scores_check_the_ground_even_when_the_write_chains_match() {
 
 #[test]
 fn interleaved_site_scans_follow_a_changed_city_roster_on_the_same_ground() {
-    let mut seen = Game::new_full(2, 24, 16, 91_332_018, 250, 0, false);
+    let mut seen = Game::new_full(2, 24, 16, 91_332_019, 250, 0, false);
     let capital = seen.found_city_for(1, (10, 8), None);
     let site = (14, 8);
     let mut hidden = seen.clone();

@@ -267,15 +267,7 @@ impl BasicAi {
                 unit: Name::new(&unit),
             });
         }
-        for building in ["walls", "medieval_walls", "renaissance_walls"] {
-            let wall = Item::Building {
-                building: Name::new(building),
-            };
-            if g.can_produce(pid, cid, &wall) {
-                return Some(wall);
-            }
-        }
-        None
+        g.next_wall(pid, cid)
     }
 
     /// ★★★★★ THE HOMELAND HAD NO CLAIM ON THE ARMY AT ALL.

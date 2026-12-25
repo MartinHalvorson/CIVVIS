@@ -6603,13 +6603,8 @@ impl BasicAi {
         if !bleeding {
             return None;
         }
-        for building in ["walls", "medieval_walls", "renaissance_walls"] {
-            let wall = Item::Building {
-                building: Name::new(building),
-            };
-            if g.can_produce(pid, cid, &wall) {
-                return Some(wall);
-            }
+        if let Some(wall) = g.next_wall(pid, cid) {
+            return Some(wall);
         }
         // Once the city is already taking damage, a range-one Slinger is
         // not the emergency fallback. Walls retain priority, then a missing

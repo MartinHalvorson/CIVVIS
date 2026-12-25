@@ -174,7 +174,10 @@ A free policy change needs a complete set of legal cards. The rival can
 weigh its districts, buildings, population and city-state bonuses. With
 paid units and at most eight turns of gold left at the current deficit,
 it can take Conscription or Levée en Masse. It can give up Limes for
-the discount when it sees no siege or wall construction.
+the discount when it sees no siege or wall construction. During a siege
+it keeps Bastions and can add it in a vacant military or wildcard slot.
+If a yield bonus would take the last vacancy, urgent upkeep comes first,
+then Bastions.
 
 After 60 turns at Standard speed, a rival with less than eight turns of
 gold left can favor gold in cities of four or more citizens. It keeps
@@ -295,9 +298,18 @@ The public option rejects new IDs and the desktop companion. Private staging
 without an item ID would prepare a **new** listing. Use the existing public
 item for releases. `build OUT` produces the content folder alone. Both default
 to AI fix. Use `verify OUT --cache PATH_TO_CACHE` with the game's debug
-databases to exercise the SQL on in-memory copies. The check substitutes
-unique test IDs for Civ VI's hash function. This proves the database
-relations. Verify in-game execution separately.
+databases to exercise the SQL on in-memory copies. The check derives each
+full bonus and each increase from the game's difficulty scale. It checks
+189 fixed amounts in either expansion and 243 under Standard Rules. The
+report's `bonus_database` field says whether the game had already loaded
+the effects or the check ran the SQL in memory. The check substitutes
+unique test IDs for Civ VI's hash function. Verify in-game execution separately.
+
+For a game run by the test controller, pass `--logs PATH_TO_LOGS` and
+`--cache PATH_TO_CACHE` from the same game. Add `--expect-ai split` for a
+split lineup. When the controller set the defaults for that game, the report
+shows the loaded lineup and level in `bench_setup`. They must match the
+configuration database. A cache alone still checks the shipping defaults.
 
 `verify OUT --play` needs the game installed and `pip install lupa`. In about
 25 seconds it plays OUT through some 880 whole games outside Civ VI. It covers
@@ -314,9 +326,12 @@ an order, as Civ VI's does, and a district that was placed keeps its tile. The p
 invented, so it says nothing about strength.
 
 Steam updates the mod in the middle of a campaign. Add `--after BUILD` with the
-published build's `content` folder to save each of those games with that build
-and continue it with OUT. Step 3 below names the revision that builds it: check that
-out in a worktree of its own and run `workshop.py build BUILD` there.
+published build's `content` folder to start saves on that build and continue
+them with OUT. Lineups missing from the older picker start and reload on OUT.
+`older_saves` counts games started on the older build. `restored_strategies`
+counts rivals that read their saved strategy when choosing again and kept their
+opening. Step 3 below names the revision to check out in a worktree of its own.
+Run `workshop.py build BUILD` there.
 
 `verify OUT --same BUILD` is for an edit that should change nothing, such as a cleanup or a
 merge. It plays every one of those games with both builds and stops at the first order they

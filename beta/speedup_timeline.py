@@ -838,10 +838,10 @@ def scale(multiplier: float) -> str:
 
 def where_played(stop: dict, seconds: float) -> dict:
     """What a stop of the line is played on, as its words on the line say it
-    (`where`), and how that was established (`where_from`): the ledger's
-    `runs` (`native app`, Civilization VI itself; `native`, the CIVVIS
-    program built for the machine), and for a stop with a `browser` entry,
-    the same games in the browser, the reading times the measured `ratio`.
+    (`where`): the ledger's `runs` (`native app`, Civilization VI itself;
+    `native`, the CIVVIS program built for the machine), and for a stop with a
+    `browser` entry, the same games in the browser, the reading times the
+    measured `ratio`.
     Empty for a stop that says neither."""
     runs, browser = stop.get("runs"), stop.get("browser")
     if not runs:
@@ -851,8 +851,6 @@ def where_played(stop: dict, seconds: float) -> dict:
         ratio = float(browser["ratio"])
         out["where"] = f"{runs} · {clock(seconds * ratio)} in the browser"
         out["browser_seconds"] = round(seconds * ratio, 3)
-        out["where_from"] = (f"In the browser (the site's WebAssembly build) the same games take {ratio:g} times as long as on the "
-                             f"native program: {browser.get('from', '')}").strip()
     return out
 
 

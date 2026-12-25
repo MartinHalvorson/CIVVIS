@@ -15,6 +15,7 @@ use crate::{hex, Pos};
 
 mod canals;
 mod cliffs;
+mod continents;
 mod earth;
 mod floodplains;
 mod ice;
@@ -31,6 +32,7 @@ mod starts;
 mod stock;
 use canals::*;
 use cliffs::*;
+use continents::assign_continents;
 use earth::*;
 use lakes::*;
 use natural_wonders::*;
@@ -225,7 +227,7 @@ fn noise_cell(wm: &WorldMap, pos: Pos) -> (i32, i32) {
 /// Ludicrous averages about 1.6 degrees to a tile, so the source out-resolves
 /// even that by three to one, and anything finer would be bytes no sampler
 /// could see.
-const EARTH_SURFACE: &str = include_str!("../data/earth_surface.txt");
+const EARTH_SURFACE: &str = include_str!("../../../data/earth_surface.txt");
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
@@ -2178,7 +2180,7 @@ pub fn generate_with_script_and_leader_starts(
     // in time for the resources that are dealt out by continent.
     let stamps_continents = stamps_continents_before_relief(script, width, height);
     if stamps_continents {
-        assign_continents(&mut wm, &land, num_continents, rng);
+        assign_continents(&mut wm, &land, num_continents);
     }
     // The rows the passes below band the world by: a stock globe's are its
     // chart's. See `mapgen/rows.rs`.
@@ -2483,7 +2485,7 @@ pub fn generate_with_script_and_leader_starts(
     // luxuries and strategics out by continent. The battlefield places none:
     // its ground is terrain to fight over, not to work.
     if !stamps_continents {
-        assign_continents(&mut wm, &land, num_continents, rng);
+        assign_continents(&mut wm, &land, num_continents);
     }
     if !script.is_battlefield() {
         resources::place_resources(&mut wm, rules, script, rows, rng);
@@ -2612,26 +2614,24 @@ const LAND_PER_FISSURE: f64 = 200.0;
 const FIXED_GEOGRAPHY_LAND_PER_VOLCANO: f64 = 180.0;
 const FIXED_GEOGRAPHY_LAND_PER_FISSURE: f64 = 140.0;
 
-/// `Map.FindSecondContinent` reports whether two continents fall within a
-/// range of a plot. This returns the smallest range, up to the three the
-/// scripts ask about, at which it would say yes.
-///
-/// 🟡 The function is compiled. Two continents in range is the reading its name
-/// gives, and it is the only one under which a water plot can answer at all.
+/// The continent of a tile of land. Lakes have one too, which no seam counts.
+fn continent_on_land(tile: &Tile) -> Option<usize> {
+    tile.continent.filter(|_| !is_water(tile))
+}
+
+/// `Map.FindSecondContinent` says whether land of another continent lies within
+/// a range of a plot of land. Water never says yes. This returns the smallest
+/// range, up to the three the scripts ask about, at which it would.
 fn second_continent_distance(wm: &WorldMap, pos: Pos) -> Option<i32> {
-    let mut nearest: BTreeMap<usize, i32> = BTreeMap::new();
-    for other in wm.disk(pos, 3) {
-        if let Some(continent) = wm.tiles.get(&other).and_then(|tile| tile.continent) {
-            let distance = wm.distance(pos, other);
-            nearest
-                .entry(continent)
-                .and_modify(|best| *best = (*best).min(distance))
-                .or_insert(distance);
-        }
-    }
-    let mut distances: Vec<i32> = nearest.into_values().collect();
-    distances.sort_unstable();
-    distances.get(1).copied()
+    let own = continent_on_land(wm.tiles.get(&pos)?)?;
+    wm.disk(pos, 3)
+        .into_iter()
+        .filter(|other| {
+            let other = wm.tiles.get(other).and_then(continent_on_land);
+            other.is_some_and(|other| other != own)
+        })
+        .map(|other| wm.distance(pos, other))
+        .min()
 }
 
 /// Plots a second continent reaches, with the range at which it does.
@@ -2645,7 +2645,7 @@ fn continent_seams(wm: &WorldMap) -> BTreeMap<Pos, i32> {
             let mut c2 = vec![NONE; n];
             let mut dist = vec![0u8; n];
             for (i, tile) in tiles.iter().enumerate() {
-                if let Some(cid) = tile.continent {
+                if let Some(cid) = continent_on_land(tile) {
                     c1[i] = cid as u32;
                 }
             }
@@ -2713,7 +2713,7 @@ fn continent_seams(wm: &WorldMap) -> BTreeMap<Pos, i32> {
             }
             let mut seams = BTreeMap::new();
             for (i, &d) in dist.iter().enumerate() {
-                if d != 0 {
+                if d != 0 && continent_on_land(&tiles[i]).is_some() {
                     seams.insert(tiles[i].pos, i32::from(d));
                 }
             }
@@ -2753,7 +2753,6 @@ fn add_terrain_from_continents(
     rng: &mut Rng,
 ) {
     let desired_near_seams = desired_volcanoes * 2.0 / 3.0;
-    // Counted over every plot, the water included.
     let plots_per_volcano = seams.len() as f64 / desired_near_seams.max(f64::MIN_POSITIVE);
     let mut placed: Vec<Pos> = Vec::new();
     let mut lonely: BTreeMap<Option<usize>, Vec<Pos>> = BTreeMap::new();
@@ -3566,130 +3565,6 @@ const RIVER_SOURCE_RANGE: i32 = 4;
 /// `seaWaterRangeDefault`: how far a headwater must sit from the sea, so that
 /// a river has a country to cross before it gets there.
 const RIVER_SEA_WATER_RANGE: i32 = 3;
-
-/// Divide land into the stock number of named geographic regions. A landmass
-/// can contain several continents (Europe and Asia are the familiar example),
-/// but a continent boundary should not jump an ocean merely because a centre
-/// on another landmass happened to be closer in straight-line distance.
-///
-/// The substantial landmasses therefore receive their proportional share of
-/// the continent budget first and are divided independently. Small offshore
-/// islands do not consume that budget: each joins the nearest finished region
-/// as a whole, so a three-tile island cannot be striped between two continents.
-fn assign_continents(wm: &mut WorldMap, land: &BTreeSet<Pos>, requested: usize, rng: &mut Rng) {
-    if land.is_empty() || requested == 0 {
-        return;
-    }
-    let count = requested.min(land.len());
-    let components = connected_components(wm, land);
-    let fair_share = land.len().div_ceil(count);
-    // Half of one continent's fair share is enough to be geography in its own
-    // right. Anything smaller is an offshore island, unless more landmasses
-    // are needed to hold all of the requested one-tile-minimum regions.
-    let minimum_primary = fair_share.div_ceil(2).max(1);
-    let mut primary: Vec<usize> = components
-        .iter()
-        .enumerate()
-        .filter(|(_, component)| component.len() >= minimum_primary)
-        .map(|(index, _)| index)
-        .take(count)
-        .collect();
-    if primary.is_empty() {
-        primary.push(0);
-    }
-    let mut primary_land: usize = primary.iter().map(|index| components[*index].len()).sum();
-    for (index, component) in components.iter().enumerate() {
-        if primary_land >= count || primary.len() >= count {
-            break;
-        }
-        if !primary.contains(&index) {
-            primary.push(index);
-            primary_land += component.len();
-        }
-    }
-
-    // Every primary landmass gets one name. Largest-remainder apportionment
-    // divides the remaining names by area, capped so no region can be empty.
-    let weights: Vec<i64> = primary
-        .iter()
-        .map(|index| components[*index].len() as i64)
-        .collect();
-    let caps: Vec<usize> = primary
-        .iter()
-        .map(|index| components[*index].len().saturating_sub(1))
-        .collect();
-    let extra = apportion_capped(&weights, &caps, count - primary.len());
-    let allocation: Vec<usize> = extra.into_iter().map(|additional| additional + 1).collect();
-
-    // Consume exactly the one draw the former whole-world Voronoi pass used,
-    // so changing continent borders does not silently redraw later spawns.
-    let phase = rng.below(land.len());
-    let mut rows: Vec<(usize, MapDistanceRow<'_>)> = Vec::with_capacity(count);
-    let mut assigned: Vec<(Pos, Option<usize>)> = Vec::with_capacity(land.len());
-    let mut next_id = 0;
-    for (slot, component_index) in primary.iter().copied().enumerate() {
-        let component: Vec<Pos> = components[component_index].iter().copied().collect();
-        let region_count = allocation[slot];
-        let mut centers = Vec::with_capacity(region_count);
-        let mut local_rows = Vec::with_capacity(region_count);
-        let mut nearest = vec![i32::MAX; component.len()];
-        let mut next = component[phase.wrapping_add(component_index) % component.len()];
-        loop {
-            let row = MapDistanceRow::new(wm, next);
-            for (index, position) in component.iter().enumerate() {
-                nearest[index] = nearest[index].min(row.distance(*position));
-            }
-            centers.push(next);
-            local_rows.push((next_id + centers.len() - 1, row));
-            if centers.len() >= region_count {
-                break;
-            }
-            let (index, _) = component
-                .iter()
-                .enumerate()
-                .filter(|(_, position)| !centers.contains(position))
-                .max_by_key(|(index, position)| (nearest[*index], **position))
-                .expect("a landmass has more tiles than assigned continents");
-            next = component[index];
-        }
-        for position in component {
-            let continent = local_rows
-                .iter()
-                .min_by_key(|(id, row)| (row.distance(position), *id))
-                .map(|(id, _)| *id);
-            assigned.push((position, continent));
-        }
-        next_id += region_count;
-        rows.extend(local_rows);
-    }
-
-    // Satellite islands inherit one nearby region wholesale. Comparing the
-    // closest shore tile, rather than the island centroid, also does the right
-    // thing for a long island following a continental coast.
-    for (index, component) in components.iter().enumerate() {
-        if primary.contains(&index) {
-            continue;
-        }
-        let continent = rows
-            .iter()
-            .min_by_key(|(id, row)| {
-                (
-                    component
-                        .iter()
-                        .map(|position| row.distance(*position))
-                        .min()
-                        .unwrap_or(i32::MAX),
-                    *id,
-                )
-            })
-            .map(|(id, _)| *id);
-        assigned.extend(component.iter().map(|position| (*position, continent)));
-    }
-    drop(rows);
-    for (pos, continent) in assigned {
-        wm.tiles.get_mut(&pos).unwrap().continent = continent;
-    }
-}
 
 fn connected_components(wm: &WorldMap, cells: &BTreeSet<Pos>) -> Vec<BTreeSet<Pos>> {
     if let Some(adj) = wm.cached_neighbor_indices() {

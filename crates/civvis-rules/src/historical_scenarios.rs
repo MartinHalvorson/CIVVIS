@@ -401,7 +401,7 @@ pub const SCENARIOS: [HistoricalScenario; 24] = [
         terrain: "water",
         map: "Open sea and Andalusian lee shore · two crossing columns",
         objective: "Break the Combined Fleet's line before its van can turn back into the battle.",
-        summary: "Nelson's two columns bear down on Villeneuve's crescent. The existing fixed chart preserves the unequal sixty-ship order of battle and the British approach that made this battle decisive.",
+        summary: "Nelson's two columns bear down on Villeneuve's crescent. The map keeps the unequal sixty-ship order of battle and the British approach that made this battle decisive.",
         civs: ["England", "France"],
         forces: [
             HistoricalForce { label: "Royal Navy", commander: "Horatio Nelson", units: &["frigate", "frigate", "frigate", "frigate"] },
