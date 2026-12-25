@@ -92,9 +92,14 @@ def remove() -> bool:
     folder = own_folder()
     if not (folder / MANIFEST).is_file():
         return False
-    for path in _managed(folder):
+    files = _managed(folder)
+    install.make_writable(folder)
+    for path in files:
         path.unlink()
-    folder.rmdir()
+    try:
+        folder.rmdir()
+    except OSError:
+        pass  # Civ VI sees no mod in an empty folder: it must not stop the Play that asked.
     return True
 
 
