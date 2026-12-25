@@ -6310,7 +6310,7 @@ function planetGpuMapBakeAhead(gl, map, frame, want, settling) {
   const painter = planetGpuMapPainterFrame(ahead, frame);
   // A turn's frame shows all of that turn: the ground of another view is
   // finished for it, and only the frames before it may go without.
-  const cut = ahead.ground !== map.bake.ground, budget = cut && ahead.turn !== state.turn ? Infinity : PLANET_GPU_MAP_AHEAD_MS * (settling ? 1 : cut && !viewChanging ? 6 : 3);
+  const cut = !want.beside && ahead.ground !== map.bake.ground, budget = cut && ahead.turn !== state.turn ? Infinity : PLANET_GPU_MAP_AHEAD_MS * (settling || want.beside ? 1 : cut && !viewChanging ? 6 : 3);
   let painted = 0;
   for (const square of [...ahead.pending]) {
     if (!planetGpuMapSquareShows(square, frame)) continue;
@@ -6356,7 +6356,10 @@ function planetGpuMapBakeLines(gl, map, frame) {
     drawn * PLANET_GPU_MAP_MOVING_SHRINK >= 1 && (viewChanging || begun?.ground === ground);
   // A cut to another view is no zoom: its ground is made once, and sharp.
   const whole = !bake || bake.ground !== ground && !standsIn;
-  const moving = !whole && planetGpuMapSettling(map) && !(standsIn && map.cameraMovedAt < started);
+  // Few known tiles and no graphics processor: the canvas goes on with them
+  // until this ground is painted beside it, a square or two a frame.
+  const beside = Boolean(map.soft) && (whole || standsIn) && planetSoftFew();
+  const moving = beside ? planetGpuMapSettling(map) : !whole && planetGpuMapSettling(map) && !(standsIn && map.cameraMovedAt < started);
   const keeps = planetGpuMapKeepsDistance(map, frame.radius, started) && moving && !far && !standsIn, settling = moving && !keeps;
   const faceSize = settling ? Math.max(256, Math.min(most, sharp / 2)) : sharp;
   // Sharper than six faces can be: the squares on the stage, by themselves.
@@ -6373,6 +6376,10 @@ function planetGpuMapBakeLines(gl, map, frame) {
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   const canvasContext = cx; let painted = 0;
   try {
+    if (beside) {
+      planetGpuMapBakeAhead(gl, map, frame, {world, ground, signature, radius:frame.radius, faceSize, beside}, settling);
+      gpuNeedsSettledPaint = true; return "first squares";
+    }
     if (standsIn) {
       if (!planetGpuMapBakeAhead(gl, map, frame, {world, ground, signature, radius:frame.radius, faceSize}, settling)) { gpuNeedsSettledPaint = true; return ""; }
       bake = map.bake;
@@ -6415,7 +6422,7 @@ function planetGpuMapBakeLines(gl, map, frame) {
     cx = canvasContext; gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     if (whole) map.faceCanvas.width = map.faceCanvas.height = 1;
     if (map.patchCanvas.width * map.patchCanvas.height > 262144) map.patchCanvas.width = map.patchCanvas.height = 1;
-    PLANET_GPU_MAP_STATS.faceBakes += painted; if (whole) PLANET_GPU_MAP_STATS.fullBakes++;
+    PLANET_GPU_MAP_STATS.faceBakes += painted; if (whole && !beside) PLANET_GPU_MAP_STATS.fullBakes++;
     const spent = performance.now() - started; PLANET_GPU_MAP_STATS.bakeMs += spent; PLANET_GPU_MAP_STATS.lineMs += spent;
   }
   return "";
@@ -6433,21 +6440,24 @@ function planetGpuMapBakeLines(gl, map, frame) {
 // pixel of the globe what the ground's shaders do
 // (docs/VIEWER_SMOOTHNESS.md, "Without a graphics processor").
 //
-// It is the quicker however few tiles are known: one people's first forty, on a
-// globe of bare parchment, too. A view closer than the largest face serves,
+// It is the quicker however few tiles are known, one people's first hundred on a
+// globe of bare parchment too. A view closer than the largest face serves,
 // PLANET_SOFT_STRETCH times what that is sharpest for, is the canvas's still.
 const PLANET_SOFT_FACE_MAX = 1536, PLANET_SOFT_STRETCH = 1.4, PLANET_SOFT_NOBODY = 65535, PLANET_SOFT_STEPS = 4096;
 function planetSoftFaceSize(radius) {
   const size = planetGpuMapFaceSize(radius);
   return size > PLANET_SOFT_FACE_MAX && radius * DPR * Math.PI / 2 * PLANET_GPU_MAP_FACE_QUALITY <= PLANET_SOFT_FACE_MAX * PLANET_SOFT_STRETCH ? PLANET_SOFT_FACE_MAX : size;
 }
-// The squares take several frames' time to paint, and the canvas one picture in
-// a fraction of that. So a page's first pictures are the canvas's, and the
-// squares are painted a frame after the stage has been seen (`stage-settled`,
-// above): the world shows as soon as it can, and nothing moves on it yet.
+// The squares take many frames' time to paint. The canvas paints a picture of the
+// whole globe in no less, but one of few tiles in a fraction of it. So where
+// few are known the page's first pictures are the canvas's, and the squares are
+// begun a frame after the stage has been seen (`stage-settled`, above).
+const PLANET_SOFT_FEW = 1000;
+function planetSoftFew() { return state.map.tiles.length < PLANET_SOFT_FEW; }
 function planetSoftWaits(gpu) {
   if (gpu.seen === undefined) {
-    gpu.seen = false;
+    gpu.seen = !planetSoftFew();
+    if (gpu.seen) return false;
     const page = document.documentElement.classList, unseen = () => page.contains("exhibition-boot") && !page.contains("stage-settled");
     const next = () => requestAnimationFrame(() => unseen() ? next() : requestAnimationFrame(() => setTimeout(() => { gpu.seen = true; if (state) draw(); })));
     next();

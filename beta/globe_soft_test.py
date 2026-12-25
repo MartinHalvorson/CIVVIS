@@ -355,7 +355,9 @@ const gpu = {soft:true}; assert.equal(planetSoftWaits(gpu), true);
 for (let i = 0; i < 5; i++) { frame(); assert.equal(planetSoftWaits(gpu), true); assert.equal(frames.length, 1); }  // for as long as the stage is unseen
 classes.add('stage-settled'); frame(); assert.equal(planetSoftWaits(gpu), true); assert.equal(drawn, 0);  // and one frame more
 frame(); assert.equal(planetSoftWaits(gpu), false); assert.equal(drawn, 1); assert.equal(frames.length, 0);
-classes.clear(); const other = {soft:true}; assert.equal(planetSoftWaits(other), true); frame(); assert.equal(planetSoftWaits(other), true); frame(); assert.equal(planetSoftWaits(other), false);  // a page that holds no stage
+// A page that holds no stage; and one that knows many tiles, which the canvas would be slow with.
+classes.clear(); const other = {soft:true}; assert.equal(planetSoftWaits(other), true); frame(); assert.equal(planetSoftWaits(other), true); frame(); assert.equal(planetSoftWaits(other), false);
+state = {map:{tiles:Array(PLANET_SOFT_FEW)}}; assert.equal(planetSoftWaits({soft:true}), false); assert.equal(frames.length, 0);
 """)
 
     def test_a_turning_globe_leaves_nothing_behind(self):
