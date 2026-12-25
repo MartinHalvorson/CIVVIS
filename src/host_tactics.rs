@@ -1595,6 +1595,22 @@ impl<A: Ai> Ai for HostTacticsSeat<A> {
 
     fn take_turn(&mut self, g: &mut Game, pid: usize) {
         let Some(host) = self.host.clone() else {
+            // Experiment only: the strength of one better soldier, for free.
+            let gift = match crate::game::experiment_gift() {
+                "s28t30" => Some((30, 28)),
+                "s36t30" => Some((30, 36)),
+                "s36t45" => Some((45, 36)),
+                _ => None,
+            };
+            if let Some((turn, strength)) = gift {
+                if g.turn == turn && g.players[pid].is_major() {
+                    let best = g.players[pid]
+                        .counters
+                        .entry("strongest_unit_built".to_string())
+                        .or_insert(0);
+                    *best = (*best).max(strength);
+                }
+            }
             self.inner.take_turn(g, pid);
             return;
         };

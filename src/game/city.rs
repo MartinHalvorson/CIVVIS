@@ -2507,8 +2507,24 @@ impl Game {
                     .map(|spec| spec.strength)
                     .fold(20.0, f64::max)
             });
-        let garrison = self
-            .unit_ids_at(pos)
+        // Experiment only: the best soldier within two tiles counts as inside.
+        let near: Vec<u32> = if crate::game::experiment_gift() == "inside"
+            && self.players[owner].is_major()
+            && self.handicap_combat_strength(owner) <= 0.0
+        {
+            self.units
+                .values()
+                .filter(|u| {
+                    u.owner == owner
+                        && self.rules.units[u.kind].domain.as_deref().unwrap_or("land") == "land"
+                        && self.wdist_capped(u.pos, pos, 2) <= 2
+                })
+                .map(|u| u.id)
+                .collect()
+        } else {
+            self.unit_ids_at(pos).to_vec()
+        };
+        let garrison = near
             .iter()
             .filter_map(|id| {
                 let u = &self.units[id];

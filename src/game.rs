@@ -20526,3 +20526,16 @@ mod rule_counters_hot_mask_tests {
 
 #[cfg(test)]
 mod ruined_wonder_tests;
+
+/// Experiment only, never merged: the free gift named by `--gift` on the
+/// command line, or nothing.
+pub(crate) fn experiment_gift() -> &'static str {
+    static GIFT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    GIFT.get_or_init(|| {
+        let args: Vec<String> = std::env::args().collect();
+        args.iter()
+            .position(|word| word == "--gift")
+            .and_then(|at| args.get(at + 1).cloned())
+            .unwrap_or_default()
+    })
+}
