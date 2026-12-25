@@ -627,6 +627,13 @@ bears a second one best (24% each, 48% together).
 Release the app first and the item second: the Workshop page sends players to a download
 that must already have **Single Player** in it.
 
+**What stays on a player's disk.** Each session of the program has a folder of its own in
+`~/civvis-civ6-runs/hotseat`, with one log a rival: 65 to 85 MB each for a whole game. The
+packaged program packs the logs of earlier sessions as it starts (to about a seventh, in a
+second or less each) and keeps the newest five
+(`civ6_solo.tidy`). A session started with a `--tag` of your own, one from a checkout and
+every Hot Seat game stay as they are; `tools/civ6_events.py` reads both kinds.
+
 Rivals played by the engine trade and make peace with each other through a mailbox: Civ
 VI answers no offer in their place, and a deal is made only after both engines agreed.
 What a rival offers you, and its friendships and denouncements, come up on the usual
