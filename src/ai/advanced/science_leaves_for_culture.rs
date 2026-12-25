@@ -27,8 +27,8 @@
 use super::*;
 
 /// The shares of the clock between which a trailing seat may leave.
-const FROM_PERCENT: u32 = 30;
-const UNTIL_PERCENT: u32 = 50;
+pub(super) const FROM_PERCENT: u32 = 30;
+pub(super) const UNTIL_PERCENT: u32 = 50;
 /// The smallest table beyond a duel this was played at has four civilizations.
 const FEWEST_RIVALS: usize = 3;
 

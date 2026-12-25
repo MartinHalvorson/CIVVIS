@@ -661,9 +661,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // to the row for 10 Citizens.
     // 2026-12-25: Finest Hour and Global Coalition have a key each: the first
     // counts from beside the border too, the second on friendly land only.
+    // 2026-12-25: `abilities.json`: 42 amounts of `ModifierArguments` move out of
+    // the engine's code, at the same values.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:3bf98d4cf367674d"
+        "fnv1a64:f528487372909fd4"
     );
 }
 
@@ -889,9 +891,9 @@ fn modifier_requirements_support_all_any_none_and_player_collections() {
         "none": [{"age": "dark"}]
     }))
     .unwrap();
-    let policies = BTreeSet::from([Name::new("urban_planning")]);
-    let technologies = BTreeSet::new();
-    let civics = BTreeSet::new();
+    let policies = NameSet::from([Name::new("urban_planning")]);
+    let technologies = NameSet::new();
+    let civics = NameSet::new();
     let context = ModifierContext {
         player_type: Some("major"),
         civilization: Some("Rome"),

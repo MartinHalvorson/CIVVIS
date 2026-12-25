@@ -72,7 +72,7 @@ fn a_paying_library_can_still_lose_the_slot_to_adjacency() {
     review(&mut g, &ai);
     assert_eq!(
         g.players[0].policies,
-        BTreeSet::from([
+        NameSet::from([
             crate::name!("natural_philosophy"),
             crate::name!("discipline")
         ])

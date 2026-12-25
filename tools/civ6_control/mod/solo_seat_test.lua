@@ -8,6 +8,14 @@ local function read(path)
 	local f = assert(io.open(path)); local text = f:read("*a"); f:close(); return text
 end
 local function run(name, env, before)
+	-- The Workshop build puts its loader first. Use the same heartbeat
+	-- helper here, with no settings files and the game's own test settings.
+	if name == "CivvisSoloLive.lua" or before == "CivvisSoloLive.lua" then
+		local original = env.CivvisControlConfig
+		local loader = assert(loadstring(read(here .. "/../workshop_loader.lua"), "workshop_loader.lua"))
+		setfenv(loader, env); loader()
+		env.CivvisControlConfig = original
+	end
 	local chunk = assert(loadstring((before and read(here .. "/" .. before) or "") .. read(here .. "/" .. name), name))
 	setfenv(chunk, env); chunk()
 end
@@ -79,7 +87,11 @@ local function game(refuse, set, X0)
 		CivvisControlConfig = set and { RequireHarness = true, RunTag = "single-t", HarnessRun = "single-t", OrdersDb = "/o.sqlite" }
 			or { SoloSeats = { 1, 3 }, SoloTurnSeconds = 45 },
 		DB = { Query = function(sql)
-			if sql:find("^ATTACH") then return {} end
+			if sql == "PRAGMA database_list" then
+				return { { name = "main" }, g.ping and { name = "civvisping", file = "/o.sqlite" } }
+			end
+			if sql:find("^ATTACH") then g.ping = true; return {} end
+			if sql:find("^DETACH") then g.ping = nil; return {} end
 			return { set and { age = set.age } or nil }
 		end },
 		Locale = { Lookup = function(text) return text end },
@@ -1196,15 +1208,24 @@ lineup = nil
 assert(asked.CivvisSoloSeated(1), "the default without a picker")
 -- The Workshop can find an old app database while the current control
 -- seat is playing. Even the first probe must leave its orders alias free.
-local function heartbeat(age, missing)
+local function heartbeat(age, missing, windows)
 	local seen, open, now = {}, {}, 1
+	local path = windows and "C:/Temp/CIVVIS Play/last.sqlite" or "/last.sqlite"
 	local env = setmetatable({
-		CivvisControlConfig = { RequireHarness = true, OrdersDb = "/last.sqlite", HarnessRun = "last" },
+		CivvisControlConfig = { RequireHarness = true, OrdersDb = path, HarnessRun = "last" },
 		Automation = { GetTime = function() return now end },
 		DB = { Query = function(sql)
 			seen[#seen + 1] = sql
+			if sql == "PRAGMA database_list" then
+				local file = windows and [[c:\Temp\CIVVIS Play\last.sqlite]] or path
+				return { { name = "main" }, open.civvisping and { name = "civvisping", file = file } }
+			end
 			local alias = sql:match("^ATTACH DATABASE .+ AS (%w+)")
-			if alias then open[alias] = true; return {} end
+			if alias then
+				assert(sql == "ATTACH DATABASE '" .. path .. "' AS civvisping")
+				open[alias] = true
+				return {}
+			end
 			alias = sql:match("^DETACH DATABASE (%w+)")
 			if alias then open[alias] = nil; return {} end
 			if missing then error("no heartbeat table") end
@@ -1214,14 +1235,50 @@ local function heartbeat(age, missing)
 	run("CivvisSoloLive.lua", env)
 	local active = env.CivvisSoloLive()
 	assert(next(open) == nil, "the ping left an orders database attached")
-	assert(#seen == 3 and not seen[1]:match(" AS civvis$"), "the ping used the agents' alias")
-	assert(env.CivvisSoloLive() == active and #seen == 3, "no second query in the same tick")
+	local count = #seen
+	assert(env.CivvisSoloLive() == active and #seen == count, "no second query in the same tick")
 	now, age = 5, 25
-	assert(not env.CivvisSoloLive() and #seen == 6 and next(open) == nil, "check again when the app exits")
+	assert(not env.CivvisSoloLive() and #seen > count and next(open) == nil, "check again when the app exits")
+	-- A host without a clock cannot cache a fresh beat indefinitely.
+	now, age = nil, 1
+	if not missing then
+		assert(env.CivvisSoloLive())
+		age = 25
+		assert(not env.CivvisSoloLive(), "the app exited with no UI clock")
+		age = 1
+		for _, absent in ipairs({false, {}, { attach = true }}) do
+			env.CivvisStatic = absent
+			count = #seen
+			assert(not env.CivvisSoloLive() and #seen == count, "no usable loader")
+		end
+	end
 	return active
 end
 assert(heartbeat(1))
+assert(heartbeat(1, false, true))
 assert(not heartbeat(25))
 assert(not heartbeat(nil))
 assert(not heartbeat(1, true))
+-- A successful pcall does not establish that ATTACH worked. Don't probe the
+-- heartbeat table or detach a name we cannot prove we acquired.
+for _, result in ipairs({ "failed", "occupied", "wrong file", "no list", "throws" }) do
+	local asked, other = 0, 0
+	local env = setmetatable({
+		CivvisControlConfig = { RequireHarness = true, OrdersDb = "/last.sqlite", HarnessRun = "last" },
+		DB = { Query = function(sql)
+			if sql == "PRAGMA database_list" then
+				if result == "no list" then return {} end
+				if result == "throws" then error("no database list") end
+				local busy = result == "occupied" or (asked > 0 and result == "wrong file")
+				return { { name = "main" }, busy and { name = "CIVVISPING", file = "/Last.sqlite" } or nil }
+			end
+			if sql:find("^ATTACH") then asked = asked + 1; return {} end
+			other = other + 1
+			return { { age = 1 } }
+		end },
+	}, { __index = _G })
+	run("CivvisSoloLive.lua", env)
+	assert(not env.CivvisSoloLive() and other == 0, result)
+	assert(asked == ((result == "failed" or result == "wrong file") and 1 or 0), result)
+end
 print("solo_seat_test: ok")

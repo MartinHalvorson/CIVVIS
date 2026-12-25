@@ -65,6 +65,10 @@
       }
     },
     "cost": 30,
+    "effects": {
+      "naval_heal_full": null,
+      "naval_settler_production_pct": 25
+    },
     "plunder_amount": 40
   },
   "dam": {
@@ -211,6 +215,9 @@
       }
     },
     "cost": 30,
+    "effects": {
+      "gold_faith_purchase_discount_pct": 10
+    },
     "plunder_amount": 40
   },
   "thanh": {

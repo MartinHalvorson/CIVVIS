@@ -318,12 +318,17 @@ fn named_scientists_grant_exact_buildings_science_and_era_boosts() {
     skip_to_great_person(&mut game, "omar_khayyam");
     assert_eq!(recruit_current_scientist(&mut game), "omar_khayyam");
     let after_khayyam = game.players[0].boosted_techs.clone();
-    let mut techs = after_khayyam.difference(&initial_boosts);
-    let mut civics = game.players[0].boosted_civics.difference(&before_civics);
-    assert_eq!(techs.clone().count(), 2);
-    assert_eq!(civics.clone().count(), 1);
-    assert!(techs.all(|t| (2..=3).contains(&game.rules.techs[t].era)));
-    assert!(civics.all(|c| (2..=3).contains(&game.rules.civics[c].era)));
+    let techs: Vec<Name> = after_khayyam.difference(&initial_boosts).copied().collect();
+    let civics = &game.players[0].boosted_civics;
+    let civics: Vec<Name> = civics.difference(&before_civics).copied().collect();
+    assert_eq!(techs.len(), 2);
+    assert_eq!(civics.len(), 1);
+    assert!(techs
+        .iter()
+        .all(|t| (2..=3).contains(&game.rules.techs[t].era)));
+    assert!(civics
+        .iter()
+        .all(|c| (2..=3).contains(&game.rules.civics[c].era)));
     assert_close(game.city_yields(city).science, before_khayyam);
 
     let before_newton = game.city_yields(city).science;
