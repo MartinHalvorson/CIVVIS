@@ -2781,6 +2781,53 @@ the same.
 (`__AddLeyLine`). CIVVIS does not.
 
 
+## Seven Seas, Continents & Islands and Primordial (2026-12-25)
+
+Three more of the game's map types, each of them in the league's pool
+([COMPETITIVE.md](COMPETITIVE.md#the-leagues-maps)), drawn by their own scripts
+from `DLC/Expansion2/Maps` on the same port (`src/mapgen/shipped`).
+
+| Script | Land | After it |
+|---|---|---|
+| `Seven_Seas.lua` | a grain-3 fractal at 56%, land where the field lies *under* the cut, then an island layer at 85% | as Small Continents |
+| `Continents_Islands.lua` | Continents' own land, rift and all, then island layers at 82%, 87% and 95% | relief one step younger than the World Age asked for |
+| `Primordial.lua` | a rifted fractal at 72% with lone peaks and hills in its sea, then island layers at 72%, 81%, 90% and 99% | its own World Age numbers, climate, volcanoes, lowlands and features |
+
+Primordial changes what the shared passes do, and those changes are ported too:
+
+| | Shared | Primordial |
+|---|---|---|
+| Land plots for each volcano, at New, Standard, Old | 150, 250, 300 | 25, 37.5, 50 |
+| Marsh, of land; Rainforest, of the tropics; ice, of the map | 3%, 40%, 15% | 9%, 60%, 10% |
+| Snow, Tundra and all-Grass latitudes; Plains | 0.8, 0.65, 0.1; 50% | 0.85, 0.75, 0.05; 56% |
+| Coastal lowlands | 45% of the flat coast; none beside a lake | 68%, and a lake's shore counts and is preferred |
+
+What they come to at Small and Standard World Age, over 20 worlds each, flat then
+globe. Continents is there to compare with:
+
+| | Land | Hills, of land | Mountains, of land | Volcanoes a world |
+|---|---:|---:|---:|---:|
+| Seven Seas | 60%, 58% | 30%, 30% | 11%, 12% | 10, 9 |
+| Continents & Islands | 45%, 46% | 31%, 30% | 8%, 9% | 8, 8 |
+| Primordial | 47%, 46% | 39%, 39% | 8%, 9% | 28, 25 |
+| Continents | 34%, 39% | 26%, 27% | 8%, 9% | 6, 7 |
+
+A flat Seven Seas world has 5 to 13 separate seas.
+
+Two things the scripts do not say. Seven Seas asks for its layer of tiny islands
+at `95 + water_percent`, where Small Continents adds a modifier of the same name;
+that is the 151st percentile, so the layer never lays an island. Primordial adds
+its High sea level modifier at Standard and leaves it out at High. Both are ported
+as they run.
+
+The shipped Lua drew 324 further worlds of all nine scripts, over four sizes and
+the three World Ages, and the port drew each of them plot for plot
+(`tools/civ6_map_script_golden.py sweep`). The committed fixtures now hold every
+script at New and Old as well.
+
+On a globe the polar caps of all three are open sea. Seven Seas is the one where
+that is a choice: two plots in five of its first and last rows are land.
+
 ## World Age (2026-12-25)
 
 CIVVIS rolled every world at Civ VI's Standard World Age. `--world-age
@@ -2789,7 +2836,8 @@ new|standard|old` now gives each script the number its own file gives it:
 | | New | Standard | Old |
 |---|---:|---:|---:|
 | Island Plates | 3 | 2 | 1 |
-| Continents, Pangaea, Small Continents, Inland Sea, Lakes | 5 | 3 | 2 |
+| Continents, Pangaea, Small Continents, Inland Sea, Lakes, Seven Seas, Continents & Islands | 5 | 3 | 2 |
+| Primordial | 7 | 5 | 3 |
 
 What that number does was already here (`src/mapgen/shipped/mod.rs`), held at the
 middle column. It widens the two bands of the hills field and lowers the cuts for

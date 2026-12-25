@@ -30,6 +30,12 @@ Usage::
     python3 tools/civ6_map_script_golden.py show Continents 74 46 7
     python3 tools/civ6_map_script_golden.py show Primordial 74 46 7 --world-age new
 
+    python3 tools/civ6_map_script_golden.py sweep /some/empty/folder
+
+``sweep`` draws ``SWEEP`` below, far more worlds than are committed, into a
+folder outside the repository. Run the Rust test with ``CIVVIS_MAP_SWEEP`` set
+to that folder to hold the port to all of them.
+
 ``write`` and ``check`` cover ``FIXTURES`` below. ``show`` prints one world of
 any size, seed and World Age. All three need the game installed and the ``lupa`` package
 (``pip install lupa``; it bundles Lua 5.1), so this runs on a fleet Mac and
@@ -93,6 +99,15 @@ FIXTURES = (
     (74, 46, 3, "standard"),
     (44, 26, 4, "new"),
     (44, 26, 5, "old"),
+)
+
+#: What ``sweep`` draws of every script: four sizes, every World Age and three
+#: seeds of each.
+SWEEP = tuple(
+    (width, height, 100 * rank + seed, age)
+    for width, height in ((44, 26), (60, 38), (74, 46), (84, 54))
+    for rank, age in enumerate(WORLD_AGES, start=1)
+    for seed in range(3)
 )
 
 MASK = (1 << 64) - 1
@@ -530,8 +545,8 @@ def fixture_path(name: str, width: int, height: int, seed: int, world_age: str =
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=("write", "check", "show"))
-    parser.add_argument("script", nargs="?", help="for show: a script name, as in SCRIPTS")
+    parser.add_argument("command", choices=("write", "check", "show", "sweep"))
+    parser.add_argument("script", nargs="?", help="for show: a script name, as in SCRIPTS; for sweep: the folder")
     parser.add_argument("width", nargs="?", type=int, default=74)
     parser.add_argument("height", nargs="?", type=int, default=46)
     parser.add_argument("seed", nargs="?", type=int, default=1)
@@ -555,6 +570,18 @@ def main(argv: list[str] | None = None) -> int:
             print(f"show needs one of: {', '.join(SCRIPTS)}", file=sys.stderr)
             return 2
         sys.stdout.write(draw(assets, name, args.width, args.height, args.seed, args.world_age))
+        return 0
+
+    if args.command == "sweep":
+        folder = Path(args.script or "")
+        if not args.script or not folder.is_dir():
+            print("sweep needs a folder that exists", file=sys.stderr)
+            return 2
+        for name in SCRIPTS:
+            for fixture in SWEEP:
+                world = draw(assets, name, *fixture)
+                (folder / fixture_path(name, *fixture).name).write_text(world, encoding="utf-8")
+        print(f"drew {len(SCRIPTS) * len(SWEEP)} worlds into {folder}")
         return 0
 
     stale = []

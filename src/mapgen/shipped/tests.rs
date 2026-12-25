@@ -574,9 +574,15 @@ fn render(world: &StockWorld) -> String {
 /// `MountainsCliffs.lua` and `TerrainGenerator.lua`. It does not reach the
 /// fractal, which both sides take from the same reading of the engine's
 /// source; see `fractal.rs`.
+///
+/// `CIVVIS_MAP_SWEEP` names another folder to read instead, such as the one
+/// `civ6_map_script_golden.py sweep` fills with many more worlds.
 #[test]
 fn the_port_draws_the_world_the_shipped_script_draws() {
-    let golden = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/mapgen/shipped/golden");
+    let committed =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/mapgen/shipped/golden");
+    let sweep = std::env::var_os("CIVVIS_MAP_SWEEP").map(std::path::PathBuf::from);
+    let golden = sweep.clone().unwrap_or(committed);
     let mut paths: Vec<std::path::PathBuf> = std::fs::read_dir(&golden)
         .expect("the fixtures are part of the crate")
         .map(|entry| entry.expect("a readable fixture directory").path())
@@ -633,6 +639,11 @@ fn the_port_draws_the_world_the_shipped_script_draws() {
                 wanted.lines().nth(row).unwrap_or(""),
             );
         }
+    }
+    if sweep.is_some() {
+        println!("{} worlds match", paths.len());
+        assert!(!paths.is_empty(), "no worlds in {}", golden.display());
+        return;
     }
     // A check that quietly ran over nothing is no check: every script has
     // its fixtures, three at Standard World Age and one at each other.
