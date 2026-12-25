@@ -91,7 +91,11 @@ class Outcome(unittest.TestCase):
     JOB = {"ruleset": "RULESET_STANDARD", "lineup": "jack", "seats": [("L", "CIVILIZATION_ROME")], "seed": 4,
            "modes": ("GAMEMODE_HEROES",)}
 
-    def outcome(self, *results: dict) -> dict:
+    def outcome(self, *results: dict, others: dict | None = None) -> dict:
+        """The games of the base ruleset give `results`; one game of each other ruleset gives `others`, or every order once."""
+        jobs = [self.JOB] * len(results) + [{**self.JOB, "ruleset": name} for name in play.RULESETS if name != self.JOB["ruleset"]]
+        results += (others or {"counts": {order: 1 for order in play.ORDERS}, "problems": []},) * (len(jobs) - len(results))
+
         class Pool:
             def __init__(self, *_): pass
             def __enter__(self): return self
@@ -99,17 +103,22 @@ class Outcome(unittest.TestCase):
             def map(self, _call, jobs, chunksize=1): return zip(jobs, results)
 
         with patch.object(play, "ProcessPoolExecutor", Pool), \
-                patch.object(play, "games", return_value=[self.JOB] * len(results)):
+                patch.object(play, "games", return_value=jobs):
             return play.play(Path("."), Path("."))
 
     def test_counts_faults_and_silence(self) -> None:
         every = {order: 1 for order in play.ORDERS}
         fine = {"counts": every, "problems": []}
-        self.assertEqual(self.outcome(fine, fine)["orders"], {order: 2 for order in play.ORDERS})
+        self.assertEqual(self.outcome(fine, fine)["orders"], {order: 4 for order in play.ORDERS})
         with self.assertRaisesRegex(ValueError, r"2x no such name \(first: RULESET_STANDARD GAMEMODE_HEROES, jack, .*seed 4, turn 7\)"):
             self.outcome(fine, {"counts": every, "problems": ["7 no such name"]}, {"counts": {}, "problems": ["9 no such name"]})
+        # A war in some game is enough. A decision has to be made under every ruleset.
+        calm = {"counts": {**every, "war": 0}, "problems": []}
+        self.assertEqual(self.outcome(calm)["orders"]["war"], 2)
         with self.assertRaisesRegex(ValueError, "proves nothing: war$"):
-            self.outcome({"counts": {**every, "war": 0}, "problems": []})
+            self.outcome(calm, others=calm)
+        with self.assertRaisesRegex(ValueError, r"proves nothing: card \(RULESET_STANDARD\)$"):
+            self.outcome({"counts": {**every, "card": 0}, "problems": []})
 
     def test_two_builds_are_the_same_only_when_both_play(self) -> None:
         def first(ours: dict, theirs: dict) -> str | None:
@@ -149,6 +158,8 @@ class WholeGames(unittest.TestCase):
                     ("CivvisReport.lua", "if row.IsWonder or (row.OuterDefenseHitPoints or 0) > 0 then return true end",
                      "if row.IsWonder or (row.OuterDefenseHitPoints or 0) > 0 then return absent.here end"),
                     ("CivvisRivals.lua", 'if not s.founded then return "TEMPLE" end', "if not s.founded then return absent.here end"),
+                    # Two notices of a kind: the older one has to go first.
+                    ("CivvisReport.lua", "NotificationManager.Dismiss(id, number)", "NotificationManager.Find(id, number)"),
                     ("CivvisRivals.lua", "techs:SetResearchingTech(order)", "techs:SetResearchingTech(order + 1)")):
                 text = (content / name).read_text(encoding="utf-8")
                 self.assertEqual(text.count(right), 1)
@@ -156,6 +167,18 @@ class WholeGames(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "faults in"):
                     play.play(content)
                 (content / name).write_text(text, encoding="utf-8")
+
+    def test_a_function_that_only_gathering_storm_has_shows(self) -> None:
+        # As published until version 8: a guard that wants a function the older rulesets lack ends the script without a word.
+        some, right = play.games, "    if not (culture and culture.RequestPolicyChanges) then return end\n"
+        with tempfile.TemporaryDirectory() as stage, \
+                patch.object(play, "games", lambda *given, **more: some(*given, **more)[::25]):
+            script = workshop.build_item(Path(stage) / "content") / "CivvisReport.lua"
+            text = script.read_text(encoding="utf-8")
+            self.assertEqual(text.count(right), 1)
+            script.write_text(text.replace(right, right.replace("RequestPolicyChanges)", "CanPolicyBeSlotted)")), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, r"proves nothing: card \(RULESET_STANDARD\), card \(RULESET_EXPANSION_1\)$"):
+                play.play(script.parent)
 
     def test_rules_that_disagree_about_a_city_show(self) -> None:
         some, right = play.games, "        if order then CityManager.RequestOperation(city, CityOperationTypes.BUILD, order) end\n"

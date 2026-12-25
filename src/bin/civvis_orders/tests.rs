@@ -6505,6 +6505,7 @@ fn a_friendship_only_deal_crosses_as_a_declare_friend_session() {
         give_gold,
         give_gpt: 0.0,
         request_gold,
+        request_gpt: 0.0,
         open_borders,
         friendship: true,
         peace,
@@ -6562,6 +6563,34 @@ fn a_friendship_only_deal_crosses_as_a_declare_friend_session() {
         ("passage", deal(true, None, 0.0, 0.0, false)),
         ("gold given", deal(false, None, 30.0, 0.0, false)),
         ("gold asked", deal(false, None, 0.0, 30.0, false)),
+        (
+            "gpt asked",
+            Action::ProposeDeal {
+                player: 1,
+                give_gold: 0.0,
+                give_gpt: 0.0,
+                request_gold: 0.0,
+                request_gpt: 2.0,
+                open_borders: false,
+                friendship: true,
+                peace: false,
+                alliance: None,
+            },
+        ),
+        (
+            "alliance with gpt asked",
+            Action::ProposeDeal {
+                player: 1,
+                give_gold: 0.0,
+                give_gpt: 0.0,
+                request_gold: 0.0,
+                request_gpt: 2.0,
+                open_borders: false,
+                friendship: true,
+                peace: false,
+                alliance: Some("research".to_string()),
+            },
+        ),
     ] {
         assert!(
             translate(&bundled, &mirror, &state).is_none(),

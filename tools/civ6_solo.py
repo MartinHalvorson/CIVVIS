@@ -36,6 +36,7 @@ import random
 import re
 import shutil
 import signal
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -427,16 +428,16 @@ class Table:
                     for i, seat in enumerate(sorted(seats))}
         return share_out(seats, event)
 
-    def seat(self, event: dict, relay) -> list[int]:
+    def seat(self, event: dict, relay, *, loaded: set[int] | None = None, count: int = 1) -> list[int]:
         """A game was loaded (`solo_game`): new workers for its seats. The boards of
         the game before it, or of the turns a reload undid, are put away first."""
         self.stop()
         seats = [int(seat) for seat in event.get("seats") or []]
-        self.games += 1
+        self.games += count
         if self.games > 1:
             relay.close()
             hotseat._reset_session_storage(self.orders_db, self.run_dir, self.tag,
-                                           list(solo.SEATS), self.games)
+                                           list(solo.SEATS), self.games, fresh_loads=loaded or set())
         if not seats:
             self.log("this game has no computer player for CIVVIS (Choose AI: "
                      f"{event.get('lineup') or 'not set'})")
@@ -455,6 +456,51 @@ class Table:
         if self.brains is not None:
             self.brains.stop()
             self.brains = None
+
+
+class SoloRelay(watch.HotseatLogDemux):
+    """Seat the new game before waking workers, even on a backlog of several games."""
+
+    def __init__(self, table: Table, status: Status, *, log_path: Path | None = None):
+        self.table, self.status = table, status
+        self.seat_of = {install.hotseat_seat_tag(table.tag, seat): seat for seat in solo.SEATS}
+        self.loaded: set[int] = set()
+        self.games: list[tuple[dict, set[int]]] = []
+        self.wakes: set[str] = set()
+        targets = {name: table.run_dir / name for name in self.seat_of}
+        super().__init__({table.tag: table.run_dir, **targets}, log_path=log_path,
+                         on_wake=self.wakes.add, on_event=self.heard)
+
+    def heard(self, run: str, event: dict) -> None:
+        kind = event.get("kind")
+        if run == self.table.tag and kind == "solo_game":
+            self.games.append((event, self.loaded))
+            self.loaded = set()
+            self.status.load(event)
+        elif run == self.table.tag and kind == "solo_alive":
+            self.status.alive(event["alive_seats"])
+        elif run in self.seat_of:
+            seat = self.seat_of[run]
+            if kind == "loaded" and event.get("ctx") == "agent":
+                self.loaded.add(seat)
+            self.status.hear(event, seat)
+
+    def pump(self) -> int:
+        # The demultiplexer writes the whole batch before running its callbacks.
+        # Reset here, outside their exception handlers, before the next read.
+        self.wakes.clear()
+        copied = super().pump()
+        if self.games:
+            event, loaded = self.games[-1]
+            # The batch may end between the next game's agent scripts and
+            # its announcement. Preserve those markers for the next read.
+            self.table.seat(event, self, loaded=loaded | self.loaded, count=len(self.games))
+            self.games.clear()
+        elif self.table.brains is not None:
+            for run in self.wakes:
+                if run in self.seat_of:
+                    self.table.brains.wake(self.seat_of[run])
+        return copied
 
 
 def persons_own(settings: dict) -> dict:
@@ -506,8 +552,13 @@ def person(args: argparse.Namespace) -> int:
     run_dir = hotseat.RUN_ROOT / tag
     run_dir.mkdir(parents=True, exist_ok=True)
     off_the_record(run_dir)
-    orders_db = run_dir / "orders.sqlite"
     log = hotseat.Log(run_dir / "hotseat.log")
+    with log.handle:
+        return _play_person(args, tag, run_dir, log)
+
+
+def _play_person(args: argparse.Namespace, tag: str, run_dir: Path, log: hotseat.Log) -> int:
+    orders_db = run_dir / "orders.sqlite"
     if "'" in str(orders_db) or "\\" in hotseat.mod_path(orders_db):
         log(f"{run_dir} has a quote or a backslash in it, which the game cannot open")
         return 2
@@ -541,24 +592,7 @@ def person(args: argparse.Namespace) -> int:
                       AgentBodySha256=solo.body_sha256())
         solo.publish(config, settings)
         table = Table(run_dir, tag, orders_db, binary, genes, lanes, log, args.victory)
-        games: list[dict] = []
-        seat_of = {install.hotseat_seat_tag(tag, seat): seat for seat in solo.SEATS}
-
-        def heard(run: str, event: dict) -> None:
-            if run == tag and event.get("kind") == "solo_game":
-                games.append(event)
-                status.load(event)
-            elif run == tag and event.get("kind") == "solo_alive":
-                status.alive(event["alive_seats"])
-            elif run in seat_of:
-                status.hear(event, seat_of[run])
-
-        def wake(run: str) -> None:
-            if run in seat_of and table.brains is not None:
-                table.brains.wake(seat_of[run])
-
-        relay = watch.HotseatLogDemux({tag: run_dir, **{name: run_dir / name for name in seat_of}},
-                                      on_wake=wake, on_event=heard)
+        relay = SoloRelay(table, status)
         (run_dir / "config.json").write_text(json.dumps(config, indent=1, default=str), encoding="utf-8")
         hotseat.write_current({"tag": tag, "pid": os.getpid(), "run_dir": str(run_dir), "mode": "single-player"})
         # A game that was open when its mod folder changed has not read it.
@@ -570,10 +604,12 @@ def person(args: argparse.Namespace) -> int:
         seen, looked = args.from_game and bool(env.game_pids()), 0.0
         while not stopped.is_set() and not (run_dir / "stop.json").is_file():
             beat.beat()
-            watch.relay_for([relay], 0.5, READ_S)
-            while games:
-                event = games.pop(0)
-                table.seat(event, relay)
+            try:
+                watch.relay_for([relay], 0.5, READ_S)
+            except (sqlite3.Error, OSError) as error:
+                reason = f"CIVVIS could not prepare the rivals' turns. {error}"
+                log(reason)
+                return 1
             if table.brains is not None:
                 table.brains.keep_alive()
             if time.monotonic() - looked >= GAME_LOOK_S:

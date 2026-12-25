@@ -36,6 +36,11 @@ fn fmt_usize_stack(mut n: usize, buf: &mut [u8; 20]) -> &str {
 /// The melee units a city that revolts over its Loyalty stands up at once.
 const FREE_CITY_DEFENDERS: usize = 2;
 
+/// Tiles a Governor's Loyalty reaches: `CITIZEN_IDENTITY_PRESSURE_RADIUS_CUTOFF`.
+/// The Civilopedia's "within 9 tiles" is right for Citizens, who weigh nothing
+/// at the tenth. Garrison Commander's 4 is paid there in full.
+pub(super) const GOVERNOR_REACH: i32 = 10;
+
 #[inline]
 fn speculative_loyalty_audit_enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
@@ -278,6 +283,23 @@ impl Game {
             "dark" => 0.5,
             _ => 1.0,
         }
+    }
+
+    /// The Loyalty a turn a city of `holder`'s loses for the Grievances its
+    /// founder holds against them: `IDENTITY_PER_TURN_FROM_OCCUPATION_MULTIPLIER`
+    /// 25 thousandths of each, which the host keeps in 256ths and so counts as
+    /// 6, from `_MIN` 0 to `_MAX` 10. It is the founder's Grievances, not those
+    /// of whom the city was taken from, however the city was gained and in peace
+    /// as in war: `docs/FIDELITY.md`, "What a city's founder still charges".
+    fn founder_grievance_loyalty(&self, holder: usize, founder: usize) -> f64 {
+        if founder == holder {
+            return 0.0;
+        }
+        self.players
+            .get(founder)
+            .filter(|player| player.alive && player.is_major())
+            .and_then(|player| player.grievances.get(&holder))
+            .map_or(0.0, |held| (held * 6.0 / 256.0).clamp(0.0, 10.0))
     }
 
     /// The domestic and foreign Citizen pressure on a city of `pid` at `cpos`
@@ -633,13 +655,13 @@ impl Game {
         }
         if let Some(c) = ctx {
             if let Some((victor_pos, bonus)) = c.victor {
-                if self.wdist_capped(victor_pos, cpos, 9) <= 9 {
+                if self.a_governor_reaches(victor_pos, cpos) {
                     delta += bonus;
                 }
             }
         } else if !player.governor_roster.is_empty() {
             if let Some(victor_city) = self.established_governor_city(pid, names.victor) {
-                if self.wdist_capped(self.cities[&victor_city].pos, cpos, 9) <= 9 {
+                if self.a_governor_reaches(self.cities[&victor_city].pos, cpos) {
                     // Gathering Storm applies the aura to Victor's own city too,
                     // despite the Civilopedia saying "other cities."
                     delta += self.governor_effect(pid, victor_city, names.nearby_city_loyalty);
@@ -699,27 +721,13 @@ impl Game {
                     .unwrap_or_else(|| self.civ_effect(pid, names.garrison_loyalty))
             };
         }
-        // Occupation. Rise & Fall charged a flat -1 to -5; Gathering Storm
-        // rescaled it to "Loyalty penalties based on the conqueror's
-        // Grievances caused against the city's original owner" —
-        // `IDENTITY_PER_TURN_FROM_OCCUPATION_MULTIPLIER` 25 percent of those
-        // Grievances, held between `_MIN` 0 and `_MAX` 10. The penalty is
-        // charged whether or not a garrison stands there; what a garrison buys
-        // is `IDENTITY_PER_TURN_FROM_MARTIAL_LAW` +8 (+5 for a person at
-        // Emperor and above, `extra_martial_law`), which is why holding a
-        // fresh conquest down with troops raises its Loyalty rather than
-        // merely stopping the bleed.
-        if let Some(former) = occupier {
-            let grievances = self.players[former]
-                .grievances
-                .get(&pid)
-                .copied()
-                .unwrap_or(0.0);
-            delta -= (0.25 * grievances).clamp(0.0, 10.0);
-            if garrisoned {
-                delta += 8.0 + self.extra_martial_law(pid);
-            }
+        // What a garrison buys in a conquest is
+        // `IDENTITY_PER_TURN_FROM_MARTIAL_LAW` +8 (+5 for a person at Emperor
+        // and above, `extra_martial_law`).
+        if occupier.is_some() && garrisoned {
+            delta += 8.0 + self.extra_martial_law(pid);
         }
+        delta -= self.founder_grievance_loyalty(pid, city.original_owner);
         delta += match ctx {
             Some(c) => self.court_loyalty(&c.courts, cpos),
             None => self.court_loyalty(&self.courts_against(pid), cpos),
@@ -740,7 +748,7 @@ impl Game {
                 delta += c
                     .amani_sources
                     .iter()
-                    .filter(|&&(src_pos, _)| self.wdist_capped(src_pos, cpos, 9) <= 9)
+                    .filter(|&&(src_pos, _)| self.a_governor_reaches(src_pos, cpos))
                     .map(|&(_, bonus)| bonus)
                     .sum::<f64>();
             }
@@ -751,7 +759,7 @@ impl Game {
                 })
                 .filter_map(|diplomat| {
                     let source = self.established_governor_city(diplomat, names.amani)?;
-                    (self.wdist_capped(self.cities.get(&source)?.pos, cpos, 9) <= 9)
+                    self.a_governor_reaches(self.cities.get(&source)?.pos, cpos)
                         .then(|| self.governor_effect(diplomat, source, names.foreign_city_loyalty))
                 })
                 .sum::<f64>();
@@ -769,7 +777,8 @@ impl Game {
             None => self.toqui_loyalty(&self.toqui_reaches(pid), cpos),
         };
         delta += self.captured_city_loyalty(pid, city);
-        delta += self.industrial_zone_loyalty(pid, city);
+        delta += self.radio_oranje_loyalty(pid, cid);
+        delta += self.lincolns_loyalty(pid, city);
         if !city.districts.is_empty() {
             delta += city
                 .districts
@@ -949,13 +958,25 @@ impl Game {
         delta
     }
 
+    /// Whether the Loyalty a Governor at `seat` brings or takes, beyond the city
+    /// they are in, reaches one at `at`.
+    fn a_governor_reaches(&self, seat: Pos, at: Pos) -> bool {
+        self.wdist_capped(seat, at, GOVERNOR_REACH) <= GOVERNOR_REACH
+    }
+
+    /// Whether a city of `pid`'s at `at`, founded by `founder`, is loyal
+    /// whatever presses on it.
+    pub(super) fn never_revolts(&self, pid: usize, founder: usize, at: Pos) -> bool {
+        self.is_loyal_colony(pid, founder, at) || self.bakuhan_holds(pid, at)
+    }
+
     /// What `diplomat`'s Amani puts on a foreign city at `cpos`.
     fn governor_loyalty_abroad(&self, diplomat: usize, cpos: Pos) -> f64 {
         let names = loyalty_names();
         self.established_governor_city(diplomat, names.amani)
             .filter(|seat| {
                 let seat = self.cities.get(seat);
-                seat.is_some_and(|seat| self.wdist_capped(seat.pos, cpos, 9) <= 9)
+                seat.is_some_and(|seat| self.a_governor_reaches(seat.pos, cpos))
             })
             .map_or(0.0, |seat| {
                 self.governor_effect(diplomat, seat, names.foreign_city_loyalty)
@@ -989,7 +1010,7 @@ impl Game {
         let city = &self.cities[&cid];
         let cpos = city.pos;
         if self.loyalty_is_wonder_protected(pid, cpos, ctx)
-            || self.is_loyal_colony(pid, city.original_owner, cpos)
+            || self.never_revolts(pid, city.original_owner, cpos)
             || self.players[pid].is_city_state()
         {
             return LoyaltyChange {
@@ -1064,7 +1085,7 @@ impl Game {
         }
         let cpos = city.pos;
         if self.loyalty_is_wonder_protected(pid, cpos, ctx)
-            || self.is_loyal_colony(pid, city.original_owner, cpos)
+            || self.never_revolts(pid, city.original_owner, cpos)
             || self.players[pid].is_city_state()
         {
             return LoyaltyChange {
@@ -1158,7 +1179,7 @@ impl Game {
             return SpeculativeLoyaltyBounds::Unknown;
         }
         if self.loyalty_is_wonder_protected(pid, site, Some(ctx))
-            || self.is_loyal_colony(pid, pid, site)
+            || self.never_revolts(pid, pid, site)
         {
             return SpeculativeLoyaltyBounds::LockedZero;
         }
@@ -1227,7 +1248,7 @@ impl Game {
             }
         }
         if let Some((victor_pos, bonus)) = ctx.victor {
-            if self.wdist_capped(victor_pos, site, 9) <= 9 {
+            if self.a_governor_reaches(victor_pos, site) {
                 delta += bonus;
             }
         }
@@ -1271,7 +1292,7 @@ impl Game {
             delta += ctx
                 .amani_sources
                 .iter()
-                .filter(|&&(src_pos, _)| self.wdist_capped(src_pos, site, 9) <= 9)
+                .filter(|&&(src_pos, _)| self.a_governor_reaches(src_pos, site))
                 .map(|&(_, bonus)| bonus)
                 .sum::<f64>();
         }
@@ -1450,7 +1471,7 @@ impl Game {
             return None;
         }
         if self.loyalty_is_wonder_protected(pid, site, Some(ctx))
-            || self.is_loyal_colony(pid, pid, site)
+            || self.never_revolts(pid, pid, site)
         {
             return Some(0.0);
         }
@@ -1823,6 +1844,9 @@ impl Game {
 
     // -------------------------------------------------- world congress
 }
+
+#[cfg(test)]
+mod founder_grievances_tests;
 
 #[cfg(test)]
 mod speculative_loyalty_tests {

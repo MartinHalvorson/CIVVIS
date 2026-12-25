@@ -848,7 +848,23 @@ const INTERFACE_MODE_NOTE = {
   move_to: "MOVE TO — click where this unit should go (Esc to cancel)",
   attack: "ATTACK — click the unit or city to strike (Esc to cancel)",
   ranged: "RANGED ATTACK — click a target in range (Esc to cancel)",
+  paradrop: "PARADROP — click a lit tile to come down on (Esc to cancel)",
+  airlift: "AIRLIFT — click a lit tile by another Airport or Airstrip (Esc to cancel)",
 };
+// The selected unit's orders to fly somewhere, for `mode` "paradrop" or
+// "airlift"; null for every other mode. An airlift is a move past the next tile.
+function flightOrders(mode) {
+  if (!sel || !state || (mode !== "paradrop" && mode !== "airlift")) return null;
+  return (state.legal_actions || []).filter(action => action.unit === sel.id &&
+    (mode === "paradrop" ? action.type === "paradrop"
+      : action.type === "move" && whexDist(sel.pos, action.to) > 1));
+}
+// The tiles the map lights for the selected unit: where it can walk this turn,
+// or where the flight that is armed can take it.
+function reachTiles() {
+  const flights = flightOrders(interfaceMode);
+  return flights ? flights.map(action => action.to) : (sel && sel.reachable) || [];
+}
 let worldTransitionHandoff = window.CIVVIS_RESTART_HANDOFF || null;
 let worldTransitionFinishing = false;
 let worldTransitionGeneration = 0;
@@ -6879,7 +6895,7 @@ function waitForSupervisedSuccessor(finishedInstance, finishedSeed) {
 }
 
 // Stop watching for a successor world. The watcher is armed the moment a
-// result appears, and "one more turn" is the one answer that means no
+// result appears, and "last civ standing" is the one answer that means no
 // successor is coming: this world is the successor. The finale that ends the
 // extension arms it again.
 function cancelSupervisedSuccessorWatch() {
@@ -7046,7 +7062,7 @@ function paintExhibitionCountdown() {
     return;
   }
   const milliseconds = exhibitionCountdownDeadline - Date.now();
-  // One more turn left Always on ends the count in this same world (app_standings.js).
+  // Last civ standing left Always on ends the count in this same world (app_standings.js).
   const playsOn = playsOnByItself(state);
   if (milliseconds <= 0) {
     const now = playsOn ? "Playing on" : "Starting the next game";
@@ -7054,7 +7070,7 @@ function paintExhibitionCountdown() {
     return;
   }
   const seconds = Math.ceil(milliseconds / 1000);
-  const text = `${seconds}s`, words = playsOn ? "One more turn in" : "Next game in";
+  const text = `${seconds}s`, words = playsOn ? "Last civ standing in" : "Next game in";
   if (respawn.firstChild?.textContent === words &&
       respawn.querySelector(".winner-countdown-time")?.textContent === text) return;
   respawn.replaceChildren();
@@ -9382,7 +9398,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     if (w.dataset.signature !== signature) {
       w.dataset.signature = signature;
       const kicker = SPEC || winnerIds.includes(0) ? "Victory" : "Defeat";
-      // One more turn plays to the last civilization, so a result that
+      // Last civ standing plays to the last civilization, so a result that
       // already left only one has no further turn to offer.
       const oneMoreTurn = st.last_civ_standing === null || st.last_civ_standing === undefined
         ? oneMoreTurnMarkup(st) : ``;
@@ -17223,7 +17239,7 @@ function planetGpuMapOverlayCells(camera, scale, centerX, centerY, radius, visib
   const asked = new Set(), addKey = k => asked.add(k);
   if (sel) {
     if (Array.isArray(sel.pos)) addKey(key(sel.pos));
-    for (const pos of sel.reachable || []) addKey(key(pos));
+    for (const pos of reachTiles()) addKey(key(pos));
     for (const a of state.legal_actions || [])
       if (a.unit === sel.id && Array.isArray(a.target) && (a.type === "attack" || a.type === "ranged" || a.type === "theological_attack")) addKey(key(a.target));
   }
@@ -18133,7 +18149,7 @@ function drawPlanetVisibilityPerimeter(cells, visible) {
 // globe's own geometry — the boundary keeps reading over fog and bare sphere,
 // which is exactly where a scout's reach matters most.
 function drawPlanetReachOverlay(cells, camera, scale, centerX, centerY) {
-  if (!sel || !(sel.reachable || []).length) return;
+  if (!sel || !reachTiles().length) return;
   const region = selReachRegion();
   const behind = camera.chart
     ? planetChartHorizon(camera, scale, planetStageReach(centerX, centerY))
@@ -24643,7 +24659,7 @@ function drawFlatVisibilityPerimeter(tiles, visible) {
 // tiles because the range routinely runs past the surveyed map, and the line
 // has to keep saying "you can walk here" over fog and blank parchment alike.
 function selReachRegion() {
-  const region = new Set((sel.reachable || []).map(key));
+  const region = new Set(reachTiles().map(key));
   region.add(key(sel.pos));
   return region;
 }
@@ -24966,7 +24982,7 @@ function drawPlanetUnitIntel(cells) {
 // unexplored ground the boundary keeps reading, which is exactly where a
 // player most needs to know how far a scout can push.
 function drawFlatReachPerimeter() {
-  if (!sel || !(sel.reachable || []).length) return;
+  if (!sel || !reachTiles().length) return;
   const region = selReachRegion();
   const segments = [];
   for (const regionKey of region) {
@@ -25560,7 +25576,7 @@ function drawPlanetMap() {
 
   const highlighted = new Map();
   if (sel) {
-    for (const pos of sel.reachable || []) highlighted.set(key(pos), "#74d7ff");
+    for (const pos of reachTiles()) highlighted.set(key(pos), "#74d7ff");
     for (const action of state.legal_actions || [])
       if (action.unit === sel.id && ["attack", "ranged", "theological_attack"].includes(action.type))
         highlighted.set(key(action.target), "#ff685e");
@@ -26316,7 +26332,7 @@ function drawFlatOverGround(ground, now0, stood = false) {
   if (stood) break standing;
   const hl = {};
   if (sel) {
-    for (const p of (sel.reachable || [])) hl[key(p)] = 1;
+    for (const p of reachTiles()) hl[key(p)] = 1;
     for (const a of state.legal_actions)
       if (a.unit === sel.id && (a.type === "attack" || a.type === "ranged" || a.type === "theological_attack"))
         hl[key(a.target)] = 2;
@@ -30509,6 +30525,10 @@ function allianceWord(player) {
   const kind = held && typeof held === "object" ? held.kind : held;
   return typeof kind === "string" && kind ? `${titleCase(kind)} ally` : "Ally";
 }
+// Teammates are allies without a kind, and may sign an alliance that has one.
+function teammateWord(player) {
+  return player.alliance ? `Teammate, ${allianceWord(player)}` : "Teammate";
+}
 // Whoever answers a declaration of war on `player`: an Alliance is a Defensive
 // Pact, but it does not set friends of ours against us.
 function warAnsweredBy(player) {
@@ -30523,7 +30543,7 @@ function warAnsweredBy(player) {
 function ribbonStance(player) {
   const relationship = player.their_relationship || player.relationship || "neutral";
   if (player.at_war_with_me) return {tone: "war", word: "At war", mark: "⚔"};
-  if (player.teammate) return {tone: "friend", word: "Teammate", mark: "★"};
+  if (player.teammate) return {tone: "friend", word: teammateWord(player), mark: "★"};
   if (player.allied)
     return {tone: "friend", word: allianceWord(player), mark: "★"};
   if (player.friend || relationship === "declared_friend")
@@ -31308,7 +31328,7 @@ function drawDiplomacy() {
       const relationship = player.their_relationship || player.relationship || "neutral";
       const stance = atWar ? "war" : player.allied || player.friend ? "friend" : relationship;
       const stanceWord = atWar ? "At war"
-        : player.teammate ? "Teammate"
+        : player.teammate ? teammateWord(player)
         : player.allied ? allianceWord(player)
         : player.friend ? "Friend"
         : player.is_minor ? (player.suzerain === 0 ? "Your suzerainty" : "Independent")
@@ -32318,6 +32338,11 @@ function drawUbar() {
   const escortPeer = linked && state.units.find(candidate => candidate.id === u.linked_to);
   const escortName = escortPeer ? titleCase(escortPeer.type) : null;
   let h = unitPlaque(u, {linked, escortName});
+  // One button each, and the map asks where to: a drop has hundreds of tiles.
+  if (flightOrders("paradrop").length)
+    h += `<button onclick='setInterfaceMode("paradrop")'>✈ Paradrop</button>`;
+  if (flightOrders("airlift").length)
+    h += `<button onclick='setInterfaceMode("airlift")'>✈ Airlift</button>`;
   for (const a of state.legal_actions) {
     if (a.unit !== u.id && a.with !== u.id) continue;
     if (a.type === "found_city")
@@ -34215,7 +34240,10 @@ function worldPoliticsMark(kind, level = "") {
 }
 function worldPoliticsBondTie(bond) {
   const left = bond.until === null || bond.until === undefined ? null : Math.max(0, bond.until - state.turn);
-  const kind = bond.kind === "team" ? "on the same team for the whole game"
+  // Teammates may sign an alliance besides, and that one runs out.
+  const kind = bond.kind === "team"
+    ? "on the same team for the whole game" +
+      (bond.alliance ? `, with ${boostArticle(bond.alliance)} ${bond.alliance} alliance at level ${bond.level}` : "")
     : bond.kind === "alliance" ? `${titleCase(bond.alliance)} alliance, level ${bond.level}`
     : "declared friends";
   return {
@@ -38830,7 +38858,13 @@ function applyInterfaceMode(pos) {
   if (!interfaceMode || !sel || SPEC) return false;
   const mode = interfaceMode;
   const k = key(pos);
+  const flights = flightOrders(mode);
   interfaceMode = null; modeline();
+  if (flights) {
+    const flight = flights.find(action => key(action.to) === k);
+    if (flight) { send(flight); return true; }
+    draw(); return true;
+  }
   if (mode === "attack" || mode === "ranged") {
     const wanted = mode === "attack"
       ? ["attack"] : ["ranged", "theological_attack"];

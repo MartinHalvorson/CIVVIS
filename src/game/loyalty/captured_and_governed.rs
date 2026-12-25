@@ -4,7 +4,8 @@
 //!
 //! - **Toqui** (Mapuche), `TOQUI_DOMESTIC_LOYALTY` and `TOQUI_FOREIGN_LOYALTY`,
 //!   4 each, `OncePerCity`: "All cities within 9 tiles of a city with your
-//!   Governor gain +4 Loyalty per turn towards your civilization." The city
+//!   Governor gain +4 Loyalty per turn towards your civilization." The tenth
+//!   tile counts too, see [`GOVERNOR_REACH`]. The city
 //!   with the Governor is one of them, and it starts when the Governor is
 //!   assigned, not when they are established.
 //!   `TOQUI_GOVERNOR_UNIT_EXPERIENCE` 10 and `_NOT_FOUNDED` 30: units trained in
@@ -14,6 +15,8 @@
 //!   they did not found gains 4 Loyalty a turn.
 //!   `TRAIT_CAPTURED_NO_POPULATION_LOSS` 100: a conquered city keeps its
 //!   people.
+//! - **Radio Oranje** (Wilhelmina), `TRAIT_IDENTITY_FROM_DOMESTIC_TRADE_ROUTES` 2:
+//!   a city gains 2 Loyalty a turn for each route it sends to another of hers.
 //! - **Suleiman**, `SULEIMAN_GOVERNOR_POINTS` 1: a Governor title with
 //!   Gunpowder. Not for the Suleiman of the second persona.
 //!
@@ -22,10 +25,9 @@
 
 use super::*;
 
-/// Tiles from the Governor's city that Toqui reaches.
-const TOQUI_RANGE: i32 = 9;
 const TOQUI_LOYALTY: f64 = 4.0;
 const OTTOMAN_CAPTURED_LOYALTY: f64 = 4.0;
+const RADIO_ORANJE_LOYALTY: f64 = 2.0;
 
 /// The cities with a Mapuche player's Governor, and what being near one of them is
 /// worth to the city asked about: more for its own, less for another's.
@@ -68,7 +70,7 @@ impl Game {
                 reach
                     .governed
                     .iter()
-                    .any(|&city| self.wdist_capped(city, at, TOQUI_RANGE) <= TOQUI_RANGE)
+                    .any(|&city| self.a_governor_reaches(city, at))
             })
             .map(|reach| reach.loyalty)
             .sum()
@@ -118,14 +120,34 @@ impl Game {
         }
     }
 
+    /// `TRAIT_IDENTITY_FROM_DOMESTIC_TRADE_ROUTES`: what the city `cid` gains
+    /// from the routes it sends to `pid`'s other cities.
+    pub(in crate::game) fn radio_oranje_loyalty(&self, pid: usize, cid: u32) -> f64 {
+        if self.routes.is_empty() || !self.led_by_default(pid, "Netherlands", "LEADER_WILHELMINA") {
+            return 0.0;
+        }
+        let home_routes = self
+            .routes
+            .iter()
+            .filter(|route| route.owner == pid && route.origin == cid)
+            .filter(|route| {
+                self.cities
+                    .get(&route.dest)
+                    .is_some_and(|to| to.owner == pid)
+            })
+            .count();
+        RADIO_ORANJE_LOYALTY * home_routes as f64
+    }
+
     /// The Citizens left in a city of `pop` that `conqueror` has just taken.
-    /// Gathering Storm removes approximately one quarter of the population,
-    /// retaining the ceiling of 75%, unless the Ottomans took it.
-    pub(in crate::game) fn population_after_conquest(&self, conqueror: usize, pop: i32) -> i32 {
+    /// `CITY_POPULATION_LOSS_TO_CONQUEST_PERCENTAGE` is a quarter, and what is
+    /// left rounds down: in the logged games 62 cities of 7 kept 5 and none
+    /// kept 6. The Ottomans take none.
+    pub(crate) fn population_after_conquest(&self, conqueror: usize, pop: i32) -> i32 {
         if self.owns_civ_unique(conqueror, "Ottomans") {
             pop.max(1)
         } else {
-            ((pop * 3 + 3) / 4).max(1)
+            (pop * 3 / 4).max(1)
         }
     }
 

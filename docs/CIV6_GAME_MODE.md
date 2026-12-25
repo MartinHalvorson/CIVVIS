@@ -59,17 +59,17 @@ Civilization VI's own tables.
 
 The map list is **replaced**, not filtered. Civilization VI's roster and ours
 overlap but neither contains the other: Grand Canals is a CIVVIS world with no
-counterpart in the other game, and Shuffle, Terra, Primordial, Splintered
-Fractal and Tilted Axis are Civilization VI worlds with no counterpart here. A
-choice that exists in both — Continents, Pangaea, Lakes, Inland Sea, Island
-Plates, Small Continents, Archipelago — survives switching modes; one that does
-not falls back to Continents, which is the game's own default and the first row
-of its list.
+counterpart in the other game, and Fractal, Shuffle, Terra and Splintered
+Fractal are Civilization VI worlds with no counterpart here. A choice that
+exists in both, such as Continents, Pangaea, Lakes or Highlands, survives
+switching modes; one that does not falls back to Continents, which is the
+game's own default and the first row of its list.
 
 The map roster is not read from the installation. It is the `Maps` rows of
 `Base/Assets/Configuration/Data/StandardMaps.xml` plus
 `DLC/Expansion1|2/Config/*_StandardMaps.xml`, transcribed with their
-`SortIndex` order into `src/civ6.rs`. Reading them live would make the lobby's
+`SortIndex` order into `src/civ6.rs`, and Highlands from the Byzantium & Gaul
+Pack. Reading them live would make the lobby's
 contents depend on a game being installed on whatever machine serves the page,
 which is exactly backwards: the verification-only mode is retained everywhere,
 then refused with a reason where it cannot run.
