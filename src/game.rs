@@ -506,6 +506,7 @@ pub mod adjacency;
 pub mod quests;
 
 mod actions;
+use actions::Currency;
 mod built_from_beside;
 mod city;
 pub(crate) use city::{BuildingYieldTable, CITY_WORK_RANGE};
@@ -515,6 +516,9 @@ mod congress;
 mod defending_district;
 mod pos_map;
 pub use defending_district::DefendingDistrict;
+/// Great People: points, offers, activation, patronage and effects. See
+/// `game/great_people.rs`.
+mod deck_facts;
 #[cfg(test)]
 pub(crate) mod defending_district_tests;
 /// Espionage: spies, missions, promotions and counterspies. See
@@ -523,8 +527,6 @@ mod espionage;
 /// Experience: what a unit earns from fights and from exploring. See
 /// `game/experience.rs`.
 mod experience;
-/// Great People: points, offers, activation, patronage and effects. See
-/// `game/great_people.rs`.
 mod government_legacies;
 mod great_people;
 mod growth;
@@ -2296,7 +2298,7 @@ struct RegionalSlot {
 /// sweep. Hashing the interned name avoids ordering it by ruleset text.
 /// Hashed with the crate's fast hasher: a lookup is asked for every price a
 /// purchase loop quotes, and SipHash was most of the lookup.
-type PurchasePriceMemo = crate::fast_map::FastMap<(usize, u32, Name, u8, bool), Option<f64>>;
+type PurchasePriceMemo = crate::fast_map::FastMap<(usize, u32, Name, u8, Currency), Option<f64>>;
 
 /// Answer `key` from one query-memo slot, or compute it and keep it there.
 ///
@@ -2961,6 +2963,8 @@ pub struct QueryCache {
     // What the acting seat's governor settings were when `own_yields` was
     // derived: see `Game::own_settings_stamp`.
     own_yields_stamp: std::cell::Cell<u64>,
+    // What each seat's policy cards settle: see `game/deck_facts.rs`.
+    deck_facts: std::cell::RefCell<deck_facts::DeckFacts>,
     // The tile-grid epoch `rival_yields` was derived under. A tile that
     // changed hands, was improved or was pillaged moves it, whoever wrote it.
     rival_yields_epoch: std::cell::Cell<u64>,
@@ -9300,7 +9304,8 @@ const RULE_HOT_GP_LIBRARY: u16 = 1 << 4;
 const RULE_HOT_GP_UNIVERSITY: u16 = 1 << 5;
 const RULE_HOT_GP_RESEARCH_LAB: u16 = 1 << 6;
 const RULE_HOT_GP_WORKSHOP: u16 = 1 << 7;
-const RULE_HOT_GP_STRAT_ROUTE: u16 = 1 << 8;
+/// Rockefeller and Raja Todar Mal, by what stands at a route's destination.
+const RULE_HOT_GP_ROUTE: u16 = 1 << 8;
 const RULE_HOT_EMERG_ROUTE: u16 = 1 << 9;
 const RULE_HOT_TRADING_POST: u16 = 1 << 10;
 const RULE_HOT_GREAT_WORK: u16 = 1 << 11;
@@ -9310,6 +9315,8 @@ const RULE_HOT_GP_FACTORY: u16 = 1 << 12;
 const RULE_HOT_GP_SEAFARER: u16 = 1 << 13;
 /// The ten turns after a war of Cyrus, Chandragupta, Robert or Curtin began.
 const RULE_HOT_LEADER_WAR: u16 = 1 << 14;
+/// Abu al-Qasim al-Zahrawi, whom every wounded unit asks about.
+const RULE_HOT_GP_HEALER: u16 = 1 << 15;
 const RULE_HOT_GP_BUILDING_YIELD_MASK: u16 = RULE_HOT_GP_LIBRARY
     | RULE_HOT_GP_UNIVERSITY
     | RULE_HOT_GP_RESEARCH_LAB
@@ -9317,7 +9324,7 @@ const RULE_HOT_GP_BUILDING_YIELD_MASK: u16 = RULE_HOT_GP_LIBRARY
     | RULE_HOT_GP_FACTORY;
 const RULE_HOT_YIELD_MASK: u16 = RULE_HOT_WARLORDS_THRONE
     | RULE_HOT_GP_BUILDING_YIELD_MASK
-    | RULE_HOT_GP_STRAT_ROUTE
+    | RULE_HOT_GP_ROUTE
     | RULE_HOT_EMERG_ROUTE
     | RULE_HOT_TRADING_POST
     | RULE_HOT_GREAT_WORK
@@ -9351,7 +9358,9 @@ fn rule_hot_bit(key: &str) -> u16 {
                     b"research_lab_science" => RULE_HOT_GP_RESEARCH_LAB,
                     b"workshop_culture" => RULE_HOT_GP_WORKSHOP,
                     b"factory_production" => RULE_HOT_GP_FACTORY,
-                    b"strategic_destination_trade_gold" => RULE_HOT_GP_STRAT_ROUTE,
+                    b"strategic_destination_trade_gold"
+                    | b"domestic_route_gold_per_specialty_pct" => RULE_HOT_GP_ROUTE,
+                    b"land_unit_heal" => RULE_HOT_GP_HEALER,
                     b"naval_ocean_access" | b"naval_sight" | b"naval_combat_strength" => {
                         RULE_HOT_GP_SEAFARER
                     }
@@ -9499,6 +9508,12 @@ impl Counters {
     #[inline]
     pub(crate) fn has_seafarer_rules(&self) -> bool {
         (self.rule_hot_mask & RULE_HOT_GP_SEAFARER) != 0
+    }
+
+    /// True if a Great Person may heal this seat's land units.
+    #[inline]
+    pub(crate) fn has_healer_rules(&self) -> bool {
+        (self.rule_hot_mask & RULE_HOT_GP_HEALER) != 0
     }
 
     /// True if a leader's war ever earned this seat ten turns of its trait.
@@ -11590,6 +11605,12 @@ pub struct HostMirror {
     /// these are additive: a planned Arena, Luxury, or policy still changes
     /// the projected surplus instead of being masked by a frozen host value.
     pub observed_city_amenity_adjustments: Arc<BTreeMap<u32, i64>>,
+    /// Luxury copies by (player, luxury), as the host counts them minus what
+    /// this board's tiles, city-states and Great Merchants give. A live board
+    /// has no deals on it, so a Luxury bought was missing and one sold was
+    /// still there. Added inside [`Game::resource_access_count`]: a Plantation
+    /// planned here still adds its copy. Native games leave this empty.
+    pub observed_luxury_adjustments: Arc<BTreeMap<(usize, Name), i32>>,
     /// Per-city host-to-model Housing corrections for a mirrored Firaxis
     /// turn, the Amenity map's twin: `host - model`, added inside
     /// [`Game::city_housing`] so the board reads the host's ceiling while a
@@ -12182,11 +12203,6 @@ pub(crate) const LEADER_UNITS: [LeaderUnit; 5] = [
     },
 ];
 
-/// Whether `unit` is one [`LEADER_UNITS`] can hand back to the ordinary unit.
-pub(crate) fn is_leader_unit(unit: Name) -> bool {
-    LEADER_UNITS.iter().any(|row| unit.as_str() == row.unit)
-}
-
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(from = "GameSer", into = "GameSer")]
 pub struct Game {
@@ -12709,12 +12725,15 @@ pub struct Drought {
 const DISASTER_INTENSITY_SCALE: [f64; 5] = [0.0, 0.5, 1.0, 1.75, 2.75];
 
 /// Which half of a tile's permanent disaster fertility a roll landed on.
-/// `RandomEvent_Yields` rates Food and Production separately, and the tile
-/// holds them separately (`Tile::disaster_food`, `Tile::disaster_production`).
+/// `RandomEvent_Yields` rates each yield separately, and the tile holds them
+/// separately (`Tile::disaster_food` and its neighbours). Only an eruption
+/// leaves Science or Culture.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Fertility {
     Food,
     Production,
+    Science,
+    Culture,
 }
 
 /// The share of the map's volcanoes awake at each intensity before one goes
@@ -12908,6 +12927,9 @@ struct GameSer {
     observed_city_yield_adjustments: BTreeMap<u32, crate::rules::Yields>,
     #[serde(default)]
     observed_city_amenity_adjustments: BTreeMap<u32, i64>,
+    /// A list, not a map: JSON cannot key an object by a tuple.
+    #[serde(default)]
+    observed_luxury_adjustments: Vec<((usize, Name), i32)>,
     #[serde(default)]
     observed_city_housing_adjustments: BTreeMap<u32, f64>,
     /// A list, not a map: JSON cannot key an object by a tuple.
@@ -13249,6 +13271,9 @@ impl From<GameSer> for Game {
                 ),
                 observed_city_yield_adjustments: Arc::new(s.observed_city_yield_adjustments),
                 observed_city_amenity_adjustments: Arc::new(s.observed_city_amenity_adjustments),
+                observed_luxury_adjustments: Arc::new(
+                    s.observed_luxury_adjustments.into_iter().collect(),
+                ),
                 observed_city_housing_adjustments: Arc::new(s.observed_city_housing_adjustments),
                 observed_tile_yield_adjustments: Arc::new(
                     s.observed_tile_yield_adjustments.into_iter().collect(),
@@ -13471,6 +13496,9 @@ impl From<Game> for GameSer {
             observed_city_amenity_adjustments: Arc::unwrap_or_clone(
                 host.observed_city_amenity_adjustments,
             ),
+            observed_luxury_adjustments: Arc::unwrap_or_clone(host.observed_luxury_adjustments)
+                .into_iter()
+                .collect(),
             observed_city_housing_adjustments: Arc::unwrap_or_clone(
                 host.observed_city_housing_adjustments,
             ),
@@ -13613,6 +13641,7 @@ impl Game {
         Arc::make_mut(&mut self.observed_city_max_wall_hp).clear();
         Arc::make_mut(&mut self.observed_city_yield_adjustments).clear();
         Arc::make_mut(&mut self.observed_city_amenity_adjustments).clear();
+        Arc::make_mut(&mut self.observed_luxury_adjustments).clear();
         Arc::make_mut(&mut self.observed_city_housing_adjustments).clear();
         Arc::make_mut(&mut self.observed_tile_yield_adjustments).clear();
         Arc::make_mut(&mut self.observed_route_posts).clear();

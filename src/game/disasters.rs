@@ -180,12 +180,7 @@ impl Game {
                         let spec = &self.rules.buildings[building];
                         spec.district
                             .is_some_and(|family| self.district_is_family(district, family))
-                            && spec
-                                .effects
-                                .get("immune_to_disasters")
-                                .copied()
-                                .unwrap_or(0.0)
-                                <= 0.0
+                            && !spec.not_pillaged()
                     })
                     .cloned()
                     .collect();
@@ -297,14 +292,18 @@ impl Game {
         unit_damage: i32,
         culprit: Option<usize>,
     ) {
-        self.damage_tile_area_by(position, culprit, |_, _| unit_damage);
+        let spares = culprit.is_none();
+        self.damage_tile_area_by(position, culprit, spares, |_, _| unit_damage);
     }
 
     /// [`Self::damage_tile_area`], with the damage each unit takes its own.
+    /// `spares` leaves standing what no disaster may pillage; a nuclear strike
+    /// does not, and the one in the logs took a Flood Barrier with its city.
     pub(super) fn damage_tile_area_by(
         &mut self,
         position: Pos,
         culprit: Option<usize>,
+        spares: bool,
         unit_damage: impl Fn(&Game, &Unit) -> i32,
     ) {
         let Some(tile) = self.map.get(position) else {
@@ -328,12 +327,7 @@ impl Game {
                     let spec = &self.rules.buildings[building];
                     spec.district
                         .is_some_and(|family| self.district_is_family(district, family))
-                        && spec
-                            .effects
-                            .get("immune_to_disasters")
-                            .copied()
-                            .unwrap_or(0.0)
-                            <= 0.0
+                        && !(spares && spec.not_pillaged())
                 })
                 .cloned()
                 .collect();
@@ -406,6 +400,15 @@ impl Game {
             self.fertilize_tile(position, Fertility::Production);
             fertilized = true;
         }
+        for (kind, chance) in [
+            (Fertility::Science, spec.fertility_science_chance(severity)),
+            (Fertility::Culture, spec.fertility_culture_chance(severity)),
+        ] {
+            if chance > 0.0 && rng.chance(chance) {
+                self.fertilize_tile(position, kind);
+                fertilized = true;
+            }
+        }
         fertilized
     }
 
@@ -423,6 +426,17 @@ impl Game {
         let held = match kind {
             Fertility::Food => &mut tile.disaster_food,
             Fertility::Production => &mut tile.disaster_production,
+            Fertility::Science | Fertility::Culture => {
+                let held = if kind == Fertility::Science {
+                    &mut tile.disaster_science
+                } else {
+                    &mut tile.disaster_culture
+                };
+                if f64::from(*held) < DISASTER_FERTILITY_CAP {
+                    *held += 1;
+                }
+                return;
+            }
         };
         if *held >= DISASTER_FERTILITY_CAP {
             return;
@@ -1034,22 +1048,25 @@ impl Game {
     /// One tile of a volcano erupts. A two-tile wonder does it on both, and it
     /// is still one eruption.
     fn erupt(&mut self, volcano: Pos, severity: u8) {
-        let Some(spec) = self.rules.disasters.get("volcanic_eruption").cloned() else {
+        let feature = self.map.get(volcano).and_then(|tile| tile.feature);
+        let Some(spec) = self.rules.disasters.get("volcanic_eruption") else {
             return;
         };
+        let spec = spec.erupting_from(feature);
         let severity = severity.max(1);
-        // The shipped eruption reaches one ring, or two on the top two
-        // disaster-intensity settings.
-        let radius = if self.disaster_intensity() >= 3 {
-            spec.radius(severity).max(2)
+        // An eruption reaches one ring. On the top two disaster-intensity
+        // settings the worst ones may also harm the next, and enrich nothing there.
+        let radius = spec.radius(severity);
+        let further = if self.disaster_intensity() >= 3 {
+            spec.outer_ring(severity)
         } else {
-            spec.radius(severity)
+            0.0
         };
         let mut rng = self.disaster_rng(
             "volcanic_eruption",
             volcano.0 as u64 ^ ((volcano.1 as u64) << 8),
         );
-        for position in self.wdisk(volcano, radius) {
+        for position in self.wdisk(volcano, radius + i32::from(further > 0.0)) {
             if position == volcano {
                 continue;
             }
@@ -1064,6 +1081,13 @@ impl Game {
                 .as_deref()
                 .is_some_and(|feature| self.rules.features[feature].natural_wonder);
             if natural_wonder {
+                continue;
+            }
+            if self.wdist(volcano, position) > radius {
+                if !self.disaster_immune(position, None) {
+                    let rows = spec.damage(severity).on_the_outer_ring(further);
+                    self.strike_tile_by_rows(position, rows, &mut rng);
+                }
                 continue;
             }
             // `Features_XP2.ValidForReplacement` is the exact list of ordinary
@@ -1855,6 +1879,9 @@ mod citizen_loss_tests;
 
 #[cfg(test)]
 mod drowned_work_tests;
+
+#[cfg(test)]
+mod eruption_tests;
 
 #[cfg(test)]
 mod flood_fertility_tests;

@@ -12,12 +12,14 @@ are run by nothing here; `codesign` and `xcrun` are stood in for.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -60,6 +62,70 @@ class Calls:
         self.made.append([str(part) for part in command])
         return type("Done", (), {"stdout": self.stdout, "stderr": "",
                                  "returncode": self.returncode})()
+
+
+class ManifestTest(unittest.TestCase):
+    def test_input_keeps_its_name_and_digest_without_the_build_directory(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            orders = root / "private-build-directory" / "custom-engine"
+            orders.parent.mkdir()
+            orders.write_bytes(b"engine input")
+            work = root / "work"
+            with (patch.object(pack, "pyinstaller_python", return_value=Path("python")),
+                  patch.object(pack, "git_revision", return_value="a" * 40),
+                  patch.object(pack, "notary_credentials", return_value=None),
+                  patch.object(pack.subprocess, "run", side_effect=StopIteration),
+                  self.assertRaises(StopIteration)):
+                pack.build(orders, work, archive=False)
+            raw = (work / "stage/bundle.json").read_text(encoding="utf-8")
+            self.assertNotIn(orders.parent.name, raw)
+            manifest = json.loads(raw)
+            self.assertEqual(manifest["revision"], "a" * 40)
+            engine = manifest["civvis_orders"]
+            self.assertEqual(engine["built_from"], orders.name)
+            self.assertEqual(engine["name"], pack.ORDERS_NAME)
+            self.assertEqual(engine["sha256"], hashlib.sha256(orders.read_bytes()).hexdigest())
+
+    def test_windows_records_the_final_executable_in_the_download(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            player = Path(scratch) / pack.NAME
+            internal = player / "_internal"
+            internal.mkdir(parents=True)
+            engine = internal / "civvis_orders.exe"
+            engine.write_bytes(b"engine with Authenticode signature")
+            manifest = {"civvis_orders": {"name": engine.name}}
+            pack._record_packaged_engine(player, manifest)
+            record = json.loads((internal / "bundle.json").read_bytes())["civvis_orders"]
+            self.assertEqual(record["packaged_bytes"], engine.stat().st_size)
+            self.assertEqual(record["packaged_sha256"], hashlib.sha256(engine.read_bytes()).hexdigest())
+
+    def test_both_mac_signers_record_the_signed_engine_before_the_outer_seal(self):
+        for identity in (None, "-"):
+            with self.subTest(identity=identity), tempfile.TemporaryDirectory() as scratch:
+                app = tree(Path(scratch))
+                engine = app / "Contents/Frameworks/civvis_orders"
+                path = app / "Contents/Resources/bundle.json"
+                original = hashlib.sha256(engine.read_bytes()).hexdigest()
+                manifest = {"civvis_orders": {"name": engine.name, "sha256": original}}
+                path.write_text(json.dumps(manifest), encoding="utf-8")
+                sealed = []
+
+                def sign(command, **kwargs):
+                    if "--sign" in command and command[-1] == str(engine):
+                        engine.write_bytes(THIN + b"signed")
+                    if "--sign" in command and command[-1] == str(app):
+                        sealed.append(path.read_bytes())
+
+                if identity:
+                    pack.sign_macos(app, identity, Path("entitlements.plist"), run=sign, manifest=manifest)
+                else:
+                    pack.sign_macos_adhoc(app, run=sign, manifest=manifest)
+                self.assertEqual(sealed, [path.read_bytes()])
+                record = json.loads(sealed[0])["civvis_orders"]
+                self.assertEqual(record["sha256"], original)
+                self.assertEqual(record["packaged_bytes"], len(THIN + b"signed"))
+                self.assertEqual(record["packaged_sha256"], hashlib.sha256(THIN + b"signed").hexdigest())
 
 
 class MachOTest(unittest.TestCase):

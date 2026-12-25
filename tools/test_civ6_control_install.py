@@ -2095,6 +2095,7 @@ class UserModsFolderInstallTest(unittest.TestCase):
 
         for patcher in (
                 patch.object(install.env, "scanned_user_mods_dir", side_effect=lambda: self.mods),
+                patch.object(install.env, "windows_fallback_mods_dir", return_value=None),
                 patch.object(install.env, "assets_dir", return_value=self.root / "Assets"),
                 patch.object(install, "_write_mod", side_effect=write),
                 patch.object(install, "_drop_mod_index", self.drops),
@@ -3132,54 +3133,68 @@ class TheHaltHandsBackAVanillaApp(unittest.TestCase):
     `civ6_play` reinstalls at the next verification run.
     """
 
-    def test_halt_uninstalls_the_installed_mod(self) -> None:
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.game = self.root / "install"
+        self.game.mkdir()
+        self.index = self.root / "user" / "Mods.sqlite"
+        self.mods = self.index.parent / "Mods"
+        self.mods.mkdir(parents=True)
+        self.index.write_text("test index")
+
+    def _halt(self) -> str:
         import os
         import subprocess
 
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            planted = root / "install" / "DLC" / install.MOD_NAME
-            planted.mkdir(parents=True)
-            (planted / "config.json").write_text("{}\n")
-            halt_marker = root / "halt.json"
-            env = dict(
-                os.environ,
-                CIV6_INSTALL=str(root / "install"),
-                CIVVIS_OPERATOR_HALT_FILE=str(halt_marker),
-            )
-            done = subprocess.run(
-                [sys.executable,
-                 str(Path(__file__).resolve().parent / "civ6_control" / "gamelock.py"),
-                 "--halt", "--reason", "test"],
-                env=env, capture_output=True, text=True, timeout=60)
-            self.assertEqual(done.returncode, 0, done.stderr or done.stdout)
-            self.assertTrue(halt_marker.is_file(), "the halt marker must persist")
-            self.assertFalse(
-                planted.is_dir(),
-                "the halt must remove the installed control mod: "
-                + done.stdout + done.stderr)
-            self.assertIn("vanilla", done.stdout)
+        # Uninstall also removes user copies and drops Mods.sqlite. Both
+        # locations resolve independently of the installation's DLC folder.
+        halt_marker = self.root / "halt.json"
+        env = dict(
+            os.environ,
+            CIV6_INSTALL=str(self.game),
+            CIV6_USER_DIR=str(self.index.parent),
+            CIV6_USER_MODS=str(self.mods),
+            CIVVIS_GAME_LOCK_DIR=str(self.root / "lock"),
+            CIVVIS_OPERATOR_HALT_FILE=str(halt_marker),
+        )
+        done = subprocess.run(
+            [sys.executable,
+             str(Path(__file__).resolve().parent / "civ6_control" / "gamelock.py"),
+             "--halt", "--reason", "test"],
+            env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr or done.stdout)
+        self.assertTrue(halt_marker.is_file(), "the halt marker must persist")
+        self.assertNotIn("uninstall failed", done.stdout)
+        return done.stdout
+
+    def test_halt_uninstalls_the_installed_mod(self) -> None:
+        planted = self.game / "DLC" / install.MOD_NAME
+        planted.mkdir(parents=True)
+        (planted / "config.json").write_text("{}\n")
+        user_copy = self.mods / install.MOD_NAME
+        user_copy.mkdir()
+        (user_copy / "CivvisControl.modinfo").write_text("<Mod/>")
+
+        # Simulate running the suite with a second, active profile.
+        other = self.root / "other"
+        mod = other / "Mods" / install.MOD_NAME / "CivvisControl.modinfo"
+        mod.parent.mkdir(parents=True)
+        mod.write_text("<Mod/>")
+        (other / "Mods.sqlite").write_text("other index")
+        with patch.dict("os.environ", CIV6_USER_DIR=str(other), CIV6_USER_MODS=str(other / "Mods")):
+            output = self._halt()
+        self.assertEqual((other / "Mods.sqlite").read_text(), "other index")
+        self.assertEqual(mod.read_text(), "<Mod/>")
+        self.assertFalse(planted.exists(), output)
+        self.assertFalse(user_copy.exists(), output)
+        self.assertFalse(self.index.exists(), "removing DLC must drop the test index")
+        self.assertIn("vanilla", output)
 
     def test_halt_stands_when_there_is_nothing_to_uninstall(self) -> None:
-        import os
-        import subprocess
-
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            (root / "install").mkdir()
-            halt_marker = root / "halt.json"
-            env = dict(
-                os.environ,
-                CIV6_INSTALL=str(root / "install"),
-                CIVVIS_OPERATOR_HALT_FILE=str(halt_marker),
-            )
-            done = subprocess.run(
-                [sys.executable,
-                 str(Path(__file__).resolve().parent / "civ6_control" / "gamelock.py"),
-                 "--halt", "--reason", "test"],
-                env=env, capture_output=True, text=True, timeout=60)
-            self.assertEqual(done.returncode, 0, done.stderr or done.stdout)
-            self.assertTrue(halt_marker.is_file())
+        self._halt()
+        self.assertEqual(self.index.read_text(), "test index")
 
 
 class HotseatWatchInstallTest(unittest.TestCase):
