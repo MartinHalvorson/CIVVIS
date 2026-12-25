@@ -1504,6 +1504,9 @@ local function survey()
 		end)() or nil,
 		local_player = pid,
 		is_human = player and try(function() return player:IsHuman(); end, false) or false,
+		-- A computer player's seat, with the bonuses the difficulty gives it. `is_human`
+		-- cannot say so: the seat counts as a person's while its turn is open.
+		computer = cfg.SoloSeat == true or nil,
 		civ = (pid ~= nil and pid >= 0) and try(function()
 			return PlayerConfigurations[pid]:GetCivilizationTypeName();
 		end, "?") or "?",
