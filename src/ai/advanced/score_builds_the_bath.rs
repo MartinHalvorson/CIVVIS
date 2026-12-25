@@ -189,13 +189,10 @@ impl AdvancedAi {
                 .units
                 .get(unit)
                 .is_some_and(|spec| spec.class != "military"),
-            Item::Building { building } => g.rules.buildings.get(building).is_some_and(|spec| {
-                !spec.wonder
-                    && !matches!(
-                        building.as_str(),
-                        "walls" | "medieval_walls" | "renaissance_walls"
-                    )
-            }),
+            Item::Building { building } => !matches!(
+                building.as_str(),
+                "walls" | "medieval_walls" | "renaissance_walls"
+            ),
             Item::District { .. } => invested <= SCORE_BATH_OVER_DISTRICT_SHARE * cost,
             _ => false,
         }

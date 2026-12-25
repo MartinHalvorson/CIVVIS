@@ -6357,7 +6357,7 @@ fn the_science_building_partition_keeps_cheapest_first_inside_each_half() {
     let science: Vec<Name> = rules
         .buildings
         .iter()
-        .filter(|(_, s)| !s.wonder && s.yields.science > 0.0)
+        .filter(|(_, s)| s.yields.science > 0.0)
         .map(|(b, _)| *b)
         .collect();
     assert!(
@@ -6370,7 +6370,6 @@ fn the_science_building_partition_keeps_cheapest_first_inside_each_half() {
         let mut v: Vec<(i64, Name)> = rules
             .buildings
             .iter()
-            .filter(|(_, s)| !s.wonder)
             .map(|(b, s)| (s.cost as i64, *b))
             .collect();
         let makes = |b: &Name| on && rules.buildings[b].yields.science > 0.0;

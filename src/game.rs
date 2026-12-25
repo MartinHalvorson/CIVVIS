@@ -17241,13 +17241,10 @@ impl Game {
         let unavailable = self.is_arena()
             || !self.unlocked(pid, &spec.tech, &spec.civic)
             || !spec.buildable
-            || spec.purchase_only
             || !city_center
             || !spec.requires.is_empty()
             || !spec.requires_any.is_empty()
-            || spec.wonder
             || spec.outer_defense > 0
-            || spec.coastal
             || spec
                 .effects
                 .get("requires_river_city")
@@ -18839,9 +18836,6 @@ impl Game {
     /// PER_SCIENCE_BUILDING_CONSTRUCTED, which is a building that yields that
     /// yield. The third is any building of the Industrial era or later.
     fn note_dedicated_building(&mut self, pid: usize, building: &str, spec: &BuildingSpec) {
-        if spec.wonder {
-            return;
-        }
         if spec.yields.culture > 0.0 {
             self.dedication_trigger(pid, "culture_building", 1);
         }

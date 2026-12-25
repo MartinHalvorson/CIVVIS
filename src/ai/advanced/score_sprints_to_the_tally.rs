@@ -182,7 +182,6 @@ impl AdvancedAi {
             .iter()
             .filter(|(_, spec)| {
                 spec.buildable
-                    && !spec.wonder
                     && spec.requires.is_empty()
                     && spec.requires_any.is_empty()
                     && spec.replaces.is_none()
@@ -234,11 +233,7 @@ impl AdvancedAi {
             (TALLY_SPRINT_WONDER_POINTS + moment) * chance
         };
         let (points, cost) = match item {
-            Item::Building { building } => match g.rules.buildings.get(building) {
-                Some(spec) if spec.wonder => (wonder(building), cost),
-                Some(_) => (1.0, cost),
-                None => return None,
-            },
+            Item::Building { .. } => (1.0, cost),
             Item::Wonder { wonder: name, .. } => (wonder(name), cost),
             Item::District { district, .. } => {
                 let own = g.district_score(*district) as f64;
@@ -283,17 +278,9 @@ impl AdvancedAi {
         })
     }
 
-    fn tally_wonder(g: &Game, item: &Item) -> Option<Name> {
+    fn tally_wonder(item: &Item) -> Option<Name> {
         match item {
             Item::Wonder { wonder, .. } => Some(*wonder),
-            Item::Building { building }
-                if g.rules
-                    .buildings
-                    .get(building)
-                    .is_some_and(|spec| spec.wonder) =>
-            {
-                Some(*building)
-            }
             _ => None,
         }
     }
@@ -319,8 +306,7 @@ impl AdvancedAi {
                         Item::Building { .. } | Item::District { .. } | Item::Wonder { .. }
                     ) && g.host_production_turns(cid, item).is_some_and(|turns| {
                         turns.is_finite() && turns > 0.0 && turns.ceil() <= f64::from(left)
-                    }) && Self::tally_wonder(g, item)
-                        .is_none_or(|wonder| !reserved.contains(&wonder))
+                    }) && Self::tally_wonder(item).is_none_or(|wonder| !reserved.contains(&wonder))
                 })
             })
             .filter_map(|item| self.score_sprint_offer(g, pid, cid, item, left))
@@ -379,7 +365,7 @@ impl AdvancedAi {
                 g.cities[cid]
                     .queue
                     .iter()
-                    .filter_map(|item| Self::tally_wonder(g, item))
+                    .filter_map(|item| Self::tally_wonder(item))
             }));
             // If cities compete for a new wonder, give the faster native
             // quote its chance first. Ties are deterministic on city ID.
@@ -433,7 +419,7 @@ impl AdvancedAi {
             .is_ok()
             {
                 if native.is_some() {
-                    reserved_wonders.extend(Self::tally_wonder(g, &best.item));
+                    reserved_wonders.extend(Self::tally_wonder(&best.item));
                 }
                 let replaced = match (&head, &held) {
                     (None, _) => "an idle queue".to_string(),
@@ -481,11 +467,10 @@ impl AdvancedAi {
                         building,
                         currency: paid,
                     } if paid.as_str() == currency => {
-                        let spec = g.rules.buildings.get(building)?;
                         let item = Item::Building {
                             building: *building,
                         };
-                        if spec.wonder || g.item_invested_production(*city, &item) > 0.0 {
+                        if g.item_invested_production(*city, &item) > 0.0 {
                             return None;
                         }
                         (

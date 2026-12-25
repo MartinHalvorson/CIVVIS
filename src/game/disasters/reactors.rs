@@ -185,10 +185,7 @@ impl Game {
         let zone = crate::name!("industrial_zone");
         let rules = self.rules.clone();
         let city = self.cities.get_mut(&city_id).unwrap();
-        let stands = |building: &Name| {
-            let spec = &rules.buildings[building];
-            spec.district != Some(zone) || spec.wonder
-        };
+        let stands = |building: &Name| rules.buildings[building].district != Some(zone);
         city.buildings.retain(stands);
         city.pillaged_buildings.retain(stands);
         city.building_eras.retain(|building, _| stands(building));
