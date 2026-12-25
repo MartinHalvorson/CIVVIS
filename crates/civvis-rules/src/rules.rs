@@ -820,6 +820,17 @@ impl UnitSpec {
         self.siege || self.field_setup
     }
 
+    /// Whether the strongest of these its owner ever had sets what all its
+    /// cities defend and strike with. Aircraft and the Giant Death Robot do
+    /// not, though a robot still garrisons the city it stands in
+    /// (`docs/FIDELITY.md`, "Units that arm no city").
+    #[inline]
+    pub fn arms_cities(&self) -> bool {
+        self.class == "military"
+            && self.domain.as_deref() != Some("air")
+            && self.promotion_class != "giant_death_robot"
+    }
+
     #[inline]
     pub fn has_ranged_attack(&self) -> bool {
         self.can_ranged
