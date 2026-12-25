@@ -11,6 +11,7 @@
 //! the code is otherwise unchanged.
 
 use super::*;
+use crate::game::EmergencyProposal;
 
 impl BasicAi {
     /// Run each available agent once. The baseline establishes sources before

@@ -12,6 +12,7 @@
 //! the code is otherwise unchanged.
 
 use super::*;
+use crate::game::EmergencyProposal;
 
 mod closing_ballot;
 mod home_front_truce;
