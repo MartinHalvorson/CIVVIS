@@ -1028,6 +1028,8 @@ fn founded_projects_pay_their_world_and_ordinary_rows() {
             .unwrap();
         game.apply(pid, &Action::FoundCity { unit: settler })
             .unwrap();
+        // Nothing is left for the satellite to find, which pays on its own.
+        game.show_the_world(pid);
         game.players[pid].era_score = 0;
     }
     let first_city = game.player_city_ids(0)[0];
