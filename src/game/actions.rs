@@ -537,8 +537,8 @@ impl Game {
         //   writes the tile, and the tile grid's epoch drops what is kept on
         //   the next read (`Game::kept_derivations_for`), as for any action;
         // * a garrison: city yields and amenities read the units on the city's
-        //   own centre, and nothing else of any unit. So a move that starts or
-        //   ends on a city centre drops everything;
+        //   own centre and its defending districts, and nothing else of any
+        //   unit. So a move that starts or ends on one drops everything;
         // * first contact (`record_contacts_in_sight`): a meeting can hand out
         //   an envoy and with it a suzerain's bonuses, so a move after which
         //   any seat has met anyone new drops everything;
@@ -548,7 +548,7 @@ impl Game {
         //
         // The unit roster's epoch, the city roster's generation and the seats'
         // epoch beyond sight are read before and after for those three, with
-        // the city centre at both ends; anything
+        // the garrison plot at both ends; anything
         // else a move writes (the unit itself, sight, trails, zone-of-control
         // flags) no city yield reads. `Fortify` writes only the unit.
         // Fast single dispatch over `action` instead of repeated `matches!` checks.
@@ -560,23 +560,23 @@ impl Game {
             | Action::Paradrop { unit, .. }
             | Action::AirPatrol { unit, .. } => {
                 let uid = *unit;
-                let before_on_city = self
+                let before_on_garrison = self
                     .units
                     .get(&uid)
-                    .is_some_and(|u| self.city_at(u.pos).is_some());
+                    .is_some_and(|u| self.holds_a_garrison(u.pos));
                 let units_epoch = self.units.roster_epoch();
                 let cities_gen = self.cities.generation();
                 let players_epoch = self.players.epoch_beyond_sight();
                 self.query_memo.action_begins(ActionReach::UnitOnly);
                 let result = self.apply_unbracketed(pid, action);
-                let reached = if before_on_city
+                let reached = if before_on_garrison
                     || self.units.roster_epoch() != units_epoch
                     || self.cities.generation() != cities_gen
                     || self.players.epoch_beyond_sight() != players_epoch
                     || self
                         .units
                         .get(&uid)
-                        .is_some_and(|u| self.city_at(u.pos).is_some())
+                        .is_some_and(|u| self.holds_a_garrison(u.pos))
                 {
                     ActionReach::Board
                 } else {
@@ -587,31 +587,31 @@ impl Game {
             }
             Action::Swap { unit, other } => {
                 let (uid, oid) = (*unit, *other);
-                let before_on_city = self
+                let before_on_garrison = self
                     .units
                     .get(&uid)
-                    .is_some_and(|u| self.city_at(u.pos).is_some())
+                    .is_some_and(|u| self.holds_a_garrison(u.pos))
                     || self
                         .units
                         .get(&oid)
-                        .is_some_and(|u| self.city_at(u.pos).is_some());
+                        .is_some_and(|u| self.holds_a_garrison(u.pos));
                 let units_epoch = self.units.roster_epoch();
                 let cities_gen = self.cities.generation();
                 let players_epoch = self.players.epoch_beyond_sight();
                 self.query_memo.action_begins(ActionReach::UnitOnly);
                 let result = self.apply_unbracketed(pid, action);
-                let reached = if before_on_city
+                let reached = if before_on_garrison
                     || self.units.roster_epoch() != units_epoch
                     || self.cities.generation() != cities_gen
                     || self.players.epoch_beyond_sight() != players_epoch
                     || self
                         .units
                         .get(&uid)
-                        .is_some_and(|u| self.city_at(u.pos).is_some())
+                        .is_some_and(|u| self.holds_a_garrison(u.pos))
                     || self
                         .units
                         .get(&oid)
-                        .is_some_and(|u| self.city_at(u.pos).is_some())
+                        .is_some_and(|u| self.holds_a_garrison(u.pos))
                 {
                     ActionReach::Board
                 } else {
@@ -919,6 +919,26 @@ impl Game {
         true
     }
 
+    /// Folds the units on `city`'s defending districts into a watch. They
+    /// garrison it as those on its City Center do.
+    fn fold_fort_garrisons(
+        &self,
+        city: &City,
+        mut watch: u64,
+        mix: impl Fn(u64, u64) -> u64,
+    ) -> u64 {
+        if city.districts.0.is_empty() {
+            return watch;
+        }
+        for plot in self.garrison_plots(city).skip(1) {
+            watch = mix(watch, 1);
+            for &uid in self.unit_ids_at(plot) {
+                watch = mix(watch, u64::from(uid));
+            }
+        }
+        watch
+    }
+
     /// Split `(rival_hash, own_hash)` snapshot around combat actions so field
     /// skirmishes that touch no tiles, cities, garrisons, religious pressure,
     /// war weariness, contacts, or counters preserve kept city yields.
@@ -1006,6 +1026,7 @@ impl Game {
             for &uid in occ {
                 ch = mix(ch, u64::from(uid));
             }
+            ch = self.fold_fort_garrisons(c, ch, mix);
             if c.owner == pid {
                 oh = mix(oh, ch);
             } else {
@@ -1132,6 +1153,7 @@ impl Game {
                         h = mix(h, u64::from(uid));
                     }
                 }
+                h = self.fold_fort_garrisons(c, h, mix);
             } else {
                 h = mix(h, c.great_person_foreign_route_gold.to_bits());
             }
@@ -1208,6 +1230,7 @@ impl Game {
                 for &uid in occ {
                     h = mix(h, u64::from(uid));
                 }
+                h = self.fold_fort_garrisons(c, h, mix);
             } else {
                 h = mix(h, c.great_person_foreign_route_gold.to_bits());
             }

@@ -2,7 +2,7 @@
 //! land soldier garrisons each of our cities that is short of Amenities.
 //!
 //! Retainers (`garrison_amenity`) gives +1 Amenity only to a city holding a
-//! military unit. Live Immortal 2026-10-31, the seats carrying
+//! military unit, in its Center or its Encampment. Live Immortal 2026-10-31, the seats carrying
 //! `deck-prices-growth` that slotted it: on 1,014 short city-turns only 110
 //! (11%) held a soldier. The shortfall is shallow: at t140, 106 of 118 short
 //! cities stood at -1, the step from Displeased (-15% growth, -5% yields) to
@@ -15,7 +15,7 @@
 //! garrison has just made Content keeps it; it drops when the unit is gone,
 //! the city is lost, or the city stands above zero.
 use super::BasicAi;
-use crate::game::{Game, Unit};
+use crate::game::{City, Game, Unit};
 use crate::think;
 use crate::Pos;
 
@@ -31,11 +31,10 @@ impl BasicAi {
             && !g.is_embarked(unit)
     }
 
-    pub(super) fn city_holds_a_soldier(g: &Game, pid: usize, pos: Pos) -> bool {
-        g.unit_ids_at(pos).iter().any(|uid| {
-            let unit = &g.units[uid];
-            unit.owner == pid && g.rules.units[unit.kind].class == "military"
-        })
+    /// Whether Retainers pays in `city` as it stands: the rule's own test, so
+    /// a soldier in its Encampment counts.
+    pub(super) fn city_holds_a_soldier(g: &Game, city: &City) -> bool {
+        g.garrison_formation(city).is_some()
     }
 
     /// See the module. `Some(acted)` when the step took this unit, `None` to
@@ -77,7 +76,7 @@ impl BasicAi {
                     .filter(|cid| !self.retainers_garrison_claims.contains_key(cid))
                     .filter_map(|cid| {
                         let city = &g.cities[&cid];
-                        if Self::city_holds_a_soldier(g, pid, city.pos) {
+                        if Self::city_holds_a_soldier(g, city) {
                             return None;
                         }
                         let dist = g.wdist(upos, city.pos);

@@ -1791,6 +1791,26 @@ impl Game {
         }
     }
 
+    /// How many plots `wanted` accepts among those within three tiles of the
+    /// City Center that the city's owner holds, whichever of its cities they
+    /// belong to: `CITY_HAS_X_TERRAIN_TYPE` and `CITY_HAS_X_FEATURE_TYPE`
+    /// (docs/FIDELITY.md, "What a city has about it"). A plot the city holds
+    /// further out does not count.
+    pub(in crate::game) fn held_plots_about(
+        &self,
+        city: &City,
+        wanted: impl Fn(&crate::world::Tile) -> bool,
+    ) -> usize {
+        self.map.disk_count(city.pos, 3, |position| {
+            self.map.get(position).is_some_and(|tile| {
+                wanted(tile)
+                    && tile.owner_city.is_some_and(|holder| {
+                        holder == city.id || self.cities.owner_of(holder) == Some(city.owner)
+                    })
+            })
+        })
+    }
+
     #[inline]
     pub(in crate::game) fn city_is_coastal(&self, city: &City) -> bool {
         let Some(index) = self.map.tiles.index_of(city.pos) else {

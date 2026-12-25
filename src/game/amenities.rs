@@ -132,7 +132,6 @@ struct WonderEntry {
     regional_faith_range: i32,
 }
 
-const FEAT_AMENITY_GEOTHERMAL: u8 = 1;
 const FEAT_AMENITY_LOCAL: u8 = 2;
 const FEAT_AMENITY_ENT_ADJ: u8 = 4;
 
@@ -214,15 +213,6 @@ impl AmenityRuleTables {
         }
         let mut feature_slot = vec![u16::MAX; max_feat + 1];
         let mut feature_entries: Vec<FeatureAmenityEntry> = Vec::new();
-        {
-            let geo_id = names.geothermal_fissure.id() as usize;
-            feature_slot[geo_id] = 0;
-            feature_entries.push(FeatureAmenityEntry {
-                flags: FEAT_AMENITY_GEOTHERMAL,
-                city_amenity: 0.0,
-                ent_adj_amenity: 0.0,
-            });
-        }
         for (name, spec) in &rules.features {
             if spec.effects.is_empty() {
                 continue;
@@ -2810,7 +2800,6 @@ impl Game {
         tables: &AmenityRuleTables,
         ent_complex: Name,
         feature_supply: &mut f64,
-        has_geothermal: &mut bool,
         improvement_supply: &mut f64,
         mound_count: &mut usize,
         saw_national_park: &mut bool,
@@ -2821,9 +2810,6 @@ impl Game {
         if let Some(feature) = tile.feature {
             if let Some(fe) = tables.feature_entry(feature) {
                 let ff = fe.flags;
-                if ff & FEAT_AMENITY_GEOTHERMAL != 0 {
-                    *has_geothermal = true;
-                }
                 if ff & FEAT_AMENITY_LOCAL != 0 {
                     *feature_supply += fe.city_amenity;
                 }
@@ -2867,10 +2853,9 @@ impl Game {
         tables: &AmenityRuleTables,
         ent_complex: Name,
         saw_national_park: &mut bool,
-    ) -> (f64, bool, f64, usize) {
+    ) -> (f64, f64, usize) {
         let tiles = self.map.tiles.values().as_slice();
         let mut feature_supply = 0.0_f64;
-        let mut has_geothermal = false;
         let mut improvement_supply = 0.0_f64;
         let mut mound_count = 0_usize;
         for &position in &city.owned_tiles {
@@ -2883,18 +2868,12 @@ impl Game {
                 tables,
                 ent_complex,
                 &mut feature_supply,
-                &mut has_geothermal,
                 &mut improvement_supply,
                 &mut mound_count,
                 saw_national_park,
             );
         }
-        (
-            feature_supply,
-            has_geothermal,
-            improvement_supply,
-            mound_count,
-        )
+        (feature_supply, improvement_supply, mound_count)
     }
 
     #[cold]
@@ -3327,13 +3306,12 @@ impl Game {
         if governor_titles >= 1 && gov_building_amenity != 0.0 {
             supply += gov_building_amenity;
         }
-        // Scan owned tiles once, accumulating feature, geothermal, improvement,
+        // Scan owned tiles once, accumulating feature, improvement,
         // and mound contributions separately so floating-point addition order
         // stays identical to the separate passes.
         let ent_complex = names.entertainment_complex;
-        let (feature_supply, has_geothermal, improvement_supply, mound_count) = if dense_cyl {
+        let (feature_supply, improvement_supply, mound_count) = if dense_cyl {
             let mut feature_supply = 0.0_f64;
-            let mut has_geothermal = false;
             let mut improvement_supply = 0.0_f64;
             let mut mound_count = 0_usize;
             for &position in &city.owned_tiles {
@@ -3359,23 +3337,21 @@ impl Game {
                     tables,
                     ent_complex,
                     &mut feature_supply,
-                    &mut has_geothermal,
                     &mut improvement_supply,
                     &mut mound_count,
                     saw_national_park,
                 );
             }
-            (
-                feature_supply,
-                has_geothermal,
-                improvement_supply,
-                mound_count,
-            )
+            (feature_supply, improvement_supply, mound_count)
         } else {
             self.scan_owned_tiles_local_amenities_slow(city, tables, ent_complex, saw_national_park)
         };
         supply += feature_supply;
-        if has_geothermal && geo_building_amenity != 0.0 {
+        // The Thermal Bath's own: `CITY_HAS_X_FEATURE_TYPE`.
+        if geo_building_amenity != 0.0
+            && self.held_plots_about(city, |tile| tile.feature == Some(names.geothermal_fissure))
+                > 0
+        {
             supply += geo_building_amenity;
         }
         if per_luxury != 0.0 {
@@ -3429,14 +3405,7 @@ impl Game {
             _ => None,
         };
         if garrison_bonus != Some(0.0) {
-            let garrison = self.unit_ids_at(city.pos).iter().any(|id| {
-                let o = &self.units[id];
-                o.owner == pid
-                    && tables
-                        .unit_is_military(o.kind)
-                        .unwrap_or_else(|| self.rules.units[o.kind].class == "military")
-            });
-            if garrison {
+            if self.garrison_formation(city).is_some() {
                 supply += garrison_bonus
                     .unwrap_or_else(|| self.policy_effect(pid, names.garrison_amenity));
             }
@@ -3788,13 +3757,7 @@ impl Game {
         let garrison_sig = if has_garrison_policy {
             let mut gsig = 1u64;
             for &c in cities {
-                let garrison = self.unit_ids_at(c.pos).iter().any(|id| {
-                    let o = &self.units[id];
-                    o.owner == pid
-                        && tables
-                            .unit_is_military(o.kind)
-                            .unwrap_or_else(|| self.rules.units[o.kind].class == "military")
-                });
+                let garrison = self.garrison_formation(c).is_some();
                 gsig = (gsig ^ ((u64::from(c.id) << 1) | u64::from(garrison))).key_mix();
             }
             gsig

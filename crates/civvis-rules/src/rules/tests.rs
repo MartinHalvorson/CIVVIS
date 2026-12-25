@@ -654,9 +654,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Diplomatic Victory Points.
     // 2026-12-25: `parameters.json`: 16 rows of `GlobalParameters` and the
     // `Happinesses` table move out of the engine's code, at the same values.
+    // 2026-12-25: the Prasat's Tourism at 20 Citizens is its own row, 10, which adds
+    // to the row for 10 Citizens.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:bb6840b99d137596"
+        "fnv1a64:1ce8ad8d3139b4d5"
     );
 }
 
