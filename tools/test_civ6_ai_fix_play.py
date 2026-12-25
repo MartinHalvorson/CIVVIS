@@ -158,6 +158,8 @@ class WholeGames(unittest.TestCase):
                     ("CivvisReport.lua", "if row.IsWonder or (row.OuterDefenseHitPoints or 0) > 0 then return true end",
                      "if row.IsWonder or (row.OuterDefenseHitPoints or 0) > 0 then return absent.here end"),
                     ("CivvisRivals.lua", 'if not s.founded then return "TEMPLE" end', "if not s.founded then return absent.here end"),
+                    # Two notices of a kind: the older one has to go first.
+                    ("CivvisReport.lua", "NotificationManager.Dismiss(id, number)", "NotificationManager.Find(id, number)"),
                     ("CivvisRivals.lua", "techs:SetResearchingTech(order)", "techs:SetResearchingTech(order + 1)")):
                 text = (content / name).read_text(encoding="utf-8")
                 self.assertEqual(text.count(right), 1)
