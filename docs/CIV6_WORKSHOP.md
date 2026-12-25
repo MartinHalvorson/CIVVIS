@@ -655,8 +655,11 @@ every Hot Seat game stay as they are; `tools/civ6_events.py` reads both kinds.
 
 Rivals played by the engine trade and make peace with each other through a mailbox: Civ
 VI answers no offer in their place, and a deal is made only after both engines agreed.
-What a rival offers you, and its friendships and denouncements, come up on the usual
-leader screen at the start of your next turn, one at a time.
+They become friends and allies the same way: each engine says every turn whose friendship
+it would accept, and what another asks for is made when the game offers it (an alliance
+takes a friendship and Civil Service on both sides). What a rival offers you and its
+denouncements come up on the usual leader screen at the start of your next turn, one at a
+time.
 
 `python3 tools/civ6_solo.py --seats 1,3,5` sets up and plays a whole game by itself,
 with the engine in those seats and Civ VI's own AI in the others at the same
