@@ -526,6 +526,14 @@ impl Game {
     }
 
     pub fn apply(&mut self, pid: usize, action: &Action) -> Result<(), String> {
+        let result = self.apply_bracketed(pid, action);
+        if self.query_memo.audits_rival_yields.get() {
+            self.audit_kept_after(action);
+        }
+        result
+    }
+
+    fn apply_bracketed(&mut self, pid: usize, action: &Action) -> Result<(), String> {
         // Bracketed rather than cleared on success: a refused action has
         // usually changed nothing, but "usually" is the word every stale
         // cache in this file's history was built on. See
@@ -667,7 +675,7 @@ impl Game {
                 }
                 self.query_memo.action_begins(ActionReach::OwnCities);
                 let result = self.apply_unbracketed(pid, action);
-                self.query_memo.action_ends(ActionReach::OwnCities);
+                self.own_cities_action_ends(pid);
                 return result;
             }
             Action::Fortify { .. }
@@ -703,7 +711,7 @@ impl Game {
             {
                 self.query_memo.action_begins(ActionReach::OwnCities);
                 let result = self.apply_unbracketed(pid, action);
-                self.query_memo.action_ends(ActionReach::OwnCities);
+                self.own_cities_action_ends(pid);
                 return result;
             }
             Action::AppointGovernor { governor, .. }
@@ -713,7 +721,7 @@ impl Game {
             {
                 self.query_memo.action_begins(ActionReach::OwnCities);
                 let result = self.apply_unbracketed(pid, action);
-                self.query_memo.action_ends(ActionReach::OwnCities);
+                self.own_cities_action_ends(pid);
                 return result;
             }
             Action::EndTurn
@@ -750,6 +758,8 @@ impl Game {
                             epoch_before,
                             epoch_after,
                         );
+                        // `nxt` may have learned something as its turn began.
+                        self.forget_route_partners(nxt);
                     } else {
                         self.query_memo.action_ends(ActionReach::Board);
                     }
@@ -873,6 +883,30 @@ impl Game {
             && tile.improvement != Some(crate::name!("feitoria"))
     }
 
+    /// An action that reached no city but `pid`'s own is over.
+    fn own_cities_action_ends(&self, pid: usize) {
+        self.query_memo.action_ends(ActionReach::OwnCities);
+        self.forget_route_partners(pid);
+    }
+
+    /// Drop what is kept about the cities of others that a Trade Route joins to
+    /// one of `pid`'s. A route is how one empire's affairs reach another's city:
+    /// Democracy feeds the ally's city it trades with, and Peter's Grand Embassy
+    /// pays by how far the other side's technologies are ahead.
+    fn forget_route_partners(&self, pid: usize) {
+        if !self.query_memo.keeps_rival_yields.get() {
+            return;
+        }
+        for route in &self.routes {
+            let theirs = |cid: u32| self.cities.owner_of(cid) != Some(pid);
+            match (theirs(route.origin), theirs(route.dest)) {
+                (true, false) => self.query_memo.forget_kept_city(route.origin),
+                (false, true) => self.query_memo.forget_kept_city(route.dest),
+                _ => {}
+            }
+        }
+    }
+
     /// True when every tile written since `chain_before` leaves every other
     /// player's `city_yields`, citizen plans, and luxury splits untouched:
     /// owned by `owner` (or unowned), carrying no wonder/district/resource/
@@ -909,8 +943,8 @@ impl Game {
     }
 
     /// Split `(rival_hash, own_hash)` snapshot around combat actions so field
-    /// skirmishes that touch no tiles, cities, garrisons, war weariness,
-    /// contacts, or counters preserve kept city yields.
+    /// skirmishes that touch no tiles, cities, garrisons, religious pressure,
+    /// war weariness, contacts, or counters preserve kept city yields.
     fn combat_yield_watch(&self, pid: usize) -> (u64, u64) {
         const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
         let mix = |hash: u64, value: u64| {
@@ -969,6 +1003,10 @@ impl Game {
                 ch,
                 u64::from(c.encampment_pillaged) | (u64::from(c.center_pillaged) << 1),
             );
+            // Byzantium's Taxis: a kill presses its Religion on the cities about.
+            for &val in c.pressure.values() {
+                ch = mix(ch, val.to_bits());
+            }
             let occ = if dense_cyl && c.pos.1 >= 0 && c.pos.1 < map_height {
                 let mut col = c.pos.0 + (c.pos.1 >> 1);
                 if col < 0 {
@@ -1344,6 +1382,7 @@ impl Game {
             | Action::Ranged { unit, .. }
             | Action::FoundCity { unit }
             | Action::Improve { unit, .. }
+            | Action::ImproveBeside { unit, .. }
             | Action::ContributeProject { unit, .. }
             | Action::ContributeDistrict { unit, .. }
             | Action::PerformConcert { unit }
@@ -1386,7 +1425,9 @@ impl Game {
         let work_site = if self.log.tracks_work_sites() {
             match action {
                 Action::PerformConcert { unit } => self.units.get(unit).map(|unit| unit.pos),
-                Action::Improve { unit, .. } | Action::RepairImprovement { unit } => self
+                Action::Improve { unit, .. }
+                | Action::ImproveBeside { unit, .. }
+                | Action::RepairImprovement { unit } => self
                     .units
                     .get(unit)
                     .filter(|unit| {
@@ -1450,6 +1491,11 @@ impl Game {
             }
             Action::FoundCity { unit } => self.do_found_city(pid, *unit),
             Action::Improve { unit, improvement } => self.do_improve(pid, *unit, improvement),
+            Action::ImproveBeside {
+                unit,
+                improvement,
+                pos,
+            } => self.do_improve_beside(pid, *unit, *improvement, *pos),
             Action::FoundCorporation { pos } => self.do_found_corporation(pid, *pos),
             Action::MoveProduct { from, to, product } => {
                 self.do_move_product(pid, *from, *to, product)
@@ -3033,6 +3079,43 @@ impl Game {
         ) {
             return self.do_builder_operation(pid, uid, imp);
         }
+        if self.rules.improvements[imp].build_on_adjacent_plot {
+            return Err("that improvement is built from an adjacent tile".into());
+        }
+        let at = self.own_unit(pid, uid)?.pos;
+        self.build_improvement_at(pid, uid, imp, at)
+    }
+
+    /// `BuildOnAdjacentPlot`: the unit works the peak from a tile beside it.
+    pub(super) fn do_improve_beside(
+        &mut self,
+        pid: usize,
+        uid: u32,
+        improvement: Name,
+        pos: Pos,
+    ) -> Result<(), String> {
+        let from = self.own_unit(pid, uid)?.pos;
+        if !self
+            .rules
+            .improvements
+            .get_interned(improvement)
+            .is_some_and(|spec| spec.build_on_adjacent_plot)
+        {
+            return Err("that improvement is built on the unit's own tile".into());
+        }
+        if self.wdist(from, pos) != 1 {
+            return Err("the unit must stand beside the tile".into());
+        }
+        self.build_improvement_at(pid, uid, improvement.as_str(), pos)
+    }
+
+    fn build_improvement_at(
+        &mut self,
+        pid: usize,
+        uid: u32,
+        imp: &str,
+        at: Pos,
+    ) -> Result<(), String> {
         let u = self.own_unit(pid, uid)?;
         let can_build = (u.kind == "builder" && self.rules.improvements[imp].builder_buildable)
             || self.rules.units[u.kind]
@@ -3062,11 +3145,11 @@ impl Game {
         if u.moves_left <= 0.0 {
             return Err("unit has no movement left to build".into());
         }
-        if !self.valid_improvements(pid, u.pos).iter().any(|i| i == imp) {
+        if !self.valid_improvements(pid, at).iter().any(|i| i == imp) {
             return Err("invalid improvement here".into());
         }
         let national_park = (imp == "national_park")
-            .then(|| self.national_park_site_at(pid, u.pos))
+            .then(|| self.national_park_site_at(pid, at))
             .flatten();
         if imp == "national_park" && national_park.is_none() {
             return Err("no valid four-tile National Park here".into());
@@ -3082,7 +3165,7 @@ impl Game {
                 });
         let removes = self.rules.improvements[imp].removes_feature;
         let excavates_artifact = matches!(imp, "archaeological_dig" | "shipwreck_excavation");
-        let improvement_position = u.pos;
+        let improvement_position = at;
         let improved_disaster_fertility = self.map.tiles[&improvement_position].disaster_food > 0.0
             || self.map.tiles[&improvement_position].disaster_production > 0.0;
         if let Some(positions) = national_park {
@@ -3100,7 +3183,7 @@ impl Game {
                 "MOMENT_NATIONAL_PARK_CREATED_FIRST_IN_WORLD",
             );
         } else {
-            let t = self.map.tiles.get_mut(&u.pos).unwrap();
+            let t = self.map.tiles.get_mut(&at).unwrap();
             // Excavation consumes the Antiquity Site/Shipwreck and immediately
             // transfers its Artifact to an active compatible Great Work slot. It
             // is an Archaeologist action, not a persistent tile improvement.
@@ -5821,16 +5904,8 @@ impl Game {
             && self.buys_commercial_buildings_with_faith(pid)
             && self.can_produce(pid, cid, &item);
         let religion = self.city_religion(city);
-        let worship = religion.is_some_and(|religion| {
-            spec.worship_belief.as_ref().is_some_and(|belief| {
-                self.religion_founder(religion).is_some_and(|founder| {
-                    self.players[founder]
-                        .religion_beliefs
-                        .iter()
-                        .any(|chosen| chosen == belief)
-                })
-            })
-        });
+        let worship = matches!(item, Item::Building { building }
+            if spec.worship_belief.is_some() && self.worship_house_is_open(cid, city, building));
         // Jesuit Education used to bypass the technology, civilization,
         // society and exclusion checks. Georgia could buy both a Madrasa
         // and an Alchemical Society in the same Campus.
@@ -5911,6 +5986,9 @@ impl Game {
             Err(settled) => return settled,
         };
         if spec.wonder
+            // The nine worship buildings are the only ones the game sells for
+            // Faith and not for Gold (`PurchaseYield="YIELD_FAITH"`).
+            || spec.worship_belief.is_some()
             || district == "government_plaza"
             || spec
                 .effects

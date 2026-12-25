@@ -497,6 +497,7 @@ pub mod adjacency;
 pub mod quests;
 
 mod actions;
+mod built_from_beside;
 mod city;
 pub(crate) use city::{BuildingYieldTable, CITY_WORK_RANGE};
 /// The World Congress: resolutions, emergencies, votes and favor. See
@@ -750,6 +751,9 @@ mod war_weariness;
 /// What Natural Wonders give the units that visit them. See
 /// `game/wonder_visits.rs`.
 mod wonder_visits;
+/// Which worship building a city may take, and that it holds one at most. See
+/// `game/worship_house.rs`.
+mod worship_house;
 /// Zones of control for units and escorted formations. See
 /// `game/zone_of_control.rs`.
 mod zone_of_control;
@@ -2516,7 +2520,7 @@ struct ThreatReachStamp {
     active_emergencies: Vec<Emergency>,
     /// What a live host or planning view says about the board that the flood
     /// reads (`closed_borders`, `great_person_plots`, `rock_band_barred_hosts`,
-    /// `observed_builders_avoid_mountains`, `host_unit_facts`). `player_decision_view`
+    /// `host_unit_facts`). `player_decision_view`
     /// populates `closed_borders` with hundreds of foreign border plots on every
     /// self-play turn, so sharing `Arc<HostMirror>` lets `holds_for` answer via
     /// `Arc::ptr_eq` instead of cloning and comparing the `BTreeSet<Pos>`.
@@ -2561,8 +2565,6 @@ impl ThreatReachStamp {
                 || (self.host.closed_borders == g.host.closed_borders
                     && self.host.great_person_plots == g.host.great_person_plots
                     && self.host.rock_band_barred_hosts == g.host.rock_band_barred_hosts
-                    && self.host.observed_builders_avoid_mountains
-                        == g.host.observed_builders_avoid_mountains
                     && (Arc::ptr_eq(&self.host.host_unit_facts, &g.host.host_unit_facts)
                         || *self.host.host_unit_facts == *g.host.host_unit_facts)))
     }
@@ -3239,12 +3241,22 @@ impl KeptDerivations {
         self.luxury_names.clear();
         self.district_yields.clear();
     }
+
+    /// Drop what is kept about one city. Its empire's luxury split stands.
+    pub(crate) fn forget_city(&mut self, cid: u32) {
+        self.yields.remove(&cid);
+        self.plans.remove(&cid);
+        self.housing.remove(&cid);
+        self.local_amenities.remove(&cid);
+        self.district_yields.remove(&cid);
+    }
 }
 
 /// How far an action reaches into the yields `Game::keep_rival_yields` holds.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ActionReach {
-    /// Only the acting seat's own cities can read differently afterwards.
+    /// Only the acting seat's own cities can read differently afterwards, and
+    /// the cities a Trade Route joins to them (`Game::forget_route_partners`).
     OwnCities,
     /// Anything can.
     Board,
@@ -3293,11 +3305,7 @@ impl QueryCache {
         }
         if let ActionReach::OwnCity(cid) = reach {
             let mut own = self.own_yields.borrow_mut();
-            own.yields.remove(&cid);
-            own.plans.remove(&cid);
-            own.housing.remove(&cid);
-            own.local_amenities.remove(&cid);
-            own.district_yields.remove(&cid);
+            own.forget_city(cid);
             own.luxuries.clear();
             own.luxury_names.clear();
             return;
@@ -3306,6 +3314,12 @@ impl QueryCache {
         if reach == ActionReach::Board {
             self.rival_yields.borrow_mut().clear();
         }
+    }
+
+    /// Drop what is kept about one city, whoever's it is.
+    fn forget_kept_city(&self, cid: u32) {
+        self.own_yields.borrow_mut().forget_city(cid);
+        self.rival_yields.borrow_mut().forget_city(cid);
     }
 
     /// Finish an own-city local tile action (`Improve`, `RepairImprovement`,
@@ -4124,7 +4138,7 @@ struct AttackReachCache {
 }
 
 /// Everything about a mover that decides which tiles it could ever stand
-/// on, boiled down to four flags. Two units with equal classes traverse
+/// on, boiled down to three flags. Two units with equal classes traverse
 /// exactly the same set of tiles, so one connectivity map computed for the
 /// class serves every such unit. Per-edge and per-moment rules — cliffs,
 /// stacking, closed borders, zone of control — are deliberately absent:
@@ -4137,8 +4151,6 @@ pub struct TraversalClass {
     embark: bool,
     /// May enter deep ocean (ocean navigation, or a wading giant).
     ocean: bool,
-    /// A worker whose unlocked improvement lets it climb mountains.
-    mountain: bool,
 }
 
 /// Connected regions of the map, one labeling per way of moving.
@@ -10183,6 +10195,13 @@ pub enum Action {
         unit: u32,
         improvement: Name,
     },
+    /// Build an improvement on the peak at `pos`, standing beside it: the Ski
+    /// Resort, the Mountain Tunnel and Qhapaq Ñan (`BuildOnAdjacentPlot`).
+    ImproveBeside {
+        unit: u32,
+        improvement: Name,
+        pos: Pos,
+    },
     /// Retire the currently available Great Merchant to upgrade an Industry.
     FoundCorporation {
         pos: Pos,
@@ -11644,12 +11663,6 @@ pub struct HostMirror {
     /// so every fractional quote it is party to vanishes. Set by the seat each
     /// turn; `None` changes nothing.
     pub lump_quote_viewer: Option<usize>,
-    /// `builders-route-around-mountains`: a Builder never enters a mountain,
-    /// whatever the Ski Resort unlock. The host's move pathing put none of
-    /// ours on a mountain in 984 Builder-turns after Professional Sports over
-    /// two 10-13 games and refused every move that ended on one, while the
-    /// board routed Builders across them. Set by the seat each turn.
-    pub observed_builders_avoid_mountains: bool,
     /// The seats whose World Congress ballots the live host moves onto the
     /// side the other cast votes carry before the session resolves
     /// (`CivvisWcJoinCast` / `DvJoinCast` in `CivvisControlAgent.lua`, armed
@@ -19478,6 +19491,8 @@ mod production_catalog_tests;
 
 #[cfg(test)]
 mod kept_yields_moves_tests;
+#[cfg(test)]
+mod kept_yields_reach_tests;
 #[cfg(test)]
 mod produce_reach_tests;
 #[cfg(test)]

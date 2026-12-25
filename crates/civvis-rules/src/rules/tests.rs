@@ -627,9 +627,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-25. A ten-point Warrior award in native combat gave the AI
     // 11 XP at Prince through 15 at Deity. Carry that step into levels 9 and 10.
     // 2026-12-25: Letters of Marque, the thirteenth Dark Age card.
+    // 2026-12-25: `BuildOnAdjacentPlot` on the three improvements that go on a
+    // mountain.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:ba174b9b38f36c0a"
+        "fnv1a64:c4c1aaca48f772cb"
     );
 }
 

@@ -1157,8 +1157,9 @@ probe:
   asked for, instead of keeping it between the plan's passes. It prices the
   keeping: about 5% of a game's instructions on the Deity recipe.
 - `--audit-kept-yields` keeps them, derives every reused yield, citizen plan
-  and luxury split again on the spot, and panics with the city and the turn
-  when the two differ. Run a few games of it after adding a gene that writes
+  and luxury split again on the spot, and every yield still kept once an action
+  is over. It panics with the city, the turn and that action when the two
+  differ. Run a few games of it after adding a gene that writes
   the planning board without an action: such a write must call
   `Game::board_written`, and this is what shows that it does.
 

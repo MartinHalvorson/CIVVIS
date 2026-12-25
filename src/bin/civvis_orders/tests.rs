@@ -4836,6 +4836,23 @@ fn religious_unit_actions_reach_firaxis_unit_orders() {
         assert_eq!(operation.pos, None);
     }
 
+    // A mountain is improved from beside it, so that order names the plot.
+    let road = translate(
+        &Action::ImproveBeside {
+            unit,
+            improvement: civvis::name!("qhapaq_nan"),
+            pos: civvis::hex::offset_to_axial(6, 5),
+        },
+        &mirror,
+        &state,
+    )
+    .expect("the aimed improvement crosses");
+    assert_eq!(
+        road.verb.as_deref(),
+        Some("IMPROVE:IMPROVEMENT_MOUNTAIN_ROAD")
+    );
+    assert_eq!(road.pos, Some((6, 5)));
+
     // ★★★ And the one order that touches an ENEMY religious unit. It used
     // to fall through this match's `_ => None` and be counted
     // untranslatable, so a rival Apostle standing in our territory —

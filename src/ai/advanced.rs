@@ -4455,8 +4455,10 @@ pub struct AdvancedAi {
     /// `advanced/astrology_before_the_second_city.rs`. Off by default.
     astrology_before_the_second_city: bool,
     /// `builders-route-around-mountains`: our Builders route as the host moves
-    /// them, never onto a mountain. See
-    /// `Game::observed_builders_avoid_mountains`.
+    /// them, never onto a mountain. That is the engine's own rule for every
+    /// unit since #9831 (`game/built_from_beside.rs`), so the flag decides
+    /// nothing; the tag stays while `deploy/live-force-on.txt` names it.
+    #[allow(dead_code)]
     builders_route_around_mountains: bool,
     /// `backlog-builder-takes-the-queue`: while the worked backlog runs
     /// ahead of the Builder charges, the city that trains a Builder soonest

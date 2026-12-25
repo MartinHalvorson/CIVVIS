@@ -118,24 +118,20 @@ fn terrain_queries_keep_the_domain_gate_in_both_call_orders() {
 }
 
 #[test]
-fn terrain_queries_see_later_unlocks_host_restrictions_and_removal() {
+fn terrain_queries_see_later_unlocks_and_removal() {
     let mut game = plain();
     let builder = game.spawn_test_unit("builder", 0, (10, 7));
-    let mountain = (11, 7);
-    game.map.tiles.get_mut(&mountain).unwrap().terrain = crate::name!("mountain");
+    let coast = (11, 7);
+    game.map.tiles.get_mut(&coast).unwrap().terrain = crate::name!("coast");
     {
         let _memo = game.query_memo();
-        assert!(!game.unit_can_traverse(builder, mountain));
+        assert!(!game.unit_can_traverse(builder, coast));
     }
-    game.players[0]
-        .civics
-        .insert(crate::name!("professional_sports"));
+    game.players[0].techs.insert(crate::name!("sailing"));
     {
         let _memo = game.query_memo();
-        assert!(game.unit_can_traverse(builder, mountain));
+        assert!(game.unit_can_traverse(builder, coast));
     }
-    game.observed_builders_avoid_mountains = true;
-    assert!(!game.unit_can_traverse(builder, mountain));
     game.remove_unit(builder);
     let _memo = game.query_memo();
     assert_eq!(game.unit_traversal(builder), None);

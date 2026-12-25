@@ -140,24 +140,15 @@ impl AdvancedAi {
         self.snapshot_bulldoze_sites(g, pid);
         // `breach-support-reads-the-wall-tier`: see `Game::observed_wall_tier_rules`.
         let next_wall_tier = self.breach_support_reads_the_wall_tier;
-        // `builders-route-around-mountains`: see
-        // `Game::observed_builders_avoid_mountains`.
-        let next_builders_avoid = self.builders_route_around_mountains;
         // `trade-quotes-pay-the-lump`: see `Game::lump_quote_viewer`.
         let next_lump_viewer = self.trade_quotes_pay_the_lump.then_some(pid);
-        if g.observed_wall_tier_rules != next_wall_tier
-            || g.observed_builders_avoid_mountains != next_builders_avoid
-            || g.lump_quote_viewer != next_lump_viewer
-        {
+        if g.observed_wall_tier_rules != next_wall_tier || g.lump_quote_viewer != next_lump_viewer {
             g.observed_wall_tier_rules = next_wall_tier;
-            g.observed_builders_avoid_mountains = next_builders_avoid;
             g.lump_quote_viewer = next_lump_viewer;
-            // None of these three settings is read by city-yield, citizen-plan,
-            // or luxury-split derivations (they govern siege wall-tier combat,
-            // Builder mountain movement, and trade lump-gold quotes; movement
-            // reach checks `observed_builders_avoid_mountains` directly in its
-            // own cache key), so `own_yields` and `rival_yields` carried from
-            // `player_decision_view` remain exact without calling
+            // Neither setting is read by city-yield, citizen-plan, or
+            // luxury-split derivations (they govern siege wall-tier combat and
+            // trade lump-gold quotes), so `own_yields` and `rival_yields`
+            // carried from `player_decision_view` remain exact without calling
             // `g.board_written()`.
         }
         // See `defeated_majors` (`defeated-majors-leave-the-board`): before
