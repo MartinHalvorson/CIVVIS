@@ -1271,10 +1271,11 @@ impl Game {
             .clamp(0.0, 20.0)
     }
 
-    /// Favor a turn the grievances held against `pid` cost: nothing up to 200,
-    /// then 1 for each 50 more, at most 10 (`FAVOR_GRIEVANCES_START`,
-    /// `_DIVISOR` and `_MINIMUM` of `GlobalParameters`). The live host's
-    /// "Excess Grievances Penalty" reads 6 at 540, 10 at 781 and none at 217.
+    /// Favor a turn the grievances held against `pid` cost, less those `pid`
+    /// holds against other civilizations: nothing up to 200, then 1 for each 50
+    /// more, at most 10 (`FAVOR_GRIEVANCES_START`, `_DIVISOR` and `_MINIMUM` of
+    /// `GlobalParameters`). The live host's "Excess Grievances Penalty" reads 6
+    /// at 540, 10 at 781, and none at 561 held against us with 343 of our own.
     pub(in crate::game) fn grievance_favor_penalty(&self, pid: usize) -> f64 {
         let held = self
             .players
@@ -1282,8 +1283,20 @@ impl Game {
             .filter(|observer| observer.id != pid)
             .map(|observer| observer.grievances.get(&pid).copied().unwrap_or(0.0))
             .sum::<f64>();
+        let owed = self.players[pid]
+            .grievances
+            .iter()
+            .filter(|(offender, _)| {
+                self.players
+                    .get(**offender)
+                    .is_some_and(|player| player.is_major())
+            })
+            .map(|(_, amount)| *amount)
+            .sum::<f64>();
         let most = -self.rules.parameters.favor_grievances_minimum;
-        ((held - 200.0) / 50.0).floor().clamp(0.0, most.max(0.0))
+        ((held - owed - 200.0) / 50.0)
+            .floor()
+            .clamp(0.0, most.max(0.0))
     }
 
     /// Favor a turn `pid`'s Diplomatic Quarter earns: 1 for each foreign

@@ -961,10 +961,16 @@ def read_js_literal(text: str, at: int) -> tuple:
                     if text[i:i + 1] and text[i] in "\"'`":
                         key, i = string(i)
                     else:
-                        name = _JS_NAME.match(text, i) or _JS_NUMBER.match(text, i)
-                        if not name:
+                        name = _JS_NAME.match(text, i)
+                        if name:
+                            key, i = name.group(), name.end()
+                        elif _JS_NUMBER.match(text, i):
+                            # The seed "638006000" is printed `638006e3`, and a
+                            # browser names the value by the number that is.
+                            number, i = value(i)
+                            key = str(number)
+                        else:
                             refuse(i, "no name for a value")
-                        key, i = name.group(), name.end()
                     i = skip(i)
                     if text[i:i + 1] != ":":
                         refuse(i, "a name with no value")

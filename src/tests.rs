@@ -2271,6 +2271,8 @@ fn eras_and_culture_victory() {
     g.record_contact(0, 1);
     g.players[0].tourism_lifetime = 100000.0;
     g.players[0].tourism_pressure.insert(1, 100000.0);
+    // A rival can send abroad only the tourists its Culture has made.
+    g.players[1].culture_lifetime = 1000.0;
     round(&mut g);
     assert_eq!(g.winner, Some(0));
     assert_eq!(g.victory_type.as_deref(), Some("culture"));
