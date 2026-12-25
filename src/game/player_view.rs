@@ -1399,6 +1399,12 @@ impl Game {
                 .copied()
                 .filter(|pos| visible.sees_tile(*pos))
                 .collect(),
+            barb_foot_camps: self
+                .barb_foot_camps
+                .iter()
+                .copied()
+                .filter(|pos| visible.sees_tile(*pos))
+                .collect(),
             barb_camp_guards: CowMap::new(),
             barb_scout_homes: CowMap::new(),
             barb_raider_homes: CowMap::new(),
@@ -1406,6 +1412,8 @@ impl Game {
             barb_camp_targets: CowMap::new(),
             barb_alerted_until: CowMap::new(),
             barb_raid_stages: CowMap::new(),
+            barb_plans: CowMap::new(),
+            barb_report_pause: CowMap::new(),
             barb_boldness: CowMap::new(),
             barb_next_recruit: CowMap::new(),
             barb_camp_sites: CowMap::new(),
