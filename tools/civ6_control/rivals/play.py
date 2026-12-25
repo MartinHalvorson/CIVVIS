@@ -246,6 +246,36 @@ def _scripts(content: Path) -> dict[str, str]:
             "CivvisReport": report[:report.index("\nlocal books = {")]}
 
 
+def _openings(source: Rules, content: Path, ruleset: str) -> int:
+    """Play every exact opening and a reload on a copy of this mode's database."""
+    from lupa.lua51 import LuaRuntime
+
+    from . import EXACT_LEVELS, verify
+
+    with closing(sqlite3.connect(":memory:")) as db:
+        source.db.backup(db)
+        db.create_function("Make_Hash", 1, source.hash)
+        payload = {name: (content / name).read_text(encoding="utf-8")
+                   for name in ("CivvisBonuses.sql", "CivvisOpening.sql")}
+        for sql in payload.values():
+            db.executescript(sql)
+        if not verify._check_bonus_effects(db, payload)["bonus_exact_opening"]:
+            raise ValueError("the exact opening did not load")
+        mods = {name: True for name, in db.execute("""
+            SELECT ModifierId FROM Modifiers
+            WHERE ModifierId GLOB 'CIVVIS_HANDICAP_*' OR ModifierId GLOB 'HIGH_DIFFICULTY_*'""")}
+        params = {name: {"Value": value} for name, value in db.execute(
+            "SELECT Name, Value FROM GlobalParameters WHERE Name GLOB 'CIVVIS_OPENING_*'")}
+    lua = LuaRuntime()
+    lua.execute("print = function() end")
+    fixture = Path(__file__).parents[1] / "mod/workshop_bonuses_test.lua"
+    return lua.execute(fixture.read_text(encoding="utf-8"), lua.table_from({
+        "script": (content / "CivvisBonuses.lua").read_text(encoding="utf-8"),
+        "mods": mods, "params": params, "effects": 9 if ruleset == "RULESET_STANDARD" else 7,
+        "eras": list(verify.START_ERAS), "levels": list(EXACT_LEVELS),
+    }, recursive=True))
+
+
 def _game(job: dict) -> tuple[dict, dict]:
     from lupa.lua51 import LuaError, LuaRuntime
 
@@ -277,8 +307,11 @@ def _game(job: dict) -> tuple[dict, dict]:
         stand_in = lua.eval("function(text) return assert(loadstring(text, '=play.lua')) end")(
             Path(__file__).with_name("play.lua").read_text(encoding="utf-8"))
         counts, problems, orders = stand_in(tables, lua.table_from(options))
-        return job, {"counts": dict(counts), "problems": list(problems.values()), "orders": list(orders.values())}
-    except LuaError as error:
+        counts = dict(counts)
+        if job.get("check_openings"):
+            counts["openings"] = _openings(source, content, job["ruleset"])
+        return job, {"counts": counts, "problems": list(problems.values()), "orders": list(orders.values())}
+    except (LuaError, ValueError, sqlite3.Error) as error:
         return job, {"counts": {}, "problems": [f"0 the game stopped: {str(error).splitlines()[0]}"], "orders": []}
 
 
@@ -304,8 +337,8 @@ def games(assets: Path, content: Path, extra: int = 60, before: Path | None = No
     and every specialty in each game mode and in all of them at once. Half are saved and
     loaded again on the way. With `before` those start on its scripts if its picker had that
     lineup. The others play this build from turn one. Every seventh is a Hot Seat game.
-    Online games and games with the original AI chosen come last. The build must
-    leave them alone."""
+    Network hosts can now opt in. A game with no saved network lineup and a
+    game with the original AI selected still have to be left alone."""
     previous = _save_lineups(assets, before) if before else set()
     pick, jobs = random.Random(6), []
     for ruleset in RULESETS:
@@ -328,12 +361,16 @@ def games(assets: Path, content: Path, extra: int = 60, before: Path | None = No
                          "reload": len(jobs) % 2 * pick.randint(2, 119)})
             jobs[-1]["table"] = "hotseat" if len(jobs) % 7 == 0 else "single"
     for ruleset in RULESETS:
+        for lineup in (*LINEUPS, "firaxis"):
+            jobs.append({**jobs[0], "ruleset": ruleset, "dlc": False, "lineup": lineup, "table": "network",
+                         "seats": PLAIN, "seed": len(jobs) + 1, "off": [], "blind": len(jobs) % 2 == 0, "reload": 60})
+    for ruleset in RULESETS:
         for lineup, table in [("firaxis", "single"), ("firaxis", "hotseat"), *((lineup, "online") for lineup in LINEUPS)]:
             reload = len(jobs) % 2 * 60
             jobs.append({**jobs[0], "ruleset": ruleset, "dlc": False, "lineup": lineup, "table": table, "seats": PLAIN,
                          "seed": len(jobs) + 1, "off": [], "blind": False, "reload": reload})
     for job in jobs:
-        job["before"] = before if job["reload"] and job["lineup"] in previous else None
+        job["before"] = before if job["table"] != "network" and job["reload"] and job["lineup"] in previous else None
     return jobs
 
 
@@ -381,6 +418,13 @@ def play(content: Path, assets: Path | None = None, before: Path | None = None) 
 
     assets, content = assets or env.assets_dir(), content.resolve()
     jobs, counts, problems, first = games(assets, content, before=before), {name: Counter() for name in RULESETS}, Counter(), {}
+    # One set of openings per distinct rules database. Do not modify the
+    # shared database used for playing, or the default would get bonuses.
+    checked = set()
+    for job in jobs:
+        key = job["ruleset"], job.get("dlc"), job["modes"]
+        job["check_openings"] = key not in checked
+        checked.add(key)
     with ProcessPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
         for job, result in pool.map(_game, jobs, chunksize=8):
             counts[job["ruleset"]].update(result["counts"])
@@ -397,6 +441,12 @@ def play(content: Path, assets: Path | None = None, before: Path | None = None) 
     if idle:
         raise ValueError(f"no game gave these orders, so this check proves nothing: {', '.join(idle)}")
     report = {"games": len(jobs), "orders": {order: total[order] for order in ORDERS}}
+    if total["openings"]:
+        report.update(bonus_databases=len(checked), bonus_openings=total["openings"])
+    if any(job.get("table") == "network" and job["lineup"] != "firaxis" for job in jobs):
+        if not total["network"]:
+            raise ValueError("no network rival followed a CIVVIS strategy")
+        report["network_strategy_turns"] = total["network"]
     if before:
         if not total["restored"]:
             raise ValueError("no rival read a strategy from the older build")

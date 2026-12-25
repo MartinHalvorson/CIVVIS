@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -12,7 +13,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_env as env  # noqa: E402
 from civ6_control import workshop  # noqa: E402
-from civ6_control.rivals import play  # noqa: E402
+from civ6_control.rivals import play, verify  # noqa: E402
 
 SCHEMA = """
 CREATE TABLE Eras (EraType TEXT PRIMARY KEY, Hidden BOOLEAN DEFAULT 0);
@@ -93,7 +94,7 @@ class RulesOfARuleset(unittest.TestCase):
         self.assertEqual([{**job, "before": None} for job in upgrade], current)
         self.assertEqual({job["lineup"] for job in upgrade if job["before"]}, {"mixed", "holy"})
         for job in upgrade:
-            valid = job["reload"] and job["lineup"] in ("mixed", "holy")
+            valid = job["table"] != "network" and job["reload"] and job["lineup"] in ("mixed", "holy")
             self.assertEqual(job["before"], old if valid else None)
         self.write("CivvisSetup.sql", "INSERT INTO DomainValues VALUES('Other', 'mixed');", old)
         with self.assertRaisesRegex(ValueError, "CIVVIS_LINEUP"):
@@ -180,6 +181,85 @@ def _installed() -> bool:
 
 @unittest.skipUnless(_installed(), "needs Civilization VI and lupa")
 class WholeGames(unittest.TestCase):
+    def test_picker_visibility_with_the_games_own_parameter_filters(self) -> None:
+        from lupa.lua51 import LuaRuntime
+
+        base = env.assets_dir() / "Base/Assets"
+        lua = LuaRuntime()
+        # The game compares the start era as a number but the ruleset as
+        # a string. Run its own comparison and mode filters on the SQL rows.
+        lua.execute("""
+            SetupParameters = {Utility_ToBool=function(v) return v == true or v == 1 end}
+            function SetupParameters:Config_Read(group, id) return settings[id] end
+            DB = {MakeHash=function(s) return numbers[s] or -1 end}
+            local function mode(value) return function() return lobby == value end end
+            GameConfiguration = {
+                IsAnyMultiplayer=function() return lobby ~= "single" end, IsHotseat=mode("hotseat"),
+                IsLANMultiplayer=mode("lan"), IsInternetMultiplayer=mode("internet"), IsPlayByCloud=mode("cloud")}
+        """)
+        for path, start, end in (("Scripts/SetupParameters.lua", "function Exists(entry", "function SetupParameters:Parameter_PostProcess"),
+                                 ("FrontEnd/GameSetupLogic.lua", "function GetRelevantParameters(", "function GameParameters_UI_DefaultCreateParameterDriver")):
+            source = (base / "UI" / path).read_text(encoding="utf-8-sig")
+            lua.execute(source[source.index(start):source.index(end)])
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.row_factory = sqlite3.Row
+        db.executescript((base / "Configuration/Data/Schema/SetupParameters.sql").read_text(encoding="utf-8-sig"))
+        with tempfile.TemporaryDirectory() as stage:
+            content = workshop.build_item(Path(stage) / "content")
+            db.executescript((content / "CivvisSetup.sql").read_text(encoding="utf-8"))
+        rows = {}
+        for row in db.execute("SELECT * FROM Parameters WHERE ConfigurationId GLOB 'CIVVIS_*'"):
+            param = {k: bool(row[k]) if k.startswith("Supports") else row[k] for k in row.keys()}
+            deps = [dict(r) for r in db.execute("SELECT * FROM ParameterDependencies WHERE ParameterId=?", (row["ParameterId"],))]
+            rows[row["ParameterId"]] = lua.table_from(param), lua.table_from(deps, recursive=True)
+        g = lua.globals()
+        numbers = {era: i for i, era in enumerate([*verify.START_ERAS, "ERA_FUTURE"], 1)}
+        g.numbers = lua.table_from(numbers)
+        visible = lua.eval("function(p,d) return GetRelevantParameters(SetupParameters,p) and SetupParameters:Parameter_MeetsCriteria(d) end")
+        for lobby in ("single", "hotseat", "lan", "internet", "cloud"):
+            g.lobby = lobby
+            local = lobby in ("single", "hotseat")
+            which = "CivvisLineup" if local else "CivvisNetworkLineup"
+            self.assertEqual(rows[which][0].DefaultValue, "mixed" if local else "firaxis")
+            for rules in play.RULESETS:
+                for era in numbers:
+                    for choice in ("firaxis", "mixed", "split"):
+                        g.settings = lua.table_from({"WORLD_BUILDER": False, "GAME_START_ERA": numbers[era],
+                                                     "RULESET": rules, "CIVVIS_LINEUP": choice})
+                        shown = {name for name, args in rows.items() if visible(*args)}
+                        expected = {which}
+                        if choice != "firaxis":
+                            if local:
+                                expected.add("CivvisOpenBook")
+                            if era in verify.START_ERAS:
+                                expected.add("CivvisBonuses")
+                        self.assertEqual(shown, expected, (lobby, rules, era, choice))
+
+    def test_exact_openings_use_the_built_files_and_leave_the_default_alone(self) -> None:
+        from lupa.lua51 import LuaError
+
+        with tempfile.TemporaryDirectory() as stage:
+            content = workshop.build_item(Path(stage) / "content")
+            ruleset = "RULESET_EXPANSION_2"
+            source = play.rules(env.assets_dir(), ruleset, content, modes=tuple(play.MODES))
+            self.addCleanup(source.db.close)
+            self.assertEqual(play._openings(source, content, ruleset), 8 * 3 * 9)
+            lua = content / "CivvisBonuses.lua"
+            text = lua.read_text(encoding="utf-8")
+            lua.write_text(text.replace('HandicapFairPrince = picked == "fair4"', 'HandicapFairPrince = false'),
+                           encoding="utf-8")
+            with self.assertRaises(LuaError):
+                play._openings(source, content, ruleset)
+            lua.write_text(text, encoding="utf-8")
+            sql = content / "CivvisOpening.sql"
+            sql.write_text(sql.read_text(encoding="utf-8").replace("UNIT_RANGER", "UNIT_SCOUT"), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "exact opening did not load"):
+                play._openings(source, content, ruleset)
+            self.assertEqual(source.db.execute(
+                "SELECT count(*) FROM MajorStartingUnits WHERE Era='ERA_ANCIENT' AND AiOnly=1").fetchone()[0], 3)
+            self.assertIsNone(source.db.execute("SELECT 1 FROM Modifiers WHERE ModifierId GLOB 'CIVVIS_HANDICAP_*'").fetchone())
+
     def test_a_dead_controller_cannot_pass_on_the_saved_choice_alone(self) -> None:
         with tempfile.TemporaryDirectory() as stage:
             old, new = (workshop.build_item(Path(stage) / name) for name in ("old", "new"))
@@ -247,14 +327,15 @@ class WholeGames(unittest.TestCase):
 
         def some(*given, **more):
             jobs = every(*given, **more)
-            return jobs[::50] + jobs[-33:]
+            return jobs[::50] + [j for j in jobs if j["table"] in ("online", "network") or j["lineup"] == "firaxis"]
 
         with tempfile.TemporaryDirectory() as stage, patch.object(play, "games", some):
             content = workshop.build_item(Path(stage) / "content")
             self.assertGreater(play.play(content)["orders"]["quiet"], 1000)
             for right, wrong, fault in (
-                    (' and lineup ~= "firaxis"\n', "\n", "original AI got an order.*, firaxis,"),
+                    ('lineup ~= "firaxis" and (localGame', '(localGame', "original AI got an order.*, firaxis,"),
                     ("local localGame = isLocalGame()\n", "local localGame = true\n", "original AI got a strategy"),
+                    ("(localGame or networkLineup())", "localGame", "CIVVIS rival got no strategy"),
                     ("local localGame = isLocalGame()\n", "local localGame = not GameConfiguration.IsAnyMultiplayer()\n",
                      "CIVVIS rival got no strategy"),
                     # The game script has no such function. Hot Seat rivals of version 8 played without a strategy.

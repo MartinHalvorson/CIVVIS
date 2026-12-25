@@ -15,29 +15,34 @@ Face computer opponents that change priorities as the game unfolds. Race a rival
 In Gathering Storm, look for Choose AI below Game Modes. In Advanced Setup, it appears above Game Difficulty.
 
 [h2]Choose how much help CIVVIS gets[/h2]
-Leave [b]CIVVIS bonuses[/b] at [b]Match game difficulty[/b] for the usual game rules. To change just your CIVVIS opponents, start a new Ancient Era game and open [b]Advanced Setup → CIVVIS bonuses[/b]. Pick any level from [b]1 (Settler)[/b] to [b]8 (Deity)[/b]. Levels 9 and 10 go beyond Deity.
+For the base AI, choose [b]Advanced Setup → CIVVIS bonuses → Lv 4 (Prince) - No bonuses[/b] when starting a game. Choose [b]Lv 8 (Deity)[/b] for the full Deity challenge, even if you play on Prince. No app is needed.
 
-Try [b]CIVVIS + Firaxis[/b] on King with CIVVIS set to Deity, or reverse the two. Human players, city-states and Firaxis opponents keep their usual rules. The first three levels give the same AI start. Prince adds yields and experience. King and up add Combat Strength, Warriors and civilian units. Builders and Settlers arrive as cities are founded.
+[list]
+[*][b]Match game difficulty[/b] is the default. It keeps the usual game rules.
+[*][b]Lv 1 (Settler) through Lv 4 (Prince)[/b] give CIVVIS no difficulty bonuses. The first three levels differ in the help Civ VI gives people. Choose your own difficulty separately to get that help.
+[*][b]Prince with Firaxis bonuses[/b] gives the original +8% Science, Culture and Faith, +20% Production and Gold and +10% unit XP.
+[*][b]Lv 5 (King) through Lv 8 (Deity)[/b] increase those bonuses and add Combat Strength, military units, Builders and Settlers. Civilians arrive as cities are founded. Standard Rules also grant technology and civic boosts from assisted Prince up.
+[*]Levels 9 and 10 go beyond Deity.
+[/list]
+
+Try [b]CIVVIS + Firaxis[/b] with the game on Deity and CIVVIS on Lv 4. In an Ancient start the CIVVIS opponents get an ordinary Warrior and Settler. Their Firaxis neighbours start with five Warriors and a Settler. Human players and city-states keep their usual rules.
 
 After a turn, open [b]Reports → Global → CIVVIS AI fix[/b]. Hover over the level to see what your opponents received. Keep the same mod enabled when you reload.
 
 For all five specialties, try Gathering Storm with five computer opponents and all victories enabled. If Choose AI is missing, check Additional Content → Mods and make sure CIVVIS AI fix is enabled.
 
-For local multiplayer, choose Multiplayer → Hot Seat and leave at least one player set to Computer. Pass the game between human players as usual.
+[h2]Multiplayer[/h2]
+For [b]Hot Seat[/b], leave at least one player set to Computer and pass the game between human players as usual.
 
-No app or configuration files are needed. Keep CIVVIS AI fix enabled when continuing a save. Use one major AI overhaul at a time.
+[b]Network play is experimental.[/b] In a new LAN, Internet, cross-play or Play by Cloud game, the host changes [b]Choose AI[/b] from Firaxis to a CIVVIS lineup in game options, then sets [b]CIVVIS bonuses[/b]. Everyone needs the same version. Keep computer slots with the AI. CIVVIS sets strategy priorities and bonuses. Civ VI gives the orders. The desktop engine, open playbooks and extra alerts stay off.
 
-[h2]What changed in version 9[/h2]
+[h2]What changed in version 10[/h2]
 [list]
-[*]New: the full CIVVIS engine can play your opponents. Open the free CIVVIS app for Windows or Mac beside the game and choose Single Player (see below).
-[*]With the engine and the default mix, each opponent chases a victory of its own: with five of them, one each plays for Culture, Religion, Science, Diplomacy and Domination. Who plays for what changes from game to game.
-[*]With the engine, opponents trade, form friendships and alliances, denounce each other and go to war. They also offer you trades and their friendship, on the leader screen at the start of your turn.
-[*]With the engine, an opponent with idle soldiers can denounce you and come for a city you leave without walls. Build them, keep an army or make friends.
-[*]Without the app, opponents choose their policy cards more often again, build a Government Plaza, and prepare a launch city's power plant before Rocketry. In the space race they use the Aerospace Contractors card.
-[*]New in Advanced Setup, for a new Ancient Era game: CIVVIS bonuses. Keep your own difficulty and give the CIVVIS opponents the bonuses of any level from 1 to 10. Levels 9 and 10 go beyond Deity.
-[*]Cities put a Campus and its Library first again, as in version 7. In most of our test games that brought opponents more science.
+[*]Choose Lv 4 to face the base AI with no difficulty bonuses. Existing Prince saves keep their bonuses.
+[*]Choose levels separately from your own difficulty in all regular start eras from Ancient through Information.
+[*]The host can opt into CIVVIS strategies and bonuses in network games. The original computer order is saved so a disconnect cannot reshuffle a mixed lineup.
 [/list]
-Existing games keep their opening strategies. Start a new game to change the AI lineup.
+Start a new game to change lineups or levels.
 
 [h2]Want tougher opponents? Add the full engine[/h2]
 The CIVVIS engine plans every city, unit and deal of each opponent, every turn. It is a program, and Civ VI mods cannot start programs, so it runs in the free CIVVIS app beside the game.
@@ -72,6 +77,6 @@ After a CIVVIS opponent plays, open Reports → Global → CIVVIS AI fix. Connec
 Compare your pace with simulated victories and browse the counterplay guides. For a closer look, enable CIVVIS open playbooks in Advanced Setup to see recent decisions by rivals you have met. It is off by default.
 
 [b]Beta scope[/b]
-We tested the Steam subscription in Single Player on macOS with Standard Rules, Rise and Fall, and Gathering Storm. Local Hot Seat with computer opponents is experimental. In online and LAN games, opponents keep the original AI. Before you host one, turn this mod off under Additional Content → Mods, or Civ VI asks everyone who joins to download it.
+The standalone mod supports Standard Rules, Rise and Fall and Gathering Storm on ordinary maps. We tested Single Player on macOS. Hot Seat and network games are experimental. Use one major AI overhaul at a time. To host without asking everyone to install this mod, disable it under Additional Content → Mods before creating the game.
 
 If a rival makes a puzzling choice, please share the turn, ruleset, difficulty and what happened.

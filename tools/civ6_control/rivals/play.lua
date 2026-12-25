@@ -14,10 +14,11 @@ local function problem(text)
         problems[#problems+1] = turn .. " " .. text
     end
 end
--- Online games, a game set to Firaxis and the even slots of a split game belong to the
+-- Old online saves, a game set to Firaxis and the even slots of a split game belong to the
 -- game's own AI. While the scripts answer for such a rival they may not order, say or keep a thing.
 -- Player 0 is the person. The scripts may tell this one something, unless the whole game is left alone.
 local playing, assessing
+local network = options.table == "network"
 -- With `options.record`, every order as text, for `play.same`.
 local orders = {}
 local function leftAlone(id)
@@ -30,6 +31,7 @@ local function count(what, which)
     counts[what] = (counts[what] or 0) + 1
     record(what, tostring(which))
     if playing and leftAlone(playing) then problem("a rival of the original AI got an order: " .. what) end
+    if playing and network then problem("direct order in a network game: " .. what) end
 end
 local function constant(value) return function() return value end end
 
@@ -496,7 +498,8 @@ local events = {}
 -- What GAME_MODE holds: the game's hashes of SINGLEPLAYER, HOTSEAT and INTERNET. Only the
 -- interface has `IsHotseat`. The game script stopped on that call, and no Hot Seat rival
 -- of versions up to 8 had a strategy.
-local gameModes = {single = 3915931367, hotseat = 208129763, online = 1161765858}
+local gameModes = {single = 3915931367, hotseat = 208129763, online = 1161765858, network = 1161765858}
+local gameProperties = {}
 local sight = {IsVisible = constant(true), IsUnitVisible = constant(true), IsRevealed = function(_, x) return x % 2 == 0 end}
 -- What the person is told (Warn.lua). The game keeps one notice of a kind at a place, and two of a kind can break its panel.
 local notices, told, sent = {}, {}, 0
@@ -530,13 +533,14 @@ local game = setmetatable({
         GetGameSpeedType = constant(tables.GameSpeeds.names[options.speed].Hash), GetRuleSet = constant(options.ruleset),
         GetValue = function(key)
             -- Civ VI answers with no value at all, not nil, for a setting the game was not begun with.
-            if key:find("^CIVVIS_") and key ~= "CIVVIS_LINEUP" then return end
+            if key:find("^CIVVIS_") and (key ~= "CIVVIS_LINEUP" or options.table == "online") then return end
             return key == "CIVVIS_LINEUP" and options.lineup or key == "GAME_SYNC_RANDOM_SEED" and options.seed
                 or key == "GAME_MODE" and gameModes[options.table]
                 or options.modes[key] or 0
         end},
-    Game = {GetCurrentGameTurn = function() return turn end, GetLocalPlayer = constant(0), SetProperty = constant(nil),
-        GetProperty = constant(nil), IsAllowStrategicCommands = constant(true),
+    Game = {GetCurrentGameTurn = function() return turn end, GetLocalPlayer = constant(0),
+        SetProperty = function(_, k, v) gameProperties[k] = v end,
+        GetProperty = function(_, k) return gameProperties[k] end, IsAllowStrategicCommands = constant(true),
         IsVictoryEnabled = function(name)
             assert(type(name) == "string", "a victory by its name")
             return tables.Victories.names[name] ~= nil and not options.off[name]
@@ -711,8 +715,10 @@ for current = 1, options.turns do
         if leftAlone(i) then
             count("quiet")
             if wants or next(me.kept) then problem("a rival of the original AI got a strategy") end
-        elseif not me.memory and not (options.before and turn < options.reload) then
+        elseif (not me.memory or (network and not wants)) and not (options.before and turn < options.reload) then
             problem("a CIVVIS rival got no strategy")
+        elseif network then
+            count("network")
         end
         for _, city in ipairs(me.cities) do
             -- In the game, the AI cancels its plan for a city the turn after an order and picks

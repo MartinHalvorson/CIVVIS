@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<Mod id="68ba6efa-9e24-4568-8a44-08180ed9d7e2" version="9">
+<Mod id="68ba6efa-9e24-4568-8a44-08180ed9d7e2" version="10">
   <Properties>
     <Name>CIVVIS AI fix</Name>
     <Teaser>Face five CIVVIS playbooks in a regular game of Civilization VI.</Teaser>
-    <Description>In Single Player, open Create Game and leave Choose AI on CIVVIS - Mixed AI Strategies. Pick your difficulty and start with computer opponents. You can also face both CIVVIS and the original Firaxis AI in one game. To set a separate CIVVIS difficulty, open Advanced Setup and change CIVVIS bonuses before an Ancient Era start. No app is needed. With the free CIVVIS app open, the full CIVVIS engine plays your CIVVIS opponents.</Description>
+    <Description>In Single Player, open Create Game and leave Choose AI on CIVVIS - Mixed AI Strategies. In Advanced Setup, pick CIVVIS bonuses for your Computer opponents. Choose Lv 4 for no bonuses or Lv 8 for Deity. In multiplayer, the host selects a CIVVIS lineup under Choose AI first. Network play is experimental. No app is needed. The optional desktop engine is for Single Player only.</Description>
     <Authors>CIVVIS</Authors>
     <EnabledByDefault>1</EnabledByDefault>
     <CompatibleVersions>1.2,2.0</CompatibleVersions>
