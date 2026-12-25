@@ -3465,3 +3465,14 @@ The engine before this change measures **16,339 decisions /
 `0x9038_2d5b_8a91_9b0b`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v112 (2026-12-24) — a starved city stands one deficit short of growing back
+
+A rules correction (`src/game/growth.rs`). A city whose Food runs out loses a
+citizen, and its bank then holds the growth cost of the smaller size less that
+turn's deficit, as in 852 logged cities. The bank was left empty before.
+
+The engine before this change measures **BEFORE**. The corrected engine measures
+**MEASURED**. The legacy planning configuration and the five anchor profiles are
+unchanged. This re-pin records a rules boundary and does not establish stronger
+play.
