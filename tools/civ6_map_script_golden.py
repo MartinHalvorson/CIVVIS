@@ -2,9 +2,9 @@
 """Draw the worlds Civilization VI's own map scripts draw, for the Rust port
 to be held to.
 
-``src/mapgen/shipped`` is a port of six shipped map scripts (Continents,
-Pangaea, Small Continents, Island Plates, Inland Sea and Lakes) and of the
-three utilities they share. A port is a claim, and this is the check: it loads
+``src/mapgen/shipped`` is a port of nine shipped map scripts (Continents,
+Pangaea, Small Continents, Island Plates, Inland Sea, Lakes, Seven Seas,
+Continents & Islands and Primordial) and of the three utilities they share. A port is a claim, and this is the check: it loads
 the game's own Lua, unmodified, from the install on this machine, runs each
 script as far as ``ApplyBaseTerrain`` under Lua 5.1, and writes down the world
 it drew. ``src/mapgen/shipped/tests.rs`` then requires the port to draw the
@@ -28,9 +28,10 @@ Usage::
     python3 tools/civ6_map_script_golden.py write    # refresh the fixtures
     python3 tools/civ6_map_script_golden.py check    # fixtures still match?
     python3 tools/civ6_map_script_golden.py show Continents 74 46 7
+    python3 tools/civ6_map_script_golden.py show Primordial 74 46 7 --world-age new
 
 ``write`` and ``check`` cover ``FIXTURES`` below. ``show`` prints one world of
-any size and seed. All three need the game installed and the ``lupa`` package
+any size, seed and World Age. All three need the game installed and the ``lupa`` package
 (``pip install lupa``; it bundles Lua 5.1), so this runs on a fleet Mac and
 not on a runner. What a runner does hold is the fixtures themselves, and
 the Rust test that reads them.
@@ -61,7 +62,14 @@ SCRIPTS = {
     "island_plates": "Island_Plates",
     "inland_sea": "InlandSea",
     "lakes": "Lakes",
+    "seven_seas": "Seven_Seas",
+    "continents_islands": "Continents_Islands",
+    "primordial": "Primordial",
 }
+
+#: ``MapConfiguration.GetValue("world_age")`` for each of the lobby's World
+#: Ages, and the ending a fixture's name takes when it is not Standard.
+WORLD_AGES = {"new": 1, "standard": 2, "old": 3}
 
 #: Loaded before the script, in this order, from these places. The scripts
 #: `include` more than this, but nothing else is reached before the world is
@@ -74,10 +82,18 @@ UTILITIES = (
 )
 SCRIPT_DIR = "DLC/Expansion2/Maps"
 
-#: Width, height and seed of every committed fixture, for every script. Duel
-#: twice because it is cheap and its narrow map is where the scripts' edge
-#: handling shows; Small once because it is the size the games are played on.
-FIXTURES = ((44, 26, 1), (44, 26, 2), (74, 46, 3))
+#: Width, height, seed and World Age of every committed fixture, for every
+#: script. Duel twice because it is cheap and its narrow map is where the
+#: scripts' edge handling shows; Small once because it is the size the games
+#: are played on; and one of each other World Age, the numbers of which each
+#: script sets for itself.
+FIXTURES = (
+    (44, 26, 1, "standard"),
+    (44, 26, 2, "standard"),
+    (74, 46, 3, "standard"),
+    (44, 26, 4, "new"),
+    (44, 26, 5, "old"),
+)
 
 MASK = (1 << 64) - 1
 
@@ -352,7 +368,8 @@ end
 TerrainBuilder = {}
 function TerrainBuilder.GetRandomNumber(n, label) return py_roll(n) end
 function TerrainBuilder.GetFractalFlags() if WRAP then return {FRAC_WRAP_X = true} else return {} end end
-function TerrainBuilder.SetTerrainType(plot, t) terrain[plot.i] = t end
+-- Primordial.lua counts its plots from one, so its last is past the map.
+function TerrainBuilder.SetTerrainType(plot, t) if plot then terrain[plot.i] = t end end
 function TerrainBuilder.AnalyzeChokepoints() end
 function TerrainBuilder.StampContinents() end
 AreaBuilder = {}
@@ -418,7 +435,7 @@ GameInfo = setmetatable({
     __index = function() return {Continents = 3, NumNaturalWonders = 4} end}),
   Terrains = typed(ids)},
   {__index = function(t, name) local tbl = typed(nil); rawset(t, name, tbl); return tbl end})
-MapConfiguration = {GetValue = function(name) return 2 end}
+MapConfiguration = {GetValue = function(name) if name == "world_age" then return WORLD_AGE end return 2 end}
 -- InlandSea.lua hangs a method on this table as it loads.
 FeatureGenerator = {}
 '''
@@ -470,7 +487,7 @@ def render(plots, terrain, width: int, height: int) -> str:
     return "\n".join(lines) + "\n"
 
 
-def draw(assets: Path, name: str, width: int, height: int, seed: int) -> str:
+def draw(assets: Path, name: str, width: int, height: int, seed: int, world_age: str = "standard") -> str:
     """Run one shipped script and return the world it drew."""
     import lupa.lua51 as lua51
 
@@ -481,6 +498,7 @@ def draw(assets: Path, name: str, width: int, height: int, seed: int) -> str:
     env = lua.globals()
     # Inland Sea is the one script that asks for a map with four edges.
     env.W, env.H, env.WRAP = width, height, script != "InlandSea"
+    env.WORLD_AGE = WORLD_AGES[world_age]
 
     def roll(sides):
         sides = int(sides)
@@ -505,8 +523,9 @@ def draw(assets: Path, name: str, width: int, height: int, seed: int) -> str:
     return render(env.CAPTURED_PLOTS, env.CAPTURED_TERRAIN, width, height)
 
 
-def fixture_path(name: str, width: int, height: int, seed: int) -> Path:
-    return GOLDEN / f"{name}_{width}x{height}_{seed}.txt"
+def fixture_path(name: str, width: int, height: int, seed: int, world_age: str = "standard") -> Path:
+    ending = "" if world_age == "standard" else f"_{world_age}"
+    return GOLDEN / f"{name}_{width}x{height}_{seed}{ending}.txt"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -516,6 +535,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("width", nargs="?", type=int, default=74)
     parser.add_argument("height", nargs="?", type=int, default=46)
     parser.add_argument("seed", nargs="?", type=int, default=1)
+    parser.add_argument("--world-age", choices=tuple(WORLD_AGES), default="standard", help="for show")
     parser.add_argument("--install", help="the Civilization VI install, if it is not where civ6_env looks")
     args = parser.parse_args(argv)
 
@@ -534,14 +554,14 @@ def main(argv: list[str] | None = None) -> int:
         if name is None:
             print(f"show needs one of: {', '.join(SCRIPTS)}", file=sys.stderr)
             return 2
-        sys.stdout.write(draw(assets, name, args.width, args.height, args.seed))
+        sys.stdout.write(draw(assets, name, args.width, args.height, args.seed, args.world_age))
         return 0
 
     stale = []
     for name in SCRIPTS:
-        for width, height, seed in FIXTURES:
-            world = draw(assets, name, width, height, seed)
-            path = fixture_path(name, width, height, seed)
+        for fixture in FIXTURES:
+            world = draw(assets, name, *fixture)
+            path = fixture_path(name, *fixture)
             if args.command == "write":
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(world, encoding="utf-8")

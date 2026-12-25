@@ -7,6 +7,9 @@
 //! best-scoring `CLIMATE_CHANGE_PERCENT_COASTAL_LOWLANDS` of it is lowland,
 //! and that list is cut in three: the first third floods at one metre, the
 //! next at two and the rest at three.
+//!
+//! `Primordial.lua` carries its own copy of the three functions, which counts
+//! a lake's shore as coast, leans toward it, and marks half as much again.
 
 use super::rows::Rows;
 use crate::rules::Rules;
@@ -85,15 +88,74 @@ fn score(wm: &WorldMap, rules: &Rules, pos: Pos) -> i32 {
     score
 }
 
-/// `MarkCoastalLowlands`.
-pub(super) fn mark_coastal_lowlands(wm: &mut WorldMap, rules: &Rules, rows: Rows) {
+/// `ScoreCoastalLowlandTiles` as `Primordial.lua` has it.
+fn primordial_score(wm: &WorldMap, rules: &Rules, pos: Pos) -> i32 {
+    let tile = &wm.tiles[&pos];
+    let neighbors: Vec<&Tile> = wm
+        .neighbors(pos)
+        .into_iter()
+        .filter_map(|neighbor| wm.tiles.get(&neighbor))
+        .collect();
+    let beside_lake = neighbors.iter().any(|neighbor| neighbor.terrain == "lake");
+    let land = !rules.is_water(tile) && tile.terrain != "mountain";
+    if !land
+        || tile.hills
+        || is_natural_wonder(rules, tile)
+        || !(beside_lake || neighbors.iter().any(|neighbor| is_sea(neighbor)))
+    {
+        return 0;
+    }
+    let ruled_out = |neighbor: &&Tile| {
+        neighbor.feature.as_deref() == Some("volcano") || is_natural_wonder(rules, neighbor)
+    };
+    if neighbors.iter().any(ruled_out) || is_floodplains(tile) {
+        return 0;
+    }
+    // The marsh is put back to the base score, a lake's shore or not.
+    let mut score = if beside_lake && tile.feature.as_deref() != Some("marsh") {
+        750
+    } else {
+        500
+    };
+    if tile.has_river() {
+        score += 200;
+    }
+    for neighbor in neighbors {
+        if neighbor.feature.as_deref() == Some("marsh") || is_floodplains(neighbor) {
+            score += 50;
+        }
+        if neighbor.terrain == "mountain" {
+            score -= 50;
+        } else if neighbor.hills {
+            score -= 25;
+        }
+        if rules.is_water(neighbor) {
+            score += 50;
+        }
+    }
+    score
+}
+
+/// `MarkCoastalLowlands`, or `Primordial.lua`'s own.
+pub(super) fn mark_coastal_lowlands(
+    wm: &mut WorldMap,
+    rules: &Rules,
+    rows: Rows,
+    primordial: bool,
+) {
+    let (score, percent): (fn(&WorldMap, &Rules, Pos) -> i32, usize) = if primordial {
+        // `math.ceil(numDesiredCoastalLowlandsPercentage * 1.5)`
+        (primordial_score, (LOWLAND_PERCENT * 3).div_ceil(2))
+    } else {
+        (score, LOWLAND_PERCENT)
+    };
     let mut scored: Vec<(i32, Pos)> = rows
         .south_to_north(wm)
         .into_iter()
         .map(|pos| (score(wm, rules, pos), pos))
         .filter(|(score, _)| *score > 0)
         .collect();
-    let marked = scored.len() * LOWLAND_PERCENT / 100;
+    let marked = scored.len() * percent / 100;
     scored.sort_by_key_shared(|(score, _)| std::cmp::Reverse(*score));
     for (index, (_, pos)) in scored.into_iter().take(marked).enumerate() {
         // `tileIdx` counts from one and is held against a fraction.
