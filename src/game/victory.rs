@@ -22,11 +22,29 @@
 use super::*;
 
 impl Game {
-    /// Score by category, in Civ 6 tiebreaker order: civics, cities,
-    /// districts (with buildings, which have no tiebreaker slot of their
-    /// own), Population, Great People, religion, technologies, wonders, then
-    /// Era Score (which the shipped tiebreaker list omits).
+    /// Score by category: civics, cities, districts and buildings, Population,
+    /// Great People, religion, technologies, wonders, Era Score.
     pub fn score_parts(&self, pid: usize) -> [i64; 9] {
+        let [buildings, followers, era, civics, cities, districts, pop, people, beliefs, techs, wonders] =
+            self.score_lines(pid);
+        [
+            civics,
+            cities,
+            districts + buildings,
+            pop,
+            people,
+            beliefs + followers,
+            techs,
+            wonders,
+            era,
+        ]
+    }
+
+    /// The lines of the score (`ScoringLineItems`), highest `TieBreakerPriority`
+    /// first: buildings 1030, foreign cities of its religion 1020, Era Score
+    /// 1010, civics 100, cities 90, districts 80, Population 70, Great People 60,
+    /// beliefs 50, technologies 40, wonders 30.
+    pub(crate) fn score_lines(&self, pid: usize) -> [i64; 11] {
         if self.is_arena() {
             // On an arena a side's standing *is* its army. Keep a health-
             // weighted material score for observations, odds, and reports;
@@ -38,7 +56,9 @@ impl Game {
                 weight += self.rules.units[unit.kind].strength * f64::from(unit.hp) / 100.0;
                 standing += 1;
             }
-            return [weight.round() as i64, standing, 0, 0, 0, 0, 0, 0, 0];
+            let mut lines = [0; 11];
+            (lines[0], lines[1]) = (weight.round() as i64, standing);
+            return lines;
         }
         let p = &self.players[pid];
         let mut city_count = 0_i64;
@@ -56,7 +76,7 @@ impl Game {
                 wonders += c.wonders.len() as i64;
             }
         });
-        let religion = match p.religion.as_deref() {
+        let (beliefs, followers) = match p.religion.as_deref() {
             Some(faith) => {
                 let followers = self
                     .cities
@@ -70,9 +90,9 @@ impl Game {
                 // `LINE_ITEM_RELIGION`: 5 for every belief of the religion. In
                 // 92 live turns that added one the host's score rose a median
                 // 6, against 1 in 12,608 turns that did not.
-                5 * self.religion_belief_count(pid) as i64 + 2 * followers
+                (5 * self.religion_belief_count(pid) as i64, 2 * followers)
             }
-            None => 0,
+            None => (0, 0),
         };
         // Future Tech and Future Civic "can be completed multiple times,
         // increasing your points towards the Score Victory".
@@ -82,15 +102,17 @@ impl Game {
                 .map_or(0, |&completions| (completions - 1).max(0))
         };
         [
+            buildings,
+            followers,
+            p.era_score,
             3 * (p.civics.len() as i64 + repeats("future_civic")),
             5 * city_count,
-            districts + buildings,
+            districts,
             pop,
             5 * p.great_people.len() as i64,
-            religion,
+            beliefs,
             2 * (p.techs.len() as i64 + repeats("future_tech")),
             15 * wonders,
-            p.era_score,
         ]
     }
 

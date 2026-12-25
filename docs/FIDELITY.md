@@ -4832,10 +4832,10 @@ Two honest boundaries around it:
   `HaltsStormFertility`). Not modelled: from the fifth, storms and
   droughts take earlier fertility away (`FertilityRemovalChance` 15, 30
   and 45); the rows do not say how much of it.
-- **Not modelled: Science and Culture from a volcano.** A Catastrophic
+- **Science and Culture from a volcano** (2026-12-25). A Catastrophic
   eruption also leaves Science on 10% of its plots and a Megacolossal one
-  on 15%; Vesuvius leaves Science on 25% and Culture on 50%. A tile here
-  holds only Food, Production and Faith.
+  on 15%; Vesuvius leaves Science on 25% and Culture on 50%. See "Every
+  volcano by its own rows".
 
 **Tenth wave (the fires):** forest and jungle fires break out, spread and
 regrow (`src/game/fires.rs`). Like the meteor shower they are **not** a game
@@ -7741,6 +7741,42 @@ A levied unit stays on its tile, even when its city-state has a Builder there
 (`civvis-t12-20261224T205307Z`, turn 153), so `audit` no longer reports the two.
 
 
+## Every volcano by its own rows (2026-12-25)
+
+Vesuvius, Kilimanjaro and Eyjafjallajokull have rows of their own in
+`RandomEvent_Damages` and `RandomEvent_Yields`. The engine read their frequencies
+and then let them erupt like any other volcano, and no eruption left Science or
+Culture.
+
+| worst eruption of | citizens and civilians killed | units, garrison and walls lose | Food | Production | Science | Culture |
+|---|---|---|---|---|---|---|
+| an ordinary volcano | 35% | 60 to 80 | 75% | 35% | 15% | 0 |
+| Eyjafjallajokull | 40% | 60 to 80 | 75% | 35% | 15% | 0 |
+| Kilimanjaro | 20% | 40 to 60 | 50% | 35% | 15% | 0 |
+| Vesuvius | 100% | 70 to 90 | 25% | 25% | 25% | 50% |
+
+What the ground beside each gained in 330 logged games, on unimproved plots of
+which nothing else changed that turn:
+
+| beside | enriched | Production for each Food | Science for each Food | Culture |
+|---|---|---|---|---|
+| an ordinary volcano | 1,765 | 0.51 (rows, at Moderate: 0.46) | 0.14 (0.13) | 9 |
+| Eyjafjallajokull | 101 | 0.35 (0.48) | 0.29 (0.20) | none |
+| Kilimanjaro | 66 | 0.51 (0.58) | 0.20 (0.12) | none |
+| Vesuvius | 103 | 1.33 (1.00) | 1.90 (1.00) | 74 |
+
+Vesuvius' Food is lower than its row on so few plots; the others agree.
+
+**The second ring.** On Heavy and Hyperreal (`RealismSettings.ExtraRange`) the
+engine let every eruption do its full damage two tiles out and leave soil there.
+Only the worst eruption of each volcano has `ExtraRangePercentage`: 30% for an
+ordinary volcano, 40% for Eyjafjallajokull and 50% for the other two, in place of
+each kind of damage's own chance. 🟡 Nothing says whether that ring gains soil: the
+texts speak of "adjacent" tiles, so here it does not. No log has such a game.
+
+**A later start.** `StartEras_XP2` opens a game with 4, 6, 10 or 14 Diplomatic
+Victory points from the Industrial era on. Nobody had them here.
+
 ## What a strike ruins, and the way back (2026-12-24)
 
 `src/game/nuclear_blast.rs`. A detonation pillaged the districts and buildings in
@@ -8138,6 +8174,42 @@ which is not the same for a captured city.
 
 `deal_luxuries` in `src/game/amenities.rs`, and
 `luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
+
+## The luxuries a live board holds, and Buenos Aires (2026-12-25)
+
+A live board counted the Luxuries on our own plots, in the city-states we lead and
+from Great Merchants. It has no deals on it, so a Luxury we had bought was missing and
+one we had sold was still there: `live_divergence` now lists the copies of each
+(`board_luxury_copies`), and in 40 logged games 9,571 of 23,070 were wrong. 4,887
+readings had a Luxury the board did not know at all. The log has the game's own count
+(`luxury_counts`, `GetResourceAmount`), and it explains the Luxury Amenities of the
+whole empire on 4,501 of 5,175 turns; most of the others are the World Congress's
+Luxury Policy and Buenos Aires.
+
+- **The board takes the game's count** (`Game::observe_luxuries`), kept as the
+  difference from its own, so a Plantation planned here still adds a copy. Who is asked
+  what a Luxury is worth, which one is improved or researched first, and which city it
+  serves now start from what we hold.
+- **War weariness and bankruptcy are on the board too**
+  (`Game::observe_war_weariness`): the game reports what they take from each city, and
+  the Luxuries go to whoever that leaves short. The report does not say which war it
+  comes from.
+- **A bonus resource of Buenos Aires' Suzerain gives one Amenity, in one city.** The
+  modifier is `MODIFIER_PLAYER_OWNED_BONUS_RESOURCE_EXTRA_AMENITIES`, `Amount` 1.
+  CIVVIS dealt each kind to four cities like a Luxury, and counted it as one for
+  Montezuma's Strength and in trades. In the four games where we led Buenos Aires,
+  197 turns, the empire had one Amenity more for each kind improved on its own land;
+  those of the city-states it led did not count. Dealt after the Luxuries, to the
+  neediest city, that gives the whole split on 152 of the turns; dealt before them,
+  on 99.
+
+| Same 40 games, wrong of 37,603 city readings | Before | After |
+|---|---|---|
+| Amenities | 16,672 (44%) | 4,020 (11%) |
+| Loyalty a turn | 14,692 (39%) | 7,575 (20%) |
+
+What is left of the Amenities is mostly one Luxury at the other of two cities that need
+it as much: which one goes by the turns before, and a board has one turn.
 
 ## A blast and the sea pillage roads (2026-12-25)
 
@@ -9104,9 +9176,9 @@ What is left is in the reading, or known:
 - **Not modelled: half a Production.** The game shows a Granary at 32 on Online and
   prices its Gold from 32.5. We charge the 32.5.
 - **Amenities match on 55.6% of city-turns, and on 97.6% before luxuries, war weariness and
-  bankruptcy.** The live board does not know the last two, nor the luxuries we have by
-  deals or from Great Merchants: 2,092 of the 8,991 kinds held on a turn are not on our
-  land. The live game's own totals correct
+  bankruptcy.** The live board did not know the last two, nor the luxuries we have by
+  deals: 2,092 of the 8,991 kinds held on a turn are not on our land. It does since
+  ("The luxuries a live board holds, and Buenos Aires"). The live game's own totals correct
   both before the AI plans. Which of several equally needy cities a luxury serves was
   open here too; "Luxuries go down one queue" settles it.
 
@@ -9619,6 +9691,49 @@ either; no logged menu holds one, so they keep the Industrial Zone here.
 The rules are in `src/game/city/passages.rs`, `district_sites.rs`, `production.rs`
 and `production/menu.rs`; the tests in `src/game/city/menu_rules_tests.rs` and
 `site_clearing_tests.rs`.
+
+## One Archaeologist for each Archaeological Museum (2026-12-25)
+
+`Unit_BuildingPrereqs` lets an Archaeological Museum support one Archaeologist
+(`NumSupported` 1, on this row alone). The engine asked only for the building, so a
+city could train one after another. What the game listed for a city with the museum
+and Natural History, over the logged games that built one:
+
+| The city | Archaeologist listed |
+|---|---|
+| museum empty and working, no Archaeologist alive | 23,186 of 23,592 |
+| the Archaeologist it trained still lives | 0 of 1,252 |
+| three Artifacts in the museum | 0 of 2,982 |
+| the museum pillaged | 0 of 1,152 |
+
+The other 406 of the first row were all read in cities at 0 health, whose Center is
+in ruins and trains nobody.
+
+Another city's Archaeologist is no hindrance (699 listed). What one digs up goes to
+the museum of the city that trained it: 99 of 99 Artifacts, and three more came with
+a captured museum. The engine still houses works anywhere in the empire. The rule is
+`Game::museum_wants_an_archaeologist`, for training and buying alike.
+
+**A tied score.** The expansion's three lines of the score have places in the order
+that breaks a tie: `TieBreakerPriority` is 1030 for buildings, 1020 for foreign
+cities of the player's religion and 1010 for Era Score, against 100 for civics down
+to 30 for wonders. The engine counted buildings with districts and the cities with
+beliefs, and put Era Score last. 🟡 That the highest number comes first is a reading
+of the column's name; no logged game ended in a tie.
+
+## What Secret access shows (2026-12-25)
+
+`Visibilities_XP2` gives Secret access `EspionageViewCapital` and Top Secret
+`EspionageViewAll`. The city banner (`HasEspionageView` in
+`CityBannerManager.lua`) then shows what the rival city is making, and a click opens
+its panel, in sight or not. Below that level the banner says "Increase Access Level
+to view this city's details". Here a rival's city showed nothing at any level.
+
+The observation now carries such a city's yields, buildings, districts, Housing,
+Amenities, Loyalty, Power and current order (`Game::sees_inside_city`), and the page
+opens the same panel without its buttons. Which tiles the owner has told Citizens to
+work stays private. City-states and Free Cities are left out: only a civilization's
+banner has the line. The AIs read the game itself, so nothing changes for them.
 
 ## A wonder takes its tile the day it is begun (2026-12-25)
 

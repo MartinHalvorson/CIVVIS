@@ -110,6 +110,11 @@ pub struct Tile {
     pub disaster_food: f64,
     #[serde(default)]
     pub disaster_production: f64,
+    /// Permanent Science and Culture an eruption left in its Volcanic Soil.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub disaster_science: u8,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub disaster_culture: u8,
     /// Whether this tile is currently suffering a drought's -1 Food effect.
     #[serde(default)]
     pub drought: bool,
@@ -135,6 +140,10 @@ pub struct Tile {
 
 fn no_route(level: &u8) -> bool {
     *level == 0
+}
+
+fn is_zero(count: &u8) -> bool {
+    *count == 0
 }
 
 impl Tile {
@@ -187,6 +196,8 @@ impl Tile {
             disaster_faith,
             disaster_food,
             disaster_production,
+            disaster_science,
+            disaster_culture,
             drought,
             coastal_lowland,
             flooded,
@@ -221,6 +232,8 @@ impl Tile {
             | u64::from(*road ^ other.road)
             | u64::from(*pillaged_road ^ other.pillaged_road)
             | u64::from(*coastal_lowland ^ other.coastal_lowland)
+            | u64::from(*disaster_science ^ other.disaster_science)
+            | u64::from(*disaster_culture ^ other.disaster_culture)
             | u64::from(*hills ^ other.hills)
             | u64::from(*pillaged ^ other.pillaged)
             | u64::from(*riverside ^ other.riverside)
@@ -1127,6 +1140,8 @@ impl Tile {
             disaster_faith: 0.0,
             disaster_food: 0.0,
             disaster_production: 0.0,
+            disaster_science: 0,
+            disaster_culture: 0,
             drought: false,
             coastal_lowland: 0,
             flooded: false,

@@ -610,7 +610,20 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
         KnownCity::Remembered(city) => {
             let mut memory = city.clone();
             g.refresh_defending_district_memory(&mut memory, &vis);
-            cities.push(|fields| remembered_city(&memory, fields));
+            // Access opens a city whether or not anybody stands in sight of it.
+            let inside = g
+                .cities
+                .get(&city.id)
+                .filter(|now| now.owner == city.owner && g.sees_inside_city(pid, now));
+            if let Some(now) = inside {
+                memory.pop = now.pop;
+            }
+            cities.push(|fields| {
+                remembered_city(&memory, fields);
+                if let Some(now) = inside {
+                    city_inside(g, now, fields);
+                }
+            });
         }
         KnownCity::Live(city) => {
             let metrics = cities.push(|fields| live_city(g, pid, city, omniscient, &vis, fields));
@@ -2294,9 +2307,11 @@ struct TileDoc<'a> {
 
 #[derive(Serialize)]
 struct DisasterDoc {
+    culture: u8,
     faith: f64,
     food: f64,
     production: f64,
+    science: u8,
 }
 
 #[derive(Serialize)]
@@ -2447,9 +2462,11 @@ fn tile_doc<'a>(
         coastal_lowland: tile.coastal_lowland,
         continent: tile.continent,
         disaster_yields: DisasterDoc {
+            culture: tile.disaster_culture,
             faith: tile.disaster_faith,
             food: tile.disaster_food,
             production: tile.disaster_production,
+            science: tile.disaster_science,
         },
         district: tile.district,
         district_yields,
@@ -3005,14 +3022,23 @@ fn live_city(
         out.put("governor_assignment", governor_assignment);
     }
     if city.owner != pid && !omniscient {
+        if g.sees_inside_city(pid, city) {
+            city_inside(g, city, out);
+        }
         return None;
     }
     if let Some(holder) = city.held_before {
         out.put("held_before", holder);
     }
+    let metrics = city_inside(g, city, out);
+    city_orders(g, city, out);
+    Some(metrics)
+}
 
+/// What a city's panel says of it: to its owner, to a spectator, and to a rival
+/// whose access reaches so far (`Game::sees_inside_city`).
+fn city_inside(g: &Game, city: &City, out: &mut Fields) -> CityObsMetrics {
     let seat = &g.players[city.owner];
-    let citizens = g.city_citizen_plan(city.id);
     let yields = g.city_yields(city.id);
     let housing = g.city_housing(city);
     let amenities = g.city_amenities(city);
@@ -3056,6 +3082,22 @@ fn live_city(
         out.put("can_strike", g.city_can_strike(city));
         out.put("free_city", seat.is_free_city);
     }
+    // Nearly always empty, so it is left out rather than sent as an empty
+    // array per city per frame.
+    if !city.pillaged_buildings.is_empty() {
+        out.put("pillaged_buildings", &city.pillaged_buildings);
+    }
+    CityObsMetrics {
+        housing_headroom: housing - city.pop as f64,
+        loyalty_per_turn,
+        amenity_surplus,
+    }
+}
+
+/// How a seat has told a city's Citizens to work, which is nobody else's to read.
+fn city_orders(g: &Game, city: &City, out: &mut Fields) {
+    let seat = &g.players[city.owner];
+    let citizens = g.city_citizen_plan(city.id);
     out.group("citizens", |out| {
         out.put("focus", &citizens.strategy.focus);
         out.put("weights", tenths(&citizens.strategy.weights));
@@ -3101,16 +3143,6 @@ fn live_city(
             out.put("locked", &[] as &[Pos]);
         }
     });
-    // Nearly always empty, so it is left out rather than sent as an empty
-    // array per city per frame.
-    if !city.pillaged_buildings.is_empty() {
-        out.put("pillaged_buildings", &city.pillaged_buildings);
-    }
-    Some(CityObsMetrics {
-        housing_headroom: housing - city.pop as f64,
-        loyalty_per_turn,
-        amenity_surplus,
-    })
 }
 
 /// The tile a finished building stands on. A city's buildings are held per

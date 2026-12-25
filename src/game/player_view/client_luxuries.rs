@@ -20,7 +20,7 @@ impl Game {
         if !player.is_major() || (player.envoys.is_empty() && player.governor_roster.is_empty()) {
             return None;
         }
-        let enjoyed = self.empire_luxury_names(pid);
+        let enjoyed = self.amenity_kinds(pid);
         if enjoyed.is_empty() {
             return None;
         }

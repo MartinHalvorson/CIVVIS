@@ -472,6 +472,39 @@ local function reset()
 	SESSION_OPENED = nil
 end
 
+-- A second activation inside the same turn is for Congress. The direct
+-- favor market falls back to a single EQUALIZE when sessions are off.
+do
+	local segment, previous = nil, DB
+	DB = { MakeHash = function(name) return name end }
+	Game.GetCurrentTurnSegment = function() return segment end
+	local request = { kind = "favor_market", subject = 3, verb = "sell:FAVOR=150;1,2,4", x = 250 }
+	for _, phase in ipairs({ "TURNSEG_WORLDCONGRESS_1", "TURNSEG_WORLDCONGRESS_2",
+			"TURNSEG_WORLDCONGRESS_RESOLUTION" }) do
+		segment = phase
+		for _, kind in ipairs({ "favor_market", "luxury_market", "sell", "buy" }) do
+			reset()
+			local draft, player = fixture()
+			local prior = { turn = 66 }
+			trade.pending[3] = prior
+			local row = kind == "favor_market" and request or { kind = kind, subject = 3, verb = "FAVOR=20", x = 75 }
+			local done, why = applyOrder(player, 7, row, 81)
+			assert(not done and why == "trade_during_congress", phase .. " " .. kind .. " " .. tostring(why))
+			assert(#draft.calls == 0 and trade.pending[3] == prior and trade.asked[3] == nil)
+		end
+	end
+	for _, normal in ipairs({ "TURNSEG_GAMEPLAY", false }) do
+		reset()
+		segment = normal
+		if not normal then Game.GetCurrentTurnSegment = function() error("no segment API") end end
+		local draft, player = fixture()
+		assert(applyOrder(player, 7, request, 81))
+		assert(#draft.sends == 1 and draft.sends[1][1] == DealProposalAction.EQUALIZE)
+		assert(trade.pending[3].gave.FAVOR == 150 and trade.pending[3].floor == 250)
+	end
+	Game.GetCurrentTurnSegment, DB = nil, previous
+end
+
 -- ─── the ask ────────────────────────────────────────────────────────────────
 -- A luxury copy and a favor block go into the outgoing deal the way the
 -- shipped screen puts them there, the package validates, and the rival is

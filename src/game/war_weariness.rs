@@ -211,6 +211,21 @@ impl Game {
         (1.0 - reduction / 100.0).max(0.0)
     }
 
+    /// Put on `pid` the weariness that takes `amenities` from its cities, as a
+    /// live game reports it. The report does not say which war it is from, so
+    /// it goes to the first enemy, or to `pid` itself in peace; nor how far it
+    /// is to the next Amenity, so it stands halfway.
+    pub(crate) fn observe_war_weariness(&mut self, pid: usize, amenities: i64) {
+        self.players[pid].war_weariness_by_enemy.clear();
+        if amenities > 0 {
+            let foe = (0..self.players.len()).find(|foe| self.is_at_war(pid, *foe));
+            self.players[pid].war_weariness_by_enemy.insert(
+                foe.unwrap_or(pid),
+                (amenities as f64 + 0.5) * POINTS_PER_AMENITY,
+            );
+        }
+    }
+
     /// How many Amenities `pid`'s weariness takes from its cities together.
     /// Each enemy's account is rounded down by itself.
     pub fn war_weariness_amenity_loss(&self, pid: usize) -> i64 {
