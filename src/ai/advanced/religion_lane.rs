@@ -824,22 +824,16 @@ impl AdvancedAi {
             + self.counterweight_bank_held(g, pid);
         // Every candidate below must clear `cost + reserve`, and a purchase
         // cost is never negative — so a bank under the reserve cannot buy
-        // anything no matter what the menu holds. Skip building the menu at
-        // all: `legal_purchase_actions` is the priciest question this
-        // function asks (worker clones of the whole Game), and
-        // `military_faith_spending` already banks-gates the same way.
+        // anything no matter what is for sale. `military_faith_spending`
+        // looks at the bank first in the same way.
         if g.players[pid].faith + f64::EPSILON < reserve {
             return;
         }
-        let best = self
-            .legal_purchase_actions(g, pid)
+        let best = g
+            .legal_faith_building_purchases(pid)
             .into_iter()
             .filter_map(|action| match &action {
-                Action::BuyBuilding {
-                    city,
-                    building,
-                    currency,
-                } if currency == "faith" => {
+                Action::BuyBuilding { city, building, .. } => {
                     let spec = &g.rules.buildings[building];
                     let cost = g.building_faith_purchase_cost(pid, *city, building)?;
                     if g.players[pid].faith + f64::EPSILON < cost + reserve {

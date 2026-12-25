@@ -1054,6 +1054,14 @@ Six more had only part of their action until 2026-12-25. The logs are 330 games:
 | Giovanni de' Medici (mer) | two Great Works of any kind in the Bank he builds | 29 of the 37 games that used him kept works in a Bank, never more than two: Writing, Religious, Portrait and Landscape |
 | Mary Leakey (sci) | Artifacts at 300% Tourism | 8 Artifacts, Heritage Tourism in a slot and 25% on all Tourism: 60 more, so 6 each. The two add up to 400% |
 
+Where a person may retire is a column too (`ActionRequiresCompletedDistrictType`).
+Read against all of them on 2026-12-25, eight Great Merchants (de' Bardi, Ibn
+Fadlan, Todar Mal, Fugger, Smith, Astor, Rockefeller and Bentz) were recruited with
+no Commercial Hub and Magellan with no Harbor; Joan of Arc came with no slot for her
+Relic (`ActionRequiresPlayerRelicSlot`); and al-Zahrawi, whose row names no place,
+waited for a Campus. All now follow their rows. The five Admirals who bring a ship
+ask only for open water, so a coastal city is enough and no Harbor is needed.
+
 Colaeus and Magellan retire here on the nearest luxury their owner has seen and
 lacks. In the game a player picks the tile. 🟡 Al-Zahrawi also heals the units
 beside him by 20 while he stands on the map (`MEDIC_INCREASE_HEAL_RATE`), as a
@@ -1921,7 +1929,7 @@ an `effects` key in `data/units.json`.
 | Cossack | +5 in its own territory or beside it; moves after attacking | `COSSACK_LOCAL_COMBAT`, `COSSACK_MOVE_AND_ATTACK` |
 | Malón Raider | +5 within 4 tiles of its own territory | `MALON_RAIDER_TERRITORY_COMBAT_BONUS` |
 | U-Boat | +10 on Ocean | `UBOAT_OCEAN_COMBAT` |
-| Mountie | +5 within 2 tiles of a National Park, and 5 more if it is its own | `ALL_PARK_COMBAT_BONUS`, `OWNER_PARK_COMBAT_BONUS` |
+| Mountie | +5 within 2 tiles of a National Park, and 5 more if it is its own; founds two National Parks and stays a soldier | `ALL_PARK_COMBAT_BONUS`, `OWNER_PARK_COMBAT_BONUS`; `Units.ParkCharges` 2 |
 | Berserker | +10 attacking, -5 under a melee blow | `UNIT_STRONG_WHEN_ATTACKING`, `UNIT_WEAK_WHEN_DEFENDING` |
 | Hul'che | +5 against a wounded unit | `HULCHE_BONUS_VS_WOUNDED_UNITS` |
 | Sabum Kibittum | +17 against light and heavy cavalry, the War Cart included | `SABUM_KIBITTUM_ANTI_CAVALRY` |
@@ -8208,6 +8216,30 @@ which is not the same for a captured city.
 
 `deal_luxuries` in `src/game/amenities.rs`, and
 `luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
+
+## Promotions of Apostles, Spies and Rock Bands come from a deck (2026-12-25)
+
+Civ VI offers these units three promotions. CIVVIS drew the three evenly each time (a
+Spy's were neighbours in the alphabet). The offers of 450 live games show a deck for
+each empire and kind of unit: a promotion it has taken is not offered again until fewer
+than three are left that it has not, and then those come with others at random.
+
+| Not taken yet | Offers of three | Taken ones among them |
+|---|---|---|
+| 3 or more | 1,841 | none in 1,814 (98.5%) |
+| 2 | 1,536 | one in every offer |
+| 1 | 100 | two in every offer |
+
+In 18 of the 27 others, the promotion was taken by another unit after this one had
+appeared: an offer is dealt when the unit appears and then stands (458 of 458 readings
+of a waiting unit). CIVVIS deals when it is asked, so there an offer can still change
+while two units wait. Seven more are in two games, and games continued from a save show
+the same, as if the deck starts over there; that is not settled.
+
+`Player::promotions_taken` holds what an empire took, `Game::deal_promotions` deals.
+What the game does once all are taken was not seen: CIVVIS then draws evenly. Yerevan,
+Hallyu and Non-State Actors still open the whole list, and a live board still uses the
+offer the game reports.
 
 ## The luxuries a live board holds, and Buenos Aires (2026-12-25)
 

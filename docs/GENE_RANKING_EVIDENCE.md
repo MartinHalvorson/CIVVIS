@@ -151,6 +151,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `frontier-walls-read-the-massing` | off (unmeasured) | Three visible soldiers of one peaceful rival within six tiles of a city start its Walls at any power ratio. | 1 \| 1 |
+| `idle-army-takes-the-open-city` | off (unmeasured) | Opt-in `idle-army-takes-the-open-city`; see `advanced/score_takes_what_pays.rs`. | 1 \| 1 |
 
 ## Removed from the code
 

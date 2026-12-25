@@ -4406,6 +4406,13 @@ pub const GENES: &[Gene] = &[
     // `advanced/frontier_walls_before_the_surprise.rs`.
     Gene { tag: "frontier-walls-read-the-massing", field: "frontier_walls_read_the_massing", kind: Kind::OptIn, enable: AdvancedAi::enable_frontier_walls_read_the_massing, disable: AdvancedAi::disable_frontier_walls_read_the_massing },
     // ---- append: g-k ------------------------------------------------
+    // In 45 Single Player games of 2026-12-24 five engine rivals declared one
+    // war on the person, who held one unwalled city, for 25-29 idle soldiers
+    // five to eight tiles away. The same machinery on the Science, Culture and
+    // Diplomatic lanes, with the army that stands and nothing built for it.
+    // Mirrored tables: 270 of 1,440 won with it, 269 without. See
+    // `advanced/score_takes_what_pays.rs`.
+    Gene { tag: "idle-army-takes-the-open-city", field: "idle_army_takes_the_open_city", kind: Kind::OptIn, enable: AdvancedAi::enable_idle_army_takes_the_open_city, disable: AdvancedAi::disable_idle_army_takes_the_open_city },
     // `heritage-tourism-takes-the-held-art`: a Culture seat housing Art and
     // Artifacts worth 8+ Tourism a turn puts Heritage Tourism first, and the
     // card may take the seat of a wanted card ranked after it. T11 Culture
