@@ -9331,11 +9331,11 @@ them both ways round.
 | a new City Center building with the Center in ruins | 0 of 4,262 | listed |
 
 A live board keeps a Trader on the map while its route runs, so there the game's
-own menu answers for the Trader. Our AI kept its own count and seldom asked for
-one too many; now the engine stops anybody at the route capacity, as the game does. The rows for the two
-great bomb projects (`Projects.PrereqDistrict` is empty) lose their district, and
-a project without a district is worked on in the City Center. The other 68
-obsolescence rows of the game's `Units` table already matched ours.
+own menu answers for the Trader. Our AI kept its own count: the pinned reference
+games are the same with the limit in the engine. The rows for the two great bomb
+projects (`Projects.PrereqDistrict` is empty) lose their district, and a project
+without a district is worked on in the City Center. The other 68 obsolescence rows
+of the game's `Units` table already matched ours.
 
 **After the change**, on the same 40 games:
 
