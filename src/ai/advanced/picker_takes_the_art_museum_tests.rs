@@ -31,7 +31,7 @@ fn scores(ai: &AdvancedAi, g: &Game, city: u32, strategy: GrandStrategy) -> [f64
 fn the_picker_takes_the_museum_great_artists_can_fill() {
     let (g, city) = museum_city();
     for strategy in [GrandStrategy::Recovery, GrandStrategy::Science] {
-        let mut ai = AdvancedAi::default();
+        let mut ai = AdvancedAi::new();
         ai.base.slot_kind_tiebreak = false;
         let [dig, art] = scores(&ai, &g, city, strategy);
         assert_eq!(dig, art, "a tie the name decided");
