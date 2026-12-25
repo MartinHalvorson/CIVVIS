@@ -412,7 +412,7 @@ impl AdvancedAi {
         max_turns: f64,
     ) -> Option<Item> {
         let city = g.cities.get(&cid)?;
-        if city.pop < 7 || g.city_has_district_family(city, crate::name!("theater_square")) {
+        if city.pop < 4 || g.city_has_district_family(city, crate::name!("theater_square")) {
             return None;
         }
         let theater = BasicAi::civ_district(g, pid, "theater_square");
@@ -420,6 +420,7 @@ impl AdvancedAi {
         if sites.is_empty() {
             return None;
         }
+        let min_adj = if city.pop >= 7 { 0.0 } else { 2.0 };
         let best_pos = sites
             .into_iter()
             .filter(|&pos| {
@@ -436,6 +437,7 @@ impl AdvancedAi {
                 let adj = g.district_yields(theater, pos);
                 (pos, adj.culture, adj.total())
             })
+            .filter(|&(_, culture, _)| culture >= min_adj)
             .max_by(|a, b| {
                 a.1.total_cmp(&b.1)
                     .then_with(|| a.2.total_cmp(&b.2))
@@ -535,6 +537,12 @@ impl AdvancedAi {
         let has_industrialization = g.players[pid]
             .techs
             .contains(&crate::name!("industrialization"));
+        let has_education = g.players[pid]
+            .techs
+            .contains(&crate::name!("education"));
+        let has_apprenticeship = g.players[pid]
+            .techs
+            .contains(&crate::name!("apprenticeship"));
         let has_rocketry = g.players[pid].techs.contains(&crate::name!("rocketry"));
         let has_drama_poetry = g.players[pid]
             .civics
@@ -546,6 +554,12 @@ impl AdvancedAi {
             .civics
             .contains(&crate::name!("class_struggle"));
         let crg_open = has_industrialization || g.turn >= g.standard_duration(165);
+        let mid_culture_open = !at_major_war
+            && !has_class_struggle
+            && expansion_settled
+            && n_cities >= 5
+            && has_drama_poetry
+            && (has_education || g.turn >= g.standard_duration(120));
         let coal_available = g.strategic_resource_rate(pid, "coal") > 0.0
             || g.strategic_stockpile(pid, crate::name!("coal")) >= 4.0;
         let oil_available = g.strategic_resource_rate(pid, "oil") > 0.0
@@ -624,14 +638,23 @@ impl AdvancedAi {
                     })
             })
             .count();
-        let target_theaters = if n_cities >= 9 && empire_culture < 80.0 {
+        let mut has_arch_museum = cities.iter().any(|cid| {
+            let c = &g.cities[cid];
+            c.buildings
+                .iter()
+                .any(|b| g.building_is_family(*b, crate::name!("archaeological_museum")))
+                || c.queue.iter().any(|item| {
+                    matches!(item, Item::Building { building }
+                        if g.building_is_family(*building, crate::name!("archaeological_museum")))
+                })
+        });
+        let target_theaters = if n_cities >= 8 && empire_culture < 105.0 {
             3
         } else {
             2
         };
-        let culture_lags = !has_class_struggle
-            && expansion_settled
-            && (empire_culture < empire_science * 0.65 || empire_culture < 110.0);
+        let culture_lags = mid_culture_open
+            && (empire_culture < empire_science * 0.65 || empire_culture < 115.0);
         let crg_item = Item::Project {
             project: crate::name!("campus_research_grants"),
         };
@@ -722,11 +745,9 @@ impl AdvancedAi {
                 }
             }
             // Do not convert queues to projects or mid-game support builds
-            // during an active major war, before Industrialization opens the
-            // mature CRG band, when a Campus building or Workshop is buildable,
-            // or in a launch city that still needs its Spaceport.
+            // during an active major war, when a Campus building or Workshop is
+            // buildable, or in a launch city that still needs its Spaceport.
             if at_major_war
-                || !crg_open
                 || BasicAi::campus_building_item(g, pid, cid).is_some()
                 || BasicAi::civ_building(g, pid, cid, "workshop").is_some()
             {
@@ -739,13 +760,83 @@ impl AdvancedAi {
             {
                 continue;
             }
-            // Keep cities that still need a core Industrial Zone (first 3 IZs)
+            // Keep cities that still need a core Industrial Zone (first 3 IZs
+            // post-Industrialization, or first 2 IZs post-Apprenticeship)
             // building Production before support districts or projects.
-            if empire_izs < 3
+            let iz_floor = if crg_open {
+                3
+            } else if has_apprenticeship {
+                2
+            } else {
+                0
+            };
+            if empire_izs < iz_floor
                 && !g.city_has_district_family(city, crate::name!("industrial_zone"))
                 && BasicAi::producer_zone_item(g, pid, cid, n_cities, plan.threatened_city)
                     .is_some()
             {
+                continue;
+            }
+            let has_campus = g.city_has_district_family(city, crate::name!("campus"));
+            // Early-to-mid calm Science Culture catch-up (post-Education / t80,
+            // once expansion & core Campus/IZ buildings are handled): build
+            // standing Theater buildings (Amphitheater, Archaeological Museum
+            // for `natural_history`'s 40% Inspiration, Art Museum for Great
+            // Artist / Spy heist slots, Broadcast Center) and 2-3 well-sited
+            // Theater Squares so `ideology`, `class_struggle`, and `space_race`
+            // arrive 10-15 turns sooner.
+            if !crg_open {
+                if culture_lags && launch_city != Some(cid) {
+                    let max_turns = g.standard_duration(18) as f64;
+                    let prod = g.city_yields(cid).production.max(0.5);
+                    if let Some(monument) = BasicAi::civ_building(g, pid, cid, "monument") {
+                        if g.item_remaining_cost_for_city(pid, cid, &monument) / prod
+                            <= g.standard_duration(10) as f64
+                            && g.apply(pid, &Action::Produce { city: cid, item: monument }).is_ok()
+                        {
+                            continue;
+                        }
+                    }
+                    if let Some(amph) = BasicAi::civ_building(g, pid, cid, "amphitheater") {
+                        if g.item_remaining_cost_for_city(pid, cid, &amph) / prod <= max_turns
+                            && g.apply(pid, &Action::Produce { city: cid, item: amph }).is_ok()
+                        {
+                            continue;
+                        }
+                    }
+                    let museum = if !has_natural_history && !has_arch_museum {
+                        BasicAi::civ_building(g, pid, cid, "archaeological_museum")
+                            .or_else(|| BasicAi::civ_building(g, pid, cid, "art_museum"))
+                    } else {
+                        BasicAi::civ_building(g, pid, cid, "art_museum")
+                            .or_else(|| BasicAi::civ_building(g, pid, cid, "archaeological_museum"))
+                    };
+                    if let Some(museum) = museum {
+                        let is_arch = matches!(
+                            museum,
+                            Item::Building { building }
+                                if g.building_is_family(building, crate::name!("archaeological_museum"))
+                        );
+                        if g.item_remaining_cost_for_city(pid, cid, &museum) / prod <= max_turns
+                            && g.apply(pid, &Action::Produce { city: cid, item: museum }).is_ok()
+                        {
+                            if is_arch {
+                                has_arch_museum = true;
+                            }
+                            continue;
+                        }
+                    }
+                    if empire_theaters < target_theaters && has_campus {
+                        if let Some(theater) =
+                            Self::science_drive_idle_theater_item(g, pid, cid, max_turns)
+                        {
+                            if g.apply(pid, &Action::Produce { city: cid, item: theater }).is_ok() {
+                                empire_theaters += 1;
+                                continue;
+                            }
+                        }
+                    }
+                }
                 continue;
             }
             // 3. If this city has an unpowered Research Lab and an active IZ,
@@ -755,7 +846,6 @@ impl AdvancedAi {
                     .buildings
                     .iter()
                     .any(|b| g.building_is_family(*b, crate::name!("research_lab")));
-            let has_campus = g.city_has_district_family(city, crate::name!("campus"));
             if has_dark_lab
                 && g.can_produce(pid, cid, &iz_logistics)
                 && g.apply(
@@ -914,6 +1004,53 @@ impl AdvancedAi {
                             &Action::Produce {
                                 city: cid,
                                 item: amph,
+                            },
+                        )
+                        .is_ok()
+                    {
+                        continue;
+                    }
+                }
+                let museum = if !has_natural_history && !has_arch_museum {
+                    BasicAi::civ_building(g, pid, cid, "archaeological_museum")
+                        .or_else(|| BasicAi::civ_building(g, pid, cid, "art_museum"))
+                } else {
+                    BasicAi::civ_building(g, pid, cid, "art_museum")
+                        .or_else(|| BasicAi::civ_building(g, pid, cid, "archaeological_museum"))
+                };
+                if let Some(museum) = museum {
+                    let is_arch = matches!(
+                        museum,
+                        Item::Building { building }
+                            if g.building_is_family(building, crate::name!("archaeological_museum"))
+                    );
+                    let turns = g.item_remaining_cost_for_city(pid, cid, &museum)
+                        / g.city_yields(cid).production.max(0.5);
+                    if turns <= max_turns
+                        && g.apply(
+                            pid,
+                            &Action::Produce {
+                                city: cid,
+                                item: museum,
+                            },
+                        )
+                        .is_ok()
+                    {
+                        if is_arch {
+                            has_arch_museum = true;
+                        }
+                        continue;
+                    }
+                }
+                if let Some(broadcast) = BasicAi::civ_building(g, pid, cid, "broadcast_center") {
+                    let turns = g.item_remaining_cost_for_city(pid, cid, &broadcast)
+                        / g.city_yields(cid).production.max(0.5);
+                    if turns <= max_turns
+                        && g.apply(
+                            pid,
+                            &Action::Produce {
+                                city: cid,
+                                item: broadcast,
                             },
                         )
                         .is_ok()

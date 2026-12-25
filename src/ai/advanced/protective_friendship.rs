@@ -292,6 +292,9 @@ impl AdvancedAi {
         if self.faith_war_v2_bars_pact(g, pid, other) {
             return Some("faith-war-at-match-point-2: their faith threatens our religious veto");
         }
+        if self.culture_friendship_barred(g, pid, other) {
+            return Some("their culture race is past 60%, so do not lock out denial wars or Rock Band interception");
+        }
         if g.pending_deals.iter().any(|deal| {
             ((deal.from == pid && deal.to == other) || (deal.from == other && deal.to == pid))
                 // `friendship-keeps-the-peace`: our own alliance proposal does

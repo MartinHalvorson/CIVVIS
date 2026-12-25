@@ -20999,10 +20999,23 @@ impl AdvancedAi {
                     return -10_000.0;
                 }
                 let great_work_vetoed = !spec.great_work_slots.is_empty();
+                let science_culture_catchup_building = self.victory_target
+                    == Some(VictoryTarget::Science)
+                    && !spec.wonder
+                    && spec.yields.culture > 0.0
+                    && !g.at_war_with_a_major(pid)
+                    && !g.players[pid]
+                        .civics
+                        .contains(&crate::name!("class_struggle"))
+                    && g.player_city_ids(pid).len() >= 5
+                    && spec
+                        .district
+                        .is_some_and(|d| g.district_family(d) == "theater_square");
                 if self.victory_target.is_some()
                     && self.victory_target != Some(VictoryTarget::Culture)
                     && great_work_vetoed
                     && !self.lane_lost
+                    && !science_culture_catchup_building
                     && !self.culture_floor_lifts_veto(g, pid, spec)
                     && !(spec.yields.culture > 0.0
                         && self.culture_race_production_bonus(g, pid, item, plan.strategy, turns)
@@ -22041,6 +22054,20 @@ impl AdvancedAi {
         value += self.research_alliance_route_premium(g, pid, city.owner);
         let objective = self.decision_objective(strategy);
         value += self.culture_route_bonus(g, pid, city.owner, objective);
+        // Tourism-multiplier & destination-yield hygiene: on a non-Culture
+        // seat, redirect international trade routes away from a rival major
+        // threatening a Culture victory (unless bound by a Research Alliance).
+        if self.victory_planning
+            && g.victory_conditions.culture
+            && objective != GrandStrategy::Culture
+            && city.owner != pid
+            && g.players[city.owner].is_major()
+            && g.alliance_with(pid, city.owner)
+                .is_none_or(|alliance| alliance.kind != "research")
+            && self.culture_trade_threats(g, pid).contains(&city.owner)
+        {
+            value -= 75.0;
+        }
         // `statue-city-starts-the-routes`: the launch premium, for the city
         // building a wonder that pays Diplomatic points. Zero with the gene
         // off. See `advanced/statue_city_starts_the_routes.rs`.

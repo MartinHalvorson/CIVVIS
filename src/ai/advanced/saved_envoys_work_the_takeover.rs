@@ -57,6 +57,12 @@ const NOT_WORKED: i64 = -(SAVED_ENVOY_HORIZON + 2) * WORK_STEP;
 /// openings and contested non-science takeovers.
 const MULTI_TURN_TIER_DISCOUNT: f64 = 0.85;
 
+/// Stronger discount for Cultural city-state multi-turn tier dividends so
+/// Scientific 3/6 tiers strictly dominate on Science seats while Cultural CS
+/// tiers still outbid low-value 1-Envoy openings and contested non-science
+/// takeovers.
+const MULTI_TURN_CULTURE_TIER_DISCOUNT: f64 = 0.65;
+
 /// Minimum permanent Science/turn from a future tier-3 or tier-6 Scientific
 /// city-state threshold before investing multi-turn Envoys ahead of an
 /// immediate 1-Envoy opening elsewhere (e.g., at least 2 Universities or 4
@@ -90,10 +96,16 @@ impl AdvancedAi {
         }
         let is_science = strategy == GrandStrategy::Science
             || self.active_victory_target(g) == Some(VictoryTarget::Science);
-        if !is_science
-            || g.cs_type(&g.players[minor].civ) != "scientific"
-            || g.at_war_with_a_major(pid)
-        {
+        if !is_science || g.at_war_with_a_major(pid) {
+            return 0;
+        }
+        let kind = g.cs_type(&g.players[minor].civ);
+        let culture_tier_wanted = kind == "cultural"
+            && (!g.players[pid]
+                .civics
+                .contains(&crate::name!("class_struggle"))
+                || !self.culture_open_borders_threats(g, pid).is_empty());
+        if kind != "scientific" && !culture_tier_wanted {
             return 0;
         }
         let mine = g.envoys_at(pid, minor);
@@ -105,23 +117,33 @@ impl AdvancedAi {
         if horizon <= pool {
             return 0;
         }
+        let discount = if kind == "scientific" {
+            MULTI_TURN_TIER_DISCOUNT
+        } else {
+            MULTI_TURN_CULTURE_TIER_DISCOUNT
+        };
         g.envoy_investment_options_within(pid, minor, horizon)
             .into_iter()
             .filter(|&(placements, count, yields)| {
-                count <= 6 && placements > pool && yields.science >= MULTI_TURN_MIN_SCIENCE_YIELD
+                let target_yield = if kind == "scientific" {
+                    yields.science
+                } else {
+                    yields.culture
+                };
+                count <= 6 && placements > pool && target_yield >= MULTI_TURN_MIN_SCIENCE_YIELD
             })
             .filter_map(|(placements, _, yields)| {
                 let economic = self.yield_value(yields, strategy) * 14.0;
-                (economic > 0.0).then(|| {
-                    (economic * MULTI_TURN_TIER_DISCOUNT / placements as f64).round() as i64
-                })
+                (economic > 0.0)
+                    .then(|| (economic * discount / placements as f64).round() as i64)
             })
             .max()
             .unwrap_or(0)
     }
 
     /// Additional empire-wide Suzerain multiplier value (in `yield_value * 14`
-    /// units) for Geneva (+15% empire Science while at peace with all majors)
+    /// units) for Geneva (+15% empire Science while at peace with all majors),
+    /// Antananarivo (+2% empire Culture per Great Person earned, up to +30%),
     /// and Kilwa Kisiwani (+15% local yield on the 1st Suzerainty of a type,
     /// +15% empire-wide on the 2nd).
     pub(super) fn envoy_suzerain_multiplier_bonus(
@@ -133,11 +155,16 @@ impl AdvancedAi {
     ) -> f64 {
         let mut bonus = 0.0;
         let is_geneva = g.players[minor].civ == "Geneva" && !g.at_war_with_a_major(pid);
+        let antananarivo_pct = if g.players[minor].civ == "Antananarivo" {
+            (g.players[pid].great_people.len().min(15) as f64) * 0.02
+        } else {
+            0.0
+        };
         let has_kilwa = g.cities.player_has_any_wonder(pid)
             && g.player_city_ids(pid)
                 .into_iter()
                 .any(|cid| g.cities[&cid].wonder_works(&crate::name!("kilwa_kisiwani")));
-        if !is_geneva && !has_kilwa {
+        if !is_geneva && antananarivo_pct <= 0.0 && !has_kilwa {
             return 0.0;
         }
         let _memo = g.query_memo();
@@ -147,6 +174,16 @@ impl AdvancedAi {
             bonus += self.yield_value(
                 Yields {
                     science: empire_science * 0.15,
+                    ..Yields::default()
+                },
+                strategy,
+            ) * 14.0;
+        }
+        if antananarivo_pct > 0.0 {
+            let empire_culture: f64 = cids.iter().map(|&cid| g.city_yields(cid).culture).sum();
+            bonus += self.yield_value(
+                Yields {
+                    culture: empire_culture * antananarivo_pct,
                     ..Yields::default()
                 },
                 strategy,

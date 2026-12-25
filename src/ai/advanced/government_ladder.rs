@@ -62,7 +62,40 @@ impl AdvancedAi {
         }
         let capacity = |name: &str| Self::government_route_capacity(g, name);
         let player = &g.players[pid];
-        let ours = player.government.as_deref().map_or(0, &capacity);
+        let current_slots = player.government.as_deref().map_or(0, &capacity);
+        let ladder_probe_objective = if (6..8).contains(&current_slots)
+            && (objective == GrandStrategy::Science
+                || self.victory_target == Some(super::VictoryTarget::Science))
+        {
+            GrandStrategy::Science
+        } else {
+            objective
+        };
+        let probe_priorities = Self::government_priorities(ladder_probe_objective, false);
+        let probe_culture_match = Self::culture_government_match(g, pid, ladder_probe_objective);
+        // `advanced_research` runs before `strategic_government` in a turn. On
+        // the turn a new government civic completes (e.g. `class_struggle` for
+        // 8-slot Communism or `divine_right` for 6-slot Monarchy),
+        // `player.government` still names the previous tier. Count any
+        // priority/matched government whose gate civic is already owned so we
+        // do not detour into a same-tier dead-end government (`suffrage`,
+        // `reformed_church`) before switching.
+        let unlocked_slots = g
+            .rules
+            .governments
+            .iter()
+            .filter(|(name, spec)| {
+                (probe_priorities.contains(&name.as_str())
+                    || probe_culture_match.as_deref() == Some(name.as_str()))
+                    && spec
+                        .civic
+                        .as_ref()
+                        .is_none_or(|civic| player.civics.contains(civic))
+            })
+            .map(|(name, _)| capacity(name.as_str()))
+            .max()
+            .unwrap_or(0);
+        let ours = current_slots.max(unlocked_slots);
         let behind = g
             .players
             .iter()

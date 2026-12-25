@@ -167,6 +167,40 @@ impl AdvancedAi {
             && (family == "commercial_hub"
                 || (family == "harbor"
                     && !Self::city_holds_district_family(g, city, "commercial_hub")));
+        // Before Communism (`class_struggle`), allow up to 2-3 well-sited
+        // Theater Squares in calm, mature Campus cities (not the launch city)
+        // so `culture-floor` and mid-game civic pace are not hard-blocked once
+        // `science-specializes-earlier` enables `specialization_active`.
+        let science_culture_catchup_theater = family == "theater_square"
+            && self.victory_target == Some(VictoryTarget::Science)
+            && !threatened
+            && !g.at_war_with_a_major(pid)
+            && city_count >= 5
+            && Self::city_holds_district_family(g, city, "campus")
+            && !g.players[pid].civics.contains(&crate::name!("class_struggle"))
+            && g.players[pid].techs.contains(&crate::name!("education"))
+            && (g.district_yields(*district, *pos).culture >= 2.0 || city.pop >= 7)
+            && self.science_drive_launch_city(g, pid) != Some(cid)
+            && {
+                let max_theaters = if city_count >= 8 { 3 } else { 2 };
+                let existing_or_queued = g
+                    .cities
+                    .values()
+                    .filter(|other| {
+                        other.owner == pid
+                            && (other
+                                .districts
+                                .keys()
+                                .any(|d| g.district_family(*d) == "theater_square")
+                                || (other.id != cid
+                                    && other.queue.first().is_some_and(|q| {
+                                        matches!(q, Item::District { district, .. }
+                                            if g.district_family(*district) == "theater_square")
+                                    })))
+                    })
+                    .count();
+                existing_or_queued < max_theaters
+            };
         // A named Science seat has a narrower district contract than
         // the adaptive stock lane. Once Campus buildings are caught
         // up, generic Culture/Gold/Faith districts otherwise remain
@@ -192,6 +226,7 @@ impl AdvancedAi {
                 "theater_square" | "commercial_hub" | "preserve"
             )
             && !trade_network_district
+            && !science_culture_catchup_theater
         {
             return -10_000.0;
         }

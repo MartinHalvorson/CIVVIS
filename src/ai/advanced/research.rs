@@ -640,6 +640,70 @@ impl AdvancedAi {
             .then_some("the_enlightenment")
     }
 
+    /// Route `cold_war` -> `space_race` ahead of tier-4 government filler
+    /// (`professional_sports`, `rapid_deployment`) on a Science seat once
+    /// Communism (`class_struggle`, or an 8-slot government) is owned and
+    /// either a Spaceport is built/queued or a rival Culture threat is rising
+    /// in the Modern+ era. `space_race` is already a prerequisite of
+    /// `synthetic_technocracy`, so taking it first never delays tier-4 while
+    /// unlocking `integrated_space_cell` (+15% Space Project Production) and
+    /// `music_censorship` (blocks foreign Rock Bands) 10-16 turns earlier.
+    /// Waiting to adopt `space_race` itself until the Spaceport stands (unless
+    /// a rival Culture threat demands `music_censorship` now) preserves the
+    /// 40% Spaceport Inspiration (~966 Culture saved).
+    pub(super) fn science_space_race_civic_goal(
+        &self,
+        g: &Game,
+        pid: usize,
+        objective: GrandStrategy,
+        plan: &StrategicPlan,
+    ) -> Option<&'static str> {
+        let science_seat = objective == GrandStrategy::Science
+            || (self.victory_target == Some(VictoryTarget::Science) && !self.lane_lost);
+        let player = &g.players[pid];
+        if !science_seat
+            || self.base.minor
+            || self.base.barb
+            || plan.strategy == GrandStrategy::Recovery
+            || plan.threatened_city.is_some()
+            || player.civics.contains(&crate::name!("space_race"))
+            || !g.rules.civics.contains_key("space_race")
+        {
+            return None;
+        }
+        let slots = g.gov_slots(pid);
+        let has_tier3 = player.civics.contains(&crate::name!("class_struggle"))
+            || slots.military + slots.economic + slots.diplomatic + slots.wildcard >= 8;
+        if !has_tier3 {
+            return None;
+        }
+        let mut has_standing_spaceport = false;
+        let mut has_queued_spaceport = false;
+        for cid in g.player_city_ids(pid) {
+            let city = &g.cities[&cid];
+            if g.city_has_district_family(city, crate::name!("spaceport")) {
+                has_standing_spaceport = true;
+                break;
+            }
+            if Self::city_has_spaceport_foundation(g, cid)
+                || city.queue.iter().any(|item| {
+                    matches!(item, Item::District { district, .. }
+                        if g.district_family(*district) == "spaceport")
+                })
+            {
+                has_queued_spaceport = true;
+            }
+        }
+        let culture_threat = g.victory_conditions.culture
+            && g.world_era >= 5
+            && !self.culture_trade_threats(g, pid).is_empty();
+        if !player.civics.contains(&crate::name!("cold_war")) {
+            (has_standing_spaceport || has_queued_spaceport || culture_threat).then_some("cold_war")
+        } else {
+            (has_standing_spaceport || culture_threat).then_some("space_race")
+        }
+    }
+
     pub(super) fn government_ladder_rung(
         &self,
         g: &Game,
@@ -654,7 +718,33 @@ impl AdvancedAi {
                     + spec.slots.wildcard
             })
         };
-        let ours = g.players[pid].government.as_deref().map_or(0, capacity);
+        let current_slots = g.players[pid].government.as_deref().map_or(0, capacity);
+        let probe_objective = if (6..8).contains(&current_slots)
+            && (objective == GrandStrategy::Science
+                || self.victory_target == Some(VictoryTarget::Science))
+        {
+            GrandStrategy::Science
+        } else {
+            objective
+        };
+        let probe_priorities = Self::government_priorities(probe_objective, false);
+        let probe_culture_match = Self::culture_government_match(g, pid, probe_objective);
+        let unlocked_slots = g
+            .rules
+            .governments
+            .iter()
+            .filter(|(name, spec)| {
+                (probe_priorities.contains(&name.as_str())
+                    || probe_culture_match.as_deref() == Some(name.as_str()))
+                    && spec
+                        .civic
+                        .as_ref()
+                        .is_none_or(|civic| g.players[pid].civics.contains(civic))
+            })
+            .map(|(name, _)| capacity(name.as_str()))
+            .max()
+            .unwrap_or(0);
+        let ours = current_slots.max(unlocked_slots);
         let behind = g
             .players
             .iter()
@@ -1189,11 +1279,27 @@ impl AdvancedAi {
         if science_aim {
             let slots = g.gov_slots(pid);
             let capacity = slots.military + slots.economic + slots.diplomatic + slots.wildcard;
+            let has_tier3 = capacity >= 8
+                || g.players[pid]
+                    .civics
+                    .contains(&crate::name!("class_struggle"));
             match civic {
                 // Ideology unlocks Five-Year Plan (+100% Campus & IZ adjacency)
                 // and is the direct gateway to Communism (Class Struggle).
                 "ideology" => value += 220.0,
-                "class_struggle" if capacity < 8 => value += 200.0,
+                "class_struggle" if !has_tier3 => value += 200.0,
+                // Once Communism is unlocked, reach Integrated Space Cell and
+                // Music Censorship (`cold_war` -> `space_race`) before tier-4
+                // filler (`professional_sports`, `rapid_deployment`).
+                "space_race" if has_tier3 => value += 220.0,
+                "cold_war"
+                    if has_tier3
+                        && !g.players[pid]
+                            .civics
+                            .contains(&crate::name!("space_race")) =>
+                {
+                    value += 165.0;
+                }
                 // Route The Enlightenment ahead of lower-yield branches once
                 // >= 3 Campus cities qualify (adj >= 4 or pop >= 13), avoiding
                 // premature Urban Planning retirement before Rationalism pays.

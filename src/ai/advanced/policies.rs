@@ -608,6 +608,7 @@ impl AdvancedAi {
                 "rationalism",
                 "nobel_prize",
                 "international_space_agency",
+                "raj",
                 "ecommerce",
                 "market_economy",
                 "new_deal",
@@ -1293,6 +1294,13 @@ impl AdvancedAi {
                 desired.retain(|card| *card != "military_research");
                 unproductive_economic_cards.insert("military_research".to_string());
             }
+            let has_suzerain = g.players.iter().any(|other| {
+                other.alive && other.is_city_state() && g.suzerain_of(other.id) == Some(pid)
+            });
+            if !has_suzerain && desired.contains(&"raj") {
+                desired.retain(|card| *card != "raj");
+                unproductive_economic_cards.insert("raj".to_string());
+            }
         }
         let science_core_upgrade = self.active_victory_target(g) == Some(VictoryTarget::Science)
             && objective == GrandStrategy::Science;
@@ -1754,6 +1762,12 @@ impl AdvancedAi {
                                 current.as_str(),
                                 "natural_philosophy" | "craftsmen"
                             )))
+                    {
+                        return false;
+                    }
+                    if objective == GrandStrategy::Science
+                        && card == "raj"
+                        && g.rules.policies[current].slot != "diplomatic"
                     {
                         return false;
                     }
