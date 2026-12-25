@@ -1,0 +1,114 @@
+name: exp-map-shapes
+
+# An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
+# runner"): who draws the 300 shapes over the globe, and what does each painter cost?
+
+on:
+  pull_request:
+    paths: ['.github/workflows/exp-map-shapes.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exp-map-shapes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: windows-11-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: beta
+      - name: Measure
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+          PAINTERS: 'drawPlanetUnitFlag,drawPlanetUnitMovementTails,strokePlanetTailRoute,drawPlanetEmpireLabels,drawPlanetSky,drawPlanetSurveyGrid,drawPlanetStrategicMark,drawPlanetFrontiers,drawCityIcon,drawWorldWonderMarker,drawPlanetNaturalWonders,drawSkyLaunches,drawSkyLaunchLabel,drawPlanetVisibilityPerimeter,drawPlanetCoastlines,drawPlanetCityBanner,drawStrategicUnitCounter,drawUnitPictogram'
+        run: |
+          cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
+          """What is drawn on the map canvas for each picture of the globe, by who draws it, and what each painter costs."""
+          import collections, http.server, json, os, pathlib, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+          sys.path.insert(0, os.environ.get("BETA", "beta")); import headless
+          SITE, EDGE = "https://www.civvis.ai", next(p for p in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p))
+          kept, lock, PAGES = {}, threading.Lock(), os.environ.get("PAGES", ",?mode=fronts").split(",")
+          class Site(http.server.BaseHTTPRequestHandler):
+              protocol_version = "HTTP/1.1"
+              def log_message(self, *_): pass
+              def do_POST(self): self.rfile.read(int(self.headers.get("Content-Length") or 0)); self.send_response(204); self.send_header("Content-Length", "0"); self.end_headers()
+              def do_GET(self):
+                  with lock:
+                      if self.path not in kept:
+                          try: r = urllib.request.urlopen(urllib.request.Request(SITE + self.path, headers={"User-Agent": "Mozilla/5.0"}), timeout=90); kept[self.path] = r.status, r.headers.get("Content-Type", ""), r.read()
+                          except urllib.error.HTTPError as e: kept[self.path] = e.code, "text/plain", b""
+                  status, kind, body = kept[self.path]
+                  try: self.send_response(status); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body))); self.send_header("Cache-Control", "no-cache"); self.end_headers(); self.wfile.write(body)
+                  except OSError: pass
+          class Server(http.server.ThreadingHTTPServer):
+              daemon_threads = True
+              def handle_error(self, *_): pass
+          class Dev(headless.Devtools):
+              def _listen(self):
+                  self.trace, self.done = [], threading.Event()
+                  while self.alive:
+                      m = json.loads(self.ws.recv())
+                      if "id" in m:
+                          with self.lock: waiting = self.answers.pop(m["id"], None)
+                          if waiting: waiting.put(m)
+                      elif m.get("method") == "Tracing.dataCollected": self.trace += m["params"]["value"]
+                      elif m.get("method") == "Tracing.tracingComplete": self.done.set()
+          site = Server(("127.0.0.1", 0), Site); threading.Thread(target=site.serve_forever, daemon=True).start(); base = f"http://127.0.0.1:{site.server_address[1]}"
+
+          COUNT = """(async () => { const P = CanvasRenderingContext2D.prototype, was = {}, by = {}, map = document.getElementById('map'); let on = true, pictures = 0; const names = ['fill', 'stroke', 'fillRect', 'strokeRect', 'fillText', 'strokeText', 'drawImage', 'clip', 'putImageData'];
+            Error.stackTraceLimit = 14;
+            for (const n of names) { was[n] = P[n]; P[n] = function (...a) { if (on && this.canvas === map) { const at = (new Error().stack || '').split('\\n').slice(2).map(l => (/at (?:Object\\.|[\\w$]+\\.)?([\\w$]+)/.exec(l) || [0, '?'])[1]).filter(f => f.length > 3 && !/^(https?|anonymous|draw|drawScene|drawPlanetMap|drawAnimationFrame|animTick|Array|forEach|Object)$/.test(f)); const key = at.slice(0, 3).join(' < ') || '?', e = by[key] ||= {}; e[n] = (e[n] || 0) + 1; } return was[n].apply(this, a); }; }
+            const fast = window.planetSoftFillFast; window.planetSoftFillFast = function () { pictures++; return fast.apply(this, arguments); };
+            await new Promise(r => setTimeout(r, 4000)); on = false; for (const n of names) P[n] = was[n]; window.planetSoftFillFast = fast;
+            return {pictures, by: Object.entries(by).map(([k, v]) => [k, Object.fromEntries(Object.entries(v).map(([n, c]) => [n, +(c / Math.max(1, pictures)).toFixed(1)])), Object.values(v).reduce((a, b) => a + b, 0)]).sort((a, b) => b[2] - a[2]).slice(0, 34).map(([k, v]) => k + ' ' + JSON.stringify(v))}; })()"""
+          RASTER = """new Promise(done => { const at = performance.now(); let n = 0; const fast = window.planetSoftFillFast; window.planetSoftFillFast = function () { n++; return fast.apply(this, arguments); }; setTimeout(() => { window.planetSoftFillFast = fast; done(1000 * n / (performance.now() - at)); }, MS); })"""
+          def main_ms(dev, seconds=2.5):
+              """Pictures of the globe a second, and what the browser's own part of a frame takes on the page's thread."""
+              dev.trace.clear(); dev.done.clear(); dev.call("Tracing.start", {"categories": "-*,blink,cc,devtools.timeline", "transferMode": "ReportEvents"}); globes = dev.call("Runtime.evaluate", {"expression": RASTER.replace("MS", str(int(seconds * 1000))), "awaitPromise": True, "returnByValue": True})["result"]["value"]; dev.call("Tracing.end"); dev.done.wait(90)
+              names = {(e["pid"], e["tid"]): e["args"]["name"] for e in dev.trace if e.get("name") == "thread_name"}; own, frames, stack, script = 0, 0, [], 0
+              for e in sorted((e for e in dev.trace if e.get("ph") == "X" and names.get((e["pid"], e["tid"])) == "CrRendererMain"), key=lambda e: (e["ts"], -e.get("dur", 0))):
+                  while stack and stack[-1][0] <= e["ts"]: stack.pop()
+                  d = e.get("dur", 0) / 1000
+                  if e["name"] == "ProxyMain::BeginMainFrame": own += d; frames += 1
+                  elif stack and stack[-1][1] == "ProxyMain::BeginMainFrame": own -= d
+                  if e["name"] == "FunctionCall" and not any(n == "FunctionCall" for _, n in stack): script += d
+                  stack.append((e["ts"] + e.get("dur", 0), e["name"]))
+              return globes, 1000 * own / seconds / 1000 / max(globes, .1) * 1, script / seconds / max(globes, .1), own / seconds
+          import statistics
+          for page_ in ("?fx=full", "?mode=fronts&fx=full"):
+              prof = tempfile.mkdtemp(prefix="exp-"); run = subprocess.Popen([EDGE, "--headless=new", "--remote-debugging-port=9471", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", "--window-size=1920,1080", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              try:
+                  for _ in range(60):
+                      try: page = next(t for t in json.loads(urllib.request.urlopen("http://127.0.0.1:9471/json/list", timeout=5).read()) if t["type"] == "page"); break
+                      except (OSError, StopIteration): time.sleep(.5)
+                  dev = Dev(page["webSocketDebuggerUrl"]); dev.call("Page.enable"); dev.call("Page.navigate", {"url": base + "/test/" + page_}); start = time.time()
+                  for turn in (15, 90):
+                      while time.time() - start < 90:
+                          time.sleep(.5)
+                          try:
+                              if (dev.evaluate("typeof state === 'object' && state?.turn") or 0) >= turn: break
+                          except RuntimeError: pass
+                      got = dev.call("Runtime.evaluate", {"expression": COUNT, "awaitPromise": True, "returnByValue": True})["result"].get("value")
+                      print(f"\n== {page_} turn {turn}: {got['pictures'] / 4:.1f} globes a second; what is drawn on the map for each"); print("\n".join("  " + l for l in got["by"]), flush=True)
+                  # each painter silenced by turns with nothing silenced
+                  res = collections.defaultdict(list)
+                  PAINTERS = [p for p in os.environ["PAINTERS"].split(",") if dev.evaluate(f"typeof {p}") == "function"]; print("  painters:", PAINTERS)
+                  for round_ in range(3):
+                      for k, p in enumerate(PAINTERS):
+                          res["-"].append(main_ms(dev, 1.5)); dev.evaluate(f"(() => {{ window.__was = {p}; {p} = () => undefined; }})()"); time.sleep(.15); res[p].append(main_ms(dev, 1.5)); dev.evaluate(f"(() => {{ {p} = window.__was; }})()")
+                  for p in ["-"] + PAINTERS: r = res[p]; print(f"  without {p:30} globes a second {statistics.median(x[0] for x in r):5.1f} | browser's own ms a globe {statistics.median(x[1] for x in r):5.2f} | script ms a globe {statistics.median(x[2] for x in r):5.1f}", flush=True)
+              finally: subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], capture_output=True); time.sleep(1.5); shutil.rmtree(prof, ignore_errors=True)
+          EOF_PY
+          python "$(cygpath -m "$RUNNER_TEMP")/exp.py" 
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: out
+          path: out
+          if-no-files-found: ignore
