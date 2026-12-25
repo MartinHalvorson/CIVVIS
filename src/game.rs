@@ -12708,12 +12708,15 @@ pub struct Drought {
 const DISASTER_INTENSITY_SCALE: [f64; 5] = [0.0, 0.5, 1.0, 1.75, 2.75];
 
 /// Which half of a tile's permanent disaster fertility a roll landed on.
-/// `RandomEvent_Yields` rates Food and Production separately, and the tile
-/// holds them separately (`Tile::disaster_food`, `Tile::disaster_production`).
+/// `RandomEvent_Yields` rates each yield separately, and the tile holds them
+/// separately (`Tile::disaster_food` and its neighbours). Only an eruption
+/// leaves Science or Culture.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Fertility {
     Food,
     Production,
+    Science,
+    Culture,
 }
 
 /// The share of the map's volcanoes awake at each intensity before one goes

@@ -3182,8 +3182,11 @@ impl Game {
         let removes = self.rules.improvements[imp].removes_feature;
         let excavates_artifact = matches!(imp, "archaeological_dig" | "shipwreck_excavation");
         let improvement_position = at;
-        let improved_disaster_fertility = self.map.tiles[&improvement_position].disaster_food > 0.0
-            || self.map.tiles[&improvement_position].disaster_production > 0.0;
+        let ground = &self.map.tiles[&improvement_position];
+        let improved_disaster_fertility = ground.disaster_food > 0.0
+            || ground.disaster_production > 0.0
+            || ground.disaster_science > 0
+            || ground.disaster_culture > 0;
         if let Some(positions) = national_park {
             for position in positions {
                 let tile = self.map.tiles.get_mut(&position).unwrap();

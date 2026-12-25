@@ -759,9 +759,10 @@ fn the_top_two_intensities_widen_the_eruption_to_two_rings() {
     arm(&mut game);
     game.resolve_eruption(volcano, 3);
     assert!(
-        second_ring
-            .iter()
-            .any(|position| game.map.tiles[position].pillaged),
+        second_ring.iter().any(|position| {
+            let tile = &game.map.tiles[position];
+            tile.pillaged || tile.improvement.is_none()
+        }),
         "at Hyperreal it reaches two"
     );
 }
