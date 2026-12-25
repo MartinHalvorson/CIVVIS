@@ -159,6 +159,7 @@
 "LookUpControl": "a",
 "Lookup": "a",
 "Members": "brga",
+"PolicyChangeMade": "brg",
 "RegisterCallback": "a",
 "RequestChangeGovernment": "brg",
 "RequestOperation": "brg",
