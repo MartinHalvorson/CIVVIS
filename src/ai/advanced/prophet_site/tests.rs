@@ -11,7 +11,7 @@ fn board() -> (Game, u32, StrategicPlan) {
         16,
         // Both cities must meet the 15-turn deadline on visible yields.
         // At 62_088 the second city relied on still-hidden Uranium.
-        crate::rng::fixture_seed("PROPHETSITE", 62_149),
+        crate::rng::fixture_seed("PROPHETSITE", 62_166),
         250,
         0,
         false,
