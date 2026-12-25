@@ -42,6 +42,43 @@ class Command(unittest.TestCase):
         self.assertEqual(armed[len(command):], ["--civvis-with", "a-rule", "--civvis-with", "b-rule"],
                          "it plays by the rivals' own rules")
 
+    def test_exact_levels_reach_just_the_requested_seats(self) -> None:
+        self.assertNotIn("--ai-fix-difficulty", self.command())
+        command = self.command("--seats", "2,4", "--ai-fix-difficulty", "1", "--", "--civvis-difficulty", "8")
+        args = solo.play.build_parser().parse_args(command[2:])
+        self.assertEqual((args.solo_seats, args.ai_fix_difficulty, args.civvis_difficulty), ("2,4", 1, 8))
+        self.assertIsNone(args.rival_mods)
+        for flags in (["--seats", "1,3", "--", "--players", "3"],
+                      ["--person", "--ai-fix-difficulty", "5"], ["--ai-fix-difficulty", "9"],
+                      ["--person", "--", "--ai-fix-difficulty=5"],
+                      ["--ai-fix-difficulty", "3", "--", "--ai-fix-difficulty", "8"],
+                      ["--seats", "1", "--", "--solo-seats", "3"],
+                      ["--seats", "1", "--", "--rival-mods", "civvis-ai-fix"]):
+            with self.subTest(flags=flags), mock.patch("sys.stderr"), self.assertRaises(SystemExit) as error:
+                solo.main(flags)
+            self.assertEqual(error.exception.code, 2)
+
+    def test_level_alone_is_not_proof_the_engine_played_that_seat(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "game"
+            for seat in range(1, 6):
+                name = f"game-p{seat}"
+                events = root / name / "events.jsonl"
+                events.parent.mkdir(parents=True)
+                events.write_text("partial line\n" + json.dumps(
+                    {"run": name, "kind": "state", "turn": 8, "bonus_difficulty": 1 if seat == 2 else 8}
+                ) + "\n" + json.dumps(
+                    {"run": "old" if seat == 3 else name, "kind": "orders", "turn": 8,
+                     "source": "other" if seat == 4 else "civvis", "applied": 0 if seat == 5 else 2}
+                ) + "\n")
+            check = solo.engine_readback(root, dict.fromkeys(range(1, 7), 0), 8)
+            self.assertEqual(check["unverified"], ["2", "3", "4", "5", "6"])
+            self.assertEqual(check["seats"]["1"], {"difficulty": 8, "first_order_turn": 8})
+            self.assertEqual(check["seats"]["2"], {"difficulty": 1})
+            self.assertEqual(check["seats"]["6"], {})
+            offset = (root / "game-p1" / "events.jsonl").stat().st_size
+            self.assertEqual(solo.engine_readback(root, {1: offset}, 8)["unverified"], ["1"])
+
     def test_a_persons_own_game_names_no_seats_of_ai_fix(self) -> None:
         # AI fix plays no seat such a list leaves out (rivals/Observe.lua), and an empty one
         # would keep it from going on when the program stops.
