@@ -18,8 +18,6 @@ use super::*;
 /// `EXPERIENCE_MAX_LEVEL`: a unit has five promotions of its class's seven at
 /// most, and goes on learning.
 pub(super) const MAX_LEVEL: i32 = 6;
-/// `EXPERIENCE_MAXIMUM_ONE_COMBAT`.
-const MAXIMUM_ONE_COMBAT: i64 = 8;
 /// `EXPERIENCE_DISTRICT_VS_UNIT`: a unit that lives through a city's shot.
 const DISTRICT_VS_UNIT: i64 = 2;
 /// `EXPERIENCE_ACTIVATE_GOODY_HUT`, for the recon class.
@@ -102,7 +100,8 @@ impl Game {
             1.0
         };
         let gained = self.modified_xp(uid, base * factor);
-        self.gain_xp(uid, gained.min(MAXIMUM_ONE_COMBAT));
+        let most = self.rules.parameters.experience_maximum_one_combat;
+        self.gain_xp(uid, gained.min(most));
     }
 
     /// Kabul doubles experience from every battle the unit initiates,

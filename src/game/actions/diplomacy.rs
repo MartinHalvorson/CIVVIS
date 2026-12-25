@@ -1293,7 +1293,10 @@ impl Game {
             })
             .map(|(_, amount)| *amount)
             .sum::<f64>();
-        ((held - owed - 200.0) / 50.0).floor().clamp(0.0, 10.0)
+        let most = -self.rules.parameters.favor_grievances_minimum;
+        ((held - owed - 200.0) / 50.0)
+            .floor()
+            .clamp(0.0, most.max(0.0))
     }
 
     /// Favor a turn `pid`'s Diplomatic Quarter earns: 1 for each foreign
@@ -1525,7 +1528,7 @@ impl Game {
             .filter(|city| !self.players[city.original_owner].is_minor)
             .count() as f64;
         let diplomatic_penalty = self.grievance_favor_penalty(pid)
-            + 5.0 * occupied_original_capitals
+            - self.rules.parameters.favor_per_owned_original_capital * occupied_original_capitals
             + self.carbon_favor_penalty(pid);
         // MONARCHY_STARFORT_FAVOR is a PLAYER_CITIES modifier gated on
         // REQUIREMENT_CITY_HAS_BUILDING BUILDING_STAR_FORT, so it pays per
@@ -1635,7 +1638,8 @@ impl Game {
         // pair the treaty covers. Without it the two sides can re-declare the
         // turn after signing, which is not a war — it is the same war, and it
         // reads in the log as a dozen of them.
-        let holds_until = self.turn + self.standard_duration(PEACE_TREATY_TURNS);
+        let holds_until =
+            self.turn + self.standard_duration(self.rules.parameters.diplomacy_peace_min_turns);
         // WAR_WEARINESS_DECAY_PEACE_DECLARED: signing forgives a large block
         // of weariness outright, for both sides of the treaty.
         for &one in &first_side {

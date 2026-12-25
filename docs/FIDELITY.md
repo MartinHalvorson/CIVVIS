@@ -8585,7 +8585,8 @@ Tourism a visitor less what differing late governments cost:
 | its own only | 860 | 413 | 210 |
 | both | 2,205 | 2,065 | 1,047 |
 
-More than the 25% came with a route of either kind: policy cards and Great People that pay
+The first row shows how far that estimate runs low, about a tenth. Even so scaled, 786 were
+due with only our route. More than the 25% came with a route of either kind: policy cards and Great People that pay
 for trade partners add to it, and a log does not name a rival's.
 
 **The Favor penalty is for net Grievances**: those held against us less those we hold
@@ -9010,7 +9011,7 @@ Spy's partisans: 291 of the 333 bands in the logs are those two alone),
 | `UNIQUE_LEADER_ADD_VISIBILITY` 1 | Catherine: one level of visibility more with everybody she has met | 76 of 81 rivals stood at one on the turn they met; at none for 103 of 131 of Eleanor's | `diplomatic_visibility` |
 | `UNIQUE_LEADER_ADD_SPY_UNIT`, `_ADD_SPY_CAPACITY` | Catherine: a Spy and a place for it with Castles | the place on that turn, 5 of 5 games; the Spy too in the 2 that had none yet | |
 | `UNIQUE_LEADER_SPIES_START_PROMOTED` | Catherine: a promotion for every new Spy | offered on the first turn, 5 of 5; to Eleanor's never, 4 of 4 | `grant_spy` |
-| `SUGUBA_CHEAPER_DISTRICT_PURCHASE` 20 | Mali: districts too are a fifth cheaper in a city with a Suguba | not seen | `district_purchase_cost` |
+| `SUGUBA_CHEAPER_DISTRICT_PURCHASE` 20 | Mali: districts too are a fifth cheaper in a city with a Suguba | not seen | `Shop::district_price` |
 | `Improvements.BuildInLine`, `BuildOnFrontier` | China: the Great Wall stands at the edge of the owner's land, in a line | 276 of 280 segments of 57 games on the edge when first seen; none with more than two others beside it, and those two never side by side | `wall_may_stand` |
 
 The Spy capacity was given to Eleanor's France as well.

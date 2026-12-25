@@ -58,7 +58,7 @@ fn art_museum_theming_needs_one_type_of_art_and_three_artists() {
     game.players[0].great_work_pieces[2].creator = "Donatello".to_string();
     let culture_plain = game.city_yields(city).culture;
     let tourism_plain = game.tourism_per_turn(0);
-    let band = Game::amenity_yield_mult_for(game.city_amenity_surplus(&game.cities[&city]));
+    let band = game.amenity_yield_mult(&game.cities[&city]);
     assert!((culture_themed - culture_plain - 11.0 * band).abs() < 1e-9);
     // The trio earns its theming Tourism independently of the Culture bonus.
     assert!((tourism_themed - tourism_plain - 7.0).abs() < 1e-9);

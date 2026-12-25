@@ -340,11 +340,11 @@ mod tests {
         // A Commercial Hub is worth less by a river and more by the city.
         let hub = &rules.districts["commercial_hub"].adjacency;
         assert_eq!((hub["river"].gold, hub["city_center"].gold), (1.0, 2.0));
-        // The Palace keeps its Amenity until every city gets the free one.
-        assert_eq!(
-            rules.buildings["palace"].amenity,
-            shipped.buildings["palace"].amenity
-        );
+        // One Amenity is free in every city, and the Palace gives one less.
+        let free = |rules: &crate::rules::Rules| rules.parameters.city_amenities_for_free;
+        assert_eq!((free(&shipped), free(&rules)), (0.0, 1.0));
+        assert_eq!(shipped.buildings["palace"].amenity, 2.0);
+        assert_eq!(rules.buildings["palace"].amenity, 1.0);
     }
 
     /// The Modified Future Era ships as a mod folder as well as a lobby

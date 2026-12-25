@@ -226,18 +226,8 @@ impl Game {
     /// Happiness is a direct Loyalty source in Rise & Fall / Gathering
     /// Storm: Happy/Ecstatic add +3/+6; Displeased and every worse state
     /// subtract -3/-6 respectively.
-    pub(super) fn happiness_loyalty_delta(surplus: i64) -> f64 {
-        if surplus >= 5 {
-            6.0
-        } else if surplus >= 3 {
-            3.0
-        } else if surplus >= 0 {
-            0.0
-        } else if surplus >= -2 {
-            -3.0
-        } else {
-            -6.0
-        }
+    pub(super) fn happiness_loyalty_delta(&self, surplus: i64) -> f64 {
+        self.rules.parameters.happiness_at(surplus).loyalty
     }
 
     /// Rise & Fall / Gathering Storm loyalty yield band, taken from the
@@ -1080,7 +1070,7 @@ impl Game {
         if self.players[pid].is_free_city {
             delta += 10.0;
         }
-        delta += Self::happiness_loyalty_delta(self.city_amenity_surplus(city));
+        delta += self.happiness_loyalty_delta(self.city_amenity_surplus(city));
         let cannot_starve = city.pop <= 1 && self.a_lone_citizen_is_fed(pid, cpos);
         if !cannot_starve && self.city_yields(cid).food + f64::EPSILON < 2.0 * city.pop as f64 {
             delta -= 4.0;
@@ -1144,7 +1134,7 @@ impl Game {
             };
         }
         if cheap_total >= -1.9 {
-            let happiness = Self::happiness_loyalty_delta(self.city_amenity_surplus(city));
+            let happiness = self.happiness_loyalty_delta(self.city_amenity_surplus(city));
             if cheap_total + happiness >= 4.1 {
                 return LoyaltyChange {
                     delta: 0.0,
@@ -1571,7 +1561,7 @@ impl Game {
             has_trajan_monument,
             next_id,
         )?;
-        let happiness = Self::happiness_loyalty_delta(surplus);
+        let happiness = self.happiness_loyalty_delta(surplus);
         match self.speculative_settlement_loyalty_eval(pid, site, ctx, Some(happiness)) {
             SpeculativeLoyaltyBounds::LockedZero => Some(0.0),
             SpeculativeLoyaltyBounds::Range { base } => Some(base),

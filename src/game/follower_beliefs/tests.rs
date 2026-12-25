@@ -250,7 +250,7 @@ fn one_follower_is_enough_and_a_majority_is_paid_once() {
             );
             let _memo = game.query_memo();
             let city = &game.cities[&id];
-            let band = Game::amenity_yield_mult_for(game.city_amenity_surplus(city));
+            let band = game.amenity_yield_mult(city);
             (
                 game.city_yields(id).faith,
                 band,
