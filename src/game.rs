@@ -858,6 +858,9 @@ mod natural_wonder_permanence_tests;
 mod national_park_tests;
 
 #[cfg(test)]
+mod pillaged_neighbour_tests;
+
+#[cfg(test)]
 mod belief_runtime_tests;
 
 #[cfg(test)]

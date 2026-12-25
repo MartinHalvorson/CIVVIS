@@ -149,6 +149,12 @@ fn is_zero(count: &u8) -> bool {
 }
 
 impl Tile {
+    /// The finished district here, unless it is pillaged: what the game means by
+    /// a district "beside" a tile. A pillaged one counts for nothing there.
+    pub fn working_district(&self) -> Option<Name> {
+        self.district.filter(|_| !self.pillaged)
+    }
+
     /// A district or a wonder is laid out here and not finished.
     #[inline]
     pub fn is_a_building_site(&self) -> bool {

@@ -264,7 +264,7 @@ impl Game {
                 .chain(self.nbrs(unit.pos))
                 .any(|position| {
                     self.map.get(position).is_some_and(|tile| {
-                        tile.district
+                        tile.working_district()
                             .is_some_and(|district| self.district_is_family(district, holy_site))
                             && tile
                                 .owner_city
