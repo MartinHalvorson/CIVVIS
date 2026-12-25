@@ -1379,6 +1379,51 @@ nought.
 | CIVVIS Performance | 114 ms | | 98 ms |
 | Unreviewed | 335 ms | 289 ms | 214 ms |
 
+**The light at the top was painted down the whole page.** Of the 326 ms in
+which Tournaments was seen on a quiet computer, 164 came after it had been
+read, and for 50 of those its own thread did nothing: the picture was waiting
+for tiles. The three gradients that light the top of every headed page were on
+`body`, so each tile of 8,000 px was filled three times over for a light that
+has faded at 340, and all of them again at every change of the page's height,
+which is what drawing a page is. The light has a box of its own now,
+`body::before`, 340 px tall. What is under it is one colour, and the browser
+keeps no tile for that.
+
+| medians of 10 loads in turns, a 4 GB Windows on ARM laptop | before | after |
+| --- | --- | --- |
+| Home, the largest thing on it is painted | 316 ms | 124 ms |
+| Charts, the same | 280 ms | 104 ms |
+| Tournaments, the same | 392 ms | 268 ms |
+| Tournaments, the page is seen | 328 ms | 221 ms |
+| Win Analytics, the same | 150 ms | 132 ms |
+| work on tiles, one load of Home, of Charts and of Tournaments | 1,552, 1,644 and 1,201 ms | 277, 173 and 196 ms |
+
+That is where the processor fills the tiles, which Edge does on this laptop, in
+a window as well (`rasterization: unavailable_off`). With the graphics chip
+made to do it, Home's largest thing comes at 124 ms and not 136.
+The page looks the same: of the eleven at two widths, 15 of the 22 lights are
+the same to the last pixel, and the other seven differ by at most 5 levels of
+255, because the old light came out a little differently on a page of another
+height. It is now one light on all of them.
+
+**One scroll down Home started six YouTube players.** The videos play by
+themselves, each from the moment half of it is on screen, so a scroll that
+stopped at none of them started every one, and a computer that says it has
+4 GB took four of them away again. A tile now gives its picture up once the
+page has stood still for a quarter of a second with it in view; a press plays
+at once, as before.
+
+| one scroll from the top of Home to its end and 3 s of rest, medians of 5 in turns | before | after |
+| --- | --- | --- |
+| players started | 6 | 2 |
+| the same, and back up again | 8 | 2 |
+| processor time, all the browser's processes | 10.2 s | 5.8 s |
+| free memory taken at worst | 294 MB | 179 MB |
+
+What is left is the two that do play. The page's own thread was never the
+cost: 100 ms of that scroll, the rest being YouTube's processes, which a trace
+of the page alone does not show.
+
 *Tried and left:* `content-visibility: hidden` on the parts, which lays nothing
 out until they are shown: the scripts measure the parts they fill, so
 Tournaments was laid out more often and not less (277 ms against 179). And
@@ -2060,8 +2105,9 @@ half.
 - While a hand is on the camera (a drag, a wheel, a pinch, a throw still
   gliding, and .15 s after), the camera may paint on every refresh, and a turn
   that is ready waits in `specFrame` until the last one has been paid for twice
-  over, .4 s at most. Turns so take a third of the time. Nobody touching the
-  globe, nothing changes; automatic camera moves do not count as a hand.
+  over, .4 s at most. Turns so take a third of the time (a seventh since
+  2026-12-25, below). Nobody touching the globe, nothing changes; automatic
+  camera moves do not count as a hand.
 - A drag asks for its picture and gets one a refresh. It painted on every move
   of the mouse, a third of them never seen, and the minimap with each; the
   minimap now keeps the pace it has in a zoom.
@@ -2087,6 +2133,52 @@ names included (five cameras, lean).
 
 `beta/frame_budget_test.py` (`HandOnTheCamera`) runs the turn loop, the drag and
 the names on a clock of its own; `beta/globe_patches_test.py` holds what waits.
+
+### A hand gets six parts of seven (2026-12-25)
+
+On a computer at a quarter of the speed, a third of the time was still too much:
+a turn holds the page's thread for 50 to 100 ms, and a zoom that lasts .7 s met four
+of them. A turn that is ready now waits until the last one has been paid for **six**
+times over, 1 s at most (`HAND_TURN_WAIT`). The turns are not lost, they come later,
+and the engine computes no faster than they are taken.
+
+Three more things a zoom waited for:
+
+- **A font for every size of a health bar.** The figures on it were written at the
+  size the bar had, so a zoom asked for some 250 fonts that nothing would use again.
+  Chrome keeps fifty to a canvas, so the city plates' fonts were thrown out with them
+  and made again. The figures now keep to one font of 10 px and the canvas grows them
+  (`inOneFont`): 20 to 30 fonts a zoom, and what the bars cost in one fell from 59 to
+  12 ms at a quarter of the speed. Drawn both ways at six sizes, one of the 30,240
+  values of the largest is off by 39 of 255, and none of the other five by more
+  than 6.
+- **The first use of a sign.** The browser looks for a font that has a star at the
+  first star, one call that cannot be split: 57 to 75 ms at a quarter of the speed,
+  in an idle moment, but the globe stood still for it. A worker now asks first
+  (`sendForMapLetters`), and what it has found is found for the whole process:
+
+  | first uses at an eighth of the speed, ms | star | hexagon | figures | all eight |
+  |---|---|---|---|---|
+  | the page alone | 152 | 55 | 17 | 283 |
+  | after a worker has asked | 4.5 | 5.7 | 1.6 | 38 |
+
+  Starting the worker holds the page for .4 ms at most. It answers after 30 to 105 ms
+  and is let go. The page still asks for each afterwards: where fonts are kept by
+  thread, or there is no such worker, that is how they are found, as before.
+
+Measured with both versions side by side at the same moment, a hand zooming and
+dragging a running game (before / after). Pairs in which one game had ended were left
+out: an ended game leaves the whole computer to the camera, and as turns came faster
+before, that version's ended first and its last zoom ran at 60.
+
+| | pictures a second | nine waits in ten under, ms | longest, ms | turns a second |
+|---|---|---|---|---|
+| globe, zoom, 1/4 speed | 33.6 / 43.0 (more in 12 of 12) | 57 / 40 | 85 / 67 | 5.5 / 2.8 |
+| globe, zoom, 1/8 speed | 14.3 / 18.9 (10 of 12) | 143 / 113 | 242 / 167 | 2.7 / 1.7 |
+| flat map, zoom, 1/4 speed | 29.8 / 36.7 (12 of 12) | 57 / 47 | 87 / 75 | 5.9 / 3.2 |
+| globe, drag, 1/8 speed | 42.3 / 48.9 (6 of 6) | 43 / 36 | 92 / 106 | 3.9 / 1.7 |
+
+A computer at full speed keeps its 60 pictures and its six turns a second.
 
 ## A zoom painted the whole globe in one frame (2026-12-22)
 
@@ -3501,6 +3593,53 @@ layer passes come at every picture of a page that stands still.
 (`content-visibility: hidden`) took 5% more off the paused page, and has the
 browser skip work those pages may be waiting on.
 
+## The needle and the clock dirtied every picture of a zoom (2026-12-25)
+
+A zoom towards the pointer turns the globe by a hair in every picture, so that the
+place under the pointer stays there. The compass was told of every hair: one style
+changed on the page, and the browser styles the page, paints the needle and builds the
+page's layers again for that picture. The clock's hundredths did the same in every
+other one. They are posted 45 ms apart, which is every third picture of sixty a
+second, but at twenty a second it is every one. A trace of zooms at an eighth of the
+speed:
+
+| for each picture of a zoom | before | after |
+|---|---|---|
+| layers built again | .9 times, 2.0 ms | .3 times, .7 ms |
+| styles worked out | 1.8 times, 1.3 ms | 1.5 times, .9 ms |
+| laid out | 1.0 times, 2.6 ms | .7 times, 1.2 ms |
+
+**The change** (`turnCompassNeedle` in `app_camera.js`, `paintLiveClockWithFrame` in
+`app_clock.js`):
+
+- The needle is moved with the picture once it has two degrees to show, a third of a
+  pixel at its tip. Less than that is shown within a quarter of a second, so a needle
+  at rest stands exactly right.
+- The bearing the map was left at went to the browser's storage twice a picture. It
+  goes there at the same quarter of a second, and when the page is left.
+- The hundredths go with every third picture as well as 45 ms apart. A new second
+  still has its own picture.
+
+Three versions side by side, zooming in and out for 8 s without a rest, 5 rounds:
+
+| | before | after | and the last cities and units scaled along (dropped) |
+|---|---|---|---|
+| 1/8 speed, pictures a second | 39.2 | 41.6 (more in 5 of 5) | 43.3 |
+| 1/4 speed | 55.4 | 55.7 (4 of 5) | 56.6 |
+
+Watching without a hand on the map: 23.8 to 24.1 at an eighth of the speed, 54.4 to
+55.2 at a quarter (more in 7 of 8).
+
+**Tried and dropped.** Between two full pictures of a zoom, the graphics processor drew
+the ground alone, and the last picture's cities, units and names were scaled along with
+it. A zoom's picture costs more than a drag's, but most of what it costs more is the
+ground and what turns do to the page, so this was worth 4% at an eighth of the speed,
+for names that swell and snap back. Letting the type fitter's full passes wait for the
+hand was worth nothing.
+
+**Measured and left.** The little globe on the turning-speed button is an animation the
+page has to work out for every picture: 1% of one at a quarter of the speed.
+
 ## A turn in two pictures (2026-12-23)
 
 On a slow computer the globe turned only when a turn was drawn. A turn held the page
@@ -3636,7 +3775,7 @@ function for the longest pictures of four zooms (in ×3, out, in ×2, in ×2):
 | what the picture was busy with | before | now |
 |---|---|---|
 | every city's name again at a new size: a picture outlasted the 150 ms a hand is remembered for, so the budget for names was off | 153 ms | 6 ms a picture, the camera itself is asked |
-| the first capital's star, district hexagon and building sign: the browser looks for a font that has them | 79 + 25 + 10 ms | looked for 3 s into the visit, each in an idle moment |
+| the first capital's star, district hexagon and building sign: the browser looks for a font that has them | 79 + 25 + 10 ms | looked for 3 s into the visit, each in an idle moment (by a worker since 2026-12-25) |
 | the plates of the cities (lean pages) | up to 100 ms | they share the names' budget; the others are stretched |
 | the marks' sheet outgrown by two looks: a new one, all 326 looks at once | 248 ms | a few rows a picture beside the old one, as for a new size |
 | out of a close-up, the marks that were not near the stage | 160 ms | the sheet stays one of near marks; a moving camera adds 12 looks a picture |

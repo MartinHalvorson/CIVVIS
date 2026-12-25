@@ -289,8 +289,8 @@ own. A native competition lives in `Game::competition`; a mirrored one in
 
 ### The mechanism
 
-`Game::native_competitions` runs them, and a native competition presents through
-the same accessor a mirrored one does — so the production catalog and the AI's
+`Game::native_competitions` runs them, in every game but the mirror of a live one,
+whose host runs its own. A native competition presents through the same accessor a mirrored one does — so the production catalog and the AI's
 valuation needed no change at all. A congress seats one
 (`EMERGENCY_TRIGGER_WORLD_CONGRESS`, not a clock of its own); a completed
 scoring project adds the `competition_score` it declares; the per-turn sources
@@ -427,10 +427,16 @@ games near 250 turns, not more games of any length.
 count with no window beside it is what four iterations of work on this lane were
 aimed at.
 
-### The census, and why the default stays off
+### The census, and why the default stayed off until 2026-12-24
 
-`soak` now takes the `--native-competitions` switch `simulate` already had,
-so the rule can be priced instead of argued about. Both arms run the standard
+**Every game holds them now.** Civilization VI has no game without its World
+Congress competitions and Aid Requests, and the rules it ships outrank the
+stability of recorded numbers. The rest of this section is the older census and
+the argument it was used for. Its votes, lockouts and members were not the
+shipped ones either ("Aid Requests are voted on", below).
+
+`soak` took a `--native-competitions` switch, as `simulate` did,
+so the rule could be priced instead of argued about. Both arms run the standard
 screen's own shape — 6 majors, 74×46 continents, nine city-states, Online
 speed, 250 turns — **on the same seeds**, so every pair of rows is one world
 played with and without the rule:
@@ -480,14 +486,11 @@ all — the congress resolution at ±2 from the Modern era does most of that wor
 The lane is not unreachable; it is short by about a third, and seven competitions
 close a small fraction of that gap rather than the whole of it.
 
-**So the flag ships off, with the census recorded.** Turning it on would move
+**So the flag shipped off, with the census recorded.** Turning it on would move
 every native number this repository has recorded — the frozen rating anchor, the
 gene ledger's columns, every screen filed against them — and it would buy a third
 of a Diplomatic Victory Point for the leader and no measurable change in what
-ends a game. That is not the trade a protocol event is for. What it does buy is
-available to anything that asks: `simulate --native-competitions`,
-`soak --native-competitions`, and one line in a screen that wants a contested
-field where a rival can actually pursue the lane.
+ends a game. That was judged not to be the trade a protocol event is for.
 
 ### The content sources are not the problem
 
@@ -1218,6 +1221,7 @@ real traits are in `src/game/leader_combat.rs`:
 | Suleiman the Magnificent | +4 outside Golden Ages against civilizations outside them | no, database only |
 | Nader Shah | +5 attacking a unit at full health | no, database only |
 | Tomyris | +5 attacking a wounded unit | no, database only |
+| Gilgamesh | +5 for his units and his ally's, striking or struck, against a unit of somebody both are at war with; once, whatever the number of allies, and never against barbarians | yes (added 2026-12-24) |
 
 What still differs, largest first: a rival's Oligarchy and Wars of Religion
 (the policies and governments of others are not always visible), Great
@@ -1363,8 +1367,8 @@ never a ruined Palace (643). The board does not offer the Wonder's repair yet.
 
 `City::center_pillaged` holds the ruin. The live board sets it, and so does the
 simulator's own nuclear strike, with the city's health and walls at 0
-(`Game::detonate_tile`). It halves the population, where the middle city here
-lost a third, and leaves the Palace and Wonders working. Not known: what health
+(`Game::detonate`). It leaves the Palace and Wonders working. The citizens a
+strike takes are in "Who a nuclear strike kills". Not known: what health
 a city has the turn its center is repaired, since none ever was.
 
 ## The strength a city fights with (2026-12-23)
@@ -1726,6 +1730,12 @@ rule from what the host paid:
   every resource the city owns, one under a district too, and have not shown
   that those are the ones.
 - Wilhelmina and Poundmaker: both ends.
+
+**Two rows beside the yields** (from the rows and the texts alone): Elizabeth has
+two Trade Routes more once she has had a Great Admiral
+(`ELIZABETH_TRADE_ROUTES_MODIFIER`), and a route between Cleopatra and an ally, in
+either direction, earns their alliance twice the points
+(`TRAIT_ALLIANCE_POINTS_FROM_TRADE`).
 
 Cleopatra, Elizabeth, Portugal, Tokugawa abroad and Nader Shah's captured
 cities are in none of these logs, so they rest on the shipped rows. Not
@@ -2664,6 +2674,8 @@ counts, because the shipped rules live in the compiled game:
 
 The "After" column is two draws and one turn in eight, with raids that had no
 end. The next section gives raids theirs and sets six draws and one in five.
+Since then the game's own logs have given the rule for new camps, and the draws
+are gone: "Barbarian camps and soldiers, as logged".
 
 ## Closed: a Barbarian raid ends
 
@@ -2677,7 +2689,7 @@ turns, goes home, and tells its owner it is over.
 |---|---|---|
 | gather, march, ten turns at the target, go home | `BehaviorTrees.xml`, "Raid City" | `barbarians/raids.rs` |
 | boldness: +2 a turn, -10 a lost raider, -5 a lost Scout, +15 a kill, -30 a blow on the camp; a raid needs 10 | `BARBARIAN_BOLDNESS_*`, `RaidingBoldness` | `barbarians/raids.rs` |
-| a spare soldier every 10, 15 or 25 turns, up to one party | `TurnsToWarriorSpawn` | `barbarians/camp_recruits.rs` |
+| a spare soldier every 10, 15 or 25 turns at Standard speed, up to five | `TurnsToWarriorSpawn` | `barbarians/camp_recruits.rs` |
 | a party asks for no advantage before it attacks, and a city only from Immortal | `Operations.xml`, `Barbarian Raid`, `StrengthAdvantage` -1; "Raid City", `In Difficulty Range` | `ai/unit_turn.rs` |
 
 Two parts are not shipped data. A party still on the road after 15 turns is
@@ -4329,6 +4341,23 @@ Two honest boundaries around it:
   chances (`RandomEvents.MitigatedYieldReduction` is 50); Egypt's Iteru
   and Liang's Reinforced Materials stop the damage alone. No sheltered
   city loses citizens to a flood.
+- **Disasters take citizens and wound cities (2026-12-24).**
+  `RandomEvent_Damages.POPULATION_LOSS` is a chance, for each struck tile,
+  that the citizen working it dies; a City Center is always worked. The
+  ruleset held a fixed count instead and took it only when the City Center
+  itself was struck. Measured in 60 logged games of 2026-12-22:
+  - Fire (101%): 35 times a city had one or two worked Woods or Rainforest
+    tiles catch. In 25 it lost exactly that many citizens. In the other 10 its
+    population stood level, and its food store shows that it grew that turn.
+  - Floods that struck a City Center (15% Major, 25% 1000-year): the rows
+    predict 21 citizens lost over 34 floods with 75 worked floodplains; 23
+    were. Without the City Center's own roll they predict 15.
+
+  `CITY_GARRISON` and `CITY_WALLS` take HP from a struck City Center, each
+  rolled apart: 30 to 50 in a Major flood, 50 to 70 in a 1000-year one, 40 to
+  60 and 60 to 80 in the two worse eruptions. No storm carries them. Every
+  garrison loss logged in a flood lies between 30 and 66. A city keeps its last
+  citizen, and its HP stops at 0; neither limit was measured.
 - **A warm world ends it.** From the fourth sea-level rise floods and
   storms leave no fertility (`HaltsFloodFertility`,
   `HaltsStormFertility`). Not modelled: from the fifth, storms and
@@ -4366,10 +4395,10 @@ spreads stayed in the fire's own feature. On 60 of them, a burning tile lit
 each eligible neighbour on a given turn 49% of the time with one such
 neighbour (164 tile-turns) and 54% with two (60).
 
-Two rows are not modelled. `POPULATION_LOSS` needs a city centre on the
-tile, and founding a city clears the feature a fire needs. And
-`ChanceIncreasePerDegree="50"` goes through the one climate multiplier
-every class shares, as the storms' and floods' own values do.
+`POPULATION_LOSS` 101 kills the citizen working the tile as it catches (see
+"Disasters take citizens and wound cities"). `ChanceIncreasePerDegree="50"`
+goes through the one climate multiplier every class shares, as the storms' and
+floods' own values do.
 
 **Both halves of every Dedication.** A Dedication in Civ VI is two rules,
 not one: the Normal-Age half that turns the behaviour it names into Era
@@ -5983,20 +6012,26 @@ Not covered: the settlement scan does not count Appeal when it rates a site for
 Australia. Curtin's Production from being attacked and from liberating a city is
 in "The first ten turns of a leader's war".
 
-## What Ik-Kil and Paititi give the city beside them (2026-12-24)
+## What Natural Wonders give a city or its owner (2026-12-24)
 
-Three Natural Wonders have `GameModifiers` rows besides their yields and what
-they give units ("What Natural Wonders give the units that visit them"). Two are
-now in `src/game/city/natural_wonder_gifts.rs`, for whichever civilization is
-there:
+Besides their yields, and besides what they give units ("What Natural Wonders give
+the units that visit them"). `src/game/city/natural_wonder_gifts.rs` has them, for
+whichever civilization is there; Pamukkale's Amenities are in `amenities.rs`.
 
-- `IKKIL_PRODUCTION_DISTRICT` and `IKKIL_PRODUCTION_WONDER`, 50: a district or a
-  Wonder on a tile beside Ik-Kil is built with 50% more Production.
-- `PAITITI_GOLD_FROM_INTERNATIONAL_TRADE_ROUTES`, 4 Gold: each Trade Route abroad
-  from a city that owns a tile of Paititi.
+| Wonder | Shipped row | Effect |
+| --- | --- | --- |
+| Ik-Kil | `IKKIL_PRODUCTION_DISTRICT`, `IKKIL_PRODUCTION_WONDER`, 50 | a district or a Wonder on a tile beside it is built with 50% more Production |
+| Paititi | `PAITITI_GOLD_FROM_INTERNATIONAL_TRADE_ROUTES`, 4 | 4 Gold on each Trade Route abroad from a city that owns a tile of it |
+| Torres del Paine | `Features.DoubleAdjacentTerrainYield` | the ground beside it pays twice: terrain and Hills, not the feature, resource or improvement on it |
+| Eye of the Sahara | `EYESAHARA_PRODUCTION_ATOMIC` 1, `EYESAHARA_SCIENCE_ATOMIC` 3 | its own tiles pay 3 Production and 4 Science from the Atomic Era of the game |
+| Zhangye Danxia | `GREAT_GENERAL_ZHANGYE`, `GREAT_MERCHANT_ZHANGYE`, 2 | 2 Great General and 2 Great Merchant points a turn to an owner of any of its tiles |
 
-The third, `BERMUDA_TRIANGLE_TELEPORT`, moves a ship that enters the Bermuda
-Triangle to another part of the ocean and is not modelled.
+The last three are new. Torres del Paine used to pay 1 Food and 1 Production for each
+of its tiles that touched. Live, level Grassland beside it reads 4 Food, Plains 2 Food
+and 2 Production, Grassland Hills 4 and 2, and Plains with Rainforest 3 and 2. A tile
+that touches both of its tiles reads no more than one that touches one. The Eye's tiles
+read 2 Production and 1 Science before the Atomic Era and 3 and 4 after. Zhangye
+Danxia's points are from the rows alone.
 
 ## Kongo's and Poland's own traits (2026-12-23)
 
@@ -7069,6 +7104,55 @@ one of them gained at least 20:
 Now a denouncement and a promise are between the two. A declaration, a captured or
 razed city and a cession at peace are shared as before.
 
+## Who a nuclear strike kills, and what fallout stops (2026-12-24)
+
+**Citizens.** The engine halved a city whose center was in the blast and spared every
+other. The Civilopedia (`NUKES_2`) says "Citizens "working" the affected tiles are
+eliminated". Since 2026-12-23 the live board carries each contaminated plot, and eight
+strikes on our cities since then show who died. Each citizen counts once, on its tile
+or in its specialist's district:
+
+| City | Citizens before and after | Lost | At work in the blast |
+|---|---:|---:|---:|
+| Helsingborg | 4, 2 | 2 | 2 |
+| Pella | 13, 10 | 3 | 4 |
+| Methone | 9, 4 | 5 | 5 |
+| Pydna | 9, 5 | 4 | 5 |
+| Alexandroupoli | 8, 7 | 1 | 1 |
+| Alexandria by the Latmus | 8, 2 | 6 | 6 |
+| Methone again | 4, 3 | 1 | 1 |
+| Amphipolis | 1, 1 | 0 | 0 |
+
+Six agree and two are one short, which a citizen grown on the same turn explains. Half
+was right for two of the seven that lost anybody. `Game::detonate` counts
+them before the first tile is hit, in every city whose land is in the blast. A city
+keeps its last citizen.
+
+**Work.** `CITY_CENTER_TRAIN_WHEN_CONTAMINATED` is 0, and `NUKES_3` says "Production
+cannot be applied to anything in tiles containing contamination". Here only repairs of
+walls and of the center waited. Five live games list the menus of our cities, 132 of
+them with a contaminated center:
+
+| On the menu | Center contaminated | Center clean |
+|---|---:|---:|
+| Builder | 123 | yes |
+| any other unit | 0 | yes |
+| a City Center building | 0 | 221 |
+| Repair Outer Defenses, or the center's own repair | 0 | 41 |
+| a Wonder | 72 | 82 |
+| a building or project of a clean district | 54 | 141 |
+
+No building or project of a contaminated district was offered (0 of 195), and no new
+district had a contaminated plot (0 of 543). Of the units offered for Gold with the
+center contaminated, all 34 were Builders. `Game::contamination_stops` holds this for
+Production, purchases and sites. A city drops the work a strike or an accident stops
+and keeps what was paid into it, as the live cities did.
+
+Read off texts alone: a contaminated Aerodrome trains no aircraft
+(`LOC_UNIT_TRAIN_REQUIRED_DISTRICT_CONTAMINATED`), and Wonders are kept off
+contaminated plots.
+
+
 ## Four leaders' missing rows (2026-12-24)
 
 `game/leader_grants.rs`, and where the last column says.
@@ -7161,8 +7245,9 @@ now asks `Game::unit_maintenance_discount`, which has cards and leader both.
 - his levies at 75% off, added to the Foreign Ministry's 50%, and the Faith,
   Science and Culture for a levied unit's kill;
 - Caesar's Gold and Combat Strength, for no logged game was played as him. The
-  Gold is paid at the game's speed, as a camp's own is. His text says 700 with
-  Steel; the rows add up to 900 (300, 200 and 400), and we follow the rows;
+  Gold is paid at the game's speed, as a camp's own is. It is 700 with Steel, not
+  900: the 200 of Metal Casting is for a player without Steel
+  (`REQUIRES_PLAYER_HAS_NO_STEEL`);
 - Victoria's melee unit and Trade Route for the first city on each foreign
   continent. Gathering Storm deletes the base game's rows, which gave a unit in
   every such city;
@@ -7259,15 +7344,14 @@ in-game text.
 | `TRAIT_GREAT_SCIENTIST_UNIVERSITY_MODIFIER`, `TRAIT_GREAT_ENGINEER_FACTORY_MODIFIER` 1 | Sweden: a point from each University and each Factory |
 | `TRAIT_GREATPERSON_FAVOR_MODIFIER` 50 | Sweden: 50 Favor for a Great Person "on Standard Speed", so 25 on Online, as other one-time payouts |
 | `BYZANTIUM_GREATPROPHETPOINTS` 1 | Byzantium: a point from each city with a Holy Site |
-| `TRAIT_LINCOLN_INDUSTRIAL_ZONE_LOYALTY` 3, `_FREE_MELEE_UNIT` | Lincoln: 3 Loyalty in a city with an Industrial Zone, and a melee unit with the district and with each building in it |
+| `TRAIT_LINCOLN_INDUSTRIAL_ZONE_LOYALTY` 3, `_FREE_MELEE_UNIT` | Lincoln: 3 Loyalty in a city with an Industrial Zone, and a melee unit with the district and with each building in it. The unit has 5 Combat Strength more and needs no resource to maintain (`ABILITY_LINCOLN_MELEE_UNITS`) |
 
 A pillaged University, Factory, Holy Site or Plaza pays nothing. "Coastal" is any
 water beside the City Center, as elsewhere in the engine.
 
 **Not modelled:** Qin's Builders on Wonders and his Canals at Masonry; Dido's
 move of the capital and the embarked Settlers' rules beyond their sight; that
-Lincoln's unit has 5 Combat Strength more and needs no resource to maintain, and
-that his Plantations cost 2 Loyalty; and Bolivar's Comandante Generals. Those
+Lincoln's Plantations cost 2 Loyalty; and Bolivar's Comandante Generals. Those
 came to his capital on the first turn of every new world era in both logged games
 played as him (12 of 12), but the engine keeps no unit for a General.
 
@@ -7697,8 +7781,20 @@ theirs begins, at any game speed (`TurnsActive` 10):
   longer, and a war he starts himself brings nothing, unless an ally answers for
   the one he attacks (once, in `civvis-20261102T065458Z` on t177).
 
-**From the rows alone:** Chandragupta's 5 Strength, everything of Robert's (no
-game logged a War of Liberation), and Curtin's freed city.
+**What such a war is counted as.** `TRAIT_FALLBABYLON_WARMONGER_MAX` holds Cyrus to
+100 percent, so that his Surprise War "only counts as a Formal War for the purpose
+of warmongering and war weariness". Five logged ones added 100 Grievances (one of
+them 200, under the Public Relations resolution, which doubles them), where
+Chandragupta's three added 150. We charged
+150, and a Surprise War's price for each city taken and each blow struck.
+`TRAIT_TERRITORIAL_WAR_PREREQ_OVERRIDE` lets Chandragupta declare a War of
+Territorial Expansion with Military Training, where everybody else needs
+Mobilization.
+
+**From the rows alone:** Chandragupta's 5 Strength and his earlier civic, what
+Cyrus's cities and blows cost, everything of Robert's (no game logged a War of
+Liberation), and Curtin's freed city. What a Surprise War of Cyrus costs his enemy
+in War Weariness is not known; we leave it at 150 percent.
 
 **Not explained:** Curtin's cities had the +100% from t196 to t205 of
 `civvis-t12-20261214T043318Z` with no attack on him and no freed city in the log.
@@ -7817,3 +7913,116 @@ Emperor and Immortal follow from the same rows and are not measured.
 
 `src/game/start_units.rs`: `Game::deal_start_units` notes what is owed at setup,
 `Game::start_units_with_a_city` hands it out.
+
+## Barbarian camps and soldiers, as logged (2026-12-24)
+
+Civ VI writes what its Barbarians do to `Barbarians.csv` (camps wanted, standing
+and added, land plots, and plots nobody sees, every turn), `Barbarians_Units.csv`
+(each unit a camp raises), `RandCalls.csv` (each roll) and `AI_Behavior_Trees.csv`
+(each raid). Four hotseat games, three at Deity on Online and one at King on
+Standard, gave these rules (the places of camps come from two of them, whose maps
+we also have):
+
+| Rule | What the logs show | The engine before |
+|---|---|---|
+| camps wanted: 3 a full civilization, times the share of the land none of them sees, rounded down | 466 of 466 turns | 3 a civilization, always |
+| a world short of a camp gets one, every turn | the same 466 | a roll of one in two, then six random plots, most of them useless |
+| a new camp stands as far as it can from every camp so far, cleared ones too | the median of 32 stood on one of the three farthest plots | anywhere legal |
+| only a full civilization's sight and cities keep a camp away | 6 of 32 rose two or three tiles from a city-state's city | city-states too |
+| a spare soldier every 7 turns (melee), 5 (naval) or 12 (cavalry) on Online, the first a turn early | 15, 10 and 25 at Standard | 15, 10 and 25 at every speed |
+| one spare soldier in four is ranged, and five alive is the most | rolls of 100 under 25 | melee only, up to one party |
+| a raid gathers for 5 turns on Online and 10 at Standard, then goes with whom it has | 11 of 14 raids and 2 of 7 left short when the time was up; the rest were whole sooner | 10 at every speed |
+| a raid raises a unit a turn on Online, one every second turn at Standard | 21 raids, each logged with "spawn rate 2" | by level: one a turn from Immortal, else every second |
+
+`LOGGED` in `src/game/barbarians/camp_tests.rs` holds sixteen of those turns, each
+at the limit or one camp short of it.
+
+What a full civilization sees of them, live (our own logged games, 17 Deity and 6
+King) and in 24 simulated games each (144 seats, the same maps, all with the
+[extra Settlers coming with the cities](#extra-settlers-and-builders-come-with-the-cities-2026-12-24)):
+
+| | Deity live | before | now | King live | before | now |
+|---|---:|---:|---:|---:|---:|---:|
+| Different soldiers seen by turn 60 | 10.1 | 8.8 | 12.7 | 11.3 | 10.8 | 14.5 |
+| Different Scouts seen by turn 60 | 2.9 | 3.2 | 3.8 | 3.3 | 3.5 | 4.7 |
+| Soldiers within 3 tiles of a city, a turn, turns 21 to 60 | 0.83 | 0.39 | 0.55 | 0.79 | 0.66 | 0.88 |
+| Camps known per 100 explored land tiles, turn 20 | 0.38 | 0.32 | 0.36 | 0.68 | 0.58 | 0.70 |
+| turn 40 | 0.30 | 0.24 | 0.31 | 0.25 | 0.43 | 0.48 |
+| Camps gone 20 turns after first sight | 75% | 64% | 56% | 71% | 38% | 37% |
+
+The live figures are rough: one standard error is 1.6 soldiers and 0.21 soldiers
+near a city at Deity, 3.1 and 0.28 at King.
+
+The whole map at Deity, two hotseat games against the same 24 simulated ones:
+
+| | Turn 10 | 20 | 30 | 40 | 60 |
+|---|---:|---:|---:|---:|---:|
+| Camps standing, live | 12, 9 | 11, 11 | 8, 9 | 5, 8 | 4, 7 |
+| before | 6.0 | 6.0 | 5.5 | 4.5 | 3.0 |
+| now | 11.0 | 10.0 | 8.0 | 6.8 | 4.5 |
+| Land no full civilization sees, live | 71%, 75% | 60%, 63% | 41%, 43% | 28%, 26% | 18%, 26% |
+| now | 68% | 53% | 34% | 22% | 9% |
+
+City-states clear 2.1 camps a game by turn 100, before 0.5. They probably do live
+too: five camps three or four tiles from a city-state were gone before any of the
+five logged seats had seen them (the sixth seat keeps no log).
+
+Four things are not settled.
+
+- Simulated King seats leave camps standing too long, as the section on raids says:
+  half of those they clear have stood for 54 turns, at Deity 26, and live Deity 22. So they
+  meet more soldiers than live and know about twice as many camps at turn 40.
+- By turn 60 the simulated world has had 13.9 camps, the live ones 18 to 20. Part of
+  it is the two live games: their sixth civilization sat idle in one city. Five
+  explorers of six would leave 61% of the simulated land unseen at turn 20 and 24%
+  at turn 60, about what the live games show.
+- Every logged Online game was at Deity and the Standard one at King, so the pace
+  of a raid could follow the level. The speed fits better: both logged the same
+  rate of 2, where `BarbarianAttackForces.SpawnRate` is 1 from Immortal.
+- `BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING` is 2 in the shipped data and shows
+  nowhere in the logs.
+
+A camp's Scout now walks its whole movement each turn, not one tile: live Scouts
+cover two or three tiles on 39% of the turns they are watched.
+
+## Units taken in battle (2026-12-24)
+
+`src/game/unit_capture.rs`. Three rows of `ADJUST_UNIT_COMBAT_UNIT_CAPTURE` turn a
+beaten unit into one of the winner's instead of killing it. We had one, and gave it
+to one side:
+
+| Row | Who has the odds | What becomes of the beaten unit |
+|---|---|---|
+| `CAPTURE_COMBAT_UNITS_AS_WORKERS` | an Eagle Warrior that strikes, and whoever strikes an Eagle Warrior | a Builder |
+| `CAPTURE_PRIZE_SHIPS` | a Sea Dog that strikes a ship, and a ship that strikes a Sea Dog | the same ship |
+| `TRAIT_CAVALRY_CAPTURE_CAVALRY` | Genghis Khan's light and heavy cavalry and Keshigs that strike cavalry, ranged cavalry included | the same unit |
+
+**The odds** are in the host's previews ("7% chance of capturing enemy"): 50%, and
+2.5 for each point by which the attacker's own Combat Strength, or Ranged Strength
+if it shoots, is above the defender's. A Corps's 10 and an Army's 17 count, and an
+embarked unit has its embarked strength; promotions, wounds, terrain and difficulty
+do not. 41 of the 42 previews in eleven logged games agree, from 0 to 100; a Corps
+of Cavalry on an Eagle Warrior had 92 where the rule says 100.
+
+**What the rows do not say:**
+
+- The first two have no requirement, and the host shows the odds to an Archer, a
+  Crossbowman or a Horseman that strikes an Eagle Warrior. In
+  `civvis-t12-20261222T152134Z` a Horseman of ours did on t71, and a Builder of ours
+  with no movement stood on the tile in the next frame. No preview shows odds to
+  the side that is struck.
+- None of 241 blows of Eagle Warriors on barbarians had odds; one on a Free City's
+  Courser had.
+- A captured cavalry stands where it was beaten, with 25 hit points, no movement and
+  no promotion (`civvis-t9-20261203T004851Z` t161, `civvis-t9-20261203T085120Z`
+  t127), so the winner stays where it struck from.
+
+**Assumed:** a unit on land does not take a Sea Dog, and an air strike takes nobody.
+
+## The Ptolemaic Cleopatra's Floodplains (2026-12-24)
+
+From the rows of `TRAIT_LEADER_CLEOPATRA_ALT` alone: a resource she can see on
+Floodplains of any kind pays 1 Food and 1 Culture more
+(`src/game/city/leader_land.rs`), and Floodplains she owns give the tiles beside
+them 1 Appeal where all others take 1 (`src/game/leader_appeal.rs`). Egypt's other
+leaders have neither, and a game that names no leader plays the other Cleopatra.

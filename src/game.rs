@@ -708,6 +708,8 @@ mod turn;
 /// What a unique unit fights with beside its numbers. See
 /// `game/unit_abilities.rs`.
 mod unit_abilities;
+/// Units taken in battle instead of killed. See `game/unit_capture.rs`.
+mod unit_capture;
 /// Unit upgrades: the upgrade graph, prices, host refusals, and upgrading.
 /// See `game/unit_upgrades.rs`.
 mod unit_upgrades;
@@ -1293,18 +1295,9 @@ const BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY: i32 = 4;
 /// Shipped `BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP`: camps stand seven
 /// tiles apart, so a region that already has one is done.
 const BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP: i32 = 7;
-/// Shipped `BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING`: every turn the world is
-/// under its camp target it rolls one in this many to seat one more. It is a
-/// per-turn roll, not a schedule — the first camps a civilization has not seen
-/// yet appear over the opening handful of turns, not once a decade.
-const BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING: usize = 2;
 /// Shipped `BARBARIAN_CAMP_COASTAL_SPAWN_ROLL`: one in six eligible coastal
 /// camps is a naval outpost. The classification persists for the camp's life.
 const BARBARIAN_CAMP_COASTAL_SPAWN_ROLL: usize = 6;
-/// How many plots of the whole map one try for a new camp draws. Fitted to the
-/// new camps the live seat sees near its cities, not shipped data: see
-/// `Game::spawn_camp`.
-const BARBARIAN_CAMP_PLOT_DRAWS: usize = 6;
 /// A camp without a Scout raises one, one turn in this many. Fitted to the
 /// Scouts the live seat meets, not shipped data.
 const BARBARIAN_SCOUT_REPLACEMENT_ODDS: usize = 5;
@@ -1352,14 +1345,20 @@ pub fn blow_centre(att: f64, def: f64) -> f64 {
     BLOW_MEAN * blow_scale(att, def)
 }
 
-/// One roll of the blow's die.
+/// One roll of the blow's die, or its mean on a board that only plans
+/// ([`Rng::with_mean_blows`]).
 #[inline]
 fn blow_roll(rng: &mut Rng) -> f64 {
-    BLOW_LOW
+    let face = BLOW_LOW
         + rng
             .uniform(0.0, f64::from(BLOW_FACES))
             .floor()
-            .min(BLOW_HIGH - BLOW_LOW)
+            .min(BLOW_HIGH - BLOW_LOW);
+    if rng.mean_blows() {
+        BLOW_MEAN
+    } else {
+        face
+    }
 }
 
 pub fn damage(att: f64, def: f64, rng: &mut Rng) -> i32 {
@@ -5488,8 +5487,8 @@ pub struct Unit {
     /// Patron Saint grants a second choice after this unit's first promotion.
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub extra_first_promotion: bool,
-    /// Exempt from strategic-resource maintenance (the meteor goody's
-    /// GOODY_METEOR_UNIT_REFUND_COST travels with the granted unit).
+    /// Exempt from strategic-resource maintenance: what a meteor and a
+    /// Hippodrome bring, for as long as the unit lives.
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub free_upkeep: bool,
     /// 0 = unit, 1 = Corps/Fleet, 2 = Army/Armada.
@@ -12434,6 +12433,9 @@ pub struct Game {
     /// The turn each camp next raises a unit of its own accord
     /// (`BarbarianTribes.TurnsToWarriorSpawn`).
     pub barb_next_recruit: CowMap<Pos, u32>,
+    /// Every plot a camp has been seated on, cleared camps included: a new one
+    /// goes as far from all of them as it can.
+    pub barb_camp_sites: CowMap<Pos, u32>,
     pub routes: Vec<TradeRoute>,
     pub world_era: usize,
     /// Turn `world_era` last changed. Shipped `Eras_XP1.GameEraMinimumTurns`
@@ -12498,8 +12500,8 @@ pub struct Game {
     /// move it away from both Medieval entry and a calendar multiple.
     next_regular_congress: Option<u32>,
     pub active_congress_effects: Vec<CongressEffect>,
-    /// The scored competition CIVVIS is running itself, if any. Off unless
-    /// `native_competitions` is set. See [`Competition`].
+    /// The scored competition CIVVIS is running itself, if any. See
+    /// [`Competition`].
     #[serde(default)]
     pub competition: Option<Competition>,
     /// The Aid Requests that passed their vote. They run beside the Congress's
@@ -12511,12 +12513,10 @@ pub struct Game {
     /// kind and target for Aid Requests and Religious Emergencies.
     #[serde(default)]
     pub competition_lockout_until: CowMap<String, u32>,
-    /// Whether this game runs its own scored competitions.
-    ///
-    /// ⚠ Off by default and deliberately so. Turning it on changes what every
-    /// participant faces, which moves the frozen rating anchor — so it ships
-    /// as an arm to be priced first, not as a silent rules change. See
-    /// `docs/ELO_REPINS.md` for what promoting it costs.
+    /// Whether this game runs its own scored competitions, as every game of
+    /// Civilization VI does. Only a mirror of a live game is without them: its
+    /// host runs them, and tells it of them in `host_competitions`. A save from
+    /// before 2026-12-24 keeps the rules it was played under.
     #[serde(default)]
     pub native_competitions: bool,
     /// Turn the last Special Session was seated. Shipped
@@ -12901,6 +12901,8 @@ struct GameSer {
     barb_boldness: Vec<(Pos, i32)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     barb_next_recruit: Vec<(Pos, u32)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    barb_camp_sites: Vec<(Pos, u32)>,
     #[serde(default)]
     routes: Vec<TradeRoute>,
     #[serde(default)]
@@ -13101,6 +13103,7 @@ impl From<GameSer> for Game {
             barb_raid_stages: s.barb_raid_stages.into_iter().collect(),
             barb_boldness: s.barb_boldness.into_iter().collect(),
             barb_next_recruit: s.barb_next_recruit.into_iter().collect(),
+            barb_camp_sites: s.barb_camp_sites.into_iter().collect(),
             routes: s.routes,
             world_era: s.world_era,
             world_era_since: s.world_era_since,
@@ -13489,6 +13492,7 @@ impl From<Game> for GameSer {
             barb_raid_stages: g.barb_raid_stages.into_iter().collect(),
             barb_boldness: g.barb_boldness.into_iter().collect(),
             barb_next_recruit: g.barb_next_recruit.into_iter().collect(),
+            barb_camp_sites: g.barb_camp_sites.into_iter().collect(),
             routes: g.routes,
             world_era: g.world_era,
             world_era_since: g.world_era_since,
@@ -13981,6 +13985,7 @@ impl Game {
             barb_raid_stages: CowMap::new(),
             barb_boldness: CowMap::new(),
             barb_next_recruit: CowMap::new(),
+            barb_camp_sites: CowMap::new(),
             routes: Vec::new(),
             world_era: start_era,
             world_era_since: 0,
@@ -14008,7 +14013,7 @@ impl Game {
             competition: None,
             aid_requests: Vec::new(),
             competition_lockout_until: CowMap::new(),
-            native_competitions: false,
+            native_competitions: true,
             last_special_session: 0,
             pending_emergencies: Vec::new(),
             active_emergencies: Vec::new(),
@@ -14279,8 +14284,8 @@ impl Game {
             // one of them lands in the dark beyond the starting positions —
             // nothing has moved yet, so the world's sight is worked out once
             // and the whole opening is placed against it.
-            let opening = g.barbarian_camp_target() * 33 / 100;
-            let watched = g.watched_by_the_living();
+            let watched = g.watched_by_the_majors();
+            let opening = g.barbarian_camps_wanted(&watched) * 33 / 100;
             for _ in 0..opening.max(1) {
                 g.spawn_camp_unwatched(&watched);
             }
@@ -17793,14 +17798,18 @@ impl Game {
         (1.0 + bonus) * building_rate
     }
 
+    /// Combat Strength of any of `pid`'s land units while it is embarked.
+    fn embarked_strength_of(&self, pid: usize) -> f64 {
+        let era = self.player_era(pid).min(8);
+        UnitPowerTable::get(&self.rules).era_embarked_strength[era]
+    }
+
     pub fn unit_strength(&self, u: &Unit, defending: bool) -> f64 {
         let tables = embarkation::embark_unit_tables(&self.rules);
         if self.unit_is_embarked_at_with_tables(u, u.pos, tables) {
             // Embarked strength climbs the shipped era ladder: 10 in the
             // Ancient era up to 55 from the Atomic era on.
-            let era_idx = self.player_era(u.owner).min(8);
-            let embarked = UnitPowerTable::get(&self.rules).era_embarked_strength[era_idx];
-            return embarked
+            return self.embarked_strength_of(u.owner)
                 + self.unit_formation_bonus(u)
                 + if defending {
                     self.ground_strength(u, u.pos)

@@ -5523,6 +5523,51 @@ class EveryManagedServiceIsRepairedOnEveryTask(unittest.TestCase):
                 with self.subTest(function=function):
                     self.assertTrue(collab.managed_service_label(function, Path("/repo")).startswith("com.civvis."))
 
+    PROGRAMS = ("tools/civvis_collab.py", "tools/civ6_ladder.py", "tools/spectator_supervisor.py", "tools/ops/memguard.py",
+                "tools/ops/ladder_watchdog.py", "tools/ops/civvis-game-supervisor.sh", "tools/ops/civvis_cache_prune.py",
+                "tools/ops/civvis-spectator-runner.sh")
+
+    def test_no_service_is_installed_from_the_task_that_repaired_it(self):
+        """`start` is often run in a task worktree, and those are deleted. By
+        2026-12-25 a memory guard had been installed from 19 of them, and had
+        not run for 18 hours in all."""
+        loaded, real = set(), collab.run
+
+        def run(args, *rest, **options):
+            if args[0] != "launchctl":
+                return real(args, *rest, **options)
+            label = Path(args[-1]).stem if args[1] == "bootstrap" else args[-1].split("/")[-1]
+            there = label in loaded
+            {"bootstrap": loaded.add, "bootout": loaded.discard}.get(args[1], str)(label)
+            return subprocess.CompletedProcess(args, int(args[1] == "print" and not there), stdout="", stderr="")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve()
+            clone, task = home / "CIVVIS", home / "civvis-a-task-0a1b"
+            for name in self.PROGRAMS:
+                (clone / name).parent.mkdir(parents=True, exist_ok=True)
+                (clone / name).write_text("#\n", encoding="utf-8")
+            (home / "civvis-civ6-runs").mkdir()
+            for command in (("init", "-q", "-b", "main"), ("add", "."),
+                            ("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "all"),
+                            ("worktree", "add", "-q", "-b", "agent/a-task", str(task)),
+                            ("worktree", "add", "-q", "--detach", str(home / "civvis-spectator-src"))):
+                subprocess.run(["git", *command], cwd=clone, check=True, capture_output=True)
+            with mock.patch.object(collab.Path, "home", staticmethod(lambda: home)), \
+                    mock.patch.object(collab.sys, "platform", "darwin"), \
+                    mock.patch.object(collab.os, "getuid", return_value=501, create=True), \
+                    mock.patch.object(collab, "disabled_services", return_value=frozenset()), \
+                    mock.patch.object(collab, "run", run):
+                collab.install_managed_services(task)
+                labels = {collab.managed_service_label(function, task) for _name, function, _absent in collab.MANAGED_SERVICES}
+            agents = {path.stem: path.read_text(encoding="utf-8") for path in (home / "Library" / "LaunchAgents").glob("*.plist")}
+            self.assertEqual(set(agents), labels, "a service this test did not get installed is one it does not hold")
+            for label, text in agents.items():
+                with self.subTest(label):
+                    self.assertIn(str(clone), text)
+                    self.assertNotIn(str(task), text)
+        self.assertEqual(loaded, labels)
+
     def test_start_repairs_the_services_and_not_one_of_them(self):
         """`start` used to call `install_freshness_service` directly, which is
         precisely the shape that could not grow."""
@@ -8542,12 +8587,39 @@ class ValidationSectionTests(QuotationFixture):
         self.assertEqual(checklist(offered), checklist(written))
         self.assertGreater(len(checklist(written)), 1)
 
-    #: What the checklist's command sets and the gate does not. One setting,
+    GUIDE = Path(collab.__file__).resolve().parents[1] / "docs" / "VERSION_CONTROL.md"
+
+    def test_it_asks_for_the_tests_of_what_changed_and_not_for_the_whole_suite(self):
+        """The gate runs every test on every pull request. Of 218 that merged
+        from 2026-12-23, the 104 that had also run the whole suite on their
+        own machine met a red Rust test as rarely as the 114 that had not, at
+        14 minutes of a shared computer's processor time each.
+
+        The line names the light run, and the guide opens with the same one.
+        """
+        written = collab.format_claim_body(
+            machine="m", agent="a", task="t", paths=["p"], coordinated=())
+        self.assertNotIn("cargo test", written)
+        lines = [line for line in written.splitlines() if "harness_share.py" in line]
+        self.assertEqual(len(lines), 1, lines)
+        command = lines[0].split("`")[1]
+        self.assertEqual(command, "python3 tools/harness_share.py --changed")
+        section = self.GUIDE.read_text(encoding="utf-8").split("\nBefore marking the PR ready:\n")[1]
+        self.assertIn(f"\n{command}\n```\n", section.split("cargo test", 1)[0])
+
+    def whole_suite_command(self):
+        """The guide's one command for the whole suite on your own machine."""
+        found = re.findall(r"(?m)^(?:CARGO_PROFILE_CI_\w+=\S+ )+cargo test --profile ci --locked$",
+                           self.GUIDE.read_text(encoding="utf-8"))
+        self.assertEqual(len(found), 1, found)
+        return found[0]
+
+    #: What the guide's command sets and the gate does not. One setting,
     #: and the test below it says what it rests on.
     LOCAL_ONLY = {"CARGO_PROFILE_CI_CODEGEN_UNITS": "256"}
 
-    def test_the_test_command_it_asks_for_builds_as_the_gate_builds(self):
-        """The checklist's test command carries every `CARGO_PROFILE_CI_*`
+    def test_the_guides_whole_suite_builds_as_the_gate_builds(self):
+        """The guide's command for the whole suite carries every `CARGO_PROFILE_CI_*`
         setting the gate's unit-test job builds with, and beyond them only
         `LOCAL_ONLY`.
 
@@ -8560,14 +8632,9 @@ class ValidationSectionTests(QuotationFixture):
         job = job[:re.search(r"\n  [a-z][a-z-]*:\n", job[1:]).start() + 1]
         gate = dict(re.findall(r"^      (CARGO_PROFILE_CI_[A-Z_]+): \"?([^\"\n]+)\"?$", job, re.MULTILINE))
         self.assertEqual(gate, {"CARGO_PROFILE_CI_LTO": "off"},
-                         "the gate's settings changed: change the checklist's command with them")
-        written = collab.format_claim_body(
-            machine="m", agent="a", task="t", paths=["p"], coordinated=())
-        commands = [line for line in written.splitlines() if "cargo test" in line]
-        self.assertEqual(len(commands), 1, commands)
-        asked = dict(re.findall(r"(CARGO_PROFILE_CI_[A-Z_]+)=(\S+)", commands[0]))
+                         "the gate's settings changed: change the guide's command with them")
+        asked = dict(re.findall(r"(CARGO_PROFILE_CI_[A-Z_]+)=(\S+)", self.whole_suite_command()))
         self.assertEqual(asked, {**gate, **self.LOCAL_ONLY})
-        self.assertIn(" cargo test --profile ci --locked`", commands[0])
 
     def test_the_setting_the_gate_does_not_share_is_for_a_cache_the_gate_does_not_keep(self):
         """256 codegen units pay where the compiler's incremental cache is,
@@ -8600,14 +8667,8 @@ class ValidationSectionTests(QuotationFixture):
             with self.subTest(job=name):
                 self.assertRegex(job, r"(?m)^      CARGO_INCREMENTAL: 0$")
 
-    def test_the_guide_gives_the_command_the_checklist_asks_for(self):
-        written = collab.format_claim_body(
-            machine="m", agent="a", task="t", paths=["p"], coordinated=())
-        command = next(line for line in written.splitlines() if "cargo test" in line)
-        command = command.removeprefix("- [ ] `").removesuffix("`")
-        self.assertTrue(command.startswith("CARGO_PROFILE_CI_"), command)
-        guide = (Path(collab.__file__).resolve().parents[1] / "docs" / "VERSION_CONTROL.md").read_text(encoding="utf-8")
-        self.assertIn(f"\n{command}\n```\n", guide)
+    def test_the_guide_says_what_its_own_setting_is_for(self):
+        guide = self.GUIDE.read_text(encoding="utf-8")
         for name, value in self.LOCAL_ONLY.items():
             self.assertIn(f"`{name}={value}` is for the build after the first", guide)
 
@@ -8753,6 +8814,32 @@ class TheLadderKeeperIsInstalledSomewhereItSurvives(unittest.TestCase):
             home / "CIVVIS/tools/ops/ladder_watchdog.py"))
         self.assertFalse(collab.ephemeral_service_source(
             home / "civvis-main/tools/ops/ladder_watchdog.py"))
+
+    def test_nor_is_a_temporary_folder(self):
+        # Services were found naming clones in a temporary folder twice.
+        with mock.patch.object(collab.Path, "home", staticmethod(lambda: Path("/Users/civvis"))):
+            for root in (tempfile.gettempdir(), "/private/tmp", "/tmp"):
+                self.assertTrue(collab.ephemeral_service_source(Path(root) / "scratch/CIVVIS/tools/ops/memguard.py"), root)
+            self.assertFalse(collab.ephemeral_service_source(Path("/Users/civvis/tmp/CIVVIS/tools/ops/memguard.py")))
+
+    def test_a_scratch_clone_leaves_a_durable_memory_guard_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve()
+            path = home / "Library" / "LaunchAgents" / f"{collab.MEMGUARD_LABEL}.plist"
+            path.parent.mkdir(parents=True)
+            scratch = home / ".civvis-gene-batch" / "repo"
+            for tree in (home / "CIVVIS", scratch):
+                (tree / "tools" / "ops").mkdir(parents=True)
+                (tree / "tools" / "ops" / "memguard.py").write_text("#\n", encoding="utf-8")
+            path.write_bytes(collab.macos_memguard_plist(home / "CIVVIS" / "tools" / "ops" / "memguard.py"))
+            before = path.read_bytes()
+            with mock.patch.object(collab.Path, "home", staticmethod(lambda: home)), \
+                    mock.patch.object(collab, "main_worktree", return_value=scratch), \
+                    mock.patch.object(collab.sys, "platform", "darwin"), \
+                    mock.patch.object(collab, "run") as launchd:
+                self.assertEqual(collab.install_memory_guard(scratch), path)
+            self.assertEqual(path.read_bytes(), before)
+            launchd.assert_not_called()
 
     def test_a_durable_keeper_is_recognised_and_an_ephemeral_one_is_not(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -9128,7 +9215,7 @@ class FleetDiskHygieneTests(unittest.TestCase):
             self.assertFalse(cooled["ran"])
             self.assertIn("cooldown window", cooled["skipped"])
 
-    def test_scheduled_refresh_heals_cache_prune_service_on_macos(self):
+    def test_scheduled_refresh_heals_the_cache_pruner_and_the_memory_guard_on_macos(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             origin = base / "origin.git"
@@ -9139,7 +9226,8 @@ class FleetDiskHygieneTests(unittest.TestCase):
             subprocess.run(["git", "-C", str(seed), "config", "user.name", "Test"], check=True)
             subprocess.run(["git", "-C", str(seed), "config", "user.email", "t@example.invalid"], check=True)
             (seed / "tools" / "ops").mkdir(parents=True)
-            (seed / "tools" / "ops" / "civvis_cache_prune.py").write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+            for name in ("civvis_cache_prune.py", "memguard.py"):
+                (seed / "tools" / "ops" / name).write_text("#!/usr/bin/env python3\n", encoding="utf-8")
             (seed / "tools" / "civvis_collab.py").write_text(f"# {collab.FRESHNESS_MARKER}\n", encoding="utf-8")
             subprocess.run(["git", "-C", str(seed), "add", "tools"], check=True)
             subprocess.run(["git", "-C", str(seed), "commit", "-q", "-m", "init"], check=True)
@@ -9147,12 +9235,21 @@ class FleetDiskHygieneTests(unittest.TestCase):
             subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True)
 
             with mock.patch.object(collab.sys, "platform", "darwin"), \
+                    mock.patch.object(collab, "disabled_services", return_value=frozenset()) as disabled, \
                     mock.patch.object(collab, "install_cache_prune_service") as install_cp, \
+                    mock.patch.object(collab, "install_memory_guard") as install_guard, \
                     mock.patch.object(collab, "install_push_guard"):
                 collab.refresh_repository(clone, scheduled=False)
                 install_cp.assert_not_called()
+                install_guard.assert_not_called()
                 collab.refresh_repository(clone, scheduled=True)
                 install_cp.assert_called_once()
+                install_guard.assert_called_once()
+                # One switched off by hand stays off.
+                disabled.return_value = frozenset({collab.CACHE_PRUNE_LABEL, collab.MEMGUARD_LABEL})
+                collab.refresh_repository(clone, scheduled=True)
+                install_cp.assert_called_once()
+                install_guard.assert_called_once()
 
 
 

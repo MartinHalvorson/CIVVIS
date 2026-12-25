@@ -1,4 +1,4 @@
-//! What five civilizations' land pays over everybody else's, and the Nubian
+//! What six civilizations' land pays over everybody else's, and the Nubian
 //! Pyramid's districts.
 //!
 //! The shipped rows:
@@ -16,7 +16,9 @@
 //!   each district beside it;
 //! - `TRAIT_CIVILIZATION_MAORI_MANA`: Woods and Rainforest with no improvement
 //!   pay the Maori 1 Production, 1 more from Mercantilism and 2 more from
-//!   Conservation, and Fishing Boats pay 1 Food.
+//!   Conservation, and Fishing Boats pay 1 Food;
+//! - `CLEOPATRA_FLOODPLAINS_RESOURCE_YIELD`: a resource on Floodplains pays the
+//!   Ptolemaic Cleopatra 1 Food and 1 Culture.
 //!
 //! `docs/FIDELITY.md`, "Four civilizations' land", has the tile-turns of the live
 //! games of 2026-12-22 that agree. No Korean game was among them.
@@ -34,6 +36,8 @@ pub(super) enum LeaderLand {
     },
     Maya,
     Nubia,
+    /// Cleopatra as the Ptolemaic queen, and no other leader of Egypt.
+    Ptolemaic,
 }
 
 impl LeaderLand {
@@ -44,6 +48,7 @@ impl LeaderLand {
             "Maori" => Self::Maori { woods: 1 },
             "Maya" => Self::Maya,
             "Nubia" => Self::Nubia,
+            "Egypt" => Self::Ptolemaic,
             _ => return None,
         })
     }
@@ -53,6 +58,9 @@ impl Game {
     pub(super) fn leader_land(&self, pid: usize) -> Option<LeaderLand> {
         let civ = self.players.get(pid)?.civ.as_str();
         let mut land = LeaderLand::of_civ(civ).filter(|_| self.owns_civ_unique(pid, civ))?;
+        if land == LeaderLand::Ptolemaic && !self.led_by_the_ptolemaic_cleopatra(pid) {
+            return None;
+        }
         if let LeaderLand::Maori { woods } = &mut land {
             let civics = &self.players[pid].civics;
             *woods += u8::from(civics.contains(&crate::name!("mercantilism")));
@@ -61,10 +69,31 @@ impl Game {
         Some(land)
     }
 
+    /// What `land` pays a plot whatever stands on it: a wood nobody has
+    /// improved, or a resource on Floodplains. The caller passes no resource its
+    /// owner cannot see.
+    pub(super) fn leader_ground_yields(land: LeaderLand, tile: &crate::world::Tile) -> Yields {
+        let mut yields = Yields::default();
+        if land != LeaderLand::Ptolemaic {
+            yields.production = Self::standing_wood_production(land, tile);
+        } else if tile.resource.is_some()
+            && tile.feature.is_some_and(|feature| {
+                matches!(
+                    feature.as_str(),
+                    "floodplains" | "grassland_floodplains" | "plains_floodplains"
+                )
+            })
+        {
+            yields.food = 1.0;
+            yields.culture = 1.0;
+        }
+        yields
+    }
+
     /// Production `land` pays a wood nobody has improved. A park is no
     /// improvement to the host, and a pillaged Lumber Mill still is one: the
     /// yield readers take it off the tile and leave the tile `pillaged`.
-    pub(super) fn standing_wood_production(land: LeaderLand, tile: &crate::world::Tile) -> f64 {
+    fn standing_wood_production(land: LeaderLand, tile: &crate::world::Tile) -> f64 {
         let LeaderLand::Maori { woods } = land else {
             return 0.0;
         };

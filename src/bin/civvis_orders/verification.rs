@@ -20,6 +20,9 @@ use super::*;
 #[path = "native_formation_receipts.rs"]
 mod native_formation_receipts;
 
+#[path = "trade_counter.rs"]
+mod trade_counter;
+
 pub(super) struct VerificationContext<'a> {
     later_great_person: bool,
     later_states: &'a [civvis::mirror::StateSnapshot],
@@ -33,6 +36,9 @@ pub(super) struct VerificationContext<'a> {
     /// so this order was superseded by the decider's own re-plan.
     later_policy_deck: bool,
 }
+
+#[path = "city_fire.rs"]
+mod city_fire;
 
 /// The failure of a peace ask the mod closed before its question went out: the
 /// session opened only once the turn had ended (`deal_session`, `unasked`).
@@ -410,7 +416,9 @@ fn verify_order_with_context(
             }
         }
         "sell" | "buy" => {
-            if deal_answered(evidence, order.subject) {
+            if deal_answered(evidence, order.subject)
+                || trade_counter::answered(order, turn, before, evidence, &context)
+            {
                 Verdict::Verified
             } else {
                 failed("no_deal_response".to_string())
@@ -609,12 +617,17 @@ fn verify_order_with_context(
             }
         }
         "city_strike" | "encampment_strike" | "district_strike" => {
-            let harmed = order.pos.is_some_and(|p| target_harmed(before, after, p));
-            if harmed
-                || order
+            if order.pos.is_some_and(|p| target_harmed(before, after, p)) {
+                return Verdict::Verified;
+            }
+            let hit = if order.kind == "city_strike" {
+                city_fire::hit(order, turn, before, evidence, context.same_turn_orders)
+            } else {
+                order
                     .subject
                     .is_some_and(|id| combat_evidence(evidence, turn, id, order.pos))
-            {
+            };
+            if hit {
                 Verdict::Verified
             } else {
                 failed("target_unharmed".to_string())

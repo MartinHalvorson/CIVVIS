@@ -573,6 +573,12 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
         if let Some(adjacent) = yields_summary(spec.adjacent_yields) {
             facts.push(("To adjacent tiles".to_string(), adjacent));
         }
+        if spec.doubles_adjacent_ground {
+            facts.push((
+                "To adjacent tiles".to_string(),
+                "Yields of the ground doubled".to_string(),
+            ));
+        }
         let summary = if spec.natural_wonder {
             "Natural wonder"
         } else {

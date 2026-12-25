@@ -87,47 +87,17 @@ fn the_world_aims_for_three_barbarian_camps_per_major_civilization() {
             "{players} majors should aim for three camps each"
         );
         let opening = g.barb_camps.len();
+        let wanted = g.barbarian_camps_wanted(&g.watched_by_the_majors());
         assert_eq!(
             opening,
-            (3 * players * 33 / 100).max(1),
-            "{players} majors should open against a third of the target"
+            (wanted * 33 / 100).max(1),
+            "{players} majors should open against a third of what the world wants"
         );
         assert!(
             opening < g.barbarian_camp_target(),
             "the opening placement must leave room to grow"
         );
     }
-}
-
-#[test]
-fn a_running_world_draws_plots_for_a_camp_and_stays_well_under_its_ceiling() {
-    // BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING is 2, rolled every turn, and a
-    // roll that lands draws six plots from the whole map. Most draws are water,
-    // watched, owned or too near something, so camps trickle in: a world that
-    // searched on for a legal plot stood at its ceiling by turn 30, where the
-    // live game shows a third as many camps for the land it has explored.
-    let mut grown = 0;
-    let mut standing = 0;
-    let worlds = 8;
-    for seed in 0..worlds {
-        let mut game = Game::new_full(6, 74, 46, 4_171 + seed, 500, 0, true);
-        let opening = game.barb_camps.len();
-        for _ in 0..40 {
-            game.turn += 1;
-            game.barbarian_phase();
-        }
-        grown += game.barb_camps.len() - opening;
-        standing += game.barb_camps.len();
-        eprintln!("seed {seed}: {opening} > {}", game.barb_camps.len());
-        assert!(
-            game.barb_camps.len() < game.barbarian_camp_target(),
-            "seed {seed} filled the world with camps in forty turns"
-        );
-    }
-    let worlds = worlds as f64;
-    let (grown, standing) = (grown as f64 / worlds, standing as f64 / worlds);
-    assert!(grown >= 1.0, "forty turns averaged {grown:.1} new camps");
-    assert!(standing <= 15.0, "turn forty averaged {standing:.1} camps");
 }
 
 /// A camp that lost its Scout gets another. (One party a report:
@@ -280,14 +250,16 @@ fn the_top_difficulties_also_spawn_barbarians_twice_as_often() {
         );
     }
 
-    // And it reaches the map: a Scout report starts a raid, and its camp
-    // waits half as long to raise the next party member at Deity as it does
-    // at Prince. An idle camp has no raid to raise at all.
-    let rearm = |difficulty: &str| {
+    // It does not reach the map. The game's own log gives every raid "spawn
+    // rate 2", at King and at Deity, and the speed of the game shortens it: a
+    // unit every second turn at Standard and one a turn on Online.
+    use crate::setup::GameSpeed;
+    let rearm = |difficulty: &str, speed: GameSpeed| {
         let mut game = Game::new_full(2, 40, 26, 4_172, 200, 0, true);
         // The barbarian seat's own rung (2026-08-24): the majors' rung no
         // longer reaches the camp.
         game.set_barbarian_difficulty(difficulty).unwrap();
+        game.game_speed = speed;
         let camp = *game.barb_camps.keys().next().unwrap();
         let settler = game
             .player_unit_ids(0)
@@ -300,14 +272,12 @@ fn the_top_difficulties_also_spawn_barbarians_twice_as_often() {
         game.open_barbarian_raid(camp);
         game.barb_camps.insert(camp, game.turn);
         game.barbarian_phase();
-        game.barb_camps[&camp]
+        game.barb_camps[&camp] - game.turn
     };
-    let deity = rearm("deity");
-    let prince = rearm("prince");
-    assert!(
-        deity < prince,
-        "Deity re-arms sooner than Prince ({deity} vs {prince})"
-    );
+    for difficulty in ["prince", "deity"] {
+        assert_eq!(rearm(difficulty, GameSpeed::Standard), 2, "{difficulty}");
+        assert_eq!(rearm(difficulty, GameSpeed::Online), 1, "{difficulty}");
+    }
 }
 
 #[test]
@@ -765,7 +735,7 @@ fn wmd_strikes_launch_from_range_consume_devices_and_leave_fallout() {
     );
     assert_eq!(game.players[0].counters["wmd_strikes"], 1);
     let city = &game.cities[&struck];
-    assert_eq!(city.pop, 3, "the blast halves the population");
+    assert_eq!(city.pop, 1, "all six worked in the blast, and one lives");
     assert_eq!(city.wall_hp, 0, "ground zero levels the Outer Defenses");
     assert!(
         game.units

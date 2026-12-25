@@ -1504,6 +1504,9 @@ local function survey()
 		end)() or nil,
 		local_player = pid,
 		is_human = player and try(function() return player:IsHuman(); end, false) or false,
+		-- A computer player's seat, with the bonuses the difficulty gives it. `is_human`
+		-- cannot say so: the seat counts as a person's while its turn is open.
+		computer = cfg.SoloSeat == true or nil,
 		civ = (pid ~= nil and pid >= 0) and try(function()
 			return PlayerConfigurations[pid]:GetCivilizationTypeName();
 		end, "?") or "?",
@@ -2826,7 +2829,10 @@ end
 local upgradeTried, upgradeBlocked, upgradeBlockedWhy = 0, {}, {};
 local function upgradeUnit(unit)
 	upgradeTried = upgradeTried + 1;
+	local id = try(function() return unit:GetID(); end, nil);
+	CivvisLedger.expectChange(id, "upgraded");
 	if commandUnit(unit, CMD["UNITCOMMAND_UPGRADE"]) then return "upgrade"; end
+	CivvisLedger.expectChange(id, nil);
 	local name = unitTypeName(unit) or "?";
 	upgradeBlocked[name] = (upgradeBlocked[name] or 0) + 1;
 	-- Ask the engine WHY, the way the shipped UnitPanel does: the two-flag form
@@ -18469,7 +18475,7 @@ end
 -- One bare global table: the chunk is at Lua 5.1's 200-local ceiling.
 CivvisLedger = {
 	open = {}, damage = {}, pending = {}, kinds = {}, positions = {}, expected_gp_activation = {},
-	expected_condemn = {}, expected_spy_travel = {}
+	expected_condemn = {}, expected_spy_travel = {}, expected_change = {}
 };
 
 -- UnitCommands.xml:47 gives Condemn Heretic no target parameters. Record the
@@ -19310,6 +19316,19 @@ end;
 -- (12,27) to Agra t89, removed t89, Spy 3080195 standing in Agra t92). Read
 -- as losses, 163 of the 253 Deity Spy `unit_lost` lines of 11-04/05 were
 -- journeys. `applyOrder` marks the request; the removal names it.
+--
+-- An upgrade gives the soldier a NEW unit id, and a Corps or Army takes its
+-- partner off the map. Of the 248 soldiers ten Deity seats "lost" by turn 100
+-- (single-20261224T214233Z and T225040Z), 209 were upgraded that same turn, 37
+-- had joined a formation, and two were unexplained.
+CivvisLedger.expectChange = function(unitId, cause)
+	if unitId == nil then return; end
+	CivvisLedger.expected_change[tostring(unitId)] = cause ~= nil and {
+		cause = cause,
+		turn = tonumber(try(function() return Game.GetCurrentGameTurn(); end, -1)) or -1,
+	} or nil;
+end;
+
 CivvisLedger.onUnitRemoved = function(player, unitId)
 	local pid = tonumber(try(function() return Game.GetLocalPlayer(); end, -1)) or -1;
 	local turn = tonumber(try(function() return Game.GetCurrentGameTurn(); end, -1)) or -1;
@@ -19320,11 +19339,14 @@ CivvisLedger.onUnitRemoved = function(player, unitId)
 	CivvisLedger.expected_gp_activation[key] = nil;
 	local travelTurn = CivvisLedger.expected_spy_travel[key];
 	CivvisLedger.expected_spy_travel[key] = nil;
+	local change = CivvisLedger.expected_change[key];
+	CivvisLedger.expected_change[key] = nil;
 	CivvisLedger.positions[key] = nil;
 	emit("unit_lost", {
 		turn = turn, unit = tonumber(unitId), unit_kind = CivvisLedger.kinds[key],
 		cause = activationTurn == turn and "great_person_activation"
 			or (travelTurn ~= nil and turn >= travelTurn and turn - travelTurn <= 1 and "spy_travel")
+			or (change ~= nil and change.turn == turn and change.cause)
 			or nil,
 		gold = tonumber(try(function()
 			return math.floor(Players[pid]:GetTreasury():GetGoldBalance());
@@ -20645,6 +20667,17 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			threw = reason == "throw",
 		});
 		return ok, ok and "peace_submitted" or reason;
+	end
+
+	-- Between two CIVVIS rivals of a Single Player game no session asks for a friendship
+	-- or an alliance: see `CivvisSolo.pact` (CivvisSoloSeat.lua).
+	if kind == "pact_welcome" then
+		if cfg.SoloSeat ~= true then return false, "pact_welcome_unused"; end
+		CivvisSolo.welcome(verb);
+		return true, "pact_welcome_noted";
+	end
+	if (kind == "friendship" or kind == "alliance") and cfg.SoloSeat == true and CivvisSolo ~= nil and CivvisSolo.fellow(subject) then
+		return CivvisSolo.pact(subject, kind == "alliance" and verb or nil);
 	end
 
 	-- Delegations and embassies: diplomatic visibility and a relationship
@@ -22972,9 +23005,12 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			if not (okCan and can == true) then
 				return false, "cannot_" .. string.lower(verb);
 			end
+			-- The partner is the one that leaves the map, possibly inside the request.
+			if x == pid then CivvisLedger.expectChange(y, "joined_formation"); end
 			local ok = CivvisK.attempt(function()
 				UnitManager.RequestCommand(unit, hash, params);
 			end);
+			if not ok and x == pid then CivvisLedger.expectChange(y, nil); end
 			if ok and x == pid then
 				CivvisFrames.noteFormation(pid, turn, subject, y, verb == "FORM_ARMY" and 2 or 1);
 			end
@@ -31675,6 +31711,37 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 		end
 	end
 
+	-- At t75 of civvis-20261224T012700Z we refused both retreats of a lone
+	-- Builder and a barbarian took it where it stood. If there is no clear
+	-- escape, keep the planner's proven leg only when every raider still in
+	-- reach is adjacent now and would be two tiles away by distance alone.
+	-- A positive path for even one raider, or a new threat, keeps the hold.
+	local function retreatsFromAdjacentRaiders(leg)
+		if leg.builderReachKind ~= "path" or leg.reachKind ~= "base_moves" then return false; end
+		return try(function()
+			local builder = liveUnit(pid, leg.builder);
+			if builder:GetFormationUnitCount() ~= 1 then return false; end
+			for _, unit in player:GetUnits():Members() do
+				if unit:GetID() ~= leg.builder and unit:GetX() == leg.fromX and unit:GetY() == leg.fromY then
+					return false;
+				end
+			end
+			for _, threat in ipairs(threats) do
+				local reaches, why = threatReaches(threat, leg.sentX, leg.sentY);
+				if reaches then
+					local definition = GameInfo.Units[threat.unit:GetUnitType()];
+					if why ~= "base_moves" or definition.Domain ~= "DOMAIN_LAND"
+							or definition.BaseMoves ~= 2
+							or Map.GetPlotDistance(leg.fromX, leg.fromY, threat.x, threat.y) ~= 1
+							or Map.GetPlotDistance(leg.sentX, leg.sentY, threat.x, threat.y) ~= 2 then
+						return false;
+					end
+				end
+			end
+			return true;
+		end, false) == true;
+	end
+
 	-- If an already travelling Builder is inside the visible envelope, try the
 	-- same bounded host-proven escape used by Settlers.  A Builder in one of our
 	-- own city centers is treated as a safe origin: moving it out of the city is
@@ -31705,6 +31772,16 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 						reach = heldLeg.reachKind,
 						threat_kind = heldLeg.threat.name, threat = heldLeg.threat.id,
 						threat_pos = { heldLeg.threat.x, heldLeg.threat.y },
+					});
+					held[builderId] = nil;
+				elseif retreatsFromAdjacentRaiders(heldLeg) then
+					heldLeg.row.x, heldLeg.row.y = heldLeg.sentX, heldLeg.sentY;
+					emit("builder_capture_retreat", {
+						turn = turn, builder = builderId,
+						from = { heldLeg.fromX, heldLeg.fromY },
+						sent = { heldLeg.sentX, heldLeg.sentY },
+						hostile = heldLeg.threat.id, hostile_type = heldLeg.threat.name,
+						hostile_pos = { heldLeg.threat.x, heldLeg.threat.y },
 					});
 					held[builderId] = nil;
 				end

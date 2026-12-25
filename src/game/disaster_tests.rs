@@ -218,25 +218,18 @@ fn disaster_population_loss_seats_a_targeted_native_aid_request() {
     let member = 1;
     let target_city = game.player_city_ids(target)[0];
     let member_city = game.player_city_ids(member)[0];
-    let target_pos = game.cities[&target_city].pos;
     let aid = Item::Project {
         project: crate::name!("send_aid"),
     };
     game.cities.get_mut(&target_city).unwrap().pop = 3;
-
-    // The staged mechanism leaves an ordinary board alone.
-    game.disaster_population_loss(target_pos, 1);
-    assert!(game.pending_emergencies.is_empty());
-
-    game.native_competitions = true;
-    game.disaster_population_loss(target_pos, 1);
+    game.disaster_population_loss(target_city, 1);
     assert!(
         game.pending_emergencies.is_empty(),
         "no World Congress sits before the Medieval era"
     );
     game.world_era = 2;
     game.cities.get_mut(&target_city).unwrap().pop = 3;
-    game.disaster_population_loss(target_pos, 1);
+    game.disaster_population_loss(target_city, 1);
     assert!(
         game.aid_requests.is_empty(),
         "the Congress votes on it first"
@@ -305,9 +298,8 @@ fn a_calibrated_rival_seat_answers_aid_requests_as_live_rivals_do() {
     let member_city = game.player_city_ids(1)[0];
     let target_city = game.player_city_ids(0)[0];
     game.cities.get_mut(&target_city).unwrap().pop = 3;
-    let target_pos = game.cities[&target_city].pos;
     game.turn = 60;
-    game.disaster_population_loss(target_pos, 1);
+    game.disaster_population_loss(target_city, 1);
     game.pass_every_request();
     assert_eq!(game.aid_requests.len(), 1);
     assert!(!game.sends_no_aid_gift(1));
@@ -1239,10 +1231,10 @@ fn the_census_counts_what_disasters_took_from_a_civilization() {
     let capital = game.player_city_ids(0)[0];
     let center = game.cities[&capital].pos;
     game.cities.get_mut(&capital).unwrap().pop = 5;
-    game.disaster_population_loss(center, 2);
+    game.disaster_population_loss(capital, 2);
     assert_eq!(game.chronicle.disasters.losses[&0].citizens, 2);
     // A city never falls below one citizen, and only those lost are counted.
-    game.disaster_population_loss(center, 9);
+    game.disaster_population_loss(capital, 9);
     assert_eq!(game.cities[&capital].pop, 1);
     assert_eq!(game.chronicle.disasters.losses[&0].citizens, 4);
 

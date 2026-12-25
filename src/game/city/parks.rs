@@ -20,6 +20,7 @@ struct ParkNames {
     lake: Name,
     jungle: Name,
     marsh: Name,
+    floodplains: [Name; 3],
     appeal: Name,
     rainforest_marsh_adjacent_appeal: Name,
     empire_appeal: Name,
@@ -36,6 +37,11 @@ impl ParkNames {
             lake: crate::name!("lake"),
             jungle: crate::name!("jungle"),
             marsh: crate::name!("marsh"),
+            floodplains: [
+                crate::name!("floodplains"),
+                crate::name!("grassland_floodplains"),
+                crate::name!("plains_floodplains"),
+            ],
             appeal: crate::name!("appeal"),
             rainforest_marsh_adjacent_appeal: crate::name!("rainforest_marsh_adjacent_appeal"),
             empire_appeal: crate::name!("empire_appeal"),
@@ -179,6 +185,8 @@ impl Game {
             }
             if feature == names.jungle {
                 appeal += self.amazon_appeal(adjacent);
+            } else if names.floodplains.contains(&feature) {
+                appeal += self.ptolemaic_appeal(adjacent);
             }
         }
 

@@ -326,7 +326,7 @@ impl Game {
             "territorial_war" => {
                 self.players[pid]
                     .civics
-                    .contains(&crate::name!("mobilization"))
+                    .contains(&self.territorial_war_civic(pid))
                     && waited
                     && self.territorial_war_available(pid, other)
             }
@@ -488,9 +488,9 @@ impl Game {
                 }
             }
         }
-        let declaration_grievances = profile.declaration_grievances();
         for declarer in &declared_principals {
-            self.add_grievances(other, *declarer, declaration_grievances);
+            let charged = self.war_profile_of(*declarer, profile);
+            self.add_grievances(other, *declarer, charged.declaration_grievances());
         }
         if self.players[other].is_minor {
             self.city_state_declaration_grievances(other, &declared_principals);
@@ -1335,9 +1335,10 @@ impl Game {
             });
             let sumerian_joint_war = common_enemy
                 && (self.players[pid].civ == "Sumeria" || self.players[partner].civ == "Sumeria");
+            let trade =
+                if outgoing_route { 0.25 } else { 0.0 } + if incoming_route { 0.25 } else { 0.0 };
             alliance.points += 1.0
-                + if outgoing_route { 0.25 } else { 0.0 }
-                + if incoming_route { 0.25 } else { 0.0 }
+                + trade * self.alliance_trade_multiplier(pid, partner)
                 + partnership_bonus(pid)
                 + partnership_bonus(partner)
                 + if same_society { 0.5 } else { 0.0 }
