@@ -37207,7 +37207,9 @@ cv.addEventListener("click", ev => {
   if (!tackMode && !interfaceMode && !sitePick && !SPEC && state && !debuggerView() && !window.civvisSeatLookOnly) {
     const plate = cityPlateAt(sx, sy);
     const city = plate && state.cities.find(candidate => candidate.id === plate.city);
-    if (city && (city.owner === 0 || (cityCanBeRead(city) && !sel))) {
+    // A tap with a unit in hand is that unit's order, a rival's plate or not.
+    const ordering = sel && mapPointerType === "touch";
+    if (city && (city.owner === 0 || (cityCanBeRead(city) && !ordering))) {
       selCity = city; sel = null;
       clearUnitIntel();
       openCityScreen(city.id);
