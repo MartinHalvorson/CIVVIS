@@ -353,6 +353,67 @@ fn a_route_is_paid_for_the_posts_on_its_way_and_not_on_the_line() {
     assert_eq!(game.trading_post_route_gold(0, home, far), 1.0);
 }
 
+/// Mountains from edge to edge in the columns 10 to 12, home in column 5 and a
+/// city abroad in column `far`.
+fn parted_by_mountains(far: i32) -> (Game, u32, u32) {
+    let mut game = plain();
+    strip(&mut game, 10, 12, "mountain");
+    let home = game.place_city(0, at(5), None);
+    let far = game.place_city(1, at(far), None);
+    (game, home, far)
+}
+
+/// A tunnel on each face of those mountains.
+fn dig(game: &mut Game) {
+    for col in [10, 12] {
+        let tile = game.map.tiles.get_mut(&at(col)).unwrap();
+        tile.improvement = Some(crate::name!("mountain_tunnel"));
+    }
+}
+
+#[test]
+fn a_trader_goes_through_a_mountain_range_in_one_step() {
+    let (mut game, home, far) = parted_by_mountains(17);
+    assert!(!reaches(&game, home, far), "no way round");
+    dig(&mut game);
+    assert!(reaches(&game, home, far), "a tunnel dug since is found");
+    let way = game.trade_route_way(0, at(5), at(17)).unwrap().tiles;
+    // Four tiles to the mountains, one trip, four tiles on.
+    assert_eq!(way.len(), 9, "{way:?}");
+    let peaks = |pos: &&Pos| game.map.tiles[*pos].terrain == crate::name!("mountain");
+    assert_eq!(way.iter().find(peaks), None, "no Trader stands on one");
+    let trips = way.windows(2).filter(|two| game.wdist(two[0], two[1]) > 1);
+    assert_eq!(trips.count(), 1, "{way:?}");
+    let hole = game.map.tiles.get_mut(&at(12)).unwrap();
+    hole.improvement = None;
+    assert!(!reaches(&game, home, far), "one tunnel leads nowhere else");
+}
+
+#[test]
+fn a_trip_through_the_mountains_is_one_tile_of_the_range() {
+    for (col, within) in [(23, true), (24, false)] {
+        let (mut game, home, far) = parted_by_mountains(col);
+        dig(&mut game);
+        assert!(game.wdist(at(5), at(col)) > 15);
+        assert_eq!(reaches(&game, home, far), within, "column {col}");
+    }
+}
+
+#[test]
+fn a_trip_through_the_mountains_is_worth_fifteen() {
+    let (mut game, home, far) = parted_by_mountains(23);
+    dig(&mut game);
+    // 15 for 15 tiles and the one it leaves from is 240 of 256.
+    let share = 3.0 * 240.0 / 256.0;
+    assert_eq!(offered(&game, home, far), share);
+    game.current = 0;
+    let trader = game.place_new_unit("trader", 0, at(5)).unwrap();
+    game.do_trade_route(0, trader, far).unwrap();
+    assert_eq!(paid(&game, home, far), share);
+    game.traders_step(0);
+    assert_eq!(paid(&game, home, far), share, "counted again on the road");
+}
+
 /// What is kept between two questions is what a board that kept nothing finds,
 /// through a game's cities, borders, Harbors and floods.
 #[test]
