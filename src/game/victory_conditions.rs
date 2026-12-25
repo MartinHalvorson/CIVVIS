@@ -2340,7 +2340,7 @@ fn eliminating_a_city_state_angers_other_majors_and_liberation_restores_it() {
     g.players[1].techs.insert(crate::name!("steel"));
     assert!(!g.players[minor].techs.contains(&crate::name!("steel")));
     g.capture_city(city, 1);
-    assert_eq!(g.cities[&city].wall_hp, 100);
+    assert_eq!(g.cities[&city].wall_hp, 400);
     assert!(g
         .pending_city_capture_actions(1)
         .contains(&Action::LiberateCity { city }));

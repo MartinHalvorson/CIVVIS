@@ -113,7 +113,7 @@ fn a_city_keeps_its_walls_districts_and_improvements_when_it_rebels_and_joins() 
     let (campus, sphinx, plaza) = (land[0], land[1], land[2]);
     let hers = game.cities.get_mut(&city).unwrap();
     hers.owner = 1;
-    hers.buildings = ["monument", "walls", "castle", "library"]
+    hers.buildings = ["monument", "walls", "medieval_walls", "library"]
         .map(Name::new)
         .to_vec();
     hers.wall_hp = 150;
@@ -132,7 +132,7 @@ fn a_city_keeps_its_walls_districts_and_improvements_when_it_rebels_and_joins() 
 
     let joined = &game.cities[&city];
     assert_eq!(joined.owner, 0);
-    for building in ["monument", "walls", "castle", "library"] {
+    for building in ["monument", "walls", "medieval_walls", "library"] {
         assert!(
             joined.buildings.contains(&Name::new(building)),
             "{building}"
