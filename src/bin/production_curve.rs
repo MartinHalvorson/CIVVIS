@@ -34,6 +34,7 @@
 //! difference from `--against` (the first agent by default) with the standard
 //! error taken over tables, not seats: the seats of one table share a map and
 //! a winner.
+#![recursion_limit = "512"]
 use civvis::ai::{run_game_observed, Ai, BasicAi};
 use civvis::game::{Game, GameOptions, Item, VictoryConditions};
 use civvis::parallel;
@@ -66,7 +67,7 @@ const STEPS: [&str; 17] = [
 
 /// The turns a seat is sampled on. Online speed: turn 50 is Civilization VI's
 /// Standard turn 100, and a peaceful win lands about turn 180.
-const MARKS: [u32; 10] = [20, 35, 50, 65, 80, 100, 120, 140, 160, 180];
+const MARKS: [u32; 12] = [10, 20, 27, 30, 33, 40, 50, 60, 70, 80, 90, 100];
 const TURNS: u32 = 250;
 
 fn text(args: &[String], key: &str) -> Option<String> {
@@ -192,6 +193,7 @@ fn sample(g: &Game, pid: usize, ledger: &Ledger, crew: &Crew) -> Value {
     let mut built: BTreeMap<String, usize> = BTreeMap::new();
     let mut improved: BTreeMap<String, usize> = BTreeMap::new();
     let (mut bare_hills, mut bare_woods) = (0usize, 0usize);
+    let mut kinds: BTreeMap<String, (usize, f64, f64, usize)> = BTreeMap::new();
     for cid in &cities {
         yields.add(g.city_yields(*cid));
         let city = &g.cities[cid];
@@ -213,8 +215,21 @@ fn sample(g: &Game, pid: usize, ledger: &Ledger, crew: &Crew) -> Value {
                 *built.entry(stage.to_string()).or_default() += 1;
             }
         }
-        for (pos, _) in &split.tiles {
+        for (pos, y) in &split.tiles {
             let tile = &g.map.tiles[pos];
+            let key = format!(
+                "{}{}|{}|{}|{}",
+                tile.terrain,
+                if tile.hills { "_hills" } else { "" },
+                tile.feature.map(|f| f.to_string()).unwrap_or_default(),
+                tile.improvement.as_ref().map(|f| f.to_string()).unwrap_or_default(),
+                tile.district.as_ref().map(|f| f.to_string()).unwrap_or_default(),
+            );
+            let row = kinds.entry(key).or_insert((0usize, 0.0f64, 0.0f64, 0usize));
+            row.0 += 1;
+            row.1 += y.production;
+            row.2 += y.food;
+            row.3 += usize::from(tile.resource.is_some());
             match &tile.improvement {
                 Some(kind) => *improved.entry(kind.to_string()).or_default() += 1,
                 None if tile.hills => bare_hills += 1,
@@ -222,6 +237,19 @@ fn sample(g: &Game, pid: usize, ledger: &Ledger, crew: &Crew) -> Value {
                 None => {}
             }
         }
+    }
+    let mut own: BTreeMap<String, usize> = BTreeMap::new();
+    for pos in cities.iter().flat_map(|cid| &g.cities[cid].owned_tiles) {
+        let tile = &g.map.tiles[pos];
+        let key = format!(
+            "{}{}|{}|{}|{}",
+            tile.terrain,
+            if tile.hills { "_hills" } else { "" },
+            tile.feature.map(|f| f.to_string()).unwrap_or_default(),
+            tile.improvement.as_ref().map(|f| f.to_string()).unwrap_or_default(),
+            tile.district.as_ref().map(|f| f.to_string()).unwrap_or_default(),
+        );
+        *own.entry(key).or_default() += 1;
     }
     let player = &g.players[pid];
     let mut routes = civvis::rules::Yields::default();
@@ -251,6 +279,51 @@ fn sample(g: &Game, pid: usize, ledger: &Ledger, crew: &Crew) -> Value {
     );
     for (governor, state) in player.governor_roster.iter() {
         rule.insert(format!("governor {governor}"), 1 + state.promotions.len());
+    }
+    let known_land = g
+        .map
+        .tiles
+        .iter()
+        .filter(|(pos, tile)| {
+            !tile.terrain.as_str().contains("mountain")
+                && !["coast", "ocean", "lake"].contains(&tile.terrain.as_str())
+                && player.explored.contains(pos)
+        })
+        .count();
+    // Room for more cities in the land this seat knows, within ten tiles of its own.
+    let known_cities: Vec<civvis::Pos> = g
+        .cities
+        .values()
+        .filter(|c| c.owner == pid || player.explored.contains(&c.pos))
+        .map(|c| c.pos)
+        .collect();
+    let mut free: Vec<(i32, civvis::Pos)> = g
+        .map
+        .tiles
+        .iter()
+        .filter(|(pos, tile)| {
+            player.explored.contains(pos)
+                && !tile.terrain.as_str().contains("mountain")
+                && !["coast", "ocean", "lake"].contains(&tile.terrain.as_str())
+                && tile.owner_city.is_none_or(|cid| g.cities[&cid].owner == pid)
+                && known_cities.iter().all(|c| g.wdist(*c, **pos) >= 4)
+        })
+        .filter_map(|(pos, _)| {
+            let near = cities.iter().map(|cid| g.wdist(g.cities[cid].pos, *pos)).min()?;
+            (near <= 10).then_some((near, *pos))
+        })
+        .collect();
+    free.sort();
+    let mut room: Vec<civvis::Pos> = Vec::new();
+    for (_, pos) in &free {
+        if room.iter().all(|c| g.wdist(*c, *pos) >= 4) {
+            room.push(*pos);
+        }
+    }
+    let room = [free.len(), room.len(), known_cities.len() - cities.len()];
+    let mut standing = BTreeMap::<String, u32>::new();
+    for uid in g.player_unit_ids(pid) {
+        *standing.entry(g.units[&uid].kind.to_string()).or_default() += 1;
     }
     json!({
         "turn": g.turn,
@@ -287,6 +360,15 @@ fn sample(g: &Game, pid: usize, ledger: &Ledger, crew: &Crew) -> Value {
         "wanted": wanted(g, pid),
         "crew": {"trained": crew.trained, "lost": crew.lost, "worked": crew.worked,
             "walked": crew.walked, "stood": crew.stood, "stood_wanted": crew.stood_wanted},
+        "kinds": kinds,
+        "owned": own,
+        "friends": player.friends_until.iter().filter(|(_, until)| **until > g.turn).count(),
+        "allies": player.alliances.values().filter(|a| a.ends > g.turn).count(),
+        "at_war": g.players.iter().filter(|o| o.is_major() && o.alive && o.id != pid && g.is_at_war(pid, o.id)).count(),
+        "met": g.players.iter().filter(|o| o.is_major() && o.alive && o.id != pid && g.has_met(pid, o.id)).count(),
+        "known_land": known_land,
+        "standing": standing,
+        "room": room,
         "bare_hills": bare_hills,
         "bare_woods": bare_woods,
     })
@@ -330,7 +412,7 @@ fn play(tables: &Tables, seed: u64, index: usize) -> Vec<Value> {
         size.default_city_states,
     );
     setup.speed = "online".to_string();
-    setup.difficulty = "prince".to_string();
+    setup.difficulty = std::env::var("PC_DIFF").unwrap_or("prince".to_string());
     setup.barbarian_difficulty = "deity".to_string();
     // The rating's own maps: Pangaea for a duel, Continents for a full table.
     setup.map_script = if players == 2 {
@@ -359,11 +441,35 @@ fn play(tables: &Tables, seed: u64, index: usize) -> Vec<Value> {
             }
         })
         .collect();
+    // `PC_WHY=<folder>`: each seat's reasons, in the live program's own lines.
+    let why = std::env::var("PC_WHY").ok();
+    let journal = civvis::reasoning::Journal::recording();
+    if why.is_some() {
+        for ai in fleet.iter_mut().take(players) {
+            ai.attach_journal(journal.handle());
+        }
+    }
+    let mut cursor = 0;
     let mut ledgers: Vec<Ledger> = (0..players).map(|_| Ledger::default()).collect();
+    // Settlers: first turn, last turn, turns stood still, last tile.
+    let mut walkers: Vec<BTreeMap<u32, (u32, u32, u32, civvis::Pos)>> = vec![BTreeMap::new(); players];
+    let mut founded: Vec<BTreeMap<u32, (u32, civvis::Pos)>> = vec![BTreeMap::new(); players];
     let mut crews: Vec<Crew> = (0..players).map(|_| Crew::default()).collect();
     let mut marks: Vec<Vec<Value>> = vec![Vec::new(); players];
     let mut learned: Vec<BTreeMap<&str, u32>> = vec![BTreeMap::new(); players];
     run_game_observed(&mut game, &mut fleet, |g| {
+        if let Some(folder) = &why {
+            let delta = journal.since(cursor);
+            cursor = delta.cursor;
+            for thought in &delta.thoughts {
+                if thought.player >= players || ![21, 24, 27, 30, 33].contains(&thought.turn) {
+                    continue;
+                }
+                let path = format!("{folder}/{seed}-{}-{}--explain.txt", thought.player, thought.turn);
+                let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path).expect("the reasons folder");
+                writeln!(file, "[why] t{} {:?}/{:?} {} | {}", thought.turn, thought.topic, thought.level, thought.headline, thought.detail).expect("a line");
+            }
+        }
         for pid in 0..players {
             for cid in g.player_city_ids(pid) {
                 let made = g.city_yields(cid).production;
@@ -383,6 +489,20 @@ fn play(tables: &Tables, seed: u64, index: usize) -> Vec<Value> {
                 }
             }
             crews[pid].watch(g, pid);
+            for uid in g.player_unit_ids(pid) {
+                if g.units[&uid].kind != "settler" {
+                    continue;
+                }
+                let pos = g.units[&uid].pos;
+                let row = walkers[pid].entry(uid).or_insert((g.turn, g.turn, 0, pos));
+                if row.1 != g.turn {
+                    row.2 += u32::from(row.3 == pos);
+                }
+                (row.1, row.3) = (g.turn, pos);
+            }
+            for cid in g.player_city_ids(pid) {
+                founded[pid].entry(cid).or_insert((g.turn, g.cities[&cid].pos));
+            }
             if MARKS.contains(&g.turn) {
                 marks[pid].push(sample(g, pid, &ledgers[pid], &crews[pid]));
             }
@@ -402,6 +522,8 @@ fn play(tables: &Tables, seed: u64, index: usize) -> Vec<Value> {
                 "alive": game.players[pid].alive,
                 "score_share": game.score(pid).max(0) as f64 / total.max(1) as f64,
                 "learned": learned[pid],
+                "settlers": walkers[pid].values().map(|w| json!([w.0, w.1, w.2, w.3])).collect::<Vec<_>>(),
+                "founded": founded[pid].values().map(|f| json!([f.0, f.1])).collect::<Vec<_>>(),
                 "marks": marks[pid],
             })
         })
