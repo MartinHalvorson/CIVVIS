@@ -341,7 +341,7 @@ change that saves cities reads as nothing there, because few are ever in danger.
 
 | Part | Set from |
 | --- | --- |
-| Army: a chair short of the live army upgrades, buys and trains soldiers (`rival_army`) | the live rivals' mean army by turn, 33 games |
+| Army: a chair short of the live army upgrades, buys and trains soldiers (`rival_army`) | the live rivals' mean army by turn: 33 games at Deity, 39 at Prince, read between them |
 | Land assaults on our cities (`RHAI_RATES`) | 35 live games, assault odds ×2.5 |
 | Advance on our cities | x1.6: 2.1 soldiers a rival within 3 tiles on a war turn, live 2.06 |
 | Joint wars: 35% to join a war just opened on us (`JOINS`) | 1.48 rivals at war with us on a live war turn, 1.15 before |
@@ -420,6 +420,27 @@ rival-turns to turn 30 and in 23 of 5,256 after, under a third of that rate
 100 maps a column, the first four on 948000000+ and the last on 952000000+, all on
 one build of `main` (414e082c3c). That build is a little harder on our seat than
 the one of the table above: 59% were alive there on the first 100 maps, 54% here.
+
+**At Prince it needs `--rival-live-yields` (2026-12-24).** The chairs kept the
+Deity army at every level until then. The army now has a Prince reading of its own,
+and so do the yields of `--rival-live-yields`, both from 39 filmed six-player
+Online Hot Seat games of 12-17 to 12-24 (three CIVVIS seats each). Median RHAI seat
+at turn 50 / 100 / 150, three CIVVIS seats against three chairs, 40 maps
+(495000000+), all victories on:
+
+| At Prince | Army | Science | Technologies |
+| --- | ---: | ---: | ---: |
+| Filmed (52 / 70 / 60 rivals) | 204 / 558 / 914 | 16 / 51 / 95 | 11 / 28 / 41 |
+| Before, an older build | 512 / 1,349 / 1,802 | 10 / 81 / 222 | 10 / 26 / 44 |
+| Prince army alone | 230 / 682 / 1,263 | 17 / 142 / 395 | 11 / 31 / 59 |
+| **Prince army and `--rival-live-yields`** | 222 / 621 / 1,030 | 20 / 61 / 105 | 12 / 27 / 40 |
+
+The Deity army was also holding the chairs' Science down, so the army alone makes
+them richer: use both. Between Prince and Deity no RHAI game has been read; the
+army there is a straight line between the two. The war rates, `JOINS` and the +3
+Combat Strength are still Deity's at every level. ⚠ Do not read who wins from this
+field at Prince with the Diplomatic victory on: our seats won 33 of these 40 games
+by it, and none of the filmed games ended that way.
 
 **Still off: too many wars from rivals who live far away.** Live, a rival opens its
 first war on us 3.1 times in 100 turns once one of its cities stands within 7 tiles

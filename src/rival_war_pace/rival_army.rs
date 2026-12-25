@@ -40,16 +40,38 @@ const LIVE_ARMY: [(u32, f64); 7] = [
     (150, 1700.0),
 ];
 
-/// [`LIVE_ARMY`] on raw `turn`, straight between its points.
-pub fn live_army(turn: u32) -> f64 {
-    let after = LIVE_ARMY.partition_point(|&(at, _)| at < turn);
+/// The same at Prince: 39 filmed six-player Hot Seat games of 2026-12-17..24
+/// with three CIVVIS seats each. 42 to 70 rivals a point from turn 50, 12 at
+/// turn 20; the first point is extrapolated.
+const LIVE_ARMY_PRINCE: [(u32, f64); 8] = [
+    (1, 40.0),
+    (20, 64.0),
+    (30, 89.0),
+    (50, 213.0),
+    (70, 356.0),
+    (100, 557.0),
+    (150, 895.0),
+    (175, 1084.0),
+];
+
+/// The live army on raw `turn` at `order` on the ladder (Prince 3, Deity 7).
+/// No live RHAI has been read between the two: a level there is as far between
+/// them as it is on the ladder, and one below Prince plays Prince's.
+pub fn live_army(order: usize, turn: u32) -> f64 {
+    let (prince, deity) = (on(&LIVE_ARMY_PRINCE, turn), on(&LIVE_ARMY, turn));
+    prince + (deity - prince) * (order.clamp(3, 7) - 3) as f64 / 4.0
+}
+
+/// `curve` on raw `turn`, straight between its points.
+fn on(curve: &[(u32, f64)], turn: u32) -> f64 {
+    let after = curve.partition_point(|&(at, _)| at < turn);
     if after == 0 {
-        return LIVE_ARMY[0].1;
+        return curve[0].1;
     }
-    let Some(&(to, high)) = LIVE_ARMY.get(after) else {
-        return LIVE_ARMY[after - 1].1;
+    let Some(&(to, high)) = curve.get(after) else {
+        return curve[after - 1].1;
     };
-    let (from, low) = LIVE_ARMY[after - 1];
+    let (from, low) = curve[after - 1];
     low + (high - low) * f64::from(turn - from) / f64::from(to - from)
 }
 
@@ -60,7 +82,8 @@ pub fn army(g: &Game, pid: usize) -> f64 {
 
 /// Bring chair `pid` toward [`live_army`]. See the module.
 pub fn raise(g: &mut Game, pid: usize, seed: u64) {
-    raise_to(g, pid, seed, live_army(g.turn));
+    let order = g.difficulty_spec().order;
+    raise_to(g, pid, seed, live_army(order, g.turn));
 }
 
 fn raise_to(g: &mut Game, pid: usize, seed: u64, want: f64) {
@@ -182,11 +205,22 @@ mod tests {
     #[test]
     fn the_curve_reads_its_points_and_runs_straight_between_them() {
         for (turn, army) in LIVE_ARMY {
-            assert_eq!(live_army(turn), army);
+            assert_eq!(live_army(7, turn), army);
         }
-        assert_eq!(live_army(0), 100.0);
-        assert_eq!(live_army(40), (320.0 + 637.0) / 2.0);
-        assert_eq!(live_army(400), 1700.0);
+        assert_eq!(live_army(7, 0), 100.0);
+        assert_eq!(live_army(7, 40), (320.0 + 637.0) / 2.0);
+        assert_eq!(live_army(7, 400), 1700.0);
+    }
+
+    #[test]
+    fn a_harder_level_arms_more_and_below_prince_is_prince() {
+        for (turn, army) in LIVE_ARMY_PRINCE {
+            assert_eq!(live_army(3, turn), army);
+            assert_eq!(live_army(0, turn), army);
+            let armies = [3, 4, 5, 6, 7].map(|order| live_army(order, turn));
+            assert!(armies.windows(2).all(|two| two[0] < two[1]), "{armies:?}");
+        }
+        assert_eq!(live_army(5, 100), (557.0 + 1275.0) / 2.0);
     }
 
     #[test]
