@@ -1971,7 +1971,7 @@ def wait_watching_the_turn(play, tag: str, hard_timeout_s: float,
     ⚠ THE MOD APPENDS TO `events.jsonl` FROM INSIDE THE GAME, independently of
     whether the Python harness is executing. A file that keeps growing proves the
     GAME is alive, not the HARNESS. If `civ6_play`'s loop is blocked — in
-    `on_event`, in `keep_foreground`, in an AppleScript that never returns — the
+    `on_event`, in `GameWatch.upkeep`, in an AppleScript that never returns — the
     code that would fire its watchdog is not running. Only a watcher in ANOTHER
     process can see that, and the climb is already that process.
 

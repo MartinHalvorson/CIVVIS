@@ -250,9 +250,12 @@ class MoveFallbackConfigTests(unittest.TestCase):
             self.assertTrue(args.poll_20ms)
         self.assertIsNone(self._config()["OrdersPeekSeconds"])
         self.assertEqual(self._config(poll_20ms=True)["OrdersPeekSeconds"], 0.02)
-        source = pathlib.Path(civ6_play.__file__).read_text(encoding="utf-8")
-        self.assertIn('read_s = (0.02 if getattr(args, "poll_20ms", False) else 0.05) '
-                      'if args.civvis_decides else None', source)
+        watching = SimpleNamespace(tag="civvis-test", orders_db=None, civvis_decides=True)
+        watch = civ6_play.GameWatch(watching, pathlib.Path("/unused"), {}, None, record=None,
+                                    finished=None, rescues=None, dead_deals=None)
+        self.assertEqual(watch.poll_seconds(), (0.25, 0.05))
+        watching.poll_20ms = True
+        self.assertEqual(watch.poll_seconds(), (0.25, 0.02))
         self.assertEqual(civ6_play.mod_arms(SimpleNamespace(move_fallback=True, poll_20ms=True))["OrdersPeekSeconds"], 0.02)
 
     def test_main_applies_the_tree_arms_right_after_parsing(self) -> None:
