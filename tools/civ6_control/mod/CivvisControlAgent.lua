@@ -15631,6 +15631,19 @@ end;
 -- A session the rival never answered: the ask is dead, and a third such
 -- session in a run stands the lane down. Called from the closed-session
 -- event and from the arms' own response-window expiry.
+-- Whether a rival still owes our last offer an answer. One it has left for
+-- `TradeResponseTurns` is dropped here, so it cannot hold the lane for good.
+CivvisTrade.awaitsAnswer = function(pid, subject, turn)
+	local pending = CivvisTrade.pending[subject];
+	if pending == nil then return false; end
+	if (turn - (pending.turn or turn)) < (cfg.TradeResponseTurns or 2) then return true; end
+	CivvisTrade.pending[subject] = nil;
+	CivvisTrade.abandon(subject, "expired");
+	pcall(function() DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject); end);
+	emit("deal_expired", { turn = turn, target = subject, asked_turn = pending.turn });
+	return false;
+end;
+
 CivvisTrade.abandon = function(subject, why)
 	local trade = CivvisTrade;
 	local session = trade.sessions[subject];
@@ -15805,8 +15818,15 @@ CivvisAllianceStep = function(player, pid, subject, verb, turn, config)
 	if CivvisAllianceCultureRacer(subject, config) then
 		return nil, "alliance_culture_racer";
 	end
-	if CivvisTrade.sessions[subject] ~= nil or CivvisTrade.pending[subject] ~= nil
-			or try(function() return DealManager.HasPendingDeal(pid, subject); end, false) then
+	-- ★ AN OLD OFFER IS NOT A BUSY RIVAL. Seven verified Hot Seat games
+	-- (rhai5-ffa-20261224T034131Z to -20261225T120025Z) stopped 29 alliances
+	-- with declared friends here and let 10 through; the rival took all 10.
+	-- The offers in the way were 2 to 51 turns old, most of them answered.
+	if CivvisTrade.awaitsAnswer(pid, subject, turn) or CivvisTrade.sessions[subject] ~= nil then
+		return nil, "alliance_session_busy";
+	end
+	if try(function() return DealManager.HasPendingDeal(pid, subject); end, false) then
+		CivvisTrade.withdrawOld(pid, subject, turn);
 		return nil, "alliance_session_busy";
 	end
 	local state = try(function()
@@ -17900,6 +17920,39 @@ CivvisTrade.seatAcceptAi = function(player, pid, other, x, turn)
 	trade.aiDealAccepted[other] = { id = id, turn = turn };
 	return true, CivvisTrade.SEAT_DONE.ACCEPT;
 end;
+-- Hot Seat: our own proposal an AI has left unanswered for
+-- `TradeResponseTurns` is taken back, as `aiDealCheck` below takes one back.
+CivvisTrade.withdrawOld = function(pid, other, turn)
+	local mine = cfg.Hotseat == true and CivvisTrade.seat.mine[other] or nil;
+	if not mine or CivvisTrade.seatKind(other) ~= "ai"
+			or turn - (mine.first or turn) < (cfg.TradeResponseTurns or 2) then return false; end
+	return CivvisK.attempt(function()
+		DealManager.SendWorkingDeal(DealProposalAction.CLOSED, pid, other);
+	end) == true;
+end;
+-- The planner asks a partner once in thirty turns and counts the ask as made
+-- (`alliance_remembers_the_refusal.rs`). One that met a busy rival never left,
+-- so it is asked again on each later turn, for `AllianceOwedTurns`, unless the
+-- planner has a newer word for that rival.
+CivvisTrade.askOwedAlliances = function(player, pid, turn, rows, ask)
+	for subject, owed in pairs(CivvisK.allianceOwed or {}) do
+		local newer = false;
+		for _, row in ipairs(rows) do
+			if tonumber(row.subject) == subject
+					and (row.kind == "alliance" or row.kind == "denounce" or row.kind == "war") then
+				newer = true;
+			end
+		end
+		if newer or turn - owed.turn > (cfg.AllianceOwedTurns or 5) then
+			CivvisK.allianceOwed[subject] = nil;
+		elseif turn > owed.turn then
+			local ok, why = ask(player, pid,
+				{ kind = "alliance", subject = tostring(subject), verb = owed.verb }, turn);
+			emit("alliance_owed", { turn = turn, target = subject, alliance = owed.verb,
+				asked_turn = owed.turn, submitted = ok and true or false, reason = why });
+		end
+	end
+end;
 -- Whether each AI accept landed, read on a later frame: their deal no longer
 -- pending (landed), or still pending as the same deal a turn on (missed).
 CivvisTrade.aiDealCheck = function(pid, turn)
@@ -17922,6 +17975,12 @@ CivvisTrade.aiDealCheck = function(pid, turn)
 			trade.aiDealAccepted[other] = nil;
 			local row = { turn = turn, target = other, id = accepted.id,
 				accepted_turn = accepted.turn, phase = phase };
+			-- The accept settles the offer of ours it answered.
+			local pending = trade.pending[other];
+			if phase == "landed" and pending ~= nil and pending.market == nil
+					and (pending.turn or turn) < accepted.turn then
+				trade.pending[other] = nil;
+			end
 			if phase == "missed" then
 				trade.aiDealMissed = trade.aiDealMissed or {};
 				trade.aiDealMissed[other] = true;
@@ -21020,6 +21079,11 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 	-- See `CivvisAllianceStep`: the planner's alliance, on a Diplomatic seat.
 	if kind == "alliance" then
 		local step, why = CivvisAllianceStep(player, pid, subject, verb, turn, cfg);
+		-- See `CivvisTrade.askOwedAlliances`.
+		CivvisK.allianceOwed = CivvisK.allianceOwed or {};
+		local owed = CivvisK.allianceOwed[subject];
+		CivvisK.allianceOwed[subject] = why == "alliance_session_busy"
+			and { verb = verb, turn = owed ~= nil and owed.turn or turn } or nil;
 		if step == "friendship" then
 			local ok = CivvisK.attempt(function()
 				DiplomacyManager.RequestSession(pid, subject, "DECLARE_FRIEND");
@@ -21208,16 +21272,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			return false, "sell_not_major";
 		end
 		local trade = CivvisTrade;
-		local pending = trade.pending[subject];
-		if pending ~= nil then
-			if (turn - (pending.turn or turn)) < (cfg.TradeResponseTurns or 2) then
-				return false, "sell_pending";
-			end
-			trade.pending[subject] = nil;
-			CivvisTrade.abandon(subject, "expired");
-			pcall(function() DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject); end);
-			emit("deal_expired", { turn = turn, target = subject, asked_turn = pending.turn });
-		end
+		if trade.awaitsAnswer(pid, subject, turn) then return false, "sell_pending"; end
 		if try(function() return DealManager.HasPendingDeal(pid, subject); end, false) then
 			return false, "sell_host_pending";
 		end
@@ -21512,16 +21567,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			return false, "buy_already_open";
 		end
 		local trade = CivvisTrade;
-		local pending = trade.pending[subject];
-		if pending ~= nil then
-			if (turn - (pending.turn or turn)) < (cfg.TradeResponseTurns or 2) then
-				return false, "buy_pending";
-			end
-			trade.pending[subject] = nil;
-			CivvisTrade.abandon(subject, "expired");
-			pcall(function() DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject); end);
-			emit("deal_expired", { turn = turn, target = subject, asked_turn = pending.turn });
-		end
+		if trade.awaitsAnswer(pid, subject, turn) then return false, "buy_pending"; end
 		if try(function() return DealManager.HasPendingDeal(pid, subject); end, false) then
 			return false, "buy_host_pending";
 		end
@@ -33375,6 +33421,9 @@ local function applyOrders(player, pid, turn, rows)
 				foundRetry[subject] = nil;
 			end
 		end
+	end
+	if (awaiting.frame or 0) == 0 then
+		CivvisK.guard(function() CivvisTrade.askOwedAlliances(player, pid, turn, rows, applyOrder); end);
 	end
 	-- A trade can occupy the leader screen until our turn ends. In
 	-- civvis-t12-20261220T082237Z t111 the sale to 3 opened first and

@@ -70,6 +70,15 @@ fn a_conquered_city_teaches_macedon_by_its_districts() {
             }
             g.players[1].is_free_city = free;
             g.transfer_city(egypt, 0, conquest);
+            // As a village's: the earliest era with a boost left.
+            let taught = &g.players[0];
+            let techs = taught
+                .boosted_techs
+                .iter()
+                .map(|tech| g.rules.techs[*tech].era);
+            let civics = taught.boosted_civics.iter();
+            let civics = civics.map(|civic| g.rules.civics[*civic].era);
+            assert!(techs.chain(civics).all(|era| era == 0));
             boosts(&g)
         };
     let taught = |civ: &str, districts: &[&str], conquest: bool, free: bool| {
