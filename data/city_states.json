@@ -90,7 +90,7 @@
    "bonus": "vilnius",
    "implemented": true,
    "shipped": true,
-   "effect": "Each new era you enter grants one random Inspiration from that era."
+   "effect": "For the highest active Alliance Level, all your Theater Square districts receive +50% adjacency bonus."
   },
   {
    "name": "Kandy",

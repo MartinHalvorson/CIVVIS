@@ -5254,7 +5254,16 @@ def check_doctor_strange_world_ends(bar: Bar, address: str) -> None:
     bar.ev("strange.follow = 'b', strangeDraw(), true")
     bar.click('#strange-hud [data-strange="play"]')
     bar.until("debugSplit.panes.a.turn >= 8 && strange.run !== null", "time runs on for A after B's game is over", seconds=30)
-    assert bar.ev("[debugSplit.panes.b.turn, debugSplit.panes.b.over]") == [4, {"turn": 4, "how": "won"}]
+    # The Outcome Tracker says so too, at once: its game is over, not still to
+    # be decided, whether no future of it was played or one is on its way.
+    tracker = lambda letter: bar.ev(f"[...document.querySelectorAll('#strange-hud [data-current-world=\"{letter}\"], #strange-hud [data-end-world=\"{letter}\"]')]"
+                                    ".map(held => [held.textContent, held.dataset.outcome])")
+    assert tracker("b") == [["Game over, 1st of 2", "won"], ["rome wins, turn 4", "won"]], tracker("b")
+    halfway = bar.ev("(() => { const pane = debugSplit.panes.b, kept = pane.sight;"
+                     " pane.sight = {from: 1, turn: 3, done: false, limit: 250, pace: 20, seen: [], prints: new Map()};"
+                     " const said = strangeEndOutcome('b'); pane.sight = kept; return [said.text, said.outcome]; })()")
+    assert halfway == ["rome wins, turn 4", "won"], halfway
+    assert bar.ev("[debugSplit.panes.b.turn, debugSplit.panes.b.over]") == [4, {"turn": 4, "how": "won", "who": "rome"}]
     bar.until("+document.querySelector('#strange-hud [data-strange=\"turn\"]').textContent >= 8", "the line says time's turn")
     won = card("b")
     assert won == {"shown": True, "chip": None, "kicker": "Victory", "title": "rome won", "verdict": "Science victory",
@@ -5283,6 +5292,8 @@ def check_doctor_strange_world_ends(bar: Bar, address: str) -> None:
     lost = card("a")
     assert [lost["shown"], lost["kicker"], lost["title"], lost["buttons"]] == \
         [True, "Defeat", "greece won", [["View map", False], ["Close", True]]], lost
+    bar.until(f"document.querySelector('#strange-hud [data-end-world=\"a\"]').textContent === 'greece wins, turn {end}'", "the Outcome Tracker names the winner")
+    assert tracker("a") == [["Game over, 1st of 2", "lost"], [f"greece wins, turn {end}", "lost"]], tracker("a")
     assert not bar.dev.console, f"the page complained: {bar.dev.console}"
 
 
@@ -5483,7 +5494,8 @@ def check_doctor_strange_turn_box_and_games_over(bar: Bar, address: str) -> None
         how = lambda winner: "over" if winner is None else "won" if winner == 0 else "lost"
         mark = lambda letter: f"{ {'won': 'W', 'lost': 'L', 'over': 'D'}[how(ends[letter][1])] }{now + ends[letter][0]}"
         assert bar.ev("Object.fromEntries(strangeOpen().filter(letter => debugSplit.panes[letter].over).map(letter => [letter, debugSplit.panes[letter].over]))") == \
-            {letter: {"turn": now + after, "how": how(winner)} for letter, (after, winner) in ends.items()}
+            {letter: {"turn": now + after, "how": how(winner), **({} if winner is None else {"who": ["rome", "greece"][winner]})}
+             for letter, (after, winner) in ends.items()}
         # The box says the one game still being played, and has not moved.
         # Beside it the games that are over, in the order they ended: W and
         # the turn for one won, L for one lost, D for one nobody won.
@@ -6131,6 +6143,15 @@ def check_three_fronts(bar: Bar, address: str) -> None:
     # Peace with Greece, with the tally.
     assert seen[4]["cards"][0][1] is False, seen[4]["cards"]
     assert "Peace between Greece and Rome after 3 turns. Greece lost 1 unit, Rome lost 2 units and 1 city." in seen[4]["cards"][0][3], seen[4]["cards"]
+    # Egypt takes Rome's last city. Its seat is still told it is at war, and
+    # China once was with it: the board says who is out, and shows no war of
+    # Rome's under a shape that counts the two left fighting.
+    fallen = bar.ev(f"""{read}((last => ({{...last, turn: 15,
+      players: last.players.map(player => ({{...player, alive: player.id !== 0, at_war_with_me: player.id > 1}})),
+      wars: last.wars.map(war => war.defender === 0 ? {{...war, ended: 15, fronts: war.fronts.map(front => ({{...front, ended: 15}}))}} : war)
+    }}))(window.__frontsFrames[4]))""")
+    assert fallen["shape"] == "1 v 1", fallen
+    assert [card[:3] for card in fallen["cards"]] == [[civ, False, "Rome is out"] for civ in ("Greece", "Egypt", "China")], fallen["cards"]
     # Every line is told once.
     told = [tuple(line) for line in seen[4]["lines"]]
     assert len(told) == len(set(told)), told

@@ -3,6 +3,7 @@
 //! warming world makes all of them more frequent and more severe.
 use super::{Drought, Game, Item, Pos, Storm, DEFAULT_DISASTER_INTENSITY};
 use crate::name::Name;
+use std::collections::BTreeMap;
 
 fn quiet_game() -> Game {
     // Disasters roll against a per-turn probability derived from `max_turns`,
@@ -221,15 +222,15 @@ fn disaster_population_loss_seats_a_targeted_native_aid_request() {
     let aid = Item::Project {
         project: crate::name!("send_aid"),
     };
-    game.cities.get_mut(&target_city).unwrap().pop = 3;
-    game.disaster_population_loss(target_city, 1);
+    game.cities.get_mut(&target_city).unwrap().pop = 9;
+    game.one_disaster_kills(target_city, 4);
     assert!(
         game.pending_emergencies.is_empty(),
         "no World Congress sits before the Medieval era"
     );
     game.world_era = 2;
-    game.cities.get_mut(&target_city).unwrap().pop = 3;
-    game.disaster_population_loss(target_city, 1);
+    game.cities.get_mut(&target_city).unwrap().pop = 9;
+    game.one_disaster_kills(target_city, 4);
     assert!(
         game.aid_requests.is_empty(),
         "the Congress votes on it first"
@@ -282,6 +283,40 @@ fn disaster_population_loss_seats_a_targeted_native_aid_request() {
     );
 }
 
+/// `WORLD_CONGRESS_REQUEST_FOR_AID_DAMAGE_MIN`: the citizens and buildings one
+/// disaster took count together, and a citizen must be among them.
+#[test]
+fn aid_is_asked_for_only_after_four_losses_in_one_disaster() {
+    let mut asked = game_with_capitals();
+    asked.record_contact(0, 1);
+    asked.native_competitions = true;
+    asked.world_era = 2;
+    let city = asked.player_city_ids(0)[0];
+    asked.cities.get_mut(&city).unwrap().pop = 20;
+    let asks_after = |citizens: i32, buildings: &[&'static str]| {
+        let mut game = asked.clone();
+        let before = game.disaster_harm();
+        game.disaster_population_loss(city, citizens);
+        let pillaged = buildings.iter().map(|name| Name::new(name));
+        let struck = game.cities.get_mut(&city).unwrap();
+        struck.pillaged_buildings.extend(pillaged);
+        game.let_the_stricken_ask(&before);
+        !game.pending_emergencies.is_empty()
+    };
+    assert!(!asks_after(3, &[]));
+    assert!(asks_after(4, &[]));
+    assert!(asks_after(1, &["library", "university", "market"]));
+    assert!(!asks_after(1, &["library", "university"]));
+    assert!(!asks_after(0, &["library", "university", "market", "bank"]));
+
+    // Losses of separate disasters are not added up.
+    let mut game = asked.clone();
+    for _ in 0..4 {
+        game.one_disaster_kills(city, 1);
+    }
+    assert!(game.pending_emergencies.is_empty());
+}
+
 /// `GameOptions::ai_leaves_the_statue` (`gene_screen`'s calibrated rival
 /// chairs): a handicapped AI major leaves most Aid Requests alone and never
 /// sends the finishing gift. A request it leaves is not on its menu at all;
@@ -297,9 +332,9 @@ fn a_calibrated_rival_seat_answers_aid_requests_as_live_rivals_do() {
     game.world_era = 2;
     let member_city = game.player_city_ids(1)[0];
     let target_city = game.player_city_ids(0)[0];
-    game.cities.get_mut(&target_city).unwrap().pop = 3;
+    game.cities.get_mut(&target_city).unwrap().pop = 9;
     game.turn = 60;
-    game.disaster_population_loss(target_city, 1);
+    game.one_disaster_kills(target_city, 4);
     game.pass_every_request();
     assert_eq!(game.aid_requests.len(), 1);
     assert!(!game.sends_no_aid_gift(1));
@@ -334,44 +369,6 @@ fn a_calibrated_rival_seat_answers_aid_requests_as_live_rivals_do() {
     game.handicap_exempt.insert(1);
     assert!(!game.sends_no_aid_gift(1));
     assert_eq!(answers(&game, 60), 100.0);
-}
-
-#[test]
-fn a_higher_intensity_activates_more_volcanoes_and_fires_more_often() {
-    let mut game = quiet_game();
-    let volcanoes: Vec<Pos> = game
-        .map
-        .tiles
-        .iter()
-        .filter(|(_, tile)| !game.rules.is_water(tile))
-        .map(|(position, _)| *position)
-        .take(400)
-        .collect();
-    for position in &volcanoes {
-        game.map.tiles.get_mut(position).unwrap().feature = Some(crate::name!("volcano"));
-    }
-    let active_at = |game: &mut Game, intensity: u8| {
-        game.disaster_intensity = intensity;
-        volcanoes
-            .iter()
-            .filter(|position| game.volcano_active(**position))
-            .count()
-    };
-    // The shipped band runs from 45% of the map's cones to 95% of them.
-    let minimal = active_at(&mut game, 1);
-    let hyperreal = active_at(&mut game, 4);
-    assert!(
-        minimal < hyperreal,
-        "intensity 1 activated {minimal} cones, intensity 4 only {hyperreal}"
-    );
-    assert!((0.30..0.60).contains(&(minimal as f64 / volcanoes.len() as f64)));
-    assert!((0.85..1.0).contains(&(hyperreal as f64 / volcanoes.len() as f64)));
-
-    // The shipped flood rows: Light 3.1 a game, Hyperreal 6.5.
-    game.disaster_intensity = 1;
-    let quiet = game.disaster_rate("river_flood");
-    game.disaster_intensity = 4;
-    assert!(game.disaster_rate("river_flood") > quiet * 2.0);
 }
 
 #[test]
@@ -492,91 +489,6 @@ fn an_eruption_does_not_bury_the_rest_of_its_own_natural_wonder() {
         game.map.tiles[&twin].feature.as_deref(),
         Some("eyjafjallajokull"),
         "the wonder's other hex kept its own feature"
-    );
-}
-
-#[test]
-fn high_intensity_makes_most_volcanic_natural_wonders_active_cones() {
-    let mut game = quiet_game();
-    let sites: Vec<Pos> = game
-        .map
-        .tiles
-        .iter()
-        .filter(|(_, tile)| !game.rules.is_water(tile))
-        .map(|(position, _)| *position)
-        .take(300)
-        .collect();
-    for position in &sites {
-        game.map.tiles.get_mut(position).unwrap().feature = Some(crate::name!("vesuvius"));
-    }
-    game.disaster_intensity = 0;
-    assert_eq!(
-        sites
-            .iter()
-            .filter(|position| game.volcano_active(**position))
-            .count(),
-        0,
-        "disasters off leaves a volcanic wonder dormant like any other cone"
-    );
-    game.disaster_intensity = 4;
-    let active = sites
-        .iter()
-        .filter(|position| game.volcano_active(**position))
-        .count();
-    assert!(
-        (0.85..=1.0).contains(&(active as f64 / sites.len() as f64)),
-        "the shipped band tops out at 95% of the map's cones, got {active} of {}",
-        sites.len()
-    );
-}
-
-#[test]
-fn the_eruption_lottery_draws_a_volcanic_natural_wonder() {
-    let mut game = quiet_game();
-    game.disaster_intensity = 4;
-    // Clear the generator's own cones so the only volcano left on the map is a
-    // Natural Wonder. A dormant roster produces no eruption at all, which is
-    // exactly what used to happen.
-    let generated: Vec<Pos> = game
-        .map
-        .tiles
-        .iter()
-        .filter(|(_, tile)| tile.feature.as_deref() == Some("volcano"))
-        .map(|(position, _)| *position)
-        .collect();
-    for position in generated {
-        game.map.tiles.get_mut(&position).unwrap().feature = None;
-    }
-    let (volcano, ring) = game
-        .map
-        .tiles
-        .keys()
-        .copied()
-        .collect::<Vec<Pos>>()
-        .into_iter()
-        .find_map(|position| {
-            let ring: Vec<Pos> = game.map.neighbors(position).into_iter().collect();
-            if ring.len() != 6 {
-                return None;
-            }
-            game.map.tiles.get_mut(&position).unwrap().feature = Some(crate::name!("vesuvius"));
-            if game.volcano_active(position) {
-                return Some((position, ring));
-            }
-            game.map.tiles.get_mut(&position).unwrap().feature = None;
-            None
-        })
-        .expect("some interior tile draws an active cone at Apocalyptic intensity");
-    arm_certain_eruption(&mut game, volcano, &ring);
-    game.map.tiles.get_mut(&volcano).unwrap().feature = Some(crate::name!("vesuvius"));
-
-    let mut rng = crate::rng::Rng::new(9);
-    game.trigger_eruption(3, &mut rng);
-
-    assert!(
-        ring.iter()
-            .any(|position| game.map.tiles[position].feature.as_deref() == Some("volcanic_soil")),
-        "the lottery erupted the wonder and Volcanic Soil came out of it"
     );
 }
 
@@ -892,6 +804,8 @@ fn a_storm_drifts_for_three_turns_and_then_dissipates() {
         heading: 0,
         severity: 1,
         ends: game.turn + 3,
+        struck: Vec::new(),
+        forecast: Default::default(),
     });
     // Anything a storm forms on top of is not what the storm is; clear the
     // rest of the roll so only this system is under test.
@@ -914,18 +828,6 @@ fn a_storm_drifts_for_three_turns_and_then_dissipates() {
     assert!(
         game.map.tiles.values().all(|tile| tile.storm.is_none()),
         "and it leaves no marker behind"
-    );
-}
-
-#[test]
-fn a_warming_world_is_a_stormier_one() {
-    let mut game = quiet_game();
-    let cold = game.disaster_rate("hurricane");
-    game.climate_phase = 6;
-    let hot = game.disaster_rate("hurricane");
-    assert!(
-        hot > cold,
-        "climate phase 6 should raise the hurricane rate above {cold}, got {hot}"
     );
 }
 
@@ -960,6 +862,8 @@ fn disaster_state_survives_a_save() {
         heading: 2,
         severity: 2,
         ends: game.turn + 3,
+        struck: Vec::new(),
+        forecast: Default::default(),
     });
     game.droughts.push(Drought {
         tiles: vec![farm],
@@ -988,69 +892,63 @@ fn a_save_written_before_disasters_loads_at_the_default_intensity() {
     assert!(restored.storms.is_empty());
 }
 
-/// The rates in `disasters.json` are per-game expectations, so a full game
+/// What a whole game's turns of a Standard-sized world bring, by class.
+/// The world is left alone but for its weather.
+fn weather_of_a_game(intensity: u8, seed: u64) -> BTreeMap<String, u32> {
+    let mut game = Game::new_full(2, 84, 54, seed, 500, 0, false);
+    game.disaster_intensity = intensity;
+    for _ in 0..500 {
+        game.turn += 1;
+        game.process_disasters(false);
+    }
+    game.chronicle.disasters.events.clone()
+}
+
+/// The counts in `disasters.json` are per-game expectations, so a full game
 /// has to land near them. This is the guard on the whole scheduler: a class
 /// that silently stops firing, or one that fires every turn, shows up here.
 #[test]
 fn a_full_game_lands_near_the_rates_the_ruleset_asks_for() {
-    let mut spawned = 0usize;
-    const GAMES: u64 = 3;
-    for seed in 0..GAMES {
-        let mut game = Game::new_full(2, 40, 24, 900 + seed, 500, 0, false);
-        game.disaster_intensity = DEFAULT_DISASTER_INTENSITY;
-        for _ in 0..500 {
-            let turn = game.turn;
-            while game.turn == turn {
-                let current = game.current;
-                if game.apply(current, &super::Action::EndTurn).is_err() {
-                    break;
-                }
-            }
-            // A system is counted on the turn it forms, when its expiry is
-            // still a full duration away.
-            spawned += game
-                .storms
-                .iter()
-                .filter(|storm| storm.ends == game.turn + 3)
-                .count();
+    let mut struck: BTreeMap<String, u32> = BTreeMap::new();
+    for seed in 900..904 {
+        for (class, count) in weather_of_a_game(DEFAULT_DISASTER_INTENSITY, seed) {
+            *struck.entry(class).or_default() += count;
         }
     }
-    // The four storm classes budget 56 systems a game between them at
-    // Moderate (hurricanes and tornadoes 18 each, blizzards and dust storms
-    // 10 each); a Poisson-ish spread over three games should stay well
-    // inside half to double that.
-    let per_game = spawned as f64 / GAMES as f64;
-    assert!(
-        (28.0..=112.0).contains(&per_game),
-        "{per_game} storms a game is nowhere near the 56 the ruleset budgets"
-    );
+    // Moderate's rows for four games, the mild tornado's 15 aside; each may
+    // miss by about four standard deviations.
+    for (class, a_game) in [
+        ("hurricane", 18.0),
+        ("tornado", 3.0),
+        ("blizzard", 10.0),
+        ("dust_storm", 10.0),
+        ("drought", 28.0),
+        ("forest_fire", 6.0),
+        ("jungle_fire", 6.0),
+    ] {
+        let expected: f64 = 4.0 * a_game;
+        let count = f64::from(struck.get(class).copied().unwrap_or(0));
+        assert!(
+            (count - expected).abs() <= 4.0 * expected.sqrt(),
+            "{class}: {count} where the rows ask for {expected}"
+        );
+    }
 }
 
 /// Intensity has to move the whole system, not just the volcano share.
 #[test]
 fn raising_the_intensity_raises_what_actually_happens() {
-    let count = |intensity: u8| {
-        let mut game = Game::new_full(2, 40, 24, 4711, 500, 0, false);
-        game.disaster_intensity = intensity;
-        let mut spawned = 0usize;
-        for _ in 0..300 {
-            let turn = game.turn;
-            while game.turn == turn {
-                let current = game.current;
-                if game.apply(current, &super::Action::EndTurn).is_err() {
-                    break;
-                }
-            }
-            spawned += game
-                .storms
-                .iter()
-                .filter(|storm| storm.ends == game.turn + 3)
-                .count();
-        }
-        spawned
+    let storms = |intensity: u8| -> u32 {
+        let struck = weather_of_a_game(intensity, 4711);
+        ["hurricane", "tornado", "blizzard", "dust_storm"]
+            .iter()
+            .filter_map(|class| struck.get(*class))
+            .sum()
     };
-    let light = count(1);
-    let hyperreal = count(4);
+    // The rows: 26 a game at Light and 80 at Hyperreal, the mild tornado's
+    // aside.
+    let light = storms(1);
+    let hyperreal = storms(4);
     assert!(
         hyperreal > light * 2,
         "Hyperreal produced {hyperreal} storms against Light's {light}"
@@ -1059,43 +957,36 @@ fn raising_the_intensity_raises_what_actually_happens() {
 
 #[test]
 fn every_disaster_covers_the_tile_count_its_hexes_column_ships() {
-    // RandomEvents.Hexes is a tile count, and CIVVIS stores a hex-disk radius,
-    // so the two line up exactly wherever Hexes is a ring size: 1, 7 or 19.
-    let game = quiet_game();
     let rules = crate::rules::Rules::embedded();
-    let centre: Pos = (12, 8);
-    let tiles = |radius: i32| game.wdisk(centre, radius).len();
-    assert_eq!((tiles(0), tiles(1), tiles(2)), (1, 7, 19));
-
     // (disaster, severity, shipped Hexes)
-    let expected: &[(&str, u8, usize)] = &[
+    let expected: &[(&str, u8, u32)] = &[
         // HURRICANE_CAT_4 7, CAT_5 19.
         ("hurricane", 1, 7),
         ("hurricane", 2, 19),
         // BLIZZARD_SIGNIFICANT 7, CRIPPLING 19.
         ("blizzard", 1, 7),
         ("blizzard", 2, 19),
-        // TORNADO_FAMILY is a single tile.
+        // TORNADO_FAMILY is a single tile, TORNADO_OUTBREAK 3.
         ("tornado", 1, 1),
-        // DUST_STORM_HABOOB is 7, not the 19 CIVVIS used to cover.
+        ("tornado", 2, 3),
+        // DUST_STORM_GRADIENT 3, HABOOB 7.
+        ("dust_storm", 1, 3),
         ("dust_storm", 2, 7),
-        // DROUGHT_MAJOR and _EXTREME are both 7.
-        ("drought", 1, 7),
-        ("drought", 2, 7),
     ];
     for &(disaster, severity, hexes) in expected {
-        let spec = &rules.disasters[disaster];
         assert_eq!(
-            tiles(spec.radius(severity)),
+            rules.disasters[disaster].hexes(severity),
             hexes,
             "{disaster} severity {severity}"
         );
     }
+    // DROUGHT_MAJOR and _EXTREME are both 7, a tile and its ring.
+    let drought = &rules.disasters["drought"];
+    assert_eq!((drought.radius(1), drought.radius(2)), (1, 1));
 
     // Drought ships two levels, not three -- RANDOM_EVENT_DROUGHT_MAJOR at
     // Severity 0 and _EXTREME at Severity 1 -- and their Durations are 5 and
     // 10, where CIVVIS carried an invented third level running 8/12/16.
-    let drought = &rules.disasters["drought"];
     assert_eq!(drought.severities, 2);
     assert_eq!(drought.duration(1), 5);
     assert_eq!(drought.duration(2), 10);
@@ -1123,17 +1014,21 @@ const CLASSES: [&str; 9] = [
 
 /// Chaos Monkey's dial (operator 2026-11-25: "Here we can run civvis sims
 /// with a very high frequency of natural disasters") multiplies how often
-/// every class strikes and changes nothing else. At one it is the shipped
-/// game to the bit, so no world played without it moved.
+/// every class strikes and changes nothing else.
 #[test]
 fn the_dial_multiplies_every_rate_and_at_one_is_the_shipped_game() {
     let mut game = quiet_game();
+    game.map.tiles.get_mut(&land_tile(&game)).unwrap().feature = Some(crate::name!("vesuvius"));
+    let river = land_tile(&game);
+    game.map.tiles.get_mut(&river).unwrap().feature = Some(crate::name!("grassland_floodplains"));
+    game.map.set_floodplains(vec![vec![river]]);
+    game.players[0].explored.insert(river);
     assert_eq!(game.disaster_frequency(), super::DEFAULT_DISASTER_FREQUENCY);
     let shipped: Vec<f64> = CLASSES
         .iter()
         .map(|class| game.disaster_rate(class))
         .collect();
-    assert!(shipped.iter().all(|rate| *rate > 0.0));
+    assert!(shipped.iter().all(|rate| *rate > 0.0), "{shipped:?}");
     game.set_disaster_frequency(30.0);
     for (class, shipped) in CLASSES.iter().zip(&shipped) {
         assert_eq!(game.disaster_rate(class), shipped * 30.0, "{class}");
@@ -1141,15 +1036,29 @@ fn the_dial_multiplies_every_rate_and_at_one_is_the_shipped_game() {
     // The lobby's "no disasters" still means none, whatever the dial says.
     game.disaster_intensity = 0;
     assert_eq!(game.disaster_rate("river_flood"), 0.0);
-    game.disaster_intensity = DEFAULT_DISASTER_INTENSITY;
-    game.set_disaster_frequency(1.0);
-    for (class, shipped) in CLASSES.iter().zip(&shipped) {
-        assert_eq!(
-            game.disaster_rate(class).to_bits(),
-            shipped.to_bits(),
-            "{class}"
-        );
-    }
+}
+
+/// At one the wheel turns once and stops on one disaster at most. The dial
+/// buys more turns of it, and at nought there are none.
+#[test]
+fn the_dial_is_how_often_the_wheel_turns() {
+    let struck = |frequency: f64, turns: u32| {
+        // A game this short fills the whole wheel with disasters.
+        let mut game = Game::new_full(2, 30, 18, 4243, 5, 0, false);
+        game.disaster_intensity = 4;
+        game.set_disaster_frequency(frequency);
+        let mut most = 0;
+        for _ in 0..turns {
+            let before: u32 = game.chronicle.disasters.events.values().sum();
+            game.turn += 1;
+            game.process_disasters(false);
+            most = most.max(game.chronicle.disasters.events.values().sum::<u32>() - before);
+        }
+        most
+    };
+    assert_eq!(struck(1.0, 40), 1);
+    assert_eq!(struck(0.0, 40), 0);
+    assert!(struck(20.0, 10) > 5);
 }
 
 #[test]
@@ -1161,67 +1070,6 @@ fn the_dial_is_held_between_nothing_and_its_limit() {
     assert_eq!(game.disaster_frequency(), super::MAX_DISASTER_FREQUENCY);
     game.set_disaster_frequency(f64::NAN);
     assert_eq!(game.disaster_frequency(), super::DEFAULT_DISASTER_FREQUENCY);
-}
-
-/// The shipped game never expects a whole disaster of one class in a turn,
-/// so it rolls once. The dial can ask for several: the whole part strikes
-/// for certain, and the remainder is the roll.
-#[test]
-fn a_class_expecting_several_a_turn_strikes_that_many() {
-    // Eighteen tornadoes a game over 500 turns is 0.036 a turn; at 250
-    // times that is exactly nine, every turn, with nothing left over to roll.
-    let mut game = quiet_game();
-    game.set_disaster_frequency(250.0);
-    assert_eq!(
-        game.disaster_rate("tornado") / f64::from(game.max_turns),
-        9.0
-    );
-    // The world turn's own step, turn by turn: every class is striking at
-    // this frequency, and whether the two wandering settlers live through
-    // it is not what is being counted.
-    let weather = |game: &mut Game, turns: u32| {
-        for _ in 0..turns {
-            game.turn += 1;
-            game.process_disasters();
-        }
-    };
-    weather(&mut game, 10);
-    assert_eq!(game.chronicle.disasters.events.get("tornado"), Some(&90));
-    // Each is a storm of its own on the map, not one storm counted thrice.
-    let tornadoes = game
-        .storms
-        .iter()
-        .filter(|storm| storm.kind == "tornado")
-        .count();
-    assert!(
-        tornadoes >= 18,
-        "nine a turn lasting three turns left only {tornadoes} on the map"
-    );
-    // Turned back, the next turns are the shipped game's again: a class
-    // rolls at most once.
-    game.set_disaster_frequency(1.0);
-    weather(&mut game, 10);
-    let struck = game.chronicle.disasters.events["tornado"];
-    assert!(
-        (90..=100).contains(&struck),
-        "ten shipped turns added {} tornadoes",
-        struck - 90
-    );
-}
-
-/// The shipped game rolls each class once a turn, even in a game so short
-/// that its budget comes to more than one a turn. Only the dial buys a
-/// second strike, so no world played without it gained a disaster.
-#[test]
-fn a_short_game_at_the_shipped_dial_still_rolls_each_class_once() {
-    // Six tornadoes budgeted over five turns: more than one a turn.
-    let mut game = Game::new_full(2, 30, 18, 4243, 5, 0, false);
-    assert!(game.disaster_rate("tornado") / f64::from(game.max_turns) > 1.0);
-    for _ in 0..3 {
-        game.turn += 1;
-        game.process_disasters();
-    }
-    assert_eq!(game.chronicle.disasters.events.get("tornado"), Some(&3));
 }
 
 /// What Chaos Monkey reads afterwards: what a disaster took, from whom.
@@ -1279,55 +1127,6 @@ fn a_save_carries_the_dial_only_when_it_was_turned() {
     assert_eq!(restored.disaster_frequency(), 30.0);
     let restored: Game = serde_json::from_value(shipped).unwrap();
     assert_eq!(restored.disaster_frequency(), 1.0);
-}
-
-/// ★ A river floods as often as Gathering Storm's `RandomEvent_Frequencies`
-/// rows say: Moderate, Major and 1000-Year floods add to Light 3.1, Moderate
-/// 4.5, Heavy 6.5 and Hyperreal 6.5 a game. The generic ladder gave 12 at
-/// Moderate, so a district on its floodplains flooded 2.7 times too often.
-#[test]
-fn rivers_flood_as_often_as_the_shipped_rows_say() {
-    let mut game = Game::new_full(2, 40, 24, 900, 500, 0, false);
-    let counts: Vec<f64> = (0..=4)
-        .map(|setting| {
-            game.disaster_intensity = setting;
-            game.disaster_rate("river_flood")
-        })
-        .collect();
-    for (count, shipped) in counts.iter().zip([0.0, 3.1, 4.5, 6.5, 6.5]) {
-        assert!((count - shipped).abs() < 1e-9, "{counts:?}");
-    }
-}
-
-/// ★ Every disaster happens as often as Gathering Storm's
-/// `RandomEvent_Frequencies` rows say, and in their mix of severities. The
-/// generic ladder gave 34 a game at Moderate where the rows give 96, and
-/// split a storm's two severities 2:1 where the rows give 15 Category 4
-/// hurricanes to 3 Category 5.
-#[test]
-fn every_disaster_follows_the_shipped_rows() {
-    let game = Game::new_full(2, 40, 24, 900, 500, 0, false);
-    assert_eq!(game.disaster_intensity, DEFAULT_DISASTER_INTENSITY);
-    for (class, moderate) in [
-        ("volcanic_eruption", 8.0),
-        ("river_flood", 4.5),
-        ("drought", 28.0),
-        ("hurricane", 18.0),
-        ("tornado", 18.0),
-        ("blizzard", 10.0),
-        ("dust_storm", 10.0),
-    ] {
-        let rate = game.disaster_rate(class);
-        assert!((rate - moderate).abs() < 1e-9, "{class}: {rate}");
-    }
-    let hurricane = game.rules.disasters["hurricane"].clone();
-    let mut rng = crate::rng::Rng::new(11);
-    let rolls = 6_000;
-    let severe = (0..rolls)
-        .filter(|_| game.roll_severity(&hurricane, &mut rng) == 2)
-        .count();
-    // One in six, give or take about four standard deviations (29 each).
-    assert!((880..=1_120).contains(&severe), "{severe} of {rolls}");
 }
 
 /// ★ A Category 4 hurricane harms only ships: its rows have

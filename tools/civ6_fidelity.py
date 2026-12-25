@@ -1820,6 +1820,7 @@ ENGINE_PARAMETERS = {
     "RELIGION_SPREAD_ADJACENT_PER_TURN_PRESSURE": 1,
     "RELIGION_SPREAD_HOLY_SITE_PRESSURE_MULTIPLIER": 2,
     "RELIGION_SPREAD_HOLY_CITY_PRESSURE_MULTIPLIER": 4,
+    "RELIGION_SPREAD_HOLY_CITY_PRESSURE_PER_POP": 200,  # game.rs do_found_religion
     "RELIGION_SPREAD_ATHEISM_PRESSURE_PER_POP": 50,  # starting_atheist_pressure
     # A Trade Route is directional: the city the Trader travels *to* takes
     # twice the pressure it sends back.
@@ -2704,7 +2705,7 @@ def handicap_amount(argument: dict, ladder: list[str], rung: str) -> float:
 
     `LinearScaleFromDefaultHandicap` is `Value + Extra * distance`, the
     distance being the rung's steps above the origin: `SecondExtra` when the
-    row names one, Prince otherwise. King's +10% unit XP is 0 + 10 * 1 and
+    row names one, Prince otherwise. King's raw unit XP row gives 0 + 10 * 1 and
     Settler's +3 Combat Strength is 0 + (-1) * (0 - 3). The game pays one step
     more than this on the rows `projected_handicap_amount` calibrates.
     """
@@ -2729,6 +2730,11 @@ NATIVE_YIELD_STEPS = {"HIGH_DIFFICULTY_SCIENCE_SCALING": 8, "HIGH_DIFFICULTY_CUL
                       "HIGH_DIFFICULTY_GOLD_SCALING": 20}
 
 
+# Combat tests separate 10% steps by holding the base award at ten.
+# docs/fidelity/native-difficulty-xp-2026-12-25.json
+NATIVE_EXTRA_STEPS = {**NATIVE_YIELD_STEPS, "HIGH_DIFFICULTY_UNIT_XP_SCALING": 10}
+
+
 def projected_handicap_amount(modifier: str, argument: dict,
                               ladder: list[str], rung: str) -> float:
     """Keep raw scaling separate from a demonstrated native runtime result.
@@ -2737,8 +2743,8 @@ def projected_handicap_amount(modifier: str, argument: dict,
     Deity, but the native previews name +0, +1, +2, +3 and +4. See
     docs/fidelity/native-deity-combat-2026-11-05.json for Deity and
     docs/fidelity/native-difficulty-combat-2026-12-23.json for the five.
-    The five yield rows read one step high in the same way
-    (`NATIVE_YIELD_STEPS`).
+    Each yield row and combat experience also pay one extra step
+    (`NATIVE_EXTRA_STEPS`).
     Calibrate only those observed rungs and the unchanged source-row form.
     Other rungs, modifiers, explicit origins or changed arguments retain their
     raw projection; the readback does not establish their DLL interpretation.
@@ -2753,15 +2759,15 @@ def projected_handicap_amount(modifier: str, argument: dict,
             and ladder.index(rung) - ladder.index(DEFAULT_HANDICAP)
             == NATIVE_COMBAT_RUNGS[rung]):
         return float(NATIVE_COMBAT_RUNGS[rung])
-    if (modifier in NATIVE_YIELD_STEPS
+    if (modifier in NATIVE_EXTRA_STEPS
             and rung in NATIVE_COMBAT_RUNGS
             and argument.get("Type") == "LinearScaleFromDefaultHandicap"
             and number(argument.get("Value")) == 0
-            and number(argument.get("Extra")) == NATIVE_YIELD_STEPS[modifier]
+            and number(argument.get("Extra")) == NATIVE_EXTRA_STEPS[modifier]
             and not argument.get("SecondExtra")
             and ladder.index(rung) - ladder.index(DEFAULT_HANDICAP)
             == NATIVE_COMBAT_RUNGS[rung]):
-        return raw + NATIVE_YIELD_STEPS[modifier]
+        return raw + NATIVE_EXTRA_STEPS[modifier]
     return raw
 
 
@@ -3412,7 +3418,9 @@ def report(results: list[dict], install: Path) -> str:
             "`docs/fidelity/native-deity-combat-2026-11-05.json`; its raw XML "
             "projection is one lower at each. The unchanged yield rows use the "
             "step more a computer player's recorded yields show "
-            "(`docs/fidelity/native-difficulty-yields-2026-12-24.json`)."
+            "(`docs/fidelity/native-difficulty-yields-2026-12-24.json`). "
+            "Combat experience has the same extra step, measured with ten-point awards "
+            "(`docs/fidelity/native-difficulty-xp-2026-12-25.json`)."
         )
         lines.append("")
     lines.append("| Table | Compared | Divergent | Waived | Only in CIVVIS | Only in Civ VI |")

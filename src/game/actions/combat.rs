@@ -568,19 +568,21 @@ impl Game {
 
     pub(in crate::game) fn pillage_encampment(&mut self, uid: u32, cid: u32, target: Pos) {
         let defender = self.cities[&cid].owner;
-        let garrison: Vec<u32> = self
+        // A levied garrison is its Suzerain's, and falls with the fort too.
+        let garrison: Vec<(u32, usize)> = self
             .unit_ids_at(target)
             .iter()
-            .filter(|id| {
-                self.units[id].owner == defender
-                    && self.rules.units[self.units[id].kind].class == "military"
+            .map(|id| (*id, &self.units[id]))
+            .filter(|(_, unit)| {
+                (unit.owner == defender || unit.levied_from == Some(defender))
+                    && self.rules.units[unit.kind].class == "military"
             })
-            .copied()
+            .map(|(id, unit)| (id, unit.owner))
             .collect();
-        for id in garrison {
+        for (id, owner) in garrison {
             self.tally_combat_death(self.units[&uid].owner, id);
             self.remove_unit(id);
-            self.on_unit_lost(defender);
+            self.on_unit_lost(owner);
         }
         let mut state = self.defending_district_state(cid, target).unwrap();
         state.hp = 0;
@@ -879,6 +881,7 @@ impl Game {
             let d_dead = self.units[&did].hp <= 0;
             let downer = self.units[&did].owner;
             self.record_emergency_combat(pid, downer, d_dead);
+            self.leave_a_battle(target, pid, downer, d_dead);
             if d_dead && self.has_ability(pid, "killer_of_cyrus") {
                 if let Some(mu) = self.units.get_mut(&uid) {
                     mu.hp = (mu.hp + 30).min(100); // Tomyris
@@ -907,8 +910,10 @@ impl Game {
             if !d_dead {
                 self.award_unit_combat_xp(did, &attacker, false, false, attacker_dead);
             }
-            // A survivor that loses to a Winged Hussar is pushed off its tile,
-            // and pays for standing its ground when there is nowhere to go.
+            // A survivor that loses to a Winged Hussar is pushed off its tile.
+            // Cornered, it pays for the retreat it could not make. That can
+            // finish it, so the death is handled by the same path every other
+            // kill takes rather than a second copy of it here.
             if !d_dead
                 && !attacker_dead
                 && self.rules.units[attacker.kind]
@@ -917,17 +922,9 @@ impl Game {
                     .copied()
                     .unwrap_or(0.0)
                     > 0.0
+                && !self.force_retreat(did, attacker.pos)
             {
-                match self.forced_retreat_tile(did, attacker.pos) {
-                    Some(to) => self.relocate(did, to),
-                    None => {
-                        // Cornered. Civilization VI charges the defender for the
-                        // retreat it could not make; this can finish it, so the
-                        // death is handled by the same path every other kill
-                        // takes rather than a second copy of it here.
-                        self.apply_unit_damage(uid, did, FORCED_RETREAT_BLOCKED_DAMAGE);
-                    }
-                }
+                self.apply_unit_damage(uid, did, FORCED_RETREAT_BLOCKED_DAMAGE);
             }
             let prisoner = (d_dead && !attacker_dead)
                 .then(|| self.takes_prisoner(&attacker, &d))
@@ -946,6 +943,13 @@ impl Game {
             }
             if attacker_dead {
                 if self.units.contains_key(&uid) {
+                    if self
+                        .map
+                        .get(attacker.pos)
+                        .is_some_and(|tile| self.rules.is_water(tile))
+                    {
+                        self.leave_in_the_ground(attacker.pos, downer, Some(pid));
+                    }
                     self.note_underdog_kill(downer, &d, &attacker);
                     self.record_kill(downer, Some(&d.kind), &attacker);
                     self.remove_unit(uid);
@@ -1031,6 +1035,14 @@ impl Game {
             .and_then(|unit| unit.linked_to)
             .filter(|_| self.is_linked_leader(uid));
         self.resolve_entered_units(uid, pos);
+        // A civilian taken here fills the place of one that came along. The
+        // winner goes in all the same: all 22 with a unit linked to them did in
+        // 598 live games. The other stays behind, and the link ends.
+        if let Some(peer) = linked.filter(|peer| !self.can_stop(*peer, pos)) {
+            for unit in [uid, peer] {
+                self.units.get_mut(&unit).unwrap().linked_to = None;
+            }
+        }
         self.relocate(uid, pos);
         let linked = linked.filter(|peer| {
             self.units
@@ -1199,6 +1211,7 @@ impl Game {
                 attacker_killed: false,
             });
             self.record_emergency_combat(pid, downer, defender_dead);
+            self.leave_a_battle(target, pid, downer, defender_dead);
             self.award_unit_combat_xp(uid, &defender, true, true, defender_dead);
             if !defender_dead {
                 self.award_unit_combat_xp(did, &attacker, true, false, false);
@@ -1633,6 +1646,7 @@ impl Game {
             self.apply_unit_damage(uid, defender_id, dealt);
             let killed = self.units[&defender_id].hp <= 0;
             self.record_emergency_combat(pid, defender.owner, killed);
+            self.leave_a_battle(target, pid, defender.owner, killed);
             self.award_unit_combat_xp(uid, &defender, true, true, killed);
             if killed {
                 let weapon = self.units[&uid].kind;
@@ -2248,6 +2262,7 @@ impl Game {
         self.units.get_mut(&did).unwrap().hp -= dmg;
         let defender_dead = self.units[&did].hp <= 0;
         self.record_emergency_combat(pid, d.owner, defender_dead);
+        self.leave_a_battle(target, pid, d.owner, defender_dead);
         if !defender_dead {
             self.award_district_fire_xp(did);
         } else {

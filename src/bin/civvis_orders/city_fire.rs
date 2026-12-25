@@ -2,20 +2,13 @@
 //! Its component ID can even be the ID of an unrelated unit. Match the two
 //! plots and the attacking player while the host still records the damage.
 
-use super::IssuedOrder;
-use civvis::mirror::StateSnapshot;
-use serde_json::Value;
+use super::Readback;
 
 /// Aachen's three hits on a Digger did 5, 6 and 5 damage on turns 148–150.
 /// Each time it was back to full health by the next board. Failure number
 /// three would stop Aachen from firing at the same plot for ten turns.
-pub(super) fn hit(
-    order: &IssuedOrder,
-    turn: u32,
-    before: &StateSnapshot,
-    evidence: &[Value],
-    orders: &[IssuedOrder],
-) -> bool {
+pub(super) fn hit(strike: &Readback) -> bool {
+    let (order, before) = (strike.order, strike.before);
     let (Some(id), Some((x, y))) = (order.subject, order.pos) else {
         return false;
     };
@@ -25,16 +18,14 @@ pub(super) fn hit(
     let player = before.seat.local_player;
     if player < 0 || city.x < 0 || city.y < 0 || x < 0 || y < 0
         // A single callback cannot establish which of two attempts landed.
-        || orders.iter().filter(|other| *other == order).nth(1).is_some()
+        || strike.later.same_turn_orders.iter().filter(|other| *other == order).nth(1).is_some()
     {
         return false;
     }
-    evidence.iter().any(|event| {
+    strike.events("combat").any(|event| {
         let source = &event["attacker"];
         let target = &event["defender"];
-        event["kind"] == "combat"
-            && event["turn"] == turn
-            && event["ours"] == true
+        event["ours"] == true
             && event["our_turn"] == true
             && event["against_us"] == false
             && source["type"] == "district"
@@ -55,10 +46,23 @@ pub(super) fn hit(
 
 #[cfg(test)]
 mod tests {
-    use super::super::{verify_order, HostOrderRefusals, Order, OrderCheck, Verdict};
-    use super::*;
-    use civvis::mirror::{Snapshot, StateCity, StateRival, StateUnit};
-    use serde_json::json;
+    use super::super::{
+        verify_order, verify_order_later, HostOrderRefusals, IssuedOrder, Later, Order, OrderCheck,
+        Verdict,
+    };
+    use civvis::mirror::{Snapshot, StateCity, StateRival, StateSnapshot, StateUnit};
+    use serde_json::{json, Value};
+
+    /// Whether the log alone proves the shot: both boards are the same.
+    fn credited(before: &StateSnapshot, event: Value, orders: &[IssuedOrder]) -> bool {
+        let tiles = Snapshot::from_chunks(&[]);
+        let later = Later {
+            same_turn_orders: orders,
+            ..Later::default()
+        };
+        verify_order_later(&shot(), 148, before, before, &tiles, &[event], later)
+            == Verdict::Verified
+    }
 
     fn board(turn: u32) -> StateSnapshot {
         let mut s = StateSnapshot {
@@ -138,7 +142,7 @@ mod tests {
         before.seat.local_player = 2;
         let mut event = combat(148);
         event["attacker"]["player"] = json!(2);
-        assert!(hit(&shot(), 148, &before, &[event], &[shot()]));
+        assert!(credited(&before, event, &[shot()]));
     }
 
     #[test]
@@ -161,14 +165,8 @@ mod tests {
         ] {
             let mut event = combat(148);
             *event.pointer_mut(path).unwrap() = value;
-            assert!(!hit(&shot(), 148, &before, &[event], &[shot()]), "{path}");
+            assert!(!credited(&before, event, &[shot()]), "{path}");
         }
-        assert!(!hit(
-            &shot(),
-            148,
-            &before,
-            &[combat(148)],
-            &[shot(), shot()]
-        ));
+        assert!(!credited(&before, combat(148), &[shot(), shot()]));
     }
 }

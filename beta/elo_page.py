@@ -434,11 +434,11 @@ MOD_CHEAT_LEVELS: dict[str, dict[int, int]] = {
 #: Short Firaxis difficulty handicap summary per rung (Lv 4–8), used in mod
 #: cheat-star hover explanations (`docs/CHEAT_SCALE.md`).
 _FIRAXIS_RUNG_HINTS: dict[int, str] = {
-    4: "Prince (0): +8% Sci/Cul/Faith, +20% Prod/Gold",
-    5: "King (1): +16% Sci/Cul/Faith, +40% Prod/Gold, +1 CS, +10% XP, +1 Warrior, +1 Builder",
-    6: "Emperor (2): +24% Sci/Cul/Faith, +60% Prod/Gold, +2 CS, +20% XP, +2 Warriors, +1 Builder, +1 Settler",
-    7: "Immortal (3): +32% Sci/Cul/Faith, +80% Prod/Gold, +3 CS, +30% XP, +3 Warriors, +2 Builders, +1 Settler",
-    8: "Deity (4): +40% Sci/Cul/Faith, +100% Prod/Gold, +4 CS, +40% XP, +4 Warriors, +2 Builders, +2 Settlers",
+    4: "Prince (0): +8% Sci/Cul/Faith, +20% Prod/Gold, +10% XP",
+    5: "King (1): +16% Sci/Cul/Faith, +40% Prod/Gold, +1 CS, +20% XP, +1 Warrior, +1 Builder",
+    6: "Emperor (2): +24% Sci/Cul/Faith, +60% Prod/Gold, +2 CS, +30% XP, +2 Warriors, +1 Builder, +1 Settler",
+    7: "Immortal (3): +32% Sci/Cul/Faith, +80% Prod/Gold, +3 CS, +40% XP, +3 Warriors, +2 Builders, +1 Settler",
+    8: "Deity (4): +40% Sci/Cul/Faith, +100% Prod/Gold, +4 CS, +50% XP, +4 Warriors, +2 Builders, +2 Settlers",
 }
 #: Hover explanations for every rated AI mod on the Scale of Cheating: any rules
 #: changes that alter AI performance beyond the base rules everyone plays by.
@@ -616,12 +616,12 @@ def player_name(level: int, who: str, version: str | None = None) -> str:
 
 
 def version(at: object) -> str | None:
-    """A day as CIVVIS's version, `26-12-24`, and January 5, 2027 as `27-1-5`
-    (operator 2026-12-24: "maybe we should version civvis too ... We can just
-    use the date format. Jan can be simply 1 rather than 01"): a time, or a
-    text that begins with one. `strategies::version_date` in the viewer."""
+    """A day as CIVVIS's version, `20261224`, and January 5, 2027 as `20270105`
+    (operator 2026-12-24: "maybe we should version civvis too", then "lets use
+    20261224 instead of 26-12-24"): a time, or a text that begins with one.
+    `strategies::version_date` in the viewer."""
     day = re.match(r"(\d{4})-(\d\d)-(\d\d)", at.isoformat() if hasattr(at, "isoformat") else str(at or ""))
-    return f"{int(day[1]) % 100}-{int(day[2])}-{int(day[3])}" if day else None
+    return "".join(day.groups()) if day else None
 
 
 def centaur_name(person: str, turn: int | None, agent: str) -> str:

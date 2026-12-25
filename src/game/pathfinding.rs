@@ -6361,19 +6361,15 @@ impl Game {
         movement::movement_tables(&self.rules).fill_traversable_slice(class, tiles, city_slots)
     }
 
-    /// Cached region labeling for dense maps with exact byte-for-byte
-    /// verification of both `traversable` and tile slot layout, returning both
-    /// shared `traversable` and `zones` arcs so `ZONE_CACHE` hits allocate zero
-    /// `Vec<u8>` buffers.
+    /// Cached region labeling with exact byte-for-byte verification of both
+    /// `traversable` and tile slot layout, returning both shared `traversable`
+    /// and `zones` arcs so `ZONE_CACHE` hits allocate zero `Vec<u8>` buffers.
+    /// A globe leaves cells empty, and equal layouts with empty cells need not
+    /// hold the same tiles, so there only the very same layout will do.
     fn label_routing_zones_pair(&self, traversable: &[u8]) -> (Arc<Vec<u8>>, Arc<Vec<u32>>) {
         let len = self.map.tiles.len();
         let traversable = &traversable[..len];
-        if !self.map.tiles.is_complete_dense() {
-            return (
-                Arc::new(traversable.to_vec()),
-                Arc::new(self.label_routing_zones(traversable)),
-            );
-        }
+        let complete = self.map.tiles.is_complete_dense();
         let slot_arc = self.map.tiles.slot_arc();
         let slot = slot_arc.as_slice();
         let key = ZoneCacheKey {
@@ -6391,7 +6387,8 @@ impl Game {
                 if let Some(e) = set.ways[w].as_ref() {
                     if e.key.hash == key.hash
                         && e.key == key
-                        && (Arc::ptr_eq(&e.slot, slot_arc) || e.slot.as_slice() == slot)
+                        && (Arc::ptr_eq(&e.slot, slot_arc)
+                            || (complete && e.slot.as_slice() == slot))
                         && e.traversable.as_slice() == traversable
                     {
                         let hit = (Arc::clone(&e.traversable), Arc::clone(&e.zones));
@@ -7145,7 +7142,7 @@ impl Game {
         tables: &movement::MovementTables,
         owner: usize,
         unit_is_religious: bool,
-        unit_is_military: bool,
+        can_capture_here: bool,
         occ: &[u32],
     ) -> bool {
         const PF_U_AIR: u8 = 1;
@@ -7160,7 +7157,7 @@ impl Game {
             if (oflags & PF_U_AIR) != 0 || unit_is_religious != ((oflags & PF_U_RELIGIOUS) != 0) {
                 continue;
             }
-            if (oflags & PF_U_MILITARY) != 0 || !unit_is_military {
+            if (oflags & PF_U_MILITARY) != 0 || !can_capture_here {
                 return true;
             }
         }
@@ -7292,7 +7289,6 @@ impl Game {
             tables.unit_flags(u.kind)
         };
         let unit_is_religious = (uflags & PF_U_RELIGIOUS) != 0;
-        let unit_is_military = (uflags & PF_U_MILITARY) != 0;
         let uid = u.id;
         move |_from_index, to_index, from_tile, to_tile| {
             if trav_base_bit == 0 {
@@ -7401,6 +7397,7 @@ impl Game {
                 if mask != 0 {
                     let occ = self.occ.get_index(to_index);
                     if !occ.is_empty() {
+                        let can_capture_here = self.takes_civilians_on(tables, u, uflags, to_tile);
                         for oid in occ {
                             let o = &self.units[oid];
                             if (mask & (1u64 << o.owner)) == 0 {
@@ -7412,7 +7409,7 @@ impl Game {
                             {
                                 continue;
                             }
-                            if (oflags & PF_U_MILITARY) != 0 || !unit_is_military {
+                            if (oflags & PF_U_MILITARY) != 0 || !can_capture_here {
                                 return false;
                             }
                         }
@@ -7425,7 +7422,7 @@ impl Game {
                         tables,
                         u.owner,
                         unit_is_religious,
-                        unit_is_military,
+                        self.takes_civilians_on(tables, u, uflags, to_tile),
                         occ,
                     )
                 {
@@ -7869,5 +7866,20 @@ mod scanline_zones_tests {
                 }
             }
         }
+    }
+
+    /// A globe leaves cells of its grid empty, which once shut it out of this
+    /// cache altogether.
+    #[test]
+    fn a_globe_reuses_its_routing_zones() {
+        let mut g = Game::new_full(2, 20, 14, 91_611, 40, 0, false);
+        g.map = WorldMap::globe(6);
+        let mut open = vec![1u8; g.map.tiles.len()];
+        open[5] = 0;
+        let (_, first) = g.label_routing_zones_pair(&open);
+        assert!(Arc::ptr_eq(&first, &g.label_routing_zones_pair(&open).1));
+        // The same layout numbers belong to another globe's own tiles.
+        g.map = WorldMap::globe(6);
+        assert!(!Arc::ptr_eq(&first, &g.label_routing_zones_pair(&open).1));
     }
 }

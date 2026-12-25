@@ -790,6 +790,11 @@ impl Game {
             .retain(|deal| deal.from != pid && deal.to != pid);
         self.pending_deals
             .retain(|deal| deal.from != pid && deal.to != pid);
+        // An ally keeps no Alliance with nobody: it would count as its one of
+        // that kind until its thirty turns ran out.
+        for other in (0..self.players.len()).filter(|other| *other != pid) {
+            self.void_agreements(pid, other);
+        }
         for city in self.cities.values_mut() {
             if city.occupied_from == Some(pid) {
                 city.occupied_from = None;
@@ -1079,14 +1084,18 @@ impl Game {
                 }
                 self.at_war.insert(pair(first, second));
                 self.peace_treaties.remove(&pair(first, second));
-                for (seat, other) in [(first, second), (second, first)] {
-                    let player = &mut self.players[seat];
-                    player.friends_until.remove(&other);
-                    player.open_borders_until.remove(&other);
-                    player.alliances.remove(&other);
-                    player.defensive_pacts.remove(&other);
-                }
+                self.void_agreements(first, second);
             }
+        }
+    }
+
+    /// End the Friendship, the Open Borders and the Alliance of two players.
+    fn void_agreements(&mut self, first: usize, second: usize) {
+        for (seat, other) in [(first, second), (second, first)] {
+            let player = &mut self.players[seat];
+            player.friends_until.remove(&other);
+            player.open_borders_until.remove(&other);
+            player.alliances.remove(&other);
         }
     }
 

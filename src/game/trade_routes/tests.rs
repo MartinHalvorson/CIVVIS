@@ -208,6 +208,11 @@ fn a_new_era_extends_a_route_unless_its_trader_is_due_home_today() {
     // civvis-t11-20261207T025600Z t81. Four steps each way. Still
     // trading after 16 turns, then home for reassignment after 24.
     let mut g = Game::new_full(2, 32, 20, 742_401, 250, 0, false);
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
     g.game_speed = GameSpeed::Online;
     g.turn = 81;
     g.world_era = 3;
@@ -238,6 +243,64 @@ fn a_new_era_extends_a_route_unless_its_trader_is_due_home_today() {
     g.turn = 105;
     g.process_routes(0);
     assert_eq!(g.active_routes(0), 0);
+}
+
+#[test]
+fn a_new_era_betters_the_roads_on_our_own_land_at_once() {
+    let mut g = Game::new_full(2, 40, 24, 742_402, 250, 0, false);
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.road = 0;
+    }
+    let home = g.place_city(0, (10, 12), None);
+    g.place_city(1, (24, 12), None);
+    let (bare, ours, joining) = ((9, 12), (11, 12), (13, 12));
+    let (nobodys, theirs) = ((15, 12), (23, 12));
+    for pos in [ours, joining, nobodys, theirs] {
+        g.map.tiles.get_mut(&pos).unwrap().road = 1;
+    }
+    let roads = |g: &Game| [bare, ours, joining, nobodys, theirs].map(|pos| g.map.tiles[&pos].road);
+    assert_eq!(roads(&g), [0, 1, 1, 1, 1]);
+    g.grant_free_technology(0, crate::name!("writing"));
+    assert_eq!(roads(&g), [0, 1, 1, 1, 1], "no new era");
+    g.grant_free_technology(0, crate::name!("horseback_riding"));
+    assert_eq!(g.player_era(0), 1);
+    assert_eq!(roads(&g), [0, 2, 1, 1, 1]);
+    // Land that joins later keeps its road until an era with a better one.
+    g.map.tiles.get_mut(&joining).unwrap().owner_city = Some(home);
+    g.cities.get_mut(&home).unwrap().owned_tiles.push(joining);
+    g.grant_free_technology(0, crate::name!("currency"));
+    g.grant_free_technology(0, crate::name!("machinery"));
+    assert_eq!(g.player_era(0), 2);
+    assert_eq!(roads(&g), [0, 2, 1, 1, 1]);
+    g.grant_free_technology(0, crate::name!("industrialization"));
+    assert_eq!(roads(&g), [0, 3, 3, 1, 1]);
+
+    // A pillaged one is bettered too and stays pillaged. A Trader mends it only
+    // with a better road than it was.
+    g.map.tiles.get_mut(&joining).unwrap().pillage_road();
+    let pillaged = |g: &Game| {
+        let tile = &g.map.tiles[&joining];
+        (tile.road, tile.pillaged_road)
+    };
+    let mut later = g.clone();
+    later.grant_free_technology(0, crate::name!("flight"));
+    assert_eq!(roads(&later), [0, 4, 0, 1, 1]);
+    assert_eq!(pillaged(&later), (0, 4));
+    let mut walked = g.clone();
+    walked.lay_road(joining, 3);
+    assert_eq!(pillaged(&walked), (0, 3));
+    walked.lay_road(joining, 4);
+    assert_eq!(pillaged(&walked), (4, 0));
+    g.map.tiles.get_mut(&joining).unwrap().build_road(3);
+
+    // The host betters its own.
+    g.map.tiles.get_mut(&ours).unwrap().road = 1;
+    Arc::make_mut(&mut g.host_observed).insert(ours);
+    g.grant_free_technology(0, crate::name!("flight"));
+    assert_eq!(roads(&g), [0, 1, 3, 1, 1]);
 }
 
 #[test]
@@ -353,4 +416,109 @@ fn a_linked_trader_transfers_only_once_its_escort_lets_it_go() {
     assert_eq!(transfers(&game), vec![(trader, far)]);
     game.apply(0, &order).unwrap();
     assert_eq!(game.units[&trader].pos, game.cities[&far].pos);
+}
+
+/// `INTERNATIONAL_MAJOR_TRADE_ROUTES_DISABLED`: `InternationalMajors` 1,
+/// `InternationalMinors` and `Domestic` 0. In 658 logged turns under a ban of our
+/// own we had no route to a rival, and our routes to city-states ran on.
+#[test]
+fn a_trade_ban_leaves_city_states_alone() {
+    let mut game = Game::new_full(3, 44, 28, 7431, 250, 1, false);
+    let minor = game.players.iter().find(|p| p.is_city_state()).unwrap().id;
+    let mut homes: Vec<u32> = (0..3)
+        .map(|pid| {
+            let settler = game
+                .player_unit_ids(pid)
+                .into_iter()
+                .find(|unit| game.units[unit].kind == "settler")
+                .unwrap();
+            game.found_city_for(pid, game.units[&settler].pos, None)
+        })
+        .collect();
+    homes.push(game.player_city_ids(minor)[0]);
+    let ways = [(0, 1), (1, 0), (0, 3), (1, 2)];
+    for (from, to) in ways {
+        game.routes.push(TradeRoute {
+            origin: homes[from],
+            dest: homes[to],
+            owner: from,
+            ends: game.turn + 90,
+        });
+    }
+    let trade = CongressResolution {
+        id: "trade_policy".to_string(),
+        title: "Trade Policy".to_string(),
+        choices: vec!["B:0".to_string()],
+        ballots: [(1, ("B:0".to_string(), 1))].into(),
+    };
+    game.congress = Some(CongressSession {
+        convened: game.turn,
+        closes: game.turn + 1,
+        resolutions: vec![trade],
+    });
+    game.turn += 1;
+    game.process_congress();
+    assert!(game.congress_effect_active("trade_policy", "B", "0"));
+
+    let running: Vec<(u32, u32)> = game.routes.iter().map(|r| (r.origin, r.dest)).collect();
+    assert_eq!(running, [(homes[0], homes[3]), (homes[1], homes[2])]);
+    let banned = |from: usize, to: usize| {
+        game.validate_trade_route(from, homes[from], homes[to], |_, _| true)
+            .is_err_and(|refusal| refusal.contains("embargoes"))
+    };
+    assert_eq!(
+        ways.map(|(from, to)| banned(from, to)),
+        [true, true, false, false]
+    );
+}
+
+/// Every one of 97 logged routes was over, and its Trader home, once the other
+/// side was an enemy: six of them to city-states that followed their Suzerain.
+#[test]
+fn a_route_ends_when_its_city_state_follows_its_suzerain_into_war() {
+    let (peace, minor) = {
+        let mut game = Game::new_full(2, 42, 26, 742_101, 250, 0, false);
+        for tile in game.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+        }
+        let minor = game.players.len();
+        game.players.push(Player::new(minor, "Valletta", true));
+        game.place_city(0, (12, 10), None);
+        game.place_city(1, (12, 20), None);
+        let abroad = game.place_city(minor, (16, 10), None);
+        game.players[0].civics.insert(crate::name!("foreign_trade"));
+        game.record_contact(0, 1);
+        game.record_contact(0, minor);
+        let trader = game.spawn_unit("trader", 0, (12, 10));
+        game.do_trade_route(0, trader, abroad).unwrap();
+        (game, minor)
+    };
+    let traders = |game: &Game| {
+        let units = game.units.values();
+        units
+            .filter(|unit| unit.owner == 0 && unit.kind == "trader")
+            .count()
+    };
+    // Whether the war comes first, or the Suzerain.
+    for war_first in [true, false] {
+        let mut game = peace.clone();
+        if war_first {
+            game.do_declare_war(0, 1).unwrap();
+            game.land_envoys(1, minor, 6);
+        } else {
+            game.land_envoys(1, minor, 6);
+            game.do_declare_war(0, 1).unwrap();
+        }
+        assert_eq!(game.suzerain_of(minor), Some(1));
+        assert!(game.is_at_war(0, minor));
+        game.do_end_turn();
+        assert!(game.routes.is_empty(), "war first: {war_first}");
+        assert_eq!(traders(&game), 1);
+    }
+    // At war with a stranger to the city-state, the route goes on.
+    let mut game = peace;
+    game.do_declare_war(0, 1).unwrap();
+    game.do_end_turn();
+    assert_eq!((game.routes.len(), traders(&game)), (1, 0));
 }

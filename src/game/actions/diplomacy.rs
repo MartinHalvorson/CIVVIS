@@ -364,12 +364,60 @@ impl Game {
         self.players[second].friends_until.remove(&first);
         self.players[first].alliances.remove(&second);
         self.players[second].alliances.remove(&first);
-        self.players[first].defensive_pacts.remove(&second);
-        self.players[second].defensive_pacts.remove(&first);
         self.players[first].diplomatic_missions.remove(&second);
         self.players[second].diplomatic_missions.remove(&first);
         self.players[first].promises.remove(&second);
         self.players[second].promises.remove(&first);
+    }
+
+    /// "When you or your ally are researching a tech that the other has
+    /// completed, or are researching the same tech"
+    /// (`LOC_ALLIANCE_LV3_RESEARCH_EFFECT_1`).
+    pub(in crate::game) fn allies_share_a_study(&self, first: usize, second: usize) -> bool {
+        let helps = |student: usize, teacher: usize| {
+            let study = self.players[student].research.as_deref();
+            let teacher = &self.players[teacher];
+            study.is_some_and(|tech| {
+                teacher.research.as_deref() == Some(tech)
+                    || teacher.techs.contains(&Name::new(tech))
+            })
+        };
+        helps(first, second) || helps(second, first)
+    }
+
+    /// Who else is at war with `attackers` once they declare on `defenders`:
+    /// the defenders' allies, and those allies' teams.
+    ///
+    /// An Alliance is a Defensive Pact ("automatically form a Defensive Pact",
+    /// `LOC_DIPLOACTION_ALLIANCE_DESCRIPTION`), and Gathering Storm has no
+    /// other kind. The pact is one hop: the allies of an ally stay out, and so
+    /// do the attackers' own.
+    pub(crate) fn pact_allies(
+        &self,
+        attackers: &BTreeSet<usize>,
+        defenders: &[usize],
+    ) -> BTreeSet<usize> {
+        defenders
+            .iter()
+            .flat_map(|defender| self.players[*defender].alliances.iter())
+            .filter(|(_, alliance)| alliance.ends > self.turn)
+            .flat_map(|(ally, _)| self.team_members(*ally))
+            .filter(|ally| self.players[*ally].alive && !attackers.contains(ally))
+            .filter(|ally| {
+                attackers
+                    .iter()
+                    .any(|attacker| self.pact_front_opens(*attacker, *ally))
+            })
+            .collect()
+    }
+
+    /// Whether an ally of the side that was struck fights `attacker`. A treaty
+    /// keeps the two apart, and so does a Declaration of Friendship: we stayed
+    /// out of all five logged wars between an ally and a friend of ours.
+    fn pact_front_opens(&self, attacker: usize, ally: usize) -> bool {
+        self.peace_treaty_until(attacker, ally).is_none()
+            && !self.are_friends(attacker, ally)
+            && !self.are_allied(attacker, ally)
     }
 
     pub(in crate::game) fn start_war(
@@ -448,36 +496,11 @@ impl Game {
             .filter(|member| self.players[*member].alive)
             .collect();
         let initial_defenders: Vec<usize> = defenders.iter().copied().collect();
-        // Only an explicit Defensive Pact responds to a declaration.  Its
-        // response is deliberately one hop: a pact-holder's own pact does not
-        // chain a globe-spanning automatic war.
-        let defensive_allies: Vec<usize> = initial_defenders
-            .iter()
-            .flat_map(|defender| {
-                self.players[*defender]
-                    .defensive_pacts
-                    .iter()
-                    .filter(|(ally, until)| {
-                        **until > self.turn && self.has_defensive_pact(*defender, **ally)
-                    })
-                    .map(|(ally, _)| *ally)
-            })
-            .collect();
-        for ally in defensive_allies {
-            if attackers.contains(&ally) {
-                continue;
-            }
-            defenders.extend(
-                self.team_members(ally)
-                    .into_iter()
-                    .filter(|member| self.players[*member].alive),
-            );
-        }
+        defenders.extend(self.pact_allies(&attackers, &initial_defenders));
         // A treaty can reject the declaration against one of its actual
         // targets.  It must not, however, reject a legal primary declaration
-        // merely because an optional Defensive-Pact response would create a
-        // treaty-protected *derived* front; that response simply stays out of
-        // the war below.
+        // merely because an ally of the target has a treaty with the attacker;
+        // that ally simply stays out of the war below.
         for attacker in &attackers {
             for defender in &initial_defenders {
                 if attacker != defender
@@ -521,11 +544,12 @@ impl Game {
                 if attacker == defender || self.same_team(attacker, defender) {
                     continue;
                 }
-                // A defensive pact can widen the declared war, but it cannot
-                // make one of those derived fronts violate a peace treaty.
-                // The principal declaration was checked above; every expanded
-                // attacker/ally pair needs the same protection independently.
-                if self.peace_treaty_until(attacker, defender).is_some() {
+                // An ally widens the declared war, but not against somebody it
+                // has a treaty or a friendship with. The principal declaration
+                // was checked above; every other pair needs its own test.
+                if !initial_defenders.contains(&defender)
+                    && !self.pact_front_opens(attacker, defender)
+                {
                     continue;
                 }
                 let front = pair(attacker, defender);
@@ -583,6 +607,30 @@ impl Game {
         self.sync_war_log();
         if military_aid_request {
             self.ask_for_aid(other, NativeCompetitionTrigger::WarWithGrievances);
+        }
+        Ok(())
+    }
+
+    /// Carry out an accepted Joint War on `target`. One who is fighting it
+    /// already declares nothing new, but signs for the same 30 turns (`Duration`
+    /// of both rows).
+    fn agree_to_fight(&mut self, from: usize, to: usize, target: usize) -> Result<(), String> {
+        let (declarer, partner, fighting) =
+            match (self.is_at_war(from, target), self.is_at_war(to, target)) {
+                (true, _) => (to, None, Some(from)),
+                (_, true) => (from, None, Some(to)),
+                _ => (from, Some(to), None),
+            };
+        let profile = casus_belli_profile("joint_war").unwrap();
+        self.start_war(declarer, target, profile, partner)?;
+        for signatory in [Some(declarer), partner].into_iter().flatten() {
+            self.add_historic_moment(signatory, "MOMENT_WAR_DECLARED_USING_CASUS_BELLI");
+        }
+        if let Some(fighting) = fighting {
+            let until = self.turn + self.standard_duration(STANDARD_DEAL_TURNS);
+            if let Some(war) = self.wars.get_mut(&pair(fighting, target)) {
+                war.joint_war_until = Some(until);
+            }
         }
         Ok(())
     }
@@ -789,7 +837,8 @@ impl Game {
             if !matches!(
                 kind,
                 "research" | "cultural" | "economic" | "military" | "religious"
-            ) || !self.can_ally(pid, other)
+            ) || !(friendship || self.are_friends(pid, other))
+                || !self.can_ally(pid, other)
                 || self.alliance_kind_taken(pid, pid, kind)
                 || self.alliance_kind_taken(pid, other, kind)
             {
@@ -817,13 +866,22 @@ impl Game {
             friendship,
             peace,
             alliance: alliance.map(str::to_string),
-            defensive_pact: false,
             joint_war_target: None,
             promise: None,
             demand: false,
             expires: self.turn + self.standard_duration(10),
         });
         Ok(())
+    }
+
+    /// Whether the alliance `deal` offers, if any, can still be signed: a player
+    /// has one of each kind at a time.
+    pub(in crate::game) fn alliance_still_open(&self, deal: &DiplomaticDeal) -> bool {
+        deal.alliance.as_deref().is_none_or(|kind| {
+            [deal.from, deal.to]
+                .into_iter()
+                .all(|side| !self.alliance_kind_taken(deal.to, side, kind))
+        })
     }
 
     pub(in crate::game) fn do_accept_deal(
@@ -853,15 +911,11 @@ impl Game {
         {
             return Err("deal can no longer be fulfilled".into());
         }
-        let special_count = deal.defensive_pact as u8
-            + deal.joint_war_target.is_some() as u8
+        let special_count = deal.joint_war_target.is_some() as u8
             + deal.promise.is_some() as u8
             + deal.demand as u8;
         if special_count > 1 {
             return Err("diplomatic proposal combines incompatible requests".into());
-        }
-        if deal.defensive_pact && !self.defensive_pact_available(deal.from, deal.to) {
-            return Err("a Defensive Pact is no longer available".into());
         }
         if let Some(target) = deal.joint_war_target {
             if !self.joint_war_available(deal.from, deal.to, target) {
@@ -896,6 +950,12 @@ impl Game {
             if let Some(until) = self.peace_available_at(deal.from, deal.to) {
                 return Err(format!("this war cannot be settled before turn {until}"));
             }
+        }
+        // Two offers of one kind can be waiting at once. The first one signed
+        // closes the other: "You already have an Alliance of this type with
+        // another civilization."
+        if !self.alliance_still_open(&deal) {
+            return Err("an alliance of this kind is already in force".into());
         }
         self.pending_deals.remove(index);
         let mut peace_terms = Vec::new();
@@ -1006,31 +1066,8 @@ impl Game {
                 .insert(deal.to, state.clone());
             self.players[deal.to].alliances.insert(deal.from, state);
         }
-        if deal.defensive_pact {
-            let until = self.turn + self.standard_duration(STANDARD_DEAL_TURNS);
-            self.players[deal.from]
-                .defensive_pacts
-                .insert(deal.to, until);
-            self.players[deal.to]
-                .defensive_pacts
-                .insert(deal.from, until);
-            let message = format!(
-                "{} and {} signed a Defensive Pact",
-                self.civ_name(deal.from),
-                self.civ_name(deal.to)
-            );
-            self.note(deal.from, "Diplomacy", message.clone(), None);
-            self.note(deal.to, "Diplomacy", message, None);
-        }
         if let Some(target) = deal.joint_war_target {
-            self.start_war(
-                deal.from,
-                target,
-                casus_belli_profile("joint_war").unwrap(),
-                Some(deal.to),
-            )?;
-            self.add_historic_moment(deal.from, "MOMENT_WAR_DECLARED_USING_CASUS_BELLI");
-            self.add_historic_moment(deal.to, "MOMENT_WAR_DECLARED_USING_CASUS_BELLI");
+            self.agree_to_fight(deal.from, deal.to, target)?;
         }
         if let Some(promise) = deal.promise {
             let until = self.turn + PROMISE_TURNS;
@@ -1129,7 +1166,6 @@ impl Game {
             && !deal.friendship
             && !deal.peace
             && deal.alliance.is_none()
-            && !deal.defensive_pact
             && deal.joint_war_target.is_none()
             && deal.promise.is_none()
             && !deal.demand
@@ -1242,15 +1278,6 @@ impl Game {
         self.players[pid]
             .alliances
             .retain(|_, alliance| alliance.ends > turn);
-        let allied_pact_partners: BTreeSet<usize> = self.players[pid]
-            .defensive_pacts
-            .keys()
-            .copied()
-            .filter(|partner| self.are_allied(pid, *partner))
-            .collect();
-        self.players[pid]
-            .defensive_pacts
-            .retain(|partner, until| *until > turn && allied_pact_partners.contains(partner));
         for promises in self.players[pid].promises.values_mut() {
             promises.retain(|_, until| *until > turn);
         }

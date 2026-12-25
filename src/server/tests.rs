@@ -12126,7 +12126,6 @@ fn browser_lets_the_player_conduct_diplomacy() {
         "propose_deal",
         "send_delegation",
         "send_embassy",
-        "propose_defensive_pact",
         "propose_joint_war",
         "request_promise",
         "demand_gold",

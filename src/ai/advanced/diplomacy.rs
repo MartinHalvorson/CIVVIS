@@ -250,16 +250,6 @@ impl AdvancedAi {
                 _ => 55.0,
             };
         }
-        if deal.defensive_pact {
-            // The engine only offers a pact to an existing Ally. Its value is
-            // protection against a surprise declaration, but it is never
-            // worth protecting the campaign target (handled above).
-            value += if partner_power > my_power * 0.8 {
-                95.0
-            } else {
-                55.0
-            };
-        }
         if let Some(target) = deal.joint_war_target {
             let strategic_target = plan.target_player == Some(target)
                 || self.rival_victory_pressure(g, target).progress >= 78;
@@ -303,7 +293,6 @@ impl AdvancedAi {
             friendship: true,
             peace: false,
             alliance: None,
-            defensive_pact: false,
             joint_war_target: None,
             promise: None,
             demand: false,
@@ -1650,6 +1639,9 @@ impl AdvancedAi {
                             // `advanced/open_city_objective.rs`.
                             || (deal.peace
                                 && self.open_city_keeps_the_war(g, pid, deal.from))
+                            // See `advanced/landing_siege_keeps_the_war.rs`.
+                            || (deal.peace
+                                && self.landing_siege_keeps_the_war(g, pid, deal.from))
                         );
                     // `edge-unit-rushes-from-the-capital`: the rush takes no
                     // friendship from the owner of its target (any major
@@ -1673,6 +1665,9 @@ impl AdvancedAi {
             }
             if peace && !accept && self.open_city_keeps_the_war(g, pid, from) {
                 self.journal_open_city_keeps_the_war(g, pid, from, true);
+            }
+            if peace && !accept && self.landing_siege_keeps_the_war(g, pid, from) {
+                self.journal_landing_siege(g, pid, from, true);
             }
             if self.journal().wants(crate::reasoning::Level::Decision) {
                 let who = g
@@ -1773,6 +1768,8 @@ impl AdvancedAi {
                         && other.is_major()
                         && g.has_met(pid, other.id)
                         && !g.is_at_war(pid, other.id)
+                        && !g.denounced_active(pid, other.id)
+                        && !g.denounced_active(other.id, pid)
                         && Some(other.id) != denied_partner
                         && g.players[pid]
                             .grievances
@@ -1973,6 +1970,12 @@ impl AdvancedAi {
                 // `advanced/open_city_objective.rs`.
                 if !science_defensive_peace && self.open_city_keeps_the_war(g, pid, *other) {
                     self.journal_open_city_keeps_the_war(g, pid, *other, false);
+                    continue;
+                }
+                // Nor while a siege is forecast to take a city of theirs. See
+                // `advanced/landing_siege_keeps_the_war.rs`.
+                if !science_defensive_peace && self.landing_siege_keeps_the_war(g, pid, *other) {
+                    self.journal_landing_siege(g, pid, *other, false);
                     continue;
                 }
                 // `prey-war-is-kept`: no peace with prey unless our cities

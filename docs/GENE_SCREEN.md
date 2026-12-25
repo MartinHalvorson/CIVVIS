@@ -90,11 +90,11 @@ plays the binary's defaults: `--difficulty` falls back to
 `civvis::game::default_difficulty()`, which is `prince`, and `--handicap all`
 gives the rung to every major alike. A rung reaches a major only through
 `Game::takes_handicap`: the yield percentages, Combat Strength, experience,
-and bonus start units of `data/difficulties.json`. Prince's row
-carries one of them, a step of yields for Civilization VI's own AI, and a table
-of our seats alone pays it to nobody (`Game::rung_yield_pct`): the live seat
-gets nothing at Prince either. In the ledger's games the difficulty therefore changes
-nothing for any major. What is left is the city-states' two starting
+and bonus start units of `data/difficulties.json`. Prince gives Civilization VI's
+own AI one step of yields and 10% extra combat experience. Our default
+self-play table skips both (`Game::base_prince_table`). Each measured
+seat therefore plays with the same bonuses as an ordinary human slot
+at Prince. What is left is the city-states' two starting
 Warriors (one more per rung from Emperor up), and the genes that read the
 rung: two act at Immortal and Deity only and so never fire in a ledger game
 (`capital-walls-at-any-ratio`, `immortal-skips-the-prophet-race`). The
@@ -257,6 +257,11 @@ gene_screen --rivals oldguard --handicap rivals --rival-chairs 5 --difficulty de
   --victory-mask cycle:none,diplomatic,diplomatic+religious,diplomatic+religious,diplomatic+religious \
   --games 120 --start-seed 71600000 --trace --out rows.jsonl
 ```
+
+⚠ `--live-genome` is the seat's whole genome. `deploy/live-force-on.txt` is an
+addition to the ledger's defaults, so on its own it switches off every default it
+does not repeat, 195 rules on 2026-12-24. A live seat plays both together, and
+`gene_screen` warns when a list leaves more than 40 defaults out.
 
 120 games a level, against the live record of the last seven UTC days
 (`live_status.py`, read 2026-12-16):
@@ -535,7 +540,7 @@ build: 4391f51c835f (build-tree) · 100 genes sha e6015634ff76 · binary sha b59
 |---|---|
 | `commit` | the revision the binary was built from |
 | `commit_source` | `env` (`CIVVIS_COMMIT`, which every supervisor already sets), `binary-name` (a promoted `civvis-<40-hex>` executable), `build-tree` (Git where the crate was compiled), or `unstamped` |
-| `dirty` | tracked changes under `src`, `Cargo.toml`, `Cargo.lock`, `build.rs` or `data` — everything a played game comes out of |
+| `dirty` | tracked changes under `src`, `crates`, `Cargo.toml`, `Cargo.lock`, `build.rs` or `data` — everything a played game comes out of |
 | `genes_sha256` | ⭐ sha256 over the gene tags **compiled into this binary**, in header order |
 | `binary_sha256` | sha256 of the executable's own bytes — the field #2307 wrote by hand |
 
@@ -546,6 +551,14 @@ the gene set of the running code cannot. Everything else is defended by
 refusing to guess: `CIVVIS_COMMIT` first, then the promoted executable's own
 name, then the build tree — and the build tree is dropped entirely when the
 tree took a commit touching a build input **after** this executable was linked.
+
+⚠ **Give each worktree a `--target-dir` of its own.** Cargo names a workspace's
+artifacts alike in every worktree and tells a stale one by its files' times
+alone. Build worktree A and then an older worktree B into one directory, and B's
+program can link A's engine, so an A/B plays one engine twice. Such a build has
+no commit since 2026-12-24: it prints
+`⚠ UNSTAMPED (unstamped-engine-of-another-checkout)`.
+
 The revision is deliberately *not* baked in at compile time: #892 removed that
 because it forced a full optimized rebuild for every promoted HEAD, and
 `build.rs` is empty for exactly this reason.
@@ -3547,10 +3560,9 @@ live `events.jsonl` state rows read for a rival. Rows are byte for byte
 unchanged without it.
 
 **`--journal SEED[,SEED]`** (2026-11-02) writes the measured seat's reasoning
-for those seeds — the `think!` lines on the Strategy, Military, Diplomacy,
-Research and Cities topics at Decision depth or above (Cities since
-2026-12-15: which city claims what, and why), as `t<turn> p<player> <topic> <headline> |
-<detail>` — to `<out>.journal.<seed>.txt`. The journal is drained every turn,
+for those seeds — every `think!` line at Decision depth or above (all topics
+since 2026-12-25, policy cards, purchases, settling and faith among them), as
+`t<turn> p<player> <topic> <headline> | <detail>` — to `<out>.journal.<seed>.txt`. The journal is drained every turn,
 so the ring never drops one, and recording changes no decision: seeds
 30700000–04 of a seat-paced King Domination batch replayed byte for byte. To
 replay one game of an earlier batch, repeat its `--start-seed`, `--games` and
@@ -3734,6 +3746,9 @@ made on this field do not merge with older ones (`--analyze` refuses).
 a citizen: the median of 38 live six-player Deity games of 12-20 to 12-24.
 From turn 40 a RHAI citizen makes less Science and Culture than the unmodded AI's,
 and from turn 50 more Production (a third more at turn 100).
+Prince has its own reading since 2026-12-24, the median of 39 filmed games
+([the check](CHEAT_SCALE.md#--rival-mod-rhai-5-live-rivals-that-fight-as-hard-as-the-live-ones)).
+Between them the unmodded AI's yields are moved by what RHAI changes at Deity.
 Without the option the simulated RHAI rivals are far too rich, and they win
 about 30 turns early. Measured on `rhai-5-live` at war rate 525, 48 maps, 200 turns,
 the same maps in both rows (seeds 956000000+). Mean rival at turn 40 / 60 / 80 /

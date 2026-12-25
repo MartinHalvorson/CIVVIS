@@ -30,11 +30,15 @@ const NEVER_BOOSTED: [&str; 12] = [
     "smart_power_doctrine",
 ];
 
+/// What each kind of village reward weighs until the player has had one: the
+/// game's first villages are rolled out of 5,600 for the seven kinds.
+const VILLAGE_KIND_WEIGHT: i64 = 800;
+
 impl Game {
     /// Tribal village rewards on entering a goody-hut tile: the shipped
     /// seven-category table (data/goody_huts.json), rolled the way the game
-    /// rolls it — a uniform category (every shipped category weighs 100),
-    /// then a weighted reward among the ones currently eligible.
+    /// rolls it: a kind of reward, then a weighted reward of that kind among
+    /// the ones currently eligible (`roll_goody_reward`).
     pub(super) fn maybe_goody_hut(&mut self, uid: u32) {
         let (pos, owner) = match self.units.get(&uid) {
             Some(u) => (u.pos, u.owner),
@@ -54,6 +58,7 @@ impl Game {
                     .counters
                     .entry("goody_huts_claimed".to_string())
                     .or_insert(0) += 1;
+                self.leave_in_the_ground(pos, owner, None);
                 self.award_village_xp(uid);
                 self.roll_goody_reward(owner, Some(uid), pos);
                 self.add_historic_moment(owner, "MOMENT_GOODY_HUT_TRIGGERED");
@@ -74,36 +79,58 @@ impl Game {
 
     /// `finder` is the unit that walked in, or `None` when borders took the
     /// village (see `swallowed_sites`).
+    ///
+    /// The game logs both rolls ("Choosing a Goody Hut Type", then "Choosing a
+    /// Sub Type"). A kind of reward weighs half as much each time this player
+    /// has had it before, and a kind with nothing to give today is left out.
     pub(super) fn roll_goody_reward(&mut self, owner: usize, finder: Option<u32>, pos: Pos) {
-        // The village spins over the tribal categories only; the meteor's
-        // table is a separate goody type popped by its own site.
-        let categories: Vec<Name> = self
-            .rules
-            .goody_huts
-            .keys()
-            .filter(|category| category.as_str() != "meteor_goodies")
-            .cloned()
-            .collect();
-        let mut order: Vec<usize> = (0..categories.len()).collect();
-        let first = self.rng.below(order.len());
-        order.rotate_left(first);
-        for index in order {
-            if self.roll_category_reward(owner, finder, pos, &categories[index]) {
+        let kinds = self.village_kinds(owner, finder);
+        let total: i64 = kinds.iter().map(|(_, weight)| weight).sum();
+        if total == 0 {
+            return;
+        }
+        let mut roll = self.rng.below(total as usize) as i64;
+        for (kind, weight) in kinds {
+            roll -= weight;
+            if roll < 0 {
+                if self.roll_category_reward(owner, finder, pos, &kind) {
+                    *self.players[owner]
+                        .counters
+                        .entry(format!("village:{kind}"))
+                        .or_insert(0) += 1;
+                }
                 return;
             }
         }
     }
 
-    /// One weighted roll inside a single goody category; false when
-    /// nothing is currently eligible (a city-gated category before the
-    /// first city).
-    fn roll_category_reward(
-        &mut self,
+    /// The kinds of reward a village can give `owner` now, with their weights.
+    /// The meteor's table is a separate goody type popped by its own site.
+    fn village_kinds(&self, owner: usize, finder: Option<u32>) -> Vec<(Name, i64)> {
+        self.rules
+            .goody_huts
+            .keys()
+            .filter(|kind| kind.as_str() != "meteor_goodies")
+            .filter(|kind| !self.village_rewards(owner, finder, kind).is_empty())
+            .map(|kind| {
+                let had = self.players[owner]
+                    .counters
+                    .get(&format!("village:{kind}"))
+                    .copied()
+                    .unwrap_or(0);
+                (*kind, (VILLAGE_KIND_WEIGHT >> had.clamp(0, 62)).max(1))
+            })
+            .collect()
+    }
+
+    /// The rewards of one kind that `owner` can be given now, with their
+    /// weights: none of a city-gated kind before the first city.
+    fn village_rewards(
+        &self,
         owner: usize,
         finder: Option<u32>,
-        pos: Pos,
         category: &str,
-    ) -> bool {
+    ) -> Vec<(String, i64)> {
         let has_city = self.cities.values().any(|c| c.owner == owner);
         // The shipped `Turn` is for Standard speed and shrinks with the cost
         // of everything else: over 600 live Online games, 52 of these rewards
@@ -111,18 +138,55 @@ impl Game {
         let turn = f64::from(self.turn);
         let opened = |min_turn: u32| turn >= self.game_speed.scale(f64::from(min_turn));
         let Some(rewards) = self.rules.goody_huts.get(category) else {
-            return false;
+            return Vec::new();
         };
-        let eligible: Vec<(String, i64)> = rewards
+        rewards
             .iter()
             .filter(|(_, reward)| {
                 reward.weight > 0
                     && opened(reward.min_turn)
                     && (!reward.requires_city || has_city)
                     && (!reward.requires_unit || finder.is_some())
+                    && reward
+                        .reward
+                        .keys()
+                        .all(|gift| self.village_gift_is_of_use(owner, finder, gift))
             })
             .map(|(name, reward)| (name.clone(), reward.weight))
-            .collect();
+            .collect()
+    }
+
+    /// The game offers no healing to a healthy unit, no Trader without a free
+    /// Trade Route slot, and no Envoy before the first city-state is met.
+    fn village_gift_is_of_use(&self, owner: usize, finder: Option<u32>, gift: &str) -> bool {
+        match gift {
+            "heal" => finder
+                .and_then(|finder| self.units.get(&finder))
+                .is_some_and(|unit| unit.hp < 100),
+            "unit:trader" => {
+                // A Trader leaves the board while its route runs.
+                let waiting = self
+                    .player_unit_ids(owner)
+                    .into_iter()
+                    .filter(|id| self.units[id].kind == "trader")
+                    .count() as i64;
+                self.active_routes(owner) + waiting < self.trade_capacity(owner)
+            }
+            "envoy" => (0..self.players.len()).any(|minor| self.has_met_city_state(owner, minor)),
+            _ => true,
+        }
+    }
+
+    /// One weighted roll inside a single goody category; false when
+    /// nothing is currently eligible.
+    fn roll_category_reward(
+        &mut self,
+        owner: usize,
+        finder: Option<u32>,
+        pos: Pos,
+        category: &str,
+    ) -> bool {
+        let eligible = self.village_rewards(owner, finder, category);
         let total: i64 = eligible.iter().map(|(_, weight)| weight).sum();
         if total == 0 {
             return false;
@@ -404,3 +468,5 @@ impl Game {
 mod boost_tests;
 #[cfg(test)]
 mod free_unit_tests;
+#[cfg(test)]
+mod kind_tests;

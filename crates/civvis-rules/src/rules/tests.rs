@@ -616,9 +616,20 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24, plundered Trade Routes: Total War pays half as much again for
     // one, and Francis Drake's and Ching Shih's ships 50% and 60% more. Biremes
     // and Mandekalu Cavalry keep the Traders within four tiles safe.
+    // 2026-12-24: Vilnius says what it does (its Theater Squares, by Alliance
+    // level), which is what the rules already gave it.
+    //
+    // 2026-12-24: disasters carry `ChanceIncreasePerDegree`, `Movement` and
+    // `Hexes`, and the three volcanic Natural Wonders their own rows. Hurricanes
+    // form on deep Ocean alone, droughts on Grassland and Plains.
+    // 2026-12-25: the Golden Gate Bridge and the Panama Canal are portals on a
+    // Trade Route's way, worth 15, and do not double its Gold outright.
+    // 2026-12-25. A ten-point Warrior award in native combat gave the AI
+    // 11 XP at Prince through 15 at Deity. Carry that step into levels 9 and 10.
+    // 2026-12-25: Letters of Marque, the thirteenth Dark Age card.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:3901cff9d81a4eaf"
+        "fnv1a64:ba174b9b38f36c0a"
     );
 }
 
@@ -1613,9 +1624,9 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     );
     assert_eq!(astronauts.competition_score, 30.0);
     assert!(astronauts.repeatable);
-    // The 118 civic unlocks, twelve Dark Age cards and nine legacy cards.
+    // The 118 civic unlocks, thirteen Dark Age cards and nine legacy cards.
     // An ungated new card must not quietly join every government's menu.
-    assert_eq!(rules.policies.len(), 139);
+    assert_eq!(rules.policies.len(), 140);
     assert_eq!(
         rules
             .policies
@@ -1637,7 +1648,7 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     );
     assert_eq!(
         rules.policies.values().filter(|spec| spec.dark_age).count(),
-        12
+        13
     );
     assert_eq!(rules.governments.len(), 13);
 
@@ -2651,4 +2662,24 @@ fn the_rocketry_path_is_rocketry_and_everything_before_it() {
     shorter.techs.get_mut("rocketry").unwrap().requires.clear();
     shorter.index_tech_ancestors();
     assert_eq!(shorter.rocketry_path, vec![Name::new("rocketry")]);
+    let rocketry = shorter.techs.position_str("rocketry").unwrap();
+    assert_eq!(shorter.tech_paths[rocketry], vec![rocketry as u16]);
+}
+
+#[test]
+fn a_technology_path_is_the_technology_and_everything_before_it() {
+    let future = Rules::for_game(7, None, crate::setup::FutureEra::Classic);
+    for rules in [Rules::shared(), future] {
+        assert_eq!(rules.tech_paths.len(), rules.techs.len());
+        for (path, tech) in rules.tech_paths.iter().zip(rules.techs.keys()) {
+            let mut before = rules.tech_ancestors[tech.as_str()].clone();
+            before.insert(tech.to_string());
+            let named: BTreeSet<String> = path
+                .iter()
+                .map(|&at| rules.techs.keys().nth(usize::from(at)).unwrap().to_string())
+                .collect();
+            assert_eq!(named, before, "the path to {tech}");
+            assert_eq!(path.len(), before.len(), "each once");
+        }
+    }
 }

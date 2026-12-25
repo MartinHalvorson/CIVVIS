@@ -1235,16 +1235,16 @@ fn only_the_live_bridge_fights_the_war_conversion_pair() {
     assert!(!live.war_economy && !live.war_reinforcement);
 }
 
-/// The removal note stands where the routing stood: `take_turn`'s dispatch
+/// The removal note stands where the routing stood: the governors' dispatch
 /// records the three repairs and the numbers that ended them.
 #[test]
 fn the_war_economy_conquest_routing_is_gone_from_the_dispatch() {
-    let src = include_str!("../advanced.rs");
+    let src = include_str!("empire_turn.rs");
     let block = src
         .split("|| dispatch_target.is_some()")
         .nth(1)
         .expect("the production routing condition exists")
-        .split("self.advanced_production(g, pid, &plan);")
+        .split("self.advanced_production(g, pid, plan);")
         .next()
         .expect("the routing block ends at the production call");
     assert!(

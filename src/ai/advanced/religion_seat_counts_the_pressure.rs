@@ -62,6 +62,8 @@ use crate::shared_sort::SharedSort;
 
 mod planned_spreads;
 
+pub(super) use planned_spreads::spread_target;
+
 /// Charges past which a city reads as out of one corps' reach.
 pub(super) const CHARGE_CAP: u32 = 12;
 
@@ -426,7 +428,7 @@ impl AdvancedAi {
             return None;
         }
         g.nbrs(unit.pos).into_iter().find_map(|to| {
-            let cid = planned_spreads::spread_target(g, to)?;
+            let cid = spread_target(g, to)?;
             let city = &g.cities[&cid];
             if city.owner != owner
                 || g.wdist(unit.pos, city.pos) != 2
@@ -521,7 +523,7 @@ impl AdvancedAi {
         // Avoid guessing which city the untargeted host spread would select.
         if unit.charges == 1
             && self.keeps_its_last_charge(g, pid, uid)
-            && planned_spreads::spread_target(g, unit.pos) == Some(cid)
+            && spread_target(g, unit.pos) == Some(cid)
             && Self::adjacent_flip_clinches_native_majority(g, city.owner, faith)
         {
             return Some(cid);

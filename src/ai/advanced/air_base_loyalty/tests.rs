@@ -70,7 +70,8 @@ fn actual_dispatch_evacuates_before_a_profitable_kill_and_survives_revolt() {
     let mut stayed = g.clone();
     next_owned_turn(&mut stayed);
     assert_ne!(stayed.cities[&front].owner, 0);
-    assert!(!stayed.units.contains_key(&bomber));
+    // The revolt itself sends it to the other base too.
+    assert_eq!(stayed.units[&bomber].pos, (2, 8));
 
     ai.advanced_units(&mut g, 0, &plan);
     next_owned_turn(&mut g);
@@ -113,7 +114,7 @@ fn upgraded_jets_and_aerodrome_positions_survive_actual_revolt() {
     g.units.get_mut(&bomber).unwrap().kind = crate::name!("jet_bomber");
     let mut stayed = g.clone();
     next_owned_turn(&mut stayed);
-    assert!(!stayed.units.contains_key(&bomber));
+    assert_eq!(stayed.units[&bomber].pos, (2, 8));
     ai.advanced_units(&mut g, 0, &plan);
     next_owned_turn(&mut g);
     assert_ne!(g.cities[&front].owner, 0);
@@ -243,6 +244,6 @@ fn off_and_other_victory_lanes_preserve_the_attack_first_dispatch() {
         assert_eq!(g.units[&bomber].pos, (14, 8));
         next_owned_turn(&mut g);
         assert_ne!(g.cities[&front].owner, 0);
-        assert!(!g.units.contains_key(&bomber));
+        assert_eq!(g.units[&bomber].pos, (2, 8), "turned out by the revolt");
     }
 }

@@ -53,7 +53,7 @@ fn score(g: &mut Game, w: &Weights, card: Name, enabled: bool) -> f64 {
     assert_eq!(current, parts.reading(w));
     assert_eq!(reads.card_is_inert(&g.rules, card), !enabled);
     let full = policy_card_score(g, 0, w, &candidate, current, &reads, enabled, false);
-    let cached = policy_card_score_by_parts(g, 0, w, &candidate, &parts, current, enabled, false);
+    let cached = policy_card_score_by_parts(g, 0, w, &candidate, &parts, current, enabled);
     assert_eq!(full, cached);
     assert_eq!(g.players[0].policies, deck);
     assert_eq!(g.unit_gold_maintenance(0), 10.0);

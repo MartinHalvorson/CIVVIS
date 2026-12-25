@@ -11,7 +11,9 @@
     <GridButton ID="Close" Anchor="R,T" Offset="22,20" Size="72,30" Style="TabButton"
                 FontSize="14" String="LOC_CLOSE"/>
     <Box Anchor="C,T" Offset="0,60" Size="478,1" Color="226,195,125,130"/>
-    <Label ID="Title" Anchor="L,T" Offset="32,75" Style="FontFlair26" String="" TruncateWidth="475"/>
+    <Label ID="Title" Anchor="L,T" Offset="32,75" Style="FontFlair26" String="" TruncateWidth="475" ConsumeMouse="1"/>
+    <Label ID="Bonuses" Anchor="R,T" Offset="33,83" Style="FontNormal14" Color="255,207,112,255"
+           TruncateWidth="174" ConsumeMouse="1" String=""/>
     <Label ID="Status" Anchor="L,T" Offset="33,113" Style="FontNormal16" Color="128,215,203,255" String=""/>
     <Label ID="Summary" Anchor="L,T" Offset="33,142" Style="FontNormal16" WrapWidth="467" String=""/>
     <Container ID="Guide" Size="parent,parent">

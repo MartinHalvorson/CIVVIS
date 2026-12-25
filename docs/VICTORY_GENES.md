@@ -1101,8 +1101,18 @@ Deity as it is now it makes no difference: 47 of 236 against 49 of 260. A first,
 smaller set at Emperor, Immortal and Deity, also from before, read like the table
 (40 of 265 against 65 of 293). In its games with Diplomacy closed the seat left
 for Science and won no more, so there it stays. Five and eight players were not
-played above Prince. Seats in duels, in teams and on a live Civilization VI board
-still play the race out.
+played above Prince. Seats in teams and on a live Civilization VI board still play
+the race out.
+
+**A duel at Prince or below is left for Diplomacy**, when that is open (later the
+same day). Duels on Pangaea with every victory open, wins of assigned seats:
+
+| Difficulty | Stays | May leave for Culture | May leave for Diplomacy |
+|---|---:|---:|---:|
+| Prince | 34 of 119 | 51 of 132 | **100 of 151** |
+| Immortal | 65 of 127 | 55 of 132 | 69 of 134 |
+
+Above Prince and with Diplomacy closed such a seat still plays the race out.
 
 ### The order again, once votes stay where they are cast (2026-12-24)
 
@@ -1386,6 +1396,32 @@ game reports which AI mods its seats run (`rival_mods` in the seat event), so a
 board whose rivals play RHAI v5 (`Game::rivals_play_rhai_5`) keeps the order from
 before: Diplomacy, or Science with it closed.
 
+### A live seat above Prince opens on Culture when Religion and Diplomacy are closed (2026-12-24)
+
+With both closed the same seat opened on Science. Our seat assigned each victory,
+on the same maps, six players, Science, Culture, Domination and Score open, rivals
+held to real ones' yields and pace (`--rival-rung -2 --rival-live-yields
+--rival-war-pace 100 --rival-space-floor 57 --rival-victory-pace 700 --rival-lanes
+science:100`):
+
+| Difficulty | Culture | Science | Won by one only |
+|---|---:|---:|---:|
+| Emperor | **66 of 117** | 39 of 117 | 39 and 12 (z 3.8) |
+| Immortal | **70 of 231** | 27 of 231 | 56 and 13 (z 5.2) |
+| Deity | **25 of 128** | 6 of 128 | 22 and 3 (z 3.8) |
+
+It wins sooner as well: at a median turn 189, 186 and 176, against 204, 198 and
+193. Real games with both closed are too few to settle it: since 12-12, King to
+Immortal and no RHAI, a Culture seat won 6 of 9 and a Science seat 7 of 16. At
+Deity a Science seat won 1 of 12, and no Culture seat has played there.
+
+What this does not show: each assigned seat played with its own lane's extra rules
+(`deploy/lane-force-on/`), which a free seat does not get; King was not played;
+and rivals' visitors come a little early in the simulator at Emperor, which helps
+Culture. Against RHAI v5 the two were level (Prince 42 and 33 of 81, King 18 and 18
+of 79, all races but Diplomacy open), so that board keeps Science. A table of three
+opens on nothing there, as before.
+
 ### A Domination seat with no war going leaves conquest (2026-12-24)
 
 A seat assigned Domination expanded until turn 125 of an Online game. Then
@@ -1474,6 +1510,35 @@ that does not change either. With Religion closed as well Culture won 48 of 64
 against 16 of 49. At King, with only Religion closed, it won 22 of 24 against 3
 of 19, and at Deity 15 of 16 against 4 of 22.
 
+### A Science seat that trails leaves for Culture (2026-12-25)
+
+At Prince a Culture victory lands around turn 156 of an Online game and a Science
+one around turn 175, so few seats assigned Science live to finish. Three ways of
+leaving for Culture were dealt at random among those seats, at tables that also
+seated Culture, Religion, Domination, Diplomacy and default seats (random
+civilizations, every victory open in half the games and Diplomacy closed in the
+other half; wins of the seats assigned Science):
+
+| Players | Stays | From turn 75 unless it leads | At turn 75, always | From turn 100 unless it leads |
+|---|---:|---:|---:|---:|
+| 4 | 8 of 138 | **30 of 160** | 40 of 129 | 13 of 147 |
+| 6 | 12 of 280 | **36 of 248** | 54 of 246 | 15 of 223 |
+
+"Leads" is more science a turn than any rival and at least as many technologies.
+Bold is the rule now, at Prince and below with four civilizations or more. Leaving
+whatever the standing wins more, since even a seat a third ahead in science at
+turn 75 won more often by Culture (21 of 44 against 5 of 28 that stayed, four
+players). It was not taken because it leaves no strategy that plays Science.
+The seats already on Culture did not pay for it. With none, one and two or more
+leavers beside them they won 30%, 31% and 38% of their games with four players,
+and 20%, 19% and 21% with six. With six players 10 of the 36 wins under the new
+rule were still by Science.
+
+What did not make Science itself faster, in games where every seat played it:
+counting Science in full from turn 50 (172 of 800, against 418 of 1,600 as now), and
+industry alone to turn 75 (210 of 800). `science-multiplier-payoff` read +8.2
+points (z +3.6) as the best of 22 switches and -1.6 (z -0.4) on new maps.
+
 ### A duel is not lost to a Missionary (2026-12-24)
 
 A Religious Victory needs every other civilization to follow the faith. In a
@@ -1551,3 +1616,46 @@ leaving a contested race.
 
 A live Civilization VI seat still opens a duel on Religion: its rival is the
 host's player.
+
+### And without Religion on Culture, at any level (2026-12-25)
+
+Above Prince the default seat opened such a duel on Diplomacy, and on nothing
+with Diplomacy closed as well. The rows that rule came from were a seat without
+the difficulty bonus against a rival with it, where neither plan won. Two
+computer players share the bonus. Seats dealt at random (44x26, three
+city-states; wins of duels):
+
+| Lobby, Religion closed | Default seat | Assigned Culture | Assigned Diplomacy | Assigned Science |
+|---|---:|---:|---:|---:|
+| Pangaea, King | 46 of 106 | **91 of 109** | 48 of 116 | 27 of 93 |
+| Pangaea, Immortal | 55 of 139 | **128 of 148** | 59 of 148 | 58 of 165 |
+| Pangaea, Deity | 52 of 162 | **137 of 159** | 50 of 150 | 61 of 129 |
+| Continents, Immortal | 24 of 65 | **52 of 60** | 19 of 53 | 25 of 62 |
+| Pangaea, Immortal, Diplomacy closed too | 13 of 71 | **54 of 71** | | 40 of 72 |
+
+Against the default seat itself Culture won 143 of 145. A live seat keeps its
+order: it plays without the bonus its rivals have.
+
+### Science alone is played for from the first turn (2026-12-25)
+
+With Culture, Diplomacy and Religion closed, a default seat opened on Science only
+if the Score victory was open and four or more civilizations played. Otherwise it
+opened on nothing and turned to Science at turn 120 (`production-first`). No
+measurement stood behind either condition. Default seats and seats assigned
+Science dealt at random (wins of seats; z compares the two inside each game):
+
+| Table, Science alone open | Default seat | Assigned Science | z |
+|---|---:|---:|---:|
+| 2 players, Prince | 45 of 116 | **75 of 124** | 3.9 |
+| 2 players, Immortal | 50 of 127 | **70 of 113** | 3.3 |
+| 3 players, Prince | 60 of 187 | 60 of 173 | 0.5 |
+| 3 players, Immortal | 34 of 184 | **86 of 176** | 6.7 |
+| 4 players, Prince | 53 of 229 | 67 of 251 | 0.7 |
+| 4 players, Immortal | 40 of 244 | **80 of 236** | 4.4 |
+| 6 players, Prince | 60 of 366 | 60 of 354 | 0.1 |
+| 6 players, Immortal | 35 of 365 | **85 of 355** | 5.4 |
+| 2 players, Prince, Score open too | 52 of 122 | **68 of 118** | 2.5 |
+| 2 players, Immortal, Score open too | 59 of 137 | **61 of 103** | 2.4 |
+
+So it now opens on Science there, at any size and level. A game from a
+Renaissance start on, a team and a live Civilization VI board keep what they had.

@@ -333,9 +333,6 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
         && marks_asked
             .as_ref()
             .is_some_and(|request| request.sight_from_tiles);
-    if omniscient {
-        g.prepare_map_tile_queries();
-    }
     let tile_ctx = TileObsCtx {
         g,
         revealed: &revealed,
@@ -346,6 +343,12 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
         let dense = g.map.tiles.is_complete_dense();
         let tile_count = g.map.tiles.len();
         let on_map = |tile: &&Tile| dense || g.map.tiles.contains_key(&tile.pos);
+        let still = marks_asked
+            .is_some()
+            .then(|| StillGround::read(g, &revealed, &planned, &tourism_by_tile));
+        if still.as_ref().is_none_or(StillGround::knows_nothing) {
+            g.prepare_map_tile_queries();
+        }
         if let Some(request) = marks_asked {
             let prior_held = request.held;
             let held_slice = prior_held
@@ -353,11 +356,27 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                 .filter(|held| held.len() == tile_count);
             let mut marks = Vec::with_capacity(tile_count);
             let mut text = TileText::new(held_slice.is_none(), tile_count);
-            for (at, tile) in g.map.tiles.values().filter(on_map).enumerate() {
-                let doc = tile_doc_in_sight(&tile_ctx, tile, &planned);
-                if doc.improvement == Some(crate::name!("barbarian_camp")) {
-                    camps_from_docs.push(json!(doc.pos));
+            for (index, tile) in g.map.tiles.values().enumerate() {
+                if !on_map(&tile) {
+                    continue;
                 }
+                let at = marks.len();
+                if tile.improvement == Some(crate::name!("barbarian_camp")) {
+                    camps_from_docs.push(json!([tile.pos.0, tile.pos.1]));
+                }
+                let known = still.as_ref().and_then(|still| still.mark(index));
+                if let Some(mark) = known.filter(|mark| held_slice.is_some_and(|h| h[at] == *mark))
+                {
+                    debug_assert_eq!(
+                        mark,
+                        tile_mark::mark_of(&tile_doc_in_sight(&tile_ctx, tile, &planned)),
+                        "a tile nothing touched was marked anew: {:?}",
+                        tile.pos
+                    );
+                    marks.push(mark);
+                    continue;
+                }
+                let doc = tile_doc_in_sight(&tile_ctx, tile, &planned);
                 let mark = tile_mark::mark_of(&doc);
                 marks.push(mark);
                 if held_slice.is_none_or(|held| held[at] != mark) {
@@ -374,6 +393,9 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                 });
             }
             sight_from_tiles &= marks.len() == tile_count;
+            if let Some(still) = still.filter(|_| marks.len() == tile_count) {
+                still.keep(g, revealed.clone(), &marks);
+            }
             TILE_MARKS.with(|slot| {
                 *slot.borrow_mut() = Some(MarkRequest::Answered(FrameTileMarks {
                     marks,
@@ -948,7 +970,6 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                 "alliance": g.alliance_with(pid, o.id),
                 "relationship": g.relationship_state(pid, o.id),
                 "their_relationship": g.relationship_state(o.id, pid),
-                "defensive_pact": g.defensive_pact_until(pid, o.id),
                 // Keep the old delegation-named fields for API consumers,
                 // but publish neutral names too: an Embassy replaces a
                 // Delegation and is not a second kind of delegation.
@@ -971,6 +992,11 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
         "turn_limit": g.turn_limit(),
         "seed": g.seed,
         "game_speed": g.game_speed.id(),
+        // What a Delegation and an Embassy cost at this speed.
+        "mission_gold": {
+            "delegation": g.diplomatic_mission_gold(crate::game::DELEGATION_GOLD),
+            "embassy": g.diplomatic_mission_gold(crate::game::EMBASSY_GOLD),
+        },
         // The setup panel can faithfully read a running arena back after a
         // reload, including its selected deadline. Worlds carry the stock
         // value but never consult it.
@@ -1197,7 +1223,6 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
             "open_borders_until": p.open_borders_until,
             "alliances": p.alliances,
             "diplomatic_missions": p.diplomatic_missions,
-            "defensive_pacts": p.defensive_pacts,
             "promises": p.promises,
             "diplomatic_incidents": p.diplomatic_incidents,
             "broken_promises_until": p.broken_promises_until,
@@ -2187,6 +2212,7 @@ fn victory_progress_json(
 /// when its finder was conquered would be a very odd map.
 ///
 /// Computed once per observation because it is read for every tile on the map.
+#[derive(Clone, PartialEq)]
 struct RevealedResources {
     revealed: Vec<bool>,
     gated: Vec<bool>,
@@ -2785,6 +2811,8 @@ fn tile_marks_asked() -> Option<TileRequest> {
 pub(crate) mod frame_text;
 mod listed;
 use listed::{Fields, Listed};
+mod still_ground;
+use still_ground::StillGround;
 mod tile_mark;
 
 struct PublicCity<'a> {
@@ -2976,6 +3004,9 @@ fn live_city(
     }
     if city.owner != pid && !omniscient {
         return None;
+    }
+    if let Some(holder) = city.held_before {
+        out.put("held_before", holder);
     }
 
     let seat = &g.players[city.owner];

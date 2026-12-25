@@ -1707,6 +1707,10 @@ impl Game {
         let spec = self.difficulty_spec();
         if self.is_human_seat(pid) {
             spec.human_xp_pct
+        } else if self.base_prince_table() {
+            // Our all-computer Prince table plays base rules, like
+            // rung_yield_pct. An AI yield calibration cannot change XP.
+            0.0
         } else {
             spec.ai_xp_pct
         }
@@ -1928,7 +1932,7 @@ impl Game {
         self.leader_strength_against(owner, opponent) + self.common_vs_bonus(owner, opponent)
     }
 
-    fn common_vs_bonus(&self, owner: usize, opponent: usize) -> f64 {
+    pub(super) fn common_vs_bonus(&self, owner: usize, opponent: usize) -> f64 {
         if self.players[opponent].is_barbarian {
             self.policy_effect(owner, crate::name!("barbarian_combat"))
                 + self.caesar_strength_against_barbarians(owner)

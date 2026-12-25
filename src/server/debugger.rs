@@ -153,7 +153,8 @@ impl Layer {
             | Action::BuyPlot { .. }
             | Action::KeepCity { .. }
             | Action::RazeCity { .. }
-            | Action::LiberateCity { .. } => Layer::Cities,
+            | Action::LiberateCity { .. }
+            | Action::RestoreCity { .. } => Layer::Cities,
             Action::Government { .. }
             | Action::SlotPolicy { .. }
             | Action::UnslotPolicy { .. }
@@ -1140,6 +1141,13 @@ struct Scouts {
     /// has since been played to that turn another way is not theirs.
     world: u64,
     minds: Minds,
+    /// The game as they left it, where the round they played from there
+    /// ended it before the seat's next turn opened. No mark is taken of such
+    /// a world, so there is none to walk to, and agents that had just sat
+    /// down used to play that round again, to another end: a rival's
+    /// Religious victory seen coming on turn 105 was missed, and the game
+    /// went on to turn 166.
+    ended: Option<Box<Game>>,
 }
 
 impl Timeline {
@@ -2002,6 +2010,11 @@ impl Session {
         let played = if self.debug_mid_round() {
             self.debug_rivals_play();
             1
+        } else if let Some(ended) = self.debug_seat_scouts() {
+            self.game = *ended;
+            self.debugger_turn_opened(false);
+            self.debugger_agent_played(turn, true);
+            1
         } else {
             self.autoplay(1)
         };
@@ -2049,6 +2062,31 @@ impl Session {
                 readings,
             });
         played > 0
+    }
+
+    /// The agents that played the seat's line ahead as far as `mark`, while
+    /// that world and those seats are still the ones they played.
+    fn debug_scouts(&self, mark: &Mark) -> Option<&Scouts> {
+        self.debugger.scouts.as_ref().filter(|kept| {
+            kept.turn == mark.turn
+                && kept.world == mark.world
+                && kept.minds.seat == self.autoplay_strategy
+                && kept.minds.rivals == self.rival_strategy
+        })
+    }
+
+    /// Seat the agents that played ahead as far as the open turn, to play it.
+    /// Where they have played it and the game ended there, the answer is that
+    /// game (`Scouts::ended`).
+    fn debug_seat_scouts(&mut self) -> Option<Box<Game>> {
+        let mark = self.debugger.mark(self.game.turn)?;
+        self.debug_scouts(mark)?;
+        if !self.debugger_turn_stands() {
+            return None;
+        }
+        let kept = self.debugger.scouts.take()?;
+        self.debug_seat_minds(&kept.minds);
+        kept.ended
     }
 
     /// Play whole turns with the seat's agent, one after another, `turns` of
@@ -2115,29 +2153,29 @@ impl Session {
         };
         let last = self.debug_line().last().map_or(here, |mark| mark.turn);
         // The agents that played the line to its end play on from it, where
-        // the world there is still the one they were left on (`Scouts`).
-        let scouts = self.debugger.scouts.take();
+        // the world there is still the one they were left on
+        // (`debug_seat_scouts`).
         if last > here {
             self.debug_jump(last)?;
-            let world = self.debugger.mark(last).map(|mark| mark.world);
-            if let Some(scouts) =
-                scouts.filter(|kept| kept.turn == last && Some(kept.world) == world)
-            {
-                self.debug_seat_minds(&scouts.minds);
-            }
         }
         let from = self.game.turn;
         let (played, _, _) = self.debug_play_read(turns);
         let alerts = self.debug_alerts(from);
         // And are kept as they sit on the last turn they opened. A game that
         // keeps its agents with every mark has them there already.
-        let end = self.game.turn;
-        let scouts = match self.debugger.mark(end) {
-            Some(mark) if self.debugger.forgetful && end > here => Some(Scouts {
-                turn: end,
-                world: mark.world,
-                minds: self.debug_minds(),
-            }),
+        // The round that ends a game may open no turn, and then the game is
+        // kept with them as they left it.
+        let over = self.game.is_finished() || !self.game.players[0].alive;
+        let ended = (over && !self.debugger_turn_stands()).then(|| Box::new(self.game.clone()));
+        let scouts = match self.debugger.marks.last() {
+            Some(mark) if self.debugger.forgetful && (mark.turn > here || ended.is_some()) => {
+                Some(Scouts {
+                    turn: mark.turn,
+                    world: mark.world,
+                    minds: self.debug_minds(),
+                    ended,
+                })
+            }
             _ => None,
         };
         // Home: the open turn's own mark where it is still kept, and the
@@ -2207,28 +2245,33 @@ impl Session {
     /// with, so what this plays is what the line goes on to be: the agents
     /// as they sit, where the line ends on the open turn, and otherwise the
     /// ones kept from the last turn played ahead (`Scouts`) or with the mark
-    /// (`Minds`), or new ones where a half kept none.
+    /// (`Minds`), or new ones where a half kept none. Where the line has been
+    /// played to the end of the game, that end is what is foreseen.
     fn debug_seer(&self) -> Result<Seer, String> {
         let here = self.game.turn;
         let ahead = self.debug_line().last().filter(|mark| mark.turn > here);
         let (game, minds, base, actions, acted) = match ahead {
             Some(mark) => {
-                let minds = self
-                    .debugger
-                    .scouts
-                    .as_ref()
-                    .filter(|kept| kept.turn == mark.turn && kept.world == mark.world)
+                let kept = self.debug_scouts(mark);
+                let minds = kept
                     .map(|kept| kept.minds.clone())
                     .or_else(|| mark.minds.clone().filter(|_| !self.debugger.forgetful));
-                (mark.game.clone(), minds, mark.world, mark.actions, None)
+                let game = kept
+                    .and_then(|kept| kept.ended.as_deref())
+                    .unwrap_or(&mark.game);
+                (game.clone(), minds, mark.world, mark.actions, None)
             }
             None => {
                 let Some(mark) = self.debugger.mark(here) else {
                     return Err("the open turn is not kept to play on from".to_string());
                 };
+                let kept = self
+                    .debug_scouts(mark)
+                    .filter(|_| self.debugger_turn_stands());
+                let ended = kept.and_then(|kept| kept.ended.as_deref());
                 (
-                    self.game.clone(),
-                    Some(self.debug_minds()),
+                    ended.unwrap_or(&self.game).clone(),
+                    Some(kept.map_or_else(|| self.debug_minds(), |kept| kept.minds.clone())),
                     mark.world,
                     mark.actions,
                     Some(self.game.log.len()),

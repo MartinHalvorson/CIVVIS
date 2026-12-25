@@ -47,10 +47,32 @@ without strategies even when **Choose AI** was set to the default.
 | **Strongest** | On a full table with both victories available, four in five aim for science and one for culture. |
 | **JackOfAllTrades** or a named specialist | Each opponent picks its own path or starts with the specialty you select. Impossible victories drop out. |
 
-**Choose Game Difficulty** works the same way with every choice. On King,
-Emperor, Immortal and Deity, computer opponents get the usual Civ VI bonuses
-for that level, including starting units and increased yields. CIVVIS adds
-no further bonuses. It leaves human and city-state slots alone.
+### Choosing an AI difficulty
+
+In a new Ancient Era game open **Advanced Setup → CIVVIS bonuses**. The
+default **Match game difficulty** uses the regular game rules and loads no
+bonus script. Select any level from **1 (Settler)** through **8 (Deity)**
+to set the difficulty of the CIVVIS opponents independently. **Lv 9**
+and **Lv 10** extend the [bonus scale](CHEAT_SCALE.md) one and two steps
+above Deity. A person, a city-state or an original Firaxis opponent keeps
+the normal rules for the game.
+
+Try **CIVVIS + Firaxis**, set the game to Deity and choose **Lv 5 (King)**
+for CIVVIS. Each CIVVIS rival starts with two Warriors and receives a
+Builder at its first city. Its Firaxis neighbour starts with five Warriors
+and gets a Builder and a Settler at each of its first two cities.
+Civilizations with unique Warriors keep their replacements. The first
+three levels give computer opponents the same start. Prince gives the
+first yield and experience bonuses. In Standard Rules, Prince also gives
+one technology boost and one civic boost. Each level adds one of each,
+up to five of each on Deity. Rise and Fall and Gathering Storm omit those
+starting boosts.
+
+The setting applies both to the mod alone and to opponents the companion
+app plays. After a turn, hover over the confirmed level in **Reports →
+Global → CIVVIS AI fix** for its breakdown. Keep the mod enabled on reload.
+Old saves retain their starting choice. The setting is hidden for
+**Firaxis (original AI)**, non-Ancient starts and unsupported rulesets.
 
 For local play, choose **Multiplayer → Hot Seat** and leave at least one
 slot set to **Computer**. Use one major AI overhaul at a time and keep the
@@ -66,6 +88,8 @@ No logs or additional downloads are needed.
 
 | If the report shows | What to do |
 | --- | --- |
+| AI level unconfirmed | The game has no record of the chosen level. Check for a mod that changes starting units or difficulty and start a new Ancient Era game. |
+| Mixed AI bonuses | The save has different bonuses among the CIVVIS seats. This can happen with an older save. |
 | Waiting | Let the computer opponents play a turn and reopen the report. This can also happen right after loading a save. |
 | No computer opponents | Set rival slots to **Computer** in a new game. AI fix leaves the human slots to you. |
 | Check setup | The planner encountered an error. Try a new game with only AI fix changing the AI. |
@@ -225,10 +249,11 @@ preserves the subscription and public visibility. The command only stages
 files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Choose CIVVIS, Firaxis or both in Single Player. Keep the usual difficulty bonuses."
+python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Choose CIVVIS, Firaxis or both in Single Player. Set CIVVIS bonuses separately from Settler to Deity, or keep the usual rules."
 python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
+lua5.1 tools/civ6_control/mod/workshop_bonuses_test.lua
 ```
 
 `vdf` puts the mod under `content/` and keeps the SteamCMD item file beside
@@ -251,7 +276,9 @@ So does a CIVVIS rival without a strategy, or an order, a strategy or a note for
 rival that belongs to the original AI: in an online game, in a game set to Firaxis
 and in every second slot of a mixed one. In every other game a city needs as long as
 its work costs. There, two rules that disagree show as a city sent back to what it was
-just taken off. The pace is invented, so it says nothing about strength.
+just taken off. In every third game the rival's own AI takes a city back the turn after
+an order, as Civ VI's does, and a district that was placed keeps its tile. The pace is
+invented, so it says nothing about strength.
 
 Steam updates the mod in the middle of a campaign. Add `--after BUILD` with the
 published build's `content` folder to save each of those games with that build
@@ -343,6 +370,10 @@ so it also joins the unattended games on every Mac of that account. From the
 first build that reads the seat list, those games keep it out. An older build
 plays; the run then prints a warning and `live_status.py` files the game
 against `civvis-ai-fix` instead of the stock AI.
+
+**To compare two builds,** use `tools/civ6_lab.py` ([CIV6_LAB.md](CIV6_LAB.md)).
+It plays both from the same saved starts, six to eight games at a time, so a gain
+of a quarter shows in an evening.
 
 **What to change next** comes from `tools/civ6_ai_fix_screen.py`. Twenty
 Deity games of the build published on 2026-12-22 read no gain (10 wins where
@@ -580,7 +611,7 @@ establish installation and activation. They do not measure win rates.
 With the CIVVIS app open beside the game (**Single Player** in its window, or
 `python3 tools/civ6_solo.py --person` from a checkout), the Rust engine that plays our
 own games plays the computer rivals **Choose AI** gives to CIVVIS. They stay computer
-players: they keep the bonuses of the chosen difficulty and get no others, the engine
+players and use the same **CIVVIS bonuses** setting as the standalone mod. The engine
 sees what that rival can see, and saves are ordinary Single Player saves.
 
 1. As a game loads, `CivvisSoloMark.lua` looks for a living program in the settings
@@ -657,9 +688,10 @@ Rivals played by the engine trade and make peace with each other through a mailb
 VI answers no offer in their place, and a deal is made only after both engines agreed.
 They become friends and allies the same way: each engine says every turn whose friendship
 it would accept, and what another asks for is made when the game offers it (an alliance
-takes a friendship and Civil Service on both sides). What a rival offers you and its
-denouncements come up on the usual leader screen at the start of your next turn, one at a
-time.
+takes a friendship and Civil Service on both sides). What a rival offers you, a friendship
+among it, and its denouncements come up on the usual leader screen at the start of your
+next turn, one at a time. A rival whose friendship you turn down asks again after 15 turns,
+then after 30, and so on.
 
 `python3 tools/civ6_solo.py --seats 1,3,5` sets up and plays a whole game by itself,
 with the engine in those seats and Civ VI's own AI in the others at the same

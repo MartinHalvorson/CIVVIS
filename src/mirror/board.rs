@@ -117,7 +117,7 @@ pub(crate) fn apply_terrain(game: &mut crate::game::Game, snapshot: &Snapshot) {
                 tile.district_foundation = None;
                 tile.wonder = None;
                 tile.owner_city = None;
-                tile.road = 0;
+                tile.build_road(0);
                 tile.continent = None;
                 tile.coastal_lowland = 0;
                 tile.flooded = false;
@@ -195,7 +195,10 @@ pub(crate) fn apply_terrain(game: &mut crate::game::Game, snapshot: &Snapshot) {
             }
             // The host's road, on the engine's own ladder. An older export
             // carries no `rt` and reads 0, exactly what the mirror wrote before.
-            tile.road = route_level(plot.rt.as_deref(), plot.rp);
+            tile.build_road(route_level(plot.rt.as_deref()));
+            if plot.rp {
+                tile.pillage_road();
+            }
             // ★★★★ AND NO SIMULATED WEATHER ON MIRRORED GROUND.
             //
             // The same defect as `apply_rivers`, `apply_landmass` and the

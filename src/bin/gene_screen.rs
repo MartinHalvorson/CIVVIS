@@ -73,6 +73,7 @@
 //!               [--difficulty-rotate king:1,emperor:2,immortal:1]
 //!               [--rivals firaxis-mix|firaxis-faithful|oldguard]
 //!               [--handicap all|rivals] [--rival-chairs N] [--stock-civs] [--trace]
+//!               [--seat-cheat-level 1-6]
 //!               [--rival-rung RUNG|-N] [--rival-pace] [--rival-victory-pace PCT] [--seat-pace]
 //!               [--rival-late-science PCT] [--rival-space-floor TECHS] [--rival-live-yields]
 //!               [--rival-lanes LANE:WEIGHT,...] [--rival-no-era-boosts]
@@ -2573,7 +2574,14 @@ fn binary_mtime_secs(path: &std::path::Path) -> Option<u64> {
 /// build, and the tables it reads. A tracked change under any of these makes
 /// the revision a lie; a change anywhere else — an analysis tool, a document —
 /// cannot reach a game.
-const BUILD_INPUTS: &[&str] = &["src", "Cargo.toml", "Cargo.lock", "build.rs", "data"];
+const BUILD_INPUTS: &[&str] = &[
+    "src",
+    "crates",
+    "Cargo.toml",
+    "Cargo.lock",
+    "build.rs",
+    "data",
+];
 
 /// Stamp the running binary: its gene set, its own bytes, and the revision it
 /// was built from.
@@ -2620,6 +2628,11 @@ fn stamp_build(genes: &[Gene]) -> Build {
         return build;
     }
     let tree = env!("CARGO_MANIFEST_DIR");
+    // The tree is only a fair guess for the engine that was compiled in it.
+    if !civvis::engine_compiled_in(tree) {
+        build.commit_source = "unstamped-engine-of-another-checkout".to_string();
+        return build;
+    }
     let Some(head) = git(tree, &["rev-parse", "HEAD"]) else {
         return build;
     };
@@ -2916,6 +2929,12 @@ struct Header {
     /// `DifficultySpec::ai_era_boosts`. False, and absent, in every earlier file.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     rival_no_era_boosts: bool,
+    /// ⭐ `--seat-cheat-level` (2026-12-24): the place on the scale of cheating
+    /// (`GameOptions::seat_cheat_levels`, 1 to 6; Deity's own is 4) every
+    /// measured seat plays with beside handicapped rivals. Absent, as in every
+    /// earlier file, is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    seat_cheat_level: Option<usize>,
     /// ⭐ `--seat-civ` (2026-11-05): the civilization every measured seat
     /// plays, or empty for the shuffled draw, which every earlier file played.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -3002,19 +3021,35 @@ impl Header {
     }
 }
 
-fn number(args: &[String], flag: &str, default: i64) -> i64 {
+/// ⚠ A VALUE THAT IS NO NUMBER IS REFUSED, NOT READ AS THE DEFAULT. On 12-25 a
+/// day of Prince screens passed `--rival-war-pace live`. The word was read as
+/// the default 100 where the field asks 560, so the rivals opened a fifth of
+/// the wars and four war rules were priced in a nearly peaceful world.
+///
+/// `None` when the flag is absent, or stands with no value of its own (the
+/// last argument, or another flag after it).
+fn numeric<T: std::str::FromStr>(args: &[String], flag: &str) -> Result<Option<T>, String> {
     args.iter()
         .position(|arg| arg == flag)
         .and_then(|index| args.get(index + 1))
-        .and_then(|value| value.parse().ok())
+        .filter(|value| !value.starts_with("--"))
+        .map(|value| {
+            value
+                .parse()
+                .map_err(|_| format!("{flag} takes a number; {value:?} is not one"))
+        })
+        .transpose()
+}
+
+fn number(args: &[String], flag: &str, default: i64) -> i64 {
+    numeric(args, flag)
+        .unwrap_or_else(|why| refuse(why))
         .unwrap_or(default)
 }
 
 fn real(args: &[String], flag: &str, default: f64) -> f64 {
-    args.iter()
-        .position(|arg| arg == flag)
-        .and_then(|index| args.get(index + 1))
-        .and_then(|value| value.parse().ok())
+    numeric(args, flag)
+        .unwrap_or_else(|why| refuse(why))
         .unwrap_or(default)
 }
 
@@ -3399,6 +3434,8 @@ struct Profile {
     /// ⭐ `--rival-no-era-boosts`: no free boosts for the chairs at a new era
     /// ([`without_era_boosts`]).
     rival_no_era_boosts: bool,
+    /// ⭐ `--seat-cheat-level`: see the header field.
+    seat_cheat_level: Option<usize>,
     /// ⭐ `--chair-tactics-census`: read how the chairs fight (the same table
     /// as `tools/fit_host_enemy.py rates`) onto each measured row, without
     /// changing anything they do.
@@ -6528,6 +6565,7 @@ fn read_rows(paths: &[String]) -> (Header, Vec<Row>) {
                                 || first.rival_contests_diplomacy != found.rival_contests_diplomacy
                                 || first.rival_apostle_attacks != found.rival_apostle_attacks
                                 || first.rival_no_era_boosts != found.rival_no_era_boosts
+                                || first.seat_cheat_level != found.seat_cheat_level
                                 || first.seat_civ != found.seat_civ
                                 || first.all_seats != found.all_seats
                                 || first.design != found.design
@@ -6637,6 +6675,7 @@ fn shape_of(header: &Header) -> &'static str {
         && !header.rival_contests_diplomacy
         && header.rival_apostle_attacks.is_none()
         && !header.rival_no_era_boosts
+        && header.seat_cheat_level.is_none()
         && header.native_competitions
             == (header.player_contract == civvis::ai::player::CONTRACT)
         && header.baseline == "best";
@@ -7633,6 +7672,9 @@ fn calibration_read(header: &Header) -> String {
     if header.rival_no_era_boosts {
         line.push_str(", no free boosts for the chairs at a new era");
     }
+    if let Some(level) = header.seat_cheat_level {
+        line.push_str(&format!(", the measured seats play cheat level {level}"));
+    }
     if !header.rival_lanes.is_empty() {
         line.push_str(&format!(", the chairs' lanes at {}", header.rival_lanes));
     }
@@ -8370,7 +8412,7 @@ fn usage() -> ! {
          the rival trajectories: [--trace] writes every major's economy (cities, population, yields, tourism, \
          tourists, techs, civics, wonders, districts) at turns 10..100 by tens, 125, 150, 175, 200, 225 onto its \
          row as `trace`; rows are unchanged without it; [--journal SEED[,SEED]] writes those seeds' \
-         measured and pinned seats' reasoning (strategy, war, diplomacy, research and city decisions) to \
+         measured and pinned seats' reasoning (every decision, with its topic) to \
          <out>.journal.<seed>.txt\n       \
          [--slice I/N] plays game I of the batch and every N-th after it, so N processes with the same \
          flags (each its own --out) play the batch between them, game for game what one process plays\n       \
@@ -8389,6 +8431,8 @@ fn usage() -> ! {
          the handicapped rivals: [--handicap all|rivals] (default all; rivals exempts every measured seat from \
          the rung's bonuses so only the rival chairs play with them, as the live seat meets Emperor) \
          [--rival-chairs N] (default 1, at most players-1); both need --rivals\n       \
+         [--seat-cheat-level 1-6] gives the exempt measured seats that level of bonuses for themselves \
+         (4 is Deity's own); needs --handicap rivals\n       \
          (--contested pins one rival seat per lane to actually pursue it — {} by default — and turns \
          on native scored competitions, the only recurring native route to the {DIPLOMATIC_VICTORY_POINTS} \
          Diplomatic Victory Points that lane needs)\n       \
@@ -8599,6 +8643,26 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_word_where_a_number_belongs_is_refused() {
+        let read = |list: &[&str]| {
+            let args: Vec<String> = list.iter().map(|s| s.to_string()).collect();
+            numeric::<i64>(&args, "--rival-war-pace")
+        };
+        assert_eq!(read(&["--rival-war-pace", "560"]), Ok(Some(560)));
+        assert_eq!(read(&["--rival-war-pace", "-2"]), Ok(Some(-2)));
+        // Absent, last, or followed by another flag: the default stands.
+        assert_eq!(read(&["--games", "12"]), Ok(None));
+        assert_eq!(read(&["--rival-war-pace"]), Ok(None));
+        assert_eq!(read(&["--rival-war-pace", "--rival-pace"]), Ok(None));
+        for bad in ["live", "560%", "1e3", "5_60", ""] {
+            let why = read(&["--rival-war-pace", bad]).unwrap_err();
+            assert!(why.contains("--rival-war-pace"), "{why}");
+        }
+        let share = ["--p-on".to_string(), "0.5".to_string()];
+        assert_eq!(numeric::<f64>(&share, "--p-on"), Ok(Some(0.5)));
+    }
+
     /// A module left out of the search would have its own flags refused.
     #[test]
     fn a_flag_read_in_any_module_is_known() {
@@ -8625,7 +8689,7 @@ mod tests {
     }
 
     #[test]
-    fn journal_keeps_research_decisions_and_advances_past_filtered_detail() {
+    fn journal_keeps_the_decisions_of_every_topic_and_advances_past_detail() {
         let journal = Journal::recording();
         journal.begin_turn(123, 4);
         journal.note(
@@ -8642,17 +8706,27 @@ mod tests {
             String::new(),
             None,
         );
+        journal.note(
+            Topic::Policies,
+            Level::Decision,
+            "Slotted bastions".into(),
+            String::new(),
+            None,
+        );
         let mut lines = Vec::new();
         let cursor = drain_journal(&journal, 0, &mut lines);
         assert_eq!(
             lines,
-            ["t123 p4 Research Researching satellites | the next launch technology"]
+            [
+                "t123 p4 Research Researching satellites | the next launch technology",
+                "t123 p4 Policies Slotted bastions",
+            ]
         );
-        assert_eq!(cursor, 2, "the cursor also passes filtered detail");
+        assert_eq!(cursor, 3, "the cursor also passes filtered detail");
         assert_eq!(drain_journal(&journal, cursor, &mut lines), cursor);
         assert_eq!(
             lines.len(),
-            1,
+            2,
             "the next drain must not duplicate a decision"
         );
     }
@@ -8760,6 +8834,7 @@ mod tests {
             rival_contests_diplomacy: false,
             rival_apostle_attacks: None,
             rival_no_era_boosts: false,
+            seat_cheat_level: None,
             seat_civ: String::new(),
             design: "independent".into(),
             prior: vec![0.5; genes.len()],
@@ -11301,6 +11376,14 @@ mod tests {
                 .expect("parses");
         assert_eq!(again.rival_victory_pace, 150);
         assert!(rivals_line(&again).contains("space projects at 150% of their cost"));
+        assert!(!plain.contains("seat_cheat_level"));
+        let mut level = back.clone();
+        level.seat_cheat_level = Some(4);
+        let level: Header =
+            serde_json::from_str(&serde_json::to_string(&level).expect("serializes"))
+                .expect("parses");
+        assert_eq!(level.seat_cheat_level, Some(4));
+        assert!(rivals_line(&level).contains("the measured seats play cheat level 4"));
         let mut late = again.clone();
         late.rival_late_science = 85;
         assert!(rivals_line(&late).contains("85% of their Science from turn 100"));

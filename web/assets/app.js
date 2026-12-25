@@ -1117,7 +1117,7 @@ try {
 // A phone opens on the map ("a phone opens on the map", app_standings.js):
 // its panels are put away, whatever was saved, and the bar that brings them
 // back cannot be.
-if (window.CIVVIS_PHONE_STAGE)
+if (window.CIVVIS_PHONE_STAGE || window.CIVVIS_PHONE_BOX)
   Object.assign(OVERLAY_VISIBILITY, {players: false, victory: false, minimap: false, controls: true});
 // The dedicated display beside Civilization VI is the regular map plus the
 // player HUD and the victory tracker (operator, 2026-10-30: the ladder plays
@@ -1138,7 +1138,7 @@ function applyOverlayVisibility() {
   for (const name of OVERLAY_NAMES) {
     document.body.classList.toggle(`overlay-${name}-hidden`, !OVERLAY_VISIBILITY[name]);
   }
-  if (window.CIVVIS_PHONE_STAGE) syncPhoneButtons();
+  if (window.CIVVIS_PHONE_STAGE || window.CIVVIS_PHONE_BOX) syncPhoneButtons();
 }
 function setOverlayVisibility(name, visible) {
   if (!OVERLAY_NAMES.includes(name)) return;
@@ -1153,7 +1153,7 @@ function setOverlayVisibility(name, visible) {
   const checkbox = document.querySelector(`[data-overlay="${name}"]`);
   if (checkbox) checkbox.checked = visible;
   // Which panel a phone has up is the moment's, not a choice to keep.
-  try { if (!window.CIVVIS_PHONE_STAGE) localStorage.setItem(OVERLAY_STORAGE_KEY, JSON.stringify(OVERLAY_VISIBILITY)); }
+  try { if (!window.CIVVIS_PHONE_STAGE && !window.CIVVIS_PHONE_BOX) localStorage.setItem(OVERLAY_STORAGE_KEY, JSON.stringify(OVERLAY_VISIBILITY)); }
   catch (_) {}
   if (name === "minimap") {
     // A hidden canvas may have been sized at the invisible fallback.
@@ -1182,7 +1182,7 @@ function flashDisplaySettingsHeader() {
 }
 function dismissOverlay(name, source) {
   if (!OVERLAY_NAMES.includes(name) || source?.classList.contains("overlay-collapsing")) return;
-  if (window.CIVVIS_PHONE_STAGE) { setOverlayVisibility(name, false); return; }
+  if (window.CIVVIS_PHONE_STAGE || window.CIVVIS_PHONE_BOX) { setOverlayVisibility(name, false); return; }
   const target = document.getElementById("display-settings-header");
   if (!source || !target) { setOverlayVisibility(name, false); return; }
   target.scrollIntoView({block:"nearest", inline:"nearest"});
@@ -2437,7 +2437,7 @@ function ratedTableInPlay() {
   return Boolean(state?.players?.some(player => playerHudEloValue(player) !== null));
 }
 // A named table says who is really playing each seat: those rated agents, or
-// the mirror of a Civilization VI game ("Firaxis", "CIVVIS Science").
+// the mirror of a Civilization VI game ("Firaxis", "CIVVIS MoonshotMaven").
 function namedTableInPlay() {
   return Boolean(state?.players?.some(player => player.ai_username));
 }
@@ -3016,6 +3016,16 @@ function syncPlayerHudEloFloor() {
 // costs the table no column it kept before.
 const HUD_PLAYER_MIN_TYPE_SIZE = 10;
 let ratedPlayerFloorKey = "";
+// What the two come out at for the names and ratings of CIVVIS's own tables. The
+// first table is seated by these: without them it was built with two columns too
+// many and built again as soon as it was measured, on every visit (2026-12-25).
+// Where the names are wider, or the system's own face is, it still is.
+const RATED_PLAYER_FLOORS_OPEN = {"--hud-player-min":"143px", "--hud-elo-min":"48px"};
+function openRatedPlayerFloors(hud) {
+  if (ratedPlayerFloorKey || !namedTableInPlay()) return;
+  ratedPlayerFloorKey = "to be measured";
+  for (const [property, floor] of Object.entries(RATED_PLAYER_FLOORS_OPEN)) hud.style.setProperty(property, floor);
+}
 function syncRatedPlayerFloors(hud) {
   if (!namedTableInPlay()) {
     if (!ratedPlayerFloorKey) return false;
@@ -3556,7 +3566,9 @@ const RESPONSIVE_TEXT_RULES = [
   // ceiling and retires a stale fitted size left when the deck changes band.
   {selector:"#side:not([data-type-size=compact]) .tagline span", min:12, max:16, together:true},
   {selector:"#side[data-type-size=compact] .tagline span", min:10, max:12, together:true},
-  {selector:"#side .section-title > span:last-child", min:10, max:13},
+  // `exact`, because the browser cuts a title with "…" for a fraction of a
+  // pixel, which a whole-pixel measure passes: "Display Settin…" at 1280px.
+  {selector:"#side .section-title > span:last-child", min:10, max:13, exact:true},
   {selector:"#side .event-scope", min:9, max:12},
   {selector:"#side .sec h2", min:10, max:12},
   {selector:"#specpause", min:11, max:15},
@@ -3637,7 +3649,7 @@ const RESPONSIVE_TEXT_RULES = [
   {selector:".dossier-window .dossier-row > span, .dossier-window .dossier-row > b", min:10, max:14},
   {selector:".dossier-window .dossier-track-line > span, .dossier-window .dossier-track-line > b", min:9, max:13},
   {selector:".dossier-window .force-chip", min:9, max:12},
-  {selector:".minimap-frame .minimap-label > span", min:9, max:13},
+  {selector:".minimap-frame .minimap-label > span", min:9, max:13, exact:true},
   {selector:"#pediahead b, #treetitle", min:14, max:22},
   {selector:"#pedialist button, #treecols .tnode", min:10, max:15},
   {selector:".empire-title, .diplo-title, .city-head-name, .trade-title, .capture-title", min:17, max:28},
@@ -6135,7 +6147,13 @@ function pixelToHex(sx, sy) {
 }
 
 // ---------------------------------------------------------------- net
+// A frame can wait for a draw while the viewer presses Pause or Resume.
+// Keep the map, but only take its pause setting if the read started after
+// the last button request settled. Other windows can still change it.
+let pauseSent = 0, pauseSettled = 0;
+const pauseAtRead = new WeakMap();
 async function fetchJSON(url, opts = {}, timeoutMs = 15000) {
+  const seen = pauseSettled;
   const controller = new AbortController();
   const callerSignal = opts.signal;
   const abortForCaller = () => controller.abort();
@@ -6145,7 +6163,9 @@ async function fetchJSON(url, opts = {}, timeoutMs = 15000) {
   try {
     const response = await fetch(url, {...opts, signal: controller.signal});
     if (!response.ok) throw new Error(`${url} returned HTTP ${response.status}`);
-    return await response.json();
+    const answer = await response.json();
+    if (typeof answer?.paused === "boolean") pauseAtRead.set(answer, seen);
+    return answer;
   } finally {
     clearTimeout(timer);
     callerSignal?.removeEventListener("abort", abortForCaller);
@@ -7369,7 +7389,12 @@ async function boot() {
     // already be selected by the time it lands.
     syncSetupMode();
     fillStrategies(RULES);
+    await openingRead;
+    const drawnFrom = performance.now();
     render(adoptTiles(adoptPlanetGeometry(await openingRead)));
+    // As after any other new world: the turn after it is drawn in as many pictures as
+    // this computer needs, and not in one because no turn has been timed yet.
+    turnCost = performance.now() - drawnFrom;
     if (bootAttempts) { bootAttempts = 0; clearBootRetrying(); }
     if (firstLoad) {
       firstLoad = false;
@@ -8632,11 +8657,18 @@ function updateBetweenGameCountdownControl(st) {
   syncFinaleCountdownChoice();
 }
 async function setPace(opts) {
+  const change = typeof opts.paused === "boolean" ? ++pauseSent : 0;
   try {
-    render(await fetchJSON("/pace", { method: "POST",
+    const frame = await fetchJSON("/pace", { method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify(opts) }));
-  } catch (e) {}
+      body: JSON.stringify(opts) });
+    if (change) pauseAtRead.set(frame, change);
+    render(frame);
+  } catch (e) {
+    // The next poll can recover the actual pause setting on failure.
+  } finally {
+    if (change) pauseSettled = Math.max(change, pauseSettled);
+  }
 }
 function scheduleSpec(_st) {} // server-driven; kept for legacy call sites
 function legalFor(type) { return state.legal_actions.filter(a => a.type === type); }
@@ -9104,7 +9136,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   // spin control is settled against each observation the same way the compass
   // is: a walled arena and an unrolled chart both have nothing for it to do.
   updateSpinButton();
-  if (SPEC && st.paused !== undefined && st.paused !== specPaused) {
+  if (SPEC && st.paused !== undefined && st.paused !== specPaused &&
+      (!sameWorld || (pauseAtRead.get(st) ?? pauseSent) === pauseSent)) {
     specPaused = st.paused; // stay in sync with the server-side stepper
   }
   syncLiveClock(st, newWorld);
@@ -9487,7 +9520,7 @@ function paintTurnPanels(st) {
 function drawCaptureChoice() {
   const panel = document.getElementById("capture-choice");
   const actions = state && !SPEC ? state.legal_actions.filter(action =>
-    ["keep_city", "raze_city", "liberate_city"].includes(action.type)) : [];
+    ["keep_city", "raze_city", "liberate_city", "restore_city"].includes(action.type)) : [];
   const endTurn = document.getElementById("endturn");
   if (!actions.length) {
     if (panel.classList.contains("open")) panel.classList.remove("open");
@@ -9500,15 +9533,19 @@ function drawCaptureChoice() {
   const city = state.cities.find(candidate => candidate.id === actions[0].city) || {name:"Captured city", pop:"?"};
   const founder = state.players[city.original_owner];
   const founderName = founder ? founder.civ : "its founder";
+  const holder = state.players[city.held_before];
+  const freed = actions.filter(action => ["liberate_city", "restore_city"].includes(action.type))
+    .map(action => action.type === "liberate_city" ? founderName : holder ? holder.civ : "its last owner");
   const button = action => {
     const label = action.type === "keep_city" ? "🏛 Keep city" :
-      action.type === "raze_city" ? "🔥 Raze city" : `🕊 Liberate to ${founderName}`;
+      action.type === "raze_city" ? "🔥 Raze city" :
+      `🕊 Liberate to ${freed[action.type === "liberate_city" ? 0 : freed.length - 1]}`;
     const cls = action.type === "raze_city" ? "danger" : action.type === "keep_city" ? "primary" : "";
     return `<button class="${cls}" onclick='send(${JSON.stringify(action)})'>${label}</button>`;
   };
   panel.innerHTML = `<div class="capture-kicker">City conquered · decision required</div>
     <div class="capture-title" id="capturetitle">The fate of ${city.name}</div>
-    <div class="capture-copy">Population ${city.pop}. Keep this strategic foothold, destroy it at severe diplomatic cost, or restore it to ${founderName} for Diplomatic Favor. Capitals can never be razed.</div>
+    <div class="capture-copy">Population ${city.pop}. Keep this strategic foothold${actions.some(action => action.type === "raze_city") ? ", destroy it at severe diplomatic cost" : ""}${freed.length ? `, or give it back to ${freed.join(" or ")} for Diplomatic Favor` : ""}. Capitals can never be razed.</div>
     <div class="capture-actions">${actions.map(button).join("")}</div>`;
   panel.classList.add("open");
 }
@@ -25896,8 +25933,8 @@ function drawScene() {
   if (typeof cityTextSprites !== "undefined") cityTextSprites.spent = 0;
   if (drawPlanetMap()) return;
   if (mobiusDrawMain()) return;
-  const now0 = performance.now();
-  drawFlatOverGround(flatGroundFor(now0), now0);
+  const now0 = performance.now(), stood = flatStandServes(now0);
+  drawFlatOverGround(stood ? showFlatStand() : flatGroundFor(now0), now0, stood);
 }
 // The ground of a flat map, and every mark that stands still on it. While
 // units walk or the camera glides, one painting serves many frames (`flatGroundFor`, app_setup.js).
@@ -26259,10 +26296,13 @@ function mapUnits() {
   return mapUnitsCache.units;
 }
 // Everything over that ground which moves, or answers to a selection.
-function drawFlatOverGround(ground, now0) {
+// `stood`: what stands still is there already, and only the rest is drawn (`flatStand`).
+function drawFlatOverGround(ground, now0, stood = false) {
   const {tiles, visible, visSet, workedSet} = ground;
   const drawnUnits = mapLens === "empire" ? [] : mapUnits();
   cx.textAlign = "center"; cx.textBaseline = "middle";
+  standing: {
+  if (stood) break standing;
   const hl = {};
   if (sel) {
     for (const p of (sel.reachable || [])) hl[key(p)] = 1;
@@ -26521,17 +26561,23 @@ function drawFlatOverGround(ground, now0) {
     }
     cx.restore();
   }
+  }
   // --- units
-  const sorted = drawnUnits.map(u => [u, hexXY(u.pos[0], u.pos[1])[1], CIVILIAN_UNITS.has(u.type) ? 0 : 1])
-    .sort((a, b) => (a[1] - b[1]) || (a[2] - b[2])).map(e => e[0]);
   const now = performance.now();
   retireUnitMoves(now);
+  // Where the page keeps what stands still, those that do not are drawn after it.
+  const restless = stood ? flatStand.restless : flatStandAsks(ground) ? restlessUnits(drawnUnits) : null;
+  const sorted = (stood ? drawnUnits.filter(u => restless.has(u.id)) : drawnUnits)
+    .map(u => [u, hexXY(u.pos[0], u.pos[1])[1], CIVILIAN_UNITS.has(u.type) ? 0 : 1, restless?.has(u.id) ? 1 : 0])
+    .sort((a, b) => (a[3] - b[3]) || (a[1] - b[1]) || (a[2] - b[2])).map(e => e[0]);
+  let standOwed = !stood && restless !== null;
   const strategicUnitStacks = strategicUnitStackSlots(drawnUnits, now);
   const unitAlpha = mapLens === "settler" ? SETTLER_LENS_UNIT_ALPHA : 1;
-  if (mapLens !== "empire") drawUnitMovementTails(unitAlpha);
+  if (!stood) if (mapLens !== "empire") drawUnitMovementTails(unitAlpha);
   const unitHidden = typeof flatUnseenTest === "function" ? flatUnseenTest(FLAT_COVER_TILE * S) : null;
   const pathUnseen = typeof flatPathUnseenTest === "function" ? flatPathUnseenTest() : null;
   for (const u of sorted) {
+    if (standOwed && restless.has(u.id)) { standOwed = false; keepFlatStand(ground, restless, now0); }
     const [tileX, tileY] = worldXY(u.pos);
     if (unitHidden?.(tileX, tileY) && !anim.moves.has(u.id) && anim.strike?.id !== u.id) continue;
     cx.lineJoin = "miter";
@@ -26626,6 +26672,7 @@ function drawFlatOverGround(ground, now0) {
     cx.globalAlpha = 1;
     if (strategicTokenClip) cx.restore();
   }
+  if (standOwed) keepFlatStand(ground, restless, now0);
   // --- combat effects: hit sparks, casualties, damage numbers (fast)
   for (let i = anim.deaths.length - 1; i >= 0; i--) {
     const d = anim.deaths[i];
@@ -28622,7 +28669,11 @@ function playerHudStandings() {
 function drawPlayerHud() {
   if (window.CIVVIS_PHONE_STAGE) {
     drawPhoneBar();
-    if (phonePanelsAway()) return;
+    if (phonePanelsAway()) {
+      // The last window closed is taken away here: the table that does it is not drawn.
+      if (dossierWindows.firstElementChild) drawDossierWindows([]);
+      return;
+    }
   }
   const hud = document.getElementById("playerhud");
   const fitted = Boolean(mapPaintHold?.fits);
@@ -28638,6 +28689,7 @@ function drawPlayerHud() {
   const standingsExisted = Boolean(hud.querySelector(".player-standings"));
   // Asked with the reads above: after a write below, the table's width costs a
   // layout of the whole page.
+  if (!standingsExisted) openRatedPlayerFloors(hud);
   syncPlayerHudShedColumns();
   if (!trackerIsDrawn) drawVictoryTracker();
   const acting = SPEC ? state.current : 0;
@@ -29282,7 +29334,10 @@ victoryHudSizeObserver?.observe(document.getElementById("victoryhud"));
 function toggleCivDossier(id) {
   const index = hudOpenDossiers.indexOf(id);
   if (index >= 0) hudOpenDossiers.splice(index, 1);
-  else hudOpenDossiers.push(id);
+  else {
+    if (phoneStage()) showPhonePanel(null); // it stands where they do
+    hudOpenDossiers.push(id);
+  }
   drawPlayerHud();
 }
 
@@ -29515,6 +29570,16 @@ function drawDossierWindows(majors, rankById, relationById) {
   }
 }
 
+// What this civilization and its leader can do that others cannot, as the
+// Create Game screen words it (`fdAbility`, app_frontdoor.js). Only a person
+// setting up a game was shown it: a visitor who watched asked on 2026-11-13
+// that "leaders and civs should have abilities", which they had.
+function civAbilityLine(civ) {
+  const ability = typeof fdAbility === "function" ? fdAbility(civ) : null; // that script may still be coming
+  if (!ability?.text) return "";
+  return `<p class="dossier-ability">${ability.name ? `<b>${escapeAttr(ability.name)}</b> ` : ""}${escapeAttr(ability.text)}</p>`;
+}
+
 // A dossier answers "what is this civilization actually trying to do", which
 // no single standings row can carry. It is rendered into an independent live
 // window so another player's answer can remain beside it for comparison.
@@ -29683,7 +29748,7 @@ function civDossier(p, rank, relation) {
     `<button class="dossier-btn" data-hud-action="watch" data-hud-civ="${p.id}">◉ Watch</button>` +
     `<button class="overlay-close" type="button" data-hud-action="dossier" data-hud-civ="${p.id}" ` +
     `aria-label="Close ${p.civ} dossier" title="Close ${p.civ} dossier">✕</button></div>` +
-    `<div class="civ-dossier">` +
+    `<div class="civ-dossier">` + civAbilityLine(p.civ) +
     `<div class="dossier-grid">` +
     `<section class="dossier-section"><h4>Grand strategy</h4>${strategyBody}</section>` +
     `<section class="dossier-section"><h4>Victory tracker</h4>${tracks}</section>` +
@@ -30393,7 +30458,7 @@ function drawSoloHud() {
   document.body.classList.toggle("civ6-frame", civ6Frame());
   document.body.classList.toggle("debugger-view", debuggerView());
   paintLivePause();
-  if (changed && window.CIVVIS_PHONE_STAGE) settlePhoneStage();
+  if (changed && (window.CIVVIS_PHONE_STAGE || window.CIVVIS_PHONE_BOX)) settlePhoneStage();
   // The arrangement hands the standings masthead's band and the arena rail's
   // column back to the world. A fitted map area follows chrome that moves,
   // and this is the largest move it ever makes.
@@ -30432,6 +30497,17 @@ function allianceWord(player) {
   const held = player.alliance;
   const kind = held && typeof held === "object" ? held.kind : held;
   return typeof kind === "string" && kind ? `${titleCase(kind)} ally` : "Ally";
+}
+// Whoever answers a declaration of war on `player`: an Alliance is a Defensive
+// Pact, but it does not set friends of ours against us.
+function warAnsweredBy(player) {
+  return ((state.world_politics || {}).bonds || [])
+    .filter(bond => (bond.kind === "alliance" || bond.kind === "team") &&
+      (bond.first === player.id || bond.second === player.id))
+    .map(bond => state.players[bond.first === player.id ? bond.second : bond.first])
+    .filter(ally => ally && ally.id !== state.player && ally.alive &&
+      !ally.friend && !ally.allied && !ally.at_war_with_me)
+    .map(ally => ally.civ);
 }
 function ribbonStance(player) {
   const relationship = player.their_relationship || player.relationship || "neutral";
@@ -30692,10 +30768,20 @@ function empireReligion() {
     title: titleCase(a.belief), kind: "Pantheon belief", note: noteFor(a.belief),
     actions: [empireAct(a, "Adopt", "primary")],
   }));
-  const found = legalFor("found_religion").map(a => empireCard({
-    title: `${titleCase(a.follower)} · ${titleCase(a.founder)}`, kind: "Found a religion",
-    note: [noteFor(a.follower), noteFor(a.founder)].filter(Boolean).join("<br>"),
-    actions: [empireAct(a, "Found it", "primary")],
+  // One card for each pair of beliefs, and a button for each city that may be
+  // the Holy City when there is more than one.
+  const foundings = new Map();
+  for (const a of legalFor("found_religion")) {
+    const pair = `${a.follower} ${a.founder}`;
+    if (!foundings.has(pair)) foundings.set(pair, []);
+    foundings.get(pair).push(a);
+  }
+  const cityName = id => (state.cities.find(city => city.id === id) || {}).name || `city ${id}`;
+  const found = [...foundings.values()].map(choices => empireCard({
+    title: `${titleCase(choices[0].follower)} · ${titleCase(choices[0].founder)}`, kind: "Found a religion",
+    note: [noteFor(choices[0].follower), noteFor(choices[0].founder)].filter(Boolean).join("<br>"),
+    actions: choices.map(a =>
+      empireAct(a, a.city == null ? "Found it" : `Holy City: ${cityName(a.city)}`, "primary")),
   }));
   const evangelise = legalFor("evangelize_belief").map(a => empireCard({
     title: titleCase(a.belief), kind: "Add a belief", note: noteFor(a.belief),
@@ -31132,7 +31218,6 @@ function dealWords(action) {
   if (action.peace) parts.push("peace");
   if (action.friendship) parts.push("a declaration of friendship");
   if (action.alliance) parts.push(`a ${titleCase(action.alliance)} alliance`);
-  if (action.defensive_pact) parts.push("a Defensive Pact");
   if (action.joint_war_target !== undefined && action.joint_war_target !== null) {
     const target = state.players[action.joint_war_target] || {};
     parts.push(`a Joint War against ${target.civ || "a rival"}`);
@@ -31162,7 +31247,7 @@ function drawDiplomacy() {
   const proposals = byPlayer("propose_deal");
   const delegations = byPlayer("send_delegation");
   const embassies = byPlayer("send_embassy");
-  const defensivePacts = byPlayer("propose_defensive_pact");
+  const missionGold = state.mission_gold || {};
   const jointWars = byPlayer("propose_joint_war");
   const promises = byPlayer("request_promise");
   const demands = byPlayer("demand_gold");
@@ -31218,20 +31303,23 @@ function drawDiplomacy() {
         : relationship === "friendly" ? "Friendly"
         : relationship === "unfriendly" ? "Unfriendly"
         : opinionWord(opinion);
+      const answered = player.is_minor ? [] : warAnsweredBy(player);
+      const joined = answered.length ? `. ${answered.join(" and ")} will join the war against you` : "";
       const actions = []
         .concat((delegations.get(player.id) || []).map(action =>
           diploButton(action, "✉ Send Delegation", "",
-            "Pay 10 Gold to establish a delegation and gain one visibility level")))
+            `Pay ${missionGold.delegation} Gold to establish a delegation and gain one visibility level`)))
         .concat((embassies.get(player.id) || []).map(action =>
           diploButton(action, "🏛 Establish Embassy", "",
-            "Pay 25 Gold to replace your delegation with a Resident Embassy")))
-        .concat((defensivePacts.get(player.id) || []).map(action =>
-          diploButton(action, "🛡 Propose Defensive Pact", "",
-            "An ally may accept a 30-turn pact that brings them into a defensive war")))
+            `Pay ${missionGold.embassy} Gold for a Resident Embassy and one visibility level`)))
         .concat((jointWars.get(player.id) || []).map(action => {
           const target = state.players[action.target] || {};
-          return diploButton(action, `⚔ Joint War vs ${target.civ || "rival"}`, "danger",
-            "If accepted, both signatories declare on the named target for 30 turns");
+          const name = target.civ || "rival";
+          return target.at_war_with_me
+            ? diploButton(action, `⚔ Ask to join the war on ${name}`, "danger",
+                "If accepted, they declare war, and neither of you can make peace until the agreement ends")
+            : diploButton(action, `⚔ Joint War vs ${name}`, "danger",
+                "If accepted, whichever of you is at peace with them declares war, and neither can make peace until the agreement ends");
         }))
         .concat((promises.get(player.id) || []).map(action =>
           diploButton(action, `⌁ ${PROMISE_WORDS[action.promise] || titleCase(action.promise)}`, "",
@@ -31247,10 +31335,10 @@ function drawDiplomacy() {
             "They may refuse; Quick Deals shows what they would accept today")))
         .concat((wars.get(player.id) || []).map(action =>
           diploButton(action, "⚔ Declare war", "danger",
-            "A surprise war. Everyone who knows you will hold it against you")))
+            `A surprise war. Everyone who knows you will hold it against you${joined}`)))
         .concat((casus.get(player.id) || []).map(action =>
           diploButton(action, `⚔ ${titleCase(action.casus_belli)}`, "danger",
-            "A justified war carries far fewer grievances than a surprise one")))
+            `A justified war carries far fewer grievances than a surprise one${joined}`)))
         .concat((denounce.get(player.id) || []).map(action =>
           diploButton(action, "☒ Denounce", "",
             "Say publicly what you think of them. A war declared after this is not a surprise war")));
@@ -31275,7 +31363,8 @@ function drawDiplomacy() {
           meter("Their stance", titleCase(relationship)) +
           meter("Your mission", missionName(player.mission_to_them || player.delegation_to_them)) +
           meter("Their mission", missionName(player.mission_to_me || player.delegation_to_me)) +
-          meter("Defensive Pact", player.defensive_pact ? `until ${player.defensive_pact}` : "none") +
+          meter("Allies who would fight you", answered.length ? answered.join(", ") : "none",
+            answered.length ? "bad" : "") +
           meter("Visibility", Math.round(player.diplomatic_visibility || 0)) +
           meter("Borders", (player.open_borders_to_me ? "open to you" : "closed to you") +
             (player.my_open_borders_to_them ? " · open to them" : "")) +
@@ -33448,7 +33537,9 @@ function drawEvents() {
   const events = held.filter(eventMatchesFilters);
   const narrowed = events.length !== held.length;
   const view = playerView ? `${player.civ} · player log` : "Spectator · combined summary";
-  const nextScope = narrowed ? `${events.length} of ${held.length}` : view;
+  // The heading has room for a count or a civilization's name. What a
+  // spectator sees anyway stood there as "S…" at every width.
+  const nextScope = narrowed ? `${events.length} of ${held.length}` : playerView ? view : "";
   if (scope.textContent !== nextScope) scope.textContent = nextScope;
   const nextTitle = narrowed
     ? `${view} — ${events.length} of ${held.length} entries match this filter` : view;
@@ -36138,7 +36229,7 @@ function mapWidgetBox(name, origin) {
 function uncoveredMapBox(origin, width, height) {
   let left = 0, right = width, top = 0, bottom = height;
   // A phone's panels and deck come and go over a world that keeps the screen.
-  if (phoneStage()) return {left, right, top, bottom};
+  if (phoneStage() || phoneBox()) return {left, right, top, bottom};
   // On compact layouts the command deck floats over the canvas instead of
   // shrinking it, so its right edge has to be read off the page. Under the
   // desktop flex layout that width is already outside `area` and this is 0.
@@ -38543,7 +38634,7 @@ function togglePanel(force, persist = true) {
   const priorFocus = currentMapFocusWorld();
   const hide = force === undefined ? !document.body.classList.contains("sidebar-hidden") : force;
   document.body.classList.toggle("sidebar-hidden", hide);
-  if (!hide && phoneStage()) showPhonePanel(null); // the deck lies where they do
+  if (!hide && (phoneStage() || phoneBox())) showPhonePanel(null); // the deck lies where they do
   const panelToggle = document.getElementById("paneltoggle");
   const panelAction = hide ? "Show command deck" : "Hide command deck";
   panelToggle.textContent = hide ? ">" : "<";
@@ -39450,7 +39541,7 @@ catch (_) {}
 // A phone's deck covers its map, so it is opened when it is wanted and never
 // by having been left open.
 if (savedSidebarCollapsed === "1" || window.CIVVIS_PHONE) togglePanel(true, false);
-if (window.CIVVIS_PHONE_STAGE) settlePhoneStage();
+if (window.CIVVIS_PHONE_STAGE || window.CIVVIS_PHONE_BOX) settlePhoneStage();
 else if (savedSidebarCollapsed === "0") togglePanel(false, false);
 else if (window.matchMedia("(max-width: 720px)").matches) togglePanel(true, false);
 resize();

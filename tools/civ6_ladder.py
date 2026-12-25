@@ -2693,25 +2693,110 @@ SUMMARY_MARKS = (
 )
 
 
+def _readings(readers, path: Path) -> dict:
+    """What each of `readers` finds in `path`.
+
+    Every path that writes a summary comes through here, and a parser surprise
+    would otherwise cost the game its ledger row: a reader that fails costs its
+    own field only.
+    """
+    found = {}
+    for field, read in readers:
+        try:
+            reading = read(path)
+        except Exception as error:  # noqa: BLE001 - evidence must never cost the row
+            print(f"{field} unavailable: {error}", file=sys.stderr, flush=True)
+            continue
+        if reading:
+            found[field] = reading
+    return found
+
+
 def progress_marks(events_path: Path) -> dict:
     """The three progress readings of one run, for its summary and ledger row,
     and with them what the summary alone carries (`SUMMARY_MARKS`).
 
-    A reading that cannot be taken is left out. This is the one place that
-    swallows a failure: every path that writes a summary calls it, and a parser
-    surprise here would otherwise cost the game its ledger row.
+    A reading that cannot be taken is left out (`_readings`).
     """
-    marks = {}
-    for field, read in PROGRESS_MARKS + SUMMARY_MARKS:
-        try:
-            reading = read(events_path)
-        except Exception:  # noqa: BLE001 - evidence must never cost the row
-            continue
-        if reading:
-            marks[field] = reading
+    marks = _readings(PROGRESS_MARKS + SUMMARY_MARKS, events_path)
     if "build_order" in marks:
         marks["build_order_reading"] = BUILD_ORDER_READING
     return marks
+
+
+#: The clocks a deep game is read by, each absent from a run too short or too
+#: old to show it, so an old run reads as silence and not as zeros.
+GAME_MARKS = (
+    # The research gap at t100 and t150: our completed techs against the best
+    # rival's.
+    ("tech_marks", tech_marks),
+    # The leading rival's share of the culture victory and the staycationer bar
+    # we set against it. The Emperor record's rival victories are majority
+    # culture and land ~30 turns earlier than the science ones.
+    ("culture_marks", culture_marks),
+    # The first Spaceport turn, launches completed of four, and the turn of the
+    # latest one. Emperor games that reach t200 get 1–3 launches in before a
+    # rival wins at t213–228.
+    ("launch_marks", launch_marks),
+    # Whether we got the space race's Great People, and the bank we held when
+    # each came on offer.
+    ("space_person_marks", space_person_marks),
+)
+
+
+def game_marks(events_path: Path) -> dict:
+    """How the game stood on every clock it is graded on, for a run however it ended."""
+    return {**_readings(GAME_MARKS, events_path), **progress_marks(events_path)}
+
+
+def run_facts(run_dir: Path) -> dict:
+    """What a run's own logs say of it, by summary field.
+
+    Read from this run's files so that the numbers describe the run being
+    recorded, not a tool's later reading of it.
+    """
+    events, updates = run_dir / "events.jsonl", run_dir / "runtime_updates.jsonl"
+    facts = _readings((
+        # How much of what CIVVIS said the engine actually did, in all and per
+        # order kind with each kind's refusal reasons. `check --min-applied`
+        # and `live_actuation.py` floor these.
+        ("order_accounting", orders_ledger),
+        ("orders", orders_by_kind),
+        # Who drove unit movement: old runs with host-selected routes stay
+        # distinguishable.
+        ("seat_autonomy", seat_autonomy),
+        # Our own score doubling means nothing while the best rival holds a
+        # four-hundred-point lead at the cap.
+        ("standing", final_standing),
+        # Deal sessions asked and answered, deals closed, and what the peace
+        # offers got.
+        ("deals", deal_totals),
+        # Kills, losses, damage both ways, and the cities that changed hands.
+        ("combat", combat_totals),
+        # The Eureka and Inspiration share of what was researched.
+        ("boosts", boost_totals),
+    ), events)
+    facts.update(facts.pop("order_accounting", {}))
+    if "standing" in facts:
+        facts["rival_best"] = facts.pop("standing")[1]
+    facts.update(game_marks(events))
+    # Which code decided this run: the brain's start row plus every mid-game
+    # handoff. On the ledger, so "was the verification game testing the latest
+    # code" is a column, not a log excavation.
+    facts.update(_readings((("decider_revisions", decider_revisions),
+                            ("decider_binaries", decider_binaries)), updates))
+    # And which genome. `why.log` never reaches the ledger branch, so without
+    # `genome_treatments` the pulled cache can only say what was ASKED, never
+    # what PLAYED -- and a stale binary plays a shorter list. `treatments` is
+    # what the ledger left on plus any forced row, `ledger_withheld` what it
+    # held off.
+    facts.update(_readings((("genome", decider_genome),), run_dir / "why.log"))
+    if "genome" in facts:
+        genome = facts["genome"]
+        facts["genome_treatments"] = {
+            key: genome.pop(key, None)
+            for key in ("treatments", "production_on", "ledger_withheld", "forced")}
+    return facts
 
 
 def open_events(events_path: Path):

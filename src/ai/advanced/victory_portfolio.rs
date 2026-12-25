@@ -292,6 +292,59 @@ fn finite_clock(g: &Game) -> Option<f64> {
         .map(f64::from)
 }
 
+/// Science a seat still has to pay on the way to a growing list of goals, each
+/// technology counted once.
+struct ResearchOwed<'a> {
+    g: &'a Game,
+    /// By place in `Rules::techs`, which is kept in the order of the names:
+    /// what the technology still costs, nothing once it is known.
+    owed: Vec<f64>,
+    /// Whether a goal so far asks for it.
+    needed: Vec<bool>,
+}
+
+impl<'a> ResearchOwed<'a> {
+    fn read(g: &'a Game, pid: usize) -> Self {
+        let player = &g.players[pid];
+        let techs = &g.rules.techs;
+        let mut owed: Vec<f64> = techs.keys().map(|tech| g.tech_cost(tech)).collect();
+        if let Some(at) = player
+            .research
+            .as_deref()
+            .and_then(|tech| techs.position_of(Name::new(tech)))
+        {
+            owed[at] = (owed[at] - player.research_progress).max(0.0);
+        }
+        for at in player
+            .techs
+            .iter()
+            .filter_map(|tech| techs.position_of(*tech))
+        {
+            owed[at] = 0.0;
+        }
+        let needed = vec![false; owed.len()];
+        Self { g, owed, needed }
+    }
+
+    /// Add `goal` and every technology before it.
+    fn toward(&mut self, goal: Name) {
+        if let Some(goal) = self.g.rules.techs.position_of(goal) {
+            for &at in &self.g.rules.tech_paths[goal] {
+                self.needed[usize::from(at)] = true;
+            }
+        }
+    }
+
+    /// The science owed for the goals so far, summed in the order of the names.
+    fn total(&self) -> f64 {
+        let techs = self.owed.iter().zip(&self.needed);
+        techs
+            .filter(|(_, needed)| **needed)
+            .map(|(owed, _)| owed)
+            .sum()
+    }
+}
+
 impl AdvancedAi {
     pub fn victory_portfolio_report(&self) -> PortfolioReport {
         (*self.portfolio).clone()
@@ -384,42 +437,6 @@ impl AdvancedAi {
         result
     }
 
-    fn tech_work(g: &Game, pid: usize, goal: Name) -> f64 {
-        Self::tech_work_many(g, pid, &[goal])
-    }
-
-    /// Science still to be paid for every technology on the way to `goals`,
-    /// each counted once, summed in the order of their names.
-    fn tech_work_many(g: &Game, pid: usize, goals: &[Name]) -> f64 {
-        let player = &g.players[pid];
-        let techs = &g.rules.techs;
-        // By place in `Rules::techs`, which is kept in the order of the names.
-        let mut needed = vec![false; techs.len()];
-        for goal in goals {
-            for tech in g.rules.tech_ancestors.get(goal).into_iter().flatten() {
-                if let Some(at) = techs.position_str(tech) {
-                    needed[at] = true;
-                }
-            }
-            if let Some(at) = techs.position_of(*goal) {
-                needed[at] = true;
-            }
-        }
-        techs
-            .iter()
-            .zip(needed)
-            .filter(|((tech, _), needed)| *needed && !player.techs.contains(*tech))
-            .map(|((tech, _), _)| {
-                let invested = if player.research.as_deref() == Some(tech.as_str()) {
-                    player.research_progress
-                } else {
-                    0.0
-                };
-                (g.tech_cost(tech) - invested).max(0.0)
-            })
-            .sum()
-    }
-
     fn forecast_science(
         g: &Game,
         pid: usize,
@@ -466,6 +483,8 @@ impl AdvancedAi {
         let grown = |flat: f64, delay: f64| grown_turns(flat, delay, growth.economy, origin);
         let pad = crate::name!("spaceport");
         let mut production_ready: f64 = 0.0;
+        let mut research = ResearchOwed::read(g, pid);
+        research.toward(crate::name!("rocketry"));
         if !Self::city_has_spaceport(g, cid) {
             let Some(pos) = city
                 .queue
@@ -484,10 +503,7 @@ impl AdvancedAi {
             } else {
                 0.0
             };
-            let research = grown(
-                Self::tech_work(g, pid, crate::name!("rocketry")) / science,
-                0.0,
-            );
+            let research = grown(research.total() / science, 0.0);
             production_ready = research
                 + grown(
                     (g.item_cost_for_city(pid, cid, &item) - bank).max(0.0)
@@ -497,7 +513,6 @@ impl AdvancedAi {
             forecast.preparation_turns = production_ready;
         }
         let mut research_ready: f64 = 0.0;
-        let mut research_goals = vec![crate::name!("rocketry")];
         for name in [
             "launch_earth_satellite",
             "launch_moon_landing",
@@ -515,9 +530,9 @@ impl AdvancedAi {
                 project: Name::new(name),
             };
             if let Some(tech) = project.tech {
-                research_goals.push(tech);
+                research.toward(tech);
             }
-            let ready = grown(Self::tech_work_many(g, pid, &research_goals) / science, 0.0);
+            let ready = grown(research.total() / science, 0.0);
             research_ready = research_ready.max(ready);
             let bank = if city.queue.first() == Some(&item) {
                 forecast.committed = true;

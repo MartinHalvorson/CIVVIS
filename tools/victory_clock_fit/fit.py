@@ -865,6 +865,24 @@ def together_asked(carried, count):
             if not any(pair <= set(combo) for pair in apart)]
 
 
+def beside_kinds(pairs):
+    """The kinds of setting a fit of conquests speaks for beside one another, from the pairs
+    of kinds its games were played with (" with "-joined kinds -> scores): kinds whose every
+    pair read closer, and of such sets the one whose pairs hold the most games. A pair that
+    was not played, or did not read closer, keeps its two kinds apart: one of them is then
+    spoken for alone only. Nothing where no pair read closer."""
+    kinds = sorted({kind for name in pairs for kind in name.split(" with ")})
+    best, most = [], 0
+    for size in range(2, len(kinds) + 1):
+        for some in itertools.combinations(kinds, size):
+            names = [" with ".join(pair) for pair in itertools.combinations(some, 2)]
+            if all(pairs.get(name, {}).get("closer") for name in names):
+                games = sum(pairs[name]["games"] for name in names)
+                if games > most:
+                    best, most = list(some), games
+    return best
+
+
 def together_reach(carried, closer):
     """How many things of the player's own at once the fit is carried to, from which
     combinations of kinds read closer (" with "-joined kinds -> closer or not): two when
@@ -1350,12 +1368,14 @@ def conquest(corpus, record, log, jobs=1, seats=2):
     # how far each is carried beside others: every value's games with something else set, by
     # the same rule, and as far as every value on the way read closer. Then the games of
     # every combination of kinds played, each thing no further than that, by how many are
-    # set: the fit speaks for as many at once as every combination of that many, and of
-    # every number below it, read closer.
+    # set. The pairs say which kinds the fit speaks for beside one another (`beside_kinds`:
+    # a pair that did not read closer keeps its two kinds apart, and does not take the
+    # pairs that did with it), and the fit speaks for as many of those at once as every
+    # combination of that many among them, and of every number below it, read closer.
     several = [setups_of(game) if on else [] for game, on in zip(corpus.games, set_up)]
     in_reach = [len(things) > 1 and all(value <= own["carried"].get(kind, 0) for kind, value in things)
                 for things in several]
-    beside = own["beside"] = {"held_out": {}, "carried": {}}
+    beside = own["beside"] = {"held_out": {}, "carried": {}, "kinds": []}
     for kind in sorted({kind for things, on in zip(several, in_reach) if on for kind, _ in things}):
         closer = {}
         for value in sorted({far for things, on in zip(several, in_reach) if on
@@ -1381,7 +1401,12 @@ def conquest(corpus, record, log, jobs=1, seats=2):
             scores["closer"] = reads_closer(scores)
             show(f"{count} things of the player's own at once, {name}" + (": closer" if scores["closer"] else ""),
                  scores)
-        told_at["closer"] = all(scores["closer"] for scores in told_at["combinations"].values())
+        if count == 2:
+            beside["kinds"] = beside_kinds(told_at["combinations"])
+            log(f"  spoken for beside one another: {', '.join(beside['kinds']) or 'nothing'}")
+        among = [scores["closer"] for name, scores in told_at["combinations"].items()
+                 if set(name.split(" with ")) <= set(beside["kinds"])]
+        told_at["closer"] = bool(among) and all(among)
     at_once = 1
     while own["together"].get(str(at_once + 1), {}).get("closer"):
         at_once += 1
@@ -1396,8 +1421,9 @@ def conquest(corpus, record, log, jobs=1, seats=2):
         own["mercy_rule"] = bool(own["carried"].get("mercy_rule"))
         own["at_once"] = at_once if own["reads"] or own["mercy_rule"] else 0
         if own["at_once"] > 1:
-            beside["reads"] = reads(beside["carried"])
-            beside["mercy_rule"] = bool(beside["carried"].get("mercy_rule"))
+            spoken = {kind: far for kind, far in beside["carried"].items() if kind in beside["kinds"]}
+            beside["reads"] = reads(spoken)
+            beside["mercy_rule"] = bool(spoken.get("mercy_rule"))
     log(f"  things of the player's own at once: {own['at_once']}")
     if out["kept"]:
         rule["published"] = sorted([size, limits[speed], C.LEVELS.index(level)] for size in rule["seats"]

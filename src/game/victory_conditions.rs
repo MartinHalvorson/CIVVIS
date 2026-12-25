@@ -441,7 +441,17 @@ fn one_more_turn_plays_on_until_one_civ_remains() {
     game.players[0].friends_until.insert(1, 500);
     game.players[1].friends_until.insert(0, 500);
     game.players[0].open_borders_until.insert(2, 500);
-    game.players[1].defensive_pacts.insert(2, 500);
+    for (seat, other) in [(1, 2), (2, 1)] {
+        game.players[seat].alliances.insert(
+            other,
+            AllianceState {
+                kind: "military".to_string(),
+                points: 0.0,
+                level: 1,
+                ends: 500,
+            },
+        );
+    }
     game.peace_treaties.insert((0, 2), 500);
     assert!(game.set_winner(1, "diplomatic"));
 
@@ -461,7 +471,7 @@ fn one_more_turn_plays_on_until_one_civ_remains() {
             .is_err());
     }
     assert!(!game.are_friends(0, 1));
-    assert!(!game.has_defensive_pact(1, 2));
+    assert!(!game.are_allied(1, 2));
     assert!(game.peace_treaties.is_empty());
     assert!(game.players[0].open_borders_until.is_empty());
 
@@ -1063,10 +1073,11 @@ fn science_requires_the_space_race_and_exoplanet_arrival() {
         .into_iter()
         .map(|city_id| g.city_yields(city_id).science)
         .sum::<f64>();
-    let culture_before = g.players[0].culture_lifetime;
+    let culture = |g: &Game| g.players[0].civic_progress + g.players[0].civic_overflow;
+    let culture_before = culture(&g);
     assert!(g.complete_item(0, cid, &moon));
     assert!(
-        (g.players[0].culture_lifetime - culture_before - 10.0 * science).abs() < 1e-9,
+        (culture(&g) - culture_before - 10.0 * science).abs() < 1e-9,
         "Moon Landing grants Culture equal to ten turns of Science"
     );
     assert!(!g.can_produce(0, cid, &exoplanet));
@@ -1900,7 +1911,7 @@ fn liberation_restores_the_founder_and_awards_diplomatic_favor() {
     let city = g.found_city_for(1, position, Some("Occupied".to_string()));
     g.capture_city(city, 2);
     g.do_keep_city(2, city).unwrap();
-    g.players[1].grievances.insert(0, 40.0);
+    g.players[1].grievances.insert(0, 30.0);
 
     g.capture_city(city, 0);
     assert!(g.legal_actions(0).contains(&Action::LiberateCity { city }));
@@ -2443,6 +2454,36 @@ fn a_disabled_religious_victory_skips_the_sweep_and_crowns_nobody() {
     g.check_religious_victory();
     assert_eq!(g.winner, Some(0));
     assert_eq!(g.victory_type.as_deref(), Some("religious"));
+}
+
+/// Hot Seat `rhai5-ffa-20261225T042810Z` turn 160: a plan that converts the
+/// last city it knows of is not the end of the game, and must not refuse the
+/// rest of its own turn.
+#[test]
+fn a_seats_plan_or_a_mirrored_board_crowns_no_religious_winner() {
+    let mut g = game_with_capitals(2, 403, 300);
+    let religion = "Test Religion".to_string();
+    g.players[0].religion = Some(religion.clone());
+    let rival = g.player_city_ids(1)[0];
+    let pos = g.cities[&rival].pos;
+    g.cities
+        .get_mut(&rival)
+        .unwrap()
+        .pressure
+        .insert(religion, 100.0);
+
+    let mut plan = g.clone();
+    plan.set_planning_role(PlanningRole::Seat);
+    plan.check_religious_victory();
+    assert_eq!(plan.winner, None);
+
+    let mut mirrored = g.clone();
+    Arc::make_mut(&mut mirrored.host_observed).insert(pos);
+    mirrored.check_religious_victory();
+    assert_eq!(mirrored.winner, None);
+
+    g.check_religious_victory();
+    assert_eq!(g.winner, Some(0), "the real board still crowns");
 }
 
 #[test]
@@ -4125,10 +4166,13 @@ fn religions_convert_all_owned_holy_sites_and_temples_require_shrines() {
 
     g.players[0].prophet_pending = true;
     g.players[0].pantheon = Some("god_of_the_open_sky".into());
-    g.do_found_religion(0, "choral_music", "tithe").unwrap();
+    g.do_found_religion(0, "choral_music", "tithe", None)
+        .unwrap();
     let religion = g.players[0].religion.clone().unwrap();
-    assert_eq!(g.cities[&first].pressure[&religion], 1_000.0);
-    assert_eq!(g.cities[&second].pressure[&religion], 1_000.0);
+    for city in [first, second] {
+        let started = 200.0 * f64::from(g.cities[&city].pop);
+        assert_eq!(g.cities[&city].pressure[&religion], started);
+    }
 }
 
 /// Every Gathering Storm source of a Diplomatic Victory Point, and nothing

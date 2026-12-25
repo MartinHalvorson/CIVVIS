@@ -39,6 +39,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape as xml_escape
 from pathlib import Path
 
@@ -162,9 +163,17 @@ def _frontend_defaults_xml(source: str, config: dict) -> str:
             raise ValueError(f"{token} must render to a non-empty string")
         rendered = rendered.replace(token, xml_escape(value))
 
+    # Create Game otherwise picks Gathering Storm before it evaluates the
+    # ruleset-specific defaults. Keep normal games and hotseat staging intact.
+    ruleset = defaults["CIVVIS_DEFAULT_RULESET"]
+    if not config.get("Hotseat") and ruleset in ("RULESET_STANDARD", "RULESET_EXPANSION_1"):
+        rendered = rendered.replace(
+            "<Parameters>",
+            '<Parameters>\n\t\t<Update>\n\t\t\t<Where ParameterId="Ruleset"/>\n'
+            f'\t\t\t<Set DefaultValue="{ruleset}"/>\n\t\t</Update>', 1)
+
     leader = config.get("Leader")
     if leader:
-        ruleset = defaults["CIVVIS_DEFAULT_RULESET"]
         domain = LEADER_DOMAINS.get(ruleset)
         if domain is None:
             raise ValueError(
@@ -500,6 +509,13 @@ HOTSEAT_HANDICAP_ACTIONS = """		<UpdateDatabase id="CivvisHotseatHandicapModifie
 			<File>CivvisHotseatHandicap.lua</File>
 		</AddGameplayScripts>
 """
+
+
+def handicap_modinfo(text: str) -> str:
+    """A Single Player game's modinfo with the bonus script and its database rows."""
+    listed = "".join(f"\t\t<File>{HOTSEAT_HANDICAP}.{ext}</File>\n" for ext in ("lua", "sql"))
+    return (text.replace("\t</Files>", listed + "\t</Files>", 1)
+            .replace("\t</InGameActions>", HOTSEAT_HANDICAP_ACTIONS + "\t</InGameActions>", 1))
 
 
 def hotseat_see_through_wanted(config: dict) -> bool:
@@ -1048,6 +1064,125 @@ INSERT INTO Parameters (ParameterId, Name, Domain, DefaultValue, ConfigurationGr
 """)
 
 
+def _item_bonus_key(config: dict) -> str | None:
+    levels = set((config.get("AiFixBonuses") or {}).values())
+    if not levels:
+        return None
+    level, = levels
+    if type(level) is not int or not -3 <= level <= 6:
+        raise ValueError("CIVVIS bonuses must be a setup level from Settler through Deity+2")
+    # Only the two extensions still use the original raise keys.
+    return ("ai" if config.get("AiFixExactDifficulty") else "lv") + str(level + 4)
+
+
+def _existing_ai_fix(target: Path) -> Path | None:
+    """Use the player's copy, including a manual install in the scanned Mods folder."""
+    subscribed = rival_mods.own_subscribed()
+    found = {subscribed} if subscribed else set()
+    for place in _copies(target):
+        for manifest in place.parent.glob("*/CivvisRivals.modinfo"):
+            # Our temporary opponent from a prior game is refreshed by sync.
+            if not manifest.parent.name.startswith(rival_mods.INSTALLED_PREFIX):
+                found.add(manifest.parent)
+    if len(found) > 1:
+        raise SystemExit("Multiple CIVVIS AI fix copies found. Keep one copy before selecting "
+                         "CIVVIS bonuses: " + ", ".join(str(p) for p in sorted(found)))
+    return next(iter(found), None)
+
+
+def _needs_bonus_files(folder: Path, key: str) -> bool:
+    """Steam can still own the seven-file version 8. Never put a second copy beside it.
+
+    The version number alone is ambiguous. Only supply files for the known
+    public build (docs/CIV6_WORKSHOP.md). A partial update must never run
+    the opening SQL without its script, or load both scripts at once.
+    """
+    from civ6_control import rivals
+
+    try:
+        info = ET.parse(folder / rivals.MANIFEST).getroot()
+        if info.get("id", "").lower() != rivals.MOD_ID:
+            raise ValueError("unexpected Workshop mod ID")
+        setup = (folder / "CivvisSetup.sql").read_text(encoding="utf-8-sig")
+        listed = {f.text for f in info.findall("Files/File")}
+        if "CIVVIS_BONUSES" not in setup:
+            names = {"CivvisSetup.sql", "CivvisPriorities.sql", "CivvisVotes.sql",
+                     "CivvisRivals.lua", "CivvisReport.xml", "CivvisReport.lua"}
+            if listed == names:
+                payload = {name: (folder / name).read_text(encoding="utf-8-sig")
+                           for name in names | {rivals.MANIFEST}}
+                if rivals.build_id(payload) == "a9829bfa8524":
+                    return True
+            raise ValueError("no CIVVIS bonuses picker")
+        actions = {"CivvisBonuses.sql": "UpdateDatabase", "CivvisBonuses.lua": "AddGameplayScripts"}
+        if key in rivals.EXACT_LEVELS:
+            actions["CivvisOpening.sql"] = "UpdateDatabase"
+        if f"'{key}'" not in setup:
+            raise ValueError(f"missing bonus choice {key}")
+        criteria = {c.get("id") for c in info.findall("ActionCriteria/Criteria") if c.get("id")
+                    and any(m.findtext("Group") == "Game" and m.findtext("ConfigurationId") == "CIVVIS_BONUSES"
+                            and m.findtext("Value") == key for m in c.findall("ConfigurationValueMatches"))}
+        for name, kind in actions.items():
+            file = folder / name
+            active = [a for a in info.findall("InGameActions/" + kind)
+                      if a.get("criteria") in criteria and a.findtext("File") == name]
+            if name not in listed or not active or not file.is_file() or not file.stat().st_size:
+                raise ValueError(f"missing {name} for {key}")
+            if len(active) != 1:
+                raise ValueError(f"duplicate {name} for {key}")
+        return False
+    except (ET.ParseError, OSError, ValueError) as exc:
+        raise SystemExit(f"Cannot set CIVVIS bonuses with this AI fix copy ({exc}). "
+                         "Finish updating CIVVIS AI fix or omit the AI fix bonus setting.") from exc
+
+
+def _supply_bonus_files(target: Path, key: str) -> str:
+    """Use the same gated actions as the current item, only in this controller install."""
+    from civ6_control import rivals
+
+    files = rivals.bonuses()
+    for name, body in files.items():
+        if name.endswith(".lua"):
+            _write_script(target / name, body)
+        else:
+            (target / name).write_text(body, encoding="utf-8")
+    manifest = target / "CivvisControl.modinfo"
+    criteria = "<ActionCriteria>\n" + rivals.bonus_criteria() + "</ActionCriteria>\n"
+    listed = "".join(f"<File>{name}</File>\n" for name in files)
+    manifest.write_text(manifest.read_text().replace("<FrontEndActions>", criteria + "<FrontEndActions>", 1)
+                        .replace("</InGameActions>", rivals.BONUS_ACTIONS + "</InGameActions>", 1)
+                        .replace("</Files>", listed + "</Files>", 1))
+    # Like _bench_lineup, a private one-value picker. No effect on a later
+    # game and no edits to Steam's setup file or the player's preferences.
+    return f"""
+INSERT INTO DomainValues (Domain, Value, Name) VALUES ('CivvisBenchLevels', '{key}', '{key}');
+INSERT INTO Parameters (ParameterId, Name, Domain, DefaultValue, ConfigurationGroup,
+                        ConfigurationId, GroupId, Visible)
+VALUES ('CivvisBenchLevel', 'CIVVIS bonuses', 'CivvisBenchLevels', '{key}', 'Game',
+        'CIVVIS_BONUSES', 'AdvancedOptions', 0);
+"""
+
+
+def _item_bonuses(target: Path, config: dict) -> None:
+    """Pick a level for the item's "CIVVIS bonuses" on the setup screen, as a player would."""
+    key = _item_bonus_key(config)
+    if key is None:
+        return
+    # After CivvisSetup.sql, and nothing at all when that item is not in the game.
+    if config.get("AiFixLegacyBonuses"):
+        sql = _supply_bonus_files(target, key)
+    else:
+        sql = (f"UPDATE Parameters SET DefaultValue = '{key}'\n"
+               "WHERE ConfigurationGroup = 'Game' AND ConfigurationId = 'CIVVIS_BONUSES';\n")
+    lineup = config.get("AiFixLineup")
+    if lineup is not None:
+        if lineup not in (*AI_FIX_LINEUPS, "split"):
+            raise ValueError(f"unknown CIVVIS AI lineup {lineup!r}")
+        sql += (f"UPDATE Parameters SET DefaultValue = '{lineup}'\n"
+                "WHERE ConfigurationGroup = 'Game' AND ConfigurationId = 'CIVVIS_LINEUP';\n")
+    _bench_database(target, "FrontEndActions", "CivvisBenchBonuses", 901, sql)
+
+
 #: CIVVIS in the computer rivals' seats of a Single Player game (`SoloSeats`):
 #: the adapter put in front of each seat's agent copy, the gameplay script that
 #: opens and closes those seats' turns, and its interface half.
@@ -1153,8 +1288,12 @@ def _write_mod(target: Path, config: dict) -> None:
     see_through = hotseat_see_through_wanted(config)
     quick_deals = bool(config.get("Hotseat") and config.get("HotseatHumanSeats")
                        and config.get("HotseatSeats"))
-    handicap = bool(config.get("Hotseat") and (config.get("HotseatAgentCheatLevels")
-                                               or config.get("HotseatFiraxisCheatLevels")))
+    # Hot Seat's `--agent-cheat-level` and `--firaxis-cheat-level`, or a Single Player
+    # game's `--cheat-level` and `--rival-cheat-level` (ai_bonuses.py).
+    single_bonuses = bool(config.get("HandicapSinglePlayer") and not config.get("Hotseat"))
+    handicap = bool((config.get("Hotseat") or single_bonuses)
+                    and (config.get("HotseatAgentCheatLevels")
+                         or config.get("HotseatFiraxisCheatLevels")))
     for src in sorted(MOD_SOURCE.iterdir()):
         if src.stem == HOTSEAT_HANDICAP:
             if handicap:
@@ -1165,10 +1304,22 @@ def _write_mod(target: Path, config: dict) -> None:
                                                            "HotseatFiraxisBaseLevel")
                               if config.get("HotseatFiraxisCheatLevels") and key in config}
                     _write_script(target / src.name, prelude({
+                        **({"HandicapHumanDifficulty": config["HandicapHumanDifficulty"]}
+                           if single_bonuses and config.get("HandicapHumanDifficulty") else {}),
                         "HotseatAgentCheatLevels": config.get("HotseatAgentCheatLevels") or {},
                         "HotseatAgentCheatNewGame": config.get("HotseatAgentCheatNewGame", False),
+                        **({"HandicapSinglePlayer": True} if single_bonuses else {}),
                         **raised,
                     }) + installed_lua(src.read_text()))
+                elif single_bonuses and "0" in (config.get("HotseatAgentCheatLevels") or {}):
+                    # The original controller occupies the one human row. Its AI
+                    # package replaces the help (or loyalty penalty) for people.
+                    # Never part of a Workshop or Hot Seat install.
+                    (target / src.name).write_text(src.read_text() + """
+DELETE FROM TraitModifiers WHERE TraitType = 'TRAIT_LEADER_MAJOR_CIV' AND ModifierId IN (
+    'LOW_DIFFICULTY_COMBAT_SCALING', 'LOW_DIFFICULTY_UNIT_XP_SCALING', 'BARBARIAN_CAMP_GOLD_SCALING',
+    'LOW_DIFFICULTY_HUMAN_MARTIAL_LAW', 'HIGH_DIFFICULTY_HUMAN_MARTIAL_LAW');
+""")
                 else:
                     shutil.copy2(src, target / src.name)
         elif src.stem in (QUICK_DEALS_COMPAT, QUICK_DEALS_TERMS):
@@ -1233,6 +1384,9 @@ def _write_mod(target: Path, config: dict) -> None:
         else:
             shutil.copy2(src, target / src.name)
     _write_solo(target, config, agent_config, agent, solo_settings)
+    if single_bonuses and handicap:
+        modinfo = target / "CivvisControl.modinfo"
+        modinfo.write_text(handicap_modinfo(modinfo.read_text()))
     seats = hotseat_agent_seats(config)
     if config.get("RequireHarness") and not (seats and config.get("HarnessRun")):
         # Its gate (`CivvisHarness`) is a hotseat seat's, keyed on the run.
@@ -1270,6 +1424,7 @@ def _write_mod(target: Path, config: dict) -> None:
     else:
         _bench_lineup(target, config)
         _bench_votes(target, config)
+        _item_bonuses(target, config)
     # Kept beside the scripts so the active settings are readable in the
     # install without reading a whole script.
     # ⚠⚠ THE RUN TAG IN THIS FILE IS THE GAME LOCK'S IDENTITY. `gamelock.foreign_run`
@@ -1463,6 +1618,15 @@ def install(config: dict, *, drop_index: bool = True) -> Path:
     own = bool(config.get("AiFixSeats")) and not trial
     if (own or trial) and person_facing(config):
         raise SystemExit("AiFixSeats is for a strength test, not a game a person plays")
+    if own and (key := _item_bonus_key(config)):
+        folder = _existing_ai_fix(target)
+        own = folder is None
+        if folder and _needs_bonus_files(folder, key):
+            config = dict(config, AiFixLegacyBonuses=True)
+            print("[bonuses] AI fix version 8: supplying the bonus files for this controller game")
+        elif "AiFixLegacyBonuses" in config:
+            config = dict(config)
+            del config["AiFixLegacyBonuses"]
     companion = player_mods.parse_names(config.get("PlayerMods"))
     if companion and not person_facing(config):
         raise SystemExit("PlayerMods is for a person-facing Hot Seat game, not an unattended run")

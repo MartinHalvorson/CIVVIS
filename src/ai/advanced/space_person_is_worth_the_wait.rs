@@ -35,7 +35,8 @@
 //! Eureka on the fixed launch path. Schrödinger on 202614Z t136 gave
 //! Rocketry, Lasers and Guidance Systems.
 //! Once the banked points meet the live cost the bridge
-//! sends `gp_pass` naming that individual. The space people themselves,
+//! sends `gp_pass` naming that individual, or claims them when no rival can
+//! (`advanced/passed_person_needs_a_taker.rs`). The space people themselves,
 //! and everyone outside the pool, are untouched. "Seen leaving": the gene
 //! remembers each class's last live offer across frames, and a space person
 //! replaced on offer by someone else has been claimed. The memory lives in
@@ -44,6 +45,7 @@
 //! gone. Headless games never
 //! fire it, because the mirror's live offer individual is empty there. Off,
 //! nothing changes.
+use super::passed_person_needs_a_taker::UnwantedPerson;
 use super::{AdvancedAi, VictoryTarget};
 use crate::game::Game;
 
@@ -79,9 +81,9 @@ const CLASSES: [(&str, &str); 2] = [
     ("scientist", "GREAT_PERSON_CLASS_SCIENTIST"),
 ];
 
-/// One class's pass decision: the host class type, the host individual type
-/// (`GREAT_PERSON_INDIVIDUAL_*`) and whether the claim is due.
-pub type SpacePersonWait = (&'static str, String, bool);
+/// One class's decision: the host class type, the host individual type
+/// (`GREAT_PERSON_INDIVIDUAL_*`) and what to do about them.
+pub type SpacePersonWait = (&'static str, String, UnwantedPerson);
 
 impl AdvancedAi {
     /// The classes whose offer the seat should pass on now, when the gene is
@@ -96,15 +98,13 @@ impl AdvancedAi {
             .iter()
             .filter_map(|&(kind, class)| {
                 let individual = self.waited_space_offer(g, pid, kind)?;
-                let points = g.players[pid].gpp.get(kind).copied().unwrap_or(0.0);
-                let due = points + f64::EPSILON >= g.gp_cost(pid, kind);
                 Some((
                     class,
                     format!(
                         "GREAT_PERSON_INDIVIDUAL_{}",
                         individual.to_ascii_uppercase()
                     ),
-                    due,
+                    Self::unwanted_person(g, pid, kind),
                 ))
             })
             .collect()

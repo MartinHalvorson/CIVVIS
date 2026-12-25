@@ -4199,6 +4199,42 @@ fn a_theological_kill_moves_pressure_six_tiles_and_no_farther() {
 }
 
 #[test]
+fn the_winner_of_a_religious_fight_moves_in_unless_a_soldier_holds_the_tile() {
+    for (other, enters) in [
+        (None, true),
+        (Some(("builder", 1)), true),
+        (Some(("warrior", 1)), false),
+        (Some(("warrior", 0)), false),
+    ] {
+        let (mut g, center, ring) = controlled_game(3174);
+        g.at_war.clear();
+        g.players[0].religion = Some("A".to_string());
+        g.players[1].religion = Some("B".to_string());
+        let apostle = g.spawn_unit("apostle", 0, ring[0]);
+        let escort = g.spawn_unit("warrior", 0, ring[0]);
+        g.units.get_mut(&apostle).unwrap().linked_to = Some(escort);
+        g.units.get_mut(&escort).unwrap().linked_to = Some(apostle);
+        let rival = g.spawn_unit("missionary", 1, center);
+        g.units.get_mut(&rival).unwrap().hp = 1;
+        let other_unit = other.map(|(kind, owner)| g.spawn_unit(kind, owner, center));
+        let fight = Action::TheologicalAttack {
+            unit: apostle,
+            target: center,
+        };
+        g.apply(0, &fight).unwrap();
+        assert!(!g.units.contains_key(&rival));
+        let stands = if enters { center } else { ring[0] };
+        assert_eq!(g.units[&apostle].pos, stands, "{other:?}");
+        assert_eq!(g.units[&apostle].moves_left, 0.0);
+        assert_eq!(g.units[&escort].pos, ring[0]);
+        assert_eq!(g.units[&escort].linked_to.is_none(), enters, "{other:?}");
+        if let (Some(id), Some((_, owner))) = (other_unit, other) {
+            assert_eq!((g.units[&id].owner, g.units[&id].pos), (owner, center));
+        }
+    }
+}
+
+#[test]
 fn theological_combat_and_condemnation_change_nearby_pressure() {
     let (mut g, center, ring) = controlled_game(3163);
     g.at_war.clear();
@@ -5539,6 +5575,37 @@ fn a_winged_hussar_pushes_the_survivor_off_its_tile() {
         g.unit_ids_at(defender_now).contains(&defender),
         "the occupancy index moves with it, or `units_at` hands out a stale id"
     );
+}
+
+/// A linked pair is pushed back as one. Where no tile takes both, the soldier
+/// goes and the link ends with it.
+#[test]
+fn a_winged_hussar_pushes_a_linked_pair_back_together() {
+    for room in [true, false] {
+        let (mut g, target, ring) = controlled_game(5101);
+        let hussar = g.spawn_unit("winged_hussar", 0, ring[0]);
+        let defender = g.spawn_unit("musketman", 1, target);
+        let tower = g.spawn_unit("siege_tower", 1, target);
+        g.do_link_units(1, defender, tower).unwrap();
+        if !room {
+            for pos in ring.iter().skip(1) {
+                g.spawn_unit("battering_ram", 1, *pos);
+            }
+        }
+
+        g.do_attack(0, hussar, target).expect("the attack resolves");
+
+        let (soldier, support) = (&g.units[&defender], &g.units[&tower]);
+        assert_ne!(soldier.pos, target);
+        if room {
+            assert_eq!(support.pos, soldier.pos);
+            assert_eq!(support.linked_to, Some(defender));
+        } else {
+            assert_eq!(support.pos, target);
+            assert_eq!((soldier.linked_to, support.linked_to), (None, None));
+        }
+        assert!(g.unit_ids_at(support.pos).contains(&tower));
+    }
 }
 
 /// The same attack by the unit the Hussar replaces must not move anything, so

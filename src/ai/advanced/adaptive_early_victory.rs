@@ -18,6 +18,10 @@
 //! random won 41 of 137 six-player games against the old table and 9 of 131
 //! against this one; `docs/VICTORY_GENES.md`, section 12, has every lobby.
 //!
+//! Where **Science is the only race open**, every seat runs it from the first
+//! turn. Until 2026-12-25 it opened on nothing without the Score victory or with
+//! two or three civilizations, and turned to Science at turn 120.
+//!
 //! A game that **starts in a later era** has its World Congress open from the
 //! first turns, so a third seat plays for Diplomacy as well.
 //!
@@ -32,15 +36,19 @@
 //! and 46 of 59 at Emperor, and one assigned Science 4 and 31 of 60; with
 //! Diplomacy open and rivals that vote against it, 48 and 82 of 99, and one
 //! assigned Diplomacy 13 and 60. Against RHAI v5 it keeps the old order: there
-//! the Religion opening won 2 of 25 games at King and the Science one 10.
+//! the Religion opening won 2 of 25 games at King and the Science one 10. With
+//! Religion and Diplomacy both closed it opens on Culture, not Science: on the
+//! same maps a seat assigned Culture won 66 of 117 games at Emperor, 70 of 231
+//! at Immortal and 25 of 128 at Deity, and one assigned Science 39, 27 and 6.
 //!
 //! In a **duel** there is nobody to split with, and Diplomacy opens it. Religion
 //! did until both sides defended against it (`table_guards_its_faith`): from
 //! then on it won 91 of 201 duels and Diplomacy 137 of 189. A live seat, whose
 //! rival is the host's, still opens on Religion before an Industrial start, and
-//! so does any seat with Diplomacy closed. With Religion closed it is Culture on
-//! level terms, and Diplomacy against a difficulty bonus, which piles up the
-//! Culture that keeps a rival's people at home.
+//! so does any seat with Diplomacy closed. With Religion closed it is Culture. A
+//! live seat plays for that on level terms only, and for Diplomacy against a
+//! difficulty bonus, which piles up the Culture that keeps a rival's people at
+//! home.
 //!
 //! A seat leaves the Religion it opened on once a rival it has met holds to a
 //! faith of its own ([`AdvancedAi::leave_a_contested_religion`]). So does a
@@ -81,6 +89,7 @@ impl AdvancedAi {
         if self.victory_target.is_some() {
             if !self.play_for_the_next_victory(g, pid) {
                 self.leave_a_contested_religion(g, pid);
+                self.leave_a_trailing_science_race(g, pid);
             }
             return;
         }
@@ -111,9 +120,18 @@ impl AdvancedAi {
             {
                 None
             }
+            Some(majors) if majors > 1 && Self::only_space_is_raced_for(g, pid) => {
+                Some(VictoryTarget::Science)
+            }
             Some(majors) if majors > 2 => Self::split_opening(g, pid, majors),
             Some(2) if Self::congress_decides_a_duel(g, pid) => Some(VictoryTarget::Diplomacy),
             Some(2) if Self::may_found(g, pid, 2) => Some(VictoryTarget::Religion),
+            Some(2)
+                if g.victory_conditions.culture
+                    && !super::battle_planner::mirrored_board(g, pid) =>
+            {
+                Some(VictoryTarget::Culture)
+            }
             Some(majors) => Self::opening_beside_religion(g, majors),
         };
         let Some(target) = target else {
@@ -124,6 +142,17 @@ impl AdvancedAi {
             "adaptive-early-victory: no assigned race, {} turns available for the opening plan", g.max_turns.saturating_sub(g.turn));
         self.retarget(target);
         self.chose_its_lane = true;
+    }
+
+    /// Whether the space race is the one race this lobby leaves open. Every
+    /// seat ends up in it, so it is played for from the first turn. A game from
+    /// a Renaissance start on was not measured and opens as before.
+    fn only_space_is_raced_for(g: &Game, pid: usize) -> bool {
+        let rules = &g.victory_conditions;
+        rules.science
+            && !(rules.culture || rules.diplomatic || rules.religious)
+            && g.world_era <= MEDIEVAL
+            && !super::battle_planner::mirrored_board(g, pid)
     }
 
     /// Whether a duel opens on Diplomacy. A rival that defends its cities
@@ -247,12 +276,18 @@ impl AdvancedAi {
     /// players and split nothing with us, so take the race that wins most
     /// often for one seat: Religion with up to four civilizations on level
     /// terms and Culture with more; against a difficulty bonus Religion
-    /// ([`Self::strangers_at_a_bonus`]), then Diplomacy, then Science.
+    /// ([`Self::strangers_at_a_bonus`]), Culture with both Religion and
+    /// Diplomacy closed, then Diplomacy, then Science.
     fn opening_among_strangers(g: &Game, pid: usize, majors: usize) -> Option<VictoryTarget> {
-        use VictoryTarget::{Diplomacy, Religion, Science};
+        use VictoryTarget::{Culture, Diplomacy, Religion, Science};
         let rules = &g.victory_conditions;
-        if Self::strangers_at_a_bonus(g, pid, majors) && Self::may_found(g, pid, majors) {
-            return Some(Religion);
+        if Self::strangers_at_a_bonus(g, pid, majors) {
+            if Self::may_found(g, pid, majors) {
+                return Some(Religion);
+            }
+            if rules.culture && !rules.religious && !rules.diplomatic {
+                return Some(Culture);
+            }
         }
         let builder = Self::opening_beside_religion(g, majors);
         let crusade = if Self::on_level_terms(g) {
@@ -384,8 +419,9 @@ impl AdvancedAi {
     /// In 4-player games with Diplomacy closed a Religion seat that met no
     /// such rival by turn 60 went on to win 18 of 29, one that did 1 of 13.
     fn leave_a_contested_religion(&mut self, g: &Game, pid: usize) {
+        let for_the_congress = Self::duel_crusade_takes_the_congress(g, pid);
         if self.victory_target != Some(VictoryTarget::Religion)
-            || !(self.chose_its_lane || Self::assigned_crusade_may_end(g, pid))
+            || !(self.chose_its_lane || for_the_congress || Self::assigned_crusade_may_end(g, pid))
         {
             return;
         }
@@ -416,6 +452,11 @@ impl AdvancedAi {
             }
             Self::race_beside_a_crusade(g, majors)
         };
+        let lane = if for_the_congress {
+            Some(VictoryTarget::Diplomacy)
+        } else {
+            lane
+        };
         let Some(lane) = lane else {
             return;
         };
@@ -440,6 +481,17 @@ impl AdvancedAi {
         g.victory_conditions.culture
             && (level || g.victory_conditions.diplomatic)
             && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals >= fewest)
+            && !super::battle_planner::mirrored_board(g, pid)
+    }
+
+    /// Whether a Religion seat in a duel may leave a lost or contested race for
+    /// Diplomacy: on level terms with that victory open, off a live board. At
+    /// Prince 100 of 151 won with this, 34 of 119 when they stayed and 51 of 132 when
+    /// they left for Culture. At Immortal none of the three won more.
+    fn duel_crusade_takes_the_congress(g: &Game, pid: usize) -> bool {
+        Self::rivals_without_teams(g, pid) == Some(1)
+            && Self::on_level_terms(g)
+            && Self::congress_decides_a_duel(g, pid)
             && !super::battle_planner::mirrored_board(g, pid)
     }
 
