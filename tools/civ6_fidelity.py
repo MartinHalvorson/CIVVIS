@@ -3033,7 +3033,8 @@ def ours_difficulties() -> dict[str, dict]:
 # `const NAME: T = n;` in the engine whose NAME is a shipped `GlobalParameters`
 # row is audited against that row without anyone copying it here, so a
 # constant added under the shipped name (`BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY`,
-# `BARBARIAN_CAMP_COASTAL_SPAWN_ROLL`) cannot drift from it in silence.
+# `BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP`) cannot drift from it in
+# silence.
 ENGINE_SOURCES = ("src/game.rs",)
 ENGINE_CONSTANT = re.compile(
     r"^\s*(?:pub(?:\([a-z]+\))?\s+)?const\s+([A-Z][A-Z0-9_]+)\s*:\s*[a-z0-9]+\s*=\s*"

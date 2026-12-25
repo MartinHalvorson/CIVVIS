@@ -549,7 +549,7 @@ impl AdvancedAi {
         if in_scope_mask == Some(0) && !has_memory {
             return BarbarianReach { raiders };
         }
-        let flat_dist = super::settlement_value::FlatDist::of(&g.map);
+        let ruler = g.map.ruler(around);
         let tables = g.movement_tables();
         let can_use_geometric_base = g.map.sphere().is_none()
             && matches!(
@@ -569,13 +569,9 @@ impl AdvancedAi {
                                   pad: i32,
                                   seen_now: bool| {
                 let limit = radius + pad;
-                if can_use_geometric_base && (from.1 - around.1).abs() > limit {
+                let Some(dist) = ruler.within(from, limit) else {
                     return;
-                }
-                let dist = flat_dist.dist(g, from, around);
-                if dist > limit {
-                    return;
-                }
+                };
                 let meta = unit_meta.get(&g.rules, *kind);
                 let is_recon = (meta.flags & RAIDER_U_RECON) != 0;
                 // A recon unit is an engine-managed scout for the BARBARIAN seat;
@@ -714,10 +710,7 @@ impl AdvancedAi {
                  current_keys: &mut crate::fast_map::FastSet<i64>,
                  add_raider: &mut AddRaiderFn<'_>| {
                     if !has_memory {
-                        if can_use_geometric_base && (unit.pos.1 - around.1).abs() > radius {
-                            return;
-                        }
-                        if flat_dist.dist(g, unit.pos, around) > radius {
+                        if !ruler.reaches(unit.pos, radius) {
                             return;
                         }
                         let visible = visible_cache
@@ -734,20 +727,13 @@ impl AdvancedAi {
                         super::hostile_memory_key(g, unit)
                     };
                     let remembered_record = self.hostile_last_seen.get(&key);
-                    let unit_far = (can_use_geometric_base
-                        && (unit.pos.1 - around.1).abs() > radius)
-                        || flat_dist.dist(g, unit.pos, around) > radius;
-                    if unit_far {
+                    if !ruler.reaches(unit.pos, radius) {
                         let record_far = match remembered_record {
                             None => true,
                             Some(record) => {
                                 let elapsed = g.turn.saturating_sub(record.when);
-                                elapsed > HOSTILE_MEMORY_TURNS || {
-                                    let limit = radius + elapsed as i32;
-                                    (can_use_geometric_base
-                                        && (record.pos.1 - around.1).abs() > limit)
-                                        || flat_dist.dist(g, record.pos, around) > limit
-                                }
+                                elapsed > HOSTILE_MEMORY_TURNS
+                                    || !ruler.reaches(record.pos, radius + elapsed as i32)
                             }
                         };
                         if record_far {
@@ -815,10 +801,6 @@ impl AdvancedAi {
                     if elapsed > HOSTILE_MEMORY_TURNS {
                         continue;
                     }
-                    let limit = radius + elapsed as i32;
-                    if can_use_geometric_base && (record.pos.1 - around.1).abs() > limit {
-                        continue;
-                    }
                     if !in_scope(record.owner) || current_keys.contains(key) {
                         continue;
                     }
@@ -880,13 +862,12 @@ impl AdvancedAi {
         if in_scope_mask == Some(0) && !has_memory {
             return nearest;
         }
-        let flat_dist = super::settlement_value::FlatDist::of(&g.map);
+        let ruler = g.map.ruler(around);
         let mut consider_raider =
             |kind: &crate::name::Name, owner: usize, unit_id: Option<u32>, from: Pos, pad: i32| {
-                let dist = flat_dist.dist(g, from, around);
-                if dist >= nearest || dist > radius + pad {
+                let Some(dist) = ruler.within(from, (nearest - 1).min(radius + pad)) else {
                     return;
-                }
+                };
                 let spec = &g.rules.units[kind];
                 let domain = spec.domain.as_deref();
                 let engine_managed_scout = spec.promotion_class == "recon"
