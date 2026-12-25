@@ -110,11 +110,7 @@ impl AdvancedAi {
     }
 
     fn prophet_race_is_walls(g: &Game, item: &Item) -> bool {
-        matches!(item, Item::Building { building }
-        if building.as_str() == "walls"
-            || g.rules.buildings.get(building).is_some_and(|spec| {
-                spec.outer_defense > 0 || spec.replaces.as_deref() == Some("walls")
-            }))
+        matches!(item, Item::Building { building } if g.rules.is_wall(*building))
     }
 
     /// Whether `cid`'s current queue head must keep its place ahead of our

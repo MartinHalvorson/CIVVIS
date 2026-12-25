@@ -8,7 +8,7 @@ use crate::name::Name;
 /// Faires adopted, `cities` cities of ours, and a Conquest plan. The first
 /// `qualifying` cities hold three specialty districts and are housing-bound.
 fn empire(cities: usize, qualifying: usize) -> (Game, AdvancedAi) {
-    let mut game = Game::new(2, 40, 16, 936_017, 200, 0);
+    let mut game = Game::new(2, 40, 16, 936_018, 200, 0);
     let settler = game
         .player_unit_ids(0)
         .into_iter()

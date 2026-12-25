@@ -540,11 +540,7 @@ impl BasicAi {
         }
         let queue_can_yield = match queued {
             None => true,
-            Some(Item::Building { building }) => g
-                .rules
-                .buildings
-                .get(building)
-                .is_none_or(|spec| spec.outer_defense <= 0),
+            Some(Item::Building { building }) => !g.rules.is_wall(*building),
             Some(Item::District { .. }) | Some(Item::Product { .. }) => true,
             Some(Item::Project { project }) => g
                 .rules

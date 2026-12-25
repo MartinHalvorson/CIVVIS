@@ -69,3 +69,64 @@ fn a_live_seat_keeps_the_genes_it_was_given() {
     ai.enable_faith_war_at_match_point_2();
     assert!(ai.fights_the_converter());
 }
+
+/// `board`, with the founder playing Deity's bonuses and nobody else's.
+fn board_with_a_stronger_founder(majors: usize) -> Game {
+    let mut g = board(majors);
+    g.difficulty = "deity".into();
+    g.handicap_exempt = (0..majors).filter(|&pid| pid != 1).collect();
+    g
+}
+
+#[test]
+fn a_founder_with_more_bonuses_is_met_early_at_three_and_four() {
+    for majors in 2..=5 {
+        let g = board_with_a_stronger_founder(majors);
+        assert_eq!(
+            seat(&g, true).meets_the_converter_early(&g, 0, 1),
+            (3..=4).contains(&majors),
+            "{majors} civilizations"
+        );
+        assert!(!seat(&g, false).meets_the_converter_early(&g, 0, 1));
+        let level = level_board(majors);
+        assert!(!seat(&level, true).meets_the_converter_early(&level, 0, 1));
+    }
+}
+
+/// Everybody on the same bonuses, at a high level.
+fn level_board(majors: usize) -> Game {
+    let mut g = board(majors);
+    g.difficulty = "deity".into();
+    g
+}
+
+#[test]
+fn it_gets_no_friendship_before_it_has_turned_anybody() {
+    let strong = board_with_a_stronger_founder(4);
+    assert!(seat(&strong, true).faith_war_v2_bars_pact(&strong, 0, 1));
+    let level = level_board(4);
+    assert!(!seat(&level, true).faith_war_v2_bars_pact(&level, 0, 1));
+}
+
+#[test]
+fn the_war_opens_at_the_first_city_that_turns() {
+    for (mut g, early) in [
+        (board_with_a_stronger_founder(4), true),
+        (level_board(4), false),
+    ] {
+        assert!(seat(&g, true).faith_war_v2_reading(&g, 0, 1).is_none());
+        g.found_city_for(0, (4, 14), None);
+        g.found_city_for(0, (4, 2), None);
+        let first = g.player_city_ids(0)[0];
+        let city = g.cities.get_mut(&first).unwrap();
+        city.atheist_pressure = 0.0;
+        city.pressure.insert(THEIRS.into(), 100.0);
+        let missionary = g.spawn_test_unit("missionary", 1, (6, 8));
+        g.units.get_mut(&missionary).unwrap().religion = Some(THEIRS.into());
+        g.current = 0;
+        let mut ai = seat(&g, true);
+        assert_eq!(ai.faith_war_v2_reading(&g, 0, 1).is_some(), early);
+        assert_eq!(ai.faith_war_at_match_point_2_opening(&mut g, 0), early);
+        assert_eq!(g.is_at_war(0, 1), early);
+    }
+}

@@ -15876,12 +15876,7 @@ impl Game {
                         / 100.0;
                 }
                 // `MINOR_CIV_PRODUCTION_WALLS`: 200% on all three tiers.
-                if player.is_city_state()
-                    && matches!(
-                        building.as_str(),
-                        "walls" | "medieval_walls" | "renaissance_walls"
-                    )
-                {
+                if player.is_city_state() && self.rules.is_wall(*building) {
                     bonus += 2.0;
                 }
                 let district = spec
@@ -15907,7 +15902,7 @@ impl Game {
                         return 0.0;
                     }
                 }
-                if spec.outer_defense > 0 {
+                if spec.is_wall() {
                     bonus += self.policy_effect(pid, crate::name!("wall_production_pct")) / 100.0;
                 }
                 if matches!(district.as_str(), "encampment" | "harbor") {
@@ -16339,7 +16334,7 @@ impl Game {
             || !city_center
             || !spec.requires.is_empty()
             || !spec.requires_any.is_empty()
-            || spec.outer_defense > 0
+            || spec.is_wall()
             || spec
                 .effects
                 .get("requires_river_city")
