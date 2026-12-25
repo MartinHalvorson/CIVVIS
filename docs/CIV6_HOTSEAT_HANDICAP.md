@@ -36,9 +36,10 @@ python3 tools/civ6_play.py --difficulty DIFFICULTY_DEITY --rival-mods rhai-5 --c
 python3 tools/civ6_solo.py --seats 1,3 -- --rival-cheat-level 5
 ```
 
-- `--cheat-level 0-6|match` is our own seat. `match` reads the difficulty and adds the
-  step of its own an AI mod brings ([CHEAT_SCALE.md](CHEAT_SCALE.md)). At Prince, Civ VI
-  pays its AI one step of yields and nothing else, and `match` gives us that.
+- `--cheat-level 0-6|match` is our own seat. `match` is what the best-off computer player
+  has: the difficulty's level, or the one it is raised to, and the step of its own an AI
+  mod brings ([CHEAT_SCALE.md](CHEAT_SCALE.md)). At Prince, Civ VI pays its AI one step of
+  yields and nothing else, and `match` gives us that.
 - `--rival-cheat-level N[,N...]` raises the computer players, whoever plays them. They
   have their difficulty's bonuses from the game, a CIVVIS one too, so only the steps
   past them are given, and a level at or below them is refused.
@@ -70,7 +71,7 @@ clamped to Prince as the no-bonus baseline. Figures are **bonuses** above
 the ordinary start and yields. The rows use the same ladder data as the
 simulator for their amounts, but apply the effects in the real game.
 
-| Level | Preset | Science, culture, faith | Production, gold | XP | Combat strength | Extra warriors | Extra settlers, builders at first city |
+| Level | Preset | Science, culture, faith | Production, gold | XP | Combat strength | Extra warriors | Extra settlers, builders with the first cities |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 0 | none | — | — | — | — | — | — |
 | 1 | King | +16% | +40% | +10% | +1 | 1 | 0, 1 |
@@ -101,10 +102,19 @@ part of this agent package.
 The in-game DLC actions exist only with a nonzero agent level. The SQL clones
 the native effect types and fixes each amount to its selected level instead
 of reading the lobby difficulty. Gameplay Lua attaches the clones only to
-the selected agent's Human seat on that seat's first turn. Settlers and
-builders use the engine's first-city grant. Opening warriors use the engine's
-valid-hex placement, with unplaced warriors deferred to a turn when the seat
-has a capital. A persisted level and pending count prevent duplicate grants.
+the selected agent's Human seat on that seat's first turn. Opening warriors use
+the engine's valid-hex placement, with unplaced warriors deferred to a turn when
+the seat has a capital. The extra Settlers and Builders come as the game gives
+them to its own AI (`OnDistrictCreated`): one of each beside every city the seat
+founds, until it has had its level's number. A row raised past its difficulty
+has the first ones from the game, so ours come with the cities after those. A
+persisted level, city count and pending count prevent duplicate grants.
+
+Until 2026-12-24 the Settlers and Builders were clones of the first-city units of
+Fertility Rites and Religious Settlements. A clone attached before the seat has a
+city gives nothing: our Lv 9 seat of `solo-20261225T062443Z` founded its city on
+turn 1 and got neither. Results from games before that date are of seats without
+them.
 
 ## The quick game: fair play by default
 
@@ -165,7 +175,7 @@ fallback), attaches the raise on the row's first turn and stamps the level in
 the save, as for a CIVVIS seat. The read-back names the row as Civ VI's AI:
 
 ```text
-Civ VI's AI (row 3): AI bonuses raised from level 4 (Deity) to level 5 (8 effects over the game's own), Lv 9: +48% Science, Culture and Faith, +120% Production and Gold, +50% unit XP, +5 Combat Strength; 5 extra Warriors, 3 Builders and 2 Settlers in its first city
+Civ VI's AI (row 3): AI bonuses raised from level 4 (Deity) to level 5 (7 effects over the game's own), Lv 9: +48% Science, Culture and Faith, +120% Production and Gold, +50% unit XP, +5 Combat Strength; 5 extra Warriors, 3 Builders and 2 Settlers with its first cities
 ```
 
 The summary after the level is the whole Lv 9 package: the game's own Deity
@@ -180,8 +190,7 @@ measured in a live game.
   `:5942–5947` requires both high difficulty and an AI player.
 - `Base/Assets/Gameplay/Data/Eras.xml:42–46` gives the Ancient Era opening
   units, including `AiOnly="true"` and `OnDistrictCreated="true"` for the
-  settlers and builders. `GameplayDB.ModifierArguments` has the first-city
-  unit grants for Fertility Rites and Religious Settlements.
+  settlers and builders.
 - `DLC/Expansion2/Data/Expansion1_Leaders.xml:136–137` removes the free
   boost trait links (Rise & Fall has the matching deletes).
 - `DLC/BlackDeathScenario/Scripts/BlackDeathScenario.lua:1204` shows the
@@ -194,7 +203,7 @@ The harness says what became of each seat's bonuses, so a person never has
 to assume they are on:
 
 ```text
-CIVVIS JackOfAllTrades (seat 2): AI bonuses on (9 effects), Deity: +40% Science, Culture and Faith, +100% Production and Gold, +40% unit XP, +4 Combat Strength; 4 extra Warriors, 2 Builders and 2 Settlers in its first city
+CIVVIS JackOfAllTrades (seat 2): AI bonuses on (7 effects), Deity: +40% Science, Culture and Faith, +100% Production and Gold, +40% unit XP, +4 Combat Strength; 4 extra Warriors, 2 Builders and 2 Settlers with its first cities
 CIVVIS JackOfAllTrades (seat 2): 4 extra Warriors placed
 ```
 

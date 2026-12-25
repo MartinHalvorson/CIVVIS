@@ -332,7 +332,7 @@ def cheat_summary(level: int) -> str:
                 f"+{pct['production']}% Production and Gold, +{rung['ai_xp_pct']}% unit XP, "
                 f"{rung['ai_combat_strength']:+d} Combat Strength; {units.get('warrior', 0)} extra "
                 f"Warriors, {units.get('builder', 0)} Builders and {units.get('settler', 0)} "
-                "Settlers in its first city")
+                "Settlers with its first cities")
     except (OSError, ValueError, KeyError, TypeError, IndexError):
         return name
 
@@ -3682,6 +3682,9 @@ class Monitor:
                 [f"{pending} more once it has a capital"] if pending else [])
             if parts:
                 self.say(f"{who}: " + "; ".join(parts))
+        elif status == "city_units":
+            self.log(f"{who}: city {event.get('city')} brought {event.get('settlers')} extra Settler, "
+                     f"{event.get('builders')} extra Builder")
         elif status == "none":
             # A quick game's row (`QUICK_AI_BONUSES`) at Prince or below, where
             # Civ VI gives its own AI no bonus either, or a game the player set

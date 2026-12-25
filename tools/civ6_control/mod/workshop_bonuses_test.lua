@@ -20,7 +20,7 @@ local function seat(id)
 	function player:IsMajor() return true end
 	function player:IsAlive() return true end
 	function player:IsHuman() return people[id] == true end
-	function player:GetProperty(key) return self.properties[key] end
+	function player:GetProperty(key) if self.properties[key] ~= nil then return self.properties[key] end end
 	function player:SetProperty(key, value) self.properties[key] = value end
 	function player:AttachModifierByID(modifier) self.mods[#self.mods + 1] = modifier end
 	function player:GetStartingPlot() return start end

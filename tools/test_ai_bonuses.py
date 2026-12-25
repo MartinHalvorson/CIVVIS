@@ -48,6 +48,11 @@ class LevelTest(unittest.TestCase):
                 ("DIFFICULTY_WARLORD", [], None), ("DIFFICULTY_WARLORD", ["rhai"], 1)):
             with self.subTest(difficulty=difficulty, mods=mods):
                 self.assertEqual(ai_bonuses.seat_level("match", difficulty, mods), level)
+        # Raised rivals raise what `match` means, a mod's own step on top.
+        self.assertEqual(ai_bonuses.seat_level("match", "DIFFICULTY_DEITY", [], [5]), 5)
+        self.assertEqual(ai_bonuses.seat_level("match", "DIFFICULTY_KING", [], [3, 6]), 6)
+        self.assertEqual(ai_bonuses.seat_level("match", "DIFFICULTY_KING", ["rhai-5"], [3]), 4)
+        self.assertEqual(ai_bonuses.seat_level(4, "DIFFICULTY_DEITY", [], [6]), 4)
         self.assertIsNone(ai_bonuses.seat_level(0, "DIFFICULTY_DEITY"))
         self.assertIsNone(ai_bonuses.seat_level(None, "DIFFICULTY_DEITY"))
         self.assertEqual(ai_bonuses.seat_level(6, "DIFFICULTY_SETTLER"), 6)
@@ -89,7 +94,7 @@ class GameTest(unittest.TestCase):
     def test_the_mod_carries_the_script_the_rows_and_the_levels(self):
         config = play.build_config(game("--cheat-level", "match", "--rival-mods", "rhai-5",
                                         "--rival-cheat-level", "5,0,0,0,6"))
-        self.assertEqual(config["HotseatAgentCheatLevels"], {"0": 5})
+        self.assertEqual(config["HotseatAgentCheatLevels"], {"0": 6})
         self.assertEqual(config["HotseatFiraxisCheatLevels"], {"1": 5, "5": 6})
         self.assertEqual(config["HotseatFiraxisBaseLevel"], 4)
         self.assertTrue(config["HotseatAgentCheatNewGame"])

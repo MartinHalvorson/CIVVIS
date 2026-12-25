@@ -72,13 +72,14 @@ def stock_level(difficulty: str) -> int | None:
     return DIFFICULTIES.index(difficulty) if difficulty in DIFFICULTIES else None
 
 
-def seat_level(asked: int | str | None, difficulty: str, mods=()) -> int | None:
-    """What our seat is given, `None` for nothing. `match` counts a mod's own step too:
-    RHAI at Deity plays with one step more than Deity's."""
+def seat_level(asked: int | str | None, difficulty: str, mods=(), raised=()) -> int | None:
+    """What our seat is given, `None` for nothing. `match` is what the best-off computer
+    player has: the difficulty's level or the one it is `raised` to, and a mod's own step
+    (RHAI at Deity plays with one step more than Deity's)."""
     if asked != MATCH:
         return asked or None
     steps = max((MOD_STEPS.get(mod, 0) for mod in mods or ()), default=0)
-    stock = stock_level(difficulty)
+    stock = max(raised, default=stock_level(difficulty))
     if stock is None:
         return steps or None
     return min(TOP, stock + steps)
@@ -105,8 +106,6 @@ def rival_levels(asked: list[int] | None, difficulty: str, majors: int) -> dict[
 
 def config(args: argparse.Namespace, majors: int) -> dict:
     """The control mod's settings for this game; nothing at all when nobody asked."""
-    ours = seat_level(getattr(args, "cheat_level", None), args.difficulty,
-                      getattr(args, "rival_mods", None))
     theirs = rival_levels(getattr(args, "rival_cheat_level", None), args.difficulty, majors)
     item = getattr(args, "ai_fix_bonuses", None)
     if item:
@@ -115,6 +114,9 @@ def config(args: argparse.Namespace, majors: int) -> dict:
                              "and no --rival-cheat-level beside it")
         # Checked as a raise, given by the mod itself (rivals/Bonuses.lua).
         item = {"AiFixBonuses": rival_levels([item], args.difficulty, majors)}
+    ours = seat_level(getattr(args, "cheat_level", None), args.difficulty,
+                      getattr(args, "rival_mods", None),
+                      (theirs or (item or {}).get("AiFixBonuses", {})).values())
     if ours is None and not theirs:
         return item or {}
     return {**(item or {}), "HandicapSinglePlayer": True,
@@ -180,6 +182,9 @@ def said(event: dict) -> str:
         return f"{who}: AI bonuses of {named} given ({event.get('attachments')} effects{past})"
     if status == "warriors":
         return f"{who}: {event.get('added')} extra Warriors placed, {event.get('pending')} to come"
+    if status == "city_units":
+        return (f"{who}: city {event.get('city')} brought {event.get('settlers')} extra Settler, "
+                f"{event.get('builders')} extra Builder")
     if status == "carried":
         return f"{who}: AI bonuses of {named}, from the save"
     return f"⚠ {who}: no AI bonuses ({status}): {event.get('why') or event}"
@@ -195,7 +200,7 @@ def readback(events, settings: dict) -> dict | None:
     for event in events:
         if event.get("status") in ("applied", "carried") and event.get("level") is not None:
             given[str(event.get("seat"))] = int(event["level"])
-        elif event.get("status") not in ("warriors", "loaded"):
+        elif event.get("status") not in ("warriors", "city_units", "loaded"):
             problems.append(said(event))
     wanted = {str(seat): level for seat, level in levels.items()}
     return {"asked": wanted, "given": given, "took": given == wanted,
