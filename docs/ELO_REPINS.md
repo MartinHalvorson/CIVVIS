@@ -3338,3 +3338,16 @@ The engine before this change measures **17,308 decisions /
 **17,212 decisions / `0xc2e2_e121_32aa_c5a6`**. The legacy planning configuration
 and the five anchor profiles are unchanged. This re-pin records a rules boundary
 and does not establish stronger play.
+
+## v101 (2026-12-24) — war weariness is counted enemy by enemy
+
+A rules correction. Weariness from a fight counts against the enemy it was
+fought with and is halved or cleared enemy by enemy, as the game's own
+`Player_WarWeariness.csv` shows; the counts are in `docs/FIDELITY.md`. A few of
+the anchor's cities have another Amenity on some turns of war.
+
+The engine before this change measures **17,212 decisions /
+`0xc2e2_e121_32aa_c5a6`**. The corrected engine measures **17,215 decisions /
+`0x3389_93f7_5516_a0fb`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.

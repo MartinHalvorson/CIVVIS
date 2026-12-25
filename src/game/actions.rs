@@ -1437,12 +1437,12 @@ impl Game {
             Action::Attack { unit, target } => {
                 let blow = self.blow_at(pid, *target);
                 self.do_attack(pid, *unit, *target)
-                    .inspect(|()| self.weary_of_blow(pid, blow))
+                    .inspect(|()| self.weary_of_blow(pid, *unit, blow))
             }
             Action::Ranged { unit, target } => {
                 let blow = self.blow_at(pid, *target);
                 self.do_ranged(pid, *unit, *target)
-                    .inspect(|()| self.weary_of_blow(pid, blow))
+                    .inspect(|()| self.weary_of_blow(pid, *unit, blow))
             }
             Action::FoundCity { unit } => self.do_found_city(pid, *unit),
             Action::Improve { unit, improvement } => self.do_improve(pid, *unit, improvement),
@@ -1465,7 +1465,7 @@ impl Game {
             Action::AirStrike { unit, target } => {
                 let blow = self.blow_at(pid, *target);
                 self.do_air_strike(pid, *unit, *target)
-                    .inspect(|()| self.weary_of_blow(pid, blow))
+                    .inspect(|()| self.weary_of_blow(pid, *unit, blow))
             }
             Action::AirPillage { unit, target } => self.do_air_pillage(pid, *unit, *target),
             Action::PriorityTarget { unit, target } => self.do_priority_target(pid, *unit, *target),
@@ -2582,6 +2582,7 @@ impl Game {
             religion_next_seen: None,
             occupied_from: None,
             occupation_grievance: None,
+            won_in_war: false,
             reactor_age: 0,
             great_person_foreign_route_gold: 0.0,
             keepsakes: Default::default(),
