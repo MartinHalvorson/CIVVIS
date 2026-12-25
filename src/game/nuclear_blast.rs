@@ -110,6 +110,7 @@ impl Game {
                 let home = self.rules.buildings[*building].district;
                 home.map_or(Some(self.fallout_at(city.pos)), contaminated) == Some(true)
             }
+            Item::Repair { repair, pos } if Self::is_ruined_wonder(city, *repair, *pos) => false,
             Item::District { pos, .. } | Item::Wonder { pos, .. } | Item::Repair { pos, .. } => {
                 self.fallout_at(*pos)
             }
@@ -162,9 +163,14 @@ impl Game {
             tile.fallout_until = tile.fallout_until.max(fallout_until);
         }
         self.damage_tile_area_by(position, culprit, |game, unit| game.blast_damage(unit));
+        self.ruin_wonder_at(position);
         if let Some(struck) = self.city_at(position) {
             let turn = self.turn;
+            let palace = self.city_has_palace(&self.cities[&struck]);
             let city = self.cities.get_mut(&struck).unwrap();
+            if palace {
+                city.ruined.insert(crate::name!("palace"));
+            }
             // The city's health and its Outer Defenses go: until its center is
             // repaired, whoever walks in takes it.
             city.wall_hp = 0;
@@ -172,6 +178,55 @@ impl Game {
             city.center_pillaged = true;
             city.last_attacked = turn;
         }
+    }
+
+    fn ruin_wonder_at(&mut self, position: Pos) {
+        let Some((owner, wonder)) = self
+            .map
+            .get(position)
+            .and_then(|tile| Some((tile.owner_city?, tile.wonder?)))
+        else {
+            return;
+        };
+        if let Some(city) = self.cities.get_mut(&owner) {
+            if city.wonders.get(&wonder) == Some(&position) {
+                city.ruined.insert(wonder);
+            }
+        }
+    }
+
+    /// Whether `repair` at `pos` is one of `city`'s Wonders in ruins.
+    pub(crate) fn is_ruined_wonder(city: &City, repair: Name, pos: Pos) -> bool {
+        !city.ruined.is_empty()
+            && city.ruined.contains(&repair)
+            && city.wonders.get(&repair) == Some(&pos)
+    }
+
+    /// Whether `city` may repair its ruined `wonder`: the district it had to be
+    /// built beside has to stand there whole, and so does the building it
+    /// needed. The host offered the repair on every one of 3,430 city-turns that
+    /// met this and on none of the 1,207 others. Contamination does not stop it.
+    pub(super) fn wonder_repair_is_open(&self, city: &City, wonder: Name) -> bool {
+        let spec = &self.rules.wonders[wonder];
+        let beside = |family: Name| {
+            self.nbrs(city.wonders[&wonder]).into_iter().any(|pos| {
+                if family == "city_center" {
+                    return pos == city.pos && !city.center_pillaged;
+                }
+                self.map.get(pos).is_some_and(|tile| {
+                    tile.owner_city == Some(city.id)
+                        && !tile.pillaged
+                        && tile
+                            .district
+                            .is_some_and(|district| self.district_is_family(district, family))
+                })
+            })
+        };
+        let whole = |building: &Name| self.city_has_active_building_family(city, *building);
+        spec.adjacent_district.is_none_or(beside)
+            && spec.requires_buildings.iter().all(whole)
+            && (spec.requires_any_buildings.is_empty()
+                || spec.requires_any_buildings.iter().any(whole))
     }
 }
 

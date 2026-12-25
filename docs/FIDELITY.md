@@ -1363,7 +1363,8 @@ yields forecast exactly:
 `City::ruined` holds them, apart from `pillaged_buildings`, whose readers look
 every name up among the ordinary buildings. The host does offer a ruined Wonder
 for repair, at its whole price with nothing in the bank (1,872 readings), and
-never a ruined Palace (643). The board does not offer the Wonder's repair yet.
+never a ruined Palace (643). The board offers the Wonder's repair since 2026-12-24
+("What a strike ruins, and the way back").
 
 `City::center_pillaged` holds the ruin. The live board sets it, and so does the
 simulator's own nuclear strike, with the city's health and walls at 0
@@ -7185,6 +7186,41 @@ the cheapest way by movement, with a road tile costing 1.
 On a board that mirrors a live game the host moves the Traders and the order is not
 offered yet.
 
+
+## What a strike ruins, and the way back (2026-12-24)
+
+`src/game/nuclear_blast.rs`. A detonation pillaged the districts and buildings in
+its blast and passed over the Wonders and the Palace, so only a mirrored board ever
+held a ruined one, and nothing could repair it. Read off 330 logged games, in which
+our City Centers were ruined 311 times:
+
+| Rule | Live games |
+|---|---|
+| Everything in the blast is ruined and nothing outside it, Wonders like districts | one circle of radius 1 or 2 parts the two exactly in 280 of the 285 strikes on cities with a district or Wonder. In 172 of them it has to lie off the center, so a ring round the center looks half spared |
+| The Palace is ruined with its City Center | 58 of 58 capitals |
+| A ruined Wonder is repaired at its full price | 90 for the Great Bath, 200 for the Colosseum, 725 for the Hermitage on Online: half of `Buildings.Cost`, as Online asks for any Wonder, for all 28 seen |
+| The repair is on the menu when the district the Wonder had to be built beside (`AdjacentDistrict`) stands there whole, and so does the building it needed (`BuildingPrereqs`) | all 4,637 readings: offered on 3,430, left out on 1,207 |
+| Contamination does not keep it off the menu | offered from the turn of the strike |
+
+The Eiffel Tower and St. Basil's wait for the City Center itself. A Wonder that asks
+for no neighbour never waits.
+
+**A ruined Palace stays ruined.** Its repair was on the menu in none of 1,242
+readings. One city, Pella, did repair its City Center: from the next turn it was
+offered its Monument, Granary, Walls and Water Mill and not its Palace, which was
+still in ruins four turns later, when the next device fell. 🟡 That is one city; no
+other lived to repair its center. A Palace that moves to another city stands whole.
+
+🟡 No city ordered a Wonder's repair, so whether contaminated ground takes the
+Production (`NUKES_3` says "Production cannot be applied to anything in tiles
+containing contamination") is not known. CIVVIS follows the menu.
+
+The controllers weigh the repair as they would the Wonder itself, for it costs the
+same. It is not one of the cheap repairs that go before everything else.
+
+The shipped panel orders the repair with no plot, because the city "already has the
+building" (`BuildBuilding` in `ProductionPanel.lua`). The control mod looked for
+ground instead and would have refused its own order; it asks the city first now.
 
 ## Four leaders' missing rows (2026-12-24)
 
