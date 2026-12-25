@@ -3796,3 +3796,17 @@ The engine before this change measures **16,657 decisions /
 `0xa549_a2ae_8655_22bd`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v133 (2026-12-25) — a conquest rounds down, a land unit at sea heals 15
+
+A conquered city keeps three quarters of its Citizens rounded down, where the engine
+rounded up. A land unit at sea heals 15 a turn in friendly waters, not a ship's 20.
+Founding a city counts the player's districts again for the discount. The numbers are
+in `FIDELITY.md`, "Three rules from a reader's list". The two reference players lose
+Citizens with a city and see other district prices, and play on from there.
+
+The engine before this change measures **16,657 decisions /
+`0xa549_a2ae_8655_22bd`**. The corrected engine measures **16,701 decisions /
+`0x7bc5_f558_4da6_ed54`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
