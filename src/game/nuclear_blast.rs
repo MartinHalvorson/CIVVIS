@@ -66,7 +66,7 @@ impl Game {
                 let plan = self.city_citizen_plan(cid);
                 let on_the_land = plan.worked_tiles.iter().filter(|pos| ground.contains(pos));
                 let specialists = plan.specialists.iter().filter(|family| {
-                    self.city_district_family_position(city, family.as_str())
+                    self.city_district_family_position(city, Name::new(family))
                         .is_some_and(|pos| ground.contains(&pos))
                 });
                 (cid, (on_the_land.count() + specialists.count()) as i32)
