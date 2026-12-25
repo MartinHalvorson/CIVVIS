@@ -90,11 +90,11 @@ plays the binary's defaults: `--difficulty` falls back to
 `civvis::game::default_difficulty()`, which is `prince`, and `--handicap all`
 gives the rung to every major alike. A rung reaches a major only through
 `Game::takes_handicap`: the yield percentages, Combat Strength, experience,
-and bonus start units of `data/difficulties.json`. Prince's row
-carries one of them, a step of yields for Civilization VI's own AI, and a table
-of our seats alone pays it to nobody (`Game::rung_yield_pct`): the live seat
-gets nothing at Prince either. In the ledger's games the difficulty therefore changes
-nothing for any major. What is left is the city-states' two starting
+and bonus start units of `data/difficulties.json`. Prince gives Civilization VI's
+own AI one step of yields and 10% extra combat experience. Our default
+self-play table skips both (`Game::base_prince_table`). Each measured
+seat therefore plays with the same bonuses as an ordinary human slot
+at Prince. What is left is the city-states' two starting
 Warriors (one more per rung from Emperor up), and the genes that read the
 rung: two act at Immortal and Deity only and so never fire in a ledger game
 (`capital-walls-at-any-ratio`, `immortal-skips-the-prophet-race`). The

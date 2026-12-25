@@ -174,9 +174,10 @@ class TheScreensField(unittest.TestCase):
     def test_prince_hands_no_seat_of_the_batches_anything(self):
         rungs = json.loads((ROOT / "data" / "difficulties.json").read_text())
         handicaps = {key for key in rungs["prince"] if key.startswith(("ai_", "human_", "starting_"))}
-        self.assertEqual(handicaps, {"ai_yield_pct"},
-                         "Prince's handicap changed; GENE_SCREEN.md says it is a step of yields, "
-                         "paid to nobody at a table of our seats alone")
+        self.assertEqual(handicaps, {"ai_yield_pct", "ai_xp_pct"},
+                         "GENE_SCREEN.md records one step of yields and combat experience "
+                         "for a Prince AI, skipped by the base self-play table")
+        self.assertEqual(rungs["prince"]["ai_xp_pct"], 10)
         self.assertIn("fn a_prince_table_of_ai_seats_alone_plays_base_rules()",
                       (ROOT / "src" / "tests.rs").read_text())
         self.assertTrue(rungs["deity"]["ai_yield_pct"] and rungs["deity"]["ai_bonus_units"])
