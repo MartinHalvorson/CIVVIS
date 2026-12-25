@@ -147,10 +147,14 @@ def runners_for(games: int) -> tuple[int, int]:
 
 def share(asked: int, least: int, busy: int) -> int:
     """How many of the runners a batch asked for it gets, with `busy` jobs
-    running or waiting: what is free beyond the gate's part, and a third of
-    them in any case, so that a busy hour makes a batch slow and not endless."""
+    running or waiting: what is free beyond the gate's part, and a fifth of
+    them in any case, so that a busy hour makes a batch slow and not endless.
+
+    A fifth and not a third: from 04:00 to 04:15Z on 2026-12-25 pull requests
+    alone asked for more than the forty, and one gate job in ten waited ten
+    minutes while games held ten runners."""
     free = ALL_RUNNERS - LEFT_FREE - busy
-    return min(asked, max(free, least, math.ceil(asked / 3)))
+    return min(asked, max(free, least, math.ceil(asked / 5)))
 
 
 def busy_runners(now: dt.datetime) -> int:
