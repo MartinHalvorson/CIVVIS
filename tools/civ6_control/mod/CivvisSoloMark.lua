@@ -769,7 +769,9 @@ end
 -- the game, so a save goes on with the goals it had. Without these the seats still play.
 local function announce(list, lineup)
 	local races = "";
-	local bonuses = tostring(GameConfiguration.GetValue("CIVVIS_BONUSES"));
+	-- In brackets: a save from before the setting has no value at all for it, not nil,
+	-- and `tostring()` of that is an error (single-20261225T164154Z t64).
+	local bonuses = tostring((GameConfiguration.GetValue("CIVVIS_BONUSES")));
 	-- Announce the request separately. Each rival reports what the game
 	-- actually gave it when it takes its turn.
 	local requested = tonumber((bonuses:match("^ai([1-8])$") or bonuses:match("^lv(%d+)$")));
@@ -837,9 +839,22 @@ local function start()
 	return #list > 0;
 end
 -- Our own trial games name their seats beforehand; a person's game is looked at once.
+--
+-- Should the look fail, the seats are nobody's: Civ VI and the mod's own AI play them,
+-- and the next event looks again. Named already, they were marked with this context
+-- still hidden, and the first rival's turn never ended (single-20261225T164154Z t64).
 local playing = nil;
 local function show()
-	if playing == nil then playing = cfg.RequireHarness ~= true or start() == true; end
+	if playing == nil and cfg.RequireHarness ~= true then playing = true; end
+	if playing == nil then
+		local ok, found = pcall(start);
+		if ok then
+			playing = found == true;
+		else
+			X.CivvisSoloSeats, X.CivvisAiFixRest, rest = {}, nil, nil;
+			pcall(function() Automation.Log("CIVVIS_SOLO start failed: " .. tostring(found) .. "\n"); Automation.Log("CIVVIS_SOLO .\n"); end);
+		end
+	end
 	if playing then ContextPtr:SetHide(false); end
 end
 Events.LoadGameViewStateDone.Add(show);
