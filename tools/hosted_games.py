@@ -190,14 +190,16 @@ def runners_for(games: int, seconds_a_game: float = SECONDS_A_GAME) -> tuple[int
 
 def share(asked: int, least: int, busy: int) -> int:
     """How many of the runners a batch asked for it gets, with `busy` jobs
-    running or waiting: what is free beyond the gate's part, and a fifth of
-    them in any case, so that a busy hour makes a batch slow and not endless.
+    running or waiting: what is free beyond the gate's part, and never fewer
+    than it needs to be done in time, so that a busy hour makes a batch slow
+    and not endless.
 
-    A fifth and not a third: from 04:00 to 04:15Z on 2026-12-25 pull requests
-    alone asked for more than the forty, and one gate job in ten waited ten
-    minutes while games held ten runners."""
-    free = ALL_RUNNERS - LEFT_FREE - busy
-    return min(asked, max(free, least, math.ceil(asked / 5)))
+    Not a fifth of them either, which was two for a large batch and so six for
+    `BATCHES` of them. A burst of pull requests fills the forty by itself: with
+    two real ones (2026-12-24 21:20Z, 2026-12-25 04:00Z) played again, 38% and
+    20% of the gate's jobs waited over five minutes while games held six
+    runners, 2% and 9% while they held three."""
+    return min(asked, max(ALL_RUNNERS - LEFT_FREE - busy, least))
 
 
 def busy_runners(now: dt.datetime) -> int:
@@ -460,7 +462,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             play_slice(unpacked(os.environ["PLAN"]), args.index, args.of, args.binary, args.out)
         elif args.command == "share":
             asked = len(json.loads(args.asked))
-            busy = busy_runners(dt.datetime.now(dt.timezone.utc))
+            try:
+                busy = busy_runners(dt.datetime.now(dt.timezone.utc))
+            except Refused as error:
+                # Most likely in a busy hour, so it is taken for one.
+                say(f"the jobs cannot be counted, so no runner counts as free: {error}")
+                busy = ALL_RUNNERS
             got = share(asked, args.least, busy)
             say(f"{busy} jobs run or wait for a runner: {got} of {asked} for this batch")
             print(json.dumps(list(range(got))))
