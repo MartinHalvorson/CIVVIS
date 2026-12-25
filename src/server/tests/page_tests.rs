@@ -2,7 +2,7 @@
 //! order they are read in and the names the script and the stylesheet share.
 
 use super::*;
-use crate::setup::{StartPosition, MAP_POLES};
+use crate::setup::{StartPosition, WorldAge, MAP_POLES};
 
 #[test]
 fn text_is_readable() {
@@ -481,6 +481,7 @@ fn the_lobby_asks_in_the_order_its_questions_depend_on() {
         "class=\"small game-advanced-setting civ6-hidden\" data-advanced-order=\"40\">Leader selection",
         "class=\"custom-leader-selection game-advanced-setting civ6-hidden\" data-advanced-order=\"45\"",
         "class=\"small game-advanced-setting civ6-hidden tactics-hidden\" data-advanced-order=\"50\">Thermal distribution",
+        "class=\"small game-advanced-setting civ6-hidden tactics-hidden\" data-advanced-order=\"51\">World age",
         "class=\"small game-advanced-setting civ6-hidden tactics-hidden\" data-advanced-order=\"52\">Start position",
         "class=\"overlay-options game-advanced-setting civ6-hidden tactics-hidden\" id=\"flat-map-wrap-settings\"",
         "class=\"small game-advanced-setting civ6-hidden\" data-advanced-order=\"60\">Map seed",
@@ -1009,25 +1010,36 @@ fn teams_and_climate_are_settings_of_the_world() {
     }
 }
 
-/// Civ VI's three settings by its own names, on its single-player default.
+/// Civ VI's Start Position and World Age by its own names, each on its
+/// single-player default.
 #[test]
-fn the_lobby_offers_every_start_position() {
-    let offered = EMBEDDED_INDEX.split_once("<select id=\"startposition\"");
-    let options = offered.unwrap().1.split_once("</select>").unwrap().0;
-    let ids: Vec<&str> = options
-        .split("<option value=\"")
-        .skip(1)
-        .map(|option| option.split('"').next().unwrap())
-        .collect();
-    assert_eq!(ids, StartPosition::ALL.map(StartPosition::id));
-    let chosen: Vec<&str> = options
-        .split("<option ")
-        .filter(|option| option.contains(" selected>"))
-        .collect();
-    assert_eq!(chosen.len(), 1);
-    assert!(chosen[0].contains("value=\"standard\""));
-    assert!(EMBEDDED_APP_SETUP_JS.contains("start_position: startPosition,"));
-    assert!(EMBEDDED_APP_SETUP_JS.contains("value = settings.start_position;"));
+fn the_lobby_offers_every_start_position_and_world_age() {
+    let offered = |select: &str| {
+        let menu = EMBEDDED_INDEX.split_once(&format!("<select id=\"{select}\""));
+        let options = menu.unwrap().1.split_once("</select>").unwrap().0;
+        let options = options.split("<option value=\"").skip(1);
+        let (mut ids, mut chosen) = (Vec::new(), Vec::new());
+        for option in options {
+            let id = option.split('"').next().unwrap();
+            ids.push(id);
+            if option.contains(" selected>") {
+                chosen.push(id);
+            }
+        }
+        assert_eq!(chosen, ["standard"], "{select}");
+        ids
+    };
+    let positions = StartPosition::ALL.map(StartPosition::id);
+    assert_eq!(offered("startposition"), positions);
+    assert_eq!(offered("worldage"), WorldAge::ALL.map(WorldAge::id));
+    for wired in [
+        "start_position: startPosition,",
+        "value = settings.start_position;",
+        "world_age: worldAge,",
+        "value = settings.world_age;",
+    ] {
+        assert!(EMBEDDED_APP_SETUP_JS.contains(wired), "{wired}");
+    }
 }
 
 #[test]
