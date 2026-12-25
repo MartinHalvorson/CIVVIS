@@ -1,0 +1,594 @@
+#!/usr/bin/env python3
+"""Many computer-only Civilization VI games at once, to test CIVVIS AI fix on a Mac.
+
+`civ6_ai_fix_bench.py` plays one game at a time in the user's own home and clicks
+through the menu. This plays six or eight side by side, 100 to 150 games an hour on
+an 18-core Mac, without a click and without a window on the screen, and it can play
+two versions of the mod from the same saved start.
+
+    python3 tools/civ6_lab.py arm main --ref origin/main     # a build of the mod under a name
+    python3 tools/civ6_lab.py arm walls ~/walls/rivals       # one from a `rivals` folder with a change
+    python3 tools/civ6_lab.py run jobs.txt --parallel 6      # play a list
+    python3 tools/civ6_lab_read.py main walls                # compare them
+
+A job is a line of the list, taken from the top:
+
+    SAVE ARM UNTIL OUT [SEATS] [REST]     d1_t4 walls 110 d1mix/walls 1,3,5
+    +NAME ARM [KEY=VALUE ...]             +d1 main             (a new map, saved on turn 4 as d1_t4)
+
+`SEATS` are the computer seats that play the arm, all five without it. The others
+keep the original AI, or with REST the published mod. `-` as the arm is the
+original AI in every seat. A new map takes any value of the setup, such as
+`GameSpeed=GAMESPEED_STANDARD`, `GAMEMODE_SECRETSOCIETIES=true` or
+`VICTORY_TECHNOLOGY=false`, and with `UNTIL=250` it is played to that turn instead
+of being saved. A line `stop` ends the run after the games that are on. A list can
+grow while it is played: append before it runs out.
+
+How it works, and the rules it keeps, are in docs/CIV6_LAB.md. In short: every game
+gets a home of its own (`HOME` and `CFFIXED_USER_HOME`) under `~/civvis-civ6-lab`,
+and the program is the installed game itself, unchanged. Nothing is written into the
+game or into the user's own Civilization VI folder. No game starts while a
+Civilization VI is open that is not one of these.
+"""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import json
+import os
+import plistlib
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import civ6_env as env  # noqa: E402
+import civ6_play  # noqa: E402
+from civ6_control import install  # noqa: E402
+
+LAB = Path(os.environ.get("CIVVIS_CIV6_LAB") or Path.home() / "civvis-civ6-lab")
+SUPPORT = "Library/Application Support"
+CIV = "Sid Meier's Civilization VI"
+OPTIONS = f"{SUPPORT}/{CIV}/Firaxis Games/{CIV}"
+DOCUMENTS = f"{SUPPORT}/{CIV}/{CIV}"
+#: The name of the copied save in every home.
+SAVE = "civvis-lab"
+#: Games that may load their map at the same time. That takes four or five cores for half a
+#: minute, playing takes about two.
+LOADING = 2
+#: Percent of the processors that must be idle before a game starts, so that everything on the
+#: Mac together stays under 90%. The user may be working on it.
+ROOM = 24.0
+TURN_LIMIT_S = 180
+
+#: Nobody watches these games: no sound, small windows, nothing drawn but the interface.
+APP_OPTIONS = {"RenderWidth": 1280, "RenderHeight": 800, "FullScreen": 0, "EnableAudio": 0, "PlayIntroVideo": 0,
+               "TickIntervalInMS": 0, "LoadGameTickIntervalInMS": 0, "InactiveTickIntervalInMS": 0,
+               "ThrottleWhileInactive": 0, "EnableBugCollection": 0, "EnableDumpCollection": 0,
+               "SuppressInfoPopups": 1, "EnableTuner": 0}
+GRAPHICS_OPTIONS = {"VSync": 0, "EnableShadows": 0, "EnableCloudShadows": 0, "EnableBloom": 0,
+                    "EnableDynamicLighting": 0, "EnableAO": 0, "MSAA": 1, "UIOnlyRendering": 1}
+USER_OPTIONS = {"AutoSaveKeepCount": 5, "QuickMovement": 1, "QuickCombat": 1, "PlayVignettes": 0, "NetMessageLogs": 0}
+
+#: Appended to the main menu's own script, in a scratch home only. `Network.LoadGame` as in
+#: Automation_StandardTests.lua "LoadGame", hosting as in its "PlayGame".
+MENU = r"""
+
+-- Added by tools/civ6_lab.py, in a scratch home only: load the save, or host the game, this home is for.
+(function()
+	local cfg = %s
+	local function say(text)
+		pcall(function() Automation.Log("CIVVISLAB " .. text .. "\n"); Automation.Log("CIVVISLAB .\n"); end);
+	end
+	local function load()
+		local file = { Location = SaveLocations.LOCAL_STORAGE, Type = SaveTypes.SINGLE_PLAYER,
+			IsAutosave = false, IsQuicksave = false, Directory = SaveDirectories.DEFAULT, Name = cfg.Save };
+		return Network.LoadGame(file, ServerType.SERVER_TYPE_NONE);
+	end
+	local function host()
+		GameConfiguration.SetToDefaults();
+		GameConfiguration.SetValue("RULESET", nil);
+		GameConfiguration.SetRuleSet(cfg.RuleSet);
+		MapConfiguration.SetScript(cfg.MapScript);
+		MapConfiguration.SetMapSize(cfg.MapSize);
+		local players = GameInfo.Maps[MapConfiguration.GetMapSize()].DefaultPlayers;
+		MapConfiguration.SetMaxMajorPlayers(players);
+		GameConfiguration.SetParticipatingPlayerCount(players + GameConfiguration.GetHiddenPlayerCount());
+		GameConfiguration.SetHandicapType(cfg.Difficulty);
+		GameConfiguration.SetGameSpeedType(cfg.GameSpeed);
+		if cfg.MapSeed then MapConfiguration.SetValue("RANDOM_SEED", cfg.MapSeed); end
+		if cfg.GameSeed then GameConfiguration.SetValue("GAME_SYNC_RANDOM_SEED", cfg.GameSeed); end
+		if cfg.MaxTurns then
+			GameConfiguration.SetMaxTurns(cfg.MaxTurns);
+			GameConfiguration.SetTurnLimitType(TurnLimitTypes.CUSTOM);
+		end
+		for key, value in pairs(cfg.GameValues or {}) do GameConfiguration.SetValue(key, value); end
+		if cfg.Leader then
+			for _, id in ipairs(GameConfiguration.GetHumanPlayerIDs()) do
+				PlayerConfigurations[id]:SetLeaderTypeName(cfg.Leader);
+			end
+		end
+		return Network.HostGame(ServerType.SERVER_TYPE_NONE);
+	end
+	-- The count lives on the engine's side: this script starts over whenever the front end does.
+	local shipped, waited, here = OnShow, 0, 0;
+	say("menu script loaded");
+	ContextPtr:SetShowHandler(function(...)
+		shipped(...);
+		local tried, fault = here, nil;
+		pcall(function() tried = Automation.GetLocalParameter("CivvisLabTries", here); end);
+		pcall(function() fault = Modding.GetLastLoadError(); end);
+		say("menu tries=" .. tostring(tried) .. " error=" .. tostring(fault));
+		if tried >= 2 then return; end
+		ContextPtr:SetUpdate(function(delta)
+			waited = waited + delta;
+			if waited < 1 then return; end
+			ContextPtr:ClearUpdate();
+			here = tried + 1;
+			pcall(function() Automation.SetLocalParameter("CivvisLabTries", tried + 1); end);
+			local ok, answer = pcall(cfg.Save and load or host);
+			say((cfg.Save and "load" or "host") .. " ok=" .. tostring(ok) .. " answer=" .. tostring(answer));
+		end);
+	end);
+end)();
+"""
+
+#: With the 2K login unreachable its notice ("Connection Issue ... OK") stands before the main menu,
+#: which does not show until it is gone. This acknowledges that one notice with the shipped function
+#: of its own OK button, as `civ6_play.dismiss_connection_issue` does with a click. A legal text or a
+#: login page stays where it is: those are the user's to answer.
+NOTICE = r"""
+
+-- Added by tools/civ6_lab.py, in a scratch home only: acknowledge the "Connection Issue" notice.
+(function()
+	local shipped = CreateMessageDialog;
+	function CreateMessageDialog()
+		shipped();
+		local data, text = m_currentDialogData, "TXT_KEY_MY2K_ADDITION_FIRAXIS_LIVE_NOT_CONNECTED";
+		if not data or data.message ~= text and data.message ~= Locale.Lookup(text) then return; end
+		local waited, press = 0, m_cancelFunction;
+		ContextPtr:SetUpdate(function(delta)
+			waited = waited + delta;
+			if waited < 0.5 then return; end
+			ContextPtr:ClearUpdate();
+			if press and m_currentDialogData == data then press(); end
+		end);
+	end
+end)();
+"""
+
+
+def program() -> Path:
+    return env.install_dir() / "Civ6.app/Contents/MacOS/Civ6_Exe_Child"
+
+
+def assets() -> Path:
+    return env.install_dir() / "Civ6.app/Contents/Assets"
+
+
+def set_options(path: Path, wanted: dict) -> list[str]:
+    """Set `KEY VALUE` lines of one of the game's option files. Returns the keys it does not have."""
+    text, missing = path.read_text(errors="replace"), []
+    for key, value in wanted.items():
+        text, count = re.subn(rf"(?m)^({re.escape(key)})[ \t]+\S*[ \t]*$", rf"\g<1> {value}", text, count=1)
+        if not count:
+            missing.append(key)
+    path.write_text(text)
+    return missing
+
+
+def installed_version(app: Path) -> str:
+    text = (app / "Contents/AspyrAssets/global/String/App.json").read_text(errors="replace")
+    found = [re.search(rf'"App\.{name}"\s*:\s*"([^"]+)"', text) for name in ("WinProductVersion", "WinProductVersionStr")]
+    return " ".join(match.group(1) for match in found if match)
+
+
+def accepted_version(options: str) -> str | None:
+    """The version whose copyright notice the user accepted in their own game, as the game keeps it."""
+    found = re.search(r"(?m)^CopyrightAccept[ \t]+(.+?)[ \t]*$", options)
+    return found.group(1) if found else None
+
+
+def lab_pids() -> set[int]:
+    """The games of this lab, by the note each home keeps."""
+    found = set()
+    for note in (LAB / "homes").glob("*/pid"):
+        try:
+            found.add(int(note.read_text()))
+        except (OSError, ValueError):
+            pass
+    return found
+
+
+def seat_taken() -> str | None:
+    """Why no game may start: a Civ VI of the user's or of another harness, or a mod another
+    harness has put into the app for its own game."""
+    others = set(env.game_pids()) - lab_pids()
+    if others:
+        return f"another Civilization VI is open ({', '.join(map(str, sorted(others)))})"
+    left = sorted(folder.name for folder in (assets() / "DLC").glob("[Cc]ivvis*"))
+    return f"a harness has its mods in the app ({', '.join(left)})" if left else None
+
+
+def make_home(number: int, *, save_every_turn: bool = False, ai_logs: bool = False) -> Path:
+    """A home that differs from the user's own only in what a test game needs."""
+    user, root = Path.home(), LAB / "homes" / str(number)
+    options, documents = root / OPTIONS, root / DOCUMENTS
+    for folder in (options, documents / "Mods", documents / "Saves/Single", documents / "ModUserData",
+                   root / "Library/Preferences", root / "Library/Caches", root / "Library/Logs"):
+        folder.mkdir(parents=True, exist_ok=True)
+    steam = root / SUPPORT / "Steam"
+    if not steam.is_symlink():
+        steam.symlink_to(user / SUPPORT / "Steam")
+    for name in ("AppOptions.txt", "GraphicsOptions.txt", "UserOptions.txt", "InputSettings.json", "SoundOpts.txt"):
+        if (user / OPTIONS / name).exists():
+            shutil.copy2(user / OPTIONS / name, options / name)
+    # Only the user accepts that notice (civ6_control/README.md). Their record comes along in the copy;
+    # it is never written here.
+    accepted = accepted_version((options / "UserOptions.txt").read_text(errors="replace"))
+    installed = installed_version(env.install_dir() / "Civ6.app")
+    if accepted != installed:
+        raise SystemExit("open Civilization VI once and answer its copyright notice: "
+                         f"{accepted or 'nothing'} is accepted, {installed} is installed")
+    aspyr = user / SUPPORT / CIV / "Aspyr"
+    if aspyr.is_dir():
+        shutil.copytree(aspyr, root / SUPPORT / CIV / "Aspyr", dirs_exist_ok=True)
+    set_options(options / "AppOptions.txt", APP_OPTIONS)
+    set_options(options / "GraphicsOptions.txt", GRAPHICS_OPTIONS)
+    set_options(options / "UserOptions.txt", {**USER_OPTIONS, "AutoSaveFrequency": 1 if save_every_turn else 100,
+                                             "AI_MasterLogging": int(ai_logs)})
+    (root / "Library/Preferences/com.aspyr.civ6.steam.plist").write_bytes(
+        plistlib.dumps({"DisplayFullScreen": 0, "NSAppSleepDisabled": True}))
+    return root
+
+
+def build_arm(name: str, source: Path | None = None, ref: str | None = None) -> str:
+    """Build a version of the mod under `name`, from a `rivals` folder or from a commit. Returns its build id."""
+    if not re.fullmatch(r"[\w.]+", name):
+        raise SystemExit("an arm's name is letters, digits, dots and underscores")
+    with tempfile.TemporaryDirectory() as folder:
+        stage = Path(folder)
+        wanted = ("tools/civ6_control", "tools/civ6_env.py", "tools/_common.py", "data")
+        if ref:
+            packed = subprocess.run(["git", "archive", ref, *wanted], cwd=HERE.parent, capture_output=True, check=True).stdout
+            subprocess.run(["tar", "-x", "-C", str(stage)], input=packed, check=True)
+        else:
+            for part in wanted:
+                (stage / part).parent.mkdir(parents=True, exist_ok=True)
+                subprocess.run(["cp", "-cR", str(HERE.parent / part), str(stage / part)], check=True)
+        rivals = stage / "tools/civ6_control/rivals"
+        if source:
+            shutil.rmtree(rivals)
+            shutil.copytree(source, rivals, ignore=shutil.ignore_patterns("__pycache__"))
+        script = ("import json, sys; sys.path.insert(0, 'tools'); from civ6_control import rivals; "
+                  "print(json.dumps([rivals.trial_files(), rivals.build_id(rivals.files())]))")
+        done = subprocess.run([sys.executable, "-c", script], cwd=stage, capture_output=True, text=True, check=False)
+        if done.returncode:
+            raise SystemExit(f"{name} does not build:\n{done.stderr[-2000:]}")
+        files, build = json.loads(done.stdout)
+    target = LAB / "arms" / name
+    shutil.rmtree(target, ignore_errors=True)
+    target.mkdir(parents=True)
+    for file, text in files.items():
+        (target / file).write_bytes(text.encode())
+    (LAB / "arms" / f"{name}.build").write_text(build + "\n")
+    return build
+
+
+def game_config(root: Path, arm: str | None, seats: str, rest: str, setup: dict) -> dict:
+    """The control mod's settings, as `civ6_play.py --firaxis-self-play` makes them."""
+    given = ["--firaxis-self-play", "--firaxis-self-play-observe", "none"]
+    if arm:
+        given += ["--ai-fix-seats", seats, "--ai-fix-trial", "--ai-fix-lineup", "mixed"]
+    args = civ6_play.build_parser().parse_args(given)
+    args.tag = f"lab{root.name}-{time.strftime('%Y%m%dT%H%M%S')}"
+    config = civ6_play.build_config(args)
+    # Nobody reads the pop-ups.
+    config.update(AnnouncementSeconds=0.05, EraAnnouncementSeconds=0.05, DebugTimeScale=3.0, MaxTurns=250,
+                  OrdersDb=str(root / "orders.sqlite"), Difficulty="DIFFICULTY_DEITY")
+    if arm and rest:
+        config["AiFixRest"] = rest
+    for part in ("GameValues", "GameModes"):
+        config[part] = {**(config.get(part) or {}), **setup.get(part, {})}
+    config.update({key: value for key, value in setup.items() if key not in ("GameValues", "GameModes")})
+    return config
+
+
+def install_mods(root: Path, arm: str | None, config: dict, front: dict) -> None:
+    """The control mod, with the lab's menu scripts, and the arm, in this home's own Mods folder."""
+    mods = root / DOCUMENTS / "Mods"
+    for old in mods.iterdir():
+        shutil.rmtree(old)
+    control = mods / "CivvisControl"
+    install._write_mod(control, config)  # noqa: SLF001 - what `install` writes into the app, written here instead
+    menu = (assets() / "Base/Assets/UI/FrontEnd/MainMenu.lua").read_text(encoding="utf-8")
+    notice = (assets() / "Base/Assets/UI/FiraxisLive/My2K.lua").read_text(encoding="utf-8")
+    if "function CreateMessageDialog()" not in notice or "m_cancelFunction" not in notice:
+        raise RuntimeError("My2K.lua is not the script the lab's lines were written against")
+    (control / "MainMenu.lua").write_text(menu + MENU % install.lua_value(front), encoding="utf-8")
+    (control / "My2K.lua").write_text(notice + NOTICE, encoding="utf-8")
+    info = control / "CivvisControl.modinfo"
+    info.write_text(menu_modinfo(info.read_text(encoding="utf-8")), encoding="utf-8")
+    if arm:
+        shutil.copytree(LAB / "arms" / arm, mods / "CivvisRival_CivvisAiFixTrial")
+
+
+def menu_modinfo(text: str) -> str:
+    """The control mod's manifest with the lab's two menu scripts in place of its own front-end actions."""
+    action = ('\t<FrontEndActions>\n\t\t<ImportFiles id="CivvisLabMenu"><Properties><LoadOrder>9999</LoadOrder></Properties>'
+              "<File>MainMenu.lua</File><File>My2K.lua</File></ImportFiles>\n\t</FrontEndActions>\n")
+    text, count = re.subn(r"\t<FrontEndActions>.*?</FrontEndActions>\n", lambda _: action, text, count=1, flags=re.S)
+    if not count or "\t</Files>" not in text:
+        raise RuntimeError("the control mod's manifest has no FrontEndActions or no Files")
+    return text.replace("\t</Files>", "\t\t<File>MainMenu.lua</File>\n\t\t<File>My2K.lua</File>\n\t</Files>", 1)
+
+
+def idle_percent() -> float:
+    """Percent of the processors with nothing to do, over three seconds."""
+    done = subprocess.run(["/usr/bin/top", "-l", "2", "-n", "0", "-s", "3"], capture_output=True, text=True, check=False)
+    seen = re.findall(r"([\d.]+)% idle", done.stdout)
+    return float(seen[-1]) if seen else 100.0
+
+
+def loading_place():
+    """An open, locked file: one of the LOADING places for a game that loads its map. Closing it frees the place."""
+    (LAB / "locks").mkdir(parents=True, exist_ok=True)
+    while True:
+        for number in range(LOADING):
+            file = open(LAB / "locks" / f"loading-{number}", "w")  # noqa: SIM115 - held until the first turn
+            try:
+                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return file
+            except OSError:
+                file.close()
+        time.sleep(0.5)
+
+
+class Game:
+    """One game in one home, from its mods to its logs in `out`."""
+
+    def __init__(self, number: int, out: Path, arm: str | None, until: int, *, save: str | None = None,
+                 setup: dict | None = None, seats: str = "1,2,3,4,5", rest: str = "", keep: str | None = None,
+                 ai_logs: bool = False):
+        self.number, self.out, self.arm, self.until, self.save = number, Path(out), arm, until, save
+        self.setup, self.seats, self.rest, self.keep, self.ai_logs = setup or {}, seats, rest, keep, ai_logs
+        self.root = LAB / "homes" / str(number)
+        self.logs = self.root / OPTIONS / "Logs"
+        self.limit_s = 600 + 10 * until
+        self.process, self.read_to = None, 0
+
+    def say(self, text: str) -> None:
+        name = self.save or self.keep or self.out.name
+        print(f"{time.strftime('%H:%M:%S')} [{self.number}] {name} {self.arm or 'original AI'}: {text}", flush=True)
+
+    def prepare(self) -> None:
+        told = None
+        while reason := seat_taken():
+            if reason != told:
+                self.say(f"waiting: {reason}")
+                told = reason
+            time.sleep(5)
+        make_home(self.number, save_every_turn=bool(self.keep), ai_logs=self.ai_logs)
+        shutil.rmtree(self.logs, ignore_errors=True)
+        saves = self.root / DOCUMENTS / "Saves/Single"
+        for old in saves.glob("*.Civ6Save"):
+            old.unlink()
+        shutil.rmtree(saves / "auto", ignore_errors=True)
+        config = game_config(self.root, self.arm, self.seats, self.rest, self.setup)
+        if self.save:
+            shutil.copy2(LAB / "saves" / f"{self.save}.Civ6Save", saves / f"{SAVE}.Civ6Save")
+            front = {"Save": SAVE}
+        else:
+            front = {key: config[key] for key in ("RuleSet", "MapScript", "MapSize", "Difficulty", "GameSpeed", "MapSeed",
+                                                  "GameSeed", "MaxTurns", "GameValues", "Leader") if config.get(key) is not None}
+        install_mods(self.root, self.arm, config, front)
+        (self.root / OPTIONS / "Mods.sqlite").unlink(missing_ok=True)
+
+    def turn(self) -> int:
+        """The last turn in the game's own statistics, -1 before the first."""
+        try:
+            with open(self.logs / "Player_Stats.csv", "rb") as file:
+                file.seek(max(0, os.fstat(file.fileno()).st_size - 400))
+                return int(file.read().decode(errors="replace").strip().splitlines()[-1].split(",")[0])
+        except (OSError, ValueError, IndexError):
+            return -1
+
+    def won(self) -> bool:
+        """Whether the control mod has reported a victory since the last look."""
+        try:
+            with open(self.logs / "Automation.log", "rb") as file:
+                file.seek(self.read_to)
+                fresh = file.read()
+        except OSError:
+            return False
+        whole = fresh.rfind(b"\n") + 1
+        self.read_to += whole
+        return re.search(rb'"kind"\s*:\s*"victory"', fresh[:whole]) is not None
+
+    def play(self) -> str:
+        self.prepare()
+        place = loading_place()
+        try:
+            while (idle := idle_percent()) < ROOM:
+                self.say(f"waiting: {idle:.0f}% of the processors are idle")
+                time.sleep(8)
+            return self._play(place)
+        finally:
+            place.close()
+
+    def _play(self, place) -> str:
+        # SDL then neither takes the focus nor shows a Dock icon: the user is working on this Mac.
+        environ = dict(os.environ, HOME=str(self.root), CFFIXED_USER_HOME=str(self.root), SteamAppId="289070",
+                       SteamGameId="289070", SDL_MAC_BACKGROUND_APP="1")
+        self.out.mkdir(parents=True, exist_ok=True)
+        started = moved = time.monotonic()
+        with open(self.out / "game.out", "w") as sink:
+            # No lower priority: under `taskpolicy -c utility` a turn takes three times as long, even
+            # with half the processors idle. ROOM keeps the Mac usable instead.
+            self.process = subprocess.Popen([str(program())], cwd=program().parent, env=environ, stdout=sink,
+                                            stderr=subprocess.STDOUT, start_new_session=True)
+        (self.root / "pid").write_text(str(self.process.pid))
+        seen, first, ending = -1, None, "stopped"
+        try:
+            while True:
+                time.sleep(0.5)
+                now = time.monotonic()
+                if self.process.poll() is not None:
+                    ending = f"the game ended by itself ({self.process.returncode})"
+                    break
+                turn = self.turn()
+                if turn != seen:
+                    seen, moved = turn, now
+                    if first is None:
+                        first = round(now - started, 1)
+                        place.close()
+                if turn > self.until:
+                    ending = f"turn {turn}"
+                    break
+                if self.won():
+                    time.sleep(2)
+                    ending = f"won on turn {turn}"
+                    break
+                if now - started > self.limit_s or now - moved > TURN_LIMIT_S:
+                    ending = f"stuck on turn {turn}"
+                    break
+        finally:
+            used = subprocess.run(["ps", "-o", "cputime=", "-p", str(self.process.pid)], capture_output=True, text=True,
+                                  check=False).stdout.strip()
+            self.collect()
+            self.stop()
+        took = round(time.monotonic() - started, 1)
+        self.say(f"{ending} ({took:.0f} s, the first turn after {first} s)")
+        (self.out / "lab.json").write_text(json.dumps(
+            {"save": self.save, "arm": self.arm, "seats": self.seats if self.arm else "", "rest": self.rest, "until": self.until,
+             "ending": ending, "seconds": took, "first_turn_s": first, "cpu": used, "setup": self.setup}, indent=1))
+        return ending
+
+    def collect(self) -> None:
+        """The game's logs, the control mod's rows and the mod's own notes, out of the scratch home."""
+        for file in [*self.logs.glob("*.csv"), *self.logs.glob("*.log")]:
+            shutil.copy2(file, self.out / file.name)
+        try:
+            lines = (self.logs / "Automation.log").read_text(errors="replace").splitlines()
+        except OSError:
+            lines = []
+        (self.out / "events.jsonl").write_text("".join(line[line.index("{"):] + "\n" for line in lines if "CIVVISJSON {" in line))
+        (self.out / "orders.txt").write_text("".join(line + "\n" for line in lines if "CIVPROBE" in line))
+        made = self.root / DOCUMENTS / "Saves/Single/auto/AutoSave_0004.Civ6Save"
+        if self.keep and made.is_file():
+            (LAB / "saves").mkdir(exist_ok=True)
+            shutil.copy2(made, LAB / "saves" / f"{self.keep}_t4.Civ6Save")
+
+    def stop(self) -> None:
+        """This home has nothing of the user's to lose: ask once, then end it."""
+        if self.process is None or self.process.poll() is not None:
+            return
+        self.process.send_signal(signal.SIGTERM)
+        try:
+            self.process.wait(timeout=6)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait(timeout=20)
+
+
+def job(number: int, line: str, *, ai_logs: bool = False) -> Game:
+    """The game a line of the list asks for."""
+    words = line.split()
+    if not words[0].startswith("+"):
+        if len(words) < 4 or not words[2].isdigit():
+            raise ValueError(f"not a job (SAVE ARM UNTIL OUT [SEATS] [REST]): {line}")
+        save, arm, until, out, *more = words
+        level = "DIFFICULTY_PRINCE" if save.startswith("p") else "DIFFICULTY_DEITY"
+        return Game(number, LAB / "out" / out, None if arm == "-" else arm, int(until), save=save, ai_logs=ai_logs,
+                    setup={"Difficulty": level}, seats=more[0] if more else "1,2,3,4,5", rest=more[1] if len(more) > 1 else "")
+    if len(words) < 2 or not all("=" in word for word in words[2:]):
+        raise ValueError(f"not a job (+NAME ARM [KEY=VALUE ...]): {line}")
+    name, arm, given = words[0][1:], words[1], dict(word.split("=", 1) for word in words[2:])
+    until, players = int(given.pop("UNTIL", 4)), int(given.pop("SEATS", 5))
+    setup: dict = {"Difficulty": "DIFFICULTY_PRINCE" if name.startswith("p") else "DIFFICULTY_DEITY"}
+    # Game modes, victories and the like are plain values of the game's configuration.
+    values = {key: given.pop(key) == "true" for key in list(given) if key.startswith(("GAMEMODE_", "VICTORY_"))}
+    if values:
+        setup["GameValues"] = values
+        setup["GameModes"] = {key: on for key, on in values.items() if key.startswith("GAMEMODE_")}
+    setup.update({key: int(value) if value.isdigit() else value for key, value in given.items()})
+    return Game(number, LAB / "out" / ("new" if until > 4 else "starts") / name, None if arm == "-" else arm, until,
+                setup=setup, seats=",".join(map(str, range(1, players + 1))), keep=name if until == 4 else None, ai_logs=ai_logs)
+
+
+def take(jobs: Path) -> str | None:
+    """The next line of the list, taken off it. Several runs may share one list."""
+    (LAB / "locks").mkdir(parents=True, exist_ok=True)
+    with open(LAB / "locks" / "jobs", "w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        lines = jobs.read_text().splitlines()
+        line = next((line for line in lines if line.strip() and not line.startswith("#")), None)
+        if line is None or line.strip() == "stop":
+            return None
+        lines.remove(line)
+        jobs.write_text("".join(kept + "\n" for kept in lines))
+        return line
+
+
+def run(jobs: Path, parallel: int, first: int = 1, ai_logs: bool = False) -> int:
+    """Play the list with `parallel` games at a time. Returns how many games did not end as they should."""
+    failed = []
+
+    def worker(number: int) -> None:
+        time.sleep(8 * (number - first))
+        while line := take(jobs):
+            game = None
+            try:
+                game = job(number, line, ai_logs=ai_logs)
+                ending = game.play()
+                if ending.startswith(("stuck", "the game ended")):
+                    failed.append(line)
+            except Exception as error:  # noqa: BLE001 - one broken game must not end the others
+                failed.append(line)
+                print(f"{time.strftime('%H:%M:%S')} [{number}] FAILED {line}: {type(error).__name__}: {error}", flush=True)
+                if game:
+                    game.stop()
+
+    threads = [threading.Thread(target=worker, args=(number,)) for number in range(first, first + parallel)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    print("done" + "".join(f"\n  did not end well: {line}" for line in failed), flush=True)
+    return len(failed)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="what", required=True)
+    arm = sub.add_parser("arm", help="build a version of the mod under a name")
+    arm.add_argument("name")
+    arm.add_argument("source", nargs="?", type=Path, help="a `rivals` folder; without it and without --ref, this checkout's")
+    arm.add_argument("--ref", help="build a commit, a branch or a pull request's ref instead")
+    play = sub.add_parser("run", help="play a list of games")
+    play.add_argument("jobs", type=Path)
+    play.add_argument("--parallel", type=int, default=2)
+    play.add_argument("--first", type=int, default=1, help="the number of the first home (a second run takes others)")
+    play.add_argument("--ai-logs", action="store_true", help="keep the AI's own logs too (AI_*.csv): a quarter more work")
+    args = ap.parse_args(argv)
+    if sys.platform != "darwin":
+        ap.error("the lab starts the macOS build of the game")
+    if args.what == "arm":
+        if args.source and args.ref:
+            ap.error("a folder or --ref, not both")
+        print(args.name, build_arm(args.name, args.source, args.ref))
+        return 0
+    return 1 if run(args.jobs, args.parallel, args.first, args.ai_logs) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
