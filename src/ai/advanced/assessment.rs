@@ -63,7 +63,7 @@ struct Settling {
 /// What may claim the plan ahead of the victory lane.
 struct Claims<'g> {
     emergency: Option<&'g crate::game::Emergency>,
-    /// Byzantium's Tagma are here, or its religion is.
+    /// Basil's kit is ours, with a religion or Divine Right in hand.
     tagma_timing: bool,
     /// The rival about to win, and the strategy that answers it.
     denial: Option<(usize, GrandStrategy)>,
