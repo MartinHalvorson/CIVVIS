@@ -3,7 +3,7 @@ use super::*;
 /// A game whose first civilization stands ready to found, with open ground
 /// around the Settler.
 fn ready_to_found() -> (Game, Pos, Pos) {
-    let mut game = Game::new_full(2, 24, 16, 6_106, 250, 0, false);
+    let mut game = Game::new_full(2, 24, 16, 6_107, 250, 0, false);
     game.game_speed = GameSpeed::Online;
     let settler = game
         .player_unit_ids(0)

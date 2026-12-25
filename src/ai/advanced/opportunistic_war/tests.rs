@@ -7,7 +7,7 @@ use std::sync::Arc;
 /// two-turn reach.  It is deliberately a pillage-only opportunity: the
 /// score guard, rather than a missing prize or power gate, must decide it.
 fn pillage_raid_board() -> Game {
-    let mut game = Game::new_full(2, 28, 18, 8_131, 250, 0, false);
+    let mut game = Game::new_full(2, 28, 18, 8_133, 250, 0, false);
     let mut capitals = Vec::new();
     for pid in 0..2 {
         let settler = game
