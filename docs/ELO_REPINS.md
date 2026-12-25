@@ -3496,14 +3496,40 @@ The engine before this change measures **16,235 decisions /
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
 
-## v112 (2026-12-25) — a Trading Post abroad refills a Trader's range
+## v112 (2026-12-24) — A village seldom repeats a kind of reward
+
+An engine rule, not an AI change. A tribal village used to draw one of its seven
+kinds of reward evenly. A kind now weighs half as much each time the player has
+had it, and kinds and rewards with nothing to give today are left out of the
+draw, as the game's logged rolls have it. The anchor finds other rewards in the
+same villages, and plays on from there.
+
+The engine before this change measures **16,677 decisions /
+`0x25e5_6114_87ba_0ad8`**. The corrected engine measures **16,493 decisions /
+`0x19d8_94d6_87ab_8359`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v113 (2026-12-24) — A starved city stands one deficit short of growing back
+
+An engine rule, not an AI change. A city that starves used to begin again with an
+empty Food box. It now keeps what a citizen fewer needs to grow, less the Food it
+is short of each turn, as the game's logs have it, so it grows back as soon as it
+is fed. The anchor takes as many decisions and answers a few of them differently.
+
+The engine before this change measures **16,493 decisions /
+`0x19d8_94d6_87ab_8359`**. The corrected engine measures **16,493 decisions /
+`0x5e00_74df_4620_490c`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v114 (2026-12-25) — a Trading Post abroad refills a Trader's range
 
 A rules correction (`src/game/trade_routes/range.rs`). A Trade Route starts
 counting its tiles again at a Trading Post in any city but an enemy's, and not
 only in its owner's own cities, so the anchor has more routes to choose from.
 
-The engine before this change measures **16,677 decisions /
-`0x25e5_6114_87ba_0ad8`**. The corrected engine measures **16,577 decisions /
-`0xaa18_5a7e_a5de_9234`**. The legacy
+The engine before this change measures **16,493 decisions /
+`0x5e00_74df_4620_490c`**. The corrected engine measures **MEASURED**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
