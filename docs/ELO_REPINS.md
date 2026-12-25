@@ -3395,7 +3395,22 @@ The engine before this change measures **16,241 decisions /
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
 
-## v105 (2026-12-24) — city-states keep up with the majors and never revolt
+## v105 (2026-12-24) — a disaster takes the citizen working the tile
+
+A rules correction (`src/game/disasters.rs`, `src/game/fires.rs`,
+`data/disasters.json`). Each struck tile loses the citizen working it at the
+odds of the game's `POPULATION_LOSS` row, not a fixed number at a struck City
+Center, and floods and eruptions wound a City Center and its walls. The live
+counts are in `docs/FIDELITY.md`. The anchor's cities lose citizens on other
+turns.
+
+The engine before this change measures **16,634 decisions /
+`0xd9fe_6f0e_174a_64e2`**. The corrected engine measures **16,379 decisions /
+`0xe356_ee95_9d48_14bb`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v106 (2026-12-24) — city-states keep up with the majors and never revolt
 
 A rules correction in three parts, counted on live games in `docs/FIDELITY.md`
 ("city-states learn what half of the majors know, and never revolt"). Each turn a
@@ -3404,8 +3419,8 @@ majors know (`Game::city_state_learns`); its units need no strategic resources; 
 its Loyalty stays at 100. The anchor's city-states now defend with the units and
 Walls of the age and keep their cities, so every profile with one plays on.
 
-The engine before this change measures **16,634 decisions /
-`0xd9fe_6f0e_174a_64e2`**. The corrected engine measures **15,922 decisions /
-`0xe398_2f73_0339_ffa8`**. The legacy planning configuration and the five anchor profiles are
+The engine before this change measures **16,379 decisions /
+`0xe356_ee95_9d48_14bb`**. The corrected engine measures **NEWDEC decisions /
+`NEWFNV`**. The legacy planning configuration and the five anchor profiles are
 unchanged. This re-pin records a rules boundary and does not establish stronger
 play.
