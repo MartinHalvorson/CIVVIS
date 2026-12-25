@@ -5070,7 +5070,7 @@ impl Game {
         Some(placed)
     }
 
-    /// The city's working Holy Site, where no other religious unit stands on it.
+    /// The city's working Holy Site, unless a religious or a foreign unit stands on it.
     fn open_holy_site(&self, cid: u32) -> Option<Pos> {
         let city = &self.cities[&cid];
         city.districts.iter().find_map(|(district, position)| {

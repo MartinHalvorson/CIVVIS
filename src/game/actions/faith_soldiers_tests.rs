@@ -1,5 +1,6 @@
 //! Who may buy land soldiers with Faith: the owner of a Grand Master's Chapel
-//! and nobody else (`Expansion2_RemoveData.xml` takes it from Theocracy).
+//! and nobody else (`Expansion2_RemoveData.xml` takes it from Theocracy), unless
+//! the game's own menu says so.
 
 use super::*;
 
@@ -68,4 +69,34 @@ fn only_the_grand_masters_chapel_sells_soldiers_for_faith() {
     assert!(offers_a_soldier_for_faith(&game));
     game.apply(0, &buy).unwrap();
     assert_eq!(game.players[0].faith, 1_000.0 - monarchy);
+}
+
+/// On a live board the game's purchase menu is the answer, whatever our rules would say.
+#[test]
+fn a_city_sells_what_the_hosts_menu_offers() {
+    let mut game = Game::new_full(2, 24, 16, 912_241, 200, 0, false);
+    for unit in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(unit);
+    }
+    let city = game.found_city_for(0, (6, 6), None);
+    game.current = 0;
+    game.players[0].faith = 100.0;
+    let buy = Action::Buy {
+        city,
+        unit: crate::name!("warrior"),
+        formation: 0,
+        currency: "faith".to_string(),
+    };
+    assert!(game.clone().apply(0, &buy).is_err());
+
+    let offer = HostPurchaseEntry {
+        faith: Some(70.0),
+        ..Default::default()
+    };
+    let menu = BTreeMap::from([("unit:warrior".to_string(), offer)]);
+    Arc::make_mut(&mut game.host_purchasable).insert(city, menu);
+    assert!(game.legal_actions(0).contains(&buy));
+    game.apply(0, &buy).unwrap();
+    assert_eq!(game.players[0].faith, 30.0);
+    assert_eq!(game.player_unit_ids(0).len(), 1);
 }
