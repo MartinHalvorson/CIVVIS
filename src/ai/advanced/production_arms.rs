@@ -655,8 +655,8 @@ impl AdvancedAi {
                 } else {
                     0.5
                 };
-                raw < super::CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD
-                    && raw + lift >= super::CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD
+                raw < g.rules.abilities.requires_campus_has_high_adjacency
+                    && raw + lift >= g.rules.abilities.requires_campus_has_high_adjacency
             }) {
             85.0
         } else {

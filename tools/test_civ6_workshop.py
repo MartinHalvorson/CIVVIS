@@ -252,6 +252,41 @@ class RoundTripTest(unittest.TestCase):
             got = self.lua_config(workshop.loader(2, {"test": path.as_posix()}))
         self.assertEqual(got, {"RequireHarness": True, "HotseatSeat": 2})
 
+    def test_solo_ping_never_borrows_or_detaches_another_contexts_connection(self) -> None:
+        # The host can return an empty table on a failed ATTACH. A row from a
+        # different file must not come to life even if its run string matches.
+        rt = lua51.LuaRuntime()
+        with tempfile.TemporaryDirectory() as tmp, closing(sqlite3.connect(":memory:")) as con:
+            old = Path(tmp).resolve() / "old.sqlite"
+            new = old.with_name("new.sqlite")
+            con.execute("ATTACH DATABASE ? AS civvisping", (old.as_posix(),))
+            con.execute("CREATE TABLE civvisping.harness(run TEXT, beat INTEGER)")
+            con.execute("INSERT INTO civvisping.harness VALUES ('solo', strftime('%s', 'now'))")
+            con.commit()
+            con.row_factory = sqlite3.Row
+
+            def query(sql):
+                try:
+                    rows = con.execute(sql).fetchall()
+                except sqlite3.Error:
+                    rows = []
+                return rt.table_from([rt.table_from(dict(row)) for row in rows])
+
+            rt.globals().DB = rt.table_from({"Query": query})
+            rt.execute(workshop.loader(None, {}))
+            rt.globals().CivvisControlConfig = rt.table_from({
+                "RequireHarness": True, "HarnessRun": "solo", "OrdersDb": new.as_posix()})
+            script = (install.MOD_SOURCE / "CivvisSoloLive.lua").read_text(encoding="utf-8")
+            rt.execute(script)
+            self.assertFalse(rt.globals().CivvisSoloLive())
+            self.assertEqual(con.execute("SELECT run FROM civvisping.harness").fetchone()[0], "solo")
+            self.assertFalse(new.exists())
+            con.execute("DETACH DATABASE civvisping")
+            rt.globals().CivvisControlConfig.OrdersDb = old.as_posix()
+            rt.execute(script)
+            self.assertTrue(rt.globals().CivvisSoloLive())
+            self.assertNotIn("civvisping", [row["name"] for row in con.execute("PRAGMA database_list")])
+
     def test_a_name_in_use_is_never_borrowed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             present = workshop.publish(person_config(), Path(tmp) / "occupied.sqlite").resolve()

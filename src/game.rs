@@ -18,6 +18,7 @@ use std::sync::Arc;
 use crate::idmap::IdMap;
 use crate::leader_roster;
 use crate::name::{AsName, Name};
+use crate::name_set::NameSet;
 use crate::parallel::WorkPool;
 use crate::pedia::title as pretty;
 use crate::rng::Rng;
@@ -419,6 +420,8 @@ use city_names::city_names;
 #[cfg(test)]
 mod city_name_tests;
 #[cfg(test)]
+mod league_abilities_tests;
+#[cfg(test)]
 mod league_constants_tests;
 
 #[cfg(test)]
@@ -572,6 +575,9 @@ mod comandantes;
 /// and promotions. See `game/combat.rs`.
 mod combat;
 mod combat_forecast;
+/// Whose land, and whose tile, a combat row asks about. See
+/// `game/friendly_ground.rs`.
+mod friendly_ground;
 /// Combat Strength lost to an unpaid fuel bill. See `game/fuel_shortage.rs`.
 mod fuel_shortage;
 /// The generals and admirals of a live board. See `game/great_commanders.rs`.
@@ -4647,7 +4653,7 @@ impl Players {
     pub(in crate::game) fn mutate_policies_only(
         &mut self,
         index: usize,
-        f: impl FnOnce(&mut BTreeSet<Name>),
+        f: impl FnOnce(&mut NameSet),
     ) {
         self.3[index] = fresh_players_stamp();
         f(&mut Arc::make_mut(&mut self.0[index].0).policies);
@@ -9667,11 +9673,11 @@ pub struct Player {
     /// Pre-game multiplayer team. Missing in old saves means free-for-all.
     #[serde(default)]
     pub team: Option<usize>,
-    pub techs: BTreeSet<Name>,
+    pub techs: NameSet,
     pub research: Option<String>,
     pub research_progress: f64,
     pub research_overflow: f64,
-    pub civics: BTreeSet<Name>,
+    pub civics: NameSet,
     pub civic: Option<String>,
     pub civic_progress: f64,
     pub civic_overflow: f64,
@@ -9826,7 +9832,7 @@ pub struct Player {
     #[serde(default)]
     pub anarchy_turns: u32,
     #[serde(default)]
-    pub policies: BTreeSet<Name>,
+    pub policies: NameSet,
     /// What prices the next change of policy cards.
     #[serde(default, skip_serializing_if = "PolicyClock::is_unset")]
     pub policy_clock: PolicyClock,
@@ -10035,14 +10041,14 @@ pub struct Player {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub levy_contract: Option<(usize, u32)>,
     #[serde(default)]
-    pub boosted_techs: BTreeSet<Name>,
+    pub boosted_techs: NameSet,
     /// Science waiting on technologies that are not under study: a Eureka's,
     /// and what was worked before the player turned to another. Old saves only
     /// recorded the set of Eurekas above.
     #[serde(default, skip_serializing_if = "CowMap::is_empty")]
     pub banked_eurekas: CowMap<Name, f64>,
     #[serde(default)]
-    pub boosted_civics: BTreeSet<Name>,
+    pub boosted_civics: NameSet,
     /// Culture waiting on civics that are not under study, the same way.
     /// Older saves carry only the boost flag.
     #[serde(default, skip_serializing_if = "CowMap::is_empty")]
@@ -10073,11 +10079,11 @@ impl Player {
             id,
             civ: civ.to_string(),
             team: None,
-            techs: BTreeSet::new(),
+            techs: NameSet::new(),
             research: None,
             research_progress: 0.0,
             research_overflow: 0.0,
-            civics: BTreeSet::new(),
+            civics: NameSet::new(),
             civic: None,
             civic_progress: 0.0,
             civic_overflow: 0.0,
@@ -10116,7 +10122,7 @@ impl Player {
             tier_three_legacy_unlocked: false,
             pending_government: None,
             anarchy_turns: 0,
-            policies: BTreeSet::new(),
+            policies: NameSet::new(),
             policy_clock: PolicyClock::default(),
             attached_modifiers: CowSet::new(),
             influence: 0.0,
@@ -10181,9 +10187,9 @@ impl Player {
             great_work_pieces: Vec::new(),
             quests: BTreeMap::new(),
             levy_contract: None,
-            boosted_techs: BTreeSet::new(),
+            boosted_techs: NameSet::new(),
             banked_eurekas: CowMap::new(),
-            boosted_civics: BTreeSet::new(),
+            boosted_civics: NameSet::new(),
             banked_inspirations: CowMap::new(),
         }
     }
@@ -15239,7 +15245,12 @@ impl Game {
                 let key = format!("fez_first_conversion:{cid}");
                 if self.players[pid].counters.insert(key, 1).is_none() {
                     let population = self.cities[&cid].pop as f64;
-                    self.players[pid].research_overflow += self.game_speed.scale(20.0 * population);
+                    let science = self
+                        .rules
+                        .abilities
+                        .minor_civ_fez_initiation_science_population
+                        * population;
+                    self.players[pid].research_overflow += self.game_speed.scale(science);
                 }
             }
         }
@@ -16010,13 +16021,13 @@ impl Game {
                         bonus += self
                             .policy_effect(pid, crate::name!("classical_wonder_production_pct"))
                             / 100.0;
-                        // Monument to the Gods rides the same window:
-                        // MONUMENT_TO_THE_GODS_ANCIENTCLASSICALWONDER_MODIFIER is
-                        // `MODIFIER_PLAYER_CITIES_ADJUST_WONDER_ERA_PRODUCTION`,
-                        // Amount 15, StartEra ANCIENT, EndEra CLASSICAL, IsWonder 1
-                        // — the identical StartEra/EndEra pair the policy cards
-                        // above already reduce to `era <= 1`. Not in
-                        // `Expansion2_RemoveData.xml`.
+                    }
+                    // Monument to the Gods rides the same window:
+                    // MONUMENT_TO_THE_GODS_ANCIENTCLASSICALWONDER_MODIFIER is
+                    // `MODIFIER_PLAYER_CITIES_ADJUST_WONDER_ERA_PRODUCTION`,
+                    // Amount 15, StartEra ANCIENT, EndEra CLASSICAL, IsWonder 1.
+                    // Not in `Expansion2_RemoveData.xml`.
+                    if era as f64 <= self.rules.abilities.monument_to_the_gods_end_era {
                         bonus += self.pantheon_effect(
                             pid,
                             crate::name!("ancient_classical_wonder_production_pct"),
@@ -16832,6 +16843,25 @@ impl Game {
     /// handles a Medic beside a Supply Convoy or a Balloon beside a Drone.
     fn adjacent_support_effect(&self, unit: &Unit, effect: &str) -> f64 {
         self.adjacent_support_effect_at(unit.owner, unit.pos, effect)
+    }
+
+    /// What an Observation Balloon or a Drone beside `unit` gives it. The
+    /// requirement (`PLOT_ADJACENT_FRIENDLY_UNIT_TAG_MATCHES`) counts an ally's
+    /// and a client city-state's as its own.
+    fn adjacent_spotter_effect(&self, unit: &Unit, effect: Name) -> f64 {
+        if self.units.support_owners_mask(&self.rules) == 0 {
+            return 0.0;
+        }
+        std::iter::once(unit.pos)
+            .chain(self.nbrs(unit.pos))
+            .flat_map(|position| self.unit_ids_at(position))
+            .filter_map(|other| {
+                let other = &self.units[other];
+                let gives = self.rules.units[other.kind].effects.get_name(effect)?;
+                self.is_friendly_player(unit.owner, other.owner)
+                    .then_some(gives)
+            })
+            .fold(0.0, f64::max)
     }
 
     pub(super) fn adjacent_support_effect_at(&self, owner: usize, pos: Pos, effect: &str) -> f64 {

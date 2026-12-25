@@ -56,7 +56,7 @@ pub(super) struct ArmyPay {
     /// The host's income this turn, earned with `turn_start`.
     gold_per_turn: f64,
     /// The deck the turn began with.
-    turn_start: BTreeSet<Name>,
+    turn_start: NameSet,
     /// The default emergency protects just this previously held upkeep card.
     /// The opt-in path protects any paying card and leaves this unset.
     emergency_upkeep: Option<Name>,
@@ -75,7 +75,7 @@ impl ArmyPay {
     /// Projected income with `deck` slotted: the turn's income, less what
     /// every card given up since the turn began paid, plus what every card
     /// slotted since then pays.
-    pub(super) fn projected(&self, deck: &BTreeSet<Name>) -> f64 {
+    pub(super) fn projected(&self, deck: &NameSet) -> f64 {
         let lost: f64 = self
             .turn_start
             .iter()
@@ -93,12 +93,7 @@ impl ArmyPay {
     /// The projected income if `incoming` took `current`'s slot in `deck`,
     /// when that keeps `current`: `current` pays more than `incoming` and
     /// the projection would be at or below zero.
-    pub(super) fn keeps(
-        &self,
-        deck: &BTreeSet<Name>,
-        current: &str,
-        incoming: &str,
-    ) -> Option<f64> {
+    pub(super) fn keeps(&self, deck: &NameSet, current: &str, incoming: &str) -> Option<f64> {
         if self
             .emergency_upkeep
             .is_some_and(|protected| protected.as_str() != current)
@@ -118,7 +113,7 @@ impl ArmyPay {
     /// below zero, each with the projection without it.
     pub(super) fn restores(
         &self,
-        deck: &BTreeSet<Name>,
+        deck: &NameSet,
         slottable: impl Fn(&Name) -> bool,
     ) -> Vec<(Name, f64)> {
         let mut projected = self.projected(deck);

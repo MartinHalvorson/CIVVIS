@@ -789,7 +789,7 @@ fn a_card_goes_with_the_wonder_the_sea_takes() {
     let built = game.cities.get_mut(&city).unwrap();
     built.wonders.insert(wonder, shore);
     game.players[0].government = Some("monarchy".to_string());
-    let mut deck: BTreeSet<Name> = BTreeSet::new();
+    let mut deck = NameSet::new();
     for card in game.rules.policies.keys() {
         deck.insert(*card);
         if !game.policies_fit(0, &deck) {

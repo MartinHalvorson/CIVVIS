@@ -53,7 +53,7 @@ fn monument() -> Item {
     }
 }
 
-fn names(cards: &[&str]) -> BTreeSet<Name> {
+fn names(cards: &[&str]) -> NameSet {
     cards.iter().map(|card| Name::new(card)).collect()
 }
 
