@@ -176,7 +176,7 @@ fn openings(g: &Game, players: usize) -> Vec<Option<VictoryTarget>> {
 fn computer_seats_split_the_scarce_races_and_the_rest_play_for_culture() {
     use VictoryTarget::{Culture, Diplomacy, Religion};
     for players in [3, 4, 5, 6, 8] {
-        for rung in ["prince", "king", "deity"] {
+        for rung in ["prince", "king", "emperor", "deity"] {
             for era in 0..=7 {
                 let mut g = opening(players);
                 for player in g.players.iter_mut().take(players) {
@@ -186,7 +186,13 @@ fn computer_seats_split_the_scarce_races_and_the_rest_play_for_culture() {
                 g.world_era = era;
                 let plan = openings(&g, players);
                 let count = |lane| plan.iter().filter(|&&seat| seat == Some(lane)).count();
-                let congress = 1 + usize::from(era >= MEDIEVAL);
+                let early = era < MEDIEVAL
+                    && match players {
+                        3 => ["emperor", "deity"].contains(&rung),
+                        4 => rung == "deity",
+                        _ => false,
+                    };
+                let congress = usize::from(!early) + usize::from(era >= MEDIEVAL);
                 let table = format!("{players} at {rung}, era {era}");
                 assert_eq!(count(Diplomacy), congress, "{table}");
                 assert_eq!(count(Religion), 1, "{table}");
@@ -197,6 +203,23 @@ fn computer_seats_split_the_scarce_races_and_the_rest_play_for_culture() {
             }
         }
     }
+}
+
+#[test]
+fn a_small_table_far_above_level_terms_leaves_the_congress_alone() {
+    use VictoryTarget::{Culture, Diplomacy, Religion, Science};
+    let mut g = opening(4);
+    for player in g.players.iter_mut().take(4) {
+        player.civ = "Rome".into();
+    }
+    g.difficulty = "immortal".to_string();
+    let [c, d, r, s] = [Culture, Diplomacy, Religion, Science].map(Some);
+    assert_eq!(openings(&g, 4), [c, c, c, r]);
+    lobby(&mut g, "science,culture,diplomatic,domination,score");
+    assert_eq!(openings(&g, 4), [c; 4]);
+    // With Culture closed the Congress is a race again.
+    lobby(&mut g, "science,religious,diplomatic,domination,score");
+    assert_eq!(openings(&g, 4), [s, s, d, r]);
 }
 
 #[test]

@@ -2132,12 +2132,8 @@ impl AdvancedAi {
                             }
                         }
                     } else {
-                        g.map.for_each_disk(from, radius, |pos| {
-                            let Some(index) = g.map.tiles.index_of(pos) else {
-                                return;
-                            };
-                            mark_eligible(index);
-                        });
+                        g.map
+                            .for_each_disk_tile(from, radius, |index, _, _| mark_eligible(index));
                     }
                     if min_word > max_word {
                         return;

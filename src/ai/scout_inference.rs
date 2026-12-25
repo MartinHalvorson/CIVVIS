@@ -249,13 +249,13 @@ impl<'a> RivalFrontierContext<'a> {
             }
         } else {
             let explored = &g.players[pid].explored;
-            g.map.for_each_disk(target, 4, |pos| {
+            let tiles = g.map.tiles.values().as_slice();
+            g.map.for_each_disk_tile(target, 4, |index, pos, distance| {
                 if !explored.contains(&pos) {
                     return;
                 }
-                let Some(tile) = g.map.get(pos) else { return };
-                let value = frontier_terrain_value(tile.terrain, names);
-                let proximity = 5 - self.dist_to(g, target, pos);
+                let value = frontier_terrain_value(tiles[index].terrain, names);
+                let proximity = 5 - distance.unwrap_or_else(|| self.dist_to(g, target, pos));
                 evidence += value * proximity;
                 weight += proximity;
             });

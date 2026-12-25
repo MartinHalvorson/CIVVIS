@@ -18,6 +18,10 @@
 //! random won 41 of 137 six-player games against the old table and 9 of 131
 //! against this one; `docs/VICTORY_GENES.md`, section 12, has every lobby.
 //!
+//! With **three civilizations from Emperor up, or four from Immortal up**, nobody
+//! plays for Diplomacy: Culture ends the game before the World Congress can. One
+//! more seat on Culture leaves an opponent on it less.
+//!
 //! Where **Science is the only race open**, every seat runs it from the first
 //! turn. Until 2026-12-25 it opened on nothing without the Score victory or with
 //! two or three civilizations, and turned to Science at turn 120.
@@ -244,9 +248,16 @@ impl AdvancedAi {
         // Last seat first. A game that starts with its World Congress open is
         // decided there, so a third seat keeps an opponent from having the
         // Congress to itself. A lone computer seat among people takes the race
-        // its table is most often won by.
+        // its table is most often won by. The bigger the bonus and the smaller the
+        // table, the sooner Culture ends it: before the Congress can, among three
+        // from Emperor (order 5) up and among four from Immortal (6) up.
         let scarce: &[VictoryTarget] = if g.world_era >= MEDIEVAL {
             &[Diplomacy, Religion, Diplomacy]
+        } else if majors <= CRUSADE_MAJORS
+            && rules.culture
+            && g.difficulty_spec().order >= majors + 2
+        {
+            &[Religion]
         } else if majors <= CRUSADE_MAJORS {
             &[Religion, Diplomacy]
         } else {
