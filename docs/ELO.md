@@ -1145,12 +1145,17 @@ A mirrored game of Civilization VI (`civvis play --mirror`, the page beside a
 validation game) is not a watched table and is dealt nobody. LEVEL-PLAYER-VERSION there says
 who is really at each seat: every rival reads **Lv 8 (Deity) Firaxis**, at
 whatever level the host reports (`strategies::civ6_ai_seat_json`), and our own seat reads
-the lane the live decider is playing, **Lv 4 (Prince) CIVVIS Diplomatic** for
-`--victory diplomatic` (`strategies::live_seat_json`). `tools/follow.py` reads
+the agent the live decider is playing, **Lv 4 (Prince) CIVVIS SwingVote** for
+`--victory diplomatic` (`strategies::live_seat_json`). The names go with the
+victory as they do in Hot Seat and on the ELO tables: MoonshotMaven for
+Science, TouristTrap for Culture, HolyRoller for Religion, SwingVote for
+Diplomacy, SiegeTheDay for Domination, JackOfAllTrades for whichever is open.
+`tools/follow.py` reads
 the lane from the decider's own first record in `why.log` and sends it with
-each frame as `mirror_strategy`. Neither is a roster agent, so neither carries
-a rating and the table has no ELO column: the rung ratings above were measured
-on our stand-in for Civilization VI's AI, not on that AI.
+each frame as `mirror_strategy`. Our seat plays its agent with the live game's
+extra rules on, and the rung ratings above were measured on our stand-in for
+Civilization VI's AI, not on that AI, so neither carries a rating and the table
+has no ELO column.
 - The result card names the agent that won, and its final standings list
   every seat's player and the rating it sat down with. A game watched there
   changes no rating: ratings are measured over pool tables and published in

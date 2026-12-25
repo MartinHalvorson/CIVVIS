@@ -3123,6 +3123,25 @@ there are more of them than when the city-state asked, so one that is captured
 counts too; the logs do not say whether it should. The next quest is drawn evenly
 from the kinds that can be done, as the live ones are.
 
+### What is on each list (2026-12-24)
+
+`RandCalls.csv` logs each draw with its range, which is the length of the list it
+draws from. In two games with five recorded players each, 22 draws can be tied to
+the one quest that appeared. The lists below have the logged length in all 22, and
+the quest asked for stands at the drawn place in 20. In the other two a District
+is one place off. That count leaves out what a leader may never have: Mvemba's
+Holy Site and Prophet, and the Maori Writer. CIVVIS does not bar those yet.
+
+| List | Civilization VI | CIVVIS before |
+|---|---|---|
+| Units | of the player's era, and needing a technology or civic: 4 in all 13 draws of the first 30 turns | also Warriors, Slingers and Scouts: 7 |
+| Districts | a Government Plaza or Diplomatic Quarter only while the player has none | always both |
+| Great People | a class whose first person is at most one era ahead: no Engineer in the Ancient era, no Artist before the Medieval, no Musician before the Renaissance | all nine from the start |
+| A Trade Route | also before the first route is open: 7 of 7 asked in the first ten turns | only with a route open |
+
+A Warrior quest pays an Envoy for a unit everybody builds anyway, and an Artist
+quest in the Ancient era cannot be done for a hundred turns.
+
 ## What a city's religion exerts each turn (2026-12-24)
 
 The Holy City row above (2026-11-09) was read from the table alone. The host's own
@@ -6724,6 +6743,32 @@ charged 10.
 `City::border_tiles_grown` counts the tiles; `game/border_price.rs` has the
 price. The live board cannot tell a bought tile from a grown one, so there every
 tile past the founding seven counts, and its prices can be too high.
+
+## Which tile a city's borders take next (2026-12-24)
+
+Two recorded games name every tile a city owns at the start of each turn, for
+ten players. 1,350 tiles came alone between two turns, so Culture took them, and
+the board of the turn before gives every tile the city could have had instead.
+How often the tile it took is the cheapest, or tied for it:
+
+| Price | Cheapest | Tied tiles, by chance |
+|---|---:|---:|
+| The engine had: 100 a ring, resources worth 105 | 62.3% | 24.5% |
+| 200 a ring | 93.5% | 28.1% |
+| + water with a Resource is not charged for being water | 94.5% | 28.1% |
+| + a free tile beside any Resource counts, bonus ones too | 96.4% | 27.5% |
+| + no price for the kind of ground | 97.0% | 24.0% |
+| + such neighbours count to the fifth ring | 97.9% | 23.4% |
+| + what lies under Ice yields nothing | **98.6%** | 23.4% |
+
+- **A ring is 200:** `PLOT_INFLUENCE_DISTANCE_MULTIPLIER` 100 and
+  `PLOT_INFLUENCE_RING_COST` 100 both count, and the engine read one of them. So
+  a Resource (105) never outbids a free tile one ring nearer: 453 of 454 cities
+  with such a choice finished the ring.
+- **A Resource nobody can see yet does not count.** In 96 choices a strategic
+  Resource its owner had not revealed lay in the nearest ring; 22 were taken,
+  25.6 expected if they are plain ground.
+- The `Terrains.InfluenceCost` column makes the fit worse and is left out.
 
 ## What an unpaid fuel bill costs (2026-12-24)
 

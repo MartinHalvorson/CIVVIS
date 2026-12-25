@@ -1079,7 +1079,13 @@
   .section-title { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
   /* On the narrowest deck a long title gives way before the chevron does. */
   .section-title { min-width: 0; }
-  .section-title > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .section-title > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; letter-spacing: .05em; }
+  /* "Keyboard shortcuts" is the longest, and on a 1280px window it was cut
+     off for the sake of a hairline. */
+  #side[data-type-size="compact"] .section-title > :last-child { letter-spacing: .02em; }
+  #side[data-type-size="compact"] .section-label .rule { display: none; }
+  #side[data-type-size="compact"] .section-label { gap: 5px; }
+  #side[data-type-size="compact"] .section-title { gap: 6px; }
   .section-title > .section-icon { flex: 0 0 22px; }
   .section-icon {
     width: 22px; height: 22px; display: grid; place-items: center; border-radius: 7px;
@@ -1087,7 +1093,7 @@
     font-size: var(--type-control); line-height: 1; letter-spacing: 0;
   }
   .section-meta { min-width: 22px; flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
-  .section-label .rule { height: 1px; min-width: 12px; flex: 1; background: linear-gradient(90deg, var(--line), transparent); }
+  .section-label .rule { height: 1px; min-width: 0; flex: 1; background: linear-gradient(90deg, var(--line), transparent); }
   .section-chevron {
     width: 22px; height: 22px; flex: 0 0 22px; display: grid; place-items: center;
     border-radius: 7px; color: var(--gold); background: #08120f66; border: 1px solid #30473f;
@@ -3965,14 +3971,13 @@
   }
   .spec-controls #restart-sim .sub {
     display: block; margin-top: 3px; color: var(--muted); font-size: var(--type-label);
-    font-weight: 700; letter-spacing: .07em; white-space: nowrap;
+    font-weight: 700; letter-spacing: 0; white-space: nowrap;
   }
-  .spec-controls #restart-sim .sub::before { content: "with "; }
+  #side[data-type-size="compact"] .spec-controls #restart-sim .sub { margin-inline: -3px; }
   .spec-controls #restart-sim.primary {
     color: #17160f; background: linear-gradient(135deg, #f0d58f, #c99e4e);
     border-color: #efd184; box-shadow: 0 7px 22px #0005, inset 0 1px #fff7;
   }
-  .spec-controls #restart-sim.primary .sub::before { content: ""; }
   .spec-controls #restart-sim.primary .sub { color: #51401f; }
   .speed-row, .view-row { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 10px; margin-top: 9px; }
   .speed-row span, .view-row span { color: var(--muted); font-size: var(--type-small); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
@@ -4800,8 +4805,8 @@
     touch-action: none;
   }
   .hud-head-identity {
-    padding-inline: 3px; border-left: 1px solid #ffffff10;
-    font-size: var(--type-micro); letter-spacing: .025em;
+    padding-inline: 1px; border-left: 1px solid #ffffff10;
+    font-size: var(--type-micro); letter-spacing: 0;
   }
   .player-standings-drag + .hud-head-cell,
   .ribbon-stat-heading > .hud-head-cell:first-child { border-left-color: transparent; }
@@ -4832,8 +4837,8 @@
   }
   .hud-head-watch { display: grid; align-items: center; border-left: 0; padding-inline: 0; }
   /* Every data heading is also its sort target. The invisible button keeps the
-     compact label's exact footprint; the active direction sits in the corner
-     instead of spending a character of a narrow heading such as SCORE. */
+     compact label's exact footprint; the active direction is a line under the
+     word (over it when ascending), where a corner arrow hid the E of SCORE. */
   .hud-sort-cell { position: relative; }
   #playerhud .hud-sort-head {
     position: absolute; inset: 0; z-index: 1; display: block; min-width: 0; min-height: 0;
@@ -4846,16 +4851,12 @@
     outline: 1px solid var(--gold-bright); outline-offset: -1px;
   }
   #playerhud .hud-sort-cell[data-hud-sort-active="true"] { color: #ecd37e; }
+  #playerhud .hud-sort-cell[data-hud-sort-active="true"] { padding-block: 3px; }
   #playerhud .hud-sort-head[data-hud-sort-active="true"]::after {
-    content: ""; position: absolute; right: 1px; width: 0; height: 0;
-    border-inline: 3px solid transparent;
+    content: ""; position: absolute; inset-inline: 3px; border-top: 1.5px solid currentColor;
   }
-  #playerhud .hud-sort-head[data-hud-sort-active="true"][data-hud-sort-direction="asc"]::after {
-    top: 2px; border-bottom: 5px solid currentColor;
-  }
-  #playerhud .hud-sort-head[data-hud-sort-active="true"][data-hud-sort-direction="desc"]::after {
-    top: 5px; border-top: 5px solid currentColor;
-  }
+  #playerhud .hud-sort-head[data-hud-sort-active="true"][data-hud-sort-direction="asc"]::after { top: 0; }
+  #playerhud .hud-sort-head[data-hud-sort-active="true"][data-hud-sort-direction="desc"]::after { bottom: 0; }
   .diplomacy-odds-head > span {
     min-width: 0; overflow: hidden; text-overflow: clip; text-align: right;
   }
