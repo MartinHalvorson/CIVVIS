@@ -1471,6 +1471,9 @@ pub struct GreatWorkPiece {
     /// Works by a few people carry twice the Tourism of their kind.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub doubles_tourism: bool,
+    /// The turn it was made. A new work of art stays where it is for a while.
+    #[serde(default, skip_serializing_if = "is_unset_turn")]
+    pub made: u32,
 }
 
 /// The Great Person a kill by this unit feeds under Wolin, by the class lists

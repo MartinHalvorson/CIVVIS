@@ -2684,17 +2684,23 @@ impl Game {
             .counters
             .entry(format!("great_work:{kind}"))
             .or_insert(0) += 1;
+        let made = self.turn;
         let pieces = &mut self.players[pid].great_work_pieces;
         let earlier = pieces
             .iter()
             .filter(|piece| piece.kind == kind && piece.creator == creator)
             .count();
-        pieces.push(GreatWorkPiece::new(kind, era, creator, earlier));
+        pieces.push(GreatWorkPiece {
+            made,
+            ..GreatWorkPiece::new(kind, era, creator, earlier)
+        });
     }
 
     /// The pieces each city houses: the counted distribution decides how
     /// many works of each kind a city holds, and the player's pieces fill
-    /// those holdings in creation order.
+    /// those holdings in creation order, art and artifacts as
+    /// [`Self::great_works_as_hung`] moves them. The host's own housing of our
+    /// works on a live board stands as it is.
     pub(super) fn housed_great_work_pieces(&self, pid: usize) -> Arc<GreatWorkPiecesByCity> {
         crate::game::remembered(&self.query_memo.housed_pieces, pid, || {
             let player = &self.players[pid];
@@ -2747,6 +2753,27 @@ impl Game {
                 pool.push(piece);
             } else {
                 extra_pools.push((piece.kind.as_str(), vec![piece]));
+            }
+        }
+        if !(pid == 0 && self.observed_great_work_housing.is_some()) {
+            for (slot, kind, museum) in [
+                (1, "art", crate::name!("art_museum")),
+                (3, "artifact", crate::name!("archaeological_museum")),
+            ] {
+                if by_slot[slot].len() < 2 {
+                    continue;
+                }
+                let halls: Vec<_> = housed
+                    .iter()
+                    .map(|(city, kinds)| super::art_museum::Hall {
+                        works: kinds.get(kind).copied().unwrap_or(0),
+                        museum: self
+                            .cities
+                            .get(city)
+                            .is_some_and(|city| city.buildings.contains(&museum)),
+                    })
+                    .collect();
+                by_slot[slot] = self.great_works_as_hung(&by_slot[slot], &halls);
             }
         }
         let mut slot_cursors = [0usize; 6];

@@ -103,6 +103,73 @@ fn themed_art<'a>(pieces: &[&'a GreatWorkPiece]) -> Option<[&'a GreatWorkPiece; 
     trio(pieces, |a, b| a.object.is_some() && a.object == b.object)
 }
 
+/// `GREATWORK_ART_LOCK_TIME`: the turns a new work of art stays where it was
+/// made. The Great Works screen adds it to the turn as it is, at every speed.
+const ART_LOCK_TURNS: u32 = 10;
+
+/// One city's share of a kind of Great Work.
+pub(super) struct Hall {
+    /// How many of them it holds.
+    pub works: usize,
+    /// Whether it has the museum that themes them.
+    pub museum: bool,
+}
+
+/// The works each hall holds while they are being moved, as places in `pool`.
+struct Hanging<'p, 'a> {
+    pool: &'p [&'a GreatWorkPiece],
+    halls: Vec<Vec<usize>>,
+    /// Places a hall still has for works from `loose`.
+    open: Vec<usize>,
+    loose: Vec<usize>,
+}
+
+impl Hanging<'_, '_> {
+    /// The creators of `works`, each once, in the order they come.
+    fn creators(&self, works: impl Iterator<Item = usize>) -> Vec<&str> {
+        let mut creators: Vec<&str> = Vec::new();
+        for work in works {
+            let creator = self.pool[work].creator.as_str();
+            if !creators.contains(&creator) {
+                creators.push(creator);
+            }
+        }
+        creators
+    }
+
+    /// One loose work that `fits` by each of `wanted` creators who has none
+    /// among `there`, those with the most such works first: that leaves the
+    /// most themes for the museums after this one. Fewer if there are no more.
+    fn by_others(&self, there: &[&str], wanted: usize, fits: impl Fn(usize) -> bool) -> Vec<usize> {
+        let mut found: Vec<(usize, usize)> = Vec::new();
+        for &work in self.loose.iter().filter(|work| fits(**work)) {
+            let creator = &self.pool[work].creator;
+            if there.contains(&creator.as_str()) {
+                continue;
+            }
+            match found
+                .iter_mut()
+                .find(|(first, _)| self.pool[*first].creator == *creator)
+            {
+                Some((_, count)) => *count += 1,
+                None => found.push((work, 1)),
+            }
+        }
+        found.sort_by_shared(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        found
+            .into_iter()
+            .take(wanted)
+            .map(|(work, _)| work)
+            .collect()
+    }
+
+    fn hang(&mut self, hall: usize, works: &[usize]) {
+        self.loose.retain(|work| !works.contains(work));
+        self.open[hall] -= works.len();
+        self.halls[hall].extend_from_slice(works);
+    }
+}
+
 /// What a city's works pay beyond the flat rate of each one's kind.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct GreatWorkExtras {
@@ -125,11 +192,110 @@ impl GreatWorkPiece {
                 .map(|types| crate::name::Name::new(types[earlier % 3])),
             in_art_museum: None,
             doubles_tourism: matches!(kind, "art" | "writing") && doubles_tourism(&person),
+            made: 0,
         }
     }
 }
 
 impl Game {
+    /// Whether `piece` may be moved to another slot: a work of art not in its
+    /// first turns.
+    pub(super) fn great_work_may_move(&self, piece: &GreatWorkPiece) -> bool {
+        !is_art(piece) || self.turn >= piece.made.saturating_add(ART_LOCK_TURNS)
+    }
+
+    /// `pool`, the works of one kind in the order they were made, in the order
+    /// `halls` are to hold them.
+    ///
+    /// A player may move works between cities, and nobody here gives the order,
+    /// so they hang where a player would want them: three of a theme in as many
+    /// museums as can be, then three artists in the other Art Museums, whose
+    /// repeats pay less. The two rules of `CanMoveWorkAtAll` hold: art in its
+    /// first [`ART_LOCK_TURNS`] stays where it is, and artifacts are only
+    /// swapped between full museums.
+    pub(super) fn great_works_as_hung<'a>(
+        &self,
+        pool: &[&'a GreatWorkPiece],
+        halls: &[Hall],
+    ) -> Vec<&'a GreatWorkPiece> {
+        if !halls.iter().any(|hall| hall.museum && hall.works >= 2) {
+            return pool.to_vec();
+        }
+        let art = pool.iter().any(|piece| is_art(piece));
+        let mut works = 0..pool.len();
+        let mut hanging = Hanging {
+            pool,
+            halls: Vec::with_capacity(halls.len()),
+            open: Vec::with_capacity(halls.len()),
+            loose: Vec::new(),
+        };
+        for hall in halls {
+            let (loose, fixed): (Vec<usize>, Vec<usize>) =
+                works.by_ref().take(hall.works).partition(|work| {
+                    if art {
+                        self.great_work_may_move(pool[*work])
+                    } else {
+                        hall.museum && hall.works >= 3
+                    }
+                });
+            hanging.open.push(loose.len());
+            hanging.halls.push(fixed);
+            hanging.loose.extend(loose);
+        }
+
+        // The first work each one could share a theme with, itself perhaps.
+        let theme: Vec<usize> = pool
+            .iter()
+            .enumerate()
+            .map(|(work, piece)| {
+                pool.iter()
+                    .position(|first| {
+                        if art {
+                            first.object.is_some() && first.object == piece.object
+                        } else {
+                            first.era == piece.era
+                        }
+                    })
+                    .unwrap_or(work)
+            })
+            .collect();
+        let themes: BTreeSet<usize> = theme.iter().copied().collect();
+        let museums = || (0..halls.len()).filter(|hall| halls[*hall].museum);
+        for hall in museums() {
+            let trio = themes.iter().find_map(|&like| {
+                let hung = hanging.halls[hall].iter().copied();
+                let there = hanging.creators(hung.filter(|work| theme[*work] == like));
+                let wanted = 3usize.saturating_sub(there.len());
+                if wanted > hanging.open[hall] {
+                    return None;
+                }
+                let found = hanging.by_others(&there, wanted, |work| theme[work] == like);
+                (found.len() == wanted).then_some(found)
+            });
+            if let Some(trio) = trio {
+                hanging.hang(hall, &trio);
+            }
+        }
+        if art {
+            for hall in museums() {
+                let there = hanging.creators(hanging.halls[hall].iter().copied());
+                let wanted = 3usize.saturating_sub(there.len()).min(hanging.open[hall]);
+                let works = hanging.by_others(&there, wanted, |_| true);
+                hanging.hang(hall, &works);
+            }
+        }
+
+        let mut rest = std::mem::take(&mut hanging.loose).into_iter();
+        let mut order = Vec::with_capacity(pool.len());
+        for (mut hung, open) in hanging.halls.into_iter().zip(hanging.open) {
+            hung.extend(rest.by_ref().take(open));
+            hung.sort_unstable();
+            order.extend(hung);
+        }
+        order.extend(works);
+        order.into_iter().map(|work| pool[work]).collect()
+    }
+
     /// The works of art a city's Art Museum holds.
     ///
     /// The host says where it keeps ours. Elsewhere works move freely inside a
