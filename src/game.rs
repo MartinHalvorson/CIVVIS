@@ -8077,6 +8077,12 @@ pub struct DiplomaticDeal {
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub give_gpt: f64,
     pub request_gold: f64,
+    /// Recurring Gold per turn requested from `to` to `from` for the shipped
+    /// 30-turn deal duration (`Base/Assets/UI/DiplomacyDealView.lua:84,940-944`,
+    /// `DLC/Expansion2/UI/Replacements/DiplomacyDealView.lua:65,936-940`),
+    /// the same at every game speed (`STANDARD_DEAL_TURNS`).
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub request_gpt: f64,
     pub open_borders: bool,
     pub friendship: bool,
     pub peace: bool,
@@ -10413,6 +10419,8 @@ pub enum Action {
         give_gpt: f64,
         #[serde(default)]
         request_gold: f64,
+        #[serde(default, skip_serializing_if = "is_zero_f64")]
+        request_gpt: f64,
         #[serde(default)]
         open_borders: bool,
         #[serde(default)]

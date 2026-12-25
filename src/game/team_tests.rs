@@ -228,7 +228,18 @@ fn alliance_kinds_offered(game: &Game, pid: usize, other: usize) -> Vec<String> 
 }
 
 fn ally(game: &mut Game, from: usize, to: usize, kind: &str) -> Result<(), String> {
-    game.do_propose_deal(from, to, 0.0, 0.0, 0.0, false, false, false, Some(kind))?;
+    game.do_propose_deal(
+        from,
+        to,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        false,
+        false,
+        false,
+        Some(kind),
+    )?;
     let deal = game.pending_deals.last().unwrap().id;
     game.do_accept_deal(to, deal)
 }
@@ -254,8 +265,19 @@ fn teammates_sign_each_kind_of_alliance_and_one_at_a_time() {
     assert_eq!(alliance_kinds_offered(&game, 0, 1), kinds);
 
     // Two offers that cross: the second finds the pair allied already.
-    game.do_propose_deal(1, 0, 0.0, 0.0, 0.0, false, false, false, Some("military"))
-        .unwrap();
+    game.do_propose_deal(
+        1,
+        0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        false,
+        false,
+        false,
+        Some("military"),
+    )
+    .unwrap();
     let crossed = game.pending_deals.last().unwrap().id;
     ally(&mut game, 0, 1, "research").unwrap();
     assert!(game.do_accept_deal(0, crossed).is_err());

@@ -203,3 +203,265 @@ fn post_peace_hold_stays_inert_for_small_empires_won_wars_and_legacy() {
     assert!(legacy.post_peace_defense_hold_threat(&g, 0).is_none());
     assert!(!legacy.post_peace_holds_extra_settlers(&g, 0));
 }
+
+#[test]
+fn post_peace_masonry_prioritizes_walls_tech_while_respecting_archery_and_legacy() {
+    let mut g = post_peace_fixture(2, 6, 1);
+    g.peace_treaties.insert((0, 1), 60);
+    g.players[0].techs.remove(&crate::name!("masonry"));
+    g.players[0].techs.insert(crate::name!("mining"));
+    g.players[0].techs.insert(crate::name!("pottery"));
+    g.players[0].techs.insert(crate::name!("animal_husbandry"));
+    g.players[0].research = Some("writing".to_string());
+    g.players[0].research_progress = 0.0;
+
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: g.turn,
+    };
+
+    assert_eq!(
+        ai.post_peace_masonry_research(&g, 0),
+        Some(crate::name!("masonry"))
+    );
+    assert_eq!(
+        ai.post_peace_masonry_research_switch(&g, 0),
+        Some(crate::name!("masonry"))
+    );
+    // Interrupts non-essential peacetime Writing (banking progress) to finish
+    // Masonry before the 10-turn peace treaty expires.
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(g.players[0].research.as_deref(), Some("masonry"));
+
+    // When Mining is also unknown, steps through Mining first.
+    let mut no_mining = post_peace_fixture(2, 6, 1);
+    no_mining.peace_treaties.insert((0, 1), 60);
+    no_mining.players[0].techs.remove(&crate::name!("masonry"));
+    no_mining.players[0].techs.remove(&crate::name!("mining"));
+    no_mining.players[0].techs.insert(crate::name!("pottery"));
+    no_mining.players[0].research = Some("writing".to_string());
+    no_mining.players[0].research_progress = 0.0;
+    assert_eq!(
+        ai.post_peace_masonry_research_switch(&no_mining, 0),
+        Some(crate::name!("mining"))
+    );
+    ai.advanced_research(&mut no_mining, 0, &plan);
+    assert_eq!(no_mining.players[0].research.as_deref(), Some("mining"));
+
+    // Never interrupts Archery or a tech finishing within two turns.
+    let mut archery_case = post_peace_fixture(2, 6, 1);
+    archery_case.peace_treaties.insert((0, 1), 60);
+    archery_case.players[0]
+        .techs
+        .remove(&crate::name!("masonry"));
+    archery_case.players[0]
+        .techs
+        .remove(&crate::name!("archery"));
+    archery_case.players[0]
+        .techs
+        .insert(crate::name!("animal_husbandry"));
+    archery_case.players[0].techs.insert(crate::name!("mining"));
+    archery_case.players[0].research = Some("archery".to_string());
+    archery_case.players[0].research_progress = 0.0;
+    assert_eq!(
+        ai.post_peace_masonry_research_switch(&archery_case, 0),
+        None
+    );
+
+    let mut almost_done = post_peace_fixture(2, 6, 1);
+    almost_done.peace_treaties.insert((0, 1), 60);
+    almost_done.players[0]
+        .techs
+        .remove(&crate::name!("masonry"));
+    almost_done.players[0].techs.insert(crate::name!("mining"));
+    almost_done.players[0].techs.insert(crate::name!("pottery"));
+    almost_done.players[0].research = Some("writing".to_string());
+    almost_done.players[0].research_progress = almost_done.tech_cost("writing") - 1.0;
+    assert_eq!(ai.post_peace_masonry_research_switch(&almost_done, 0), None);
+
+    // Inert when all cities are walled, while at war with a major, outside the hold, or on legacy().
+    let mut second_war = no_mining.clone();
+    second_war.at_war.insert((0, 1));
+    second_war.at_war.insert((1, 0));
+    assert_eq!(ai.post_peace_masonry_research(&second_war, 0), None);
+    for cid in g.player_city_ids(0) {
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.buildings.push(crate::name!("walls"));
+        city.wall_hp = 100;
+    }
+    assert_eq!(ai.post_peace_masonry_research(&g, 0), None);
+    let legacy = AdvancedAi::legacy();
+    assert_eq!(legacy.post_peace_masonry_research(&no_mining, 0), None);
+}
+
+#[test]
+fn post_peace_hold_escalates_to_medieval_walls_when_castles_known_army_ready_and_rival_strong() {
+    let mut g = post_peace_fixture(2, 6, 1);
+    g.peace_treaties.insert((0, 1), 60);
+    g.players[0].techs.insert(crate::name!("castles"));
+    let cids = g.player_city_ids(0);
+    for &cid in &cids {
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.buildings.push(crate::name!("walls"));
+        city.wall_hp = 100;
+    }
+    // Give high production so Medieval Walls finish well within 12 turns.
+    g.observed_city_yield_adjustments = std::sync::Arc::new(
+        cids.iter()
+            .map(|&cid| {
+                (
+                    cid,
+                    crate::rules::Yields {
+                        production: 30.0,
+                        ..Default::default()
+                    },
+                )
+            })
+            .collect(),
+    );
+    let ai = AdvancedAi::new();
+
+    // Below garrison_target (2 cities -> target 3, only 1 warrior), Pass 2
+    // trains defenders and does NOT starve unit count for Medieval Walls.
+    let mut undermanned = g.clone();
+    ai.claim_post_peace_defense_hold(&mut undermanned, 0);
+    assert!(
+        undermanned.player_city_ids(0).into_iter().all(|cid| {
+            undermanned.cities[&cid].queue.first()
+                != Some(&Item::Building {
+                    building: crate::name!("medieval_walls"),
+                })
+        }),
+        "must not starve garrison count by queuing Medieval Walls before standing army readiness is met"
+    );
+
+    // Once standing army meets garrison_target (3 units for 2 cities) AND
+    // neighbor holds >= 1.5x power, capital/frontier escalate to Medieval Walls.
+    let home0 = g.cities[&cids[0]].pos;
+    g.spawn_test_unit("warrior", 0, home0);
+    g.spawn_test_unit("warrior", 0, home0);
+    assert!(g.military_power(1) >= g.military_power(0) * POST_PEACE_MEDIEVAL_WALLS_RATIO);
+    let mut ready = g.clone();
+    ai.claim_post_peace_defense_hold(&mut ready, 0);
+    assert_eq!(
+        ready.cities[&cids[0]].queue.first(),
+        Some(&Item::Building {
+            building: crate::name!("medieval_walls"),
+        }),
+        "capital escalates from Ancient Walls to Medieval Walls once Castles is known and army is ready"
+    );
+
+    // Below 1.5x neighbor power (e.g. 4 swordsmen vs 3 swordsmen = ~1.33x:
+    // still in hold < 0.85 safe ratio, but below 1.5x tier-2 escalation bar),
+    // do not force Medieval Walls.
+    let mut mild = g.clone();
+    mild.units.clear();
+    let home1 = mild.cities[&mild.player_city_ids(1)[0]].pos;
+    for _ in 0..3 {
+        mild.spawn_test_unit("swordsman", 0, home0);
+    }
+    for _ in 0..4 {
+        mild.spawn_test_unit("swordsman", 1, home1);
+    }
+    assert!(ai.post_peace_defense_hold_threat(&mild, 0).is_some());
+    assert!(mild.military_power(1) < mild.military_power(0) * POST_PEACE_MEDIEVAL_WALLS_RATIO);
+    ai.claim_post_peace_defense_hold(&mut mild, 0);
+    assert_ne!(
+        mild.cities[&cids[0]].queue.first(),
+        Some(&Item::Building {
+            building: crate::name!("medieval_walls"),
+        })
+    );
+
+    // Respects reasonable build-turn cap (> 12 turns skipped when uninvested).
+    let mut slow = g.clone();
+    slow.observed_city_yield_adjustments = std::sync::Arc::new(
+        cids.iter()
+            .map(|&cid| {
+                (
+                    cid,
+                    crate::rules::Yields {
+                        production: 0.0,
+                        ..Default::default()
+                    },
+                )
+            })
+            .collect(),
+    );
+    // Lower city pop/hills to keep production low (> 12 turns for 220-cost Medieval Walls).
+    for &cid in &cids {
+        let pos = slow.cities[&cid].pos;
+        slow.cities.get_mut(&cid).unwrap().pop = 1;
+        if let Some(t) = slow.map.tiles.get_mut(&pos) {
+            t.hills = false;
+        }
+        for n in slow.nbrs(pos) {
+            if let Some(t) = slow.map.tiles.get_mut(&n) {
+                t.hills = false;
+            }
+        }
+    }
+    ai.claim_post_peace_defense_hold(&mut slow, 0);
+    assert_ne!(
+        slow.cities[&cids[0]].queue.first(),
+        Some(&Item::Building {
+            building: crate::name!("medieval_walls"),
+        })
+    );
+
+    // Frozen legacy() stays completely untouched.
+    let legacy = AdvancedAi::legacy();
+    let mut legacy_game = g.clone();
+    legacy.claim_post_peace_defense_hold(&mut legacy_game, 0);
+    assert_ne!(
+        legacy_game.cities[&cids[0]].queue.first(),
+        Some(&Item::Building {
+            building: crate::name!("medieval_walls"),
+        })
+    );
+
+    // Economy, victory, military, and late-era guards: never displace a Campus,
+    // Art Museum, Archaeologist, or bankruptcy recovery, and stand down once
+    // Rifling (gateway to Steel Urban Defenses) is known.
+    let mut protected = g.clone();
+    let art_museum = Item::Building {
+        building: crate::name!("art_museum"),
+    };
+    protected.cities.get_mut(&cids[0]).unwrap().queue = vec![art_museum.clone()];
+    ai.claim_post_peace_defense_hold(&mut protected, 0);
+    assert_eq!(
+        protected.cities[&cids[0]].queue.first(),
+        Some(&art_museum),
+        "tier-2 Medieval Walls never displaces a victory building like an Art Museum"
+    );
+
+    let mut drained_ai = AdvancedAi::new();
+    drained_ai.enable_bankruptcy_exits_the_drain_2();
+    let mut bankrupt = g.clone();
+    bankrupt.players[0].gold = 0.0;
+    bankrupt.players[0].gold_per_turn = -10.0;
+    drained_ai.claim_post_peace_defense_hold(&mut bankrupt, 0);
+    assert_ne!(
+        bankrupt.cities[&cids[0]].queue.first(),
+        Some(&Item::Building {
+            building: crate::name!("medieval_walls"),
+        }),
+        "bankrupt seat keeps recovery production ahead of Medieval Walls"
+    );
+
+    let mut late_era = g.clone();
+    late_era.players[0].techs.insert(crate::name!("rifling"));
+    ai.claim_post_peace_defense_hold(&mut late_era, 0);
+    assert_ne!(
+        late_era.cities[&cids[0]].queue.first(),
+        Some(&Item::Building {
+            building: crate::name!("medieval_walls"),
+        }),
+        "once Rifling is known, Steel Urban Defenses supersedes Medieval Walls"
+    );
+}
