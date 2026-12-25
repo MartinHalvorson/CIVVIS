@@ -142,6 +142,8 @@ fn a_museum_supports_one_archaeologist_while_it_has_room() {
         unit: archaeologist,
     };
     let offered = |game: &Game| {
+        // What an action would do after the edits below.
+        game.query_memo.producible.borrow_mut().clear();
         let listed = game.producible_items(0, city).contains(&item);
         assert_eq!(listed, game.can_produce(0, city, &item));
         assert_eq!(listed, game.can_supply(0, city, &item));
