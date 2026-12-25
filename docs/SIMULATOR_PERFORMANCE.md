@@ -6202,3 +6202,23 @@ Instructions retired, two rounds, against `main` at `9ad056dee6`:
 | --- | ---: | ---: | --- |
 | globe, 100 turns, 8 seeds | -0.88% | -0.81% to -0.96% | yes |
 | flat, 100 turns, 4 seeds | +0.01% | -0.05% to +0.14% | yes |
+
+## 2026-12-25 — a state is found in the write log by halves
+
+A cache that holds something of several players' maps asks each of them whether
+the map at hand came from it. Most did not, and to say so the log of up to
+1,024 writes was read from end to end: some 67,000 times in a hundred turns on
+a globe. The states in a log ascend, so `single_writes_since_state` halves its
+way to the answer.
+
+Tried beside it and left out: patching the mask of tiles next to a Natural
+Wonder where it is rebuilt (870 times a game). All of it is about 0.1%.
+
+### Evidence
+
+Instructions retired, against `main` at `d80b743222`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 8 seeds | -0.39% | -0.32% to -0.75% | yes |
+| flat, 100 turns, 4 seeds, two rounds | -0.37% | -0.27% to -0.45% | yes |
