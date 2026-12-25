@@ -6,14 +6,14 @@ use super::*;
 use std::sync::{Arc, OnceLock};
 
 #[derive(Serialize)]
-pub(crate) struct Zone {
+pub struct Zone {
     pub center: Pos,
     pub radius: i32,
     pub gates: Vec<Gate>,
 }
 
 #[derive(Serialize)]
-pub(crate) struct Gate {
+pub struct Gate {
     /// One-based number printed on the map.
     pub to: usize,
     pub tiles: Vec<Pos>,
@@ -65,7 +65,7 @@ fn zones(count: usize, radius: i32) -> (i32, i32, Vec<Zone>) {
 impl WorldMap {
     /// Roll the terrain on just one board, before opening the gates. Shave
     /// the six points off the disk except where a gate needs its full width.
-    pub(crate) fn portal_template(count: usize, radius: i32) -> (Self, Zone) {
+    pub fn portal_template(count: usize, radius: i32) -> (Self, Zone) {
         let (_, _, mut layout) = zones(count, radius);
         let first = layout.remove(0);
         let rim: std::collections::BTreeSet<_> = first
@@ -92,7 +92,7 @@ impl WorldMap {
         )
     }
 
-    pub(crate) fn repeat_zone(template: &Self, count: usize, radius: i32) -> (Self, Vec<Pos>) {
+    pub fn repeat_zone(template: &Self, count: usize, radius: i32) -> (Self, Vec<Pos>) {
         let (width, height, layout) = zones(count, radius);
         let mut tiles = Vec::with_capacity(template.tiles.len() * count);
         let mut centers = Vec::new();
@@ -115,7 +115,7 @@ impl WorldMap {
         )
     }
 
-    pub(crate) fn portal_zones(&self) -> Option<&[Zone]> {
+    pub fn portal_zones(&self) -> Option<&[Zone]> {
         self.portals.as_ref().map(|map| map.zones.as_slice())
     }
 }

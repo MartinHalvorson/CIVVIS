@@ -76,8 +76,7 @@ fn major_bias<'a>(rules: &'a Rules, civ: &str) -> Option<&'a StartBias> {
 }
 
 /// Whether a start answers any of a civilization's rows.
-#[cfg(test)]
-pub(crate) fn start_answers_bias(rules: &Rules, wm: &WorldMap, start: Pos, civ: &str) -> bool {
+pub fn start_answers_bias(rules: &Rules, wm: &WorldMap, start: Pos, civ: &str) -> bool {
     major_bias(rules, civ).is_some_and(|bias| {
         (1..=last_tier(bias)).any(|tier| {
             let rows = rows_of(bias, tier);
@@ -87,7 +86,6 @@ pub(crate) fn start_answers_bias(rules: &Rules, wm: &WorldMap, start: Pos, civ: 
     })
 }
 
-#[cfg(test)]
 fn last_tier(bias: &StartBias) -> i32 {
     let terrain = bias.terrain.iter().map(|row| row.tier).max().unwrap_or(0);
     terrain

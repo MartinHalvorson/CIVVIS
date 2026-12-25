@@ -2350,6 +2350,7 @@ impl Session {
         });
         game.victory_conditions = params.victory_conditions;
         game.mercy_rule = params.mercy_rule;
+        game.set_mercy_evaluator(Some(crate::odds::mercy_leader));
         game.required_victory_types = params.required_victory_types;
         game.set_disaster_frequency(params.disaster_frequency);
         // The hierarchical agent is the stock major-civilization default.
@@ -2420,7 +2421,8 @@ impl Session {
         Self::restore(params, game, Some(table))
     }
 
-    fn restore(mut params: Params, game: Game, mirror: Option<MirrorTable>) -> Session {
+    fn restore(mut params: Params, mut game: Game, mirror: Option<MirrorTable>) -> Session {
+        game.set_mercy_evaluator(Some(crate::odds::mercy_leader));
         // Launch flags may already carry setup selected for the next world.
         // Preserve that intent while the checkpoint below restores the active
         // world's authoritative parameters.
