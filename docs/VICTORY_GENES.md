@@ -1595,6 +1595,44 @@ of its games, and the one that opens on Religion loses, from 24% to 18%: the
 others now defend against it as well. A team is left alone, since its founder
 already holds its faith for all of them. So are tables of five or more.
 
+### And against more bonuses it answers at once (2026-12-25)
+
+That defence waits until a faith is one civilization from winning. Against a
+computer that plays a higher level's bonuses it was too late. One such seat on
+Religion against default seats without bonuses, 250 turns, the same maps with
+the old rule and the new one (main 285a64752; games the default seats won):
+
+| Players | Its bonuses | Games | Old rule | New rule | Lost to Religion, old | New |
+|---|---|---:|---:|---:|---:|---:|
+| 4 | King | 80 | 33 | **73** | 47 | 6 |
+| 4 | Immortal | 80 | 2 | **17** | 70 | 28 |
+| 4 | Deity | 60 | 1 | **7** | 55 | 24 |
+| 3 | King | 80 | 24 | **60** | 52 | 16 |
+
+Its Missionaries arrive around turn 25. By turn 40 to 60 our seats had signed a
+friendship with it, and a friend cannot be declared war on, so no soldier could
+condemn them. Now a founder with more bonuses than ours gets no friendship or
+alliance, the defensive war opens at the first of our cities that leans to its
+faith or once a third civilization follows it, and while its spreaders are near
+there is a soldier at home for each city.
+
+Three limits, each played:
+
+- **Not on level terms.** With the same answer to every founder, the seats that
+  gave it won 40 of 198 games at Prince and the seats beside them 59 of 198, with
+  0.6 fewer cities: they fought each other over faith. A Religion seat with no
+  bonus over ours wins 3 of 67 as it is.
+- **Not in duels.** At King our seat won 18 of 100 with it and 20 of 100 without.
+- **Not at five or more players**, which was not played.
+
+Against a King rival on another plan it changes little: our seats won 60 of 80
+before and 56 after when it played for Diplomacy, 25 and 32 when it played for
+Science. They held about one city fewer in the first case, since they also fight
+a founder that is not playing for Religion.
+
+A Deity rival that is kept from winning by Religion mostly wins by Culture
+instead, around turn 114. That is the next thing to answer.
+
 ### So a duel opens on Diplomacy (2026-12-24)
 
 Religion opened every duel, the race won soonest by far. That was before both
