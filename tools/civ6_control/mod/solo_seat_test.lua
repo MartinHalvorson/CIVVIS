@@ -597,8 +597,11 @@ frames(g, 6); assert(g.over == true)
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); frames(g, 3); assert(g.slot[1] == 3)
 g.sessions["1>0"] = 3; g.frame(0.01); assert(g.slot[1] == 3)
 g.agent.UI.RequestAction("end"); frames(g, 100); assert(#g.sent == 0 and #g.closed == 0 and g.slot[1] == 3)
-g.busy = 1; g.agent.CivvisSolo.shipped.DiplomacyManager.CloseSession(3); frames(g, 9)
+g.busy = 1; g.agent.CivvisSolo.shipped.DiplomacyManager.CloseSession(3)
+fire(g.hooks.shut, 13) -- another pair finishes while the person's screen is still closing
+frames(g, 9)
 assert(g.slot[1] == 3 and not g.over, "until the game is done with it")
+assert(#g.sent == 0 and g.slot[2] == 1, "a different screen must not release the seat")
 frames(g, 12); assert(g.over == true and #g.sent > 0 and g.slot[1] == 3)
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 g.agent.UI.RequestAction("end"); g.frame(0.01); g.frame(0.2); g.close(1); g.open(2)
@@ -751,13 +754,34 @@ for i, busy in ipairs({ 0.3, 2, 30, 0.3, 2, 30 }) do
 	assert(busy > 2 or table.concat(g.log):find("made=1:2", 1, true))
 	assert(i < 4 or #g.sent > 0, "and does not wait for ever")
 end
--- Or it gets busy between the two.
+-- A second pair may also finish trading while our deal waits in the queue.
+g = game(1000, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+g.agent.UI.RequestAction("end"); g.frame(0.01)
+g.X.CivvisSoloMail["2:1"] = price(); put(g, g.agent, 1, 2, "accepted", 50)
+g.busy = 2; frames(g, 4, 0.05); assert(#g.talks == 1 and #g.deals == 0)
+fire(g.hooks.enacted, 1, 2) -- an earlier trade, before this one has been sent
+frames(g, 6, 0.05); assert(#g.deals == 1)
+fire(g.hooks.enacted, 1, 3); fire(g.hooks.enacted, 3, 2)
+frames(g, 10, 0.05); assert(#g.closed == 0, "only the trading pair can confirm a deal")
+frames(g, 30, 0.05); assert(#g.closed == 1 and table.concat(g.log):find("made=1:2", 1, true))
+-- DealEnacted can report the pair in either order.
+g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+g.X.CivvisSoloMail["2:1"] = price(); put(g, g.agent, 1, 2, "accepted", 50)
+g.busy = 30; frames(g, 10, 0.05)
+fire(g.hooks.enacted, 2, 1); frames(g, 2, 0.05); assert(#g.closed == 1)
+fire(g.hooks.shut, g.closed[1]); frames(g, 5, 0.05)
+assert(table.concat(g.log):find("made=2:1", 1, true))
+-- A matching deal still has to wait for its own session to close.
 g = game(1000, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 g.agent.UI.RequestAction("end"); g.frame(0.01)
 g.X.CivvisSoloMail["2:1"] = price(); put(g, g.agent, 1, 2, "accepted", 50)
 g.hooks.enacted[#g.hooks.enacted + 1] = function() g.busy = 2 end
 g.hooks.shut[#g.hooks.shut + 1] = function() assert(#g.sent == 0, "End Turn waits for it") end
-frames(g, 60, 0.05); assert(#g.closed == 1 and g.slot[1] == 3 and not g.over)
+frames(g, 12, 0.05); assert(#g.closed == 1 and g.busy)
+fire(g.hooks.shut, 13)
+frames(g, 12, 0.05)
+assert(#g.sent == 0 and not table.concat(g.log):find("CIVVIS_SOLO deal", 1, true), "another session closed while ours was pending")
+frames(g, 36, 0.05); assert(#g.closed == 1 and g.slot[1] == 3 and not g.over)
 -- It refuses, or answers with terms of its own.
 for _, answer in ipairs({ "rejected", "never", "adjusted" }) do
 	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); two = g.other(2)

@@ -2306,7 +2306,8 @@ const PLAYER_HUD_DEFAULT_HIDDEN_COLUMNS = ["elo_delta", "plan", "loyalty", "hous
 // only mark of a war, so it is always on screen (operator, 2026-12-03: "we
 // should always hvae the war col visible so we know if theres a war"). It
 // still moves with the viewer's order; it is never hidden, never shed for
-// room, and a layout saved with it hidden gets it back.
+// room, and a layout saved with it hidden gets it back. The nuclear stockpile
+// joins it while Last civ standing is chosen (holdNukesColumn, app_standings.js).
 const PLAYER_HUD_ALWAYS_SHOWN_COLUMNS = new Set(["watch"]);
 let playerHudHiddenColumns = new Set(PLAYER_HUD_DEFAULT_HIDDEN_COLUMNS);
 // Columns the viewer wants that the panel has no readable room for right now.
@@ -3483,7 +3484,8 @@ function renderHudColumnList() {
     const locked = PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.has(key);
     const checked = locked || !playerHudHiddenColumns.has(key);
     const title = locked
-      ? `The ${column.label} column is always shown: its button turns red while that civilization is at war · drag to reorder`
+      ? `The ${column.label} column is always shown${key === "nukes" ? " while Last civ standing is chosen"
+        : ": its button turns red while that civilization is at war"} · drag to reorder`
       : `${checked ? "Uncheck to remove" : "Check to show"} the ${column.label} column · drag to reorder`;
     return `<div class="hud-column-item${checked ? "" : " hidden-col"}" draggable="true" data-hud-column-item="${key}">` +
       `<span class="hud-column-grip" aria-hidden="true">⠿</span>` +
@@ -28747,6 +28749,7 @@ function drawPlayerHud() {
   const playerScroll = hud.querySelector(".diplomacy-ribbon")?.scrollTop || 0;
   const playerScrollLeft = hud.querySelector(".player-standings")?.scrollLeft || 0;
   const standingsExisted = Boolean(hud.querySelector(".player-standings"));
+  holdNukesColumn();
   // Asked with the reads above: after a write below, the table's width costs a
   // layout of the whole page.
   if (!standingsExisted) openRatedPlayerFloors(hud);

@@ -323,8 +323,23 @@ merge. It plays every one of those games with both builds and stops at the first
 do not share: which technology, civic, government, cards, war, city focus or production, and
 on which tile. It reads the scripts only. `not_compared` names the other files that differ.
 
-1. From the publishing account, use `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/AI-fix-stage/workshop_item.vdf" +quit`.
-   Check the item ID, visibility and description while signed out.
+1. On a Mac whose Steam is signed in to the publishing account, with Civ VI closed:
+
+   ```sh
+   python3 tools/civ6_control/workshop_upload.py check ~/AI-fix-stage                  # asks Steam, changes nothing
+   python3 tools/civ6_control/workshop_upload.py upload ~/AI-fix-stage --build BUILD   # the build that was tested
+   python3 tools/civ6_control/workshop_upload.py fetch ~/AI-fix-stage --build BUILD    # compares Steam's copy, file by file
+   ```
+
+   It uses the running Steam client, so it needs no password and no `steamcmd`. It
+   refuses other files than BUILD, a version that is not newer, and an item that is
+   not public or belongs to another account. The change note must begin with
+   "Version N. " and the page must say what changed in that version.
+   `~/AI-fix-stage/upload-BUILD.json` records the upload. If it ends without an answer,
+   run `check` before anything else: a second upload is a second update for every player.
+   Elsewhere, `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/AI-fix-stage/workshop_item.vdf" +quit`
+   does the same from the publishing account. Check the item ID, visibility and
+   description while signed out.
 2. Subscribe with no local copy or desktop controller.
    Enable AI logging for this maintainer check. Start Civ VI, create one
    new match with the default mix, play through a computer turn and open the report.
