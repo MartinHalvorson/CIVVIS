@@ -1,0 +1,838 @@
+180000	12-25
+culture-seat-theater-first-2	1	100.0	5.30	Turn on `culture-seat-theater-first-2`.
+production-first	2	100.0	4.17	Until turn 120 of an Online game build whatever pays for itself soonest, counted in Production, and research the workshops first; then play for Science.
+lane-delegates-production-2	3	100.0	3.11	Version two: an assigned lane's cities take the unassigned seat's production dispatch for the whole game.
+adaptive-early-victory	4	100.0	2.98	Opt-in gene `adaptive-early-victory`.
+builders-work-through-raiders	5	100.0	2.94	`builders-work-through-raiders`: the live capture lessons' reach holds keep Settlers only.
+stalled-conquest-takes-science	6	100.0	2.13	Opt-in gene `stalled-conquest-takes-science`; see `Self::stalled_conquest_takes_science`.
+gold-buys-the-production-tile	7	100.0	1.85	Opt-in gene `gold-buys-the-production-tile`; see `Self::gold_buys_the_production_tile`.
+diplomat-budgets-the-congress	8	100.0	1.63	Opt-in gene `diplomat-budgets-the-congress`; see `advanced/diplomat_budgets_the_congress.rs`.
+band-plays-its-stage	9	100.0	1.53	`band-plays-its-stage`: Rock Bands take the promotions and tours that keep them alive, because album sales compound over a band's career.
+rapid-city-expansion-2	10	100.0	1.46	Version two of rapid city expansion: aim at the measured five-city opening band without the culled version one's immediate fifteen-city order, non-empty queue preemption, closest-site override, founding-pantheon override, or automatic conquest pivot.
+religion-seat-builds-holy-sites	11	100.0	1.09	`religion-seat-builds-holy-sites`: a Religion-target founder claims a Holy Site in each idle city without one.
+settler-never-idles	12	100.0	1.01	A Settler always has somewhere to go: exhaustion asks wider questions instead of holding, and a watchdog bounds every other hold.
+culture-seat-appoints-pingala-first	13	99.9	0.99	`culture-seat-appoints-pingala-first`: see `advanced/culture_pingala_first.rs`.
+envoy-building-dividends	14	100.0	0.97	Price affordable 1/3/6 building packages independently of suzerainty.
+government-ladder-3	15	100.0	0.92	Choose a government by its remaining civic cost per extra policy slot, reserving time to use the upgrade.
+religion-seat-spends-the-bank	16	100.0	0.88	`religion-seat-spends-the-bank`: a Religion-target founder's corps caps stop binding once the bank holds two Apostles.
+hidden-goal-opens-the-future-tree	17	99.9	0.86	Opt-in gene `hidden-goal-opens-the-future-tree`: research toward Smart Materials or Offworld Mission, while the live game hides it, opens the future tree; see `advanced/hidden_goal_opens_the_tree.rs`.
+wide-map-capacity	18	100.0	0.86	Price the city ceiling off the passable land actually visible, at one city per 45 tiles, capped at twelve.
+score-seat-founds-early	19	100.0	0.83	Opt-in `score-seat-founds-early`; see `advanced/score_seat_founds_early.rs`.
+gold-buys-the-idle-trader	20	100.0	0.80	Buy an empty route slot's Trader with the idle bank.
+culture-theater-buildings-pass-the-claims	21	100.0	0.74	Opt-in gene `culture-theater-buildings-pass-the-claims`; see `advanced/culture_theater_buildings_pass_the_claims.rs`.
+recon-replacement	22	98.7	0.74	Rebuild the recon arm when every scout is gone and unexplored ground remains to chart.
+urban-planning-fills-the-slot	23	100.0	0.73	Opt-in gene `urban-planning-fills-the-slot`; see `AdvancedAi::urban_planning_fills_the_slot`.
+boost-first-research	24	100.0	0.69	Scale a node whose boost is already in hand by what the discount buys under the value function's own cost divisor.
+trade-district-before-the-library	25	100.0	0.68	Opt-in gene `trade-district-before-the-library`; see `advanced/trade_district_follows_the_campus.rs`.
+trader-fills-the-idle-route	26	100.0	0.68	Opt-in gene `trader-fills-the-idle-route`; see `advanced/trader_fills_the_idle_route.rs`.
+maintenance-aware-deck	27	100.0	0.68	Subtract the unit-maintenance bill inside the policy counterfactual so maintenance-discount cards score above zero.
+engine-faith-price	28	99.9	0.59	Read Faith purchase prices from the engine at the game's speed and discounts, instead of a Standard-speed literal.
+battle-planner	29	99.2	0.57	The force's turn is planned jointly — the danger field, a beam-searched kill sequence verified on one clone, and a heal rotation — ahead of the per-unit ladder, which leaves the planned units alone.
+band-plays-what-it-can-reach	30	99.7	0.56	Opt-in gene `band-plays-what-it-can-reach`; see `advanced/band_plays_what_it_can_reach.rs`.
+trader-braves-the-far-raid	31	93.3	0.56	Opt-in gene `trader-braves-the-far-raid`; see `advanced/trader_braves_the_far_raid.rs`.
+second-city-closes-the-book	32	97.7	0.55	Opt-in gene `second-city-closes-the-book`: the opening book ends the turn the empire holds two cities; see `advanced/second_city_closes_the_book.rs`.
+culture-bank-opens-at-nationalism	33	98.2	0.54	`culture-bank-opens-at-nationalism`: see `advanced/culture_band_bank.rs`.
+pillaged-districts-repair-first	34	99.7	0.54	Opt-in gene `pillaged-districts-repair-first`; see `Self::pillaged_districts_repair_first`.
+upkeep-reserve	35	99.7	0.53	Upgrade passes keep one and a half turns of the army's bill in the treasury instead of a flat 30 Gold at war.
+stalled-surge-takes-the-peace	36	99.3	0.53	Opt-in gene `stalled-surge-takes-the-peace`; see `advanced/stalled_surge_takes_the_peace.rs`.
+defence-holds-under-fire	37	99.6	0.52	Opt-in gene `defence-holds-under-fire`; see `Self::defence_holds_under_fire`.
+quest-trade-route	38	91.2	0.52	Sends the Trader to the city-state that is asking us for a trade route, for the Envoy.
+battle-planner-2	39	93.4	0.51	Version two of `battle_planner`: the positions plan — slots laid against the enemy contact and the objective, a minimum-cost assignment with reservations, moves front to rear, pacing on the approach — joins the kill plan and the heal rotation.
+upkeep-waits-for-the-income	40	99.6	0.51	Opt-in gene `upkeep-waits-for-the-income`; see `Self::upkeep_waits_for_the_income`.
+swap-rotation	41	93.9	0.50	A wounded unit holding a front trades places with the fresh unit behind it — the engine's own `Action::Swap`, which no controller has ever chosen — so the line does not open when it leaves.
+hidden-border-yields-to-our-pressure	42	99.5	0.49	Opt-in gene `hidden-border-yields-to-our-pressure`; see `Self::hidden_border_yields_to_our_pressure`.
+religious-veto-defence	43	90.2	0.49	Scale religious defence with a rival's progress toward religious victory, and walk the Inquisitor to the heresy.
+napoleon-cool-head	44	99.3	0.48	Opt-in gene `napoleon-cool-head` (Napoleon's maxim LXXIII); see `advanced/napoleon_maxims.rs`.
+congress-guards-the-leader	45	99.1	0.48	Opt-in gene `congress-guards-the-leader`; see `Self::congress_guards_the_leader`.
+golden-dedication-serves-the-conquest	46	99.3	0.48	Opt-in gene `golden-dedication-serves-the-conquest`; see `Self::golden_dedication_serves_the_conquest`.
+builders-improve-the-worked-for-production	47	99.3	0.48	Opt-in gene `builders-improve-the-worked-for-production`; see `advanced/worked_production.rs`.
+raid-pillage-prizes	48	85.8	0.47	Count a neighbour's unpillaged improvements within reach as raid prizes and send raiders to pillage them.
+military-alliance-shield-2	49	96.5	0.47	Opt-in gene `military-alliance-shield-2`, version two of `military-alliance-shield-2`: only Friendly rivals are asked, and a Military kind taken or refused falls through to another kind; see `advanced/military_alliance_shield.rs`.
+surprise-war-mobilization	50	99.0	0.46	Convert the first six Standard-speed turns after a surprise war is declared against us into a bounded defensive mobilization.
+delegated-settler-asks-the-walker	51	95.7	0.46	Opt-in gene `delegated-settler-asks-the-walker`: the delegated city governor starts a Settler only from a city the site gate admits one from; see `advanced/delegated_settler_asks_the_walker.rs`.
+declaration-needs-production-parity	52	99.1	0.45	Opt-in gene `declaration-needs-production-parity`; see `Self::declaration_has_production_parity`.
+science-drive-leads-beside-the-lane	53	98.9	0.45	Opt-in gene `science-drive-leads-beside-the-lane`; see `Self::science_drive_leads_beside_the_lane`.
+launch-pad-holds-its-queue	54	98.9	0.45	Opt-in gene `launch-pad-holds-its-queue`; see `Self::launch_pad_holds_its_queue`.
+faith-war-at-match-point-2	55	89.2	0.44	Opt-in gene `faith-war-at-match-point-2`; see `advanced/faith_war_at_match_point_2.rs`.
+religion-seat-earns-its-prophet	56	98.9	0.44	Opt-in gene `religion-seat-earns-its-prophet`; see `Self::religion_seat_earns_its_prophet`.
+naval-recon-2	57	95.6	0.44	Two peacetime naval eyes instead of one while unseen water remains, so the second coast is charted while the first Galley is still out.
+siege-is-progress-3	58	98.6	0.44	Reset war fatigue once per enemy city only after a nearby own land force is observed reducing its wall or city health.
+barbarian-settler-capture	59	98.8	0.44	A settler in the barbarians' hands is taken back: exempt from the duplicate-settler guard, first among adjacent captures, pursued out to `BARBARIAN_SETTLER_PURSUIT_RADIUS`.
+spreader-steps-out-of-the-apostle	60	97.4	0.43	Opt-in gene `spreader-steps-out-of-the-apostle`; see `advanced/apostle_evasion.rs`.
+staging-gun-trusts-its-escort	61	95.4	0.43	Opt-in gene `staging-gun-trusts-its-escort`; see `Self::staging_gun_trusts_its_escort`.
+every-pad-holds-its-queue	62	98.7	0.43	Opt-in gene `every-pad-holds-its-queue`: every unfinished Spaceport the Science plan keeps holds the head of its city's queue; see `advanced/every_pad_holds_its_queue.rs`.
+settle-sooner	63	92.4	0.42	Price a Settler's walk per turn, rising the longer it has walked, so it settles sooner.
+blind-objective-units	64	98.4	0.42	Price the enemy units remembered near an unseen objective instead of reading a fogged approach as empty.
+unchosen-war-takes-the-first-peace	65	98.6	0.42	Opt-in gene `unchosen-war-takes-the-first-peace`: see `Self::unchosen_war_takes_the_first_peace`.
+religion-seat-enhances-before-the-inquisition	66	98.5	0.42	Opt-in gene `religion-seat-enhances-before-the-inquisition`: a Religion seat's Apostle evangelizes the missing beliefs before the defensive Inquisition; see `advanced/religion_seat_enhances_before_the_inquisition.rs`.
+science-victory-drive-2	67	96.2	0.42	Version 2 of `science_victory_drive`: the original planner remains a separately measurable family member, while this continuation uses a meaningful lead, legal launch sites, a research funnel, and an estimate that can keep a live chain moving.
+shooters-man-the-capital	68	98.2	0.41	Opt-in gene `shooters-man-the-capital`; see `advanced/shooters_man_the_capital.rs`.
+barbarian-scouts-are-scouts	69	96.9	0.41	Stop pricing a barbarian Scout as a threat, since it never attacks or captures; settlers and scouts ignore it.
+napoleon-frontier-rests-on-nature	70	93.1	0.40	Napoleon's maxim I: at peace behind distance, water or mountains, the early army floor is halved.
+siege-promotions-open-the-walls	71	96.4	0.40	Prefer the wall branch for siege guns in a walled major-war campaign.
+tribute-buys-the-friendship	72	99.1	0.40	Opt-in gene `tribute-buys-the-friendship`; see `advanced/tribute_buys_the_friendship.rs`.
+guru-heals-the-corps-2	73	98.0	0.40	A founder may hold one Guru whenever any of its religious units is damaged, not only while the home is under conversion pressure, so the corps out spreading gets the heal too.
+culture-faith-site-per-theater-3	74	97.2	0.40	`culture-faith-site-per-theater-3`: see `advanced/culture_faith_sources.rs`.
+faith-war-at-match-point	75	93.9	0.40	Opt-in `faith-war-at-match-point`; see `advanced/faith_war_at_match_point.rs`.
+opening-warrior-recon-2	76	97.9	0.40	Before the first city, let only a Warrior directly escorting the Settler reveal terrain first, then reconsider from the ordinary settlement candidates.
+culture-keeps-every-border-open	77	99.1	0.40	Turn on `culture-keeps-every-border-open`.
+builder-supply-floor	78	97.6	0.39	Keep one Builder per city while there is still land to improve, priced where it can win the queue.
+early-route-feeds-production	79	97.7	0.39	Opt-in gene `early-route-feeds-production`; see `Self::early_route_feeds_production`.
+relief-targets-the-siege	80	90.3	0.38	Send a relief force at the besiegers actually damaging the city, not the enemy nearest the force.
+naval-recon-3	81	88.4	0.38	Version 3 of `naval-recon`: let a simultaneously missing land scout take the idle queue before the one peacetime sea scout.
+barbarian-ranged-answer	82	97.6	0.38	Build a ranged defender, not a melee one, when the barbarian ring around a city is mostly shooters.
+own-price-proposes-the-deal	83	97.4	0.38	Opt-in gene `own-price-proposes-the-deal`: a hotseat seat proposes the deal it gains most from and asks a human seat no session it cannot answer; see `advanced/own_price_proposes_the_deal.rs`.
+denial-spies-count-their-losses	84	97.2	0.37	Opt-in gene `denial-spies-count-their-losses`; see `advanced/denial_spies_count_their_losses.rs`.
+religion-seat-second-city-first	85	97.3	0.37	Opt-in gene `religion-seat-second-city-first`: a one-city Religion seat's first Settler before the Holy Site chain; see `advanced/religion_seat_second_city_first.rs`.
+holdable-land-outwaits-the-queue	86	97.1	0.37	A holdable-land Settler claim refused by queue holds for five Online turns at peace takes the next safe queue; see `advanced/holdable_land_outwaits_the_queue.rs`.
+battle-planner-3	87	98.4	0.36	`battle-planner-3`: version three of `battle_planner` — the siege's taker left to the siege, the host's strike preview over the closed form, and the previews asked for.
+great-person-housing	88	97.0	0.36	Reserve a city to build whatever unblocks an earned Great Person, selling duplicate works to make room.
+amenity-project-preemption	89	96.9	0.36	In a severe empire-wide Amenity crisis, pause one repeatable project for the amenity repair chain and slot Liberalism.
+science-victory-drive	90	98.0	0.35	When the empire leads the field in science, beeline the space-race chain, build launch-city production and race two pads early.
+tier-gap-reads-the-fielded-line	91	96.5	0.35	Opt-in gene `tier-gap-reads-the-fielded-line`; see `Self::tier_gap_reads_the_fielded_line`.
+founder-holds-the-holy-city	92	91.2	0.35	Opt-in gene `founder-holds-the-holy-city`; see `advanced/holy_city_guard.rs`.
+embassy-finds-the-capital-2	93	84.6	0.35	Opt-in gene `embassy-finds-the-capital-2`; see `advanced/embassy_capital.rs`.
+beeline-orders-by-value	94	96.2	0.34	`beeline-orders-by-value`: a forced research or civic goal walks its prerequisites by value, not by printed price.
+culture-digs-every-site	95	96.0	0.34	Opt-in gene `culture-digs-every-site`; see `advanced/culture_digs_every_site.rs`.
+founding-waits-out-the-raiders	96	95.8	0.33	Opt-in gene `founding-waits-out-the-raiders`; see `advanced/founding_waits_out_the_raiders.rs`.
+luxury-swap-asks	97	96.4	0.33	Opt-in gene `luxury-swap-asks`; see `Self::luxury_swap_asks`.
+napoleon-arms-support-each-other	98	95.7	0.33	Napoleon's maxim XLVII: with hostiles in the field, guns keep closer behind their screen and each arm holds its depth.
+settler-card-needs-a-settler	99	95.6	0.33	Opt-in gene `settler-card-needs-a-settler`: Colonization and Expropriation require a queued Settler; see `advanced/settler_card_needs_a_settler.rs`.
+first-luxury-first-2	100	95.4	0.33	Opt-in gene `first-luxury-first-2`; see `advanced/first_luxury.rs`.
+domination-seat-appoints-pingala-first	101	94.6	0.33	`domination-seat-appoints-pingala-first`: Pingala and Researcher take a Domination seat's first Governor titles.
+early-archers	102	95.5	0.33	An Archer for every city, the frontier city first, while the world is Ancient and Classical, and Archery chased until a city can train one.
+wounded-taker-finishes-the-breach	103	94.9	0.32	Opt-in gene `wounded-taker-finishes-the-breach`; see `Self::wounded_taker_finishes_the_breach`.
+early-project-restraint	104	94.7	0.32	In the opening, ordinary repeatable Great-Person projects wait for city development; an open Prophet race and a clutch for an exceptional Scientist remain forcing.
+ranged-hp-reserve	105	94.7	0.32	A ranged unit keeps `RANGED_HP_RESERVE` in hand against the lethal pool.
+spared-soldiers-come-to-the-capital	106	82.5	0.32	Opt-in gene `spared-soldiers-come-to-the-capital`; see `advanced/spared_soldiers_come_to_the_capital.rs`.
+parity-reads-the-front	107	94.6	0.32	Opt-in gene `parity-reads-the-front`; see `Self::rival_front_production`.
+founder-spreads-only-its-faith	108	94.5	0.31	Opt-in gene `founder-spreads-only-its-faith`; see `advanced/founder_faith.rs`.
+hopeless-duel-plays-for-score	109	94.7	0.31	Opt-in gene `hopeless-duel-plays-for-score`: a two-civilization Domination seat whose offensive reads hopeless past mid-game plays Score; see `advanced/hopeless_duel_plays_for_score.rs`.
+culture-faith-braves-the-barbarians	110	92.8	0.31	`culture-faith-braves-the-barbarians`: see `advanced/culture_faith_sources.rs`.
+founder-converts-its-own-cities	111	94.7	0.31	Opt-in gene `founder-converts-its-own-cities`; see `Self::founder_converts_its_own_cities`.
+surge-arm-yields-to-the-capture	112	94.4	0.31	`surge-arm-yields-to-the-capture`: an arming air surge yields the war to a ground capture that reads Go.
+settler-guard-holds	113	92.0	0.31	Count a stacked guard as protection only when it can hold, and make it stay with its settler.
+lane-votes-its-favor	114	94.4	0.31	Let the assigned diplomatic lane size its own Congress ballot.
+congress-cartography-outranks-the-plan	115	94.2	0.31	`congress-cartography-outranks-the-plan`: see `advanced/congress_cartography_outranks_the_plan.rs`.
+boost-wait-research-2	116	94.0	0.30	Wait only on a two-turn node whose final boost trigger is already at the front of an owned city queue, using the boost as a light tie-break.
+royal-society-feeds-the-launch	117	93.8	0.30	Opt-in gene `royal-society-feeds-the-launch`; see `advanced/royal_society_feeds_the_launch.rs`.
+builder-before-the-army	118	96.2	0.30	The delegated city governor's own Builder quota ahead of the Monument, the Settler and the military floor.
+gold-buys-the-backlog-builder	119	93.9	0.30	Opt-in gene `gold-buys-the-backlog-builder`; see `advanced/gold_buys_the_backlog_builder.rs`.
+never-an-empty-queue-2	120	93.4	0.29	Fill an idle turn with something that is not a soldier, or leave it idle.
+treasury-at-work-2	121	93.2	0.29	The working reserve, and the first Builder or a missing Monument bought ahead of the purchase argmax.
+city-state-harvest	122	93.5	0.29	Aim a bounded Conquest window at a soft city-state city beside the empire.
+culture-trade-district-follows-the-theater	123	93.3	0.29	Opt-in gene `culture-trade-district-follows-the-theater`; see `advanced/trade_district_follows_the_campus.rs`.
+endgame-army-takes-the-queue	124	93.2	0.29	Opt-in `endgame-army-takes-the-queue`; see `advanced/endgame_army_takes_the_queue.rs`.
+commitment-owner-acts	125	84.4	0.29	Every open settle or improve commitment whose owner the unit pass left with movement and no order acts on it after the pass — found, improve, or the safe route step — or is released with a recorded reason.
+flipped-capital-finishes	126	93.2	0.29	Opt-in gene `flipped-capital-finishes`; see `Self::flipped_capital_finishes`.
+culture-finish-at-the-observed-bar	127	90.9	0.29	Opt-in gene `culture-finish-at-the-observed-bar`; see `Self::culture_finish_at_the_observed_bar`.
+counter-culture-by-conquest	128	88.7	0.29	`counter-culture-by-conquest`: answer a culture leader with war aimed at its Great Works.
+sea-scout-claims-the-queue-2	129	88.3	0.28	Opt-in gene `space-people-call-the-projects`; see `advanced/space_people_call_the_projects.rs`.
+religion-seat-first-shrine	130	92.3	0.28	Opt-in gene `religion-seat-first-shrine`; see `advanced/religion_seat_first_shrine.rs`.
+science-suppression-hits-the-pads	131	84.0	0.28	Enable `science-suppression-hits-the-pads`.
+slot-kind-tiebreak	132	92.2	0.28	Break a production cost tie between museums by which great-work slots the empire can actually fill.
+culture-digs-one-museum	133	78.8	0.27	Turn on `culture-digs-one-museum`.
+peace-asks-a-city	134	91.8	0.27	Opt-in gene `peace-asks-a-city`; see `Self::peace_asks_a_city`.
+religious-seat-dedicates-to-the-evangelists	135	79.6	0.27	Opt-in gene `religious-seat-dedicates-to-the-evangelists`: a Religion seat takes Exodus of the Evangelists; see `advanced/religious_seat_dedicates_to_the_evangelists.rs`.
+free-shot-is-taken	136	89.6	0.27	Opt-in gene `free-shot-is-taken`: a shooter the ladder would walk or hold past a legal shot takes it first; see `advanced/free_shot.rs`.
+settler-keeps-its-named-site	137	91.3	0.27	Opt-in gene `settler-keeps-its-named-site`; see `advanced/settler_keeps_its_named_site.rs`.
+revealed-launch-tech-takes-the-slot	138	89.7	0.27	Replace an obsolete native research path with a revealed launch milestone.
+settler-stall-counts-turns	139	91.5	0.27	Opt-in gene `settler-stall-counts-turns`; see `advanced/settler_stall_counts_turns.rs`.
+diplomatic-contender-eliminated	140	80.0	0.26	Opt-in gene `diplomatic-contender-eliminated`; see `Self::diplomatic_contender_eliminated`.
+engineering-for-capped-fresh-water	141	90.2	0.26	Opt-in gene `engineering-for-capped-fresh-water`; see `advanced/engineering_for_capped_fresh_water.rs`.
+bankruptcy-exits-the-drain	142	91.9	0.26	Opt-in gene `bankruptcy-exits-the-drain`; see `advanced/solvency.rs`.
+diplo-seat-wonder-claim	143	87.7	0.26	`diplo-seat-wonder-claim`.
+kristina-builds-the-bibliotheque	144	90.5	0.26	Opt-in gene `kristina-builds-the-bibliotheque`; see `advanced/kristina_builds_the_bibliotheque.rs`.
+siege-force-keeps-its-members	145	90.6	0.26	Opt-in gene `siege-force-keeps-its-members`; see `Self::siege_force_keeps_its_members`.
+stall-waits-for-the-breach	146	90.5	0.25	Opt-in gene `stall-waits-for-the-breach`; see `Self::stall_waits_for_the_breach`.
+settler-brake-counts-the-wanderer-2	147	93.2	0.25	Opt-in gene `settler-brake-counts-the-wanderer-2`: version one, and a stranded Settler closes the pipeline at once; see `advanced/settler_brake_counts_the_wanderer_2.rs`.
+housing-bound-city-builds-its-granary	148	90.4	0.25	Opt-in gene `housing-bound-city-builds-its-granary`; see `BasicAi::housing_bound_city_builds_its_granary`.
+weather-damage-is-not-a-siege	149	90.2	0.25	Opt-in gene `weather-damage-is-not-a-siege`: lost city health is not read as a siege while nobody on the board could have dealt it; see `ai/weather_damage_is_not_a_siege.rs`.
+barbarian-bargain	150	89.7	0.25	Price a fight against a barbarian below a fight against a major, since barbarians carry no war costs.
+settler-claims-ask-the-site-gate	151	86.3	0.25	`settler-claims-ask-the-site-gate`: the early floor and banked-Settler claims ask the production arm's site gate first.
+near-done-work-finishes	152	89.6	0.24	Opt-in gene `near-done-work-finishes`; see `advanced/near_done_work_finishes.rs`.
+siege-rally-holds	153	79.0	0.24	Opt-in gene `siege-rally-holds`; see `Self::siege_rally_holds`.
+plaza-serves-the-scientist-3	154	89.3	0.24	Opt-in gene `plaza-serves-the-scientist-3` (version 3, carrying 1 and 2); see `advanced/plaza_serves_the_scientist_2.rs`.
+napoleon-checks-the-report	155	89.1	0.24	Opt-in gene `napoleon-checks-the-report` (Napoleon's maxim LXIII); see `advanced/napoleon_maxims.rs`.
+charge-spent-at-the-gate	156	89.1	0.24	`charge-spent-at-the-gate`: see `advanced/charge_spent_at_the_gate.rs`.
+prophet-race-takes-divine-spark	157	89.1	0.24	Opt-in gene `prophet-race-takes-divine-spark`; see `advanced/astrology_before_the_second_city.rs`.
+strike-reach	158	89.0	0.24	`strike-reach`: the battle planner's danger field reads every hostile's reach the way the engine resolves a blow — a unit that stops in our zone of control keeps its movement for the strike, so a melee unit two tiles off can close and hit — and on the mirrored board a ranged hostile needs no line of sight of its own.
+byzantium-plays-its-lane	159	82.4	0.24	Opt-in gene `byzantium-plays-its-lane`; see `advanced/byzantium_plays_its_lane.rs`.
+recovery-peace-waits	160	89.0	0.24	Opt-in gene `recovery-peace-waits`; see `Self::recovery_peace_waits`.
+tier-gap-priced-once	161	88.6	0.24	Opt-in gene `tier-gap-priced-once`; see `Self::tier_gap_priced_once`.
+napoleon-establishments-before-the-army	162	87.1	0.23	Napoleon's maxim LVII: at peace beside no stronger unfriendly neighbour, the army floor is 0.6 of itself.
+strategic-wonders	163	80.2	0.23	Price a wonder's effects in the victory lane's currency and build the ones that lane needs.
+bombers-fly-on-a-small-stock	164	88.2	0.23	Opt-in gene `bombers-fly-on-a-small-stock`; see `Self::bombers_fly_on_a_small_stock`.
+deals-at-the-ceiling	165	87.2	0.23	Price a trade quote at the counterparty's walk-away point less two Gold, falling back to the midpoint if refused.
+connect-the-luxury-2	166	88.7	0.23	Research a first-copy luxury only when it can relieve an Amenity deficit after a legal, affordable unlock.
+nuclear-goal-needs-a-launcher	167	87.9	0.22	Opt-in gene `nuclear-goal-needs-a-launcher`; see `Self::nuclear_goal_needs_a_launcher`.
+stalled-spreader-braves-the-march	168	81.5	0.22	Opt-in gene `stalled-spreader-braves-the-march`; see `Self::stalled_spreader_braves_the_march`.
+diplo-seat-claims-the-competition	169	87.4	0.22	Opt-in gene `diplo-seat-claims-the-competition`; see `advanced/diplo_competition_claim.rs`.
+sweden-builds-open-air-museums	170	79.2	0.22	Opt-in gene `sweden-builds-open-air-museums`; see `advanced/sweden_builds_open_air_museums.rs`.
+religion-seat-takes-the-faith-beliefs	171	76.0	0.22	`religion-seat-takes-the-faith-beliefs`: a Religion-target seat founds on the Faith-scaling founder beliefs first.
+score-seat-builds-the-bath	172	87.3	0.22	Opt-in gene `score-seat-builds-the-bath`; see `advanced/score_builds_the_bath.rs`.
+magnus-follows-settlers	173	86.9	0.22	Opt-in governor relocation; see `governor_dividends`.
+breaker-reads-the-march	174	86.7	0.22	Opt-in gene `breaker-reads-the-march`; see `Self::breaker_reads_the_march`.
+near-rival-deterrence-opens-early	175	85.2	0.22	Opt-in gene `near-rival-deterrence-opens-early`; see `advanced/near_rival_deterrence_opens_early.rs`.
+industry-before-the-army-3	176	87.9	0.22	Version 3 of `industry-before-the-army`; see `BasicAi::industry_before_the_army_3`.
+settler-shelters-from-the-war-3	177	86.5	0.21	Opt-in gene `settler-shelters-from-the-war-3`, version three of `settler-shelters-from-the-war`; see `advanced/settler_shelters_from_the_war.rs`.
+elective-war-yields-to-a-lane	178	86.3	0.21	Stop a war we choose from taking the grand strategy while our own victory lane is live.
+stranded-settler-leaves-the-corridor	179	86.6	0.21	Opt-in gene `stranded-settler-leaves-the-corridor`; see `Self::stranded_settler_leaves_the_corridor`.
+overwhelming-power-declares	180	86.2	0.21	Opt-in gene `overwhelming-power-declares`; see `Self::overwhelming_power_declares`.
+staging-gun-reads-the-shared-danger	181	86.2	0.21	Opt-in gene `staging-gun-reads-the-shared-danger`; see `Self::staging_gun_reads_the_shared_danger`.
+defeated-majors-leave-the-board	182	86.3	0.21	Opt-in gene `defeated-majors-leave-the-board`; see `Self::retire_defeated_majors`.
+napoleon-fortresses-spare-the-army	183	86.2	0.21	Napoleon's maxim XL: at peace, the walled share of our cities lowers the army floor by up to 0.4 a city.
+chop-feeds-the-space-race	184	78.9	0.21	`chop-feeds-the-space-race`: the space-race leg of `chop-feeds-the-long-build` alone.
+band-stall-bars-no-host	185	80.4	0.21	Opt-in gene `band-stall-bars-no-host`; see `advanced/band_stall_bars_no_host.rs`.
+science-ladder-takes-the-merchant-republic	186	73.7	0.21	Opt-in gene `science-ladder-takes-the-merchant-republic`; see `advanced/science_ladder_takes_the_merchant_republic.rs`.
+science-lane-outlasts-the-futile-counter	187	85.8	0.21	Opt-in gene `science-lane-outlasts-the-futile-counter`; see `advanced/science_lane_outlasts_the_futile_counter.rs`.
+purchases-and-founds-go-once-a-turn	188	82.8	0.20	Opt-in gene `purchases-and-founds-go-once-a-turn`: a Gold purchase waits for a board that shows the last one paid, and a FOUND_CITY goes once a turn; see `advanced/purchases_and_founds_go_once_a_turn.rs`.
+pressed-site-sends-the-governor	189	67.2	0.20	Opt-in gene `pressed-site-sends-the-governor`: a settle site whose Loyalty forecast fails only by a Governor's 8 is held by the Governor we can send, and it goes at once; see `ai/pressed_site_sends_the_governor.rs`.
+naval-threat-triage	190	71.9	0.20	Ignore nearby barbarian ships that cannot land a meaningful blow, while still allowing ranged shots at them.
+spare-charges-hold-the-majority	191	85.3	0.20	`spare-charges-hold-the-majority`: see `advanced/spare_charges_hold_the_majority.rs`.
+diplo-match-point-beelines-the-points	192	85.0	0.20	`diplo-match-point-beelines-the-points`.
+diplo-wonder-leans-on-production	193	85.3	0.20	Opt-in gene `diplo-wonder-leans-on-production`; see `advanced/diplo_wonder_leans_on_production.rs`.
+culture-keeps-its-aesthetics	194	72.7	0.20	`culture-keeps-its-aesthetics`: see `advanced/culture_aesthetics.rs`.
+settler-backlog-brake	195	84.5	0.20	Once the empire holds three cities, no Settler starts while an owned Settler has stood on one tile six turns; the same brake on the `BasicAi` pipeline.
+asks-go-once-a-turn	196	84.5	0.20	Opt-in gene `asks-go-once-a-turn`: a diplomatic ask, a deal or a Trader route goes to the host once a turn, not once a frame; see `advanced/asks_go_once_a_turn.rs`.
+declaration-waits-for-the-breaker	197	80.2	0.20	Opt-in gene `declaration-waits-for-the-breaker`; see `Self::declaration_waits_for_the_breaker`.
+escort-unstick	198	84.0	0.19	Release a settler's linked escort after two turns without progress so the settler marches on by itself.
+fuel-units-wait-for-the-income	199	82.8	0.19	Opt-in gene `fuel-units-wait-for-the-income`; see `advanced/fuel_units_wait_for_the_income.rs`.
+pingala-follows-research	200	83.6	0.19	Opt-in governor relocation; see `governor_dividends`.
+government-ladder-2	201	83.5	0.19	Climb past tier two, and keep climbing while the field out-slots us.
+emptied-camp-is-taken	202	83.5	0.19	Opt-in gene `emptied-camp-is-taken`: an empty barbarian camp is walked onto this turn; see `advanced/emptied_camp_is_taken.rs`.
+faith-bank-raises-the-chapel	203	83.4	0.19	Opt-in gene `faith-bank-raises-the-chapel`; see `advanced/faith_bank_raises_the_chapel.rs`.
+trade-building-before-bankruptcy-2	204	83.1	0.19	Disciplined investment variant; see `higher_level_strategy`.
+air-volley-needs-a-road	205	82.9	0.18	Opt-in gene `air-volley-needs-a-road`; see `Self::air_volley_needs_a_road`.
+friend-gift-grants-borders	206	82.6	0.18	Opt-in gene `friend-gift-grants-borders`: the gift that warms a cold rival grants our Open Borders too; see `bin/civvis_orders/friend_price.rs`.
+elimination-yields-to-a-launch-2	207	84.1	0.18	Enable the separately measured staged Culture air-interception version.
+march-uses-its-moves	208	80.4	0.18	Opt-in gene `march-uses-its-moves`; see `Self::march_uses_its_moves`.
+duel-lead-hands-over-the-lane	209	82.7	0.18	Opt-in gene `duel-lead-hands-over-the-lane`: a two-civilization Domination seat leaves Expansion for its lane once our army leads by a quarter; see `advanced/duel_lead_hands_over_the_lane.rs`.
+duel-war-learns-the-castle	210	77.5	0.18	Opt-in gene `duel-war-learns-the-castle`; see `advanced/duel_war_learns_the_castle.rs`.
+defender-gold-outlasts-the-full-garrison	211	75.5	0.18	Opt-in gene `defender-gold-outlasts-the-full-garrison`; see `advanced/defender_gold_outlasts_the_full_garrison.rs`.
+generals-lead-the-army	212	73.7	0.18	Opt-in gene `generals-lead-the-army`; see `Self::generals_lead_the_army`.
+coastal-city-sites-2	213	81.8	0.18	Version 2 keeps the coast baseline and additionally prices the best water-resource adjacency around a prospective Harbor.
+doomed-blow-veto-2	214	69.2	0.18	Price survival after the complete friendly strike sequence.
+opportunistic-war-2	215	72.9	0.17	Price only prizes with a short route after declaration.
+apostle-evangelizes-unspent	216	81.2	0.17	Opt-in gene `apostle-evangelizes-unspent`; see `advanced/apostle_evangelizes_unspent.rs`.
+tower-assault	217	81.4	0.17	Opt-in gene `tower-assault`; see `Self::tower_assault`.
+theology-fights-only-to-win	218	81.2	0.17	Opt-in gene `theology-fights-only-to-win`; see `advanced/theology_fights.rs`.
+apostle-promotion-by-role	219	81.0	0.17	Promote an Apostle for the job the empire needs rather than the largest number on the card.
+denial-needs-a-road	220	81.1	0.17	Opt-in gene `denial-needs-a-road`; see `Self::denial_needs_a_road`.
+builders-dodge-the-war-reach	221	69.4	0.17	Opt-in gene `builders-dodge-the-war-reach`; see `advanced/builders_dodge_the_war_reach.rs`.
+denial-charts-the-racer	222	80.9	0.17	`denial-charts-the-racer`: see `advanced/denial_charts_the_racer.rs`.
+capital-prey-opens-a-front-2	223	73.9	0.17	Opt-in gene `capital-prey-opens-a-front-2`; see `Self::capital_prey_opens_a_front_2`.
+befriend-the-strongest	224	80.5	0.17	`befriend-the-strongest`: offer a friendship-only deal to the strongest neighbour at peace.
+spies-price-the-science-head	225	80.4	0.17	Rank Spy producers by native turns, sparing science on ties.
+improvement-upgrades-count	226	70.5	0.17	Opt-in gene `improvement-upgrades-count`; see `Self::improvement_upgrades_count`.
+dvp-leader-is-the-front	227	65.9	0.17	Opt-in gene `dvp-leader-is-the-front`; see `Self::dvp_leader_is_the_front`.
+war-bill-prices-the-tier-gap	228	79.8	0.17	Opt-in gene `war-bill-prices-the-tier-gap`; see `Self::war_bill_prices_the_tier_gap`.
+religion-seat-third-city-first	229	80.2	0.17	Opt-in gene `religion-seat-third-city-first`: a two-city Religion seat's next Settler before the first Shrine and Prayers; see `advanced/religion_seat_third_city_first.rs`.
+the-worked-backlog-gets-its-builder-first	230	80.2	0.16	Opt-in gene `the-worked-backlog-gets-its-builder-first`; acts through `builders-cover-the-worked-backlog`'s step and `backlog-builder-takes-the-queue`'s claim.
+founding-voyage-3	231	77.0	0.16	Opt-in gene `founding-voyage-3`: version two's voyage holds one heading, follows the coast and sails for land once it was seen; see `advanced/maori_founds_from_the_sea.rs`.
+anvil-spares-the-one-blow	232	68.6	0.16	Opt-in gene `anvil-spares-the-one-blow`; see `Self::anvil_spares_the_one_blow`.
+land-army-asks-the-host-price	233	80.1	0.16	Native land upgrade materials use a bounded host cash quote.
+open-city-is-the-objective	234	71.8	0.16	Opt-in `open-city-is-the-objective`; see `advanced/open_city_objective.rs`.
+prophet-race-takes-a-district-slot	235	66.2	0.16	Opt-in gene `prophet-race-takes-a-district-slot`; see `Self::prophet_race_takes_a_district_slot`.
+raiders-holding-a-settler-are-hunted	236	79.5	0.16	Opt-in gene `raiders-holding-a-settler-are-hunted`: the board hunts the hostiles that hold a Settler of ours in the field; see `advanced/raiders_holding_a_settler.rs`.
+captives-come-home-2	237	73.2	0.16	Opt-in gene `captives-come-home-2` (version 2, carrying version 1); see `advanced/captives_come_home.rs`.
+first-campus-before-the-settler	238	78.6	0.16	Opt-in `first-campus-before-the-settler`; see `advanced/first_campus_before_the_settler.rs`.
+board-ignores-the-faith-war	239	72.5	0.15	Opt-in gene `board-ignores-the-faith-war`; see `Self::board_ignores_the_faith_war`.
+industry-in-the-district-list	240	78.3	0.15	The Industrial Zone in the delegated governor's district list; see `BasicAi::industry_in_the_district_list`.
+districts-price-the-improvement	241	67.7	0.15	Opt-in gene `districts-price-the-improvement`; see `Self::districts_price_the_improvement`.
+launch-pad-keeps-its-rung	242	77.6	0.15	Opt-in gene `launch-pad-keeps-its-rung`; see `Self::launch_pad_keeps_its_rung`.
+diplo-seat-statue-harbor-2	243	69.2	0.15	Opt-in gene `diplo-seat-statue-harbor-2`; see `Self::diplo_seat_statue_harbor_2`.
+colonization-earns-its-slot	244	71.4	0.15	Opt-in gene `colonization-earns-its-slot`; see `Self::colonization_earns_its_slot`.
+prophet-builds-its-site	245	77.2	0.15	Opt-in gene `prophet-builds-its-site`; see `Self::reserve_prophet_site` and `Self::prophet_race_exhausted`.
+founding-voyage-2	246	77.2	0.14	Opt-in gene `founding-voyage-2`: a cityless seat's embarked Settler sails for land with its escort alongside; see `advanced/maori_founds_from_the_sea.rs`.
+trade-growth-to-district	247	74.7	0.14	Price route food by the next population-gated district slot.
+fire-plan	248	76.6	0.14	The turn's fire is planned once from the engine's own arithmetic — the kills that can be finished, their shooters first in the unit order, ranged before the melee finisher, each biased toward its planned target — without a clone.
+nusantara-settles-the-shore	249	76.2	0.14	Opt-in gene `nusantara-settles-the-shore`; see `advanced/nusantara_settles_the_shore.rs`.
+builder-workforce-recovery	250	76.5	0.14	Opt-in bottleneck reservation; see `higher_level_strategy`.
+science-power-buys-fuel	251	76.6	0.14	Ask the native market for Coal serving ready research power.
+merchant-confederation-earns-its-slot-2	252	70.8	0.14	Opt-in gene `merchant-confederation-earns-its-slot-2`; version one plus the seat it may take.
+religion-seat-takes-the-debater	253	76.1	0.14	Opt-in gene `religion-seat-takes-the-debater`; see `advanced/religion_seat_takes_the_debater.rs`.
+city-strike-takes-the-gun	254	68.3	0.14	Opt-in gene `city-strike-takes-the-gun`; see `advanced/siege_at_the_walls_dies_first.rs`.
+civic-awaits-its-inspiration	255	73.5	0.14	Opt-in gene `civic-awaits-its-inspiration`; see `advanced/civic_inspiration_wait.rs`.
+good-land-lifts-the-city-target	256	75.6	0.14	Opt-in gene `good-land-lifts-the-city-target`; see `advanced/good_land_lifts_the_city_target.rs`.
+expansion-schedule	257	75.9	0.14	Open the settler pipeline by the shortfall while the opening is behind the four-cities-by-turn-sixty pace every recorded win came from.
+frontier-walls-before-the-surprise	258	75.8	0.14	Prepare a watched frontier city's first fortifications before war.
+settler-fallback-takes-seen-ground	259	75.4	0.13	Opt-in gene `settler-fallback-takes-seen-ground`; see `advanced/settler_fallback_takes_seen_ground.rs`.
+russia-settles-the-tundra	260	68.9	0.13	Opt-in gene `russia-settles-the-tundra`; see `advanced/russia_tundra.rs`.
+napoleon-turns-to-the-attack-with-care	261	75.2	0.13	Napoleon's maxim XIX: for 16 Standard turns after a city was threatened, the wounded heal and the army gathers before it attacks, and no major is declared on.
+besieged-capital-holds-the-chest	262	74.8	0.13	Opt-in gene `besieged-capital-holds-the-chest`; see `advanced/besieged_capital_holds_the_chest.rs`.
+science-drive-answers-the-launch	263	74.8	0.13	`science-drive-answers-the-launch`.
+capped-city-leans-on-production	264	68.6	0.13	Opt-in gene `capped-city-leans-on-production`; see `advanced/capped_city_leans_on_production.rs`.
+duel-capital-keeps-the-guard	265	68.6	0.13	Opt-in gene `duel-capital-keeps-the-guard`; see `advanced/objective_board/duel_capital_keeps_the_guard.rs`.
+capture-go-or-stand-down	266	74.8	0.13	A declared war's objective nobody of ours has been near for `CAPTURE_GO_TURNS` consecutive turns is stood down explicitly and the strategy re-assessed, instead of being held unprosecuted.
+friendship-keeps-the-peace	267	75.0	0.13	Opt-in gene `friendship-keeps-the-peace`; see `Self::friendship_keeps_the_peace`.
+culture-counter-declares	268	69.1	0.13	Opt-in gene `culture-counter-declares`; see `Self::culture_counter_declares`.
+faith-strike-wipes-the-spreaders	269	74.5	0.13	Opt-in `faith-strike-wipes-the-spreaders`; see `AdvancedAi::faith_strike_wipes_the_spreaders`.
+culture-road-takes-the-unique-first	270	72.3	0.13	`culture-road-takes-the-unique-first`: see `advanced/culture_unique_first.rs`.
+score-seat-takes-what-pays	271	75.4	0.13	Opt-in `score-seat-takes-what-pays`; see `advanced/score_takes_what_pays.rs`.
+capital-leaves-the-frost	272	66.3	0.13	Opt-in gene `capital-leaves-the-frost`; see `Self::capital_leaves_the_frost`.
+war-defense-spends-the-runway	273	72.4	0.13	Opt-in gene `war-defense-spends-the-runway`; see `advanced/war_defense_spends_the_runway.rs`.
+futile-siege-stands-down	274	74.3	0.13	Opt-in gene `futile-siege-stands-down`: a futile staging siege leaves the board; see `advanced/futile_siege.rs`.
+domination-seat-raises-its-culture	275	73.8	0.12	Opt-in gene `domination-seat-raises-its-culture`; see `advanced/domination_culture.rs`.
+science-seat-appoints-pingala-first	276	64.0	0.12	`science-seat-appoints-pingala-first`: see `advanced/culture_pingala_first.rs`.
+prey-reads-a-steady-power	277	73.7	0.12	Opt-in gene `prey-reads-a-steady-power`; see `Self::prey_reads_a_steady_power`.
+unseen-capital-is-unseen	278	73.7	0.12	`unseen-capital-is-unseen`: the decider re-takes the seat's city memory after the host's capital and founder facts land, so a fogged rival city is no longer remembered as the capital the rebuild's planting crowned it.
+war-reinforcement	279	73.7	0.12	Keep marching newly built rear units to the campaign objective after war is declared, not only before.
+city-campaign-2	280	73.8	0.12	Turn an existing Conquest plan into one nearby, holdable city only when its complete spare-included bill is already staged.
+bands-draw-from-the-bar	281	67.1	0.12	`bands-draw-from-the-bar`: see `advanced/bands_draw_from_the_bar.rs`.
+army-edge-raids-the-neighbour	282	67.7	0.12	Opt-in gene `army-edge-raids-the-neighbour`; see `advanced/army_edge_raids_the_neighbour.rs`.
+napoleon-studies-the-great-captains	283	73.4	0.12	Napoleon's maxim LXXVIII: a policy card's science counts 1.5x in the choice of cards.
+wonder-score-tally	284	73.2	0.12	Let any civilization build wonders on merit by pricing the fifteen score points a finished wonder pays.
+deck-follows-the-queue	285	72.9	0.12	Opt-in gene `deck-follows-the-queue`; the behaviour lives on `BasicAi::deck_follows_the_queue`, see `ai/deck_queue.rs`.
+power-the-laboratory-2	286	72.7	0.12	A building whose powered half would be switched on the day it stands — the city is powered and stays powered with the building's own demand — is priced with that half, so the Lab, Stock Exchange and Factory in already-powered cities stop being bought without it.
+last-charge-joins-the-army	287	72.5	0.12	Opt-in gene `last-charge-joins-the-army`; see `advanced/apostle_army.rs`.
+peace-waits-for-the-host-minimum	288	68.3	0.12	`peace-waits-for-the-host-minimum`: see `advanced/unchosen_war_peace.rs`.
+campus-adjacency-threshold-2	289	73.5	0.12	A settle site with a plot in its first three rings that could host a Campus at raw Science adjacency 4 is worth 15% more, so the multiplier's threshold is bought where it is decided — at city siting — and not only priced at the district.
+captives-come-home	290	67.2	0.12	Opt-in gene `captives-come-home`; see `advanced/captives_come_home.rs`.
+prey-war-is-kept	291	72.4	0.12	Opt-in gene `prey-war-is-kept`; see `Self::prey_war_is_kept`.
+connect-the-luxury	292	75.4	0.12	Research the cheapest technology that connects an owned, unimproved luxury (Irrigation, Sailing) ahead of the lane's beeline, once the opening techs are in.
+staging-gun-remembers-hostiles	293	71.8	0.11	Opt-in gene `staging-gun-remembers-hostiles`; see `Self::staging_gun_remembers_hostiles`.
+builders-route-around-mountains	294	71.7	0.11	Opt-in gene `builders-route-around-mountains`; see `AdvancedAi::builders_route_around_mountains`.
+recovery-needs-the-deficit	295	71.6	0.11	Opt-in gene `recovery-needs-the-deficit`; see `Self::recovery_needs_the_deficit`.
+astrology-before-the-second-city	296	70.1	0.11	Opt-in gene `astrology-before-the-second-city`; see `advanced/astrology_before_the_second_city.rs`.
+culture-cold-war-window	297	71.8	0.11	Test the Rock Band unlock before the Culture lane's stadium and museum-tourism civics, while retaining Humanism and Conservation first.
+breach-assault	298	63.7	0.11	Opt-in gene `breach-assault`; see `Self::breach_assault`.
+district-planning-3	299	71.2	0.11	`district-planning-3`: retain the joint district-site plan, but make a Gold purchase only for its highest-value unowned site when that city is idle and can start the district next.
+world-religion-condemns-the-faith-2	300	67.2	0.11	Opt-in gene `world-religion-condemns-the-faith-2`: coordinated option B World Congress targeting and peacetime heretic hunt; see `advanced/world_religion_condemns_2.rs`.
+siege-train	301	70.6	0.11	A force whose objective is an enemy city plays the siege as a state machine — stage on the ring out of the city's reach until the bill is met, seal the ring spread-first, reduce walls before the garrison, reserve one taker and walk in when the city is within its blow.
+war-faith-buys-the-army	302	71.2	0.11	Opt-in gene `war-faith-buys-the-army`; see `Self::war_faith_buys_the_army`.
+upkeep-spares-the-amenity-repair	303	71.3	0.11	Opt-in gene `upkeep-spares-the-amenity-repair`: an Amenity building or district goes through the upkeep wait while a widespread Amenity crisis holds; see `advanced/upkeep_spares_the_amenity_repair.rs`.
+ranged-before-melee	304	71.1	0.11	Opt-in gene `ranged-before-melee`; see `Self::ranged_before_melee`.
+napoleon-leaves-no-intervals	305	63.6	0.10	Napoleon's maxim XXXIV: with hostiles in the field, a force's cohesion counts double.
+science-chain-alarm	306	61.7	0.10	Read a rival's Science clock from the prerequisite chain it has climbed, not only from the launches it has made.
+wall-sortie-skips-the-encampment	307	70.1	0.10	Opt-in gene `wall-sortie-skips-the-encampment`; see `Self::wall_sortie_skips_the_encampment`.
+doomed-blow-veto	308	72.9	0.10	`doomed-blow-veto`: a unit whose every blow this turn would leave it dead on the enemy's next turn — the return damage plus the danger field at the stand against its hit points — is taken from the ladder, which would attack with it, and given to the heal rotation as an exposed unit.
+camp-party	309	70.2	0.10	In peacetime let the whole army answer home threats, ranking a nearby barbarian camp above countryside raiders.
+capital-walls-before-the-surprise	310	58.4	0.10	Opt-in gene `capital-walls-before-the-surprise`; see `advanced/capital_walls_before_the_surprise.rs`.
+watched-capital-keeps-its-defender-gold	311	69.5	0.10	Opt-in gene `watched-capital-keeps-its-defender-gold`; see `advanced/watched_capital_keeps_its_defender_gold.rs`.
+settler-detour-stays-near	312	70.3	0.10	`settler-detour-stays-near`: a threat detour's fallback must lie about as close as the site it leaves.
+unbreachable-capital-yields-the-front	313	70.6	0.10	Opt-in gene `unbreachable-capital-yields-the-front`; see `advanced/unbreachable_capital_yields_the_front.rs`.
+parity-upgrades-before-it-buys-2	314	69.8	0.10	Opt-in gene `parity-upgrades-before-it-buys-2`; see `advanced/parity_upgrades_before_it_buys.rs`.
+sanctuary-yields-a-held-queue	315	65.6	0.10	Opt-in gene `sanctuary-yields-a-held-queue`; see `Self::sanctuary_yields_a_held_queue`.
+racer-blocker-declares	316	69.7	0.10	Opt-in gene `racer-blocker-declares`; see `advanced/silent_counter.rs`.
+science-seat-writes-first	317	69.7	0.10	Opt-in gene `science-seat-writes-first`: a Science seat's research takes Writing once it knows two techs; see `advanced/science_seat_writes_first.rs`.
+plaza-waits-for-the-backlog-builder	318	64.0	0.10	Opt-in gene `plaza-waits-for-the-backlog-builder`; see `advanced/plaza_waits_for_the_backlog_builder.rs`.
+industrial-zone-claims-the-producer-queue	319	69.5	0.10	Once Apprenticeship is known, the producer step's Industrial Zone (or the zone's Workshop) claims its city's queue over a deferrable head.
+recorded-tactical-step	320	63.8	0.10	Record each tactical step so a unit moved twice in one turn cannot return to the tile it just left.
+domination-finish-holds-the-front	321	69.9	0.10	Opt-in gene `domination-finish-holds-the-front`; see `Self::domination_finish_holds_the_front`.
+find-the-capital	322	69.3	0.10	Opt-in gene `find-the-capital`; see `Self::find_the_capital`.
+recovery-reads-the-war	323	69.2	0.10	Measure the Recovery power gap against the war we are actually fighting.
+liberation-funds-the-congress	324	68.9	0.10	Opt-in gene `liberation-funds-the-congress`; see `Self::liberation_funds_the_congress`.
+conversion-majority-alarm	325	71.3	0.10	Read a rival's religious clock from the cities it has converted rather than from whole civilizations already lost.
+diplomacy-lane-outlasts-the-denial	326	68.6	0.10	Opt-in gene `diplomacy-lane-outlasts-the-denial`; see `advanced/diplomacy_lane_outlasts_the_denial.rs`.
+heritage-tourism-takes-the-held-art	327	65.6	0.10	Opt-in gene `heritage-tourism-takes-the-held-art`; see `advanced/heritage_tourism_takes_the_held_art.rs`.
+science-multiplier-payoff	328	63.5	0.09	Credit a Campus building the science its city's multipliers will actually pay, not its raw spec yield.
+culture-seat-builds-past-the-deterrent	329	66.3	0.09	`culture-seat-builds-past-the-deterrent`: see `advanced/culture_past_the_deterrent.rs`.
+space-person-is-worth-the-wait	330	68.4	0.09	Opt-in gene `space-person-is-worth-the-wait`; see `advanced/space_person_is_worth_the_wait.rs`.
+breaker-research-first	331	63.8	0.09	Opt-in gene `breaker-research-first`; see `Self::breaker_research_first`.
+religion-sues-peace	332	67.9	0.09	Have a Religion strategy offer peace to every at-war major so its missionaries can reach their cities.
+last-capital-war-kept	333	68.0	0.09	Opt-in gene `last-capital-war-kept`; see `Self::last_capital_war_kept`.
+raze-a-doomed-capture	334	67.0	0.09	Opt-in gene `raze-a-doomed-capture`; see `Self::raze_doomed_capture`.
+idle-sea-scout-within-reach	335	67.6	0.09	Opt-in gene `idle-sea-scout-within-reach`; see `advanced/idle_sea_scout_within_reach.rs`.
+missionary-evades-raiders	336	60.1	0.09	Keep religious units out of every tile a visible barbarian raider can reach next turn.
+culture-and-religion-race-the-congress	337	66.9	0.09	Opt-in gene `culture-and-religion-race-the-congress`: the same live-only ballot change for a Culture or Religious seat; see `CivvisCongressRacer` in `CivvisControlAgent.lua`.
+air-surge-strikes-through-urgency	338	67.2	0.09	Opt-in gene `air-surge-strikes-through-urgency`; see `Self::air_surge_strikes_through_urgency`.
+band-bank-bars-people-under-fire	339	67.4	0.09	Opt-in gene `band-bank-bars-people-under-fire`; see `advanced/culture_band_bank.rs`.
+commercial-hub-in-the-strategic-queue	340	66.7	0.08	Opt-in gene `commercial-hub-in-the-strategic-queue`, which requires and arms `commercial-hub-and-traders`; see `BasicAi::commercial_hub_step`.
+trade-quotes-pay-the-lump	341	66.9	0.08	Turn on `trade-quotes-pay-the-lump`.
+gun-queue-follows-the-road	342	64.7	0.08	Opt-in gene `gun-queue-follows-the-road`; see `Self::gun_queue_follows_the_road`.
+religion-seat-claims-the-mahabodhi	343	61.1	0.08	Opt-in gene `religion-seat-claims-the-mahabodhi`; see `advanced/diplo_wonder_claim.rs`.
+decisive-window	344	66.0	0.08	Opt-in gene `decisive-window`; see `Self::decisive_window`.
+science-heads-keep-their-queue	345	59.6	0.08	Opt-in gene `science-heads-keep-their-queue`; see `advanced/science_heads_keep_their_queue.rs`.
+science-denounce-names-the-leader	346	66.0	0.08	Opt-in gene `science-denounce-names-the-leader`; see `Self::science_denounce_names_the_leader`.
+unique-unit-preference	347	62.5	0.08	Opt-in gene `unique-unit-preference`; see `BasicAi::unique_unit_preference`.
+pass-picket-2	348	66.0	0.08	Hold a pass against a visible approaching Settler before exploring.
+opportunistic-war	349	61.0	0.08	Open a surprise war on a neighbour whose Settlers, Builders or tiles lie exposed nearby, then sue for peace.
+naval-recon	350	67.5	0.08	Buy one ship for a fleetless empire with unexplored water off its coast and send it exploring.
+religion-seat-builds-the-worship-house	351	65.3	0.08	Opt-in gene `religion-seat-builds-the-worship-house`; see `advanced/religion_seat_builds_the_worship_house.rs`.
+medina-quarter-houses-the-districts	352	65.1	0.07	Opt-in gene `medina-quarter-houses-the-districts`; see `advanced/medina_quarter.rs`.
+faith-counter-needs-the-edge	353	62.7	0.07	Opt-in gene `faith-counter-needs-the-edge`; see `AdvancedAi::faith_counter_has_the_edge`.
+backlog-builder-takes-the-queue	354	63.0	0.07	Opt-in gene `backlog-builder-takes-the-queue`; see `advanced/backlog_builder_takes_the_queue.rs`.
+statue-civic-before-the-match-point	355	64.3	0.07	Opt-in gene `statue-civic-before-the-match-point`; see `advanced/statue_civic_before_the_match_point.rs`.
+amenity-stages-match-the-shortage	356	63.7	0.07	Opt-in gene `amenity-stages-match-the-shortage`: one Entertainment Complex stage underway per three short cities, and a district for a short city no standing complex reaches.
+elective-war-in-reach	357	63.9	0.07	Measure the elective war against the weakest rival we can reach rather than the weakest on the board.
+napoleon-keeps-one-line	358	60.5	0.07	Napoleon's maxim XII: a peaceful strategy holds for 24 Standard turns before another replaces it.
+capture-hold-chain	359	62.2	0.07	Enable `capture-hold-chain` for measurement.
+retainers-prices-the-coming-garrisons	360	63.6	0.07	Opt-in gene `retainers-prices-the-coming-garrisons`; see `BasicAi::retainers_coming_garrison_bonus`.
+policy-deck-hysteresis	361	65.5	0.07	The policy deck keeps the maintenance relief the host held at the turn's start and the Amenity repair card while it is what keeps a city content.
+air-fire-counts-on-the-city	362	59.5	0.07	Opt-in gene `air-fire-counts-on-the-city`; see `Self::air_fire_counts_on_the_city`.
+cold-war-then-heritage	363	64.1	0.07	`cold-war-then-heritage`: see `advanced/cold_war_then_heritage.rs`.
+industry-before-the-army	364	63.8	0.06	The delegated city governor's Industrial Zone, Workshop and Factory ahead of the military floor.
+taken-settler-is-retaken	365	60.6	0.06	Opt-in gene `taken-settler-is-retaken`: a hostile standing on a civilian it took from us is struck for the civilian; see `advanced/taken_settler_is_retaken.rs`.
+campus-above-the-sea	366	63.1	0.06	Prefer a safe legal site for a new native Science Campus.
+friendship-only-with-the-stronger	367	61.4	0.06	Offer a friendship only to a rival at least as strong as us.
+elimination-waits-on-the-clock	368	62.2	0.06	Opt-in gene `elimination-waits-on-the-clock`; see `Self::elimination_waits_on_the_clock`.
+guns-keep-the-oil	369	62.4	0.06	Opt-in gene `guns-keep-the-oil`; see `advanced/guns_keep_the_oil.rs`.
+modernize-before-spending	370	60.5	0.06	Upgrade the standing army before the purchase pass, at strategic moments.
+outmatched-war-prices-the-army	371	58.1	0.06	Opt-in gene `outmatched-war-prices-the-army`; see `advanced/outmatched_war_prices_the_army.rs`.
+early-settler-floor	372	62.0	0.06	Enable `early-settler-floor`.
+founder-keeps-two-sources	373	61.2	0.06	Opt-in gene `founder-keeps-two-sources`; see `advanced/second_faith_source.rs`.
+air-surge-holds-its-queue	374	60.3	0.06	Opt-in gene `air-surge-holds-its-queue`: the air surge's airfield or Bomber goes back to its city's head after the ordinary claims.
+air-surge-2	375	61.7	0.06	Version 2 of `air_surge`: the science–domination loop.
+army-upgrade-materials	376	61.9	0.06	Opt-in `army-upgrade-materials`; see `army_upgrade_materials`.
+wounded-ship-sails-on	377	59.8	0.06	Opt-in gene `wounded-ship-sails-on`; see `advanced/wounded_ship_sails_on.rs`.
+safe-capital-yields-the-falling-city	378	61.2	0.06	Opt-in gene `safe-capital-yields-the-falling-city`; see `advanced/safe_capital_yields_the_falling_city.rs`.
+veterans-withdraw-early	379	59.8	0.06	A promoted unit keeps hit points in hand before it withdraws.
+war-learns-the-castle	380	58.8	0.06	Opt-in gene `war-learns-the-castle`; see `advanced/war_learns_the_castle.rs`.
+religion-race-is-closed	381	61.7	0.06	Stop paying for a religion race the world has already closed.
+unique-improvement-closes-the-dark-age	382	61.0	0.05	Opt-in gene `unique-improvement-closes-the-dark-age`: the first unique improvement closes a near-miss Dark Age; see `advanced/unique_improvement_closes_the_age.rs`.
+disrupt-waits-for-the-match-point	383	61.3	0.05	Opt-in gene `disrupt-waits-for-the-match-point`; see `advanced/disrupt_waits_for_the_match_point.rs`.
+districts-protect-seowon-science	384	59.4	0.05	Price the Science lost when a new district crowds an owned Seowon.
+wounded-spreader-spends-far-from-home	385	60.2	0.05	Opt-in gene `wounded-spreader-spends-far-from-home`; see `advanced/apostle_army.rs`.
+trade-district-follows-the-campus	386	60.7	0.05	Opt-in gene `trade-district-follows-the-campus`; see `advanced/trade_district_follows_the_campus.rs`.
+religion-seat-charts-the-rivals	387	56.6	0.05	`religion-seat-charts-the-rivals`: a Religion-target founder keeps charting until it knows a majority of every rival's cities, and takes Cartography sooner.
+defend-force-holds-the-city-2	388	55.8	0.05	Opt-in gene `defend-force-holds-the-city-2`; version two of the family, so version one is turned off.
+competition-victory-points	389	59.0	0.05	Price first place in a scored competition by the Diplomatic Victory Points it pays.
+corps-comes-home-alive	390	57.7	0.05	Opt-in gene `corps-comes-home-alive`; see `advanced/apostle_army.rs`.
+siege-commitment	391	59.4	0.05	Keep the campaign aimed at a city it has already damaged instead of re-targeting a fresh one each turn.
+siege-holds-a-breach	392	59.9	0.05	Opt-in gene `siege-holds-a-breach`; see `Self::siege_holds_a_breach`.
+camp-tile-buyout	393	59.1	0.05	Buy the plot a Barbarian Outpost stands on for the city inside whose three rings it sits, when being rid of the outpost is worth more than the plot's quote.
+found-against-a-rival-faith	394	59.5	0.04	Opt-in gene `found-against-a-rival-faith`; see `Self::found_against_a_rival_faith`.
+science-denial-every-pad	395	55.6	0.04	Enable `science-denial-every-pad`.
+promote-when-wounded	396	58.2	0.04	Defer a unit's promotion until it is wounded enough to use the promotion's heal instead of wasting it.
+congress-seat-charts-the-rivals	397	55.5	0.04	`congress-seat-charts-the-rivals`: see `advanced/congress_seat_charts_the_rivals.rs`.
+deity-culture-lane-takes-science	398	57.2	0.04	Opt-in gene `deity-culture-lane-takes-science`: at Deity a Culture seat takes Science on its first turn; see `advanced/deity_culture_lane_takes_science.rs`.
+culture-gold-buys-the-shrines	399	57.8	0.04	`culture-gold-buys-the-shrines`: see `advanced/culture_faith_sources.rs`.
+commercial-hub-claims-a-peace-queue	400	56.4	0.04	Opt-in `commercial-hub-claims-a-peace-queue`; see `advanced/commercial_hub_claims_a_peace_queue.rs`.
+opening-defense-preempts-once	401	57.2	0.04	`BasicAi::opening_defense_preempts_once`; opt-in gene `opening-defense-preempts-once`.
+recovery-keeps-a-winning-war	402	54.7	0.04	Opt-in gene `recovery-keeps-a-winning-war`; see `Self::recovery_keeps_a_winning_war`.
+paused-district-finishes	403	56.5	0.03	Finish a paused district foundation the host quotes at two turns or less while the city is at full health with no attack in reach.
+person-units-threaten-civilians	404	57.4	0.03	Opt-in gene `person-units-threaten-civilians` (hotseat): a person's soldiers threaten our civilians at any war state; see `advanced/person_units_threaten_civilians.rs`.
+retainers-leads-an-amenity-crisis	405	57.1	0.03	Opt-in gene `retainers-leads-an-amenity-crisis`; see `advanced/retainers_leads_an_amenity_crisis.rs`.
+medina-spares-the-lane-multipliers	406	56.7	0.03	Opt-in gene `medina-spares-the-lane-multipliers`; see `advanced/medina_quarter.rs`.
+stalled-expansion-hands-over-the-lane	407	56.6	0.03	Opt-in gene `stalled-expansion-hands-over-the-lane`: an assigned lane whose settling has stalled leaves Expansion for its lane; see `advanced/stalled_expansion_hands_over_the_lane.rs`.
+napoleon-masses-before-the-walls	408	56.4	0.03	Opt-in gene `napoleon-masses-before-the-walls` (Napoleon's maxim XXIX); see `advanced/napoleon_maxims.rs`.
+quest-production	409	56.2	0.03	Pays the Envoy a city-state's quest promises on the unit or district family it asked for.
+culture-floor	410	53.9	0.03	`culture-floor`: a culture-yielding building is exempt from the Great Work veto and the Theatre Square is priced while the empire's culture a turn trails the strongest major's by the floor ratio.
+falling-city-outranks-the-heal	411	55.7	0.03	Opt-in gene `falling-city-outranks-the-heal`; see `Self::falling_city_outranks_the_heal`.
+price-the-suzerainty	412	56.1	0.03	Credit the envoy scorer with the resources, bonuses and points a suzerainty pays, amortised over envoys still needed.
+culture-keeps-pingala-home	413	56.3	0.03	`culture-keeps-pingala-home`: see `advanced/culture_pingala_first.rs`.
+napoleon-a-well-organised-system	414	53.6	0.03	Napoleon's maxim LVI: a policy card's production counts 1.5x in the choice of cards.
+air-wing-grows-with-the-aluminum	415	54.7	0.03	Grow the Bomber wing past four while the Aluminum sustains it.
+racer-seat-claims-the-competition	416	54.2	0.02	Opt-in gene `racer-seat-claims-the-competition`; see `advanced/diplo_competition_claim.rs`.
+launcher-war-serves-every-lane	417	54.5	0.02	Opt-in gene `launcher-war-serves-every-lane`; see `Self::launcher_war_serves_every_lane`.
+denial-nearest-finish	418	53.8	0.02	Opt-in gene `denial-nearest-finish`; see `Self::denial_nearest_finish`.
+religion-seat-defends-its-faith	419	55.1	0.02	Opt-in gene `religion-seat-defends-its-faith`; see `Self::religion_seat_defends_its_faith`.
+friendship-asks-the-neutral	420	51.8	0.02	Opt-in gene `friendship-asks-the-neutral`: a rival the host reads as Neutral is asked for a friendship too; see `advanced/friendship_asks_the_neutral.rs`.
+air-surge-needs-the-edge	421	55.3	0.02	Opt-in gene `air-surge-needs-the-edge`; see `advanced/air_surge_needs_the_edge.rs`.
+faith-war-needs-the-edge	422	54.7	0.02	Opt-in gene `faith-war-needs-the-edge`; see `Self::faith_war_needs_the_edge`.
+religion-seat-guards-the-race	423	54.1	0.02	Opt-in gene `religion-seat-guards-the-race`; see `advanced/religion_seat_guards_the_race.rs`.
+score-seat-raises-wonders-2	424	54.0	0.02	Opt-in gene `score-seat-raises-wonders-2`; version two of the family, so version one is turned off.
+safest-stand	425	52.6	0.02	`safest-stand`: when the battle planner's heal rotation finds no tile the danger field reads as zero, the wounded or exposed unit takes the least dangerous tile in reach — its own if that is the least — and fortifies, instead of being left to the ladder.
+kristina-fills-to-theme	426	53.7	0.02	Opt-in gene `kristina-fills-to-theme`; see `advanced/kristina_fills_to_theme.rs`.
+statue-road-takes-celestial-navigation	427	53.6	0.02	`statue-road-takes-celestial-navigation`: see `advanced/statue_road_takes_celestial_navigation.rs`.
+expansion-best-idle-city-2	428	52.9	0.02	Disciplined investment variant; see `higher_level_strategy`.
+camp-stall-goes-home	429	53.7	0.02	Opt-in gene `camp-stall-goes-home`: a ClearCamp party that strikes no blow for three turns goes home for ten; see `advanced/camp_stall_goes_home.rs`.
+city-campaign-3	430	53.8	0.02	Version two's staged opportunity at peace, and the war in hand: a major war already open draws a one-city plan against that rival when the field army carries the city's bill, keeps it for a twenty-turn clock, offers peace once the city is ours, and holds the generic Siege row against a rival none of whose cities the army can take.
+stranded-scientist-frees-the-queue	431	51.8	0.02	Opt-in gene `stranded-scientist-frees-the-queue`: no activation path is built or resumed for Margaret Mead (foreign Campus only) or, outside the Culture lane, Mary Leakey; see `BasicAi::stranded_scientist_frees_the_queue`.
+research-alliance-first	432	53.4	0.02	The stock alliance desk asks for a Research Alliance on any turn, ranks the partner by science, holds the slot for it while Scientific Theory is still short, and pays a premium for the first route to that ally while its level still climbs.
+expansion-hall-district	433	53.7	0.02	A district is worth the land-grab building it will host.
+religion-seat-seeks-the-unseen-rival	434	52.3	0.02	Opt-in gene `religion-seat-seeks-the-unseen-rival`: each met rival whose cities we cannot see enough of has a spreader looking for them; see `advanced/religion_seat_seeks_the_unseen_rival.rs`.
+anvil	435	53.4	0.02	The land group nearest a threatened city of ours holds it as a formation — a shooter on the centre, melee on the front tiles that face the enemy, the rest within two, the wounded rotated into the city — in place of the relief hold point.
+religion-seat-slots-the-orders	436	53.8	0.02	Slot Religious Orders over a lower-ranked ordinary Economic card.
+retainers-garrison-the-short-cities	437	53.4	0.02	Opt-in gene `retainers-garrison-the-short-cities`; see `BasicAi::retainers_garrison_the_short_cities`.
+luxury-buy-asks	438	52.5	0.01	Opt-in gene `luxury-buy-asks`; see `Self::luxury_buy_asks`.
+luxury-asks-pay-in-strategics	439	52.0	0.01	Opt-in gene `luxury-asks-pay-in-strategics`; see `advanced/luxury_asks_pay_in_strategics.rs`.
+inquisition-defends-the-diplomat	440	52.7	0.01	`inquisition-defends-the-diplomat`.
+congress-cartography-leads-the-beeline	441	52.4	0.01	`congress-cartography-leads-the-beeline`: see `advanced/congress_cartography_leads_the_beeline.rs`.
+capital-prey-opens-a-front	442	52.9	0.01	Opt-in gene `capital-prey-opens-a-front`; see `Self::capital_prey_opens_a_front`.
+assault-forecast-is-read	443	52.3	0.01	Opt-in gene `assault-forecast-is-read`: a capture forecast and one journal line for every siege the train assesses; no decision changes.
+staging-reaches-the-border	444	52.1	0.01	Opt-in gene `staging-reaches-the-border`; see `Self::staging_reaches_the_border`.
+walls-after-districts	445	51.5	0.01	`walls-after-districts`: the barbarian pre-emption's WALL answer waits until the city holds a district; its unit answer is untouched.
+bounded-recovery	446	51.4	0.01	Let the defensive Recovery posture expire after a turn limit instead of trapping the empire in it permanently.
+army-target-weighs-enemy	447	51.7	0.01	Raise the wartime army target when the enemy outweighs us, instead of counting only our own cities.
+pingala-earns-the-launch	448	51.1	0.01	Opt-in committed launch relocation; see `governor_dividends/pingala_launch`.
+science-gold-buys-the-library	449	51.8	0.01	Opt-in gene `science-gold-buys-the-library`: a Science seat's Gold buys a standing Campus's next building above a defence floor; see `advanced/science_gold_buys_the_library.rs`.
+racer-spies-search-for-the-pad	450	51.8	0.01	Opt-in gene `racer-spies-search-for-the-pad`; see `Self::racer_spies_search_for_the_pad`.
+denial-spies-skip-the-upkeep-wait	451	50.6	0.01	Opt-in `denial-spies-skip-the-upkeep-wait`; see `advanced/denial_spies_skip_the_upkeep_wait.rs`.
+settler-walk-deadline	452	51.3	0.01	A Settler out of a city past its deadline founds the best legal site within reach instead of chasing the ranked one it has not reached.
+mobilization-hears-the-declaration	453	51.1	0.01	Opt-in gene `mobilization-hears-the-declaration`; see `advanced/mobilization_hears_the_declaration.rs`.
+founder-funds-the-inquisition	454	51.2	0.01	Opt-in gene `founder-funds-the-inquisition`; see `advanced/inquisition_first.rs`.
+coalition-before-war-2	455	51.2	0.00	At the ready strike, invite one credible neighbour to a joint war and wait no more than one turn.
+fresh-war-holds-the-home	456	51.0	0.00	Opt-in gene `fresh-war-holds-the-home`: a war declared on us at parity keeps the Settlers off the declarer's ground and buys one shooter; see `advanced/fresh_war_holds_the_home.rs`.
+invest-keeps-its-cavalry	457	50.3	0.00	Opt-in gene `invest-keeps-its-cavalry`; see `Self::invest_keeps_its_cavalry`.
+barbarian-research-prices-the-field	458	51.1	0.00	Research parity compares wounded land units against field targets.
+napoleon-refuses-prepared-ground	459	50.2	0.00	Opt-in gene `napoleon-refuses-prepared-ground` (Napoleon's maxim XVI); see `advanced/napoleon_maxims.rs`.
+hint-runs-the-claims	460	50.6	0.00	Opt-in gene `hint-runs-the-claims`; see `Self::hint_runs_the_claims`.
+breach-reads-the-air	461	50.2	0.00	Opt-in gene `breach-reads-the-air`; see `Self::breach_reads_the_air`.
+diplo-wonder-takes-skyscrapers	462	50.4	0.00	`diplo-wonder-takes-skyscrapers`: see `advanced/diplo_wonder_takes_skyscrapers.rs`.
+denounce-only-to-declare	463	50.4	0.00	Opt-in gene `denounce-only-to-declare`; see `advanced/denounce_only_to_declare.rs`.
+foreign-site-buys-the-open-border	464	49.6	0.00	Opt-in gene `foreign-site-buys-the-open-border`: a held Mead or Darwin with no reachable site buys one Open Borders grant; see `advanced/foreign_site_open_border.rs`.
+buildings-before-projects	465	50.1	-0.00	Make a repeatable district project wait behind the science and production buildings the city can already build.
+lane-great-people	466	50.2	-0.00	Rank Great Person classes and project points by the victory the empire is racing, even during a war.
+formations-heed-refusals	467	48.9	-0.00	Opt-in gene `formations-heed-refusals`; see `Self::formations_heed_refusals`.
+build-what-cards-boost	468	49.7	-0.00	Lean the city production governor toward items the slotted policy deck makes cheap, by half the card's bonus.
+science-expansion-phase	469	49.3	-0.00	Widen the science lane's land grab, deferring its city cap, while a founded city can still mature; then revert and grow.
+settler-walks-to-the-better-site	470	48.9	-0.01	Opt-in gene `settler-walks-to-the-better-site`; see `Self::better_site_beyond_the_turn`.
+culture-bank-holds-the-counterweight	471	48.7	-0.01	`culture-bank-holds-the-counterweight`: see `advanced/culture_band_bank.rs`.
+culture-faith-site-per-theater-2	472	49.0	-0.01	`culture-faith-site-per-theater-2`: see `advanced/culture_faith_sources.rs`.
+culture-road-earns-its-inspirations	473	48.7	-0.01	`culture-road-earns-its-inspirations`: see `advanced/culture_road_inspirations.rs`.
+siege-positive-damage-budget	474	48.4	-0.01	Enable `siege-positive-damage-budget` for measurement.
+domination-charts-every-capital	475	48.1	-0.01	`domination-charts-every-capital`: see `advanced/domination_charts_every_capital.rs`.
+cold-war-before-conservation	476	48.2	-0.01	`cold-war-before-conservation`: see `advanced/cold_war_before_conservation.rs`.
+plant-reads-the-grid	477	47.9	-0.01	Opt-in gene `plant-reads-the-grid`; see `advanced/plant_reads_the_grid.rs`.
+napoleon-reserves-every-chance	478	49.2	-0.01	Napoleon's maxim XXXI: in an even fight in the field a soldier keeps a friend beside it, and a declaration on a major waits for 1.5x its power.
+religion-finishes-majorities	479	48.1	-0.01	Opt-in `religion-finishes-majorities`; see `religion_majorities.rs`.
+religious-match-point-defence	480	47.9	-0.01	Opt-in gene `religious-match-point-defence`; see `AdvancedAi::match_point_defence_has_the_edge`.
+granary-claims-the-bound-queue	481	47.9	-0.01	Opt-in gene `granary-claims-the-bound-queue`; see `advanced/granary_claims_the_bound_queue.rs`.
+wonder-adjacent-sites-2	482	47.3	-0.01	Price a settle site the way the engine pays it beside a natural wonder: the wonder's projected yields on every neighbouring work tile plus a small flat credit per wonder tile in the footprint, capped at a river's worth.
+faith-war-on-a-small-world	483	47.2	-0.01	Opt-in `faith-war-on-a-small-world`; see `AdvancedAi::faith_war_on_a_small_world`.
+first-builder-reserve-2	484	47.9	-0.01	Reserve one Builder for an immediately connectable first-copy luxury when Amenities are short and expansion is covered, retaining a lifetime receipt.
+diplo-seat-statue-civic-first	485	47.0	-0.01	Opt-in gene `diplo-seat-statue-civic-first`; see `advanced/diplo_statue_harbor.rs`.
+religion-seat-founds-first	486	47.3	-0.01	Opt-in gene `religion-seat-founds-first`; see `Self::religion_seat_founds_first`.
+culture-faith-opens-at-the-theaters	487	47.3	-0.02	`culture-faith-opens-at-the-theaters`: see `advanced/culture_faith_sources.rs`.
+siege-budget-counts-the-ram	488	48.7	-0.02	Price a train-held Ram or Tower in the siege damage budget.
+breach-support-reads-the-wall-tier	489	47.0	-0.02	Opt-in gene `breach-support-reads-the-wall-tier`; see `Self::breach_support_reads_the_wall_tier`.
+science-seat-campus-before-the-settler	490	46.3	-0.02	Opt-in gene `science-seat-campus-before-the-settler`: a Science seat's first Campus goes ahead of the floor's Settler; see `advanced/science_seat_campus_before_the_settler.rs`.
+growth-to-settle	491	46.5	-0.02	Work food while the opening is behind the pace and no city has reached the population a Settler needs.
+apostle-transit-keeps-the-cover	492	45.8	-0.02	Opt-in gene `apostle-transit-keeps-the-cover`; see `Self::apostle_transit_keeps_the_cover`.
+faith-strike-at-a-quiet-parity	493	46.3	-0.02	Opt-in `faith-strike-at-a-quiet-parity`; see `AdvancedAi::faith_strike_at_a_quiet_parity`.
+stale-swap-reads-the-march	494	47.3	-0.02	Opt-in gene `stale-swap-reads-the-march`; see `Self::stale_swap_reads_the_march`.
+escort-cap-holds	495	46.2	-0.02	The two-turn escort cap releases the settler on schedule instead of being suspended by a predicate that reads only the visible frame, and a settler already outside its own city with no guard on its tile marches on a zero risk reading rather than fortifying bare.
+counterweight-finishes-one-shrine	496	47.0	-0.02	Opt-in gene `counterweight-finishes-one-shrine`; see `Self::counterweight_shrine_city` and `Self::counterweight_bank_held`.
+siege-guns-take-a-reachable-post	497	44.9	-0.02	Opt-in gene `siege-guns-take-a-reachable-post`; see `advanced/siege_train/reachable_post.rs`.
+duel-peace-takes-the-bargain-wonders	498	45.2	-0.02	Opt-in gene `duel-peace-takes-the-bargain-wonders`; see `advanced/duel_peace_takes_the_bargain_wonders.rs`.
+chop-spares-the-worked-tile	499	46.3	-0.02	`chop-spares-the-worked-tile`: no chop errand clears a tile a citizen is working now.
+napoleon-one-chief	500	45.2	-0.02	Opt-in gene `napoleon-one-chief` (Napoleon's maxim LXIV); see `advanced/napoleon_maxims.rs`.
+culture-banks-for-the-bands	501	45.0	-0.02	`culture-banks-for-the-bands`: see `advanced/culture_band_bank.rs`.
+statue-claim-counts-to-twenty	502	44.7	-0.02	Opt-in gene `statue-claim-counts-to-twenty`; see `advanced/statue_claim_counts_to_twenty.rs`.
+raids-cut-tourism	503	47.3	-0.03	Opt-in gene `raids-cut-tourism`; see `Self::raids_cut_tourism`.
+science-specializes-earlier	504	45.0	-0.03	Opt-in gene `science-specializes-earlier`; see `Self::science_specializes_earlier`.
+solvency-first-trade-slot	505	45.6	-0.03	Reserve the first empty trade route slot ahead of ordinary production in any city that can start a safe route.
+holdable-land-keeps-settling	506	46.7	-0.03	Opt-in gene `holdable-land-keeps-settling`; see `advanced/holdable_land_keeps_settling.rs`.
+score-seat-fills-its-district-slots	507	46.3	-0.03	Opt-in gene `score-seat-fills-its-district-slots`; see `advanced/score_fills_its_slots.rs`.
+favor-spares-the-surprise-war	508	46.8	-0.03	Opt-in gene `favor-spares-the-surprise-war`; see `Self::favor_spares_the_surprise_war`.
+one-upgrade-lifts-every-city	509	46.3	-0.03	Opt-in gene `one-upgrade-lifts-every-city`; see `advanced/one_upgrade_lifts_every_city.rs`.
+war-target-prices-the-walls	510	43.7	-0.03	Opt-in gene `war-target-prices-the-walls`; see `AdvancedAi::war_target_prices_the_walls`.
+breach-counts-nearby-guns	511	43.2	-0.03	Opt-in gene `breach-counts-nearby-guns`; see `Self::breach_counts_nearby_guns`.
+napoleon-flank-premortem	512	43.5	-0.03	Opt-in gene `napoleon-flank-premortem` (Napoleon's maxim VIII); see `advanced/napoleon_maxims.rs`.
+gun-queues-behind-the-column	513	43.5	-0.03	Opt-in gene `gun-queues-behind-the-column`; see `Self::gun_queues_behind_the_column`.
+aqueduct-claims-the-capped-queue	514	42.6	-0.03	Opt-in gene `aqueduct-claims-the-capped-queue`; see `advanced/aqueduct_claims_the_capped_queue.rs`.
+one-launch-pad	515	44.2	-0.04	Let only one city at a time claim the 3,000-point first Spaceport bonus, instead of every city at once.
+napoleon-war-needs-its-objective	516	46.1	-0.04	Opt-in gene `napoleon-war-needs-its-objective` (Napoleon's maxim V); see `advanced/napoleon_maxims.rs`.
+counterfaith-leaves-two-holdouts	517	42.6	-0.04	Opt-in gene `counterfaith-leaves-two-holdouts`; see `Self::counterfaith_is_safe`.
+capital-prey-scales-the-walls	518	42.4	-0.04	Opt-in gene `capital-prey-scales-the-walls`; see `Self::capital_prey_scales_the_walls`.
+siege-buys-the-gun-resource	519	42.6	-0.04	Opt-in gene `siege-buys-the-gun-resource`; see `Self::siege_buys_the_gun_resource`.
+deterrence-trusts-a-friend	520	45.5	-0.04	Opt-in gene `deterrence-trusts-a-friend`; see `Self::deterrence_trusts_a_friend`.
+trade-route-network	521	41.6	-0.04	`trade-route-network` (OptIn): a Commercial Hub (or a Harbor where no Hub stands) beside a standing Campus escapes the Science contract and is priced as trade capacity; a Market or Lighthouse is worth the route it adds.
+luxury-asks-pay-in-strategics-2	522	40.5	-0.04	Opt-in gene `luxury-asks-pay-in-strategics-2`; see `advanced/luxury_asks_pay_in_strategics.rs`.
+duel-capital-calls-the-garrisons	523	41.1	-0.04	Opt-in gene `duel-capital-calls-the-garrisons`; see `advanced/duel_capital_calls_the_garrisons.rs`.
+fog-yields-to-a-stranded-settler-2	524	40.6	-0.04	Opt-in gene `fog-yields-to-a-stranded-settler-2`; see `Self::fog_yields_to_a_stranded_settler_2`.
+score-seat-keeps-friends	525	41.0	-0.05	Opt-in gene `score-seat-keeps-friends`; see `advanced/score_keeps_friends.rs`.
+duel-lead-keeps-the-offensive	526	40.8	-0.05	Opt-in gene `duel-lead-keeps-the-offensive`: a two-civilization war keeps its offensive through a threatened city while our army leads by a quarter; see `advanced/duel_lead_keeps_the_offensive.rs`.
+tribute-warms-the-neighbour	527	43.0	-0.05	Opt-in gene `tribute-warms-the-neighbour`; see `advanced/tribute_warms_the_neighbour.rs`.
+embassy-finds-the-capital	528	42.2	-0.05	Opt-in gene `embassy-finds-the-capital`; see `AdvancedAi::embassy_finds_the_capital`.
+prophet-race-earns-its-points	529	40.0	-0.05	Opt-in gene `prophet-race-earns-its-points`; see `Self::reserve_race_shrine` and `Self::race_wants_revelation`.
+bands-wait-at-the-door	530	43.0	-0.05	Opt-in gene `bands-wait-at-the-door`; see `advanced/bands_wait_at_the_door.rs`.
+tagma-timing-needs-the-edge	531	40.1	-0.05	Opt-in gene `tagma-timing-needs-the-edge`; see `advanced/tagma_timing_needs_the_edge.rs`.
+overdue-clock-counts-the-held-turns	532	41.7	-0.05	Opt-in gene `overdue-clock-counts-the-held-turns`; see `advanced/settler_walk_deadline.rs`.
+immortal-skips-the-prophet-race	533	39.5	-0.05	Opt-in gene `immortal-skips-the-prophet-race`; see `Self::immortal_skips_the_prophet_race`.
+culture-and-religion-build-the-statue	534	38.9	-0.05	Opt-in gene `culture-and-religion-build-the-statue`; see `advanced/diplo_wonder_claim.rs`.
+settler-pump-leans-on-production	535	41.9	-0.05	Opt-in gene `settler-pump-leans-on-production`: a slow settler pump asks the host for a Production focus until the Settler is done; see `advanced/settler_pump_leans_on_production.rs`.
+statue-starts-the-day-it-can	536	38.6	-0.05	Opt-in gene `statue-starts-the-day-it-can`: the Statue of Liberty is claimed the first turn a city can build it; see `advanced/statue_starts_the_day_it_can.rs`.
+score-seat-takes-what-pays-2	537	37.5	-0.05	Opt-in `score-seat-takes-what-pays-2`; see `advanced/score_takes_what_pays.rs`.
+close-as-a-body	538	39.3	-0.05	On an advance, no unit ends the turn more than the body's pace plus one tile closer to the objective than the force's anchor stood, so a horseman does not meet the enemy four tiles before the line does.
+losing-war-skips-expansion	539	44.0	-0.06	`losing-war-skips-expansion`: see `advanced/losing_war_skips_expansion.rs`.
+eureka-chasing-builder-2	540	38.3	-0.06	Version two rewards only a final, immediately usable Builder eureka step for the technology or civic currently in progress.
+staged-siege-keeps-its-breakers	541	37.7	-0.06	Opt-in gene `staged-siege-keeps-its-breakers`: a staged siege with nothing to open the walls holds its queued breakers; see `advanced/staged_siege_keeps_its_breakers.rs`.
+racer-chart-buys-the-passage	542	38.5	-0.06	Opt-in gene `racer-chart-buys-the-passage`: while the racer chart hunts an unseen Science racer, the passage gate's military hold is waived; see `advanced/racer_chart_buys_the_passage.rs`.
+culture-building-catchup-3	543	38.1	-0.06	Credit the yield and completion time of queued catch-up investments.
+settlement-gap-target	544	37.3	-0.06	Make the settlement-gap redirect and the Settler ranking read the same city target as the baseline cascade.
+diplo-seat-statue-is-the-finisher	545	36.9	-0.06	Opt-in gene `diplo-seat-statue-is-the-finisher`; see `advanced/diplo_wonder_claim.rs`.
+acropolis-before-the-deterrent	546	37.2	-0.06	`acropolis-before-the-deterrent`: see `advanced/acropolis_before_the_deterrent.rs`.
+science-building-first	547	37.6	-0.07	An adaptive seat stops racing for a Great Prophet: the race costs more science than the religion returns.
+stuck-trade-slot-reclaims-the-market	548	36.8	-0.07	Opt-in gene `stuck-trade-slot-reclaims-the-market`: while trade capacity stands below one slot per three cities, a standing Hub's Market or Harbor's Lighthouse takes its queue back after the routine writers; see `advanced/stuck_trade_slot_reclaims_the_market.rs`.
+seen-pad-starts-the-denial	549	41.6	-0.07	Opt-in gene `seen-pad-starts-the-denial`: a racer's seen Spaceport takes a Spy that disrupts it before the first launch; see `advanced/seen_pad_starts_the_denial.rs`.
+launcher-war-ignores-the-edge	550	36.4	-0.07	Enable `launcher-war-ignores-the-edge`.
+spared-soldiers-come-to-every-city-2	551	36.1	-0.07	Opt-in gene `spared-soldiers-come-to-every-city-2`; see `advanced/spared_soldiers_come_to_the_capital.rs`.
+space-city-leans-on-production	552	36.8	-0.07	Opt-in gene `space-city-leans-on-production`: a city building a Spaceport or a launch asks the host for a Production focus; see `advanced/space_city_leans_on_production.rs`.
+stalled-settler-takes-a-safe-site	553	40.6	-0.07	Opt-in gene `stalled-settler-takes-a-safe-site`; see `advanced/stalled_settler_site.rs`.
+siege-target-needs-a-road	554	35.9	-0.07	Opt-in gene `siege-target-needs-a-road`; see `Self::capture_stand_down_on`.
+napoleon-marches-to-meet-it	555	35.6	-0.07	Napoleon's maxim XVIII: a threat the soldiers near the city outweigh 1.3 to 1 does not turn the plan to Recovery.
+first-pad-calls-the-builders	556	38.5	-0.07	Opt-in gene `first-pad-calls-the-builders`; see `advanced/chop_feeds_the_long_build.rs`.
+encampment-seals-the-pass	557	34.6	-0.07	Site the Encampment on the pass, a tile no foreign unit may ever enter.
+domination-ignores-city-states	558	40.1	-0.07	`domination-ignores-city-states`: an assigned Domination seat keeps city-states out of its campaign's fallback ranking.
+spaceport-above-the-sea	559	40.8	-0.07	Prefer a legal non-lowland site when starting a native Spaceport.
+guns-grind-the-walls	560	35.0	-0.07	Opt-in gene `guns-grind-the-walls`; see `Self::guns_grind_the_walls`.
+tribute-and-friendship-land	561	35.0	-0.07	Opt-in gene `tribute-and-friendship-land`; see `advanced/tribute_and_friendship_land.rs`.
+idle-faith-patronage	562	40.0	-0.08	Let a seat with no religion and 600+ banked Faith patronize Great People whatever the points shortfall.
+education-follows-the-library	563	34.6	-0.08	Opt-in `education-follows-the-library`; see `advanced/research/domination_education.rs`.
+science-road-builds-its-eurekas	564	39.9	-0.08	Opt-in gene `science-road-builds-its-eurekas`: a Science seat lays and builds the last step of a near road technology's Eureka; see `advanced/science_road_builds.rs`.
+outclassed-siege-stands-down	565	41.8	-0.08	Opt-in gene `outclassed-siege-stands-down`; see `Self::outclassed_siege_stands_down`.
+deck-prices-growth	566	34.4	-0.08	Opt-in gene `deck-prices-growth`; see `BasicAi::deck_prices_growth`.
+science-chain-crosses-window	567	37.2	-0.08	Explicit Science routing admits legal prerequisite steps beyond the era window.
+match-point-interception-ignores-power	568	34.7	-0.08	Opt-in gene `match-point-interception-ignores-power`; see `Self::last_holdout_interception`.
+blind-objective-strength	569	34.0	-0.08	Price a fogged objective city from its last sighting instead of treating unseen ground as empty.
+favor-bought-before-congress	570	34.7	-0.08	Opt-in gene `favor-bought-before-congress`; see `Self::favor_bought_before_congress`.
+prophet-race-holds-the-queue	571	33.9	-0.08	Opt-in gene `prophet-race-holds-the-queue`; see `advanced/prophet_race_holds_the_queue.rs`.
+trade-production-to-launch	572	34.0	-0.08	Price route production by time saved on an active space project.
+policy-swap-keeps-the-army-paid	573	38.4	-0.08	Opt-in gene `policy-swap-keeps-the-army-paid`: no policy swap takes projected income to zero or below; see `advanced/policy_swap_keeps_the_army_paid.rs`.
+threatened-city-reserve	574	37.0	-0.08	While a city of ours is threatened or bleeding, every ordinary Gold purchase leaves one emergency defender's price in the treasury.
+builder-charge-window	575	33.5	-0.08	Slot Serfdom while a queued Builder is close to completion.
+age-closer-2	576	32.5	-0.08	Verify a patronage purchase closes a Normal Age near its deadline.
+stranded-scientist-passes-the-claim-2	577	36.8	-0.08	Opt-in gene `stranded-scientist-passes-the-claim-2`; see `advanced/stranded_scientist_passes_the_claim.rs`.
+siege-needs-a-breaker	578	33.0	-0.09	Opt-in gene `siege-needs-a-breaker`; see `Self::siege_needs_a_breaker`.
+racer-keeps-the-spies	579	33.3	-0.09	Opt-in gene `racer-keeps-the-spies`; see `AdvancedAi::racer_keeps_the_spies`.
+culture-building-debt	580	41.5	-0.09	Make a Theater Square owe its Amphitheater, Museum and Broadcast Center the way a Campus owes its buildings.
+lane-release-when-hopeless	581	33.4	-0.09	Stop paying a lost victory lane's premiums.
+front-weighted-floor	582	32.9	-0.09	The delegated governor's military floor builds where the unit reaches the campaign's target city soonest.
+napoleon-collects-when-surrounded	583	34.1	-0.09	Napoleon's maxim XXIII: two major wars, or a threatened city, muster nine tenths of a force before it moves.
+culture-keeps-every-border-open-2	584	32.3	-0.09	Turn on `culture-keeps-every-border-open-2`.
+wanted-deposit-outruns-the-near-job	585	32.8	-0.09	Opt-in gene `wanted-deposit-outruns-the-near-job`: the work that opens a strategic deposit the army lacks keeps the untreated travel price; see `advanced/wanted_deposit_outruns_the_near_job.rs`.
+unwalled-target-declares-into-the-strike	586	32.6	-0.09	Opt-in gene `unwalled-target-declares-into-the-strike`; see `Self::unwalled_target_declares_into_the_strike`.
+first-district-first	587	33.3	-0.09	`first-district-first`: a city's FIRST specialty district outranks the queue filler.
+faith-war-before-the-flip-2	588	32.5	-0.09	Opt-in gene `faith-war-before-the-flip-2`; see `advanced/faith_war_before_the_flip.rs`.
+doomed-capture-reads-the-host	589	31.7	-0.09	Opt-in gene `doomed-capture-reads-the-host`; see `advanced/doomed_capture_reads_the_host.rs`.
+settler-shelters-from-the-war-2	590	32.0	-0.09	Opt-in gene `settler-shelters-from-the-war-2`, version two of `settler-shelters-from-the-war`; see `advanced/settler_shelters_from_the_war.rs`.
+naval-crossing-keeps-going	591	31.6	-0.09	Opt-in gene `naval-crossing-keeps-going`; see `Self::naval_crossing_keeps_going`.
+settler-factory-coordination	592	31.6	-0.09	Give early Settler pipeline slots to cities that finish fastest and hold distinct reachable claim sites.
+walls-for-the-war-front	593	31.8	-0.09	Opt-in gene `walls-for-the-war-front`; see `advanced/walls_for_the_war_front.rs`.
+native-emergency-purchase-2	594	31.2	-0.09	Version two buys the same local answer on a host-confirmed hit in the current turn, or on a one-turn-old damage mark that a visible at-war military unit can legally follow with a City Center attack.
+fortify-waits-a-turn	595	30.9	-0.10	Opt-in gene `fortify-waits-a-turn`: no FORTIFY goes to the host for a unit that moved this turn; see `advanced/fortify_waits_a_turn.rs`.
+science-campus-before-repeat-settler	596	36.5	-0.10	A host-quoted short first Science Campus before a longer repeated Settler.
+science-seat-races-the-congress	597	30.8	-0.10	Opt-in gene `science-seat-races-the-congress`: a live-only ballot change; see `CivvisCongressRacer` in `CivvisControlAgent.lua`.
+siege-members-use-their-moves	598	30.8	-0.10	Opt-in gene `siege-members-use-their-moves`; see `Self::siege_members_use_their_moves`.
+deals-for-our-gain	599	32.0	-0.10	Pick the trade quote with the best net value to us instead of the most balanced exchange.
+own-price-answers-the-deal	600	33.1	-0.10	Opt-in gene `own-price-answers-the-deal`: a hotseat seat answers a deal proposed to it by its own price (accept, counter, reject); see `advanced/own_price_answers_the_deal.rs`.
+luxury-asks-twice-a-week	601	31.7	-0.10	Opt-in gene `luxury-asks-twice-a-week`: a second Gold round for a luxury three turns after the first; see `bin/civvis_orders/luxury_second_round.rs`.
+quest-camp-errand	602	33.3	-0.10	Runs the camp errand against the outpost a city-state named, from further out than the usual ring.
+theology-fights-count-the-host-edge	603	29.9	-0.10	Opt-in gene `theology-fights-count-the-host-edge`; see `advanced/theology_fights.rs`.
+chain-payback-window	604	28.8	-0.10	Price the science and culture chain debts by whether the building can still repay, not by how much of the clock is left.
+exalted-goddess-buys-the-coastal-guard	605	29.8	-0.10	Opt-in gene `exalted-goddess-buys-the-coastal-guard`; see `Self::exalted_goddess_buys_the_coastal_guard`.
+siege-goes-on-the-forecast	606	29.2	-0.11	Opt-in gene `siege-goes-on-the-forecast`: the siege train goes, holds and stands down on the capture forecast, and Siege rows rank by value x P / expected turns; implies the reading.
+satellite-holds-the-pad	607	31.6	-0.11	Opt-in gene `satellite-holds-the-pad`; see `Self::satellite_holds_the_pad`.
+first-pad-in-the-forge	608	30.4	-0.11	Opt-in gene `first-pad-in-the-forge`; see `Self::first_pad_in_the_forge`.
+attack-goes-once-a-turn	609	30.1	-0.11	Opt-in gene `attack-goes-once-a-turn`: a melee ATTACK goes to the host once a turn for one unit at one plot, not once a frame; see `advanced/attack_goes_once_a_turn.rs`.
+watched-capital-trains-its-defender	610	28.9	-0.11	Opt-in gene `watched-capital-trains-its-defender`; see `advanced/watched_capital_trains_its_defender.rs`.
+duel-war-learns-the-castle-3	611	39.6	-0.11	Opt-in gene `duel-war-learns-the-castle-3`: version 3 of the family; the duel capital climbs its walls at peace while the rival outguns us; see `advanced/duel_war_learns_the_castle_3.rs`.
+recovery-holds-the-muster	612	29.3	-0.11	Opt-in gene `recovery-holds-the-muster`: no Siege row is mustered while the plan reads Recovery; see `advanced/recovery_holds_the_muster.rs`.
+anvil-follows-the-defense	613	28.6	-0.11	Enable measured routing to the board's assigned Defend city.
+settler-brake-counts-the-wanderer	614	27.3	-0.11	Opt-in gene `settler-brake-counts-the-wanderer`: a wandering Settler closes the pipeline; see `advanced/settler_brake_counts_the_wanderer.rs`.
+saved-work-is-seen	615	31.6	-0.11	Opt-in gene `saved-work-is-seen`; see `advanced/saved_work_is_seen.rs`.
+counterweight-from-the-first-convert	616	28.0	-0.11	Opt-in gene `counterweight-from-the-first-convert`; see `Self::first_convert_threat` and `Self::counterweight_need_for`.
+boosted-bargain-first-2	617	28.4	-0.11	Let a one-turn boosted technology break a close ordinary fallback decision after every forced lane goal stands down.
+policy-deck-hysteresis-2	618	26.0	-0.11	`policy-deck-hysteresis-2`: version 1, and a held relief stays while the income does not cover its discount, and the emergency's relief may evict a lower-ranked wanted military card.
+gold-buys-the-opening-builder	619	27.7	-0.11	Opt-in gene `gold-buys-the-opening-builder`; see `Self::gold_buys_the_opening_builder`.
+duel-lead-holds-the-handed-lane	620	33.2	-0.12	Opt-in gene `duel-lead-holds-the-handed-lane`; see `advanced/duel_lead_holds_the_handed_lane.rs`.
+staging-column-passes-through	621	27.9	-0.12	Opt-in gene `staging-column-passes-through`; see `Self::staging_column_passes_through`.
+diplo-wonder-takes-the-chops	622	27.5	-0.12	`diplo-wonder-takes-the-chops`: see `advanced/chop_feeds_the_long_build.rs`.
+colonization-earns-its-slot-2	623	31.5	-0.12	Opt-in gene `colonization-earns-its-slot-2`; see `Self::colonization_earns_its_slot_2`.
+wing-capital-spotting	624	35.9	-0.12	Opt-in `wing-capital-spotting`; see `advanced/wing_capital_spotting.rs`.
+capital-founds-before-it-flees	625	26.6	-0.12	Opt-in gene `capital-founds-before-it-flees`: a seat with no city founds where its Settler stands rather than retreat, detour or walk more than two turns; see `advanced/capital_founds_before_it_flees.rs`.
+missionary-last-charge-explores	626	26.7	-0.12	Let a Missionary on its last charge explore nearby fog for a few turns before spending it.
+declaration-waits-for-the-breach	627	35.1	-0.12	Opt-in gene `declaration-waits-for-the-breach`; see `Self::declaration_waits_for_the_breach`.
+religion-seat-fields-apostles	628	26.2	-0.13	`religion-seat-fields-apostles`: a Religion-target founder on the offensive saves its Faith for an Apostle-led corps.
+industrial-hub	629	25.9	-0.13	One Industrial Zone where its Factory reaches the most cities, and its chain; see `BasicAi::industrial_hub`.
+district-coverage	630	25.7	-0.13	Rank each district family by how much of the empire still lacks it, so Theater Squares get built.
+napoleon-keeps-pushing	631	25.5	-0.13	Opt-in gene `napoleon-keeps-pushing` (Napoleon's maxim IX); see `advanced/napoleon_maxims.rs`.
+contender-at-peace-is-the-target	632	37.8	-0.13	Opt-in gene `contender-at-peace-is-the-target`; see `Self::contender_at_peace_is_the_target`.
+opening-defense-spares-the-holy-site	633	33.8	-0.13	`BasicAi::opening_defense_spares_the_holy_site`; opt-in gene `opening-defense-spares-the-holy-site`.
+capital-archers-before-the-surprise-2	634	31.0	-0.13	Opt-in gene `capital-archers-before-the-surprise-2`, version two of `capital-archers-before-the-surprise`; see `advanced/capital_archers_before_the_surprise.rs`.
+capital-defense-holds	635	25.0	-0.13	Opt-in gene `capital-defense-holds`; see `Self::capital_defense_contact`.
+faith-counter-waits-for-match-point	636	28.8	-0.13	Opt-in gene `faith-counter-waits-for-match-point`; see `Self::faith_counter_waits_for_match_point`.
+adaptive-and-diplomat-monuments	637	24.8	-0.13	Opt-in gene `adaptive-and-diplomat-monuments`; see `advanced/adaptive_and_diplomat_monuments.rs`.
+builder-prices-travel-in-turns	638	24.3	-0.14	Opt-in gene `builder-prices-travel-in-turns`; see `Self::builder_prices_travel_in_turns`.
+denial-spies-cover-every-racer	639	24.1	-0.14	Opt-in gene `denial-spies-cover-every-racer`; see `advanced/denial_spies_cover_every_racer.rs`.
+stalled-peace-spares-the-counter	640	28.9	-0.14	Opt-in gene `stalled-peace-spares-the-counter`; see `Self::stalled_peace_spares_the_counter`.
+capital-walls-at-any-ratio	641	24.3	-0.14	Opt-in gene `capital-walls-at-any-ratio`; see `Self::capital_walls_at_any_ratio`.
+launcher-war-fights-the-faster-racer	642	28.6	-0.14	Opt-in gene `launcher-war-fights-the-faster-racer`; see `Self::launcher_war_fights_the_faster_racer`.
+spies-mass-on-the-leading-racer	643	23.9	-0.14	Opt-in gene `spies-mass-on-the-leading-racer`; see `advanced/spies_mass_on_the_leading_racer.rs`.
+shared-danger	644	35.1	-0.14	Opt-in gene `shared-danger`; see `Self::shared_danger`.
+siege-is-progress-2	645	23.9	-0.14	The first turn an own land unit stands within two tiles of an at-war city resets the war-fatigue clock once for that city, so a campaign still walking to its target is not offered away as stalled.
+guns-stay-out-of-reach-3	646	26.2	-0.14	Opt-in gene `guns-stay-out-of-reach-3`; version three of the family, so versions one and two are turned off.
+border-cities-wall-against-the-stronger	647	38.3	-0.14	Opt-in gene `border-cities-wall-against-the-stronger`: an unwalled city within nine tiles of a stronger major's city starts its Walls before the declaration.
+culture-seat-monuments	648	23.7	-0.14	Opt-in gene `culture-seat-monuments`; see `Self::culture_seat_monuments`.
+science-denial-spy-reads-the-leader	649	23.8	-0.14	Opt-in gene `science-denial-spy-reads-the-leader`, which requires and arms `science-threat-denial`; see `advanced/science_threat_denial.rs`.
+founder-defends-its-cities	650	23.3	-0.14	Opt-in gene `founder-defends-its-cities`; see `Self::founder_defence_live`.
+capital-breach-reads-wing-and-robot	651	24.2	-0.14	Opt-in gene `capital-breach-reads-wing-and-robot`: late-game wall breach counts Particle-Beam GDRs and in-range Bombers; see `advanced/capital_breach_reads_wing_and_robot.rs`.
+religion-lane-spreads-from-founding	652	23.9	-0.14	Opt-in gene `religion-lane-spreads-from-founding`; see `Self::religion_lane_spreads_from_founding`.
+amenity-district-path	653	23.4	-0.14	Price an amenity district by the building it will hold, and a regional amenity building by every city it reaches.
+chain-payback-window-2	654	19.9	-0.14	Price the cheap rung of a district chain by payback and leave the whole district on the clock.
+defend-where-you-stand	655	23.1	-0.14	Price the defender on the tile it is being asked about, with that tile's own defence, so a unit weighing a hill is credited for the hill.
+medina-yields-to-the-amenities	656	23.4	-0.14	Opt-in gene `medina-yields-to-the-amenities`; see `advanced/medina_quarter.rs`.
+war-in-hand-buys-the-gun-resource	657	23.5	-0.14	Opt-in gene `war-in-hand-buys-the-gun-resource`; see `advanced/war_in_hand_buys_the_gun_resource.rs`.
+statue-city-starts-the-routes	658	33.6	-0.14	Opt-in gene `statue-city-starts-the-routes`: idle Traders start their routes from the city building the Statue of Liberty; see `advanced/statue_city_starts_the_routes.rs`.
+threatened-city-buys-its-defender-2	659	29.8	-0.14	Buy the threatened city a defender of its era, not the cheapest body.
+scout-first-opening	660	28.5	-0.14	Reserve the safe capital's first build for its first Scout.
+forward-airfield-project	661	23.1	-0.14	Measure the default-off forward airfield preparation project.
+duel-scout-charts-the-rival	662	29.4	-0.14	Opt-in gene `duel-scout-charts-the-rival`; see `advanced/duel_scout_charts_the_rival.rs`.
+science-denounce-waits-for-the-race	663	22.8	-0.15	Opt-in gene `science-denounce-waits-for-the-race`; see `Self::science_denounce_waits_for_the_race`.
+pingala-runway-reads-the-rate	664	22.3	-0.15	Opt-in gene `pingala-runway-reads-the-rate`: the seated Pingala a Culture seat keeps home leaves for a Loyalty emergency by turns to flip, not by the Loyalty level; see `BasicAi::spared_governor_runway_turns`.
+war-raids-the-pads	665	22.1	-0.15	Enable `war-raids-the-pads`.
+campus-unlock-every-lane	666	22.8	-0.15	Opt-in gene `campus-unlock-every-lane`; see `Self::campus_unlock_every_lane`.
+band-plays-the-stage-at-hand	667	22.3	-0.15	Opt-in gene `band-plays-the-stage-at-hand`; see `advanced/band_plays_the_stage_at_hand.rs`.
+own-column-is-not-a-refusal	668	22.0	-0.15	Opt-in gene `own-column-is-not-a-refusal`; see `Self::own_column_is_not_a_refusal`.
+napoleon-determined-courage	669	22.2	-0.15	Opt-in gene `napoleon-determined-courage` (Napoleon's maxim LXV); see `advanced/napoleon_maxims.rs`.
+culture-seat-allies	670	21.9	-0.15	Opt-in gene `culture-seat-allies`; see `Self::culture_seat_allies`.
+launched-racer-yields-the-capital	671	30.8	-0.15	Opt-in gene `launched-racer-yields-the-capital`; see `advanced/launched_racer.rs`.
+siege-budget-counts-what-fires	672	21.5	-0.15	Opt-in gene `siege-budget-counts-what-fires`; see `Self::siege_budget_counts_what_fires`.
+stall-rebases-on-new-walls	673	20.7	-0.16	Opt-in gene `stall-rebases-on-new-walls`; see `Self::stall_rebases_on_new_walls`.
+stacked-great-people-step-apart	674	29.7	-0.16	Opt-in gene `stacked-great-people-step-apart`; see `advanced/stacked_great_people_step_apart.rs`.
+unfriendly-soldiers-make-a-neighbour	675	21.0	-0.16	Opt-in gene `unfriendly-soldiers-make-a-neighbour`; see `advanced/unfriendly_soldiers_make_a_neighbour.rs`.
+staging-gun-trusts-its-escort-2	676	26.8	-0.16	Opt-in gene `staging-gun-trusts-its-escort-2`; see `Self::staging_gun_trusts_its_escort_2`.
+standing-still-is-a-risk	677	24.8	-0.16	A safe-step guard that would not move at all steps to the safest reachable neighbour that is strictly safer than standing still.
+capture-holds-the-ring	678	19.9	-0.16	Opt-in gene `capture-holds-the-ring`; see `Self::capture_holds_the_ring`.
+friendship-spares-the-converter	679	19.9	-0.16	Offer no friendship to the founder whose faith we must fight.
+stacked-soldiers-step-apart	680	20.0	-0.17	Opt-in gene `stacked-soldiers-step-apart`: soldiers of ours the unit pass leaves on one tile step apart, so each can take a hold; see `advanced/stacked_soldiers_step_apart.rs`.
+science-seat-builds-the-statue	681	19.5	-0.17	Opt-in gene `science-seat-builds-the-statue`; see `advanced/diplo_statue_harbor.rs`.
+campus-adjacency-threshold	682	15.8	-0.17	Credit a Campus plot that reaches the Rationalism adjacency threshold with the science bonus crossing it unlocks.
+sea-scout-claims-the-queue	683	24.5	-0.17	Opt-in gene `sea-scout-claims-the-queue`; see `advanced/contact_fleet.rs`.
+gold-unit-buys-read-the-host-quote	684	18.9	-0.17	Opt-in gene `gold-unit-buys-read-the-host-quote`: the Builder, Trader and Settler Gold buys test each city's own quote against the reserve.
+denial-keeps-its-rival	685	26.1	-0.18	Opt-in gene `denial-keeps-its-rival`; see `Self::denial_keeps_its_rival`.
+pantheon-board	686	18.5	-0.18	Choose the pantheon by what it would pay on the tiles the empire owns, not from a fixed order.
+war-kills-the-bands-2	687	18.3	-0.18	Enable `war-kills-the-bands-2`.
+space-denial-spies-from-rocketry	688	29.3	-0.18	Opt-in gene `space-denial-spies-from-rocketry`; see `denial_spy_racers` in `advanced/science_denial_every_pad.rs`.
+defenders-keep-the-city-in-reach	689	22.6	-0.18	Keep defensive formations near their assigned threatened city.
+campus-before-the-army-2	690	17.7	-0.18	`campus-before-the-army-2`: the same Campus and Library, behind the Monument and the capital Settler.
+tourism-land-reservation	691	18.4	-0.18	Enable `tourism-land-reservation` for measurement.
+housing-cap-builds-the-aqueduct	692	20.4	-0.18	Opt-in gene `housing-cap-builds-the-aqueduct`; see `BasicAi::housing_cap_builds_the_aqueduct`.
+campus-buildings-first	693	17.6	-0.18	Opt-in gene `campus-buildings-first`; see `BasicAi::campus_buildings_first` and `Self::reserve_culture_defense_theater`.
+refused-friendship-waits	694	17.2	-0.18	Opt-in gene `refused-friendship-waits`: a major that refused our friendship is not asked again for ten turns; see `advanced/refused_friendship_waits.rs`.
+bombers-open-the-siege-walls	695	20.6	-0.19	Opt-in gene `bombers-open-the-siege-walls`; see `Self::bombers_open_the_siege_walls`.
+delegations-reach-every-rival	696	16.8	-0.19	Send a diplomatic mission to every rival we have met.
+bombed-city-raises-its-anti-air	697	28.5	-0.19	Opt-in gene `bombed-city-raises-its-anti-air`: a city a hostile bomber reaches, and the original capital at war with a major, keeps one ground anti-air unit in range.
+duel-capital-ring-holds-the-one-blow	698	17.2	-0.19	Opt-in gene `duel-capital-ring-holds-the-one-blow`; see `advanced/duel_capital_ring_holds_the_one_blow.rs`.
+domination-capital-focus	699	18.0	-0.19	Rank required capitals within the selected domination campaign front.
+stranded-settler-discount	700	19.9	-0.19	Discount a Settler that has stopped walking from the expansion gate, and found where it stands when stalled.
+enter-the-prophet-race-2	701	16.5	-0.19	Enter the secondary Great Prophet race only when the board-aware religious-opening rank admits this seat: two cities, a real Holy Site path, and one of the remaining global slots.
+statue-civic-skips-the-tier-two-wait	702	16.2	-0.19	Opt-in gene `statue-civic-skips-the-tier-two-wait`; see `advanced/statue_civic_skips_the_tier_two_wait.rs`.
+strategic-deposit-prey	703	25.1	-0.19	Opt-in gene `strategic-deposit-prey`; see `Self::strategic_deposit_prey`.
+stacked-shooter-steps-out	704	15.8	-0.20	Opt-in gene `stacked-shooter-steps-out`: a crowded City Center keeps one shooter and steps our other soldiers beside it, so the shooters can fire; see `advanced/stacked_shooter_steps_out.rs`.
+capital-settler-after-completion	705	15.9	-0.20	After its current production completes, let a population-two capital start the next legal Settler before ordinary production ranking.
+space-people-call-the-projects	706	15.4	-0.20	`space-people-call-the-projects`: while a Great Person who speeds the space race is on offer, a Science seat's district projects earn that class's points.
+solvent-or-hold	707	20.5	-0.20	Opt-in gene `solvent-or-hold`; see `advanced/solvency.rs`.
+phantom-capture-keeps-the-siege	708	15.1	-0.20	Opt-in gene `phantom-capture-keeps-the-siege`; see `advanced/phantom_capture.rs`.
+peacetime-classical-republic	709	15.5	-0.20	Opt-in gene `peacetime-classical-republic`; see `Self::peacetime_republic_choice`.
+first-ship-closes-the-dark-age	710	30.1	-0.20	Opt-in gene `first-ship-closes-the-dark-age`: the first ship, a Historic Moment, when it closes the Age; see `advanced/first_ship_closes_the_age.rs`.
+korea-mines-beside-the-seowon	711	35.4	-0.20	Opt-in gene `korea-mines-beside-the-seowon`; see `advanced/korea_mines_beside_the_seowon.rs`.
+food-focus-grows-the-small-city	712	15.0	-0.20	Opt-in gene `food-focus-grows-the-small-city`; see `Self::food_focus_grows_the_small_city`.
+religion-seat-presses-the-campaign	713	23.8	-0.20	`religion-seat-presses-the-campaign`: a Religion-target founder's corps yields only to a killing blow, and its Apostles take a winnable fight before they step away.
+outgunned-seat-opens-armed	714	20.1	-0.21	Opt-in gene `outgunned-seat-opens-armed`: at Deity, Oligarchy before Classical Republic and four early Archers; see `advanced/outgunned_seat_opens_armed.rs`.
+conversion-majority-alarm-2	715	12.7	-0.21	Read each rival civilization's progress toward its own majority, then use the least-converted holdout as the conjunctive victory clock.
+bleeding-capital-loyalty	716	14.1	-0.21	Opt-in gene `bleeding-capital-loyalty`; see `Self::bleeding_capital_loyalty`.
+relief-column-marches	717	13.8	-0.21	A force group beyond `THREAT_RELIEF_RADIUS` of the threatened city is a relief column: it advances on the siege when locally superior, holds at the city when too weak, and while a city is threatened focuses only on combatants and cities.
+religious-veto-defence-2	718	23.7	-0.21	Opt-in gene `religious-veto-defence-2`: active home Inquisitor interception, universal source guard, and cross-lane counterweight defense; see `advanced/religious_veto_defence_2.rs`.
+edge-unit-rushes-from-the-capital	719	16.2	-0.21	Opt-in gene `edge-unit-rushes-from-the-capital`; see `advanced/edge_unit_takes_the_soft_city.rs`.
+builders-cover-the-worked-backlog	720	13.9	-0.21	Opt-in gene `builders-cover-the-worked-backlog`; see `BasicAi::builders_cover_the_worked_backlog`.
+urgent-denial-needs-the-edge	721	22.9	-0.21	Opt-in gene `urgent-denial-needs-the-edge`; see `AdvancedAi::urgent_denial_has_the_edge`.
+opening-escort-stays-with-the-settler	722	13.4	-0.21	Opt-in gene `opening-escort-stays-with-the-settler`: a cityless seat's soldier nearest its first Settler stays on or beside it, then a lone soldier holds the one city; see `advanced/opening_escort_stays_with_the_settler.rs`.
+four-faces-bars-the-surprise	723	13.4	-0.22	Opt-in gene `four-faces-bars-the-surprise`; see `advanced/four_faces_bars_the_surprise.rs`.
+breach-assault-closes-in	724	19.3	-0.22	Opt-in gene `breach-assault-closes-in`; see `Self::breach_assault_closes_in`.
+wounded-walks-home-to-heal	725	13.3	-0.22	Opt-in gene `wounded-walks-home-to-heal`; see `advanced/wounded_walks_home_to_heal.rs`.
+luxury-swap-asks-2	726	17.8	-0.22	Opt-in gene `luxury-swap-asks-2`; see `AdvancedAi::luxury_swap_asks_2`.
+whole-turn-backtrack-guard	727	13.1	-0.22	Refuse any step onto a tile the unit already stood on this turn, closing three-hop loops too.
+statue-outranks-the-lost-race	728	12.8	-0.22	Opt-in gene `statue-outranks-the-lost-race`: while our space race trails a rival, the Statue of Liberty goes back to the head of a city our space race had taken; see `advanced/statue_outranks_the_lost_race.rs`.
+campaign-weighs-the-tourism-leader	729	16.7	-0.22	Opt-in gene `campaign-weighs-the-tourism-leader`; see `Self::campaign_weighs_the_tourism_leader`.
+napoleon-sustains-the-offensive	730	12.6	-0.22	Napoleon's maxim VI: with 1.3x the hostile strength in the field, or the power of the plan's target, the offensive does not pause to muster.
+breaker-before-the-war	731	12.7	-0.22	Opt-in gene `breaker-before-the-war`; see `Self::breaker_before_the_war`.
+disrupt-before-the-sources	732	12.4	-0.23	Let a Spy in the space racer's city disrupt before it trains on Gain Sources.
+war-policy-via-board	733	18.4	-0.23	`war-policy-via-board`: target feasibility, the declaration and the peace term read off the board.
+camps-close-the-age-3	734	11.9	-0.23	Opt-in gene `camps-close-the-age-3`; see `Self::camps_close_the_age_3`.
+elimination-yields-to-a-launch	735	8.2	-0.24	Opt-in gene `elimination-yields-to-a-launch`; see `AdvancedAi::elimination_yields_to_a_launch`.
+band-plays-at-level-three	736	23.4	-0.24	Opt-in gene `band-plays-at-level-three`; see `advanced/band_plays_at_level_three.rs`.
+near-rival-deterrence	737	10.9	-0.24	Enable `near-rival-deterrence`.
+breaker-to-the-fastest	738	10.9	-0.24	The walled-assault gun reservation takes a busy city whose arrival beats the best idle one by `BREAKER_FASTEST_MARGIN` turns and `BREAKER_FASTEST_RATIO`, not by eight turns and half again.
+science-seat-monuments	739	17.5	-0.24	Opt-in gene `science-seat-monuments`: a Science seat's cities claim their Monument from the third city; see `advanced/culture_monuments.rs`.
+praetorium-holds-until-loyal	740	10.7	-0.24	Opt-in gene `praetorium-holds-until-loyal`; see `advanced/praetorium_holds_until_loyal.rs`.
+banked-settler-resumes	741	11.8	-0.24	Opt-in gene `banked-settler-resumes`; see `advanced/banked_settler_resumes.rs`.
+industrial-zone-in-the-producers	742	10.6	-0.24	Opt-in gene `industrial-zone-in-the-producers`; see `BasicAi::industrial_zone_in_the_producers`.
+settler-before-the-navy	743	13.0	-0.25	The delegated city governor's navy step yields to a due Settler.
+lane-space-race	744	9.9	-0.25	Open the Spaceport and launch pass for an empire racing Science even while its plan is still Expansion.
+fog-yields-to-a-stranded-settler	745	8.5	-0.25	Opt-in gene `fog-yields-to-a-stranded-settler`; see `Self::fog_yields_to_a_stranded_settler`.
+siege-train-upgrades-first	746	9.5	-0.25	Opt-in gene `siege-train-upgrades-first`; see `Self::siege_train_upgrades_first`.
+opening-ranged-support	747	9.6	-0.26	Replace the capital's first opening slot with legal ranged support.
+napoleon-sallies-from-the-lines	748	16.9	-0.26	Napoleon's maxim XLII: with a city threatened and no enemy of twice our strength, the army attacks rather than waits.
+contact-fleet	749	14.4	-0.26	While a living major is unmet or unlocated, or a city-state is unmet, the queued sea scout keeps its queue, ships route toward foreign landfall, and the faster hull is preferred.
+science-drive-answers-from-the-pad-2	750	9.2	-0.26	Opt-in gene `science-drive-answers-from-the-pad-2`; see `Self::science_drive_answers_from_the_pad_2`.
+spears-answer-the-horse	751	12.5	-0.26	Prefer a timely anti-cavalry defender against a visible mounted threat.
+religious-defence-scales	752	17.2	-0.26	Size the defensive Missionary corps by cities actually under conversion pressure, up to four, instead of two.
+settler-founds-under-raiders	753	9.8	-0.26	Opt-in gene `settler-founds-under-raiders`; see `Self::settler_founds_under_raiders`.
+first-granary-reserve	754	15.7	-0.27	A city grown to its housing (pop + 1 ≥ housing) with no Granary starts one ahead of the argmax.
+denial-spies-fill-every-slot-3	755	9.0	-0.27	Opt-in gene `denial-spies-fill-every-slot-3`: denial spies fill every open slot on any aim, Science, Religion and Diplomacy included; see `advanced/denial_spies_fill_every_slot.rs`.
+domination-target-gets-its-breaker	756	8.5	-0.27	`domination-target-gets-its-breaker`: see `advanced/domination_target_gets_its_breaker.rs`.
+the-giant-gets-the-peace-offer	757	23.8	-0.27	Opt-in gene `the-giant-gets-the-peace-offer`; see `Self::the_giant_gets_the_peace_offer`.
+great-works-never-wait	758	8.3	-0.27	Opt-in gene `great-works-never-wait`; see `advanced/great_works_never_wait.rs`.
+stalled-settler-keeps-its-safe-site	759	13.2	-0.27	Opt-in gene `stalled-settler-keeps-its-safe-site`: a stalled Settler keeps the near site it named while that site stays legal, instead of re-picking every turn; see `advanced/stalled_settler_lock.rs`.
+culture-faith-patronizes-the-creators	760	7.7	-0.27	Opt-in gene `culture-faith-patronizes-the-creators`; see `advanced/culture_faith_patronizes_the_creators.rs`.
+amenity-project-preemption-2	761	6.8	-0.27	An amenity crisis repair is bought with Gold when the treasury covers it, so the Science plan's repeatable project keeps its queue; only a district or an unaffordable building still pauses the project.
+merchant-confederation-earns-its-slot	762	16.8	-0.27	Opt-in gene `merchant-confederation-earns-its-slot`; the deck reading lives on `BasicAi`, the portfolio insert on `AdvancedAi`.
+disrupt-from-the-first-landing	763	7.9	-0.27	Opt-in gene `disrupt-from-the-first-landing`; see `advanced/disrupt_from_the_first_landing.rs`.
+wonder-ring-recon	764	7.8	-0.28	Send an explorer to the unseen ring of a natural wonder within settling range of an own city before it picks a frontier, so a site beside the wonder exists to be priced.
+friendship-ends-at-the-race	765	17.6	-0.28	Let a friendship lapse once the friend is racing to win.
+siege-counts-posted-shooters	766	7.5	-0.28	Opt-in gene `siege-counts-posted-shooters`; see `Self::siege_counts_posted_shooters`.
+science-threat-denial	767	6.9	-0.29	Deny a rival the science victory rather than only race it: the diplomatic refusals, the denunciation and one spy's disruption of the launch pad.
+passage-waits-past-the-opening	768	12.0	-0.29	Opt-in gene `passage-waits-past-the-opening`: no Open Borders bought in the opening, none after it from a rival over 1.5x our military; see `advanced/passage_waits_past_the_opening.rs`.
+unit-cost-efficiency	769	17.0	-0.29	Credit strength per production and the civilization's own unique unit when pricing military production.
+defenders-hold-the-walls	770	6.6	-0.29	Opt-in gene `defenders-hold-the-walls`; see `Self::defenders_hold_the_walls`.
+alliance-remembers-the-refusal	771	17.8	-0.29	Opt-in gene `alliance-remembers-the-refusal`; see `Self::alliance_remembers_the_refusal`.
+religion-seat-keeps-the-guard	772	6.9	-0.29	Keep the Religion seat's nearest Holy City guard between casts.
+racer-seat-statue-civic-first	773	7.1	-0.29	Opt-in gene `racer-seat-statue-civic-first`; see `AdvancedAi::diplo_statue_civic_goal`.
+industrial-zone-claims-the-factory	774	7.1	-0.29	Once Industrialization is known, the zone city whose Factory reaches the most new cities (then, with Coal, the Factory city whose plant powers the most Factories) claims its queue.
+chase-every-boost-2	775	7.0	-0.29	Version two only lets a city finish the final production trigger for the technology or civic already in progress, before that study ends.
+siege-at-the-walls-dies-first	776	6.8	-0.29	Opt-in gene `siege-at-the-walls-dies-first`; see `advanced/siege_at_the_walls_dies_first.rs`.
+culture-seat-drama-before-government	777	6.4	-0.29	`culture-seat-drama-before-government`: see `advanced/culture_drama_first.rs`.
+napoleon-camps-protect-each-other	778	6.2	-0.30	Napoleon's maxim XXXV: a city site four or five tiles from a city of ours is credited, one beyond six debited.
+declaration-needs-a-capture	779	6.0	-0.30	Opt-in gene `declaration-needs-a-capture`; see `advanced/declaration_needs_a_capture.rs`.
+overdue-settler-founds-what-it-reaches	780	6.3	-0.30	Opt-in gene `overdue-settler-founds-what-it-reaches`; see `advanced/settler_walk_deadline.rs`.
+tribute-buys-the-friendship-2	781	16.2	-0.30	Opt-in gene `tribute-buys-the-friendship-2`; see `advanced/tribute_buys_the_friendship.rs`.
+garrison-under-fire	782	5.8	-0.30	Treat a city that is losing hitpoints as besieged even when fog hides every attacker.
+inquisition-answers-a-rival-majority	783	6.0	-0.30	`inquisition-answers-a-rival-majority`.
+every-shooter-at-the-walls	784	5.8	-0.30	Opt-in gene `every-shooter-at-the-walls`; see `advanced/siege_at_the_walls_dies_first.rs`.
+culture-seat-drama-first	785	6.1	-0.31	`culture-seat-drama-first`: see `advanced/culture_drama_first.rs`.
+bankruptcy-exits-the-drain-2	786	10.0	-0.31	Opt-in gene `bankruptcy-exits-the-drain-2`, version two of `bankruptcy-exits-the-drain`; see `advanced/solvency.rs`.
+raided-city-builds-its-walls	787	5.4	-0.31	Opt-in gene `raided-city-builds-its-walls`: an unwalled city that barbarians have struck starts its Walls; see `advanced/raided_city_builds_its_walls.rs`.
+dialogue-never-declares-war	788	5.6	-0.31	Opt-in gene `dialogue-never-declares-war`; see `Self::dialogue_never_declares_war`.
+breakers-match-the-walls	789	5.4	-0.31	Opt-in gene `breakers-match-the-walls`; see `Self::breakers_match_the_walls`.
+runaway-expander-counter	790	5.4	-0.32	Opt-in gene `runaway-expander-counter`; see `Self::runaway_expander_counter`.
+first-launch-keeps-research	791	13.6	-0.32	Keep a committed first Science launch on its research path.
+culture-road-builds-its-triggers	792	17.7	-0.32	`culture-road-builds-its-triggers`: see `advanced/culture_road_triggers.rs`.
+spreaders-spread-before-they-chart	793	5.7	-0.33	Opt-in gene `spreaders-spread-before-they-chart`; see `advanced/spreaders_spread_before_they_chart.rs`.
+science-seat-allies	794	4.1	-0.34	Opt-in gene `science-seat-allies`; see `Self::science_seat_allies`.
+religion-lane-hands-over	795	3.6	-0.35	Opt-in gene `religion-lane-hands-over`; see `Self::religion_lane_hands_over`.
+napoleon-camps-away-from-the-enemy	796	3.5	-0.35	Napoleon's maxim XXIV: a city site within seven tiles of an unfriendly major's city, or four of a hostile soldier, is debited.
+science-denial-trains-spies	797	8.6	-0.35	Enable `science-denial-trains-spies`.
+domination-lane-hands-over	798	11.0	-0.35	The Domination lane hands over to Conquest at `DOMINATION_HANDOVER_CITIES` instead of waiting for a growing city target.
+commercial-hub-and-traders	799	3.4	-0.35	Opt-in gene `commercial-hub-and-traders`; see `BasicAi::commercial_hub_and_traders` and `Self::international_gold_route_premium`.
+domination-specializes-earlier	800	3.2	-0.36	`domination-specializes-earlier`: an assigned Domination lane leaves its development half at 40% of the clock.
+campus-building-claims-the-queue	801	4.7	-0.36	A standing Campus's next building (Library, else University, else Research Lab) claims its city's queue over a deferrable head.
+napoleon-objects-to-the-lost-blow	802	5.1	-0.36	Opt-in gene `napoleon-objects-to-the-lost-blow` (Napoleon's maxim LXXII); see `advanced/napoleon_maxims.rs`.
+guru-walks-to-the-wounded	803	3.1	-0.36	Opt-in gene `guru-walks-to-the-wounded`; see `advanced/guru_walks_to_the_wounded.rs`.
+builder-before-the-army-2	804	3.4	-0.36	`builder-before-the-army-2`: the same step, only while the empire has no Builder standing or queued.
+war-economy	805	8.4	-0.36	Route an adaptive plan that switched to Conquest through the war production path instead of the basic governor.
+napoleon-rallies-in-the-rear	806	10.3	-0.36	Napoleon's maxim XXVII: against a stronger enemy, in the field or in a major's army, the wounded withdraw at 60 HP and rejoin at 90.
+palace-makes-room-for-the-music	807	3.0	-0.37	Opt-in gene `palace-makes-room-for-the-music`; see `advanced/palace_makes_room_for_the_music.rs`.
+culture-routes-reach-every-rival	808	2.7	-0.37	Turn on `culture-routes-reach-every-rival`.
+culture-core-ends-expansion	809	4.0	-0.37	Opt-in gene `culture-core-ends-expansion`: an assigned Culture lane follows its lane at its core of cities; see `advanced/culture_core_ends_expansion.rs`.
+expansion-scales-with-difficulty	810	2.5	-0.38	Scale the opening city target, the opening deadline, the Settler cadence and the expansion cards with the difficulty rung: the measured 4-6 band is a King-level reading and every rung above it widens the rival field.
+outgrown-hold-lets-the-first-campus-through	811	2.6	-0.38	Opt-in gene `outgrown-hold-lets-the-first-campus-through`: the empire's first Campus passes the outgrown-army hold on a board of three or more majors; see `advanced/outgrown_hold_lets_the_first_campus_through.rs`.
+religion-seat-counts-the-pressure	812	2.5	-0.38	`religion-seat-counts-the-pressure`: a Religion-target founder's spreaders go where the host's own pressure rows say a majority is cheapest.
+chemistry-before-the-rocket	813	2.2	-0.39	Opt-in gene `chemistry-before-the-rocket`; see `advanced/chemistry_before_the_rocket.rs`.
+frontier-walls-read-the-massing	814	12.2	-0.39	Three visible soldiers of one peaceful rival within six tiles of a city start its Walls at any power ratio.
+falling-city-calls-the-takers	815	3.7	-0.39	Opt-in gene `falling-city-calls-the-takers`; see `advanced/falling_city_takers.rs`.
+culture-reads-the-engine-clock	816	2.1	-0.40	Opt-in gene `culture-reads-the-engine-clock`; see `Self::culture_reads_the_engine_clock`.
+capital-campaign-router	817	1.8	-0.40	Enable `capital-campaign-router` for measurement.
+first-builder-reserve	818	5.4	-0.41	Reserve the first Builder ahead of ordinary production, the way `solvency-first-trade-slot` reserves the first trade slot.
+science-road-earns-its-eurekas	819	1.6	-0.42	Opt-in gene `science-road-earns-its-eurekas`: a Science seat's road to Rocketry waits for visibly coming Eurekas, and its civics take a road technology's Eureka civic first; see `advanced/science_road_eurekas.rs`.
+score-seat-holds-its-faith-strikes	820	1.5	-0.43	Opt-in gene `score-seat-holds-its-faith-strikes`; see `advanced/score_seat_holds_its_faith_strikes.rs`.
+slots-survive-the-roll	821	1.3	-0.43	Opt-in gene `slots-survive-the-roll`; see `Self::slots_survive_the_roll`.
+domination-joins-the-race	822	1.3	-0.44	Opt-in gene `domination-joins-the-race`; see `Self::domination_joins_the_race`.
+objective-board	823	0.9	-0.46	The army's turn planned from a ranked Objective Board — rows valued in hammers with a requirement and a deadline — and served by persistent task forces, in place of proximity force groups and the posture ladder; `force_groups` is built from the forces.
+napoleon-inferior-avoids-the-battle	824	2.1	-0.47	Napoleon's maxim X: against 1.25x our strength, in the field or in a major's army, soldiers keep out of reach and price the reply higher.
+nearly-built-keeps-its-queue	825	0.6	-0.49	Opt-in gene `nearly-built-keeps-its-queue`: a build a few turns from done keeps its queue against the Settler floors and the deterrent; see `advanced/nearly_built_keeps_its_queue.rs`.
+napoleon-carries-the-entrenching-tool	826	6.4	-0.53	Napoleon's maxim LIX: at peace in the first 60% of the game, every city gets its Builder.
+granary-before-the-army-2	827	1.0	-0.54	Version 2 of `granary-before-the-army`; see `BasicAi::granary_before_the_army_2`.
+chop-feeds-the-long-build	828	0.2	-0.57	`chop-feeds-the-long-build`: a Builder clears a forest into a district, a wonder or a space-race project.
+science-campus-and-library-pass-the-claims	829	0.1	-0.61	Opt-in gene `science-campus-and-library-pass-the-claims`: a Science seat's first Campus and Library pass the economy claims by `campus-and-library-before-the-claims`'s rules, never a soldier; see `advanced/science_campus_and_library_pass_the_claims.rs`.
+prod-tiles-call-the-builders	830	0.1	-0.62	Opt-in gene `prod-tiles-call-the-builders`; acts through `builders-cover-the-worked-backlog`'s step.
+saved-envoys-work-the-takeover	831	1.0	-0.65	Opt-in gene `saved-envoys-work-the-takeover`: a dividend save is placed toward the city-state whose next paying step is nearest; see `advanced/saved_envoys_work_the_takeover.rs`.
+come-ashore	832	0.0	-0.69	Keep land units out of the water: no water exploration goals, and disembark units already at sea.
+capital-campus-before-the-plaza	833	0.6	-0.74	Opt-in gene `capital-campus-before-the-plaza`; see `advanced/capital_campus_claim.rs`.
+napoleon-makes-no-flank-march	834	0.0	-0.85	Napoleon's maxim XXX: with hostiles in the field, a threatened tile costs a march 1.8x.
+monument-first	835	0.0	-1.04	A city's Monument ahead of the military floor and the Settler step in the delegated city governor.
+lane-takes-the-weak-neighbour	836	0.0	-1.41	Opt-in gene `lane-takes-the-weak-neighbour`; see `Self::lane_takes_the_weak_neighbour`.
+no-city-limit	837	0.0	-1.57	Opt-in gene `no-city-limit`; see `advanced/no_city_limit.rs`.
