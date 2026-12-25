@@ -572,8 +572,14 @@ impl Turn<'_> {
             let partner = host_player_target(self.mirror, self.state, partner)?;
             Some((partner, civ6_alliance_type(kind)?))
         });
-        let allies = self.ai.seat_allies_armed();
-        let held = drop_off_lane_alliances(facts, allies, shield, &mut self.orders);
+        // A computer player's seat allies with other engines alone, as in our own game:
+        // they answer by their own plans, not by Civ VI's opinion of us.
+        let held = if self.state.seat.computer {
+            0
+        } else {
+            let allies = self.ai.seat_allies_armed();
+            drop_off_lane_alliances(facts, allies, shield, &mut self.orders)
+        };
         self.note("alliance_hold:off_lane", held);
     }
 
@@ -1173,6 +1179,14 @@ impl Turn<'_> {
             let held = hotseat_deals::hold_human_sessions(state, &mut self.orders);
             self.note("own_price_human_sessions_held", held);
         }
+        let (ai, mirror) = (&*self.ai, self.mirror);
+        self.orders
+            .extend(hotseat_deals::pact_welcome(state, |player| {
+                (0..mirror.game.players.len()).any(|seat| {
+                    host_player_target(mirror, state, seat) == Some(player as i64)
+                        && ai.welcomes_a_pact(&mirror.game, 0, seat)
+                })
+            }));
         let target = self.ai.victory_target();
         let refusals = &*self.memory.host_order_refusals;
         let mut deals = Vec::new();
