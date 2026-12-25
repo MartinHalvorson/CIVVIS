@@ -1,0 +1,49 @@
+{
+  "collectivization": {
+    "civic": "ideology",
+    "only_under": null
+  },
+  "colonial_taxes": {
+    "replaces": "colonial_offices"
+  },
+  "defense_of_motherland": {
+    "civic": "mass_media",
+    "only_under": null,
+    "slot": "military"
+  },
+  "economic_union": {
+    "civic": "civil_engineering"
+  },
+  "finest_hour": null,
+  "force_modernization": {
+    "civic": "ideology"
+  },
+  "gunboat_diplomacy": {
+    "replaces": [
+      "charismatic_leader",
+      "merchant_confederation"
+    ]
+  },
+  "integrated_space_cell": {
+    "replaces": null
+  },
+  "invention": {
+    "replaces": null
+  },
+  "lightning_warfare": {
+    "replaces": [
+      "chivalry",
+      "maneuver",
+      "wars_of_religion"
+    ]
+  },
+  "military_first": {
+    "civic": "ideology"
+  },
+  "new_deal": {
+    "slot": "wildcard"
+  },
+  "revelation": {
+    "requires_great_person": null
+  }
+}

@@ -36,9 +36,7 @@ pub(super) fn land_siege_justifies_holding(
     let live_best = g
         .units
         .values()
-        .filter(|unit| {
-            unit.owner == pid && unit.hp > 0 && g.rules.units[unit.kind].class == "military"
-        })
+        .filter(|unit| unit.owner == pid && unit.hp > 0 && g.rules.units[unit.kind].arms_cities())
         .map(|unit| g.rules.units[unit.kind].strength)
         .fold(20.0, f64::max);
     let strongest = g.players[pid]

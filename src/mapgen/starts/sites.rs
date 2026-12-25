@@ -19,8 +19,16 @@ pub(super) const MAJOR_TESTS: u8 = 6;
 pub(super) const MINOR_TESTS: u8 = 4;
 
 /// `START_MIN_Y` and `START_MAX_Y`, the percent of the rows at each pole no
-/// major starts in. Every map script CIVVIS draws passes 15 for both.
-const POLAR_ROWS_PERCENT: i32 = 15;
+/// major starts in. Every map script CIVVIS draws passes 15 for both, but for
+/// Highlands, which passes 5, and Tilted Axis, whose poles are not at its
+/// edges and which passes neither.
+fn polar_rows_percent(script: MapScript) -> i32 {
+    if script == MapScript::Highlands {
+        5
+    } else {
+        15
+    }
+}
 
 /// How often the game takes a site over a bare one, in tenths, for each thing
 /// it has going for it. They multiply.
@@ -91,6 +99,7 @@ pub(super) struct SiteTests<'a> {
     rules: &'a Rules,
     wm: &'a WorldMap,
     rows: Rows,
+    polar_rows_percent: i32,
     /// The script's `WATER` argument, which lets more of the ring be sea.
     water_map: bool,
     /// The Start Position setting, which only a major's tests read.
@@ -115,6 +124,7 @@ impl<'a> SiteTests<'a> {
             rules,
             wm,
             rows,
+            polar_rows_percent: polar_rows_percent(script),
             position,
             water_map: matches!(
                 script,
@@ -180,7 +190,11 @@ impl<'a> SiteTests<'a> {
     /// zero and refuses `y <= min` and `y > height - max`.
     pub(super) fn clear_of_the_poles(&self, pos: Pos) -> bool {
         let rows = self.rows.count(self.wm);
-        let polar = (rows * POLAR_ROWS_PERCENT + 99) / 100;
+        let polar = if self.rows.plots_to_pole(pos).is_some() {
+            0
+        } else {
+            (rows * self.polar_rows_percent + 99) / 100
+        };
         let row = self.rows.row(self.wm, pos);
         row > polar && row <= rows - polar
     }

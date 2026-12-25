@@ -1156,10 +1156,10 @@ fn a_category_four_hurricane_spares_the_army_ashore() {
     let hp = game.units[&warrior].hp;
     let mut rng = crate::rng::Rng::new(5);
     for _ in 0..20 {
-        game.strike_disaster_tile(land, &spec, 1, None, &mut rng);
+        game.strike_disaster_tile("hurricane", land, &spec, 1, None, &mut rng);
     }
     assert_eq!(game.units[&warrior].hp, hp);
-    game.strike_disaster_tile(land, &spec, 2, None, &mut rng);
+    game.strike_disaster_tile("hurricane", land, &spec, 2, None, &mut rng);
     let lost = hp - game.units[&warrior].hp;
     assert!((40..=60).contains(&lost), "lost {lost}");
 }

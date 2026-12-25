@@ -72,7 +72,7 @@ pub(crate) fn translate_with_pos(
         Action::Attack { unit, target } | Action::TheologicalAttack { unit, target } => {
             bridge.aim(*unit, "ATTACK", *target)
         }
-        Action::Ranged { unit, target } => bridge.aim(*unit, "RANGE_ATTACK", *target),
+        Action::Ranged { unit, target } => bridge.ranged(*unit, *target),
         // Strategic bombing is an air attack too (`UnitPanel.lua:3629`).
         Action::AirStrike { unit, target } | Action::AirPillage { unit, target } => {
             bridge.aim(*unit, "AIR_ATTACK", *target)
@@ -257,12 +257,13 @@ pub(crate) fn translate_with_pos(
             give_gold,
             give_gpt,
             request_gold,
+            request_gpt,
             open_borders,
             friendship,
             peace,
             alliance,
         } => {
-            let free = [give_gold, give_gpt, request_gold]
+            let free = [give_gold, give_gpt, request_gold, request_gpt]
                 .iter()
                 .all(|gold| **gold <= 0.0);
             match alliance {
@@ -320,10 +321,12 @@ pub(crate) fn translate_with_pos(
         | Action::DemandGold { .. }
         | Action::PlunderTradeRoute { .. }
         | Action::PriorityTarget { .. }
+        | Action::RefuseCity { .. }
         | Action::ProposeDefensivePact { .. }
         | Action::ProposeJointWar { .. }
         | Action::RequestPromise { .. }
-        | Action::Upgrade { .. } => None,
+        | Action::Upgrade { .. }
+        | Action::Paradrop { .. } => None,
     }
 }
 
@@ -472,6 +475,26 @@ impl Bridge<'_> {
                 }
         });
         (!refused).then_some(order)
+    }
+
+    /// On a replan frame (`frame > 0`), an unfortified unit still reading
+    /// `activity == "operation"` has an in-flight host walk whose movement
+    /// drain may not have flushed yet (`Base/Assets/UI/Civ6Common.lua:148`,
+    /// `UnitManager.CanStartOperation(..., UnitOperationTypes.RANGE_ATTACK)`
+    /// refuses or drops the shot while the move operation is still active).
+    /// Fortified units (`fortified || fortify_turns > 0`) also report
+    /// `activity == "operation"` (`UNITOPERATION_FORTIFY`) and legitimately
+    /// wake to fire, so only unfortified mid-operation units wait for their
+    /// walk to finish.
+    fn ranged(&self, unit: u32, target: Pos) -> Option<Order> {
+        let order = self.aim(unit, "RANGE_ATTACK", target)?;
+        let busy_walk = self.state.frame > 0
+            && own_unit(self.state, order.subject?).is_some_and(|actor| {
+                actor.activity.as_deref() == Some("operation")
+                    && !actor.fortified
+                    && actor.fortify_turns == 0
+            });
+        (!busy_walk).then_some(order)
     }
 
     /// A Builder with a charge left, and the host's record of the city it would

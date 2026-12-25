@@ -1382,7 +1382,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
         // more turn. The game is live again, so `winner` is empty; this is how
         // a viewer is still told whose victory the extra turns are borrowed
         // from, and what can end the continuation.
-        // The only civilization left, once there is one. "One more turn" means
+        // The only civilization left, once there is one. "Last civ standing" means
         // playing to this point, so a result already here has no turn to give.
         "last_civ_standing": g.last_side_standing(),
         "decided": g.decided.as_ref().map(|decided| json!({
@@ -1527,7 +1527,13 @@ fn world_politics_json(g: &Game, pid: usize, omniscient: bool) -> Value {
                         .map(|war| war.started);
                     wars.push((since, first, second));
                 } else if g.same_team(first, second) {
-                    alliances.push(json!({"first": first, "second": second, "kind": "team"}));
+                    let mut bond = json!({"first": first, "second": second, "kind": "team"});
+                    if let Some(alliance) = g.alliance_with(first, second) {
+                        bond["alliance"] = json!(alliance.kind);
+                        bond["level"] = json!(alliance.level);
+                        bond["until"] = json!(alliance.ends);
+                    }
+                    alliances.push(bond);
                 } else if let Some(alliance) = g.alliance_with(first, second) {
                     alliances.push(json!({
                         "first": first,
@@ -2953,19 +2959,6 @@ struct CityObsMetrics {
     amenity_surplus: i64,
 }
 
-#[inline]
-fn happiness_from_surplus(surplus: i64) -> &'static str {
-    match surplus {
-        5.. => "ecstatic",
-        3..=4 => "happy",
-        0..=2 => "content",
-        -2..=-1 => "displeased",
-        -4..=-3 => "unhappy",
-        -6..=-5 => "unrest",
-        _ => "revolt",
-    }
-}
-
 #[cfg(test)]
 fn live_city_json(
     g: &Game,
@@ -3063,7 +3056,14 @@ fn city_inside(g: &Game, city: &City, out: &mut Fields) -> CityObsMetrics {
     out.put("amenities", amenities);
     out.put("amenities_required", amenities_required);
     out.put("amenity_surplus", amenity_surplus);
-    out.put("happiness", happiness_from_surplus(amenity_surplus));
+    out.put(
+        "happiness",
+        g.rules
+            .parameters
+            .happiness_at(amenity_surplus)
+            .name
+            .as_str(),
+    );
     out.put("power_demand", power_demand);
     out.put("power_supply", power_supply);
     out.put("powered", powered);

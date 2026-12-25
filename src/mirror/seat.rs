@@ -129,7 +129,7 @@ pub(super) fn apply_governor_state(
         }
         let city = located_city.filter(|cid| {
             game.cities.get(cid).is_some_and(|target| {
-                target.owner == 0 || (name == "amani" && game.players[target.owner].is_city_state())
+                target.owner == 0 || game.governor_serves_with(Name::new(name), target.owner)
             })
         });
         if located_city.is_some() && city.is_none() {

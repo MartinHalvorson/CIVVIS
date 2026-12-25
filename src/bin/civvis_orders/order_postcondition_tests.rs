@@ -3943,3 +3943,204 @@ fn same_frame_duplicate_move_collision_and_stacked_ranged_deferral() {
     assert_eq!(move_orders[1].pos, Some(mid_step));
     assert_eq!(move_orders[2].pos, Some(shared_dest));
 }
+
+#[test]
+fn default_bridge_drops_post_move_fortify_same_and_cross_frame_while_keeping_stationary() {
+    // Even with `fortify-waits-a-turn` OFF (default live bridge), post-move
+    // FORTIFY cannot stick in Civ VI (`not_fortified` 96.8% across 30 live
+    // control runs), while stationary FORTIFY on frame 0 and frame > 0 stays.
+    let ai = civvis::ai::AdvancedAi::new();
+    assert!(!ai.fortify_waits_a_turn_enabled());
+    let mut refusals = HostMoveRefusals::default();
+
+    let mut state0 = frame(14);
+    state0.frame = 0;
+    state0.seat.moves_at_turn_start = true;
+    let mut u_moved = unit(10, "UNIT_WARRIOR", 5, 5);
+    u_moved.moves = 2.0;
+    u_moved.max_moves = Some(2.0);
+    let mut u_cross = unit(11, "UNIT_SLINGER", 6, 5);
+    u_cross.moves = 2.0;
+    u_cross.max_moves = Some(2.0);
+    let mut u_still = unit(12, "UNIT_WARRIOR", 7, 5);
+    u_still.moves = 2.0;
+    u_still.max_moves = Some(2.0);
+    state0.units = vec![u_moved, u_cross, u_still];
+
+    let mut f0_orders = vec![
+        Order {
+            kind: "unit",
+            subject: Some(10),
+            verb: Some("MOVE_TO".into()),
+            pos: Some((5, 6)),
+        },
+        Order {
+            kind: "unit",
+            subject: Some(10),
+            verb: Some("FORTIFY".into()),
+            pos: None,
+        },
+        Order {
+            kind: "unit",
+            subject: Some(11),
+            verb: Some("MOVE_TO".into()),
+            pos: Some((6, 6)),
+        },
+        Order {
+            kind: "unit",
+            subject: Some(12),
+            verb: Some("FORTIFY".into()),
+            pos: None,
+        },
+    ];
+    refusals.record(&f0_orders, &state0, &Default::default());
+    let mut notes0 = Vec::new();
+    repeated_orders::drop_repeated_orders(&ai, &state0, &mut refusals, &mut f0_orders, &mut notes0);
+    let f0_fortifies: Vec<i64> = f0_orders
+        .iter()
+        .filter(|o| o.verb.as_deref() == Some("FORTIFY"))
+        .filter_map(|o| o.subject)
+        .collect();
+    assert_eq!(
+        f0_fortifies,
+        vec![12],
+        "only stationary unit 12 keeps FORTIFY on f0"
+    );
+
+    // Frame 1: u_cross (11) moved on f0 and still reads stale full 2/2 moves;
+    // u_short (13) spent moves on host before replan; u_still_f1 (14) is stationary.
+    let mut state1 = frame(14);
+    state1.frame = 1;
+    let mut u11 = unit(11, "UNIT_SLINGER", 6, 6);
+    u11.moves = 2.0;
+    u11.max_moves = Some(2.0);
+    u11.activity = Some("operation".into());
+    let mut u13 = unit(13, "UNIT_ARCHER", 8, 5);
+    u13.moves = 1.0;
+    u13.max_moves = Some(2.0);
+    let mut u14 = unit(14, "UNIT_WARRIOR", 9, 5);
+    u14.moves = 2.0;
+    u14.max_moves = Some(2.0);
+    state1.units = vec![u11, u13, u14];
+
+    let mut f1_orders = vec![
+        Order {
+            kind: "unit",
+            subject: Some(11),
+            verb: Some("FORTIFY".into()),
+            pos: None,
+        },
+        Order {
+            kind: "unit",
+            subject: Some(13),
+            verb: Some("FORTIFY".into()),
+            pos: None,
+        },
+        Order {
+            kind: "unit",
+            subject: Some(14),
+            verb: Some("FORTIFY".into()),
+            pos: None,
+        },
+    ];
+    let mut notes1 = Vec::new();
+    repeated_orders::drop_repeated_orders(&ai, &state1, &mut refusals, &mut f1_orders, &mut notes1);
+    let f1_fortifies: Vec<i64> = f1_orders
+        .iter()
+        .filter(|o| o.verb.as_deref() == Some("FORTIFY"))
+        .filter_map(|o| o.subject)
+        .collect();
+    assert_eq!(
+        f1_fortifies,
+        vec![14],
+        "cross-frame moved (11) and short-move replan (13) drop; stationary (14) keeps"
+    );
+}
+
+#[test]
+fn ranged_attack_is_gated_for_unfortified_mid_walk_operation_on_replan_frames() {
+    // Reproduces solo-20261224T062024Z t=12 f=1 (Slinger walking 2 hexes shows
+    // stale moves=1, activity="operation", fortified=false) and
+    // parity-wcbase-20261225T161006Z t=83 f=2 (Field Cannon activity="operation"),
+    // while keeping fortified Archers waking on frame > 0 (solo-20261224T083032Z
+    // t=37 f=1) and frame 0 units intact.
+    let snapshot = grass_snapshot(12, 12, 12);
+    let mut s_unfort = unit(196608, "UNIT_SLINGER", 5, 5);
+    s_unfort.moves = 1.0;
+    s_unfort.max_moves = Some(2.0);
+    s_unfort.activity = Some("operation".into());
+    s_unfort.fortified = false;
+    s_unfort.fortify_turns = 0;
+
+    let mut s_fort = unit(458756, "UNIT_ARCHER", 6, 5);
+    s_fort.moves = 2.0;
+    s_fort.max_moves = Some(2.0);
+    s_fort.activity = Some("operation".into());
+    s_fort.fortified = true;
+    s_fort.fortify_turns = 1;
+
+    let mut s_awake = unit(500001, "UNIT_ARCHER", 7, 5);
+    s_awake.moves = 1.0;
+    s_awake.max_moves = Some(2.0);
+    s_awake.activity = Some("awake".into());
+
+    let mut state1 = frame(12);
+    state1.frame = 1;
+    state1.units = vec![s_unfort, s_fort, s_awake];
+    let mirror1 = civvis::mirror::LiveMirror::new(&snapshot, &state1, 2, 1, 250, 0);
+    let target = civvis::hex::offset_to_axial(5, 6);
+
+    assert!(
+        translate(
+            &civvis::game::Action::Ranged {
+                unit: mirror1.uid_of[&196608],
+                target,
+            },
+            &mirror1,
+            &state1,
+        )
+        .is_none(),
+        "unfortified unit mid-operation on frame > 0 must wait for its walk to settle"
+    );
+    assert!(
+        translate(
+            &civvis::game::Action::Ranged {
+                unit: mirror1.uid_of[&458756],
+                target,
+            },
+            &mirror1,
+            &state1,
+        )
+        .is_some(),
+        "fortified unit with activity=='operation' on frame > 0 must still fire"
+    );
+    assert!(
+        translate(
+            &civvis::game::Action::Ranged {
+                unit: mirror1.uid_of[&500001],
+                target,
+            },
+            &mirror1,
+            &state1,
+        )
+        .is_some(),
+        "awake unit on frame > 0 must still fire"
+    );
+
+    // On frame 0, activity=="operation" (e.g. carried-over path) still translates.
+    let mut state0 = state1.clone();
+    state0.frame = 0;
+    let mirror0 = civvis::mirror::LiveMirror::new(&snapshot, &state0, 2, 1, 250, 0);
+    assert!(
+        translate(
+            &civvis::game::Action::Ranged {
+                unit: mirror0.uid_of[&196608],
+                target,
+            },
+            &mirror0,
+            &state0,
+        )
+        .is_some(),
+        "frame 0 RANGE_ATTACK must not be gated by busy_walk"
+    );
+}

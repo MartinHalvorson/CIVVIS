@@ -27,8 +27,8 @@ pub(super) const LAKE_MAX_AREA_SIZE: usize = 9;
 ///
 /// Each stock script passes `AddLakes` a multiple of the `Maps.Continents`
 /// column: four times it on Lakes, one and a half on Pangaea, once on
-/// Continents, Small Continents, Seven Seas, Continents & Islands and
-/// Primordial, and half on Inland Sea and Island Plates,
+/// Continents, Small Continents, Seven Seas, Continents & Islands, Primordial
+/// and Tilted Axis, and half on Inland Sea, Island Plates and Highlands,
 /// rounded up. Every roll past that budget is a one-plot pond.
 ///
 /// Earth asks for none, but for a third reason again: it already has its own.
@@ -49,8 +49,11 @@ pub(super) fn large_lake_budget(script: MapScript, num_continents: usize) -> usi
         | MapScript::SmallContinents
         | MapScript::SevenSeas
         | MapScript::ContinentsIslands
-        | MapScript::Primordial => num_continents,
-        MapScript::InlandSea | MapScript::Islands => num_continents.div_ceil(2),
+        | MapScript::Primordial
+        | MapScript::TiltedAxis => num_continents,
+        MapScript::InlandSea | MapScript::Islands | MapScript::Highlands => {
+            num_continents.div_ceil(2)
+        }
         // The blocks a canal world is cut into are broad enough to hold one,
         // and a lake is the water a canal world does not already have: fresh,
         // enclosed, and nothing a ship arrives by.

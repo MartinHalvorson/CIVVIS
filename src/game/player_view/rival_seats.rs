@@ -272,14 +272,21 @@ impl<'a> RivalReader<'a> {
         // are provided through observed_public_empire_stats.
         copy_if_changed(&mut shown.science_projects, &source.science_projects);
         shown.exoplanet_distance = source.exoplanet_distance;
-        // These are bilateral facts known by the observing party.
-        copy_row_of(pid, &mut shown.friends_until, &source.friends_until);
+        // These are bilateral facts known by the observing party. A teammate's
+        // own friends and allies are known as well: they decide whom our team
+        // may declare war on, and the panel says so (`Game::pact_bars_war`).
+        if game.same_team(pid, other) {
+            copy_if_changed(&mut shown.friends_until, &source.friends_until);
+            copy_if_changed(&mut shown.alliances, &source.alliances);
+        } else {
+            copy_row_of(pid, &mut shown.friends_until, &source.friends_until);
+            copy_row_of(pid, &mut shown.alliances, &source.alliances);
+        }
         copy_row_of(
             pid,
             &mut shown.open_borders_until,
             &source.open_borders_until,
         );
-        copy_row_of(pid, &mut shown.alliances, &source.alliances);
         // The diplomacy screen shows what a met leader thinks of us. Set by
         // the live mirror and by a screen's rivals; no other board has it.
         let state = source.observed_diplomatic_state.get(&pid);

@@ -3343,7 +3343,7 @@ fn no_between_game_countdown_starts_the_successor_without_a_result_hold() {
     }
 }
 
-/// One more turn left "Always on" (operator, 2026-12-24: "default off but can
+/// Last civ standing left "Always on" (operator, 2026-12-24: "default off but can
 /// be turned on"): the count under a result ends in the same world, playing on
 /// to its last civilization, and no new world is started.
 #[test]
@@ -7768,7 +7768,7 @@ fn browser_key_bindings_match_the_requested_set() {
     assert!(EMBEDDED_INDEX.contains("function isSecondaryMapButton(ev)"));
     assert!(EMBEDDED_INDEX.contains("function issueSelectedUnitOrder(pos)"));
     assert!(EMBEDDED_INDEX.contains("issueSelectedUnitOrder(pos);"));
-    assert!(EMBEDDED_INDEX.contains("for (const p of (sel.reachable || [])) hl[key(p)] = 1;"));
+    assert!(EMBEDDED_INDEX.contains("for (const p of reachTiles()) hl[key(p)] = 1;"));
     let ordinary_click = EMBEDDED_INDEX
         .split_once("cv.addEventListener(\"click\", ev => {")
         .expect("the map must have an ordinary click handler")
@@ -12380,10 +12380,10 @@ fn browser_stops_asking_for_turns_after_any_terminal_result() {
     assert!(EMBEDDED_INDEX.contains("const winnerActions = SPEC"));
     assert!(EMBEDDED_INDEX.contains("winner-actions-sim"));
     assert!(EMBEDDED_INDEX.contains("id=\"play-on-one-more-turn\""));
-    // One more turn says under itself that the game goes on (operator
+    // Last civ standing says under itself that the game goes on (operator
     // 2026-12-23), and the title that it does to its last civilization.
     assert!(EMBEDDED_INDEX.contains(
-        "onclick=\"playOnPastVictory('last_civ_standing', false)\"\n      title=\"Keep this world playing until only one civilization remains.\">One more turn<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}</span>"
+        "onclick=\"playOnPastVictory('last_civ_standing', false)\"\n      title=\"Keep this world playing until only one civilization remains.\">Last civ standing<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}</span>"
     ));
     assert!(!EMBEDDED_INDEX.contains("winner-again-note"));
     assert!(!EMBEDDED_INDEX.contains("(play until only one Civ remains)"));
@@ -12392,7 +12392,7 @@ fn browser_stops_asking_for_turns_after_any_terminal_result() {
     // Pause is the simulation's own pause, which already holds a result and
     // its countdown. It is always gold (operator 2026-12-24: "pause can always
     // be gold as that is always an option for us"), beside whichever of New
-    // game and One more turn comes next if nobody chooses.
+    // game and Last civ standing comes next if nobody chooses.
     assert!(EMBEDDED_INDEX.contains(
         "class=\"primary winner-again\" id=\"finale-pause\" onclick=\"toggleSpecPause()\"\n      title=\"Keep this result on screen. Nothing happens next until you unpause.\">Pause</button>"
     ));
@@ -16270,7 +16270,7 @@ fn the_leaders_a_player_has_met_ride_the_top_of_the_map() {
     assert!(EMBEDDED_INDEX.contains("fill: var(--civ-trim); clip-path: circle(50%);"));
     assert!(EMBEDDED_APP_JS
         .contains("const kind = held && typeof held === \"object\" ? held.kind : held;"));
-    assert_eq!(EMBEDDED_APP_JS.matches("allianceWord(player)").count(), 3);
+    assert_eq!(EMBEDDED_APP_JS.matches("allianceWord(player)").count(), 4);
     assert!(!EMBEDDED_APP_JS.contains("titleCase(player.alliance"));
     assert!(EMBEDDED_APP_JS.contains("`data-seat=\"${player.id}\">` +"));
     assert_eq!(

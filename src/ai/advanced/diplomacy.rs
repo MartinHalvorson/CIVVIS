@@ -178,10 +178,11 @@ impl AdvancedAi {
 
         let deal_turns = g.diplomatic_deal_turns() as f64;
         let offered_gold = deal.give_gold + deal.give_gpt * deal_turns;
-        let mut value = offered_gold - deal.request_gold;
+        let requested_gold = deal.request_gold + deal.request_gpt * deal_turns;
+        let mut value = offered_gold - requested_gold;
         if deal.peace {
             let active_conquest_hold = !self.battlefront_observation
-                || offered_gold <= deal.request_gold
+                || offered_gold <= requested_gold
                 || self.active_victory_target(g) == Some(VictoryTarget::Domination)
                 || self.rival_victory_pressure(g, partner).progress >= 78
                 || self.domination_front_crushed(g, pid, partner)
@@ -216,6 +217,11 @@ impl AdvancedAi {
             return -1_000.0;
         }
         if deal.open_borders {
+            let seeking_culture = plan.strategy == GrandStrategy::Culture
+                || self.active_victory_target(g) == Some(VictoryTarget::Culture);
+            if !seeking_culture && self.is_culture_open_borders_threat(g, pid, partner) {
+                return -1_000.0;
+            }
             value += match plan.strategy {
                 GrandStrategy::Culture => 70.0,
                 GrandStrategy::Conquest => 45.0,
@@ -291,6 +297,7 @@ impl AdvancedAi {
             give_gold: 0.0,
             give_gpt: 0.0,
             request_gold: 0.0,
+            request_gpt: 0.0,
             open_borders: false,
             friendship: true,
             peace: false,
@@ -332,6 +339,7 @@ impl AdvancedAi {
             return;
         }
         let culture_threats = self.culture_trade_threats(g, pid);
+        let culture_ob_threats = self.culture_open_borders_threats(g, pid);
         // `science-threat-denial`: passage and Great Works are the two
         // sales that pay a rival's space race. Empty when the gene is off.
         // See `advanced/science_threat_denial.rs`.
@@ -382,6 +390,9 @@ impl AdvancedAi {
                 .filter(|deal| Some(deal.partner) != excluded_partner)
                 .filter(|deal| {
                     self.culture_deal_allowed(deal, &culture_threats)
+                        && !(deal.direction == "sell"
+                            && deal.item == "open_borders"
+                            && culture_ob_threats.contains(&deal.partner))
                         && self.science_denial_deal_allowed(deal, &science_threats)
                         && Self::passage_deal_allowed(deal, &passage_holds)
                         && self.military_strategic_deal_allowed(g, pid, deal)
@@ -460,6 +471,9 @@ impl AdvancedAi {
                 })
                 .filter(|deal| {
                     self.culture_deal_allowed(deal, &culture_threats)
+                        && !(deal.direction == "sell"
+                            && deal.item == "open_borders"
+                            && culture_ob_threats.contains(&deal.partner))
                         && self.science_denial_deal_allowed(deal, &science_threats)
                         && Self::passage_deal_allowed(deal, &passage_holds)
                         && self.military_strategic_deal_allowed(g, pid, deal)
@@ -659,6 +673,7 @@ impl AdvancedAi {
                         give_gold: 0.0,
                         give_gpt: 0.0,
                         request_gold: 0.0,
+                        request_gpt: 0.0,
                         // `no_free_passage`: passage is sold, not bundled.
                         open_borders: g.players[pid]
                             .civics
@@ -872,6 +887,50 @@ impl AdvancedAi {
             GrandStrategy::Religion => "relic",
             _ => "writing",
         };
+        // When Culture victory is open and we are not chasing Culture, vote
+        // Outcome B (`0` Tourism, `Expansion2_CongressText.xml:34`) on a
+        // threatening rival's most-held Great Work type instead of Outcome A
+        // (`+100%` Tourism).
+        let heritage_ban_work = if self.victory_planning
+            && g.victory_conditions.culture
+            && g.world_era >= 4
+            && strategy != GrandStrategy::Culture
+            && self.active_victory_target(g) != Some(VictoryTarget::Culture)
+        {
+            let top_culture_rival = self
+                .rival_culture_pressures(g)
+                .into_iter()
+                .filter(|(rival, pressure)| {
+                    *rival != pid
+                        && !g.same_team(pid, *rival)
+                        && g.has_met(pid, *rival)
+                        && g.foreign_tourists(*rival)
+                            >= super::culture_strategy::CULTURE_THREAT_MIN_TOURISTS
+                        && *pressure >= super::culture_strategy::CULTURE_OPEN_BORDERS_PRESSURE
+                })
+                .max_by_key(|(rival, pressure)| (*pressure, std::cmp::Reverse(*rival)))
+                .map(|(rival, _)| rival);
+            top_culture_rival.map(|rival| {
+                let mut counts: BTreeMap<&'static str, usize> = BTreeMap::new();
+                for piece in &g.players[rival].great_work_pieces {
+                    let key = match piece.kind.as_str() {
+                        "writing" => "writing",
+                        "art" | "religious_art" => "art",
+                        "artifact" => "artifact",
+                        "music" => "music",
+                        "relic" => "relic",
+                        _ => continue,
+                    };
+                    *counts.entry(key).or_default() += 1;
+                }
+                counts
+                    .into_iter()
+                    .max_by_key(|&(kind, count)| (count, std::cmp::Reverse(kind)))
+                    .map_or("writing", |(kind, _)| kind)
+            })
+        } else {
+            None
+        };
         let observed = |choice: &str| {
             resolution
                 .ballots
@@ -1017,7 +1076,15 @@ impl AdvancedAi {
                         _ => 0.0,
                     },
                     "heritage_organization" => {
-                        if outcome == "A" && target == preferred_work {
+                        if let Some(ban_kind) = heritage_ban_work {
+                            if outcome == "B" && target == ban_kind {
+                                300.0
+                            } else if outcome == "B" {
+                                120.0
+                            } else {
+                                -120.0
+                            }
+                        } else if outcome == "A" && target == preferred_work {
                             300.0
                         } else if outcome == "A" {
                             90.0
@@ -1612,7 +1679,10 @@ impl AdvancedAi {
         } else {
             crate::ai::choose_dedications(g, pid, self.base.w.dedication_choice);
         }
-        self.propose_protective_friendship(g, pid);
+        // Nobody is left to befriend in a final war. See `last_civ_standing`.
+        if !last_civ_standing::fights_the_final_war(g, pid) {
+            self.propose_protective_friendship(g, pid);
+        }
         let incoming: Vec<u32> = g
             .pending_deals
             .iter()
@@ -1655,8 +1725,11 @@ impl AdvancedAi {
                     // `advanced/edge_unit_takes_the_soft_city.rs`.
                     let rush_refuses =
                         self.edge_rush_refuses_deal(g, deal.from, deal.friendship, deal.peace);
+                    let affordable = g.players[pid].gold >= deal.request_gold + deal.request_gpt
+                        && (deal.request_gpt <= 0.0
+                            || deal.request_gpt <= g.available_deal_gpt(pid) + 1e-9);
                     (
-                        worth >= 0.0 && !pins_objective && !rush_refuses,
+                        affordable && worth >= 0.0 && !pins_objective && !rush_refuses,
                         deal.peace,
                         worth,
                         deal.from,
@@ -1831,6 +1904,11 @@ impl AdvancedAi {
         // `advanced/faith_war_before_the_flip.rs`.
         self.faith_war_track(g, pid);
         for other in &rivals {
+            // Nothing ends the war a world plays out to its last
+            // civilization, so nobody asks.
+            if g.fight_to_the_last(pid, *other) {
+                continue;
+            }
             // `air-surge-2`: the Domination wing's own front. See
             // `AdvancedAi::air_surge_holds_front`.
             // `stalled-surge-takes-the-peace`: a surge war that has stalled
@@ -2097,7 +2175,7 @@ impl AdvancedAi {
                 // even turn, extract gold reparations from the defeated
                 // rival's treasury; odd turns fall back to white peace so
                 // wars never stall if reparations are declined.
-                let request_gold = self.peace_reparations_ask(
+                let (request_gold, request_gpt) = self.peace_reparations_ask(
                     g,
                     pid,
                     *other,
@@ -2105,19 +2183,34 @@ impl AdvancedAi {
                     home_front_truce.is_some(),
                 );
                 let (give_gold, give_gpt) = self.peace_tribute_offer(g, pid, *other);
-                let _ = g.apply(
+                if g.apply(
                     pid,
                     &Action::ProposeDeal {
                         player: *other,
                         give_gold,
                         give_gpt,
                         request_gold,
+                        request_gpt,
                         open_borders: false,
                         friendship: false,
                         peace: true,
                         alliance: None,
                     },
-                );
+                )
+                .is_ok()
+                    && request_gpt > 0.0
+                {
+                    think!(
+                        self.journal(),
+                        Diplomacy,
+                        Decision,
+                        "Requesting {request_gold:.0} Gold + {request_gpt:.0} GPT reparations from {}",
+                        g.players[*other].civ;
+                        "peace-request-gpt: {my_power:.0} power vs their {:.0}; extracting recurring Gold over {} turns",
+                        g.military_power(*other),
+                        g.diplomatic_deal_turns()
+                    );
+                }
             }
         }
         // The host can keep an eliminated major alive and at war. That war
@@ -2951,6 +3044,28 @@ impl AdvancedAi {
         // gene is off. See `advanced/science_threat_denial.rs`.
         let denial_pads = self.science_denial_pad_cities(g, pid);
         let denial_seats = self.science_threat_seats(g, pid);
+        let culture_spy_threats = self.culture_trade_threats(g, pid);
+        let culture_heist_cities: BTreeSet<u32> =
+            if culture_spy_threats.is_empty() {
+                BTreeSet::new()
+            } else {
+                let mut cities = BTreeSet::new();
+                for &rival in &culture_spy_threats {
+                    if g.players[rival].great_work_pieces.is_empty() {
+                        continue;
+                    }
+                    for (&cid, works) in g.housed_great_works(rival).iter() {
+                        if g.cities.get(&cid).is_some_and(|c| {
+                            c.districts.contains_key(crate::name!("theater_square"))
+                        }) && works.iter().any(|(kind, &count)| {
+                            count > 0 && g.can_house_additional_great_work(pid, kind)
+                        }) {
+                            cities.insert(cid);
+                        }
+                    }
+                }
+                cities
+            };
         // `science-denial-spy-reads-the-leader`: the leading threat's launch
         // city, which outranks every other posting. `None` when the gene is
         // off.
@@ -3683,7 +3798,18 @@ impl AdvancedAi {
                         // city, at our threshold rather than at Mars. Zero
                         // when the gene is off. See
                         // `advanced/science_threat_denial.rs`.
-                        + Self::science_denial_spy_mission_bonus(&denial_seats, defender, mission);
+                        + Self::science_denial_spy_mission_bonus(&denial_seats, defender, mission)
+                        // Against a Culture threat (>= 50% pressure), stealing
+                        // a Great Work cuts their Tourism AND raises our
+                        // Culture/Tourism, outranking routine siphon/unrest
+                        // while staying below launch sabotage.
+                        + if mission == "great_work_heist"
+                            && culture_spy_threats.contains(&defender)
+                        {
+                            220.0
+                        } else {
+                            0.0
+                        };
                         Some((
                             strategic * g.spy_success_chance(*spy, &active),
                             mission,
@@ -3782,7 +3908,15 @@ impl AdvancedAi {
                                     spy_id,
                                     &every_pads,
                                     *city,
-                                ),
+                                )
+                                // Against a Culture threat, post spare spies
+                                // to Theater Square cities holding Great Works
+                                // we have an open slot to house.
+                                + if culture_heist_cities.contains(city) {
+                                    160
+                                } else {
+                                    0
+                                },
                             std::cmp::Reverse(*city),
                             action,
                         ))
@@ -3814,11 +3948,17 @@ impl AdvancedAi {
         self.note_spy_order_turns(g, &patience_before);
     }
 
-    /// Gold reparations requested when offering peace to `other` from clear
-    /// military superiority. Returns `0.0` when routed, exiting an unchosen
-    /// war or home-front truce, on odd turns (so a declined reparations offer
-    /// falls back cleanly to white peace on the very next turn), or when the
-    /// rival's treasury cannot yield at least 25 Gold.
+    /// `(request_gold, request_gpt)` reparations requested when offering peace
+    /// to `other` from clear military superiority. Returns `(0.0, 0.0)` when
+    /// routed, exiting an unchosen war or home-front truce, on odd turns (so a
+    /// declined reparations offer falls back cleanly to white peace on the very
+    /// next turn), or when we do not hold at least `1.25x` military power.
+    ///
+    /// Modern controllers (`battlefront_observation`) complement lump Gold with
+    /// affordable 30-turn `request_gpt` (`DiplomacyDealView.lua:84,940-944`) up
+    /// to the 240 Gold equivalent cap so beaten low-treasury rivals pay
+    /// recurring reparations instead of leaving cash on the table. Frozen
+    /// `legacy()` retains its lump-only `>= 25` Gold ask and never asks GPT.
     pub(crate) fn peace_reparations_ask(
         &self,
         g: &Game,
@@ -3826,21 +3966,62 @@ impl AdvancedAi {
         other: usize,
         unchosen: bool,
         home_truce: bool,
-    ) -> f64 {
+    ) -> (f64, f64) {
         if self.peace_routed.contains(&other) || unchosen || home_truce || !g.turn.is_multiple_of(2)
         {
-            return 0.0;
+            return (0.0, 0.0);
         }
         let my_power = g.military_power(pid);
         let their_power = g.military_power(other);
         if my_power < their_power * 1.25 {
-            return 0.0;
+            return (0.0, 0.0);
         }
-        let ask = (g.players[other].gold * 0.60).min(240.0).floor();
-        if ask >= 25.0 {
-            ask
+        let their_gold = g.players[other].gold.max(0.0);
+        let raw_lump = (their_gold * 0.60).min(240.0).floor();
+        if !self.battlefront_observation {
+            return if raw_lump >= 25.0 {
+                (raw_lump, 0.0)
+            } else {
+                (0.0, 0.0)
+            };
+        }
+        let deal_turns = g.diplomatic_deal_turns().max(1) as f64;
+        let avail_gpt = g.available_deal_gpt(other).floor().max(0.0);
+        // Prefer lump Gold when the rival holds a healthy treasury (immediate
+        // and cancellation-proof). When cash alone falls below the 180 Gold
+        // grievance-safe ceiling, top up with conservative affordable 30-turn
+        // GPT (up to 35% of available GPT) so beaten low-treasury rivals
+        // actually accept recurring reparations instead of refusing peace.
+        let gpt_cap = 180.0;
+        let desired_gpt = if avail_gpt >= 1.0 {
+            (avail_gpt * 0.35).floor().max(1.0).min(avail_gpt)
         } else {
             0.0
+        };
+        if raw_lump >= gpt_cap {
+            return (raw_lump, 0.0);
+        }
+        let lump = if raw_lump >= 25.0 {
+            raw_lump
+        } else if desired_gpt >= 1.0 {
+            let max_gpt_by_cap = (gpt_cap / deal_turns).floor();
+            let reserved_cash = desired_gpt.min(max_gpt_by_cap).min(their_gold.floor());
+            raw_lump.min((their_gold - reserved_cash).floor().max(0.0))
+        } else {
+            0.0
+        };
+        let remaining_cap = (gpt_cap - lump).max(0.0);
+        let max_gpt_by_cap = (remaining_cap / deal_turns).floor();
+        let max_gpt_by_cash = (their_gold - lump).floor().max(0.0);
+        let gpt = desired_gpt
+            .min(max_gpt_by_cap)
+            .min(max_gpt_by_cash)
+            .max(0.0);
+        let total = lump + gpt * deal_turns;
+        if total >= 25.0 {
+            (lump, gpt)
+        } else {
+            (0.0, 0.0)
         }
     }
 

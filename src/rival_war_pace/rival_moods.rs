@@ -721,6 +721,7 @@ mod tests {
                 give_gold: 0.0,
                 give_gpt: 0.0,
                 request_gold: 0.0,
+                request_gpt: 0.0,
                 open_borders: false,
                 friendship: true,
                 peace: false,

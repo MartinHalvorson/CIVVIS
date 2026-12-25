@@ -200,7 +200,7 @@ every panel again as fast as it could ask. Of 87 such paints read field by
 field, 86 brought the count and nothing else.
 
 - `heldFinishedWorld` lets such an answer move the count and nothing more. One
-  that brings anything else (a pause, One more turn, another seat to watch as,
+  that brings anything else (a pause, Last civ standing, another seat to watch as,
   a tile, a thought) is painted as before.
 - The page then waits 200 ms before it asks again, or to the end of the count
   if that is sooner, so the next game opens when it always did.
@@ -2595,6 +2595,27 @@ field. The computer was busy with other work, so the times are long and spread
 world was 21 to 28 ms of the page's thread there. A repeat visit saves the
 answer to `/pace` and no more; that was not timed by itself.
 
+Whole first visits in a browser, a new profile each, on one hosted Windows on
+ARM runner, eight rounds of the four in turn (every visit in #9946):
+
+| medians, ms from the navigation | first world seen | turn 2 | turn 10 |
+| --- | --- | --- | --- |
+| front page, four processors, before | 724 | 1,146 | 1,654 |
+| after | 750 | 1,060 | 1,580 |
+| front page, two processors, before | 1,141 | 1,956 | 3,032 |
+| after | 1,202 | 1,787 | 2,936 |
+
+Turn 2 came sooner in every round. The first world did not move by more than
+the rounds differ: with two processors, single rounds were from 365 ms sooner
+to 385 later.
+
+**The same again on the pages with a world of their own.** They open with
+`/new`, and Three Fronts with `/view` behind it. Both were answered with the
+whole world; the page read the first for its error alone, after unpacking it,
+and the second not at all. They say `"state": false` too, and are answered
+with the error. On the same runner turn 2 of Three Fronts came at 896 ms in
+place of 918 with four processors, and at 1,398 in place of 1,455 with two.
+
 **What the engine's start is made of, and what does not shorten it.** Making a
 world and playing its first turn takes three times as long in an engine whose
 code is not compiled yet: 600 against 180 ms, and 550 against 160. A browser
@@ -3541,8 +3562,9 @@ a time. The minimap's ground was looked up the same way, and is now on every pag
 - What the canvas costs goes by tiles, and this by pixels. The home globe always
   shows about 1,670 tiles. "Watch as" shows 200 to 900 on bare parchment, and
   looked up it took 187 ms a turn where the canvas took 158. So a view of fewer
-  than 1,000 known tiles is the canvas's still, and so is one closer than the
-  largest square (1,536 texels a side) serves.
+  than 1,000 known tiles was the canvas's still, until the pixels were filled with
+  vector instructions ("However few tiles are known", below). One closer than the
+  largest square (1,536 texels a side) serves is the canvas's yet.
 - On a large screen the looking up is most of what is left: 45 ms a picture at
   2560×1440 on this machine, before any slowing.
 - Each unit's flag is kept on a small canvas of its own, since one large sheet is
@@ -3614,6 +3636,54 @@ strips to keep the painted squares at hand (24.4 against 22.2). By stage, at
 the marks 2.6. At 2560x1440 the six faces are 56 MB, and reading them is most of
 what is left; a face of 1024 instead of 1536 there is untried.
 
+### However few tiles are known (2026-12-25)
+
+A view of fewer than 1,000 known tiles was left to the canvas, by a measurement
+from the day before the vector instructions. It is what somebody sees who plays,
+or watches as one civilization, for the first hundred turns, and what Three Fronts
+always opens on: there half of the frames came 33 ms apart, and the front page's
+17, on one hosted Windows on ARM runner without graphics.
+
+Both ways by turns, a fresh game for each stretch of 2 seconds, four processors:
+
+| known tiles facing | window | frames a second, painted | looked up | more in |
+| --- | --- | --- | --- | --- |
+| from turn 4, 200 to 300 | 1366x720 | 27.3 | 35.7 | 10 of 12 pairs |
+| from turn 4, under 200, page slowed threefold | 1366x720 | 7.9 | 9.3 | 9 of 9 |
+| from turn 30, 200 to 450 | 1366x720 | 33.0 | 34.2 | 7 of 10 |
+| from turn 4, 100 to 300 | 1920x1080 | 13.8 | 17.9 | 12 of 12 |
+| from turn 30, 100 to 450 | 1920x1080 | 11.3 | 14.2 | 8 of 8 |
+| from turn 4, 100 to 200 | 2560x1440 | 10.4 | 15.9 | 11 of 11 |
+| from turn 30, 200 to 300 | 2560x1440 | 8.7 | 13.0 | 7 of 7 |
+
+So every such view is looked up now. Two things come before that where few tiles are
+known (`planetSoftFew`), for the ground has to be painted first, and all of it at
+once was a frame of 100 to 170 ms:
+
+- The page's first pictures are the canvas's, and the ground is begun a frame after
+  the stage has been seen (`planetSoftWaits`). Begun at once, the first world of
+  Three Fronts was seen 130 to 150 ms later. The front page keeps its way: one
+  picture of 1,670 tiles on the canvas costs what the ground does.
+- It waits for the engine as well. Begun while that was starting, turn 2 came 193 ms
+  later with two processors, and 63 with four.
+- The ground is painted beside the canvas, a square or two a frame, and takes over
+  when it is there (`beside` in `planetGpuMapBakeLines`). A new game, and "Watch as",
+  go the same way.
+
+| first visits to Three Fronts, 9 each, ms | first world seen | turn 2 | turn 5 | turn 10 | frames over 50 ms apart, in all | longest |
+| --- | --- | --- | --- | --- | --- | --- |
+| four processors, before | 418 | 659 | 914 | 1,117 | 350 | 67 |
+| after | 387 | 665 | 921 | 1,108 | 383 | 133 |
+| two processors, before | 671 | 989 | 1,294 | 1,684 | 967 | 100 |
+| after | 633 | 1,002 | 1,410 | 1,731 | 333 | 100 |
+
+The first world is no later, and with two processors a third of the long waits are
+left; there the ground's painting falls in turns 3 to 5. The one long frame is the
+one in which the ground takes over: 45 ms of the page's own script, and the first
+picture the browser is handed whole. Every run is in #9971.
+
+Still open: the vector fill takes 13 to 15 ms a picture for its first second on that
+runner, and about 1 once the browser has compiled it a second time.
 ## Safari copies the whole canvas (2026-12-23)
 
 Every measurement above this one was made in Chrome. The first ones in WebKit (27.2,
