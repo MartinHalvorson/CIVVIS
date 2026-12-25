@@ -7,9 +7,10 @@
 //! world.
 //!
 //! **A new field of [`Game`]** gets its starting value in
-//! [`GameOptions::empty_board`], for a new game and a loaded one alike. A saved one
-//! also goes into `GameSer` and its two conversions in `game.rs`; a new field of
-//! `HostMirror` that is not saved needs neither.
+//! [`GameOptions::empty_board`], for a new game and a loaded one alike, and
+//! `Game::clone_for_decision_view` says what a player is shown of it. A saved one
+//! also goes into `GameSer` and its two conversions in `game.rs`. A new field of
+//! `HostMirror` that is not saved needs none of this.
 
 use super::*;
 
