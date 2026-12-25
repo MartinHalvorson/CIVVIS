@@ -56,6 +56,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 import hosted_games  # noqa: E402
+import lane_force  # noqa: E402
 
 DEFAULT_LEDGER = ROOT / "docs" / "gene_ledger.json"
 DEFAULT_RANKING = ROOT / "GENE_HEURISTIC_RANKING.md"
@@ -548,6 +549,29 @@ def load_baseline_genome(path: Path | None = None) -> list[str]:
     if not tags:
         raise ValueError(f"no tags found in baseline genome file: {source}")
     return tags
+
+
+def baseline_genome(spec: str | None = None) -> tuple[list[str], str]:
+    """The baseline `--baseline-genome` names, and how a report calls it.
+
+    `live` is the default because these profiles stand for live Deity games: a
+    seat there plays `deploy/live-force-on.txt` on top of the deployment genome.
+    Several results of 2026-12-24 called "the live genome" had played the
+    deployment genome alone, a fourth of the rules short.
+    """
+    spec = spec or "live"
+    if spec == "defaults":
+        tags, name = load_baseline_genome(), "the default genes alone, not what a live seat plays"
+    elif spec == "live" or spec.startswith("live-"):
+        lane = spec[len("live-"):]
+        if lane and lane not in lane_force.lane_files():
+            raise SystemExit(f"--baseline-genome {spec}: no such lane list; there are "
+                             f"{', '.join(lane_force.lane_files())}")
+        tags = lane_force.live_genome(load_baseline_genome(), lane)
+        name = f"the rules a live {lane} seat plays" if lane else "the rules every live seat plays"
+    else:
+        tags, name = load_baseline_genome(Path(spec)), f"read from {Path(spec).name}"
+    return tags, f"{len(tags)} genes, {name}"
 
 
 def load_screenable_tags() -> list[str]:
@@ -2021,6 +2045,8 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- **Profile:** {profile.description}",
         f"- **Calibration note:** {profile.reference_note}",
     ]
+    if meta.get("baseline_genome"):
+        lines.append(f"- **Baseline:** {meta['baseline_genome']}")
     if meta.get("build"):
         b = meta["build"]
         lines.append(
@@ -2052,7 +2078,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         summary_label = (
             "Cohort mean (all foldover arms)"
             if meta["mode"] == "paired-random"
-            else ("Cohort mean (random screen)" if meta["mode"] == "random" else "Baseline (`deployment_genome`)")
+            else ("Cohort mean (random screen)" if meta["mode"] == "random" else "Baseline")
         )
         if confirm_blocks > 1 and meta["mode"] in ("paired", "bundle"):
             summary_label = f"Pooled baseline ({confirm_blocks} independent blocks)"
@@ -2532,7 +2558,8 @@ def run_screen(args: argparse.Namespace) -> dict[str, Any]:
     if hosted:
         # Every run is planned below, and all of them are played as one batch.
         args = argparse.Namespace(**{**vars(args), "dry_run": True})
-    baseline = load_baseline_genome(Path(args.baseline_genome) if args.baseline_genome else None)
+    baseline, baseline_name = baseline_genome(args.baseline_genome)
+    print(f"[deity_gene_screen] baseline: {baseline_name}", file=sys.stderr, flush=True)
     all_tags = load_screenable_tags()
     families = build_families(all_tags)
     prince_map = parse_prince_ranking(Path(args.ranking))
@@ -2557,6 +2584,7 @@ def run_screen(args: argparse.Namespace) -> dict[str, Any]:
         manifest: dict[str, Any] = {
             "kind": "deity_gene_screen_manifest",
             "profile": profile.name,
+            "baseline_genome": baseline_name,
             "mode": args.mode,
             "games": args.games,
             "start_seed": args.start_seed,
@@ -2983,6 +3011,7 @@ def analyze_manifest(
             "block_stride": manifest.get("block_stride"),
             "block_seeds": block_seeds or ([manifest["start_seed"]] if manifest.get("start_seed") is not None else []),
             "profile_args": manifest.get("profile_args"),
+            "baseline_genome": manifest.get("baseline_genome"),
             "build": build_info,
         },
         "baseline_summary": baseline_summary,
@@ -3076,7 +3105,7 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
     elif args.baseline and args.arm:
         if not args.profile:
             raise SystemExit("--baseline/--arm requires --profile")
-        baseline_tags = set(load_baseline_genome(Path(args.baseline_genome) if args.baseline_genome else None))
+        baseline_tags = set(baseline_genome(args.baseline_genome)[0])
         arm_entries = []
         for spec in args.arm:
             if "=" not in spec:
@@ -3166,7 +3195,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--target-mix", help="Override profile target mix.")
     p_run.add_argument("--extra-arg", action="append", help="Extra pass-through arg for gene_screen.")
     p_run.add_argument("--binary", help="Explicit path to gene_screen binary.")
-    p_run.add_argument("--baseline-genome", help="Baseline genome file (default: docs/gene_ledger.json).")
+    p_run.add_argument("--baseline-genome", help="What the seat plays: live (default: the default genes and "
+                       "deploy/live-force-on.txt), live-<lane> (its lane's list too), defaults, or a file of tags.")
     p_run.add_argument("--work-dir", help="Directory to store arm JSONL files and manifest.json.")
     p_run.add_argument(
         "--hosted",
@@ -3188,7 +3218,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_an.add_argument("--profile", choices=sorted(PROFILES), help="Profile name (required without --manifest).")
     p_an.add_argument("--baseline", help="Baseline arm JSONL (for ad-hoc paired analysis).")
     p_an.add_argument("--arm", action="append", help="Candidate arm as TAG=PATH (repeatable).")
-    p_an.add_argument("--baseline-genome", help="Baseline genome file to orient ON minus OFF.")
+    p_an.add_argument("--baseline-genome", help="What the --baseline games played, as in `run`, to orient ON "
+                      "minus OFF (default: live; say defaults for games from before 2026-12-25).")
     p_an.add_argument("--random", nargs="+", help="Randomized multi-gene screen JSONL file(s).")
     p_an.add_argument("--genes", help="Optional subset of tags to analyze in --random mode.")
     p_an.add_argument("--ranking", default=str(DEFAULT_RANKING), help="Path to GENE_HEURISTIC_RANKING.md.")

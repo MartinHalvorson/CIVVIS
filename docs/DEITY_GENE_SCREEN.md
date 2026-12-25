@@ -17,6 +17,12 @@ existing CLI (`--deployment-genome`, `--live-genome`, `--genes`, `--trace`,
 the gene ledger (`docs/gene_ledger.json`) or `GENE_HEURISTIC_RANKING.md`, and
 never launches Civilization VI.
 
+**The measured seat plays what a live seat plays:** the default genes and
+`deploy/live-force-on.txt`, about 630 in all. `--baseline-genome live-science`
+(or another lane) adds that lane's list, and `defaults` leaves the live list out.
+Until 2026-12-25 the default was `defaults`, 469 genes, so a snapshot below that
+does not name its genome played those. A report now says which it was.
+
 ## Named Evaluation Profiles
 
 Run `python3 tools/deity_gene_screen.py profiles` to print the current profile
