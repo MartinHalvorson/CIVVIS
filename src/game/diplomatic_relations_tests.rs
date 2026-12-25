@@ -699,6 +699,46 @@ fn an_alliance_is_offered_to_a_declared_friend() {
         .is_err());
 }
 
+/// `Game::seats_without_pacts`: two of the seats named sign no friendship and no
+/// alliance; peace, Open Borders and a pact with anyone else stay open to them.
+#[test]
+fn seats_without_pacts_sign_none_with_each_other() {
+    let mut game = game_with_contacts(3, 91_107);
+    let offer = |player: usize, friendship: bool, alliance: bool| Action::ProposeDeal {
+        player,
+        give_gold: 0.0,
+        give_gpt: 0.0,
+        request_gold: 0.0,
+        open_borders: false,
+        friendship,
+        peace: false,
+        alliance: alliance.then(|| "military".to_string()),
+    };
+    for seat in 0..3 {
+        game.players[seat]
+            .civics
+            .insert(crate::name!("civil_service"));
+    }
+    game.clone().apply(0, &offer(1, true, false)).unwrap();
+    game.clone().apply(0, &offer(1, true, true)).unwrap();
+    game.seats_without_pacts = [0, 1].into();
+    assert!(game.apply(0, &offer(1, true, false)).is_err());
+    assert!(game.apply(0, &offer(1, true, true)).is_err());
+    game.clone().apply(0, &offer(2, true, true)).unwrap();
+    game.at_war.insert((0, 1));
+    let peace = Action::ProposeDeal {
+        player: 1,
+        give_gold: 0.0,
+        give_gpt: 0.0,
+        request_gold: 0.0,
+        open_borders: false,
+        friendship: false,
+        peace: true,
+        alliance: None,
+    };
+    game.apply(0, &peace).unwrap();
+}
+
 /// `LOC_DIPLOACTION_INVALID_REASON_YOU_HAVE_THIS_ALLIANCE`. Both offers were
 /// good when they were made.
 #[test]

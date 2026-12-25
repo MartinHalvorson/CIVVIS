@@ -11702,6 +11702,11 @@ pub struct HostMirror {
     /// resolution. Empty everywhere else: nothing changes. Not carried in a
     /// save.
     pub congress_host_joiners: BTreeSet<usize>,
+    /// Seats that sign no friendship and no alliance with each other, as the
+    /// CIVVIS seats of a filmed Hot Seat table never do (`gene_screen
+    /// --no-measured-pacts`). Empty everywhere else: nothing changes. Not
+    /// carried in a save.
+    pub seats_without_pacts: BTreeSet<usize>,
     /// Sites a HOST ruleset forbids for a reason CIVVIS's own rules cannot see.
     ///
     /// ★★★★ Empty in an ordinary game, and load-bearing when CIVVIS is driving a
