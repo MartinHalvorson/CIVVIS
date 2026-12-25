@@ -467,6 +467,7 @@ impl Game {
     /// `_PER_INCOMPLETE_OLD_TECH`/`_CIVIC` and `_PER_MISSING_AMENITY` all ship
     /// as 0, so there is nothing to model for them.
     pub(super) fn age_thresholds(
+        dark_base: u32,
         speed: GameSpeed,
         era: usize,
         cities: i64,
@@ -474,7 +475,7 @@ impl Game {
         past_golden: i64,
     ) -> (i64, i64) {
         let base = |standard: u32| i64::from(standard * speed.slight_percent() / 100);
-        let (normal, golden) = (base(14), base(28));
+        let (normal, golden) = (base(dark_base), base(28));
         let ancient = if era == 0 { -3 } else { 0 };
         let shift = ancient + (cities - 1) - 5 * past_dark + 5 * past_golden;
         (normal + shift, golden + shift)
@@ -516,7 +517,14 @@ impl Game {
 
     /// Ask every player of a new game for the opening era's score.
     pub(super) fn open_age_thresholds(&mut self) {
-        let (normal, golden) = Self::age_thresholds(self.game_speed, self.world_era, 1, 0, 0);
+        let (normal, golden) = Self::age_thresholds(
+            self.rules.parameters.dark_age_score_base_threshold,
+            self.game_speed,
+            self.world_era,
+            1,
+            0,
+            0,
+        );
         for pid in 0..self.players.len() {
             self.players[pid].normal_age_threshold = normal;
             self.players[pid].golden_age_threshold = golden;

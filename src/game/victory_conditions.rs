@@ -3435,7 +3435,7 @@ fn past_ages_shift_the_next_threshold_by_the_shipped_amounts() {
     // THRESHOLD_SHIFT_PER_CITY 1, _PER_PAST_DARK_AGE -5,
     // _PER_PAST_GOLDEN_AGE +5.
     let t = |era, cities, dark, golden| {
-        Game::age_thresholds(GameSpeed::Standard, era, cities, dark, golden).0
+        Game::age_thresholds(14, GameSpeed::Standard, era, cities, dark, golden).0
     };
     assert_eq!(t(1, 1, 0, 0), 14);
     // Each extra city past the first raises it by one.
@@ -3770,9 +3770,11 @@ fn gathering_storm_happiness_bands_apply_exact_growth_and_yield_modifiers() {
         (-6, 0.70, 0.00),
         (-7, 0.60, 0.00),
     ];
+    let rules = Rules::shared();
     for (surplus, yields, growth) in cases {
-        assert_eq!(Game::amenity_yield_mult_for(surplus), yields);
-        assert_eq!(Game::amenity_growth_mult(surplus), growth);
+        let band = rules.parameters.happiness_at(surplus);
+        assert_eq!(band.yield_multiplier(), yields);
+        assert_eq!(band.growth_multiplier(), growth);
     }
 }
 
@@ -3789,7 +3791,10 @@ fn gathering_storm_happiness_bands_apply_loyalty_at_exact_boundaries() {
         (-3, -6.0),
         (-7, -6.0),
     ] {
-        assert_eq!(Game::happiness_loyalty_delta(surplus), loyalty);
+        assert_eq!(
+            Rules::shared().parameters.happiness_at(surplus).loyalty,
+            loyalty
+        );
     }
 }
 

@@ -25,9 +25,9 @@ my-mod/
 
 Overlay files must be named exactly like the ones in `data/` — `units.json`,
 `techs.json`, `civs.json`, `agendas.json`, `speeds.json`, `cheat_scale.json`
-(the two steps of AI bonus past Deity, [CHEAT_SCALE.md](CHEAT_SCALE.md)), and
-so on. A file
-with any other name is an error rather than a silent no-op, because a
+(the two steps of AI bonus past Deity, [CHEAT_SCALE.md](CHEAT_SCALE.md)),
+`parameters.json` (constants of the game: the die of a blow, Amenity levels, how
+long a treaty holds), and so on. A file with any other name is an error rather than a silent no-op, because a
 misspelled `unit.json` that quietly does nothing is the worst possible
 outcome.
 

@@ -19,7 +19,8 @@ impl Game {
                 + self.matchup_bonus(uid, defender, true)
                 + self.ground_strength(attacker, defender.pos)
                 + self.vs_bonus(attacker.owner, defender.owner),
-            self.unit_strength(defender, true) - 3.0 * defender.fortify_turns.clamp(0, 2) as f64
+            self.unit_strength(defender, true)
+                - self.rules.parameters.fortification(defender.fortify_turns)
                 + self.matchup_bonus(did, attacker, false)
                 + self.ability_struck_in_melee(defender)
                 + self.vs_bonus(defender.owner, attacker.owner),
@@ -56,7 +57,7 @@ impl Game {
             att -= 17.0;
         }
         let def = self.unit_strength(defender, true)
-            - 3.0 * defender.fortify_turns.clamp(0, 2) as f64
+            - self.rules.parameters.fortification(defender.fortify_turns)
             + self.matchup_bonus(did, shooter, false)
             + self.ranged_defense_bonus(defender, false)
             + self.vs_bonus(defender.owner, shooter.owner);

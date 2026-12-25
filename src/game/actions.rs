@@ -6256,7 +6256,7 @@ impl Game {
         // The Encampment strikes by its own wounds and not by the city's.
         let wounds = super::city::district_wounds(district.hp, 100);
         let attack = (self.city_printed_ranged_strength(cid) - wounds).max(0.0) + emergency_bonus;
-        let dealt = damage(attack, defense, &mut self.rng);
+        let dealt = damage(attack, defense, &self.rules.parameters, &mut self.rng);
         self.units.get_mut(&defender_id).unwrap().hp -= dealt;
         let defender_dead = self.units[&defender_id].hp <= 0;
         self.record_emergency_combat(pid, defender.owner, defender_dead);

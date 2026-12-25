@@ -2686,15 +2686,7 @@ impl Game {
     // -------------------------------------------------- city-state envoys
 
     pub fn city_happiness(&self, city: &City) -> &'static str {
-        match self.city_amenity_surplus(city) {
-            5.. => "ecstatic",
-            3..=4 => "happy",
-            0..=2 => "content",
-            -2..=-1 => "displeased",
-            -4..=-3 => "unhappy",
-            -6..=-5 => "unrest",
-            _ => "revolt",
-        }
+        self.happiness_band(city).name.as_str()
     }
 
     /// Scottish Enlightenment has four city-local happiness modifiers. Its

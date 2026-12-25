@@ -24,8 +24,8 @@ use crate::rng::Rng;
 use crate::rules::{
     building_yield_effect_key, grant_ability_effect_key, unit_purchase_discount_effect_key,
     volcanic_soil_valid_terrain, AgendaSpec, BuildingSpec, DifficultySpec, DisasterDamage,
-    DisasterSpec, FutureTreeLayout, ModifierCollection, ModifierContext, ResourceIndustryEffects,
-    Rules, SpeedSpec, Yields, ERA_NAMES,
+    DisasterSpec, FutureTreeLayout, HappinessBand, ModifierCollection, ModifierContext, Parameters,
+    ResourceIndustryEffects, Rules, SpeedSpec, Yields, ERA_NAMES,
 };
 use crate::specmap::SpecMap;
 
@@ -418,6 +418,8 @@ use city_names::city_names;
 
 #[cfg(test)]
 mod city_name_tests;
+#[cfg(test)]
+mod league_constants_tests;
 
 #[cfg(test)]
 mod seating_tests;
@@ -1300,9 +1302,6 @@ fn casus_belli_profile(id: &str) -> Option<CasusBelliProfile> {
 /// Shipped `GOVERNMENT_BASE_ANARCHY_TURNS`: returning to a government the
 /// civilization has already run costs this many turns of Anarchy.
 pub const GOVERNMENT_BASE_ANARCHY_TURNS: u32 = 2;
-/// Shipped `DIPLOMACY_PEACE_MIN_TURNS`: a peace treaty holds for ten turns on
-/// standard speed before either signatory may declare war again.
-const PEACE_TREATY_TURNS: u32 = 10;
 
 /// Extra damage a defender takes when a `force_retreat` attacker beats it and
 /// it has nowhere to withdraw to. Civilization VI's Winged Hussar deals its
@@ -1322,9 +1321,9 @@ const NEXT_ERA_COUNTDOWN_TURNS: u32 = 10;
 /// `CIVIC_COST_PERCENT_CHANGE_BEFORE_GAME_ERA` (both -20 in
 /// `Expansion2_GlobalParameters.xml`): a node from an era before the world era.
 const ERA_COST_PERCENT_BEFORE_WORLD_ERA: f64 = -20.0;
-/// Shipped `TECH_COST_PERCENT_CHANGE_AFTER_GAME_ERA` and
-/// `CIVIC_COST_PERCENT_CHANGE_AFTER_GAME_ERA` (both +20): a node from a later era.
-const ERA_COST_PERCENT_AFTER_WORLD_ERA: f64 = 20.0;
+/// Shipped `CIVIC_COST_PERCENT_CHANGE_AFTER_GAME_ERA`: a civic from a later
+/// era. A technology's is a rule (`Parameters`), 20 as well in the stock game.
+const CIVIC_COST_PERCENT_AFTER_WORLD_ERA: f64 = 20.0;
 /// Shipped `DIPLOMACY_WAR_MIN_TURNS`: a war runs ten turns before either side
 /// may sue for peace. Declaring is a commitment, not a gesture.
 const WAR_MIN_TURNS: u32 = 10;
@@ -1355,11 +1354,16 @@ pub fn effective_strength(base: f64, hp: i32) -> f64 {
     (base - wounded_penalty(hp)).max(0.0)
 }
 
-/// What the host rolls for a blow between equals: a whole number, each of
+/// What the stock host rolls for a blow between equals: a whole number, each of
 /// [`BLOW_FACES`] equally likely from [`BLOW_LOW`] up, so 24 to 35 and never 36
 /// (shipped `COMBAT_BASE_DAMAGE` 24, `COMBAT_MAX_EXTRA_DAMAGE` 12). Of 1,154
 /// live blows brought to even strengths each face came up 77 to 106 times and
 /// 36 five times.
+///
+/// A blow is struck with the die of the game's own rules (`Parameters::blow_low`
+/// and its neighbours). These are the stock one's, for a controller that weighs
+/// a fight: a rules mod that rolls another die moves its mean by little (Better
+/// Balanced Game's is always 30).
 pub const BLOW_LOW: f64 = 24.0;
 pub const BLOW_FACES: u32 = 12;
 /// The highest face, and the mean of them all.
@@ -1387,21 +1391,18 @@ pub fn blow_centre(att: f64, def: f64) -> f64 {
 /// One roll of the blow's die, or its mean on a board that only plans
 /// ([`Rng::with_mean_blows`]).
 #[inline]
-fn blow_roll(rng: &mut Rng) -> f64 {
-    let face = BLOW_LOW
-        + rng
-            .uniform(0.0, f64::from(BLOW_FACES))
-            .floor()
-            .min(BLOW_HIGH - BLOW_LOW);
+fn blow_roll(parameters: &Parameters, rng: &mut Rng) -> f64 {
+    let faces = f64::from(parameters.blow_faces());
+    let face = parameters.blow_low() + rng.uniform(0.0, faces).floor().min(faces - 1.0);
     if rng.mean_blows() {
-        BLOW_MEAN
+        parameters.blow_mean()
     } else {
         face
     }
 }
 
-pub fn damage(att: f64, def: f64, rng: &mut Rng) -> i32 {
-    let d = blow_scale(att, def) * blow_roll(rng);
+pub fn damage(att: f64, def: f64, parameters: &Parameters, rng: &mut Rng) -> i32 {
+    let d = blow_scale(att, def) * blow_roll(parameters, rng);
     (d.round() as i32).clamp(1, 100)
 }
 
@@ -1442,8 +1443,8 @@ pub const MILITARY_TREASURY_SHARE: f64 = 0.0835;
 
 /// [`damage`] for a blow on a city: the same roll and the same draw, capped
 /// at [`CITY_BLOW_CAP`] instead of a unit's 100.
-pub fn damage_to_city(att: f64, def: f64, rng: &mut Rng) -> i32 {
-    let d = blow_scale(att, def) * blow_roll(rng);
+pub fn damage_to_city(att: f64, def: f64, parameters: &Parameters, rng: &mut Rng) -> i32 {
+    let d = blow_scale(att, def) * blow_roll(parameters, rng);
     (d.round() as i32).clamp(1, CITY_BLOW_CAP)
 }
 
@@ -1634,12 +1635,16 @@ impl Game {
     }
     pub fn tech_cost(&self, technology: &str) -> f64 {
         let spec = &self.rules.techs[technology];
-        self.tree_cost(spec.cost, spec.era)
+        let ahead = self
+            .rules
+            .parameters
+            .tech_cost_percent_change_after_game_era;
+        self.tree_cost(spec.cost, spec.era, ahead)
     }
 
     pub fn civic_cost(&self, civic: &str) -> f64 {
         let spec = &self.rules.civics[civic];
-        self.tree_cost(spec.cost, spec.era)
+        self.tree_cost(spec.cost, spec.era, CIVIC_COST_PERCENT_AFTER_WORLD_ERA)
     }
 
     /// Gathering Storm prices a technology or civic from an era before the
@@ -1656,11 +1661,11 @@ impl Game {
     /// era and at 1100 and 1150 in it. Civics, which the frames quote only
     /// through progress: of 1,461 unboosted completions from an era behind the
     /// world, 86% fall inside the live bound at 80% against 10% at the base cost.
-    fn tree_cost(&self, cost: f64, era: usize) -> f64 {
+    fn tree_cost(&self, cost: f64, era: usize, percent_ahead: f64) -> f64 {
         let percent = match era.cmp(&self.world_era) {
             std::cmp::Ordering::Less => ERA_COST_PERCENT_BEFORE_WORLD_ERA,
             std::cmp::Ordering::Equal => 0.0,
-            std::cmp::Ordering::Greater => ERA_COST_PERCENT_AFTER_WORLD_ERA,
+            std::cmp::Ordering::Greater => percent_ahead,
         };
         (cost * f64::from(self.game_speed.cost_percent()) * (100.0 + percent) / 10_000.0).floor()
     }
@@ -16146,7 +16151,7 @@ impl Game {
             &religion,
             target.pos,
             religion::RELIGIOUS_COMBAT_RADIUS,
-            125.0,
+            self.rules.parameters.religion_spread_unit_capture,
         );
         if self.congress_effect_active("world_religion", "B", &religion) {
             self.players[pid].diplomatic_favor += 25.0;
@@ -16300,6 +16305,14 @@ impl Game {
                 }
             }
             if !self.routes.is_empty() {
+                let to_origin = self
+                    .rules
+                    .parameters
+                    .religion_spread_trade_route_pressure_for_origin;
+                let to_destination = self
+                    .rules
+                    .parameters
+                    .religion_spread_trade_route_pressure_for_destination;
                 route_religions.clear();
                 for route in &self.routes {
                     // A route is directional: the shipped
@@ -16307,9 +16320,9 @@ impl Game {
                     // 1.0 and _FOR_ORIGIN is 0.5, so the city the trader
                     // travels *to* takes twice the pressure the origin does.
                     let (other, share) = if route.origin == cid {
-                        (route.dest, 0.5)
+                        (route.dest, to_origin)
                     } else if route.dest == cid {
-                        (route.origin, 1.0)
+                        (route.origin, to_destination)
                     } else {
                         continue;
                     };
@@ -17101,7 +17114,7 @@ impl Game {
             if self.has_ability(u.owner, "gifts_for_the_tlatoani") {
                 s -= self.empire_luxuries(u.owner) as f64;
             }
-            s += 3.0 * u.fortify_turns.clamp(0, 2) as f64;
+            s += self.rules.parameters.fortification(u.fortify_turns);
             if !u.promotions.is_empty() && !power.defend_promo_slot.is_empty() {
                 let mut sums = [0.0; 4];
                 for &p in &u.promotions {
@@ -18890,10 +18903,12 @@ impl Game {
             }
         }
         let speed = self.game_speed;
+        let dark_base = self.rules.parameters.dark_age_score_base_threshold;
         for pid in majors.iter().copied() {
             let cities = self.player_city_ids(pid).len().max(1) as i64;
             let player = &mut self.players[pid];
             let (normal, golden) = Self::age_thresholds(
+                dark_base,
                 speed,
                 previous_world_era,
                 cities,
@@ -18941,6 +18956,7 @@ impl Game {
                 _ => {}
             }
             (player.normal_age_threshold, player.golden_age_threshold) = Self::age_thresholds(
+                dark_base,
                 speed,
                 era,
                 cities,
