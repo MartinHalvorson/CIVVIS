@@ -355,6 +355,11 @@ do
 	local partner = "ai"
 	env.CivvisTrade = { seatKind = function(id) assert(id == 3); return partner end }
 	check("AI on an ordinary Hot Seat turn needs no proposal read", export(), nil)
+	env.turn = 96
+	check("turn 0 of the week shows an AI our spares", assert(export()).RESOURCE_AMBER, 1)
+	env.frame = 1
+	check("a replan on it does not", export(), nil)
+	env.turn, env.frame = 93, 0
 	for _, kind in ipairs({ "civvis", "person" }) do
 		partner, env.frame = kind, 1
 		check("a replan needs no proposal read", export(), nil)

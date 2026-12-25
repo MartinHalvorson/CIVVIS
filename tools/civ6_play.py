@@ -6891,138 +6891,143 @@ def summary_reason(state: dict, reason: str) -> str:
     return reason
 
 
-def attached_summary(args: argparse.Namespace, config: dict, state: dict,
-                     run_dir: Path, reason: str) -> dict:
-    """Build the durable summary for a capture-free attach completion.
+def run_summary(args: argparse.Namespace, config: dict, state: dict,
+                run_dir: Path, reason: str) -> dict:
+    """What a run was asked for, what the game said it was, and how it ended.
 
-    Attach mode deliberately skips the visual bootstrap, but it still owns a
-    complete Civ VI run.  Keeping its summary shape close to the normal player
-    summary lets the ladder use the same outcome/configuration gates.
+    Every run that watched its game end writes this: one that launched the game
+    (`_play` adds what only it knows) and one attached to a loaded save. Both go
+    through the ladder's same gates.
     """
-    outcome = state.get("outcome") or None
-    summary = {
+    decides = getattr(args, "civvis_decides", False)
+    founds = sorted(state.get("founds") or [])
+    return {
         "tag": args.tag,
         "finished_utc": utc_stamp(),
         "difficulty": config["Difficulty"],
         "map_size": config["MapSize"],
         "speed": config["GameSpeed"],
+        # A normal real-Civ6 run has no seed value: the control setup has no
+        # working world-generation channel. Keep a probe request distinct from
+        # a game-world seed so downstream reports cannot mistake it for one.
         "seed_probe": getattr(args, "seed_probe", False),
         "seed_request": config.get("MapSeed"),
         "max_turns": config["MaxTurns"],
+        # A run stopped because the game had the wrong modes or the wrong
+        # ruleset never played the game being measured; it is a refusal, not a
+        # result. An UNREADABLE ruleset is neither -- see `summary_reason`.
         "reason": summary_reason(state, reason),
+        # Whether the game actually played was the one this run asked for.
+        # A summary that reports the requested difficulty without this is a
+        # claim about the command line, not about the game.
         "configured": bool(state.get("configured")),
+        # Which game this actually was. A run whose modes are not `[]` was not
+        # playing the ruleset any CIVVIS comparison assumes, and the summary is
+        # the artefact those comparisons are read from.
         "modes": state.get("modes"),
         "modes_requested": sorted(getattr(args, "game_mode", []) or []),
+        # Which rules this game was actually played under, read back from inside
+        # it rather than echoed from the command line.
         "ruleset": state.get("ruleset"),
         "ruleset_requested": args.ruleset,
         "last_turn": state.get("turn"),
         "last_score": state.get("score"),
         "seat": seat_with_opening_roster(state.get("seat"), args.tag),
         "victories_off": config.get("VictoriesOff") or [],
-        # The rivals' AI mods asked for, and the ones the game said were active.
+        # The rivals' AI mods asked for ([] is Firaxis' own AI), and the ones the
+        # game itself said were active (`rival_mods_drift` read them off the
+        # seat; None when the seat did not report them).
         "rival_mods": config.get("RivalMods") or [],
         "rival_mods_active": state.get("rival_mods"),
-        # What the rival AI mod chose for each major (`rival_ai_summary`).
+        # What the rival AI mod chose for each major, read from inside the game
+        # (`rival_ai_summary`); None in a game whose turns never reported one.
         "rival_ai": rival_ai_summary(state.get("rival_ai")),
-        "outcome": outcome,
+        "outcome": state.get("outcome") or None,
+        # This is a native in-game acknowledgement, not an inferred loss:
+        # ``operator-retire.json`` is written after the control mod reports
+        # that it issued Civilization VI's own ACTION_RETIRE request. Preserve
+        # the event in the summary too if flushing that sidecar ever fails.
         "operator_retire": (state.get("operator_retired")
-                             or state.get("operator_retire_event")),
-        "victory_target": (args.civvis_victory
-                            if getattr(args, "civvis_decides", False)
-                            else None),
-        "withheld": (sorted(getattr(args, "civvis_without", []) or [])
-                      if getattr(args, "civvis_decides", False) else None),
-        "forced": (sorted(run_forced(args))
-                    if getattr(args, "civvis_decides", False) else None),
-        # The assigned lane's genes `apply_lane_force` added beside `forced`.
+                            or state.get("operator_retire_event")),
+        # WHICH VICTORY THIS RUN WAS PLAYING FOR. Rows can differ in objective,
+        # and a record that cannot separate them cannot say which lane wins.
+        #
+        # ⚠ This is what was ASKED FOR, not what the agent did. `civvis` means
+        # no target was pinned and the agent chose; it is not a seventh victory
+        # condition. The victory a game actually ended on is `outcome.victory`.
+        "victory_target": args.civvis_victory if decides else None,
+        # WHICH ARM THIS ROW IS. A control arm that does not say so in the
+        # record is a control arm nobody can trust afterwards. An empty list
+        # means the full shipped bundle played.
+        "withheld": sorted(getattr(args, "civvis_without", []) or []) if decides else None,
+        # `--civvis-with` is deliberately narrower than a general opt-in: it
+        # can restore only a live treatment the ledger otherwise withholds.
+        # Keep the exact named arm with the summary even if no binary event was
+        # retained, so a force-on run never resembles deployment afterwards.
+        "forced": sorted(run_forced(args)) if decides else None,
+        # AND THE WORDS ITS LANE ADDED. A seat whose assigned lane has a file in
+        # `deploy/lane-force-on/` plays those genes on top of `forced`
+        # (`apply_lane_force`); they are kept apart so `forced` still says what
+        # the host asked for. The words that reached the decider are the two
+        # lists together.
         "lane_forced": (sorted(getattr(args, "civvis_lane_with", []) or [])
-                         if getattr(args, "civvis_decides", False) else None),
+                        if decides else None),
+        # THE DEALT ARM OF A LIVE SCREEN. `withheld`/`forced` above say what
+        # words reached the decider; they cannot say that an unarmed run was the
+        # default arm of a screened gene rather than an ordinary deployment row.
+        # `screen_arms` names every gene and the arm the tag dealt it
+        # (`civ6_civvis_climb.screen_arm`), so the ledger can split a screen's
+        # games without a rota to consult.
         **screen_record(args),
+        # And the MOD side of the same question. The fallback ladder decides a
+        # real share of production, so an arm is only fully described when both
+        # halves are recorded.
         "mod_arms": mod_arms(args),
-        "city_two_turn": (sorted(state.get("founds") or [])[1]
-                          if len(state.get("founds") or []) >= 2 else None),
+        # The opening tempo, recorded per run so the ladder's strongest
+        # correlate is watched instead of reconstructed. `None` on a run that
+        # never reached the turn or never founded twice.
+        "city_two_turn": founds[1] if len(founds) >= 2 else None,
         "cities_at_60": state.get("cities_at_60"),
-        "districts": state.get("districts"),
-        "buildings": state.get("buildings"),
-        "developed_cities": state.get("developed_cities"),
+        **facts_of_run(args, run_dir),
     }
+
+
+def facts_of_run(args: argparse.Namespace, run_dir: Path) -> dict:
+    """What the run's logs say of it (`civ6_ladder.run_facts`), beside the strategy asked for."""
     try:
         import civ6_ladder
-        order_accounting = civ6_ladder.orders_ledger(run_dir / "events.jsonl")
-        if order_accounting is not None:
-            summary.update(order_accounting)
-        by_kind = civ6_ladder.orders_by_kind(run_dir / "events.jsonl")
-        if by_kind:
-            summary["orders"] = by_kind
-        autonomy = civ6_ladder.seat_autonomy(run_dir / "events.jsonl")
-        if autonomy:
-            summary["seat_autonomy"] = autonomy
-        standing = civ6_ladder.final_standing(run_dir / "events.jsonl")
-        if standing:
-            summary["rival_best"] = standing[1]
-        deals = civ6_ladder.deal_totals(run_dir / "events.jsonl")
-        if deals:
-            summary["deals"] = deals
-        combat = civ6_ladder.combat_totals(run_dir / "events.jsonl")
-        if combat:
-            summary["combat"] = combat
-        boosts = civ6_ladder.boost_totals(run_dir / "events.jsonl")
-        if boosts:
-            summary["boosts"] = boosts
-        marks = civ6_ladder.tech_marks(run_dir / "events.jsonl")
-        if marks:
-            summary["tech_marks"] = marks
-        # And the culture clock beside it: the leading rival's share of the
-        # culture victory and the staycationer bar we set against it, from the
-        # same frame. The Emperor record's rival victories are majority culture
-        # and land ~30 turns earlier than the science ones. Absent when the run
-        # never reached t100 or predates the tourism export.
-        culture = civ6_ladder.culture_marks(run_dir / "events.jsonl")
-        if culture:
-            summary["culture_marks"] = culture
-        # And the space race to the run's last board: first Spaceport turn,
-        # launches completed of four, and the turn of the latest one. Emperor
-        # games that reach t200 get 1–3 launches in before a rival wins at
-        # t213–228, and the row could not say so. Absent when the mod predates
-        # the `science_projects` export.
-        launches = civ6_ladder.launch_marks(run_dir / "events.jsonl")
-        if launches:
-            summary["launch_marks"] = launches
-        # Whether we got the space race's Great People, and the bank we held
-        # when each came on offer. Absent when the export predates the offers.
-        space_people = civ6_ladder.space_person_marks(run_dir / "events.jsonl")
-        if space_people:
-            summary["space_person_marks"] = space_people
-        # And what a change can be graded on when wins are too rare to: the
-        # economy against the best rival, the religious race, and conquest.
-        summary.update(civ6_ladder.progress_marks(run_dir / "events.jsonl"))
-        revisions = civ6_ladder.decider_revisions(run_dir / "runtime_updates.jsonl")
-        if revisions:
-            summary["decider_revisions"] = revisions
-        binaries = civ6_ladder.decider_binaries(run_dir / "runtime_updates.jsonl")
-        if binaries:
-            summary["decider_binaries"] = binaries
-        genome = civ6_ladder.decider_genome(run_dir / "why.log")
-        if genome is not None:
-            summary["genome_treatments"] = {
-                key: genome.pop(key, None)
-                for key in ("treatments", "production_on", "ledger_withheld", "forced")
-            }
-            summary["genome"] = genome
-            summary["strategy_requested"] = (
-                getattr(args, "civvis_strategy", "") or None)
+        facts = civ6_ladder.run_facts(run_dir)
     except Exception as exc:  # noqa: BLE001 - reporting must not lose the run
-        print(f"[attach] bridge-health totals unavailable: {exc}",
-              file=sys.stderr, flush=True)
-    return summary
+        print(f"what the run's logs say is unavailable: {exc}", file=sys.stderr, flush=True)
+        return {}
+    if "genome" not in facts:
+        return facts
+    # `--civvis-strategy` is forwarded to `civvis_orders --strategy` by name. New
+    # deciders accept an unambiguous league display label as well as the immutable
+    # internal name, but old ones treated the supervisor's `WildCard9` label as
+    # unknown and fell back to stock. Both halves go on the record so asked and
+    # played can be compared on the ledger instead of in a log excavation.
+    requested = (getattr(args, "civvis_strategy", "") or "").strip()
+    genome = facts["genome"]
+    if (requested.lower() not in ("", "auto", "stock", "none")
+            and genome.get("strategy") == "stock"):
+        print(f"⚠ --civvis-strategy {requested!r} did not resolve in the "
+              f"decider's league snapshot; this run played the STOCK "
+              f"genome ({genome.get('source')}). The ledger row records "
+              f"both.", file=sys.stderr)
+    return {**facts, "strategy_requested": requested or None}
 
 
 def write_attached_summary(args: argparse.Namespace, config: dict, state: dict,
                            run_dir: Path, reason: str) -> None:
     """Write and index one completed capture-free attach run."""
     path = run_dir / "summary.json"
-    summary = attached_summary(args, config, state, run_dir, reason)
-    summary = with_diagnostic(summary, path)
+    summary = with_diagnostic({
+        **run_summary(args, config, state, run_dir, reason),
+        "districts": state.get("districts"),
+        "buildings": state.get("buildings"),
+        "developed_cities": state.get("developed_cities"),
+    }, path)
     path.write_text(json.dumps(summary, indent=2, sort_keys=True))
     try:
         import civ6_ladder
@@ -7037,6 +7042,50 @@ def write_attached_summary(args: argparse.Namespace, config: dict, state: dict,
         print(f"[attach] ledger publish failed (summary is on disk): {exc}",
               file=sys.stderr, flush=True)
     print(f"[attach] wrote summary.json for {args.tag}", flush=True)
+
+
+def write_stopped_summary(args: argparse.Namespace, config: dict, state: dict,
+                          run_dir: Path, self_play: dict | None = None) -> None:
+    """Leave a summary of a run that is ending without one.
+
+    The summary is otherwise written once, at the end of `_play`, and that is
+    not the only way a run dies. Before this, 53 of the 64 runs of 2026-08-29/30
+    had no summary, most of them parked cores the wedge watchdog had killed: the
+    record was blind to the failure it most needed to show.
+
+    The watchdog signals `civ6_play` with INT and the supervisor's teardown
+    sends TERM, and `_terminate` turns TERM into SystemExit, so both unwind
+    through `atexit`, where `_play` registers this. It writes what the run had
+    reached, only if nothing better exists. `partial` marks it so a consumer can
+    tell a run that was stopped from one that finished; the wedge watchdog's log
+    says which hand stopped it.
+
+    Nothing here may fail a shutdown, so evidence that cannot be had is left out.
+    """
+    path = run_dir / "summary.json"
+    if path.exists():
+        return
+    partial = with_diagnostic(partial_summary(args.tag, config, state), path)
+    if self_play is not None:
+        # A stopped self-play run still says how far it got, and when.
+        try:
+            partial["firaxis_self_play"] = firaxis_self_play_summary(
+                self_play, load_start=self_play["load_start"], load_end=host_load(),
+                run_seconds=(partial.get("timing") or {}).get("seconds"))
+        except Exception:  # noqa: BLE001 - best-effort evidence at exit
+            pass
+    # A KILLED RUN STILL MEASURED ITS RESEARCH. `killed` and `operator_retired`
+    # end most Emperor games (61% in September), so marks written only by the
+    # finished path would miss the majority of the record.
+    try:
+        import civ6_ladder
+        partial.update(civ6_ladder.game_marks(run_dir / "events.jsonl"))
+    except Exception:  # noqa: BLE001 - best-effort evidence at exit
+        pass
+    try:
+        path.write_text(json.dumps(partial, indent=2, sort_keys=True))
+    except OSError:
+        pass  # evidence is best effort; it must never fail a shutdown
 
 
 def _play(args: argparse.Namespace,
@@ -7282,67 +7331,8 @@ def _play(args: argparse.Namespace,
         # else of this function's.
         state["firaxis_self_play"] = self_play
 
-    # ⚠⚠⚠ A KILLED RUN LEFT NO RECORD AT ALL, AND THAT IS MOST OF THEM.
-    #
-    # `summary.json` is written near the end of `main`. A run stopped by a
-    # signal never reaches it, so it leaves an events file and nothing else —
-    # and the ledger, every "how our games end" tally, and every win rate are
-    # computed over the survivors only.
-    #
-    # Measured 2026-08-30 over the 08-29/30 runs: **53 of 64 runs had no
-    # summary**, 17% coverage. The missing 83% are precisely the interesting
-    # ones — the parked cores the wedge watchdog kills, which are the dominant
-    # way a run dies. So the record was systematically blind to the failure it
-    # most needed to show, and biased toward games that ended cleanly.
-    #
-    # The watchdog signals `civ6_play` with INT and the supervisor's teardown
-    # sends TERM, and `_terminate` turns TERM into SystemExit, so both unwind
-    # through `atexit`. This writes what the run had reached, once, and only if
-    # nothing better exists. `partial` marks it so a consumer can tell a run
-    # that was stopped from one that finished; the wedge watchdog's log says
-    # which hand stopped it.
-    def _partial_summary_if_stopped() -> None:
-        path = run_dir / "summary.json"
-        if path.exists():
-            return
-        partial = with_diagnostic(partial_summary(args.tag, config, state), path)
-        if self_play is not None:
-            # A stopped self-play run still says how far it got, and when.
-            try:
-                partial["firaxis_self_play"] = firaxis_self_play_summary(
-                    self_play, load_start=self_play["load_start"], load_end=host_load(),
-                    run_seconds=(partial.get("timing") or {}).get("seconds"))
-            except Exception:  # noqa: BLE001 - best-effort evidence at exit
-                pass
-        # ⭐ A KILLED RUN STILL MEASURED ITS RESEARCH. `killed` and
-        # `operator_retired` end most Emperor games (61% in September), so a
-        # tech-gap column written only by the finished path would miss the
-        # majority of the record. The marks come from events.jsonl, which is
-        # on disk before this runs; anything that goes wrong reading it is
-        # swallowed, because this is a shutdown hook.
-        try:
-            import civ6_ladder
-            marks = civ6_ladder.tech_marks(run_dir / "events.jsonl")
-            if marks:
-                partial["tech_marks"] = marks
-            culture = civ6_ladder.culture_marks(run_dir / "events.jsonl")
-            if culture:
-                partial["culture_marks"] = culture
-            launches = civ6_ladder.launch_marks(run_dir / "events.jsonl")
-            if launches:
-                partial["launch_marks"] = launches
-            space_people = civ6_ladder.space_person_marks(run_dir / "events.jsonl")
-            if space_people:
-                partial["space_person_marks"] = space_people
-            partial.update(civ6_ladder.progress_marks(run_dir / "events.jsonl"))
-        except Exception:  # noqa: BLE001 - best-effort evidence at exit
-            pass
-        try:
-            path.write_text(json.dumps(partial, indent=2, sort_keys=True))
-        except OSError:
-            pass  # evidence is best effort; it must never fail a shutdown
-
-    atexit.register(_partial_summary_if_stopped)
+    # A run stopped before it finished still leaves its record.
+    atexit.register(write_stopped_summary, args, config, state, run_dir, self_play)
 
     desktop_rescues = DesktopRescueQueue()
 
@@ -8238,250 +8228,22 @@ def _play(args: argparse.Namespace,
 
     outcome = state["outcome"] or {}
     summary = {
-        "tag": args.tag,
-        "finished_utc": utc_stamp(),
+        **run_summary(args, config, state, run_dir, reason),
         # ★ THE BENCHMARK: how long this run took end to end, by the harness's
         # own clock, and its three parts (setup, play, the ending). The
         # CIVVIS Performance page charts it game by game; see `RUN_CLOCK`.
         "started_utc": RUN_CLOCK["started_utc"],
         "timing": run_timing(),
-        "difficulty": config["Difficulty"],
-        "map_size": config["MapSize"],
-        "speed": config["GameSpeed"],
-        # A normal real-Civ6 run has no seed value: the control setup has no
-        # working world-generation channel. Keep a probe request distinct from
-        # a game-world seed so downstream reports cannot mistake it for one.
-        "seed_probe": args.seed_probe,
-        "seed_request": config["MapSeed"],
-        "max_turns": config["MaxTurns"],
-        # A run stopped because the game had the wrong modes never played; it
-        # is a refusal, not a result. Recording it as `stopped` would file it
-        # beside games that were played and lost.
-        # A run on the wrong ruleset is a refusal, not a result, exactly as a
-        # run with the wrong modes is: it never played the game being measured.
-        # An UNREADABLE ruleset is neither -- see `summary_reason`.
-        "reason": summary_reason(state, reason),
-        "victories_off": config["VictoriesOff"],
-        # The rivals' AI mods (`--rival-mods`); [] is Firaxis' own AI.
-        "rival_mods": config.get("RivalMods") or [],
-        # Historical rows can carry a former score-cutoff verdict. New
-        # verification runs never set this: a score gap is telemetry, not an
-        # automatic retirement reason.
+        # The rule that gave the game up (`civ6_give_up`), whether the native
+        # retire was asked for, and whether the mod answered.
         "abandoned": state.get("abandoned"),
+        "retire_requested": state.get("retire_requested"),
+        "retire_confirmed": state.get("retire_confirmed"),
         # Turns the Production-share rule would have retired a seat that led
         # a victory race; see `civ6_give_up.victory_race_lead`.
         "race_lead_spared": state.get("race_lead_spared"),
-        # Preserve these historical diagnostics for old rows. New automatic
-        # score retirements are disabled; operator-requested native retirement
-        # is recorded separately as `operator_retire` below.
-        "retire_requested": state.get("retire_requested"),
-        "retire_confirmed": state.get("retire_confirmed"),
-        # Whether the game actually played was the one this run asked for.
-        # A summary that reports the requested difficulty without this is a
-        # claim about the command line, not about the game.
-        "configured": state["configured"],
-        # Which game this actually was. A run whose modes are not `[]` was not
-        # playing the ruleset any CIVVIS comparison assumes, and the summary is
-        # the artefact those comparisons are read from.
-        "modes": state["modes"],
-        "modes_requested": sorted(args.game_mode),
-        # Which rules this game was actually played under, read back from inside
-        # it rather than echoed from the command line.
-        "ruleset": state["ruleset"],
-        "ruleset_requested": args.ruleset,
-        "last_turn": state["turn"],
-        "last_score": state["score"],
-        "seat": seat_with_opening_roster(state["seat"], args.tag),
-        # The rival AI mods the game itself said were active (`rival_mods_drift`
-        # read them off the seat); None when the seat did not report them.
-        "rival_mods_active": state.get("rival_mods"),
-        # Whether that mod was choosing strategies, read from inside the game
-        # (`rival_ai_summary`); None in a game whose turns never reported one.
-        "rival_ai": rival_ai_summary(state.get("rival_ai")),
-        "outcome": outcome or None,
         "game_stopped": game_stopped,
-        # This is a native in-game acknowledgement, not an inferred loss:
-        # ``operator-retire.json`` is written after the control mod reports
-        # that it issued Civilization VI's own ACTION_RETIRE request. Preserve
-        # the event in the summary too if flushing that sidecar ever fails.
-        "operator_retire": (state.get("operator_retired")
-                            or state.get("operator_retire_event")),
-        # ★★★★★ WHICH VICTORY THIS RUN WAS PLAYING FOR.
-        #
-        # The summary is the artefact the ladder is built from, and until now it
-        # recorded every setting of the game — difficulty, size, speed, modes,
-        # max turns — and not the one setting that says what the AGENT was
-        # trying to do. `civ6_civvis_climb.py` stamps `victory_target` on its own
-        # JSONL row, but that is a different file from this one and the published
-        # ladder is built from this one, so `docs/civ6_ladder.json` has 307 rows
-        # and no lane on any of them.
-        #
-        # That was survivable while the launchers offered one workable lane. It
-        # is not survivable now: #1871 made all six of `VictoryTarget`'s variants
-        # selectable, so rows from here on can differ in objective, and a record
-        # that cannot separate them cannot answer the only question anyone asks
-        # of it — which lane wins. Every comment in this tree about rows being
-        # "NOT comparable" across a configuration change is describing exactly
-        # this failure, and this is the column that ends it.
-        #
-        # ⚠ This is what was ASKED FOR, not what the agent did. `civvis` means
-        # no target was pinned and the agent chose; it is not a seventh victory
-        # condition. The victory a game actually ended on is `outcome.victory`.
-        "victory_target": args.civvis_victory if args.civvis_decides else None,
-        # ★★★ WHICH ARM THIS ROW IS. A control arm that does not say so in the
-        # record is a control arm nobody can trust afterwards, and until the
-        # flag above existed no live row could say it at all — so two pinned
-        # batches would have been unattributable even once they were run.
-        # Empty list means the full shipped bundle played.
-        "withheld": sorted(args.civvis_without) if args.civvis_decides else None,
-        # `--civvis-with` is deliberately narrower than a general opt-in: it
-        # can restore only a live treatment the ledger otherwise withholds.
-        # Keep the exact named arm with the summary even if no binary event was
-        # retained, so a force-on run never resembles deployment afterwards.
-        "forced": sorted(run_forced(args)) if args.civvis_decides else None,
-        # ★★ AND THE WORDS ITS LANE ADDED. A seat whose assigned lane has a
-        # file in `deploy/lane-force-on/` plays those genes on top of
-        # `forced` (`apply_lane_force`); they are kept apart here so `forced`
-        # still says what the host asked for, as it did before lanes had
-        # files. The words that reached the decider are the two lists together.
-        "lane_forced": (sorted(getattr(args, "civvis_lane_with", []) or [])
-                        if args.civvis_decides else None),
-        # ★★★ THE DEALT ARM OF A LIVE SCREEN. `withheld`/`forced` above say
-        # what words reached the decider; they cannot say that an unarmed run
-        # was the default arm of a screened gene rather than an ordinary
-        # deployment row. `screen_arms` names every gene and the arm the tag
-        # dealt it (`civ6_civvis_climb.screen_arm`), so the ledger can split a
-        # screen's games without a rota to consult.
-        **screen_record(args),
-        # And the MOD side of the same question. The fallback ladder decides a
-        # real share of production, so an arm is only fully described when both
-        # halves are recorded.
-        "mod_arms": mod_arms(args),
-        # See `state["founds"]`: the opening tempo, recorded per run so the
-        # ladder's strongest correlate is watched instead of reconstructed.
-        # `None` on a run that never reached the turn or never founded twice.
-        "city_two_turn": (sorted(state["founds"])[1]
-                          if len(state["founds"]) >= 2 else None),
-        "cities_at_60": state["cities_at_60"],
     }
-    # Bridge health rides in the summary: how much of what CIVVIS said the
-    # engine actually did. Summed from this run's own turn events so the
-    # number describes the run being recorded, not a tool's later reading of
-    # it; `civ6_ladder.py check --min-applied` floors it on the ledger.
-    try:
-        import civ6_ladder
-        order_accounting = civ6_ladder.orders_ledger(run_dir / "events.jsonl")
-        if order_accounting is not None:
-            summary.update(order_accounting)
-        # And the same per order kind, with each kind's refusal reasons, so
-        # "which kind is refused and why" is a column `live_actuation.py`
-        # can floor instead of an excavation over events.jsonl.
-        by_kind = civ6_ladder.orders_by_kind(run_dir / "events.jsonl")
-        if by_kind:
-            summary["orders"] = by_kind
-        # Who drove unit movement. Current mods hold unmentioned units and
-        # emit `explored: 0`; `seat_autonomy` retains the historical field so
-        # old runs with host-selected routes remain distinguishable.
-        autonomy = civ6_ladder.seat_autonomy(run_dir / "events.jsonl")
-        if autonomy:
-            summary["seat_autonomy"] = autonomy
-        # The score gap to the best rival is the climb's primary progress
-        # metric: our own score doubling means nothing while rival_best
-        # holds a four-hundred-point lead at the cap.
-        standing = civ6_ladder.final_standing(run_dir / "events.jsonl")
-        if standing:
-            summary["rival_best"] = standing[1]
-        # The deal lane, on the ledger: sessions asked and answered, deals
-        # closed, and what the peace offers got. Absent when the run wrote
-        # no deal event, so an old mod reads as silence rather than zeros.
-        deals = civ6_ladder.deal_totals(run_dir / "events.jsonl")
-        if deals:
-            summary["deals"] = deals
-        # How the army fought: kills, losses, damage both ways, and the
-        # cities that changed hands. Absent when the run's mod predates the
-        # tactical ledger, so an old run reads as silence rather than a
-        # seat that never fought.
-        combat = civ6_ladder.combat_totals(run_dir / "events.jsonl")
-        if combat:
-            summary["combat"] = combat
-        # How much of the tree was researched with a boost in hand: the
-        # Eureka and Inspiration share, from the state frames. Absent when
-        # the run exported no state, so an old run reads as silence.
-        boosts = civ6_ladder.boost_totals(run_dir / "events.jsonl")
-        if boosts:
-            summary["boosts"] = boosts
-        # The research gap at t100 and t150: our completed techs against the
-        # best rival's, from the first state frame of each mark. The deep-game
-        # reviews kept finding 12–33 techs behind the leader and the row could
-        # not show it. Absent when the run never reached t100 or exported no
-        # state, so an old run reads as silence.
-        marks = civ6_ladder.tech_marks(run_dir / "events.jsonl")
-        if marks:
-            summary["tech_marks"] = marks
-        # And the culture clock beside it: the leading rival's share of the
-        # culture victory and the staycationer bar we set against it, from the
-        # same frame. The Emperor record's rival victories are majority culture
-        # and land ~30 turns earlier than the science ones. Absent when the run
-        # never reached t100 or predates the tourism export.
-        culture = civ6_ladder.culture_marks(run_dir / "events.jsonl")
-        if culture:
-            summary["culture_marks"] = culture
-        # And the space race to the run's last board: first Spaceport turn,
-        # launches completed of four, and the turn of the latest one. Emperor
-        # games that reach t200 get 1–3 launches in before a rival wins at
-        # t213–228, and the row could not say so. Absent when the mod predates
-        # the `science_projects` export.
-        launches = civ6_ladder.launch_marks(run_dir / "events.jsonl")
-        if launches:
-            summary["launch_marks"] = launches
-        # Whether we got the space race's Great People, and the bank we held
-        # when each came on offer. Absent when the export predates the offers.
-        space_people = civ6_ladder.space_person_marks(run_dir / "events.jsonl")
-        if space_people:
-            summary["space_person_marks"] = space_people
-        # And what a change can be graded on when wins are too rare to: the
-        # economy against the best rival, the religious race, and conquest.
-        summary.update(civ6_ladder.progress_marks(run_dir / "events.jsonl"))
-        # Which code actually decided this run: the brain's start row plus
-        # every mid-game origin/main handoff. On the ledger, so "was the
-        # verification game testing the latest code" is a column, not a log
-        # excavation.
-        revisions = civ6_ladder.decider_revisions(
-            run_dir / "runtime_updates.jsonl")
-        if revisions:
-            summary["decider_revisions"] = revisions
-        binaries = civ6_ladder.decider_binaries(
-            run_dir / "runtime_updates.jsonl")
-        if binaries:
-            summary["decider_binaries"] = binaries
-        # And which GENOME decided it. `--civvis-strategy` is forwarded to
-        # `civvis_orders --strategy` by name. New deciders accept an unambiguous
-        # league display label as well as the immutable internal name, but old
-        # ones treated the supervisor's `WildCard9` label as unknown and fell
-        # back to stock. Both halves go on the record so asked and played can
-        # be compared on the ledger instead of in a log excavation.
-        genome = civ6_ladder.decider_genome(run_dir / "why.log")
-        if genome is not None:
-            # The played genome: `treatments` is what the ledger left on plus
-            # any forced row, `ledger_withheld` what it held off. `why.log`
-            # never reaches the ledger branch, so without this the pulled
-            # cache can only say what was ASKED (`withheld`/`forced`), never
-            # what PLAYED — and a stale binary plays a shorter list.
-            summary["genome_treatments"] = {
-                key: genome.pop(key, None)
-                for key in ("treatments", "production_on", "ledger_withheld", "forced")
-            }
-            summary["genome"] = genome
-            requested = (args.civvis_strategy or "").strip()
-            summary["strategy_requested"] = requested or None
-            if (requested and requested.lower() not in ("", "auto", "stock", "none")
-                    and genome.get("strategy") == "stock"):
-                print(f"⚠ --civvis-strategy {requested!r} did not resolve in the "
-                      f"decider's league snapshot; this run played the STOCK "
-                      f"genome ({genome.get('source')}). The ledger row records "
-                      f"both.", file=sys.stderr)
-    except Exception as exc:  # noqa: BLE001 — health must not fail the run
-        print(f"bridge-health totals unavailable: {exc}", file=sys.stderr)
     if self_play is not None:
         # The whole run is the run clock's reading (`RUN_CLOCK`, `timing`
         # above): launch to this summary, as for a game of ours.

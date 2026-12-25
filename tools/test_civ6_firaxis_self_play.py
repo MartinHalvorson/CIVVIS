@@ -22,6 +22,7 @@ from __future__ import annotations
 import contextlib
 import inspect
 import io
+import json
 import signal
 import subprocess
 import sys
@@ -479,8 +480,15 @@ class TheRunTests(unittest.TestCase):
         self.assertIn('run_seconds=(summary.get("timing") or {}).get("seconds")', self.source)
         self.assertLess(self.source.index('"timing": run_timing(),'),
                         self.source.index('summary["firaxis_self_play"] = '))
-        # A run that was stopped says how far it got as well.
-        self.assertIn('partial["firaxis_self_play"] = firaxis_self_play_summary(', self.source)
+
+    def test_a_run_that_was_stopped_says_how_far_it_got_as_well(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stderr(io.StringIO()):
+            run_dir = Path(directory)
+            config = {"Difficulty": "d", "MapSize": "m", "GameSpeed": "s", "MaxTurns": 250}
+            civ6_play.write_stopped_summary(SimpleNamespace(tag="t"), config, {}, run_dir,
+                                            {"load_start": [1.0, 2.0, 3.0]})
+            block = json.loads((run_dir / "summary.json").read_text())["firaxis_self_play"]
+        self.assertEqual(block["load_start"], [1.0, 2.0, 3.0])
 
     def test_the_run_ends_with_the_game_and_on_nothing_else(self) -> None:
         finished = self.source[self.source.index("    def finished(event: dict) -> bool:"):]

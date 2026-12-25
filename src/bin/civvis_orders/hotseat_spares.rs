@@ -17,13 +17,17 @@ use civvis::ai::BarterSpare;
 use civvis::trade_decider::board::DealBoard;
 use std::collections::BTreeSet;
 
+/// The turn of the six-turn deal week for these asks: the mod refuses a sale to
+/// a rival that heard one less than three turns ago (`TradeRetryTurns`), and
+/// the Favor sale goes to the same best earner on turn 3 ([`FAVOR_SALE_PHASE`]).
+/// The mod exports what a computer player can take on this turn for it.
+const PHASE: u32 = 0;
 /// The Gold a turn from which a computer player is asked.
 const BUYER_INCOME: f64 = 60.0;
 
 /// This turn's asks: at most one for each computer player, the best income
 /// first, and each resource once. A rival or a resource that another order of
-/// the batch names is left alone. The host shows what each rival can take
-/// (`our_tradeable_resources`) on the turn of the amenity exchange only.
+/// the batch names is left alone.
 pub(super) fn asks(
     state: &mirror::StateSnapshot,
     orders: &[Order],
@@ -32,7 +36,7 @@ pub(super) fn asks(
     let Some(board) = state.deals.as_ref().and_then(DealBoard::from_json) else {
         return Vec::new();
     };
-    if state.frame != 0 {
+    if state.frame != 0 || state.turn % LUXURY_BUY_CADENCE != PHASE {
         return Vec::new();
     }
     let mut buyers: Vec<_> = state
@@ -153,7 +157,7 @@ mod tests {
     fn table() -> StateSnapshot {
         let room = [("RESOURCE_SILK", 1), ("RESOURCE_WINE", 2)];
         StateSnapshot {
-            turn: 100,
+            turn: 102,
             deals: Some(serde_json::json!({
                 "v": 1,
                 "counterparts": [
@@ -270,6 +274,9 @@ mod tests {
         let mut later = table();
         later.frame = 1;
         assert!(asks(&later, &[], &[]).is_empty());
+        let mut swap_turn = table();
+        swap_turn.turn = 100;
+        assert!(asks(&swap_turn, &[], &[]).is_empty(), "the exchange's turn");
         let mut solo = table();
         solo.deals = None;
         assert!(asks(&solo, &[], &[]).is_empty());
