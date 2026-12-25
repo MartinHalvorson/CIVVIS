@@ -15,6 +15,7 @@
 
 use super::*;
 use crate::mapgen::resources::{can_have, shuffled};
+use crate::shared_sort::SharedSort;
 
 /// `Resources.RevealedEra`, in the order of the shipped table. Iron counts as
 /// Classical, though the technology that shows it is Ancient.
@@ -109,7 +110,7 @@ impl Giver<'_> {
             } else {
                 0
             };
-            plots.sort_by_key(|plot| {
+            plots.sort_by_key_shared(|plot| {
                 let east = plot.0 - centre.0;
                 let nearest = [east, east - wrap, east + wrap]
                     .into_iter()
