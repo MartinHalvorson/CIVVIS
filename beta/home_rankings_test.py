@@ -699,7 +699,7 @@ class HomeRankings(unittest.TestCase):
         self.assertIn("if (round && playing && Date.now() - asked > 1000) {", keep)
         self.assertIn('send({ event: "command", func: "seekTo", args: [start, true] });', keep)
         self.assertNotIn("innerHTML", keep)
-        self.assertIn("starts.get(entry.target)(true);", LANDING)
+        self.assertIn("for (const tile of wanted) starts.get(tile)(true);", LANDING)
         self.assertIn("if (seen) { starts.set(tile, play); seen.observe(tile); }", LANDING)
         self.assertIn("play(false);", LANDING)
         # Whoever asked their system for less motion keeps the pictures.
