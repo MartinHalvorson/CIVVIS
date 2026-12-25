@@ -317,7 +317,10 @@ fn a_chair_at_rhais_rates_starts_an_assault_rarely_and_goes_on() {
     // the factor alone.
     let expected = RHAI_RATES.assault[0] * RHAI_RATES.assault_factor * 400.0;
     let fresh = struck(RHAI_RATES, false);
-    assert!((fresh - expected).abs() < 12.0, "{fresh} against {expected}");
+    assert!(
+        (fresh - expected).abs() < 12.0,
+        "{fresh} against {expected}"
+    );
     // The factor does not touch an assault that goes on.
     let expected = RHAI_RATES.siege_holds * 400.0;
     let (rhai, firaxis) = (struck(RHAI_RATES, true), struck(FIRAXIS_RATES, true));
