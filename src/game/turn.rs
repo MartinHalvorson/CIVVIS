@@ -496,29 +496,31 @@ impl Game {
             crate::scratch::note(self.seed, format!("FVB t{} {bank:.0} gold {:.0}", self.turn, self.players[pid].gold));
         }
         let Some((from, until, reserve, lot)) = crate::scratch::favor() else { return };
+        // The Gold of earlier sales, while the buyer lives and is at peace with us.
+        for (buyer, gold, ends) in crate::scratch::debts(self.seed) {
+            if self.turn < ends && self.players[buyer].alive && !self.is_at_war(pid, buyer) {
+                let before = self.players[pid].gold;
+                self.transfer_gold(buyer, pid, gold);
+                crate::scratch::paid(self.seed, self.players[pid].gold - before);
+            }
+        }
         let amount = (bank - reserve).min(lot).floor();
         if self.turn % 6 != 3 || self.turn < from || self.turn > until || amount < 20.0 {
             return;
         }
-        let mut buyers: Vec<usize> = (0..self.players.len())
+        let buyer = (0..self.players.len())
             .filter(|&p| p != pid && self.players[p].alive && !self.players[p].is_minor && !self.players[p].is_barbarian)
             .filter(|&p| self.has_met(pid, p) && !self.is_at_war(pid, p))
-            .collect();
-        buyers.sort_by(|a, b| self.players[*b].gold.total_cmp(&self.players[*a].gold));
-        let price = if self.turn < 80 { 4.0 } else { 8.0 };
-        let offer = DealItems { diplomatic_favor: amount, ..Default::default() };
-        let request = DealItems { gold_per_turn: (amount * price / 30.0).floor().max(1.0), ..Default::default() };
-        let mut why = String::from(" no buyer");
-        for buyer in buyers {
-            match self.do_trade(pid, buyer, &offer, &request) {
-                Ok(()) => {
-                    crate::scratch::note(self.seed, format!("FVS t{} {amount:.0} for {:.0} of {bank:.0}", self.turn, request.gold_per_turn));
-                    return;
-                }
-                Err(e) => why = e,
-            }
-        }
-        crate::scratch::note(self.seed, format!("FVX t{} {why}", self.turn));
+            .max_by(|a, b| self.players[*a].gold.total_cmp(&self.players[*b].gold));
+        let Some(buyer) = buyer else {
+            crate::scratch::note(self.seed, format!("FVX t{} no buyer", self.turn));
+            return;
+        };
+        let gold = (amount * if self.turn < 80 { 4.0 } else { 8.0 } / 30.0).floor().max(1.0);
+        self.players[pid].diplomatic_favor -= amount;
+        self.players[buyer].diplomatic_favor += amount;
+        crate::scratch::owe(self.seed, (buyer, gold, self.turn + 30));
+        crate::scratch::note(self.seed, format!("FVS t{} {amount:.0} for {gold:.0} of {bank:.0}", self.turn));
     }
 
     pub(super) fn begin_turn(&mut self, pid: usize) {
