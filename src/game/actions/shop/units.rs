@@ -144,7 +144,7 @@ impl Shop<'_, '_> {
     ) -> bool {
         // COMMEMORATION_INFRASTRUCTURE_GA_PURCHASE_CIVILIAN covers the
         // trainable CLASS_LANDCIVILIAN units. Only the Settler and Builder
-        // receive the additional discount.
+        // receive the additional 30% discount.
         (matches!(
             unit.as_str(),
             "builder" | "settler" | "trader" | "archaeologist"
