@@ -544,7 +544,9 @@ class RivalsBuild(unittest.TestCase):
         shared = {name for payload in (published,) for text in payload.values()
                   for found in quoted.findall(text) for name in found if name} & {
                   name for text in trial.values() for found in quoted.findall(text) for name in found if name}
-        self.assertEqual(shared, {"CIVVIS_LINEUP", "CIVVIS_OPEN_BOOK"}, "one lineup setting reaches both")
+        # The bonus script marks its seats, and both reports only read that.
+        self.assertEqual(shared, {"CIVVIS_LINEUP", "CIVVIS_OPEN_BOOK", "CivvisHandicapLevel"},
+                         "one lineup setting reaches both")
         self.assertEqual(published["CivvisRivals.lua"].split("\n", 1)[0], trial["CivvisTrialRivals.lua"].split("\n", 1)[0],
                          "one build, one stamp")
 
