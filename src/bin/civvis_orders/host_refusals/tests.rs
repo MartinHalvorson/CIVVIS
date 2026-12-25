@@ -49,6 +49,10 @@ fn a_live_frame_chooses_a_second_target_before_the_order_filter_runs() {
     let fire = |records: &mut HostOrderRefusals| {
         let mut mirror = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
         let mut ai = victory_lane("domination").unwrap();
+        let mut memory = DecisionMemory {
+            host_order_refusals: std::mem::take(records),
+            ..Default::default()
+        };
         let raw = decide(
             &mut mirror,
             &mut ai,
@@ -59,15 +63,9 @@ fn a_live_frame_chooses_a_second_target_before_the_order_filter_runs() {
                 forced_on: &[],
                 withheld: &[],
             },
-            DecisionMemory {
-                ours: &mut std::collections::BTreeMap::new(),
-                host_peace_retries: &mut HostPeaceRetries::default(),
-                host_move_refusals: &mut HostMoveRefusals::default(),
-                host_order_refusals: records,
-                air_assault_continuation: &mut air_assault_continuation::Continuation::default(),
-                governor_exchange: &mut governor_exchange::Continuation::default(),
-            },
+            &mut memory,
         );
+        *records = memory.host_order_refusals;
         let sent = IssuedOrder::from_reply(&raw);
         let shots: Vec<_> = sent.iter().filter(|o| o.kind == "city_strike").collect();
         assert_eq!(shots.len(), 1, "the battery has two targets and one shot");
