@@ -12,7 +12,7 @@ fn settler() -> Item {
 /// Native quotes and pipeline shape from Indonesia003458Z40/1;
 /// the terrain and remaining board are a model fixture, not a native replay.
 fn board() -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
-    let seed = crate::rng::fixture_seed("CAMPUSBEFORESETTLER", 95_348);
+    let seed = crate::rng::fixture_seed("CAMPUSBEFORESETTLER", 95_349);
     let mut g = Game::new_full(2, 36, 20, seed, 250, 0, false);
     g.units.clear();
     for tile in g.map.tiles.values_mut() {

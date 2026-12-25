@@ -11,7 +11,7 @@ fn board() -> (Game, AdvancedAi, u32, u32, u32, [u32; 3]) {
 }
 
 fn setup(seats: usize) -> (Game, AdvancedAi, u32, u32, u32, [u32; 3]) {
-    let mut g = Game::new_full(seats, 40, 24, 61_078, 250, 0, false);
+    let mut g = Game::new_full(seats, 40, 24, 61_079, 250, 0, false);
     g.units.clear();
     for tile in g.map.tiles.values_mut() {
         tile.terrain = crate::name!("grassland");
