@@ -362,7 +362,9 @@ impl Game {
             })
     }
 
-    fn grant_spy(&mut self, pid: usize, cid: u32) {
+    pub(super) fn grant_spy(&mut self, pid: usize, cid: u32) {
+        // Catherine's "start as Agents with a free promotion".
+        let level = i64::from(self.has_flying_squadron(pid));
         let copies = self.previous_spies(pid) + 1;
         self.players[pid]
             .counters
@@ -374,7 +376,7 @@ impl Game {
             Spy {
                 id,
                 owner: pid,
-                level: 0,
+                level,
                 promotions: BTreeSet::new(),
                 city: Some(cid),
                 ready_turn: self.turn,
@@ -653,9 +655,6 @@ impl Game {
                 }
                 self.note_district_completed_moments(pid, district, *pos);
                 self.launch_from_dockyard(pid, district, *pos);
-                if self.district_is_family(district, crate::name!("aerodrome")) {
-                    self.dedication_trigger(pid, "aerodrome", 1);
-                }
                 if self.district_has_defenses(*district) {
                     let max_wall = self.city_max_wall_hp(&self.cities[&cid]);
                     self.set_defending_district_state(

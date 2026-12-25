@@ -591,9 +591,19 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: Shipbuilding embarks Traders and Builders too (`EmbarkAll`).
     // 2026-12-24: notes only. Georgia, Hungary, Spain, the Ottomans and the
     // Māori say what `game/leader_remainders.rs` gives them.
+    // 2026-12-24: a city of one trains no Janissary, a Barbary Corsair raids
+    // for no Movement, the Minas Geraes shoots at aircraft, an Oppidum pays no
+    // plunder and a Polder slows whoever enters it.
+    // 2026-12-24: Cross-Cultural Dialogue counts every follower, Reliquaries
+    // pays three times a Relic and not four, the Inquisition card launches for
+    // one charge, and Sky and Stars scores Aerodrome buildings.
+    // 2026-12-24: the notes of France and Canada say what Catherine and the Four
+    // Faces of Peace give, and Catherine's Spy place is hers alone.
+    // 2026-12-24: the yields a computer player is paid went up one step at every
+    // level from Prince, as real games pay them.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:b0ecddb270843381"
+        "fnv1a64:a9600a25e2ac711b"
     );
 }
 

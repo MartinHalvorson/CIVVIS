@@ -707,6 +707,7 @@ impl Game {
         if u.kind == "apostle"
             && u.moves_left > 0.0
             && p.counters.get("inquisition").copied().unwrap_or(0) == 0
+            && u.charges >= self.inquisition_launch_charges(pid)
             && p.holy_city
                 .and_then(|cid| self.cities.get(&cid))
                 .is_some_and(|city| self.wdist(u.pos, city.pos) <= 1)
@@ -716,6 +717,7 @@ impl Game {
         if u.kind == "apostle"
             && u.moves_left > 0.0
             && u.religion == p.religion
+            && u.charges >= crate::game::religion::APOSTLE_UNSPENT_CHARGES
             && self.religion_belief_count(pid) < 4
         {
             let taken = |belief: Name| {
@@ -1509,7 +1511,7 @@ impl Game {
             // The host's purchase menu prices a district too, when present.
             let priced = |currency: &str| match self.host_purchase_price(cid, item, currency) {
                 Some(host) => host,
-                None => Some(self.district_purchase_cost(pid, district, currency)),
+                None => Some(self.district_purchase_cost(pid, cid, district, currency)),
             };
             if faith_districts && priced("faith").is_some_and(|cost| p.faith + f64::EPSILON >= cost)
             {
@@ -1905,11 +1907,8 @@ impl Game {
             host_menu || !prefilter.units.is_empty() || (!p.is_minor && has_city_religion);
         let unit_purchase_ctx = need_unit_ctx.then(|| {
             let land_combat_slot_open = self.land_combat_purchase_slot_open(pid, city);
-            let religious_unit_faith_discount_pct = city_religion
-                .map(|religion| {
-                    self.religion_belief_effect(religion, names.religious_unit_faith_discount_pct)
-                })
-                .unwrap_or(0.0);
+            let religious_unit_faith_discount_pct =
+                self.own_religion_effect(pid, names.religious_unit_faith_discount_pct);
             let ngazargamu_discount = if prefilter.has_ngazargamu && !city.buildings.is_empty() {
                 let encampment_buildings = city
                     .buildings
@@ -2969,6 +2968,7 @@ impl Game {
                     let target = &self.units[target_unit];
                     if target.owner != pid
                         && self.rules.units[target.kind].class == "religious"
+                        && !self.founded_the_faith_of(pid, target)
                         && (self.is_at_war(pid, target.owner)
                             || target.religion.as_deref().is_some_and(|religion| {
                                 self.congress_effect_active("world_religion", "B", religion)
@@ -3069,18 +3069,26 @@ impl Game {
                 });
             }
         }
-        if p.research.is_none() && !self.is_arena() {
+        // Another node may be taken up at any time. A live mirror switches
+        // through the host's quotes, which name what it accepts.
+        if !self.is_arena()
+            && (p.research.is_none() || !self.host_research_quotes.contains_key(&pid))
+        {
             for t in self.available_techs(pid) {
-                acts.push(Action::Research {
-                    tech: Name::new(&t),
-                });
+                if p.research.as_deref() != Some(t.as_str()) {
+                    acts.push(Action::Research {
+                        tech: Name::new(&t),
+                    });
+                }
             }
         }
-        if p.civic.is_none() && !self.is_arena() {
+        if !self.is_arena() {
             for c in self.available_civics(pid) {
-                acts.push(Action::Civic {
-                    civic: Name::new(&c),
-                });
+                if p.civic.as_deref() != Some(c.as_str()) {
+                    acts.push(Action::Civic {
+                        civic: Name::new(&c),
+                    });
+                }
             }
         }
         for uid in self.player_unit_ids(pid) {
@@ -3415,7 +3423,10 @@ impl Game {
                 }
             }
         }
-        if p.prophet_pending && self.religions_founded() < self.max_religions() {
+        if p.prophet_pending
+            && p.pantheon.is_some()
+            && self.religions_founded() < self.max_religions()
+        {
             let taken = |b: &str| {
                 self.players
                     .iter()
@@ -3545,6 +3556,9 @@ impl Game {
                     continue;
                 }
                 for choice in &resolution.choices {
+                    if !self.congress_choice_open_to(pid, &resolution.id, choice) {
+                        continue;
+                    }
                     if let Some(proposal) = self.emergency_proposal_for_resolution(&resolution.id) {
                         let (outcome, target) = Self::congress_choice_parts(choice);
                         let allowed = (proposal.eligible.contains(&pid)
@@ -3596,7 +3610,7 @@ impl Game {
                         && !self.are_friends(pid, o.id)
                         && !self.are_allied(pid, o.id)
                     {
-                        if self.host_war_type_permission(pid, o.id, "surprise_war") != Some(false) {
+                        if self.surprise_war_allowed(pid, o.id) {
                             acts.push(Action::DeclareWar { player: o.id });
                         }
                         for casus_belli in [
@@ -3702,6 +3716,7 @@ impl Game {
                     && !self.are_friends(pid, o.id)
                     && !self.are_allied(pid, o.id)
                     && self.peace_treaty_until(pid, o.id).is_none()
+                    && self.surprise_war_allowed(pid, o.id)
                 {
                     acts.push(Action::DeclareWar { player: o.id });
                 }
@@ -3746,13 +3761,7 @@ impl Game {
             return None;
         }
         self.rock_concert_venue_details(pid, Some(unit), unit.pos)
-            .map(|(tourism, _, _)| {
-                // Flower Power: ROCK_BAND_TOURISM_BOMB_VALUE_PEACE +50%.
-                tourism
-                    * (1.0
-                        + self.policy_effect(pid, crate::name!("rock_band_concert_tourism_pct"))
-                            / 100.0)
-            })
+            .map(|(tourism, _, _)| tourism)
     }
 
     /// Authoritative Gold/Faith quote for a unit purchase. Action enumeration

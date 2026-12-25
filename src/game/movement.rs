@@ -147,6 +147,8 @@ pub(crate) struct MovementTables {
     terrain_move_cost: Vec<f64>,
     feature_impassable: Vec<bool>,
     feature_move_cost: Vec<f64>,
+    /// `Improvements.MovementChange`, which only the Polder has.
+    improvement_move_cost: Vec<(Name, f64)>,
     passage_improvement: PassageTable,
     district_flags: Vec<u8>,
     wonder_naval_passage: Vec<bool>,
@@ -585,6 +587,14 @@ impl MovementTables {
             terrain_move_cost,
             feature_impassable,
             feature_move_cost,
+            improvement_move_cost: rules
+                .improvements
+                .iter()
+                .filter_map(|(&name, spec)| {
+                    let change = *spec.effects.get("movement_change")?;
+                    Some((name, change))
+                })
+                .collect(),
             passage_improvement,
             district_flags,
             wonder_naval_passage,
@@ -691,6 +701,13 @@ impl MovementTables {
             } else {
                 Self::feature_move_cost_fallback(rules, f)
             };
+        }
+        if let Some(improvement) = t.improvement {
+            for &(name, change) in &self.improvement_move_cost {
+                if name == improvement {
+                    c += change;
+                }
+            }
         }
         c
     }
@@ -1725,9 +1742,7 @@ impl Game {
         let uflags = tables.unit_flags(unit.kind);
         let terms = StepTerms {
             religious_flat_movement: (uflags & MOV_U_RELIGIOUS) != 0
-                && unit.religion.as_deref().is_some_and(|religion| {
-                    self.religion_belief_effect(religion, names.religious_flat_movement) > 0.0
-                }),
+                && self.own_religion_effect(unit.owner, names.religious_flat_movement) > 0.0,
             ignores_terrain_movement_cost: (uflags & MOV_U_IGNORES_TERRAIN) != 0
                 || self.unit_ignores_terrain_from_modifiers(unit),
             ignores_river_movement_cost: (uflags & MOV_U_IGNORES_RIVER) != 0,
@@ -3272,10 +3287,9 @@ impl Game {
             let ignores_all = (uflags & MOV_U_IGNORES_TERRAIN) != 0
                 || self.unit_ignores_terrain_from_modifiers(unit)
                 || ((uflags & MOV_U_RELIGIOUS) != 0
-                    && unit.religion.as_deref().is_some_and(|religion| {
-                        let effect = movement_names().religious_flat_movement;
-                        self.religion_belief_effect(religion, effect) > 0.0
-                    }));
+                    && self
+                        .own_religion_effect(unit.owner, movement_names().religious_flat_movement)
+                        > 0.0);
             let waivers = GroundWaivers {
                 all: ignores_all,
                 woods: !ignores_all

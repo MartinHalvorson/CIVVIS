@@ -1077,7 +1077,7 @@ Staying in a contested race was tried too: on 55 four-player maps the seat won
 A seat that chose Religion left a lost or contested race and an assigned one
 played it to the end. About 70 in 100 assigned six-player seats at Prince ended
 with fewer than three rivals on their faith, and 1 in 100 of those won. At Prince
-and below, with five or more civilizations, no teams and Culture open, an
+and below, with three or more civilizations, no teams and Culture open, an
 assigned seat now leaves on the same reading, always for Culture.
 
 Each seat drew the rule at random (wins of seats, Prince, Religion open):
@@ -1086,10 +1086,27 @@ Each seat drew the rule at random (wins of seats, Prince, Religion open):
 |---|---:|---:|
 | 6 players, the default table | 13 of 348 | **54 of 376** |
 | 8 players | 3 of 263 | **36 of 275** |
-| 4 players | 56 of 210 | 50 of 195 |
+| 4 players | 21 of 328 | **58 of 346** |
+| 3 players | 36 of 208 | **64 of 189** |
 
-With four players it makes no difference, so those seats play the race out, and
-so do seats in duels, in teams, above Prince and on a live Civilization VI board.
+The rule began at five players. With four it made no difference (50 of 195
+against 56 of 210) while the other seats let a crusade through. Since #9506 they
+defend their cities against conversion, a seat that stays wins far less, and the
+three- and four-player rows were played after that.
+
+Above Prince it takes five civilizations, and Culture and Diplomacy both open. Six
+players, every victory open:
+
+| Difficulty | Stays | May leave |
+|---|---:|---:|
+| Immortal | 15 of 359 | **39 of 340** |
+| Deity | 29 of 317 | **49 of 338** |
+
+A first, smaller set at Emperor, Immortal and Deity read the same way (40 of 265
+against 65 of 293). In its games with Diplomacy closed the seat left for Science
+and won no more, so there it stays. Five and eight players were not played above
+Prince. Seats in duels, in teams and on a live Civilization VI board still play
+the race out.
 
 ### The order again, once votes stay where they are cast (2026-12-24)
 

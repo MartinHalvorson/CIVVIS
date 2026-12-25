@@ -468,13 +468,6 @@ fn gw_slot_tag(slot: &str) -> u8 {
 }
 
 #[inline]
-fn gw_work_compatible(work_tag: u8, slot_tag: u8) -> bool {
-    work_tag == slot_tag
-        || ((work_tag == GW_SLOT_ART || work_tag == GW_SLOT_RELIGIOUS_ART)
-            && (slot_tag == GW_SLOT_ART || slot_tag == GW_SLOT_RELIGIOUS_ART))
-}
-
-#[inline]
 fn bump_housed_work(housed: &mut BTreeMap<u32, BTreeMap<String, usize>>, city: u32, work: &str) {
     let works = housed.entry(city).or_default();
     if let Some(count) = works.get_mut(work) {
@@ -511,23 +504,24 @@ struct GwSlotsBoardEntry {
     key: GwSlotsBoardKey,
     rules_weak: std::sync::Weak<Rules>,
     slots: Arc<Vec<(u32, String)>>,
-    /// Precomputed `[relic, music, art_or_religious_art, artifact, writing, any]`
+    /// Precomputed `[relic, music, art, artifact, writing, any, religious_art]`
     /// slot counts for O(1) `can_house_great_works_fast`.
-    slot_counts: [usize; 6],
+    slot_counts: [usize; 7],
     last_use: u32,
 }
 
 #[inline]
-fn count_gw_slot_pools(slots: &[(u32, String)]) -> [usize; 6] {
-    let mut c = [0usize; 6];
+fn count_gw_slot_pools(slots: &[(u32, String)]) -> [usize; 7] {
+    let mut c = [0usize; 7];
     for (_, slot) in slots {
         match slot.as_str() {
             "relic" => c[0] += 1,
             "music" => c[1] += 1,
-            "art" | "religious_art" => c[2] += 1,
+            "art" => c[2] += 1,
             "artifact" => c[3] += 1,
             "writing" => c[4] += 1,
             "any" => c[5] += 1,
+            "religious_art" => c[6] += 1,
             _ => {}
         }
     }
@@ -1175,7 +1169,7 @@ impl Game {
         })
     }
 
-    fn great_work_slots_cached(&self, pid: usize) -> (Arc<Vec<(u32, String)>>, [usize; 6]) {
+    fn great_work_slots_cached(&self, pid: usize) -> (Arc<Vec<(u32, String)>>, [usize; 7]) {
         if let Some(key) = self.gw_slots_board_key(pid) {
             let tag = key.tag();
             let set_idx = (key.pid.wrapping_mul(0x9E37_79B9) ^ (key.sig as usize)) & 31;
@@ -1343,10 +1337,11 @@ impl Game {
                 Some((kind, additional)),
             )) == before + additional;
         }
-        // Standard placement fills compatible typed slots first (`art` and
-        // `religious_art` share one pool), then places overflow into `"any"`
-        // slots. Multipliers choose which slot gets a work, never total capacity.
-        let [s_relic, s_music, s_art_group, s_artifact, s_writing, s_any] =
+        // Standard placement fills compatible typed slots first (religious art
+        // takes a Cathedral's slot and then any slot for art; other art never
+        // enters a Cathedral), then places overflow into `"any"` slots.
+        // Multipliers choose which slot gets a work, never total capacity.
+        let [s_relic, s_music, s_art, s_artifact, s_writing, s_any, s_religious] =
             if let Ok(guard) = self.query_memo.gw_slots.try_borrow() {
                 if let Some(slots) = guard.as_ref().and_then(|map| map.get(&pid)) {
                     if slots.is_empty() {
@@ -1369,9 +1364,11 @@ impl Game {
                 slot_counts
             };
         let total_housed = |w: [usize; 6], total: usize| {
+            let in_cathedrals = w[4].min(s_religious);
             let typed = w[3].min(s_relic)
                 + w[2].min(s_music)
-                + (w[0] + w[4]).min(s_art_group)
+                + in_cathedrals
+                + (w[0] + w[4] - in_cathedrals).min(s_art)
                 + w[1].min(s_artifact)
                 + w[5].min(s_writing);
             total.min(typed + s_any)
@@ -1561,11 +1558,8 @@ impl Game {
                         .or_insert(0) += 1;
                 }
                 if let Some((work, count)) = extra {
-                    let compatible = |slot: &str| {
-                        work == slot
-                            || (matches!(work, "art" | "religious_art")
-                                && matches!(slot, "art" | "religious_art"))
-                    };
+                    let compatible =
+                        |slot: &str| work == slot || (work == "religious_art" && slot == "art");
                     for _ in 0..count {
                         let destination = slots
                             .iter()
@@ -1633,10 +1627,15 @@ impl Game {
                 used.resize(slots.len(), false);
                 let modern_or_later = self.world_era >= 5;
                 let slots_sorted_by_city = slots.windows(2).all(|w| w[0].0 <= w[1].0);
-                for (work, work_tag) in [
+                // `GreatWork_ValidSubTypes`: a Cathedral's slot takes religious
+                // art alone, and a slot for art takes religious art as well. So
+                // religious art goes to the Cathedrals first and leaves the
+                // other slots to the other art.
+                for (work, slot_tag) in [
                     ("relic", GW_SLOT_RELIC),
                     ("music", GW_SLOT_MUSIC),
                     ("religious_art", GW_SLOT_RELIGIOUS_ART),
+                    ("religious_art", GW_SLOT_ART),
                     ("art", GW_SLOT_ART),
                     ("artifact", GW_SLOT_ARTIFACT),
                     ("writing", GW_SLOT_WRITING),
@@ -1651,11 +1650,11 @@ impl Game {
                     // Before the Modern era, non-relic local multipliers are
                     // identically 1.0 in every city, so ascending `(city.id, index)`
                     // order already matches the ranked slot order.
-                    let uniform_multiplier = !modern_or_later && work_tag != GW_SLOT_RELIC;
+                    let uniform_multiplier = !modern_or_later && slot_tag != GW_SLOT_RELIC;
                     if uniform_multiplier && slots_sorted_by_city {
                         let mut taken = 0usize;
                         for (index, &tag) in tags.iter().enumerate() {
-                            if !used[index] && gw_work_compatible(work_tag, tag) {
+                            if !used[index] && slot_tag == tag {
                                 used[index] = true;
                                 bump_housed_work(&mut housed, slots[index].0, work);
                                 taken += 1;
@@ -1670,7 +1669,7 @@ impl Game {
                     }
                     candidates.clear();
                     for (index, &tag) in tags.iter().enumerate() {
-                        if !used[index] && gw_work_compatible(work_tag, tag) {
+                        if !used[index] && slot_tag == tag {
                             candidates.push(index);
                         }
                     }
@@ -1947,7 +1946,10 @@ impl Game {
         for (city_id, works) in self.housed_great_works(pid).iter() {
             let city = &self.cities[city_id];
             let mut value = works.get("relic").copied().unwrap_or(0) as f64
-                * self.great_work_tourism(pid, "relic");
+                * self.great_work_tourism(pid, "relic")
+                * (1.0
+                    + self.city_religion_belief_effect(city, crate::name!("relic_tourism_pct"))
+                        / 100.0);
             if city
                 .wonders
                 .contains_key(&crate::name!("st_basils_cathedral"))
@@ -2174,6 +2176,24 @@ impl Game {
                                 self.great_work_extras(pid, city.id, pieces.as_slice())
                                     .tourism,
                             );
+                            if !self.active_congress_effects.is_empty() {
+                                let flat_pct = self.governor_effect(
+                                    pid,
+                                    city.id,
+                                    names.great_work_tourism_pct,
+                                );
+                                Self::add_tourism_source(
+                                    &mut tourism,
+                                    &mut by_tile,
+                                    city.pos,
+                                    self.heritage_art_tourism(
+                                        pid,
+                                        city.id,
+                                        pieces.as_slice(),
+                                        flat_pct,
+                                    ),
+                                );
+                            }
                         }
                     }
                     if !housed_works.is_empty() {

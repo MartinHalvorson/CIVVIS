@@ -106,8 +106,8 @@ fn a_city_is_worth_its_score_parts() {
     city.wonders.insert(name!("pyramids"), FORWARD);
     assert_eq!(
         AdvancedAi::score_city_points(&game, forward),
-        31.0,
-        "+1 building, +15 wonder"
+        32.0,
+        "+1 building, +16 wonder"
     );
 }
 
