@@ -1015,7 +1015,6 @@ fn dar_e_mehr_ages_from_construction_and_resets_when_repaired() {
 fn flooded_district_and_building_repairs_wait_for_dry_ground() {
     let (mut game, city, position) = one_city(926_3776);
     install_district(&mut game, city, position, "campus");
-    game.map.tiles.get_mut(&position).unwrap().pillaged = true;
     game.cities
         .get_mut(&city)
         .unwrap()
@@ -1036,9 +1035,11 @@ fn flooded_district_and_building_repairs_wait_for_dry_ground() {
         let tile = game.map.tiles.get_mut(&position).unwrap();
         tile.flooded = flooded;
         tile.submerged = submerged;
-        // Direct fixture mutation bypasses normal action/turn invalidation.
-        game.query_memo.producible.borrow_mut().clear();
         for repair in ["district", "library"] {
+            // The Library waits for its district, so only one is broken at a time.
+            game.map.tiles.get_mut(&position).unwrap().pillaged = repair == "district";
+            // Direct fixture mutation bypasses normal action/turn invalidation.
+            game.query_memo.producible.borrow_mut().clear();
             let item = Item::Repair {
                 repair: Name::new(repair),
                 pos: position,
@@ -1908,6 +1909,7 @@ fn flood_defenses_mitigate_damage_and_great_bath_adds_permanent_faith() {
         tile.feature = Some(crate::name!("grassland_floodplains"));
         tile.improvement = Some(crate::name!("farm"));
         tile.pillaged = false;
+        tile.wonder = Some(crate::name!("great_bath"));
     }
     game.cities
         .get_mut(&city)
@@ -1941,6 +1943,7 @@ fn flood_defenses_mitigate_damage_and_great_bath_adds_permanent_faith() {
         .unwrap()
         .wonders
         .remove(&Name::new("great_bath"));
+    game.map.tiles.get_mut(&position).unwrap().wonder = None;
     install_district(&mut game, city, position, "holy_site");
     game.cities
         .get_mut(&city)

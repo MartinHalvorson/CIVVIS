@@ -1744,7 +1744,7 @@ districts pay, that Gold x score / tiles, at the most as much again and cut to a
 |---|---|---|
 | 2 for a water tile | `TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_SCORE_WATER_TILE` 2 | on 25,679 readings of routes under way, 6,680 with a fraction: water alone gives 2,998 of them |
 | 2 for a Railroad tile, none for other roads | `_SCORE_BEST_ROUTE_TILE` 2 | with Railroads 4,767; 34 of 59 games then fit throughout |
-| 15 for the Golden Gate Bridge or the Panama Canal, and for a trip through the mountains (above) | `_SCORE_PORTAL_USE` 15 and the Wonders' texts, "can multiply the Gold they get from districts" | none logged |
+| 15 for a Canal, the Panama Canal or the Golden Gate Bridge, and for a trip through the mountains (above) | `_SCORE_PORTAL_USE` 15 and the texts, a Canal's "Trade Routes traveling through it can multiply the Gold they get" | on 940 offers past a Canal with a fraction of Gold, 54 in 16 games are exact with a Canal at 15, 13 at 0, none at 17 or 30; of 4,409 in whole Gold, 2,557 and 1,711. None logged for the two Wonders |
 | At the most the same Gold again | `_MAX_RATIO` 1 | routes all on water pay 6 for a City Center's 3 |
 | Both ends count as tiles | no row | the counts above |
 | Gold alone, and only abroad | no row | 3,093 offers abroad with a fraction of Gold, the other yields whole in all but 14 |
@@ -2655,6 +2655,61 @@ Plains with no regard to the river.
 | Grassland | 48% | 21% |
 | Plains | 39% | 14% |
 | Desert | 46% | 100% |
+
+## Closed: a Dam holds its whole river, and the first one finished takes it
+
+A Dam's text: "Prevents damage from flooding of this river", and "only one may be
+built along each river's floodplain (whichever player completes one first)". The
+Great Bath's: "The Floodplains tiles along the river containing the Great Bath
+are now immune to Flood damage". Read against 330 logged games on 2026-12-25.
+The code is `src/game/city/rivers.rs` and `Game::resolve_flood`.
+
+**What it protects.** 9,189 tiles of a city's floodplains that held an improvement
+or a finished District when the river flooded. A patch of touching Floodplains
+stands in for the river, which the logs do not name:
+
+| A finished Dam or the Great Bath | tiles | pillaged |
+|---|---:|---:|
+| none on the patch | 6,520 | 10.1% |
+| none on the patch, one elsewhere in the same city | 735 | 6.4% |
+| on the patch, same city | 660 | 0.8% |
+| on the patch, same player | 919 | 1.3% |
+| on the patch, another player's | 355 | 2.3% |
+
+CIVVIS kept a city's floodplains whole by the city's own Dam or Bath, on whatever
+river, and left the rest of the river to the flood. The river now keeps all of its
+floodplain, whoever owns it. All of it takes half the silt too, which the texts
+say and no log tested. The Bath's Faith goes to its own city's tiles, as its text says.
+A Spy who breaches a Dam floods that Dam's river ("Flooding the river valley
+containing a Dam"), where every river in the city used to flood at once.
+
+**How many.** 185 pairs of finished Dams stand on rivers that join. For 176 of them
+a tributary ends on the way from one to the other or beside one of the two, and a
+tributary is a river of its own (above). CIVVIS took every river that joined for
+one and refused all of these.
+
+**Who gets it.** CIVVIS gave the river to the first foundation. The menu of each
+city of ours names every tile the game lets it lay a Dam on. Over all games, on
+floodplains with two sides on a river and no resource:
+
+| Dams on the patch | tiles | offered |
+|---|---:|---:|
+| none | 1,088 | 987 |
+| another player's foundation | 68 | 60 |
+| a foundation of our own | 19 | 2 |
+| another player's, finished | 66 | 28 |
+| our own, finished | 17 | 2 |
+
+So a rival's foundation takes nothing, and a player's own keeps their other cities
+off the river. (A patch can hold several rivers, which is why a finished Dam leaves
+some of its tiles open.) On civvis-20261223T073909Z two players had foundations on
+one patch of eight tiles from turn 113. On turn 125 the second one's Dam was
+finished, and the first one's foundation was gone.
+
+**Two sides.** Of 470 such tiles with one side on a river or none, one was offered.
+
+Not known: what becomes of the work in a foundation that lost (CIVVIS: gone; a lost
+Wonder leaves half).
 
 ## Closed: the tests a start site has to pass
 
@@ -9209,6 +9264,103 @@ unit at all. Contamination of the center does not stop the districts.
 The checks are `Game::training_places` and `Game::purchase_slot_open`
 (`src/game/completion/training.rs`), which every menu asks; the tests beside them
 hold the tables.
+
+## Where a district and a Wonder may stand (2026-12-25)
+
+The live board builds what the game's Production panel offers, so a rule of ours
+that lists too much never shows there. `live_divergence` now takes the game's
+answers off the board, lets the engine list the same city's work, and prints
+where the two lists part (`menus`; `mirror::board_menu`). On the first 40 games
+they agreed on 779,346 entries and on 784,740 district plots; 37,987 plots were
+ours alone and 22 the game's alone. Each difference below was then counted in up
+to 300 logged games.
+
+**The ground.** A district goes on Floodplains, on Volcanic Soil and on what a
+Builder could clear with the technology for it. Both columns of the shipped
+`Features_XP2` (`ValidDistrictPlacement`, `ValidWonderPlacement`) name only those
+two features:
+
+| The plot holds | A district is offered |
+|---|---|
+| Geothermal Fissure | 0 of 533 |
+| Woods or Rainforest that burn or have burnt | 0 of about 105 |
+| an Antiquity Site the seat can see | 0 of 1,059 |
+| an Antiquity Site it cannot see yet | like bare ground |
+| Maize or Cattle, for the Maori, who harvest nothing | 0 of 86, 0 of 41 |
+
+None of about 2,700 Wonders went up on a fissure, on burnt ground or on an oasis,
+and a Wonder reads its ground the same way. Its own tile is excused once the work
+is begun: what is found or burns there later does not take the site back. The
+engine had let both on all of these. The settlement planner reads the features
+too; it does not know what its player can see, so it still counts Antiquity Sites
+as free ground.
+
+**The Canal** needs exactly two separate ways out, each open water or a City
+Center, with land between them on both sides. That is the game's own text
+("straight through the hex or bend by 60 degrees", no "three-way Canal junctures",
+"a full land tile on each side"). A ring with one stretch of openings was offered 0
+times in thousands of plots, and `...W.c` 136 times of 143. The engine asked for
+any two openings.
+
+**The Panama Canal** needs a straight line through its tile that a Canal carries
+on at one end at least:
+
+| The two ways out | Offered |
+|---|---|
+| straight, and a Canal stands or could stand beside | 112 of 122 |
+| at a bend | 10 of 120 |
+| straight, with no such tile | 21 of 1,228 |
+
+**The Golden Gate Bridge** needs land on two opposite sides, with water between
+them both ways round.
+
+**What a city may start.** Read from the same menus:
+
+| | The game lists it | The engine had |
+|---|---|---|
+| Trader, with a free Trade Route | 25,208 of 25,239 | listed |
+| Trader, with none (Traders on a route or waiting count) | 52 of 130,378 | listed |
+| Trader, with the last route left to one another city trains | 22 of 5,567 | listed |
+| Trader for sale, with the last route left to one in training | 264 of 272 | sold |
+| Battering Ram after Civil Engineering | 0 of 63,144 | listed |
+| Siege Tower after Civil Engineering | 0 of 59,469 | listed |
+| Repair of a building in a pillaged district | 5 of about 41,700 | listed |
+| Repair of a building whose lower building is pillaged | 4 of 2,148 | listed |
+| Manhattan Project without an Industrial Zone | 16,648 of 16,656 | not listed |
+| Manhattan Project with the City Center in ruins | 0 of 2,275 | listed |
+| a new City Center building with the Center in ruins | 0 of 4,262 | listed |
+
+A live board keeps a Trader on the map while its route runs, so there the game's
+own menu answers for the Trader. Our AI kept its own count: the pinned reference
+games are the same with the limit in the engine. The rows for the two great bomb
+projects (`Projects.PrereqDistrict` is empty) lose their district, and a project
+without a district is worked on in the City Center. The other 68 obsolescence rows
+of the game's `Units` table already matched ours.
+
+**After the change**, on the same 40 games:
+
+| | Before | After |
+|---|---|---|
+| Entries both sides list | 779,346 | 780,321 |
+| The engine alone | 147,865 | 90,803 |
+| The game alone | 8,550 | 7,575 |
+| District plots, the engine alone | 37,987 | 11,916 |
+| District plots, the game alone | 22 | 22 |
+
+76798 of the entries that are still ours alone are Wonders; a board cannot know which
+ones a rival has built out of its sight. The 548 Traders that the game alone lists
+fall in games whose seat had used a Great Merchant for a Trade Route or, as Mali,
+entered a Golden Age: the engine has both rules, but one logged turn does not say
+that it happened.
+
+**Open.** A Wonder takes its tile on the day it is begun: the improvement goes and
+nothing else may be zoned there. The engine keeps the tile open until the Wonder
+stands, which is most of the plots that are still ours alone. The game's table
+names no district for the Nuclear and Thermonuclear Device either; no logged
+menu holds one, so they keep the Industrial Zone here.
+
+The rules are in `src/game/city/passages.rs`, `district_sites.rs`, `production.rs`
+and `production/menu.rs`; the tests in `src/game/city/menu_rules_tests.rs`.
 
 ## Barbarian camps and soldiers, as logged (2026-12-24)
 

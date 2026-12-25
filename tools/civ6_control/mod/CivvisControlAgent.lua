@@ -39,15 +39,16 @@ CivvisK = {};
 -- `HotseatSeat` and run tag; UI contexts do not share globals, so each copy
 -- keeps its own state. `gate` wraps every engine and LuaEvents entry point, so
 -- outside its seat's turn a copy does nothing at all: no tick, no order, no
--- popup answer, no camera. `HotseatSeat` absent (every single-player run) makes
--- `gate` the identity and changes nothing.
-CivvisSeat = { seat = tonumber(cfg.HotseatSeat) };
+-- popup answer, no camera. A Single Player trial with full engine rivals
+-- also lends each rival the local seat to end its turn (CivvisSolo.lua).
+-- Keep the original controller on seat 0 in those games.
+CivvisSeat = { seat = tonumber(cfg.HotseatSeat), rivals = type(cfg.SoloSeats) == "table" and #cfg.SoloSeats > 0 };
 -- ...and not while that seat's hand-over screen is still up: PlayerChange.lua
 -- pauses the game for it (`SetPause(true)`, :121) until Start Turn (`OnOk`,
 -- :54). A turn ended under that screen was measured coming back to the same
 -- seat, its moves already spent.
 function CivvisSeat.mine()
-	if CivvisSeat.seat == nil then return true; end
+	if CivvisSeat.seat == nil then return not CivvisSeat.rivals or Game.GetLocalPlayer() == 0; end
 	local ok, pid = pcall(function() return Game.GetLocalPlayer(); end);
 	if not ok or pid ~= CivvisSeat.seat then return false; end
 	-- The person-facing install: only while its harness is live (`CivvisHarness`).
@@ -73,7 +74,7 @@ function CivvisSeat.mine()
 	return not held;
 end
 function CivvisSeat.gate(handler)
-	if CivvisSeat.seat == nil or type(handler) ~= "function" then return handler; end
+	if (CivvisSeat.seat == nil and not CivvisSeat.rivals) or type(handler) ~= "function" then return handler; end
 	return function(...)
 		if CivvisSeat.mine() then return handler(...); end
 	end;

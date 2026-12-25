@@ -1,6 +1,6 @@
 //! `luxury-buy-asks`: a round asks as many sellers as the shortage wants.
 
-use super::{append_luxury_buy_order, luxury_copies_wanted, Order};
+use super::{append_luxury_buy_order, luxury_copies_to_happy, luxury_copies_wanted, Order};
 use civvis::mirror::{StateCity, StateRival, StateSnapshot};
 
 fn city(short: f64) -> StateCity {
@@ -101,4 +101,40 @@ fn a_swap_on_the_slot_counts_and_a_busy_rival_is_passed_over() {
         let mut orders = vec![order(kind, 1, "X")];
         assert_eq!(asked(&state, &mut orders), [(2, 150), (3, 150)], "{kind}");
     }
+}
+
+#[test]
+fn with_no_city_short_it_buys_on_until_every_city_is_happy() {
+    let mut state = board();
+    for (cities, copies) in [
+        (vec![0.0], 3),
+        (vec![0.0; 8], 6),
+        (vec![-2.0, -3.0], 1),
+        (vec![-3.0, -4.0], 0),
+    ] {
+        state.cities = cities.into_iter().map(city).collect();
+        assert_eq!(luxury_copies_to_happy(&state), copies);
+    }
+    assert!(asked(&state, &mut Vec::new()).is_empty(), "all Happy");
+
+    // One Amenity under Happy: one copy, two asks, each at the small price.
+    state.cities = vec![city(-2.0), city(-3.0)];
+    assert_eq!(asked(&state, &mut Vec::new()), [(1, 75), (2, 75)]);
+    // Three copies wanted: every seller of a kind we lack.
+    state.cities[0] = city(0.0);
+    assert_eq!(asked(&state, &mut Vec::new()), [(1, 75), (2, 75), (3, 75)]);
+    // The same reserve, turn and income floor as a shortage.
+    let holds: [fn(&mut StateSnapshot); 3] = [
+        |state| state.gold = 59,
+        |state| state.turn = 101,
+        |state| state.gold_per_turn = Some(5.0),
+    ];
+    for change in holds {
+        let mut held = state.clone();
+        change(&mut held);
+        assert!(asked(&held, &mut Vec::new()).is_empty());
+    }
+    // A city short again: the shortage's own price.
+    state.cities[0] = city(1.0);
+    assert_eq!(asked(&state, &mut Vec::new()), [(1, 150), (2, 150)]);
 }

@@ -78,6 +78,15 @@ impl Game {
         {
             return true;
         }
+        if self
+            .rules
+            .units
+            .get_interned(kind)
+            .and_then(|spec| spec.obsolete_civic)
+            .is_some_and(|civic| self.players[pid].civics.contains(&civic))
+        {
+            return true;
+        }
         let Some(target) = self.unit_upgrade_target(pid, kind) else {
             return false;
         };

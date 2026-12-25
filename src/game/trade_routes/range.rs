@@ -46,7 +46,7 @@ const OPEN: u8 = 8;
 /// A Railroad, `Tile::road` 5.
 const RAILROAD: u8 = 16;
 const RAILROAD_LEVEL: u8 = 5;
-/// The Golden Gate Bridge or the Panama Canal, open by land and by water.
+/// A Canal, the Panama Canal or the Golden Gate Bridge.
 const PORTAL: u8 = 32;
 /// The two bits above hold what stepping onto the tile costs, less one, or
 /// `PAVED` for a road, which costs 1.
@@ -347,10 +347,12 @@ impl Game {
         let tile = &self.map.tiles.values().as_slice()[index];
         let is_city = self.city_by_pos.get_index(index).is_some();
         let bit = |holds: bool, bit: u8| if holds { bit } else { 0 };
-        let changes_here = tile.district.is_some_and(|district| {
-            self.district_is_family(district, crate::name!("harbor"))
-                || self.district_is_family(district, crate::name!("canal"))
-        });
+        let holds = |family| {
+            tile.district
+                .is_some_and(|district| self.district_is_family(district, family))
+        };
+        let is_canal = holds(crate::name!("canal"));
+        let changes_here = is_canal || holds(crate::name!("harbor"));
         let is_water = self.rules.terrains[tile.terrain].water;
         let costs = crate::game::movement::movement_tables(&self.rules);
         let cost = if is_city || is_water {
@@ -360,12 +362,13 @@ impl Game {
         } else {
             (costs.move_cost(&self.rules, tile) as u8).clamp(1, DEAREST as u8) - 1
         };
-        let is_portal = tile.wonder.is_some_and(|wonder| {
-            let spec = &self.rules.wonders[wonder];
-            spec.effects
-                .get_name(crate::name!("trade_route_portal"))
-                .is_some()
-        });
+        let is_portal = is_canal
+            || tile.wonder.is_some_and(|wonder| {
+                let spec = &self.rules.wonders[wonder];
+                spec.effects
+                    .get_name(crate::name!("trade_route_portal"))
+                    .is_some()
+            });
         bit(is_city, CITY)
             | bit(is_water, WATER)
             | bit(is_city || changes_here, MEETS)
