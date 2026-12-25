@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -67,11 +68,11 @@ def own_folder() -> Path:
 
 def _managed(folder: Path) -> set[Path]:
     """Refresh only our own mod. Never replace a link or a player's other files."""
-    if not folder.exists() and not folder.is_symlink():
-        return set()
     try:
-        if folder.is_symlink() or (folder / MANIFEST).is_symlink():
+        if install.linked(folder) or install.linked(folder / MANIFEST):
             raise ValueError("a link")
+        if not folder.exists():
+            return set()
         files = set(folder.iterdir())
         if not files:
             return files
@@ -80,21 +81,50 @@ def _managed(folder: Path) -> set[Path]:
             raise ValueError("a different mod")
         names = {node.text for node in info.findall("Files/File")} | {MANIFEST}
         for path in files:
-            if path.is_symlink() or not path.is_file() or path.name not in names:
+            if (install.linked(path) or not path.is_file()
+                    or path.name not in names or path.stat().st_nlink > 1):
                 raise ValueError(f"unrecognized file {path.name}")
         return files
     except (OSError, ET.ParseError, ValueError) as error:
         raise SystemExit(f"Cannot refresh {folder} ({error}). Move this folder out of Mods first.") from error
 
 
-def remove() -> bool:
-    """Take that mod away again (Civ VI closed); whether there was one."""
+def _unlink(path: Path) -> None:
+    try:
+        path.unlink()
+    except PermissionError:
+        if not install.clear_readonly(path):
+            raise
+        path.unlink()
+
+
+def remove(*, keep_bonuses: bool = False) -> bool:
+    """Remove the helper with Civ VI closed. Return whether it was removed."""
     folder = own_folder()
     if not (folder / MANIFEST).is_file():
         return False
-    for path in _managed(folder):
-        path.unlink()
-    folder.rmdir()
+    files = _managed(folder)
+    # For the original Steam item these files supply the saved game's
+    # modifiers and outstanding city grants, even with the engine off.
+    if keep_bonuses and folder / OPTIONS in files:
+        return False
+    # A file may still be held open. Keep the manifest until the last unlink
+    # so _managed can recognize and finish this removal on the next Play.
+    for path in sorted(files, key=lambda p: p.name == MANIFEST):
+        _unlink(path)
+    try:
+        folder.rmdir()
+    except PermissionError:
+        # Civ VI ignores an empty folder. Let Play continue if OneDrive
+        # still holds the directory, but surface any unexpected contents.
+        try:
+            if install.clear_readonly(folder):
+                folder.rmdir()
+                return True
+        except PermissionError:
+            pass
+        if any(folder.iterdir()):
+            raise
     return True
 
 
@@ -244,17 +274,37 @@ def build(target: Path, *, supplement: bool = False) -> Path:
     target = Path(target)
     old = _managed(target)
     wanted = helper_payload(supplement=supplement)
+    # write_text emits CRLF on Windows. An unchanged Play must not open
+    # those files for writing again, especially in a synced Mods folder.
+    changed = {name: text for name, text in wanted.items()
+               if target / name not in old
+               or (target / name).read_bytes().replace(b"\r\n", b"\n") != text.encode("utf-8")}
+    stale = [path for path in old if path.name not in wanted]
+    if not changed and not stale:
+        return target
     target.mkdir(parents=True, exist_ok=True)
-    for name, text in wanted.items():
-        if (target / name) in old and (target / name).read_bytes() == text.encode("utf-8"):
-            continue
-        if name.endswith(".lua"):
-            install._write_script(target / name, text)
-        else:
-            (target / name).write_text(text, encoding="utf-8")
-    for path in old:
-        if path.name not in wanted:
-            path.unlink()
+    # Validate changes before touching the installed scripts. Keep the
+    # staging folder outside the helper and on the same volume for replace.
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix=".civvis-") as scratch:
+        # A crash must not leave a second .modinfo for Civ VI to discover.
+        drafts = {name: Path(scratch) / (name + ".pending") for name in changed}
+        for name, text in changed.items():
+            if name.endswith(".lua"):
+                install._write_script(drafts[name], text)
+            else:
+                drafts[name].write_text(text, encoding="utf-8")
+        # Old names disappear before the new manifest, new names only
+        # appear after it. Even an interrupted refresh stays recognizable.
+        for path in stale:
+            _unlink(path)
+        for name in sorted(changed, key=lambda n: n != MANIFEST):
+            path = target / name
+            try:
+                drafts[name].replace(path)
+            except PermissionError:
+                if path not in old or not install.clear_readonly(path):
+                    raise
+                drafts[name].replace(path)
     return target
 
 

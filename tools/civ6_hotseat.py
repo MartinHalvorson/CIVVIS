@@ -5076,17 +5076,22 @@ def publish_to_workshop(config: dict, copy: Path, log: Log) -> Path:
 
 
 def _reset_session_storage(orders_db: Path, run_dir: Path, tag: str,
-                           seats: list[int], generation: int) -> None:
+                           seats: list[int], generation: int, *, fresh_loads: set[int] | None = None) -> None:
     """Clear prior-game orders/ready rows in-place (preserving the orders.sqlite
     inode Civ VI has ATTACHed) and archive old seat journal rows before the
-    latest `loaded` record so a reloaded save or 2nd game starts cleanly."""
+    latest `loaded` record so a reloaded save or 2nd game starts cleanly.
+
+    Single Player supplies the seats whose agents loaded for this particular
+    game. Stop its companion if the reset fails, before starting any worker
+    with an earlier game's answers. Hot Seat retains its best-effort reset."""
     try:
         with closing(sqlite3.connect(str(orders_db), timeout=5.0)) as db, db:
             db.execute("PRAGMA synchronous=NORMAL")
             db.execute("DELETE FROM ready")
             db.execute("DELETE FROM orders WHERE frame < 990")
     except sqlite3.Error:
-        pass
+        if fresh_loads is not None:
+            raise
     for seat in seats:
         seat_dir = run_dir / modinstall.hotseat_seat_tag(tag, seat)
         events_path = seat_dir / "events.jsonl"
@@ -5095,6 +5100,8 @@ def _reset_session_storage(orders_db: Path, run_dir: Path, tag: str,
         try:
             lines = events_path.read_text(encoding="utf-8", errors="replace").splitlines()
         except OSError:
+            if fresh_loads is not None:
+                raise
             continue
         if not lines:
             continue
@@ -5102,24 +5109,25 @@ def _reset_session_storage(orders_db: Path, run_dir: Path, tag: str,
             idx for idx, line in enumerate(lines)
             if '"kind":"loaded"' in line or '"kind": "loaded"' in line
         ]
-        if len(loaded_indices) >= 2:
-            cut = loaded_indices[-1]
-            archive, keep = lines[:cut], lines[cut:]
-        elif len(loaded_indices) == 1 and loaded_indices[0] > 0:
-            cut = loaded_indices[0]
-            archive, keep = lines[:cut], lines[cut:]
-        else:
-            archive, keep = lines, []
-        if archive:
-            try:
-                (seat_dir / f"events.session-{generation}.jsonl").write_text(
-                    "\n".join(archive) + "\n", encoding="utf-8")
-            except OSError:
-                pass
+        # A seat first added after a Firaxis game has its new marker at
+        # index zero. A removed seat can have the very same old marker.
+        last = loaded_indices[-1] if loaded_indices else len(lines)
+        fresh = seat in fresh_loads if fresh_loads is not None else last > 0
+        cut = last if fresh else len(lines)
+        if not cut:
+            continue
+        archive, keep = lines[:cut], lines[cut:]
+        try:
+            (seat_dir / f"events.session-{generation}.jsonl").write_text(
+                "\n".join(archive) + "\n", encoding="utf-8")
+        except OSError:
+            if fresh_loads is not None:
+                raise
         try:
             events_path.write_text(("\n".join(keep) + "\n") if keep else "", encoding="utf-8")
         except OSError:
-            pass
+            if fresh_loads is not None:
+                raise
 
 
 class NotPlayed(Exception):

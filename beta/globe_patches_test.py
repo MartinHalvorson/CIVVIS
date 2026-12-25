@@ -883,6 +883,28 @@ watch(6, 1700 / 4 - 1); for (let i = 0; i < 9 && map.ahead; i++) draw(424);
 state = {...state, seed: 9}; watch(1); assert.equal(map.ahead, null); assert.equal(map.bake.world, "9|1");
 """)
 
+    def test_with_few_tiles_and_no_graphics_processor_the_canvas_goes_on_until_the_ground_is_painted(self):
+        self.check_js(self.FACES + """
+let viewChanging = false;
+map.soft = {}; cost = 5;
+// Frames until this ground serves: each is the canvas's, paints two squares and asks for the next.
+const until = (ground, radius = 400) => { let frames = 0;
+  do { uploads.length = 0; assert.equal(draw(radius), "first squares"); assert.ok(gpuNeedsSettledPaint); assert.ok(uploads.length > 0 && uploads.length <= 2, uploads.length); frames++;
+       state = {...state, turn: state.turn + 1}; } while (map.bake?.ground !== ground && frames < 99);   // a turn a frame does not hurry it
+  uploads.length = 0; assert.equal(draw(radius), ""); assert.deepEqual(uploads, []); assert.equal(map.bake.turn, state.turn); assert.equal(map.ahead, null); assert.deepEqual([...live], [map.lines]);
+  return frames; };
+// A page's first world, one seen by somebody else, and another world.
+assert.equal(until("7|1|true|"), 3); assert.equal(PLANET_GPU_MAP_STATS.fullBakes, 1);
+state = {...state, view_player: 2}; assert.equal(until("7|1|true|2"), 3);
+state = {...state, seed: 8}; assert.equal(until("8|1|true|2"), 3);
+// Under a camera that comes nearer all the while it is painted all the same, half as sharp.
+state = {...state, seed: 9}; cameraZoom = {}; let radius = 600, frames = 0;
+while (map.bake.world !== "9|1" && frames++ < 99) { clock += 16; assert.equal(draw(radius *= 1.01), "first squares"); }
+assert.ok(frames < 9); assert.equal(map.bake.faceSize, 512); assert.equal(draw(radius), ""); cameraZoom = null;
+// Where many are known the canvas is no quicker: the ground is painted at once.
+clock += 9000; state = {...state, seed: 10, map: {tiles: Array(PLANET_SOFT_FEW).fill({pos: [0, 0]})}}; assert.equal(draw(400), ""); assert.equal(map.bake.world, "10|1");
+""")
+
     def test_another_view_keeps_the_pictures_of_the_marks(self):
         marks = between(APP, "function planetGpuMapMarks(gl, map, frame)", "\n}\n")
         about = marks[marks.index("const about ="):marks.index("let signature =")]

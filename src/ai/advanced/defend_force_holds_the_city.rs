@@ -319,7 +319,7 @@ type BlowKey = (bool, bool, bool, bool, bool, i64, std::cmp::Reverse<Pos>);
 fn defence_at_tile(g: &Game, unit: &crate::game::Unit, tile: Pos, unfortified: bool) -> f64 {
     let mut defence = g.unit_strength(unit, true);
     if unfortified || tile != unit.pos {
-        defence -= 3.0 * unit.fortify_turns.clamp(0, 2) as f64;
+        defence -= g.rules.parameters.fortification(unit.fortify_turns);
     }
     defence + g.tile_defense_bonus(tile)
 }

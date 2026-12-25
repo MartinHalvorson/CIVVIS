@@ -656,9 +656,18 @@ impl Game {
                     self.players[*voter].diplomatic_favor += cost;
                 } else if target != winning_target {
                     self.players[*voter].diplomatic_favor += cost * 0.5;
-                } else if self.victory_eligible(*voter) {
-                    self.players[*voter].dvp += 1;
-                    self.tally_dvp(*voter, "congress_prediction", 1);
+                } else {
+                    // `FUTURE_COUNTER_DIPLOMATIC_REFUND_VP_RESOLUTION`: half
+                    // back for a vote that took a player's Victory Points.
+                    if resolution.id == "world_leader" && outcome == "B" {
+                        let back = crate::name!("victory_point_loss_refund_pct");
+                        let share = self.policy_effect(*voter, back) / 100.0;
+                        self.players[*voter].diplomatic_favor += cost * share;
+                    }
+                    if self.victory_eligible(*voter) {
+                        self.players[*voter].dvp += 1;
+                        self.tally_dvp(*voter, "congress_prediction", 1);
+                    }
                 }
             }
 
@@ -1245,29 +1254,24 @@ impl Game {
         if candidates.is_empty() {
             return;
         }
-        // The first is one the last session did not have; the second is any
-        // other. So two sessions running can share one resolution and never
-        // both: 1,380 of 7,481 pairs of live sessions share one.
-        let fresh: Vec<usize> = candidates
-            .iter()
-            .enumerate()
-            .filter(|(_, candidate)| {
-                !self
-                    .active_congress_effects
-                    .iter()
-                    .any(|effect| effect.resolution == candidate.id)
-            })
-            .map(|(index, _)| index)
-            .collect();
+        // Three are drawn and the first two sit, but a first one that the last
+        // session had gives way to the third. So two sessions running can share
+        // a resolution and never both. All 24 logged sessions that could be read
+        // came this way.
         let mut resolutions = Vec::new();
-        if !fresh.is_empty() {
-            let index = fresh[self.rng.below(fresh.len())];
-            resolutions.push(candidates.swap_remove(index));
-        }
-        while !candidates.is_empty() && resolutions.len() < 2 {
+        while !candidates.is_empty() && resolutions.len() < 3 {
             let index = self.rng.below(candidates.len());
-            resolutions.push(candidates.swap_remove(index));
+            resolutions.push(candidates.remove(index));
         }
+        let sat_last = |resolution: &CongressResolution| {
+            self.active_congress_effects
+                .iter()
+                .any(|effect| effect.resolution == resolution.id)
+        };
+        if resolutions.len() == 3 && sat_last(&resolutions[0]) {
+            resolutions.remove(0);
+        }
+        resolutions.truncate(2);
         // WC_RES_DIPLOVICTORY is injected after the two ordinary draws.
         // Disabling this victory leaves the pool and draw order intact.
         if self.world_era >= 5 && self.victory_conditions.diplomatic {
@@ -1336,6 +1340,20 @@ impl Game {
         // Testing the queue instead cost the world its Congress for a full
         // thirty turns over an emergency that never happened.
         self.open_congress_if_due();
+    }
+
+    /// Take every Emergency off the ballot, and close a session that votes on
+    /// nothing else.
+    pub(super) fn drop_emergency_ballots(&mut self) {
+        let Some(session) = &mut self.congress else {
+            return;
+        };
+        session
+            .resolutions
+            .retain(|resolution| Self::emergency_id_from_resolution(&resolution.id).is_none());
+        if session.resolutions.is_empty() {
+            self.congress = None;
+        }
     }
 
     fn resolve_emergency_session(&mut self, resolution: &CongressResolution) {

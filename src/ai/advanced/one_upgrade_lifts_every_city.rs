@@ -78,15 +78,17 @@ pub(super) struct CityLift {
 
 impl CityLift {
     /// What upgrading `uid` into `target` adds, as the engine will count it:
-    /// a Corps or Army with its bonus, and an aircraft only for the strike.
+    /// a Corps or Army with its bonus, and an aircraft not at all.
     fn of(g: &Game, uid: u32, target: Name, melee: f64, ranged: f64) -> CityLift {
         let to = &g.rules.units[target];
         let bonus = g.unit_formation_bonus(&g.units[&uid]);
-        let defence = if to.domain.as_deref() == Some("air") {
-            0.0
-        } else {
-            (to.strength + bonus - melee).max(0.0)
-        };
+        if !to.arms_cities() {
+            return CityLift {
+                defence: 0.0,
+                strike: 0.0,
+            };
+        }
+        let defence = (to.strength + bonus - melee).max(0.0);
         let strike = if to.ranged_strength > 0.0 {
             (to.ranged_strength + bonus - ranged).max(0.0)
         } else {
@@ -120,10 +122,8 @@ impl AdvancedAi {
         let mut ranged = counter("strongest_ranged_built");
         for uid in g.player_unit_ids(pid) {
             let spec = &g.rules.units[g.units[&uid].kind];
-            if spec.class == "military" {
-                if spec.domain.as_deref() != Some("air") {
-                    melee = melee.max(spec.strength);
-                }
+            if spec.arms_cities() {
+                melee = melee.max(spec.strength);
                 ranged = ranged.max(spec.ranged_strength);
             }
         }

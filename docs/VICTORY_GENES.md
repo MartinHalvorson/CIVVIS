@@ -1088,21 +1088,18 @@ against 56 of 210) while the other seats let a crusade through. Since #9506 they
 defend their cities against conversion, a seat that stays wins far less, and the
 three- and four-player rows were played after that.
 
-Above Prince it takes five civilizations, and Culture and Diplomacy both open. Six
-players, every victory open:
+Above Prince the seat plays the race out. For a day it left there too, with five or
+more players and Culture and Diplomacy both open (#9572): 39 of 340 against 15 of
+359 at Immortal and 49 of 338 against 29 of 317 at Deity. Those games came before
+computer players were paid one step more (#9562). Since then leaving wins no more
+than staying. Six players, every victory open:
 
 | Difficulty | Stays | May leave |
 |---|---:|---:|
-| Immortal | 15 of 359 | **39 of 340** |
-| Deity | 29 of 317 | **49 of 338** |
+| Immortal | 69 of 562 | 71 of 529 |
+| Deity | 49 of 260 | 47 of 236 |
 
-Both were played before computer players were paid one step more (#9562). At
-Deity as it is now it makes no difference: 47 of 236 against 49 of 260. A first,
-smaller set at Emperor, Immortal and Deity, also from before, read like the table
-(40 of 265 against 65 of 293). In its games with Diplomacy closed the seat left
-for Science and won no more, so there it stays. Five and eight players were not
-played above Prince. Seats in teams and on a live Civilization VI board still play
-the race out.
+Seats in teams and on a live Civilization VI board play the race out too.
 
 **A duel at Prince or below is left for Diplomacy**, when that is open (later the
 same day). Duels on Pangaea with every victory open, wins of assigned seats:

@@ -2,11 +2,13 @@
 //!
 //! `Continents.lua`, `Pangaea.lua`, `Small_Continents.lua`,
 //! `Island_Plates.lua`, `InlandSea.lua`, `Lakes.lua`, `Seven_Seas.lua`,
-//! `Continents_Islands.lua` and `Primordial.lua` (Gathering Storm), with the
-//! three utilities they share: `MapUtilities.lua`,
-//! `MountainsCliffs.lua` and `TerrainGenerator.lua`. Each function here is the
-//! Lua function of the same name, read top to bottom, on the engine's own
-//! fractal ([`fractal::CvFractal`]).
+//! `Continents_Islands.lua`, `Primordial.lua`, `Tilted_Axis.lua` (Gathering
+//! Storm) and `Highlands_XP2.lua` (the Byzantium & Gaul Pack), with the three
+//! utilities they share: `MapUtilities.lua`, `MountainsCliffs.lua` and
+//! `TerrainGenerator.lua`. Each function here is the Lua function of the same
+//! name, read top to bottom, on the engine's own fractal
+//! ([`fractal::CvFractal`]). The rivers two of them lay with functions of
+//! their own are in [`sea_rivers`].
 //!
 //! Two things are kept that a tidy rewrite would lose, because they shape the
 //! worlds the game ships:
@@ -33,6 +35,7 @@
 //! same, and the worlds are drawn from the same distribution.
 
 pub mod fractal;
+pub mod sea_rivers;
 
 use crate::rng::Rng;
 use crate::setup::WorldAge;
@@ -70,6 +73,8 @@ pub enum StockScript {
     SevenSeas,
     ContinentsIslands,
     Primordial,
+    TiltedAxis,
+    Highlands,
 }
 
 /// `DirectionTypes`, in the engine's order.
@@ -116,6 +121,26 @@ impl Grid {
             None
         } else {
             Some((nx, ny))
+        }
+    }
+
+    /// [`Grid::adjacent`] by plot index.
+    pub fn across(self, plot: i32, direction: i32) -> Option<i32> {
+        self.adjacent(plot % self.w, plot / self.w, direction)
+            .map(|(x, y)| y * self.w + x)
+    }
+
+    /// `Map.GetPlotDistance`, the shorter way round where the map wraps.
+    fn distance(self, from: (i32, i32), to: (i32, i32)) -> i32 {
+        let column = |(x, y): (i32, i32)| x - (y - (y & 1)) / 2;
+        let across = |columns: i32| {
+            let (dq, dr) = (column(to) + columns - column(from), to.1 - from.1);
+            dq.abs().max(dr.abs()).max((dq + dr).abs())
+        };
+        if self.wrap_x {
+            across(0).min(across(-self.w)).min(across(self.w))
+        } else {
+            across(0)
         }
     }
 
@@ -192,10 +217,12 @@ impl StockWorld {
 /// `world_age_new`, `world_age_normal` and `world_age_old`: the number a script
 /// gives the lobby's World Age. They are the same in every script drawn here
 /// but Island Plates, which is flatter, and Primordial, which is steeper.
+/// Highlands never reads the setting: it hands its Volcanoes a plain 5.
 pub fn world_age(script: StockScript, setting: WorldAge) -> i32 {
     let (new, standard, old) = match script {
         StockScript::IslandPlates => (3, 2, 1),
         StockScript::Primordial => (7, 5, 3),
+        StockScript::Highlands => (5, 5, 5),
         _ => (5, 3, 2),
     };
     match setting {
@@ -205,10 +232,23 @@ pub fn world_age(script: StockScript, setting: WorldAge) -> i32 {
     }
 }
 
-/// Whether the stock script's map wraps east to west. Inland Sea alone asks
-/// for a map with four edges (`GetMapInitData` returns `WrapX = false`).
+/// Whether the stock script's map wraps east to west. Inland Sea and Tilted
+/// Axis ask for a map with four edges (`GetMapInitData` returns
+/// `WrapX = false`).
 pub fn wraps_east_west(script: StockScript) -> bool {
-    script != StockScript::InlandSea
+    !matches!(script, StockScript::InlandSea | StockScript::TiltedAxis)
+}
+
+/// `g_xCenter` and `g_yCenter` in `Tilted_Axis.lua`: the plot its pole stands
+/// on.
+pub fn tilted_pole(w: i32, h: i32) -> (i32, i32) {
+    ((w + 1) / 2, (h + 1) / 2)
+}
+
+/// Whether a stock script lays its rivers from the sea inland, with functions
+/// of its own ([`sea_rivers`]).
+pub fn rivers_start_at_the_sea(script: StockScript) -> bool {
+    matches!(script, StockScript::InlandSea | StockScript::Highlands)
 }
 
 /// Run a stock script as far as `ApplyBaseTerrain`: land and sea, hills and
@@ -235,20 +275,26 @@ pub fn generate(
         StockScript::SevenSeas => seven_seas_plot_types(grid, world_age, rng),
         StockScript::ContinentsIslands => continents_islands_plot_types(grid, world_age, rng),
         StockScript::Primordial => primordial_plot_types(grid, world_age, rng),
+        StockScript::TiltedAxis => tilted_axis_plot_types(grid, world_age, rng),
+        StockScript::Highlands => highlands_plot_types(grid, rng),
     };
     let no_coastal_mountains = script == StockScript::Pangaea;
     let bands = match script {
         StockScript::Primordial => ClimateBands::PRIMORDIAL,
         _ => ClimateBands::STANDARD,
     };
-    let climate = generate_terrain_types(
-        grid,
-        &mut plot_table,
-        no_coastal_mountains,
-        &bands,
-        scattered_heat,
-        rng,
-    );
+    let climate = if script == StockScript::TiltedAxis && !scattered_heat {
+        tilted_terrain_types(grid, &plot_table, rng)
+    } else {
+        generate_terrain_types(
+            grid,
+            &mut plot_table,
+            no_coastal_mountains,
+            &bands,
+            scattered_heat,
+            rng,
+        )
+    };
     // Every later pass reads the table by plot index. An entry no pass wrote
     // is not Ocean and not Mountain to any of them, which makes it flat land.
     let plot_types = (0..grid.plots())
@@ -893,6 +939,136 @@ fn primordial_plot_types(grid: Grid, world_age: i32, rng: &mut Rng) -> PlotTable
     };
     apply_tectonics(grid, &tectonics, &mut plot_types, rng);
     add_lonely_mountains(grid, &mut plot_types, f64::from(11 + world_age * 2), rng);
+    plot_types
+}
+
+/// `GeneratePlotTypes` in `Tilted_Axis.lua`: Continents' field on a map with
+/// four edges, cleared round its centre where the pole is, with three layers
+/// of islands in the sea and relief a quarter of a step younger than the World
+/// Age asked for.
+///
+/// Neither the land nor a layer is shifted: a map with a middle has to keep
+/// it. Each layer keeps its own distance from the pole.
+fn tilted_axis_plot_types(grid: Grid, world_age: i32, rng: &mut Rng) -> PlotTable {
+    let (w, h) = (grid.w, grid.h);
+    let pole = tilted_pole(w, h);
+    let water_percent = 62;
+    let buffer = h / 8;
+    let buffer2 = h / 16;
+    let mut plot_types = PlotTable::new();
+    for attempt in 0.. {
+        let grain_dice = if roll(rng, 7) < 4 { 2 } else { 1 };
+        let rift_dice = match roll(rng, 3) {
+            0 => -1,
+            dice => dice,
+        };
+        let field = init_fractal(grid, grain_dice, rift_dice, rng);
+        let water_threshold = field.height_from_percent(water_percent);
+        let mut land = vec![false; grid.plots() as usize];
+        let mut total_land = 0;
+        for x in 0..w {
+            for y in 0..h {
+                let i = y * w + x;
+                let distance = grid.distance((x, y), pole);
+                let is_land = distance > buffer
+                    && field.height(x, y) >= water_threshold
+                    && (distance > buffer + buffer2 || roll(rng, distance - buffer + 1) == 0);
+                plot_types.set(i, if is_land { PLOT_LAND } else { PLOT_OCEAN });
+                land[i as usize] = is_land;
+                total_land += i32::from(is_land);
+            }
+        }
+        // As in `continents_land`: a board too small for two landmasses keeps
+        // what it has.
+        if f64::from(biggest_land_area(grid, &land)) <= f64::from(total_land) * 0.5
+            || attempt >= 200
+        {
+            break;
+        }
+    }
+
+    // "Generate Large Islands", then medium, then tiny.
+    for (water_percent, grain, frac_x_exp, frac_y_exp, buffer) in [
+        (82, 3, 6, 5, h / 10),
+        (87, 4, 7, 6, h / 15),
+        (95, 5, 7, 6, h / 19),
+    ] {
+        let flags = grid.fractal_flags();
+        let field = CvFractal::create(rng, w, h, grain, flags, frac_x_exp, frac_y_exp);
+        let water_threshold = field.height_from_percent(water_percent);
+        let mut layer = Vec::new();
+        for x in 0..w {
+            for y in 0..h {
+                let i = y * w + x + 1;
+                if field.height(x, y) > water_threshold
+                    && !adjacent_to_islands(grid, &plot_types, i)
+                    && grid.distance((x, y), pole) > buffer
+                {
+                    layer.push(i);
+                }
+            }
+        }
+        // Written one plot along from where it was judged, as every script's
+        // layers are.
+        for i in layer {
+            plot_types.set(i, PLOT_LAND);
+        }
+    }
+
+    let tectonics = Tectonics {
+        world_age: f64::from(world_age) + 0.25,
+        extra_mountains: 5.0,
+        adjust_plates: 2.0,
+        blend_ridge: 10,
+        blend_fract: 5,
+    };
+    apply_tectonics(grid, &tectonics, &mut plot_types, rng);
+    add_lonely_mountains(grid, &mut plot_types, f64::from(8 + world_age * 3), rng);
+    plot_types
+}
+
+/// `GeneratePlotTypes` in `Highlands_XP2.lua`: land from edge to edge, with
+/// one field for its lakes and one for its heights. The highest quarter of the
+/// heights is Mountain and the next third Hills, and a third field opens
+/// passes through the ranges, a few plots of Hills each.
+///
+/// No plate is laid and no lone peak raised. The cut for the passes is taken
+/// before the ridges are blended into their field, and the fields are laid
+/// without the map's wrap, so the ground breaks at the map's seam.
+fn highlands_plot_types(grid: Grid, rng: &mut Rng) -> PlotTable {
+    let (w, h) = (grid.w, grid.h);
+    let plates = 4;
+    let grain = plates + 1;
+    let (lakes, hills, mountains) = (15, 43, 75);
+    let heights = CvFractal::create(rng, w, h, grain, 0, 6, 5);
+    let basins = CvFractal::create(rng, w, h, 3, 0, 6, 5);
+    let mut passes = CvFractal::create(rng, w, h, grain, 0, 6, 5);
+    let lakes_threshold = basins.height_from_percent(100 - lakes);
+    let hills_threshold = heights.height_from_percent(hills);
+    let mountains_threshold = heights.height_from_percent(mountains);
+    let pass_threshold = passes.height_from_percent(85);
+    passes.build_ridges(rng, plates, 0, 1, 2);
+
+    let mut plot_types = PlotTable::new();
+    for x in 0..w {
+        for y in 0..h {
+            let height = heights.height(x, y);
+            let plot = if basins.height(x, y) >= lakes_threshold {
+                PLOT_OCEAN
+            } else if height >= mountains_threshold {
+                if passes.height(x, y) >= pass_threshold {
+                    PLOT_HILLS
+                } else {
+                    PLOT_MOUNTAIN
+                }
+            } else if height >= hills_threshold {
+                PLOT_HILLS
+            } else {
+                PLOT_LAND
+            };
+            plot_types.set(y * w + x + 1, plot);
+        }
+    }
     plot_types
 }
 
@@ -1613,14 +1789,83 @@ fn generate_terrain_types(
         }
     }
 
-    // "Expanding coasts"
+    expand_coasts(grid, &mut climate, rng);
+    climate
+}
+
+/// `GenerateTerrainTypes` in `Tilted_Axis.lua`: the same climates, banded by
+/// how far a plot stands from the pole at the map's centre.
+///
+/// Half the map's height is the equator, a ring round that pole. The cold
+/// lies inside the ring and again past it, in the corners, where the other
+/// pole is off the map. The bands' edges are roughened by a throw of the dice
+/// for each plot, not by a field, and the throw is made on water too.
+fn tilted_terrain_types(grid: Grid, plot_types: &PlotTable, rng: &mut Rng) -> Vec<Climate> {
+    let (w, h) = (grid.w, grid.h);
+    let flags = grid.fractal_flags();
+    let pole = tilted_pole(w, h);
+    let equator = f64::from((h + 1) / 2);
+    let degrees = |degrees: i32| f64::from(degrees * h) / 180.0;
+    let (snow, tundra, grass) = (degrees(65), degrees(50), degrees(9));
+    let (desert_near, desert_far) = (degrees(10), degrees(40));
+
+    let deserts = CvFractal::create(rng, w, h, 3, flags, -1, -1);
+    let desert_top = deserts.height_from_percent(100);
+    let desert_bottom = deserts.height_from_percent(75);
+    let plains = CvFractal::create(rng, w, h, 3, flags, -1, -1);
+    let plains_top = plains.height_from_percent(100);
+    let plains_bottom = plains.height_from_percent(50);
+
+    let mut climate = vec![Climate::Ocean; grid.plots() as usize];
+    for x in 0..w {
+        for y in 0..h {
+            let index = y * w + x;
+            if plot_types.get(index) == PLOT_OCEAN && is_adjacent_to_land(grid, plot_types, x, y) {
+                climate[index as usize] = Climate::Coast;
+            }
+        }
+    }
+    for x in 0..w {
+        for y in 0..h {
+            let index = y * w + x;
+            let distance = f64::from(grid.distance((x, y), pole) + roll(rng, 3) - 2);
+            if plot_types.get(index) == PLOT_OCEAN {
+                continue;
+            }
+            // Written as the script has it, edge by edge: whether a plot on a
+            // band's edge is in it differs from one side to the other.
+            let (inward, outward) = (|by| equator - by, |by| equator + by);
+            let in_desert = distance >= outward(desert_near) && distance < outward(desert_far)
+                || distance <= inward(desert_near) && distance > inward(desert_far);
+            climate[index as usize] = if distance >= outward(snow) || distance <= inward(snow) {
+                Climate::Snow
+            } else if distance >= outward(tundra) || distance <= inward(tundra) {
+                Climate::Tundra
+            } else if distance > inward(grass) && distance < outward(grass) {
+                Climate::Grass
+            } else if in_desert && (desert_bottom..=desert_top).contains(&deserts.height(x, y)) {
+                Climate::Desert
+            } else if (plains_bottom..=plains_top).contains(&plains.height(x, y)) {
+                Climate::Plains
+            } else {
+                Climate::Grass
+            };
+        }
+    }
+    expand_coasts(grid, &mut climate, rng);
+    climate
+}
+
+/// "Expanding coasts", at the end of every script's terrain pass.
+fn expand_coasts(grid: Grid, climate: &mut [Climate], rng: &mut Rng) {
+    let (w, h) = (grid.w, grid.h);
     for _ in 0..3 {
         let mut shallow = Vec::new();
         for x in 0..w {
             for y in 0..h {
                 let index = (y * w + x) as usize;
                 if climate[index] == Climate::Ocean
-                    && is_adjacent_to_shallow_water(grid, &climate, x, y)
+                    && is_adjacent_to_shallow_water(grid, climate, x, y)
                     && roll(rng, 4) == 0
                 {
                     shallow.push(index);
@@ -1631,7 +1876,6 @@ fn generate_terrain_types(
             climate[index] = Climate::Coast;
         }
     }
-    climate
 }
 
 #[cfg(test)]

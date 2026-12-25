@@ -34,8 +34,10 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -624,20 +626,18 @@ def hotseat_seat_config(config: dict, seat: int) -> dict:
     return seat_config
 
 
-#: Hotseat only: the leader screen's closer above a UI mod that replaces the same
-#: context. The Workshop mod Quick Deals (2460661464) replaces DiplomacyActionView
-#: at `<LoadOrder>99999</LoadOrder>` (QuickDeals.modinfo `qd_diplomacyactionview`),
-#: and this mod's replacement, with none, lost to it in every hotseat game on this
-#: Mac: a CIVVIS seat's leader screen was closed by nobody. CivvisControlAutoClose.lua
-#: loads Quick Deals' file first where it is installed, so it keeps working.
-#: A single-player install's modinfo is the shipped one.
+#: Hot Seat and unattended Single Player trials with engine rivals both
+#: need a reply to a leader. Quick Deals (2460661464) replaces DiplomacyActionView
+#: at `<LoadOrder>99999</LoadOrder>` (QuickDeals.modinfo `qd_diplomacyactionview`).
+#: Load the closer after it. CivvisControlAutoClose.lua includes Quick Deals'
+#: file when installed, so its own trade screen still works.
 HOTSEAT_LOAD_ORDER = 100000
 HOTSEAT_VIEW_ACTIONS = hotseat_view_actions()
 _LEADER_SCREEN = re.compile(r'(<ReplaceUIScript id="CivvisControlAutoCloseDiplomacyActionView">\s*'
                             r'<Properties>\n)(\t*)')
 
 
-def hotseat_load_order(text: str) -> str:
+def leader_screen_load_order(text: str) -> str:
     found = _LEADER_SCREEN.search(text)
     if found is None:
         raise SystemExit("CivvisControl.modinfo has no leader-screen closer to order")
@@ -721,7 +721,7 @@ def hotseat_modinfo(text: str, seats: list[int], cover: bool = False,
                           for ext in ("lua", "sql"))
         text = text.replace("Changes no rules.", "Includes this table's CIVVIS AI bonuses.", 1)
     text = text.replace("\t</Files>", listed + "\t</Files>", 1)
-    text = hotseat_load_order(text)
+    text = leader_screen_load_order(text)
     view_actions = hotseat_view_actions(city_banner_high_order=city_banner_high_order)
     actions = (HOTSEAT_PLAYER_CHANGE + HOTSEAT_EVENT_POPUP + HOTSEAT_EXPANSION_INTRO
                + HOTSEAT_NOTIFICATIONS_ACTION
@@ -1242,6 +1242,9 @@ def _solo_private(text: str) -> str:
 
 def solo_modinfo(text: str, seats: list[int]) -> str:
     """The modinfo with one agent context per rival seat and the turn scripts."""
+    # Seat 0 is unattended too. With Quick Deals loaded last, a Firaxis
+    # rival's first meeting on turn 21 waited for a player who was absent.
+    text = leader_screen_load_order(text)
     names = [SOLO_MARK] + [SOLO_AGENT.format(seat=seat) for seat in seats]
     listed = "".join(f"\t\t<File>{name}.lua</File>\n" for name in (SOLO_NOTIFICATIONS, SOLO_TURNS)) + (
         f"\t\t<File>{SOLO_TURNS}.sql</File>\n") + "".join(
@@ -1616,9 +1619,51 @@ def mod_present(target: Path | None = None) -> bool:
     return (target / "CivvisControl.modinfo").is_file()
 
 
+def linked(path: Path) -> bool:
+    """Include Windows directory junctions, even in an older source checkout."""
+    if path.is_symlink():
+        return True
+    if hasattr(path, "is_junction"):
+        return path.is_junction()
+    return (os.name == "nt" and path.exists()
+            and path.lstat().st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT)
+
+
+def clear_readonly(path: Path) -> bool:
+    """OneDrive can mark even an empty folder read-only (Windows, 2026-12-25).
+    Clear that bit only on the entry Windows refused to remove. A link, junction
+    or hard-linked file can lead to a player's files outside this mod."""
+    if not env.on_windows() or linked(path):
+        return False
+    info = path.lstat()
+    if info.st_mode & stat.S_IWRITE or (stat.S_ISREG(info.st_mode) and info.st_nlink > 1):
+        return False
+    path.chmod(info.st_mode | stat.S_IWRITE)
+    return True
+
+
+def _retry_readonly(operation, name, error) -> None:
+    """Retry just the failed deletion. A scan or access error must still be reported."""
+    if (not isinstance(error, PermissionError) or operation not in (os.unlink, os.rmdir)
+            or not clear_readonly(Path(name))):
+        raise error
+    operation(name)
+
+
+def _remove_tree(path: Path) -> None:
+    if linked(path):
+        raise OSError(f"Cannot remove a linked mod folder: {path}")
+    if not env.on_windows():
+        shutil.rmtree(path)
+    elif sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=_retry_readonly)
+    else:
+        shutil.rmtree(path, onerror=lambda op, name, exc: _retry_readonly(op, name, exc[1]))
+
+
 def _remove(path: Path) -> None:
     try:
-        shutil.rmtree(path)
+        _remove_tree(path)
     except PermissionError:
         if not _use_finder():
             raise
@@ -1725,7 +1770,7 @@ def _replace_dir(source: Path, target: Path) -> None:
     macOS `PermissionError` when operating inside `Civ6.app/Contents/Assets/DLC`."""
     try:
         if target.exists():
-            shutil.rmtree(target)
+            _remove_tree(target)
         shutil.copytree(source, target)
     except PermissionError:
         if not _use_finder():

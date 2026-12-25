@@ -4,8 +4,8 @@
 //! to the Wonder (`EFFECT_GRANT_BOOST_WITH_GREAT_PERSON`, class Scientist,
 //! `TechBoost` 1, `OtherPlayers` 1), and Gathering Storm's own text says it:
 //! "Receive a random tech boost after another player recruits a Great
-//! Scientist." The row names no era, so every technology still to be boosted
-//! is in the draw.
+//! Scientist." The row names no era. The logged draws are from the earliest era
+//! with a boost left, as a village's are.
 
 use super::*;
 
@@ -23,7 +23,7 @@ impl Game {
             }
             let boosts =
                 self.empire_wonder_effect(pid, crate::name!("rival_scientist_tech_boosts"));
-            self.grant_random_boosts(pid, boosts as usize, true);
+            self.grant_earliest_boosts(pid, boosts as usize, true);
         }
     }
 }
@@ -69,6 +69,11 @@ mod tests {
         let before = game.players[1].boosted_techs.len();
         recruit(&mut game, 0, "scientist");
         assert_eq!(game.players[1].boosted_techs.len(), before + 1);
+        // The holder has nothing yet, so it is one of the Ancient era.
+        assert!(game.players[1]
+            .boosted_techs
+            .iter()
+            .all(|tech| game.rules.techs[*tech].era == 0));
     }
 
     #[test]

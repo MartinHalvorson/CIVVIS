@@ -404,3 +404,35 @@ fn the_opening_builder_keeps_its_price_ahead_of_the_tile() {
         "a Builder afield: as before"
     );
 }
+
+/// The search ends at once when the bank is below `Game::least_plot_price`,
+/// so no plot may ever cost less, and a bank of just one plot's price buys it.
+#[test]
+fn no_plot_costs_less_than_the_least_price() {
+    let (mut game, capital) = grassland_capital(0.0).unwrap();
+    let hill = forested_hill(&mut game, capital).unwrap();
+    let ai = armed();
+    for (turn, techs) in [(20, 0), (60, 12), (90, 40)] {
+        game.turn = turn;
+        let known: Vec<_> = game.rules.techs.keys().copied().take(techs).collect();
+        game.players[0].techs.extend(known);
+        let least = game.least_plot_price(0);
+        let center = game.cities[&capital].pos;
+        let prices: Vec<f64> = game
+            .wdisk(center, 3)
+            .into_iter()
+            .filter_map(|pos| game.plot_purchase_cost(0, capital, pos))
+            .collect();
+        assert!(prices.iter().all(|price| *price >= least));
+        let price = game.plot_purchase_cost(0, capital, hill).unwrap();
+        let plan = ai.assess(&game, 0);
+        game.players[0].gold = price;
+        let choice = ai.production_tile_choice(&game, 0, &plan);
+        assert_eq!(choice, Some((price, capital, hill)), "turn {turn}");
+        game.players[0].gold = least - 1.0;
+        assert_eq!(ai.production_tile_choice(&game, 0, &plan), None);
+    }
+    // A host's own quotes may be lower than the model's.
+    Arc::make_mut(&mut game.host_plot_purchases).insert(capital, Vec::new());
+    assert_eq!(game.least_plot_price(0), 0.0);
+}

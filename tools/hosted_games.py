@@ -33,6 +33,7 @@ from __future__ import annotations
 import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 import datetime as dt
 import json
@@ -48,8 +49,15 @@ import time
 from typing import Any, Callable, Sequence
 import zlib
 
+try:
+    import fcntl
+except ImportError:  # Windows, where nothing keeps two callers apart
+    fcntl = None
+
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = "games-manual-only.yml"
+#: Held from the look for a free place until the batch is there to be counted.
+START_LOCK = Path.home() / ".civvis-hosted-games.lock"
 #: `gene_screen` flags that ask for something other than a batch of games.
 NOT_A_BATCH = ("--analyze", "--list", "--append", "--slice", "--replay-game", "--replay-flip",
                "--replay-target", "--replay-family", "--journal")
@@ -376,6 +384,21 @@ def say(text: str) -> None:
     print(f"[hosted_games] {text}", file=sys.stderr, flush=True)
 
 
+@contextmanager
+def one_start_at_a_time():
+    """Hold this computer's other callers from looking for a free place until
+    this one's run is there to be counted: three arms started together each saw
+    the same free place, and five batches played (2026-12-25)."""
+    with open(START_LOCK, "w", encoding="utf-8") as lock:
+        if fcntl:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                say("another batch from this computer starts first: this one waits")
+                fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def my_turn() -> None:
     """Wait until fewer than `BATCHES` batches play."""
     told = False
@@ -437,7 +460,6 @@ def play_all(runs: Sequence[Sequence[str]], commit: str | None = None,
     games = sum(games_of(args) for args in runs)
     commit = commit_to_play(commit, program)
     check_flags(runs, commit, program)
-    my_turn()
     seconds = sum(games_of(args) * seconds_of(args, program) for args in runs)
     count, least = runners_for(games, seconds / games)
     if runners:
@@ -445,7 +467,9 @@ def play_all(runs: Sequence[Sequence[str]], commit: str | None = None,
     # Each runner then has a game of the longest run, so none sends nothing.
     count = min(count, max(games_of(args) for args in runs))
     began = time.monotonic()
-    run = start(plan, commit, count, min(least, count), program)
+    with one_start_at_a_time():
+        my_turn()
+        run = start(plan, commit, count, min(least, count), program)
     state = {"run": run, "runs": [{"out": str(Path(value_of(args, "--out") or "").resolve()),
                                    "games": games_of(args),
                                    "first_seed": first_seed_of(args, program)} for args in runs]}

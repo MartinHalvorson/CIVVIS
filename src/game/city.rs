@@ -47,7 +47,6 @@ mod passages;
 /// blocks it. See `game/city/production.rs`.
 mod production;
 pub(in crate::game) use production::Menu;
-pub(crate) use production::ProductionRuleTables;
 /// Rivers: river edges and components, dams, and the river Holy Site. See
 /// `game/city/rivers.rs`.
 mod rivers;
@@ -295,7 +294,6 @@ struct CityYieldNames {
     city_tundra_culture: Name,
     city_mine_quarry_production: Name,
     amani: Name,
-    art_museum: Name,
     archaeological_museum: Name,
     coast: Name,
     national_park: Name,
@@ -460,7 +458,6 @@ impl CityYieldNames {
             city_tundra_culture: Name::new("city_tundra_culture"),
             city_mine_quarry_production: Name::new("city_mine_quarry_production"),
             amani: Name::new("amani"),
-            art_museum: Name::new("art_museum"),
             archaeological_museum: Name::new("archaeological_museum"),
             coast: Name::new("coast"),
             national_park: Name::new("national_park"),
@@ -2399,7 +2396,9 @@ impl Game {
             .units
             .values()
             .filter(|u| u.owner == owner)
-            .map(|u| self.rules.units[u.kind].ranged_strength)
+            .map(|u| &self.rules.units[u.kind])
+            .filter(|spec| spec.arms_cities())
+            .map(|spec| spec.ranged_strength)
             .fold(3.0, f64::max);
         let base = self.players[owner]
             .counters
@@ -2467,7 +2466,8 @@ impl Game {
     /// A garrison counts its own strength and its corps or army's, less its
     /// wounds; what it would add in a fight of its own does not count. Neither
     /// half counts aircraft: Đà Lạt read 63 with a Bomber of 85 parked in it
-    /// (civvis-20261223T082112Z, turn 152).
+    /// (civvis-20261223T082112Z, turn 152). A Giant Death Robot counts only
+    /// where it stands ([`crate::rules::UnitSpec::arms_cities`]).
     pub(in crate::game) fn militia_or_garrison_strength(&self, owner: usize, pos: Pos) -> f64 {
         let strongest_built = self.players[owner]
             .counters
@@ -2478,7 +2478,7 @@ impl Game {
                     .values()
                     .filter(|u| u.owner == owner)
                     .map(|u| &self.rules.units[u.kind])
-                    .filter(|spec| spec.domain.as_deref() != Some("air"))
+                    .filter(|spec| spec.arms_cities())
                     .map(|spec| spec.strength)
                     .fold(20.0, f64::max)
             });
@@ -7002,15 +7002,22 @@ impl Game {
                     }
                 }
             }
-            if city.buildings.contains(&names.art_museum)
+            let art: usize = ["art", "religious_art"]
+                .iter()
+                .filter_map(|kind| works.get(*kind))
+                .sum();
+            if art >= 2
                 || city.buildings.contains(&names.archaeological_museum)
                 || self.players[city.owner]
                     .great_work_pieces
                     .iter()
                     .any(|piece| piece.doubles_tourism)
+                || self.themes_its_own_halls(city.owner)
             {
                 if let Some(pieces) = self.housed_great_work_pieces(city.owner).get(&cid) {
-                    ys.culture += self.great_work_extras(city.owner, cid, pieces).culture;
+                    let extras = self.great_work_extras(city.owner, cid, pieces);
+                    ys.culture += extras.culture;
+                    ys.faith += extras.faith;
                 }
             }
             ys.add(self.leader_great_work_yields(city.owner, cid, works));

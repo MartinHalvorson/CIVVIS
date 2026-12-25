@@ -259,8 +259,18 @@ impl<'a> UnitReadback<'a> {
             to: want,
         };
         let only_one = host_move_refusal::unique_target(order, later.same_turn_orders);
-        let why = host_move_refusal::reason(evidence, step, hex(was), only_one);
-        Verdict::Failed(why.unwrap_or_else(|| "did_not_move".to_string()))
+        if let Some(why) = host_move_refusal::reason(evidence, step, hex(was), only_one) {
+            return Verdict::Failed(why);
+        }
+        // A lateral detour around an obstacle/river/unit at equal hex distance
+        // genuinely actuated the move (`host_move` moved the unit to a
+        // different tile without refusal) and must not feed false `did_not_move`
+        // strikes into `HostOrderRefusals`. Standstills and bounce-backs
+        // (`hex(now) == hex(was)`) still fail as `did_not_move`.
+        if hex(now) != hex(was) && later.move_progressed {
+            return Verdict::Verified;
+        }
+        Verdict::failed("did_not_move")
     }
 
     /// Whether we also told the unit to work the land on this turn.

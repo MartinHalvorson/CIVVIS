@@ -660,6 +660,11 @@ MODE_SEED = 454545
 MODE_REQUEST = '{"spectate":false,"map_topology":"flat","force":true}'
 
 
+def unread(request: str) -> str:
+    """The request as the shim posts it: the answer's state is left unmade."""
+    return request[:-1] + ',"state":false}'
+
+
 def stage_a_modes_baked_world(stage: pathlib.Path) -> None:
     """A copy of the harness whose shim's bank holds the AI Debugger's world,
     as `bake_openings.mjs` leaves it: named by the request that makes it."""
@@ -708,7 +713,7 @@ def check_a_mode_page_draws_its_baked_world(dev, port: int) -> None:
     # needed for, the world first.
     assert not dev.evaluate("window.__civvisBeta.ready")
     bodies = dev.evaluate("window.workerBodies")
-    assert bodies[0] == ["/new", MODE_REQUEST], bodies[:3]
+    assert bodies[0] == ["/new", unread(MODE_REQUEST)], bodies[:3]
     asked = [path for path, _ in bodies]
     assert asked[1] == "/pace" and "/state?painted=&viewer=x&think=0&planet=1" in asked, asked
     assert "/rules" not in asked, asked
@@ -989,7 +994,7 @@ def check_a_world_stands_still_until_its_engine_plays_it(dev, port: int, build: 
     opening = dev.evaluate("fetch('/state?painted=&viewer=watch&think=0&planet=1').then(r => r.json())")
     assert opening.get("seed") == STILL_SEED and opening.get("turn") == 1 and opening.get("view_player") == 0, opening
     bodies = dev.evaluate("window.workerBodies")
-    assert bodies[0] == ["/new", EYES_REQUEST] and bodies[1] == ["/view", '{"player":0}'], bodies[:3]
+    assert bodies[:2] == [["/new", unread(EYES_REQUEST)], ["/view", unread('{"player":0}')]], bodies[:3]
     ask_frame(1)
     assert frame_within(1200) is None, "a frame reached the watched page that no engine had played"
     assert not dev.evaluate("window.__civvisBeta.ready")
@@ -1401,7 +1406,7 @@ def main() -> int:
         armed = dev.evaluate("fetch('/state?have=2').then(r => r.json())")
         assert armed["restart_in"] == 3, armed
 
-        # One more turn can land while the count's last check is out on the
+        # Last civ standing can land while the count's last check is out on the
         # network. The world it answers for is live again, so it stays.
         dev.evaluate("window.statusFinished = false; window.fakeNow = 64000")
         kept = dev.evaluate("fetch('/state?have=2').then(r => r.json())")
@@ -1411,7 +1416,7 @@ def main() -> int:
         assert calls.count("/next-game") == 2, calls
         dev.evaluate("window.statusFinished = true; window.fakeNow = 0")
 
-        # One more turn left Always on: the count ends in the same world, and
+        # Last civ standing left Always on: the count ends in the same world, and
         # no new one is asked for. It is off until the page says otherwise,
         # and every state says which it is.
         assert armed["always_play_on"] is False, armed
@@ -1511,7 +1516,7 @@ def main() -> int:
             {"ms": 1000, "between_game_countdown_ms": 5000, "state": False}
         ], opening_settings(dev)
 
-        # One more turn left Always on by an earlier visit is sent with them,
+        # Last civ standing left Always on by an earlier visit is sent with them,
         # so the first result of this one already plays on.
         dev.evaluate("localStorage.setItem('civvis-always-one-more-turn', '1'), true")
         dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/?site=1&visit=always"})

@@ -768,13 +768,19 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
     hang on every documentation-only pull request. The scope decision lives in
     the first step instead, which always succeeds.
 
-    One head is let off: the empty claim commit that opens a task's pull
-    request. It changes no file, so it is never shipped, and `cargo-test` has
-    long been skipped on it too. `CLAIM` is the only condition allowed.
+    Two heads are let off, and `LET_OFF` is the only condition allowed. The
+    empty claim commit that opens a task's pull request changes no file, so it
+    is never shipped, and `cargo-test` has long been skipped on it too. A
+    draft is measured when it is marked ready, and until then `NAME` keeps its
+    skipped job from being read as the verdict.
     """
 
-    CLAIM = ("    if: github.event.action != 'opened' "
-             "|| github.event.pull_request.changed_files > 0\n")
+    DRAFT = "github.event.pull_request.draft"
+    EXPERIMENT = "startsWith(github.event.pull_request.title, 'Experiment')"
+    LET_OFF = ("    if: (github.event.action != 'opened' || github.event.pull_request.changed_files > 0) "
+               f"&& (!{DRAFT} || {EXPERIMENT})\n")
+    NAME = (f"    name: ${{{{ {DRAFT} && !{EXPERIMENT} "
+            "&& '%s waits until the pull request is ready' || '%s' }}\n")
 
     @classmethod
     def setUpClass(cls):
@@ -789,23 +795,21 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
         trigger = self.body.split("jobs:")[0]
         self.assertNotIn("paths:", trigger)
 
-    def test_marking_a_pull_request_ready_does_not_measure_it_again(self):
+    def test_a_pull_request_is_measured_when_it_is_ready_and_once(self):
         """Every task PR here opens as a draft and `ship` marks it ready,
-        seconds after it pushes. While that transition started this workflow
-        too, the push's run was cancelled and begun again (39 of the 60 pull
-        requests merged before 2026-12-13), and a head already measured was
-        measured a second time, which `ship` waited for.
-
-        Every push starts a run, so no head is left without one: the pull
-        request "already open with a settled head when this workflow
-        changed", which the transition was added for, has long since merged.
+        seconds after it pushes. While the push and the transition both
+        measured, the push's run was cancelled and begun again (39 of the 60
+        pull requests merged before 2026-12-13). Now the transition measures
+        and the push of a draft does not, so both halves are held here: with
+        the transition gone no draft would ever get its reading, and with
+        drafts measured again a head would be measured twice.
         """
         trigger = self.body.split("jobs:")[0]
-        self.assertNotIn("ready_for_review", trigger)
+        self.assertEqual(self.body.count(self.LET_OFF), 2)
         types = re.search(r"pull_request:\n\s+types: \[([^\]]*)\]", trigger)
         self.assertIsNotNone(types, "the types are named, in one list")
         self.assertEqual(sorted(name.strip() for name in types.group(1).split(",")),
-                         ["opened", "reopened", "synchronize"],
+                         ["opened", "ready_for_review", "reopened", "synchronize"],
                          "naming any type drops the defaults; name them all")
         self.assertNotIn("edited", trigger,
                          "a ten-minute job on every body edit is how "
@@ -813,10 +817,35 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
 
     def test_the_job_is_never_skipped_wholesale(self):
         job = self.body.split("paired-cost:")[1].split("steps:")[0]
-        self.assertEqual(job.count(self.CLAIM), 1)
-        self.assertNotIn("if:", job.replace(self.CLAIM, ""),
+        self.assertEqual(job.count(self.LET_OFF), 1)
+        self.assertNotIn("if:", job.replace(self.LET_OFF, ""),
                          "a skipped job reports `skipped`, which "
                          "required_check_state reads as a failure")
+
+    def test_a_drafts_skipped_job_is_not_called_by_the_required_name(self):
+        """GitHub shows a skipped job by its name's expression, unevaluated
+        (#10001, 2026-12-25), and counts a skipped check as satisfied. Neither
+        that text nor what it would say on a draft is a check `ship` knows, so
+        the check is absent, and `ship` waits; and it keeps a draft's gate run
+        without it."""
+        sys.path.insert(0, str(REPO / "tools"))
+        import civvis_collab as collab  # noqa: PLC0415
+
+        self.assertIn("paired-cost", collab.STARTED_BY_READY)
+        self.assertLessEqual(collab.STARTED_BY_READY, set(collab.REQUIRED_CHECKS))
+        known = {*collab.REQUIRED_CHECKS, *collab.FOLDED_CHECKS, *collab.ADVISORY_CHECKS}
+        for name in ("paired-cost", "paired-cost-baseline"):
+            line = self.NAME % (name, name)
+            with self.subTest(job=name):
+                self.assertEqual(self.body.count(line), 1)
+                shown = line.split("${{ ")[1].split(" }}")[0]
+                self.assertNotIn(shown, known)
+                self.assertNotIn(re.findall(r"'([^']*)'", shown)[1], known)
+        # What `ship` makes of such a head: not a pass, and not a failure.
+        rows = [{"name": name, "status": "COMPLETED", "conclusion": "SUCCESS", "startedAt": "2026-12-25T19:00:00Z"}
+                for name in collab.REQUIRED_CHECKS if name != "paired-cost"]
+        rows.append({"name": shown, "status": "COMPLETED", "conclusion": "SKIPPED", "startedAt": "2026-12-25T19:01:00Z"})
+        self.assertEqual(collab.required_check_state(rows), ("pending", ["paired-cost"]))
 
     def test_the_scope_step_gates_the_expensive_part(self):
         self.assertIn("steps.scope.outputs.measure == 'true'", self.body)
@@ -888,8 +917,8 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
         for name, job in (("paired-cost", candidate), ("paired-cost-baseline", baseline)):
             with self.subTest(job=name):
                 self.assertNotIn("\n    needs:", "\n" + job)
-                self.assertNotIn("\n    if:", "\n" + job.replace(self.CLAIM, "", 1))
-                self.assertNotIn("\n    name:", "\n" + job)
+                self.assertNotIn("\n    if:", "\n" + job.replace(self.LET_OFF, "", 1))
+                self.assertNotIn("\n    name:", "\n" + job.replace(self.NAME % (name, name), "", 1))
                 self.assertIn("cargo build --profile ci --bin civvis --locked", job)
                 self.assertIn("ref: ${{ github.sha }}", job)
         self.assertIn('git checkout --detach "$BASELINE"', baseline)

@@ -10,6 +10,7 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+use super::leader_grants::PrizePoints;
 use super::*;
 use crate::small_list::SmallList;
 
@@ -1286,10 +1287,20 @@ impl Game {
                         city_extra.push((kind.to_string(), amount));
                     }
                 };
+                // `EFFECT_ADJUST_GREAT_PERSON_POINTS` adds to the empire's own
+                // total, which this city's Governor does not multiply, though
+                // it is this city's building that earns it.
+                let mut add_empire = |slot: usize, amount: f64| {
+                    earn_present[slot] = true;
+                    earn_slots[slot] += amount;
+                };
                 if let Some(prize) = prize {
                     for (slot, earned) in self.city_prize_points(prize, c) {
-                        if earned {
-                            add_city(Some(slot), "", 1.0);
+                        // Taxis is a district's row, the Nobel Prize an empire's.
+                        match prize {
+                            _ if !earned => {}
+                            PrizePoints::Taxis => add_city(Some(slot), "", 1.0),
+                            PrizePoints::Nobel => add_empire(slot, 1.0),
                         }
                     }
                 }
@@ -1435,7 +1446,7 @@ impl Game {
                                 while mask != 0 {
                                     let slot = mask.trailing_zeros() as usize;
                                     mask &= mask - 1;
-                                    add_city(Some(slot), "", 1.0);
+                                    add_empire(slot, 1.0);
                                 }
                             } else {
                                 let dfam = self.district_family(*d);
@@ -1450,17 +1461,17 @@ impl Game {
                                     _ => &[],
                                 };
                                 for &slot in kinds {
-                                    add_city(Some(slot), "", 1.0);
+                                    add_empire(slot, 1.0);
                                 }
                             }
                         }
                     }
                     if *d == lavra_name {
                         if self.city_has_active_building_family(c, shrine_name) {
-                            add_city(Some(8), "", 1.0);
+                            add_empire(8, 1.0);
                         }
                         if self.city_has_active_building_family(c, temple_name) {
-                            add_city(Some(1), "", 1.0);
+                            add_empire(1, 1.0);
                         }
                         let has_worship_building = c.buildings.iter().any(|building| {
                             !c.pillaged_buildings.contains(building)
@@ -1471,7 +1482,7 @@ impl Game {
                                 })
                         });
                         if has_worship_building {
-                            add_city(Some(5), "", 1.0);
+                            add_empire(5, 1.0);
                         }
                     }
                 }
@@ -1519,7 +1530,7 @@ impl Game {
                                         )
                                     });
                                 if amount != 0.0 {
-                                    add_city(Some(slot as usize), "", amount);
+                                    add_empire(slot as usize, amount);
                                 }
                             }
                         }
@@ -1551,7 +1562,7 @@ impl Game {
                                         )
                                     });
                                 if amount != 0.0 {
-                                    add_city(Some(slot as usize), "", amount);
+                                    add_empire(slot as usize, amount);
                                 }
                             }
                         }
@@ -1672,7 +1683,6 @@ impl Game {
                     if c.districts.is_empty() {
                         continue;
                     }
-                    let mut mult_cached: Option<f64> = None;
                     for (district, building, slot) in [
                         (campus_name, Some(library_name), 7usize),
                         (holy_site_name, None, 6),
@@ -1683,14 +1693,14 @@ impl Game {
                                 self.city_has_active_building_family(c, building)
                             })
                         {
-                            let city_multiplier = *mult_cached.get_or_insert_with(|| {
-                                if has_governors {
-                                    1.0 + self.governor_effect(pid, c.id, great_people_pct_name)
-                                        / 100.0
-                                } else {
-                                    1.0
-                                }
-                            });
+                            // The Prophet's row is the Holy Site's, so the
+                            // Governor multiplies it; the other two are the
+                            // empire's.
+                            let city_multiplier = if has_governors && building.is_none() {
+                                1.0 + self.governor_effect(pid, c.id, great_people_pct_name) / 100.0
+                            } else {
+                                1.0
+                            };
                             add_total_slot(slot, divine_spark * city_multiplier);
                         }
                     }
@@ -1751,6 +1761,7 @@ impl Game {
             return;
         }
         self.send_waiting_great_people(pid);
+        self.comandantes_retire(pid);
         let earn = self.great_person_points_per_turn(pid);
         let anarchy = self.in_anarchy(pid);
         // The World's Fair scores the points as they are generated, not the
@@ -2676,15 +2687,7 @@ impl Game {
     // -------------------------------------------------- city-state envoys
 
     pub fn city_happiness(&self, city: &City) -> &'static str {
-        match self.city_amenity_surplus(city) {
-            5.. => "ecstatic",
-            3..=4 => "happy",
-            0..=2 => "content",
-            -2..=-1 => "displeased",
-            -4..=-3 => "unhappy",
-            -6..=-5 => "unrest",
-            _ => "revolt",
-        }
+        self.happiness_band(city).name.as_str()
     }
 
     /// Scottish Enlightenment has four city-local happiness modifiers. Its
