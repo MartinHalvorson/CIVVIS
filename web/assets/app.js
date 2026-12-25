@@ -32392,6 +32392,23 @@ const PROMISE_WORDS = {
   no_conversion: "Promise Not to Convert My Cities",
   no_excavating: "Promise Not to Dig Up My Artifacts",
 };
+const COMPETITION_NAMES = {
+  EMERGENCY_WORLDS_FAIR: "World's Fair", EMERGENCY_WORLD_GAMES: "World Games",
+  EMERGENCY_CLIMATE_ACCORDS: "Climate Accords", EMERGENCY_SPACE_STATION: "Space Station",
+  EMERGENCY_NOBEL_PRIZE_PEACE: "Nobel Peace Prize",
+  EMERGENCY_SEND_AID: "Aid Request", EMERGENCY_SEND_MILITARY_AID: "Military Aid Request",
+};
+// A World Congress vote in words: the resolution's own title, whom a request
+// is about, and Support or Oppose where that is the question.
+function congressVoteLabel(vote) {
+  const resolution = (state.congress?.resolutions || []).find(r => r.id === vote.resolution);
+  const request = (state.pending_emergencies || []).find(e => vote.resolution === `emergency:${e.id}`);
+  const about = request ? ` (${state.players[request.target]?.civ || `player ${request.target}`})` : "";
+  const [side, target] = vote.choice.split(":");
+  const choice = { "A:support": "Support", "B:oppose": "Oppose" }[vote.choice] ||
+    (state.players[target] ? `${side}: ${state.players[target].civ}` : titleCase(vote.choice));
+  return `${resolution?.title || titleCase(vote.resolution)}${about}: ${choice}`;
+}
 function titleCase(n) { return (n || "").replaceAll("_", " ").replace(/\b\w/g, c => c.toUpperCase()); }
 // How a finished game's result is denoted. An ordinary result is named by its
 // victory type — a "Science victory". A Mercy Rule ending is denoted by the
@@ -34277,9 +34294,10 @@ function drawSide(force = true) {
   const govs = noGov ? [] : legalFor("government"), dedications = noGov ? [] : legalFor("choose_dedication");
   const societies = noGov ? [] : legalFor("choose_secret_society"), congressVotes = noGov ? [] : legalFor("congress_vote");
   const aidActions = noGov ? [] : legalFor("send_aid"), activeEmergencies = noGov ? [] : (state.active_emergencies || []);
+  const competitions = noGov ? [] : (state.competitions || []);
   const levies = noGov ? [] : legalFor("levy_military");
   const dealReplies = noGov ? [] : state.legal_actions.filter(a => a.type === "accept_deal" || a.type === "reject_deal");
-  if (!fullMapSpectator && !watchingBattlefield() && (SPEC || govs.length || me.government || dedications.length || societies.length || congressVotes.length || aidActions.length || activeEmergencies.length || levies.length || dealReplies.length)) {
+  if (!fullMapSpectator && !watchingBattlefield() && (SPEC || govs.length || me.government || dedications.length || societies.length || congressVotes.length || aidActions.length || activeEmergencies.length || competitions.length || levies.length || dealReplies.length)) {
     if (gs.style.display !== "block") gs.style.display = "block";
     const anarchy = me.anarchy_turns || 0;
     const current = anarchy
@@ -34304,6 +34322,19 @@ function drawSide(force = true) {
           `<b>${target} · ${turns}t${progress}</b></div>`;
       }).join("");
     }
+    politics += competitions.map(running => {
+      const scores = running.scores || {}, turns = Math.max(0, running.ends - state.turn);
+      const [leader, best] = Object.entries(scores).sort((a, b) => b[1] - a[1])[0] || [];
+      const ours = running.target === me.id ? "your request"
+        : running.members?.length && !running.members.includes(me.id) ? "you take no part"
+        : `your score ${compactStat(scores[me.id] || 0)}`;
+      const ahead = best > 0 && Number(leader) !== me.id
+        ? ` · ${state.players[leader]?.civ || `player ${leader}`} leads with ${compactStat(best)}` : "";
+      const asker = Number.isInteger(running.target) && running.target !== me.id
+        ? ` for ${state.players[running.target]?.civ || `player ${running.target}`}` : "";
+      return `<div class="row"><span class="muted">${COMPETITION_NAMES[running.kind] || titleCase(running.kind)}${asker}</span>` +
+        `<b>${ours}${ahead} · ${turns}t</b></div>`;
+    }).join("");
     if (!SPEC && dedications.length) {
       politics += `<div class="row"><span class="muted">Age dedication</span><b>${titleCase(me.age)}</b></div>` +
         dedications.map(a => `<button onclick='send(${JSON.stringify(a)})'>✦ ${titleCase(a.dedication)}</button>`).join("");
@@ -34316,7 +34347,7 @@ function drawSide(force = true) {
       const onePerResolution = congressVotes.filter((vote, index, votes) =>
         votes.findIndex(other => other.resolution === vote.resolution && other.choice === vote.choice) === index);
       politics += `<div class="row"><span class="muted">World Congress</span><b>${compactStat(me.diplomatic_favor)} Favor</b></div>` +
-        onePerResolution.map(a => `<button onclick='send(${JSON.stringify(a)})'>⚖ ${titleCase(a.resolution)}: ${titleCase(a.choice)} (${a.votes})</button>`).join("");
+        onePerResolution.map(a => `<button onclick='send(${JSON.stringify(a)})'>⚖ ${congressVoteLabel(a)} (${a.votes})</button>`).join("");
     }
     if (!SPEC && aidActions.length) {
       const requests = new Map((state.active_emergencies || [])
@@ -38370,7 +38401,7 @@ function actionOptionsFor(next) {
     const votes = legalFor("congress_vote").filter((vote, index, all) =>
       all.findIndex(other => other.resolution === vote.resolution && other.choice === vote.choice) === index);
     return votes.slice(0, ACTION_OPTION_CAP).map(action => actionOption({icon: "⚖",
-      name: `${escapeAttr(titleCase(action.resolution))}: ${escapeAttr(titleCase(action.choice))}`,
+      name: escapeAttr(congressVoteLabel(action)),
       note: `${action.votes} vote${action.votes === 1 ? "" : "s"}`,
       onclick: `send(${JSON.stringify(action)})`})).join("") +
       actionMore(votes.length, `openEmpire("government")`, "Government");
