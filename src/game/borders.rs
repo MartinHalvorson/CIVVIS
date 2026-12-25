@@ -40,9 +40,11 @@ impl Game {
                     })
             })
             .collect();
+        let mut losers = BTreeSet::new();
         for &position in &claims {
             if let Some(loser) = self.map.tiles[&position].owner_city {
                 self.lose_tile(loser, position);
+                losers.insert(loser);
             }
             self.map.tiles.get_mut(&position).unwrap().owner_city = Some(cid);
             if !self.cities[&cid].owned_tiles.contains(&position) {
@@ -54,6 +56,7 @@ impl Game {
             }
         }
         self.take_sites_inside(cid, &claims);
+        self.culture_bomb_converts(owner, &losers);
     }
 
     /// `cid` gives up `position`, with what it was building there.

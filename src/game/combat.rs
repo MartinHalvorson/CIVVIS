@@ -1838,15 +1838,15 @@ impl Game {
             })
             .map(|(name, _)| *name)
             .collect();
-        // Native bands and Apostles draw their own three choices. A current offer
-        // is stronger evidence than simulated randomness or earlier rejected choices.
-        if matches!(class, "rock_band" | "religious_apostle") {
-            if let Some(menu) = self.host_band_promotions.get(&uid) {
-                if menu.held == unit.promotions {
-                    available.retain(|name| menu.offered.contains(name));
-                    return available;
-                }
-            }
+        // A fresh legal menu supersedes earlier refusals, including temporary
+        // denials at the XP cap. An empty menu means no command this frame.
+        if let Some(menu) = self
+            .host_band_promotions
+            .get(&uid)
+            .filter(|menu| menu.held == unit.promotions)
+        {
+            available.retain(|name| menu.offered.contains(name));
+            return available;
         }
         // ★★★★★ DROP PROMOTIONS THE HOST HAS ALREADY REFUSED FOR THIS UNIT.
         //

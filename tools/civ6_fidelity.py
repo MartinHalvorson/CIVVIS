@@ -1959,7 +1959,7 @@ def project_parameters(database: Database) -> dict[str, dict]:
 def ours_parameters() -> dict[str, dict]:
     ours = {name: {"value": value} for name, value in ENGINE_PARAMETERS.items()}
     for name, value in load_ours("parameters").items():
-        if name != "happiness":
+        if name != "happiness" and name not in RANDOM_EVENT_PARAMETERS.values():
             ours[name.upper()] = {"value": value}
     return ours
 
@@ -2061,10 +2061,23 @@ RANDOM_EVENT_CLASSES = {
     "RANDOM_EVENT_BLIZZARD_CRIPPLING": ("blizzard", 1),
     "RANDOM_EVENT_DUST_STORM_GRADIENT": ("dust_storm", 0),
     "RANDOM_EVENT_DUST_STORM_HABOOB": ("dust_storm", 1),
+    "RANDOM_EVENT_FOREST_FIRE": ("forest_fire", 0),
+    "RANDOM_EVENT_JUNGLE_FIRE": ("jungle_fire", 0),
+    "RANDOM_EVENT_METEOR_SHOWER": ("meteor_shower", 0),
+    "RANDOM_EVENT_NUCLEAR_ACCIDENT_MINOR": ("nuclear_accident", 0),
+    "RANDOM_EVENT_NUCLEAR_ACCIDENT_MAJOR": ("nuclear_accident", 1),
+    "RANDOM_EVENT_NUCLEAR_ACCIDENT_CATASTROPHIC": ("nuclear_accident", 2),
+}
+# What these do is written in the engine, so only how often they come is
+# compared. The rows of the last two are in data/parameters.json.
+RANDOM_EVENTS_BY_RATE = frozenset({"forest_fire", "jungle_fire", "meteor_shower", "nuclear_accident"})
+RANDOM_EVENT_PARAMETERS = {
+    "meteor_shower": "meteor_showers_per_game",
+    "nuclear_accident": "reactor_accidents_per_game",
 }
 RANDOM_EVENT_KEYS = {f"{name}:{severity + 1}" for name, severity in RANDOM_EVENT_CLASSES.values()}
-# `--disasters` settings 1..4 (0 is none) against the realism rows.
-RANDOM_EVENT_SETTINGS = ("LIGHT", "MODERATE", "HEAVY", "HYPERREAL")
+# `--disasters` settings 0..4 against the realism rows.
+RANDOM_EVENT_SETTINGS = ("MINIMAL", "LIGHT", "MODERATE", "HEAVY", "HYPERREAL")
 ERUPTION_YIELDS = {
     "YIELD_FOOD": "fertility_chance",
     "YIELD_PRODUCTION": "fertility_production_chance",
@@ -2099,13 +2112,15 @@ def project_random_events(database: Database) -> dict[str, dict]:
         key = random_event_key(row.get("RandomEventType", ""))
         setting = row.get("RealismSettingType", "").removeprefix("REALISM_SETTING_")
         if key and setting in RANDOM_EVENT_SETTINGS:
-            projected.setdefault(key, {})[f"per_game_{setting.lower()}"] = number(
+            # An event without a row for a setting never comes at it.
+            rates = {f"per_game_{name.lower()}": 0.0 for name in RANDOM_EVENT_SETTINGS}
+            projected.setdefault(key, rates)[f"per_game_{setting.lower()}"] = number(
                 row.get("OccurrencesPerGame")
             )
     damaged: dict[str, dict] = {}
     for row in database.rows("RandomEvent_Damages"):
         key = random_event_key(row.get("RandomEventType", ""))
-        if key is None:
+        if key is None or key.partition(":")[0] in RANDOM_EVENTS_BY_RATE:
             continue
         fields = damaged.setdefault(
             key,
@@ -2162,6 +2177,12 @@ def ours_random_events() -> dict[str, dict]:
             "severities": volcano["severities"],
             "per_intensity_tiers": volcano["natural_wonders"][wonder],
         }
+    for name, parameter in RANDOM_EVENT_PARAMETERS.items():
+        severities = sum(entry[0] == name for entry in RANDOM_EVENT_CLASSES.values())
+        entries[name] = {
+            "severities": severities,
+            "per_intensity_tiers": [[rate] * severities for rate in load_ours("parameters")[parameter]],
+        }
     at = lambda values, severity: values[min(severity, len(values) - 1)] if values else 0.0
     for name, entry in entries.items():
         if name not in classes:
@@ -2170,8 +2191,10 @@ def ours_random_events() -> dict[str, dict]:
         for severity in range(entry.get("severities", 1)):
             if f"{name}:{severity + 1}" not in RANDOM_EVENT_KEYS:
                 continue  # Vesuvius has no gentle eruption
-            row: dict = {"improvements": set(entry.get("improvements", []))}
-            for index, setting in enumerate(RANDOM_EVENT_SETTINGS, start=1):
+            row: dict = {}
+            if name not in RANDOM_EVENTS_BY_RATE:
+                row["improvements"] = set(entry.get("improvements", []))
+            for index, setting in enumerate(RANDOM_EVENT_SETTINGS):
                 if index < len(tiers) and severity < len(tiers[index]):
                     row[f"per_game_{setting.lower()}"] = tiers[index][severity]
             damage = entry.get("damage", [])

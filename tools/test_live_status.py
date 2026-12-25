@@ -425,13 +425,35 @@ class FromALedgerTree(unittest.TestCase):
                     patch.object(live_status, "diplomatic_settings", wraps=live_status.diplomatic_settings) as read, \
                     contextlib.redirect_stdout(output):
                 live_status.main(["--ledger", str(ledger), "--runs", str(folder), "--raw-summaries", "0",
-                                  "--victory-settings", "--no-genes", "--json", "--tag", "civvis-t8-20261126T0"])
+                                  "--no-genes", "--json", "--tag", "civvis-t8-20261126T0"])
             focus = json.loads(output.getvalue())["focus"]
+            # Nobody has to ask for the split: the level's one number hides it.
             self.assertEqual(focus["diplomatic"]["off"]["wins"], 1)
             self.assertEqual(focus["diplomatic"]["on"]["games"], 1)
             self.assertEqual(focus["diplomatic"]["unknown"], 2)
             self.assertEqual([key for call in read.call_args_list for key in call.args[3]],
                              [ROWS[3]["tag"], ROWS[4]["tag"]])
+
+    def test_the_diplomatic_split_stands_under_the_headline_unless_left_out(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            directory = folder / ROWS[1]["tag"]
+            directory.mkdir()
+            (directory / "summary.json").write_text(json.dumps({"seat": {"victories": {"diplomatic": False}}}))
+            ledger = folder / "results.jsonl"
+            ledger.write_text("".join(json.dumps(row) + "\n" for row in ROWS))
+            args = ["--ledger", str(ledger), "--runs", str(folder), "--raw-summaries", "0", "--no-genes",
+                    "--since", "all"]
+            printed = {}
+            for extra in ((), ("--no-victory-settings",)):
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    self.assertEqual(live_status.main([*args, *extra]), 0)
+                printed[extra] = output.getvalue().splitlines()
+        lines = printed[()]
+        headline = next(i for i, line in enumerate(lines) if line.startswith("Lv 8 Deity: "))
+        self.assertTrue(lines[headline + 1].startswith("  Diplomatic victory off: 1/1 = "), lines[headline + 1])
+        self.assertFalse([line for line in printed[("--no-victory-settings",)] if "Diplomatic victory off:" in line])
 
     def test_only_a_recorded_empty_mod_list_confirms_the_stock_field(self):
         for value in (None, {}, "", 0, False, [False], [" "], ["ai-mod", None]):

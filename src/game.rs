@@ -644,6 +644,7 @@ mod black_swan;
 /// `game/emergencies.rs`.
 mod emergencies;
 mod empire_percent;
+mod enkidu;
 /// The follower beliefs India gains from religions that are not a city's
 /// majority. See `game/follower_beliefs.rs`.
 mod follower_beliefs;
@@ -705,6 +706,7 @@ pub(crate) use power::terrestrial_laser_key;
 pub use power::TERRESTRIAL_LASER_POWER;
 /// Religion: pantheons, founding, beliefs, followers, theological combat.
 /// See `game/religion.rs`.
+mod outright_conversion;
 mod religion;
 pub use religion::ObservedCityFaith;
 /// Antiquity Sites, Shipwrecks and what is dug up there. See
@@ -11818,7 +11820,7 @@ pub struct HostMirror {
     /// another unit of the same kind may legitimately take the promotion this one
     /// cannot.
     pub blocked_promotions: Arc<BTreeMap<u32, BTreeSet<Name>>>,
-    /// Current native Rock Band promotion offers; absent means unobserved.
+    /// Current native unit promotion offers, excluding Spies. Absent means unobserved.
     pub host_band_promotions: Arc<BTreeMap<u32, HostBandPromotions>>,
     /// ★★★ STRIKES THE HOST REFUSED THIS TURN, so a later frame of the same
     /// turn does not propose the identical shot again.
@@ -12707,9 +12709,9 @@ pub struct Drought {
 }
 
 /// The five Gathering Storm disaster-intensity settings, as a multiplier on
-/// `per_game` for a class without the shipped rows. Zero is the lobby's "no disasters"; the rest
-/// climb the way the shipped intensity ladder does.
-const DISASTER_INTENSITY_SCALE: [f64; 5] = [0.0, 0.5, 1.0, 1.75, 2.75];
+/// `per_game` for a class without the shipped rows, climbing the way the shipped intensity
+/// ladder does. The lowest is Minimal and not "none": the game has no setting without disasters.
+const DISASTER_INTENSITY_SCALE: [f64; 5] = [0.25, 0.5, 1.0, 1.75, 2.75];
 
 /// Which half of a tile's permanent disaster fertility a roll landed on.
 /// `RandomEvent_Yields` rates each yield separately, and the tile holds them
@@ -12724,8 +12726,8 @@ enum Fertility {
 }
 
 /// The share of the map's volcanoes awake at each intensity before one goes
-/// back to sleep: `RealismSettings.PercentVolcanoesActive`, Light to Hyperreal.
-const ACTIVE_VOLCANO_SHARE: [f64; 5] = [0.0, 0.60, 0.70, 0.80, 0.95];
+/// back to sleep: `RealismSettings.PercentVolcanoesActive`, Minimal to Hyperreal.
+const ACTIVE_VOLCANO_SHARE: [f64; 5] = [0.45, 0.60, 0.70, 0.80, 0.95];
 
 /// The most permanent Food repeated disasters can leave on one tile.
 const DISASTER_FERTILITY_CAP: f64 = 3.0;

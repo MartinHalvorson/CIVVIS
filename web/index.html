@@ -83,8 +83,8 @@
     // Lean effects (`html.lean-fx` below, and "A page that cannot hold its
     // frame rate" in app_setup.js): a computer known to be a small one, or
     // one this page measured as slow within the last week, opens without the
-    // panels' blur and the grain, so its first frames are not the slow ones.
-    // `?fx=full` keeps them and `?fx=lean` drops them, whatever the computer.
+    // panels' blur, so its first frames are not the slow ones.
+    // `?fx=full` keeps it and `?fx=lean` drops it, whatever the computer.
     // `CIVVIS_LEAN_FX` says why the page is lean ("" when it is not, "full"
     // when it was told not to be), for the scripts and for Display Settings.
     {
@@ -194,23 +194,23 @@
     font-kerning: normal; font-optical-sizing: auto; letter-spacing: .005em;
     text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased;
   }
-  body::after {
-    content: ""; position: fixed; inset: 0; z-index: 100; pointer-events: none;
-    opacity: .035; mix-blend-mode: soft-light;
-    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.7'/%3E%3C/svg%3E");
-  }
-  /* Lean effects. Two things on this page are paid for on every frame the map
-     under them moves, and the map moves on every frame of a turning world:
-     the grain above (one blend of the whole window, at 3.5%) and the blur
-     behind a panel (a second drawing of everything under it, blurred; the
-     standings, the tracker and the map controls had one until 2026-12-24
-     and have a denser ground now, on every page). Measured 2026-12-05 on a 4 GB Snapdragon laptop in
-     Edge, the exhibition paused and turning: the browser's graphics process
-     spent 60 ms on a frame with them and 31-35 without, 12-16 frames a
-     second against 28-35. The page's head script sets `lean-fx` on a small
+  /* Nothing on this page is blended over the whole window: a `mix-blend-mode`
+     there has the browser compose every frame a second time, and the map moves
+     on every frame of a turning world. A film grain at 3.5% did until
+     2026-12-25. It moved one pixel in twenty by one step of 255, and without a
+     graphics processor a full-HD window had 21 frames a second with it and 38
+     without.
+
+     Lean effects. What is left of that kind is the blur behind a panel (a
+     second drawing of everything under it, blurred). What always stands over
+     the map has a denser ground instead, on every page: the standings, the
+     tracker and the map controls since 2026-12-24, the launch buttons and the
+     build tag since the day after. Measured 2026-12-05 on a 4 GB Snapdragon
+     laptop in Edge, the exhibition paused and turning: the browser's graphics
+     process spent 60 ms on a frame with all of them and the grain and 31-35
+     without, 12-16 frames a second against 28-35. The page's head script sets `lean-fx` on a small
      computer and app_setup.js sets it on one it measures as slow;
      `?fx=full` keeps the effects. */
-  html.lean-fx body::after { display: none; }
   html.lean-fx *, html.lean-fx *::before, html.lean-fx *::after { backdrop-filter: none !important; }
   /* Continuous chrome animations and per-turn HUD transitions also force style
      recalculation and layout passes on every frame (even while paused for the
@@ -2468,7 +2468,7 @@
     position: relative; flex: none; width: 42px; height: 42px; padding: 0; margin: 0;
     display: grid; place-items: center; border-radius: 12px; font-size: 17px; line-height: 1;
     color: var(--gold-bright); border: 1px solid #4d685f; background: #0a1512e8;
-    box-shadow: 0 8px 22px #0007; backdrop-filter: blur(12px);
+    box-shadow: 0 8px 22px #0007;
   }
   .launch:hover { transform: translateX(3px); border-color: var(--gold); background: #12201cf0; }
   .launch-badge {
@@ -3065,10 +3065,10 @@
     right: max(7px, env(safe-area-inset-right)); bottom: max(5px, env(safe-area-inset-bottom));
     max-width: calc(100vw - 14px); padding: 3px 6px;
     overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-    color: #9aaca5; background: #07110fbd; border: 1px solid #40534b99;
+    color: #9aaca5; background: #07110ff2; border: 1px solid #40534b99;
     border-radius: 5px; box-shadow: 0 4px 14px #0007; pointer-events: auto;
     font: 750 var(--type-micro)/1.35 var(--font-ui); font-variant-numeric: tabular-nums;
-    letter-spacing: .035em; backdrop-filter: blur(8px); opacity: .82;
+    letter-spacing: .035em; opacity: .82;
   }
   #buildmark[hidden] { display: none; }
   /* Provenance is for whoever is checking a build. In a game it is a commit
@@ -6199,7 +6199,8 @@
   .bar, .victory-meter, .victory-half { background: #030405; }
 
   /* The panels that always stand over the map, these two and the map controls
-     (`#zoomctl-main`), have no blur behind them. A `backdrop-filter` is drawn
+     (`#zoomctl-main`), have no blur behind them, nor have the launch buttons
+     and the build tag. A `backdrop-filter` is drawn
      again for every picture of the map, paused or not, and these three were a
      quarter of what the front page asked of the graphics process. Their ground
      is dense enough instead (97%) that no shape shows through it. */
@@ -6230,6 +6231,7 @@
     background: linear-gradient(135deg, #3c3320cc, #1b1d1ee8);
   }
   .notice, .launch { background: #0a0c0ee8; border-color: #454c50; }
+  .launch { background: #0a0c0ef7; }
   .notice:hover, .launch:hover { background: #171a1df0; }
   .notice-dismiss { background: #0c0e10; border-color: #4d5559; }
 
@@ -6491,7 +6493,7 @@
      longer each need a card. */
   body.civ6-frame .launch {
     border-radius: 50%; background: #ffffff0a; border-color: #ffffff14;
-    box-shadow: none; backdrop-filter: none;
+    box-shadow: none;
   }
   body.civ6-frame .launch:hover {
     transform: translateY(-2px); border-color: var(--gold); background: #17261f;
@@ -8164,7 +8166,7 @@
           <option value="legendary" title="Horses and Iron near every civilization, more luxuries and bonus resources, and Natural Wonders as near as they fall.">Legendary</option>
         </select></label>
         <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="53">Disaster intensity<select id="disasters" style="margin-top:4px">
-          <option value="0" title="As in a tournament lobby: no random disasters. The sea still rises as the world warms.">0 · Minimal</option>
+          <option value="0" title="As in a tournament lobby: the fewest and the mildest. Better Balanced Game leaves only the volcanoes that are Natural Wonders.">0 · Minimal</option>
           <option value="1">1 · Light</option>
           <option value="2" title="As in a single-player game." selected>2 · Moderate</option>
           <option value="3">3 · Heavy</option>
@@ -8527,7 +8529,7 @@
               <div class="performance-stat-row"><span class="performance-stat-name">Workload</span><output class="performance-stat-value" id="performance-workload-value">Waiting for a map…</output></div>
               <div class="performance-stat-row"><span class="performance-stat-name">Render</span><output class="performance-stat-value" id="performance-render-value">Sampling…</output></div>
               <div class="performance-stat-row"><span class="performance-stat-name">Slow frames</span><output class="performance-stat-value" id="performance-slow-value">Sampling…</output></div>
-              <div class="performance-stat-row"><span class="performance-stat-name">Effects</span><output class="performance-stat-value" id="performance-effects-value" title="Lean leaves out the blur behind the panels and the grain over the page, which a slow graphics processor pays for on every frame, has the minimap follow a turning world once a second, and stamps each unit's flag from a picture of it. Add ?fx=full to the address for the full page, or ?fx=lean for the lean one.">Full</output></div>
+              <div class="performance-stat-row"><span class="performance-stat-name">Effects</span><output class="performance-stat-value" id="performance-effects-value" title="Lean leaves out the blur behind the panels, which a slow graphics processor pays for on every frame, has the minimap follow a turning world once a second, and stamps each unit's flag from a picture of it. Add ?fx=full to the address for the full page, or ?fx=lean for the lean one.">Full</output></div>
               <div class="performance-stat-row performance-stat-band"><span class="performance-stat-name">Turn cost</span><output class="performance-stat-value" id="performance-simulation-value">Not available</output></div>
               <div class="performance-stat-row"><span class="performance-stat-name">Full sim</span><output class="performance-stat-value" id="performance-fullsim-value">Not available</output></div>
               <div class="performance-stat-row"><span class="performance-stat-name">This sim</span><output class="performance-stat-value" id="performance-thissim-value">Waiting for a world…</output></div>
