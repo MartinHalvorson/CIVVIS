@@ -75,8 +75,9 @@ fn compact_land_percent(script: MapScript) -> u32 {
     match script {
         MapScript::Lakes => 81,
         MapScript::InlandSea => 68,
-        MapScript::Pangaea | MapScript::Continents => 42,
-        MapScript::SmallContinents => 36,
+        MapScript::SevenSeas => 56,
+        MapScript::Pangaea | MapScript::Continents | MapScript::ContinentsIslands => 42,
+        MapScript::SmallContinents | MapScript::Primordial => 36,
         MapScript::Islands => 22,
         other => other.land_percent(),
     }
@@ -541,7 +542,7 @@ fn flat_land(
             }
             land
         }
-        MapScript::Continents => {
+        MapScript::Continents | MapScript::ContinentsIslands => {
             let gap = (width / 18).max(2);
             let midpoint = width / 2;
             let regions = [
@@ -557,7 +558,7 @@ fn flat_land(
             }
             land
         }
-        MapScript::SmallContinents => {
+        MapScript::SmallContinents | MapScript::Primordial => {
             let count = num_major_spawns.div_ceil(2).clamp(4, 8);
             let columns = if count <= 4 { 2 } else { 3 };
             let rows = count.div_ceil(columns);
@@ -600,7 +601,7 @@ fn flat_land(
             land
         }
         MapScript::TeninsBall => tennis_ball_land(wm, poles),
-        MapScript::Lakes => {
+        MapScript::Lakes | MapScript::SevenSeas => {
             // The basins this leaves behind are the map's water. They are cut
             // from the field rather than grown, so they arrive in the range of
             // sizes the fractal happens to hold: most of them small enough to
@@ -608,7 +609,11 @@ fn flat_land(
             // are kept open, because a world with no sea at all has nowhere for
             // a river to run to and no shelf for polar ice.
             let basin = Fractal::new(rng, width, height, 3);
-            let waterline = basin.percentile(LAKES_SCRIPT_LAND_PERCENT);
+            let waterline = basin.percentile(if script == MapScript::Lakes {
+                LAKES_SCRIPT_LAND_PERCENT
+            } else {
+                compact_land_percent(script)
+            });
             let mut land = BTreeSet::new();
             for row in 1..height - 1 {
                 for col in 0..width {
@@ -1098,6 +1103,7 @@ fn globe_land(
         let water = tiles * (100 - land_share) / 100;
         let seas = match script {
             MapScript::InlandSea => 1,
+            MapScript::SevenSeas => 7,
             MapScript::Lakes => (tiles / 320).clamp(6, 40),
             _ => (tiles / 220).clamp(8, 60),
         };
@@ -1187,7 +1193,7 @@ fn globe_land(
         _ => {
             let continents = match script {
                 MapScript::Pangaea | MapScript::TacticsPlanet => 1,
-                MapScript::Continents => 2,
+                MapScript::Continents | MapScript::ContinentsIslands => 2,
                 _ => num_major_spawns.div_ceil(2).clamp(3, 7),
             };
             let mut land = scatter_bodies(wm, &mut field, continents, target, rng);
@@ -2230,7 +2236,7 @@ pub fn generate_with_script_and_leader_starts(
         let desired_volcanoes = if script.is_fixed_geography() {
             land.len() as f64 / FIXED_GEOGRAPHY_LAND_PER_VOLCANO
         } else {
-            land.len() as f64 / f64::from((8 - stock_world_age(script, options.world_age)) * 50)
+            land.len() as f64 / land_per_volcano(script, options.world_age)
         };
         let seams = stamped_seams(&wm, stamps_continents);
         add_terrain_from_continents(
@@ -2398,7 +2404,7 @@ pub fn generate_with_script_and_leader_starts(
     // a poleless world are as open as its middle, which is most of what the
     // setting is for.
     if poles.has_poles() && !script.is_battlefield() {
-        ice::add_ice(&mut wm, rows, rng);
+        ice::add_ice(&mut wm, rows, FeatureShares::of(script).ice, rng);
     }
 
     // --- vegetative, wetland and river-basin features, and the reefs that
@@ -2406,7 +2412,7 @@ pub fn generate_with_script_and_leader_starts(
     // The walk returns `iNumLandPlots`, the open land it counted, which sets
     // the oasis and fissure budgets further down.
     floodplains::add_floodplains(&mut wm, &land, &courses);
-    let open_land = add_features(&mut wm, &land, rows, rng);
+    let open_land = add_features(&mut wm, &land, rows, &FeatureShares::of(script), rng);
 
     // --- cliffs, where the stock scripts lay them: after the features, so
     // the sea ice a cliff gives way to is already on the map.
@@ -2444,7 +2450,7 @@ pub fn generate_with_script_and_leader_starts(
     // --- coastal lowlands, where the stock scripts mark them: once every
     // feature that sways the score is down. An arena has no rising sea.
     if !script.is_battlefield() {
-        lowlands::mark_coastal_lowlands(&mut wm, rules, rows);
+        lowlands::mark_coastal_lowlands(&mut wm, rules, rows, script == MapScript::Primordial);
     }
 
     // --- resources, by the shipped rule (`mapgen/resources.rs`), which deals
@@ -2555,10 +2561,20 @@ fn stamped_seams(wm: &WorldMap, stamps_continents: bool) -> BTreeMap<Pos, i32> {
     }
 }
 
-/// The number a stock script gives the lobby's World Age, which sets its
-/// volcano budget.
-fn stock_world_age(script: MapScript, setting: WorldAge) -> i32 {
-    shipped::world_age(script == MapScript::Islands, setting)
+/// The land plots a stock script's `AddTerrainFromContinents` counts for each
+/// volcano it wants, by the lobby's World Age. The shared one is
+/// `(8 - world_age) * 50`. `Primordial.lua` carries its own copy, which asks
+/// for four volcanoes in every `(5 - floor(world_age / 2)) * 50`.
+fn land_per_volcano(script: MapScript, setting: WorldAge) -> f64 {
+    let world_age = shipped::world_age(
+        stock_script(script).unwrap_or(StockScript::Continents),
+        setting,
+    );
+    if script == MapScript::Primordial {
+        f64::from((5 - world_age / 2) * 50) / 4.0
+    } else {
+        f64::from((8 - world_age) * 50)
+    }
 }
 
 /// `iNumLandPlots / 200` in `FeatureGenerator:AddFeaturesFromContinents`.
@@ -2991,7 +3007,7 @@ fn apply_tectonics(
     if !script.is_battlefield() {
         // As `ApplyTectonics` has it: half as many plates again for a new
         // world and a quarter fewer for an old one, and the cuts moved.
-        world_age = shipped::world_age(false, age);
+        world_age = shipped::world_age(StockScript::Continents, age);
         match age {
             WorldAge::New => profile.plates = profile.plates * 3 / 2,
             WorldAge::Standard => {}
@@ -3174,11 +3190,35 @@ fn assign_biomes(
 /// Feature shares from the Gathering Storm `FeatureGenerator.lua` at Normal
 /// rainfall: Rainforest fills 40% of the tropical band it is allowed in,
 /// Woods 18% of land, Marsh 3%, Oasis 1%, and Reef 9% of eligible water.
-const JUNGLE_PERCENT: usize = 40;
 const FOREST_PERCENT: usize = 18;
-const MARSH_PERCENT: usize = 3;
 const OASIS_PERCENT: usize = 1;
 const REEF_PERCENT: usize = 9;
+
+/// The shares a map script may ask `FeatureGenerator.Create` to change.
+struct FeatureShares {
+    jungle: usize,
+    marsh: usize,
+    /// `iIcePercent`, in points added to the share of the map under ice.
+    ice: f64,
+}
+
+impl FeatureShares {
+    fn of(script: MapScript) -> FeatureShares {
+        match script {
+            // `{iMarshPercent = 9, iJunglePercent = 60, iIcePercent = -5}`
+            MapScript::Primordial => FeatureShares {
+                jungle: 60,
+                marsh: 9,
+                ice: -5.0,
+            },
+            _ => FeatureShares {
+                jungle: 40,
+                marsh: 3,
+                ice: 0.0,
+            },
+        }
+    }
+}
 
 /// The shipped clustering weight. A tile with two or three neighbours already
 /// carrying the feature is the most likely to take it, and one ringed by five
@@ -3243,7 +3283,13 @@ fn within_share(count: usize, considered: usize, percent: usize) -> bool {
 /// woods, in that order, on each plot of open land. Returns `iNumLandPlots`,
 /// the open land the walk counted, which the oasis and fissure budgets are
 /// measured against afterwards.
-fn add_features(wm: &mut WorldMap, land: &BTreeSet<Pos>, rows: Rows, rng: &mut Rng) -> usize {
+fn add_features(
+    wm: &mut WorldMap,
+    land: &BTreeSet<Pos>,
+    rows: Rows,
+    shares: &FeatureShares,
+    rng: &mut Rng,
+) -> usize {
     let order = rows.south_to_north(wm);
     let height = rows.count(wm);
     // `iEquator`, and the rainforest's reach either side of it: twenty
@@ -3307,7 +3353,7 @@ fn add_features(wm: &mut WorldMap, land: &BTreeSet<Pos>, rows: Rows, rng: &mut R
         // Marsh, then Rainforest, then Woods — the shipped precedence.
         if terrain == "grassland"
             && !hills
-            && within_share(marshes, land_plots, MARSH_PERCENT)
+            && within_share(marshes, land_plots, shares.marsh)
             && (rng.below(450) as i32) <= cluster_score(adjacent_feature_count(wm, pos, "marsh"))
         {
             wm.tiles.get_mut(&pos).unwrap().feature = Some("marsh".into());
@@ -3318,7 +3364,7 @@ fn add_features(wm: &mut WorldMap, land: &BTreeSet<Pos>, rows: Rows, rng: &mut R
         if f64::from(from_equator) <= tropics && matches!(terrain.as_str(), "grassland" | "plains")
         {
             jungle_candidates += 1;
-            if within_share(jungles, jungle_candidates, JUNGLE_PERCENT)
+            if within_share(jungles, jungle_candidates, shares.jungle)
                 && (rng.below(450) as i32)
                     <= cluster_score(adjacent_feature_count(wm, pos, "jungle"))
             {
