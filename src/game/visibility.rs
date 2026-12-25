@@ -3001,6 +3001,9 @@ impl Game {
                 .vision
                 .borrow()
                 .unit_union(stamp, pid, tiles_len, owner_epoch)
+                // Never read, above, for a seat whose units a modifier lets see
+                // further: one kept from before the modifier is not wrong.
+                .filter(|_| !self.player_has_unit_sight_modifiers(pid))
                 .map(|s| Arc::clone(s.bits()));
             self.rebase_ray_cache(stamp);
             let names = VisibilityNames::get();

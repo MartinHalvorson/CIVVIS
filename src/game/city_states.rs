@@ -149,14 +149,14 @@ impl Game {
     /// The cheapest technology (or civic) `pid` could study now that at least
     /// `CITY_STATE_LEARNS_PERCENT` of the living majors already know.
     fn next_common_node(&self, pid: usize, technologies: bool) -> Option<Name> {
-        fn known(player: &Player, technologies: bool) -> &BTreeSet<Name> {
+        fn known(player: &Player, technologies: bool) -> &NameSet {
             if technologies {
                 &player.techs
             } else {
                 &player.civics
             }
         }
-        let majors: Vec<&BTreeSet<Name>> = self
+        let majors: Vec<&NameSet> = self
             .players
             .iter()
             .filter(|player| player.alive && player.is_major())

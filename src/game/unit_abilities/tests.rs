@@ -47,7 +47,16 @@ type Quotes = [f64; 4];
 /// has arranged around it, as the resolver has it and as `ai/advanced/
 /// fight_model` reads it.
 fn quotes(kind: &str, setup: &dyn Fn(&mut Game, u32, [u32; 2])) -> Quotes {
+    quotes_under(crate::rules::Rules::shared(), kind, setup)
+}
+
+fn quotes_under(
+    rules: std::sync::Arc<crate::rules::Rules>,
+    kind: &str,
+    setup: &dyn Fn(&mut Game, u32, [u32; 2]),
+) -> Quotes {
     let mut game = board();
+    game.rules = rules;
     let ours = game.spawn_test_unit(kind, 0, OURS);
     let theirs = game.spawn_test_unit("warrior", 1, THEIRS);
     let shooter = game.spawn_test_unit("archer", 1, SHOOTER);
@@ -182,6 +191,23 @@ const ROWS: &[(&str, &str, &str, Setup, Quotes)] = &[
     // Its aura is two tiles, the Hetairoi's own requirement one.
     ("hetairoi", "horseman", "Great General two off", general_two_off, [0.0; 4]),
     ("hetairoi", "horseman", "Comandante on it", comandante_on_it, [0.0; 4]),
+];
+
+/// What Better Balanced Game, the league's rules mod, makes of them.
+#[rustfmt::skip]
+const LEAGUE_ROWS: &[(&str, &str, &str, Setup, Quotes)] = &[
+    ("rough_rider", "cuirassier", "hills", hills, [5.0; 4]),
+    ("redcoat", "line_infantry", "abroad", abroad, [5.0; 4]),
+    ("garde_imperiale", "line_infantry", "at home", at_home, [5.0; 4]),
+    ("digger", "infantry", "inland, unowned", open, [3.0; 4]),
+    ("digger", "infantry", "coast, unowned", coast, [8.0; 4]),
+    ("berserker", "man_at_arms", "anywhere", open, [10.0, 0.0, 0.0, 10.0]),
+    ("hypaspist", "swordsman", "a city", open, [0.0, 0.0, 0.0, 10.0]),
+    ("dromon", "quadrireme", "units", open, [5.0, 5.0, 5.0, 0.0]),
+    ("conquistador", "musketman", "Missionary on it", missionary_on_it, [5.0; 4]),
+    ("black_army", "courser", "two levied beside", two_levied, [4.0; 4]),
+    // Untouched by the mod.
+    ("highlander", "ranger", "hills", hills, [5.0; 4]),
 ];
 
 fn open(_: &mut Game, _: u32, _: [u32; 2]) {}
@@ -459,6 +485,17 @@ fn a_unique_unit_has_its_ability_where_the_game_gives_it_and_nowhere_else() {
 }
 
 #[test]
+fn a_league_unit_has_the_leagues_amount() {
+    let league = crate::rules::Rules::better_balanced_game();
+    for &(kind, plain, place, setup, expected) in LEAGUE_ROWS {
+        let unique = quotes_under(league.clone(), kind, &setup);
+        let stock = quotes_under(league.clone(), plain, &setup);
+        let more: Quotes = std::array::from_fn(|i| unique[i] - stock[i]);
+        assert_eq!(more, expected, "{kind}: {place}");
+    }
+}
+
+#[test]
 fn every_ability_is_a_unit_of_the_rules_and_in_the_table() {
     let rules = crate::rules::Rules::shipped();
     let mut with: Vec<&str> = rules
@@ -703,6 +740,9 @@ fn an_enemys_varu_and_toa_each_take_five_from_the_units_beside_them() {
     assert_eq!(penalty(&game), 5.0);
     game.spawn_test_unit("varu", 1, (4, 5));
     assert_eq!(penalty(&game), 10.0);
+    // The league's rules mod has 3 for each.
+    game.rules = crate::rules::Rules::better_balanced_game();
+    assert_eq!(penalty(&game), 6.0);
     game.at_war.remove(&(0, 1));
     assert_eq!(penalty(&game), 0.0);
 
