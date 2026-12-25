@@ -654,9 +654,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Diplomatic Victory Points.
     // 2026-12-25: `parameters.json`: 16 rows of `GlobalParameters` and the
     // `Happinesses` table move out of the engine's code, at the same values.
+    // 2026-12-25: disaster setting 0 has the rows of `REALISM_SETTING_MINIMAL`
+    // where it had none; the meteor showers' and the nuclear accidents' rows
+    // move out of the engine's code.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:bb6840b99d137596"
+        "fnv1a64:3f18d08d7507ecd5"
     );
 }
 

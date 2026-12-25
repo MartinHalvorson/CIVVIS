@@ -215,3 +215,30 @@ fn a_league_game_is_the_same_after_a_stock_one() {
     assert!(after.0 != after.1, "the rulesets play different games");
     assert!(after.1 == alone(), "a stock game left something behind");
 }
+
+/// The league plays at setting 0, where its mod leaves the eruptions of the
+/// three Natural Wonders and nothing else. It has no meteor showers at any
+/// setting, nor droughts, nor tornadoes.
+#[test]
+fn a_league_game_has_no_disaster_but_a_wonders_eruption() {
+    let mut game = three_majors(774_707, true);
+    game.disaster_intensity = 0;
+    assert!(!game.volcanoes_erupt());
+    for (class, spec) in game.rules.disasters.iter() {
+        assert!(
+            spec.per_intensity_tiers[0].iter().all(|row| *row == 0.0),
+            "{class}"
+        );
+    }
+    let wonders = &game.rules.disasters["volcanic_eruption"].natural_wonders;
+    assert_eq!(wonders["vesuvius"][0], [0.0, 0.0, 2.0]);
+    assert_eq!(wonders["kilimanjaro"][0], [1.0, 0.5, 0.0]);
+    let parameters = &game.rules.parameters;
+    assert_eq!(parameters.meteor_showers_per_game, [0; 5]);
+    assert_eq!(parameters.reactor_accidents_per_game[0], 0.0);
+    for turn in 1..=game.max_turns {
+        game.turn = turn;
+        game.process_meteors();
+    }
+    assert_eq!(game.meteor_strikes, 0);
+}

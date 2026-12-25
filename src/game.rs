@@ -12705,9 +12705,9 @@ pub struct Drought {
 }
 
 /// The five Gathering Storm disaster-intensity settings, as a multiplier on
-/// `per_game` for a class without the shipped rows. Zero is the lobby's "no disasters"; the rest
-/// climb the way the shipped intensity ladder does.
-const DISASTER_INTENSITY_SCALE: [f64; 5] = [0.0, 0.5, 1.0, 1.75, 2.75];
+/// `per_game` for a class without the shipped rows, climbing the way the shipped intensity
+/// ladder does. The lowest is Minimal and not "none": the game has no setting without disasters.
+const DISASTER_INTENSITY_SCALE: [f64; 5] = [0.25, 0.5, 1.0, 1.75, 2.75];
 
 /// Which half of a tile's permanent disaster fertility a roll landed on.
 /// `RandomEvent_Yields` rates each yield separately, and the tile holds them
@@ -12722,8 +12722,8 @@ enum Fertility {
 }
 
 /// The share of the map's volcanoes awake at each intensity before one goes
-/// back to sleep: `RealismSettings.PercentVolcanoesActive`, Light to Hyperreal.
-const ACTIVE_VOLCANO_SHARE: [f64; 5] = [0.0, 0.60, 0.70, 0.80, 0.95];
+/// back to sleep: `RealismSettings.PercentVolcanoesActive`, Minimal to Hyperreal.
+const ACTIVE_VOLCANO_SHARE: [f64; 5] = [0.45, 0.60, 0.70, 0.80, 0.95];
 
 /// The most permanent Food repeated disasters can leave on one tile.
 const DISASTER_FERTILITY_CAP: f64 = 3.0;

@@ -12,7 +12,7 @@ use super::*;
 /// disaster of any class, so a test sees only the swan it struck.
 fn world(players: usize, seed: u64) -> Game {
     let mut game = Game::new_full(players, 60, 40, seed, 500, 0, false);
-    game.disaster_intensity = 0;
+    game.set_disaster_frequency(0.0);
     for pid in 0..players {
         let position = game
             .player_unit_ids(pid)

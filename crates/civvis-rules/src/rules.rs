@@ -3378,7 +3378,7 @@ pub struct EruptionRows {
 pub struct DisasterSpec {
     pub per_game: f64,
     /// Expected occurrences per game at each `--disasters` setting, indexed by
-    /// that setting (0 none, 1 Light, 2 Moderate, 3 Heavy, 4 Hyperreal), when
+    /// that setting (0 Minimal, 1 Light, 2 Moderate, 3 Heavy, 4 Hyperreal), when
     /// the class has the shipped `RandomEvent_Frequencies` rows. A class with
     /// this list uses it in place of `per_game` times the generic intensity
     /// ladder; an absent list keeps that ladder.
