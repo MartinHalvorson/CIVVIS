@@ -104,6 +104,7 @@ fn movement_risk_forecasts_a_visible_storm_without_foreseeing_random_events() {
         severity: 1,
         ends: g.turn + 3,
         struck: Vec::new(),
+        forecast: Default::default(),
     });
     // The wind has three ways to take it and favours two of them.
     let next = g

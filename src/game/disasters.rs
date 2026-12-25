@@ -30,6 +30,7 @@
 //! methods stay public; the code is otherwise unchanged.
 
 use super::*;
+use std::sync::OnceLock;
 
 /// The climate phase from which floods and storms leave no more fertility: the
 /// fourth sea-level rise is the first whose `RandomEvents` row carries
@@ -74,6 +75,25 @@ struct DisasterSlice {
     place: Option<DisasterPlace>,
     /// Its width: occurrences a game.
     per_game: f64,
+}
+
+/// Where a storm may strike on its next move. It is worked out the first time
+/// a turn asks and kept until the storm moves; the storm itself decides it, so
+/// it is no part of a save and two storms are the same without it.
+#[derive(Clone, Debug, Default)]
+pub struct StormForecast(OnceLock<Arc<StormTracks>>);
+
+impl PartialEq for StormForecast {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+#[derive(Debug)]
+struct StormTracks {
+    /// Where the storm stood, and its severity.
+    from: (Pos, u8),
+    chances: BTreeMap<Pos, f64>,
 }
 
 /// What the world remembers of its rivers and volcanoes.
@@ -1138,6 +1158,7 @@ impl Game {
             severity,
             ends: self.turn + spec.duration(severity).max(1),
             struck: Vec::new(),
+            forecast: StormForecast::default(),
         };
         self.tally_disaster(class);
         self.note_disaster(storm.pos, format!("{} formed", pretty(class)));
@@ -1215,41 +1236,101 @@ impl Game {
     /// The chance that a storm now on the map strikes this tile next turn, over
     /// every way the wind may take it.
     pub(crate) fn storm_strike_chance(&self, storm: &Storm, position: Pos) -> f64 {
-        let Some(spec) = self.rules.disasters.get(&storm.kind) else {
+        if storm.ends <= self.turn.saturating_add(1) || storm.struck.contains(&position) {
             return 0.0;
+        }
+        let chance = |forecast: &StormTracks| forecast.chances.get(&position).copied();
+        let forecast = storm
+            .forecast
+            .0
+            .get_or_init(|| Arc::new(self.storm_tracks(storm)));
+        if forecast.from == (storm.pos, storm.severity) {
+            chance(forecast)
+        } else {
+            chance(&self.storm_tracks(storm))
+        }
+        .unwrap_or(0.0)
+    }
+
+    /// The tiles a storm may strike on its next move, each with its chance.
+    ///
+    /// Every tile one unit thinks of asks for its chance, so the ways the storm
+    /// may go are laid out once, and each tile follows them until it is struck.
+    fn storm_tracks(&self, storm: &Storm) -> StormTracks {
+        /// One step of the wind: from a point of the way to the next one, if
+        /// the storm has Movement left there, over one more place.
+        struct Leg {
+            from: usize,
+            to: Option<usize>,
+            place: usize,
+            share: f64,
+        }
+        let from = (storm.pos, storm.severity);
+        let Some(spec) = self.rules.disasters.get(&storm.kind) else {
+            return StormTracks {
+                from,
+                chances: BTreeMap::new(),
+            };
         };
         let movement = i64::from(spec.movement.max(1));
         let hexes = spec.hexes(storm.severity);
-        // The widest storm reaches two tiles past its centre.
-        if storm.ends <= self.turn.saturating_add(1)
-            || i64::from(self.wdist(storm.pos, position)) > movement + 2
-            || storm.struck.contains(&position)
-        {
-            return 0.0;
+        let mut places: BTreeMap<Pos, usize> = BTreeMap::new();
+        let mut points = 1;
+        // By Movement spent, which every step adds to: a point is left only
+        // when every leg into it is known.
+        let mut ahead = BTreeMap::from([((0, storm.pos), 0)]);
+        let mut legs: Vec<Leg> = Vec::new();
+        while let Some(((spent, at), from)) = ahead.pop_first() {
+            let mut winds = self.winds(at);
+            let share = 1.0 / winds.len() as f64;
+            winds.sort_unstable();
+            for ways in winds.chunk_by(|a, b| a == b) {
+                let next = ways[0];
+                let fresh = places.len();
+                let place = *places.entry(next).or_insert(fresh);
+                let spent = spent + self.storm_step_cost(next);
+                let to = (spent < movement).then(|| {
+                    *ahead.entry((spent, next)).or_insert_with(|| {
+                        points += 1;
+                        points - 1
+                    })
+                });
+                legs.push(Leg {
+                    from,
+                    to,
+                    place,
+                    share: share * ways.len() as f64,
+                });
+            }
         }
-        let mut struck = 0.0;
-        let mut tracks = BTreeMap::from([((storm.pos, movement), 1.0)]);
-        while !tracks.is_empty() {
-            let mut onward: BTreeMap<(Pos, i64), f64> = BTreeMap::new();
-            for ((at, left), chance) in tracks {
-                let winds = self.winds(at);
-                let share = chance / winds.len() as f64;
-                for next in winds {
-                    if self.wdist(next, position) <= 2
-                        && self.storm_footprint(next, hexes).contains(&position)
-                    {
-                        struck += share;
-                        continue;
-                    }
-                    let left = left - self.storm_step_cost(next);
-                    if left > 0 {
-                        *onward.entry((next, left)).or_default() += share;
+        let mut under: BTreeMap<Pos, Vec<usize>> = BTreeMap::new();
+        for (place, index) in &places {
+            for position in self.storm_footprint(*place, hexes) {
+                under.entry(position).or_default().push(*index);
+            }
+        }
+        let mut covered = vec![false; places.len()];
+        let mut arrives = vec![0.0; points];
+        let chances = under
+            .into_iter()
+            .map(|(position, over)| {
+                over.iter().for_each(|place| covered[*place] = true);
+                arrives.fill(0.0);
+                arrives[0] = 1.0;
+                let mut struck = 0.0;
+                for leg in &legs {
+                    let chance = arrives[leg.from] * leg.share;
+                    if covered[leg.place] {
+                        struck += chance;
+                    } else if let Some(to) = leg.to {
+                        arrives[to] += chance;
                     }
                 }
-            }
-            tracks = onward;
-        }
-        struck
+                over.iter().for_each(|place| covered[*place] = false);
+                (position, struck)
+            })
+            .collect();
+        StormTracks { from, chances }
     }
 
     /// Carry a storm through one turn: it spends its Movement, one at sea and
@@ -1265,6 +1346,7 @@ impl Game {
             &storm.kind,
             0x57_494E_4400 ^ storm.pos.0 as u64 ^ ((storm.pos.1 as u64) << 8),
         );
+        storm.forecast = StormForecast::default();
         let mut movement = i64::from(spec.movement.max(1));
         while movement > 0 {
             let winds = self.winds(storm.pos);

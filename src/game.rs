@@ -12572,6 +12572,8 @@ pub struct Storm {
     /// The tiles it has struck since it began to move, each of them once.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub struck: Vec<Pos>,
+    #[serde(skip)]
+    pub forecast: disasters::StormForecast,
 }
 
 /// The turn a host answered on, and its levy price: `None` is a refusal.

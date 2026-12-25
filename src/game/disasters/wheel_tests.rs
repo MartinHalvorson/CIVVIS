@@ -286,6 +286,7 @@ fn a_storm_runs_with_the_wind() {
             severity: 1,
             ends: game.turn + 3,
             struck: Vec::new(),
+            forecast: Default::default(),
         };
         // The tiles it can reach are the ones the forecast weighs.
         let mut world = game.clone();
@@ -295,6 +296,7 @@ fn a_storm_runs_with_the_wind() {
                 &Storm {
                     pos: *origin,
                     struck: Vec::new(),
+                    forecast: Default::default(),
                     ..storm.clone()
                 },
                 storm.pos
@@ -321,6 +323,64 @@ fn a_storm_runs_with_the_wind() {
         }
     }
     assert_eq!(belts.len(), 2);
+}
+
+/// Two thousand turns of wind from one place take the storm over each tile as
+/// often as the forecast says, and a storm that moved has a forecast anew.
+#[test]
+fn the_forecast_is_how_often_the_wind_takes_a_storm_there() {
+    let mut game = dry_world();
+    for (class, severity) in [("dust_storm", 1), ("hurricane", 2)] {
+        let spec = game.rules.disasters[class].clone();
+        let start = *game
+            .map
+            .tiles
+            .keys()
+            .find(|position| game.wdisk(**position, 10).len() == 331)
+            .unwrap();
+        let standing = |ends| Storm {
+            kind: class.to_string(),
+            pos: start,
+            heading: 0,
+            severity,
+            ends,
+            struck: Vec::new(),
+            forecast: Default::default(),
+        };
+        let mut times: BTreeMap<Pos, u32> = BTreeMap::new();
+        for turn in 0..2_000 {
+            game.turn = turn;
+            let mut storm = standing(turn + 3);
+            game.drive_storm(&mut storm, &spec);
+            for position in &storm.struck {
+                *times.entry(*position).or_default() += 1;
+            }
+        }
+        let storm = standing(game.turn + 3);
+        for position in game.map.tiles.keys() {
+            let often = f64::from(times.get(position).copied().unwrap_or(0)) / 2_000.0;
+            let chance = game.storm_strike_chance(&storm, *position);
+            assert!(
+                (often - chance).abs() < 0.05,
+                "{class} at {position:?}: {often} of the time, forecast {chance}"
+            );
+        }
+        let mut moved = storm.clone();
+        game.drive_storm(&mut moved, &spec);
+        moved.struck.clear();
+        assert!(game.map.tiles.keys().any(|position| {
+            game.storm_strike_chance(&moved, *position)
+                != game.storm_strike_chance(&storm, *position)
+        }));
+        let mut fresh = moved.clone();
+        fresh.forecast = Default::default();
+        for position in game.map.tiles.keys() {
+            assert_eq!(
+                game.storm_strike_chance(&moved, *position),
+                game.storm_strike_chance(&fresh, *position)
+            );
+        }
+    }
 }
 
 /// A storm that covers seven tiles and moves by one keeps most of its ground
@@ -360,6 +420,7 @@ fn a_moving_storm_strikes_a_tile_once() {
         severity: 2,
         ends: game.turn + 3,
         struck: Vec::new(),
+        forecast: Default::default(),
     };
     for _ in 0..2 {
         game.drive_storm(&mut storm, &spec);
