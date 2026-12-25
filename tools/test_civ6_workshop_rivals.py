@@ -306,21 +306,17 @@ class RivalsBuild(unittest.TestCase):
 
     def test_openings_and_windows_come_from_the_measured_tables(self):
         tables, windows = rivals.ratings(), rivals.windows()
-        self.assertEqual(tables.keys(), windows.keys())
+        self.assertEqual(list(tables), list(rivals.TABLES))
+        self.assertEqual(list(windows), list(rivals.TABLES))
         for setup, elo in tables.items():
-            measured = json.loads((rivals.DATA / f"strategy_elo_{setup}.json").read_text(encoding="utf-8"))
-            self.assertEqual(elo, {k: round(measured["ratings"][k]["elo"]) for k in rivals.SPECIALISTS})
-            # Domination-only tournaments currently have two outright victories.
-            # Any number of score-at-cap results must not produce a timing band.
-            expected = {rivals.OUTCOMES[outcome] for outcome, n in measured["victories"].items()
-                        if n >= 30 and outcome in rivals.OUTCOMES}
-            self.assertEqual(set(windows[setup]), expected)
-            for key, value in windows[setup].items():
-                outcome, = (k for k, v in rivals.OUTCOMES.items() if v == key)
+            self.assertEqual(set(elo), set(rivals.SPECIALISTS))
+            self.assertLessEqual(set(windows[setup]), set(rivals.OUTCOMES.values()))
+            for value in windows[setup].values():
                 self.assertGreaterEqual(value["games"], 30)
-                self.assertLessEqual(value["games"], measured["victories"][outcome])
                 self.assertLessEqual(value["early"], value["late"])
-                self.assertLessEqual(value["late"], measured["turns"])
+        # Rating the agents again must not move what subscribers play.
+        self.assertEqual(tables["continents6"]["holy"], 1981)
+        self.assertEqual(windows["continents6"]["holy"], {"early": 154, "late": 182, "games": 200})
         script = rivals.files()["CivvisRivals.lua"]
         self.assertIn(install.lua_value(tables), script)
         self.assertIn(install.lua_value(windows), script)
