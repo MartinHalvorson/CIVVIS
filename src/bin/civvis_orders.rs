@@ -4950,7 +4950,7 @@ fn append_next_production_hints(
         let finishing_key = city
             .producing
             .as_deref()
-            .and_then(|head| production_hints::finishing_one_off_key(&planned_game.rules, head));
+            .and_then(|head| production_hints::finishing_key(&planned_game.rules, state, head));
         let item = match finishing_key.as_deref() {
             Some(key) => {
                 ai.preview_live_production_after_end_turn_avoiding(planned_game, 0, cid, key)
