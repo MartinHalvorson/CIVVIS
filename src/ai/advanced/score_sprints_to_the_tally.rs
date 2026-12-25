@@ -365,7 +365,7 @@ impl AdvancedAi {
                 g.cities[cid]
                     .queue
                     .iter()
-                    .filter_map(|item| Self::tally_wonder(item))
+                    .filter_map(Self::tally_wonder)
             }));
             // If cities compete for a new wonder, give the faster native
             // quote its chance first. Ties are deterministic on city ID.
