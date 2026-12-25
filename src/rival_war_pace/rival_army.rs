@@ -21,8 +21,14 @@
 //! among them. Nearly twice as many as live
 //! stood within three tiles of our cities from turn 60 to 99, whatever the
 //! assault rate, the approach rate or the length of the war footing. So a chair
-//! with [`live_soldiers`] trains no more, upgrades its oldest, and disbands the
-//! weakest over that number.
+//! with [`live_soldiers`] and the live army trains no more, upgrades its oldest,
+//! and disbands the weakest over that number.
+//!
+//! **Old soldiers make way (2026-12-24).** At first such a chair trained no more
+//! whatever its army was worth. Upgrades need Gold and the right technology, so
+//! from turn 50 to 70 it stood at the live number with 13% to 15% less than the
+//! live strength. Now it trains the best it can until it has that too, and its
+//! weakest go the turn after.
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
 use crate::shared_sort::SharedSort;
@@ -136,15 +142,16 @@ pub fn army(g: &Game, pid: usize) -> f64 {
 /// the module.
 pub fn keep(g: &mut Game, pid: usize, seed: u64) {
     let order = g.difficulty_spec().order;
-    if hold_to(g, pid, live_soldiers(order, g.turn)) {
+    let want = live_army(order, g.turn);
+    if hold_to(g, pid, live_soldiers(order, g.turn)) && army(g, pid) >= want {
         upgrade_the_oldest(g, pid);
     } else {
-        raise_to(g, pid, seed, live_army(order, g.turn));
+        raise_to(g, pid, seed, want);
     }
 }
 
 /// Disband the weakest of the chair's soldiers over `most`, its Scouts last.
-/// Whether it now has that many, and so trains no more.
+/// Whether it now has that many.
 fn hold_to(g: &mut Game, pid: usize, most: usize) -> bool {
     let mut soldiers: Vec<(bool, f64, u32)> = g
         .player_unit_ids(pid)
@@ -345,6 +352,31 @@ mod tests {
         assert_eq!(count(&g, "warrior") + count(&g, "slinger"), 0);
         assert!(hold_to(&mut g, 1, 6), "it has the live number");
         assert!(!hold_to(&mut g, 1, 7), "it is one short");
+    }
+
+    #[test]
+    fn a_chair_with_the_live_number_of_old_soldiers_trains_better_ones() {
+        let mut g = chair_with_a_city(50);
+        let home = g.cities[&g.player_city_ids(1)[0]].pos;
+        let trains = |g: &Game| {
+            let city = g.player_city_ids(1)[0];
+            matches!(g.cities[&city].queue.first(), Some(Item::Unit { unit })
+                if g.rules.units[*unit].class == "military")
+        };
+        for _ in 0..live_soldiers(7, 50) {
+            g.spawn_unit("warrior", 1, home);
+        }
+        assert!(army(&g, 1) < live_army(7, 50));
+        g.players[1].gold = 0.0;
+        let mut strong = g.clone();
+        keep(&mut g, 1, front_line_seed());
+        assert!(trains(&g), "the number is there, the strength is not");
+
+        for _ in 0..live_soldiers(7, 50) {
+            strong.spawn_unit("knight", 1, home);
+        }
+        keep(&mut strong, 1, front_line_seed());
+        assert!(!trains(&strong), "it has both");
     }
 
     #[test]

@@ -14,7 +14,7 @@ Face computer opponents that change priorities as the game unfolds. Race a rival
 [/list]
 In Gathering Storm, look for Choose AI below Game Modes. In Advanced Setup, it appears above Game Difficulty.
 
-Civ VI gives CIVVIS and Firaxis opponents the same difficulty bonuses. King, Emperor, Immortal and Deity keep their usual advantages. Want harder opponents without changing your own difficulty? [b]CIVVIS bonuses[/b] in Advanced Setup gives the CIVVIS opponents those of a higher level, up to Lv 10, two steps past Deity. Left alone, the mod adds none.
+By default, CIVVIS and Firaxis opponents get the same difficulty bonuses. For a tougher Ancient Era start, open Advanced Setup → [b]CIVVIS bonuses[/b] and choose a higher level, up to two steps above Deity. Only CIVVIS opponents get the extra bonuses. A lower choice leaves the normal difficulty bonuses in place.
 
 For all five specialties, try Gathering Storm with five computer opponents and all victories enabled. If Choose AI is missing, check Additional Content → Mods and make sure CIVVIS AI fix is enabled.
 
@@ -41,7 +41,7 @@ The CIVVIS engine plans every city, unit and deal of each opponent, every turn. 
 [*]Open it, choose [b]Single Player[/b] and press Play. Then start or load your game in Civ VI as usual.
 [*]On a Mac you can tick [b]Start by itself with Civ VI from now on[/b]. After that you never need to open the app again.
 [/list]
-The engine plays the opponents Choose AI gives to CIVVIS. They follow the same rules as before: the bonuses of your difficulty, or of the level you pick under CIVVIS bonuses, and they see only what their own civilization has seen. Close the app at any time and this mod plays on without it. Single Player with Gathering Storm only.
+The engine plays the opponents Choose AI gives to CIVVIS. They keep your CIVVIS bonuses setting and see only what their own civilization has seen. Close the app at any time and this mod plays on without it. Single Player with Gathering Storm only.
 
 [h2]Choose your opponents[/h2]
 In Gathering Storm, look below Game Modes on the regular Create Game screen. In Advanced Setup, Choose AI appears above difficulty. Play Now also uses the default mix.

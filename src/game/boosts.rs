@@ -524,11 +524,13 @@ impl Game {
         if self.eurekas_pay_in_full(pid) {
             return self.learn_from_eureka(pid, tech);
         }
+        // A Eureka pays no more than the technology still asks.
+        let left = self.science_left(pid, tech);
         let player = &mut self.players[pid];
         if player.techs.contains(&tech) || !player.boosted_techs.insert(tech) {
             return;
         }
-        let credit = self.node_boost_credit(pid, tech, true);
+        let credit = self.node_boost_credit(pid, tech, true).min(left);
         if self.players[pid].research.as_deref() == Some(tech.as_str()) {
             self.players[pid].research_progress += credit;
         } else if !self.add_to_host_research_bank(pid, tech, credit) {
@@ -728,23 +730,20 @@ impl Game {
         }
     }
 
-    /// An Inspiration adds to the civilization's lifetime Culture when it is
-    /// awarded, even before that civic is selected. Store the same credit
-    /// for selection so a change of era cannot reprice past Culture.
+    /// An Inspiration counts as Culture put into its civic when it is awarded,
+    /// even before that civic is selected. Store the same credit for selection
+    /// so a change of era cannot reprice past Culture. It pays no more than the
+    /// civic still asks.
     pub(super) fn grant_civic_inspiration(&mut self, pid: usize, node: Name) {
+        let left = self.culture_left(pid, node);
         if self.players[pid].civics.contains(&node)
             || !self.players[pid].boosted_civics.insert(node)
         {
             return;
         }
-        let credit = self.node_boost_credit(pid, node, false);
-        // Battlefield uses a fixed tactical economy with no lifetime Culture.
-        // Incidental boost bookkeeping must not create a Culture economy there.
-        let earns_lifetime_culture = !self.is_arena();
+        let credit = self.node_boost_credit(pid, node, false).min(left);
+        self.count_culture_spent(pid, credit);
         let player = &mut self.players[pid];
-        if earns_lifetime_culture {
-            player.culture_lifetime += credit;
-        }
         if player.civic.as_deref() == Some(node.as_str()) {
             player.civic_progress += credit;
         } else {
@@ -818,6 +817,7 @@ impl Game {
             self.recall_delegations(pid);
         }
         if first {
+            self.better_roads_for_a_new_era(pid, technology, node);
             self.note_era_first_tree_node(pid, technology, node);
             if let Some(&grant) = effects.get("urban_defenses").filter(|&&grant| grant > 0.0) {
                 let total = self.tree_effect(pid, "urban_defenses");
@@ -1810,6 +1810,9 @@ impl Game {
             if technologies {
                 self.grant_free_technology(pid, node);
             } else {
+                // A free civic counts as Culture spent, all that it still asked.
+                let left = self.culture_left(pid, node);
+                self.count_culture_spent(pid, left);
                 let first = self.players[pid].civics.insert(node);
                 self.players[pid].boosted_civics.remove(&node);
                 if self.players[pid].civic.as_deref() == Some(node.as_str()) {

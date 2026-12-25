@@ -5968,3 +5968,57 @@ a racer with two space projects landed is written once less a pass, because
 | --- | ---: | ---: | --- |
 | globe, 100 turns, 12 seeds | -0.52% | -0.46% to -0.70% | yes |
 | flat, 6 players, 100 turns, 6 seeds | -0.11% | -0.04% to -0.31% | yes |
+
+## 2026-12-24 — two whole tables read for a handful of rows
+
+- `emergency_defender_price` priced and sorted every land unit in the rules,
+  later eras included, and then asked every city about each from the dearest
+  down. It drops what the empire has not unlocked or has outgrown first: no
+  city can build those.
+- `advanced_great_people` copied the class name of every Great Person into a
+  sorted set, on every pass, to learn the nine classes. The rules hold that list
+  already (`great_people_by_kind`, in the same order), and the legal-action list
+  reads it. The score sprint reads it now as well.
+
+### Evidence
+
+`site-bench`, instructions retired, against `main` at `d5ef9ed8bc`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 8 seeds | -0.73% | -0.68% to -0.93% | yes |
+| flat, 6 players, 100 turns, 4 seeds | -1.18% | -1.00% to -1.48% | yes |
+
+`the_defender_price_is_the_one_a_search_of_every_unit_finds` keeps the old
+search and compares the two after each technology and civic in the rules.
+
+## 2026-12-24 — a Trade Route's search queues each tile once a step
+
+A route's way pays by its water and Railroads (#9718) and is refilled at
+Trading Posts (#9704), so the search for the cities a Trader reaches carries
+more with it. The kept answers go whenever a city is founded, and a game of 100
+turns on the globe searches about 830 times. The two rules together with the
+others merged that hour had made `site-bench` 2.5% dearer.
+
+- Each Trader queued a copy of itself for every tile next to it, those it had
+  come past included, and the queue was sorted before most were passed over. A
+  tile is marked when a Trader is queued for it now, and the next one needs more
+  tiles left: they are taken best first, so it has nothing else to offer.
+- The player's Trading Posts are a bit on the tile, not a list to look through
+  at every step.
+- `trade_route_destinations` lists the cities open to a route from one origin and
+  looks up once what the player's Traders can do. The loops over every city use
+  it. A refusal nobody reads is no longer written out as a string.
+
+### Evidence
+
+`site-bench`, instructions retired, against `main` at `dde916abda`:
+
+| boards | change | pair by pair | same games |
+| --- | ---: | ---: | --- |
+| globe, 100 turns, 8 seeds | -1.47% | -1.22% to -2.53% | yes |
+| flat, 6 players, 100 turns, 4 seeds | -0.39% | -0.30% to -0.48% | yes |
+
+`the_search_finds_what_following_every_trader_finds` keeps the plain search and
+compares the two on random boards with water, canals, Railroads, portals and
+Trading Posts.

@@ -1729,31 +1729,98 @@ districts pay, that Gold x score / tiles, at the most as much again and cut to a
 | Both ends count as tiles | no row | the counts above |
 | Gold alone, and only abroad | no row | 3,093 offers abroad with a fraction of Gold, the other yields whole in all but 14 |
 
-**The way** is the one of the fewest tiles within the Trader's range; of two as
-short the one past more Trading Posts, then the one with more water and Railroads.
-Of 6,498 offers in 96 games to cities that pay a plain 3 Gold, 1 more for each
-post passed abroad:
+**The way** is the one of the next section. On the 3,349 offers of 51 games to cities
+that pay a plain 3 Gold, 1 more for each post passed abroad:
 
 | | Offers exact | Mean miss |
 |---|---|---|
-| nothing for the way, as before | 5,384 of 6,455 | 0.28 Gold |
-| this rule | 5,527 of 6,455 | 0.19 Gold |
+| nothing for the way | 2,650 | 0.32 Gold |
+| by the way of the fewest tiles | 2,866 | 0.16 Gold |
+| by the way that costs least, past more posts | 2,979 | 0.12 Gold |
+| the same, and of two as cheap the one of the next section | 3,018 | 0.12 Gold |
 
-Of the 5,214 that pay 3 Gold it leaves 5,101 at 3. For the other 43 it found no
-way.
+Of the 699 that pay more than 3, the way of the fewest tiles gets 282 exactly and this
+one 423. With half the ground's cost, or a river or going aboard at 1, fewer fit.
 
 **A Trader embarks at a City Center, a Harbor or a Canal**, and not from any coast
 its owner holds: of 1,452 changes between land and water in logged walks, 1,415
 were at one.
 
-**Not settled.** About one logged walk abroad in five has a stretch one to three
-tiles longer than it need be, and an offer over such a way is missed. Seventeen other costs (rivers,
-hills and woods, embarking, roads, each in several weights) do no better: 83.6% to
-85.2% exact, against 85.1%. In the game the part grows while a Trader is on its
-way, as Railroads are laid under it. Here it is what it was when the Trader left,
-as only the ends of a route are kept and not its way. For the same reason the
-turns a route takes, the tile it is plundered on and the posts it is paid for
-still follow a straight walk.
+The part changes while a Trader is on its way, as Railroads are laid under it: of 2,969
+readings with another count of such tiles than at the start, 2,843 fit the count of that
+turn and 1,069 the first one. Here it is counted again as each of its owner's turns ends.
+
+## The way a Trader goes (2026-12-25)
+
+`cities_a_trader_reaches` in `src/game/trade_routes/range.rs`, `traders_step` in
+`src/game/trade_routes.rs`. A route's turns, the tile it is plundered on, its road, the
+land a Cree Trader claims and the posts it is paid for followed a straight line, and its
+Gold the way of the fewest tiles. The game takes **the way that costs a walker least**:
+each tile costs what its ground does, 2 for hills, woods, rainforest or marsh and 3 for
+woods on hills, and 1 under a road, on water and in a city.
+
+| Way, by the cost of a tile | Of 2,246 logged walks at home | Of 1,474 abroad |
+|---|---|---|
+| 1, the fewest tiles | 85.6% | 64.5% |
+| its ground, or 1 under a road | **96.7%** | **86.0%** |
+
+On half of those walks, where that rule has 96.9% and 84.0%, these changes to it fit worse:
+
+| Change | At home | Abroad |
+|---|---|---|
+| hills free | 91.3% | 73.8% |
+| woods free | 94.0% | 75.7% |
+| a road at 0.9 | 91.9% | 75.3% |
+| a Railroad at half | 96.9%, as many | 80.9% |
+| 1 for crossing a river | 95.2% | 81.7% |
+| 0.5 for going aboard or ashore | 94.3% | 79.3% |
+| water at 0.9 or 1.1 | 93.4%, 93.7% | 77.2%, 78.7% |
+| foreign land dearer by 0.1 | 96.4% | 63.8% |
+
+**Of two ways as cheap** it takes the one with less bare land, which is land with neither a
+road nor a city, then the one through more cities, then the shorter. These are the walks
+that had such a choice, among the 3,439 of least cost:
+
+| Choice, the rows above it being even | Took it | Took the opposite |
+|---|---|---|
+| less bare land | 1,554 | 28 |
+| more cities | 330 | 16 |
+| fewer tiles | 57 | 0 |
+| more water and Railroads | 70 | 42 |
+
+All three together leave 3,338 of the 3,439. The last row is not part of the rule. Trading
+Posts, which came first in #9718, decide nothing once cities are counted.
+
+**This corrects #9718**, which found that roads explain nothing and took the way of the
+fewest tiles. Its test read the wrong field of the log, a tile's resource, for its road.
+
+**The road comes with the Trader.** Of 1,846 tiles without a road when a Trader left and
+seen with one later, 1,701 got it on the turn the Trader stood there and the other 145
+before that. So a road is laid tile by tile, at the level its owner knows by then, over a
+worse one too. The Cree's text says the same of their land: "when a Trader first moves
+into them".
+
+**A new era betters the roads at home at once.** `better_roads_for_a_new_era`. On the 194
+turns when an empire of ours came to the Classical, Industrial or Modern Era and ten or
+more of its roads changed:
+
+| Worse roads in sight on that turn | Bettered |
+|---|---|
+| on its own land | 7,121 of 7,133 |
+| on nobody's land | 8 of 675 |
+| on foreign land | 95 of 2,330 |
+
+A worse road on land that joined the empire later was better on the next turn in 5 cases of
+212, and 108 never were. So it happens once, with the first technology or civic of the era.
+Here nothing did it, and old roads stayed as they were until a Trader came by.
+
+Rome's new cities have their road to the Capital by the same way, if a Trade Route
+reaches it.
+
+**Not settled.** Of the 281 walks that do not cost least, 166 cost 1 more, and for 41 the
+search found no way. Our map of foreign land is as old as our last sight of it, which may be
+part of it. Free passage through cities would explain 93 walks more and 71 fewer, too even
+to tell.
 
 
 ## Leaders' own trade routes (2026-12-23)
@@ -2480,6 +2547,14 @@ the whole rule (`src/game/disasters.rs`, `Game::disaster_wheel`):
 - `ChanceIncreasePerDegree` widens a slice by that percentage for each degree,
   and a degree is two climate points of CO2. When the slices outgrow the wheel,
   the wheel grows with them.
+- **Every slice is a whole number**, rounded down before the warming and again
+  after it: a river's floods take 26, 19 and 13 until each first strikes, where the
+  row times 1.3 is 26, 19.5 and 13. The climate screen's own chances, logged each
+  turn, say so (2026-12-25). While the wheel is less than 60% full, storms read what
+  these slices give on 24,696 of 24,711 turns on Small maps and 16,631 of 16,641 on
+  Duel ones, and droughts on 24,706 and 16,628. Before the first flood, 67 games read
+  6% with three rivers known and 85 read 13% with six; none ever read the 7% and 14%
+  of unrounded slices.
 - On a turn that gains a climate point the roll is out of 1 and nothing strikes.
 - The mild tornado has a slice and never happens: none in eleven games.
 
@@ -3246,6 +3321,19 @@ Six is `RELIGION_SPREAD_RANGE_COMBAT_VICTORY`. The Proselytizer's row is 50 and
 adds to the Apostle's own 25, as its text ("75%") says. Followers of no religion
 are not reduced by any of them.
 
+The winner of a theological fight moves onto the loser's tile, as a soldier does
+after a melee kill, unless a soldier stands there. CIVVIS left it where it struck
+from until 2026-12-25. In 600 live games, 1,324 of 1,437 winners moved in. For our
+own 1,146 winners the export also shows who else was on the tile, in the last
+frame before the fight:
+
+| Also on the loser's tile | Moved in | Stayed |
+|---|---|---|
+| nobody | 934 | 3 |
+| civilians or Traders only | 105 | 1 |
+| a soldier at peace with us | 0 | 81 |
+| a soldier of ours | 7 | 15 |
+
 ## Resolved: resource placement follows the shipped weights
 
 `Resources.Frequency` and `SeaFrequency` weight Civilization VI's placement.
@@ -3398,7 +3486,7 @@ multipliers), for the same reason: a modelled total that disagrees must be able
 to name the term. Two model-side observations already fell out of the ledgers
 that were there: Firaxis does not hand a luxury to the neediest city first the
 way CIVVIS' allocator does (Rome sat at 3 luxuries → 0 with a deficit of three
-while smaller cities held theirs), and the host's `amenities_needed` is
+while smaller cities held theirs; see "Luxuries go down one queue"), and the host's `amenities_needed` is
 `ceil(pop/2)` exactly as `Game::city_amenities_required` has it.
 
 What to expect from the instrument going forward: the two `after` columns are
@@ -7330,9 +7418,7 @@ turn, as Condemn Heretic does, which the Civilopedia says "works similarly"; the
 logs do not show the raider's movement left.
 
 **Not modelled.** Gilgamesh's `TRAIT_ADJUST_JOINTWAR_PLUNDER`, which shares it with
-an ally. The road is still laid all at once when the route starts, and the Trader
-still walks toward its goal by the nearest tile: in 649 of 702 logged routes it took
-the cheapest way by movement, with a road tile costing 1.
+an ally.
 On a board that mirrors a live game the host moves the Traders and the order is not
 offered yet.
 
@@ -7629,6 +7715,113 @@ city on each new continent (43 of 43).
 **Not settled.** `MITIGATED_COASTAL_FLOOD` came once in each of the 6 games that
 had it. That is too few to prove, and it follows the river's rule here. No game
 founded a city beside two Natural Wonders at once; here both pay.
+
+## Ground shown all at once (2026-12-25)
+
+`src/game/visibility.rs`, `show_ground`. Two things show a player ground that no
+unit of theirs has seen. Both find its Natural Wonders, meet the owners of its
+land and leave nothing in sight afterwards.
+
+**An Earth Satellite** "reveals the geography of any unexplored corner of the
+world". CIVVIS uncovered the tiles and stopped there. In 33 logged launches the
+player had found every Natural Wonder of the map once the satellite was up, and 22
+of them were paid for finding the last ones. The launch introduced rivals not yet
+met in 2 games and city-states in 17. It is no voyage around the world: where the
+launch uncovered the last columns of the map no `WORLD_CIRCUMNAVIGATED` came, then
+or later (0 of 9), and in every other game that saw all columns it did (158 of
+158).
+
+**A new Suzerain** gets the city-state's map, all it has ever explored. CIVVIS
+showed only what the city-state sees now. New tiles in the turn, in games logged
+from the start:
+
+| Turn | Turns | Median | Most | 150 or more |
+|---|---:|---:|---:|---:|
+| becomes Suzerain of a city-state for the first time | 512 | 57 | 969 | 9.4% |
+| becomes its Suzerain again | 990 | 4 | 431 | 0.9% |
+| any other, from turn 30 | 26,059 | 2 | 1,105 | under 0.05% |
+
+Most city-states never leave home, so most maps are small. The large ones are far
+more than a city-state's land and units can have in sight. That they are its
+explored map is our reading, as the log does not hold that map. They are not its
+last Suzerain's, or nearly all that had one would be large, and 84% are not. They
+pay for Wonders and complete a voyage around the world as any other ground does.
+A city-state first met at war shares no sight ("What is in sight"), and here it
+keeps its map too, which no log settles.
+
+## Home tourists count Culture spent, not earned (2026-12-25)
+
+`src/game/study.rs`. A Culture Victory needs more visitors than any rival has
+tourists at home. A player's home tourists are one for every 100 Culture put into
+civics (`TOURISM_CULTURE_PER_CITIZEN`), less those abroad. CIVVIS counted Culture as
+it was earned, and a Moon Landing's bonus all at once.
+
+In a logged duel the count can be read whole: our tourists at home plus the rival's
+visitors, who are ours. 87 duels logged from the start, until the tree is finished:
+
+| Count | exact before turn 120 | exact from turn 120 |
+|---|---:|---:|
+| turns | 6,628 | 5,231 |
+| Culture earned, Inspirations included | 74.8% | 34.5% |
+| Culture put into civics | 99.8% | 97.7% |
+
+The second is within one tourist on all but 12 turns. What "put into civics" means:
+
+- **A civic counts at its price as it finishes**, which is the new era's when an era
+  begins that turn. Progress counts as it is made, an Inspiration as it is awarded.
+- **What is left over waits uncounted.** A civic finished on the turn of all 26
+  logged Moon Landings, which pay ten turns of Science. The rest went into later
+  civics, about one a turn, and the tourists came with them.
+- **A free civic counts at its price too.** The 15 turns that finished a Bolshoi
+  Theatre in those duels all fit, some with 20 tourists more from its two civics.
+- **What a civic holds stays counted when its price falls.** The part over the price
+  is handed to the next civic: Medieval Faires held 202 when its price fell to 168,
+  and the next civic had 112 a turn later, 34 of them from it and 78 from two turns'
+  Culture.
+
+Two rules of both trees came out of the same turns:
+
+- **A boost pays no more than the study still asks.** CIVVIS kept the rest for the
+  next one. In 148 finishes where that would show (92 Inspirations, 56 Eurekas), 81
+  brought nothing over, 29 at most that turn's yield, and one fits a boost kept whole.
+  The other 37 brought some other amount.
+- **A windfall goes into what is under study.** Progress rose by more than the yield
+  and 12 points on 342 turns for civics and 241 for technologies, with no new boost.
+  CIVVIS left pillaged Science and Culture lying until the next choice.
+
+With the tree finished the game's count goes on rising as `CIVIC_FUTURE_CIVIC`
+repeats, and so does ours. The logs do not show what the free civics of a later
+start count for, and CIVVIS counts nothing for them.
+
+## Luxuries go down one queue, the widest first (2026-12-25)
+
+Each luxury serves the four neediest cities, or six. With more cities than that it
+matters which of two level cities it serves, and CIVVIS took the older one each time.
+The live log has every city's luxury Amenities every turn (`amenities_luxuries`),
+over 330 games:
+
+- **The game keeps one list of cities and sorts it again for each luxury.** Level
+  cities stay as the last luxury left them, so those just served stay ahead. The
+  list starts in the order of the empire's cities. On 5,901 turns when no city's need
+  or split had moved since the turn before, this gives the whole empire's split on
+  5,630. Taking the older city each time gave 2,326.
+- **Luxuries that serve six cities go first.** Of 203 such turns with more than six
+  cities and Cinnamon and Cloves or Perfume in hand, 196 fit that. Our order, by name,
+  fits 174, and going last fits 91.
+- **A turn's split is made before that turn's growth**, by the Amenities of the new
+  turn. Where only the need had moved, 2,920 of 4,069 turns fit the need before the
+  growth and 1,743 the need after. CIVVIS takes the split when it is asked for, and the
+  city yields of a turn are worked out before growth, so what a turn pays is the
+  same. The split it shows between turns can be a turn ahead.
+
+All Amenity sources count toward a city's need, war weariness included.
+
+Not known: why the other 271 settled turns differ. One likely cause is that the
+game's list goes by when a city joined the empire, and ours by when it was founded,
+which is not the same for a captured city.
+
+`deal_luxuries` in `src/game/amenities.rs`, and
+`luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
 
 ## Four leaders' missing rows (2026-12-24)
 
@@ -8249,9 +8442,9 @@ What is left is in the reading, or known:
 - **Amenities match on 55.6% of city-turns, and on 97.6% before luxuries, war weariness and
   bankruptcy.** The live board does not know the last two, nor the luxuries we have by
   deals or from Great Merchants: 2,092 of the 8,991 kinds held on a turn are not on our
-  land. Which of several equally needy cities a
-  luxury serves is not settled either: no order of ties that we tried matches more than
-  73% of cities. The live game's own totals correct both before the AI plans.
+  land. The live game's own totals correct
+  both before the AI plans. Which of several equally needy cities a luxury serves was
+  open here too; "Luxuries go down one queue" settles it.
 
 ## The first ten turns of a leader's war (2026-12-24)
 
@@ -8413,6 +8606,33 @@ Emperor and Immortal follow from the same rows and are not measured.
 
 `src/game/start_units.rs`: `Game::deal_start_units` notes what is owed at setup,
 `Game::start_units_with_a_city` hands it out.
+
+## Warriors start beside the Settler (2026-12-25)
+
+`MajorStartingUnits` marks every Ancient Warrior `NotStartTile`. The engine put
+the first one on the Settler's tile, and a computer player's extra ones on top
+of it: five Warriors on one tile at Deity.
+
+In the first frame of 967 live games the Warrior stood one tile from the Settler
+every time. The game tries the tiles in a fixed order, and takes the first that
+a unit of that kind can stand on:
+
+| Warrior stood to the | games | the tiles tried before it |
+|---|---:|---|
+| west | 830 | |
+| north-west | 116 | water or a mountain, 116 of 116 |
+| south-west | 20 | water or mountains, 20 of 20 |
+
+The last game is the west again, across the seam of the map. The Maori's ten
+starts at sea follow the same order on water. Two Deity computer players logged
+before they moved show the rest: west, north-west, south-west, north-east and
+south-east, and with water to the north-east the fifth stood to the east.
+
+The Aztecs opened with an Eagle Warrior in 20 of 20 of those games and Gaul with
+a Gaesatae in 15 of 15. The engine gave both an ordinary Warrior.
+
+`Game::place_start_soldier`. If fewer than five tiles are free, the engine looks
+two and three tiles away; no log shows what the game does then.
 
 ## Barbarian camps and soldiers, as logged (2026-12-24)
 
@@ -8610,3 +8830,25 @@ defender alone, so a support unit linked to it stood a tile away and still
 linked. The two now go together to a tile that takes both. Where none does, the
 defender goes and the link ends; the game's text does not say what happens then,
 and no live game has shown it (`Game::force_retreat`).
+
+## Who the next Great Person is (2026-12-25)
+
+The engine used to offer every Great Person class in a fixed order — by era and
+then alphabetically by identifier — and kept offering people from eras the world
+had already left behind. In Civilization VI, the next individual in a class is
+drawn at random from the unrecruited people of the earliest era that still has
+someone left and that the world has not passed; whoever was already on offer
+stays until recruited, and nobody new enters once the world reaches the Future
+era. All 551 Great People drawn in six logged games fit this rule, and so do
+3,239 new offers recorded in live ladder games (107 of those were of the era
+just passed, all observed on the turn the world era changed).
+
+`Game::refresh_great_person_offers` now draws uniformly from `Game::next_in_class`
+using a dedicated deterministic stream (`Game::disaster_rng`), so recruiting a
+Great Person does not perturb the game's other dice. Recording the drawn
+person's price in `great_person_offer_costs` identifies who is on offer without
+adding a new saved field, and saves from before 2026-12-25 without recorded
+offers fall back to the first eligible person in `next_in_class`. On a live
+board, `apply_great_person_points` calls `Game::name_great_person_offer` so the
+engine holds and values the individual the live host names rather than its own
+draw (`src/game/great_people.rs`, `src/mirror/great_people.rs`).

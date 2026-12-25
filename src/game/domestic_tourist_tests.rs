@@ -1,5 +1,5 @@
 //! `Game::domestic_tourists` on a native board: the tourists a civilization
-//! generates (one per 100 lifetime Culture, including Inspirations) less those
+//! generates (one per 100 Culture put into civics, Inspirations and free civics included) less those
 //! visiting other civilizations, never below an empty pool. The host never reads
 //! negative (0 of 174 live readings on 2026-10-31); a negative native value
 //! let any rival clear the Culture Victory bar against that civilization.
@@ -91,8 +91,9 @@ fn feudalism_inspiration_counts_before_the_civic_is_selected_and_only_once() {
     assert!(!g.players[0]
         .boosted_civics
         .contains(&crate::name!("feudalism")));
-    assert_eq!(g.players[0].culture_lifetime, 1_609.0);
-    assert_eq!(g.domestic_tourists(0), 16);
+    // The free civic counts the 91 Culture it still asked.
+    assert_eq!(g.players[0].culture_lifetime, 1_700.0);
+    assert_eq!(g.domestic_tourists(0), 17);
 }
 
 #[test]
