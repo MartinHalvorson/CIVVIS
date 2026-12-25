@@ -20549,3 +20549,66 @@ pub(crate) fn experiment_gift() -> &'static str {
         gift
     })
 }
+
+impl Game {
+    /// Experiment only, never merged: what our seat gets for free this turn.
+    pub(crate) fn experiment_gifts(&mut self, pid: usize) {
+        let turn = self.turn;
+        let cities = self.player_city_ids(pid);
+        let Some(&home) = cities.first() else {
+            return;
+        };
+        let at = self.cities[&home].pos;
+        match experiment_gift() {
+            "walls" if turn >= 40 => {
+                for cid in cities {
+                    if !self.cities[&cid].buildings.contains(&crate::name!("walls")) {
+                        self.complete_item(
+                            pid,
+                            cid,
+                            &Item::Building {
+                                building: crate::name!("walls"),
+                            },
+                        );
+                    }
+                }
+            }
+            "traders" if turn >= 30 => {
+                let have = self
+                    .units
+                    .values()
+                    .filter(|unit| unit.owner == pid && unit.kind == "trader")
+                    .count() as i64;
+                if have + self.active_routes(pid) < self.trade_capacity(pid) {
+                    self.place_new_unit("trader", pid, at);
+                }
+            }
+            "gold" if turn >= 20 => self.players[pid].gold += 10.0,
+            "science" if turn >= 20 => self.players[pid].research_progress += 5.0,
+            "production" if turn >= 20 => {
+                for cid in cities {
+                    if let Some(city) = self.cities.get_mut(&cid) {
+                        if !city.queue.is_empty() {
+                            city.production += 2.0;
+                        }
+                    }
+                }
+            }
+            "pop" if turn == 30 => {
+                for cid in cities {
+                    if let Some(city) = self.cities.get_mut(&cid) {
+                        city.pop += 1;
+                    }
+                }
+            }
+            "archers" if turn == 35 => {
+                self.place_new_unit("archer", pid, at);
+                self.place_new_unit("archer", pid, at);
+            }
+            "settler" if turn == 25 => {
+                self.place_new_unit("settler", pid, at);
+            }
+            _ => {}
+        }
+    }
+}

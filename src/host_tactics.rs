@@ -1611,6 +1611,9 @@ impl<A: Ai> Ai for HostTacticsSeat<A> {
                     *best = (*best).max(strength);
                 }
             }
+            if g.players[pid].is_major() {
+                g.experiment_gifts(pid);
+            }
             self.inner.take_turn(g, pid);
             return;
         };
