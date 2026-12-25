@@ -6,6 +6,7 @@ from __future__ import annotations
 import io
 import ast
 import builtins
+import inspect
 import json
 import os
 import re
@@ -6500,8 +6501,7 @@ class RestartInPlaceTests(unittest.TestCase):
         self.assertIn("could not call the restart", record["why"])
 
     def test_the_parked_runs_exit_leaves_the_game_and_its_mod_to_the_next_run(self):
-        source = Path(civ6_play.__file__).read_text(encoding="utf-8")
-        play = source.split("def _play(args: argparse.Namespace) -> int:")[1]
+        play = inspect.getsource(civ6_play._play)
         # Claimed before anything stops the game; a refusal falls back to the stop.
         self.assertLess(play.index("restart_handoff.claim(config, env.game_pids())"),
                         play.index("if handoff is None and not launcher.stop():"))
@@ -6520,8 +6520,7 @@ class RestartInPlaceTests(unittest.TestCase):
         self.assertRegex("[turn 19] parked for the next run's restart in place",
                          r"^\[turn [0-9]+\]")
         self.assertIn('[turn {max(1, int(state.get(\'turn\') or 1))}] parked for the ', parked)
-        outer = source.split("def play(args: argparse.Namespace) -> int:")[1].split(
-            "def _attach_running_game(")[0]
+        outer = inspect.getsource(civ6_play.play)
         self.assertIn("if not restart_handoff.parked_for(args.tag):\n"
                       "                launcher.stop()", outer)
         with patch.object(civ6_play.restart_handoff, "parked_for", return_value=True), \
