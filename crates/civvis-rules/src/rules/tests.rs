@@ -607,13 +607,15 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // shape of their own name that shape.
     // 2026-12-24: start biases carry every terrain row with its own tier, and
     // Nan Madol, Nazca and Rapa Nui have theirs.
+    // 2026-12-24: Torres del Paine doubles the ground beside it, and no longer
+    // pays 1 Food and 1 Production for each of its tiles.
     //
     // 2026-12-24, plundered Trade Routes: Total War pays half as much again for
     // one, and Francis Drake's and Ching Shih's ships 50% and 60% more. Biremes
     // and Mandekalu Cavalry keep the Traders within four tiles safe.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:966d6f18d92aa924"
+        "fnv1a64:ec2f0de380dde2fd"
     );
 }
 

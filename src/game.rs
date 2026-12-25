@@ -1352,14 +1352,20 @@ pub fn blow_centre(att: f64, def: f64) -> f64 {
     BLOW_MEAN * blow_scale(att, def)
 }
 
-/// One roll of the blow's die.
+/// One roll of the blow's die, or its mean on a board that only plans
+/// ([`Rng::with_mean_blows`]).
 #[inline]
 fn blow_roll(rng: &mut Rng) -> f64 {
-    BLOW_LOW
+    let face = BLOW_LOW
         + rng
             .uniform(0.0, f64::from(BLOW_FACES))
             .floor()
-            .min(BLOW_HIGH - BLOW_LOW)
+            .min(BLOW_HIGH - BLOW_LOW);
+    if rng.mean_blows() {
+        BLOW_MEAN
+    } else {
+        face
+    }
 }
 
 pub fn damage(att: f64, def: f64, rng: &mut Rng) -> i32 {
@@ -5488,8 +5494,8 @@ pub struct Unit {
     /// Patron Saint grants a second choice after this unit's first promotion.
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub extra_first_promotion: bool,
-    /// Exempt from strategic-resource maintenance (the meteor goody's
-    /// GOODY_METEOR_UNIT_REFUND_COST travels with the granted unit).
+    /// Exempt from strategic-resource maintenance: what a meteor and a
+    /// Hippodrome bring, for as long as the unit lives.
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub free_upkeep: bool,
     /// 0 = unit, 1 = Corps/Fleet, 2 = Army/Armada.
