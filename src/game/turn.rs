@@ -696,7 +696,38 @@ impl Game {
         }
     }
 
+    /// SCRATCH: `CIVVIS_ANNEX`: the ceiling of taking city-states.
+    fn scratch_annex(&mut self, pid: usize) {
+        let Some((reach, turns)) = crate::scratch::annex() else { return };
+        if !turns.contains(&self.turn)
+            || self.planning_role != PlanningRole::Off
+            || !self.handicap_exempt.contains(&pid)
+            || !self.players[pid].alive
+        {
+            return;
+        }
+        let home: Vec<Pos> = self.player_city_ids(pid).into_iter().map(|cid| self.cities[&cid].pos).collect();
+        let near = self
+            .cities
+            .iter()
+            .filter(|(_, city)| self.players[city.owner].is_city_state())
+            .filter_map(|(&cid, city)| Some((home.iter().map(|&at| self.wdist(at, city.pos)).min()?, cid)))
+            .min();
+        let Some((far, cid)) = near.filter(|&(far, _)| far <= *reach) else {
+            let far = near.map_or(-1, |(far, _)| far);
+            crate::scratch::note(self.seed, format!("AXX t{} nearest {far}", self.turn));
+            return;
+        };
+        let (name, people, old) = (self.cities[&cid].name.to_string(), self.cities[&cid].pop, self.cities[&cid].owner);
+        let before = self.player_city_ids(pid).len();
+        self.transfer_city(cid, pid, true);
+        let kept = self.do_keep_city(pid, cid);
+        let (now, alive, count) = (self.cities.get(&cid).map_or(0, |c| c.pop), self.players[old].alive, self.player_city_ids(pid).len());
+        crate::scratch::note(self.seed, format!("ANX t{} {name} at {far} people {people} to {now} cities {before} to {count} minor alive {alive} {kept:?}", self.turn));
+    }
+
     pub(super) fn begin_turn(&mut self, pid: usize) {
+        self.scratch_annex(pid);
         self.scratch_doomed_city_sale(pid);
         self.scratch_favor_sale(pid);
         self.scratch_last_copy_sale(pid);

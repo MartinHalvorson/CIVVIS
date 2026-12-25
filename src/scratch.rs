@@ -114,3 +114,15 @@ pub fn late_war() -> Option<(u32, u32)> {
         Some((bits.next()?.parse().ok()?, bits.next()?.parse().ok()?))
     })
 }
+
+/// `CIVVIS_ANNEX=reach:turn+turn`: on each of those turns the nearest city-state
+/// within `reach` tiles of a city of ours falls to us and is kept, for nothing.
+pub fn annex() -> Option<&'static (i32, Vec<u32>)> {
+    static ON: std::sync::OnceLock<Option<(i32, Vec<u32>)>> = std::sync::OnceLock::new();
+    ON.get_or_init(|| {
+        let word = std::env::var("CIVVIS_ANNEX").ok()?;
+        let (reach, turns) = word.split_once(':')?;
+        Some((reach.parse().ok()?, turns.split('+').filter_map(|t| t.parse().ok()).collect()))
+    })
+    .as_ref()
+}
