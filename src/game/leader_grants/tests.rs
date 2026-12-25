@@ -414,3 +414,30 @@ fn the_great_wall_runs_in_a_line_along_the_border() {
     own(&mut g, branch);
     assert!(!offered(&g, branch), "the second segment has its two");
 }
+
+/// The Loyalty rate player 0's view shows for a city of theirs.
+fn shown_loyalty_rate(g: &Game, cid: u32) -> f64 {
+    let view = g.player_decision_view(0);
+    view.city_loyalty_per_turn(&view.cities[&cid])
+}
+
+#[test]
+fn a_kept_loyalty_rate_follows_lincolns_zones() {
+    let (mut g, capital) = board("America", None);
+    let before = shown_loyalty_rate(&g, capital);
+    give_district(&mut g, capital, "industrial_zone", 0);
+    assert_eq!(shown_loyalty_rate(&g, capital), before + 3.0);
+}
+
+#[test]
+fn a_kept_loyalty_rate_follows_a_loyal_colony_up_to_100() {
+    let (mut g, _) = board("Phoenicia", None);
+    let site = (20, 12);
+    let shore = g.nbrs(site)[0];
+    g.map.tiles.get_mut(&shore).unwrap().terrain = crate::name!("coast");
+    let colony = g.place_city(0, site, None);
+    for loyalty in [80.0, 95.0, 100.0] {
+        g.cities.get_mut(&colony).unwrap().loyalty = loyalty;
+        assert_eq!(shown_loyalty_rate(&g, colony), 100.0 - loyalty);
+    }
+}
