@@ -30,16 +30,16 @@ No app or configuration files are needed. Keep CIVVIS AI fix enabled when contin
 [h2]What changed in version 9[/h2]
 [list]
 [*]New: the full CIVVIS engine can play your opponents. Open the free CIVVIS app for Windows or Mac beside the game and choose Single Player (see below).
-[*]With the engine, each opponent chases a victory of its own: with five of them, one each plays for Culture, Religion, Science, Diplomacy and Domination. Who plays for what changes from game to game.
+[*]With the engine and the default mix, each opponent chases a victory of its own: with five of them, one each plays for Culture, Religion, Science, Diplomacy and Domination. Who plays for what changes from game to game.
 [*]With the engine, opponents trade, form friendships and alliances, denounce each other and go to war. They also offer you trades and their friendship, on the leader screen at the start of your turn.
-[*]With the engine, an opponent with idle soldiers denounces you and comes for a city you leave without walls. Build them, keep an army or make friends.
+[*]With the engine, an opponent with idle soldiers can denounce you and come for a city you leave without walls. Build them, keep an army or make friends.
 [*]Without the app, opponents choose their policy cards more often again, build a Government Plaza, and prepare a launch city's power plant before Rocketry. In the space race they use the Aerospace Contractors card.
 [*]New in Advanced Setup, for a new Ancient Era game: CIVVIS bonuses. Keep your own difficulty and give the CIVVIS opponents the bonuses of any level from 1 to 10. Levels 9 and 10 go beyond Deity.
-[*]Cities put a Campus and its Library first again, as in version 7. In our test games that brought opponents more science.
+[*]Cities put a Campus and its Library first again, as in version 7. In most of our test games that brought opponents more science.
 [/list]
 Existing games keep their opening strategies. Start a new game to change the AI lineup.
 
-[h2]Want the strongest opponents? Add the full engine[/h2]
+[h2]Want tougher opponents? Add the full engine[/h2]
 The CIVVIS engine plans every city, unit and deal of each opponent, every turn. It is a program, and Civ VI mods cannot start programs, so it runs in the free CIVVIS app beside the game.
 [list]
 [*]Get the app for Windows or Mac at civvis.ai/battle-civvis-ai-in-civ-6
@@ -48,7 +48,7 @@ The CIVVIS engine plans every city, unit and deal of each opponent, every turn. 
 [/list]
 The engine plays the opponents Choose AI gives to CIVVIS. They keep your CIVVIS bonuses setting and see only what their own civilization has seen. Close the app at any time and this mod plays on without it. Single Player with Gathering Storm only.
 
-The engine has played whole games on a Mac. On Windows it is new: so far we have tested it on one laptop, for the first turns of a game. Please tell us how it runs for you.
+The engine has played whole games on a Mac. On Windows it is new: so far we have tested the first turns of a game on one Snapdragon laptop, and not yet on an Intel or AMD computer. Please tell us how it runs for you.
 
 [h2]Choose your opponents[/h2]
 In Gathering Storm, look below Game Modes on the regular Create Game screen. In Advanced Setup, Choose AI appears above difficulty. Play Now also uses the default mix.
@@ -67,7 +67,7 @@ Choose Strongest for a focus on science and culture, JackOfAllTrades for opponen
 [/list]
 
 [h2]See it working[/h2]
-After a CIVVIS opponent plays, open Reports → Global → CIVVIS AI fix. Connected means the game requested a strategy and the mod answered. After loading a save, play one more turn if it says Waiting.
+After a CIVVIS opponent plays, open Reports → Global → CIVVIS AI fix. Connected means the game requested a strategy and the mod answered. With the CIVVIS app open it says CIVVIS app instead. After loading a save, play one more turn if it says Waiting.
 
 Compare your pace with simulated victories and browse the counterplay guides. For a closer look, enable CIVVIS open playbooks in Advanced Setup to see recent decisions by rivals you have met. It is off by default.
 

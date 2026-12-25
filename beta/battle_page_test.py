@@ -128,7 +128,7 @@ class SetupPage(unittest.TestCase):
         extra = card.split('<details class="bt-ai-help">', 1)[1].split("</details>", 1)[0]
         self.assertIn("<summary>", extra)
         for label in ("Advanced Setup", "Choose AI above Game Difficulty", "Standard Rules", "Rise and Fall",
-                      "King, Emperor, Immortal and Deity", "CIVVIS and Firaxis opponents the same difficulty bonuses",
+                      "From Prince up", "CIVVIS and Firaxis opponents the same difficulty bonuses",
                       "Firaxis (original AI)", "CIVVIS + Firaxis", "at least two",
                       "Computer", "Additional Content → Mods", "CIVVIS AI fix"):
             self.assertIn(label, said(extra))

@@ -667,9 +667,9 @@ genome with the live lists):
 | One Diplomacy, one Religion, the rest Culture | **119** | Culture 90, Religion 54, Diplomacy 6 |
 
 The first row is the real game's too: engine rivals won there on Science at turns 138 and
-140. With goals of their own they won real games on Science at turns 129 and 137, and,
-played on from one save of turn 64, on Religion at turn 102 and on Culture at turns 111 and
-117 (Deity, Online, five engine rivals, the person's seat played by a test script).
+140. With goals of their own they won real games on Science at turns 129 and 137 and on Culture
+at turn 117, and, played on from one save of turn 64, on Religion at turn 102 and on Culture at
+turn 111 (Deity, Online, five engine rivals, the person's seat played by a test script).
 
 Only one seat plays for Culture, although the simulator likes several. That victory needs
 more visitors than any rival keeps tourists at home, and in the real game a second Culture
