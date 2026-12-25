@@ -142,12 +142,12 @@ civvis play --players 8 --teams 0,0,0,0,1,1,1,1 --speed online --map lakes \
 ```
 
 In a played game on the site, **8P League 4v4** over Start new game asks for the
-same lobby, on one of the six maps above drawn at random. A link asks for the
+same lobby, on one of the seven maps above drawn at random. A link asks for the
 map settings with `start_position`, `world_age`, `disasters` and `barbarians`
 (`beta/README.md`).
 
-Seventy-two such games between the stock computer players (12 on each of the six
-maps, 2026-12-25) all finished: Science won 63, Diplomacy 8 and Religion 1, at a
+Eighty-four such games between the stock computer players (12 on each of the seven
+maps, 2026-12-25) all finished: Science won 74, Diplomacy 9 and Religion 1, at a
 median of turn 205 to 216 by map. With the default settings in place of the
 league's (Standard starts and World Age, disasters at 2, Barbarians), 24 of the
 same 4v4 games on Lakes and on Continents & Islands ended about 30 turns later,
