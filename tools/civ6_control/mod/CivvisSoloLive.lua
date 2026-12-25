@@ -14,19 +14,23 @@ function CivvisSoloLive()
 	local path = string.gsub(tostring(set.OrdersDb or ""), "['\\]", "");
 	local run = string.gsub(tostring(set.HarnessRun or ""), "['\\]", "");
 	if path == "" or run == "" then return false; end
-	pcall(function()
-		if not beat.attached then
-			-- One connection serves every context: a second ATTACH of the alias fails.
-			pcall(function() DB.Query("ATTACH DATABASE '" .. path .. "' AS civvis"); end);
-		end
-		local rows = DB.Query("SELECT CAST(strftime('%s','now') AS INTEGER) - beat AS age"
-			.. " FROM civvis.harness WHERE run = '" .. run .. "'");
-		beat.attached = true;
+	-- The last app's settings can outlive the app. Never reserve the
+	-- agents' shared `civvis` alias just to find out if it is running.
+	-- A stale alias meant the control seat in a new game was reading
+	-- another game's ready table forever (parity-stock8-20261225T073846Z).
+	local opened = pcall(function() DB.Query("ATTACH DATABASE '" .. path .. "' AS civvisping"); end);
+	if not opened then return false; end
+	local ok, rows = pcall(function()
+		return DB.Query("SELECT CAST(strftime('%s','now') AS INTEGER) - beat AS age"
+			.. " FROM civvisping.harness WHERE run = '" .. run .. "'");
+	end);
+	pcall(function() DB.Query("DETACH DATABASE civvisping"); end);
+	if ok and type(rows) == "table" then
 		for _, row in ipairs(rows) do
 			local age = tonumber(row.age);
 			if age ~= nil and age >= -5 and age <= (tonumber(set.HarnessFreshSeconds) or 20) then beat.ok = true; end
 		end
-	end);
+	end
 	return beat.ok;
 end
 -- Whether the game has a full player at this seat, as StagingRoom.lua:1071-1072 asks it.

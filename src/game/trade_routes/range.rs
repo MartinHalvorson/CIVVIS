@@ -42,6 +42,8 @@ const RAILROAD: u8 = 16;
 const RAILROAD_LEVEL: u8 = 5;
 /// The Golden Gate Bridge or the Panama Canal, open by land and by water.
 const PORTAL: u8 = 32;
+/// A Trading Post of the route owner's: set for one search only.
+const POST: u8 = 64;
 
 /// `TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_SCORE_WATER_TILE` and
 /// `_SCORE_BEST_ROUTE_TILE`.
@@ -62,6 +64,9 @@ pub struct RouteBonus {
     pub share: u16,
 }
 
+/// The cities a Trader reaches, each with what the way there adds in 256ths.
+type TradeWays = Arc<BTreeMap<Pos, u16>>;
+
 /// The cities each origin reaches with the bonus of the way there, kept until
 /// the ground a route crosses is another. Tiles are written on nearly every order, and hardly ever so.
 #[derive(Default)]
@@ -71,7 +76,7 @@ pub(in crate::game) struct TradeReaches {
     /// By tile index, the bits above.
     ground: Vec<u8>,
     /// By player and origin: the range it was worked out for, and the cities.
-    kept: crate::fast_map::FastMap<(usize, Pos), (TraderRange, BTreeMap<Pos, u16>)>,
+    kept: crate::fast_map::FastMap<(usize, Pos), (TraderRange, TradeWays)>,
 }
 
 impl Game {
@@ -89,18 +94,42 @@ impl Game {
         if range.posts.is_empty() && self.wdist(origin, dest) > i32::from(longest) {
             return None;
         }
+        self.trade_ways(pid, origin, range).get(&dest).copied()
+    }
+
+    /// Every city a route of `pid`'s reaches from `origin`, each with what its
+    /// way adds.
+    fn trade_ways(&self, pid: usize, origin: Pos, range: TraderRange) -> TradeWays {
         let mut reaches = self.query_memo.trade_reaches.borrow_mut();
         self.read_trade_ground(&mut reaches);
         let TradeReaches { ground, kept, .. } = &mut *reaches;
         if let Some((of, cities)) = kept.get(&(pid, origin)) {
             if *of == range {
-                return cities.get(&dest).copied();
+                return Arc::clone(cities);
             }
         }
-        let cities = self.cities_a_trader_reaches(ground, origin, &range);
-        let way = cities.get(&dest).copied();
-        kept.insert((pid, origin), (range, cities));
-        way
+        let cities = Arc::new(self.cities_a_trader_reaches(ground, origin, &range));
+        kept.insert((pid, origin), (range, Arc::clone(&cities)));
+        cities
+    }
+
+    /// The cities `pid` may start a route to from its city `origin`, in order.
+    /// For a caller that goes through them: what its Traders can do and how
+    /// far they get are looked up once, not for every city.
+    pub(crate) fn trade_route_destinations(
+        &self,
+        pid: usize,
+        origin: u32,
+    ) -> impl Iterator<Item = u32> + '_ {
+        let ways = std::cell::OnceCell::new();
+        self.cities.keys().copied().filter(move |&dest| {
+            let reaches = |from: Pos, to: Pos| {
+                ways.get_or_init(|| self.trade_ways(pid, from, self.trader_range(pid)))
+                    .contains_key(&to)
+            };
+            self.validate_trade_route(pid, origin, dest, reaches)
+                .is_ok()
+        })
     }
 
     /// The Gold the way itself would add to a route of `pid`'s that left now:
@@ -255,31 +284,26 @@ impl Game {
     ) -> BTreeMap<Pos, u16> {
         let tiles = &self.map.tiles;
         let index_of = |pos: Pos| tiles.index_of(pos).expect("a city stands on the map");
-        let posts: Vec<usize> = range
-            .posts
-            .iter()
-            .map(|id| index_of(self.cities[id].pos))
-            .collect();
+        let mut ground = ground.to_vec();
+        for post in &range.posts {
+            ground[index_of(self.cities[post].pos)] |= POST;
+        }
         let origin = index_of(origin);
         let mut cities = BTreeMap::new();
         // The most tiles a Trader had left on each tile, by land and by water,
         // one more than that: 0 is a tile not reached.
         let mut most = vec![[0u8; 2]; tiles.len()];
         let mut here = Vec::new();
+        let mut next: Vec<Trader> = Vec::new();
         Trader::sets_out(origin, range).for_each(|mut trader| {
             trader.crosses(ground[origin]);
+            most[origin][trader.by] = trader.left + 1;
             here.push(trader);
         });
         let mut steps = 0u32;
         while !here.is_empty() {
             here.sort_by_key_shared(|trader| std::cmp::Reverse((trader.posts, trader.score)));
-            let mut next = Vec::new();
             for trader in &here {
-                let left = &mut most[trader.at][trader.by];
-                if trader.left < *left {
-                    continue;
-                }
-                *left = trader.left + 1;
                 if ground[trader.at] & CITY != 0 && trader.at != origin {
                     let share = trader.score * WHOLE / (steps + 1);
                     cities
@@ -305,24 +329,35 @@ impl Game {
                         left: trader.left - 1,
                         ..*trader
                     };
+                    // The better way comes first, so a later one to the same
+                    // tile is of use only with more tiles left.
+                    let mut go_on = |to: Trader| {
+                        let left = &mut most[to.at][to.by];
+                        if to.left >= *left {
+                            *left = to.left + 1;
+                            next.push(to);
+                        }
+                    };
                     there.crosses(found);
-                    if posts.contains(&at) {
+                    if found & POST != 0 {
                         there.posts += 1;
-                        next.extend(Trader::sets_out(at, range).map(|full| Trader {
-                            by: full.by,
-                            left: full.left,
-                            ..there
-                        }));
+                        Trader::sets_out(at, range).for_each(|full| {
+                            go_on(Trader {
+                                by: full.by,
+                                left: full.left,
+                                ..there
+                            });
+                        });
                         continue;
                     }
-                    next.push(there);
+                    go_on(there);
                     if meets && range.water.is_some() {
                         let ashore = if trader.by == BY_WATER {
                             LAND_RANGE
                         } else {
                             u8::MAX
                         };
-                        next.push(Trader {
+                        go_on(Trader {
                             by: 1 - trader.by,
                             left: there.left.min(ashore),
                             ..there
@@ -330,7 +365,8 @@ impl Game {
                     }
                 }
             }
-            here = next;
+            std::mem::swap(&mut here, &mut next);
+            next.clear();
             steps += 1;
         }
         cities
@@ -376,3 +412,6 @@ impl Trader {
         }
     }
 }
+
+#[cfg(test)]
+mod search_tests;
