@@ -89,6 +89,22 @@ For local play, choose **Multiplayer → Hot Seat** and leave at least one
 slot set to **Computer**. Use one major AI overhaul at a time and keep the
 mod enabled while continuing a save that uses it.
 
+### When a rival is close to winning
+
+Civ VI warns you when another civilization nears a Culture Victory, but has
+no such warning for the other victories. In a game with CIVVIS opponents you
+get a notification when:
+
+- a foreign religion leads in your civilization, or is one city short of it
+- a foreign religion leads in every civilization but one
+- a rival needs two more launches for a Science Victory, then one, and when
+  its expedition has left
+- a rival is four points or less from a Diplomatic Victory
+
+Each notification comes once in a game. World Rankings shows the same facts.
+A civilization you have not met is never named. Teammates and victory types
+that are switched off cause no warning. Network games have none.
+
 ### Checking a CIVVIS opponent
 
 After playing a turn, open **Reports** (the scroll icon at the top right)
