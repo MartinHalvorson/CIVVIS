@@ -3479,3 +3479,19 @@ The engine before this change measures **16,235 decisions /
 `0xb0d1_04c5_705c_7ed7`**. The
 legacy planning configuration and the five anchor profiles are unchanged. This
 re-pin records a rules boundary and does not establish stronger play.
+
+## v111 (2026-12-24) — One disaster roll a turn, by river and by volcano
+
+An engine rule, not an AI change. The five profile games have disasters, and
+disasters now come from one roll a turn on the wheel the game logs: floods by
+known river, eruptions by awake volcano, the rest by the size of the map. Storms
+run four to eight tiles a turn down the wind belts and strike each tile once,
+hurricanes form on deep Ocean alone, and droughts on Grassland and Plains. The
+anchor meets other floods and storms, so other tiles are pillaged and enriched
+and it answers them differently.
+
+The engine before this change measures **16,235 decisions /
+`0xb0d1_04c5_705c_7ed7`**. The corrected engine measures **16,677 decisions /
+`0x25e5_6114_87ba_0ad8`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
