@@ -36,6 +36,9 @@ pub(super) const FINAL_WAR_DEFICIT_RUNWAY: f64 = 20.0;
 /// campaign leaves it.
 pub(super) const FINAL_WAR_OBJECTIVE_SLACK: i32 = 3;
 
+/// Tiles nearer a rival city with uranium counts to a seat that has none.
+const URANIUM_LEAN: i32 = 8;
+
 /// Whether `pid` is a civilization fighting a world's final war: the world
 /// plays to its last civilization and this seat is one of them.
 pub(super) fn fights_the_final_war(g: &Game, pid: usize) -> bool {
@@ -48,7 +51,23 @@ fn final_war_enemy(g: &Game, pid: usize, owner: usize) -> bool {
     owner != pid && player.alive && player.is_major() && !g.same_team(pid, owner)
 }
 
+thread_local! {
+    /// EXPERIMENT ONLY: the levers of the seat taking its turn.
+    static LEVERS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// EXPERIMENT ONLY: whether the seat to move plays lever `bit`.
+#[allow(dead_code)]
+pub(super) fn lever(bit: u32) -> bool {
+    LEVERS.with(|levers| levers.get() >> bit & 1 == 1)
+}
+
 impl AdvancedAi {
+    /// EXPERIMENT ONLY.
+    pub fn set_final_war_levers(bits: u32) {
+        LEVERS.with(|levers| levers.set(bits));
+    }
+
     /// Once "one more turn" has made the survivor the only possible result,
     /// science, culture, faith and votes can win nothing, so every civilization
     /// plays for conquest for the rest of the game.
@@ -131,6 +150,10 @@ impl AdvancedAi {
             .into_iter()
             .map(|cid| g.cities[&cid].pos)
             .collect();
+        // A seat with no uranium of its own takes some.
+        let wants_uranium = lever(1)
+            && g.resource_visible_to(pid, crate::name!("uranium"))
+            && g.strategic_resource_rate(pid, "uranium") <= 0.0;
         let mut by_land: BTreeMap<usize, bool> = BTreeMap::new();
         let mut ranked: Vec<(u8, i32, u32, usize)> = Vec::new();
         for city in g.cities.values() {
@@ -150,6 +173,13 @@ impl AdvancedAi {
                 .map(|mine| g.wdist(*mine, city.pos))
                 .min()
                 .unwrap_or(i32::MAX);
+            let digs = wants_uranium
+                && city.owned_tiles.iter().any(|pos| {
+                    g.map
+                        .get(*pos)
+                        .is_some_and(|tile| tile.resource == Some(crate::name!("uranium")))
+                });
+            let reach = if digs { reach - URANIUM_LEAN } else { reach };
             ranked.push((u8::from(!land), reach, city.id, city.owner));
         }
         let best = ranked.iter().copied().min()?;
@@ -172,6 +202,7 @@ impl AdvancedAi {
 mod arsenal;
 mod strikes;
 mod takers;
+mod uranium;
 
 #[cfg(test)]
 mod tests;

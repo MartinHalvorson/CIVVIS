@@ -1118,7 +1118,9 @@ impl AdvancedAi {
                     self.score_seat_founds_early_step(g, pid, uid)
                         .unwrap_or_else(|| self.advanced_settler_step(g, pid, uid))
                 }
-                "builder" => self.advanced_builder_step(g, pid, uid, plan.strategy),
+                "builder" => self
+                    .final_war_builder_step(g, pid, uid)
+                    .unwrap_or_else(|| self.advanced_builder_step(g, pid, uid, plan.strategy)),
                 "military_engineer" => self
                     .clean_the_city_center_step(g, pid, uid)
                     .or_else(|| self.final_war_engineer_step(g, pid, uid))

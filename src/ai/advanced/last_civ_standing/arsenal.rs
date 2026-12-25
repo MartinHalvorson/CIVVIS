@@ -234,7 +234,10 @@ impl AdvancedAi {
     /// Whether a queue head is work for a peace that is not coming: projects
     /// other than the nuclear program and repairs, and the civilians a total
     /// war has no use for.
-    fn final_war_head_is_idle_work(g: &Game, pid: usize, arsenal: &Arsenal, head: &Item) -> bool {
+    fn final_war_head_is_idle_work(
+        &self,
+        g: &Game,
+        pid: usize, arsenal: &Arsenal, head: &Item) -> bool {
         match head {
             Item::Project { project }
                 if matches!(
@@ -251,6 +254,7 @@ impl AdvancedAi {
             Item::Unit { unit } => {
                 let spec = &g.rules.units[*unit];
                 spec.class != "military" && spec.class != "support" && unit != "trader"
+                    || self.final_war_keeps_the_uranium(g, pid, head)
             }
             _ => false,
         }
@@ -277,6 +281,7 @@ impl AdvancedAi {
                 *cid,
             )
         });
+        let builder_city = Self::final_war_builder_city(g, pid);
         let mut pending: f64 = cities
             .iter()
             .filter_map(|cid| match g.cities[cid].queue.first() {
@@ -286,10 +291,14 @@ impl AdvancedAi {
             .sum();
         for cid in cities {
             let arsenal = Self::final_war_arsenal(g, pid);
+            let digs = builder_city == Some(cid);
             match g.cities[&cid].queue.first() {
                 None => {}
+                // The uranium does not wait for a soldier or a Wonder.
+                Some(Item::Unit { unit }) if digs && unit == "builder" => continue,
+                Some(_) if digs && last_word => {}
                 Some(head)
-                    if last_word && Self::final_war_head_is_idle_work(g, pid, &arsenal, head) => {}
+                    if last_word && self.final_war_head_is_idle_work(g, pid, &arsenal, head) => {}
                 // The Manhattan Project does not wait for the best city to
                 // finish what it is doing.
                 Some(Item::Building { .. } | Item::Project { .. } | Item::Wonder { .. })
@@ -304,13 +313,19 @@ impl AdvancedAi {
                 .iter()
                 .find(|item| matches!(item, Item::Repair { repair, pos } if repair == "district" && *pos == center))
                 .cloned();
-            let program = ruin.or_else(|| self.final_war_program_item(g, pid, &arsenal, &offered));
+            let digger = offered
+                .iter()
+                .find(|item| digs && matches!(item, Item::Unit { unit } if unit == "builder"))
+                .cloned();
+            let program = ruin
+                .or(digger)
+                .or_else(|| self.final_war_program_item(g, pid, &arsenal, &offered));
             if program.is_none()
                 && busy
                 && g.cities[&cid]
                     .queue
                     .first()
-                    .is_some_and(|head| !Self::final_war_head_is_idle_work(g, pid, &arsenal, head))
+                    .is_some_and(|head| !self.final_war_head_is_idle_work(g, pid, &arsenal, head))
             {
                 continue;
             }

@@ -1,0 +1,148 @@
+//! The final war's uranium: every device costs some, so it is dug wherever it
+//! lies, and nothing but the bomb may burn it.
+
+use super::*;
+
+/// What the bomb is made of.
+fn uranium() -> Name {
+    crate::name!("uranium")
+}
+
+/// Uranium a turn that must be left over, beyond what a unit burns, before
+/// the unit is built: one deposit's worth goes to devices.
+const URANIUM_FOR_DEVICES: f64 = 3.0;
+
+impl AdvancedAi {
+    /// Whether the final war refuses `item` its uranium. A Giant Death Robot
+    /// burns three a turn, all that one deposit yields, and with it the seat
+    /// never starts another device: strikes stopped at 18 of one world's
+    /// strongest empire 90 turns in, and at 7 of another's, with one to seven
+    /// robots standing and the stock at nothing for the next 200.
+    pub(in crate::ai::advanced) fn final_war_keeps_the_uranium(
+        &self,
+        g: &Game,
+        pid: usize,
+        item: &Item,
+    ) -> bool {
+        if !lever(0) || !fights_the_final_war(g, pid) {
+            return false;
+        }
+        let (Item::Unit { unit } | Item::Formation { unit, .. }) = item else {
+            return false;
+        };
+        let spec = &g.rules.units[*unit];
+        if spec.requires_resource.as_deref() != Some("uranium") {
+            return false;
+        }
+        let burned: f64 = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .map(|uid| &g.rules.units[g.units[&uid].kind])
+            .filter(|held| held.requires_resource.as_deref() == Some("uranium"))
+            .map(|held| held.resource_maintenance)
+            .sum();
+        g.strategic_resource_rate(pid, "uranium") - burned - spec.resource_maintenance
+            < URANIUM_FOR_DEVICES
+    }
+
+    /// Uranium under our own ground that no working mine digs, and whether
+    /// the mine is there and only has to be repaired.
+    fn final_war_uranium_jobs(g: &Game, pid: usize) -> Vec<(Pos, bool)> {
+        if !g.resource_visible_to(pid, uranium()) {
+            return Vec::new();
+        }
+        let mine = crate::name!("mine");
+        let mut jobs = Vec::new();
+        for cid in g.player_city_ids(pid) {
+            for pos in &g.cities[&cid].owned_tiles {
+                let Some(tile) = g.map.get(*pos) else {
+                    continue;
+                };
+                if tile.resource != Some(uranium())
+                    || tile.district.is_some()
+                    || g.fallout_at(*pos)
+                {
+                    continue;
+                }
+                if tile.improvement == Some(mine) {
+                    if tile.pillaged {
+                        jobs.push((*pos, true));
+                    }
+                } else if !g
+                    .valid_improvements_among(pid, *pos, Some(&[mine]))
+                    .is_empty()
+                {
+                    jobs.push((*pos, false));
+                }
+            }
+        }
+        jobs.sort_unstable();
+        jobs
+    }
+
+    /// The city that trains the Builder our uranium waits for: the nearest to
+    /// the first deposit that has no Builder of ours, standing or coming.
+    pub(super) fn final_war_builder_city(g: &Game, pid: usize) -> Option<u32> {
+        if !lever(0) {
+            return None;
+        }
+        let jobs = Self::final_war_uranium_jobs(g, pid);
+        let builder = crate::name!("builder");
+        let cities = g.player_city_ids(pid);
+        let hands = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .filter(|uid| g.units[uid].kind == builder)
+            .count();
+        if jobs.len() <= hands {
+            return None;
+        }
+        let (pos, _) = jobs[0];
+        cities
+            .into_iter()
+            .filter(|cid| !g.fallout_at(g.cities[cid].pos))
+            .min_by_key(|cid| (g.wdist(g.cities[cid].pos, pos), *cid))
+    }
+
+    /// A Builder goes to the uranium first. `None` leaves it to its ordinary
+    /// work.
+    pub(in crate::ai::advanced) fn final_war_builder_step(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+    ) -> Option<bool> {
+        if !lever(0) || !fights_the_final_war(g, pid) {
+            return None;
+        }
+        let here = g.units[&uid].pos;
+        let mut jobs = Self::final_war_uranium_jobs(g, pid);
+        jobs.sort_by_key(|(pos, _)| (g.wdist(here, *pos), *pos));
+        for (pos, repair) in jobs {
+            if pos == here {
+                let order = if repair {
+                    Action::RepairImprovement { unit: uid }
+                } else {
+                    Action::Improve {
+                        unit: uid,
+                        improvement: crate::name!("mine"),
+                    }
+                };
+                if g.apply(pid, &order).is_ok() {
+                    think!(self.journal(), Military, Decision,
+                        "A Builder {} our uranium", if repair { "repairs the mine on" } else { "mines" };
+                        "every nuclear device costs some, and only the last civilization standing wins";
+                        pos);
+                    return Some(true);
+                }
+                continue;
+            }
+            if let Some(to) = g.route_step(uid, pos, 0) {
+                if !g.fallout_at(to) && g.apply(pid, &Action::Move { unit: uid, to }).is_ok() {
+                    return Some(true);
+                }
+            }
+        }
+        None
+    }
+}
