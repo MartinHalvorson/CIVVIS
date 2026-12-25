@@ -874,6 +874,16 @@ impl Game {
         Ok(())
     }
 
+    /// Whether the alliance `deal` offers, if any, can still be signed: a player
+    /// has one of each kind at a time.
+    pub(in crate::game) fn alliance_still_open(&self, deal: &DiplomaticDeal) -> bool {
+        deal.alliance.as_deref().is_none_or(|kind| {
+            [deal.from, deal.to]
+                .into_iter()
+                .all(|side| !self.alliance_kind_taken(deal.to, side, kind))
+        })
+    }
+
     pub(in crate::game) fn do_accept_deal(
         &mut self,
         pid: usize,
@@ -940,6 +950,12 @@ impl Game {
             if let Some(until) = self.peace_available_at(deal.from, deal.to) {
                 return Err(format!("this war cannot be settled before turn {until}"));
             }
+        }
+        // Two offers of one kind can be waiting at once. The first one signed
+        // closes the other: "You already have an Alliance of this type with
+        // another civilization."
+        if !self.alliance_still_open(&deal) {
+            return Err("an alliance of this kind is already in force".into());
         }
         self.pending_deals.remove(index);
         let mut peace_terms = Vec::new();
