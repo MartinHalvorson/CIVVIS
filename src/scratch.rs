@@ -100,6 +100,12 @@ pub fn lux() -> Option<(i64, f64, u64)> {
     })
 }
 
+/// `CIVVIS_HIDE=turn`: no major meets the measured seat before that raw turn.
+pub fn hide() -> u32 {
+    static ON: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("CIVVIS_HIDE").ok().and_then(|v| v.parse().ok()).unwrap_or(0))
+}
+
 /// `CIVVIS_PAY=1`: the city pays for its improvements what a Builder's charge costs.
 pub fn pays() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

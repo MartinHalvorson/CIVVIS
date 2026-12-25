@@ -693,6 +693,12 @@ impl Game {
         let city_state = |player: &Player| player.alive && player.is_minor && !player.is_barbarian;
         let between_majors = self.players.get(first).is_some_and(major)
             && self.players.get(second).is_some_and(major);
+        if between_majors
+            && self.turn < crate::scratch::hide()
+            && (self.is_handicap_exempt(first) || self.is_handicap_exempt(second))
+        {
+            return;
+        }
         for (observer, subject) in [(first, second), (second, first)] {
             if self.has_met(observer, subject) {
                 continue;
