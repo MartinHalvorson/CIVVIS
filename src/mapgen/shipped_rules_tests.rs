@@ -259,6 +259,9 @@ fn a_stock_globes_polar_caps_are_open_sea() {
         MapScript::Pangaea,
         MapScript::SmallContinents,
         MapScript::Islands,
+        MapScript::SevenSeas,
+        MapScript::ContinentsIslands,
+        MapScript::Primordial,
     ] {
         let world = standard_world(script, GLOBE, 96_000);
         for (pos, tile) in &world.tiles {
