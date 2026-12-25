@@ -660,6 +660,11 @@ MODE_SEED = 454545
 MODE_REQUEST = '{"spectate":false,"map_topology":"flat","force":true}'
 
 
+def unread(request: str) -> str:
+    """The request as the shim posts it: the answer's state is left unmade."""
+    return request[:-1] + ',"state":false}'
+
+
 def stage_a_modes_baked_world(stage: pathlib.Path) -> None:
     """A copy of the harness whose shim's bank holds the AI Debugger's world,
     as `bake_openings.mjs` leaves it: named by the request that makes it."""
@@ -708,7 +713,7 @@ def check_a_mode_page_draws_its_baked_world(dev, port: int) -> None:
     # needed for, the world first.
     assert not dev.evaluate("window.__civvisBeta.ready")
     bodies = dev.evaluate("window.workerBodies")
-    assert bodies[0] == ["/new", MODE_REQUEST], bodies[:3]
+    assert bodies[0] == ["/new", unread(MODE_REQUEST)], bodies[:3]
     asked = [path for path, _ in bodies]
     assert asked[1] == "/pace" and "/state?painted=&viewer=x&think=0&planet=1" in asked, asked
     assert "/rules" not in asked, asked
@@ -989,7 +994,7 @@ def check_a_world_stands_still_until_its_engine_plays_it(dev, port: int, build: 
     opening = dev.evaluate("fetch('/state?painted=&viewer=watch&think=0&planet=1').then(r => r.json())")
     assert opening.get("seed") == STILL_SEED and opening.get("turn") == 1 and opening.get("view_player") == 0, opening
     bodies = dev.evaluate("window.workerBodies")
-    assert bodies[0] == ["/new", EYES_REQUEST] and bodies[1] == ["/view", '{"player":0}'], bodies[:3]
+    assert bodies[:2] == [["/new", unread(EYES_REQUEST)], ["/view", unread('{"player":0}')]], bodies[:3]
     ask_frame(1)
     assert frame_within(1200) is None, "a frame reached the watched page that no engine had played"
     assert not dev.evaluate("window.__civvisBeta.ready")

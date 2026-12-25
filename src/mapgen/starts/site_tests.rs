@@ -268,6 +268,7 @@ fn rolled_majors_pass_the_scripts_tests() {
         MapScript::SevenSeas,
         MapScript::ContinentsIslands,
         MapScript::Primordial,
+        MapScript::TiltedAxis,
     ] {
         for seed in 0..6 {
             let (wm, spawns) = generate_with_script(
@@ -286,7 +287,11 @@ fn rolled_majors_pass_the_scripts_tests() {
             let tests = SiteTests::new(
                 &rules,
                 &wm,
-                Rows::of(None),
+                if script == MapScript::TiltedAxis {
+                    Rows::round_a_pole(&wm)
+                } else {
+                    Rows::of(None)
+                },
                 script,
                 StartPosition::Standard,
                 size.default_players,

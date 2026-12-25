@@ -657,6 +657,9 @@ mod eras;
 /// Goody huts: tribal villages, meteor sites, and their rewards. See
 /// `game/goody_huts.rs`.
 mod goody_huts;
+/// Where a Governor may be posted, and Suleiman's Ibrahim. See
+/// `game/governor_posts.rs`.
+mod governor_posts;
 /// Healing: heal rates, healing locations and Holy Waters. See
 /// `game/healing.rs`.
 mod healing;
@@ -7792,6 +7795,14 @@ pub struct City {
     /// The civilization that gave this city back to its present owner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub freed_by: Option<usize>,
+    /// Loyalty brought this city to its owner, who has not said yet whether to
+    /// keep it. Ending the turn keeps it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asks_to_join: bool,
+    /// The civilizations that refused this city when it asked to join them. It
+    /// does not ask them again, and theirs do not press on its Loyalty.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub refused_by: BTreeSet<usize>,
     /// Turns elapsed since this city's active Nuclear Power Plant was built or
     /// last recommissioned.
     #[serde(default)]
@@ -10606,6 +10617,10 @@ pub enum Action {
     RestoreCity {
         city: u32,
     },
+    /// Turn away a city that Loyalty brought here: it stays a Free City.
+    RefuseCity {
+        city: u32,
+    },
     EndTurn,
 }
 
@@ -11702,6 +11717,11 @@ pub struct HostMirror {
     /// resolution. Empty everywhere else: nothing changes. Not carried in a
     /// save.
     pub congress_host_joiners: BTreeSet<usize>,
+    /// Seats that sign no friendship and no alliance with each other, as the
+    /// CIVVIS seats of a filmed Hot Seat table never do (`gene_screen
+    /// --no-measured-pacts`). Empty everywhere else: nothing changes. Not
+    /// carried in a save.
+    pub seats_without_pacts: BTreeSet<usize>,
     /// Sites a HOST ruleset forbids for a reason CIVVIS's own rules cannot see.
     ///
     /// ★★★★ Empty in an ordinary game, and load-bearing when CIVVIS is driving a
@@ -16620,6 +16640,10 @@ impl Game {
                 }
                 if spec.class == "military" {
                     bonus += f64::from(city.keepsakes.military_unit_production_pct) / 100.0;
+                    if !player.governor_roster.is_empty() {
+                        let effect = crate::name!("military_unit_production_pct");
+                        bonus += self.governor_effect(pid, cid, effect) / 100.0;
+                    }
                 }
                 if spec.class == "military" && !player.counters.is_empty() {
                     let of = |key: &str| self.great_person_bonus(pid, key) / 100.0;
@@ -18070,12 +18094,10 @@ impl Game {
         }
         let city_owner = self.cities.get(&city_id)?.owner;
         // Capturing or razing a Governor's city displaces that Governor. Amani
-        // is the one exception to domestic ownership because she may be
-        // assigned to a living city-state. Validate this here as well as at
-        // assignment time so old saves with a stale city id cannot reactivate
-        // an aura or panic a turn after the city is gone.
-        let valid_assignment = city_owner == pid
-            || (governor == crate::name!("amani") && self.players[city_owner].is_city_state());
+        // and Ibrahim are the exceptions to domestic ownership. Validate this
+        // here as well as at assignment time so old saves with a stale city id
+        // cannot reactivate an aura or panic a turn after the city is gone.
+        let valid_assignment = city_owner == pid || self.governor_serves_with(governor, city_owner);
         valid_assignment.then_some(city_id)
     }
 
@@ -18160,8 +18182,8 @@ impl Game {
             let Some(city_owner) = self.cities.owner_of(cid) else {
                 continue;
             };
-            let valid_assignment = city_owner == pid
-                || (governor == crate::name!("amani") && self.players[city_owner].is_city_state());
+            let valid_assignment =
+                city_owner == pid || self.governor_serves_with(governor, city_owner);
             if !valid_assignment {
                 continue;
             }
@@ -18217,20 +18239,16 @@ impl Game {
     }
 
     fn do_appoint_governor(&mut self, pid: usize, governor: &str, cid: u32) -> Result<(), String> {
-        if !self.rules.governors.contains_key(governor)
+        if !self.may_have_governor(pid, Name::new(governor))
             || self.players[pid].governor_roster.contains_key(governor)
             || self.governor_titles_available(pid) == 0
         {
             return Err("governor cannot be appointed".into());
         }
-        let city = self
-            .cities
-            .get(&cid)
-            .ok_or_else(|| "no such city".to_string())?;
-        let foreign_amani = governor == "amani"
-            && self.players[city.owner].is_minor
-            && !self.is_at_war(pid, city.owner);
-        if city.owner != pid && !foreign_amani {
+        if !self.cities.contains_key(&cid) {
+            return Err("no such city".into());
+        }
+        if !self.may_post_governor(pid, Name::new(governor), cid) {
             return Err("governor cannot be assigned to that city".into());
         }
         for state in self.players[pid].governor_roster.values_mut() {
@@ -18249,7 +18267,11 @@ impl Game {
         );
         self.players[pid].governor_titles_spent += 1;
         self.sync_governor_cities(pid);
-        if self.players[pid].governor_roster.len() == self.rules.governors.len() {
+        // "You have appointed all available Governors."
+        let available = (self.rules.governors.keys())
+            .filter(|&&governor| self.may_have_governor(pid, governor))
+            .count();
+        if self.players[pid].governor_roster.len() == available {
             self.first_historic_moment(
                 pid,
                 "all_governors_appointed",
@@ -18261,14 +18283,10 @@ impl Game {
     }
 
     fn do_reassign_governor(&mut self, pid: usize, governor: &str, cid: u32) -> Result<(), String> {
-        let city = self
-            .cities
-            .get(&cid)
-            .ok_or_else(|| "no such city".to_string())?;
-        let foreign_amani = governor == "amani"
-            && self.players[city.owner].is_minor
-            && !self.is_at_war(pid, city.owner);
-        if city.owner != pid && !foreign_amani {
+        if !self.cities.contains_key(&cid) {
+            return Err("no such city".into());
+        }
+        if !self.may_post_governor(pid, Name::new(governor), cid) {
             return Err("governor cannot be assigned to that city".into());
         }
         if !self.players[pid].governor_roster.contains_key(governor) {
@@ -19213,6 +19231,7 @@ impl Game {
         self.sync_war_log();
         self.recall_routes_to_enemies();
         let ending = self.current;
+        self.welcome_the_cities_that_asked(ending);
         self.traders_step(ending);
         let n = self.players.len();
         let mut nxt = None;

@@ -2399,7 +2399,9 @@ impl Game {
             .units
             .values()
             .filter(|u| u.owner == owner)
-            .map(|u| self.rules.units[u.kind].ranged_strength)
+            .map(|u| &self.rules.units[u.kind])
+            .filter(|spec| spec.arms_cities())
+            .map(|spec| spec.ranged_strength)
             .fold(3.0, f64::max);
         let base = self.players[owner]
             .counters
@@ -2467,7 +2469,8 @@ impl Game {
     /// A garrison counts its own strength and its corps or army's, less its
     /// wounds; what it would add in a fight of its own does not count. Neither
     /// half counts aircraft: Đà Lạt read 63 with a Bomber of 85 parked in it
-    /// (civvis-20261223T082112Z, turn 152).
+    /// (civvis-20261223T082112Z, turn 152). A Giant Death Robot counts only
+    /// where it stands ([`crate::rules::UnitSpec::arms_cities`]).
     pub(in crate::game) fn militia_or_garrison_strength(&self, owner: usize, pos: Pos) -> f64 {
         let strongest_built = self.players[owner]
             .counters
@@ -2478,7 +2481,7 @@ impl Game {
                     .values()
                     .filter(|u| u.owner == owner)
                     .map(|u| &self.rules.units[u.kind])
-                    .filter(|spec| spec.domain.as_deref() != Some("air"))
+                    .filter(|spec| spec.arms_cities())
                     .map(|spec| spec.strength)
                     .fold(20.0, f64::max)
             });

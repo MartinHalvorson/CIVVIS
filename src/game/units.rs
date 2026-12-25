@@ -67,6 +67,23 @@ pub(super) fn tile_fortification(rules: &Rules, tile: &crate::world::Tile) -> i3
         .unwrap_or(0)
 }
 
+impl Player {
+    /// Remember a unit its cities defend and strike with, if it is one.
+    pub(super) fn arm_cities(&mut self, spec: &crate::rules::UnitSpec, formation: f64) {
+        if !spec.arms_cities() {
+            return;
+        }
+        let mut remember = |counter: &str, strength: f64| {
+            let best = self.counters.entry(counter.to_string()).or_insert(0);
+            *best = (*best).max(strength.round() as i64);
+        };
+        remember("strongest_unit_built", spec.strength + formation);
+        if spec.ranged_strength > 0.0 {
+            remember("strongest_ranged_built", spec.ranged_strength + formation);
+        }
+    }
+}
+
 impl Game {
     /// Charges a Builder trained by this player would carry today: the
     /// ruleset base plus building, wonder, policy and Dynastic Cycle
@@ -103,25 +120,7 @@ impl Game {
     /// `relocate` was widened for it. Nothing outside the crate can reach it.
     pub(crate) fn spawn_unit(&mut self, kind: &str, owner: usize, pos: Pos) -> u32 {
         let spec = &self.rules.units[kind];
-        if spec.class == "military" {
-            // An aircraft lends no city its strength. On 367 city-turns with
-            // an aircraft stronger than every other unit (4 logged games,
-            // 2026-12-24) counting it never gave the city's figure.
-            if spec.domain.as_deref() != Some("air") {
-                let best = self.players[owner]
-                    .counters
-                    .entry("strongest_unit_built".to_string())
-                    .or_insert(0);
-                *best = (*best).max(spec.strength.round() as i64);
-            }
-            if spec.ranged_strength > 0.0 {
-                let best_ranged = self.players[owner]
-                    .counters
-                    .entry("strongest_ranged_built".to_string())
-                    .or_insert(0);
-                *best_ranged = (*best_ranged).max(spec.ranged_strength.round() as i64);
-            }
-        }
+        self.players[owner].arm_cities(spec, 0.0);
         let mut charges = if kind == "builder" {
             self.builder_charges(owner)
         } else {

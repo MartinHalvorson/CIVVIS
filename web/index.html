@@ -2758,7 +2758,9 @@
      Watching, there is no Start new game to stand over.
      Three now, with the mirror worlds (2P Pangaea Duel, 4P Mirror Planet),
      and one to a row, the name and New Game on one line: half the panel
-     cut "2P Pangaea Duel" short (the rules after the two below). */
+     cut "2P Pangaea Duel" short (the rules after the two below). The name
+     keeps its width: on a laptop the panel is 191px, and 14px of spacing
+     beside the letters had cut it to "2P Pangaea D…" again. */
   .preset-games { display: none; }
   body.debugger-view .preset-games, html.tomorrow .preset-games { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin: 0 0 7px; }
   .preset-games button {
@@ -2771,8 +2773,9 @@
     letter-spacing: .07em; text-transform: uppercase; white-space: nowrap;
   }
   body.debugger-view .preset-games, html.tomorrow .preset-games { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-  .preset-games button { display: flex; align-items: baseline; justify-content: center; gap: 8px; min-height: 34px; }
-  .preset-games button .sub { margin-top: 0; }
+  .preset-games button { display: flex; align-items: baseline; justify-content: center; gap: 5px; min-height: 34px; padding-inline: 3px; letter-spacing: 0; }
+  .preset-games button .lbl { flex: none; }
+  .preset-games button .sub { margin-top: 0; min-width: 0; overflow: hidden; letter-spacing: .02em; }
   /* Civ 6 conducts diplomacy leader by leader: who they are, what they want,
      how they feel about you, and what you can do about it. Quick Deals
      already compares every acceptable trade at once; this is the other half —
@@ -3120,11 +3123,12 @@
   }
   .minimap-label {
     position: relative; display: flex; justify-content: center; padding: 1px 3px 5px;
-    color: #b9c8c2; font-size: var(--type-secondary); font-weight: 900; letter-spacing: .10em;
+    color: #b9c8c2; font-size: var(--type-secondary); font-weight: 900; letter-spacing: 0;
     text-transform: uppercase; white-space: nowrap;
   }
   /* One line whatever the frame: wrapped, the title took half of a small
-     frame's height away from the map. */
+     frame's height away from the map. No spacing: it cut the title short in
+     a frame as wide as a 1440px screen gives it. */
   .minimap-label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   /* The azimuthal chart needs the whole square, not a square with a title row
      stolen from its north edge. The label is chrome over the chart that comes
@@ -7930,6 +7934,7 @@
           <option value="continents_islands">Continents &amp; Islands</option>
           <option value="small_continents">Small Continents</option>
           <option value="primordial">Primordial</option>
+          <option value="tilted_axis">Tilted Axis</option>
           <option value="islands">Islands</option>
           </optgroup>
           <optgroup label="Expanded" data-group="expanded">
