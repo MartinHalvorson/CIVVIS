@@ -186,6 +186,8 @@ struct PurchasePrefilter<'a> {
     annexes_tiles: bool,
     plot_r12_cost: f64,
     plot_r3_cost: f64,
+    /// Canada's Tundra and Snow (`game/city/last_best_west.rs`).
+    cold_plots_for_half: bool,
     faith_buys_beyond_belief: bool,
     blocked_purchases_empty: bool,
     host_purchasable_empty: bool,
@@ -781,6 +783,7 @@ impl Game {
             annexes_tiles,
             plot_r12_cost,
             plot_r3_cost,
+            cold_plots_for_half: self.has_last_best_west(pid),
             faith_buys_beyond_belief,
             blocked_purchases_empty: self.blocked_purchases.is_empty(),
             host_purchasable_empty: self.host_purchasable.is_empty(),
@@ -1259,10 +1262,18 @@ impl Game {
             }
             return;
         }
-        if gold + f64::EPSILON < prefilter.plot_r12_cost {
+        let cold = crate::name!("tundra");
+        let cheapest = |price: f64| {
+            if prefilter.cold_plots_for_half {
+                Self::last_best_west_plot_price(price, cold)
+            } else {
+                price
+            }
+        };
+        if gold + f64::EPSILON < cheapest(prefilter.plot_r12_cost) {
             return;
         }
-        let max_ring = if gold + f64::EPSILON >= prefilter.plot_r3_cost {
+        let max_ring = if gold + f64::EPSILON >= cheapest(prefilter.plot_r3_cost) {
             3
         } else {
             2
@@ -1283,6 +1294,11 @@ impl Game {
                 1 | 2 => prefilter.plot_r12_cost,
                 3 => prefilter.plot_r3_cost,
                 _ => return,
+            };
+            let cost = if prefilter.cold_plots_for_half {
+                Self::last_best_west_plot_price(cost, tile.terrain)
+            } else {
+                cost
             };
             if gold + f64::EPSILON < cost {
                 return;

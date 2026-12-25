@@ -1022,8 +1022,9 @@ person leaves the offer standing.
 All ten are the **`comandante_general` class**, Gran Colombia's unique Great
 General: Jose Antonio Paez, Antonio Jose de Sucre, Gregor MacGregor, Santiago
 Marino, Mariano Montilla, Antonio Narino, Francisco de Paula Santander, Manuel
-Piar, Jose Felix Ribas and Rafael Urdaneta. They need the class itself, which
-nobody recruits: Gran Colombia is given one at each new era.
+Piar, Jose Felix Ribas and Rafael Urdaneta. Nobody recruits them, so they are not
+in the roster: Gran Colombia is given one at each new era
+(`src/game/comandantes.rs`; "What Kupe, Bolívar and Laurier were never given").
 
 The other twelve joined on 2026-12-24, each with its whole shipped action. What
 the table's database says, and what we do:
@@ -9143,10 +9144,9 @@ A pillaged University, Factory, Holy Site or Plaza pays nothing. "Coastal" is an
 water beside the City Center, as elsewhere in the engine.
 
 **Not modelled:** Qin's Canals at Masonry (his Builders are below); Dido's
-move of the capital and the embarked Settlers' rules beyond their sight; that
-Lincoln's Plantations cost 2 Loyalty; and Bolivar's Comandante Generals. Those
-came to his capital on the first turn of every new world era in both logged games
-played as him (12 of 12), but the engine keeps no unit for a General.
+move of the capital and the embarked Settlers' rules beyond their sight. Bolivar's
+Comandante Generals and Lincoln's Plantations are in "What Kupe, Bolívar and
+Laurier were never given".
 
 ## The rest of eight leaders' abilities (2026-12-24)
 
@@ -10430,3 +10430,49 @@ offers fall back to the first eligible person in `next_in_class`. On a live
 board, `apply_great_person_points` calls `Game::name_great_person_offer` so the
 engine holds and values the individual the live host names rather than its own
 draw (`src/game/great_people.rs`, `src/mirror/great_people.rs`).
+
+## What Kupe, Bolívar and Laurier were never given (2026-12-25)
+
+Every trait of every leader in the shipped database was read against the engine.
+These three are the ones a simulated game plays (each leads its civilization by
+default) whose missing part shows from the first turns.
+
+| Shipped rows | What the simulator does now | In the logged games |
+|---|---|---|
+| `SCIENCE_PRESETTLEMENT`, `CULTURE_PRESETTLEMENT` | Kupe has 2 Science and 2 Culture a turn while he holds no city | all 8 games of Kupe with a first turn on record |
+| `POPULATION_PRESETTLEMENT`, `BUILDER_PRESETTLEMENT` | the city that is his only one starts with 2 Citizens and a Builder | the same 8 |
+| `TRAIT_LEADER_COMANDANTE_GENERAL_GUARANTEE_*` | one Comandante General joins Bolívar on the first turn of every world era from the Classical on, in random order, none twice | 14 of 14 games |
+| `{TUNDRA,SNOW}[_HILLS]_PLOT_COST` -50 | Tundra and Snow cost Canada half, rounded down | 25 and 12, 30 and 15, 35 and 17, 45 and 22, 55 and 27 in three games |
+| `{TUNDRA,SNOW}[_HILLS]_RESOURCE_EXTRACTION` 100 | a strategic source under them pays Canada its own 2 or 3 a second time | a lone cold source: 4 Iron or Niter in 570 readings, 6 Coal or Oil |
+
+`TRAIT_LIBERATION_WAR_PREREQ_OVERRIDE` is Robert the Bruce's: he can declare a War
+of Liberation with Defensive Tactics, where others need Diplomatic Service.
+
+`PLANTATION_NEGATIVE_LOYALTY` -2 is on the Plantation, for Lincoln: each one costs
+its city 2 Loyalty a turn. In eight logged games our Loyalty for a city of his was
+exactly 2 too high in 1,116 of 1,587 readings with one Plantation and 4 too high in
+321 of 357 with two. A pillaged one costs nothing (47 readings, all exact without
+it).
+
+**What a Comandante does.** The engine keeps no unit for a Great Person, so he
+retires at once, or as soon as there is somebody his deed is for:
+
+| Comandante | His deed |
+|---|---|
+| Sucre | the strongest land unit there is, with a promotion and no resource to maintain |
+| MacGregor | a promotion for the strongest land unit, and half its Gold price. 12 of 15 logged payments are exactly that: 40 for a Warrior, 80 for a Horseman, 180 for a Crossbowman on Online |
+| Nariño | a Trader and a Trade Route |
+| Santander | a Governor title |
+| Piar | 7 Strength for the strongest land unit |
+| Páez, Mariño | 4 Strength for the cavalry, or the foot soldiers, on one tile and beside it |
+| Montilla | 4 Strength against cities and Encampments for the land units there |
+| Ribas | 30 damage to the enemies beside a soldier |
+| Urdaneta | nothing: he gives units beside him their Movement back in the turn they spent it, and nobody is there for that |
+
+Whoever retires heals the Llaneros beside him. The Strength stays with the unit
+(`Unit::wonder_lore`).
+
+**Not modelled:** the Strength and Movement a Comandante gives land units while he
+stands on the map, which a simulated Bolívar goes without; and whether a policy
+card's extra unit is doubled for Canada, as no logged game had the card and only
+cold sources. On a live board the host hands all of this out itself.
