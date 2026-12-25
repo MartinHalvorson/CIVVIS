@@ -17,7 +17,7 @@ pub(super) struct Buyer<'a> {
     game: &'a Game,
     pid: usize,
     player: &'a Player,
-    golden_age_of_faith: OnceCell<bool>,
+    monumentality: OnceCell<bool>,
     faith_buys_soldiers: OnceCell<bool>,
     warrior_monks: OnceCell<bool>,
     lahore: OnceCell<bool>,
@@ -26,7 +26,7 @@ pub(super) struct Buyer<'a> {
     card_surcharge: OnceCell<f64>,
     missionary_discount: OnceCell<f64>,
     guru_discount: OnceCell<f64>,
-    soldiers_of_fortune: OnceCell<[f64; 2]>,
+    mercenary_factors: OnceCell<[f64; 2]>,
 }
 
 /// One city selling to its owner.
@@ -73,21 +73,21 @@ impl Currency {
 
 /// A unit that no city trains: Faith buys it, one at a time.
 #[derive(Clone, Copy)]
-enum Devout {
+enum FaithOnly {
     Preacher,
     WarriorMonk,
     /// A Rock Band or a Naturalist.
-    Visitor,
+    Traveller,
 }
 
-impl Devout {
+impl FaithOnly {
     fn of(unit: Name, spec: &crate::rules::UnitSpec) -> Option<Self> {
         if spec.class == "religious" {
             Some(Self::Preacher)
         } else if unit == crate::name!("warrior_monk") {
             Some(Self::WarriorMonk)
         } else if unit == crate::name!("rock_band") || unit == crate::name!("naturalist") {
-            Some(Self::Visitor)
+            Some(Self::Traveller)
         } else {
             None
         }
@@ -104,7 +104,7 @@ impl<'a> Buyer<'a> {
             game,
             pid,
             player: &game.players[pid],
-            golden_age_of_faith: OnceCell::new(),
+            monumentality: OnceCell::new(),
             faith_buys_soldiers: OnceCell::new(),
             warrior_monks: OnceCell::new(),
             lahore: OnceCell::new(),
@@ -113,14 +113,14 @@ impl<'a> Buyer<'a> {
             card_surcharge: OnceCell::new(),
             missionary_discount: OnceCell::new(),
             guru_discount: OnceCell::new(),
-            soldiers_of_fortune: OnceCell::new(),
+            mercenary_factors: OnceCell::new(),
         }
     }
 
     /// Monumentality in a Golden Age.
     fn has_monumentality(&self) -> bool {
         *self
-            .golden_age_of_faith
+            .monumentality
             .get_or_init(|| self.game.dedication_active(self.pid, "monumentality"))
     }
 
@@ -185,9 +185,9 @@ impl<'a> Buyer<'a> {
         })
     }
 
-    /// What the World Congress's Mercenary Companies multiply a soldier's price by.
-    fn soldiers_of_fortune(&self, currency: Currency) -> f64 {
-        self.soldiers_of_fortune.get_or_init(|| {
+    /// What the World Congress's Mercenary Companies resolution multiplies a price by.
+    fn mercenary_factor(&self, currency: Currency) -> f64 {
+        self.mercenary_factors.get_or_init(|| {
             Currency::ALL.map(|currency| {
                 let voted = |outcome: &str| {
                     self.game.congress_effect_active(
@@ -234,7 +234,7 @@ impl<'a, 'b> UnitShop<'a, 'b> {
         // ★ The host's own answer first, for the standard formation the menu
         // prices (`StateCity::purchasable`). Corps and Army purchases are not
         // exported and keep the model's arithmetic below.
-        if formation == 0 && !game.host_purchasable.is_empty() {
+        if formation == 0 {
             let plain = Item::Unit { unit };
             if let Some(host) = game.host_purchase_price(self.cid, &plain, currency.name()) {
                 return host.filter(|_| !game.purchase_is_blocked(self.cid, &plain));
@@ -253,10 +253,10 @@ impl<'a, 'b> UnitShop<'a, 'b> {
     ) -> bool {
         let (game, buyer) = (self.buyer.game, self.buyer);
         let single_for_faith = currency == Currency::Faith && formation == 0;
-        if let Some(devout) = Devout::of(unit, spec) {
+        if let Some(kind) = FaithOnly::of(unit, spec) {
             return single_for_faith
                 && game.unlocked(buyer.pid, &spec.tech, &spec.civic)
-                && self.receives(unit, devout, spec)
+                && self.may_call(unit, kind, spec)
                 && game.purchase_slot_open(self.city, unit);
         }
         if unit == crate::name!("nihang")
@@ -275,21 +275,21 @@ impl<'a, 'b> UnitShop<'a, 'b> {
     }
 
     /// Whether the city can call a unit that Faith alone buys.
-    fn receives(&self, unit: Name, devout: Devout, spec: &crate::rules::UnitSpec) -> bool {
+    fn may_call(&self, unit: Name, kind: FaithOnly, spec: &crate::rules::UnitSpec) -> bool {
         let (game, buyer) = (self.buyer.game, self.buyer);
         let has_its_building = || {
             spec.requires_building
                 .is_none_or(|building| game.city_has_building_family(self.city, building))
         };
-        match devout {
-            Devout::Preacher => {
+        match kind {
+            FaithOnly::Preacher => {
                 self.preaches()
                     && has_its_building()
                     && (unit != crate::name!("inquisitor")
                         || buyer.player.counters.get("inquisition").copied() > Some(0))
             }
-            Devout::WarriorMonk => buyer.has_warrior_monks() && has_its_building(),
-            Devout::Visitor => true,
+            FaithOnly::WarriorMonk => buyer.has_warrior_monks() && has_its_building(),
+            FaithOnly::Traveller => true,
         }
     }
 
@@ -354,7 +354,7 @@ impl<'a, 'b> UnitShop<'a, 'b> {
         let units = f64::from(formation + 1);
         let mut price = base * multiplier * units * (1.0 - discount / 100.0).max(0.0);
         if Game::mercenary_companies_price(spec) {
-            price *= buyer.soldiers_of_fortune(currency);
+            price *= buyer.mercenary_factor(currency);
         }
         // `GlobalParameters.PURCHASE_DIVISOR = 5`: the purchase menu rounds
         // every converted and discounted unit price down to a multiple of
