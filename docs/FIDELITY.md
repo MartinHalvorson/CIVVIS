@@ -1682,20 +1682,30 @@ tiles the Trader walks, and lets it start the count again on the way.
 | Shipbuilding embarks Traders too | `Technologies.EmbarkAll` | the games without Celestial Navigation were wrong until it counted |
 | A finished route leaves a Trading Post at both ends | Civilopedia TRADE_4: "to or from that city" | a later route to the city it left from found one 142 of 150 times, to our own city it went to 1,181 of 1,188 |
 | A post in a city-state counts, and pays 1 Gold | `TRADING_POST_GOLD_IN_FOREIGN_CITY` 1 | seen in Bologna, Lisbon, Armagh and Preslav |
-| A post in one of our own cities starts the count again | `TRADE_ROUTE_LAND_RANGE_REFUEL` 15, `_WATER_RANGE_REFUEL` 30 | by land, all 933 offers and 23 of 31 refusals |
+| A post on the way starts the count again, in anybody's city but an enemy's | `TRADE_ROUTE_LAND_RANGE_REFUEL` 15, `_WATER_RANGE_REFUEL` 30; Civilopedia TRADE_4 | 41,502 of 42,195 offers in 178 games, below |
 | Portugal: 15 tiles more by water, Traders embark at once, routes abroad only between coastal cities or Harbors | `TRAIT_WATER_TRADE_ROUTE_RANGE`, `TRAIT_TRADER_EARLY_EMBARK`, `TRAIT_FORBID_INTERNATIONAL_LAND_ROUTES` | none logged |
 
 An origin counts here only where the export held all its offers: it sends the 12
 richest from each city.
 
-**Where the logs and the text differ.** Civilopedia TRADE_4 lets a route refuel in
-any city with your post, another player's included. The host does not: counting
-those posts explains 66 more offers and allows 735 pairs it refused. CIVVIS
-follows the host.
+**A post abroad counts too.** Until 2026-12-25 CIVVIS let a route refuel only in
+one of its owner's cities, against Civilopedia TRADE_4: a first count had found
+735 pairs the host refused past a post abroad. It left out war. Of 871 such
+refusals in a wider count, 569 lay past the posts of enemies only. Every sixth
+turn of the 178 games with a post abroad, 43,227 pairs:
 
-**Not settled.** With Traders afloat and posts on the way, 23,644 of 24,762 pairs
-agree. A refill of 15 on water, and not the shipped 30, would agree with 86 more.
-Mountain Tunnels carry no route yet.
+| A post refuels in | Offered and out of range | Refused and within it |
+|---|---|---|
+| our own cities | 4,456 | 386 |
+| and the cities of players we are at peace with | 693 | 536 |
+| and an enemy's | 649 | 590 |
+| the second row, with 15 tiles afloat and not 30 | 3,501 | 441 |
+
+The Traders' own walks agree: of 390 logged walks abroad, 22 went further than
+posts in our own cities allow, and none further than posts anywhere do.
+
+**Not settled.** What stops the 536, and Mountain Tunnels, which carry no route
+yet.
 
 ## Leaders' own trade routes (2026-12-23)
 
@@ -3129,8 +3139,9 @@ from the kinds that can be done, as the live ones are.
 draws from. In two games with five recorded players each, 22 draws can be tied to
 the one quest that appeared. The lists below have the logged length in all 22, and
 the quest asked for stands at the drawn place in 20. In the other two a District
-is one place off. That count leaves out what a leader may never have: Mvemba's
-Holy Site and Prophet, and the Maori Writer. CIVVIS does not bar those yet.
+is one place off. One of the ten players was Mvemba and one was the Maori, and
+their lists leave out what they may never have ("What Mvemba and the Maori never
+have").
 
 | List | Civilization VI | CIVVIS before |
 |---|---|---|
@@ -7586,9 +7597,14 @@ Mapuche with these rules; Kublai and Eleanor only play where a game names them.
   tile from La Rochelle, in our Golden Age. The city went from 100 to 82: 40
   off for the kill, 22 back that turn.
 
+- **Mvemba** (`single-20261224T214233Z`, a computer player). Six Theater Squares
+  were finished. The three in a city with a religion each brought an Apostle of
+  it on that turn (t92, t99 and t130), and the three in a city without one
+  brought nothing.
+
 **From the rows and the text alone:** the Loyalty that Eleanor's Great Works take
-(she had none in that game), Mvemba's Apostles, and Cyrus's 5 Loyalty for a
-garrison in an occupied city.
+(she had none in that game) and Cyrus's 5 Loyalty for a garrison in an occupied
+city.
 
 **Our readings where the text is short:** Eleanor takes a city if her Citizens
 press on it harder than any other civilization's, her Great Works not counted.
@@ -7597,6 +7613,24 @@ Encampment's strike does not shake the city it fell in.
 
 **Not modelled:** Mvemba's use of the beliefs of his cities' religion, and the
 experience a Mapuche Governor gives new units.
+
+## What Mvemba and the Maori never have (2026-12-24)
+
+`ExcludedDistricts` has one row and `ExcludedGreatPersonClasses` two, and CIVVIS
+read neither table: Mvemba a Nzinga could build Holy Sites and found a religion,
+and the Maori recruited Great Writers.
+
+| Never | Seen in a recorded game of 131 turns |
+|---|---|
+| Mvemba: a Holy Site | none in ten cities; a city-state's first District quest was drawn from 4, not 5 |
+| Mvemba: a Great Prophet | his 4 Prophet points a turn were paid as "+4 from excess Great Person points" at t40 and t60, with religions still free at t40 |
+| The Maori: a Great Writer | 771 Writer points and nobody recruited; the excess points paid 7, 12, 20, 27 and 27 Faith at t40, 60, 80, 100 and 120, which is their Prophet and Writer points together each time |
+
+So such a class behaves like one with nobody left: its points still come in and
+each is a Faith.
+
+A Kongo led by Nzinga Mbande is bound by neither, but a simulated Kongo is always
+Mvemba's.
 
 ## Caesar, the Varangian Harald and Victoria (2026-12-24)
 
