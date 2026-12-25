@@ -1,9 +1,10 @@
-//! What a city may build now, worked out in one pass over the rule tables.
+//! What a city may build now: every item, or whether one named item is among them.
 //!
-//! `Game::producible_items` answers from its caches where it can, and from
-//! [`Game::fresh_producible_items`] where it cannot. `Game::can_produce` answers for
-//! one item. A rule that opens or closes an item belongs in both;
-//! `fast_menu_parity_tests` compares them.
+//! [`Game::fresh_producible_items`] lists them, for `Game::producible_items` where its
+//! caches do not hold the answer. [`Menu::offers`] answers `Game::can_produce` for one
+//! item. Both ask the same `may_…` steps, so a rule that opens or closes an item is
+//! written once, in its step. Only a district's or a Wonder's site is looked for in two
+//! ways: the list takes the best few, and the question is about one.
 //!
 //! The order of the list is kept: units, buildings, wonders, repairs, projects, the
 //! Corporation's product and districts, each kind in the order of the ruleset.
@@ -54,14 +55,30 @@ impl<const N: usize> NameSet<N> {
 
 /// What the host's own menu says of this city, on a live board.
 struct HostGate<'a> {
+    /// What the host has refused to begin here.
     blocked: Option<&'a BTreeSet<String>>,
+    /// What it offers: `BuildQueue:CanProduce(hash, false, true)` for every family.
     offered: Option<&'a BTreeMap<String, HostMenuEntry>>,
+    /// Where it lets each district stand.
+    plots: Option<&'a BTreeMap<Name, BTreeSet<Pos>>>,
 }
 
 impl HostGate<'_> {
+    fn is_silent(&self) -> bool {
+        self.blocked.is_none() && self.offered.is_none() && self.plots.is_none()
+    }
+
+    /// What is in the queue is exempt: its head is what the host itself reports as in
+    /// production, listed or not.
     fn allows(&self, city: &City, item: &Item) -> bool {
         if let Some(blocked) = self.blocked {
             if blocked.contains(Game::production_block_key(item).as_str()) {
+                return false;
+            }
+        }
+        if let Item::District { district, pos } = item {
+            let plots = self.plots.and_then(|plots| plots.get(district));
+            if plots.is_some_and(|plots| !plots.contains(pos)) && !city.queue.contains(item) {
                 return false;
             }
         }
@@ -86,6 +103,12 @@ struct Formations {
     sea: [bool; 2],
 }
 
+/// The families of the districts in the city.
+struct StandingDistricts {
+    families: NameSet<16>,
+    specialties: usize,
+}
+
 /// The families of the districts at work in the city.
 struct WorkingDistricts {
     all: NameSet<16>,
@@ -93,8 +116,9 @@ struct WorkingDistricts {
     unoccupied: NameSet<16>,
 }
 
-/// One city being asked what it may build, and what every item asks of it.
-struct Menu<'a> {
+/// One city being asked what it may build. What several items ask of the city is
+/// worked out when the first of them asks.
+pub(super) struct Menu<'a> {
     game: &'a Game,
     pid: usize,
     cid: u32,
@@ -117,16 +141,16 @@ struct Menu<'a> {
     /// list: they have nothing of their own.
     civ: Option<Name>,
     civ_idx: Option<usize>,
+    /// Whether that civilization is one of Civilization VI's, with content of its own.
+    uses_civ6: bool,
     society: Option<&'a str>,
-    /// Every building in the city, and what each one replaces.
-    built: NameSet<48>,
-    /// The family of every district in the city.
-    districts: NameSet<16>,
-    built_specialties: usize,
-    unit_replacements: SmallList<(Name, Name), 4>,
-    stockpiles: [Cell<f64>; 16],
-    uses_civ6: OnceCell<bool>,
     is_coastal: OnceCell<bool>,
+    built: OnceCell<NameSet<48>>,
+    standing: OnceCell<StandingDistricts>,
+    working: OnceCell<WorkingDistricts>,
+    formations: OnceCell<Formations>,
+    unit_replacements: OnceCell<SmallList<(Name, Name), 4>>,
+    stockpiles: [Cell<f64>; 16],
     site_scan: OnceCell<CitySiteScan>,
 }
 
@@ -141,14 +165,13 @@ impl Game {
         let mut items = Vec::new();
         menu.add_units(&mut items);
         if !menu.is_arena {
-            let working = menu.working_districts();
-            menu.add_buildings(&working, &mut items);
+            menu.add_buildings(&mut items);
             menu.add_wonders(&mut items);
             self.push_producible_repairs(pid, cid, &mut items);
             if !menu.city.ruined.is_empty() {
                 items.extend(self.producible_wonder_repairs(pid, cid));
             }
-            menu.add_projects(&working, &mut items);
+            menu.add_projects(&mut items);
             menu.add_product(&mut items);
             menu.add_districts(&mut items);
         }
@@ -161,19 +184,17 @@ impl Game {
 }
 
 impl<'a> Menu<'a> {
-    fn of(game: &'a Game, pid: usize, cid: u32) -> Self {
+    pub(super) fn of(game: &'a Game, pid: usize, cid: u32) -> Self {
         let tables = ProductionRuleTables::get(&game.rules);
         let names = ProductionNames::get();
         let (city, player) = (&game.cities[&cid], &game.players[pid]);
         let minor_or_barb = !player.is_major();
-        let bits = game.player_tech_civic_bits(pid);
-        let civ_idx = if minor_or_barb {
-            None
-        } else {
-            game.player_civ_and_pantheon_idx(pid)
-                .and_then(|(civ_idx, _)| civ_idx)
-        };
-        let mut menu = Self {
+        let facts = game.player_fast_prod_ctx(pid);
+        let bits = facts.map(|(techs, civics, ..)| (techs, civics));
+        let civ_idx = facts
+            .filter(|_| !minor_or_barb)
+            .and_then(|(_, _, civ_idx, _)| civ_idx);
+        Self {
             game,
             pid,
             cid,
@@ -188,6 +209,7 @@ impl<'a> Menu<'a> {
             host: HostGate {
                 blocked: game.blocked_production.get(&cid).filter(|s| !s.is_empty()),
                 offered: game.host_buildable.get(&cid),
+                plots: game.host_district_plots.get(&cid),
             },
             bits,
             unlock_bits: bits
@@ -195,63 +217,144 @@ impl<'a> Menu<'a> {
                 .map(|(techs, civics)| (techs | 1u128 << NO_BIT, civics | 1u128 << NO_BIT)),
             civ: civ_idx.map(|idx| tables.civ_names[idx]),
             civ_idx,
+            uses_civ6: facts.is_some_and(|(.., uses_civ6)| uses_civ6),
             society: player.secret_society.as_deref(),
-            built: NameSet::new(),
-            districts: NameSet::new(),
-            built_specialties: 0,
-            unit_replacements: SmallList::new((names.city_center, names.city_center)),
-            stockpiles: [const { Cell::new(f64::NAN) }; 16],
-            uses_civ6: OnceCell::new(),
             is_coastal: OnceCell::new(),
+            built: OnceCell::new(),
+            standing: OnceCell::new(),
+            working: OnceCell::new(),
+            formations: OnceCell::new(),
+            unit_replacements: OnceCell::new(),
+            stockpiles: [const { Cell::new(f64::NAN) }; 16],
             site_scan: OnceCell::new(),
-        };
-        menu.read_city();
-        menu.read_unit_replacements();
-        menu
+        }
     }
 
-    fn read_city(&mut self) {
-        for &building in &self.city.buildings {
-            self.built.push(building);
-            if let Some(replaced) = self.tables.building_replaces_of(building) {
-                self.built.push(replaced);
+    /// Whether the city may build `item` now, in the place it names.
+    pub(super) fn offers(&self, item: &Item) -> bool {
+        let (game, tables) = (self.game, self.tables);
+        if !self.allows(item)
+            || (game.city_has_fallout(self.city) && game.contamination_stops(self.city, item))
+        {
+            return false;
+        }
+        match *item {
+            Item::Unit { unit } => tables
+                .unit_meta(unit)
+                .is_some_and(|unit| self.unit_is_unlocked(unit) && self.may_train(unit)),
+            Item::Formation { unit, formation } => tables.unit_meta(unit).is_some_and(|unit| {
+                let ready = usize::from(formation)
+                    .checked_sub(1)
+                    .and_then(|tier| self.formations_of(unit).get(tier).copied());
+                ready == Some(true)
+                    && self.unit_is_unlocked(unit)
+                    && self.may_train_formation(unit, self.may_train_alone(unit), item)
+            }),
+            Item::Building { building } => tables
+                .building_meta(building)
+                .is_some_and(|building| self.may_build(building)),
+            Item::Wonder { wonder, pos } => {
+                self.is_free_ground(pos)
+                    && !self.player.is_minor
+                    && tables
+                        .wonder_meta(wonder)
+                        .is_some_and(|wonder| self.wonder_is_unlocked(wonder))
+                    && !game.wonder_built_name(wonder)
+                    && game.wonder_sites(self.cid, &wonder).contains(&pos)
+            }
+            Item::Repair { repair, pos } => {
+                game.can_produce_repair(self.pid, self.cid, self.city, item, repair, pos)
+            }
+            Item::Project { project } => tables
+                .project_meta(project)
+                .is_some_and(|project| self.may_run(project)),
+            Item::Product { product } => self.may_make(product),
+            Item::District { district, pos } => {
+                self.is_free_ground(pos)
+                    && tables
+                        .district_meta(district)
+                        .is_some_and(|district| self.may_have(district))
+                    && game.district_sites(self.cid, district).contains(&pos)
             }
         }
-        for (district, positions) in &self.city.districts.0 {
-            if positions.is_empty() {
-                continue;
+    }
+
+    /// [`Game::can_take_over_order`].
+    pub(super) fn may_take_over(&self, unit: Name, refund: f64) -> bool {
+        self.tables
+            .unit_meta(unit)
+            .is_some_and(|unit| self.unit_is_unlocked(unit) && self.is_fit_for(unit, refund))
+    }
+
+    /// Whether the arena, and the host's own menu, let the city build this. An arena
+    /// builds what fights and nothing else.
+    #[inline]
+    fn allows(&self, item: &Item) -> bool {
+        (!self.is_arena || self.game.arena_allows_production(item))
+            && (self.host.is_silent() || self.host.allows(self.city, item))
+    }
+
+    /// Every building in the city, and what each one replaces.
+    fn built(&self) -> &NameSet<48> {
+        self.built.get_or_init(|| {
+            let mut built = NameSet::new();
+            for &building in &self.city.buildings {
+                built.push(building);
+                if let Some(replaced) = self.tables.building_replaces_of(building) {
+                    built.push(replaced);
+                }
             }
-            self.districts.push(self.family_of(*district));
-            let specialty = self.tables.district_specialty.get(district.id() as usize);
-            if specialty.is_some_and(|&specialty| specialty) {
-                self.built_specialties += positions.len();
+            built
+        })
+    }
+
+    fn standing(&self) -> &StandingDistricts {
+        self.standing.get_or_init(|| {
+            let mut standing = StandingDistricts {
+                families: NameSet::new(),
+                specialties: 0,
+            };
+            for (district, positions) in &self.city.districts.0 {
+                if positions.is_empty() {
+                    continue;
+                }
+                standing.families.push(self.family_of(*district));
+                let specialty = self.tables.district_specialty.get(district.id() as usize);
+                if specialty.is_some_and(|&specialty| specialty) {
+                    standing.specialties += positions.len();
+                }
             }
-        }
+            standing
+        })
     }
 
     /// The units this player trains in place of others: `(instead of, this)`.
-    fn read_unit_replacements(&mut self) {
-        if self.minor_or_barb || (self.is_arena && !self.game.tactics.unique_units) {
-            return;
-        }
-        // A leader's own unit another leader of the same civilization lacks.
-        let withheld = self.game.withheld_leader_unit(self.pid);
-        let kept = withheld.map(|(base, _)| base);
-        if let Some((base, unique)) = withheld {
-            self.unit_replacements.push((unique, base));
-        }
-        let Some(idx) = self.civ_idx.filter(|_| self.uses_civ6()) else {
-            return;
-        };
-        for &(base, unique) in self.tables.civ_unit_repls[idx].iter() {
-            if kept != Some(base) {
-                self.unit_replacements.push((base, unique));
+    fn unit_replacements(&self) -> &SmallList<(Name, Name), 4> {
+        self.unit_replacements.get_or_init(|| {
+            let nothing = self.names.city_center;
+            let mut replacements = SmallList::new((nothing, nothing));
+            if self.minor_or_barb || (self.is_arena && !self.game.tactics.unique_units) {
+                return replacements;
             }
-        }
+            // A leader's own unit another leader of the same civilization lacks.
+            let withheld = self.game.withheld_leader_unit(self.pid);
+            let kept = withheld.map(|(base, _)| base);
+            if let Some((base, unique)) = withheld {
+                replacements.push((unique, base));
+            }
+            if let Some(idx) = self.civ_idx.filter(|_| self.uses_civ6) {
+                for &(base, unique) in self.tables.civ_unit_repls[idx].iter() {
+                    if kept != Some(base) {
+                        replacements.push((base, unique));
+                    }
+                }
+            }
+            replacements
+        })
     }
 
     fn replacement_of(&self, unit: Name) -> Name {
-        self.unit_replacements
+        self.unit_replacements()
             .iter()
             .find(|&&(base, _)| base == unit)
             .map_or(unit, |&(_, unique)| unique)
@@ -283,17 +386,10 @@ impl<'a> Menu<'a> {
         })
     }
 
-    #[inline]
-    fn uses_civ6(&self) -> bool {
-        *self
-            .uses_civ6
-            .get_or_init(|| self.game.uses_civ6_content(self.pid))
-    }
-
     /// Whether an item kept for one civilization, or for none, is open to this one.
     #[inline]
     fn is_ours(&self, unique_to: Option<Name>) -> bool {
-        unique_to.is_none() || (unique_to == self.civ && self.uses_civ6())
+        unique_to.is_none() || (unique_to == self.civ && self.uses_civ6)
     }
 
     #[inline]
@@ -303,15 +399,20 @@ impl<'a> Menu<'a> {
             .get_or_init(|| self.game.city_is_coastal(self.city))
     }
 
-    #[inline]
-    fn host_allows(&self, item: &Item) -> bool {
-        (self.host.blocked.is_none() && self.host.offered.is_none())
-            || self.host.allows(self.city, item)
+    fn has_buildings(&self, all: &[Name], any: &[Name]) -> bool {
+        all.iter().all(|&building| self.built().contains(building))
+            && (any.is_empty() || any.iter().any(|&building| self.built().contains(building)))
     }
 
-    fn has_buildings(&self, all: &[Name], any: &[Name]) -> bool {
-        all.iter().all(|&building| self.built.contains(building))
-            && (any.is_empty() || any.iter().any(|&building| self.built.contains(building)))
+    /// Whether `pos` is the city's own and nothing stands there. A tile the sea has
+    /// taken is coast like any other: live rivals begin Harbors and Water Parks on them.
+    fn is_free_ground(&self, pos: Pos) -> bool {
+        pos != self.city.pos
+            && self.game.map.get(pos).is_some_and(|tile| {
+                tile.owner_city == Some(self.cid)
+                    && tile.district.is_none()
+                    && tile.wonder.is_none()
+            })
     }
 
     /// The rows of a table that hold nothing kept for another civilization.
@@ -325,52 +426,60 @@ impl<'a> Menu<'a> {
         if !self.city_owned && !self.has_commitments {
             return;
         }
-        let formations = self.formations();
         let tables = self.tables;
         if self.has_commitments {
             // A paused order may be for a unit that is not this player's to begin.
             for unit in tables.buildable_unit_meta.iter() {
-                self.add_unit(unit, &formations, items);
+                self.add_unit(unit, items);
             }
             return;
         }
         for &row in self.our_rows(&tables.generic_unit_indices, &tables.civ_unit_indices) {
             let unit = &tables.buildable_unit_meta[usize::from(row)];
-            self.add_unit(unit, &formations, items);
+            self.add_unit(unit, items);
         }
     }
 
     /// The unit alone, then as a pair, then as a three.
-    fn add_unit(&self, unit: &UnitFastMeta, formations: &Formations, items: &mut Vec<Item>) {
+    fn add_unit(&self, unit: &UnitFastMeta, items: &mut Vec<Item>) {
         // A unit still locked is offered in no form, whatever has been paid.
-        let unlocked = self.unlocked(unit.tech_bit, unit.civic_bit, || {
-            let spec = &self.game.rules.units[unit.name];
-            (spec.tech, spec.civic)
-        });
-        if !unlocked {
+        if !self.unit_is_unlocked(unit) {
             return;
         }
-        let may_train = self.may_train(unit);
-        if may_train {
+        let alone = self.may_train_alone(unit);
+        if alone {
             items.push(Item::Unit { unit: unit.name });
         }
-        let fights = U_CAN_FORMATIONS | U_MILITARY;
-        if unit.flags & (fights | U_AIR) != fights {
-            return;
-        }
-        let ready = if unit.flags & U_SEA != 0 {
-            formations.sea
-        } else {
-            formations.land
-        };
-        for (formation, ready) in (1..=2).zip(ready) {
+        for (formation, ready) in (1..=2).zip(self.formations_of(unit)) {
             let item = Item::Formation {
                 unit: unit.name,
                 formation,
             };
-            if ready && self.may_train_formation(unit, may_train, &item) {
+            if ready && self.allows(&item) && self.may_train_formation(unit, alone, &item) {
                 items.push(item);
             }
+        }
+    }
+
+    #[inline]
+    fn unit_is_unlocked(&self, unit: &UnitFastMeta) -> bool {
+        self.unlocked(unit.tech_bit, unit.civic_bit, || {
+            let spec = &self.game.rules.units[unit.name];
+            (spec.tech, spec.civic)
+        })
+    }
+
+    /// Whether the city can train this unit as a pair, and as a three.
+    fn formations_of(&self, unit: &UnitFastMeta) -> [bool; 2] {
+        let needs = U_BUILDABLE | U_CAN_FORMATIONS | U_MILITARY;
+        if unit.flags & (needs | U_AIR) != needs {
+            return [false; 2];
+        }
+        let formations = self.formations.get_or_init(|| self.formations());
+        if unit.flags & U_SEA != 0 {
+            formations.sea
+        } else {
+            formations.land
         }
     }
 
@@ -378,81 +487,71 @@ impl<'a> Menu<'a> {
         // Every formation needs one of these, even a paused order with
         // resources already committed. Such an order can still qualify
         // when a fresh single unit would fail its own check.
-        let (game, pid, names) = (self.game, self.pid, self.names);
-        if self.player.is_minor {
-            return Formations::default();
-        }
         let has_ikanda = || {
             self.city.districts.0.iter().any(|(district, positions)| {
-                *district == names.ikanda
+                *district == self.names.ikanda
                     && positions
                         .iter()
-                        .any(|&pos| game.district_is_active(self.city, district, pos))
+                        .any(|&pos| self.game.district_is_active(self.city, district, pos))
             })
         };
-        let on_land = self.built.contains(names.military_academy) || has_ikanda();
-        let at_sea = self.built.contains(names.seaport);
-        if !on_land && !at_sea {
-            return Formations::default();
+        let on_land = self.built().contains(self.names.military_academy) || has_ikanda();
+        let at_sea = self.built().contains(self.names.seaport);
+        let unlocked = |domain| self.game.formations_unlocked(self.pid, domain);
+        let mut formations = Formations::default();
+        if on_land && !self.player.is_minor {
+            formations.land = unlocked(None);
         }
-        let pairs = game.tree_effect(pid, names.corps_fleets) > 0.0;
-        let threes = game.tree_effect(pid, names.armies_armadas) > 0.0;
-        // Some civilizations have a kind of formation early, from a civic.
-        let early = |effect: Name, civic: Name| {
-            game.civ_effect(pid, effect) > 0.0 && game.has_civic_with_bits(pid, self.bits, civic)
-        };
-        let early_corps = || early(names.land_corps_civic_mercenaries, names.mercenaries);
-        let early_army = || early(names.land_army_civic_nationalism, names.nationalism);
-        let early_ships =
-            at_sea && early(names.naval_formation_civic_mercantilism, names.mercantilism);
-        Formations {
-            land: [
-                on_land && (pairs || early_corps()),
-                on_land && (threes || early_army()),
-            ],
-            sea: [
-                at_sea && (pairs || early_ships),
-                at_sea && (threes || early_ships),
-            ],
+        if at_sea && !self.player.is_minor {
+            formations.sea = unlocked(Some("sea"));
         }
+        formations
     }
 
-    /// Whether the city may train an unlocked unit on its own.
+    /// Whether the city lists an unlocked unit on its own.
+    fn may_train_alone(&self, unit: &UnitFastMeta) -> bool {
+        self.may_train(unit) && self.allows(&Item::Unit { unit: unit.name })
+    }
+
+    /// Whether the city may train an unlocked unit.
     fn may_train(&self, unit: &UnitFastMeta) -> bool {
+        !self.is_obsolete(unit) && self.is_fit_for(unit, 0.0) && !self.successor_is_open(unit)
+    }
+
+    /// Whether the player and the city meet what a unit asks of them, its age aside.
+    /// `refund` is what an order it takes over gives back of its resource.
+    fn is_fit_for(&self, unit: &UnitFastMeta, refund: f64) -> bool {
         let name = unit.name;
-        let item = Item::Unit { unit: name };
         self.city_owned
-            && unit.flags & (U_RELIGIOUS | U_ROCK_OR_NAT) == 0
-            && !self.is_obsolete(unit)
+            && unit.flags & (U_BUILDABLE | U_RELIGIOUS | U_ROCK_OR_NAT) == U_BUILDABLE
             && self.is_ours(unit.unique_to)
+            // A city-state is one city for good, whoever hands it a Settler.
             && !(name == self.names.settler
                 && (self.player.is_minor || self.settling_is_forbidden()))
             && !(self.city.pop < 2 && self.game.unit_needs_two_citizens(name))
-            && (!self.is_arena || self.game.arena_allows_production(&item))
-            && self.host_allows(&item)
             && !(unit.flags & U_SEA != 0 && !self.is_coastal())
             && unit
                 .requires_building
-                .is_none_or(|building| self.built.contains(building))
+                .is_none_or(|building| self.built().contains(building))
             && unit.requires_district_fam.is_none_or(|family| {
-                family == self.names.city_center || self.districts.contains(family)
+                family == self.names.city_center || self.standing().families.contains(family)
             })
             && self.replacement_of(name) == name
-            && !self.successor_is_open(unit)
             && (name != self.names.spy || self.game.can_produce_spy_unit(self.pid, self.cid, name))
             && unit.requires_resource.is_none_or(|resource| {
-                self.is_committed(&item) || self.has_resource_for(&item, resource)
+                let item = Item::Unit { unit: name };
+                self.is_committed(&item) || self.has_resource_for(&item, resource, refund)
             })
     }
 
-    fn may_train_formation(&self, unit: &UnitFastMeta, may_train: bool, item: &Item) -> bool {
-        (!self.is_arena || self.game.arena_allows_production(item))
-            && self.host_allows(item)
-            && (self.is_committed(item)
-                || (may_train
-                    && unit
-                        .requires_resource
-                        .is_none_or(|resource| self.has_resource_for(item, resource))))
+    /// Whether the city may train a formation it is ready for. `alone` is whether it
+    /// lists the unit on its own.
+    fn may_train_formation(&self, unit: &UnitFastMeta, alone: bool, item: &Item) -> bool {
+        self.is_committed(item)
+            || (alone
+                && unit
+                    .requires_resource
+                    .is_none_or(|resource| self.has_resource_for(item, resource, 0.0)))
     }
 
     fn is_obsolete(&self, unit: &UnitFastMeta) -> bool {
@@ -492,9 +591,9 @@ impl<'a> Menu<'a> {
         self.has_commitments && self.game.unit_resource_is_committed(self.cid, item)
     }
 
-    fn has_resource_for(&self, item: &Item, resource: Name) -> bool {
+    fn has_resource_for(&self, item: &Item, resource: Name, refund: f64) -> bool {
         let cost = self.game.unit_resource_cost(self.cid, item);
-        cost <= 0.0 || self.stockpile(resource) + f64::EPSILON >= cost
+        cost <= 0.0 || self.stockpile(resource) + refund + f64::EPSILON >= cost
     }
 
     fn stockpile(&self, resource: Name) -> f64 {
@@ -513,6 +612,10 @@ impl<'a> Menu<'a> {
     }
 
     // Buildings.
+
+    fn working(&self) -> &WorkingDistricts {
+        self.working.get_or_init(|| self.working_districts())
+    }
 
     fn working_districts(&self) -> WorkingDistricts {
         let game = self.game;
@@ -541,7 +644,7 @@ impl<'a> Menu<'a> {
         working
     }
 
-    fn add_buildings(&self, working: &WorkingDistricts, items: &mut Vec<Item>) {
+    fn add_buildings(&self, items: &mut Vec<Item>) {
         let tables = self.tables;
         let rows = self.our_rows(
             &tables.generic_building_indices,
@@ -549,15 +652,16 @@ impl<'a> Menu<'a> {
         );
         for &row in rows {
             let building = &tables.producible_building_meta[usize::from(row)];
-            if self.may_build(building, working) {
-                items.push(Item::Building {
-                    building: building.name,
-                });
+            let item = Item::Building {
+                building: building.name,
+            };
+            if self.may_build(building) && self.allows(&item) {
+                items.push(item);
             }
         }
     }
 
-    fn may_build(&self, building: &ProducibleBuildingMeta, working: &WorkingDistricts) -> bool {
+    fn may_build(&self, building: &ProducibleBuildingMeta) -> bool {
         let (game, pid, city, name) = (self.game, self.pid, self.city, building.name);
         let (flags, traits) = (building.flags, building.extra_flags);
         // A building of a secret society is buildable for its members alone.
@@ -566,7 +670,7 @@ impl<'a> Menu<'a> {
             return false;
         }
         let district = building.district_family;
-        if district != self.names.city_center && !working.unoccupied.contains(district) {
+        if district != self.names.city_center && !self.working().unoccupied.contains(district) {
             return false;
         }
         let unlocked = self.unlocked(building.tech_bit, building.civic_bit, || {
@@ -574,7 +678,7 @@ impl<'a> Menu<'a> {
             (spec.tech, spec.civic)
         });
         if !unlocked
-            || (self.built.may_hold(name) && city.buildings.contains(&name))
+            || (self.built().may_hold(name) && city.buildings.contains(&name))
             || self.building_is_replaced(name)
         {
             return false;
@@ -586,7 +690,7 @@ impl<'a> Menu<'a> {
         if !self.is_ours(building.unique_to)
             || building
                 .single_req
-                .is_some_and(|required| !self.built.contains(required))
+                .is_some_and(|required| !self.built().contains(required))
         {
             return false;
         }
@@ -598,7 +702,7 @@ impl<'a> Menu<'a> {
                     || spec
                         .excludes
                         .iter()
-                        .any(|&other| self.built.contains(other))
+                        .any(|&other| self.built().contains(other))
                     || !game.government_tier_reached(pid, spec.government_tier))
             {
                 return false;
@@ -609,7 +713,6 @@ impl<'a> Menu<'a> {
         }
         let item = Item::Building { building: name };
         game.can_produce_building_special_checks(pid, self.cid, city, &item, building)
-            && self.host_allows(&item)
     }
 
     /// Whether one of this player's own buildings stands in the place of this one.
@@ -655,11 +758,7 @@ impl<'a> Menu<'a> {
             if !host_lists_sites && wonder.founded_religion && self.player.religion.is_none() {
                 continue;
             }
-            let unlocked = self.unlocked(wonder.tech_bit, wonder.civic_bit, || {
-                let spec = &game.rules.wonders[name];
-                (spec.tech, spec.civic)
-            });
-            if !unlocked {
+            if !self.wonder_is_unlocked(wonder) {
                 continue;
             }
             let spec = &game.rules.wonders[name];
@@ -676,7 +775,7 @@ impl<'a> Menu<'a> {
                 wonder: name,
                 pos: self.city.pos,
             };
-            if !self.host_allows(&anywhere) {
+            if !self.allows(&anywhere) {
                 continue;
             }
             if !host_lists_sites && !self.site_scan().has_offgrid {
@@ -699,36 +798,51 @@ impl<'a> Menu<'a> {
         }
     }
 
+    #[inline]
+    fn wonder_is_unlocked(&self, wonder: &WonderMeta) -> bool {
+        self.unlocked(wonder.tech_bit, wonder.civic_bit, || {
+            let spec = &self.game.rules.wonders[wonder.name];
+            (spec.tech, spec.civic)
+        })
+    }
+
     // Projects and products.
 
-    fn add_projects(&self, working: &WorkingDistricts, items: &mut Vec<Item>) {
+    fn add_projects(&self, items: &mut Vec<Item>) {
         if !self.city_owned {
             return;
         }
-        let has_walls = self.game.city_max_wall_hp(self.city) > 0;
         for project in self.tables.project_meta.iter() {
             let item = Item::Project {
                 project: project.name,
             };
-            let is_open = if project.flags & P_IS_REPAIR != 0 {
-                has_walls && self.game.can_produce(self.pid, self.cid, &item)
-            } else {
-                !self.minor_or_barb && self.may_run(project, working) && self.host_allows(&item)
-            };
-            if is_open {
+            if self.may_run(project) && self.allows(&item) {
                 items.push(item);
             }
         }
     }
 
-    fn may_run(&self, project: &ProjectMeta, working: &WorkingDistricts) -> bool {
+    fn may_run(&self, project: &ProjectMeta) -> bool {
         let (game, pid, name, flags) = (self.game, self.pid, project.name, project.flags);
+        if flags & P_IS_REPAIR != 0 {
+            // Civilization VI has no project for the Encampment. A pillaged one is
+            // repaired as a district, its wall by Repair Outer Defenses, and its
+            // garrison heals by itself. The row stays so that a save with one in a
+            // queue can finish it.
+            return name == self.names.repair_outer_defenses
+                && game.wall_repair_on_offer(self.city);
+        }
+        // A city-state repairs its city and runs nothing else.
+        if self.minor_or_barb {
+            return false;
+        }
         let slice = |names: &'a [Name], (start, len): (u16, u16)| {
             &names[usize::from(start)..usize::from(start + len)]
         };
         if let Some(district) = project.main_district_fam {
-            let works =
-                |family: Name| family == self.names.city_center || working.all.contains(family);
+            let works = |family: Name| {
+                family == self.names.city_center || self.working().all.contains(family)
+            };
             let others = slice(
                 &self.tables.project_alt_district_fams,
                 project.alt_district_range,
@@ -802,11 +916,21 @@ impl<'a> Menu<'a> {
             return;
         }
         if let Some((resource, true)) = self.game.city_active_economic_improvement(self.city) {
-            let product = Item::Product { product: resource };
-            if self.game.can_produce(self.pid, self.cid, &product) {
-                items.push(product);
+            let item = Item::Product { product: resource };
+            if self.may_make(resource) && self.allows(&item) {
+                items.push(item);
             }
         }
+    }
+
+    fn may_make(&self, product: Name) -> bool {
+        let game = self.game;
+        let resource = game.rules.resources.get(product);
+        !self.minor_or_barb
+            && resource.is_some_and(|resource| resource.class == "luxury")
+            && game.world_product_count(&product) < 5
+            && game.product_slot_city(self.pid, self.cid).is_some()
+            && game.city_active_economic_improvement(self.city) == Some((product, true))
     }
 
     // Districts.
@@ -823,7 +947,7 @@ impl<'a> Menu<'a> {
             .is_empty()
             .then(|| self.site_scan());
         let specialties_are_full = scan.is_some_and(|scan| {
-            self.built_specialties + scan.foundation_specialty_count
+            self.standing().specialties + scan.foundation_specialty_count
                 >= game.city_specialty_district_capacity(city)
         });
         let scan_has_sites =
@@ -840,11 +964,7 @@ impl<'a> Menu<'a> {
         for &row in rows {
             let district = &tables.buildable_district_meta[usize::from(row)];
             let name = district.name;
-            let unlocked = self.unlocked(district.tech_bit, district.civic_bit, || {
-                let spec = &game.rules.districts[name];
-                (spec.tech, spec.civic)
-            });
-            if !unlocked || self.district_is_replaced(name) || !self.is_ours(district.unique_to) {
+            if !self.may_have(district) {
                 continue;
             }
             let may_begin = scan.is_none_or(|scan| {
@@ -874,6 +994,15 @@ impl<'a> Menu<'a> {
         }
     }
 
+    /// Whether the player builds this district anywhere.
+    fn may_have(&self, district: &BuildableDistrictMeta) -> bool {
+        self.unlocked(district.tech_bit, district.civic_bit, || {
+            let spec = &self.game.rules.districts[district.name];
+            (spec.tech, spec.civic)
+        }) && !self.district_is_replaced(district.name)
+            && self.is_ours(district.unique_to)
+    }
+
     /// Whether one of this player's own districts stands in the place of this one.
     fn district_is_replaced(&self, district: Name) -> bool {
         let replacers = self
@@ -890,13 +1019,13 @@ impl<'a> Menu<'a> {
             families.filter(|&other| other == family).count()
         };
         let family = district.family;
-        if district
-            .max_per_city
-            .is_some_and(|limit| self.districts.count(family) + begun(family) >= usize::from(limit))
-        {
+        if district.max_per_city.is_some_and(|limit| {
+            self.standing().families.count(family) + begun(family) >= usize::from(limit)
+        }) {
             return false;
         }
-        let is_there = |family: Name| self.districts.contains(family) || begun(family) > 0;
+        let is_there =
+            |family: Name| self.standing().families.contains(family) || begun(family) > 0;
         if let Some(excluded) = district.single_exclude_fam {
             return !is_there(excluded);
         }

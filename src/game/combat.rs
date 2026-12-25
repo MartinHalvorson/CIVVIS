@@ -1867,44 +1867,49 @@ impl Game {
         available
     }
 
-    /// Whether this civilization has reached the civic for a particular
-    /// formation tier. Spain and Shaka replace the ordinary civic gates for
-    /// naval and land formations respectively.
+    /// Whether this player may join two of `unit` (`formation` 1), or three (2).
     pub(super) fn formation_unlocked(&self, pid: usize, unit: &str, formation: u8) -> bool {
         let Some(spec) = self.rules.units.get(unit) else {
             return false;
         };
-        let standard = match formation {
-            1 => self.tree_effect(pid, crate::name!("corps_fleets")) > 0.0,
-            2 => self.tree_effect(pid, crate::name!("armies_armadas")) > 0.0,
+        let [pairs, threes] = self.formations_unlocked(pid, spec.domain.as_deref());
+        match formation {
+            1 => pairs,
+            2 => threes,
             _ => false,
+        }
+    }
+
+    /// Whether this player may join units of `domain` as a pair, and as a three. Spain
+    /// and Shaka have theirs early, from other civics.
+    pub(super) fn formations_unlocked(&self, pid: usize, domain: Option<&str>) -> [bool; 2] {
+        let [pairs, threes] = [crate::name!("corps_fleets"), crate::name!("armies_armadas")]
+            .map(|effect| self.tree_effect(pid, effect) > 0.0);
+        let early = |effect: Name, civic: Name| {
+            self.civ_effect(pid, effect) > 0.0 && self.players[pid].civics.contains(&civic)
         };
-        if standard {
-            return true;
+        match domain {
+            Some("air") => [pairs, threes],
+            Some("sea") => {
+                let early = early(
+                    crate::name!("naval_formation_civic_mercantilism"),
+                    crate::name!("mercantilism"),
+                );
+                [pairs || early, threes || early]
+            }
+            _ => [
+                pairs
+                    || early(
+                        crate::name!("land_corps_civic_mercenaries"),
+                        crate::name!("mercenaries"),
+                    ),
+                threes
+                    || early(
+                        crate::name!("land_army_civic_nationalism"),
+                        crate::name!("nationalism"),
+                    ),
+            ],
         }
-        if spec.domain.as_deref() == Some("sea")
-            && self.civ_effect(pid, crate::name!("naval_formation_civic_mercantilism")) > 0.0
-        {
-            return self.players[pid]
-                .civics
-                .contains(&crate::name!("mercantilism"));
-        }
-        if !matches!(spec.domain.as_deref(), Some("sea" | "air")) {
-            return match formation {
-                1 if self.civ_effect(pid, crate::name!("land_corps_civic_mercenaries")) > 0.0 => {
-                    self.players[pid]
-                        .civics
-                        .contains(&crate::name!("mercenaries"))
-                }
-                2 if self.civ_effect(pid, crate::name!("land_army_civic_nationalism")) > 0.0 => {
-                    self.players[pid]
-                        .civics
-                        .contains(&crate::name!("nationalism"))
-                }
-                _ => false,
-            };
-        }
-        false
     }
 
     pub(crate) fn unit_formation_bonus(&self, unit: &Unit) -> f64 {
