@@ -2858,6 +2858,7 @@ fn online_congress_uses_the_host_cost_curve_for_actions_and_refunds() {
 fn online_congress_respects_the_diplomatic_switch_when_it_sets_the_agenda() {
     let mut start = game_with_capitals(3, 4_134, 300);
     start.game_speed = GameSpeed::Online;
+    start.native_competitions = false;
     for era in 2..=8 {
         let mut enabled = start.clone();
         enabled.world_era = era;
@@ -2915,7 +2916,9 @@ fn congress_generates_two_stock_outcome_target_proposals_by_era() {
     g.turn = 60;
     g.process_congress();
     let modern = &g.congress.as_ref().unwrap().resolutions;
-    assert_eq!(modern.len(), 3);
+    // Two laws, the Diplomatic Victory's and a competition.
+    assert_eq!(modern.len(), 4);
+    assert_eq!(modern[3].id, "competition:EMERGENCY_WORLDS_FAIR");
     assert!(modern.iter().any(|resolution| {
         resolution.id == "world_leader"
             && resolution.choices.contains(&"A:0".to_string())
