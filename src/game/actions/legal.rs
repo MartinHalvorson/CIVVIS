@@ -1359,10 +1359,7 @@ impl Game {
                                 };
                                 if target_unlocked
                                     && row.upgrade_target_resource.is_none_or(|resource| {
-                                        self.stock_pays_full_price(
-                                            self.strategic_stockpile(pid, resource),
-                                            target,
-                                        )
+                                        self.player_affords_unit(pid, target, resource)
                                     })
                                 {
                                     continue;
@@ -1377,10 +1374,7 @@ impl Game {
                                     &target_spec.civic,
                                 )
                                 && target_spec.requires_resource.is_none_or(|resource| {
-                                    self.stock_pays_full_price(
-                                        self.strategic_stockpile(pid, resource),
-                                        target,
-                                    )
+                                    self.player_affords_unit(pid, target, resource)
                                 })
                             {
                                 continue;
@@ -3695,9 +3689,6 @@ impl Game {
                                 alliance: Some(kind.to_string()),
                             });
                         }
-                    }
-                    if self.defensive_pact_available(pid, o.id) {
-                        acts.push(Action::ProposeDefensivePact { player: o.id });
                     }
                     for target in self.players.iter().filter(|target| {
                         target.id != pid && target.id != o.id && target.alive && target.is_major()

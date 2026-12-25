@@ -1,8 +1,7 @@
 //! An AI in Hot Seat can answer a buy or sell with a second, simultaneous
 //! proposal. Its counter proves an answer, regardless of whether we accept it.
 
-use super::{IssuedOrder, VerificationContext};
-use civvis::mirror::StateSnapshot;
+use super::{IssuedOrder, Readback};
 use serde_json::Value;
 
 // CivvisControlAgent emits the base verb after unpacking barter or a GPT cap.
@@ -50,13 +49,8 @@ fn crossed(board: &Value, turn: u32, rival: i64) -> bool {
 /// In the Gaul game on turn 66, seat 5 answered Pearls with 4 Gold per turn.
 /// The ordinary session never opened. Three false failures can keep the
 /// next request to that rival out of play for ten turns.
-pub(super) fn answered(
-    order: &IssuedOrder,
-    turn: u32,
-    before: &StateSnapshot,
-    evidence: &[Value],
-    context: &VerificationContext<'_>,
-) -> bool {
+pub(super) fn answered(ask: &Readback) -> bool {
+    let (order, turn, before) = (ask.order, ask.turn, ask.before);
     let (Some(rival), Some(board)) = (order.subject, &before.deals) else {
         return false;
     };
@@ -66,7 +60,8 @@ pub(super) fn answered(
         return false;
     };
     if outgoing.iter().any(|offer| offer["to"] == rival)
-        || context
+        || ask
+            .later
             .same_turn_orders
             .iter()
             .filter(|other| {
@@ -74,13 +69,14 @@ pub(super) fn answered(
             })
             .count()
             != 1
-        || !evidence
+        || !ask
+            .evidence
             .iter()
             .any(|event| submitted(event, order, turn, rival))
     {
         return false;
     }
-    context.later_states.iter().any(|later| {
+    ask.later.states.iter().any(|later| {
         later.turn == turn
             && later.frame > before.frame
             && later.seat.local_player == before.seat.local_player
@@ -97,6 +93,7 @@ mod tests {
         settle_pending_orders, HostOrderRefusals, Order, OrderCheck, PendingOrders, Verdict,
     };
     use super::*;
+    use civvis::mirror::StateSnapshot;
     use serde_json::json;
 
     fn sale() -> IssuedOrder {
