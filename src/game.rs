@@ -1334,11 +1334,11 @@ const CIVIC_COST_PERCENT_AFTER_WORLD_ERA: f64 = 20.0;
 /// Shipped `DIPLOMACY_WAR_MIN_TURNS`: a war runs ten turns before either side
 /// may sue for peace. Declaring is a commitment, not a gesture.
 const WAR_MIN_TURNS: u32 = 10;
-/// Shipped `BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY`: no camp is seated within
-/// four tiles of a city, anybody's.
+/// Shipped `BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY`: no camp is founded nearer
+/// than four tiles to a full civilization's city.
 const BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY: i32 = 4;
-/// Shipped `BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP`: camps stand seven
-/// tiles apart, so a region that already has one is done.
+/// Shipped `BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP`: no camp is founded
+/// within seven tiles of another. The nearest two stand eight apart.
 const BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP: i32 = 7;
 
 /// Combat Strength a unit loses to its wounds: a tenth of a point for each hit

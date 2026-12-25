@@ -6,7 +6,7 @@ use super::*;
 /// One camp, one city of player 0 on its list to raid, and no Scout to
 /// report again.
 fn raided_board() -> (Game, Pos, Pos) {
-    let mut game = Game::new_full(2, 44, 30, 88_103, 100, 0, true);
+    let mut game = Game::new_full(2, 44, 30, 88_103, 100, 0, true).with_opening_camps();
     let home = *game.barb_camps.keys().next().expect("opening camp");
     // A camp raises its soldiers on the tiles beside it.
     for place in game.nbrs(home) {
@@ -15,6 +15,9 @@ fn raided_board() -> (Game, Pos, Pos) {
         tile.feature = None;
         tile.hills = false;
     }
+    // No Horses and no harbor, whatever the map put there.
+    game.barb_naval_camps.remove(&home);
+    game.barb_foot_camps.insert(home);
     let settler = game
         .player_unit_ids(0)
         .into_iter()
