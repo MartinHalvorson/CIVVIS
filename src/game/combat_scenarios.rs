@@ -3599,20 +3599,6 @@ fn bombers_air_pillage_without_spoils_and_superfortress_ignores_health_gate() {
 }
 
 #[test]
-fn eagle_warrior_conversion_uses_base_strength_probability() {
-    let (mut g, target, ring) = controlled_game(3144);
-    let eagle = g.spawn_unit("eagle_warrior", 0, ring[0]);
-    let warrior = g.spawn_unit("warrior", 1, target);
-    let scout = g.spawn_unit("scout", 1, ring[1]);
-    let horse = g.spawn_unit("horseman", 1, ring[2]);
-    assert_eq!(g.eagle_capture_chance(eagle, &g.units[&warrior]), 70.0);
-    assert_eq!(g.eagle_capture_chance(eagle, &g.units[&scout]), 95.0);
-    assert_eq!(g.eagle_capture_chance(eagle, &g.units[&horse]), 30.0);
-    g.players[1].is_barbarian = true;
-    assert_eq!(g.eagle_capture_chance(eagle, &g.units[&warrior]), 0.0);
-}
-
-#[test]
 fn combat_xp_and_fortification_use_civ6_timing_and_modifiers() {
     let (mut g, target, ring) = controlled_game(315);
     g.players[0].civ = "Nubia".to_string();

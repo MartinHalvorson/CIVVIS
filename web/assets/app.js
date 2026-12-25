@@ -3737,11 +3737,15 @@ function responsiveTextTargets(root) {
 
 // The boxes a fitted size leaves behind: the element's own, the run inside it,
 // and the parent it is measured against. Read only while every size is written
-// and no layout is owed, so asking costs nothing the next paint would not.
-function responsiveFitBox(element) {
+// and no layout is owed, so asking costs nothing the next paint would not. The
+// parent's width is part of it for a rule that measures against that width, and
+// for no other: a cell that comes to lead its column loses the hairline at its
+// left and is a pixel wider inside, and each time the whole masthead was gone
+// over once more for it (2026-12-25).
+function responsiveFitBox(element, rule) {
   const parent = element.parentElement;
   return `${element.clientWidth},${element.clientHeight},${element.scrollWidth},` +
-    `${element.scrollHeight},${parent?.clientWidth},${parent?.clientHeight}`;
+    `${element.scrollHeight},${rule.parentWidth ? parent?.clientWidth : ""},${parent?.clientHeight}`;
 }
 
 function responsiveFitHolds(element, rule, skipBox = false) {
@@ -3752,7 +3756,7 @@ function responsiveFitHolds(element, rule, skipBox = false) {
   if (fit.text !== text && !(typeof TABULAR_HUD_SELECTOR === "string" && typeof hudTextSameTabularShape === "function" &&
       element.matches?.(TABULAR_HUD_SELECTOR) && hudTextSameTabularShape(fit.text, text))) return false;
   if (skipBox && fit.box !== null) return true;
-  return fit.box === responsiveFitBox(element);
+  return fit.box === responsiveFitBox(element, rule);
 }
 
 // A column fitted `together` has one size, so one cell of it going stale puts
@@ -3874,28 +3878,39 @@ function fitResponsiveType() {
   }
   responsiveTypeRoots.clear(); responsiveTypeWholeRoots.clear(); hudColumnsThisPass.clear();
   const hasEpoch = typeof responsiveTypeRootEpoch !== "undefined";
-  let stale = [], moved = false;
+  const cells = new Set();                                 // the standings' cells whose words moved
+  let stale = [];
   for (const [element, rule] of targets) {
     const r = rootOf.get(element), skipBox = hasEpoch && r && responsiveTypeFits.get(element)?.epoch === (responsiveTypeRootEpoch.get(r) || 0);
     if (whole.has(element) || !responsiveFitHolds(element, rule, Boolean(skipBox))) {
       if (!whole.has(element) && r) responsiveTypeSettling.add(r);
       if (whole.has(element) || !recallHudFit(element, rule, r, targets)) stale.push(element);
-      moved = true;
+      const cell = !whole.has(element) && r?.id === "playerhud" ? element.closest("[data-hud-col]") : null;
+      if (cell) cells.add(cell);
     }
   }
   // Words that moved can move the box beside them, whether or not their own size
-  // had to be measured: the boxes are gone over either way.
-  for (let round = 0; (stale.length || (moved && !round)) && round < 3; round++) {
+  // had to be measured: the boxes are gone over either way. But a column of the
+  // standings is as wide as its share and a row one height, so words in a cell
+  // move nothing outside it, and where all it says has been in it before, the
+  // sizes and boxes are those it had: a turn of those reads nothing, and has the
+  // page laid out once, by the picture that shows it.
+  let beside = new Set();                                  // the boxes to go over; null: all of them
+  if (cells.size) for (const [element, rule] of targets)
+    if (cells.has(element.closest("[data-hud-col]")) && !recallHudFit(element, rule, rootOf.get(element), targets)) beside.add(element);
+  for (let round = 0; (stale.length || (beside?.size && !round)) && round < 3; round++) {
     if (stale.length) {
       stale = responsiveFitWithColumns(stale, targets);
       responsiveFit(stale, targets);
+      // Not in those cells alone: a word in none of them, a whole column, the page.
+      if (beside && stale.some(element => !beside.has(element))) beside = null;
     }
     const fresh = new Set(stale); stale = [];
-    for (const element of targets.keys()) {
+    for (const element of beside || targets.keys()) {
       const fit = responsiveTypeFits.get(element);
       if (!fit) continue;
-      const box = responsiveFitBox(element);
-      if (fresh.has(element)) {
+      const box = responsiveFitBox(element, fit.rule);
+      if (fresh.has(element) || !fit.box) {
         fit.box = box;
         const r = rootOf.get(element);
         if (hasEpoch) fit.epoch = r ? (responsiveTypeRootEpoch.get(r) || 0) : 0;
@@ -4917,7 +4932,6 @@ const SUN = Math.PI * 1.25; // world azimuth of the light (upper-left)
 // relighting correctly — so half a rotation put every tree's shadow on its
 // sunlit side.
 let SHX = 0, SHY = 0;   // screen offset of a cast shadow: away from the sun
-let compassNeedleTransform = null;
 function setRot(r, persist = true) {
   // A bearing that has not changed is not news. Every frame of a globe's turn
   // reconstructs the camera and hands the same roll back through here, so
@@ -4930,17 +4944,9 @@ function setRot(r, persist = true) {
   LITF = Math.cos(SUN + r) <= 0 ? 1 : -1;
   SHX = -Math.cos(SUN + r); SHY = -Math.sin(SUN + r) * YS;
   // The needle answers to the same yaw the board does, so it stays honest
-  // through drag inertia as well as Q and E; skip unchanged writes on spin.
-  if (compassNeedle && (moved || compassNeedleTransform === null)) {
-    const transform = `rotate(${r}rad)`;
-    if (transform !== compassNeedleTransform) compassNeedle.style.transform = compassNeedleTransform = transform;
-  }
-  if (persist && moved) {
-    // Stored against the world it belongs to. A remembered bearing is the one
-    // you left this map at, not one inherited from the last map you watched.
-    localStorage.setItem("civvis-rot", String(r));
-    if (HOME_ROT_WORLD !== null) localStorage.setItem("civvis-rot-world", String(HOME_ROT_WORLD));
-  }
+  // through drag inertia as well as Q and E (app_camera.js).
+  turnCompassNeedle(r);
+  if (persist && moved) rememberCameraBearing(r);
 }
 function setTilt(tilt, persist = true) {
   cam.tilt = clampCameraTilt(tilt);
@@ -5066,6 +5072,7 @@ function resetMapFacing(deltaTilt = 0) {
 // it: reloading the page returns to the bearing you left off at, while the
 // next world starts from its own instead of inheriting this one's.
 function adoptWorldFacing(st) {
+  settleBearing(); // the last world's, before it is asked for
   HOME_ROT_WORLD = st?.seed ?? null;
   FOUND_NORTH = foundNorth(st);
   WENT_AROUND = wentAround(st);
@@ -25626,7 +25633,7 @@ function drawPlanetMap() {
     }
     if (cityState) cx.restore();
   }
-  const visibleUnits = empireLens ? [] : state.units;
+  const visibleUnits = empireLens ? [] : mapUnits();
   const unitAlpha = mapLens === "settler" ? SETTLER_LENS_UNIT_ALPHA : 1;
   drawPlanetClaims(cellByKey, onSheet, now);
   drawSitePicksPlanet(cellByKey, onSheet);
@@ -26238,10 +26245,23 @@ function drawFlatTileMarks(t, k, x, y, cityTiles, campSet, districtBuildings) {
   if (t.district) drawDistrict(t, x, y - built, districtBuildings.get(k));
   if (t.wonder) drawWorldWonderMarker(t.wonder, x, y - built);
 }
+// The units on the map, with the Traders on the road among them. A Trader that
+// serves a route is no unit in the game, so nothing else here lists it.
+let mapUnitsCache = {state: null, units: []};
+function mapUnits() {
+  if (mapUnitsCache.state !== state) {
+    const traders = (state.road_traders || []).map(trader => ({
+      id: `trader-${trader.owner}-${trader.id}`, type: "trader", owner: trader.owner,
+      pos: trader.pos, hp: 100, level: 1, fortified: false,
+    }));
+    mapUnitsCache = {state, units: traders.length ? state.units.concat(traders) : state.units};
+  }
+  return mapUnitsCache.units;
+}
 // Everything over that ground which moves, or answers to a selection.
 function drawFlatOverGround(ground, now0) {
   const {tiles, visible, visSet, workedSet} = ground;
-  const drawnUnits = mapLens === "empire" ? [] : state.units;
+  const drawnUnits = mapLens === "empire" ? [] : mapUnits();
   cx.textAlign = "center"; cx.textBaseline = "middle";
   const hl = {};
   if (sel) {
@@ -29244,7 +29264,8 @@ function syncPlayerLockPins() {
 // cannot feed itself: the pins are `position: sticky`, so they take their own
 // space in the flow either way and toggling one never resizes the ribbon.
 const playerRibbonSizeObserver = typeof ResizeObserver === "function"
-  ? new ResizeObserver(() => {
+  ? new ResizeObserver(entries => {
+      noteStandingsWidth(entries);
       syncPlayerLockPins(); syncPlayerHudColumns(); schedulePlayerHudWindowRefill();
     })
   : null;
@@ -32244,6 +32265,8 @@ function drawUbar() {
       h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>☼ Theological attack @ ${a.target.join(",")}</button>`;
     if (a.type === "condemn_heretic")
       h += `<button class="danger" onclick='send(${JSON.stringify(a)})'>⚔ Condemn Heretic #${a.target_unit}</button>`;
+    if (a.type === "plunder_trade_route")
+      h += `<button class="primary" title="Ends the Trade Route on this tile and takes Gold for it; uses the rest of this unit's turn" onclick='send(${JSON.stringify(a)})'>⚔ Plunder Trade Route</button>`;
     if (a.type === "heal_religious")
       h += `<button onclick='send(${JSON.stringify(a)})'>✚ Heal religious units</button>`;
     if (a.type === "remove_heresy")

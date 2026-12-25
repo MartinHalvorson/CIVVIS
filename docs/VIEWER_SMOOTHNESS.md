@@ -1406,6 +1406,24 @@ the same to the last pixel, and the other seven differ by at most 5 levels of
 255, because the old light came out a little differently on a page of another
 height. It is now one light on all of them.
 
+**One scroll down Home started six YouTube players.** The videos play by
+themselves, each from the moment half of it is on screen, so a scroll that
+stopped at none of them started every one, and a computer that says it has
+4 GB took four of them away again. A tile now gives its picture up once the
+page has stood still for a quarter of a second with it in view; a press plays
+at once, as before.
+
+| one scroll from the top of Home to its end and 3 s of rest, medians of 5 in turns | before | after |
+| --- | --- | --- |
+| players started | 6 | 2 |
+| the same, and back up again | 8 | 2 |
+| processor time, all the browser's processes | 10.2 s | 5.8 s |
+| free memory taken at worst | 294 MB | 179 MB |
+
+What is left is the two that do play. The page's own thread was never the
+cost: 100 ms of that scroll, the rest being YouTube's processes, which a trace
+of the page alone does not show.
+
 *Tried and left:* `content-visibility: hidden` on the parts, which lays nothing
 out until they are shown: the scripts measure the parts they fill, so
 Tournaments was laid out more often and not less (277 ms against 179). And
@@ -3574,6 +3592,81 @@ layer passes come at every picture of a page that stands still.
 **Measured and left:** locking the unseen worlds' frames altogether
 (`content-visibility: hidden`) took 5% more off the paused page, and has the
 browser skip work those pages may be waiting on.
+
+## The type fitter measured what it knew (2026-12-25)
+
+Watching at an eighth of full speed, the fitter of the masthead's type took 12.5
+ms of a turn, and in 38 turns not one size it measured came out other than it was.
+With no fitter at all the page drew 4 to 6 pictures in a hundred more: that is all
+there was to win. Why it measured, and what became of it:
+
+| why | now |
+|---|---|
+| The stopwatch's row was new words every second, and the whole turn plate was measured with it | Its figures are as wide as each other, as the turn count's are: a tick holds |
+| A figure was measured for each number of digits and each look of its cell | One alone in its cell fits where a longer one stood at full size (`hudFigureShape`), and the wash behind a column's leader takes no room |
+| A column of names knew its last set of cells only, and a mark that came and went had it measured twice | It knows the last 24 sets, and takes one back if that set had the size the column wears now |
+| A cell that came to lead its column lost the hairline at its left: a pixel wider inside, so its box had changed and every box was gone over a second time | The parent's width is part of a box only for the rule that measures against it |
+| After words of a known size all 140 boxes were read, and the first had the page laid out ahead of the layout its picture needs | Words in a cell move nothing outside it: a turn whose sizes are all known reads nothing |
+
+Three turns in four now measure and read nothing; the fitter takes 4.2 ms of a turn.
+
+| watching, before and after | an eighth of full speed | a quarter |
+|---|---|---|
+| pictures a second | 21.6, 22.0 (5 of 6 pairs) | 52.3, 53.0 (5 of 6) |
+| nine waits in ten under | 66 ms, 59 ms | 30 ms, 29 ms |
+
+As no box is read, a change of the table's own width has to say so:
+`noteStandingsWidth`, from the watcher the table had. Its width did not change in
+any game looked at. The sizes were checked through 12 games in windows 860 to 1440
+pixels wide: every ten turns or so all of them were fitted again from nothing, and
+of 18,522 none was another.
+
+## The needle and the clock dirtied every picture of a zoom (2026-12-25)
+
+A zoom towards the pointer turns the globe by a hair in every picture, so that the
+place under the pointer stays there. The compass was told of every hair: one style
+changed on the page, and the browser styles the page, paints the needle and builds the
+page's layers again for that picture. The clock's hundredths did the same in every
+other one. They are posted 45 ms apart, which is every third picture of sixty a
+second, but at twenty a second it is every one. A trace of zooms at an eighth of the
+speed:
+
+| for each picture of a zoom | before | after |
+|---|---|---|
+| layers built again | .9 times, 2.0 ms | .3 times, .7 ms |
+| styles worked out | 1.8 times, 1.3 ms | 1.5 times, .9 ms |
+| laid out | 1.0 times, 2.6 ms | .7 times, 1.2 ms |
+
+**The change** (`turnCompassNeedle` in `app_camera.js`, `paintLiveClockWithFrame` in
+`app_clock.js`):
+
+- The needle is moved with the picture once it has two degrees to show, a third of a
+  pixel at its tip. Less than that is shown within a quarter of a second, so a needle
+  at rest stands exactly right.
+- The bearing the map was left at went to the browser's storage twice a picture. It
+  goes there at the same quarter of a second, and when the page is left.
+- The hundredths go with every third picture as well as 45 ms apart. A new second
+  still has its own picture.
+
+Three versions side by side, zooming in and out for 8 s without a rest, 5 rounds:
+
+| | before | after | and the last cities and units scaled along (dropped) |
+|---|---|---|---|
+| 1/8 speed, pictures a second | 39.2 | 41.6 (more in 5 of 5) | 43.3 |
+| 1/4 speed | 55.4 | 55.7 (4 of 5) | 56.6 |
+
+Watching without a hand on the map: 23.8 to 24.1 at an eighth of the speed, 54.4 to
+55.2 at a quarter (more in 7 of 8).
+
+**Tried and dropped.** Between two full pictures of a zoom, the graphics processor drew
+the ground alone, and the last picture's cities, units and names were scaled along with
+it. A zoom's picture costs more than a drag's, but most of what it costs more is the
+ground and what turns do to the page, so this was worth 4% at an eighth of the speed,
+for names that swell and snap back. Letting the type fitter's full passes wait for the
+hand was worth nothing.
+
+**Measured and left.** The little globe on the turning-speed button is an animation the
+page has to work out for every picture: 1% of one at a quarter of the speed.
 
 ## A turn in two pictures (2026-12-23)
 

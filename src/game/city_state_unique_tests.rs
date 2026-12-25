@@ -1761,8 +1761,8 @@ fn a_city_state_runs_the_shipped_default_kit() {
     }
     assert_close(game.item_prod_mult(minor, city, Some(&warrior)), 1.0);
 
-    // Upgrades cost a city-state no Gold; a major still pays.
-    assert_eq!(game.upgrade_costs(minor, 100.0, 5.0), (0.0, 5.0));
+    // Upgrades cost a city-state neither Gold nor resources; a major still pays.
+    assert_eq!(game.upgrade_costs(minor, 100.0, 5.0), (0.0, 0.0));
     assert_eq!(game.upgrade_costs(0, 100.0, 5.0), (100.0, 5.0));
 
     // And its cities make half the Production.

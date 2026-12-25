@@ -448,8 +448,8 @@ LEDGER_JSON = ROOT / "docs" / "gene_ledger.json"
 #   gene the ledger does not hold off (a host-only row is therefore ON: its
 #   `ledger_default_on` is `None`, never `Some(false)`) plus every opt-in the
 #   ledger turns on. `gene_ledger.rs::deployment_treatments_with_forced_live`.
-# - `--without` (`civvis_orders.rs::withholdable`) accepts every live gene and
-#   every opt-in the ledger turns on; `--with` (`forced_live_treatments`)
+# - `--without` (`civvis_orders/agent.rs::withholdable`) accepts every live gene
+#   and every opt-in the ledger turns on; `--with` (`forced_live_treatments`)
 #   accepts a held live treatment or a held opt-in. Nothing moves a production
 #   gene on the seat.
 #
