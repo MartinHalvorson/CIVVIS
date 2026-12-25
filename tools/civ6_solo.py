@@ -24,9 +24,12 @@ the mod's half is `civ6_control/solo.py`.
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import os
 import random
+import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -52,6 +55,12 @@ from civ6_control import gamelock, install, solo, watch  # noqa: E402
 READ_S = 0.02
 #: `Status`, in the run's folder.
 STATUS = "single-player.json"
+#: Marks the folder of a session on a player's computer, which `tidy` may pack and throw away.
+SESSION = "player-session"
+#: The names this program and the window give a session; one a person chose is theirs to keep.
+OWN_NAME = re.compile(r"(?:single|hotseat)-\d{8}T\d{6}Z")
+#: How many of those stay, for a player who reports what went wrong.
+SESSIONS_KEPT = 5
 #: Between two looks at the process table.
 GAME_LOOK_S = 3.0
 #: "Choose AI" (rivals/CivvisSetup.sql) -> the lane every CIVVIS seat plays; any
@@ -286,6 +295,37 @@ def persons_own(settings: dict) -> dict:
         "HumanPlayers", "AiFixSeats", "AiFixTrial", "AiFixRest", "AiFixLevers")}}
 
 
+def pack(journal: Path) -> None:
+    """`events.jsonl` -> `events.jsonl.gz`, whole or not at all."""
+    packed = journal.with_name(journal.name + ".gz")
+    draft = packed.with_name(packed.name + ".tmp")
+    with journal.open("rb") as plain, gzip.open(draft, "wb", compresslevel=1) as out:
+        shutil.copyfileobj(plain, out, 1 << 20)
+    draft.replace(packed)
+    journal.unlink()
+
+
+def tidy(root: Path, current: Path) -> None:
+    """Keep the sessions before this one from filling a player's disk. A rival's log of a
+    whole game is 65 to 85 MB (five live games of 2026-12-22 to 24), so five rivals leave
+    some 350 MB a game, and with a program that starts by itself nobody sees it grow. The
+    newest `SESSIONS_KEPT` stay, packed to about a seventh and without their copy of the
+    engine; older ones go. Only folders marked `SESSION`: ours, and Hot Seat's, stay."""
+    earlier = sorted((mark.parent for mark in root.glob(f"*/{SESSION}") if mark.parent != current),
+                     key=lambda run_dir: run_dir.name.partition("-")[2], reverse=True)
+    for run_dir in earlier[SESSIONS_KEPT:]:
+        shutil.rmtree(run_dir, ignore_errors=True)
+    for run_dir in earlier[:SESSIONS_KEPT]:
+        for path in (run_dir / hotseat.ORDERS_NAME, *run_dir.rglob("events*.jsonl")):
+            try:
+                if path.name == hotseat.ORDERS_NAME:
+                    path.unlink(missing_ok=True)
+                elif path.stat().st_size:
+                    pack(path)
+            except OSError:
+                pass  # held open by a virus scanner, or the disk is full: the next session tries again
+
+
 def person(args: argparse.Namespace) -> int:
     """`--person`: be there for the Single Player games a person starts."""
     if args.from_game and sys.platform == "darwin" and not env.game_pids():
@@ -302,7 +342,14 @@ def person(args: argparse.Namespace) -> int:
         return 2
     if not gamelock.acquire(tag, require_verification_intent=False, honour_operator_halt=False):
         log(f"another run holds Civ VI: {gamelock.foreign_run(tag) or gamelock.describe()}")
+        if args.from_game and not args.tag:  # nobody asked for this one
+            log.handle.close()
+            shutil.rmtree(run_dir, ignore_errors=True)
         return 6
+    if hotseat.FROZEN and OWN_NAME.match(tag):
+        (run_dir / SESSION).touch()
+        # Beside the game, which is loading: it waits for nothing here.
+        threading.Thread(target=tidy, args=(run_dir.parent, run_dir), daemon=True).start()
     beat = hotseat.HarnessBeat(orders_db, tag)
     table: Table | None = None
     relay: watch.HotseatLogDemux | None = None

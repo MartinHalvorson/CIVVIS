@@ -76,6 +76,34 @@ class NativeDeityCombat(unittest.TestCase):
                 self.assertTrue(any(line.startswith(f'+{amount} ') and 'due to difficulty' in line
                                     for line in text))
 
+    def test_the_yield_rows_carry_the_step_the_recorded_yields_show(self):
+        evidence = json.loads(
+            (ROOT / 'docs/fidelity/native-difficulty-yields-2026-12-24.json').read_text())
+        self.assertEqual(set(evidence['rungs']), set(audit.NATIVE_COMBAT_RUNGS))
+        ours = json.loads((ROOT / 'data/difficulties.json').read_text())
+        for modifier, step in audit.NATIVE_YIELD_STEPS.items():
+            row = {**ARGUMENT, 'ModifierId': modifier, 'Value': '0', 'Extra': str(step)}
+            kind = 'science_culture_faith_pct' if step == 8 else 'production_gold_pct'
+            name = audit.HANDICAP_MODIFIERS[modifier].split('_')[1]
+            for rung, seen in evidence['rungs'].items():
+                with self.subTest(modifier=modifier, rung=rung):
+                    pays = audit.projected_handicap_amount(modifier, row, LADDER, rung)
+                    self.assertEqual(pays, audit.handicap_amount(row, LADDER, rung) + step)
+                    self.assertEqual(pays, seen[kind])
+                    self.assertEqual(
+                        pays, ours[rung.removeprefix('DIFFICULTY_').lower()]['ai_yield_pct'][name])
+            # A row of another form, or a rung nobody read, stays literal.
+            for change in [{'Value': '8'}, {'Extra': str(step + 1)}, {'SecondExtra': 'DIFFICULTY_PRINCE'}]:
+                other = {**row, **change}
+                self.assertEqual(audit.projected_handicap_amount(modifier, other, LADDER, LADDER[-1]),
+                                 audit.handicap_amount(other, LADDER, LADDER[-1]))
+            self.assertEqual(audit.projected_handicap_amount(modifier, row, LADDER, LADDER[2]),
+                             audit.handicap_amount(row, LADDER, LADDER[2]))
+        for rung, seen in evidence['readings']['first_sight'].items():
+            if rung != 'how':
+                self.assertGreaterEqual(seen['science_at_step'] * 2, seen['rivals'])
+                self.assertEqual(seen['at_literal'], 0)
+
     def test_captured_native_text_and_totals_support_the_component(self):
         evidence = json.loads((ROOT / 'docs/fidelity/native-deity-combat-2026-11-05.json').read_text())
         self.assertEqual(evidence['native_seat']['difficulty'], 'DIFFICULTY_DEITY')
