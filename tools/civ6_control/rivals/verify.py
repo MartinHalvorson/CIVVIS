@@ -29,6 +29,83 @@ def _copy(path: Path) -> sqlite3.Connection:
     return db
 
 
+def _bonus_definition(db: sqlite3.Connection, key: str) -> tuple:
+    """The fixed amount must still go to the original yield, unit or boost."""
+    effect = db.execute("""
+        SELECT ModifierType, RunOnce, Permanent, SubjectRequirementSetId
+        FROM Modifiers WHERE ModifierId=?
+    """, (key,)).fetchone()
+    arguments = db.execute("""
+        SELECT Name, Type, Value, Extra, SecondExtra FROM ModifierArguments
+        WHERE ModifierId=? AND Name<>'Amount' ORDER BY Name
+    """, (key,)).fetchall()
+    return effect, arguments
+
+
+def _check_bonus_effects(db: sqlite3.Connection, payload: dict) -> dict:
+    """Replay the SQL only when the cache has no CIVVIS bonus rows."""
+    installed = db.execute("SELECT 1 FROM Modifiers WHERE ModifierId GLOB 'CIVVIS_HANDICAP_*'").fetchone()
+    exact = db.execute("SELECT 1 FROM GlobalParameters WHERE Name='CIVVIS_EXACT_OPENING' AND Value='1'").fetchone()
+    if not installed:
+        if exact:
+            raise ValueError("CIVVIS exact opening has no bonus effects")
+        db.executescript(payload["CivvisBonuses.sql"])
+
+    # Expansion1_Leaders.xml removes both free boosts in both expansions.
+    # The exact opening has already detached the other stock effects from
+    # major leaders. Read the ruleset from Expansion1_Districts.xml:5.
+    effects = [f"{key}_SCALING" for key in ("SCIENCE", "CULTURE", "FAITH", "GOLD", "PRODUCTION",
+                                          "UNIT_XP", "COMBAT")]
+    if not db.execute("SELECT 1 FROM Types WHERE Type='DISTRICT_GOVERNMENT'").fetchone():
+        effects.extend(("FREE_TECH_BOOSTS", "FREE_CIVIC_BOOSTS"))
+
+    if exact:
+        if db.execute("SELECT 1 FROM MajorStartingUnits WHERE AiOnly=1 AND Era='ERA_ANCIENT'").fetchone():
+            raise ValueError("CIVVIS exact opening still gives stock AI starting units")
+        shared = {key for key, in db.execute(
+            "SELECT ModifierId FROM TraitModifiers WHERE TraitType='TRAIT_LEADER_MAJOR_CIV'")}
+        if any("HIGH_DIFFICULTY_" + suffix in shared for suffix in effects):
+            raise ValueError("CIVVIS exact opening still gives stock AI effects")
+
+    # Derive both a full package and an increase from Firaxis's own scale.
+    # Prince is level zero, and already gets one step of yields and XP.
+    expected = {}
+    for suffix in effects:
+        stock = "HIGH_DIFFICULTY_" + suffix
+        scale = db.execute("""
+            SELECT Value, Extra FROM ModifierArguments WHERE ModifierId=? AND Name='Amount'
+              AND Type='LinearScaleFromDefaultHandicap'
+        """, (stock,)).fetchone()
+        if not scale:
+            raise ValueError(f"Missing Civ VI bonus scale for {stock}")
+        offset, step = map(int, scale)
+        definition = _bonus_definition(db, stock)
+        for level in range(7):
+            expected[f"CIVVIS_HANDICAP_{level}_{stock}"] = (offset + (level + 1) * step, definition)
+            for start in range(min(level, 5)):
+                expected[f"CIVVIS_HANDICAP_RAISE_{start}_TO_{level}_{stock}"] = ((level - start) * step, definition)
+
+    count = len(expected)
+    for key, owner, kind, value, extra, second in db.execute("""
+        SELECT m.ModifierId, m.OwnerRequirementSetId, a.Type, a.Value, a.Extra, a.SecondExtra
+        FROM Modifiers m LEFT JOIN ModifierArguments a ON m.ModifierId=a.ModifierId AND a.Name='Amount'
+        WHERE m.ModifierId GLOB 'CIVVIS_HANDICAP_*' ORDER BY m.ModifierId
+    """):
+        if key not in expected:
+            raise ValueError(f"Unexpected CIVVIS bonus effect {key}")
+        amount, definition = expected.pop(key)
+        if (owner, kind, str(value), extra, second) != (None, "ARGTYPE_IDENTITY", str(amount), None, None):
+            raise ValueError(f"Incorrect CIVVIS bonus effect {key}, expected a fixed amount of {amount}")
+        if _bonus_definition(db, key) != definition:
+            raise ValueError(f"CIVVIS bonus effect {key} changes the stock effect")
+    if expected:
+        raise ValueError(f"Missing CIVVIS bonus effect {min(expected)}")
+    if db.execute("SELECT 1 FROM TraitModifiers WHERE ModifierId GLOB 'CIVVIS_HANDICAP_*'").fetchone():
+        raise ValueError("CIVVIS seat bonuses are attached to a shared trait")
+    return {"bonus_database": "found in gameplay cache" if installed else "replayed in memory",
+            "bonus_effects": count, "bonus_exact_opening": bool(exact)}
+
+
 def _check_cache(cache: Path, payload: dict) -> dict:
     result = {}
     with closing(_copy(cache / "DebugConfiguration.sqlite")) as db:
@@ -94,6 +171,7 @@ def _check_cache(cache: Path, payload: dict) -> dict:
                                    WHERE StringValue='CivvisRivalsActive')"""))
         if {r[0] for r in rows} != set(mapping.values()):
             raise ValueError("CIVVIS strategy with no active AI preferences")
+        result.update(_check_bonus_effects(db, payload))
         result.update(strategies=len(mapping), lists=len({r[1] for r in rows}), preferences=len(rows))
     return result
 
@@ -333,6 +411,12 @@ def verify(content: Path, cache: Path | None = None, logs: Path | None = None, *
         result.update(_check_cache(cache, payload))
     if logs:
         result.update(_check_logs(logs, expect_ai=expect_ai))
+        choice = result.get("bonus_choice")
+        if cache and choice in (*BONUS_LEVELS, *LEGACY_RAISES):
+            if result["bonus_database"] == "replayed in memory":
+                raise ValueError("CIVVIS bonuses selected but absent from the gameplay cache")
+            if result["bonus_exact_opening"] != (choice in EXACT_LEVELS):
+                raise ValueError(f"CIVVIS bonuses {choice} disagrees with the exact opening in the gameplay cache")
     if play:
         from .play import play as play_build
         result["played"] = play_build(content, before=after)

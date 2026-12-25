@@ -1401,7 +1401,7 @@ impl Game {
         } else {
             None
         };
-        // A city-local `Action::Produce` (non-wonder building, unit other than
+        // A city-local `Action::Produce` (building, unit other than
         // a Spy or a Trader and without strategic resource cost, project, or
         // repair) cannot alter
         // any other city's producible catalog; record before `do_produce`
@@ -1419,11 +1419,6 @@ impl Game {
                 });
                 let item_is_global = match item {
                     Item::District { .. } | Item::Wonder { .. } | Item::Product { .. } => true,
-                    Item::Building { building } => self
-                        .rules
-                        .buildings
-                        .get_interned(*building)
-                        .is_none_or(|spec| spec.wonder),
                     Item::Unit { unit } | Item::Formation { unit, .. } => {
                         is_counted(*unit)
                             || self
@@ -1432,7 +1427,7 @@ impl Game {
                                 .get_interned(*unit)
                                 .is_none_or(|spec| spec.requires_resource.is_some())
                     }
-                    Item::Project { .. } | Item::Repair { .. } => false,
+                    Item::Building { .. } | Item::Project { .. } | Item::Repair { .. } => false,
                 };
                 Some((*city, old_is_counted || item_is_global))
             }
@@ -4060,34 +4055,7 @@ impl Game {
             self.promotion_effect(&band, crate::name!("rock_convert_city")) > 0.0;
         if converts_religion {
             if let Some(religion) = self.players[pid].religion.clone() {
-                // The promotion converts the host city outright, so the
-                // religion must clear every rival faith and the city's
-                // atheists put together rather than only the largest rival.
-                let city = &self.cities[&host_city];
-                let competing = city
-                    .pressure
-                    .iter()
-                    .filter(|(faith, _)| **faith != religion)
-                    .map(|(_, pressure)| pressure.max(0.0))
-                    .sum::<f64>()
-                    + city.atheist_pressure.max(0.0);
-                self.cities
-                    .get_mut(&host_city)
-                    .unwrap()
-                    .pressure
-                    .insert(religion.clone(), competing + 1.0);
-                // Followers are whole Citizens, so one point past the rest
-                // can still seat fewer than half of them when the rest is
-                // split over several rows. Out-press them by the city's size
-                // and every split leaves this faith at least half.
-                if self.city_religion(&self.cities[&host_city]) != Some(religion.as_str()) {
-                    let size = f64::from(self.cities[&host_city].pop.max(1));
-                    self.cities
-                        .get_mut(&host_city)
-                        .unwrap()
-                        .pressure
-                        .insert(religion, competing * size + 1.0);
-                }
+                self.convert_city_outright(host_city, &religion, 1);
             }
         }
         if converts_religion {
@@ -4207,19 +4175,49 @@ impl Game {
         base: f64,
     ) {
         let amount = self.scaled_pillage_amount(pid, yield_type, base);
-        match yield_type {
-            "" | "none" => {}
-            "heal" => {
-                if let Some(unit) = self.units.get_mut(&uid) {
-                    unit.hp = (unit.hp + amount.round() as i32).min(100);
-                }
+        if yield_type == "heal" {
+            if let Some(unit) = self.units.get_mut(&uid) {
+                unit.hp = (unit.hp + amount.round() as i32).min(100);
             }
+        } else {
+            self.credit_plunder(pid, yield_type, amount);
+        }
+    }
+
+    /// What was pillaged goes to `pid`. Healing is the pillaging unit's alone.
+    pub(super) fn credit_plunder(&mut self, pid: usize, yield_type: &str, amount: f64) {
+        match yield_type {
+            "" | "none" | "heal" => {}
             "science" => self.players[pid].research_overflow += amount,
             "faith" => self.players[pid].faith += amount,
             "culture" => self.players[pid].civic_overflow += amount,
             "gold" => self.players[pid].gold += amount,
             unknown => panic!("unknown pillage yield {unknown:?}"),
         }
+    }
+
+    /// The yield and the amount of it that pillaging this improvement or
+    /// district pays.
+    fn plunder_of(&self, source: &str, improvement: bool) -> (String, f64) {
+        if improvement {
+            let spec = &self.rules.improvements[source];
+            return (
+                spec.plunder_type.clone().unwrap_or_default(),
+                spec.plunder_amount,
+            );
+        }
+        // An Oppidum pays nothing where its Industrial Zone would.
+        let source = Name::new(source);
+        let own = &self.rules.districts[source];
+        let spec = if own.plunder_type.is_some() {
+            own
+        } else {
+            &self.rules.districts[self.district_family(source)]
+        };
+        (
+            spec.plunder_type.clone().unwrap_or_default(),
+            spec.plunder_amount,
+        )
     }
 
     pub(super) fn grant_pillage_reward(
@@ -4230,27 +4228,11 @@ impl Game {
         improvement: bool,
         coastal: bool,
     ) {
-        let (yield_type, base, bonuses) = if improvement {
-            let spec = &self.rules.improvements[source];
-            (
-                spec.plunder_type.clone().unwrap_or_default(),
-                spec.plunder_amount,
-                spec.bonus_pillage.clone(),
-            )
+        let (yield_type, base) = self.plunder_of(source, improvement);
+        let bonuses = if improvement {
+            self.rules.improvements[source].bonus_pillage.clone()
         } else {
-            // An Oppidum pays nothing where its Industrial Zone would.
-            let source = Name::new(source);
-            let own = &self.rules.districts[source];
-            let spec = if own.plunder_type.is_some() {
-                own
-            } else {
-                &self.rules.districts[self.district_family(source)]
-            };
-            (
-                spec.plunder_type.clone().unwrap_or_default(),
-                spec.plunder_amount,
-                BTreeMap::new(),
-            )
+            BTreeMap::new()
         };
         self.grant_pillage_yield(pid, uid, &yield_type, base);
         for (ability, bonus) in bonuses {
@@ -4354,6 +4336,11 @@ impl Game {
         self.scatter_aircraft_from(pos);
         if award_spoils {
             self.grant_pillage_reward(pid, uid, &source, improvement, coastal);
+            if let Some(enemy) = enemy {
+                let (yield_type, base) = self.plunder_of(&source, improvement);
+                let amount = self.scaled_pillage_amount(pid, &yield_type, base);
+                self.share_plunder(pid, enemy, &yield_type, amount);
+            }
         }
         Ok(())
     }
@@ -4450,6 +4437,7 @@ impl Game {
             .unwrap_or(0.0);
         let movement = if advanced > 0.0 { 0.0 } else { 3.0 };
         self.pillage_tile(pid, uid, target, true, true)?;
+        self.note_barbarian_pillage(uid);
         let unit = self.units.get_mut(&uid).unwrap();
         unit.moves_left = (unit.moves_left - movement).max(0.0);
         unit.acted = true;

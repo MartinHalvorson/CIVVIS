@@ -17,7 +17,7 @@ end
 -- Online games, a game set to Firaxis and the even slots of a split game belong to the
 -- game's own AI. While the scripts answer for such a rival they may not order, say or keep a thing.
 -- Player 0 is the person. The scripts may tell this one something, unless the whole game is left alone.
-local playing
+local playing, assessing
 -- With `options.record`, every order as text, for `play.same`.
 local orders = {}
 local function leftAlone(id)
@@ -142,7 +142,13 @@ local function newPlayer(id, seat)
         return group(all)
     end
     -- A property comes back as nothing at all before it is set.
-    function me:GetProperty(key) if self.kept[key] ~= nil then return self.kept[key] end end
+    function me:GetProperty(key)
+        local value = self.kept[key]
+        if value ~= nil then
+            if assessing == id and key:find("Memory") then self.readMemory = value end
+            return value
+        end
+    end
     function me:SetProperty(key, value)
         assert((seat or playing == id) and (type(value) == "string" or type(value) == "number"), "a property of the wrong kind: " .. key)
         self.kept[key] = value
@@ -641,7 +647,7 @@ local function start(scripts)
         setfenv(assert(loadstring(scripts[name], "=" .. name)), context)()
     end
 end
-local function opening(me) return tostring(me.memory):match("^%a+|") or "nothing" end
+local function opening(memory) return tostring(memory):match("^%a+|") end
 -- An older build that cannot even start leaves its rivals to the game's own AI until the
 -- save is loaded on this one.
 if not options.before then start(options.scripts) else pcall(start, options.before) end
@@ -659,7 +665,7 @@ for current = 1, options.turns do
     if turn % 7 == 0 then change() end
     local opened = {}
     if turn == options.reload then
-        for i = 1, #options.seats do opened[i] = opening(players[i]) end
+        for i = 1, #options.seats do opened[i] = players[i].memory end
         start(options.scripts)
         count("reload")
     end
@@ -691,11 +697,15 @@ for current = 1, options.turns do
         if turn == 20 and i == 1 and options.seed % 2 == 0 then me.religion = tables.Religions.names.RELIGION_BUDDHISM.Index end
         playing = i
         local wants
+        -- A silent controller can leave the old property untouched. Look
+        -- for its read while Civ VI asks for this rival's first decision.
+        if turn == options.reload then assessing = i end
         for condition = 1, #options.conditions do
             local active = events.CivvisRivalsActive(i, options.conditions[condition])
             if active then record("strategy", options.conditions[condition]) end
             wants = active or wants
         end
+        assessing = nil
         events.PlayerTurnStartComplete(i)
         playing = nil
         if leftAlone(i) then
@@ -714,7 +724,11 @@ for current = 1, options.turns do
             if city.making == 0 then city:choose() end
             if city.torn() then problem("a city is left to favor two yields") end
         end
-        if (opened[i] or "nothing") ~= "nothing" and opening(me) ~= opened[i] then problem("a reload changed the opening of a rival") end
+        if opening(opened[i]) then
+            if opening(me.memory) ~= opening(opened[i]) then problem("a reload changed the opening of a rival")
+            elseif not wants or me.readMemory ~= opened[i] then problem("a rival ignored its saved strategy")
+            elseif options.before then count("restored") end
+        end
         for key, reason in pairs(me.kept) do
             if key:find("Fault") then problem("kept: " .. tostring(reason):gsub("^%d+: ", "")) end
         end

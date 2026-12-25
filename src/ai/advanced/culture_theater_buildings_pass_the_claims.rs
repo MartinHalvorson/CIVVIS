@@ -172,9 +172,6 @@ impl AdvancedAi {
         match item {
             Item::Building { building } => {
                 let spec = g.rules.buildings.get(building)?;
-                if spec.wonder {
-                    return None;
-                }
                 match spec.replaces.unwrap_or(*building).as_str() {
                     "library" => Some("the Library"),
                     "university" => Some("the University"),
