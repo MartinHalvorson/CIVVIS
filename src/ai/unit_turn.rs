@@ -4265,6 +4265,9 @@ impl BasicAi {
         if self.pursue_capturable_civilian(g, pid, uid, decline_settlers) {
             return true;
         }
+        if self.plunder_step(g, pid, uid) {
+            return true;
+        }
         if decline_settlers {
             // Do not let generic tactical movement bypass the same guard and
             // walk onto a Settler this civilization cannot use.
@@ -4542,8 +4545,8 @@ impl BasicAi {
                             "settler" if !decline_settlers => Some(3),
                             "settler" => None,
                             "builder" => Some(2),
-                            // Traders are plundered via PILLAGE_ROUTE in Civ 6,
-                            // never captured by moving onto their hex.
+                            // A Trader is never captured by moving onto its
+                            // hex: `plunder_step` ends its route there.
                             "trader" => None,
                             _ if matches!(
                                 g.rules.units[other.kind].class.as_str(),

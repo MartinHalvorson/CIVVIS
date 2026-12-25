@@ -33,7 +33,7 @@ pub(super) fn index(args: &[String], games: usize) -> Result<usize, String> {
                 .into(),
         );
     }
-    for flag in ["--analyze", "--list", "--append", "--json"] {
+    for flag in ["--analyze", "--list", "--append", "--json", "--slice"] {
         if present(args, flag) {
             return Err(format!("--replay-game cannot be used with {flag}"));
         }

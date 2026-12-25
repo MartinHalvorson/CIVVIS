@@ -133,8 +133,21 @@
 </script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='16' fill='%2307110f'/%3E%3Ccircle cx='16' cy='16' r='12.5' fill='%23d7b66a' stroke='%23f6e4ac'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='Georgia,serif' font-size='15' font-weight='700' fill='%2315221c'%3EV%3C/text%3E%3C/svg%3E">
 <style>
+  /* The icons that are characters (◆ ⚔ ▸ ⋮ …). Windows' interface font has few
+     of them, and for the rest the browser went looking through the computer's
+     fonts, 46 times in an opening: half of all its work on text on a slow
+     laptop. This names the font that has them. The gaps in the range are the
+     characters drawn in colour (⚡ ⚓ …), which stay with the emoji font. */
+  @font-face {
+    font-family: "CIVVIS Symbols"; src: local("Segoe UI Symbol"); font-display: swap;
+    unicode-range: U+2190-2319, U+231C-23E8, U+23ED-23EF, U+23F1-23F2, U+23F4-24FF, U+25A0-25FC, U+25FF-2613,
+      U+2616-2647, U+2654-267E, U+2680-2692, U+2694-26A0, U+26A2-26A9, U+26AC-26BC, U+26BF-26C3,
+      U+26C6-26CD, U+26CF-26D3, U+26D5-26E9, U+26EB-26F1, U+26F4, U+26F6-26F9, U+26FB-26FC,
+      U+26FE-2704, U+2706-2709, U+270C-2727, U+2729-274B, U+274D, U+274F-2752, U+2756,
+      U+2758-2794, U+2798-27AF, U+27B1-27BE, U+27C0-2B1A, U+2B1D-2B4F, U+2B51-2B54, U+2B56-2BFF;
+  }
   :root {
-    --font-ui: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --font-ui: system-ui, "CIVVIS Symbols", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
     --type-micro: 9px;
     --type-caption: 9.5px;
@@ -7334,7 +7347,7 @@
         <button id="compass" type="button" data-phone-label="North" title="Face north" aria-label="Face north"><span id="compass-needle"></span></button>
         <button id="lenspicker-toggle" type="button" aria-expanded="false" aria-controls="lens-picker"
           title="Map lenses" aria-label="Map lenses">◎</button>
-        <button id="zin" title="Zoom in" aria-label="Zoom in">＋</button>
+        <button id="zin" title="Zoom in" aria-label="Zoom in">+</button>
         <button id="zout" title="Zoom out" aria-label="Zoom out">−</button>
         <div id="spin-wrap">
           <button id="spin" type="button" aria-pressed="false" title="Let the world turn" aria-label="Let the world turn" data-phone-label="Spin"><span id="spin-globe"></span></button>
