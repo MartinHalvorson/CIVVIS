@@ -200,6 +200,7 @@ impl Game {
             air_patrol_pos: None,
             bonus_moves: 0.0,
             wonder_lore: 0,
+            home_museum: None,
             xp_bonus_pct: 0.0,
             levied_from: None,
             levied_until: 0,
