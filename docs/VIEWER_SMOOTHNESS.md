@@ -2847,22 +2847,24 @@ camera is, a second time past the seam. A view wider than the world shows it onc
 farthest from the camera, as before. The towns of a world seen from afar are stamped from pictures too:
 3 to 11 houses a city, drawn stroke by stroke in every frame, were some 30% of what lies over the ground.
 
-Watched flat worlds with full effects, both arms at the same moment, medians of 6 rounds (4 for the last
+Watched flat worlds with full effects, both arms at the same moment, medians of 5 rounds (4 for the last
 two), before / after:
 
 | | pictures a second | longest wait, ms | turns a second | page's thread, ms a turn |
 | --- | --- | --- | --- | --- |
-| 74 by 46 tiles, 1/4 speed | 10.1 / 29.2 | 133 / 67 | 9.8 / 9.7 | 101 / 102 |
-| the same, 1/2 speed | 25.1 / 55.5 | 67 / 33 | 17.9 / 17.4 | 53 / 56 |
-| the same, full speed | 58.7 / 60.0 | 33 / 17 | 22.7 / 22.9 | 29.5 / 24.3 |
-| 60 by 38 tiles, 1/4 speed | 31.0 / 37.3 | 67 / 50 | 10.3 / 12.4 | 97 / 80 |
-| a phone's view of the first, 1/4 speed | 25.1 / 27.1 | 75 / 67 | 8.4 / 9.0 | 119 / 110 |
+| 74 by 46 tiles, 1/4 speed | 11.4 / 33.8 | 117 / 67 | 10.7 / 11.3 | 94 / 88 |
+| the same, 1/2 speed | 23.2 / 58.3 | 67 / 33 | 19.3 / 19.6 | 51 / 48 |
+| the same, full speed | 58.3 / 59.9 | 33 / 17 | 24.8 / 25.5 | 28.3 / 21.9 |
+| 60 by 38 tiles, 1/4 speed | 30.9 / 39.1 | 58 / 50 | 10.3 / 13.0 | 97 / 76 |
+| a phone's view of the first, 1/4 speed | 25.4 / 29.2 | 67 / 67 | 8.5 / 9.7 | 118 / 102 |
 
-On the large world at 1/4 and 1/2 speed the time saved goes into the extra pictures, so its turns come no
-sooner. Globes and Doctor Strange are as they were: their ground does not come this way.
+On the large world at 1/4 and 1/2 speed most of the time saved goes into the extra pictures, so its turns
+come only a little sooner. Globes and Doctor Strange are as they were: their ground does not come this way.
 
 - What a box needs is worked out from the tile's fields: an owner or a mark shows 1.7 hex sides from the
   middle, anything else 2.4. Fields that only lenses and tooltips read (yields, appeal) paint nothing.
+- What lies over the ground asks for its tiles and the worked ones. A getter for each was read in every
+  frame all the same, because the caller takes the object apart: 2 ms a turn. Both are made once a turn.
 - `null` and `0` are not the same owner. The first version took them for one, and the first land of
   player 0 was left without its tint until the next whole painting.
 - It is painted whole after 2 turns, then 4, and so on up to 32, for art that was late; at once when a
