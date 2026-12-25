@@ -71,8 +71,10 @@ impl Game {
     }
 
     fn grant_named_gifts(&mut self, pid: usize, kind: &str, gifts: &GreatPersonGifts) {
+        let mut raised = None;
         if !gifts.buildings.is_empty() {
-            if let Some(city) = self.city_for_buildings(pid, gifts) {
+            raised = self.city_for_buildings(pid, gifts);
+            if let Some(city) = raised {
                 for &family in &gifts.buildings {
                     if self.city_has_building_family(&self.cities[&city], family) {
                         continue;
@@ -83,7 +85,9 @@ impl Game {
             }
         }
         if !gifts.keeps.is_empty() {
-            if let Some(city) = self.city_for_keepsakes(pid, gifts) {
+            // Medici's Bank is the one that keeps his Great Works.
+            let city = raised.or_else(|| self.city_for_keepsakes(pid, gifts));
+            if let Some(city) = city {
                 self.leave_keepsakes(city, gifts);
             }
         }
@@ -238,6 +242,34 @@ impl Game {
         })
     }
 
+    /// The luxury Colaeus or Magellan retires on: one the empire lacks, and of
+    /// those the nearest to its Capital. `ActionRequiresVisibleLuxury` asks
+    /// only that they stand on it, in anybody's land or none.
+    pub(super) fn luxury_to_send_home(&self, pid: usize) -> Option<Name> {
+        let home = self.home_capital(pid)?.pos;
+        let held = self.empire_luxury_names_uncached(pid);
+        let explored = &self.players[pid].explored;
+        (self.map.tiles.values())
+            .filter(|tile| explored.contains(&tile.pos))
+            .filter_map(|tile| {
+                let luxury = tile.resource.filter(|resource| {
+                    self.rules.resources[resource].class == "luxury"
+                        && self.resource_visible_to(pid, *resource)
+                })?;
+                let away = self.wdist(home, tile.pos);
+                Some((held.contains(&luxury), away, tile.pos, luxury))
+            })
+            .min_by_key(|&(held, away, pos, _)| (held, away, pos))
+            .map(|(_, _, _, luxury)| luxury)
+    }
+
+    pub(super) fn keep_luxury_at_the_capital(&mut self, pid: usize, luxury: Name) {
+        if let Some(home) = self.home_capital(pid).map(|city| city.id) {
+            let capital = self.cities.get_mut(&home).unwrap();
+            capital.keepsakes.send_home(luxury);
+        }
+    }
+
     /// Give a live seat's cities what the people used in them left there. Set,
     /// not added: a board is told about everybody again on every turn. It is
     /// not told which cities we had when somebody gave to all of them, so the
@@ -245,7 +277,18 @@ impl Game {
     pub(crate) fn set_city_keepsakes(&mut self, pid: usize, used: &[(String, Pos)]) {
         let mut kept: BTreeMap<u32, CityKeepsakes> = BTreeMap::new();
         let mut everywhere = CityKeepsakes::default();
+        let home = self.home_capital(pid).map(|city| city.id);
         for (name, position) in used {
+            let sends_luxury = (self.rules.great_people.get(name.as_str()))
+                .is_some_and(|person| person.effects.contains_key("plot_luxury"));
+            if let Some(home) = home.filter(|_| sends_luxury) {
+                let luxury = (self.map.get(*position))
+                    .and_then(|tile| tile.resource)
+                    .filter(|resource| self.rules.resources[resource].class == "luxury");
+                if let Some(luxury) = luxury {
+                    kept.entry(home).or_default().send_home(luxury);
+                }
+            }
             let Some(gifts) = self
                 .rules
                 .great_people
@@ -276,12 +319,14 @@ impl Game {
         }
     }
 
-    /// Largest first; an Admiral's ship needs a Harbor to appear in.
-    fn cities_to_muster_in(&self, pid: usize, kind: &str) -> Vec<u32> {
+    /// Largest first; an Admiral's ship needs water beside the city, or a Harbor.
+    pub(super) fn cities_to_muster_in(&self, pid: usize, kind: &str) -> Vec<u32> {
         let mut cities = self.player_city_ids(pid);
         if kind == "admiral" {
             cities.retain(|city| {
-                self.city_has_active_district_family(&self.cities[city], crate::name!("harbor"))
+                let city = &self.cities[city];
+                self.city_is_coastal(city)
+                    || self.city_has_active_district_family(city, crate::name!("harbor"))
             });
         }
         cities.sort_by_key_shared(|city| (Reverse(self.cities[city].pop), *city));

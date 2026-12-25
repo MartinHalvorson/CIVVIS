@@ -1704,5 +1704,45 @@ city-states, or 60x38 with six):
 | 4 players, Prince | 100 | 2 | 0 |
 
 So it now opens on Domination there. At Immortal the two were level against each
-other. Most of these games still end with no winner: the seat seldom starts the
-war it needs.
+other. Most of these games still ended with no winner, for the reason below.
+
+### And nobody is befriended there (2026-12-25)
+
+A friendship bars both sides from declaring war. `befriend-the-strongest` offers
+one to the strongest neighbour every third turn it has none, and any seat takes
+it. In twelve duels that only conquest could win, the two renewed theirs about
+every 24 turns to the end of the game. Every seat assigned Domination, the same
+maps with and without friendships and alliances (Pangaea, 250 turns):
+
+| Table, only Domination open | Games | Ended by conquest before | Ended by conquest now | Mean last turn |
+|---|---:|---:|---:|---:|
+| 2 players, Prince | 120 | 44 | **87** | 225, now 185 |
+| 2 players, Immortal | 120 | 34 | **70** | 219, now 177 |
+| 4 players, Prince | 60 | 1 | **16** | 250, now 236 |
+
+So where only conquest wins, a seat neither offers nor accepts either
+(`conquest_bars_pacts`). Each side of a duel gains alike: with one seat of the two
+refusing, 46 wins to 41 and 40 to 49. Lowering the odds
+`napoleon-reserves-every-chance` waits for, from 3 to 2 down to even late in the
+game, added nothing (92 of 120 games against 87). With every victory open in a
+duel it decided little: Domination seats won 72 of 160 and 67 without it. So
+those lobbies keep their friendships.
+
+### Religion alone is raced for (2026-12-25)
+
+A seat entered the race for a Prophet only with another victory to fall back on if
+the last one went elsewhere. With Religion the only victory open there was none,
+so a default seat opened on nothing and never founded a religion for the win.
+Default seats and seats assigned Religion dealt at random (Continents, 250 turns;
+wins of seats):
+
+| Table, only Religion open | Games | Default seat | Assigned Religion |
+|---|---:|---:|---:|
+| 2 players, Prince | 120 | 3 of 114 | **33 of 126** |
+| 2 players, Immortal | 86 | 3 of 86 | **28 of 86** |
+| 4 players, Prince | 100 | 0 of 190 | **28 of 210** |
+| 6 players, Prince | 80 | 0 of 216 | 2 of 264 |
+
+So every seat that can still found a religion now opens on it there. With six
+players almost nobody converts the whole table in 250 turns. A live Civilization VI
+board keeps what it had.

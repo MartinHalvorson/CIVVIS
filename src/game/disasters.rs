@@ -137,12 +137,14 @@ impl Game {
         let Some(tile) = self.map.get(position) else {
             return;
         };
-        let (owner_city, district, improvement, was_pillaged) = (
-            tile.owner_city,
-            tile.district,
-            tile.improvement.is_some(),
-            tile.pillaged,
-        );
+        let (owner_city, district, was_pillaged) = (tile.owner_city, tile.district, tile.pillaged);
+        // A Great Wall is pillaged and never destroyed; a Ski Resort is neither.
+        let (improvement, can_go) =
+            match tile.improvement.map(|name| &self.rules.improvements[name]) {
+                None => (false, false),
+                Some(spec) if spec.disaster_resistant => (spec.unit_pillageable, false),
+                Some(_) => (true, true),
+            };
         let lowland = if tile.coastal_lowland > 0 {
             rows.coastal_lowland_pillaged
         } else {
@@ -155,7 +157,7 @@ impl Game {
             None
         };
         let mut struck = false;
-        if improvement && rng.chance(rows.improvement_destroyed) {
+        if can_go && rng.chance(rows.improvement_destroyed) {
             let tile = self.map.tiles.get_mut(&position).unwrap();
             tile.improvement = None;
             tile.pillaged = false;
@@ -178,12 +180,7 @@ impl Game {
                         let spec = &self.rules.buildings[building];
                         spec.district
                             .is_some_and(|family| self.district_is_family(district, family))
-                            && spec
-                                .effects
-                                .get("immune_to_disasters")
-                                .copied()
-                                .unwrap_or(0.0)
-                                <= 0.0
+                            && !spec.not_pillaged()
                     })
                     .cloned()
                     .collect();
@@ -295,14 +292,18 @@ impl Game {
         unit_damage: i32,
         culprit: Option<usize>,
     ) {
-        self.damage_tile_area_by(position, culprit, |_, _| unit_damage);
+        let spares = culprit.is_none();
+        self.damage_tile_area_by(position, culprit, spares, |_, _| unit_damage);
     }
 
     /// [`Self::damage_tile_area`], with the damage each unit takes its own.
+    /// `spares` leaves standing what no disaster may pillage; a nuclear strike
+    /// does not, and the one in the logs took a Flood Barrier with its city.
     pub(super) fn damage_tile_area_by(
         &mut self,
         position: Pos,
         culprit: Option<usize>,
+        spares: bool,
         unit_damage: impl Fn(&Game, &Unit) -> i32,
     ) {
         let Some(tile) = self.map.get(position) else {
@@ -326,12 +327,7 @@ impl Game {
                     let spec = &self.rules.buildings[building];
                     spec.district
                         .is_some_and(|family| self.district_is_family(district, family))
-                        && spec
-                            .effects
-                            .get("immune_to_disasters")
-                            .copied()
-                            .unwrap_or(0.0)
-                            <= 0.0
+                        && !(spares && spec.not_pillaged())
                 })
                 .cloned()
                 .collect();
@@ -404,6 +400,15 @@ impl Game {
             self.fertilize_tile(position, Fertility::Production);
             fertilized = true;
         }
+        for (kind, chance) in [
+            (Fertility::Science, spec.fertility_science_chance(severity)),
+            (Fertility::Culture, spec.fertility_culture_chance(severity)),
+        ] {
+            if chance > 0.0 && rng.chance(chance) {
+                self.fertilize_tile(position, kind);
+                fertilized = true;
+            }
+        }
         fertilized
     }
 
@@ -421,6 +426,17 @@ impl Game {
         let held = match kind {
             Fertility::Food => &mut tile.disaster_food,
             Fertility::Production => &mut tile.disaster_production,
+            Fertility::Science | Fertility::Culture => {
+                let held = if kind == Fertility::Science {
+                    &mut tile.disaster_science
+                } else {
+                    &mut tile.disaster_culture
+                };
+                if f64::from(*held) < DISASTER_FERTILITY_CAP {
+                    *held += 1;
+                }
+                return;
+            }
         };
         if *held >= DISASTER_FERTILITY_CAP {
             return;
@@ -572,7 +588,11 @@ impl Game {
     /// prevent the -1 Food loss, but Civ VI still allows drought to pillage
     /// vulnerable improvements; Liang's Reinforced Materials prevents that
     /// environmental pillaging as well.
-    pub fn resolve_drought(&mut self, positions: &[Pos]) {
+    pub fn resolve_drought(&mut self, positions: &[Pos], severity: u8, rng: &mut Rng) {
+        let Some(spec) = self.rules.disasters.get("drought").cloned() else {
+            return;
+        };
+        let rows = spec.damage(severity);
         for position in positions.iter().copied() {
             let immune = self
                 .map
@@ -587,14 +607,18 @@ impl Game {
                 continue;
             };
             tile.drought = true;
-            if !immune
-                && matches!(
-                    tile.improvement.as_deref(),
-                    Some("farm" | "camp" | "plantation" | "pasture")
-                )
-            {
+            let named = tile
+                .improvement
+                .is_some_and(|improvement| spec.improvements.contains(&improvement));
+            if !immune && named {
                 let fresh = !tile.pillaged;
-                tile.pillaged = true;
+                // Three in ten are gone for good in an extreme one.
+                if rng.chance(rows.improvement_destroyed) {
+                    tile.improvement = None;
+                    tile.pillaged = false;
+                } else {
+                    tile.pillaged |= rng.chance(rows.improvement_pillaged);
+                }
                 if fresh {
                     self.tally_disaster_tile(position);
                 }
@@ -1024,22 +1048,25 @@ impl Game {
     /// One tile of a volcano erupts. A two-tile wonder does it on both, and it
     /// is still one eruption.
     fn erupt(&mut self, volcano: Pos, severity: u8) {
-        let Some(spec) = self.rules.disasters.get("volcanic_eruption").cloned() else {
+        let feature = self.map.get(volcano).and_then(|tile| tile.feature);
+        let Some(spec) = self.rules.disasters.get("volcanic_eruption") else {
             return;
         };
+        let spec = spec.erupting_from(feature);
         let severity = severity.max(1);
-        // The shipped eruption reaches one ring, or two on the top two
-        // disaster-intensity settings.
-        let radius = if self.disaster_intensity() >= 3 {
-            spec.radius(severity).max(2)
+        // An eruption reaches one ring. On the top two disaster-intensity
+        // settings the worst ones may also harm the next, and enrich nothing there.
+        let radius = spec.radius(severity);
+        let further = if self.disaster_intensity() >= 3 {
+            spec.outer_ring(severity)
         } else {
-            spec.radius(severity)
+            0.0
         };
         let mut rng = self.disaster_rng(
             "volcanic_eruption",
             volcano.0 as u64 ^ ((volcano.1 as u64) << 8),
         );
-        for position in self.wdisk(volcano, radius) {
+        for position in self.wdisk(volcano, radius + i32::from(further > 0.0)) {
             if position == volcano {
                 continue;
             }
@@ -1054,6 +1081,13 @@ impl Game {
                 .as_deref()
                 .is_some_and(|feature| self.rules.features[feature].natural_wonder);
             if natural_wonder {
+                continue;
+            }
+            if self.wdist(volcano, position) > radius {
+                if !self.disaster_immune(position, None) {
+                    let rows = spec.damage(severity).on_the_outer_ring(further);
+                    self.strike_tile_by_rows(position, rows, &mut rng);
+                }
                 continue;
             }
             // `Features_XP2.ValidForReplacement` is the exact list of ordinary
@@ -1141,7 +1175,7 @@ impl Game {
         if tiles.is_empty() {
             return;
         }
-        self.resolve_drought(&tiles);
+        self.resolve_drought(&tiles, severity, rng);
         self.droughts.push(Drought {
             tiles,
             severity,
@@ -1242,6 +1276,8 @@ impl Game {
     /// Storms follow the Earth's wind belts, thirty degrees each: westward in
     /// the tropics and past the sixtieth parallels, eastward between. The wind
     /// leans towards the pole, and towards the equator beyond the sixtieth.
+    /// Within five degrees of the equator the third never blows and the other
+    /// two are even (`PrevailingWinds`).
     /// On the logged Small maps all 930 steps away from the rows where two
     /// belts meet go the belt's way, 2:2:1 (2026-12-24).
     fn winds(&self, position: Pos) -> Vec<Pos> {
@@ -1260,9 +1296,11 @@ impl Game {
         } else {
             (southern, northern)
         };
+        let ways = [straight, leaning, straight, leaning, other];
+        let ways = if belt < 5.0 { &ways[..2] } else { &ways[..] };
         // A storm at the edge of the map takes one of the ways still open.
-        [straight, straight, leaning, leaning, other]
-            .into_iter()
+        ways.iter()
+            .copied()
             .filter_map(|heading| self.map.compass_step(position, heading))
             .collect()
     }
@@ -1843,7 +1881,13 @@ mod citizen_loss_tests;
 mod drowned_work_tests;
 
 #[cfg(test)]
+mod eruption_tests;
+
+#[cfg(test)]
 mod flood_fertility_tests;
+
+#[cfg(test)]
+mod resistant_tests;
 
 #[cfg(test)]
 mod wheel_tests;

@@ -392,13 +392,7 @@ pub fn save(session: &Session, out: &mut Vec<u8>) -> bool {
 /// state. The live fog and pause flags, response shape, and validation belong
 /// to the protocol and therefore happen once here.
 pub fn pace(session: &mut Session, parsed: &Value) -> Value {
-    if let Some(paused) = parsed["paused"].as_bool() {
-        session.set_spectator_paused(paused);
-    }
-    if let Some(on) = parsed["tactics_fog"].as_bool() {
-        session.game.tactics.fog = on;
-        session.params.tactics.fog = on;
-    }
+    set_pace(session, parsed);
     let mut out = session.state();
     let invalid_countdown = parsed["between_game_countdown_ms"]
         .as_u64()
@@ -407,6 +401,17 @@ pub fn pace(session: &mut Session, parsed: &Value) -> Value {
         out["error"] = json!(COUNTDOWN_ERROR);
     }
     out
+}
+
+/// What [`pace`] changes in the world, without the state it answers with.
+pub fn set_pace(session: &mut Session, parsed: &Value) {
+    if let Some(paused) = parsed["paused"].as_bool() {
+        session.set_spectator_paused(paused);
+    }
+    if let Some(on) = parsed["tactics_fog"].as_bool() {
+        session.game.tactics.fog = on;
+        session.params.tactics.fog = on;
+    }
 }
 
 /// `POST /fog-honest` — `{"on": true}` makes every Civ AI at the table plan
@@ -938,6 +943,15 @@ pub fn forecast(session: &Session, parsed: &Value) -> Value {
 /// already produced. The browser decorates the result afterwards; that is its
 /// business, not the protocol's.
 pub fn view(session: &mut Session, parsed: &Value) -> Value {
+    let error = set_view(session, parsed);
+    let mut out = session.state();
+    out["error"] = error;
+    out
+}
+
+/// What [`view`] changes, without the state it answers with: the error, or
+/// null.
+pub fn set_view(session: &mut Session, parsed: &Value) -> Value {
     let result = match parsed.get("player") {
         Some(Value::Null) => session.set_view_player(None),
         Some(value) => value
@@ -946,12 +960,10 @@ pub fn view(session: &mut Session, parsed: &Value) -> Value {
             .and_then(|pid| session.set_view_player(Some(pid as usize))),
         None => Err("missing player".to_string()),
     };
-    let mut out = session.state();
-    out["error"] = match result {
+    match result {
         Ok(()) => Value::Null,
         Err(error) => Value::String(error),
-    };
-    out
+    }
 }
 
 /// What `POST /action` produced, and the two facts its callers act on.

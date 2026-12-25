@@ -80,9 +80,10 @@ desktop and restart it once when prompted. The companion adds this picker
 beside that version in **CIVVIS Single Player**. Keep both mods enabled when
 loading the save. The original version's report has no level indicator.
 Check the companion window after each CIVVIS rival has played a turn.
-It confirms the level from the rivals' own game data. Once the newer AI fix
-arrives, open the companion before launching Civ VI so it can retire its
-extra copy. It never edits your subscription.
+It confirms the level from the rivals' own game data. If Steam updates AI
+fix while the companion is closed, the helper steps aside when the game
+loads. The companion removes its own helper on its next launch once it has
+checked the download. It never edits your subscription.
 
 For local play, choose **Multiplayer → Hot Seat** and leave at least one
 slot set to **Computer**. Use one major AI overhaul at a time and keep the
@@ -689,6 +690,21 @@ One makes the table no slower, two do. It rarely wins by conquest (3%) and chang
 when another victory is nearer. In the real game (`single-20261225T001615Z`, Deity,
 Online) it declared war on two rivals (t84, t91), took two city-states, had the most
 cities (14) and won the game on Science at turn 137.
+
+**A city left open is taken, by you or by anyone else.** A rival on Science, Culture or
+Diplomacy builds no army for a war, but it has soldiers, and it uses them on a neighbour's
+city of three or more citizens that they can take as they stand
+(`idle-army-takes-the-open-city`, armed in `deploy/hotseat-force-on.txt`). As a rule it
+denounces the owner first and declares war about five turns later, so there is time for
+Walls. It leaves friends and allies alone, and an owner whose army is the larger. In
+three real games from one save (`single-20261225T052542Z`, `T060604Z` and `T165520Z`, Deity,
+Online) a Culture rival denounced the person at turns 69 to 71, declared war at turns 74 to 76
+and took their only city at turns 101, 95 and 84 to 89; before the rule, about 45 games had seen
+one war on the person. In the last of them the person had what the game allows a player, up to
+eight soldiers, one a tile; in the first two 27 stood on the city's own tile. The test script
+builds no Walls, which a real player can in the turns between. Against other engine rivals the rule costs nothing: 270 of
+1,440 simulated seats won with it and 269 without, each map played both ways. A Religion
+seat does without it.
 
 Release the app first and the item second: the Workshop page sends players to a download
 that must already have **Single Player** in it.

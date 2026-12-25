@@ -229,6 +229,15 @@ fn write_out(key: &'static str, text: Vec<u8>) {
     });
 }
 
+/// Whether the page said it reads no state in this answer (`"state": false`).
+///
+/// The requests a page opens with change the world and are followed by its own
+/// read of it (`sendOpeningSettings` and `ensureOpeningPreset` in
+/// beta/shim.js). A state is megabytes, built ahead of the first turn.
+fn state_unread(parsed: &Value) -> bool {
+    parsed["state"].as_bool() == Some(false)
+}
+
 /// The fields [`decorate`](super::decorate) adds from `Shared`'s atomics.
 fn decorate_browser(o: &mut Value) {
     o["pace"] = json!(PACE.with(Cell::get));
@@ -555,6 +564,10 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
                 PAUSED.with(|held| held.set(paused));
             }
             with_session(|session| {
+                if state_unread(&parsed) {
+                    crate::routes::set_pace(session, &parsed);
+                    return Value::Null;
+                }
                 let mut out = crate::routes::pace(session, &parsed);
                 decorate_browser(&mut out);
                 out
@@ -664,6 +677,9 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
         // The page draws this answer and keeps the tiles of its last `/state`, so
         // the marks stay those of that list, whoever is watched from here on.
         ("POST", "/view") => with_session(|session| {
+            if state_unread(&parsed) {
+                return json!({"error": crate::routes::set_view(session, &parsed)});
+            }
             let mut out = crate::routes::view(session, &parsed);
             decorate_browser(&mut out);
             out
@@ -727,11 +743,15 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
                     PAUSED.with(|held| held.set(paused));
                     session.set_spectator_paused(paused);
                 }
-                let mut o = session.state();
-                o["error"] = match result {
+                let error = match result {
                     Ok(()) => Value::Null,
                     Err(error) => Value::String(error),
                 };
+                if state_unread(&parsed) {
+                    return json!({"error": error});
+                }
+                let mut o = session.state();
+                o["error"] = error;
                 decorate_browser(&mut o);
                 o
             })

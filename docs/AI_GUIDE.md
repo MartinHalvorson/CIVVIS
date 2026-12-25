@@ -175,7 +175,8 @@ Grievances, relative military strength, and the voter's city-state interest.
 Supporting agents accept the mandated coalition war, retarget their campaign
 at the captured objective, and prefer liberation over keeping or razing it.
 Espionage follows the same plan. Advanced agents reserve a home Counterspy for
-Science or recovery when a Capital or Spaceport needs protection; other agents
+Science or recovery when a Capital or Spaceport needs protection, and a Science
+seat sends an idle Spy to its Spaceport's city when none stands there; other agents
 establish sources, select mission promotions, and target rival technologies,
 Spaceports, Great Works, city-state Envoys, Governors, production, or Loyalty
 according to victory strategy and campaign target. Operation ordering combines

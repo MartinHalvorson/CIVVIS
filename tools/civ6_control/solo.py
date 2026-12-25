@@ -40,6 +40,17 @@ MOD_ID = "0f5b8a53-6c1e-4d0b-8a77-52f0c1c5e9d4"
 MANIFEST = f"{MOD_NAME}.modinfo"
 OPTIONS = "CivvisBonusOptions.sql"
 
+# A Steam download can finish after the companion quits. Civ VI then
+# sees both mods until the next launch of the app. Let the item's strategy
+# load first (950), and enable the extra scripts only if it wasn't there.
+# This belongs to the current gameplay database, never to a saved game.
+_CLAIM = """INSERT INTO GlobalParameters (Name, Value)
+SELECT 'CIVVIS_COMPANION_SEATS', '1'
+WHERE NOT EXISTS (SELECT 1 FROM Types WHERE Type = 'CIVVIS_ENGINE_SEAT');
+"""
+_GUARD = ("if not GlobalParameters or tonumber(GlobalParameters.CIVVIS_COMPANION_SEATS) ~= 1 "
+          "then return; end\n")
+
 
 def settings_db() -> Path:
     named = os.environ.get(SETTINGS_ENV)
@@ -81,9 +92,14 @@ def remove() -> bool:
     folder = own_folder()
     if not (folder / MANIFEST).is_file():
         return False
-    for path in _managed(folder):
+    files = _managed(folder)
+    install.make_writable(folder)
+    for path in files:
         path.unlink()
-    folder.rmdir()
+    try:
+        folder.rmdir()
+    except OSError:
+        pass  # Civ VI sees no mod in an empty folder: it must not stop the Play that asked.
     return True
 
 
@@ -138,6 +154,27 @@ def listed() -> str:
     return "".join(f"    <File>{name}</File>\n" for name in payload())
 
 
+def _helper_name(name: str) -> str:
+    """Civ VI resolves UI contexts, imports and their paired scripts by name."""
+    if name == OPTIONS:
+        return name
+    return name.replace("Civvis", "CivvisCompanion", 1)
+
+
+def _helper_file(name: str, text: str) -> str:
+    if name == f"{install.SOLO_TURNS}.sql":
+        return _CLAIM + text
+    if name == "CivvisBonuses.lua":
+        # The original controller can also supply the old subscription's
+        # missing bonus files. Leave its reporting and hooks to one copy.
+        return _GUARD + "if tonumber(GlobalParameters.CIVVIS_CONTROL_BONUSES) == 1 then return; end\n" + text
+    if name.endswith(".lua") and name != f"{BODY}.lua":
+        # Keep the actual agent body byte-identical. Only its caller can
+        # include it, and only the winner of the claim can reach that call.
+        return _GUARD + text.replace(f'include("{BODY}")', f'include("{_helper_name(BODY)}")')
+    return text
+
+
 def modinfo(*, supplement: bool = False) -> str:
     extra = before = after = ""
     description = ("While the CIVVIS program runs beside the game, its engine plays the computer "
@@ -161,7 +198,7 @@ def modinfo(*, supplement: bool = False) -> str:
 """
         after = rivals.BONUS_ACTIONS
         extra = "".join(f"    <File>{name}</File>\n" for name in (OPTIONS, *rivals.bonuses()))
-    return f"""<?xml version="1.0" encoding="utf-8"?>
+    manifest = f"""<?xml version="1.0" encoding="utf-8"?>
 <Mod id="{MOD_ID}" version="1">
   <Properties>
     <Name>CIVVIS Single Player</Name>
@@ -178,19 +215,40 @@ def modinfo(*, supplement: bool = False) -> str:
 {extra}{listed()}  </Files>
 </Mod>
 """
+    # Keep the mod and configuration IDs for saved games, but use private
+    # action and file names, including the NotificationPanel_ extension.
+    root = ET.fromstring(manifest)
+    for node in root.iter("File"):
+        node.text = _helper_name(node.text)
+    for action in root.find("InGameActions"):
+        action.set("id", _helper_name(action.get("id")))
+        if action.findtext("Properties/LoadOrder") == "950":
+            action.find("Properties/LoadOrder").text = "951"
+    for criterion in root.findall("ActionCriteria/Criteria"):
+        criterion.set("id", _helper_name(criterion.get("id")))
+    for action in root.findall("InGameActions/*[@criteria]"):
+        action.set("criteria", _helper_name(action.get("criteria")))
+    return '<?xml version="1.0" encoding="utf-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
 
 
-def build(target: Path, *, supplement: bool = False) -> Path:
-    """The files as a mod of their own, in `target` (made, or refreshed file by file)."""
-    target = Path(target)
-    old = _managed(target)
+def helper_payload(*, supplement: bool = False) -> dict[str, str]:
+    """The companion's private copies, including their own mod manifest."""
     wanted = payload()
     if supplement:
         from civ6_control import rivals
 
         wanted[OPTIONS] = (rivals.SOURCE / OPTIONS).read_text(encoding="utf-8")
         wanted.update(rivals.bonuses())
+    wanted = {_helper_name(name): _helper_file(name, text) for name, text in wanted.items()}
     wanted[MANIFEST] = modinfo(supplement=supplement)
+    return wanted
+
+
+def build(target: Path, *, supplement: bool = False) -> Path:
+    """The files as a mod of their own, in `target` (made, or refreshed file by file)."""
+    target = Path(target)
+    old = _managed(target)
+    wanted = helper_payload(supplement=supplement)
     target.mkdir(parents=True, exist_ok=True)
     for name, text in wanted.items():
         if (target / name) in old and (target / name).read_bytes() == text.encode("utf-8"):

@@ -38,6 +38,89 @@
     ],
     "fertility_chance": [0.35, 0.5, 0.75],
     "fertility_production_chance": [0.15, 0.25, 0.35],
+    "fertility_science_chance": [0.0, 0.1, 0.15],
+    "outer_ring": [0.0, 0.0, 0.3],
+    "wonder_rows": {
+      "eyjafjallajokull": {
+        "damage": [
+          {},
+          {
+            "improvement_destroyed": 0.75,
+            "improvement_pillaged": 1.0,
+            "district_pillaged": 0.75,
+            "building_pillaged": 1.0,
+            "civilian_killed": 0.3,
+            "citizen_killed": 0.3,
+            "city_garrison": [1.0, 40.0, 60.0],
+            "city_walls": [1.0, 40.0, 60.0],
+            "land_units": [1.0, 40.0, 60.0]
+          },
+          {
+            "improvement_destroyed": 0.8,
+            "improvement_pillaged": 1.0,
+            "district_pillaged": 0.8,
+            "building_pillaged": 1.0,
+            "civilian_killed": 0.4,
+            "citizen_killed": 0.4,
+            "city_garrison": [1.0, 60.0, 80.0],
+            "city_walls": [1.0, 60.0, 80.0],
+            "land_units": [1.0, 60.0, 80.0]
+          }
+        ],
+        "fertility_chance": [0.0, 0.5, 0.75],
+        "fertility_production_chance": [0.0, 0.25, 0.35],
+        "fertility_science_chance": [0.0, 0.1, 0.15],
+        "fertility_culture_chance": [0.0],
+        "outer_ring": [0.0, 0.0, 0.4]
+      },
+      "kilimanjaro": {
+        "damage": [
+          {
+            "improvement_pillaged": 1.0,
+            "building_pillaged": 1.0
+          },
+          {
+            "improvement_destroyed": 0.8,
+            "improvement_pillaged": 1.0,
+            "district_pillaged": 0.8,
+            "building_pillaged": 1.0,
+            "civilian_killed": 0.2,
+            "citizen_killed": 0.2,
+            "city_garrison": [1.0, 40.0, 60.0],
+            "city_walls": [1.0, 40.0, 60.0],
+            "land_units": [1.0, 40.0, 60.0]
+          },
+          {}
+        ],
+        "fertility_chance": [0.5, 0.5, 0.0],
+        "fertility_production_chance": [0.25, 0.35, 0.0],
+        "fertility_science_chance": [0.0, 0.15, 0.0],
+        "fertility_culture_chance": [0.0],
+        "outer_ring": [0.0, 0.5, 0.0]
+      },
+      "vesuvius": {
+        "damage": [
+          {},
+          {},
+          {
+            "improvement_destroyed": 0.8,
+            "improvement_pillaged": 1.0,
+            "district_pillaged": 0.8,
+            "building_pillaged": 1.0,
+            "civilian_killed": 1.0,
+            "citizen_killed": 1.0,
+            "city_garrison": [1.0, 70.0, 90.0],
+            "city_walls": [1.0, 70.0, 90.0],
+            "land_units": [1.0, 70.0, 90.0]
+          }
+        ],
+        "fertility_chance": [0.0, 0.0, 0.25],
+        "fertility_production_chance": [0.0, 0.0, 0.25],
+        "fertility_science_chance": [0.0, 0.0, 0.25],
+        "fertility_culture_chance": [0.0, 0.0, 0.5],
+        "outer_ring": [0.0, 0.0, 0.5]
+      }
+    },
     "radius": [1, 1, 1]
   },
   "river_flood": {
@@ -84,6 +167,13 @@
     "per_game": 5.0,
     "per_intensity_tiers": [[0.0, 0.0], [15.0, 3.0], [23.0, 5.0], [30.0, 15.0], [15.0, 30.0]],
     "severities": 2,
+    "damage": [
+      {"improvement_pillaged": 1.0},
+      {"improvement_destroyed": 0.3, "improvement_pillaged": 1.0}
+    ],
+    "improvements": [
+      "camp", "farm", "hacienda", "mekewap", "mound", "outback_station", "pasture", "plantation", "terrace_farm"
+    ],
     "fertility_chance": [0.0, 0.0],
     "fertility_production_chance": [0.0, 0.0],
     "duration": [5, 10],

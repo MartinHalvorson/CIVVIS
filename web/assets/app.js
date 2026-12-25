@@ -9213,6 +9213,9 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     document.getElementById("mappoles").value = st.map.poles || "poles";
     document.getElementById("startposition").value = st.map.start_position || "standard";
     document.getElementById("worldage").value = st.map.world_age || "standard";
+    document.getElementById("disasters").value = String(st.disaster_intensity ?? 2);
+    // An arena has no Barbarians whatever was chosen for a world.
+    if (!tactics) document.getElementById("barbarians").value = st.barbarians === false ? "off" : "on";
     syncEarthShape();
     document.getElementById("gamespeed").value = st.game_speed || "standard";
     // Every other control here adopts the world on screen; the seed must not.
@@ -30865,7 +30868,10 @@ function empireGovernors() {
   const reassign = legalFor("reassign_governor");
   const promote = legalFor("promote_governor");
   const cityName = id => (state.cities.find(city => city.id === id) || {}).name || `city ${id}`;
-  const roster = Object.entries(specs).map(([id, spec]) => {
+  // Ibrahim is Suleiman's alone.
+  const ours = Object.entries(specs).filter(([id, spec]) =>
+    !spec.unique_to || spec.unique_to === me.civ || (me.governor_roster || {})[id]);
+  const roster = ours.map(([id, spec]) => {
     const posting = (me.governor_roster || {})[id];
     const mine = posting !== undefined;
     const city = posting && posting.city !== null
@@ -31414,6 +31420,10 @@ function cityScreenOpen() {
 // view and in play (CityPanel.xml and ProductionPanel.xml are docked panels,
 // neither is a screen). A unit's panel and a city's share one corner, so the
 // city is what is selected for as long as this is up.
+// A rival's city opens as far as your access to its owner reaches: Secret opens
+// the Capital, Top Secret every city. The server sends its figures then
+// (`Game::sees_inside_city`), and the panel shows them and takes no order.
+const cityCanBeRead = city => city.owner === 0 || (!SPEC && Boolean(city.yields));
 function openCityScreen(id) {
   if (SPEC || window.civvisSeatLookOnly) return;
   const arriving = !cityScreenOpen() || (id !== undefined && id !== cityScreenId);
@@ -31422,7 +31432,7 @@ function openCityScreen(id) {
   document.getElementById("cityscreen").classList.add("open");
   document.body.classList.add("city-open");
   const city = state && state.cities.find(candidate =>
-    candidate.id === cityScreenId && candidate.owner === 0);
+    candidate.id === cityScreenId && cityCanBeRead(candidate));
   if (city && arriving) {
     selCity = city;
     if (sel) { sel = null; clearUnitIntel(); drawUbar(); }
@@ -31916,8 +31926,9 @@ function drawCityScreen() {
   if (!cityScreenOpen()) return;
   if (!state || SPEC) { closeCityScreen(); return; }
   const city = state.cities.find(candidate =>
-    candidate.id === cityScreenId && candidate.owner === 0);
+    candidate.id === cityScreenId && cityCanBeRead(candidate));
   if (!city) { closeCityScreen(); return; }
+  const rival = city.owner !== 0;
 
   const yields = city.yields || {};
   const perTurn = yields.production || 0;
@@ -32037,6 +32048,19 @@ function drawCityScreen() {
     }
   }
   document.getElementById("cityscreen-dossier").innerHTML = dossier;
+  if (rival) {
+    document.getElementById("cityscreen-build").innerHTML =
+      `<div class="build-head"><div class="build-title">${escapeAttr(
+        titleCase(state.players[city.owner]?.civ || "Rival"))} city</div></div>` +
+      `<div class="build-scroll"><div class="city-group"><div class="city-group-head">Producing` +
+      `<span>${!current ? "nothing" : queueTurns === Infinity ? "stalled" : `${turnsWord(queueTurns)} left`}</span></div>` +
+      (current ? `<div class="build-item current"><span class="build-glyph">` +
+        `${current.unit ? "⚔" : prodGlyph(current)}</span>` +
+        `<span class="build-text"><span class="build-name">${escapeAttr(itemPlainName(current))}</span>` +
+        prog(banked, queueCost, "#d7b66a") + `</span></div>` : "") +
+      `</div><div class="empty-state">Open to you through your Access Level.</div></div>`;
+    return;
+  }
 
   // Everything this city could start, gathered by what it is rather than by
   // where it would go, with its purchases attached.
@@ -35067,14 +35091,15 @@ function catalogTileYields(t) {
   return tileYieldsSuppressed(t) ? emptyTileYields() : y;
 }
 // What a storm's silt left behind. Gathering Storm's disasters are a trade, not
-// a pure loss, and `Game::player_tile_yields` adds these three straight onto the
+// a pure loss, and `Game::player_tile_yields` adds these straight onto the
 // tile — which is why a twice-flooded Floodplain outyields the catalogue row it
 // is still filed under.
 function tileDisasterYields(t) {
   const d = t && t.disaster_yields;
   if (!d) return null;
   return { food: Number(d.food) || 0, production: Number(d.production) || 0,
-           gold: 0, science: 0, culture: 0, faith: Number(d.faith) || 0 };
+           gold: 0, science: Number(d.science) || 0, culture: Number(d.culture) || 0,
+           faith: Number(d.faith) || 0 };
 }
 // Ground that pays nothing at all, matching the first line of
 // `Game::player_tile_yields`: a flooded lowland waiting on a Flood Barrier and a
@@ -37189,7 +37214,9 @@ cv.addEventListener("click", ev => {
   if (!tackMode && !interfaceMode && !sitePick && !SPEC && state && !debuggerView() && !window.civvisSeatLookOnly) {
     const plate = cityPlateAt(sx, sy);
     const city = plate && state.cities.find(candidate => candidate.id === plate.city);
-    if (city && city.owner === 0) {
+    // A tap with a unit in hand is that unit's order, a rival's plate or not.
+    const ordering = sel && mapPointerType === "touch";
+    if (city && (city.owner === 0 || (cityCanBeRead(city) && !ordering))) {
       selCity = city; sel = null;
       clearUnitIntel();
       openCityScreen(city.id);
@@ -37642,6 +37669,10 @@ function tileTipLines(t, pos, tileKey) {
   }
 
   if (city) {
+    const owner = state.players[city.owner];
+    if (!SPEC && city.owner !== 0 && owner && !owner.is_minor && !owner.is_barbarian)
+      lines.push(cityCanBeRead(city) ? "Click the city's name to view its details"
+        : "Increase Access Level to view this city's details");
     if (mapLens === "religion") {
       const entries = religiousPressureEntries(city);
       const total = entries.reduce((sum, entry) => sum + entry.pressure, 0);

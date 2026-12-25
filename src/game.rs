@@ -506,6 +506,7 @@ pub mod adjacency;
 pub mod quests;
 
 mod actions;
+use actions::Currency;
 mod built_from_beside;
 mod city;
 pub(crate) use city::{BuildingYieldTable, CITY_WORK_RANGE};
@@ -515,6 +516,9 @@ mod congress;
 mod defending_district;
 mod pos_map;
 pub use defending_district::DefendingDistrict;
+/// Great People: points, offers, activation, patronage and effects. See
+/// `game/great_people.rs`.
+mod deck_facts;
 #[cfg(test)]
 pub(crate) mod defending_district_tests;
 /// Espionage: spies, missions, promotions and counterspies. See
@@ -523,8 +527,6 @@ mod espionage;
 /// Experience: what a unit earns from fights and from exploring. See
 /// `game/experience.rs`.
 mod experience;
-/// Great People: points, offers, activation, patronage and effects. See
-/// `game/great_people.rs`.
 mod government_legacies;
 mod great_people;
 mod growth;
@@ -655,6 +657,9 @@ mod eras;
 /// Goody huts: tribal villages, meteor sites, and their rewards. See
 /// `game/goody_huts.rs`.
 mod goody_huts;
+/// Where a Governor may be posted, and Suleiman's Ibrahim. See
+/// `game/governor_posts.rs`.
+mod governor_posts;
 /// Healing: heal rates, healing locations and Holy Waters. See
 /// `game/healing.rs`.
 mod healing;
@@ -2296,7 +2301,7 @@ struct RegionalSlot {
 /// sweep. Hashing the interned name avoids ordering it by ruleset text.
 /// Hashed with the crate's fast hasher: a lookup is asked for every price a
 /// purchase loop quotes, and SipHash was most of the lookup.
-type PurchasePriceMemo = crate::fast_map::FastMap<(usize, u32, Name, u8, bool), Option<f64>>;
+type PurchasePriceMemo = crate::fast_map::FastMap<(usize, u32, Name, u8, Currency), Option<f64>>;
 
 /// Answer `key` from one query-memo slot, or compute it and keep it there.
 ///
@@ -2961,6 +2966,8 @@ pub struct QueryCache {
     // What the acting seat's governor settings were when `own_yields` was
     // derived: see `Game::own_settings_stamp`.
     own_yields_stamp: std::cell::Cell<u64>,
+    // What each seat's policy cards settle: see `game/deck_facts.rs`.
+    deck_facts: std::cell::RefCell<deck_facts::DeckFacts>,
     // The tile-grid epoch `rival_yields` was derived under. A tile that
     // changed hands, was improved or was pillaged moves it, whoever wrote it.
     rival_yields_epoch: std::cell::Cell<u64>,
@@ -5566,6 +5573,10 @@ pub struct Unit {
     /// What Natural Wonders taught the unit: bits of `game/wonder_visits.rs`.
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub wonder_lore: u8,
+    /// The city whose Archaeological Museum trained this Archaeologist. It supports
+    /// no second one while this one lives (`Game::museum_wants_an_archaeologist`).
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
+    pub home_museum: Option<u32>,
     /// Permanent combat-experience modifier inherited from the training
     /// city's military infrastructure.
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
@@ -9282,6 +9293,7 @@ pub fn is_agent_note(key: &str) -> bool {
                 | "sea_scout_claims"
                 | "seen_pad_disrupts"
                 | "seen_pad_posts"
+                | "spaceport_guard_posts"
                 | "sources_before_disrupt"
                 | "space_person_project_claims"
                 | "spy_steals"
@@ -9299,7 +9311,8 @@ const RULE_HOT_GP_LIBRARY: u16 = 1 << 4;
 const RULE_HOT_GP_UNIVERSITY: u16 = 1 << 5;
 const RULE_HOT_GP_RESEARCH_LAB: u16 = 1 << 6;
 const RULE_HOT_GP_WORKSHOP: u16 = 1 << 7;
-const RULE_HOT_GP_STRAT_ROUTE: u16 = 1 << 8;
+/// Rockefeller and Raja Todar Mal, by what stands at a route's destination.
+const RULE_HOT_GP_ROUTE: u16 = 1 << 8;
 const RULE_HOT_EMERG_ROUTE: u16 = 1 << 9;
 const RULE_HOT_TRADING_POST: u16 = 1 << 10;
 const RULE_HOT_GREAT_WORK: u16 = 1 << 11;
@@ -9309,6 +9322,8 @@ const RULE_HOT_GP_FACTORY: u16 = 1 << 12;
 const RULE_HOT_GP_SEAFARER: u16 = 1 << 13;
 /// The ten turns after a war of Cyrus, Chandragupta, Robert or Curtin began.
 const RULE_HOT_LEADER_WAR: u16 = 1 << 14;
+/// Abu al-Qasim al-Zahrawi, whom every wounded unit asks about.
+const RULE_HOT_GP_HEALER: u16 = 1 << 15;
 const RULE_HOT_GP_BUILDING_YIELD_MASK: u16 = RULE_HOT_GP_LIBRARY
     | RULE_HOT_GP_UNIVERSITY
     | RULE_HOT_GP_RESEARCH_LAB
@@ -9316,7 +9331,7 @@ const RULE_HOT_GP_BUILDING_YIELD_MASK: u16 = RULE_HOT_GP_LIBRARY
     | RULE_HOT_GP_FACTORY;
 const RULE_HOT_YIELD_MASK: u16 = RULE_HOT_WARLORDS_THRONE
     | RULE_HOT_GP_BUILDING_YIELD_MASK
-    | RULE_HOT_GP_STRAT_ROUTE
+    | RULE_HOT_GP_ROUTE
     | RULE_HOT_EMERG_ROUTE
     | RULE_HOT_TRADING_POST
     | RULE_HOT_GREAT_WORK
@@ -9350,7 +9365,9 @@ fn rule_hot_bit(key: &str) -> u16 {
                     b"research_lab_science" => RULE_HOT_GP_RESEARCH_LAB,
                     b"workshop_culture" => RULE_HOT_GP_WORKSHOP,
                     b"factory_production" => RULE_HOT_GP_FACTORY,
-                    b"strategic_destination_trade_gold" => RULE_HOT_GP_STRAT_ROUTE,
+                    b"strategic_destination_trade_gold"
+                    | b"domestic_route_gold_per_specialty_pct" => RULE_HOT_GP_ROUTE,
+                    b"land_unit_heal" => RULE_HOT_GP_HEALER,
                     b"naval_ocean_access" | b"naval_sight" | b"naval_combat_strength" => {
                         RULE_HOT_GP_SEAFARER
                     }
@@ -9498,6 +9515,12 @@ impl Counters {
     #[inline]
     pub(crate) fn has_seafarer_rules(&self) -> bool {
         (self.rule_hot_mask & RULE_HOT_GP_SEAFARER) != 0
+    }
+
+    /// True if a Great Person may heal this seat's land units.
+    #[inline]
+    pub(crate) fn has_healer_rules(&self) -> bool {
+        (self.rule_hot_mask & RULE_HOT_GP_HEALER) != 0
     }
 
     /// True if a leader's war ever earned this seat ten turns of its trait.
@@ -9649,6 +9672,10 @@ pub struct Player {
     /// budget is negative: one per complete 10 Gold of deficit.
     #[serde(default)]
     pub bankruptcy_amenity_penalty: i64,
+    /// Promotions this empire's Apostles, Spies and Rock Bands have taken. The
+    /// ones not taken yet are offered first ([`Game::deal_promotions`]).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub promotions_taken: BTreeSet<Name>,
     /// Extra weight this empire's governors put on food when assigning
     /// citizens, added to `citizen_strategy`'s food appetite.
     ///
@@ -10045,6 +10072,7 @@ impl Player {
             gold: 0.0,
             gold_per_turn: 0.0,
             bankruptcy_amenity_penalty: 0,
+            promotions_taken: BTreeSet::new(),
             citizen_food_bias: 0.0,
             city_directives: BTreeMap::new(),
             citizen_locks: CowMap::new(),
@@ -11589,6 +11617,12 @@ pub struct HostMirror {
     /// these are additive: a planned Arena, Luxury, or policy still changes
     /// the projected surplus instead of being masked by a frozen host value.
     pub observed_city_amenity_adjustments: Arc<BTreeMap<u32, i64>>,
+    /// Luxury copies by (player, luxury), as the host counts them minus what
+    /// this board's tiles, city-states and Great Merchants give. A live board
+    /// has no deals on it, so a Luxury bought was missing and one sold was
+    /// still there. Added inside [`Game::resource_access_count`]: a Plantation
+    /// planned here still adds its copy. Native games leave this empty.
+    pub observed_luxury_adjustments: Arc<BTreeMap<(usize, Name), i32>>,
     /// Per-city host-to-model Housing corrections for a mirrored Firaxis
     /// turn, the Amenity map's twin: `host - model`, added inside
     /// [`Game::city_housing`] so the board reads the host's ceiling while a
@@ -12181,11 +12215,6 @@ pub(crate) const LEADER_UNITS: [LeaderUnit; 5] = [
     },
 ];
 
-/// Whether `unit` is one [`LEADER_UNITS`] can hand back to the ordinary unit.
-pub(crate) fn is_leader_unit(unit: Name) -> bool {
-    LEADER_UNITS.iter().any(|row| unit.as_str() == row.unit)
-}
-
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(from = "GameSer", into = "GameSer")]
 pub struct Game {
@@ -12708,12 +12737,15 @@ pub struct Drought {
 const DISASTER_INTENSITY_SCALE: [f64; 5] = [0.0, 0.5, 1.0, 1.75, 2.75];
 
 /// Which half of a tile's permanent disaster fertility a roll landed on.
-/// `RandomEvent_Yields` rates Food and Production separately, and the tile
-/// holds them separately (`Tile::disaster_food`, `Tile::disaster_production`).
+/// `RandomEvent_Yields` rates each yield separately, and the tile holds them
+/// separately (`Tile::disaster_food` and its neighbours). Only an eruption
+/// leaves Science or Culture.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Fertility {
     Food,
     Production,
+    Science,
+    Culture,
 }
 
 /// The share of the map's volcanoes awake at each intensity before one goes
@@ -12907,6 +12939,9 @@ struct GameSer {
     observed_city_yield_adjustments: BTreeMap<u32, crate::rules::Yields>,
     #[serde(default)]
     observed_city_amenity_adjustments: BTreeMap<u32, i64>,
+    /// A list, not a map: JSON cannot key an object by a tuple.
+    #[serde(default)]
+    observed_luxury_adjustments: Vec<((usize, Name), i32)>,
     #[serde(default)]
     observed_city_housing_adjustments: BTreeMap<u32, f64>,
     /// A list, not a map: JSON cannot key an object by a tuple.
@@ -13248,6 +13283,9 @@ impl From<GameSer> for Game {
                 ),
                 observed_city_yield_adjustments: Arc::new(s.observed_city_yield_adjustments),
                 observed_city_amenity_adjustments: Arc::new(s.observed_city_amenity_adjustments),
+                observed_luxury_adjustments: Arc::new(
+                    s.observed_luxury_adjustments.into_iter().collect(),
+                ),
                 observed_city_housing_adjustments: Arc::new(s.observed_city_housing_adjustments),
                 observed_tile_yield_adjustments: Arc::new(
                     s.observed_tile_yield_adjustments.into_iter().collect(),
@@ -13470,6 +13508,9 @@ impl From<Game> for GameSer {
             observed_city_amenity_adjustments: Arc::unwrap_or_clone(
                 host.observed_city_amenity_adjustments,
             ),
+            observed_luxury_adjustments: Arc::unwrap_or_clone(host.observed_luxury_adjustments)
+                .into_iter()
+                .collect(),
             observed_city_housing_adjustments: Arc::unwrap_or_clone(
                 host.observed_city_housing_adjustments,
             ),
@@ -13612,6 +13653,7 @@ impl Game {
         Arc::make_mut(&mut self.observed_city_max_wall_hp).clear();
         Arc::make_mut(&mut self.observed_city_yield_adjustments).clear();
         Arc::make_mut(&mut self.observed_city_amenity_adjustments).clear();
+        Arc::make_mut(&mut self.observed_luxury_adjustments).clear();
         Arc::make_mut(&mut self.observed_city_housing_adjustments).clear();
         Arc::make_mut(&mut self.observed_tile_yield_adjustments).clear();
         Arc::make_mut(&mut self.observed_route_posts).clear();
@@ -16581,6 +16623,10 @@ impl Game {
                 }
                 if spec.class == "military" {
                     bonus += f64::from(city.keepsakes.military_unit_production_pct) / 100.0;
+                    if !player.governor_roster.is_empty() {
+                        let effect = crate::name!("military_unit_production_pct");
+                        bonus += self.governor_effect(pid, cid, effect) / 100.0;
+                    }
                 }
                 if spec.class == "military" && !player.counters.is_empty() {
                     let of = |key: &str| self.great_person_bonus(pid, key) / 100.0;
@@ -17409,28 +17455,26 @@ impl Game {
         self.score_parts(pid).iter().sum()
     }
 
-    /// Civ 6 score ranking: total first, then the shipped tiebreaker chain
-    /// (civics, cities, districts, Population, Great People, religion,
-    /// technologies, wonders). Higher is better on every key.
-    pub fn score_rank_key(&self, pid: usize) -> (i64, [i64; 9]) {
-        let parts = self.score_parts(pid);
-        (self.score(pid), parts)
+    /// Civ 6 score ranking: total first, then the lines of the score in the
+    /// order that breaks a tie ([`Game::score_lines`]). Higher is better on
+    /// every key.
+    pub fn score_rank_key(&self, pid: usize) -> (i64, [i64; 11]) {
+        (self.score(pid), self.score_lines(pid))
     }
 
     /// The stock team score is the sum of every member civilization's score;
-    /// the category vector is summed as well so the ordinary tiebreak chain
-    /// remains deterministic between tied teams.
-    pub fn team_score_rank_key(&self, pid: usize) -> (i64, [i64; 9]) {
-        let mut parts = [0_i64; 9];
+    /// the lines are summed as well so the ordinary tiebreak chain remains
+    /// deterministic between tied teams.
+    pub fn team_score_rank_key(&self, pid: usize) -> (i64, [i64; 11]) {
+        let mut lines = [0_i64; 11];
         let mut score = 0_i64;
         for member in self.team_members(pid) {
             score += self.score(member);
-            let member_parts = self.score_parts(member);
-            for (total, value) in parts.iter_mut().zip(member_parts) {
+            for (total, value) in lines.iter_mut().zip(self.score_lines(member)) {
                 *total += value;
             }
         }
-        (score, parts)
+        (score, lines)
     }
 
     /// The rating a unit adds to [`Game::military_power`]: the stronger of
@@ -18033,12 +18077,10 @@ impl Game {
         }
         let city_owner = self.cities.get(&city_id)?.owner;
         // Capturing or razing a Governor's city displaces that Governor. Amani
-        // is the one exception to domestic ownership because she may be
-        // assigned to a living city-state. Validate this here as well as at
-        // assignment time so old saves with a stale city id cannot reactivate
-        // an aura or panic a turn after the city is gone.
-        let valid_assignment = city_owner == pid
-            || (governor == crate::name!("amani") && self.players[city_owner].is_city_state());
+        // and Ibrahim are the exceptions to domestic ownership. Validate this
+        // here as well as at assignment time so old saves with a stale city id
+        // cannot reactivate an aura or panic a turn after the city is gone.
+        let valid_assignment = city_owner == pid || self.governor_serves_with(governor, city_owner);
         valid_assignment.then_some(city_id)
     }
 
@@ -18123,8 +18165,8 @@ impl Game {
             let Some(city_owner) = self.cities.owner_of(cid) else {
                 continue;
             };
-            let valid_assignment = city_owner == pid
-                || (governor == crate::name!("amani") && self.players[city_owner].is_city_state());
+            let valid_assignment =
+                city_owner == pid || self.governor_serves_with(governor, city_owner);
             if !valid_assignment {
                 continue;
             }
@@ -18180,20 +18222,16 @@ impl Game {
     }
 
     fn do_appoint_governor(&mut self, pid: usize, governor: &str, cid: u32) -> Result<(), String> {
-        if !self.rules.governors.contains_key(governor)
+        if !self.may_have_governor(pid, Name::new(governor))
             || self.players[pid].governor_roster.contains_key(governor)
             || self.governor_titles_available(pid) == 0
         {
             return Err("governor cannot be appointed".into());
         }
-        let city = self
-            .cities
-            .get(&cid)
-            .ok_or_else(|| "no such city".to_string())?;
-        let foreign_amani = governor == "amani"
-            && self.players[city.owner].is_minor
-            && !self.is_at_war(pid, city.owner);
-        if city.owner != pid && !foreign_amani {
+        if !self.cities.contains_key(&cid) {
+            return Err("no such city".into());
+        }
+        if !self.may_post_governor(pid, Name::new(governor), cid) {
             return Err("governor cannot be assigned to that city".into());
         }
         for state in self.players[pid].governor_roster.values_mut() {
@@ -18212,7 +18250,11 @@ impl Game {
         );
         self.players[pid].governor_titles_spent += 1;
         self.sync_governor_cities(pid);
-        if self.players[pid].governor_roster.len() == self.rules.governors.len() {
+        // "You have appointed all available Governors."
+        let available = (self.rules.governors.keys())
+            .filter(|&&governor| self.may_have_governor(pid, governor))
+            .count();
+        if self.players[pid].governor_roster.len() == available {
             self.first_historic_moment(
                 pid,
                 "all_governors_appointed",
@@ -18224,14 +18266,10 @@ impl Game {
     }
 
     fn do_reassign_governor(&mut self, pid: usize, governor: &str, cid: u32) -> Result<(), String> {
-        let city = self
-            .cities
-            .get(&cid)
-            .ok_or_else(|| "no such city".to_string())?;
-        let foreign_amani = governor == "amani"
-            && self.players[city.owner].is_minor
-            && !self.is_at_war(pid, city.owner);
-        if city.owner != pid && !foreign_amani {
+        if !self.cities.contains_key(&cid) {
+            return Err("no such city".into());
+        }
+        if !self.may_post_governor(pid, Name::new(governor), cid) {
             return Err("governor cannot be assigned to that city".into());
         }
         if !self.players[pid].governor_roster.contains_key(governor) {
@@ -19225,10 +19263,9 @@ impl Game {
                 if self.is_arena() {
                     self.declare_draw();
                 } else {
-                    // Ties resolve through the shipped chain (civics, cities,
-                    // districts, Population, Great People, religion,
-                    // technologies, wonders) before falling back to seat order.
-                    let mut best: Option<((i64, [i64; 9]), i64)> = None;
+                    // Ties resolve through the shipped chain
+                    // (`Game::score_lines`) before falling back to seat order.
+                    let mut best: Option<((i64, [i64; 11]), i64)> = None;
                     let mut best_pid = 0;
                     let mut seen_teams = BTreeSet::new();
                     for pl in &self.players {

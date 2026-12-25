@@ -3464,6 +3464,39 @@ fn a_side_with_a_city_it_cannot_field_from_falls_with_its_last_unit() {
     }
 }
 
+/// Gold with no Production behind it fields the next unit all the same: what the city
+/// offers for sale is what it sells.
+#[test]
+fn an_arena_that_grants_gold_alone_sells_the_next_unit() {
+    let mut game = Game::new_with(GameOptions {
+        map_script: MapScript::Battlefield,
+        tactics: TacticsRules {
+            cities: 1,
+            production: 0,
+            gold: 500,
+            ..TacticsRules::default()
+        },
+        ..GameOptions::new(2, 10, 10, 7_311, 250, 0)
+    });
+    for uid in game.player_unit_ids(0) {
+        game.remove_unit(uid);
+    }
+    game.players[0].gold = 5_000.0;
+    let city = game.player_city_ids(0)[0];
+    assert!(game.producible_items(0, city).is_empty(), "it builds none");
+    let for_sale: Vec<Action> = game
+        .legal_actions(0)
+        .into_iter()
+        .filter(|action| matches!(action, Action::Buy { .. }))
+        .collect();
+    assert!(!for_sale.is_empty());
+    for purchase in &for_sale {
+        let mut after = game.clone();
+        assert_eq!(after.apply(0, purchase), Ok(()), "{purchase:?}");
+        assert_eq!(after.player_unit_ids(0).len(), 1, "{purchase:?}");
+    }
+}
+
 /// An arena has no empire behind it, so it runs none of an empire's
 /// bookkeeping against the army: no city may be founded on it, an army
 /// costs nothing to keep — bankruptcy would otherwise disband the units

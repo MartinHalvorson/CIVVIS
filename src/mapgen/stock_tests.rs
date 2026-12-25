@@ -7,13 +7,16 @@ const GLOBE: MapTopology = MapTopology::Planet;
 const POLED: MapPoles = MapPoles::Poles;
 
 /// The world types the game ships, each with the script that draws it.
-const STOCK: [(MapScript, StockScript); 6] = [
+const STOCK: [(MapScript, StockScript); 9] = [
     (MapScript::Continents, StockScript::Continents),
     (MapScript::Pangaea, StockScript::Pangaea),
     (MapScript::SmallContinents, StockScript::SmallContinents),
     (MapScript::Islands, StockScript::IslandPlates),
     (MapScript::InlandSea, StockScript::InlandSea),
     (MapScript::Lakes, StockScript::Lakes),
+    (MapScript::SevenSeas, StockScript::SevenSeas),
+    (MapScript::ContinentsIslands, StockScript::ContinentsIslands),
+    (MapScript::Primordial, StockScript::Primordial),
 ];
 
 fn is_sea(tile: &crate::world::Tile) -> bool {
@@ -38,7 +41,7 @@ fn small_world(script: MapScript, topology: MapTopology, seed: u64) -> WorldMap 
 /// Every world type the game ships is on the list, and nothing of CIVVIS's
 /// own is: a type either has a script to follow or it does not.
 #[test]
-fn the_six_shipped_world_types_and_no_others_have_a_stock_script() {
+fn the_shipped_world_types_and_no_others_have_a_stock_script() {
     for (script, stock) in STOCK {
         assert_eq!(stock_script(script), Some(stock), "{script:?}");
     }
@@ -455,4 +458,41 @@ fn a_standard_continents_world_has_the_live_games_relief() {
         (150.0..=270.0).contains(&land_per_volcano),
         "{land_per_volcano:.0} land plots per volcano"
     );
+}
+
+/// `Primordial.lua` carries its own `AddTerrainFromContinents` (four
+/// volcanoes where the shared one wants one), its own `MarkCoastalLowlands`
+/// (half as much again, and a lake's shore counts), and asks the feature
+/// generator for three times the marsh and half as much rainforest again.
+/// The land drawing is held plot for plot by `shipped/tests.rs`; these passes
+/// run after it.
+#[test]
+fn a_primordial_world_erupts_floods_and_steams() {
+    let per_land = |script, wanted: &dyn Fn(&crate::world::Tile) -> bool| {
+        let (mut found, mut land) = (0, 0);
+        for seed in 0..6 {
+            for tile in small_world(script, FLAT, 9_100 + seed).tiles.values() {
+                land += usize::from(!is_water(tile));
+                found += usize::from(wanted(tile));
+            }
+        }
+        found as f64 / land as f64
+    };
+    let ratio = |wanted: &dyn Fn(&crate::world::Tile) -> bool| {
+        per_land(MapScript::Primordial, wanted) / per_land(MapScript::ContinentsIslands, wanted)
+    };
+    let feature =
+        |name: &'static str| move |tile: &crate::world::Tile| tile.feature.as_deref() == Some(name);
+    let volcanoes = ratio(&feature("volcano"));
+    assert!(volcanoes > 2.5, "{volcanoes:.2} times the volcanoes");
+    let marsh = ratio(&feature("marsh"));
+    assert!(marsh > 2.0, "{marsh:.2} times the marsh");
+    let jungle = ratio(&feature("jungle"));
+    assert!(jungle > 1.1, "{jungle:.2} times the rainforest");
+    let lowland = ratio(&|tile| tile.coastal_lowland > 0);
+    assert!(lowland > 1.4, "{lowland:.2} times the lowland");
+    // The budget itself, at each World Age: `iDivisor` times fifty, over four.
+    let budget = |script| crate::setup::WorldAge::ALL.map(|age| land_per_volcano(script, age));
+    assert_eq!(budget(MapScript::Primordial), [25.0, 37.5, 50.0]);
+    assert_eq!(budget(MapScript::Continents), [150.0, 250.0, 300.0]);
 }

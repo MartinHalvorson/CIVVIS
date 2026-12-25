@@ -273,16 +273,30 @@ fn a_lone_computer_seat_takes_the_race_its_table_is_won_by() {
 }
 
 #[test]
-fn the_prophet_race_requires_a_usable_exit() {
+fn three_players_race_for_a_prophet_with_conquest_or_the_tally_beside_it() {
     let mut g = opening(3);
     lobby(&mut g, "religious,domination");
     assert_eq!(choice(&g), Some(VictoryTarget::Religion));
     lobby(&mut g, "religious,score");
     assert_eq!(choice(&g), Some(VictoryTarget::Religion));
-    lobby(&mut g, "religious");
-    assert_eq!(choice(&g), None);
-    g.players[0].prophet_pending = true;
-    assert_eq!(choice(&g), Some(VictoryTarget::Religion));
+}
+
+#[test]
+fn a_lobby_that_only_religion_wins_is_played_for_religion() {
+    for players in [2, 3, 4, 6, 8] {
+        for rung in ["prince", "immortal"] {
+            let mut g = opening(players);
+            for player in g.players.iter_mut().take(players) {
+                player.civ = "Rome".into();
+            }
+            g.difficulty = rung.to_string();
+            lobby(&mut g, "religious");
+            let plan = vec![Some(VictoryTarget::Religion); players];
+            assert_eq!(openings(&g, players), plan, "{players} at {rung}");
+            g.players[0].civ = "Kongo".into();
+            assert_eq!(choice(&g), None);
+        }
+    }
 }
 
 #[test]

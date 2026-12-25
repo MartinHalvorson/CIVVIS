@@ -46,12 +46,12 @@ mod passages;
 /// The production catalogue: what a city may produce, its costs, and what
 /// blocks it. See `game/city/production.rs`.
 mod production;
-mod wonder_ground;
+pub(in crate::game) use production::Menu;
 pub(crate) use production::ProductionRuleTables;
-pub(in crate::game) use production::TradersInTraining;
 /// Rivers: river edges and components, dams, and the river Holy Site. See
 /// `game/city/rivers.rs`.
 mod rivers;
+mod wonder_ground;
 /// The two longest sources of a city's yields: its buildings and its trade
 /// routes. See `game/city/yield_sources.rs`.
 mod yield_sources;
@@ -2399,7 +2399,9 @@ impl Game {
             .units
             .values()
             .filter(|u| u.owner == owner)
-            .map(|u| self.rules.units[u.kind].ranged_strength)
+            .map(|u| &self.rules.units[u.kind])
+            .filter(|spec| spec.arms_cities())
+            .map(|spec| spec.ranged_strength)
             .fold(3.0, f64::max);
         let base = self.players[owner]
             .counters
@@ -2467,7 +2469,8 @@ impl Game {
     /// A garrison counts its own strength and its corps or army's, less its
     /// wounds; what it would add in a fight of its own does not count. Neither
     /// half counts aircraft: Đà Lạt read 63 with a Bomber of 85 parked in it
-    /// (civvis-20261223T082112Z, turn 152).
+    /// (civvis-20261223T082112Z, turn 152). A Giant Death Robot counts only
+    /// where it stands ([`crate::rules::UnitSpec::arms_cities`]).
     pub(in crate::game) fn militia_or_garrison_strength(&self, owner: usize, pos: Pos) -> f64 {
         let strongest_built = self.players[owner]
             .counters
@@ -2478,7 +2481,7 @@ impl Game {
                     .values()
                     .filter(|u| u.owner == owner)
                     .map(|u| &self.rules.units[u.kind])
-                    .filter(|spec| spec.domain.as_deref() != Some("air"))
+                    .filter(|spec| spec.arms_cities())
                     .map(|spec| spec.strength)
                     .fold(20.0, f64::max)
             });
@@ -2909,6 +2912,8 @@ impl Game {
         // trade, not a pure loss: the ground they wreck comes back richer.
         yields.food += tile.disaster_food;
         yields.production += tile.disaster_production;
+        yields.science += f64::from(tile.disaster_science);
+        yields.culture += f64::from(tile.disaster_culture);
         if tile.drought {
             self.apply_drought_food_penalty(tile, &mut yields);
         }
@@ -3313,6 +3318,8 @@ impl Game {
                         yields.faith += tile.disaster_faith;
                         yields.food += tile.disaster_food;
                         yields.production += tile.disaster_production;
+                        yields.science += f64::from(tile.disaster_science);
+                        yields.culture += f64::from(tile.disaster_culture);
                         return yields;
                     }
                 }
@@ -6149,7 +6156,7 @@ impl Game {
         } else if memo.keeps_own_yields.get() {
             // The two settings an agent writes on its own seat most, read
             // back rather than trusted to be reported.
-            let stamp = self.own_settings_stamp();
+            let stamp = self.own_settings_stamp(self.current);
             if memo.own_yields_stamp.get() != stamp {
                 memo.own_yields.borrow_mut().clear();
                 memo.own_yields_stamp.set(stamp);
@@ -6158,30 +6165,6 @@ impl Game {
         } else {
             None
         }
-    }
-
-    /// The acting seat's policy deck and food bias, folded to one number.
-    ///
-    /// These are what an agent rearranges in place to ask what-if: the policy
-    /// scorer seats a card, reads the empire and unseats it. Both writers
-    /// call `board_written`; this is the second lock, so a what-if written
-    /// tomorrow against the deck cannot read today's kept yields because
-    /// somebody forgot to. FNV-1a over the interned card ids and the bias.
-    fn own_settings_stamp(&self) -> u64 {
-        let Some(seat) = self.players.get(self.current) else {
-            return 0;
-        };
-        let mut stamp = 0xcbf2_9ce4_8422_2325_u64;
-        let mut fold = |value: u64| {
-            stamp = (stamp ^ value).wrapping_mul(0x0000_0100_0000_01b3);
-        };
-        for card in &seat.policies {
-            fold(u64::from(card.id()));
-        }
-        fold(seat.policies.len() as u64);
-        fold(seat.citizen_food_bias.to_bits());
-        fold(seat.city_directives.len() as u64);
-        stamp
     }
 
     fn kept_city_yields(
@@ -6219,7 +6202,7 @@ impl Game {
         {
             return;
         }
-        let own = memo.own_yields_stamp.get() == self.own_settings_stamp();
+        let own = memo.own_yields_stamp.get() == self.own_settings_stamp(self.current);
         for held in [Some(&memo.rival_yields), own.then_some(&memo.own_yields)]
             .into_iter()
             .flatten()

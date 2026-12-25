@@ -83,12 +83,12 @@ fn missions_cost_the_scaled_price_in_fives() {
 
 #[test]
 fn civilizations_open_with_the_start_eras_treasury() {
-    for (speed, era, gold, faith) in [
-        ("online", 0, 5.0, 0.0),
-        ("standard", 0, 10.0, 0.0),
-        ("marathon", 0, 30.0, 0.0),
+    for (speed, era, gold, faith, points) in [
+        ("online", 0, 5.0, 0.0, 0),
+        ("standard", 0, 10.0, 0.0, 0),
+        ("marathon", 0, 30.0, 0.0, 0),
         // The Industrial era.
-        ("online", 4, 180.0, 200.0),
+        ("online", 4, 180.0, 200.0, 4),
     ] {
         let game = Game::new_with(GameOptions {
             speed: speed.to_string(),
@@ -97,11 +97,12 @@ fn civilizations_open_with_the_start_eras_treasury() {
         });
         for player in game.players.iter() {
             let expected = if player.is_major() {
-                (gold, faith)
+                (gold, faith, points)
             } else {
-                (0.0, 0.0)
+                (0.0, 0.0, 0)
             };
-            assert_eq!((player.gold, player.faith), expected, "{speed} {era}");
+            let opens_with = (player.gold, player.faith, player.dvp);
+            assert_eq!(opens_with, expected, "{speed} {era}");
         }
     }
 }

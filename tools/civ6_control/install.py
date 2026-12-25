@@ -36,6 +36,7 @@ import io
 import json
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1142,6 +1143,11 @@ def _supply_bonus_files(target: Path, key: str) -> str:
 
     files = rivals.bonuses()
     for name, body in files.items():
+        if name == "CivvisBonuses.sql":
+            # A player who used the companion with the original Workshop
+            # version can still have its optional helper enabled. Tell
+            # it Control is already applying the chosen level this game.
+            body += "\nINSERT INTO GlobalParameters (Name, Value) VALUES ('CIVVIS_CONTROL_BONUSES', '1');\n"
         if name.endswith(".lua"):
             _write_script(target / name, body)
         else:
@@ -1611,13 +1617,27 @@ def mod_present(target: Path | None = None) -> bool:
     return (target / "CivvisControl.modinfo").is_file()
 
 
+def make_writable(folder: Path) -> None:
+    """Take the read-only mark off `folder` and what is in it. OneDrive puts one on the
+    folders it keeps, Documents with Civ VI's Mods among them, and Windows then answers
+    `[WinError 5] Access is denied` to their removal (a player's laptop, 2026-12-25)."""
+    for path in (folder, *folder.rglob("*")):
+        try:
+            if not path.is_symlink():
+                path.chmod(path.stat().st_mode | stat.S_IRWXU)
+        except OSError:
+            pass  # the removal says what is wrong
+
+
 def _remove(path: Path) -> None:
     try:
         shutil.rmtree(path)
     except PermissionError:
-        if not _use_finder():
-            raise
-        _finder_delete(path)
+        if _use_finder():
+            _finder_delete(path)
+            return
+        make_writable(path)
+        shutil.rmtree(path)
 
 
 def install(config: dict, *, drop_index: bool = True) -> Path:

@@ -369,6 +369,13 @@ impl Game {
         } else {
             0
         };
+        // Abu al-Qasim al-Zahrawi: 5 for every wounded land unit, anywhere.
+        let physician = if domain.is_none() && player.counters.has_healer_rules() {
+            self.great_person_bonus(owner, "great_person:land_unit_heal") as i32
+        } else {
+            0
+        };
+        let support_heal = support_heal + physician;
         if naval_or_embarked {
             let friendly = owner_city.is_some_and(|city| self.heals_as_at_home(owner, city.owner));
             if friendly {

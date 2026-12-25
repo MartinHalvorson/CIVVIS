@@ -44,6 +44,9 @@ pub(super) fn stock_script(script: MapScript) -> Option<StockScript> {
         MapScript::Islands => Some(StockScript::IslandPlates),
         MapScript::InlandSea => Some(StockScript::InlandSea),
         MapScript::Lakes => Some(StockScript::Lakes),
+        MapScript::SevenSeas => Some(StockScript::SevenSeas),
+        MapScript::ContinentsIslands => Some(StockScript::ContinentsIslands),
+        MapScript::Primordial => Some(StockScript::Primordial),
         _ => None,
     }
 }
@@ -151,7 +154,9 @@ impl Chart {
 }
 
 /// Whether the world a script draws is land in an ocean, which is every
-/// stock world but the two that are water inside land. The ocean scripts
+/// stock world but the two that are water inside land. Seven Seas is mostly
+/// land too, but its script turns the emptiest rows to the poles, and three
+/// plots in five of those are sea. The ocean scripts
 /// keep the top and bottom of their maps as sea but for a stray island, and
 /// such an island read on past the chart would run to the pole as a wedge.
 fn lies_in_an_ocean(script: StockScript) -> bool {

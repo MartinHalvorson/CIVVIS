@@ -885,7 +885,8 @@
   "mountie": {
     "class": "military", "cost": 290, "maintenance": 3, "moves": 5, "strength": 62, "sight": 4,
     "civic": "conservation", "unique_to": "Canada", "cavalry": true,
-    "promotion_class": "light_cavalry", "zone_of_control": true
+    "promotion_class": "light_cavalry", "zone_of_control": true,
+    "charges": 2, "builds": ["national_park"]
   },
   "okihtcitaw": {
     "class": "military", "cost": 40, "maintenance": 0, "moves": 3, "strength": 20,
@@ -1186,6 +1187,7 @@
     "ranged_strength": 120, "anti_air_strength": 90, "anti_air_range": 1, "range": 3, "tech": "robotics", "requires_resource": "uranium", "resource_cost": 1, "resource_maintenance": 3,
     "promotion_class": "giant_death_robot", "zone_of_control": true, "can_melee": true, "can_ranged": true,
     "can_formations": false, "can_combine": false, "earns_xp": false, "faith_purchasable": false,
+    "major_civ_only": true,
     "effects": {"wmd_blast_resistance": 50, "fallout_resistance": 100}
   },
   "warrior_monk": {
