@@ -13,16 +13,18 @@ two versions of the mod from the same saved start.
 
 A job is a line of the list, taken from the top:
 
-    SAVE ARM UNTIL OUT [SEATS] [REST]     d1_t4 walls 110 d1mix/walls 1,3,5
+    SAVE ARM UNTIL OUT [SEATS]            d1_t4 walls 110 d1mix/walls 1,3,5
     +NAME ARM [KEY=VALUE ...]             +d1 main             (a new map, saved on turn 4 as d1_t4)
+                                          +e1 walls UNTIL=110 AT=1,3,5 REST=main OUT=e1a/walls
 
-`SEATS` are the computer seats that play the arm, all five without it. The others
-keep the original AI, or with REST the published mod. `-` as the arm is the
-original AI in every seat. A new map takes any value of the setup, such as
-`GameSpeed=GAMESPEED_STANDARD`, `GAMEMODE_SECRETSOCIETIES=true` or
-`VICTORY_TECHNOLOGY=false`, and with `UNTIL=250` it is played to that turn instead
-of being saved. A line `stop` ends the run after the games that are on. A list can
-grow while it is played: append before it runs out.
+`SEATS`, or `AT` for a new map, are the computer seats that play the arm, all five
+without it. The others keep the original AI, or with `REST` they play that arm: two
+builds in one game. `-` as the arm is the original AI in every seat. The name of a new
+map is its seed too: the same name with the same setup gives the same map and the same
+opponents. It takes any value of the setup, such as `GameSpeed=GAMESPEED_STANDARD`,
+`GAMEMODE_SECRETSOCIETIES=true` or `VICTORY_TECHNOLOGY=false`, and with `UNTIL=110` it
+is played to that turn instead of being saved. A line `stop` ends the run after the
+games that are on. A list can grow while it is played: append before it runs out.
 
 How it works, and the rules it keeps, are in docs/CIV6_LAB.md. In short: every game
 gets a home of its own (`HOME` and `CFFIXED_USER_HOME`) under `~/civvis-civ6-lab`,
@@ -47,6 +49,7 @@ import sys
 import tempfile
 import threading
 import time
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -54,7 +57,7 @@ sys.path.insert(0, str(HERE))
 
 import civ6_env as env  # noqa: E402
 import civ6_play  # noqa: E402
-from civ6_control import gamelock, install  # noqa: E402
+from civ6_control import gamelock, install, rivals  # noqa: E402
 
 LAB = Path(os.environ.get("CIVVIS_CIV6_LAB") or Path.home() / "civvis-civ6-lab")
 SUPPORT = "Library/Application Support"
@@ -326,7 +329,27 @@ def build_arm(name: str, source: Path | None = None, ref: str | None = None) -> 
     return build
 
 
-def game_config(root: Path, arm: str | None, seats: str, rest: str, setup: dict) -> dict:
+#: What a trial build calls itself (`rivals.trial_files`), and what the second build of a game is called instead.
+SECOND = (("CIVTRY_", "CIVTWO_"), ("CivvisTrial", "CivvisSecond"), ("CivvisAiFixTrial", "CivvisAiFixSecond"),
+          (rivals.TRIAL_ID, "7d0f4a86-31c5-4b7e-9a55-6f0c2e8b14d3"), ("(trial build)", "(second build)"))
+
+
+def second_build(files: dict[str, str], seats: list[int]) -> dict[str, str]:
+    """An arm under names of its own, for a game that has another arm in it. The control mod tells only the
+    first one which seats it has, so this one carries its list in its scripts."""
+    told, asked = "ExposedMembers and ExposedMembers.CivvisAiFixSecondOnly", 0
+    renamed = {}
+    for name, text in files.items():
+        for old, new in SECOND:
+            name, text = name.replace(old, new), text.replace(old, new)
+        asked += text.count(told)
+        renamed[name] = text.replace(told, f'",{",".join(map(str, seats))},"')
+    if asked != 2:
+        raise RuntimeError(f"{asked} scripts of the second build ask for their seats, not two")
+    return renamed
+
+
+def game_config(root: Path, arm: str | None, seats: str, setup: dict) -> dict:
     """The control mod's settings, as `civ6_play.py --firaxis-self-play` makes them."""
     given = ["--firaxis-self-play", "--firaxis-self-play-observe", "none"]
     if arm:
@@ -337,16 +360,14 @@ def game_config(root: Path, arm: str | None, seats: str, rest: str, setup: dict)
     # Nobody reads the pop-ups.
     config.update(AnnouncementSeconds=0.05, EraAnnouncementSeconds=0.05, DebugTimeScale=3.0, MaxTurns=250,
                   OrdersDb=str(root / "orders.sqlite"), Difficulty="DIFFICULTY_DEITY")
-    if arm and rest:
-        config["AiFixRest"] = rest
     for part in ("GameValues", "GameModes"):
         config[part] = {**(config.get(part) or {}), **setup.get(part, {})}
     config.update({key: value for key, value in setup.items() if key not in ("GameValues", "GameModes")})
     return config
 
 
-def install_mods(root: Path, arm: str | None, config: dict, front: dict) -> None:
-    """The control mod, with the lab's menu scripts, and the arm, in this home's own Mods folder."""
+def install_mods(root: Path, arm: str | None, config: dict, front: dict, seats: str = "", rest: str = "") -> None:
+    """The control mod, with the lab's menu scripts, and the arm or two arms, in this home's own Mods folder."""
     mods = root / DOCUMENTS / "Mods"
     for old in mods.iterdir():
         shutil.rmtree(old)
@@ -362,6 +383,12 @@ def install_mods(root: Path, arm: str | None, config: dict, front: dict) -> None
     info.write_text(menu_modinfo(info.read_text(encoding="utf-8")), encoding="utf-8")
     if arm:
         shutil.copytree(LAB / "arms" / arm, mods / "CivvisRival_CivvisAiFixTrial")
+    if arm and rest:
+        files = {path.name: path.read_bytes().decode() for path in (LAB / "arms" / rest).iterdir()}
+        target = mods / "CivvisRival_CivvisAiFixSecond"
+        target.mkdir()
+        for name, text in second_build(files, sorted({1, 2, 3, 4, 5} - {int(seat) for seat in seats.split(",")})).items():
+            (target / name).write_bytes(text.encode())
 
 
 def menu_modinfo(text: str) -> str:
@@ -400,9 +427,10 @@ class Game:
     """One game in one home, from its mods to its logs in `out`."""
 
     def __init__(self, number: int, out: Path, arm: str | None, until: int, *, save: str | None = None,
-                 setup: dict | None = None, seats: str = "1,2,3,4,5", rest: str = "", keep: str | None = None,
-                 ai_logs: bool = False):
+                 setup: dict | None = None, seats: str = "1,2,3,4,5", rest: str = "", start: str | None = None,
+                 keep: str | None = None, ai_logs: bool = False):
         self.number, self.out, self.arm, self.until, self.save = number, Path(out), arm, until, save
+        self.start = save or start
         self.setup, self.seats, self.rest, self.keep, self.ai_logs = setup or {}, seats, rest, keep, ai_logs
         self.root = LAB / "homes" / str(number)
         self.logs = self.root / OPTIONS / "Logs"
@@ -410,7 +438,7 @@ class Game:
         self.process, self.read_to = None, 0
 
     def say(self, text: str) -> None:
-        name = self.save or self.keep or self.out.name
+        name = self.start or self.out.name
         print(f"{time.strftime('%H:%M:%S')} [{self.number}] {name} {self.arm or 'original AI'}: {text}", flush=True)
 
     def prepare(self) -> None:
@@ -427,14 +455,14 @@ class Game:
         for old in saves.glob("*.Civ6Save"):
             old.unlink()
         shutil.rmtree(saves / "auto", ignore_errors=True)
-        config = game_config(self.root, self.arm, self.seats, self.rest, self.setup)
+        config = game_config(self.root, self.arm, self.seats, self.setup)
         if self.save:
             shutil.copy2(LAB / "saves" / f"{self.save}.Civ6Save", saves / f"{SAVE}.Civ6Save")
             front = {"Save": SAVE}
         else:
             front = {key: config[key] for key in ("RuleSet", "MapScript", "MapSize", "Difficulty", "GameSpeed", "MapSeed",
                                                   "GameSeed", "MaxTurns", "GameValues", "Leader") if config.get(key) is not None}
-        install_mods(self.root, self.arm, config, front)
+        install_mods(self.root, self.arm, config, front, self.seats, self.rest)
         (self.root / OPTIONS / "Mods.sqlite").unlink(missing_ok=True)
 
     def running(self) -> bool:
@@ -518,7 +546,7 @@ class Game:
         took = round(time.monotonic() - started, 1)
         self.say(f"{ending} ({took:.0f} s, the first turn after {first} s)")
         (self.out / "lab.json").write_text(json.dumps(
-            {"save": self.save, "arm": self.arm, "seats": self.seats if self.arm else "", "rest": self.rest, "until": self.until,
+            {"save": self.save, "start": self.start, "arm": self.arm, "seats": self.seats if self.arm else "", "rest": self.rest, "until": self.until,
              "ending": ending, "seconds": took, "first_turn_s": first, "cpu": used, "setup": self.setup}, indent=1))
         return ending
 
@@ -553,25 +581,30 @@ def job(number: int, line: str, *, ai_logs: bool = False) -> Game:
     """The game a line of the list asks for."""
     words = line.split()
     if not words[0].startswith("+"):
-        if len(words) < 4 or not words[2].isdigit():
-            raise ValueError(f"not a job (SAVE ARM UNTIL OUT [SEATS] [REST]): {line}")
+        if not 4 <= len(words) <= 5 or not words[2].isdigit():
+            raise ValueError(f"not a job (SAVE ARM UNTIL OUT [SEATS]): {line}")
         save, arm, until, out, *more = words
         level = "DIFFICULTY_PRINCE" if save.startswith("p") else "DIFFICULTY_DEITY"
         return Game(number, LAB / "out" / out, None if arm == "-" else arm, int(until), save=save, ai_logs=ai_logs,
-                    setup={"Difficulty": level}, seats=more[0] if more else "1,2,3,4,5", rest=more[1] if len(more) > 1 else "")
+                    setup={"Difficulty": level}, seats=more[0] if more else "1,2,3,4,5")
     if len(words) < 2 or not all("=" in word for word in words[2:]):
         raise ValueError(f"not a job (+NAME ARM [KEY=VALUE ...]): {line}")
     name, arm, given = words[0][1:], words[1], dict(word.split("=", 1) for word in words[2:])
     until, players = int(given.pop("UNTIL", 4)), int(given.pop("SEATS", 5))
-    setup: dict = {"Difficulty": "DIFFICULTY_PRINCE" if name.startswith("p") else "DIFFICULTY_DEITY"}
+    seats, rest = given.pop("AT", ",".join(map(str, range(1, players + 1)))), given.pop("REST", "")
+    out = given.pop("OUT", f"{'new' if until > 4 else 'starts'}/{name}")
+    if rest and until <= 4:
+        raise ValueError(f"a save opens with the mods it was made with, so play two builds from turn 1 (UNTIL=110): {line}")
+    seed = zlib.crc32(name.encode()) % 2**31
+    setup: dict = {"Difficulty": "DIFFICULTY_PRINCE" if name.startswith("p") else "DIFFICULTY_DEITY", "MapSeed": seed, "GameSeed": seed}
     # Game modes, victories and the like are plain values of the game's configuration.
     values = {key: given.pop(key) == "true" for key in list(given) if key.startswith(("GAMEMODE_", "VICTORY_"))}
     if values:
         setup["GameValues"] = values
         setup["GameModes"] = {key: on for key, on in values.items() if key.startswith("GAMEMODE_")}
     setup.update({key: int(value) if value.isdigit() else value for key, value in given.items()})
-    return Game(number, LAB / "out" / ("new" if until > 4 else "starts") / name, None if arm == "-" else arm, until,
-                setup=setup, seats=",".join(map(str, range(1, players + 1))), keep=name if until == 4 else None, ai_logs=ai_logs)
+    return Game(number, LAB / "out" / out, None if arm == "-" else arm, until, setup=setup, seats=seats, rest=rest, start=name,
+                keep=name if until == 4 else None, ai_logs=ai_logs)
 
 
 def take(jobs: Path) -> str | None:
