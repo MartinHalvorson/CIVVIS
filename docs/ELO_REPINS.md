@@ -3419,6 +3419,7 @@ gives that order, but the Barbarians and city-states of its games do.
 
 The engine before this change measures **16,379 decisions /
 `0xe356_ee95_9d48_14bb`**. The corrected engine measures
-**MEASURED**. The legacy planning configuration
+**16,458 decisions /
+`0xf8f5_7623_0c86_d4db`**. The legacy planning configuration
 and the five anchor profiles are unchanged. This re-pin records a rules boundary
 and does not establish stronger play.
