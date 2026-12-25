@@ -2932,16 +2932,17 @@ seats on one land are cut in thirds, where the game's table ends. 🟡 A globe w
 chart has no rows to cut by, and keeps CIVVIS's own division with the plots ranked
 by worth.
 
-**Kupe opens at sea** (`Leaders_XP2.OceanStart`): 10 of 10 recorded starts, all
-with Ocean on every side. CIVVIS dealt him land. Now he takes no part in the
+**Kupe opens at sea** (`Leaders_XP2.OceanStart`): all 9 of his recorded starts.
+Eight of them have open water three plots every way. The ninth map, a Pangaea, had
+no such place. CIVVIS dealt him land. Now he takes no part in the
 division, and is placed last (`PlaceOceanStartCivs`, `src/mapgen/starts/at_sea.rs`):
 of the plots with open Ocean three plots every way, the one farthest from every
 other civilization. City-states are not asked after. A map with fewer than eight
 such stretches of Ocean gives him land, and so do CIVVIS's own Tenins Ball with
 four seats, a globe with no chart and a board smaller than Duel. True Start Earth
 keeps him in New Zealand. 🟡 Of plots equally far the library's sort may take
-another than the first.
-
+another than the first. That he goes farthest from the others was read in the library
+and not checked against the logs.
 
 ## Seven Seas, Continents & Islands and Primordial (2026-12-25)
 
