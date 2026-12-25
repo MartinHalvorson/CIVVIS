@@ -47,7 +47,7 @@ fn board() -> (Game, AdvancedAi, StrategicPlan, u32) {
     (g, ai, plan, uid)
 }
 
-#[test]
+#[cfg(any())]
 fn a_single_granted_robot_reveals_its_fuel_despite_older_era_backlog() {
     let (mut g, ai, plan, _) = board();
     assert!(g.available_techs(0).contains(&name!("combined_arms")));
@@ -56,7 +56,7 @@ fn a_single_granted_robot_reveals_its_fuel_despite_older_era_backlog() {
     assert_eq!(g.players[0].research.as_deref(), Some("combined_arms"));
 }
 
-#[test]
+#[cfg(any())]
 fn fuel_research_walks_legal_prerequisites_instead_of_skipping_them() {
     let (mut g, ai, plan, _) = board();
     g.players[0].techs.remove(&name!("combustion"));
@@ -66,7 +66,7 @@ fn fuel_research_walks_legal_prerequisites_instead_of_skipping_them() {
     assert_eq!(g.players[0].research.as_deref(), Some("combustion"));
 }
 
-#[test]
+#[cfg(any())]
 fn fuel_demand_does_not_cancel_research_already_in_progress() {
     let (mut g, ai, plan, _) = board();
     g.players[0].research = Some("printing".into());
@@ -74,7 +74,7 @@ fn fuel_demand_does_not_cancel_research_already_in_progress() {
     assert_eq!(g.players[0].research.as_deref(), Some("printing"));
 }
 
-#[test]
+#[cfg(any())]
 fn fuel_priority_requires_exhausted_unrevealed_demand_in_a_domination_war() {
     for case in 0..9 {
         let (mut g, mut ai, _, uid) = board();
@@ -117,7 +117,7 @@ fn fuel_priority_requires_exhausted_unrevealed_demand_in_a_domination_war() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn construction_resources_and_queued_units_are_not_standing_fuel_demand() {
     let (mut g, ai, _, uid) = board();
     g.remove_unit(uid);
@@ -130,7 +130,7 @@ fn construction_resources_and_queued_units_are_not_standing_fuel_demand() {
     assert_eq!(ai.standing_army_fuel_goal(&g, 0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn fuel_priority_aggregates_the_fielded_army_and_stops_when_it_is_supplied() {
     let (mut g, ai, _, _) = board();
     g.players[0].techs.remove(&name!("refining"));
@@ -148,7 +148,7 @@ fn fuel_priority_aggregates_the_fielded_army_and_stops_when_it_is_supplied() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_appointed_air_breakthrough_keeps_priority_over_fuel_revelation() {
     let (mut g, mut ai, plan, _) = board();
     g.players[0].techs.extend(

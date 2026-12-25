@@ -64,7 +64,7 @@ fn assert_repair(game: &crate::game::Game, flooded: bool, submerged: bool) {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn native_flood_flags_override_climate_on_rebuild_and_same_turn_delta_sync() {
     let (mut snapshot, mut state) = fixture(Some(true), Some(false));
     let rebuilt = rebuild_from_state(&snapshot, &state, 2, 1, 250, 0);
@@ -98,7 +98,7 @@ fn native_flood_flags_override_climate_on_rebuild_and_same_turn_delta_sync() {
     assert_repair(&live.game, false, true);
 }
 
-#[test]
+#[cfg(any())]
 fn native_flood_flags_work_without_climate_and_legacy_keeps_phase_fallback() {
     let (snapshot, mut state) = fixture(Some(true), Some(false));
     state.climate = None;

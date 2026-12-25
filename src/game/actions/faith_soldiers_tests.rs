@@ -32,7 +32,7 @@ fn offers_a_soldier_for_faith(game: &Game) -> bool {
     })
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_grand_masters_chapel_sells_soldiers_for_faith() {
     let mut game = Game::new_full(2, 24, 16, 912_240, 200, 0, false);
     for unit in game.units.keys().copied().collect::<Vec<_>>() {

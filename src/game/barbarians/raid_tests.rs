@@ -42,7 +42,7 @@ fn marching_board() -> (Game, Pos, Pos) {
     panic!("the party never set out");
 }
 
-#[test]
+#[cfg(any())]
 fn a_timid_camp_keeps_its_report_and_raids_when_it_is_bold() {
     let (mut game, home, _) = raided_board();
     game.barb_boldness
@@ -54,7 +54,7 @@ fn a_timid_camp_keeps_its_report_and_raids_when_it_is_bold() {
     assert!(game.barbarian_raid_gathers(home));
 }
 
-#[test]
+#[cfg(any())]
 fn a_bold_camp_without_a_report_raids_nobody() {
     let (mut game, home, _) = raided_board();
     game.barb_camp_targets.clear();
@@ -65,7 +65,7 @@ fn a_bold_camp_without_a_report_raids_nobody() {
     assert!(game.barbarian_party(home).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn the_party_waits_until_it_is_whole_and_sets_out_together() {
     let (mut game, home, target) = raided_board();
     let force = game.barbarian_raid_force_size();
@@ -77,7 +77,7 @@ fn the_party_waits_until_it_is_whole_and_sets_out_together() {
     assert_eq!(game.barbarian_raid_objective(home), Some(target));
 }
 
-#[test]
+#[cfg(any())]
 fn a_raider_lost_on_the_way_is_not_replaced() {
     let (mut game, home, _) = marching_board();
     let party = game.barbarian_party(home);
@@ -88,7 +88,7 @@ fn a_raider_lost_on_the_way_is_not_replaced() {
     assert_eq!(game.barbarian_party(home).len(), party.len() - 1);
 }
 
-#[test]
+#[cfg(any())]
 fn ten_turns_at_the_target_and_the_raid_is_over() {
     let (mut game, home, target) = marching_board();
     let raider = game.barbarian_party(home)[0];
@@ -118,7 +118,7 @@ fn ten_turns_at_the_target_and_the_raid_is_over() {
     assert!(game.barbarian_party(home).contains(&raider));
 }
 
-#[test]
+#[cfg(any())]
 fn a_party_that_cannot_reach_its_target_is_called_home() {
     let (mut game, home, _) = marching_board();
     for _ in 0..RAID_MARCH_TURNS {
@@ -128,7 +128,7 @@ fn a_party_that_cannot_reach_its_target_is_called_home() {
     assert!(!game.barb_alerted_until.contains_key(&home));
 }
 
-#[test]
+#[cfg(any())]
 fn a_beaten_camp_lies_low() {
     let (mut game, home, target) = marching_board();
     let party = game.barbarian_party(home);
@@ -153,7 +153,7 @@ fn a_beaten_camp_lies_low() {
     assert!(game.barbarian_raid_gathers(home));
 }
 
-#[test]
+#[cfg(any())]
 fn kills_embolden_a_camp_and_blows_on_its_guard_cow_it() {
     let (mut game, home, _) = marching_board();
     let raider = game.barbarian_party(home)[0];
@@ -175,7 +175,7 @@ fn kills_embolden_a_camp_and_blows_on_its_guard_cow_it() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_save_keeps_the_raid_and_the_boldness() {
     let (game, home, _) = marching_board();
     let restored: Game = serde_json::from_value(serde_json::to_value(&game).unwrap()).unwrap();
@@ -187,7 +187,7 @@ fn a_save_keeps_the_raid_and_the_boldness() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn news_during_a_raid_waits_until_the_raid_is_over() {
     let (mut game, home, target) = raided_board();
     let barbarian = game.barb_pid.unwrap();

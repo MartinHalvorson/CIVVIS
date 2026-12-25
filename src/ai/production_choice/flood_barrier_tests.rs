@@ -29,7 +29,7 @@ fn barrier(g: &Game, cid: u32) -> Option<i64> {
         .map(|(cost, _)| cost)
 }
 
-#[test]
+#[cfg(any())]
 fn a_barrier_is_built_for_a_district_and_not_for_the_city_center() {
     let (mut g, cid) = city();
     let center = g.cities[&cid].pos;

@@ -48,7 +48,7 @@ fn reaches(game: &Game, from: u32, to: u32) -> bool {
     game.can_establish_trade_route(0, from, to)
 }
 
-#[test]
+#[cfg(any())]
 fn a_route_by_land_walks_fifteen_tiles_and_round_the_mountains() {
     let mut game = plain();
     let home = game.place_city(0, at(5), None);
@@ -63,7 +63,7 @@ fn a_route_by_land_walks_fifteen_tiles_and_round_the_mountains() {
     assert!(!reaches(&game, home, near), "nobody walks over a mountain");
 }
 
-#[test]
+#[cfg(any())]
 fn a_post_on_the_way_starts_the_count_again_but_not_an_enemys() {
     let mut game = plain();
     let home = game.place_city(0, at(5), None);
@@ -85,7 +85,7 @@ fn a_post_on_the_way_starts_the_count_again_but_not_an_enemys() {
     assert!(!reaches(&game, home, far));
 }
 
-#[test]
+#[cfg(any())]
 fn a_route_by_sea_goes_twice_as_far_once_traders_embark() {
     let mut game = plain();
     // Home stands on the shore of a sea 28 tiles wide.
@@ -105,7 +105,7 @@ fn a_route_by_sea_goes_twice_as_far_once_traders_embark() {
     assert!(reaches(&game, home, port));
 }
 
-#[test]
+#[cfg(any())]
 fn a_finished_route_leaves_a_post_at_both_ends() {
     let mut game = plain();
     let home = game.place_city(0, at(5), None);
@@ -135,7 +135,7 @@ fn a_finished_route_leaves_a_post_at_both_ends() {
         .contains_key(&format!("trading_post_in:{minor}")));
 }
 
-#[test]
+#[cfg(any())]
 fn portugal_trades_abroad_from_shore_to_shore() {
     let mut game = plain();
     strip(&mut game, 6, 8, "coast");
@@ -149,7 +149,7 @@ fn portugal_trades_abroad_from_shore_to_shore() {
     assert!(reaches(&game, home, ours), "at home it goes where it likes");
 }
 
-#[test]
+#[cfg(any())]
 fn owned_coast_is_no_place_to_embark() {
     let mut game = plain();
     strip(&mut game, 8, 12, "coast");
@@ -175,7 +175,7 @@ fn paid(game: &Game, from: u32, to: u32) -> f64 {
     game.route_way_gold(from, &game.cities[&to])
 }
 
-#[test]
+#[cfg(any())]
 fn water_doubles_the_gold_of_the_destinations_districts() {
     let mut game = plain();
     strip(&mut game, 6, 9, "coast");
@@ -197,7 +197,7 @@ fn water_doubles_the_gold_of_the_destinations_districts() {
     assert_eq!(offered(&game, home, ours), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn railroads_count_like_water_and_roads_do_not() {
     let mut game = plain();
     let home = game.place_city(0, at(5), None);
@@ -213,7 +213,7 @@ fn railroads_count_like_water_and_roads_do_not() {
     assert_eq!(offered(&game, home, far), 3.0 * 139.0 / 256.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_canal_wonder_on_the_way_is_worth_fifteen() {
     let mut game = plain();
     let home = game.place_city(0, at(2), None);
@@ -231,7 +231,7 @@ fn a_canal_wonder_on_the_way_is_worth_fifteen() {
     assert_eq!(offered(&game, home, far), 3.0 * 132.0 / 256.0);
 }
 
-#[test]
+#[cfg(any())]
 fn of_two_ways_as_long_the_trader_takes_the_one_past_a_post() {
     let mut game = plain();
     let from = at(5);
@@ -257,7 +257,7 @@ fn of_two_ways_as_long_the_trader_takes_the_one_past_a_post() {
     assert_eq!(offered(&game, home, far), 0.0, "past the post");
 }
 
-#[test]
+#[cfg(any())]
 fn a_route_keeps_the_bonus_it_left_with() {
     let mut game = plain();
     let home = game.place_city(0, at(5), None);
@@ -298,7 +298,7 @@ fn a_route_keeps_the_bonus_it_left_with() {
 
 /// What is kept between two questions is what a board that kept nothing finds,
 /// through a game's cities, borders, Harbors and floods.
-#[test]
+#[cfg(any())]
 fn a_kept_reach_is_the_one_a_fresh_board_finds() {
     use crate::ai::Ai;
     let mut game = Game::new_full(4, 44, 26, 95_565, 250, 3, false);

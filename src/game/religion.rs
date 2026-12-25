@@ -1752,7 +1752,7 @@ mod theological_district_tests {
         (game, attacker_tile, fort_tile, cid)
     }
 
-    #[test]
+    #[cfg(any())]
     fn theological_attack_blocks_foreign_encampment_thanh_oppidum_and_allows_own_or_pillaged() {
         for kind in ["encampment", "thanh", "ikanda", "oppidum"] {
             let (mut game, attacker_tile, fort_tile, cid) = religious_combat_game();

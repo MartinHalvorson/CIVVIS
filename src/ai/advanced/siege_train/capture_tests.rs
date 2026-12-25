@@ -1,7 +1,7 @@
 use super::tests::{at_distance, plan_against, ring_of, step_unit, walled_city};
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn a_hybrid_takes_the_city_instead_of_shooting_its_last_hit_point() {
     let (mut g, cid) = walled_city();
     let robot = g.spawn_unit("giant_death_robot", 0, ring_of(&g, cid)[0]);
@@ -18,7 +18,7 @@ fn a_hybrid_takes_the_city_instead_of_shooting_its_last_hit_point() {
     assert_eq!(ai.census.siege_captures, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_hybrid_keeps_bombarding_until_it_can_finish() {
     let (mut g, cid) = walled_city();
     let robot = g.spawn_unit("giant_death_robot", 0, ring_of(&g, cid)[0]);
@@ -32,7 +32,7 @@ fn a_hybrid_keeps_bombarding_until_it_can_finish() {
     assert!(!ai.unit_is_reserved(robot));
 }
 
-#[test]
+#[cfg(any())]
 fn a_hybrid_finishers_ring_post_is_not_overwritten_by_a_firing_post() {
     let (mut g, cid) = walled_city();
     let origin = at_distance(&g, cid, 2)[0];

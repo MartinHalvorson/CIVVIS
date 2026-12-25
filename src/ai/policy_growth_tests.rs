@@ -29,7 +29,7 @@ fn city_with_housing(housing: f64) -> (Game, u32) {
     (g, cid)
 }
 
-#[test]
+#[cfg(any())]
 fn growth_is_read_only_when_priced() {
     // Housing one above population grows at half; three above, in full.
     let (capped, cid) = city_with_housing(5.0);

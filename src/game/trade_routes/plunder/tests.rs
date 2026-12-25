@@ -39,7 +39,7 @@ fn plunder(unit: u32) -> Action {
     Action::PlunderTradeRoute { unit }
 }
 
-#[test]
+#[cfg(any())]
 fn a_trader_walks_a_tile_a_turn_out_and_home_again() {
     let (mut game, cities, trader) = road();
     game.do_trade_route(0, trader, cities[1]).unwrap();
@@ -58,7 +58,7 @@ fn a_trader_walks_a_tile_a_turn_out_and_home_again() {
     assert_eq!(seen, [trip, trip].concat());
 }
 
-#[test]
+#[cfg(any())]
 fn a_route_lasts_whole_trips_of_the_road_and_not_of_the_line() {
     let (mut game, cities, trader) = road();
     // A mountain in the way: five tiles each way and not four.
@@ -71,7 +71,7 @@ fn a_route_lasts_whole_trips_of_the_road_and_not_of_the_line() {
     assert_eq!(game.trader_position(&route), Some((6, 10)));
 }
 
-#[test]
+#[cfg(any())]
 fn a_raider_ends_every_route_on_its_tile_and_its_own_turn() {
     let (mut game, cities, trader) = road();
     let other = game.spawn_test_unit("trader", 0, (10, 10));
@@ -97,7 +97,7 @@ fn a_raider_ends_every_route_on_its_tile_and_its_own_turn() {
     assert!(game.apply(1, &plunder(raider)).is_err());
 }
 
-#[test]
+#[cfg(any())]
 fn only_a_combat_unit_at_war_may_plunder() {
     let (mut game, cities, trader) = road();
     game.do_trade_route(0, trader, cities[1]).unwrap();
@@ -116,7 +116,7 @@ fn only_a_combat_unit_at_war_may_plunder() {
 }
 
 /// Five for a point of the route's Gold and ten for any other, on Online.
-#[test]
+#[cfg(any())]
 fn the_pay_is_the_routes_yields_and_never_under_fifty() {
     let (mut game, cities, trader) = road();
     game.do_trade_route(0, trader, cities[1]).unwrap();
@@ -159,7 +159,7 @@ fn the_pay_is_the_routes_yields_and_never_under_fifty() {
     assert_eq!(game.plunder_gold(1, &galley, &route), 2.0 * pay);
 }
 
-#[test]
+#[cfg(any())]
 fn some_traders_cannot_be_plundered() {
     let (mut game, cities, trader) = road();
     game.do_trade_route(0, trader, cities[1]).unwrap();

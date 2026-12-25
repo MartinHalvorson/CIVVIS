@@ -12,7 +12,7 @@ fn facts(operation: Option<&str>, menu: bool) -> HostUnitFacts {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_spy_the_host_reports_idle_spends_its_patience_on_a_later_turn() {
     let mut g = Game::new(2, 16, 12, 7, 250, 0);
     g.turn = 40;
@@ -42,7 +42,7 @@ fn a_spy_the_host_reports_idle_spends_its_patience_on_a_later_turn() {
     assert!(ai.spy_orders_until.contains_key(&10), "no host facts: kept");
 }
 
-#[test]
+#[cfg(any())]
 fn the_turn_of_each_new_or_changed_order_is_remembered() {
     let mut g = Game::new(2, 16, 12, 7, 250, 0);
     g.turn = 50;

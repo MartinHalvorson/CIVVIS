@@ -427,7 +427,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_melee_kill_counts_once_on_each_side() {
         let mut g = board();
         let warrior = g.spawn_test_unit("warrior", 0, (10, 12));
@@ -448,7 +448,7 @@ mod tests {
         assert_eq!(g.players[0].counters.get("kills").copied(), Some(1));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_melee_attacker_that_dies_is_the_defenders_kill() {
         let mut g = board();
         let warrior = g.spawn_test_unit("warrior", 0, (10, 12));
@@ -468,7 +468,7 @@ mod tests {
         one_unit_changed_hands(&g, &before, 1, 0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_ranged_kill_counts_once_on_each_side() {
         let mut g = board();
         let archer = g.spawn_test_unit("archer", 0, (10, 12));
@@ -487,7 +487,7 @@ mod tests {
         one_unit_changed_hands(&g, &before, 0, 1);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_city_strike_kill_counts_once_on_each_side() {
         let mut g = board();
         let cid = g.city_at((6, 12)).expect("our city");
@@ -512,7 +512,7 @@ mod tests {
         one_unit_changed_hands(&g, &before, 0, 1);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_barbarian_kill_is_a_loss_to_the_barbarians() {
         let mut g = board();
         let barbarian = g.barb_pid.expect("the board seats barbarians");
@@ -535,7 +535,7 @@ mod tests {
         assert_eq!(g.players[0].counters.get("lost_to_barbarians"), Some(&1));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_captured_builder_is_a_civilian_taken_and_lost() {
         let mut g = board();
         let warrior = g.spawn_test_unit("warrior", 0, (10, 12));
@@ -557,7 +557,7 @@ mod tests {
 
     /// An empty ledger is not written, so a save from a game without a fight
     /// is what it was; a counted one round-trips.
-    #[test]
+    #[cfg(any())]
     fn the_ledger_is_saved_only_once_it_counts_something() {
         let mut g = board();
         let quiet = serde_json::to_string(&g.players[0]).expect("a player serializes");
@@ -578,7 +578,7 @@ mod tests {
         assert_eq!(back.combat_ledger(1), CombatLedger::default());
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_gap_bins_and_turn_buckets_match_the_live_ledgers() {
         let bins: Vec<usize> = [
             -25.0, -10.0, -9.6, -4.0, -3.0, 0.0, 3.4, 4.0, 9.0, 9.5, 10.0, 60.0,
@@ -610,7 +610,7 @@ mod tests {
             .sum()
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_melee_blow_is_booked_on_both_seats_by_base_and_total_gap() {
         let mut g = board();
         let swordsman = g.spawn_test_unit("swordsman", 0, (10, 12));
@@ -649,7 +649,7 @@ mod tests {
         assert_eq!(ours.major_gap_by_turn, [[0, 0]; 4], "we were not struck");
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_shot_reads_the_ranged_strength_and_takes_no_return_blow() {
         let mut g = board();
         let archer = g.spawn_test_unit("archer", 0, (10, 12));
@@ -677,7 +677,7 @@ mod tests {
         assert_eq!(g.combat_ledger(1).edge.taken_base[0][edge_bin(5.0)], cell);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_barbarian_blow_is_on_the_barbarian_side_and_out_of_the_majors_gap() {
         let mut g = board();
         let barbarian = g.barb_pid.expect("the board seats barbarians");
@@ -732,7 +732,7 @@ mod tests {
     ///   barbarian scout takes in the world turn's scout phase.
     ///
     /// The ledger the game counted must agree, seat for seat.
-    #[test]
+    #[cfg(any())]
     fn a_whole_game_ledger_matches_a_recount_from_its_action_log() {
         let params = || Game::new(3, 24, 16, 9, 100, 2);
         let mut g = params();

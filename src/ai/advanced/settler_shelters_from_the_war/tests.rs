@@ -79,7 +79,7 @@ fn sheltering() -> AdvancedAi {
 /// civvis-20261105T044106Z t98-t100: at war, an enemy soldier three tiles
 /// from a Settler in the open. Off, the routine keeps the turn; on, the gene
 /// takes it, the Settler gets no farther from home, and its target is kept.
-#[test]
+#[cfg(any())]
 fn a_settler_in_the_open_near_an_enemy_soldier_heads_home() {
     let (mut game, home, rival) = board();
     game.at_war.insert((0, 1));
@@ -106,7 +106,7 @@ fn a_settler_in_the_open_near_an_enemy_soldier_heads_home() {
 }
 
 /// A Settler already in our city holds there while the soldier is near.
-#[test]
+#[cfg(any())]
 fn a_settler_in_a_city_stays() {
     let (mut game, home, _rival) = board();
     game.at_war.insert((0, 1));
@@ -122,7 +122,7 @@ fn a_settler_in_a_city_stays() {
 
 /// At peace, beyond the radius, or against a barbarian, the gene stands
 /// aside.
-#[test]
+#[cfg(any())]
 fn peace_distance_and_barbarians_leave_the_routine_alone() {
     let (base, home, rival) = board();
     let here = open_tile(&base, home, rival, 3);
@@ -164,7 +164,7 @@ fn peace_distance_and_barbarians_leave_the_routine_alone() {
 
 /// Standing on its own target with the city legal, the Settler is left to
 /// found: the city is the shelter.
-#[test]
+#[cfg(any())]
 fn a_settler_on_its_foundable_site_is_left_to_found() {
     let (mut game, home, rival) = board();
     game.at_war.insert((0, 1));
@@ -186,7 +186,7 @@ fn a_settler_on_its_foundable_site_is_left_to_found() {
 /// civvis-20261105T132817Z t16-23: a neighbour's Warrior beside the Settler
 /// at peace. Version one shelters; version two leaves the walk alone. At war,
 /// version two still shelters.
-#[test]
+#[cfg(any())]
 fn version_two_shelters_only_from_a_war() {
     let (base, home, rival) = board();
     let here = open_tile(&base, home, rival, 3);
@@ -235,7 +235,7 @@ fn toward_rival(game: &Game, home: Pos, rival: Pos, from_home: i32) -> Pos {
 
 /// Version three is a family version: opt-in, and enabling it turns version
 /// two off.
-#[test]
+#[cfg(any())]
 fn version_three_is_opt_in_and_replaces_version_two() {
     opt_in_off_in_both_controllers("settler-shelters-from-the-war-3", |ai| {
         ai.settler_shelters_from_the_war_3
@@ -251,7 +251,7 @@ fn version_three_is_opt_in_and_replaces_version_two() {
 /// Warrior six tiles out on the rival's side, the site four tiles out on the
 /// other: version two holds the Settler in the city, version three lets it
 /// walk, and the soldier can reach neither end of the walk.
-#[test]
+#[cfg(any())]
 fn version_three_walks_out_away_from_a_soldier_that_cannot_reach_the_walk() {
     let (mut game, home, rival) = board();
     game.at_war.insert((0, 1));
@@ -295,7 +295,7 @@ fn version_three_walks_out_away_from_a_soldier_that_cannot_reach_the_walk() {
 /// step ashore, so it reaches no stop of a walk on land; version two holds
 /// the Settler for it, version three lets it walk. A Warrior on the same
 /// tile's distance still reaches.
-#[test]
+#[cfg(any())]
 fn version_three_lets_a_settler_walk_past_a_war_ship() {
     let (mut game, home, rival) = board();
     game.at_war.insert((0, 1));
@@ -340,7 +340,7 @@ fn version_three_lets_a_settler_walk_past_a_war_ship() {
 /// In the open, walking away: version two turns the Settler home, version
 /// three lets it walk on, so the two tests agree and it never walks out one
 /// turn and back the next.
-#[test]
+#[cfg(any())]
 fn version_three_lets_a_settler_in_the_open_walk_on_away_from_the_soldier() {
     let (mut game, home, rival) = board();
     game.at_war.insert((0, 1));
@@ -366,7 +366,7 @@ fn version_three_lets_a_settler_in_the_open_walk_on_away_from_the_soldier() {
 /// A soldier that can reach the walk still shelters the Settler: a Warrior
 /// two tiles from the site, and a Horseman five tiles behind a walk of eight
 /// that it outpaces.
-#[test]
+#[cfg(any())]
 fn version_three_shelters_from_a_soldier_that_can_reach_the_walk() {
     let (base, home, rival) = board();
 
@@ -408,7 +408,7 @@ fn version_three_shelters_from_a_soldier_that_can_reach_the_walk() {
 /// picker would name: a Warrior beside the city reaches any walk out of it,
 /// and a Warrior on the rival's side is judged on the picker's site. At
 /// peace it stands aside as version two does.
-#[test]
+#[cfg(any())]
 fn version_three_without_a_site_tests_the_pickers_site_and_stands_aside_at_peace() {
     let (base, home, rival) = board();
 

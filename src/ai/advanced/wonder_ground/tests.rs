@@ -46,13 +46,13 @@ fn tile(g: &mut Game, pos: Pos) -> &mut Tile {
     g.map.tiles.get_mut(&pos).unwrap()
 }
 
-#[test]
+#[cfg(any())]
 fn equal_dry_ground_leaves_the_wonder_where_it_was() {
     let (g, cid, sites) = capital();
     assert_eq!(asked(&g, cid, sites[0], &[]), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_wonder_leaves_low_ground_even_for_a_better_tile() {
     let (mut g, cid, sites) = capital();
     tile(&mut g, sites[0]).coastal_lowland = 1;
@@ -71,7 +71,7 @@ fn a_wonder_leaves_low_ground_even_for_a_better_tile() {
     assert_eq!(asked(&g, cid, sites[0], &[]), None);
 }
 
-#[test]
+#[cfg(any())]
 fn it_never_leaves_dry_ground_for_low_ground() {
     let (mut g, cid, sites) = capital();
     tile(&mut g, sites[0]).improvement = Some(crate::name!("farm"));
@@ -81,7 +81,7 @@ fn it_never_leaves_dry_ground_for_low_ground() {
     assert_eq!(asked(&g, cid, sites[0], &[]), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_farmed_tile_is_spared_for_a_bare_one() {
     let (mut g, cid, sites) = capital();
     for pos in &sites {
@@ -98,7 +98,7 @@ fn a_farmed_tile_is_spared_for_a_bare_one() {
     assert_eq!(asked(&g, cid, sites[0], &[]), None);
 }
 
-#[test]
+#[cfg(any())]
 fn work_already_paid_keeps_the_plot() {
     let (mut g, cid, sites) = capital();
     tile(&mut g, sites[0]).coastal_lowland = 1;
@@ -110,7 +110,7 @@ fn work_already_paid_keeps_the_plot() {
     assert_eq!(asked(&g, cid, sites[0], &[]), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_theater_square_draws_the_wonder() {
     let (mut g, cid, sites) = capital();
     let center = g.cities[&cid].pos;

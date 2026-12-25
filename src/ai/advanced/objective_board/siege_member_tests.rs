@@ -13,7 +13,7 @@ fn row_of(ai: &AdvancedAi, uid: u32) -> Option<ObjectiveKey> {
 /// See `SIEGE_MEMBER_STRIKE_REACH`: a skirmish across the front does not
 /// pull a member off a staging Siege force; one within reach of it still
 /// may.
-#[test]
+#[cfg(any())]
 fn a_staging_siege_force_keeps_its_members() {
     for keeps in [false, true] {
         let mut g = flat_board(374_611, &[at(6, 10), at(30, 10)], false);

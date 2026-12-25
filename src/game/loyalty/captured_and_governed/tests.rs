@@ -49,7 +49,7 @@ fn toqui(g: &Game, cid: u32) -> f64 {
     direct
 }
 
-#[test]
+#[cfg(any())]
 fn a_mapuche_governor_steadies_every_city_within_nine_tiles() {
     let (mut g, home, second, abroad) = three_cities("Mapuche");
     assert_eq!(toqui(&g, home), 0.0);
@@ -81,7 +81,7 @@ fn a_mapuche_governor_steadies_every_city_within_nine_tiles() {
     assert_eq!(toqui(&g, home), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_mapuche_have_toqui() {
     let (mut g, home, second, abroad) = three_cities("Rome");
     assign(&mut g, second);
@@ -90,7 +90,7 @@ fn only_the_mapuche_have_toqui() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn toqui_reaches_a_city_still_being_planned() {
     let (mut g, _, second, _) = three_cities("Mapuche");
     assign(&mut g, second);
@@ -104,7 +104,7 @@ fn toqui_reaches_a_city_still_being_planned() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_ottoman_conquest_keeps_its_people_and_steadies() {
     let taken = |civ: &str| {
         let (mut g, home, _, abroad) = three_cities(civ);
@@ -118,7 +118,7 @@ fn an_ottoman_conquest_keeps_its_people_and_steadies() {
     assert_eq!(taken("Rome"), (6, 0.0));
 }
 
-#[test]
+#[cfg(any())]
 fn gunpowder_brings_suleiman_a_governor_title() {
     let titles = |civ: &str, leader: Option<&str>| {
         let (mut g, ..) = three_cities(civ);

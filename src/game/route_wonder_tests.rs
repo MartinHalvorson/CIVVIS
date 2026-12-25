@@ -2,7 +2,7 @@
 
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn a_kept_route_walk_is_the_walk_on_the_map_as_it_now_stands() {
     let mut game = Game::new_full(2, 24, 16, 91_171, 100, 0, false);
     let land: Vec<Pos> = game

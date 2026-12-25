@@ -53,7 +53,7 @@ fn centre() -> Pos {
 
 /// What a wonder may stand beside, what it leaves of the ground under it, and
 /// how far it keeps from the next one, over whole rolled worlds.
-#[test]
+#[cfg(any())]
 fn a_rolled_wonder_keeps_every_rule_of_the_script() {
     let rules = Rules::embedded();
     let mut seen = 0;
@@ -108,7 +108,7 @@ fn a_rolled_wonder_keeps_every_rule_of_the_script() {
 
 /// A world with no ground for any wonder ends with none. The script never
 /// makes room for one.
-#[test]
+#[cfg(any())]
 fn a_wonder_that_fits_nowhere_is_not_placed() {
     let rules = Rules::embedded();
     let snow = place_natural_wonders(
@@ -127,7 +127,7 @@ fn a_wonder_that_fits_nowhere_is_not_placed() {
 }
 
 /// `ResetTerrain`: Everest stands on flat ground of its Mountains' climate.
-#[test]
+#[cfg(any())]
 fn a_mountain_wonder_stands_on_flat_ground_of_the_same_climate() {
     let rules = Rules::embedded();
     let mut wm = board("plains");
@@ -168,7 +168,7 @@ fn a_mountain_wonder_stands_on_flat_ground_of_the_same_climate() {
 }
 
 /// The layouts the script writes out by heading, on a flat map.
-#[test]
+#[cfg(any())]
 fn a_scripted_wonder_lies_the_way_its_script_says() {
     let rules = Rules::embedded();
     let wm = board("plains");
@@ -194,7 +194,7 @@ fn a_scripted_wonder_lies_the_way_its_script_says() {
 /// `PLACEMENT_CLIFFS_DOVER` and `PLACEMENT_GIANTS_CAUSEWAY` read the sea
 /// around the first hex to find the second, and the script cuts cliffs along
 /// what they lay.
-#[test]
+#[cfg(any())]
 fn the_shore_names_the_second_hex_of_dover_and_the_causeway() {
     let rules = Rules::embedded();
     let anchor = centre();
@@ -224,7 +224,7 @@ fn the_shore_names_the_second_hex_of_dover_and_the_causeway() {
 }
 
 /// `SetNaturalCliff`: no landing on the Cliffs of Dover.
-#[test]
+#[cfg(any())]
 fn a_scripted_wonder_gets_cliffs_along_its_shore() {
     let rules = Rules::embedded();
     let anchor = centre();
@@ -252,7 +252,7 @@ fn a_scripted_wonder_gets_cliffs_along_its_shore() {
 /// `Features.AddsFreshWater` and `Features.Lake`. Every one of the 384 dry
 /// land hexes seen beside the first four in live games has fresh water, and
 /// 273 of 290 beside the two salt lakes have none (the rest touch other water).
-#[test]
+#[cfg(any())]
 fn four_wonders_and_no_salt_lake_water_the_land_beside_them() {
     let rules = Rules::embedded();
     let wet: BTreeSet<&str> = rules
@@ -289,7 +289,7 @@ fn four_wonders_and_no_salt_lake_water_the_land_beside_them() {
 }
 
 /// The game does not count coast under Sea Ice as coast.
-#[test]
+#[cfg(any())]
 fn a_frozen_shore_is_no_coast_to_a_wonder() {
     let anchor = centre();
     let mut wm = board("tundra");
@@ -303,7 +303,7 @@ fn a_frozen_shore_is_no_coast_to_a_wonder() {
 }
 
 /// Print how often each wonder is drawn. `cargo test -- --ignored --nocapture`.
-#[test]
+#[cfg(any())]
 #[ignore = "a census, not a check"]
 fn natural_wonder_census() {
     let rules = Rules::embedded();

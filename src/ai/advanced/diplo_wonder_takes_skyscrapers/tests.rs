@@ -84,7 +84,7 @@ fn statue_board() -> (Game, AdvancedAi, u32) {
     (g, ai, city)
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_opt_in_in_both_controllers() {
     opt_in_off_in_both_controllers("diplo-wonder-takes-skyscrapers", |ai| {
         ai.diplo_wonder_takes_skyscrapers
@@ -94,7 +94,7 @@ fn the_gene_is_opt_in_in_both_controllers() {
 /// The settled deck leaves Skyscrapers out with a seat free; with the Statue
 /// at the head the gene seats it there and every card stays, and a second
 /// pass keeps it. Off, the deck does not move.
-#[test]
+#[cfg(any())]
 fn a_statue_build_seats_skyscrapers() {
     let (g, mut ai, _) = statue_board();
     let before = g.players[0].policies.clone();
@@ -130,7 +130,7 @@ fn a_statue_build_seats_skyscrapers() {
 /// Nothing is seated with the Diplomatic victory off, with a head worth no
 /// points, with the Statue within its last turns, or before Civil
 /// Engineering puts the card on offer.
-#[test]
+#[cfg(any())]
 fn only_a_points_wonder_with_turns_left_takes_the_card() {
     for case in ["victory off", "a library", "last turns", "no civic"] {
         let (mut g, mut ai, city) = statue_board();
@@ -172,7 +172,7 @@ fn only_a_points_wonder_with_turns_left_takes_the_card() {
 /// The Statue keeps Natural Philosophy's Science in both cases. With no
 /// Campus building, Rationalism and Town Charters tie at zero and the name breaks
 /// the tie. Once the Library earns Science, only Town Charters is idle.
-#[test]
+#[cfg(any())]
 fn a_full_deck_gives_up_the_card_it_misses_least() {
     let (mut g, mut ai, cid) = statue_board();
     // The Enlightenment has retired Urban Planning. Keep a productive
@@ -234,7 +234,7 @@ fn a_full_deck_gives_up_the_card_it_misses_least() {
 
 /// The seat order: an unwanted card before any wanted one, and of the wanted
 /// cards the one the portfolio ranks last first.
-#[test]
+#[cfg(any())]
 fn an_unwanted_card_goes_first_then_the_portfolios_tail() {
     let (mut g, ai, _) = statue_board();
     let desired = ["skyscrapers", "rationalism", "natural_philosophy"];

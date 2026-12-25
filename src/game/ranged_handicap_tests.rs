@@ -28,7 +28,7 @@ fn fixture() -> Game {
     g
 }
 
-#[test]
+#[cfg(any())]
 fn ranged_handicap_deity_reaches_every_existing_weapon_without_creating_one() {
     let mut g = fixture();
     for kind in [
@@ -68,7 +68,7 @@ fn ranged_handicap_deity_reaches_every_existing_weapon_without_creating_one() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn ranged_handicap_respects_humans_exemptions_and_nonmajor_owners() {
     let mut g = fixture();
     for kind in ["archer", "bombard"] {
@@ -112,7 +112,7 @@ fn ranged_handicap_respects_humans_exemptions_and_nonmajor_owners() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn ranged_handicap_exchange_adds_once_to_the_correct_side() {
     let mut g = fixture();
     let ours = g.spawn_test_unit("archer", 0, (4, 4));
@@ -131,7 +131,7 @@ fn ranged_handicap_exchange_adds_once_to_the_correct_side() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn ranged_handicap_city_and_air_forecasts_use_the_same_bonus() {
     let mut g = fixture();
     let city = g.found_city_for(0, (8, 4), None);

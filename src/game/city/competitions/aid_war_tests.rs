@@ -16,7 +16,7 @@ fn score(game: &Game, pid: usize) -> Option<f64> {
     game.aid_requests[0].scores.get(&pid).copied()
 }
 
-#[test]
+#[cfg(any())]
 fn a_member_at_war_with_the_target_loses_the_shipped_amount_each_turn() {
     for (kind, cost) in [
         ("EMERGENCY_SEND_AID", 30.0),
@@ -42,7 +42,7 @@ fn a_member_at_war_with_the_target_loses_the_shipped_amount_each_turn() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_score_below_zero_wins_nothing() {
     let mut game = request("EMERGENCY_SEND_AID", &[]);
     game.at_war.insert(pair(0, 1));

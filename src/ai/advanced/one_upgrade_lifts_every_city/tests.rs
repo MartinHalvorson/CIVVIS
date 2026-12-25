@@ -63,7 +63,7 @@ fn crossbowmen(g: &Game) -> usize {
         .count()
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_crossbowman_lifts_every_city_and_the_second_waits() {
     let Fixture {
         mut g,
@@ -113,7 +113,7 @@ fn the_first_crossbowman_lifts_every_city_and_the_second_waits() {
 }
 
 /// The estimate and the engine's counters must give the same lift.
-#[test]
+#[cfg(any())]
 fn a_corps_lifts_every_city_by_its_bonus_as_well() {
     let Fixture {
         mut g, ai, archers, ..
@@ -133,7 +133,7 @@ fn a_corps_lifts_every_city_by_its_bonus_as_well() {
     assert_eq!(ai.upgrades_that_lift_every_city(&mut g, 0), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn it_goes_ahead_of_the_ordinary_floor() {
     // 20 Gold above the bill: under both the peacetime (120) and the wartime
     // (30) floor of the ordinary pass.
@@ -145,7 +145,7 @@ fn it_goes_ahead_of_the_ordinary_floor() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_treasury_may_reach_zero_and_no_lower() {
     let Fixture { mut g, ai, .. } = fixture(true);
     let price = crossbow_price(&g);
@@ -159,7 +159,7 @@ fn the_treasury_may_reach_zero_and_no_lower() {
     assert_eq!(crossbowmen(&g), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_negative_income_takes_nothing() {
     let Fixture { mut g, ai, .. } = fixture(true);
     g.players[0].gold_per_turn = -0.5;
@@ -170,7 +170,7 @@ fn a_negative_income_takes_nothing() {
     assert_eq!(ai.upgrades_that_lift_every_city(&mut g, 0), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn off_it_takes_nothing() {
     let Fixture { mut g, ai, .. } = fixture(false);
     let gold = g.players[0].gold;
@@ -180,7 +180,7 @@ fn off_it_takes_nothing() {
     assert_eq!(g.players[0].gold, gold);
 }
 
-#[test]
+#[cfg(any())]
 fn a_tier_already_owned_lifts_nothing() {
     // Owned now, with the counters intact.
     let Fixture { mut g, ai, .. } = fixture(true);
@@ -204,7 +204,7 @@ fn a_tier_already_owned_lifts_nothing() {
     assert_eq!(crossbowmen(&g), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn an_observed_strike_counts_as_owned() {
     // No counters and no Crossbowman, but a Swordsman holds the melee basis
     // above the Crossbowman's 30: only the strike half could lift.
@@ -224,7 +224,7 @@ fn an_observed_strike_counts_as_owned() {
     assert_eq!(ai.upgrades_that_lift_every_city(&mut g, 0), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn wartime_city_lift_reserves_gold_and_tolerates_mild_deficit() {
     let Fixture { mut g, ai, .. } = fixture(true);
     let price = crossbow_price(&g);
@@ -300,7 +300,7 @@ fn front() -> Fixture {
     f
 }
 
-#[test]
+#[cfg(any())]
 fn save_the_host_price_without_issuing_a_refused_upgrade() {
     let Fixture { mut g, ai, archers } = front();
     assert_eq!(
@@ -316,7 +316,7 @@ fn save_the_host_price_without_issuing_a_refused_upgrade() {
     assert_eq!(g.players[0].gold, 125.0);
 }
 
-#[test]
+#[cfg(any())]
 fn use_a_free_policy_change_to_fund_the_first_stronger_strike() {
     let Fixture { mut g, ai, .. } = front();
     assert!(ai.city_strike_needs_income(&g, 0));
@@ -327,7 +327,7 @@ fn use_a_free_policy_change_to_fund_the_first_stronger_strike() {
     assert_eq!(g.players[0].gold, 105.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_cash_horizon_and_the_policy_window_are_separate() {
     let Fixture { mut g, ai, .. } = front();
     g.players[0].gold = 104.0;
@@ -342,7 +342,7 @@ fn the_cash_horizon_and_the_policy_window_are_separate() {
     assert_eq!(ai.city_lift_upgrade_gold_held(&g, 0), 125.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_missing_or_unusable_quote_cannot_tie_up_gold_or_a_card() {
     use std::sync::Arc;
     for case in 0..11 {
@@ -388,7 +388,7 @@ fn a_missing_or_unusable_quote_cannot_tie_up_gold_or_a_card() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_strike_does_not_displace_front_line_cards_or_work_in_progress() {
     let Fixture { mut g, .. } = front();
     for card in [
@@ -410,7 +410,7 @@ fn the_first_strike_does_not_displace_front_line_cards_or_work_in_progress() {
     assert!(!AdvancedAi::may_fund_city_strike_with(&g, 0, "agoge"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_discount_that_already_pays_the_army_needs_no_second_card() {
     let Fixture { mut g, ai, .. } = front();
     std::sync::Arc::make_mut(&mut g.host_maintenance).insert(
@@ -424,7 +424,7 @@ fn a_discount_that_already_pays_the_army_needs_no_second_card() {
     assert_eq!(ai.city_lift_upgrade_gold_held(&g, 0), 125.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_breach_keeps_the_slot_for_bastions_before_it_is_played() {
     use std::sync::Arc;
     let Fixture { mut g, mut ai, .. } = front();

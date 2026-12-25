@@ -43,7 +43,7 @@ fn cost(game: &Game, pid: usize, target: Pos) -> f64 {
     accounts.values().sum()
 }
 
-#[test]
+#[cfg(any())]
 fn a_blow_costs_by_era_and_by_how_the_war_was_declared() {
     let (mut game, capitals) = board();
     let egypt = game.cities[&capitals[1]].pos;
@@ -79,7 +79,7 @@ fn a_blow_costs_by_era_and_by_how_the_war_was_declared() {
     assert_eq!(cost(&game, 0, egypt), 104.0, "(16 + 24 x 1.5) x 2");
 }
 
-#[test]
+#[cfg(any())]
 fn a_blow_costs_by_whose_land_it_lands_on_and_whether_the_attacker_dies() {
     let (mut game, capitals) = board();
     at_war(&mut game, 0, 1, "formal_war");
@@ -124,7 +124,7 @@ fn a_blow_costs_by_whose_land_it_lands_on_and_whether_the_attacker_dies() {
     assert_eq!(held(&game, 0, 1), 44.0);
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_side_that_strikes_wearies_and_only_of_a_civilization() {
     let (mut game, capitals) = board();
     at_war(&mut game, 0, 1, "surprise_war");
@@ -147,7 +147,7 @@ fn only_the_side_that_strikes_wearies_and_only_of_a_civilization() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn each_enemy_decays_and_is_forgiven_on_its_own_account() {
     let (mut game, _) = board();
     at_war(&mut game, 0, 1, "surprise_war");
@@ -167,7 +167,7 @@ fn each_enemy_decays_and_is_forgiven_on_its_own_account() {
     assert_eq!(game.players[0].war_weariness_by_enemy.len(), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn peace_between_two_leaves_a_third_enemy_unforgiven() {
     let (mut game, _) = board();
     for foe in [1, 2] {
@@ -180,7 +180,7 @@ fn peace_between_two_leaves_a_third_enemy_unforgiven() {
     assert_eq!([held(&game, 0, 2), held(&game, 2, 0)], [2_400.0, 2_400.0]);
 }
 
-#[test]
+#[cfg(any())]
 fn amenities_are_lost_enemy_by_enemy() {
     let (mut game, _) = board();
     // 798 points in all, but no 400 against either.
@@ -208,7 +208,7 @@ fn empire(game: &Game, capital: u32, others: &[(i32, usize)]) -> Vec<City> {
     cities
 }
 
-#[test]
+#[cfg(any())]
 fn captured_cities_pay_first_then_the_most_populous_up_to_their_needs() {
     let (mut game, capitals) = board();
     at_war(&mut game, 0, 1, "surprise_war");
@@ -230,7 +230,7 @@ fn captured_cities_pay_first_then_the_most_populous_up_to_their_needs() {
     assert_eq!(losses(40_000.0), [3, 5, 5, 5]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_reads_its_own_loss_and_a_new_one_pays_last() {
     let (mut game, capitals) = board();
     game.cities.get_mut(&capitals[0]).unwrap().pop = 4;

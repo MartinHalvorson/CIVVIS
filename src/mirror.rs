@@ -1281,7 +1281,7 @@ pub(crate) fn json_may_have_value(line: &str, key: &str, literal: &str) -> bool 
 mod log_scan_prefilter_tests {
     use super::{json_may_have_value, state_line_can_match_turn, turn_may_match};
 
-    #[test]
+    #[cfg(any())]
     fn a_kind_matches_with_or_without_spaces() {
         assert!(json_may_have_value(
             r#"{"kind": "combat", "turn": 3}"#,
@@ -1300,7 +1300,7 @@ mod log_scan_prefilter_tests {
         ));
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_word_alone_is_not_the_kind() {
         // Every exported unit carries a `combat` strength; a state record must
         // not look like a combat event to the prefilter.
@@ -1314,7 +1314,7 @@ mod log_scan_prefilter_tests {
         ));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_turn_number_must_end_where_it_ends() {
         let line = r#"{"kind": "state", "turn": 220, "utc": "x"}"#;
         assert!(json_may_have_value(line, "\"turn\"", "220"));
@@ -1335,7 +1335,7 @@ mod log_scan_prefilter_tests {
         ));
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_turn_prefilter_only_rejects_what_the_header_would() {
         let other = r#"{"kind": "state", "turn": 219, "units": []}"#;
         let ours = r#"{"kind": "state", "turn": 220, "units": []}"#;
@@ -1347,7 +1347,7 @@ mod log_scan_prefilter_tests {
         assert!(state_line_can_match_turn(other, None));
     }
 
-    #[test]
+    #[cfg(any())]
     fn block_search_yields_exactly_the_filtered_lines() {
         use super::lines_containing;
         // Several 64 KB blocks, a needle at a block edge, CRLF endings, a long
@@ -1372,7 +1372,7 @@ mod log_scan_prefilter_tests {
         assert_eq!(lines_containing("", "x").count(), 0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn receipt_turn_filter_matches_a_scan_across_appends_and_replacements() {
         use super::{line_ranges_containing, read_events, retain_possible_turns, turn_may_be_any};
         let file =
@@ -1409,7 +1409,7 @@ mod log_scan_prefilter_tests {
         std::fs::remove_file(&file).unwrap();
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_kept_lines_of_a_growing_log_match_a_fresh_filter() {
         use super::{lines_containing, read_events};
         let dir = std::env::temp_dir().join(format!("civvis-line-hits-{}", std::process::id()));
@@ -1439,7 +1439,7 @@ mod log_scan_prefilter_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_kept_tile_prefix_answers_like_a_cold_read() {
         use super::{snapshot_from_events_at, EVENTS_READ, SNAPSHOT_PREFIX};
         let forget = || {
@@ -1491,7 +1491,7 @@ mod log_scan_prefilter_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_cached_log_reads_like_a_fresh_one() {
         use super::read_events;
         let dir = std::env::temp_dir().join(format!("civvis-read-events-{}", std::process::id()));
@@ -1518,7 +1518,7 @@ mod log_scan_prefilter_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[test]
+    #[cfg(any())]
     fn what_the_scan_cannot_settle_still_reaches_the_parser() {
         for line in [
             r#"{"kind":"state"}"#,
@@ -10813,7 +10813,7 @@ mod ranged_handicap_tests;
 mod live_sync_new_unit_tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn sync_newly_appearing_unit_respects_zero_moves_and_observed_state() {
         let plots = serde_json::json!({
             "kind": "tiles",

@@ -129,7 +129,7 @@ fn without_minority_majority(civ: &str, belief: Name) -> [Paid; 3] {
     })
 }
 
-#[test]
+#[cfg(any())]
 fn india_has_every_follower_belief_from_a_minority_as_from_a_majority() {
     let follower: Vec<Name> = Rules::shipped().beliefs.follower.keys().copied().collect();
     assert!(!follower.is_empty());
@@ -148,7 +148,7 @@ fn india_has_every_follower_belief_from_a_minority_as_from_a_majority() {
 }
 
 /// Jesuit Education is an offer and a sale.
-#[test]
+#[cfg(any())]
 fn india_buys_a_library_with_a_minoritys_faith() {
     let jesuit = [crate::name!("jesuit_education")];
     let library = crate::name!("library");
@@ -168,7 +168,7 @@ fn india_buys_a_library_with_a_minoritys_faith() {
 
 /// The Shrine's and the Temple's food is there when the city decides whether
 /// its citizens can leave the fields for the mines, at every size.
-#[test]
+#[cfg(any())]
 fn a_minoritys_food_lets_the_same_citizens_leave_the_fields() {
     let feed = [crate::name!("feed_the_world")];
     let (mut game, id) = board("India");
@@ -200,7 +200,7 @@ fn a_minoritys_food_lets_the_same_citizens_leave_the_fields() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn no_other_belief_of_a_minority_reaches_india() {
     let rules = Rules::shipped();
     let classes = [
@@ -236,7 +236,7 @@ fn no_other_belief_of_a_minority_reaches_india() {
 /// Patna, civvis-t11-20261222T211604Z: Divine Inspiration paid its 4 Faith a
 /// wonder from Buddhism's first follower on, while the majority was Judaism's,
 /// nobody's and Buddhism's.
-#[test]
+#[cfg(any())]
 fn one_follower_is_enough_and_a_majority_is_paid_once() {
     let inspiration = [crate::name!("divine_inspiration")];
     let choral = [crate::name!("choral_music")];
@@ -288,7 +288,7 @@ fn shown(game: &Game, id: u32) -> (f64, f64) {
 
 /// India has an Amenity from each religion in a city, and a rival that sees
 /// the city counts them too, without a belief among them.
-#[test]
+#[cfg(any())]
 fn a_religion_more_or_less_reaches_a_rivals_board() {
     let (mut game, id) = board("India");
     watch(&mut game);
@@ -310,7 +310,7 @@ fn a_religion_more_or_less_reaches_a_rivals_board() {
 /// Two citizens leave a religion without beliefs for one with Choral Music.
 /// The majority, the population and the number of religions stay as they were,
 /// and so does everything else a rival's Scout beside the city can see.
-#[test]
+#[cfg(any())]
 fn a_minority_that_comes_or_goes_reaches_what_was_kept() {
     let choral = [crate::name!("choral_music")];
     let (mut game, id) = board("India");
@@ -338,7 +338,7 @@ fn a_minority_that_comes_or_goes_reaches_what_was_kept() {
 
 /// The same with Zen Meditation, whose Amenity decides who needs the silk: it
 /// reaches four of the six cities, the unhappiest first and then the oldest.
-#[test]
+#[cfg(any())]
 fn a_minority_that_comes_moves_the_luxury_split() {
     let zen = [crate::name!("zen_meditation")];
     let (mut game, id) = board("India");

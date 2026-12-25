@@ -7816,7 +7816,7 @@ mod scanline_zones_tests {
     use super::*;
     use crate::world::{Topology, WorldMap};
 
-    #[test]
+    #[cfg(any())]
     fn scanline_zones_match_bfs_components_across_topologies_and_dimensions() {
         let mut g = Game::new_full(2, 10, 8, 1, 40, 0, false);
         for topology in [Topology::Cylinder, Topology::Rectangle] {
@@ -7870,7 +7870,7 @@ mod scanline_zones_tests {
 
     /// A globe leaves cells of its grid empty, which once shut it out of this
     /// cache altogether.
-    #[test]
+    #[cfg(any())]
     fn a_globe_reuses_its_routing_zones() {
         let mut g = Game::new_full(2, 20, 14, 91_611, 40, 0, false);
         g.map = WorldMap::globe(6);

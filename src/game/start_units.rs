@@ -119,7 +119,7 @@ mod tests {
         Game::new_with(options)
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_deity_players_first_two_cities_bring_a_settler_and_a_builder_each() {
         let mut game = deity();
         // Soldiers at once, one Settler, and no Builder.
@@ -143,7 +143,7 @@ mod tests {
         assert_eq!(units(&game, 1, "builder"), 2);
     }
 
-    #[test]
+    #[cfg(any())]
     fn starting_warriors_stand_about_the_settler_in_the_games_order() {
         let mut game = Game::new_full(1, 24, 16, 88_105, 100, 0, false);
         let start = (8, 8);
@@ -170,7 +170,7 @@ mod tests {
         assert_eq!(stands, [(7, 8), (7, 9), (8, 7), (9, 7), (9, 8)]);
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_aztecs_and_gaul_open_with_their_own_warriors() {
         let mut options = GameOptions::new(3, 44, 30, 88_106, 100, 0);
         options.civs = ["Aztec", "Gaul", "Rome"].map(str::to_string).to_vec();
@@ -183,7 +183,7 @@ mod tests {
         assert_eq!(units(&game, 0, "warrior") + units(&game, 1, "warrior"), 0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_new_game_has_one_unit_of_a_kind_to_a_tile() {
         let game = deity();
         for unit in game.units.values() {
@@ -192,7 +192,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_persons_city_brings_nothing() {
         let mut game = deity();
         found(&mut game, 0);

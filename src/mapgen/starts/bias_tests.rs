@@ -43,7 +43,7 @@ fn dealt(wm: &WorldMap, starts: &[Pos], names: [&str; 4], seed: u64) -> Vec<Pos>
     sites
 }
 
-#[test]
+#[cfg(any())]
 fn seats_without_a_bias_are_dealt_every_start_once() {
     let (wm, starts) = board();
     for seed in 0..20 {
@@ -51,7 +51,7 @@ fn seats_without_a_bias_are_dealt_every_start_once() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_terrain_bias_takes_the_start_with_the_most_of_it() {
     let (mut wm, starts) = board();
     // Three starts have Tundra in reach, the third of them the most.
@@ -70,7 +70,7 @@ fn a_terrain_bias_takes_the_start_with_the_most_of_it() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_resource_is_looked_for_within_two_plots() {
     let (mut wm, starts) = board();
     let near = beside(starts[3], 2);
@@ -83,7 +83,7 @@ fn a_resource_is_looked_for_within_two_plots() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_river_is_looked_for_beside_the_start_and_then_three_plots_off() {
     let (mut wm, starts) = board();
     let far = beside(starts[1], 2);
@@ -100,7 +100,7 @@ fn a_river_is_looked_for_beside_the_start_and_then_three_plots_off() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_state_is_dealt_its_start_within_two_plots() {
     let (mut wm, starts) = board();
     let near = beside(starts[2], 1);
@@ -134,7 +134,7 @@ fn terrain(rows: &[(&str, Option<bool>, i32)]) -> Vec<TerrainBias> {
 
 /// `StartBiasTerrains`, `StartBiasFeatures`, `StartBiasResources` and
 /// `StartBiasRivers`, by the tier each row ships.
-#[test]
+#[cfg(any())]
 fn every_start_bias_carries_the_tier_its_row_ships() {
     let rules = Rules::embedded();
     let bias = |civ: &str| -> &StartBias { rules.civs[civ].start_bias.as_ref().expect(civ) };

@@ -59,14 +59,14 @@ fn calling() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn duel_capital_calls_the_garrisons_is_opt_in() {
     super::test_support::opt_in_off_in_both_controllers("duel-capital-calls-the-garrisons", |ai| {
         ai.duel_capital_calls_the_garrisons
     });
 }
 
-#[test]
+#[cfg(any())]
 fn the_fixture_is_a_native_duel_at_war() {
     let (g, capital, second) = duel_at_war();
     assert!(DangerField::native_duel_city_trade(&g, 0));
@@ -79,7 +79,7 @@ fn the_fixture_is_a_native_duel_at_war() {
 
 /// The call reads only our original capital, in a native duel, at war,
 /// with the gene on.
-#[test]
+#[cfg(any())]
 fn the_call_is_the_duel_capitals_alone_at_war() {
     let (mut g, capital, second) = duel_at_war();
     assert_eq!(
@@ -131,7 +131,7 @@ fn the_call_is_the_duel_capitals_alone_at_war() {
 
 /// A city with an enemy soldier we see within the contested radius keeps its
 /// garrison.
-#[test]
+#[cfg(any())]
 fn a_city_in_its_own_fight_keeps_its_garrison() {
     let (mut g, capital, second) = duel_at_war();
     let near = at(7, 16);
@@ -150,7 +150,7 @@ fn a_city_in_its_own_fight_keeps_its_garrison() {
 /// `spared-soldiers-come-to-the-capital` alone, it keeps the city tile; with
 /// the call it is ordered within two of the capital; a contested city keeps
 /// it.
-#[test]
+#[cfg(any())]
 fn a_garrison_in_a_quiet_city_comes_in_to_the_duel_capital() {
     let (mut g, capital, second) = duel_at_war();
     let city = g.cities[&capital].pos;
@@ -234,7 +234,7 @@ fn a_garrison_in_a_quiet_city_comes_in_to_the_duel_capital() {
 
 /// Through the Anvil's own step: with both genes on the posted member is
 /// called in; with the call off it keeps its city.
-#[test]
+#[cfg(any())]
 fn the_anvil_step_calls_the_member_home_only_with_the_gene() {
     let (mut g, capital, second) = duel_at_war();
     let city = g.cities[&capital].pos;

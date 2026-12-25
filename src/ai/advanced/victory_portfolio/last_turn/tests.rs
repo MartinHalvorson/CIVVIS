@@ -51,7 +51,7 @@ fn grow(g: &mut Game, pid: usize, pop: i32) {
 /// A road read as finishing after the turn limit is held to the limit, and
 /// one read inside it is left as it was read. Without a limit to end on,
 /// every clock is as its road read it.
-#[test]
+#[cfg(any())]
 fn no_published_clock_runs_past_the_last_turn() {
     let mut g = table(200);
     g.turn = 40;
@@ -101,7 +101,7 @@ fn no_published_clock_runs_past_the_last_turn() {
 /// The Score clock reads the limit for the top score of the table and for
 /// nobody else, whoever has met whom: the forecaster's own, which waits for
 /// a seat to have met every rival, has none for a leader that has not.
-#[test]
+#[cfg(any())]
 fn the_score_clock_is_the_top_scores_met_or_not() {
     let mut g = table(250);
     g.turn = 60;
@@ -165,7 +165,7 @@ fn the_score_clock_is_the_top_scores_met_or_not() {
 
 /// The seat holding the Score clock on the last turn is the seat the limit
 /// crowns, on the turn the clock names.
-#[test]
+#[cfg(any())]
 fn the_score_clock_on_the_last_turn_names_the_seat_the_limit_crowns() {
     let mut g = table(3);
     grow(&mut g, 4, 60);

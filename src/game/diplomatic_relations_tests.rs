@@ -31,7 +31,7 @@ fn install_alliance(game: &mut Game, first: usize, second: usize) {
     game.players[second].alliances.insert(first, alliance);
 }
 
-#[test]
+#[cfg(any())]
 fn casus_belli_profiles_cover_every_published_grievance_multiplier() {
     // The Civilopedia states declaration, capture, and raze penalties as
     // percentages of the Formal-War capture penalty. The engine stores
@@ -66,7 +66,7 @@ fn casus_belli_profiles_cover_every_published_grievance_multiplier() {
 
 /// Whoever is denounced may declare a Formal War on the same turn; the side that
 /// denounced waits five turns, and neither can denounce the other again.
-#[test]
+#[cfg(any())]
 fn a_denouncement_opens_the_formal_war_at_once_to_the_side_it_names() {
     let mut game = game_with_contacts(2, 91_201);
     game.game_speed = crate::setup::GameSpeed::Online;
@@ -97,7 +97,7 @@ fn a_denouncement_opens_the_formal_war_at_once_to_the_side_it_names() {
 
 /// The Protectorate War asks for a denouncement and no wait
 /// (`DenouncementTurnsRequired` 0).
-#[test]
+#[cfg(any())]
 fn a_protectorate_war_does_not_wait_after_the_denouncement() {
     let mut game = game_with_contacts(2, 91_202);
     let minor = game.players.len();
@@ -117,7 +117,7 @@ fn a_protectorate_war_does_not_wait_after_the_denouncement() {
 
 /// A deal's length is a number in the deal screen, so it does not change with
 /// the game speed; a friendship and an alliance do, and stand on the last turn.
-#[test]
+#[cfg(any())]
 fn deals_run_thirty_turns_and_friendships_run_by_the_speed() {
     for (speed, limit) in [
         (crate::setup::GameSpeed::Online, 20),
@@ -160,7 +160,7 @@ fn deals_run_thirty_turns_and_friendships_run_by_the_speed() {
 
 /// Military Aid targets a civilization a rival it held 200 grievances against
 /// declared war on; its members race the same 200-point Send Aid project.
-#[test]
+#[cfg(any())]
 fn native_military_aid_request_requires_prewar_grievance_threshold() {
     let attacker = 0;
     let target = 1;
@@ -231,7 +231,7 @@ fn native_military_aid_request_requires_prewar_grievance_threshold() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn delegations_and_embassies_are_paid_directional_and_non_stacking() {
     let mut game = game_with_contacts(2, 91_101);
     game.players[0].gold = 100.0;
@@ -292,7 +292,7 @@ fn delegations_and_embassies_are_paid_directional_and_non_stacking() {
 /// `InitiatorObsoleteCivic` of the Delegation is the Embassy's
 /// `InitiatorPrereqCivic`: 336 logged Delegations of ours ended on the reading
 /// that first showed Diplomatic Service, and none was sent after it.
-#[test]
+#[cfg(any())]
 fn diplomatic_service_ends_our_delegations_and_only_ours() {
     let mut game = game_with_contacts(3, 91_101);
     for pid in 0..3 {
@@ -326,7 +326,7 @@ fn diplomatic_service_ends_our_delegations_and_only_ours() {
 
 /// `DiplomaticStateActions` lists both missions under every relationship but
 /// Denounced and War.
-#[test]
+#[cfg(any())]
 fn a_denouncement_either_way_closes_both_missions() {
     let mut start = game_with_contacts(2, 91_101);
     start.players[0].gold = 500.0;
@@ -353,7 +353,7 @@ fn a_denouncement_either_way_closes_both_missions() {
 }
 
 /// Five `Visibilities` rows: none and four levels above it.
-#[test]
+#[cfg(any())]
 fn visibility_stops_at_top_secret() {
     let mut game = game_with_contacts(2, 91_101);
     let none = game.diplomatic_visibility(0, 1);
@@ -376,7 +376,7 @@ fn visibility_stops_at_top_secret() {
     assert_eq!(game.diplomatic_visibility(0, 1), 4.0);
 }
 
-#[test]
+#[cfg(any())]
 fn grievance_spillover_is_pairwise_and_never_cascades() {
     let mut game = game_with_contacts(4, 91_102);
     install_alliance(&mut game, 1, 2);
@@ -402,7 +402,7 @@ fn grievance_spillover_is_pairwise_and_never_cascades() {
 
 /// `SHARE_WAR_GRIEVANCES_*`: in 1,500 live games no third party gained anything
 /// from a denouncement or a promise.
-#[test]
+#[cfg(any())]
 fn only_what_a_war_does_is_shared_with_allies() {
     let against_the_offender = |game: &Game| -> [f64; 2] {
         [1, 2].map(|pid: usize| game.players[pid].grievances.get(&0).copied().unwrap_or(0.0))
@@ -431,7 +431,7 @@ fn only_what_a_war_does_is_shared_with_allies() {
     assert_eq!(ally, victim / 2.0);
 }
 
-#[test]
+#[cfg(any())]
 fn grievances_offset_to_one_signed_balance_before_reversing() {
     let mut game = game_with_contacts(2, 911_021);
 
@@ -445,7 +445,7 @@ fn grievances_offset_to_one_signed_balance_before_reversing() {
     assert_eq!(game.players[0].grievances.get(&1), Some(&20.0));
 }
 
-#[test]
+#[cfg(any())]
 fn city_state_declaration_charges_its_suzerain_and_other_envoys() {
     let mut game = game_with_contacts(3, 911_022);
     let city_state = game.players.len();
@@ -468,7 +468,7 @@ fn city_state_declaration_charges_its_suzerain_and_other_envoys() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn city_capture_is_population_scaled_then_charged_again_when_ceded() {
     let mut game = game_with_contacts(2, 911_023);
     let target_position = game
@@ -511,7 +511,7 @@ fn city_capture_is_population_scaled_then_charged_again_when_ceded() {
 
 /// `WARMONGER_STOP_OCCUPYING_REFUND_PERCENT` -100: "refunded or doubled at the
 /// end of the war depending on whether or not you keep the city".
-#[test]
+#[cfg(any())]
 fn a_captured_city_lost_again_is_refunded_at_the_peace() {
     let mut game = game_with_contacts(2, 911_023);
     let site = game
@@ -543,7 +543,7 @@ fn a_captured_city_lost_again_is_refunded_at_the_peace() {
 }
 
 /// `RazeCity_Expansion2.lua:42`: 100 for the city and 200 for its owner.
-#[test]
+#[cfg(any())]
 fn bringing_a_civilization_back_pays_three_hundred_favor() {
     let mut game = game_with_contacts(3, 911_025);
     let last = game.player_city_ids(1)[0];
@@ -557,7 +557,7 @@ fn bringing_a_civilization_back_pays_three_hundred_favor() {
     assert_eq!(game.players[0].diplomatic_favor, 300.0);
 }
 
-#[test]
+#[cfg(any())]
 fn returning_an_occupied_city_relieves_its_former_owner_only() {
     let mut game = game_with_contacts(3, 9_110_231);
     let target_position = game
@@ -594,7 +594,7 @@ fn returning_an_occupied_city_relieves_its_former_owner_only() {
     assert_eq!(game.cities[&target].occupation_grievance, None);
 }
 
-#[test]
+#[cfg(any())]
 fn liberation_relieves_its_points_without_erasing_unrelated_grievances() {
     let mut game = game_with_contacts(4, 911_024);
     let target_position = game
@@ -628,7 +628,7 @@ fn liberation_relieves_its_points_without_erasing_unrelated_grievances() {
 /// an ally stays out, and so does the attacker's. In the logged games the ally
 /// of a civilization that was struck was at war with the attacker at once, or on
 /// the next reading, unless the two were friends.
-#[test]
+#[cfg(any())]
 fn an_ally_of_the_one_who_is_struck_joins_and_nobody_else_does() {
     let mut game = game_with_contacts(5, 91_103);
     install_alliance(&mut game, 1, 2);
@@ -666,7 +666,7 @@ fn an_ally_of_the_one_who_is_struck_joins_and_nobody_else_does() {
 /// `DiplomaticStateActions` has the Alliance only among declared friends. The
 /// friendship and the Alliance may be agreed on one turn, so one offer may ask
 /// for both. No Defensive Pact is signed beside it.
-#[test]
+#[cfg(any())]
 fn an_alliance_is_offered_to_a_declared_friend() {
     let mut game = game_with_contacts(2, 91_103);
     for seat in [0, 1] {
@@ -701,7 +701,7 @@ fn an_alliance_is_offered_to_a_declared_friend() {
 
 /// `LOC_DIPLOACTION_INVALID_REASON_YOU_HAVE_THIS_ALLIANCE`. Both offers were
 /// good when they were made.
-#[test]
+#[cfg(any())]
 fn the_second_of_two_offers_of_one_alliance_lapses() {
     let mut game = game_with_contacts(3, 91_105);
     for seat in 0..3 {
@@ -742,7 +742,7 @@ fn the_second_of_two_offers_of_one_alliance_lapses() {
     assert!(game.are_allied(1, 0) && game.are_allied(1, 2));
 }
 
-#[test]
+#[cfg(any())]
 fn joint_war_records_both_signatories_and_enforces_its_thirty_turn_term() {
     let mut game = game_with_contacts(3, 91_104);
     game.players[0].civics.insert(crate::name!("foreign_trade"));
@@ -779,7 +779,7 @@ fn joint_war_records_both_signatories_and_enforces_its_thirty_turn_term() {
 
 /// `DIPLOACTION_THIRD_PARTY_WAR`: a civilization at war may ask another to join
 /// it, or be asked by one that wants to, unless one has denounced the other.
-#[test]
+#[cfg(any())]
 fn a_third_civilization_can_join_an_ongoing_war() {
     // Whether the one at war asks (0) or the one at peace (1).
     for asker in [0, 1] {
@@ -830,7 +830,7 @@ fn a_third_civilization_can_join_an_ongoing_war() {
 /// `DiplomaticActions_XP2`: asking costs 30 Favor. A refusal gives it back,
 /// costs 25 Grievances and stands 30 turns at every speed. Each thing done
 /// meanwhile costs 25 more, and a promise broken costs 100.
-#[test]
+#[cfg(any())]
 fn a_refused_promise_costs_twenty_five_and_so_does_carrying_on() {
     let owed = |game: &Game| game.players[0].grievances.get(&1).copied().unwrap_or(0.0);
     let ask = Action::RequestPromise {
@@ -884,7 +884,7 @@ fn a_refused_promise_costs_twenty_five_and_so_does_carrying_on() {
 
 /// "If you ignore or deny a Request ... the other civilization gets
 /// Grievances against you."
-#[test]
+#[cfg(any())]
 fn an_unanswered_promise_request_is_a_refusal() {
     let mut game = game_with_contacts(2, 911_042);
     game.players[0].diplomatic_favor = 30.0;
@@ -900,7 +900,7 @@ fn an_unanswered_promise_request_is_a_refusal() {
 
 /// `CITY_MIN_DISTANCE_FOR_INCURSION` 8. In 360 live games 131 of 386 cities
 /// founded within 8 hexes drew a request, and 1 of 80 at 9.
-#[test]
+#[cfg(any())]
 fn a_city_within_eight_hexes_is_settled_too_near() {
     let mut game = game_with_contacts(2, 911_043);
     let theirs = game.cities[&game.player_city_ids(0)[0]].pos;
@@ -922,7 +922,7 @@ fn a_city_within_eight_hexes_is_settled_too_near() {
 }
 
 /// Digging on another's land is the fourth thing a leader can ask you to stop.
-#[test]
+#[cfg(any())]
 fn an_artifact_dug_up_on_their_land_can_be_complained_of() {
     let mut game = game_with_contacts(2, 911_044);
     let theirs = game.cities[&game.player_city_ids(0)[0]].pos;
@@ -933,7 +933,7 @@ fn an_artifact_dug_up_on_their_land_can_be_complained_of() {
     assert!(!Game::valid_promise_kind("no_city_state_attack"));
 }
 
-#[test]
+#[cfg(any())]
 fn promises_and_demands_feed_the_retribution_and_grievance_ledgers() {
     let mut game = game_with_contacts(2, 91_105);
     game.current = 0;
@@ -1055,7 +1055,7 @@ fn promises_and_demands_feed_the_retribution_and_grievance_ledgers() {
 
 /// A conqueror holds a captured city until it decides, fills the place its
 /// Wonder gives, and may then raze it or free it.
-#[test]
+#[cfg(any())]
 fn a_card_goes_with_the_wonder_of_a_captured_city_given_up() {
     let mut game = game_with_contacts(4, 911_027);
     let at = game

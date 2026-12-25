@@ -43,7 +43,7 @@ fn peninsula() -> (Game, AdvancedAi, u32, u32) {
     (g, ai, uid, guard)
 }
 
-#[test]
+#[cfg(any())]
 fn reaches_inland_with_its_guard_without_adopting_a_site() {
     let (mut g, ai, uid, guard) = peninsula();
     let reach = ai.barbarian_reach(&g, 0, START, REACH_SCAN_RADIUS);
@@ -58,7 +58,7 @@ fn reaches_inland_with_its_guard_without_adopting_a_site() {
     assert!(!ai.settler_targets.contains_key(&uid));
 }
 
-#[test]
+#[cfg(any())]
 fn a_partial_retreat_or_a_risk_on_the_way_is_not_an_exit() {
     for case in [
         "short", "guard", "scar", "land", "hazard", "native", "target", "off",

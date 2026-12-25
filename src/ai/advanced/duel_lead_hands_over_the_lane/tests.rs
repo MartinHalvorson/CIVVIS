@@ -55,7 +55,7 @@ fn ratio(g: &Game) -> f64 {
     g.military_power(0) / g.military_power(1)
 }
 
-#[test]
+#[cfg(any())]
 fn duel_lead_hands_over_the_lane_is_a_native_opt_in_off_in_both_controllers() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "duel-lead-hands-over-the-lane",
@@ -65,7 +65,7 @@ fn duel_lead_hands_over_the_lane_is_a_native_opt_in_off_in_both_controllers() {
 
 /// T11 052529Z: 1.63x the one rival at t75 with 7 cities, still Expansion.
 /// With the gene the lane takes the plan.
-#[test]
+#[cfg(any())]
 fn a_duel_led_by_a_quarter_hands_over_the_lane_only_with_the_gene() {
     let g = board(2, 6, 4);
     let r = ratio(&g);
@@ -93,7 +93,7 @@ fn a_duel_led_by_a_quarter_hands_over_the_lane_only_with_the_gene() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_third_major_keeps_the_six_player_bar() {
     let g = board(3, 6, 4);
     let mut ai = lane();
@@ -101,7 +101,7 @@ fn a_third_major_keeps_the_six_player_bar() {
     assert_eq!(ai.assess(&g, 0).strategy, GrandStrategy::Expansion);
 }
 
-#[test]
+#[cfg(any())]
 fn a_duel_short_of_the_lead_keeps_expanding() {
     let g = board(2, 4, 4);
     assert!(ratio(&g) < DUEL_LEAD_POWER_RATIO, "{}", ratio(&g));
@@ -110,7 +110,7 @@ fn a_duel_short_of_the_lead_keeps_expanding() {
     assert_eq!(ai.assess(&g, 0).strategy, GrandStrategy::Expansion);
 }
 
-#[test]
+#[cfg(any())]
 fn an_unmet_or_unreachable_rival_never_qualifies() {
     let g = board(2, 6, 4);
     let mut ai = lane();

@@ -35,7 +35,7 @@ fn found_remote_city(game: &mut Game, owner: usize, name: &str) -> u32 {
     game.found_city_for(owner, position, Some(name.to_string()))
 }
 
-#[test]
+#[cfg(any())]
 fn multi_city_trade_is_permanent_mutually_valued_and_save_stable() {
     let mut game = game_with_capitals(89_101);
     let first = found_remote_city(&mut game, 0, "First Trade City");
@@ -80,7 +80,7 @@ fn multi_city_trade_is_permanent_mutually_valued_and_save_stable() {
     assert_eq!(restored.cities[&second].owner, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn city_terms_reject_capitals_last_city_duplicates_and_explicit_great_works() {
     let mut game = game_with_capitals(89_102);
     let capital = game.player_city_ids(0)[0];

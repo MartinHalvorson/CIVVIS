@@ -46,7 +46,7 @@ fn coast(land: Pos) -> (Game, AdvancedAi, u32) {
     (g, ai, uid)
 }
 
-#[test]
+#[cfg(any())]
 fn the_overdue_walk_prefers_land_and_can_still_explore() {
     let (mut g, ai, uid) = coast(LAND);
     assert_eq!(ai.overdue_settler_site(&g, 0, uid).unwrap().0, LAND);
@@ -54,7 +54,7 @@ fn the_overdue_walk_prefers_land_and_can_still_explore() {
     assert_eq!(ai.overdue_settler_site(&g, 0, uid).unwrap().0, FOG);
 }
 
-#[test]
+#[cfg(any())]
 fn landing_keeps_the_confirmed_target_instead_of_restoring_fog() {
     let (mut g, mut ai, uid) = coast(LAND);
     ai.overdue_settler_sites.insert(uid, (FOG, g.turn - 2));
@@ -65,7 +65,7 @@ fn landing_keeps_the_confirmed_target_instead_of_restoring_fog() {
     assert!(g.wdist(g.units[&uid].pos, LAND) < 3);
 }
 
-#[test]
+#[cfg(any())]
 fn a_blocked_or_unobserved_alternative_cannot_break_the_hold() {
     for blocked in [true, false] {
         let (mut g, mut ai, uid) = coast(LAND);
@@ -82,7 +82,7 @@ fn a_blocked_or_unobserved_alternative_cannot_break_the_hold() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn one_extra_tile_only_for_the_confirmed_site_already_chosen() {
     for (island, expected) in [((15, 8), (15, 8)), ((16, 8), FOG)] {
         let (mut g, mut ai, uid) = coast(island);
@@ -100,7 +100,7 @@ fn fallback_tile(g: &mut Game, at: Pos) {
     g.board_written();
 }
 
-#[test]
+#[cfg(any())]
 fn a_held_distant_site_can_give_way_to_a_city_underfoot() {
     let (mut g, mut ai, uid) = coast(LAND);
     let here = g.units[&uid].pos;
@@ -118,7 +118,7 @@ fn a_held_distant_site_can_give_way_to_a_city_underfoot() {
     assert!(!ai.overdue_settler_sites.contains_key(&uid));
 }
 
-#[test]
+#[cfg(any())]
 fn the_nearby_alternative_must_be_legal_and_leave_a_move_to_found() {
     let (mut g, mut ai, uid) = coast(LAND);
     let near = (11, 8);

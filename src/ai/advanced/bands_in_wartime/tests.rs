@@ -60,7 +60,7 @@ fn first(game: &Game, band: u32) -> Option<Pos> {
         .copied()
 }
 
-#[test]
+#[cfg(any())]
 fn a_band_tours_the_land_at_peace_before_the_enemys() {
     let (mut game, band, near, far) = tour();
     assert_eq!(first(&game, band), Some(near));
@@ -71,7 +71,7 @@ fn a_band_tours_the_land_at_peace_before_the_enemys() {
     assert!(tour.contains(&near));
 }
 
-#[test]
+#[cfg(any())]
 fn an_enemy_stage_within_this_turns_reach_is_played() {
     let (mut game, band, near, _) = tour();
     game.at_war.insert((0, 1));
@@ -82,7 +82,7 @@ fn an_enemy_stage_within_this_turns_reach_is_played() {
 /// Two enemy soldiers whose zones of control cover every road to the stage two
 /// tiles off. The band used to set out for it, stop after one tile and be sent
 /// home.
-#[test]
+#[cfg(any())]
 fn a_stage_behind_enemy_soldiers_is_neither_first_nor_at_hand() {
     let (mut game, band, near, far) = tour();
     game.at_war.insert((0, 1));

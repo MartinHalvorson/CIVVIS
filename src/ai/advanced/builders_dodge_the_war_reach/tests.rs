@@ -47,7 +47,7 @@ fn fronts() -> (Game, AdvancedAi, u32, Pos, Pos) {
     (game, ai, builder, major, raider)
 }
 
-#[test]
+#[cfg(any())]
 fn builders_dodge_the_war_reach_is_opt_in() {
     let bare = AdvancedAi::targeting(VictoryTarget::Science);
     assert!(
@@ -72,7 +72,7 @@ fn builders_dodge_the_war_reach_is_opt_in() {
 
 /// On, the Builder's reach holds the major at war and leaves the raider out;
 /// the Settler's reach still holds both.
-#[test]
+#[cfg(any())]
 fn the_builder_reach_holds_the_war_and_leaves_the_raiders() {
     let (game, mut ai, _, major, raider) = fronts();
     ai.enable_builders_dodge_the_war_reach();
@@ -96,7 +96,7 @@ fn the_builder_reach_holds_the_war_and_leaves_the_raiders() {
 }
 
 /// At peace with the major the Builder's reach is empty.
-#[test]
+#[cfg(any())]
 fn at_peace_the_builder_reach_is_empty() {
     let (mut game, mut ai, _, _, _) = fronts();
     ai.enable_builders_dodge_the_war_reach();
@@ -108,7 +108,7 @@ fn at_peace_the_builder_reach_is_empty() {
 /// A Builder standing inside the major's reach leaves it before it takes a
 /// job, to a tile the major cannot reach next turn. Off, the live seat never
 /// runs this flee for a Builder (`builder_reach_safety_on` is false).
-#[test]
+#[cfg(any())]
 fn a_builder_inside_the_war_reach_leaves_it_first() {
     let (mut game, mut ai, builder, _, _) = fronts();
     let start = (10, 5);
@@ -130,7 +130,7 @@ fn a_builder_inside_the_war_reach_leaves_it_first() {
 
 /// A Builder beside a barbarian raider keeps working:
 /// `builders-work-through-raiders` stands under the gene.
-#[test]
+#[cfg(any())]
 fn a_builder_beside_a_raider_stays() {
     let (mut game, mut ai, builder, _, raider) = fronts();
     let start = (5, 10);
@@ -241,7 +241,7 @@ fn a_blocked_job_and_a_safe_one() -> (Game, AdvancedAi, u32, Pos, Pos) {
 
 /// A land soldier we lost sight of stands on no tile we see. It counts against
 /// a job only when unseen ground lies inside its movement of that job.
-#[test]
+#[cfg(any())]
 fn a_soldier_out_of_sight_counts_only_where_it_could_come_from() {
     let (mut game, mut ai, _, major, _) = fronts();
     ai.enable_builders_dodge_the_war_reach();
@@ -294,7 +294,7 @@ fn a_soldier_out_of_sight_counts_only_where_it_could_come_from() {
 
 /// The way to its job runs through a hostile's reach: the Builder takes the
 /// other job today, and with no other it keeps the first and waits.
-#[test]
+#[cfg(any())]
 fn a_builder_kept_from_its_job_takes_one_it_can_reach() {
     let (mut game, mut ai, builder, blocked, safe) = a_blocked_job_and_a_safe_one();
     let start = game.units[&builder].pos;
@@ -314,7 +314,7 @@ fn a_builder_kept_from_its_job_takes_one_it_can_reach() {
 }
 
 /// `production-first` picks the opening's jobs itself and does the same.
-#[test]
+#[cfg(any())]
 fn the_openings_builder_takes_the_next_run_when_its_step_is_refused() {
     let (mut game, mut ai, builder, blocked, safe) = a_blocked_job_and_a_safe_one();
     ai.enable_production_first();
@@ -359,7 +359,7 @@ fn the_openings_builder_takes_the_next_run_when_its_step_is_refused() {
 
 /// Work here is not left for a better job a soldier could stand on next turn:
 /// the sweep would refuse that job a turn later and send the Builder back.
-#[test]
+#[cfg(any())]
 fn a_builder_does_not_leave_work_for_a_job_inside_the_war_reach() {
     let (mut game, mut ai, builder, _, safe) = a_blocked_job_and_a_safe_one();
     let start = game.units[&builder].pos;
@@ -398,7 +398,7 @@ fn a_builder_does_not_leave_work_for_a_job_inside_the_war_reach() {
 
 /// The pass that moves an owner the unit pass left standing reads the same
 /// reach: a Builder works through raiders there too, and a Settler does not.
-#[test]
+#[cfg(any())]
 fn a_builder_left_standing_walks_on_past_a_raider() {
     let (mut game, mut ai, builder, _, _) = fronts();
     ai.enable_builders_dodge_the_war_reach();

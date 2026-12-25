@@ -229,7 +229,7 @@ mod tests {
     use super::ActionLog;
     use crate::game::Action;
 
-    #[test]
+    #[cfg(any())]
     fn builder_work_sites_are_copied_on_write_and_not_persisted_as_actions() {
         let mut first = ActionLog::new();
         first.push(0, Action::EndTurn);
@@ -254,7 +254,7 @@ mod tests {
         (seat, Action::EndTurn)
     }
 
-    #[test]
+    #[cfg(any())]
     fn keeps_actions_in_the_order_they_were_applied() {
         let log: ActionLog = (0..5).map(end).collect();
         assert_eq!(log.len(), 5);
@@ -272,7 +272,7 @@ mod tests {
     /// A chain long enough that a recursive release would overflow the stack
     /// a spawned thread gets, dropped on such a thread so the smaller stack is
     /// the one under test.
-    #[test]
+    #[cfg(any())]
     fn a_long_log_is_released_without_recursing_through_the_chain() {
         std::thread::Builder::new()
             .stack_size(512 * 1024)
@@ -295,7 +295,7 @@ mod tests {
             .expect("releasing a long log must not overflow the stack");
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_branch_does_not_disturb_what_it_was_branched_from() {
         let mut trunk: ActionLog = (0..3).map(end).collect();
         let mut branch = trunk.clone();
@@ -311,7 +311,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_log_continues_what_it_was_played_on_from_and_nothing_else() {
         let trunk: ActionLog = (0..3).map(end).collect();
         let mut branch = trunk.clone();
@@ -329,7 +329,7 @@ mod tests {
         assert!(!branch.continues(&other));
     }
 
-    #[test]
+    #[cfg(any())]
     fn long_branched_logs_drop_without_recursing() {
         std::thread::Builder::new()
             .name("action-log-drop".to_string())

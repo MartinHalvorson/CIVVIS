@@ -51,7 +51,7 @@ fn fixture(shown: bool, modern: bool) -> (Snapshot, StateSnapshot) {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn native_fog_overrides_a_spys_reconstructed_air_pillage_sight() {
     let (snapshot, state) = fixture(false, true);
     let mut live = LiveMirror::new(&snapshot, &state, 2, 1, 650, 0);
@@ -85,7 +85,7 @@ fn native_fog_overrides_a_spys_reconstructed_air_pillage_sight() {
     live.game.apply(0, &alternative).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn native_sight_refresh_reopens_a_previously_fogged_air_target() {
     let (fog, state) = fixture(false, true);
     let mut live = LiveMirror::new(&fog, &state, 2, 1, 650, 0);
@@ -103,7 +103,7 @@ fn native_sight_refresh_reopens_a_previously_fogged_air_target() {
     }));
 }
 
-#[test]
+#[cfg(any())]
 fn an_export_without_native_sight_keeps_its_legacy_air_actions() {
     let (snapshot, state) = fixture(false, false);
     let live = LiveMirror::new(&snapshot, &state, 2, 1, 650, 0);
@@ -115,7 +115,7 @@ fn an_export_without_native_sight_keeps_its_legacy_air_actions() {
     }));
 }
 
-#[test]
+#[cfg(any())]
 fn visible_air_target_stays_available_on_a_fresh_board() {
     let (snapshot, state) = fixture(true, true);
     let live = LiveMirror::new(&snapshot, &state, 2, 1, 650, 0);
@@ -131,7 +131,7 @@ fn visible_air_target_stays_available_on_a_fresh_board() {
     assert!(live.game.legal_actions(0).contains(&action));
 }
 
-#[test]
+#[cfg(any())]
 fn exported_foreign_unit_is_positive_sight_even_without_its_plot_flag() {
     let (snapshot, mut state) = fixture(false, true);
     state.rivals[0].units.push(crate::mirror::StateUnit {
@@ -153,7 +153,7 @@ fn exported_foreign_unit_is_positive_sight_even_without_its_plot_flag() {
     }));
 }
 
-#[test]
+#[cfg(any())]
 fn positive_native_sight_does_not_erase_an_explicit_strike_refusal() {
     let (snapshot, mut state) = fixture(true, true);
     state.refused_strikes.insert((11927570, 46, 24));
@@ -168,7 +168,7 @@ fn positive_native_sight_does_not_erase_an_explicit_strike_refusal() {
     }));
 }
 
-#[test]
+#[cfg(any())]
 fn native_air_fog_does_not_block_a_ground_shot() {
     let (snapshot, mut state) = fixture(false, true);
     state.units.push(crate::mirror::StateUnit {

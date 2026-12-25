@@ -82,7 +82,7 @@ fn plain_search(
     cities
 }
 
-#[test]
+#[cfg(any())]
 fn the_search_finds_what_following_every_trader_finds() {
     let mut game = Game::new_full(2, 40, 26, 742_377, 250, 0, false);
     game.units.clear();

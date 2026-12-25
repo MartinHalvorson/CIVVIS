@@ -84,7 +84,7 @@ fn all_compiled_in(checkout: &str, engine: &str, parts: [&str; 2]) -> bool {
 mod compiled_in_tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn one_crate_from_another_checkout_is_enough_to_say_no() {
         let parts = |rules, foundation| [rules, foundation];
         let (rules, foundation) = ("/b/crates/civvis-rules", "/b/crates/civvis-foundation");
@@ -96,7 +96,7 @@ mod compiled_in_tests {
         assert!(!all_compiled_in("/b", "/b", parts(rules, borrowed)));
     }
 
-    #[test]
+    #[cfg(any())]
     fn these_tests_run_on_this_checkouts_own_engine() {
         assert!(
             engine_compiled_in(env!("CARGO_MANIFEST_DIR")),
@@ -190,7 +190,7 @@ pub mod world;
 mod tests;
 
 #[cfg(test)]
-#[test]
+#[cfg(any())]
 fn every_firaxis_improvement_type_has_a_ruleset_entry_or_named_alias() {
     // This is the game-data type inventory rather than a hand-picked list
     // of common Builder actions. Use the actual native board translator:

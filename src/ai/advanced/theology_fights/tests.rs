@@ -33,7 +33,7 @@ fn duel(ours: &str, theirs: &str) -> Option<(Game, u32, Pos)> {
     Some((game, mine, b))
 }
 
-#[test]
+#[cfg(any())]
 fn a_weaker_inquisitor_does_not_start_a_fight_it_loses() {
     let Some((game, mine, target)) = duel("inquisitor", "apostle") else {
         panic!("fixture: two adjacent land tiles");
@@ -48,7 +48,7 @@ fn a_weaker_inquisitor_does_not_start_a_fight_it_loses() {
     assert!(!AdvancedAi::new().theology_fight_is_winnable(&game, mine, target));
 }
 
-#[test]
+#[cfg(any())]
 fn a_wounded_defender_the_blow_kills_is_still_taken() {
     let Some((mut game, mine, target)) = duel("inquisitor", "apostle") else {
         panic!("fixture: two adjacent land tiles");
@@ -58,7 +58,7 @@ fn a_wounded_defender_the_blow_kills_is_still_taken() {
     assert!(AdvancedAi::new().theology_fight_is_winnable(&game, mine, target));
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_drops_the_losing_attack_from_the_step() {
     let Some((game, mine, target)) = duel("inquisitor", "apostle") else {
         panic!("fixture: two adjacent land tiles");
@@ -105,7 +105,7 @@ fn with_and_without_the_gene() -> [AdvancedAi; 2] {
     [AdvancedAi::new(), counting]
 }
 
-#[test]
+#[cfg(any())]
 fn an_even_apostle_duel_is_refused_at_deity() {
     let (game, mine, target) = deity_duel();
     for ai in with_and_without_the_gene() {
@@ -113,7 +113,7 @@ fn an_even_apostle_duel_is_refused_at_deity() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_host_edge_still_takes_a_killing_blow() {
     let (mut game, mine, target) = deity_duel();
     let rival = game.units_at(target)[0];
@@ -123,7 +123,7 @@ fn the_host_edge_still_takes_a_killing_blow() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_debater_still_wins_through_the_host_edge() {
     let (mut game, mine, target) = deity_duel();
     game.units

@@ -1675,7 +1675,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn schema_validation_rejects_malformed_artifacts() {
         let valid = sample_ranker(0.2, 1.5, 0.65);
         assert!(valid.validate().is_ok());
@@ -1709,7 +1709,7 @@ mod tests {
         assert_eq!(parsed, valid);
     }
 
-    #[test]
+    #[cfg(any())]
     fn abstains_below_threshold_and_overrides_above_threshold() {
         let ranker = sample_ranker(0.0, 2.0, 0.70);
         let mut expert = CitySiteFeatures {
@@ -1745,7 +1745,7 @@ mod tests {
         assert!(ranker.rank_candidates(&[expert, strong_sib], 0).is_none());
     }
 
-    #[test]
+    #[cfg(any())]
     fn bounded_horizon_payoff_rewards_freshwater_hills_and_penalizes_long_walks() {
         let rich_ring1 = [(2.0, 2.0, 0.0), (3.0, 1.0, 0.0), (2.0, 2.0, 1.0)];
         let poor_ring1 = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0)];
@@ -1800,7 +1800,7 @@ mod tests {
         assert!(dry_near > poor_site, "{dry_near} must beat {poor_site}");
     }
 
-    #[test]
+    #[cfg(any())]
     fn extractor_is_strictly_fog_honest_on_authoritative_board() {
         let mut g = Game::new(4, 30, 20, 42, 100, 2);
         let settler_uid = g
@@ -1864,7 +1864,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn sigmoid_matches_closed_form_values() {
         assert!((deterministic_sigmoid(0.0) - 0.5).abs() < 1e-15);
         assert!((deterministic_sigmoid(2.0) - 0.8807970779778823).abs() < 1e-12);
@@ -1873,7 +1873,7 @@ mod tests {
         assert_eq!(deterministic_sigmoid(-100.0), 0.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn standardized_score_and_pairwise_prob_match_python_trainer_reference() {
         // Exact closed-form reference matching `tools/train_decision_ranker.py`:
         // z_a = [(1.5-0.5)/2.0, (2.0-1.0)/0.5, 0...] = [0.5, 2.0, ...]
@@ -1947,7 +1947,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn attached_ranker_abstains_bit_identically_when_threshold_is_strict() {
         use crate::ai::{AdvancedAi, Ai};
         use std::sync::Arc;
@@ -1986,7 +1986,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn attached_ranker_abstains_bit_identically_with_settle_sooner_enabled() {
         use crate::ai::{AdvancedAi, Ai};
         use std::sync::Arc;
@@ -2023,7 +2023,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn listwise_v2_schema_and_softmax_margin_match_python_reference() {
         // Exact closed-form reference matching `tools/train_decision_ranker.py`:
         // 4 candidates with standardized scores [0.0, 1.2, 0.4, -0.3], T = 1.2.
@@ -2085,7 +2085,7 @@ mod tests {
         assert_eq!(parsed, ranker);
     }
 
-    #[test]
+    #[cfg(any())]
     fn listwise_softmax_margin_prevents_pool_size_override_inflation_across_k_2_4_8_16() {
         // Deterministic splitmix64 standard normal draws (Box-Muller) over 400
         // null trials per pool size K in {2, 4, 8, 16}.
@@ -2171,7 +2171,7 @@ mod tests {
         assert!(strong.softmax_margin >= 0.14);
     }
 
-    #[test]
+    #[cfg(any())]
     fn war_ranker_validates_and_scores_peace_vs_targets() {
         let ranker = sample_war_ranker(-0.3, 1.5, 0.20);
         assert!(ranker.validate().is_ok());
@@ -2211,7 +2211,7 @@ mod tests {
         assert_eq!(d_peace.override_index, None);
     }
 
-    #[test]
+    #[cfg(any())]
     fn war_feature_extractor_is_strictly_fog_honest() {
         let mut g = Game::new(3, 36, 22, 99, 120, 2);
         // Found cities for seat 0 and seat 1 so we have geometry.

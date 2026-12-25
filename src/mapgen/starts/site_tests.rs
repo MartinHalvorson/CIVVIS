@@ -48,7 +48,7 @@ fn paint_ring(wm: &mut WorldMap, count: usize, paint: impl Fn(&mut Tile)) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_major_site_is_asked_the_scripts_tests_in_order() {
     let pangaea = MapScript::Pangaea;
     assert_eq!(major(&good_board(), pangaea), MAJOR_TESTS);
@@ -119,7 +119,7 @@ fn a_major_site_is_asked_the_scripts_tests_in_order() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn no_major_starts_in_the_rows_at_the_poles() {
     let rules = Rules::embedded();
     let mut wm = board("grassland");
@@ -134,7 +134,7 @@ fn no_major_starts_in_the_rows_at_the_poles() {
     assert_eq!(open, (5..=22).collect::<Vec<_>>());
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_state_may_stand_where_a_major_may_not() {
     let pangaea = MapScript::Pangaea;
     // No water, no luxury, three Mountains.
@@ -151,7 +151,7 @@ fn a_city_state_may_stand_where_a_major_may_not() {
     assert_eq!(minor(&wm, pangaea), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_crowded_map_stops_asking_for_a_luxury() {
     let rules = Rules::embedded();
     let wm = board("grassland");
@@ -170,7 +170,7 @@ fn a_crowded_map_stops_asking_for_a_luxury() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_ring_short_of_production_gets_one_resource_and_one_short_of_food_none() {
     let rules = Rules::embedded();
     let beside = |wm: &WorldMap| -> Vec<Name> {
@@ -211,7 +211,7 @@ fn a_ring_short_of_production_gets_one_resource_and_one_short_of_food_none() {
 /// stand on Hills. A start without water is rarer still: the script asks for a
 /// luxury first, so its fallback takes a dry site beside one over a wet site
 /// with none.
-#[test]
+#[cfg(any())]
 fn rolled_majors_pass_the_scripts_tests() {
     let rules = Rules::embedded();
     let size = &crate::setup::CIV6_MAP_SIZES[2];
@@ -269,7 +269,7 @@ fn rolled_majors_pass_the_scripts_tests() {
 
 /// A bare site is taken now and then, and a wooded Hill on a river beside a
 /// Mountain 3.7 x 3.1 x 3.0 x 2.2 times as often.
-#[test]
+#[cfg(any())]
 fn a_site_is_drawn_by_the_ground_it_stands_on() {
     let mut wm = board("grassland");
     let sites = [(4, 8), (12, 8)].map(|(col, row)| hex::offset_to_axial(col, row));

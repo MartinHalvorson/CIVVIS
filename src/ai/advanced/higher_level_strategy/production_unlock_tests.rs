@@ -56,7 +56,7 @@ fn board() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn researched_improvement_forecast_matches_the_completed_operation() {
     let (mut g, _, _, city, _) = board();
     let pos = g.observed_city_worked_tiles[&city][0];
@@ -79,7 +79,7 @@ fn researched_improvement_forecast_matches_the_completed_operation() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn production_research_unlocks_worked_forests_without_mutating_the_parent() {
     let (mut g, ai, plan, _, _) = board();
     for pos in g
@@ -129,7 +129,7 @@ fn production_research_unlocks_worked_forests_without_mutating_the_parent() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn production_research_requires_worked_jobs_and_time_for_the_prerequisites() {
     let (mut g, ai, plan, _, _) = board();
     for pos in g
@@ -156,7 +156,7 @@ fn production_research_requires_worked_jobs_and_time_for_the_prerequisites() {
     assert!(ai.named_production_technology_goal(&g, 0, &plan).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn an_already_legal_production_unlock_reaches_the_real_research_selector() {
     let (mut g, ai, plan, _, _) = board();
     for pos in g

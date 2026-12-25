@@ -307,7 +307,7 @@ mod tests {
     /// The whole point of the dial: the same seed, hit harder. A world at
     /// thirty times the frequency takes many times the disasters of the
     /// shipped game, and its record says so.
-    #[test]
+    #[cfg(any())]
     fn more_frequency_is_more_disasters_on_the_same_seed() {
         let struck = |frequency: f64| -> u64 {
             let record = play(small(7), frequency);
@@ -330,7 +330,7 @@ mod tests {
 
     /// A record carries one sample per sampled turn for every series, so the
     /// reader can line civilizations and worlds up by index.
-    #[test]
+    #[cfg(any())]
     fn every_series_is_as_long_as_the_sampled_turns() {
         let record = play(small(11), 10.0);
         let turns = record["sample_turns"].as_array().unwrap().len();

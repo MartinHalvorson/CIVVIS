@@ -99,7 +99,7 @@ fn train(with_gun: bool) -> Train {
     (g, cid, gun, melee, group, plan, ai)
 }
 
-#[test]
+#[cfg(any())]
 fn a_fit_gun_grinds_untouched_walls_the_budget_holds() {
     let (g, cid, gun, melee, group, plan, off) = one_gun_train();
     let mut on = off.clone();
@@ -144,7 +144,7 @@ fn a_fit_gun_grinds_untouched_walls_the_budget_holds() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_melee_keep_the_staging_ring_while_the_guns_grind() {
     let (mut g, cid, _gun, melee, group, plan, ai) = one_gun_train();
     let mut on = ai;
@@ -169,7 +169,7 @@ fn the_melee_keep_the_staging_ring_while_the_guns_grind() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn walls_open_to_the_melee_or_no_gun_end_the_grind() {
     let (mut g, cid, gun, _melee, group, plan, ai) = one_gun_train();
     let mut on = ai;

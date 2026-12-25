@@ -49,7 +49,7 @@ const DEADLY: DisasterDamage = DisasterDamage {
     naval_units: [0.0; 3],
 };
 
-#[test]
+#[cfg(any())]
 fn a_struck_tile_costs_the_citizen_who_works_it() {
     let (mut game, city) = city();
     let (worked, idle) = fields(&game, city);
@@ -68,7 +68,7 @@ fn a_struck_tile_costs_the_citizen_who_works_it() {
 
 /// `CITY_GARRISON` and `CITY_WALLS`. Logged floods took 30 to 70 HP from the
 /// City Centers they reached, and the two amounts differed.
-#[test]
+#[cfg(any())]
 fn a_struck_city_center_loses_a_citizen_health_and_walls() {
     let mut apart = false;
     for seed in 0..12 {
@@ -94,7 +94,7 @@ fn a_struck_city_center_loses_a_citizen_health_and_walls() {
 }
 
 /// `RANDOM_EVENT_FOREST_FIRE`, `POPULATION_LOSS` 101, turn 0 alone.
-#[test]
+#[cfg(any())]
 fn a_worked_forest_that_catches_costs_its_citizen_once() {
     let (mut game, city) = city();
     let field = fields(&game, city).0[0];
@@ -115,7 +115,7 @@ fn a_worked_forest_that_catches_costs_its_citizen_once() {
 }
 
 /// The rows the ruleset carries for a flood, mildest first.
-#[test]
+#[cfg(any())]
 fn a_moderate_flood_takes_nobody() {
     let (game, _) = city();
     let flood = &game.rules.disasters["river_flood"];

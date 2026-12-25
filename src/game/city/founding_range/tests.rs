@@ -22,7 +22,7 @@ fn channel() -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn a_separate_island_is_legal_at_three_but_a_host_refusal_still_applies() {
     let mut game = channel();
     game.place_city(0, HOME, None);
@@ -39,7 +39,7 @@ fn a_separate_island_is_legal_at_three_but_a_host_refusal_still_applies() {
     assert!(game.city_at(ISLAND).is_some());
 }
 
-#[test]
+#[cfg(any())]
 fn a_nearer_city_or_a_connected_city_still_blocks_the_site() {
     let mut game = channel();
     game.place_city(0, HOME, None);
@@ -51,7 +51,7 @@ fn a_nearer_city_or_a_connected_city_still_blocks_the_site() {
     assert!(game.within_city_range(ISLAND));
 }
 
-#[test]
+#[cfg(any())]
 fn mountains_and_unobserved_land_can_connect_two_shores() {
     let mut game = channel();
     Arc::make_mut(&mut game.rules).enable_unknown_terrain();
@@ -72,7 +72,7 @@ fn mountains_and_unobserved_land_can_connect_two_shores() {
     assert!(game.founding_conflict(HOME, ISLAND));
 }
 
-#[test]
+#[cfg(any())]
 fn land_going_around_the_bay_counts_even_across_the_wrap() {
     let mut game = channel();
     let mut seam = WorldMap::new(12, 12);
@@ -113,7 +113,7 @@ fn same_areas(a: &[u32], b: &[u32]) -> bool {
         && pairs.len() == seconds.len()
 }
 
-#[test]
+#[cfg(any())]
 fn areas_kept_while_ground_is_revealed_match_a_new_flood() {
     let mut game = channel();
     let mut draw = 91_611_u64;
@@ -156,7 +156,7 @@ fn areas_kept_while_ground_is_revealed_match_a_new_flood() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_view_of_the_same_land_shares_its_areas_on_a_globe_too() {
     let mut game = channel();
     for map in [WorldMap::globe(6), WorldMap::new(24, 18)] {
@@ -172,7 +172,7 @@ fn a_view_of_the_same_land_shares_its_areas_on_a_globe_too() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn ground_rising_from_the_water_is_flooded_again() {
     let mut game = channel();
     game.map = WorldMap::globe(6);

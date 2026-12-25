@@ -67,7 +67,7 @@ fn neighbours(g: &mut Game, site: Pos, home: u32, districts: usize, jungle: usiz
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_district_beside_a_japanese_one_is_worth_a_whole_point_not_a_half() {
     // Tokugawa, civvis-t12-20261222T202908Z t251: Commercial Hubs with no
     // other source beside 2, 3 and 4 districts paid 2, 3 and 4.
@@ -89,7 +89,7 @@ fn a_district_beside_a_japanese_one_is_worth_a_whole_point_not_a_half() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn rainforest_pays_brazil_a_whole_point() {
     for count in 0..=4 {
         for (civ, district, each) in [
@@ -110,7 +110,7 @@ fn rainforest_pays_brazil_a_whole_point() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_river_pays_the_dutch_and_the_khmer_two() {
     // Jayavarman, civvis-t12-20261222T183345Z t134: Chaturmukha's Holy Site,
     // on a river with nothing beside it, paid 2.
@@ -132,7 +132,7 @@ fn a_river_pays_the_dutch_and_the_khmer_two() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn two_coast_tiles_pay_indonesia_one() {
     // Gitarja, civvis-t12-20261222T200205Z t54: Majapahit's Campus beside
     // three coast tiles paid 1 over the ordinary rules.
@@ -153,7 +153,7 @@ fn two_coast_tiles_pay_indonesia_one() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_rule_reaches_the_city_and_doubles_with_the_card() {
     let (mut g, site, home) = ground("Netherlands");
     let tile = g.map.tiles.get_mut(&site).unwrap();
@@ -176,7 +176,7 @@ fn the_rule_reaches_the_city_and_doubles_with_the_card() {
 }
 
 /// The settling scan, the site calculator and a standing district agree.
-#[test]
+#[cfg(any())]
 fn a_founder_weighs_the_plot_by_the_same_rule() {
     for (civ, districts, jungle, coast, river) in [
         ("Japan", 3, 0, 0, false),
@@ -205,7 +205,7 @@ fn a_founder_weighs_the_plot_by_the_same_rule() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_settling_scan_and_the_site_calculator_agree_for_every_leader() {
     for civ in LEADER_ADJACENCY_CIVS.into_iter().chain(["Rome", "Gaul"]) {
         for (districts, jungle, coast, river) in

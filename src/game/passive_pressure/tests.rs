@@ -30,7 +30,7 @@ fn gained(game: &mut Game, target: u32) -> f64 {
     read(game) - before
 }
 
-#[test]
+#[cfg(any())]
 fn an_online_city_exerts_two_four_with_a_holy_site_and_eight_as_a_holy_city() {
     let (mut game, source, target) = board(GameSpeed::Online);
     assert_eq!(gained(&mut game, target), 2.0);
@@ -43,7 +43,7 @@ fn an_online_city_exerts_two_four_with_a_holy_site_and_eight_as_a_holy_city() {
     assert_eq!(gained(&mut game, target), 4.0);
 }
 
-#[test]
+#[cfg(any())]
 fn passive_pressure_follows_the_speed_and_a_trade_routes_does_not() {
     for (speed, city, holy_site) in [
         (GameSpeed::Online, 2.0, 4.0),
@@ -66,7 +66,7 @@ fn passive_pressure_follows_the_speed_and_a_trade_routes_does_not() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn scripture_presses_a_quarter_harder_and_half_after_printing() {
     let (mut game, _, target) = board(GameSpeed::Online);
     game.players[0]

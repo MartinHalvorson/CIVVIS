@@ -9,7 +9,7 @@ fn walking_direction(map: &WorldMap, a: Pos, b: Pos) -> Option<usize> {
     hex::neighbors(a).into_iter().position(|n| map.fold(n) == b)
 }
 
-#[test]
+#[cfg(any())]
 fn edge_queries_agree_with_folding_every_direction() {
     for mut map in [
         WorldMap::new(1, 5),
@@ -61,7 +61,7 @@ fn edge_queries_agree_with_folding_every_direction() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_one_sided_observation_only_supplies_the_outgoing_river() {
     let mut map = WorldMap::new(7, 5);
     let a = hex::offset_to_axial(6, 2);

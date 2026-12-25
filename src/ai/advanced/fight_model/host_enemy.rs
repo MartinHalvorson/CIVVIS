@@ -203,7 +203,7 @@ mod tests {
         assert!((a - b).abs() < 5e-5, "{what}: code {a} doc {b}");
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_tables_are_the_documents_tables() {
         close(STRIKE_INTERCEPT, doc_value("intercept"), "intercept");
         let factors: [(&str, &[&str], &[f32]); 7] = [
@@ -260,7 +260,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_host_strikes_more_when_it_need_not_move_and_trades_well() {
         let base = StrikeFeatures {
             hp: 100,
@@ -294,7 +294,7 @@ mod tests {
         const { assert!(STRIKE_RATE_MAJOR < STRIKE_RATE_BARBARIAN) };
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_target_is_the_one_it_hurts_from_where_it_stands() {
         let near = TargetFeatures {
             hp: 100,

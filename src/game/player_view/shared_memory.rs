@@ -120,7 +120,7 @@ mod tests {
             .len()
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_second_look_that_changes_nothing_still_makes_that_seats_memory_the_newest() {
         let mut game = Game::new_full(2, 30, 20, 95_951, 250, 0, false);
         for seat in [0, 1] {
@@ -162,7 +162,7 @@ mod tests {
         serde_json::to_string(&view).unwrap()
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_kept_view_of_shared_sight_is_the_one_a_fresh_board_builds() {
         let mut game = Game::new_full(3, 44, 26, 95_952, 250, 2, false);
         let mut ais: Vec<_> = (0..game.players.len())

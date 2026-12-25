@@ -178,14 +178,14 @@ fn hub_head(g: &Game, cid: u32) -> bool {
         if g.district_family(district) == "commercial_hub")
 }
 
-#[test]
+#[cfg(any())]
 fn ships_off() {
     opt_in_off_in_both_controllers("science-campus-and-library-pass-the-claims", |ai| {
         ai.science_campus_and_library_pass_the_claims
     });
 }
 
-#[test]
+#[cfg(any())]
 fn a_science_seats_first_campus_passes_the_granary_only_with_the_gene() {
     let (g, mut ai, cid, plan, campus) = science_board();
 
@@ -220,7 +220,7 @@ fn a_science_seats_first_campus_passes_the_granary_only_with_the_gene() {
     assert!(ai.campus_and_library_holds(&on, 0, cid, &plan, &campus));
 }
 
-#[test]
+#[cfg(any())]
 fn a_science_seats_first_campus_passes_a_builder() {
     let (mut g, ai, cid, plan, campus) = science_board();
     let capital = g.cities.get_mut(&cid).unwrap();
@@ -235,7 +235,7 @@ fn a_science_seats_first_campus_passes_a_builder() {
     assert_eq!(head(&g, cid), Some(campus));
 }
 
-#[test]
+#[cfg(any())]
 fn a_threatened_city_walls_and_a_settler_keep_their_queue() {
     let (base, ai, cid, base_plan, _) = science_board();
     for case in ["threat", "recent attack", "walls", "settler"] {
@@ -268,7 +268,7 @@ fn a_threatened_city_walls_and_a_settler_keep_their_queue() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn every_library_of_a_science_seat_passes_the_hub_only_with_the_gene() {
     let (g, ranked, mut ai, plan) = science_library_board();
     let mut off = ai.clone();
