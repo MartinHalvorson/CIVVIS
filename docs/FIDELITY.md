@@ -3376,6 +3376,26 @@ Every hall that filled in the one logged game she led for us far enough:
 - In a simulated game works fill the cities in order, and a city gives its
   works to the halls with the most slots first.
 
+## Policy cards, read row by row (2026-12-25)
+
+Every row of `PolicyModifiers` in the base game and Gathering Storm, less what
+`Expansion1_RemoveData.xml` deletes and with the later `<Update>` rows, beside
+the effects in `data/policies.json`. Of the 140 cards two were short:
+
+| Card | Row | Here |
+|---|---|---|
+| Rabblerousing | `FUTURE_COUNTER_DIPLOMATIC_REFUND_VP_RESOLUTION`: half of the Favor back for a vote that takes Diplomatic Victory Points from a player | pays it since this date (`src/game/congress.rs`); it paid only its +1 Favor a turn |
+| Military Organization | `MILITARYORGANIZATION_GREATGENERAL_MOVEMENT`: Great Generals +2 Movement | 🟡 not applied: a simulated game has no Great General on the map ("Generals and Admirals"); a live board takes the Movement the host prints |
+
+## Measured: what a Corps keeps (2026-12-25)
+
+The Civilopedia says a Corps or Army keeps the promotions of the more
+experienced unit. The game keeps those of both. In 330 logged games we formed
+1,774 with one partner that can be named. In 627 of those at least one unit had
+a promotion, and in four each had one the other lacked: the result had all of
+them. Experience and level are the higher of the two. The engine does the same
+(`do_combine_units`).
+
 ## Measured: England, Workshop of the World (2026-12-23)
 
 From the rows of `TRAIT_CIVILIZATION_INDUSTRIAL_REVOLUTION`, read against one
