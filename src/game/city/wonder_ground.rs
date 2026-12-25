@@ -17,7 +17,7 @@ impl Game {
         if tile.wonder_foundation == Some(wonder) {
             return true;
         }
-        if !self.wonder_sites(cid, wonder).contains(&pos) {
+        if !self.wonder_sites(cid, &wonder).contains(&pos) {
             return false;
         }
         let stands_on_a_feature = !self.rules.wonders[wonder].feature.is_empty();
