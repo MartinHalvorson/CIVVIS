@@ -3459,7 +3459,16 @@ fn pillaged_airbases_force_aircraft_to_scatter() {
     assert!(game.legal_actions(1).contains(&enter));
     game.apply(1, &enter).unwrap();
     assert_eq!(game.units[&aircraft].pos, aerodrome);
-    game.apply(1, &Action::Pillage { unit: raider }).unwrap();
+    // The step in left the Warrior 1 of its 2 Movement; a pillage takes both.
+    let pillage = Action::Pillage { unit: raider };
+    assert!(!game.legal_actions(1).contains(&pillage));
+    assert_eq!(
+        game.apply(1, &pillage),
+        Err("unit cannot pillage".to_string())
+    );
+    assert!(!game.map.tiles[&aerodrome].pillaged);
+    game.units.get_mut(&raider).unwrap().moves_left = 2.0;
+    game.apply(1, &pillage).unwrap();
     assert!(game.map.tiles[&aerodrome].pillaged);
     let raider_party = game.wars[&pair(0, 1)]
         .participants

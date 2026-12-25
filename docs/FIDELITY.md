@@ -7564,3 +7564,31 @@ upkeep on the turn each of six barriers was finished: exact on four, 2 and 3 Gol
 more on the other two.
 
 The one City Center seen flooded was founded on ground already under water.
+
+## What a pillage costs a unit (2026-12-24)
+
+The Civilopedia's combat page (`Civilopedia_Concepts_Text.xml`) asks for "3
+Movement Points, or all your movement (if you have Movement Points of less than
+3)". `GlobalParameters.xml` has the two prices: `PILLAGE_MOVEMENT_COST` 3, and
+`PILLAGE_ADVANCED_MOVEMENT_COST` 1 for a unit with Depredation.
+
+| unit | Civ VI | the engine before |
+|---|---|---|
+| Warrior, 2 of 2 left | pillages, and stops | the same |
+| Warrior, 1 of 2 left | refused | pillaged |
+| Horseman, 2 of 4 left | refused | pillaged |
+| Horseman with Depredation, 1 of 4 left | pillages, and stops | the same |
+
+Four of our orders in real games were refused with "Not enough movement points
+left": an Oromo Cavalry with 2 of 5, a Cuirassier with 2 of 6, a Tank with 1 of 4
+and a Giant Death Robot with 0.5 of 8.
+
+The engine asked the full price only of a seat playing on a real Civ VI board, and
+let any Movement left pay for it in its own games. Now every player pays it,
+Barbarians included. A Barbarian camp under the unit is still cleared with
+whatever Movement is left, which is not a pillage.
+
+In simulated games at Prince against the Firaxis stand-in, 40% of ground pillages
+had been made with too little Movement (435 seats). With the price, 420 seats
+pillaged 0.54 times each, against 0.57, and won 18.6%, against 18.2%. The runs were
+stopped early, so that is no measure of strength.
