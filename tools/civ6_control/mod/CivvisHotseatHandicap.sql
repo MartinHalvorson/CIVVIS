@@ -13,10 +13,8 @@
 -- Prince already, and +40% and +100% at Deity
 -- (docs/fidelity/native-difficulty-yields-2026-12-24.json).
 CREATE TEMP TABLE CivvisHandicapLadder
-    (Level INTEGER, Combat INTEGER, Builders INTEGER, Settlers INTEGER);
-INSERT INTO CivvisHandicapLadder VALUES
-    (0, 0, 0, 0), (1, 1, 1, 0), (2, 2, 1, 1), (3, 3, 2, 1), (4, 4, 2, 2),
-    (5, 5, 3, 2), (6, 6, 3, 3);
+    (Level INTEGER, Combat INTEGER);
+INSERT INTO CivvisHandicapLadder VALUES (0, 0), (1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 6);
 
 -- A family is one set of clones. `4` is a level's whole package, for a seat
 -- the game gives nothing (a Hot Seat human), Prince's step of yields included.
@@ -25,14 +23,15 @@ INSERT INTO CivvisHandicapLadder VALUES
 -- what makes a Deity AI a Lv 9 AI. The game ships no rung past Deity, so the
 -- base stops at 4.
 CREATE TEMP TABLE CivvisHandicapFamilies
-    (Family TEXT, YieldSteps INTEGER, Steps INTEGER, Combat INTEGER, Builders INTEGER, Settlers INTEGER);
+    (Family TEXT, YieldSteps INTEGER, Steps INTEGER, Combat INTEGER);
+-- `0` is what the game pays its AI at Prince, one step of yields and nothing
+-- else: only a Single Player seat that is to match such an AI takes it.
 INSERT INTO CivvisHandicapFamilies
-SELECT '' || Level, Level + 1, Level, Combat, Builders, Settlers
-FROM CivvisHandicapLadder WHERE Level > 0;
+SELECT '' || Level, Level + 1, Level, Combat
+FROM CivvisHandicapLadder;
 INSERT INTO CivvisHandicapFamilies
 SELECT 'RAISE_' || Base.Level || '_TO_' || Top.Level,
-    Top.Level - Base.Level, Top.Level - Base.Level, Top.Combat - Base.Combat,
-    Top.Builders - Base.Builders, Top.Settlers - Base.Settlers
+    Top.Level - Base.Level, Top.Level - Base.Level, Top.Combat - Base.Combat
 FROM CivvisHandicapLadder AS Top JOIN CivvisHandicapLadder AS Base
     ON Base.Level < Top.Level AND Base.Level <= 4;
 
@@ -48,16 +47,7 @@ FROM CivvisHandicapFamilies CROSS JOIN Effects
 JOIN TraitModifiers ON TraitType = 'TRAIT_LEADER_MAJOR_CIV'
     AND ModifierId = 'HIGH_DIFFICULTY_' || Suffix;
 
--- Settlers and builders arrive in the first city, just like MajorStartingUnits
--- OnDistrictCreated. Use the game's own first-city grants (pantheons). A
--- family that adds none of a unit has no clone for it.
-INSERT INTO CivvisHandicapEffects
-SELECT Family, 'FERTILITY_RITES_BUILDER_MODIFIER', Builders
-FROM CivvisHandicapFamilies WHERE Builders > 0;
-INSERT INTO CivvisHandicapEffects
-SELECT Family, 'RELIGIOUS_SETTLEMENTS_SETTLER_MODIFIER', Settlers
-FROM CivvisHandicapFamilies WHERE Settlers > 0;
-
+-- The extra units are the script's to place (CivvisHotseatHandicap.lua).
 INSERT INTO Modifiers
     (ModifierId, ModifierType, RunOnce, Permanent, SubjectRequirementSetId)
 SELECT 'CIVVIS_HANDICAP_' || Family || '_' || StockId,
