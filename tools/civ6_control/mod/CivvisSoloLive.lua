@@ -20,7 +20,8 @@ function CivvisSoloLive()
 	-- another game's ready table forever (parity-stock8-20261225T073846Z).
 	-- The Workshop loader sets RequireHarness and verifies temporary
 	-- attachments. A failed ATTACH can look like a successful empty query.
-	if not (CivvisStatic and CivvisStatic.attach and CivvisStatic.attach(path, "civvisping")) then return false; end
+	if type(CivvisStatic) ~= "table" or type(CivvisStatic.attach) ~= "function" then return false; end
+	if not CivvisStatic.attach(path, "civvisping") then return false; end
 	local ok, rows = pcall(function()
 		return DB.Query("SELECT CAST(strftime('%s','now') AS INTEGER) - beat AS age"
 			.. " FROM civvisping.harness WHERE run = '" .. run .. "'");

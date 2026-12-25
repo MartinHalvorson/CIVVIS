@@ -1245,6 +1245,12 @@ local function heartbeat(age, missing, windows)
 		assert(env.CivvisSoloLive())
 		age = 25
 		assert(not env.CivvisSoloLive(), "the app exited with no UI clock")
+		age = 1
+		for _, absent in ipairs({false, {}, { attach = true }}) do
+			env.CivvisStatic = absent
+			count = #seen
+			assert(not env.CivvisSoloLive() and #seen == count, "no usable loader")
+		end
 	end
 	return active
 end
