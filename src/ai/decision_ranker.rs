@@ -1925,37 +1925,56 @@ mod tests {
         use crate::ai::{AdvancedAi, Ai};
         use std::sync::Arc;
 
-        let mut base_game = Game::new(2, 32, 20, 77, 30, 2);
-        let mut ranked_game = base_game.clone();
-
-        let mut base_ai = AdvancedAi::new();
-        base_ai.enable_live_bridge();
-        let mut ranked_ai = base_ai.clone();
-
         // Zero weights produce margin 0 -> probability 0.5 < 0.99, so the
         // ranker must evaluate candidates yet abstain on every single turn.
+        // Opening walk budgets (`settle-sooner`) can prune turn-1 candidates on
+        // a single seed down to just the starting tile (`pool_len < 2`), so
+        // scan a small fixed seed window until the ranker evaluates a
+        // multi-candidate turn-1 settler choice, checking both the default
+        // genome and `settle-sooner` explicitly.
         let abstaining = Arc::new(sample_ranker(0.0, 0.0, 0.99));
-        ranked_ai.set_city_site_ranker(Some(abstaining));
+        for force_settle_sooner in [false, true] {
+            let mut evaluated_seed = None;
+            for seed in 77..127 {
+                let mut base_game = Game::new(2, 32, 20, seed, 30, 2);
+                let mut ranked_game = base_game.clone();
 
-        base_ai.take_turn(&mut base_game, 0);
-        ranked_ai.take_turn(&mut ranked_game, 0);
+                let mut base_ai = AdvancedAi::new();
+                base_ai.enable_live_bridge();
+                if force_settle_sooner {
+                    base_ai.enable_settle_sooner();
+                }
+                let mut ranked_ai = base_ai.clone();
+                ranked_ai.set_city_site_ranker(Some(Arc::clone(&abstaining)));
 
-        let (decisions, overrides) = ranked_ai.city_site_ranker_stats();
-        assert!(
-            decisions > 0,
-            "ranker should have evaluated turn-1 settler sites"
-        );
-        assert_eq!(overrides, 0, "zero-weight ranker must never override");
-        assert_eq!(
-            base_game.player_city_ids(0),
-            ranked_game.player_city_ids(0),
-            "abstaining ranker must match stock cities"
-        );
-        assert_eq!(
-            base_game.player_unit_ids(0),
-            ranked_game.player_unit_ids(0),
-            "abstaining ranker must match stock units"
-        );
+                base_ai.take_turn(&mut base_game, 0);
+                ranked_ai.take_turn(&mut ranked_game, 0);
+
+                let (decisions, overrides) = ranked_ai.city_site_ranker_stats();
+                assert_eq!(
+                    overrides, 0,
+                    "seed {seed} (force_settle_sooner={force_settle_sooner}): zero-weight ranker must never override"
+                );
+                assert_eq!(
+                    base_game.player_city_ids(0),
+                    ranked_game.player_city_ids(0),
+                    "seed {seed} (force_settle_sooner={force_settle_sooner}): abstaining ranker must match stock cities"
+                );
+                assert_eq!(
+                    base_game.player_unit_ids(0),
+                    ranked_game.player_unit_ids(0),
+                    "seed {seed} (force_settle_sooner={force_settle_sooner}): abstaining ranker must match stock units"
+                );
+                if decisions > 0 {
+                    evaluated_seed = Some(seed);
+                    break;
+                }
+            }
+            assert!(
+                evaluated_seed.is_some(),
+                "force_settle_sooner={force_settle_sooner}: ranker should have evaluated turn-1 settler sites on at least one seed in 77..127"
+            );
+        }
     }
 
     #[test]
