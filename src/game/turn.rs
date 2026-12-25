@@ -960,9 +960,10 @@ impl Game {
         let players_epoch_mid = self.players.epoch_beyond_sight();
         let units_epoch_mid = self.units.sight_epoch();
         let mut mutated_yield_inputs = false;
+        self.give_up_a_lost_wonder(cid);
         let (
             repair_project,
-            production_before,
+            paid_before,
             production_multiplier,
             district_project_stalled,
             queue_non_empty,
@@ -981,7 +982,7 @@ impl Game {
             );
             (
                 repair_project,
-                city.production,
+                city.production - Self::leftover_production(city),
                 production_multiplier,
                 district_project_stalled,
                 head.is_some(),
@@ -1000,6 +1001,7 @@ impl Game {
                     let forts: Vec<_> = self.defending_districts(&self.cities[&cid]).collect();
                     let city = self.cities.get_mut(&cid).unwrap();
                     city.production += produced;
+                    city.leftover_production = 0.0;
                     // Ten points of wall to a point of Production
                     // (`COMBAT_HEAL_CITY_OUTER_DEFENSES`): live T12 Deity,
                     // 2026-12-23, a city making 6.9 went 144, 75, 6, 0. Every
@@ -1020,7 +1022,14 @@ impl Game {
                     }
                 }
             } else if !district_project_stalled && queue_non_empty {
-                self.cities.get_mut(&cid).unwrap().production += produced;
+                let city = self.cities.get_mut(&cid).unwrap();
+                city.production += produced;
+                city.leftover_production = 0.0;
+            } else if !queue_non_empty {
+                // A city without a build keeps the turn for its next one.
+                let city = self.cities.get_mut(&cid).unwrap();
+                city.production += base_produced;
+                city.leftover_production = city.production;
             }
         }
         let completion_ready = {
@@ -1046,19 +1055,12 @@ impl Game {
             upkeep_updates.extend(changed_upkeep);
             if completed {
                 mutated_yield_inputs = true;
-                // Gathering Storm strips item-specific Production
-                // bonuses from overflow. Only unspent base Production
-                // and previously banked base progress carry forward.
-                let overflow = if production_before >= cost {
-                    production_before - cost + base_produced
-                } else {
-                    let remaining = cost - production_before;
-                    base_produced - remaining / production_multiplier.max(f64::EPSILON)
-                }
-                .max(0.0);
+                let plain = base_produced * production_multiplier.min(1.0);
+                let leftover = Self::production_left_over(paid_before, plain, cost);
                 let city = self.cities.get_mut(&cid).unwrap();
                 city.queue.remove(0);
-                city.production = overflow;
+                city.production = leftover;
+                city.leftover_production = leftover;
                 if let Some(next) = city.queue.first().cloned() {
                     city.production += Self::take_saved_item_progress(city, &next);
                 }

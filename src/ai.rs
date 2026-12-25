@@ -2898,6 +2898,10 @@ pub struct BasicAi {
     /// while fewer stand. Lent by the Advanced gene to a Culture seat's
     /// delegated call; zero (off) by default.
     pub(crate) dig_museums_wanted: usize,
+    /// The spare project that feeds the victory this seat plays for. Lent by
+    /// the Advanced seat for its delegated call; `None` by default. See
+    /// `AdvancedAi::goal_project`.
+    pub(crate) goal_project: Option<&'static str>,
     /// `pingala-runway-reads-the-rate`: the spared Governor's runway
     /// (`pingala_loyalty_runway`) is compared with the turns until the city
     /// flips at its measured Loyalty rate, where [`Self::loyalty_emergency`]
@@ -4256,6 +4260,7 @@ impl BasicAi {
             launch_pad_resumes_its_foundation: false,
             digs_one_museum: false,
             dig_museums_wanted: 0,
+            goal_project: None,
             pingala_runway_reads_the_rate: false,
             pressed_site_sends_the_governor: false,
             founder_takes_the_faith_beliefs: false,

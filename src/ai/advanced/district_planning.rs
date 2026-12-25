@@ -655,7 +655,7 @@ impl AdvancedAi {
     /// treated as its completed family.  Live yield calculations intentionally
     /// ignore unfinished districts; this is a planning-only counterfactual so
     /// the Aqueduct placed first can pay the Industrial Zone it unlocks.
-    fn projected_district_yields(g: &Game, district: Name, pos: Pos) -> Yields {
+    pub(super) fn projected_district_yields(g: &Game, district: Name, pos: Pos) -> Yields {
         let mut yields = g.rules.districts[district].yields;
         yields.add(g.district_adjacency_assuming(
             district,
