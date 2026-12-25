@@ -100,6 +100,15 @@ The old report has no bonus badge, so check `ai_bonuses` in the run summary.
 A newer copy with the picker uses its own files. If the download is incomplete,
 let Steam finish the update before trying again.
 
+For ordinary Single Player, start the companion before Civ VI. Alongside
+the seven-file version 8 it adds the visible picker to **CIVVIS Single
+Player**. This uses the same saved choice and scripts as the newer AI fix.
+Leave the helper enabled when loading the game. The app checks each
+rival's saved difficulty when it receives that rival's board. It reports
+a mismatch in the window and clears the previous game's confirmation on
+load. On a later launch with the updated Workshop item the companion
+removes its own helper and uses the item's scripts.
+
 ## In the Steam mod
 
 In a new Ancient Era game choose **Advanced Setup → CIVVIS bonuses**. See

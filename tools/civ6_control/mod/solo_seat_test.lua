@@ -178,7 +178,11 @@ local function game(refuse, set, X0)
 			IsVictoryEnabled = function(name) assert(not g.odd); return name ~= "VICTORY_CULTURE" end, GetLocalPlayer = function() return g.localPlayer end,
 			GetLocalObserver = function() return g.observer or g.localPlayer end },
 		GameConfiguration = { IsHotseat = function() return false end, IsAnyMultiplayer = function() return set ~= nil and set.online == true end,
-			GetValue = function(key) if key == "CIVVIS_LINEUP" then return set and set.lineup end return "shipped" end },
+			GetValue = function(key)
+				if key == "CIVVIS_LINEUP" then return set and set.lineup end
+				if key == "CIVVIS_BONUSES" then return set and set.bonuses end
+				return "shipped"
+			end },
 		PlayerOperations = { EXECUTE_SCRIPT = "script" },
 		UI = { IsGameCoreBusy = function() return (g.busy or 0) > 0 end,
 		IsProcessingMessages = function() return g.processing == true end,
@@ -935,7 +939,9 @@ end
 g = game(0, { age = 1, lineup = "mixed" }); g.odd = true; fire(g.hooks.loaded)
 assert(table.concat(g.log):find('"max_turns":250}', 1, true), "the seats are named whatever else the game answers")
 g.toFirst(); assert(g.X.CivvisSoloOpen.seat == 1)
-g = game(0, { age = 1, lineup = "split" }); fire(g.hooks.loaded)
+assert(not table.concat(g.log):find("requested_difficulty"))
+g = game(0, { age = 1, lineup = "split", bonuses = "ai1" }); fire(g.hooks.loaded)
+assert(table.concat(g.log):find('"requested_difficulty":1,', 1, true))
 assert(g.X.CivvisSoloSeats[1] and not g.X.CivvisSoloSeats[2] and g.X.CivvisSoloSeats[3] and g.X.CivvisAiFixRest == ",2,4,")
 g = game(0, { age = 1, lineup = "firaxis" }); fire(g.hooks.loaded); g.open(0); g.close(0)
 assert(g.slot[1] == 1, "the original AI's game is left alone")

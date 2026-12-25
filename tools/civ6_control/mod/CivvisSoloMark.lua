@@ -759,6 +759,13 @@ end
 -- the game, so a save goes on with the goals it had. Without these the seats still play.
 local function announce(list, lineup)
 	local races = "";
+	local bonuses = tostring(GameConfiguration.GetValue("CIVVIS_BONUSES"));
+	-- Announce the request separately. Only the board of each rival can
+	-- confirm that the game really gave it this difficulty.
+	local requested = tonumber((bonuses:match("^ai([1-8])$") or bonuses:match("^lv(%d+)$")));
+	if requested and requested >= 1 and requested <= 10 then
+		races = string.format(',"requested_difficulty":%d', requested);
+	end
 	pcall(function()
 		local open, barred = {}, {};
 		for _, victory in ipairs({ "TECHNOLOGY", "CULTURE", "RELIGIOUS", "DIPLOMATIC", "CONQUEST" }) do
@@ -777,7 +784,7 @@ local function announce(list, lineup)
 				barred[#barred + 1] = id;
 			end
 		end
-		races = string.format(',"seed":"%s","open":[%s],"no_religion":[%s]',
+		races = races .. string.format(',"seed":"%s","open":[%s],"no_religion":[%s]',
 			tostring(GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED")), table.concat(open, ","), table.concat(barred, ","));
 	end);
 	pcall(function()
