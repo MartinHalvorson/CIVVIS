@@ -11527,6 +11527,7 @@ function drawFlatTileYieldOverlay(tiles, worked, turnVisible) {
     if (t.district || t.wonder) continue;
     if (cityTiles && !cityTiles.has(key(t.pos))) continue;
     const [x, yy] = hexXY(t.pos[0], t.pos[1]);
+    if ((Math.abs(x) - 2 * S) * cam.scale > MAPW / 2) continue;   // a kept ground names the whole world
     cx.save();
     if (!turnVisible.has(key(t.pos))) cx.globalAlpha = .42;
     drawTileYields(t, x, yy - elev(t), worked.has(key(t.pos)));

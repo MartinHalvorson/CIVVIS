@@ -4847,6 +4847,7 @@ const flatChart = {
   state: null,
   tiles: null,
   beside: null,
+  over: null,
   near: null,
   turns: 0,
   lasts: 2,
@@ -4877,18 +4878,16 @@ function chartedFlatGround(now0) {
   if (chart.key !== view) beginFlatChart(view);
   const again = chart.state === state;
   if (!again || flatGround.moving === null) paintFlatChart(now0, again || ++chart.turns >= chart.lasts);
-  chart.state = state;
   dropFlatPictures();
   flatGround.shown = true;
   showFlatChart();
+  if (chart.state === state) return chart.over;
+  chart.state = state;
+  // What lies over the ground asks this of it, and the same of every frame of a turn.
   const {visible, turnVisible} = tileSight();
-  return {
-    hiddenMap: {open: false, solid: false, cells: [], monsterCells: []}, onscreen: [], visible, visSet: turnVisible,
-    get tiles() {
-      const across = MAPW / (2 * cam.scale) + 3 * S, down = MAPH / (2 * cam.scale) + 5 * S;
-      return collectFlatOnscreenTiles(across, -down, down).map(entry => entry[2]);
-    },
-    get workedSet() { return new Set(state.cities.flatMap(city => city.citizens ? city.citizens.worked_tiles.map(key) : [])); },
+  return chart.over = {
+    hiddenMap: {open: false, solid: false, cells: [], monsterCells: []}, onscreen: [], tiles: state.map.tiles, visible, visSet: turnVisible,
+    workedSet: new Set(state.cities.flatMap(city => city.citizens ? city.citizens.worked_tiles.map(key) : [])),
   };
 }
 function beginFlatChart(view) {
@@ -4905,7 +4904,7 @@ function beginFlatChart(view) {
 function dropFlatChart() {
   const chart = flatChart;
   for (const name of ["canvas", "work"]) if (chart[name]) { chart[name].width = 0; chart[name] = null; }
-  chart.key = ""; chart.state = chart.tiles = chart.beside = null;
+  chart.key = ""; chart.state = chart.tiles = chart.beside = chart.over = null;
 }
 // How far from the tile's middle it looks another way, in hex sides.
 function flatTileChange(tile, old) {

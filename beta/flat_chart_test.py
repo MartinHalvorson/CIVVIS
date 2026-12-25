@@ -248,6 +248,24 @@ for (const [name, there, gone] of [["owner", 0, 2], ["road", 0, 1], ["feature", 
 """)
         self.assertEqual((out["patches"], out["wrong"]), (48, {"owner": 0, "road": 0, "feature": 0}))
 
+    def test_what_lies_over_it_is_told_once_a_turn(self):
+        out = self.page(function("drawFlatTileYieldOverlay") + """
+state.cities = [{pos: [0, 0], citizens: {worked_tiles: [[1, 1], [2, 1]]}}, {pos: [3, 3]}];
+show(); const first = show(), again = show(), frame = show(true); turn({}, {cities: []}); const next = show();
+out.same = [first === again, first === frame, first === next]; out.worked = [[...first.workedSet], [...next.workedSet]];
+out.tiles = [first.tiles.length === W * H, next.tiles === state.map.tiles, first.hiddenMap.cells.length];
+// The yields of a world are drawn where they are in view.
+var SHOW_YIELDS = true, signs = []; const elev = () => 0, drawTileYields = (t, x) => { signs.push(x); };
+MAPW = 100; drawFlatTileYieldOverlay(state.map.tiles, new Set(), TMAP); out.signs = [signs.length, Math.max(...signs.map(Math.abs)) <= 70 + 1e-9];
+out.inView = state.map.tiles.filter(t => Math.abs(hexXY(...t.pos)[0]) <= 50 + S).length;
+""")
+        self.assertEqual(out["same"], [True, True, False])
+        self.assertEqual(out["worked"], [["1,1", "2,1"], []])
+        self.assertEqual(out["tiles"], [True, True, 0])
+        self.assertTrue(out["signs"][1])
+        self.assertGreaterEqual(out["signs"][0], out["inView"])
+        self.assertLess(out["signs"][0], 126)
+
     def test_the_page_paints_and_asks_as_the_picture_needs(self):
         ground = function("drawFlatGround")
         self.assertIn("if (kept) cx.clearRect(0, 0, cx.canvas.width, cx.canvas.height);", ground)
