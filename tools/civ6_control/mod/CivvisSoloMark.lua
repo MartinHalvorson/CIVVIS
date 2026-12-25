@@ -553,21 +553,48 @@ local function rivals()
 	end
 	return found, list, others, lineup;
 end
+
+-- Use the same Prophet exclusions as AI fix (CivvisRivals.lua). Mvemba
+-- cannot recruit one, but Nzinga Mbande can, despite both leading Kongo.
+local function prophetExclusions()
+	local traits, leaders, civs = {}, {}, {};
+	for row in GameInfo.ExcludedGreatPersonClasses() do
+		if row.GreatPersonClassType == "GREAT_PERSON_CLASS_PROPHET" then traits[row.TraitType] = true; end
+	end
+	for row in GameInfo.LeaderTraits() do
+		if traits[row.TraitType] then leaders[row.LeaderType] = true; end
+	end
+	for row in GameInfo.CivilizationTraits() do
+		if traits[row.TraitType] then civs[row.CivilizationType] = true; end
+	end
+	return leaders, civs;
+end
+
 -- One line for the CIVVIS program: which seats it is to play in this game, and what it
 -- needs to share the races out between them (civ6_solo.py, `share_out`). The seed names
 -- the game, so a save goes on with the goals it had. Without these the seats still play.
 local function announce(list, lineup)
 	local races = "";
 	pcall(function()
-		local open, kongo = {}, {};
+		local open, barred = {}, {};
 		for _, victory in ipairs({ "TECHNOLOGY", "CULTURE", "RELIGIOUS", "DIPLOMATIC", "CONQUEST" }) do
 			if Game.IsVictoryEnabled("VICTORY_" .. victory) then open[#open + 1] = '"' .. victory:lower() .. '"'; end
 		end
+		-- Some game contexts lack rule tables. Keep the seed and victories
+		-- even there, and use the Kongo fallback only for an unknown leader.
+		local ok, leaders, civs = pcall(prophetExclusions);
+		if not ok then leaders, civs = { LEADER_MVEMBA = true }, {}; end
 		for _, id in ipairs(list) do
-			if PlayerConfigurations[id]:GetCivilizationTypeName() == "CIVILIZATION_KONGO" then kongo[#kongo + 1] = id; end
+			local config = PlayerConfigurations[id];
+			local civ = config:GetCivilizationTypeName();
+			local known, leader = pcall(config.GetLeaderTypeName, config);
+			local unknown = not known or not leader or leader == "";
+			if civs[civ] or leaders[leader] or (unknown and civ == "CIVILIZATION_KONGO") then
+				barred[#barred + 1] = id;
+			end
 		end
 		races = string.format(',"seed":"%s","open":[%s],"no_religion":[%s]',
-			tostring(GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED")), table.concat(open, ","), table.concat(kongo, ","));
+			tostring(GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED")), table.concat(open, ","), table.concat(barred, ","));
 	end);
 	pcall(function()
 		Automation.Log(string.format('CIVVISJSON {"ctx":"solo","kind":"solo_game","run":"%s","turn":%d,"seats":[%s],'
@@ -580,6 +607,7 @@ local function start()
 	-- An earlier game may have been left in the middle of a rival's turn.
 	X.CivvisSoloSeats, X.CivvisAiFixRest, X.CivvisSoloOpen = {}, nil, nil;
 	X.CivvisSoloAsks, X.CivvisSoloMail, X.CivvisSoloFights = nil, {}, nil;
+	X.CivvisSoloFriends = nil;
 	if GameConfiguration.IsAnyMultiplayer() then return; end
 	local found, list, others, lineup = rivals();
 	-- The seats' agents load only beside the program (CivvisSoloAgent{seat}.lua). It

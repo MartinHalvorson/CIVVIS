@@ -86,15 +86,22 @@ def share_out(seats: list[int], event: dict) -> dict[int, str]:
     races = {RACES[name] for name in event.get("open", RACES) if name in RACES}
     left = sorted(seats)
     random.Random(f"races {event.get('seed')}").shuffle(left)
+    # One faith cannot carry a table where Firaxis' own players found theirs.
+    if event.get("lineup") == "split":
+        races.discard("religious")
+    founders = [seat for seat in left if seat not in event.get("no_religion", ())]
+    # If Culture would take the sole possible founder, give it the next
+    # rival instead. Every other draw keeps its original order.
+    if {"culture", "religious"} <= races and founders == [left[0]]:
+        left[0], left[1] = left[1], left[0]
     goals: dict[int, str] = {}
     # By how often a seat alone in its race won, so a short table has the strongest.
     # A conqueror wins rarely, but it takes cities where the others take none, and the
     # race is won no later for it: it comes once every race is run.
     for lane in ("culture", "religious", "science", "diplomatic", "domination"):
-        # One faith cannot carry a table where Firaxis' own players found theirs.
-        if lane not in races or lane == "religious" and event.get("lineup") == "split":
+        if lane not in races:
             continue
-        able = [seat for seat in left if lane != "religious" or seat not in event.get("no_religion", ())]
+        able = [seat for seat in left if lane != "religious" or seat in founders]
         if able:
             goals[able[0]] = lane
             left.remove(able[0])

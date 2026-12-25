@@ -1341,9 +1341,26 @@ its 4,900 elements, four screens down. The page is shown without it, and it is
 drawn when the page is idle or at the reader's first press, key or scroll. An
 address that points into the page has it from the start, or it would push the
 part asked for down. Measured the same way, 16 loads each: long tasks until
-the page is seen 187 ms to 96, the page seen at 262 ms and not 384. Unreviewed
-Gen AI Charts, the largest of these pages (12,000 elements), already draws its
-charts one by one after it is shown; it was left as it is.
+the page is seen 187 ms to 96, the page seen at 262 ms and not 384.
+
+Unreviewed Gen AI Charts, the largest of these pages (12,000 elements), drew
+seventeen of its sections one by one after it was shown, and all the rest
+before. The rest were below those seventeen, or above them and still 3,600 px
+down, and each asked how wide its plot was while the page was being read: the
+browser laid out all there was of it to say, three times. They wait in the
+same line now (`rndBelow`), and a press, a link to a section or a reload draws
+at once what it did before. The page's games are also unpacked in plain loops,
+not with a call for each figure: 58 ms to 12 for 2,730 games, in Node, on a
+first run. Civ Analytics unpacks its games with the same lines.
+
+| Unreviewed, 20 and 19 loads in five lots, middle lot | before | after |
+| --- | --- | --- |
+| long tasks until the page is seen | 497 ms | 268 ms |
+| the page is seen | 791 ms | 602 ms |
+| long tasks in all | 522 ms | 364 ms |
+
+The game was running in another browser and the lots differ by up to half; the
+page was seen sooner in four of the five.
 
 *Tried and left:* `content-visibility: hidden` on the parts, which lays nothing
 out until they are shown: the scripts measure the parts they fill, so
@@ -4427,6 +4444,39 @@ browser, or another graphics processor.
 
 `beta/minimap_look_test.py` and `beta/city_badge_sheet_test.py` hold the canvas, and all
 that is laid on it, to be in memory.
+
+## A flat world's minimap was 3,404 shapes (2026-12-25)
+
+With its ground kept from turn to turn ("A flat world was painted whole for thirty changed tiles"), the
+dearest thing left in a large flat world's turn was the smallest on the page: a minimap of 224 by 80 pixels.
+Every tile's outline was filled for its ground and again for its owner. The page only writes those shapes
+down; they are filled when the finished picture is laid on the minimap, which is why the time showed up
+under a `drawImage` of a tiny canvas:
+
+| one minimap, ms | full speed | 1/4 speed |
+|---|---|---|
+| tiles written down | 1.1 | 4.5 |
+| filled, as the picture is laid down | 2.1 | 8.3 |
+| all of it, before | 3.4 | 14.2 |
+| all of it, now | 0.5 | 2.6 |
+
+The tiles of a flat world stay in place on its minimap, wherever the camera goes. So which tiles a pixel
+holds, and how much of each, is worked out once (`flatMiniStage`, app_setup.js), and a turn only mixes their
+colours. The large world of 74 by 46 tiles at 1366 by 768, both arms at the same moment, medians of 5 rounds:
+
+| before / after | pictures a second | turns a second | the page's thread, ms a turn |
+|---|---|---|---|
+| 1/4 speed | 36.4 / 40.8 | 12.1 / 13.6 | 82 / 73 |
+| full speed | 59.9 / 60.0 | 30.5 / 31.8 | 17.3 / 14.9 |
+
+- **It looks the same, less a fault.** Tiles filled in batches left faint slanting lines over open sea,
+  where one batch met the next; there are none now. One pixel of 17,920 differs by more than 64 of 255.
+- **No turn waits for it.** Working it out takes some 10 ms, so eight turns do an eighth each and the tiles
+  are painted until it is done.
+- **A chart that still grows is painted as it was**: every tile found lays it out anew.
+
+`beta/flat_minimap_look_test.py` holds each pixel to a search of every tile, on turned, fine and broken
+charts, and the colours to the turn they belong to.
 
 ## The ground is painted in a worker, beside the page (2026-12-24)
 

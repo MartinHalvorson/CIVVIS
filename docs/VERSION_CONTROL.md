@@ -532,8 +532,10 @@ A file is that file and a directory is every file under it; with no command
 it runs the gate's. After the first build the next is short, because the
 `ci` profile builds incrementally on your own machine: on a 16 GB laptop the
 tests of `settling_tests.rs` took 96 s from nothing, 26 s after a changed
-line in the test file and 52 s after one in a source file it reaches. It
-builds into `target/harness-share` and nowhere else,
+line in the test file and 52 s after one in a source file it reaches. That
+was at opt-level 3; it now builds at 1 with the gate's short list of LLVM's
+passes, a quarter to a half sooner (#9588; `CARGO_PROFILE_CI_OPT_LEVEL=3`
+for the release's level). It builds into `target/harness-share` and nowhere else,
 and the tool's own account says why that matters. It rewrites the working
 tree while it builds and puts it back: a file you change in that time keeps
 your change, and if the process is killed outright,
@@ -745,7 +747,9 @@ every core and not on one (`tools/rustc_threads.sh`, which has the figures):
 `rust-quality`. `paired-cost` does not (10 s in 141, and it measures speed). The
 option is unstable, so it is tried on an empty crate first, and a compiler that
 refuses it builds the old way and says so in a notice. Unstable language
-features stay refused.
+features stay refused. The same file gives the unit tests a short list of
+LLVM's passes in place of all of opt-level 1 (a half builds in 183 s, not 261,
+and runs in 67, not 62), tried and given up in the same way.
 
 The gate builds a pull request's unit tests in two shares, and nothing else
 does. One
