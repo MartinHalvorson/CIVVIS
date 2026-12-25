@@ -2,7 +2,8 @@
 
 Civilization VI makes its own AI harder by handing it bonuses, not by making
 it play better. The scale of cheating counts those bonuses in the game's own
-steps over Prince, where it hands the AI nothing: King is 1 and Deity is 4.
+steps over Prince: King is 1 and Deity is 4. Prince is 0, though its AI already
+gets one step of yields.
 
 Operator, 2026-12-08: "add a lv 5 and lv 6 on the cheat scale (so what a lv 9
 ai and a lv 10 ai would cheat at). make sure we can model firaxis ai cheating
@@ -16,13 +17,28 @@ seat, and in the real game a CIVVIS seat or a row Civ VI's own AI plays.
 
 | Level | Name | Science, Culture, Faith | Production, Gold | Unit XP | Combat Strength | Extra Warriors | Builders | Extra Settlers |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0 | Lv 4 Prince | none | none | none | 0 | 0 | 0 | 0 |
-| 1 | Lv 5 King | +8% | +20% | +10% | +1 | 1 | 1 | 0 |
-| 2 | Lv 6 Emperor | +16% | +40% | +20% | +2 | 2 | 1 | 1 |
-| 3 | Lv 7 Immortal | +24% | +60% | +30% | +3 | 3 | 2 | 1 |
-| 4 | Lv 8 Deity | +32% | +80% | +40% | +4 | 4 | 2 | 2 |
-| 5 | Lv 9 | +40% | +100% | +50% | +5 | 5 | 3 | 2 |
-| 6 | Lv 10 | +48% | +120% | +60% | +6 | 6 | 3 | 3 |
+| 0 | Lv 4 Prince | +8% | +20% | none | 0 | 0 | 0 | 0 |
+| 1 | Lv 5 King | +16% | +40% | +10% | +1 | 1 | 1 | 0 |
+| 2 | Lv 6 Emperor | +24% | +60% | +20% | +2 | 2 | 1 | 1 |
+| 3 | Lv 7 Immortal | +32% | +80% | +30% | +3 | 3 | 2 | 1 |
+| 4 | Lv 8 Deity | +40% | +100% | +40% | +4 | 4 | 2 | 2 |
+| 5 | Lv 9 | +48% | +120% | +50% | +5 | 5 | 3 | 2 |
+| 6 | Lv 10 | +56% | +140% | +60% | +6 | 6 | 3 | 3 |
+
+**The yields were one step too low until 2026-12-24.** The game's rows read as
++8% and +20% a step over Prince, and the simulator paid them so. Real games pay
+one step more at every level from Prince
+([the readings](fidelity/native-difficulty-yields-2026-12-24.json)), as they do
+for Combat Strength. Older results at King and above met weaker rivals than the
+same command gives now. `--rival-rung -N` counts from the game's level, so
+`-3` now gives what `-2` gave; a field with `--rival-live-yields` steers to the
+real rivals' yields and hardly moves. Unit XP may carry the same extra step: the
+game shows it only in whole numbers, so nobody has measured it and it stays.
+
+**A seat of ours at Prince gets nothing.** Level 0 dealt to a seat, a person's
+seat and an exempt one are paid nothing at any level. So is every seat of a
+Prince table with no person and no exempt seat, the project's base-rules table:
+self-play at Prince is unchanged (`Game::rung_yield_pct`).
 
 Levels 0 to 4 are the game's own rungs, audited row by row against the
 shipped database ([FIDELITY.md](FIDELITY.md), "The difficulty ladder, table by

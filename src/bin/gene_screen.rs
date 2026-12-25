@@ -1015,7 +1015,7 @@ const HANDICAP_RIVALS: &str = "rivals";
 /// EVERY major alike, because no seat is a person's — so an Emperor screen
 /// prices genes among six equally boosted seats, which is not what the live
 /// Civilization VI seat meets: there WE get nothing and every rival AI gets
-/// Emperor's +16% science/culture, +40% production/gold and its bonus start
+/// Emperor's +24% science/culture, +60% production/gold and its bonus start
 /// units. `--handicap rivals` exempts every MEASURED seat from the handicap
 /// (`GameOptions::handicap_exempt`) so only the rival chairs play with it,
 /// and `--rival-chairs N` seats up to `players - 1` of them, so a six-player
