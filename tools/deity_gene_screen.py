@@ -247,12 +247,14 @@ RHAI_LIVE_ARGS = (
 )
 
 
-#: Whole games: the yields live RHAI makes from first turn to last, and space
-#: projects dear enough that its launch comes when a live one does.
+#: Whole games: the yields live RHAI makes from first turn to last, peace no
+#: sooner than it makes it, and space projects dear enough that its launch comes
+#: when a live one does.
 RHAI_WHOLE_GAME_ARGS = (
     *RHAI_LIVE_ARGS,
     "--rival-luxury-sales", "60",
     "--rival-live-yields",
+    "--rival-peace-rate", "65",
     "--rival-victory-pace", "480",
     "--turns", "250",
     "--trace",
