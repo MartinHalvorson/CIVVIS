@@ -59,6 +59,11 @@ python3 tools/civ6_solo.py --seats 1,3 -- --rival-cheat-level 5
 - `--rival-cheat-level N[,N...]` raises the computer players, whoever plays them. They
   have their difficulty's bonuses from the game, a CIVVIS one too, so only the steps
   past them are given, and a level at or below them is refused.
+- In a direct bonus game the original controller uses the live ocean opening
+  for an embarked Settler that cannot find land. This lets Kupe sail with an
+  escort before founding the capital. The summary records the added strategy
+  in `forced`. An explicit selection, exclusion or screen of the voyage
+  family takes precedence.
 - The ranked-game loop reads `CIVVIS_CHEAT_LEVEL` from the policy file at each game.
 
 Such a game is off the record: its folder is marked before it starts, and neither the
@@ -70,6 +75,14 @@ before anybody moves. The state export carries the chosen `bonus_difficulty` (1â
 An incomplete placement, a script failure or a missing civilian grant for a city
 observed in our new game makes `took` false. A loaded game keeps its existing
 bonuses. The check skips the opening grants that happened before the save.
+
+If Steam still supplies [version 8](CIV6_WORKSHOP.md) (build `a9829bfa8524`),
+the controller supplies the missing bonus scripts for a game launched with
+`--ai-fix-difficulty` or `--ai-fix-bonuses`. It leaves Steam's files and
+the old strategy scripts alone. Use the same flags to resume a saved game.
+The old report has no bonus badge, so check `ai_bonuses` in the run summary.
+A newer copy with the picker uses its own files. If the download is incomplete,
+let Steam finish the update before trying again.
 
 ## In the Steam mod
 

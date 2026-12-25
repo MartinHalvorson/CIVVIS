@@ -304,6 +304,60 @@ class GameTest(unittest.TestCase):
         self.assertIn("already has the bonuses of level 4", said.getvalue())
 
 
+class OceanStartTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.live = self.root / "live-force-on.txt"
+        self.live.write_text("another-treatment,founding-voyage-3\n")
+        self.binary = self.root / "civvis_orders"
+        self.probe = mock.Mock(return_value=subprocess.CompletedProcess([], 0, "", ""))
+
+    def apply(self, args, config=None):
+        if config is None:
+            config = play.build_config(args)
+        with contextlib.redirect_stdout(io.StringIO()):
+            play.apply_opening_voyage(args, config, self.binary, deploy=self.root, run=self.probe)
+        command = play.supervised_brain_command(args, self.root, self.root / "orders.sqlite", self.binary)
+        return [command[i + 1] for i, word in enumerate(command) if word == "--with"]
+
+    def test_direct_bonus_games_and_loaded_saves_carry_the_live_voyage(self):
+        for flags in (["--civvis-difficulty", "1"], ["--cheat-level", "match", "--leader", "random"],
+                      ["--rival-mods", "civvis-ai-fix", "--ai-fix-difficulty", "8"],
+                      ["--civvis-difficulty", "8", "--load-save", "kupe"]):
+            args = game("--civvis-decides", "--civvis-with", "other", *flags)
+            self.assertEqual(self.apply(args), ["other", "founding-voyage-3"])
+            self.assertEqual(self.apply(args), ["other", "founding-voyage-3"])
+            self.assertEqual(play.run_forced(args), ["other", "founding-voyage-3"])
+        self.assertEqual(self.probe.call_count, 4)
+        attached = game("--civvis-decides", "--attach-running")
+        self.assertEqual(self.apply(attached, play.build_config(game("--civvis-difficulty", "5"))),
+                         ["founding-voyage-3"])
+
+    def test_operator_choices_control_the_whole_family_and_ordinary_games_stay_unchanged(self):
+        for flags in (["--civvis-decides"], ["--civvis-difficulty", "4"],
+                      ["--civvis-decides", "--cheat-level", "0"]):
+            self.assertEqual(self.apply(game(*flags)), [])
+        for tag in ("founding-voyage-2", "founding-voyage-3"):
+            for flag in ("--civvis-with", "--civvis-without", "--screen-gene"):
+                value = "other," + tag if flag == "--screen-gene" else tag
+                args = game("--civvis-decides", "--civvis-difficulty", "8", flag, value)
+                self.assertEqual(self.apply(args), [tag] if flag == "--civvis-with" else [])
+        self.probe.assert_not_called()
+
+    def test_only_an_available_and_accepted_voyage_is_added(self):
+        args = game("--civvis-decides", "--civvis-difficulty", "8")
+        self.probe.return_value = subprocess.CompletedProcess(
+            [], 2, "", 'civvis-orders: --with treatment "founding-voyage-3" is unknown')
+        self.assertEqual(self.apply(args), [])
+        self.live.write_text("another-treatment\n")
+        self.assertEqual(self.apply(args), [])
+        self.live.unlink()
+        self.assertEqual(self.apply(args), [])
+        self.probe.assert_called_once()
+
+
 class RecordTest(unittest.TestCase):
     def test_the_game_is_kept_out_of_the_ladder(self):
         config = play.build_config(game("--cheat-level", "4"))

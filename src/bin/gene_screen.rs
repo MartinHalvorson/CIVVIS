@@ -3021,19 +3021,35 @@ impl Header {
     }
 }
 
-fn number(args: &[String], flag: &str, default: i64) -> i64 {
+/// ⚠ A VALUE THAT IS NO NUMBER IS REFUSED, NOT READ AS THE DEFAULT. On 12-25 a
+/// day of Prince screens passed `--rival-war-pace live`. The word was read as
+/// the default 100 where the field asks 560, so the rivals opened a fifth of
+/// the wars and four war rules were priced in a nearly peaceful world.
+///
+/// `None` when the flag is absent, or stands with no value of its own (the
+/// last argument, or another flag after it).
+fn numeric<T: std::str::FromStr>(args: &[String], flag: &str) -> Result<Option<T>, String> {
     args.iter()
         .position(|arg| arg == flag)
         .and_then(|index| args.get(index + 1))
-        .and_then(|value| value.parse().ok())
+        .filter(|value| !value.starts_with("--"))
+        .map(|value| {
+            value
+                .parse()
+                .map_err(|_| format!("{flag} takes a number; {value:?} is not one"))
+        })
+        .transpose()
+}
+
+fn number(args: &[String], flag: &str, default: i64) -> i64 {
+    numeric(args, flag)
+        .unwrap_or_else(|why| refuse(why))
         .unwrap_or(default)
 }
 
 fn real(args: &[String], flag: &str, default: f64) -> f64 {
-    args.iter()
-        .position(|arg| arg == flag)
-        .and_then(|index| args.get(index + 1))
-        .and_then(|value| value.parse().ok())
+    numeric(args, flag)
+        .unwrap_or_else(|why| refuse(why))
         .unwrap_or(default)
 }
 
@@ -8625,6 +8641,26 @@ mod tests {
             ])),
             vec!["--rival-moods".to_string(), "--gams".to_string()]
         );
+    }
+
+    #[test]
+    fn a_word_where_a_number_belongs_is_refused() {
+        let read = |list: &[&str]| {
+            let args: Vec<String> = list.iter().map(|s| s.to_string()).collect();
+            numeric::<i64>(&args, "--rival-war-pace")
+        };
+        assert_eq!(read(&["--rival-war-pace", "560"]), Ok(Some(560)));
+        assert_eq!(read(&["--rival-war-pace", "-2"]), Ok(Some(-2)));
+        // Absent, last, or followed by another flag: the default stands.
+        assert_eq!(read(&["--games", "12"]), Ok(None));
+        assert_eq!(read(&["--rival-war-pace"]), Ok(None));
+        assert_eq!(read(&["--rival-war-pace", "--rival-pace"]), Ok(None));
+        for bad in ["live", "560%", "1e3", "5_60", ""] {
+            let why = read(&["--rival-war-pace", bad]).unwrap_err();
+            assert!(why.contains("--rival-war-pace"), "{why}");
+        }
+        let share = ["--p-on".to_string(), "0.5".to_string()];
+        assert_eq!(numeric::<f64>(&share, "--p-on"), Ok(Some(0.5)));
     }
 
     /// A module left out of the search would have its own flags refused.

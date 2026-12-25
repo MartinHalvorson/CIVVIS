@@ -174,3 +174,71 @@ fn healing_targets_distinguish_unclaimed_plots_from_districts_and_city_centres()
     let reach = EnvelopeReach::from_tiles(vec![empty[1]]);
     check_healing_targets(&g, 0, Arc::new(vec![(1, Arc::new(reach))]));
 }
+
+/// A wounded Barbarian has no city to walk to. The shelter it finds among the
+/// enemies near it is the one it would find knowing every enemy in the world,
+/// on a flat map and on a globe.
+#[test]
+fn shelter_nearby_is_the_shelter_the_whole_world_would_give() {
+    use crate::game::GameOptions;
+    use crate::setup::{MapSize, MapTopology};
+    for map_topology in [MapTopology::Flat, MapTopology::Planet] {
+        let (width, height) = MapSize::for_players(3).dimensions(map_topology);
+        let seed = crate::rng::fixture_seed("SHELTER", 77_052);
+        let mut g = Game::new_with(GameOptions {
+            map_topology,
+            ..GameOptions::new(3, width, height, seed, 120, 0)
+        });
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        let barbarian = g.players.iter().find(|p| p.is_barbarian).unwrap().id;
+        let land: Vec<Pos> = g
+            .map
+            .tiles
+            .iter()
+            .filter(|(_, tile)| !g.rules.is_water(tile) && g.rules.is_passable(tile))
+            .map(|(pos, _)| *pos)
+            .collect();
+        for (index, pos) in land.iter().enumerate() {
+            if index % 83 == 5 {
+                let city = g.place_city(index / 83 % 3, *pos, None);
+                g.cities.get_mut(&city).unwrap().wall_hp = 100;
+            } else if index % 29 == 0 {
+                let kind = ["warrior", "archer", "horseman"][index / 29 % 3];
+                g.spawn_test_unit(kind, index / 29 % 3, *pos);
+            }
+        }
+        let (mut stepped, mut nearby) = (0, 0);
+        for pos in land.iter().skip(3).step_by(11) {
+            if g.city_at(*pos).is_some() || !g.unit_ids_at(*pos).is_empty() {
+                continue;
+            }
+            let uid = g.spawn_test_unit("warrior", barbarian, *pos);
+            g.units.get_mut(&uid).unwrap().hp = 30;
+            let world = BasicAi::new().enemy_attack_envelopes(&g, barbarian);
+            let expected = BasicAi::new().safe_healing_step(&g, barbarian, uid, &world);
+            let (near, step) = BasicAi::new().safe_healing_step_with_local_envelopes(
+                &g,
+                barbarian,
+                uid,
+                *pos,
+                &[],
+            );
+            assert_eq!(step, expected, "{map_topology:?} at {pos:?}");
+            if let Some(step) = step {
+                let strikers = |table: &AttackEnvelopes| -> Vec<u32> {
+                    let mut ids: Vec<u32> = BasicAi::attackers_at(step, table).collect();
+                    ids.sort_unstable();
+                    ids
+                };
+                assert_eq!(strikers(&near), strikers(&world));
+                stepped += 1;
+            }
+            nearby += usize::from(near.len() < world.len());
+            g.remove_unit(uid);
+        }
+        assert!(stepped > 10, "{map_topology:?}: {stepped} units moved");
+        assert!(nearby > 10, "{map_topology:?}: {nearby} left enemies out");
+    }
+}
