@@ -4558,34 +4558,37 @@ impl Game {
         let Some(destination) = self.border_displacement_destination(uid, forbidden_owner) else {
             return;
         };
-        let peer = self.units[&uid].linked_to;
-        let carried_aircraft: Vec<u32> = if self.units[&uid].kind
-            == movement_names().aircraft_carrier
-        {
-            self.unit_ids_at(self.units[&uid].pos)
-                .iter()
-                .filter(|other| {
-                    **other != uid
-                        && self.units[other].owner == self.units[&uid].owner
-                        && self.rules.units[self.units[other].kind].domain.as_deref() == Some("air")
-                })
-                .copied()
-                .collect()
-        } else {
-            Vec::new()
-        };
-        self.relocate(uid, destination);
-        if let Some(peer) = peer {
-            self.relocate(peer, destination);
-            let maximum = self.unit_max_moves(peer);
-            self.units.get_mut(&peer).unwrap().moves_left =
-                self.units[&peer].moves_left.min(maximum);
+        let company = self.company_of(uid);
+        for member in &company {
+            self.relocate(*member, destination);
         }
-        for aircraft in carried_aircraft {
-            self.relocate(aircraft, destination);
+        for member in company {
+            let maximum = self.unit_max_moves(member);
+            self.units.get_mut(&member).unwrap().moves_left =
+                self.units[&member].moves_left.min(maximum);
         }
-        let maximum = self.unit_max_moves(uid);
-        self.units.get_mut(&uid).unwrap().moves_left = self.units[&uid].moves_left.min(maximum);
+    }
+
+    /// `can_stop` for a unit and the one linked to it.
+    pub(super) fn pair_can_stop(&self, uid: u32, pos: Pos) -> bool {
+        let peer = self.units.get(&uid).and_then(|unit| unit.linked_to);
+        self.can_stop(uid, pos) && peer.is_none_or(|peer| self.can_stop(peer, pos))
+    }
+
+    /// `uid` and all that goes where it goes from its tile: the unit linked to
+    /// it, and a carrier's aircraft.
+    pub(super) fn company_of(&self, uid: u32) -> Vec<u32> {
+        let unit = &self.units[&uid];
+        let carrier = unit.kind == movement_names().aircraft_carrier;
+        let here = self.unit_ids_at(unit.pos).iter().copied();
+        let along = here.filter(|id| {
+            let other = &self.units[id];
+            let aboard = carrier
+                && other.owner == unit.owner
+                && self.rules.units[other.kind].domain.as_deref() == Some("air");
+            *id != uid && (unit.linked_to == Some(*id) || aboard)
+        });
+        std::iter::once(uid).chain(along).collect()
     }
 
     /// Civ VI expels units when an access grant lapses. Reconcile one mover at
@@ -4755,6 +4758,34 @@ mod helicopter_native_movement_tests {
         )
         .unwrap();
         assert_eq!(game.units[&uid2].moves_left, 1.0);
+    }
+
+    #[test]
+    fn a_linked_pair_that_must_turn_back_stays_together() {
+        let (from, through, to) = ((10, 10), (11, 10), (12, 10));
+        // Another support unit at the goal turns the siege tower away there, and
+        // what stands on the tile before it lets one of the pair stay, or none.
+        for between in ["battering_ram", "archer"] {
+            let mut game = open_ground();
+            for tile in game.map.tiles.values_mut() {
+                if ![from, through, to].contains(&tile.pos) {
+                    tile.terrain = crate::name!("mountain");
+                }
+            }
+            let warrior = game.spawn_test_unit("warrior", 0, from);
+            let tower = game.spawn_test_unit("siege_tower", 0, from);
+            game.do_link_units(0, warrior, tower).unwrap();
+            game.spawn_test_unit(between, 0, through);
+            game.spawn_test_unit("battering_ram", 0, to);
+
+            let order = Action::MoveTo { unit: warrior, to };
+            game.apply(0, &order).unwrap();
+
+            for unit in [warrior, tower] {
+                assert_eq!(game.units[&unit].pos, from, "past a {between}");
+                assert_eq!(game.units[&unit].moves_left, 0.0);
+            }
+        }
     }
 
     #[test]

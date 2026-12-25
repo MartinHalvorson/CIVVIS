@@ -359,7 +359,7 @@ fn a_linked_trader_transfers_only_once_its_escort_lets_it_go() {
 /// side was an enemy: six of them to city-states that followed their Suzerain.
 #[test]
 fn a_route_ends_when_its_city_state_follows_its_suzerain_into_war() {
-    let peace = {
+    let (peace, minor) = {
         let mut game = Game::new_full(2, 42, 26, 742_101, 250, 0, false);
         for tile in game.map.tiles.values_mut() {
             tile.terrain = crate::name!("grassland");
@@ -375,9 +375,8 @@ fn a_route_ends_when_its_city_state_follows_its_suzerain_into_war() {
         game.record_contact(0, minor);
         let trader = game.spawn_unit("trader", 0, (12, 10));
         game.do_trade_route(0, trader, abroad).unwrap();
-        game
+        (game, minor)
     };
-    let minor = 2;
     let traders = |game: &Game| {
         let units = game.units.values();
         units

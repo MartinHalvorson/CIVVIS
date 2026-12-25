@@ -18753,20 +18753,27 @@ impl Game {
             if self.do_move_step(pid, uid, step, index == last).is_err() {
                 break; // out of MP or stopped by ZOC mid-path
             }
-            if self.can_stop(uid, step) {
+            if self.pair_can_stop(uid, step) {
                 anchor = step;
             }
         }
         if let Some(at) = self.units.get(&uid).map(|unit| unit.pos) {
-            if at != anchor && !self.can_stop(uid, at) {
-                self.relocate(uid, anchor);
-                self.units.update_in_place(&uid, |unit| {
-                    // It spent this turn's movement on the attempt either way,
-                    // and a walk that reaches here has already paid for the
-                    // tiles it crossed. Zero rather than restored, so no
-                    // truncated crossing can hand movement back.
-                    unit.moves_left = 0.0;
-                });
+            if at != anchor && !self.pair_can_stop(uid, at) {
+                // All of them go back: a balloon left behind stood on another
+                // unit, still linked to cavalry that was a tile away.
+                for member in self.company_of(uid) {
+                    self.relocate(member, anchor);
+                }
+                let peer = self.units[&uid].linked_to;
+                for walker in std::iter::once(uid).chain(peer) {
+                    self.units.update_in_place(&walker, |unit| {
+                        // It spent this turn's movement on the attempt either way,
+                        // and a walk that reaches here has already paid for the
+                        // tiles it crossed. Zero rather than restored, so no
+                        // truncated crossing can hand movement back.
+                        unit.moves_left = 0.0;
+                    });
+                }
             }
         }
         Ok(())
