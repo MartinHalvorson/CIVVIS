@@ -17,7 +17,7 @@ fn settled() -> (Game, u32) {
         .into_iter()
         .find(|id| game.units[id].kind == "warrior")
         .expect("an opening Warrior");
-    for player in &mut game.players {
+    for player in game.players.iter_mut() {
         player.met.clear();
     }
     (game, finder)
