@@ -688,6 +688,8 @@ mod art_museum;
 /// What a city's religion presses on its neighbours each turn. See
 /// `game/passive_pressure.rs`.
 mod passive_pressure;
+/// The extra units a computer player opens with. See `game/start_units.rs`.
+mod start_units;
 /// Strategic resources: connections, per-turn income, stockpiles. See
 /// `game/strategic_resources.rs`.
 mod strategic_resources;
@@ -14172,19 +14174,12 @@ impl Game {
             }
             g.spawn_unit("settler", i, *pos);
             g.spawn_unit("warrior", i, *pos);
-            // Above Prince the AI seats open with extra units, exactly as the
-            // shipped `Eras.xml` bonus start table describes. An exempt seat
-            // opens like a human one: Settler and Warrior only. A seat dealt
-            // its own cheat level opens with that level's units instead.
-            let bonus = g
-                .ai_handicap_spec(i)
-                .map(|spec| spec.ai_bonus_units.clone())
-                .unwrap_or_default();
-            for (kind, count) in bonus {
-                for _ in 0..count {
-                    g.spawn_unit(&kind, i, *pos);
-                }
-            }
+            // Above Prince the AI seats open with extra soldiers, and their
+            // first cities bring extra Settlers and Builders, as the shipped
+            // `Eras.xml` bonus start table describes. An exempt seat opens
+            // like a human one: Settler and Warrior only. A seat dealt its own
+            // cheat level gets that level's units instead.
+            g.deal_start_units(i, *pos);
             g.reveal(i, *pos, 3);
         }
         if map_script.is_battlefield() {
