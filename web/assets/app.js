@@ -30865,7 +30865,10 @@ function empireGovernors() {
   const reassign = legalFor("reassign_governor");
   const promote = legalFor("promote_governor");
   const cityName = id => (state.cities.find(city => city.id === id) || {}).name || `city ${id}`;
-  const roster = Object.entries(specs).map(([id, spec]) => {
+  // Ibrahim is Suleiman's alone.
+  const ours = Object.entries(specs).filter(([id, spec]) =>
+    !spec.unique_to || spec.unique_to === me.civ || (me.governor_roster || {})[id]);
+  const roster = ours.map(([id, spec]) => {
     const posting = (me.governor_roster || {})[id];
     const mine = posting !== undefined;
     const city = posting && posting.city !== null

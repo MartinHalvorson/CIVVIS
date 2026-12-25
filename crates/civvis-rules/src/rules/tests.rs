@@ -645,9 +645,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Barrier whole. The Dar-e Mehr's own effect takes the same name.
     // 2026-12-25: Vesuvius, Kilimanjaro and Eyjafjallajokull erupt by their own
     // rows, eruptions leave Science and Culture, and the worst reach a second ring.
+    // 2026-12-25: Ibrahim, the Governor Suleiman's trait brings, and the note
+    // on what a Mapuche Governor teaches.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:00172029582160f4"
+        "fnv1a64:6f76dd15eddc1791"
     );
 }
 
