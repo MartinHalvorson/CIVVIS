@@ -1128,7 +1128,9 @@ impl Game {
             told.insert(self.units[unit_id].owner);
         }
         for pid in told {
-            self.note(pid, "World", text.clone(), Some(position));
+            // Weather is not the civilization's doing: "Arabia: a drought ended".
+            let text = format!("{}: {text}", self.civ_name(pid));
+            self.note(pid, "World", text, Some(position));
         }
     }
 
@@ -1306,7 +1308,7 @@ impl Game {
         for drought in expired {
             self.clear_drought(&drought.tiles);
             if let Some(position) = drought.tiles.first().copied() {
-                self.note_disaster(position, "a drought broke".to_string());
+                self.note_disaster(position, "a drought ended".to_string());
             }
         }
     }
