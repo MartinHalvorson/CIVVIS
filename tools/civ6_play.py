@@ -1464,7 +1464,7 @@ def build_config(args: argparse.Namespace) -> dict:
         # ALL the known ones are active (`RivalModIds`), so a stock-AI game
         # with one left on is caught as surely as a modded game without it.
         "RivalMods": list(getattr(args, "rival_mods", None) or []),
-        **({"SoloSeats": sorted({int(seat) for seat in args.solo_seats.split(",")}),
+        **({"SoloSeats": ai_bonuses.engine_seats(args.solo_seats, requested_players(args) or 0),
             "SoloSettings": (json.loads(args.solo_settings.read_text())
                              if getattr(args, "solo_settings", None) else {})}
            if getattr(args, "solo_seats", None) else {}),
@@ -6363,7 +6363,7 @@ def _attach_running_game(args: argparse.Namespace) -> int:
     args.victories_off = config["VictoriesOff"] = installed.get("VictoriesOff") or []
     args.rival_mods = config["RivalMods"] = installed.get("RivalMods") or []
     # The running mod owns the levels even when the attaching command omits them.
-    for key in ("HandicapSinglePlayer", "HotseatAgentCheatLevels", "HotseatFiraxisCheatLevels",
+    for key in ("HandicapSinglePlayer", "HandicapExact", "HotseatAgentCheatLevels", "HotseatFiraxisCheatLevels",
                 "AiFixBonuses", "AiFixExactDifficulty", "AiFixLineup", "AiFixStockBonuses",
                 "HandicapHumanDifficulty"):
         if key in installed:
@@ -8723,7 +8723,7 @@ def build_parser() -> argparse.ArgumentParser:
                          "for all or one each in seat order, 0 to leave one. Off the record too")
     item = ap.add_mutually_exclusive_group()
     item.add_argument("--ai-fix-difficulty", type=int, choices=range(1, 9), metavar="1-8",
-                      help=f"select CIVVIS bonuses with --rival-mods {ai_bonuses.OWN_MOD} using "
+                      help=f"select CIVVIS bonuses with --rival-mods {ai_bonuses.OWN_MOD} or --solo-seats using "
                            "the game's numbers, 1 Settler through 8 Deity. Off the record")
     item.add_argument("--ai-fix-bonuses", type=int, choices=range(1, ai_bonuses.TOP + 1),
                       help=f"raise --rival-mods {ai_bonuses.OWN_MOD} opponents using the original "
