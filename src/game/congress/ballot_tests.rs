@@ -201,6 +201,8 @@ fn a_member_wins_a_military_emergency_by_taking_the_city_and_keeping_it() {
             contributions: BTreeMap::new(),
             started: game.turn,
             ends: game.turn + 30,
+            religion: None,
+            turns_held: 0,
         });
         let before = (
             game.players[0].diplomatic_favor,

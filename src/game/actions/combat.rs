@@ -175,21 +175,7 @@ impl Game {
         opponent: usize,
     ) -> f64 {
         let mut bonus = 0.0;
-        // `EMERGENCY_COMBATS_ADJUST_*_STRENGTH` takes from the target what a
-        // member's text calls its bonus: 2, or 3 in a Betrayal Emergency.
-        for emergency in &self.active_emergencies {
-            if emergency.ends > self.turn
-                && emergency.target == owner
-                && emergency.arms_its_members()
-                && emergency.members.contains(&opponent)
-            {
-                bonus -= if emergency.kind == "betrayal" {
-                    3.0
-                } else {
-                    2.0
-                };
-            }
-        }
+        bonus += self.betrayal_strength_against(owner, opponent);
         bonus += self.visibility_combat_bonus(owner, opponent);
         bonus += self.wars_of_religion_strength(owner, opponent);
         // Cyber Warfare: CYBER_WARFARE_INFO_FUTURE_BUFF, +10 against a
@@ -205,7 +191,8 @@ impl Game {
         let spec = &self.rules.units[u.kind];
         let other = &self.rules.units[opponent.kind];
         let mut bonus = self.gaesatae_unit_bonus(u, opponent.kind)
-            + self.matchup_bonus_against_player(u.owner, opponent.owner);
+            + self.matchup_bonus_against_player(u.owner, opponent.owner)
+            + self.emergency_strength_against_units(u.owner, opponent.owner);
         // `ANTI_CAVALRY_OPPONENT_REQUIREMENTS`: light, heavy and ranged cavalry.
         // A War Cart has none of the three tags.
         let mounted = (matches!(
@@ -1007,6 +994,7 @@ impl Game {
                 let defender = self.cities[&cid].owner;
                 self.record_war_unit_participation(&attacker, defender);
                 self.record_war_city_garrison_participation(cid, attacker.owner);
+                self.record_emergency_attack_on_city(pid, defender);
                 let dmg_out = damage_to_city(att, cs, &mut self.rng);
                 let dmg_in = damage(cs, att, &mut self.rng);
                 // battering ram: full melee damage vs ancient walls;
@@ -1251,6 +1239,7 @@ impl Game {
             let attacker = self.units[&uid].clone();
             self.record_war_unit_participation(&attacker, defender);
             self.record_war_city_garrison_participation(cid, attacker.owner);
+            self.record_emergency_attack_on_city(pid, defender);
             let (att, cs) = self.ranged_city_strengths(uid, cid).unwrap();
             let dmg = damage_to_city(att, cs, &mut self.rng);
             let mult = if spec.siege || self.gdr_full_wall_damage(&self.units[&uid]) {
@@ -1299,8 +1288,8 @@ impl Game {
             return None;
         }
         // Firaxis GlobalParameters.xml: PILLAGE_MOVEMENT_COST (3) and
-        // PILLAGE_ADVANCED_MOVEMENT_COST (1, with Depredation). The native
-        // host requires the full cost before the action: "3 Movement Points,
+        // PILLAGE_ADVANCED_MOVEMENT_COST (1, with Depredation). The game
+        // requires the full cost before the action: "3 Movement Points,
         // or all your movement (if you have Movement Points of less than 3)"
         // (Civilopedia_Concepts_Text.xml). So a Warrior pillages at 2 of 2,
         // and Rocket Artillery at 2.5 of 3 is refused.
@@ -1309,11 +1298,6 @@ impl Game {
         } else {
             3.0
         };
-        if unit.owner != crate::game::MIRRORED_SEAT || self.host_observed.is_empty() {
-            // Preserve the standalone game's clamp. This compatibility
-            // correction is for proposals to the observed native host.
-            return Some(cost.min(unit.moves_left));
-        }
         let due = cost.min(self.unit_max_moves(unit.id));
         if unit.moves_left + 1e-9 >= due {
             return Some(due.min(unit.moves_left));
@@ -1607,6 +1591,7 @@ impl Game {
             if self.cities[&cid].owner != pid && self.is_at_war(pid, self.cities[&cid].owner) {
                 self.record_war_unit_participation(&attacker, self.cities[&cid].owner);
                 self.record_war_city_garrison_participation(cid, attacker.owner);
+                self.record_emergency_attack_on_city(pid, self.cities[&cid].owner);
                 let dealt = damage_to_city(district_attack, self.city_strength(cid), &mut self.rng);
                 self.city_take_damage(pid, cid, dealt, if spec.siege { 1.0 } else { 0.5 }, false);
                 if self.cities[&cid].hp <= 0 {
@@ -2035,10 +2020,6 @@ impl Game {
             }
             self.detonate_tile(position, fallout_until, Some(pid));
         }
-        for owner in &aggrieved {
-            // The world does not forgive a nuclear strike quickly.
-            self.add_grievances(*owner, pid, 150.0);
-        }
         // A detonation belongs in the account of the war it was used in — on
         // the city it hit where it hit one, and otherwise on the front whose
         // land took it.
@@ -2083,6 +2064,9 @@ impl Game {
             units_destroyed,
         };
         self.announce_nuclear_strike(&strike, &struck_names);
+        if !struck_names.is_empty() {
+            self.call_nuclear_emergency(pid);
+        }
         self.chronicle.nuclear_strikes_mut().push(strike);
         // A client animates the tail of this list and a log describes it; the
         // full history of a long nuclear war is not worth carrying in every

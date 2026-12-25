@@ -4090,6 +4090,9 @@ fn emergencies_wait_for_medieval_and_queue_behind_a_regular_session() {
 #[test]
 fn city_state_emergency_votes_form_a_coalition_and_reward_liberation() {
     let mut game = emergency_game_with_capitals(5, 88_104, 300);
+    // Only those who have met the target vote.
+    game.record_contact(0, 2);
+    game.record_contact(0, 3);
     game.world_era = 2;
     game.players[1].is_minor = true;
     game.players[2].envoys.push((1, 3));
@@ -4315,8 +4318,13 @@ fn city_state_emergency_votes_form_a_coalition_and_reward_liberation() {
 #[test]
 fn military_emergency_times_out_into_target_favor_and_city_strike_strength() {
     let mut game = emergency_game_with_capitals(3, 88_105, 300);
+    game.record_contact(0, 2);
     game.world_era = 2;
     game.players[2].diplomatic_favor = 10.0;
+    // Its members have a city on the continent of the one that fell.
+    for tile in game.map.tiles.values_mut() {
+        tile.continent = Some(0);
+    }
     let position = game
         .map
         .tiles
@@ -4426,6 +4434,8 @@ fn emergency_combat_qualifies_a_remote_member_and_blocks_deal_peace() {
         contributions: BTreeMap::new(),
         started: game.turn,
         ends: game.turn + 30,
+        religion: None,
+        turns_held: 0,
     });
 
     assert!(game
@@ -4474,9 +4484,15 @@ fn emergency_combat_qualifies_a_remote_member_and_blocks_deal_peace() {
         })
         .expect("test map has an open land skirmish");
     let attacker = game.spawn_test_unit("warrior", 0, attacker_pos);
-    game.spawn_test_unit("warrior", 1, defender_pos);
+    let defender = game.spawn_test_unit("warrior", 1, defender_pos);
+    // `MILITARY_EMERGENCY_SCORE_KILLED_ENEMY` 5; there is no row for a blow
+    // that leaves the enemy standing.
+    let mut wounded = game.clone();
+    wounded.do_attack(0, attacker, defender_pos).unwrap();
+    assert!(wounded.active_emergencies[0].contributions.is_empty());
+    game.units.get_mut(&defender).unwrap().hp = 1;
     game.do_attack(0, attacker, defender_pos).unwrap();
-    assert!(game.active_emergencies[0].contributions[&0] > 0);
+    assert_eq!(game.active_emergencies[0].contributions[&0], 5);
 
     game.resolve_emergency(901, true);
     assert_eq!(game.players[0].diplomatic_favor, 100.0);
