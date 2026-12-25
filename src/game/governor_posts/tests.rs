@@ -276,7 +276,10 @@ fn capou_agha_takes_one_more_grievance_a_turn_off_his_host() {
 /// `GRAND_VIZIER_ADJUST_IGNORE_CULTURAL_IDENTITY`.
 #[test]
 fn the_grand_vizier_silences_every_city_of_his_host() {
-    let t = table();
+    let mut t = table();
+    // Only a civilization that has met a city's owner presses on it.
+    t.game.players[0].met.insert(1);
+    t.game.players[1].met.insert(0);
     let pressed = |game: &Game, pid: usize, source: u32| {
         game.citizen_pressure_source(pid, &game.cities[&source], None)
             .is_some()

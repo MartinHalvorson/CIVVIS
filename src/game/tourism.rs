@@ -724,6 +724,26 @@ impl Game {
         generated.saturating_sub(visiting_elsewhere).max(0)
     }
 
+    /// Whether `by` is culturally dominant over `over`: more tourists visit it
+    /// from everywhere than `over` keeps at home.
+    pub(super) fn culturally_dominates(&self, by: usize, over: usize) -> bool {
+        if by == over || !self.players[by].is_major() || !self.players[over].is_major() {
+            return false;
+        }
+        // On a live board require both standings. A missing domestic count
+        // must never turn into an apparent zero.
+        let stats = &self.observed_public_empire_stats;
+        if !stats.is_empty() {
+            return stats
+                .get(&by)
+                .and_then(|theirs| theirs.foreign_tourists)
+                .zip(stats.get(&over).and_then(|home| home.domestic_tourists))
+                .is_some_and(|(visitors, domestic)| visitors > domestic);
+        }
+        let visitors = self.foreign_tourists(by);
+        visitors > 0 && visitors > self.domestic_tourists(over)
+    }
+
     fn government_tourism_intolerance(&self, pid: usize) -> f64 {
         match self.players[pid].government.as_deref() {
             Some(

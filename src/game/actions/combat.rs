@@ -650,8 +650,8 @@ impl Game {
             defense += 5.0;
         }
         let attack = effective_strength(attack_base, attacker.hp);
-        let dealt = damage(attack, defense, &mut self.rng);
-        let received = damage(defense, attack, &mut self.rng);
+        let dealt = damage(attack, defense, &self.rules.parameters, &mut self.rng);
+        let received = damage(defense, attack, &self.rules.parameters, &mut self.rng);
         let (ram, tower) = self.siege_support_effects(pid, cid, target, &spec.promotion_class);
         self.defending_district_take_damage(
             cid,
@@ -764,6 +764,7 @@ impl Game {
         let dealt = damage(
             attack,
             self.defending_district_strength(cid, target),
+            &self.rules.parameters,
             &mut self.rng,
         );
         let share = self.ranged_wall_share(&attacker);
@@ -894,8 +895,8 @@ impl Game {
             let attacker = self.units[&uid].clone();
             self.record_war_unit_participation(&attacker, d.owner);
             self.record_war_unit_participation(&d, attacker.owner);
-            let dmg_out = damage(att, ds, &mut self.rng);
-            let dmg_in = damage(ds, att, &mut self.rng);
+            let dmg_out = damage(att, ds, &self.rules.parameters, &mut self.rng);
+            let dmg_in = damage(ds, att, &self.rules.parameters, &mut self.rng);
             let (dmg_out, dmg_in) = settle_melee(dmg_out, d.hp, dmg_in, attacker.hp);
             self.apply_unit_damage(uid, did, dmg_out);
             self.apply_unit_damage(did, uid, dmg_in);
@@ -1005,8 +1006,8 @@ impl Game {
                 self.record_war_unit_participation(&attacker, defender);
                 self.record_war_city_garrison_participation(cid, attacker.owner);
                 self.record_emergency_attack_on_city(pid, defender);
-                let dmg_out = damage_to_city(att, cs, &mut self.rng);
-                let dmg_in = damage(cs, att, &mut self.rng);
+                let dmg_out = damage_to_city(att, cs, &self.rules.parameters, &mut self.rng);
+                let dmg_in = damage(cs, att, &self.rules.parameters, &mut self.rng);
                 // battering ram: full melee damage vs ancient walls;
                 // siege tower: only melee/anti-cavalry pour through the walls
                 let (ram, tower) =
@@ -1217,7 +1218,7 @@ impl Game {
             let (att, ds) = self
                 .ranged_strike_strengths(uid, did, target)
                 .expect("both combatants exist at the shot");
-            let dmg = damage(att, ds, &mut self.rng);
+            let dmg = damage(att, ds, &self.rules.parameters, &mut self.rng);
             self.apply_unit_damage(uid, did, dmg);
             let defender_dead = self.units[&did].hp <= 0;
             // Observes only: the edge ledger (`game/combat_ledger.rs`).
@@ -1264,7 +1265,7 @@ impl Game {
             self.record_war_city_garrison_participation(cid, attacker.owner);
             self.record_emergency_attack_on_city(pid, defender);
             let (att, cs) = self.ranged_city_strengths(uid, cid).unwrap();
-            let dmg = damage_to_city(att, cs, &mut self.rng);
+            let dmg = damage_to_city(att, cs, &self.rules.parameters, &mut self.rng);
             let mult = self.ranged_wall_share(&self.units[&uid]);
             self.city_take_damage(pid, cid, dmg, mult, false);
             if starting_hp <= 0 {
@@ -1516,6 +1517,7 @@ impl Game {
             let incoming = damage(
                 effective_strength(strength, self.units[&interceptor_id].hp),
                 effective_strength(defense.max(1.0), current_attacker.hp),
+                &self.rules.parameters,
                 &mut self.rng,
             );
 
@@ -1534,6 +1536,7 @@ impl Game {
                 let counter = damage(
                     effective_strength(counter_strength, current_attacker.hp),
                     effective_strength(interceptor_defense, interceptor.hp),
+                    &self.rules.parameters,
                     &mut self.rng,
                 );
                 self.apply_unit_damage(attacker_id, interceptor_id, counter);
@@ -1611,7 +1614,12 @@ impl Game {
                 self.record_war_unit_participation(&attacker, self.cities[&cid].owner);
                 self.record_war_city_garrison_participation(cid, attacker.owner);
                 self.record_emergency_attack_on_city(pid, self.cities[&cid].owner);
-                let dealt = damage_to_city(district_attack, self.city_strength(cid), &mut self.rng);
+                let dealt = damage_to_city(
+                    district_attack,
+                    self.city_strength(cid),
+                    &self.rules.parameters,
+                    &mut self.rng,
+                );
                 self.city_take_damage(pid, cid, dealt, if spec.siege { 1.0 } else { 0.5 }, false);
                 if self.cities[&cid].hp <= 0 {
                     self.cities.get_mut(&cid).unwrap().hp = 1;
@@ -1624,6 +1632,7 @@ impl Game {
                 let dealt = damage(
                     district_attack,
                     self.defending_district_strength(cid, target),
+                    &self.rules.parameters,
                     &mut self.rng,
                 );
                 let effectiveness = if spec.siege { 1.0 } else { 0.5 };
@@ -1655,7 +1664,12 @@ impl Game {
                 self.units[&uid].hp,
             );
             let defense = effective_strength(defense_base, defender.hp);
-            let dealt = damage(specialized_attack, defense, &mut self.rng);
+            let dealt = damage(
+                specialized_attack,
+                defense,
+                &self.rules.parameters,
+                &mut self.rng,
+            );
             self.apply_unit_damage(uid, defender_id, dealt);
             let killed = self.units[&defender_id].hp <= 0;
             self.record_emergency_combat(pid, defender.owner, killed);
@@ -2271,7 +2285,7 @@ impl Game {
         let d = self.units[&did].clone();
         self.record_war_unit_participation(&d, pid);
         let (att, ds) = self.city_unit_strike_strengths(cid, did).unwrap();
-        let dmg = damage(att, ds, &mut self.rng);
+        let dmg = damage(att, ds, &self.rules.parameters, &mut self.rng);
         self.units.get_mut(&did).unwrap().hp -= dmg;
         let defender_dead = self.units[&did].hp <= 0;
         self.record_emergency_combat(pid, d.owner, defender_dead);

@@ -8,7 +8,9 @@ fn a_decision_view_lands_every_blow_at_its_mean_and_the_world_still_rolls() {
     let mut game = Game::new_full(2, 20, 14, 5, 250, 0, false);
     let blows = |rng: &mut Rng| -> BTreeSet<i32> {
         (0..200)
-            .map(|_| crate::game::damage(40.0, 40.0, rng))
+            .map(|_| {
+                crate::game::damage(40.0, 40.0, &crate::rules::Rules::shared().parameters, rng)
+            })
             .collect()
     };
     for turn in [1, 30] {
@@ -392,6 +394,9 @@ fn city_with_hidden_loyalty_pressure() -> (Game, u32, u32) {
     g.found_city_for(1, hidden, None);
     let rival = g.city_at(hidden).unwrap();
     g.cities.get_mut(&rival).unwrap().pop = 40;
+    // Only a civilization that has met us presses on our cities.
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
     assert!(!g.player_can_see(0, hidden));
     (g, own, rival)
 }

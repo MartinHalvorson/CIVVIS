@@ -2959,19 +2959,6 @@ struct CityObsMetrics {
     amenity_surplus: i64,
 }
 
-#[inline]
-fn happiness_from_surplus(surplus: i64) -> &'static str {
-    match surplus {
-        5.. => "ecstatic",
-        3..=4 => "happy",
-        0..=2 => "content",
-        -2..=-1 => "displeased",
-        -4..=-3 => "unhappy",
-        -6..=-5 => "unrest",
-        _ => "revolt",
-    }
-}
-
 #[cfg(test)]
 fn live_city_json(
     g: &Game,
@@ -3069,7 +3056,14 @@ fn city_inside(g: &Game, city: &City, out: &mut Fields) -> CityObsMetrics {
     out.put("amenities", amenities);
     out.put("amenities_required", amenities_required);
     out.put("amenity_surplus", amenity_surplus);
-    out.put("happiness", happiness_from_surplus(amenity_surplus));
+    out.put(
+        "happiness",
+        g.rules
+            .parameters
+            .happiness_at(amenity_surplus)
+            .name
+            .as_str(),
+    );
     out.put("power_demand", power_demand);
     out.put("power_supply", power_supply);
     out.put("powered", powered);

@@ -8573,6 +8573,41 @@ has reached its most, 10, Loyalty stood still on 514.
 - At 100 Grievances a conquest loses 2.3 a turn. CIVVIS took 10.
 - Open: whether a founder who has fallen still charges. No log says; CIVVIS charges nothing.
 
+## Who presses on a city, and how hard (2026-12-25)
+
+Three corrections to the pressure of Citizens near a city. Issue #9962 named the first two;
+all three are read from `loyalty_per_turn` of cities we founded, in logged games since
+2026-12-14.
+
+**A civilization not met yet presses on nobody.** 14 cities had such a neighbor near enough
+to tell. All 14 read a whole number, most of them 20, until the turn we met it, and a
+fraction from then on: Bergen 20, 20, 20, then 1.9 beside Ulundi.
+
+**A culturally dominant one presses 25% harder**
+(`CITIZEN_IDENTITY_PRESSURE_MOD_CULTURAL_DOMINANCE`). It is dominant when more tourists visit
+it, from everywhere, than the city's owner keeps at home. Every other part of these cities'
+Loyalty is a whole number, so the right pressure leaves one. Of 6,519 readings beside a
+dominant neighbor, in a sample of half the games:
+
+| Weight of its Citizens | Leaves a whole number |
+|---|---|
+| as usual | 34 |
+| a quarter more, the Capital's extra included | 926 |
+| a quarter more, the Capital's extra left out | 773 |
+
+On the rest a rival city we had not seen, or a turn's delay, changes the sum too.
+
+**The balance is 10 for each time over** the greater side outweighs the lesser, at most 20:
+`10 * (more / less - 1)`. CIVVIS added 0.5 to the lesser, which made the balance a little too
+flat. Beside neighbors not dominant 67% of 28,357 readings now come within 0.1 of a whole
+number, and 53% did.
+
+- The host counts in 256ths and cuts each step, which CIVVIS does not follow: a few
+  hundredths a turn. The order it cuts in is not known.
+- A live board hears only whom our own seat has met, so there two rivals pass for acquainted.
+- Not known: whether anyone can be culturally dominant over a city-state or a Free City.
+  CIVVIS says no.
+
 ## What Pingala's Grants doubles (2026-12-25)
 
 Grants doubles the Great Person points of the city Pingala is in
@@ -8984,7 +9019,7 @@ Spy's partisans: 291 of the 333 bands in the logs are those two alone),
 | `UNIQUE_LEADER_ADD_VISIBILITY` 1 | Catherine: one level of visibility more with everybody she has met | 76 of 81 rivals stood at one on the turn they met; at none for 103 of 131 of Eleanor's | `diplomatic_visibility` |
 | `UNIQUE_LEADER_ADD_SPY_UNIT`, `_ADD_SPY_CAPACITY` | Catherine: a Spy and a place for it with Castles | the place on that turn, 5 of 5 games; the Spy too in the 2 that had none yet | |
 | `UNIQUE_LEADER_SPIES_START_PROMOTED` | Catherine: a promotion for every new Spy | offered on the first turn, 5 of 5; to Eleanor's never, 4 of 4 | `grant_spy` |
-| `SUGUBA_CHEAPER_DISTRICT_PURCHASE` 20 | Mali: districts too are a fifth cheaper in a city with a Suguba | not seen | `district_purchase_cost` |
+| `SUGUBA_CHEAPER_DISTRICT_PURCHASE` 20 | Mali: districts too are a fifth cheaper in a city with a Suguba | not seen | `Shop::district_price` |
 | `Improvements.BuildInLine`, `BuildOnFrontier` | China: the Great Wall stands at the edge of the owner's land, in a line | 276 of 280 segments of 57 games on the edge when first seen; none with more than two others beside it, and those two never side by side | `wall_may_stand` |
 
 The Spy capacity was given to Eleanor's France as well.

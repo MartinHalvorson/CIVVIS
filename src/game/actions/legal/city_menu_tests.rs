@@ -39,46 +39,21 @@ impl Game {
                     }
                 }
             }
-            let faith_districts =
-                self.governor_effect(pid, cid, crate::name!("faith_purchase_districts")) > 0.0;
-            let gold_districts =
-                self.governor_effect(pid, cid, crate::name!("gold_purchase_districts")) > 0.0;
-            if faith_districts || gold_districts {
-                for item in &producible {
-                    if let Item::District { district, pos } = item {
-                        if self.map.tiles[pos].district_foundation.is_some() {
-                            continue;
-                        }
-                        if self.purchase_is_blocked(cid, item) {
-                            continue;
-                        }
-                        // The host's purchase menu prices a district too, when present.
-                        let priced = |currency: &str| match self
-                            .host_purchase_price(cid, item, currency)
-                        {
-                            Some(host) => host,
-                            None => Some(self.district_purchase_cost(pid, cid, district, currency)),
-                        };
-                        if faith_districts
-                            && priced("faith").is_some_and(|cost| p.faith + f64::EPSILON >= cost)
-                        {
-                            acts.push(Action::BuyDistrict {
-                                city: cid,
-                                district: *district,
-                                pos: *pos,
-                                currency: "faith".to_string(),
-                            });
-                        }
-                        if gold_districts
-                            && priced("gold").is_some_and(|cost| p.gold + f64::EPSILON >= cost)
-                        {
-                            acts.push(Action::BuyDistrict {
-                                city: cid,
-                                district: *district,
-                                pos: *pos,
-                                currency: "gold".to_string(),
-                            });
-                        }
+            for item in &producible {
+                let Item::District { district, pos } = *item else {
+                    continue;
+                };
+                for (currency, bank) in [(Currency::Faith, p.faith), (Currency::Gold, p.gold)] {
+                    if self
+                        .district_price(pid, cid, district, pos, currency)
+                        .is_some_and(|cost| bank + f64::EPSILON >= cost)
+                    {
+                        acts.push(Action::BuyDistrict {
+                            city: cid,
+                            district,
+                            pos,
+                            currency: currency.name().to_string(),
+                        });
                     }
                 }
             }

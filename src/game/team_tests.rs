@@ -114,6 +114,9 @@ fn teammate_population_is_neutral_to_loyalty_pressure() {
     teamed.cities.get_mut(&own).unwrap().loyalty = 50.0;
     let mut rival = teamed.clone();
     rival.players[1].team = Some(1);
+    // Only a civilization that has met us presses on our cities.
+    rival.players[0].met.insert(1);
+    rival.players[1].met.insert(0);
 
     teamed.process_loyalty(0);
     rival.process_loyalty(0);
