@@ -3496,25 +3496,14 @@ The engine before this change measures **16,235 decisions /
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
 
-## v112 (2026-12-24) — religious units fight with the terms the game counts
+## v112 (2026-12-25) — a Trading Post abroad refills a Trader's range
 
-A rules correction (`src/game/religion.rs`, `src/game/leader_combat.rs`). In a
-fight between two religious units only the defender has Holy Ground, worth 15 or
-5, and Flanking, Support, visibility, difficulty, alliances and two leaders'
-traits count as in the host's 2,366 logged previews.
+A rules correction (`src/game/trade_routes/range.rs`). A Trade Route starts
+counting its tiles again at a Trading Post in any city but an enemy's, and not
+only in its owner's own cities, so the anchor has more routes to choose from.
 
 The engine before this change measures **16,677 decisions /
-`0x25e5_6114_87ba_0ad8`**. The corrected engine measures **MEASURED**. The legacy
+`0x25e5_6114_87ba_0ad8`**. The corrected engine measures **16,577 decisions /
+`0xaa18_5a7e_a5de_9234`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
-
-## v113 (2026-12-24) — a starved city stands one deficit short of growing back
-
-A rules correction (`src/game/growth.rs`). A city whose Food runs out loses a
-citizen, and its bank then holds the growth cost of the smaller size less that
-turn's deficit, as in 852 logged cities. The bank was left empty before.
-
-The engine before this change measures **BEFORE**. The corrected engine measures
-**MEASURED**. The legacy planning configuration and the five anchor profiles are
-unchanged. This re-pin records a rules boundary and does not establish stronger
-play.
