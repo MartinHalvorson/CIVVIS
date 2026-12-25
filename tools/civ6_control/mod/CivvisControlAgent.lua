@@ -2895,7 +2895,7 @@ end
 -- Over the 42 recorded live runs of 2026-09-10/11, **82.5% of FORTIFY orders
 -- fail** (7,711 against 1,637 verified) and FORTIFY is 36% of every failed
 -- order, second only to MOVE_TO. Of the 5,442 that read `not_fortified`, 95%
--- are a MOVE followed by a FORTIFY — the case `later_moved_units` flagged in
+-- are a MOVE followed by a FORTIFY — the case the decider's check flagged in
 -- August as "should have stuck; a real question" — and 72% are still not
 -- fortified three turns later, so they are not an early verdict.
 --

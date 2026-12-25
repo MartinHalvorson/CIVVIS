@@ -1084,7 +1084,6 @@ impl Game {
                     player.friends_until.remove(&other);
                     player.open_borders_until.remove(&other);
                     player.alliances.remove(&other);
-                    player.defensive_pacts.remove(&other);
                 }
             }
         }
