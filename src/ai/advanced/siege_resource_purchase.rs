@@ -65,7 +65,7 @@ impl AdvancedAi {
         // home city vetoes the exception entirely.
         let floor = 40.0 + 6.0 * (-g.players[pid].gold_per_turn).max(0.0);
         let mut options = g
-            .legal_purchase_actions(pid)
+            .legal_plot_purchases(pid)
             .into_iter()
             .filter_map(|action| {
                 let Action::BuyPlot { pos, cost, .. } = &action else {
