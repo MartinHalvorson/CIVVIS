@@ -1911,6 +1911,8 @@ impl Game {
             tile.coastal_lowland = 0;
             tile.flooded = false;
             tile.submerged = true;
+            // Who may enter was settled while it was still land.
+            tile.still_walked = true;
         }
     }
 

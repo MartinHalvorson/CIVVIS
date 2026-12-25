@@ -660,6 +660,7 @@ impl Game {
         embarks
             && self.map.get(pos).is_some_and(|tile| {
                 tables.is_water_terrain(tile.terrain)
+                    && !tile.still_walked
                     && tile.wonder != Some(tables.golden_gate_bridge)
             })
     }
@@ -683,7 +684,9 @@ impl Game {
             }
             embarks
                 && tile.is_some_and(|tile| {
-                    tables.is_water_terrain(tile.terrain) && tile.wonder != Some(ggb)
+                    tables.is_water_terrain(tile.terrain)
+                        && !tile.still_walked
+                        && tile.wonder != Some(ggb)
                 })
         }
     }

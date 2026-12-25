@@ -12850,7 +12850,7 @@ impl Game {
         self.city_by_pos.remove(&self.map.tiles, city.pos);
         for tile in self.map.tiles.values_mut() {
             if tile.owner_city == Some(cid) {
-                tile.owner_city = None;
+                tile.change_hands(None);
             }
         }
         for position in infrastructure {

@@ -130,6 +130,10 @@ pub struct Tile {
     /// Submerged lowlands are permanently converted to Coast.
     #[serde(default)]
     pub submerged: bool,
+    /// Submerged, and land units still walk here without embarking, as they do
+    /// until it changes hands (docs/FIDELITY.md, "Sunk land is still walked").
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub still_walked: bool,
     /// Turn through which a nuclear accident's fallout makes the tile yieldless.
     #[serde(default)]
     pub fallout_until: u32,
@@ -153,6 +157,13 @@ impl Tile {
     #[inline]
     pub(crate) fn is_a_building_site(&self) -> bool {
         self.district_foundation.is_some() || self.wonder_foundation.is_some()
+    }
+
+    /// The tile passes to `city`, or to nobody. The game works out afresh who
+    /// may enter it, so sunk land that was walked is sea from then on.
+    pub fn change_hands(&mut self, city: Option<u32>) {
+        self.still_walked &= self.owner_city == city;
+        self.owner_city = city;
     }
 
     /// Its road is pillaged, if it has one.
@@ -204,6 +215,7 @@ impl Tile {
             coastal_lowland,
             flooded,
             submerged,
+            still_walked,
             fallout_until,
             storm,
         } = self;
@@ -242,6 +254,7 @@ impl Tile {
             | u64::from(*drought ^ other.drought)
             | u64::from(*flooded ^ other.flooded)
             | u64::from(*submerged ^ other.submerged)
+            | u64::from(*still_walked ^ other.still_walked)
             | u64::from(*assumed_traversable ^ other.assumed_traversable)
             | u64::from(*assumed_navigable ^ other.assumed_navigable);
         if diff != 0 || *river_edges != other.river_edges || *cliff_edges != other.cliff_edges {
@@ -1148,6 +1161,7 @@ impl Tile {
             coastal_lowland: 0,
             flooded: false,
             submerged: false,
+            still_walked: false,
             fallout_until: 0,
             storm: None,
         }

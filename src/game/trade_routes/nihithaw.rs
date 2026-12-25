@@ -90,7 +90,8 @@ impl Game {
         let Some((_, cid)) = nearest else {
             return;
         };
-        self.map.tiles.get_mut(&pos).unwrap().owner_city = Some(cid);
+        let claimed = self.map.tiles.get_mut(&pos).unwrap();
+        claimed.change_hands(Some(cid));
         self.cities.get_mut(&cid).unwrap().owned_tiles.push(pos);
         self.take_sites_inside(cid, &[pos]);
     }
