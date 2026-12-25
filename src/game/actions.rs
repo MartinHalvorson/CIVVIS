@@ -694,7 +694,7 @@ impl Game {
             Action::AppointGovernor { governor, .. }
             | Action::ReassignGovernor { governor, .. }
             | Action::PromoteGovernor { governor, .. }
-                if no_host_gate && governor != "amani" =>
+                if no_host_gate && !governor_posts::goes_abroad(*governor) =>
             {
                 self.query_memo.action_begins(ActionReach::OwnCities);
                 let result = self.apply_unbracketed(pid, action);
