@@ -1277,7 +1277,7 @@ fn finest_hour_and_the_pillage_cards_pay_what_they_ship_with() {
     // the description Gathering Storm shows no longer names them.
     assert_eq!(air(&game, "bomber"), bomber);
     assert_eq!(
-        game.rules.policies["finest_hour"].effects["friendly_combat"],
+        game.rules.policies["finest_hour"].effects["border_combat"],
         5.0
     );
 

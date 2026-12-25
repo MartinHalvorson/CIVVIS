@@ -4,7 +4,7 @@ name, or the files your branch changed.
 
     python3 tools/harness_share.py --changed
     python3 tools/harness_share.py --only src/game/city/tests.rs
-    python3 tools/harness_share.py --only src/ai/advanced/tests/settling_tests.rs src/mapgen
+    python3 tools/harness_share.py --only src/ai/advanced/tests/settling_tests.rs src/game/victory_conditions.rs
     python3 tools/harness_share.py --only src/game/city -- cargo test --profile ci --locked --lib founding
     python3 tools/harness_share.py --undo
     python3 tools/harness_share.py 2/3 -- cargo test --profile ci --locked --lib --no-fail-fast

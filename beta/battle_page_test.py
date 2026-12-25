@@ -214,6 +214,15 @@ class SetupPage(unittest.TestCase):
             "rm -f /tmp/civvis.zip &amp;&amp; open -n /Applications/CIVVIS.app", mac)
         self.assertIn('<button type="button" class="bt-copy" data-copy="bt-mac-line">Copy</button>', mac)
 
+    def test_the_build_finds_the_download_in_the_windows_line(self):
+        """The build installs with the page's line and puts its own archive in
+        place of the download. When only the page's words changed (#10046), both
+        Windows builds failed (run 51857658132) and no pull request had said so."""
+        flow = (ROOT / ".github/workflows/hotseat-bundle.yml").read_text(encoding="utf-8")
+        fetch, = re.findall(r"^          \$fetch = '([^'\n]+)'$", flow, re.M)
+        line, = re.findall(r'<pre id="bt-win-line">([^<]+)</pre>', PAGE)
+        self.assertEqual(html.unescape(line).count(fetch + "; "), 1)
+
     def test_every_archive_the_release_holds_is_offered(self):
         """The one for Windows on ARM was not (to 2026-12-23): those PCs were
         sent the Intel one, which runs there emulated."""

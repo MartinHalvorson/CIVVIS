@@ -150,7 +150,7 @@ pub struct Plan {
 // ---------------------------------------------------------------- geometry
 
 /// Where a normalized point falls on a chart, in offset (column, row) space.
-fn chart_point(wm: &WorldMap, point: P) -> (f32, f32) {
+pub fn chart_point(wm: &WorldMap, point: P) -> (f32, f32) {
     (
         point.x * (wm.width - 1).max(1) as f32,
         point.y * (wm.height - 1).max(1) as f32,
@@ -158,7 +158,7 @@ fn chart_point(wm: &WorldMap, point: P) -> (f32, f32) {
 }
 
 /// Distance from a point to a segment, in chart columns/rows.
-fn distance_to_segment(at: (f32, f32), from: (f32, f32), to: (f32, f32)) -> f32 {
+pub fn distance_to_segment(at: (f32, f32), from: (f32, f32), to: (f32, f32)) -> f32 {
     let (dx, dy) = (to.0 - from.0, to.1 - from.1);
     let span = dx * dx + dy * dy;
     // A zero-length segment is a point, and the projection below would divide

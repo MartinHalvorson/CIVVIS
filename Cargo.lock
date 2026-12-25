@@ -17,7 +17,9 @@ name = "civvis"
 version = "0.6.0"
 dependencies = [
  "civvis-foundation",
+ "civvis-mapgen",
  "civvis-rules",
+ "civvis-world",
  "libm",
  "memchr",
  "mimalloc",
@@ -35,10 +37,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "civvis-mapgen"
+version = "0.6.0"
+dependencies = [
+ "civvis-foundation",
+ "civvis-rules",
+ "civvis-world",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "civvis-rules"
 version = "0.6.0"
 dependencies = [
  "civvis-foundation",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "civvis-world"
+version = "0.6.0"
+dependencies = [
+ "civvis-foundation",
+ "civvis-rules",
  "serde",
  "serde_json",
 ]
