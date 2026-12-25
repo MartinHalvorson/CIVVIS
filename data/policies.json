@@ -126,7 +126,7 @@
   "future_victory_science": {"slot":"wildcard","civic":"exodus_imperative","note":"Aerospace Contractors: Spaceports provide Aluminum and Power.","effects":{"spaceport_aluminum":3,"spaceport_power":3}},
   "future_counter_science": {"slot":"wildcard","civic":"cultural_hegemony","note":"Non-State Actors: Spies may choose any promotion.","effects":{"spy_any_promotion":1}},
   "future_victory_culture": {"slot":"wildcard","civic":"cultural_hegemony","note":"Hallyu: Rock Bands may choose any promotion.","effects":{"rock_band_any_promotion":1}},
-  "future_counter_domination": {"slot":"wildcard","civic":"smart_power_doctrine","note":"Global Coalition: +7 Combat Strength in friendly territory.","effects":{"friendly_combat":7}},
+  "future_counter_domination": {"slot":"wildcard","civic":"smart_power_doctrine","note":"Global Coalition: +7 Combat Strength in friendly territory.","effects":{"friendly_land_combat":7}},
   "future_victory_diplomatic": {"slot":"wildcard","civic":"smart_power_doctrine","note":"Diplomatic Capital: +4 Diplomatic Favor per turn.","effects":{"diplomatic_favor_per_turn":4}},
 
   "isolationism": {"slot":"wildcard","dark_age":true,"eras":[1, 4],"note":"Dark Age (Policies_XP1 Classical-Industrial; PolicyModifiers ISOLATIONISM_*): domestic routes that stay on one continent provide +2 Food and +2 Production (Intercontinental=0), but Settlers cannot be trained or bought and no new cities may be settled. No route capacity and no Gold — those were CIVVIS guesses.","effects":{"domestic_same_continent_trade_food":2,"domestic_same_continent_trade_production":2,"no_settling":1}},

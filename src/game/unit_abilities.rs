@@ -236,8 +236,8 @@ impl Game {
                 };
                 coast + if owned(tile) { 0.0 } else { 5.0 }
             }
-            // `COSSACK_LOCAL_COMBAT`, a TEST_ANY of in and beside.
-            UnitAbility::Cossack if within(1, &owned) => 5.0,
+            // `COSSACK_LOCAL_COMBAT`.
+            UnitAbility::Cossack if self.fights_in_or_beside_home(u, ground) => 5.0,
             // `MALON_RAIDER_TERRITORY_COMBAT_BONUS`.
             UnitAbility::MalonRaider if within(MALON_RANGE, &owned) => 5.0,
             // `ALL_PARK_COMBAT_BONUS` and `OWNER_PARK_COMBAT_BONUS`.

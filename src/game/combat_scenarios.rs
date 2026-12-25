@@ -3137,8 +3137,14 @@ fn air_promotions_apply_exact_target_bonuses_and_patrol_healing() {
         game.air_strike_unit_bonus(&game.units[&fighter], &game.units[&infantry]),
         17.0
     );
+    // Tank Buster names its opponent as any other promotion does.
     assert_eq!(
         game.air_strike_unit_bonus(&game.units[&fighter], &game.units[&cavalry]),
+        0.0
+    );
+    assert_eq!(
+        game.matchup_bonus(fighter, &game.units[&cavalry], true)
+            - game.matchup_bonus(fighter, &game.units[&infantry], true),
         17.0
     );
 

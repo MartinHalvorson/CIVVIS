@@ -132,7 +132,8 @@ const ROWS: &[(&str, &str, &str, Setup, Quotes)] = &[
     // The city is never on its attacker's land.
     ("digger", "infantry", "own land", own_land, [0.0, 0.0, 0.0, 5.0]),
     ("cossack", "cavalry", "own land", own_land, [5.0, 5.0, 5.0, 0.0]),
-    ("cossack", "cavalry", "own land beside", own_land_beside, [5.0, 5.0, 5.0, 0.0]),
+    // Beside its land it fights better only when it is the one attacked.
+    ("cossack", "cavalry", "own land beside", own_land_beside, [0.0, 5.0, 5.0, 0.0]),
     ("cossack", "cavalry", "own land two off", own_land_two_off, [0.0; 4]),
     ("malon_raider", "cavalry", "own land four off", own_land_four_off, [5.0, 5.0, 5.0, 0.0]),
     ("malon_raider", "cavalry", "own land five off", own_land_five_off, [0.0; 4]),

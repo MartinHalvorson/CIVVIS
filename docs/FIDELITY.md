@@ -1546,9 +1546,9 @@ decided by whose city it is:
 Encampment was fought without them. `matchup_bonus_against_player` is the part
 that asks only for the owner, and every attack on a city or an Encampment reads
 it: melee, ranged and from the air, the fight model's bases included. The
-attacker's figure is the host's own in 147 of the 158, from 104. No log has
-a preview of an aircraft over a city; its bonuses are the ones the same
-abilities give every other unit.
+attacker's figure is the host's own in 147 of the 158, from 104. Aircraft over
+a city have the bonuses the same abilities give every other unit, and over a
+unit too: "Which units a Strength bonus reaches".
 
 The Spear of Fionn's +5 is in "What Natural Wonders give the units that visit
 them", and the Garde Impériale's +10 in "What unique units fight with".
@@ -1933,7 +1933,7 @@ an `effects` key in `data/units.json`.
 | Redcoat | +10 off its Capital's continent | `REDCOAT_FOREIGN_COMBAT` |
 | Garde Impériale | +10 on it | `GARDE_CONTINENT_COMBAT` |
 | Digger | +10 on coastal land, and +5 outside its own territory | `DIGGER_BONUS_ON_COAST`, `DIGGER_NON_DOMESTIC_BONUS` |
-| Cossack | +5 in its own territory or beside it; moves after attacking | `COSSACK_LOCAL_COMBAT`, `COSSACK_MOVE_AND_ATTACK` |
+| Cossack | +5 in its own territory, and beside it when it is the one attacked; moves after attacking | `COSSACK_LOCAL_COMBAT`, `COSSACK_MOVE_AND_ATTACK` |
 | Malón Raider | +5 within 4 tiles of its own territory | `MALON_RAIDER_TERRITORY_COMBAT_BONUS` |
 | U-Boat | +10 on Ocean | `UBOAT_OCEAN_COMBAT` |
 | Mountie | +5 within 2 tiles of a National Park, and 5 more if it is its own; founds two National Parks and stays a soldier | `ALL_PARK_COMBAT_BONUS`, `OWNER_PARK_COMBAT_BONUS`; `Units.ParkCharges` 2 |
@@ -10819,3 +10819,75 @@ Pressure instead of adding to it, so a band could weaken its own faith.
 
 **Not measured:** whether Gilgamesh's fights with cities teach his ally too, which the
 simulator leaves out.
+
+## Which units a Strength bonus reaches (2026-12-25)
+
+A card, a government or a trait that gives units Combat Strength grants them an
+ability, and `TypeTags` lists the classes that have it. The simulator gave most of
+them to every unit. The previews name each bonus, so on the turns when every ordinary
+unit of a player had one, the others could be asked too (`strength_reach.rs`):
+
+| Bonus | Leaves out | In the logged fights |
+|---|---|---|
+| Fascism, its card, Finest Hour, the Raven King's levies | Giant Death Robots, Warrior Monks, Aircraft Carriers | robots 0 of 63, aircraft 369 of 372 (Fascism) |
+| Digital Democracy's -3 | the same | robots 0 of 78, Monks 0 of 14, aircraft 32 of 32 |
+| Global Coalition, Cyber Warfare | the same and aircraft | no robot of 39 and 10 |
+| Taxis | aircraft, Aircraft Carriers | aircraft 0 of 24; robots 7 of 7, Monks 6 of 6 |
+| Lady Six Sky | Warrior Monks, Aircraft Carriers | aircraft 38 of 38 |
+| Gorgo, Tomyris | robots, Monks, the War Cart | robots 0 of 6, Monks 0 of 3 (Gorgo) |
+| Montezuma, Philip II, Barbarossa, Roosevelt the Rough Rider, Hojo Tokimune | those and cavalry that shoots | robots 0 of 7 (Philip); aircraft 24 of 24 (Montezuma) |
+| Great Generals, Comandantes, Ba Trieu | robots | robots 0 of 4 (Generals) |
+
+Lautaro's ability leaves robots out as well, but his trait also pays the player's units
+and 4 of 4 robots had it, so they keep it. War Carts and shooting cavalry are read off the
+tags alone.
+
+**Ranged attackers had no Taxis, Finest Hour or Global Coalition.** Those were in the
+melee sum only. 322 Archers and 174 Crossbowmen of Byzantium's were previewed with Taxis.
+
+**Frederick Barbarossa had no +7 against city-states** (`TRAIT_COMBAT_BONUS_CITY_STATES`),
+and Germany plays him unless a board shows Ludwig. Six logged blows of his named it, all by
+units that shoot. It is a row of `leader_combat.rs` now.
+
+**Where the two cards count.** Like every bonus with a place in it, they ask for the tile
+under attack, for the attacker too.
+
+- Global Coalition is for friendly land: all 175 fights that named it were on the
+  player's own land (138) or that of a city-state it was Suzerain of (37), and six
+  attackers who stood at home and struck out of it had nothing. The simulator also paid
+  it beside the land, and never on a city-state's.
+- Finest Hour and the Cossack are for the land or beside it. "Beside" is for the
+  unit under attack: attackers had the bonus in 8 of 8 blows at a target inside the
+  land and in 0 of 4 at one beside it.
+
+**An air strike is a fight like any other.** The strike of an aircraft on a unit had its
+base strengths, promotions and governments, and nothing else. In 2,468 logged ones, 968 of
+the aircraft and 1,176 of their targets had a bonus there was no term for:
+
+| Side | Bonuses that were missing |
+|---|---|
+| The aircraft | Diplomatic Visibility 550, an Emergency 248, religion cards and Philip II 178, Garrison Commander 83, other leaders 60, a Military Alliance 10 |
+| The target | terrain 714, religion cards and Philip II 293, Visibility 178, Lautaro 78, Global Coalition 56, Cyber Warfare 39, Garrison Commander 28 |
+
+It is now the ranged exchange with three differences:
+
+- a unit with Anti-Air Strength defends with that, with all its player's bonuses, and has
+  nothing from terrain, Fortify or a robot's armor (0 of 253);
+- promotions against `COMBAT_RANGED` (Tortoise, Barding, Reinforced Hull) do not count:
+  a strike from the air is `COMBAT_AIR`;
+- the aircraft's own promotions.
+
+**A shield against archers is none against siege guns.** Tortoise, Barding, Reinforced
+Hull and the Ngao Mbeba's shield all ask for `COMBAT_RANGED`, and a shot by a unit with
+Bombard Strength is `COMBAT_BOMBARD`. The previews named one of the three promotions in 357
+of 26,789 shots by ranged attackers and in none of 1,724 by siege units. Where a unit had
+shown one to a ranged attacker on the same turn, siege units met it in 0 of 12.
+
+`civvis_orders --audit-previews` scores these strikes apart (`air`), and planners that ask
+`ranged_strike_strengths` about an aircraft get the same figures.
+
+The preview audit now scores strikes by aircraft on units too. In 40 logged games (1,582 strikes) our figure is the game's for 880 of the aircraft and 1,063 of the targets; 533 of the 702 aircraft still off are short of fuel or the target of an Emergency, neither of which a replayed board is told, and 45 of the targets are embarked.
+
+**Not measured:** fights between aircraft, which still have none of these but the two
+cards; one Cossack that attacked a city from beside its land had its +5, where the
+simulator gives none.

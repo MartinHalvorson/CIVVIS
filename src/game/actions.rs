@@ -440,13 +440,13 @@ impl Game {
     fn ranged_defender_strength(&self, defender: &Unit, target: Pos, shooter: &Unit) -> f64 {
         let def_base = self.unit_strength(defender, true)
             + self.matchup_bonus(defender.id, shooter, false)
-            + self.ranged_defense_bonus(defender, false)
+            + self.shot_defense_bonus(defender, shooter)
             + if self.rules.units[defender.kind].domain.as_deref() == Some("air") {
                 0.0
             } else {
                 self.tile_defense_bonus(target)
             }
-            + self.vs_bonus(defender.owner, shooter.owner);
+            + self.vs_bonus(defender, shooter.owner);
         effective_strength(def_base, defender.hp)
     }
 
@@ -4577,6 +4577,18 @@ impl Game {
     }
 
     pub(super) fn unit_anti_air_strength(&self, unit: &Unit) -> f64 {
+        self.anti_air_guns(unit)
+            + if self.rules.units[unit.kind].class == "military" {
+                // Intercepting an incoming strike is defending.
+                self.government_combat_bonus(unit, false)
+                    + self.congress_military_strength_bonus(unit)
+            } else {
+                0.0
+            }
+    }
+
+    /// Anti-Air Strength itself, before what a unit has of its player.
+    pub(super) fn anti_air_guns(&self, unit: &Unit) -> f64 {
         let spec = &self.rules.units[unit.kind];
         let governor = if spec.class == "support" {
             self.map.tiles[&unit.pos]
@@ -4597,13 +4609,6 @@ impl Game {
         // flat +7 Anti-Air Strength rather than their +10/+17 combat bonus.
         spec.anti_air_strength
             + if unit.formation > 0 { 7.0 } else { 0.0 }
-            + if spec.class == "military" {
-                // Intercepting an incoming strike is defending.
-                self.government_combat_bonus(unit, false)
-                    + self.congress_military_strength_bonus(unit)
-            } else {
-                0.0
-            }
             + if unit.kind == "giant_death_robot"
                 && self.tree_effect(unit.owner, "gdr_air_defense") > 0.0
                 && self.unit_modifier_grants_promotion(unit, "gdr_aa_defense")
@@ -4647,7 +4652,7 @@ impl Game {
                         .is_some_and(|patrol| self.wdist(patrol, target) <= 1)
                 {
                     Some(
-                        self.unit_unembarked_strength(unit)
+                        self.air_fight_strength(unit, target)
                             + self.air_matchup_bonus(unit, attacker),
                     )
                 } else if spec.domain.as_deref() != Some("air")

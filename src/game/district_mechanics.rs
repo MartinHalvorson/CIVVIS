@@ -3833,7 +3833,9 @@ fn military_alliance_shares_war_production_vision_and_promotions() {
     install_alliance(&mut game, 0, 1, "military", 2, 80.0);
     game.at_war.insert(pair(1, 2));
     assert_eq!(game.item_prod_mult(0, city, Some(&item)), baseline + 0.15);
-    assert_eq!(game.vs_bonus(0, 2), 5.0);
+    let warrior = game.spawn_test_unit("warrior", 0, position);
+    assert_eq!(game.vs_bonus(&game.units[&warrior], 2), 5.0);
+    game.remove_unit(warrior);
 
     let first_sight = *game.map.tiles.keys().next().unwrap();
     let last_sight = *game.map.tiles.keys().next_back().unwrap();

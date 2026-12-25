@@ -10,6 +10,7 @@
 
 use std::sync::OnceLock;
 
+use super::strength_reach::Reach;
 use super::*;
 
 #[derive(Clone, Copy)]
@@ -26,7 +27,7 @@ impl Default for EmbarkUnitMeta {
             base_strength: 1.0,
             maintenance_resource: None,
             promo_class: None,
-            flags: Self::LAND_UNIT | Self::EMBARKS_UNIT,
+            flags: Self::LAND_UNIT | Self::EMBARKS_UNIT | Self::CARDS_REACH,
         }
     }
 }
@@ -39,6 +40,8 @@ impl EmbarkUnitMeta {
     const MONGOLIAN_CAVALRY: u8 = 1 << 4;
     /// `SAMURAI_NO_REDUCTION_DAMAGE`: wounds take nothing off its strength.
     const NO_WOUNDED_PENALTY: u8 = 1 << 5;
+    /// `Reach::Card`, for the governments: Fascism and Digital Democracy.
+    const CARDS_REACH: u8 = 1 << 6;
 }
 
 type CivCombatSpecial = (Box<str>, u8, f64);
@@ -56,7 +59,6 @@ pub(crate) struct EmbarkUnitTables {
     promo_combat_all_mask: u64,
     promo_no_wounded_penalty: Box<[(Name, f64)]>,
     promo_no_wounded_mask: u64,
-    friendly_combat_cards: Box<[(Name, f64)]>,
     wounded_reduction_cards: Box<[(Name, f64)]>,
     belief_combat_cards: Box<[(Name, f64, f64)]>,
     /// `(building, req_district_non_cc, req_has_replacement, levied_unit_combat_strength)`.
@@ -133,6 +135,9 @@ impl EmbarkUnitTables {
             if religious_exempt {
                 flags |= EmbarkUnitMeta::RELIGIOUS_EXEMPT;
             }
+            if Reach::Card.covers(name, spec) {
+                flags |= EmbarkUnitMeta::CARDS_REACH;
+            }
             if matches!(
                 spec.promotion_class.as_str(),
                 "light_cavalry" | "heavy_cavalry"
@@ -197,20 +202,15 @@ impl EmbarkUnitTables {
             }
         }
 
-        let mut friendly_combat_cards = Vec::new();
         let mut wounded_reduction_cards = Vec::new();
         for (&name, spec) in &rules.policies {
             if spec.effects.is_empty() {
                 continue;
             }
-            let fc = spec.effects.get_name(names.friendly_combat).unwrap_or(0.0);
             let wr = spec
                 .effects
                 .get_name(names.wounded_penalty_reduction_pct)
                 .unwrap_or(0.0);
-            if fc != 0.0 {
-                friendly_combat_cards.push((name, fc));
-            }
             if wr != 0.0 {
                 wounded_reduction_cards.push((name, wr));
             }
@@ -372,7 +372,6 @@ impl EmbarkUnitTables {
             promo_combat_all_mask,
             promo_no_wounded_penalty: promo_no_wounded_penalty.into_boxed_slice(),
             promo_no_wounded_mask,
-            friendly_combat_cards: friendly_combat_cards.into_boxed_slice(),
             wounded_reduction_cards: wounded_reduction_cards.into_boxed_slice(),
             belief_combat_cards: belief_combat_cards.into_boxed_slice(),
             building_levied_cs: building_levied_cs.into_boxed_slice(),
@@ -529,7 +528,6 @@ pub(super) fn embark_unit_tables(rules: &Rules) -> &EmbarkUnitTables {
 
 struct EmbarkationNames {
     combat_all: Name,
-    friendly_combat: Name,
     adjacent_combat_strength: Name,
     combat_strength: Name,
     nihang: Name,
@@ -550,7 +548,6 @@ impl EmbarkationNames {
         static NAMES: OnceLock<EmbarkationNames> = OnceLock::new();
         NAMES.get_or_init(|| Self {
             combat_all: Name::new("combat_all"),
-            friendly_combat: Name::new("friendly_combat"),
             adjacent_combat_strength: Name::new("adjacent_combat_strength"),
             combat_strength: Name::new("combat_strength"),
             nihang: Name::new("nihang"),
@@ -906,71 +903,25 @@ impl Game {
         }
     }
 
-    #[cold]
+    /// The best `adjacent_combat_strength` of a friend on `u`'s tile or beside
+    /// it.
     #[inline(never)]
-    fn scan_unit_adj_and_friendly_fallback(
-        &self,
-        u: &Unit,
-        tables: &EmbarkUnitTables,
-        need_adj_scan: bool,
-        need_friendly_scan: bool,
-    ) -> (f64, bool) {
-        let mut adj_bonus = 0.0_f64;
-        let mut friendly = false;
-        let nbrs = self.nbrs(u.pos);
-        for position in std::iter::once(u.pos).chain(nbrs.iter().copied()) {
-            if need_adj_scan {
-                for &other in self.unit_ids_at(position) {
-                    if other == u.id {
-                        continue;
-                    }
-                    let other_u = &self.units[&other];
-                    if other_u.owner != u.owner {
-                        continue;
-                    }
-                    let val = tables.adj_combat_val(other_u.kind);
-                    if val > adj_bonus {
-                        adj_bonus = val;
-                    }
-                }
-            }
-            if need_friendly_scan
-                && !friendly
-                && self
-                    .map
-                    .get(position)
-                    .and_then(|tile| tile.owner_city)
-                    .and_then(|cid| self.cities.owner_of(cid))
-                    == Some(u.owner)
-            {
-                friendly = true;
-                if !need_adj_scan {
-                    break;
-                }
-            }
-        }
-        (adj_bonus, friendly)
-    }
-
-    #[inline(never)]
-    fn scan_unit_adj_and_friendly_combat(
-        &self,
-        u: &Unit,
-        tables: &EmbarkUnitTables,
-        need_adj_scan: bool,
-        need_friendly_scan: bool,
-    ) -> (f64, bool) {
-        let Some(center) = self.map.tiles.index_of(u.pos) else {
-            return self.scan_unit_adj_and_friendly_fallback(
-                u,
-                tables,
-                need_adj_scan,
-                need_friendly_scan,
-            );
+    fn scan_unit_adj_combat(&self, u: &Unit, tables: &EmbarkUnitTables) -> f64 {
+        let best_of = |occupants: &[u32]| {
+            occupants
+                .iter()
+                .filter(|&&other| other != u.id)
+                .map(|other| &self.units[other])
+                .filter(|other| other.owner == u.owner)
+                .map(|other| tables.adj_combat_val(other.kind))
+                .fold(0.0, f64::max)
         };
-        let mut adj_bonus = 0.0_f64;
-        let mut friendly = false;
-        let tiles = self.map.tiles.values().as_slice();
+        let Some(center) = self.map.tiles.index_of(u.pos) else {
+            return std::iter::once(u.pos)
+                .chain(self.nbrs(u.pos))
+                .map(|pos| best_of(self.unit_ids_at(pos)))
+                .fold(0.0, f64::max);
+        };
         let fallback_nbrs;
         let nbr_slice = match self.map.cached_neighbor_indices() {
             Some(adj) => adj[center].as_slice(),
@@ -979,39 +930,10 @@ impl Game {
                 fallback_nbrs.as_slice()
             }
         };
-        for index in std::iter::once(center).chain(nbr_slice.iter().map(|&n| n as usize)) {
-            if need_adj_scan {
-                let occupants = self.occ.get_index(index);
-                if !occupants.is_empty() && !(index == center && occupants.len() <= 1) {
-                    for &other in occupants {
-                        if other == u.id {
-                            continue;
-                        }
-                        let other_u = &self.units[&other];
-                        if other_u.owner != u.owner {
-                            continue;
-                        }
-                        let val = tables.adj_combat_val(other_u.kind);
-                        if val > adj_bonus {
-                            adj_bonus = val;
-                        }
-                    }
-                }
-            }
-            if need_friendly_scan
-                && !friendly
-                && tiles[index]
-                    .owner_city
-                    .and_then(|cid| self.cities.owner_of(cid))
-                    == Some(u.owner)
-            {
-                friendly = true;
-                if !need_adj_scan {
-                    break;
-                }
-            }
-        }
-        (adj_bonus, friendly)
+        std::iter::once(center)
+            .chain(nbr_slice.iter().map(|&n| n as usize))
+            .map(|index| best_of(self.occ.get_index(index)))
+            .fold(0.0, f64::max)
     }
 
     #[cold]
@@ -1028,10 +950,10 @@ impl Game {
         let mut checked_tlatoani = false;
         if (flags & EmbarkUnitTables::CIV_TAXIS) != 0 {
             checked_taxis = true;
-            bonus += self.taxis_holy_city_strength(u.owner);
+            bonus += self.taxis_strength(u);
         } else if (flags & EmbarkUnitTables::CIV_TLATOANI) != 0 {
             checked_tlatoani = true;
-            bonus += self.empire_luxuries(u.owner) as f64;
+            bonus += self.tlatoani_strength(u);
         }
         bonus += cs;
         if (flags & EmbarkUnitTables::CIV_MONGOLIA) != 0
@@ -1069,7 +991,7 @@ impl Game {
                 || !no_attached
                 || (owner_is_minor_or_barb && tables.has_taxis_effect))
         {
-            bonus += self.taxis_holy_city_strength(u.owner);
+            bonus += self.taxis_strength(u);
         }
         if !checked_tlatoani
             && (tables.grants_tlatoani
@@ -1080,9 +1002,8 @@ impl Game {
                         .player_civ_and_pantheon_idx(u.owner)
                         .and_then(|(c, _)| c)
                         .is_some()))
-            && self.has_ability(u.owner, "gifts_for_the_tlatoani")
         {
-            bonus += self.empire_luxuries(u.owner) as f64;
+            bonus += self.tlatoani_strength(u);
         }
         bonus
     }
@@ -1157,7 +1078,12 @@ impl Game {
                         .iter()
                         .find(|(name, _, _)| crate::specmap::same_bytes(name.as_bytes(), gov_bytes))
                     {
-                        if !is_oligarchy || (meta.flags & EmbarkUnitMeta::OLIGARCHY_APPLIES) != 0 {
+                        let reached = if is_oligarchy {
+                            EmbarkUnitMeta::OLIGARCHY_APPLIES
+                        } else {
+                            EmbarkUnitMeta::CARDS_REACH
+                        };
+                        if (meta.flags & reached) != 0 {
                             bonus
                         } else {
                             0.0
@@ -1172,7 +1098,7 @@ impl Game {
                 0.0
             }
             + self.oligarchic_legacy_strength(u)
-            + self.fascist_legacy_strength(u.owner)
+            + self.fascist_legacy_strength(u)
             + if u.formation > 0 {
                 self.unit_formation_bonus(u)
             } else {
@@ -1207,20 +1133,6 @@ impl Game {
         let tracing_policies = self.query_memo.policy_reads_on.get();
         let has_policies = !owner.policies.is_empty();
         let no_attached = owner.attached_modifiers.is_empty();
-        let friendly_bonus = if !tracing_policies && has_policies {
-            if no_attached {
-                if owner.anarchy_turns == 0 && !tables.friendly_combat_cards.is_empty() {
-                    EmbarkUnitTables::policy_sum(&tables.friendly_combat_cards, &owner.policies)
-                } else {
-                    0.0
-                }
-            } else {
-                self.policy_effect(u.owner, names.friendly_combat)
-            }
-        } else {
-            0.0
-        };
-        let need_friendly_scan = tracing_policies || friendly_bonus != 0.0;
         let need_adj_scan = land_unit && any_adj_combat && {
             let bit = if u.owner < 63 { u.owner } else { 63 };
             (self
@@ -1229,16 +1141,8 @@ impl Game {
                 & (1u64 << bit))
                 != 0
         };
-        let mut friendly = false;
-        if need_adj_scan || need_friendly_scan {
-            let (adj_bonus, is_friendly) = self.scan_unit_adj_and_friendly_combat(
-                u,
-                tables,
-                need_adj_scan,
-                need_friendly_scan,
-            );
-            friendly = is_friendly;
-            s += adj_bonus;
+        if need_adj_scan {
+            s += self.scan_unit_adj_combat(u, tables);
         }
         // Collapse the four per-civ checks (Taxis, Gifts for the Tlatoani,
         // flat civ combat_strength, and Mongolian cavalry) into a single
@@ -1308,13 +1212,6 @@ impl Game {
         if !owner.strategic_resource_shortages.is_empty() {
             if let Some(resource) = maintenance_resource {
                 s -= self.strategic_shortage_penalty(u.owner, resource) as f64;
-            }
-        }
-        if friendly {
-            if tracing_policies {
-                s += self.policy_effect(u.owner, names.friendly_combat);
-            } else {
-                s += friendly_bonus;
             }
         }
         if u.hp < 100 || tracing_policies {
