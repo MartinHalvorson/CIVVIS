@@ -394,3 +394,100 @@ fn live_builder_refuses_a_job_step_a_barbarian_can_take() {
         "holding in the city preserves the Builder instead of donating it"
     );
 }
+
+fn coastal_ship_board(enemy_civ: &str, barbarian: bool, ship_kind: &str) -> (Game, Pos, Pos, Pos) {
+    let mut g = Game::new_full(2, 20, 14, 91_429, 60, 0, true);
+    g.current = 0;
+    g.clear_mirror_cities();
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    g.barb_camps.clear();
+    g.barb_naval_camps.clear();
+    let shore: Pos = (6, 6);
+    let water_near: Pos = (7, 6);
+    let ship_pos: Pos = (8, 6);
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = match tile.pos {
+            p if p == water_near || p == ship_pos => crate::name!("coast"),
+            _ => crate::name!("grassland"),
+        };
+        tile.feature = None;
+        tile.resource = None;
+        tile.hills = false;
+        tile.cliff_edges = [false; 6];
+        tile.river_edges = [false; 6];
+    }
+    let enemy_pid = if barbarian {
+        g.barb_pid.expect("barbarian seat exists")
+    } else {
+        g.players[1].civ = enemy_civ.to_string();
+        g.at_war.insert((0, 1));
+        g.at_war.insert((1, 0));
+        1
+    };
+    g.spawn_test_unit("settler", 0, shore);
+    // Naval raiders (Privateer) are stealthy at distance 2 and only revealed
+    // from an adjacent tile under Civ VI rules, so place raiders on water_near
+    // (distance 1 from shore) and verify exact unit visibility.
+    let spawn_at = if ship_kind == "privateer" {
+        water_near
+    } else {
+        ship_pos
+    };
+    let ship = g.spawn_test_unit(ship_kind, enemy_pid, spawn_at);
+    assert!(g.player_can_see(0, spawn_at) && g.unit_visible_to(ship, 0));
+    (g, shore, water_near, ship_pos)
+}
+
+#[test]
+fn non_raiding_ships_cover_water_but_not_coastal_land() {
+    for ship_kind in ["galley", "quadrireme"] {
+        let (g, shore, water_near, ship_pos) = coastal_ship_board("Rome", true, ship_kind);
+        let ai = AdvancedAi::new();
+        let reach = ai.barbarian_reach(&g, 0, shore, REACH_SCAN_RADIUS);
+        assert!(
+            !reach.covers(&g, shore),
+            "non-raiding {ship_kind} cannot capture a civilian on coastal land"
+        );
+        assert!(
+            reach.covers(&g, water_near) && reach.covers(&g, ship_pos),
+            "non-raiding {ship_kind} still covers adjacent water tiles for embarked civilians"
+        );
+
+        let legacy = AdvancedAi::legacy();
+        let legacy_reach = legacy.barbarian_reach(&g, 0, shore, REACH_SCAN_RADIUS);
+        assert!(
+            legacy_reach.covers(&g, shore),
+            "AdvancedAi::legacy() preserves its historical coastal coverage"
+        );
+    }
+}
+
+#[test]
+fn naval_raiders_and_norway_naval_melee_cover_coastal_land() {
+    let (g_raider, shore, water_near, _) = coastal_ship_board("Rome", true, "privateer");
+    let ai = AdvancedAi::new();
+    let raider_reach = ai.barbarian_reach(&g_raider, 0, shore, REACH_SCAN_RADIUS);
+    assert!(
+        raider_reach.covers(&g_raider, shore),
+        "a naval raider can Coastal Raid an adjacent coastal land tile"
+    );
+    assert!(raider_reach.covers(&g_raider, water_near));
+
+    let (g_norway, shore_n, _, _) = coastal_ship_board("Norway", false, "galley");
+    let mut live = AdvancedAi::new();
+    live.enable_live_settler_capture_lessons();
+    let norway_reach = live.barbarian_reach(&g_norway, 0, shore_n, REACH_SCAN_RADIUS);
+    assert!(
+        norway_reach.covers(&g_norway, shore_n),
+        "Norway's naval melee can Coastal Raid adjacent coastal land"
+    );
+
+    let (g_rome, shore_r, _, _) = coastal_ship_board("Rome", false, "galley");
+    let rome_reach = live.barbarian_reach(&g_rome, 0, shore_r, REACH_SCAN_RADIUS);
+    assert!(
+        !rome_reach.covers(&g_rome, shore_r),
+        "a non-Norway major's Galley cannot Coastal Raid coastal land"
+    );
+}

@@ -735,7 +735,7 @@ impl Game {
                 if let Some(nxt) = nxt.filter(|&nxt| nxt > self.current) {
                     let ending = self.current;
                     let turn_before = self.turn;
-                    let ending_own_stamp = self.own_settings_stamp_for(ending);
+                    let ending_own_stamp = self.own_settings_stamp(ending);
                     let epoch_before = self.map.tiles.epoch();
                     let chain_before = self.map.tiles.write_chain();
                     let before_watch = self.end_turn_rival_watch(nxt, Some(ending));
@@ -1035,26 +1035,6 @@ impl Game {
             }
         }
         (rh, oh)
-    }
-
-    /// Mirrors `Game::own_settings_stamp` for an explicit player id so
-    /// `EndTurn` can check whether `ending`'s `own_yields` are still valid
-    /// before promoting them into `rival_yields`.
-    fn own_settings_stamp_for(&self, pid: usize) -> u64 {
-        let Some(seat) = self.players.get(pid) else {
-            return 0;
-        };
-        let mut stamp = 0xcbf2_9ce4_8422_2325_u64;
-        let mut fold = |value: u64| {
-            stamp = (stamp ^ value).wrapping_mul(0x0000_0100_0000_01b3);
-        };
-        for card in &seat.policies {
-            fold(u64::from(card.id()));
-        }
-        fold(seat.policies.len() as u64);
-        fold(seat.citizen_food_bias.to_bits());
-        fold(seat.city_directives.len() as u64);
-        stamp
     }
 
     /// Snapshot of every board and diplomatic field read by `city_yields`,

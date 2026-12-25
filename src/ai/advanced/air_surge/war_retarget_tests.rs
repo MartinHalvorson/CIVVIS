@@ -305,3 +305,36 @@ fn a_changed_owner_still_ends_the_plan_when_no_counter_objective_is_available() 
     assert!(ai.air_surge_plan.is_none());
     assert_eq!(ai.air_surge_census.aborts["objective changed owner"], 1);
 }
+
+#[test]
+fn an_elective_wing_ends_when_its_seat_is_back_in_a_race_of_its_own() {
+    for lane in [VictoryTarget::Science, VictoryTarget::Culture] {
+        for other_front in [false, true] {
+            let (mut g, mut ai) = fixture();
+            ready_wing(&mut g);
+            if other_front {
+                g.at_war.insert((0, 3));
+            }
+            ai.retarget(lane);
+            ai.maintain_air_surge(&g, 0);
+            assert!(ai.air_surge_plan.is_none(), "{lane:?} {other_front}");
+            assert_eq!(
+                ai.air_surge_census.aborts["the seat is back in its own race"],
+                1
+            );
+        }
+    }
+}
+
+#[test]
+fn a_seat_back_in_its_race_keeps_the_wing_that_is_at_war() {
+    let (mut g, mut ai) = fixture();
+    ready_wing(&mut g);
+    g.at_war.insert((0, 1));
+    ai.air_surge_plan.as_mut().unwrap().declared_turn = Some(145);
+    ai.retarget(VictoryTarget::Science);
+    ai.maintain_air_surge(&g, 0);
+    let surge = ai.air_surge_plan.as_ref().unwrap();
+    assert_eq!(surge.target_player, 1);
+    assert_eq!(surge.phase, AirSurgePhase::Exploit);
+}

@@ -515,6 +515,9 @@ mod congress;
 mod defending_district;
 mod pos_map;
 pub use defending_district::DefendingDistrict;
+/// Great People: points, offers, activation, patronage and effects. See
+/// `game/great_people.rs`.
+mod deck_facts;
 #[cfg(test)]
 pub(crate) mod defending_district_tests;
 /// Espionage: spies, missions, promotions and counterspies. See
@@ -523,8 +526,6 @@ mod espionage;
 /// Experience: what a unit earns from fights and from exploring. See
 /// `game/experience.rs`.
 mod experience;
-/// Great People: points, offers, activation, patronage and effects. See
-/// `game/great_people.rs`.
 mod government_legacies;
 mod great_people;
 mod growth;
@@ -2961,6 +2962,8 @@ pub struct QueryCache {
     // What the acting seat's governor settings were when `own_yields` was
     // derived: see `Game::own_settings_stamp`.
     own_yields_stamp: std::cell::Cell<u64>,
+    // What each seat's policy cards settle: see `game/deck_facts.rs`.
+    deck_facts: std::cell::RefCell<deck_facts::DeckFacts>,
     // The tile-grid epoch `rival_yields` was derived under. A tile that
     // changed hands, was improved or was pillaged moves it, whoever wrote it.
     rival_yields_epoch: std::cell::Cell<u64>,
