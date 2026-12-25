@@ -2422,18 +2422,7 @@ fn civvis_congress_effect(
             },
         ),
         "WC_RES_ESPIONAGE_PACT" => ("espionage_pact", suffix("UNITOPERATION_SPY_")?),
-        // The engine keys the visual-art objects — sculpture, portrait,
-        // landscape, religious art — as one "art" class.
-        "WC_RES_HERITAGE_ORG" => (
-            "heritage_organization",
-            match target {
-                "GREATWORKOBJECT_SCULPTURE"
-                | "GREATWORKOBJECT_PORTRAIT"
-                | "GREATWORKOBJECT_LANDSCAPE"
-                | "GREATWORKOBJECT_RELIGIOUS" => "art".to_string(),
-                _ => suffix("GREATWORKOBJECT_")?,
-            },
-        ),
+        "WC_RES_HERITAGE_ORG" => ("heritage_organization", suffix("GREATWORKOBJECT_")?),
         "WC_RES_WORLD_IDEOLOGY" => (
             "world_ideology",
             civvis_node_name(&rules.governments, target, "GOVERNMENT_")?,
