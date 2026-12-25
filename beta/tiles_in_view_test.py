@@ -40,9 +40,9 @@ const near = frame => planetGpuMapNearCells(map, camera, 1, frame.centerX, frame
 """])
 
 FEW = "\n".join([
-    *(function("app.js", name) for name in ("planetGpuMapOverlayKeys", "planetGpuMapOverlayStanding", "planetGpuMapOverlayCells")),
+    *(function("app.js", name) for name in ("flightOrders", "reachTiles", "planetGpuMapOverlayKeys", "planetGpuMapOverlayStanding", "planetGpuMapOverlayCells")),
     r"""
-const PLANET_GPU = {map}, SKY_MARKERS = 40, anim = {blasts: []}; let sel = null, matches = new Set(); const mapSearchMatches = () => matches;
+const PLANET_GPU = {map}, SKY_MARKERS = 40, anim = {blasts: []}; let sel = null, interfaceMode = null, matches = new Set(); const mapSearchMatches = () => matches;
 let looked = 0; { const get = TMAP.get.bind(TMAP); TMAP.get = name => { looked++; return get(name); }; }
 const few = (frame, visible, spectator = false) => planetGpuMapOverlayCells(camera, 1, frame.centerX, frame.centerY, frame.radius, visible, spectator);
 const around = (name, steps) => { const seen = new Set([name]); for (let i = 0; i < steps; i++) for (const at of [...seen]) for (const next of PLANET.cells.get(at).nbrs) if (next) seen.add(next); return seen; };

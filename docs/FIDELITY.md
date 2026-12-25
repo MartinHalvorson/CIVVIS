@@ -8009,6 +8009,38 @@ log does not say who held a city before.
 
 
 
+## Paradrops and airlifts (2026-12-25)
+
+The Spec Ops could not paradrop at all, and an airlift ran only from the tile of one
+Aerodrome to the tile of another. Both rules now live in `src/game/airborne.rs`.
+
+| Rule | Shipped | Before |
+|---|---|---|
+| Paradrop | `ABILITY_PARADROP` on `CLASS_PARADROP`, the Spec Ops alone | missing |
+| Range | `PARADROP_SHORT_RANGE` 7; `PARADROP_LONG_RANGE` 12 on or beside an airfield | |
+| Where it starts | own land, a Suzerain's city-state, an ally's land, or on or beside an own airfield | |
+| What it needs | all its movement, and no enemy zone of control over the tile | |
+| Where it lands | land in sight that the unit may enter, with no foreign unit, city or Encampment on it and its own place in the stack free | |
+| After it | no movement left; a unit in a formation leaves it | |
+| Airlift, where it starts | on or beside an Aerodrome with an Airport, or an own Airstrip | on the Aerodrome only |
+| Airlift, where it lands | any free tile on or beside another such field | on the Aerodrome only |
+
+Range and refusals are in the shipped texts and `GlobalParameters`:
+`LOC_UNITCOMMAND_PARADROP_FAILURE_REQUIRES_FULL_MOVEMENT`, `_IN_ZOC` and
+`_FRIENDLY_TERRITORY` ("Must be in friendly territory or adjacent to a Airstrip or
+Aerodrome."). The rest is read from the game's own library in the Steam install, which
+is older than the last patch, so take it with medium confidence. An airlift needs only
+some movement left, as before, and no zone of control stops it.
+
+- 🟡 The text promises the 12 tiles for an Aerodrome or an Airstrip. The library asks for
+  any own district with room for aircraft, and `Districts.AirSlots` gives the City Center
+  one, so a drop from a city or beside it reaches 12 here as well. The logs do not settle
+  it. Two logged Spec Ops with 4 movement ended 8 tiles away, both from beside a City
+  Center with no Aerodrome near: by the roads we know of, one could have walked it for
+  exactly 4 and the other needed 5.5.
+- 🟡 An embarked Spec Ops does not drop here. Nothing shipped says either way.
+- No computer player uses either yet, and the live bridge has no verb for them.
+
 ## What a city keeps when it changes hands (2026-12-25)
 
 Read off the frame each city first appears in as ours, 158 of them in 330 logged
@@ -9317,6 +9349,12 @@ it does not need them:
 Of 41 pauses in our cities (without a city-state that shares its name with one of
 them), 31 come within 6% of this. Of the other ten, one had set its Wonder aside
 and not lost it, and most had an item's own bonus on the last turn.
+
+The Civilopedia also promises "some Gold" for a lost Wonder. None is paid. In 330
+logged games a Wonder left our city's menu 54 times with the city's order gone
+and the Wonder not ours. The treasury then moved by its own income, within 5
+Gold, 34 times, fell further 12 times (purchases) and rose further 8 times, by 27
+at most. The two largest, about 780 and 580 Production in, brought 0.3 and 5.8.
 
 ## What is in sight (2026-12-24)
 
