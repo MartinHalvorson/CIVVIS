@@ -1,4 +1,4 @@
-use crate::game::Game;
+use crate::game::{Action, Game, Item};
 use crate::hex;
 use crate::Pos;
 
@@ -131,4 +131,56 @@ fn the_free_cities_have_no_palace() {
     game.players[1].is_free_city = true;
     game.transfer_city(rebels, 1, false);
     assert_eq!(capital(&game, 1), None);
+}
+
+/// Live, five games as Dido: offered in 6,827 of 6,830 readings of cities with a
+/// standing Cothon, and in none of 959 of a Capital with one. It costs four times the
+/// Harbor's project.
+#[test]
+fn dido_moves_the_capital_to_a_city_with_a_cothon() {
+    let mut game = board();
+    game.players[0].civ = "Phoenicia".into();
+    let first = city(&mut game, 0, 5, 5, 9);
+    let port = city(&mut game, 0, 30, 12, 3);
+    let other = city(&mut game, 0, 11, 5, 3);
+    city(&mut game, 1, 30, 5, 4);
+    let project = crate::name!("cothon_capital_move");
+    let item = Item::Project { project };
+    let offered = |game: &Game, city: u32| {
+        let on_menu = game.producible_items(0, city).contains(&item);
+        assert_eq!(on_menu, game.can_produce(0, city, &item));
+        on_menu
+    };
+    assert!(!offered(&game, port), "no Cothon");
+    for at in [first, port, other] {
+        crate::game::install_test_district(&mut game, at, "cothon");
+    }
+    assert!(!offered(&game, first), "the Capital");
+    assert!(offered(&game, port) && offered(&game, other));
+    let harbor = Item::Project {
+        project: crate::name!("harbor_shipping"),
+    };
+    let ratio = game.item_cost_for(0, &item) / game.item_cost_for(0, &harbor);
+    assert!((ratio - 4.0).abs() < 0.2, "{ratio}");
+
+    game.apply(
+        0,
+        &Action::Produce {
+            city: port,
+            item: item.clone(),
+        },
+    )
+    .unwrap();
+    assert!(!offered(&game, other), "one at a time");
+
+    assert_eq!(game.home_continent(0), Some(0));
+    game.move_the_palace_to(port);
+    game.cities.get_mut(&port).unwrap().queue.clear();
+    assert_eq!(capital(&game, 0), Some(port));
+    assert_eq!(game.home_continent(0), Some(1), "home moves too");
+    assert!(offered(&game, first) && !offered(&game, port));
+    assert!(game.cities[&first].is_capital, "still the first Capital");
+
+    game.players[0].civ = "Rome".into();
+    assert!(!offered(&game, first));
 }

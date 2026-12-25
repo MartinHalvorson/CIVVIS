@@ -2204,7 +2204,6 @@ Eight rows, all of them unique-district or unique-civilization projects.
   `UnlocksFromEffect="true"` — they become available through a civilization's
   own modifier rather than a tech or civic gate, which is a project-availability
   surface CIVVIS does not have.
-- `cothon_capital_move` moves the Palace, which `City::palace` can now do.
 
 ### Policies
 
@@ -2712,6 +2711,14 @@ the city with the Palace. What Domination counts is still the first Capital
 "On your home continent" and "not on your Capital's continent" are one number in the
 library, set when a player's first city stands. Spain's Missions, the Royal Navy
 Dockyard, Colonial Offices, Redcoats and Phoenicia's loyal coast all read it.
+
+**Phoenicia's Move Capital** (`PROJECT_COTHON_CAPITAL_MOVE`) puts the Palace in the
+city that finishes it, and is the one thing that moves the home continent. In the five
+logged games as Dido it was on the menu in 6,827 of 6,830 readings of a city with a
+standing Cothon, in none of 959 of a Capital with one and in none of 79 of a pillaged
+one, at four times the cost of the Harbor's project. CIVVIS did not have it. 🟡 The three
+are one reading of one game, right after its Capital fell: no city was offered it. Its row allows one at a time (`MaxSimultaneousInstances`), taken
+here as one to a player. No AI starts it: nobody has priced a new seat.
 
 🟡 Ties go to the older city here; the game's list reuses the places of cities that
 are gone. 🟡 A player who loses every city and founds again gets a new home continent

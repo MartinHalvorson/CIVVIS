@@ -417,6 +417,7 @@ impl Game {
                 player.co2_emissions -= 1_000.0 * effect("co2_recaptured");
                 player.diplomatic_favor += effect("diplomatic_favor");
             }
+            "cothon_capital_move" => self.move_the_palace_to(cid),
             "launch_earth_satellite" => self.show_the_world(pid),
             "launch_moon_landing" => self.moon_landing_inspires(pid),
             "exoplanet_expedition" => {

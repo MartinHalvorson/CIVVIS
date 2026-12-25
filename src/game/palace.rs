@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use super::{City, Game};
+use super::{City, Game, Item};
 use crate::Pos;
 
 impl City {
@@ -82,14 +82,50 @@ impl Game {
     }
 
     /// The continent of `pid`'s first city (`m_eHomeContinent`), which stays its
-    /// home whoever holds that city and wherever the Palace is.
+    /// home whoever holds that city and wherever the Palace goes. Only
+    /// Phoenicia's Move Capital changes it.
     pub(crate) fn home_continent(&self, pid: usize) -> Option<usize> {
-        self.cities
-            .values()
-            .find(|city| city.is_capital && city.original_owner == pid)
-            .or_else(|| self.observed_capital(pid))
-            .and_then(|city| self.map.get(city.pos))
-            .and_then(|tile| tile.continent)
+        self.players[pid].new_home_continent.or_else(|| {
+            self.cities
+                .values()
+                .find(|city| city.is_capital && city.original_owner == pid)
+                .or_else(|| self.observed_capital(pid))
+                .and_then(|city| self.map.get(city.pos))
+                .and_then(|tile| tile.continent)
+        })
+    }
+
+    /// Phoenicia's Move Capital (`PROJECT_COTHON_CAPITAL_MOVE`): a city of
+    /// Dido's with a Cothon and without the Palace, one city at a time.
+    pub(super) fn may_move_the_palace_to(&self, pid: usize, city: &City) -> bool {
+        let moves = Item::Project {
+            project: crate::name!("cothon_capital_move"),
+        };
+        self.led_by_default(pid, "Phoenicia", "LEADER_DIDO")
+            && city.owner == pid
+            && !self.city_has_palace(city)
+            && self.home_capital(pid).is_some()
+            && self.cities.with_ids_for_owner(pid, |cities| {
+                let mut others = cities.iter().filter(|id| **id != city.id);
+                !others.any(|id| self.cities[id].queue.contains(&moves))
+            })
+    }
+
+    /// Phoenicia has finished Move Capital in `city`: the Palace is there now,
+    /// and so is home.
+    pub(super) fn move_the_palace_to(&mut self, city: u32) {
+        let (pid, at) = (self.cities[&city].owner, self.cities[&city].pos);
+        for id in self.cities.ids_for_owner(pid) {
+            self.seat_palace(id, id == city);
+        }
+        self.players[pid].new_home_continent = self.map.get(at).and_then(|tile| tile.continent);
+    }
+
+    /// A Palace that comes to a city stands whole.
+    fn seat_palace(&mut self, city: u32, here: bool) {
+        let city = self.cities.get_mut(&city).unwrap();
+        city.palace = Some(here);
+        city.ruined.remove(&crate::name!("palace"));
     }
 
     /// Whether `position` is on `pid`'s home continent.
@@ -133,7 +169,7 @@ impl Game {
         let new = self.cities[&city].owner;
         let only = self.cities.with_ids_for_owner(new, <[u32]>::len) == 1;
         let here = only && !self.players[new].is_free_city;
-        self.cities.get_mut(&city).unwrap().palace = Some(here);
+        self.seat_palace(city, here);
         if !had_palace {
             return;
         }
@@ -144,7 +180,7 @@ impl Game {
             .filter(|id| self.cities[id].occupied_from.is_none())
             .max_by_key(|id| (self.cities[id].pop, std::cmp::Reverse(*id)));
         for id in left {
-            self.cities.get_mut(&id).unwrap().palace = Some(Some(id) == next);
+            self.seat_palace(id, Some(id) == next);
         }
     }
 }
