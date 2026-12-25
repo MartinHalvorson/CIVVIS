@@ -226,6 +226,8 @@ pub(super) struct GameSer {
     barb_camps: Vec<(Pos, u32)>,
     #[serde(default)]
     barb_naval_camps: Vec<Pos>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    barb_foot_camps: Vec<Pos>,
     #[serde(default)]
     barb_camp_guards: Vec<(Pos, u32)>,
     #[serde(default)]
@@ -424,6 +426,7 @@ impl From<GameSer> for Game {
             barb_pid: s.barb_pid,
             barb_camps: s.barb_camps.into_iter().collect(),
             barb_naval_camps: s.barb_naval_camps.into_iter().collect(),
+            barb_foot_camps: s.barb_foot_camps.into_iter().collect(),
             barb_camp_guards: s.barb_camp_guards.into_iter().collect(),
             barb_scout_homes: s.barb_scout_homes.into(),
             barb_raider_homes: s.barb_raider_homes.into(),
@@ -817,6 +820,7 @@ impl From<Game> for GameSer {
             barb_pid: g.barb_pid,
             barb_camps: g.barb_camps.into_iter().collect(),
             barb_naval_camps: g.barb_naval_camps.into_iter().collect(),
+            barb_foot_camps: g.barb_foot_camps.into_iter().collect(),
             barb_camp_guards: g.barb_camp_guards.into_iter().collect(),
             barb_scout_homes: g.barb_scout_homes.into_inner(),
             barb_raider_homes: g.barb_raider_homes.into_inner(),

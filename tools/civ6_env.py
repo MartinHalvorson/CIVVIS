@@ -823,6 +823,64 @@ def windows_install_candidates(steam_roots: list[Path] | None = None) -> list[Pa
     return manifested + others
 
 
+#: What Steam's start options for the game open on Windows, in Steam's order
+#: (its app data, read 2026-12-25). A choice kept with "always use this option"
+#: is stored by its number here; `steam.exe -applaunch` ignores it and opens the first.
+WINDOWS_START_OPTIONS = ("CivilizationVI_DX12.exe", "CivilizationVI.exe")
+
+
+def _kept_start_option(table: object) -> str | None:
+    """The number of the start option a player keeps for the game, from anywhere
+    in one Steam user's `localconfig.vdf` (the app is named in several places)."""
+    if not isinstance(table, dict):
+        return None
+    kept = _vdf_get(_vdf_get(table, STEAM_APP_ID), "DefaultLaunchOption")
+    if isinstance(kept, dict) and kept:
+        return next(iter(kept.values()))
+    return next((found for child in table.values()
+                 if (found := _kept_start_option(child)) is not None), None)
+
+
+def windows_game_exe(steam_roots: list[Path] | None = None) -> Path | None:
+    """The program Steam starts for this game: the DirectX version the player
+    keeps in Steam, or Steam's first. None where Steam has not finished
+    installing or updating the game, or the program is not there."""
+    for root in windows_steam_roots() if steam_roots is None else steam_roots:
+        for library in steam_libraries(root):
+            manifest = library / "steamapps" / f"appmanifest_{STEAM_APP_ID}.acf"
+            state = _vdf_get(_read_vdf(manifest), "AppState")
+            if state is None:
+                continue
+            if _vdf_get(state, "StateFlags") != "4":  # fully installed, nothing under way
+                return None
+            users = sorted(Path(root).glob("userdata/*/config/localconfig.vdf"),
+                           key=lambda path: path.stat().st_mtime, reverse=True)
+            kept = next((found for path in users
+                         if (found := _kept_start_option(_read_vdf(path))) is not None), "0")
+            option = int(kept) if kept in ("0", "1") else 0
+            exe = steam_app_dir(library) / "Base" / "Binaries" / "Win64Steam" / WINDOWS_START_OPTIONS[option]
+            return exe if exe.is_file() else None
+    return None
+
+
+def start_windows_game(exe: Path) -> None:
+    """Start the game's own program, as the Mac's `launcher.launch` does. Steam
+    must be running: the game finds it through the two variables."""
+    import ctypes  # noqa: PLC0415 - Windows only
+
+    # The packaged program's folder of DLLs would be the game's too: Windows
+    # hands a changed DLL directory on to the programs a process starts.
+    dlls = ctypes.windll.kernel32
+    dlls.SetDllDirectoryW(None)
+    try:
+        subprocess.Popen([str(exe)], cwd=str(exe.parent), stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         env=dict(os.environ, SteamAppId=STEAM_APP_ID, SteamGameId=STEAM_APP_ID))
+    finally:
+        if getattr(sys, "_MEIPASS", None):
+            dlls.SetDllDirectoryW(sys._MEIPASS)
+
+
 def mod_install_candidates() -> list[tuple[str, Path | None, str]]:
     """(name, folder, evidence) for each place a mod could be installed.
 
