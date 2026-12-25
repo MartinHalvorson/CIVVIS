@@ -17,8 +17,8 @@ A job is a line of the list, taken from the top:
     +NAME ARM [KEY=VALUE ...]             +d1 main             (a new map, saved on turn 4 as d1_t4)
 
 `SEATS` are the computer seats that play the arm, all five without it. The others
-keep the original AI, or with REST the published mod. `-` as the arm is the
-original AI in every seat. A new map takes any value of the setup, such as
+keep the original AI, or play the arm named as REST: two builds in one game.
+`-` as the arm is the original AI in every seat. A new map takes any value of the setup, such as
 `GameSpeed=GAMESPEED_STANDARD`, `GAMEMODE_SECRETSOCIETIES=true` or
 `VICTORY_TECHNOLOGY=false`, and with `UNTIL=250` it is played to that turn instead
 of being saved. A line `stop` ends the run after the games that are on. A list can
@@ -54,7 +54,7 @@ sys.path.insert(0, str(HERE))
 
 import civ6_env as env  # noqa: E402
 import civ6_play  # noqa: E402
-from civ6_control import gamelock, install  # noqa: E402
+from civ6_control import gamelock, install, rivals  # noqa: E402
 
 LAB = Path(os.environ.get("CIVVIS_CIV6_LAB") or Path.home() / "civvis-civ6-lab")
 SUPPORT = "Library/Application Support"
@@ -326,7 +326,27 @@ def build_arm(name: str, source: Path | None = None, ref: str | None = None) -> 
     return build
 
 
-def game_config(root: Path, arm: str | None, seats: str, rest: str, setup: dict) -> dict:
+#: What a trial build calls itself (`rivals.trial_files`), and what the second build of a game is called instead.
+SECOND = (("CIVTRY_", "CIVTWO_"), ("CivvisTrial", "CivvisSecond"), ("CivvisAiFixTrial", "CivvisAiFixSecond"),
+          (rivals.TRIAL_ID, "7d0f4a86-31c5-4b7e-9a55-6f0c2e8b14d3"), ("(trial build)", "(second build)"))
+
+
+def second_build(files: dict[str, str], seats: list[int]) -> dict[str, str]:
+    """An arm under names of its own, for a game that has another arm in it. The control mod tells only the
+    first one which seats it has, so this one carries its list in its scripts."""
+    told, asked = "ExposedMembers and ExposedMembers.CivvisAiFixSecondOnly", 0
+    renamed = {}
+    for name, text in files.items():
+        for old, new in SECOND:
+            name, text = name.replace(old, new), text.replace(old, new)
+        asked += text.count(told)
+        renamed[name] = text.replace(told, f'",{",".join(map(str, seats))},"')
+    if asked != 2:
+        raise RuntimeError(f"{asked} scripts of the second build ask for their seats, not two")
+    return renamed
+
+
+def game_config(root: Path, arm: str | None, seats: str, setup: dict) -> dict:
     """The control mod's settings, as `civ6_play.py --firaxis-self-play` makes them."""
     given = ["--firaxis-self-play", "--firaxis-self-play-observe", "none"]
     if arm:
@@ -337,16 +357,14 @@ def game_config(root: Path, arm: str | None, seats: str, rest: str, setup: dict)
     # Nobody reads the pop-ups.
     config.update(AnnouncementSeconds=0.05, EraAnnouncementSeconds=0.05, DebugTimeScale=3.0, MaxTurns=250,
                   OrdersDb=str(root / "orders.sqlite"), Difficulty="DIFFICULTY_DEITY")
-    if arm and rest:
-        config["AiFixRest"] = rest
     for part in ("GameValues", "GameModes"):
         config[part] = {**(config.get(part) or {}), **setup.get(part, {})}
     config.update({key: value for key, value in setup.items() if key not in ("GameValues", "GameModes")})
     return config
 
 
-def install_mods(root: Path, arm: str | None, config: dict, front: dict) -> None:
-    """The control mod, with the lab's menu scripts, and the arm, in this home's own Mods folder."""
+def install_mods(root: Path, arm: str | None, config: dict, front: dict, seats: str = "", rest: str = "") -> None:
+    """The control mod, with the lab's menu scripts, and the arm or two arms, in this home's own Mods folder."""
     mods = root / DOCUMENTS / "Mods"
     for old in mods.iterdir():
         shutil.rmtree(old)
@@ -362,6 +380,12 @@ def install_mods(root: Path, arm: str | None, config: dict, front: dict) -> None
     info.write_text(menu_modinfo(info.read_text(encoding="utf-8")), encoding="utf-8")
     if arm:
         shutil.copytree(LAB / "arms" / arm, mods / "CivvisRival_CivvisAiFixTrial")
+    if arm and rest:
+        files = {path.name: path.read_bytes().decode() for path in (LAB / "arms" / rest).iterdir()}
+        target = mods / "CivvisRival_CivvisAiFixSecond"
+        target.mkdir()
+        for name, text in second_build(files, sorted({1, 2, 3, 4, 5} - {int(seat) for seat in seats.split(",")})).items():
+            (target / name).write_bytes(text.encode())
 
 
 def menu_modinfo(text: str) -> str:
@@ -427,14 +451,14 @@ class Game:
         for old in saves.glob("*.Civ6Save"):
             old.unlink()
         shutil.rmtree(saves / "auto", ignore_errors=True)
-        config = game_config(self.root, self.arm, self.seats, self.rest, self.setup)
+        config = game_config(self.root, self.arm, self.seats, self.setup)
         if self.save:
             shutil.copy2(LAB / "saves" / f"{self.save}.Civ6Save", saves / f"{SAVE}.Civ6Save")
             front = {"Save": SAVE}
         else:
             front = {key: config[key] for key in ("RuleSet", "MapScript", "MapSize", "Difficulty", "GameSpeed", "MapSeed",
                                                   "GameSeed", "MaxTurns", "GameValues", "Leader") if config.get(key) is not None}
-        install_mods(self.root, self.arm, config, front)
+        install_mods(self.root, self.arm, config, front, self.seats, self.rest)
         (self.root / OPTIONS / "Mods.sqlite").unlink(missing_ok=True)
 
     def running(self) -> bool:

@@ -20,6 +20,24 @@ python3 tools/civ6_lab_read.py main walls
 The first job makes a new map and saves it on turn 4 as `d1_t4`. A name that starts
 with `p` makes a Prince game, any other a Deity game. The next two play that save
 twice, with the build in computer seats 1, 3 and 5 and the game's own AI in 2 and 4.
+
+**Two builds in one game** need about half as many games for the same certainty, as
+every seat counts:
+
+```sh
+cat > jobs.txt <<'EOF'
+d1_t4 walls 110 d1a/walls 1,3,5 main
+d1_t4 walls 110 d1b/walls 2,4 main
+EOF
+python3 tools/civ6_lab_read.py main walls --games both
+```
+
+The last word of a line is the arm for the other computer seats. The reader divides
+the one build by the other inside each game and takes the mean of the two games, in
+which they had each other's seats. A gain here can also be the other build's loss, land
+above all. What a build changes in the rules or in a behavior tree holds for every
+computer player of the game, so it cannot be measured this way.
+
 Builds, saves, logs and results are in `~/civvis-civ6-lab` (`CIVVIS_CIV6_LAB`).
 
 ## How it works

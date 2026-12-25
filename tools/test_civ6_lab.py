@@ -6,6 +6,7 @@ from __future__ import annotations
 import csv
 import json
 import math
+import re
 import sys
 import tempfile
 import threading
@@ -228,12 +229,24 @@ class Jobs(Scratch):
 
 class Mods(Scratch):
     def test_the_harness_makes_the_settings(self) -> None:
-        config = lab.game_config(self.lab / "homes/4", "walls", "1,3", "", {"GameValues": {"GAMEMODE_HEROES": True}, "GameSpeed": "X"})
+        config = lab.game_config(self.lab / "homes/4", "walls", "1,3", {"GameValues": {"GAMEMODE_HEROES": True}, "GameSpeed": "X"})
         self.assertTrue(config["FiraxisSelfPlay"] and config["AiFixTrial"])
         self.assertEqual((config["AiFixSeats"], config["GameSpeed"]), ("1,3", "X"))
         self.assertEqual(config["GameValues"], {"CIVVIS_LINEUP": "mixed", "GAMEMODE_HEROES": True})
         self.assertFalse(config["Play"], "nobody plays the human's seat")
-        self.assertFalse(lab.game_config(self.lab / "homes/4", None, "1,3", "", {})["AiFixSeats"], "the original AI in every seat")
+        self.assertFalse(lab.game_config(self.lab / "homes/4", None, "1,3", {})["AiFixSeats"], "the original AI in every seat")
+
+    def test_a_second_build_shares_no_name_with_the_first(self) -> None:
+        first = lab.rivals.trial_files()
+        second = lab.second_build(first, [2, 4])
+        self.assertEqual(len(second), len(first))
+        self.assertFalse(second.keys() & first.keys())
+        for name, text in second.items():
+            self.assertIsNone(re.search("CIVTRY_|Trial|" + lab.rivals.TRIAL_ID, name + text))
+        scripts = [text for name, text in second.items() if name.endswith(".lua")]
+        self.assertEqual([text.count('local only = ",2,4,"') for text in scripts], [1, 1])
+        with self.assertRaisesRegex(RuntimeError, "ask for their seats"):
+            lab.second_build({"CivvisTrialRivals.lua": "return true"}, [2, 4])
 
     def test_the_lab_replaces_only_the_menu_actions_of_the_control_mod(self) -> None:
         text = (HERE / "civ6_control/mod/CivvisControl.modinfo").read_text()
@@ -283,10 +296,10 @@ class Mods(Scratch):
         self.assertEqual(lua.globals().shown, 4, "the shipped menu still shows")
 
 
-def write_game(folder: Path, seats: str, science: dict[int, float], *, cities: float = 5, lost=(), turns=(99, 100)) -> None:
+def write_game(folder: Path, seats: str, science: dict[int, float], *, cities: float = 5, lost=(), turns=(99, 100), **note) -> None:
     """A game's logs: six players, `science` for the seats named, 100 for the others."""
     folder.mkdir(parents=True)
-    (folder / "lab.json").write_text(json.dumps({"seats": seats}))
+    (folder / "lab.json").write_text(json.dumps({"seats": seats, **note}))
     names = ["CIVILIZATION_ROME", "CIVILIZATION_CANADA", "CIVILIZATION_KOREA", "CIVILIZATION_INCA", "CIVILIZATION_CREE", "CIVILIZATION_MALI"]
     with open(folder / "Player_Stats.csv", "w", newline="") as file:
         write = csv.writer(file)
@@ -338,7 +351,25 @@ class Reader(Scratch):
         # Toronto is on two lists. Taken by an attack, then free, then taken back: one city lost by seat 1, one by seat 2.
         write_game(self.lab / "out/d1mix/main", "1,2", {}, lost=[(50, "TORONTO", 2), (60, "TORONTO", 62), (70, "TORONTO", 1),
                                                                  (80, "OTTAWA", 62), (120, "BUSAN", 4)])
-        self.assertEqual(read.Played(self.lab / "out/d1mix/main").lost, [(50, "attack"), (60, "loyalty"), (80, "loyalty"), (120, "attack")])
+        played = read.Played(self.lab / "out/d1mix/main")
+        self.assertEqual(played.lost, [(50, "attack", 1), (60, "loyalty", 2), (80, "loyalty", 1), (120, "attack", 2)])
+        self.assertEqual((played.losses(100, "loyalty", {1, 2}), played.losses(100, "attack", {2})), (1, 0))
+
+    def test_two_builds_in_one_game_are_read_with_their_seats_exchanged(self) -> None:
+        # Seats 1, 3 and 5 have ten times the land. The arm makes twice the Science of the other build wherever it sits.
+        rich, poor = {1: 1000, 3: 1000, 5: 1000}, {2: 100, 4: 100}
+        odd, even = {**{s: 2 * v for s, v in rich.items()}, **poor}, {**rich, **{s: 2 * v for s, v in poor.items()}}
+        write_game(self.lab / "out/d1a/walls", "1,3,5", odd, rest="main", save="d1_t4", lost=[(50, "TORONTO", 2)])
+        self.assertEqual(len(read.report(["main"], ["walls"], games="both", lab=self.lab)[2].split()), 2, "half a pair")
+        write_game(self.lab / "out/d1b/walls", "2,4", even, rest="main", save="d1_t4")
+        write_game(self.lab / "out/d1b/rush", "2,4", even, rest="other", save="d1_t4")
+        pair = read.exchanged([read.Played(self.lab / "out" / name / "walls") for name in ("d1a", "d1b")], 100)
+        self.assertAlmostEqual(pair["science"], math.log(2))
+        self.assertAlmostEqual(pair["arm attack"], 1 / 6)
+        self.assertEqual(pair["base attack"], 0)
+        lines = read.report(["main"], ["walls", "rush"], games="both", lab=self.lab)
+        self.assertEqual((lines[2].split()[:2], lines[3].split()), (["walls", "1"], ["rush", "0"]))
+        self.assertEqual(len(read.report(["main"], ["walls"], lab=self.lab)[2].split()), 2, "no game beside the original AI")
 
 
 if __name__ == "__main__":
