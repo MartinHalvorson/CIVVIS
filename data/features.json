@@ -322,10 +322,7 @@
   },
   "torres_del_paine": {
     "appeal": 2,
-    "adjacent_yields": {
-      "food": 1,
-      "production": 1
-    },
+    "doubles_adjacent_ground": true,
     "natural_wonder": true,
     "impassable": true,
     "sight_through": 2,

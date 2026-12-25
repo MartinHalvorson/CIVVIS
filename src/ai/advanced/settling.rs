@@ -267,7 +267,7 @@ impl SettlingRuleTables {
             let id = name.id() as usize;
             feature_impassable[id] = spec.impassable;
             feature_blocks_settle[id] = spec.impassable || spec.natural_wonder;
-            let adj = spec.adjacent_yields;
+            let adj = spec.expected_adjacent_yields();
             let has_adj = adj.food != 0.0
                 || adj.production != 0.0
                 || adj.gold != 0.0

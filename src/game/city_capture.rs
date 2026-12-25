@@ -410,8 +410,10 @@ impl Game {
             .ok_or_else(|| "that city's fate is already resolved".to_string())
     }
 
+    /// What the war counts as for `attacker`, who takes the city.
     fn war_profile_for(&self, attacker: usize, defender: usize) -> CasusBelliProfile {
-        self.war_sides(attacker, defender)
+        let profile = self
+            .war_sides(attacker, defender)
             .and_then(|(first, second)| self.wars.get(&pair(first, second)))
             .and_then(|war| war.casus_belli.as_deref())
             .and_then(casus_belli_profile)
@@ -419,7 +421,8 @@ impl Game {
             // without a durable declaration record.  Preserve the old formal
             // capture baseline rather than charging a surprise multiplier
             // simply because the history predates the new field.
-            .unwrap_or_else(|| casus_belli_profile("formal_war").unwrap())
+            .unwrap_or_else(|| casus_belli_profile("formal_war").unwrap());
+        self.war_profile_of(attacker, profile)
     }
 
     fn city_fate_grievances(

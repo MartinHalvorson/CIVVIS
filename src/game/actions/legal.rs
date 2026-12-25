@@ -2224,7 +2224,7 @@ impl Game {
                 );
             }
         }
-        if !prefilter.blocked_purchases_empty {
+        if !prefilter.blocked_purchases_empty || self.city_has_fallout(city) {
             purchases.retain(|action| !self.purchase_action_is_blocked(action));
             empire.retain(|action| !self.purchase_action_is_blocked(action));
         }
@@ -2700,7 +2700,7 @@ impl Game {
             self.push_diplomacy_actions(pid, p, &mut acts);
         }
         acts.push(Action::EndTurn);
-        if !self.blocked_purchases.is_empty()
+        if (!self.blocked_purchases.is_empty() || self.map_max_fallout_until() > self.turn)
             && (families.has(ActionFamilies::PURCHASES) || families.has(ActionFamilies::EMPIRE))
         {
             acts.retain(|action| !self.purchase_action_is_blocked(action));

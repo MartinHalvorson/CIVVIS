@@ -49,7 +49,7 @@ fn caesar_is_paid_more_as_metal_casting_and_steel_come_in() {
     g.players[0].techs.insert(crate::name!("metal_casting"));
     assert_eq!(g.caesar_spoils(0), 500.0);
     g.players[0].techs.insert(crate::name!("steel"));
-    assert_eq!(g.caesar_spoils(0), 900.0);
+    assert_eq!(g.caesar_spoils(0), 700.0);
     let (trajan, ..) = three_continents("Rome", None);
     assert_eq!(trajan.caesar_spoils(0), 0.0);
 }

@@ -8,22 +8,33 @@
 //! closed to it, it made 8% less Production and 9% less Science at turn 100.
 //!
 //! The live seat asks for a luxury only while a city is short of Amenities
-//! (`append_luxury_buy_order` in `civvis_orders`), the rival refuses some of
-//! those asks, and none calls to offer one. `GameOptions::ai_luxury_sale_pct`
-//! holds the simulated seat to the same.
+//! (`append_luxury_buy_order` in `civvis_orders`), and the rival refuses some of
+//! those asks. `GameOptions::ai_luxury_sale_pct` holds the simulated seat to
+//! the same.
+//!
+//! It also keeps rivals from calling the measured seat with a deal of any
+//! kind. `bilateral_trade` settles a deal without asking the other side, so
+//! rivals charged the seat for Open Borders 12 times a game by turn 90, and
+//! for Great Works, Horses and Iron too. All 285 deals the live seat signed by
+//! turn 101 (87 six-player Deity games, 2026-12-20 to 12-24) were its own
+//! asks: it answers no trade offer a rival opens.
 
 use super::*;
 
 impl Game {
     /// Whether `viewer` may be quoted `deal` under `ai_luxury_sale_pct`.
-    /// Always true when the option is unset, for anything but a luxury, and
-    /// between two seats of the same kind. One draw per buyer and turn, from
+    /// Always true when the option is unset and between two seats of the same
+    /// kind. A rival is quoted nothing with a measured seat, and a measured
+    /// seat everything but a luxury it has no need of. One draw per buyer and turn, from
     /// the seed: a replay repeats it, and a lower share buys on a subset of
     /// the same turns.
     pub(in crate::game) fn luxury_sale_stands(&self, viewer: usize, deal: &QuickDeal) -> bool {
         let Some(share) = self.ai_luxury_sale_pct else {
             return true;
         };
+        if self.calibrated_rival_seat(viewer) && self.is_handicap_exempt(deal.partner) {
+            return false;
+        }
         if deal.category != "luxury" {
             return true;
         }

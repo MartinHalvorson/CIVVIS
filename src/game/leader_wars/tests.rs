@@ -90,6 +90,64 @@ fn cyrus_is_faster_for_ten_turns_after_a_surprise_war() {
 }
 
 #[test]
+fn a_surprise_war_of_cyrus_counts_as_a_formal_war() {
+    let charged = |leader: Option<&str>, casus_belli: &str| {
+        let (mut g, ids) = board("Persia", leader);
+        // Not his enemy's last city, which has a price of its own.
+        g.place_city(1, (22, 12), None);
+        war(&mut g, 0, 1, casus_belli);
+        let declared = g.players[1].grievances[&0];
+        g.capture_city(ids[1], 0);
+        g.do_keep_city(0, ids[1]).unwrap();
+        (declared, g.cities[&ids[1]].occupation_grievance.unwrap())
+    };
+    let nader = Some("LEADER_NADER_SHAH");
+    let formal = charged(None, "formal_war");
+    assert_eq!(formal.0, 100.0);
+    assert!(formal.1 > 0.0);
+    assert_eq!(charged(None, "surprise_war"), formal);
+    assert_eq!(charged(Some("LEADER_CYRUS"), "surprise_war"), formal);
+    assert_eq!(
+        charged(nader, "surprise_war"),
+        (1.5 * formal.0, 1.5 * formal.1)
+    );
+    // It lowers a price and raises none.
+    assert_eq!(
+        charged(None, "golden_age_war"),
+        charged(nader, "golden_age_war")
+    );
+    // His enemy's own Surprise War costs what anybody's does.
+    let (mut g, _) = board("Persia", None);
+    war(&mut g, 1, 0, "surprise_war");
+    assert_eq!(g.players[0].grievances[&1], 150.0);
+}
+
+#[test]
+fn chandragupta_can_expand_with_military_training() {
+    let chandragupta = Some("LEADER_CHANDRAGUPTA");
+    for (leader, civic, open) in [
+        (chandragupta, "military_training", true),
+        (chandragupta, "mobilization", false),
+        (None, "military_training", false),
+        (None, "mobilization", true),
+    ] {
+        let (mut g, _) = board("India", leader);
+        // Two cities on each side within ten tiles of two of the other's.
+        g.place_city(0, (10, 17), None);
+        g.place_city(1, (16, 17), None);
+        g.do_denounce(0, 1).unwrap();
+        g.turn += 6;
+        assert!(!g.casus_belli_available(0, 1, "territorial_war"));
+        g.players[0].civics.insert(Name::new(civic));
+        assert_eq!(
+            g.casus_belli_available(0, 1, "territorial_war"),
+            open,
+            "{leader:?} with {civic}"
+        );
+    }
+}
+
+#[test]
 fn a_surprise_attack_on_a_city_state_earns_nothing() {
     let (mut g, _) = board("Persia", None);
     g.players[1].is_minor = true;

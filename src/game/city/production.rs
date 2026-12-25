@@ -2858,6 +2858,13 @@ impl Game {
     /// was re-bought in the same city on turns 114, 117, 121, 122, 123 and 128 of
     /// live run `civvis-20260804T091315Z`, 8 of that game's 9 purchases refused.
     pub(crate) fn purchase_is_blocked(&self, cid: u32, item: &Item) -> bool {
+        if self
+            .cities
+            .get(&cid)
+            .is_some_and(|city| self.city_has_fallout(city) && self.contamination_stops(city, item))
+        {
+            return true;
+        }
         if self.blocked_purchases.is_empty() {
             return false;
         }
@@ -3702,6 +3709,9 @@ impl Game {
             return false;
         }
         let city = &self.cities[&cid];
+        if self.city_has_fallout(city) && self.contamination_stops(city, item) {
+            return false;
+        }
         match item {
             Item::Formation { unit, formation } => {
                 self.can_produce_formation(pid, cid, city, item, *unit, *formation)
@@ -4845,6 +4855,17 @@ impl Game {
                 .borrow_mut()
                 .insert((pid, cid), Vec::new());
             return Vec::new();
+        }
+        // The caches below do not know which ground is contaminated.
+        if self.city_has_fallout(&self.cities[&cid]) {
+            let mut items = with_production_rule_tables(&self.rules, |tables| {
+                self.producible_items_with_tables(pid, cid, is_arena, tables)
+            });
+            items.retain(|item| !self.contamination_stops(&self.cities[&cid], item));
+            let menu = (pid, cid);
+            let mut memo = self.query_memo.producible.borrow_mut();
+            memo.insert(menu, items.clone());
+            return items;
         }
         let fast_key = if !is_arena {
             self.producible_fast_key(pid, cid)

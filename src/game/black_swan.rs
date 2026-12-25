@@ -393,8 +393,8 @@ impl Game {
                     .and_then(|cid| self.cities.get(&cid))
                     .map(|city| city.owner),
             );
-            self.detonate_tile(position, fallout_until, major.then_some(attacker));
         }
+        self.detonate(&blast, fallout_until, major.then_some(attacker));
         victims.retain(|owner| *owner != attacker && !self.players[*owner].is_barbarian);
         let mut struck_names: Vec<String> = Vec::new();
         for (owner, name) in struck_cities {
@@ -532,11 +532,13 @@ impl Game {
     /// The ground a leak has reached by its `ring`th turn takes fallout.
     fn swan_contaminate(&mut self, site: Pos, ring: i32) {
         let until = self.turn.saturating_add(LEAK_FALLOUT);
-        for position in self.wdisk(site, ring) {
-            if let Some(tile) = self.map.tiles.get_mut(&position) {
+        let ground = self.wdisk(site, ring);
+        for position in &ground {
+            if let Some(tile) = self.map.tiles.get_mut(position) {
                 tile.fallout_until = tile.fallout_until.max(until);
             }
         }
+        self.leave_contaminated_work(&ground);
     }
 
     /// Radiation leak: `LEAK_SITES` cities around the world, drawn apart from

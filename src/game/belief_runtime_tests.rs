@@ -765,7 +765,7 @@ fn wmd_strikes_launch_from_range_consume_devices_and_leave_fallout() {
     );
     assert_eq!(game.players[0].counters["wmd_strikes"], 1);
     let city = &game.cities[&struck];
-    assert_eq!(city.pop, 3, "the blast halves the population");
+    assert_eq!(city.pop, 1, "all six worked in the blast, and one lives");
     assert_eq!(city.wall_hp, 0, "ground zero levels the Outer Defenses");
     assert!(
         game.units
