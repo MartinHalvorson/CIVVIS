@@ -119,19 +119,25 @@ fn a_lost_scout_is_replaced() {
             .filter_map(|(unit, home)| (*home == camp).then_some(*unit))
             .collect::<Vec<_>>()
     };
-    // Its guard stays. A Scout of a camp taken away would still look round.
-    let guard = game.barb_camp_guards.get(&camp).copied();
-    for unit in game.player_unit_ids(barbarian) {
-        if Some(unit) != guard {
-            game.remove_unit(unit);
-        }
+    for scout in scouts(&game) {
+        game.remove_unit(scout);
     }
+    // A turn of the Barbarians, with nobody from another camp about: a Scout of
+    // theirs looks round and takes a Builder it meets.
+    let turn = |game: &mut Game| {
+        for unit in game.player_unit_ids(barbarian) {
+            if game.barbarian_unit_home(unit) != Some(camp) {
+                game.remove_unit(unit);
+            }
+        }
+        game.turn += 1;
+        game.barbarian_phase();
+    };
     let mut waited = 0;
     while scouts(&game).is_empty() {
         waited += 1;
         assert!(waited < 100, "the camp never raised another Scout");
-        game.turn += 1;
-        game.barbarian_phase();
+        turn(&mut game);
     }
     assert_eq!(scouts(&game).len(), 1);
     assert_eq!(game.units[&scouts(&game)[0]].owner, barbarian);
@@ -145,16 +151,14 @@ fn a_lost_scout_is_replaced() {
         .map(|near| game.spawn_unit("builder", 0, near))
         .collect();
     for _ in 0..100 {
-        game.turn += 1;
-        game.barbarian_phase();
+        turn(&mut game);
         assert!(scouts(&game).is_empty(), "raised on top of a Builder");
     }
     for builder in builders {
         game.remove_unit(builder);
     }
     for _ in 0..100 {
-        game.turn += 1;
-        game.barbarian_phase();
+        turn(&mut game);
     }
     assert_eq!(scouts(&game).len(), 1);
 }
