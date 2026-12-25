@@ -1,7 +1,7 @@
 name: exp-late-frames
 
 # An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
-# runner"): without a graphics processor, from how many known tiles is the globe quicker looked up than painted?
+# runner"): without a graphics processor, does a first visit with few known tiles open later when its globe is looked up?
 
 on:
   pull_request:
@@ -26,15 +26,15 @@ jobs:
         shell: bash
         env:
           PYTHONUTF8: '1'
-          OUT: 'out'
-          CASE_S: '85'
+          CORES: '0,2'
         run: |
           cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
-          """Without a graphics processor: the globe looked up (planetSoftDraw) against painted (drawPlanetGround), by turns inside one running game, stretch by stretch, with how many known tiles face the viewer. The published files, but the page's tile limit is read from a variable."""
-          import base64, statistics, collections, http.server, json, os, pathlib, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+          """First visits to a published page with one of its files changed (SETUPS), everything served from this machine."""
+          import base64, collections, hashlib, re, http.server, json, mimetypes, os, pathlib, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
           sys.path.insert(0, os.environ.get("BETA", "beta")); import headless
-          SITE, EDGE = "https://www.civvis.ai", next(p for p in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p))
-          kept, lock, PAGES = {}, threading.Lock(), os.environ.get("PAGES", ",?mode=fronts").split(",")
+          ROUNDS, HOLD, SITE = int(sys.argv[1]), os.environ.get("HOLD"), "https://www.civvis.ai"
+          EDGE = next(p for p in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p))
+          kept, lock, SETUPS, NOW = {}, threading.Lock(), {}, ["published"]
           class Site(http.server.BaseHTTPRequestHandler):
               protocol_version = "HTTP/1.1"
               def log_message(self, *_): pass
@@ -44,80 +44,55 @@ jobs:
                       if self.path not in kept:
                           try: r = urllib.request.urlopen(urllib.request.Request(SITE + self.path, headers={"User-Agent": "Mozilla/5.0"}), timeout=90); kept[self.path] = r.status, r.headers.get("Content-Type", ""), r.read()
                           except urllib.error.HTTPError as e: kept[self.path] = e.code, "text/plain", b""
-                          if "/app_setup.js" in self.path:
-                              status, kind, body = kept[self.path]; assert body.count(b"=PLANET_SOFT_TILES*(") == 1, "the rule is not there to change"
-                              kept[self.path] = status, kind, body.replace(b"=PLANET_SOFT_TILES*(", b"=(globalThis.SOFT_TILES??1e3)*(")
                   status, kind, body = kept[self.path]
-                  try: self.send_response(status); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body))); self.send_header("Cache-Control", "no-cache"); self.end_headers(); self.wfile.write(body)
+                  if "/app_setup.js" in self.path: body = SETUPS[NOW[0]](body) if NOW[0] in SETUPS else body
+                  try: self.send_response(status); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body))); self.send_header("Cache-Control", "public, max-age=31536000, immutable" if "v=" in self.path else "no-cache"); self.end_headers(); self.wfile.write(body)
                   except OSError: pass
           class Server(http.server.ThreadingHTTPServer):
               daemon_threads = True
               def handle_error(self, *_): pass
-          class Dev(headless.Devtools):
-              def _listen(self):
-                  self.trace, self.done = [], threading.Event()
-                  while self.alive:
-                      m = json.loads(self.ws.recv())
-                      if "id" in m:
-                          with self.lock: waiting = self.answers.pop(m["id"], None)
-                          if waiting: waiting.put(m)
-                      elif m.get("method") == "Tracing.dataCollected": self.trace += m["params"]["value"]
-                      elif m.get("method") == "Tracing.tracingComplete": self.done.set()
           site = Server(("127.0.0.1", 0), Site); threading.Thread(target=site.serve_forever, daemon=True).start(); base = f"http://127.0.0.1:{site.server_address[1]}"
-          STRETCH = """(async () => { globalThis.SOFT_TILES = LIMIT; await new Promise(r => setTimeout(r, 700)); const seen = () => { const map = PLANET_GPU?.map; if (!map?.cells) return -1; const camera = planetCamera(), {out} = planetViewBasis(camera); let n = 0; for (let i = 0; i < map.cells.length; i++) if (dot3(map.cells[i].center, out) > -.03 && TMAP.get(map.cellKeys[i])) n++; return n; };
-           if (!globalThis.COUNTED) { globalThis.COUNTED = 1; globalThis.DRAWS = 0; const was = drawPlanetMap; drawPlanetMap = (...a) => { DRAWS++; return was(...a); }; }
-           const known = seen(), turn = state.turn, draws = DRAWS, began = performance.now(); let frames = 0, last = 0, long = 0; const gaps = []; await new Promise(done => { const step = now => { if (last) { frames++; gaps.push(now - last); } last = now; if (performance.now() - began < MS) requestAnimationFrame(step); else done(); }; requestAnimationFrame(step); });
-           gaps.sort((a, b) => a - b); const s = (performance.now() - began) / 1000; return {known, knownAfter: seen(), soft: !!PLANET_GPU?.soft, how: PLANET_GPU?.mapActive ? "looked up" : "painted", why: PLANET_GPU_MAP_STATS.declined, turn, turns: (state.turn - turn) / s, draws: (DRAWS - draws) / s, frames: frames / s, p90: gaps[Math.floor(gaps.length * .9)], s, scale: +cam.scale.toFixed(3)}; })()"""
-          def task(dev): return next(m["value"] for m in dev.call("Performance.getMetrics")["metrics"] if m["name"] == "TaskDuration")
-          CASES = [("from turn 4", "?mode=fronts", 4, 1920, 1080, 1, 0), ("from turn 30", "?mode=fronts", 30, 1920, 1080, 1, 0), ("from turn 4, larger", "?mode=fronts", 4, 2560, 1440, 1, 0), ("from turn 30, larger", "?mode=fronts", 30, 2560, 1440, 1, 0), ("from turn 30, small", "?mode=fronts", 30, 1366, 720, 1, 0)]
-          OUT = pathlib.Path(os.environ.get("OUT", ".")); OUT.mkdir(exist_ok=True, parents=True); whole = []
-          for name, query, watch, wide, high, slow, pace in CASES:
+          PAGE = """(() => { if (top !== window || !location.pathname.startsWith('/test')) return; const m = window.__m = {arm: ARM, turns: {}}; const now = () => Math.round(performance.now());
+            new PerformanceObserver(l => l.getEntries().forEach(e => { if (e.name === 'first-contentful-paint') m.picture = Math.round(e.startTime); })).observe({type: 'paint', buffered: true});
+            addEventListener('DOMContentLoaded', () => { m.read = now(); });
+            new MutationObserver((_, o) => { if (document.documentElement?.classList.contains('stage-settled')) { o.disconnect(); requestAnimationFrame(() => setTimeout(() => { m.world = now(); m.baked = +!!window.__civvisBeta?.opening?.baked; })); } }).observe(document, {attributes: true, subtree: true, attributeFilter: ['class']});
+            new PerformanceObserver(l => l.getEntries().forEach(e => { if (!m.turns[2]) m.busy = (m.busy || 0) + Math.round(e.duration); })).observe({type: 'longtask', buffered: true});
+            let last = 0; const step = t => { if (m.world && last && t - last > 50) { m.late = (m.late || 0) + Math.round(t - last); m.worst = Math.max(m.worst || 0, Math.round(t - last)); } last = t; if (window.CIVVIS_ENGINE_LOADING === true) m.waiting = 1; else if (m.waiting && !m.engine) m.engine = now();
+              try { const turn = state?.turn; for (const n of [2, 3, 5, 10]) if (turn >= n && !m.turns[n]) m.turns[n] = now(); } catch {} requestAnimationFrame(step); }; requestAnimationFrame(step); })();"""
+          KEYS = ["picture", "read", "world", "engine", "turn 2", "turn 5", "turn 10", "busy", "late", "worst", "baked"]
+          def visit(dev, seconds, page):
+              dev.call("Page.navigate", {"url": base.replace("127.0.0.1", "localhost") + "/about"}); time.sleep(1.5); dev.call("Page.navigate", {"url": base + "/test/" + page}); time.sleep(seconds)
+              m = json.loads(dev.call("Runtime.evaluate", {"expression": "JSON.stringify(window.__m || {})", "returnByValue": True})["result"]["value"]); t = m.get("turns", {})
+              return {**{k: m.get(k) for k in ("picture", "read", "world", "engine", "late", "worst", "baked", "busy")}, "turn 2": t.get("2"), "turn 5": t.get("5"), "turn 10": t.get("10")}
+          def browser(arm, cores):
               prof = tempfile.mkdtemp(prefix="exp-"); port = 9471
-              run = subprocess.Popen([EDGE, "--headless=new", "--disable-gpu", f"--remote-debugging-port={port}", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", f"--window-size={wide},{high}", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              command = [EDGE, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", "--disable-features=BackForwardCache", "--window-size=1366,720", "about:blank"]
+              run = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              if cores: subprocess.run(["powershell", "-NoProfile", "-Command", f"(Get-Process -Id {run.pid}).ProcessorAffinity = {(1 << cores) - 1}"], capture_output=True)  # its children take it over
               try:
                   for _ in range(60):
                       try: page = next(t for t in json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=5).read()) if t["type"] == "page"); break
                       except (OSError, StopIteration): time.sleep(.5)
-                  dev = Dev(page["webSocketDebuggerUrl"]); dev.call("Page.enable"); dev.call("Performance.enable"); dev.call("Page.navigate", {"url": base + "/test/" + query}); start = time.time()
-                  while time.time() - start < 60:
-                      time.sleep(.5)
-                      try:
-                          if (dev.evaluate("typeof state === 'object' && state?.turn") or 0) >= 8: break
-                      except RuntimeError: pass
-                  if watch and pace: dev.evaluate("spectatePlayer(state.players.find(p => !p.is_minor && !p.is_barbarian).id)"); time.sleep(1.5)
-                  if slow > 1: dev.call("Emulation.setCPUThrottlingRate", {"rate": slow})
-                  if pace: print("pace", pace, dev.evaluate(f"setPace({{ms: {pace}}}), 1"))
-                  got = []; end = time.time() + float(os.environ.get("CASE_S", "75")); k = 0
-                  while time.time() < end:
-                      limit = (1, 1e9, 1e9, 1)[k % 4]; k += 1
-                      if not pace:  # a new game for each stretch, seen from its 4th turn
-                          was = dev.evaluate("state.game_id ?? state.seed ?? state.turn"); dev.evaluate(f"globalThis.SOFT_TILES = {limit}, document.getElementById('restart-sim').click(), 1"); t0 = time.time()
-                          while time.time() - t0 < 12:
-                              time.sleep(.1); turn = dev.evaluate("Number.isInteger(state.view_player) ? state.turn : 999")
-                              if watch <= turn < watch + 60: break
-                      a = task(dev)
-                      try: r = dev.evaluate(STRETCH.replace("LIMIT", str(limit)).replace("MS", "2000"))
-                      except RuntimeError as e: print("  !", e, dev.console[-2:]); continue
-                      r["task"] = (task(dev) - a) * 1000 / (r["s"] + .7); got.append(r)  # the page's thread, ms a second, the settling 0.7 s with it
-                  dev.call("Emulation.setCPUThrottlingRate", {"rate": 1}); print(f"\n== {name} {wide}x{high}: soft {got[0]['soft']}, why {collections.Counter(r['why'] for r in got if r['how'] == 'painted').most_common(3)}", flush=True)
-                  for r in got: print("   ", json.dumps({k: round(v, 1) if isinstance(v, float) else v for k, v in r.items() if k not in ("s", "soft")}))
-                  for a, b in zip(got, got[1:]):
-                      if a["how"] != b["how"] and (not pace or 0 <= b["turn"] - a["turn"] < 90):
-                          p, l = (a, b) if a["how"] == "painted" else (b, a); whole.append((name, (p["known"] + l["known"] + p["knownAfter"] + l["knownAfter"]) / 4, p, l))
-                  for lo, hi in ((0, 100), (100, 200), (200, 300), (300, 450), (450, 700), (700, 1000), (1000, 9999)):
-                      pairs = [(p, l) for n, known, p, l in whole if n == name and lo <= known < hi]
-                      if not pairs: continue
-                      med = lambda f: statistics.median(f(p, l) for p, l in pairs)
-                      print(f"  {lo:4} to {hi:4} known tiles, {len(pairs):2} pairs, painted -> looked up: frames a second {med(lambda p, l: p['frames']):.1f} -> {med(lambda p, l: l['frames']):.1f} (more in {sum(l['frames'] > p['frames'] for p, l in pairs)}); maps a second {med(lambda p, l: p['draws']):.1f} -> {med(lambda p, l: l['draws']):.1f}; page ms a map {med(lambda p, l: p['task'] / max(p['draws'], .1)):.1f} -> {med(lambda p, l: l['task'] / max(l['draws'], .1)):.1f}; turns a second {med(lambda p, l: p['turns']):.1f} -> {med(lambda p, l: l['turns']):.1f}", flush=True)
-                  try:  # one held moment, both ways
-                      dev.evaluate("document.getElementById('specpause').click()"); time.sleep(1.5)
-                      for limit, how in ((1, "lookedup"), (1e9, "painted")):
-                          dev.evaluate(f"globalThis.SOFT_TILES = {limit}, draw(), 1"); time.sleep(1); dev.evaluate("draw(), 1"); time.sleep(.3)
-                          (OUT / f"{name.replace(' ', '-').replace(',', '')}-{how}.png").write_bytes(base64.b64decode(dev.call("Page.captureScreenshot", {"format": "png"})["data"]))
-                  except Exception as e: print("  no pictures:", e)
+                  dev = headless.Devtools(page["webSocketDebuggerUrl"]); dev.call("Page.enable"); time.sleep(2); NOW[0], where = arm.split(":")
+                  dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": PAGE.replace("ARM", json.dumps(arm))}); return visit(dev, 8, where)
               finally: subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], capture_output=True); time.sleep(1.5); shutil.rmtree(prof, ignore_errors=True)
+          med = lambda xs: sorted(xs)[len(xs) // 2] if xs else None
+          def get(path): return urllib.request.urlopen(base + path, timeout=90).read().decode()
+          shim = get("/test/shim.js"); bank = shim[shim.index("OPENING_BANK"):]; bank = bank[:bank.index("OPENING_SEED")]
+          for at, seed, version in [("", *x) for x in re.findall(r'"?(\d+)"?:"([0-9a-f]+)"', bank[:bank.index("modes")])] + [(a, s, v) for a, s, v in re.findall(r'at:"([^"]+)",seeds:\{"?(\d+)"?:"([0-9a-f]+)"', bank)]: urllib.request.urlopen(f"{base}/test/assets/openings/{at}{seed}.json.gz?v={version}", timeout=90).read(); print("world", at, seed, flush=True)
+          def gone(body): assert body.count(b"PLANET_SOFT_TILES=1e3") == 1; return body.replace(b"PLANET_SOFT_TILES=1e3", b"PLANET_SOFT_TILES=0")
+          SETUPS["gone"] = gone; SETUPS["rule"] = lambda body: body
+          ARMS = os.environ.get("ARMS", "rule:?mode=fronts,gone:?mode=fronts").split(",")
+          for where in ("", "?mode=fronts"): print("warm", browser("published:" + where, 0), flush=True)  # the files fetched, and not counted
+          for cores in [int(c) for c in os.environ.get("CORES", "0").split(",")]:
+              rows = collections.defaultdict(list)
+              for r in range(ROUNDS):
+                  for arm in ARMS[r % len(ARMS):] + ARMS[:r % len(ARMS)]:
+                      got = browser(arm, cores); rows[arm].append(got); print(f"cores {cores or 'all'} round {r} {arm:18} " + ", ".join(f"{k} {v}" for k, v in got.items() if v is not None), flush=True)
+              print(f"\n== medians, cores {cores or 'all'}\n{'':22}" + "".join(f"{k:>9}" for k in KEYS))
+              for arm in ARMS: got = rows[arm]; print(f"{arm:18}{len(got):>3} " + "".join(f"{str(med([g[k] for g in got if g[k] is not None])):>9}" for k in KEYS), flush=True)
           EOF_PY
-          python "$(cygpath -m "$RUNNER_TEMP")/exp.py" 
+          python "$(cygpath -m "$RUNNER_TEMP")/exp.py" 8
       - uses: actions/upload-artifact@v4
         if: always()
         with:
