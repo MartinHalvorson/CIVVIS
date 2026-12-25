@@ -1,0 +1,306 @@
+{
+  "schema": 1,
+  "observed_utc": "2026-12-25",
+  "ruleset": "RULESET_EXPANSION_2",
+  "speed": "GAMESPEED_ONLINE",
+  "question": "Does a Prince computer opponent earn one step of combat experience?",
+  "method": [
+    "Local unranked Ancient starts with the normal AI difficulty modifiers. No seat bonus override for these measurements.",
+    "In diagnostic games only, normalize equal Warrior melee to ten XP. Nine fixed points plus one for equal strength. Remove the attacker point. Raise the award cap and the first promotion threshold. Changes apply to both sides.",
+    "Place Barbarian Warriors near computer starts. At Warlord and Prince also place four more Warriors for each AI to get enough combat. Read unit ID, damage and GetExperiencePoints before each local turn. A direct ChangeExperience(10) on one opening Warrior per seat is a marker. It gives ten, independent of difficulty, before the sampled fights.",
+    "For each starting Warrior at full health on turn 2 with zero or ten XP, take the first positive XP change through turn 7. Require damage between 1 and 59 and a single award under 20 XP. Ignore other unit types.",
+    "A kill adds an extra base point. Keep every qualifying delta in the histogram. The smaller award for previously undamaged starters identifies the nonkill result. List the first several examples of that award, including the control below Prince."
+  ],
+  "diagnostic_parameters": {
+    "EXPERIENCE_NOT_COMBAT_RANGED": 9,
+    "EXPERIENCE_COMBAT_ATTACKER_BONUS": 0,
+    "EXPERIENCE_MAXIMUM_ONE_COMBAT": 30,
+    "EXPERIENCE_NEEDED_FOR_NEXT_LEVEL_MULTIPLIER": 25
+  },
+  "rungs": {
+    "DIFFICULTY_WARLORD": {
+      "game": "parity-xpn3-20261225T084243Z",
+      "awards": {
+        "10": 10,
+        "11": 1
+      },
+      "warriors": [
+        {
+          "seat": 1,
+          "id": 131073,
+          "turn": 4,
+          "before": 10,
+          "after": 20,
+          "damage": 25
+        },
+        {
+          "seat": 2,
+          "id": 131073,
+          "turn": 4,
+          "before": 10,
+          "after": 20,
+          "damage": 26
+        },
+        {
+          "seat": 5,
+          "id": 131073,
+          "turn": 7,
+          "before": 10,
+          "after": 20,
+          "damage": 40
+        },
+        {
+          "seat": 1,
+          "id": 196610,
+          "turn": 4,
+          "before": 0,
+          "after": 10,
+          "damage": 25
+        },
+        {
+          "seat": 1,
+          "id": 327684,
+          "turn": 3,
+          "before": 0,
+          "after": 10,
+          "damage": 26
+        },
+        {
+          "seat": 2,
+          "id": 262147,
+          "turn": 3,
+          "before": 0,
+          "after": 10,
+          "damage": 35
+        }
+      ]
+    },
+    "DIFFICULTY_PRINCE": {
+      "game": "parity-xpn4-20261225T084041Z",
+      "awards": {
+        "11": 3,
+        "13": 2
+      },
+      "warriors": [
+        {
+          "seat": 1,
+          "id": 393221,
+          "turn": 5,
+          "before": 0,
+          "after": 11,
+          "damage": 22
+        },
+        {
+          "seat": 2,
+          "id": 262147,
+          "turn": 4,
+          "before": 0,
+          "after": 11,
+          "damage": 27
+        },
+        {
+          "seat": 3,
+          "id": 327684,
+          "turn": 3,
+          "before": 0,
+          "after": 11,
+          "damage": 29
+        }
+      ]
+    },
+    "DIFFICULTY_KING": {
+      "game": "parity-xpn5-20261225T083431Z",
+      "awards": {
+        "12": 2
+      },
+      "warriors": [
+        {
+          "seat": 2,
+          "id": 196610,
+          "turn": 3,
+          "before": 0,
+          "after": 12,
+          "damage": 33
+        },
+        {
+          "seat": 4,
+          "id": 196610,
+          "turn": 3,
+          "before": 0,
+          "after": 12,
+          "damage": 37
+        }
+      ]
+    },
+    "DIFFICULTY_EMPEROR": {
+      "game": "parity-xpn6-20261225T083738Z",
+      "awards": {
+        "13": 9
+      },
+      "warriors": [
+        {
+          "seat": 1,
+          "id": 131073,
+          "turn": 3,
+          "before": 10,
+          "after": 23,
+          "damage": 34
+        },
+        {
+          "seat": 1,
+          "id": 262147,
+          "turn": 3,
+          "before": 0,
+          "after": 13,
+          "damage": 32
+        },
+        {
+          "seat": 2,
+          "id": 262147,
+          "turn": 3,
+          "before": 0,
+          "after": 13,
+          "damage": 25
+        },
+        {
+          "seat": 4,
+          "id": 131073,
+          "turn": 3,
+          "before": 10,
+          "after": 23,
+          "damage": 25
+        },
+        {
+          "seat": 4,
+          "id": 196610,
+          "turn": 3,
+          "before": 0,
+          "after": 13,
+          "damage": 24
+        },
+        {
+          "seat": 4,
+          "id": 262147,
+          "turn": 3,
+          "before": 0,
+          "after": 13,
+          "damage": 28
+        }
+      ]
+    },
+    "DIFFICULTY_IMMORTAL": {
+      "game": "parity-xpn7-20261225T083609Z",
+      "awards": {
+        "14": 10,
+        "16": 1
+      },
+      "warriors": [
+        {
+          "seat": 1,
+          "id": 131073,
+          "turn": 3,
+          "before": 10,
+          "after": 24,
+          "damage": 25
+        },
+        {
+          "seat": 1,
+          "id": 196610,
+          "turn": 3,
+          "before": 0,
+          "after": 14,
+          "damage": 27
+        },
+        {
+          "seat": 2,
+          "id": 196610,
+          "turn": 3,
+          "before": 0,
+          "after": 14,
+          "damage": 30
+        },
+        {
+          "seat": 2,
+          "id": 262147,
+          "turn": 5,
+          "before": 0,
+          "after": 14,
+          "damage": 20
+        },
+        {
+          "seat": 3,
+          "id": 131073,
+          "turn": 3,
+          "before": 10,
+          "after": 24,
+          "damage": 30
+        },
+        {
+          "seat": 3,
+          "id": 262147,
+          "turn": 3,
+          "before": 0,
+          "after": 14,
+          "damage": 28
+        }
+      ]
+    },
+    "DIFFICULTY_DEITY": {
+      "game": "parity-xpn8-20261225T083312Z",
+      "awards": {
+        "15": 7,
+        "17": 2
+      },
+      "warriors": [
+        {
+          "seat": 1,
+          "id": 262147,
+          "turn": 5,
+          "before": 0,
+          "after": 15,
+          "damage": 39
+        },
+        {
+          "seat": 1,
+          "id": 327684,
+          "turn": 4,
+          "before": 0,
+          "after": 15,
+          "damage": 32
+        },
+        {
+          "seat": 1,
+          "id": 393221,
+          "turn": 5,
+          "before": 0,
+          "after": 15,
+          "damage": 32
+        },
+        {
+          "seat": 2,
+          "id": 131073,
+          "turn": 3,
+          "before": 10,
+          "after": 25,
+          "damage": 23
+        },
+        {
+          "seat": 2,
+          "id": 262147,
+          "turn": 3,
+          "before": 0,
+          "after": 15,
+          "damage": 21
+        },
+        {
+          "seat": 3,
+          "id": 131073,
+          "turn": 3,
+          "before": 10,
+          "after": 25,
+          "damage": 29
+        }
+      ]
+    }
+  }
+}

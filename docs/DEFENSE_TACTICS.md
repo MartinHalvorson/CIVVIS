@@ -214,6 +214,25 @@ little. A gift is free, so this says where a better rule could pay, not that a r
 which buys the same thing will: `no-city-limit` buys 0.29 more cities at turn 80 on
 this field and leaves survival level (#9333).
 
+**From turn 90 only peace helps** (2026-12-25). The same question for the late game:
+one free gift from turn 90 on, whole games on the settings of `rhai-5-live-whole` after
+#9754, a Diplomacy seat on the live rules, the same 100 maps for each (seeds
+99200000+).
+
+| Gift from turn 90 | Wins | Maps gained / lost | z | Alive at the end | Cities lost |
+|---|---:|---:|---:|---:|---:|
+| none | 60 | | | 62 | 2.81 |
+| Peace with everyone, kept | **85** | 26 / 1 | **+4.8** | 93 | 0.90 |
+| Ancient and Medieval Walls in every city, Renaissance from 115 | 60 | 6 / 6 | 0.0 | 61 | 2.66 |
+| +30% Production in every city | 59 | 6 / 7 | -0.3 | 62 | 2.80 |
+| 40 Gold a turn | 57 | 5 / 8 | -0.8 | 61 | 2.79 |
+| Six Crossbowmen at turn 90 | 53 | 4 / 11 | -1.8 | 58 | 2.96 |
+
+So by turn 90 a seat has the strength it will be judged on, and no late spending on
+defence or growth is likely to show as wins. What is left is having fewer wars and
+shorter ones. A real peace cannot come before RHAI's ten turns, so the gift is the
+ceiling, not a target.
+
 Tried here and dropped, none with a gain: Machinery first (it came sooner on 3 of
 12 maps), the half-price upgrade card, and twenty live rules off as one group (300
 paired maps, alive at turn 100 50.0% with them and 49.3% without).

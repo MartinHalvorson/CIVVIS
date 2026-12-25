@@ -500,7 +500,10 @@ class TheHandicapIsPartOfTheConfiguration(unittest.TestCase):
     thing this ledger exists not to do.
     """
 
-    def test_prince_confers_nothing_so_the_mode_cannot_matter(self):
+    def test_base_prince_is_neutral_despite_live_ai_yields_and_experience(self):
+        rows = json.loads((fidelity.REPO / "data/difficulties.json").read_text())
+        self.assertEqual(rows["prince"]["ai_xp_pct"], 10)
+        self.assertEqual(rows["prince"]["ai_yield_pct"]["production"], 20)
         neutral = fidelity.neutral_rungs()
         self.assertIn("prince", neutral)
         self.assertEqual(
@@ -513,7 +516,7 @@ class TheHandicapIsPartOfTheConfiguration(unittest.TestCase):
 
     def test_every_other_shipped_rung_tilts_one_way_or_the_other(self):
         neutral = fidelity.neutral_rungs()
-        for rung in ("settler", "chieftain", "warlord", "king", "emperor", "deity"):
+        for rung in ("settler", "chieftain", "warlord", "king", "emperor", "immortal", "deity"):
             with self.subTest(rung=rung):
                 self.assertNotIn(
                     rung, neutral, "a rung with a bonus is not neutral"

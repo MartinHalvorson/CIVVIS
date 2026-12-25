@@ -1572,7 +1572,9 @@ impl Game {
                 }
                 continue;
             }
-            self.map.tiles.get_mut(&position).unwrap().flooded = true;
+            let tile = self.map.tiles.get_mut(&position).unwrap();
+            tile.flooded = true;
+            tile.pillage_road();
             self.damage_disaster_tile(position, 20);
         }
         for owner in protected_by_barrier {
@@ -1713,7 +1715,7 @@ impl Game {
             tile.district = None;
             tile.district_foundation = None;
             tile.wonder = None;
-            tile.road = 0;
+            tile.build_road(0);
             tile.continent = None;
             tile.coastal_lowland = 0;
             tile.flooded = false;

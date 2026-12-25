@@ -19,6 +19,8 @@ fn recruit(game: &mut Game, kind: &str) -> Result<(), String> {
 #[test]
 fn native_gp_unknown_merchant_does_not_pay_crassus_gold() {
     let mut game = native_offer("merchant", "a_merchant_of_a_later_patch");
+    let cost = game.gp_cost(0, "merchant");
+    game.name_great_person_offer("merchant", Some("colaeus"), cost);
     assert!(!game
         .rules
         .great_people
@@ -58,6 +60,8 @@ fn native_gp_matching_named_merchant_still_requires_activation() {
 #[test]
 fn native_gp_unnamed_export_still_recruits_a_physical_unit() {
     let mut game = native_offer("merchant", "masaru_ibuka");
+    let cost = game.gp_cost(0, "merchant");
+    game.name_great_person_offer("merchant", Some("colaeus"), cost);
     game.players[0].live_great_person_offer_individuals.clear();
     recruit(&mut game, "merchant").unwrap();
     assert_eq!(game.players[0].gold, 200.0);
@@ -213,7 +217,8 @@ fn native_gp_headless_merchant_keeps_immediate_retirement() {
     let mut game = native_offer("merchant", "masaru_ibuka");
     game.players[0].live_great_person_offers = None;
     game.players[0].live_great_person_offer_individuals.clear();
-    game.retired_great_people.insert("colaeus".into());
+    let cost = game.gp_cost(0, "merchant");
+    game.name_great_person_offer("merchant", Some("marcus_licinius_crassus"), cost);
     recruit(&mut game, "merchant").unwrap();
     assert_eq!(game.players[0].gold, 380.0);
     assert_eq!(game.players[0].great_people, ["marcus_licinius_crassus"]);

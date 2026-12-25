@@ -2922,7 +2922,8 @@ impl Game {
                 }
             }
             if (u.kind == "military_engineer"
-                || (u.kind == "builder" && self.owns_civ_unique(pid, "Aztec")))
+                || (u.kind == "builder"
+                    && (self.owns_civ_unique(pid, "Aztec") || self.led_by_the_first_emperor(pid))))
                 && u.charges > 0
                 && u.moves_left > 0.0
             {

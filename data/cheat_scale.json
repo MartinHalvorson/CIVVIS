@@ -4,7 +4,7 @@
     "order": 8,
     "ai_yield_pct": {"science": 48, "culture": 48, "production": 120, "gold": 120, "faith": 48},
     "ai_combat_strength": 5,
-    "ai_xp_pct": 50,
+    "ai_xp_pct": 60,
     "ai_bonus_units": {"warrior": 5, "builder": 3, "settler": 2}
   },
   "lv10": {
@@ -12,7 +12,7 @@
     "order": 9,
     "ai_yield_pct": {"science": 56, "culture": 56, "production": 140, "gold": 140, "faith": 56},
     "ai_combat_strength": 6,
-    "ai_xp_pct": 60,
+    "ai_xp_pct": 70,
     "ai_bonus_units": {"warrior": 6, "builder": 3, "settler": 3}
   }
 }
