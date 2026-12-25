@@ -506,6 +506,7 @@ pub mod adjacency;
 pub mod quests;
 
 mod actions;
+mod airborne;
 use actions::Currency;
 mod built_from_beside;
 mod city;
@@ -10281,6 +10282,11 @@ pub enum Action {
         target: Pos,
     },
     AirRebase {
+        unit: u32,
+        to: Pos,
+    },
+    /// Spec Ops jump out of a plane over `to`.
+    Paradrop {
         unit: u32,
         to: Pos,
     },

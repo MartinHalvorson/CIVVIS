@@ -1666,6 +1666,7 @@ impl Game {
                         to: destination,
                     });
                 }
+                acts.extend(self.paradrop_actions(pid, uid));
                 if spec.class == "military" {
                     if !embarked
                         && spec.has_ranged_attack()
@@ -2484,8 +2485,7 @@ impl Game {
                         || self.emergency_coalition_pair(pid, o.id);
                     if !non_aggression
                         && !self.host_blocks_war(pid, o.id)
-                        && !self.are_friends(pid, o.id)
-                        && !self.are_allied(pid, o.id)
+                        && !self.pact_bars_war(pid, o.id)
                     {
                         if self.surprise_war_allowed(pid, o.id) {
                             acts.push(Action::DeclareWar { player: o.id });
@@ -2557,15 +2557,25 @@ impl Game {
                             alliance: None,
                         });
                     }
-                    if self.can_ally(pid, o.id) && !self.are_allied(pid, o.id) {
+                    // Teammates too: theirs is an alliance without a kind, and
+                    // `DiplomaticStateActions` offers them each of these as
+                    // `TeamOnly`.
+                    if self.can_ally(pid, o.id) && self.alliance_with(pid, o.id).is_none() {
                         for kind in ["research", "cultural", "economic", "military", "religious"] {
+                            // "You already have an Alliance of this type with
+                            // another civilization", or they have.
+                            if self.alliance_kind_taken(pid, pid, kind)
+                                || self.alliance_kind_taken(pid, o.id, kind)
+                            {
+                                continue;
+                            }
                             acts.push(Action::ProposeDeal {
                                 player: o.id,
                                 give_gold: 0.0,
                                 give_gpt: 0.0,
                                 request_gold: 0.0,
                                 open_borders: self.tree_effect(pid, "open_borders") > 0.0,
-                                friendship: true,
+                                friendship: !self.same_team(pid, o.id),
                                 peace: false,
                                 alliance: Some(kind.to_string()),
                             });
@@ -2583,8 +2593,7 @@ impl Game {
                     }
                 } else if !p.is_minor
                     && !self.host_blocks_war(pid, o.id)
-                    && !self.are_friends(pid, o.id)
-                    && !self.are_allied(pid, o.id)
+                    && !self.pact_bars_war(pid, o.id)
                     && self.peace_treaty_until(pid, o.id).is_none()
                     && self.surprise_war_allowed(pid, o.id)
                 {
