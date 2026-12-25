@@ -306,10 +306,18 @@ fn audit_agreements(g: &Game, before: &Before, reported: &mut Reported, found: &
         let theirs = g.players[*other].alliances.get(&pid);
         let agreed = theirs.is_some_and(|back| back.kind == alliance.kind);
         let twice = kinds.insert(&alliance.kind, *other);
-        if !agreed || twice.is_some() || !g.players[*other].alive {
+        let gone = !g.players[*other].alive;
+        if !agreed || twice.is_some() || gone {
+            let fault = if gone {
+                "an alliance with a civilization that is gone"
+            } else if agreed {
+                "two alliances of one kind"
+            } else {
+                "an alliance one side does not have"
+            };
             reported.violation(
                 found,
-                "an alliance one side does not have",
+                fault,
                 format!("{pid} {other}"),
                 format!(
                     "t{turn} {civ}: {} with {}, theirs {:?}, also with {twice:?}",
@@ -412,10 +420,12 @@ mod tests {
                 }
             })
         };
-        let fault = ["an alliance one side does not have"];
         assert!(pairs(&[(0, 1), (1, 0)]).is_empty());
-        assert_eq!(pairs(&[(0, 1)]), fault);
-        assert_eq!(pairs(&[(0, 1), (1, 0), (0, 2), (2, 0)]), fault);
+        assert_eq!(pairs(&[(0, 1)]), ["an alliance one side does not have"]);
+        assert_eq!(
+            pairs(&[(0, 1), (1, 0), (0, 2), (2, 0)]),
+            ["two alliances of one kind"]
+        );
     }
 
     #[test]

@@ -122,6 +122,34 @@ fn complete_boards_keep_their_existing_elimination_behavior() {
     assert!(!g.players[1].alive);
 }
 
+#[test]
+fn an_eliminated_civilization_leaves_no_agreement_behind() {
+    let mut g = board();
+    let until = g.turn + 30;
+    for (seat, other) in [(0, 1), (1, 0)] {
+        let alliance = AllianceState {
+            kind: "economic".to_string(),
+            points: 0.0,
+            level: 1,
+            ends: until,
+        };
+        let player = &mut g.players[seat];
+        player.alliances.insert(other, alliance);
+        player.friends_until.insert(other, until);
+        player.open_borders_until.insert(other, until);
+    }
+    let city = g.player_city_ids(1)[0];
+    g.capture_city(city, 0);
+    g.do_keep_city(0, city).unwrap();
+    assert!(!g.players[1].alive);
+    for (seat, other) in [(0, 1), (1, 0)] {
+        let player = &g.players[seat];
+        assert!(!player.alliances.contains_key(&other));
+        assert!(!player.friends_until.contains_key(&other));
+        assert!(!player.open_borders_until.contains_key(&other));
+    }
+}
+
 fn host_board() -> (Snapshot, StateSnapshot) {
     let state = state_from_json(r#"{
         "turn":105,
