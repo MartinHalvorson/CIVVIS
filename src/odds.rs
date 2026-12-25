@@ -422,7 +422,7 @@ fn handicap_elo(game: &Game, pid: usize) -> f64 {
     let yields = if dealt {
         spec.ai_yield_pct
     } else {
-        game.handicap_yield_spec().ai_yield_pct
+        game.rung_yield_pct()
     };
     let mean_yield =
         (yields.production + yields.gold + yields.science + yields.culture + yields.faith) / 5.0;

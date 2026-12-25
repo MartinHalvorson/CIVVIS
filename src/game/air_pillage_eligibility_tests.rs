@@ -193,6 +193,36 @@ fn observed_ground_pillage_requires_its_full_movement_cost_before_doing_damage()
     }
 }
 
+/// "3 Movement Points, or all your movement (if you have Movement Points of
+/// less than 3)": a Warrior, Archer or Musketman pillages from a full turn's
+/// movement, and from nothing less.
+#[test]
+fn observed_foot_soldier_pillages_with_its_full_movement() {
+    for kind in ["warrior", "archer", "musketman"] {
+        let (mut game, _, target) = fixture(false);
+        let raider = game.spawn_test_unit(kind, 0, target);
+        let action = Action::Pillage { unit: raider };
+        game.host_observed = std::sync::Arc::new(std::collections::BTreeSet::from([target]));
+        let full = game.unit_max_moves(raider);
+        assert!(full < 3.0, "{kind} must be slower than the pillage cost");
+
+        game.units.get_mut(&raider).unwrap().moves_left = full - 1.0;
+        assert!(!game.legal_actions(0).contains(&action), "{kind}");
+        assert!(game.apply(0, &action).is_err(), "{kind}");
+        assert!(!game.map.tiles[&target].pillaged, "{kind}");
+
+        game.units.get_mut(&raider).unwrap().moves_left = full;
+        assert!(game.legal_actions(0).contains(&action), "{kind}");
+        assert!(
+            game.legal_doctrine_actions(0, raider).contains(&action),
+            "{kind}"
+        );
+        game.apply(0, &action).unwrap();
+        assert!(game.map.tiles[&target].pillaged, "{kind}");
+        assert_eq!(game.units[&raider].moves_left, 0.0, "{kind}");
+    }
+}
+
 #[test]
 fn land_garrison_can_still_be_attacked_instead_of_air_pillaged() {
     let (mut game, bomber, target) = fixture(true);

@@ -3556,6 +3556,9 @@ impl Game {
                     continue;
                 }
                 for choice in &resolution.choices {
+                    if !self.congress_choice_open_to(pid, &resolution.id, choice) {
+                        continue;
+                    }
                     if let Some(proposal) = self.emergency_proposal_for_resolution(&resolution.id) {
                         let (outcome, target) = Self::congress_choice_parts(choice);
                         let allowed = (proposal.eligible.contains(&pid)
