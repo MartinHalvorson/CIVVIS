@@ -3434,7 +3434,7 @@ its Loyalty stays at 100. The anchor's city-states now defend with the units and
 Walls of the age and keep their cities, so every profile with one plays on.
 
 The engine before this change measures **16,458 decisions /
-`0xf8f5_7623_0c86_d4db`**. The corrected engine measures **NEWDEC decisions /
-`NEWFNV`**. The legacy planning configuration and the five anchor profiles are
+`0xf8f5_7623_0c86_d4db`**. The corrected engine measures **16,398 decisions /
+`0x4ee9_87e1_65fe_2e50`**. The legacy planning configuration and the five anchor profiles are
 unchanged. This re-pin records a rules boundary and does not establish stronger
 play.
