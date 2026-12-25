@@ -541,13 +541,13 @@ impl From<GameSer> for Game {
         g.migrate_favor();
         g.migrate_governors();
         g.refresh_great_person_offers();
-        if !has_remembered_tiles {
+        if !has_remembered_tiles && !crate::mutant(16) {
             // Such a save knows which tiles were explored, but not how they looked. The
             // loaded world says that once.
             g.backfill_visibility_memory();
             g.refresh_all_visibility();
         }
-        g.repair_legacy_war_log();
+        if !crate::mutant(18) { g.repair_legacy_war_log(); }
         g
     }
 }
@@ -555,7 +555,7 @@ impl From<GameSer> for Game {
 /// The rules the game was played by, with the technologies and civics its own seed drew.
 fn saved_rules(s: &GameSer) -> Arc<Rules> {
     let mut rules = Rules::for_game(s.seed, s.future_tree_layout.as_ref(), s.future_era);
-    if s.map.tiles.values().any(|tile| tile.terrain == "unknown") {
+    if s.map.tiles.values().any(|tile| tile.terrain == "unknown" && !crate::mutant(3)) {
         // Mirror-only terrain is injected after normal ruleset loading so it
         // survives a save round trip without changing the audited fingerprint.
         Arc::make_mut(&mut rules).enable_unknown_terrain();
@@ -564,7 +564,7 @@ fn saved_rules(s: &GameSer) -> Arc<Rules> {
     let civs: Vec<String> = majors.map(|player| player.civ.clone()).collect();
     if civs
         .iter()
-        .any(|civ| !leader_roster::uses_civ6_mechanics(civ))
+        .any(|civ| !leader_roster::uses_civ6_mechanics(civ) && !crate::mutant(17))
     {
         leader_roster::install_neutral_identities(Arc::make_mut(&mut rules), &civs);
     }
@@ -576,19 +576,19 @@ fn saved_rules(s: &GameSer) -> Arc<Rules> {
 /// to Standard.
 fn saved_speed(s: &GameSer) -> GameSpeed {
     if s.speed == "standard" {
-        return s.game_speed;
+        return if crate::mutant(1) { GameSpeed::Standard } else { s.game_speed };
     }
-    GameSpeed::from_id(&s.speed).unwrap_or(s.game_speed)
+    GameSpeed::from_id(&s.speed).unwrap_or(if crate::mutant(2) { GameSpeed::Standard } else { s.game_speed })
 }
 
 impl Game {
     /// Who stands where, which a save leaves out.
     fn index_positions(&mut self) {
         for unit in self.units.values() {
-            self.occ.push(&self.map.tiles, unit.pos, unit.id);
+            if !crate::mutant(4) { self.occ.push(&self.map.tiles, unit.pos, unit.id); }
         }
         for city in self.cities.values() {
-            self.city_by_pos.insert(&self.map.tiles, city.pos, city.id);
+            if !crate::mutant(5) { self.city_by_pos.insert(&self.map.tiles, city.pos, city.id); }
         }
     }
 
@@ -600,18 +600,18 @@ impl Game {
             let max = self.city_max_wall_hp(city);
             let has_encampment = self.city_has_district_family(city, crate::name!("encampment"));
             let city = self.cities.get_mut(&cid).unwrap();
-            if city.wall_hp < 0 {
+            if city.wall_hp < 0 && !crate::mutant(6) {
                 city.wall_hp = max;
             }
-            if has_encampment {
-                if city.encampment_hp <= 0 && !city.encampment_pillaged {
+            if has_encampment || crate::mutant(7) {
+                if city.encampment_hp <= 0 && (!city.encampment_pillaged || crate::mutant(8)) {
                     city.encampment_hp = 100;
                 }
-                if city.encampment_wall_hp < 0 {
+                if city.encampment_wall_hp < 0 && !crate::mutant(9) {
                     city.encampment_wall_hp = max;
                 }
             }
-            self.restore_other_defending_districts(cid);
+            if !crate::mutant(10) { self.restore_other_defending_districts(cid); }
         }
     }
 
@@ -622,8 +622,8 @@ impl Game {
             // Missing legacy fields already deserialize through `one_attack`.
             // Preserve a real mid-turn zero so save/load cannot restore an
             // attack that the unit has already spent.
-            unit.attacks_left = unit.attacks_left.clamp(0, max_attacks);
-            if unit.religion.is_none() && self.rules.units[unit.kind].class == "religious" {
+            unit.attacks_left = unit.attacks_left.clamp(if crate::mutant(11) { 1.min(max_attacks) } else { 0 }, max_attacks);
+            if !crate::mutant(12) && unit.religion.is_none() && self.rules.units[unit.kind].class == "religious" {
                 unit.religion = self.players[unit.owner].religion.clone();
             }
         }
@@ -639,7 +639,7 @@ impl Game {
     /// (seen by the core-state probe, #5749).
     fn migrate_favor(&mut self) {
         for player in self.players.iter_mut() {
-            if player.diplomatic_favor.is_nan() {
+            if player.diplomatic_favor.is_nan() || (player.diplomatic_favor == 0.0 && crate::mutant(13)) {
                 let earned = player.counters.get("diplomatic_favor").copied();
                 player.diplomatic_favor = earned.unwrap_or(0).max(0) as f64;
             }
@@ -650,7 +650,7 @@ impl Game {
     fn migrate_governors(&mut self) {
         let governors: Vec<Name> = self.rules.governors.keys().cloned().collect();
         for player in self.players.iter_mut() {
-            if !player.governor_roster.is_empty() || player.governors.is_empty() {
+            if crate::mutant(14) || !player.governor_roster.is_empty() || player.governors.is_empty() {
                 continue;
             }
             for (governor, city) in governors.iter().zip(player.governors.iter().copied()) {
@@ -664,7 +664,7 @@ impl Game {
                     },
                 );
             }
-            player.governor_titles_spent = player.governor_roster.len();
+            if !crate::mutant(15) { player.governor_titles_spent = player.governor_roster.len(); }
         }
     }
 }
@@ -903,5 +903,405 @@ mod tests {
         assert!(saved.len() > 100, "only {} saved fields found", saved.len());
         let forgotten: Vec<_> = saved.difference(&loaded).collect();
         assert!(forgotten.is_empty(), "saved, never loaded: {forgotten:?}");
+    }
+}
+fn old_load(s: GameSer) -> Game {
+        let needs_visibility_backfill = s.visibility_memory_version == 0;
+        let has_unknown_terrain = s.map.tiles.values().any(|tile| tile.terrain == "unknown");
+        let seated_identities: Vec<String> = s
+            .players
+            .iter()
+            .filter(|player| player.is_major())
+            .map(|player| player.civ.clone())
+            .collect();
+        let mut rules = Rules::for_game(s.seed, s.future_tree_layout.as_ref(), s.future_era);
+        if has_unknown_terrain {
+            // Mirror-only terrain is injected after normal ruleset loading so it
+            // survives a save round trip without changing the audited fingerprint.
+            Arc::make_mut(&mut rules).enable_unknown_terrain();
+        }
+        if seated_identities
+            .iter()
+            .any(|civ| !leader_roster::uses_civ6_mechanics(civ))
+        {
+            leader_roster::install_neutral_identities(
+                Arc::make_mut(&mut rules),
+                &seated_identities,
+            );
+        }
+        // Both speed representations exist for save compatibility. Prefer an
+        // explicit ruleset speed, except when loading an older map-script save
+        // whose absent string field defaulted to Standard.
+        let (speed, game_speed) = if s.speed == "standard" && s.game_speed != GameSpeed::Standard {
+            (s.game_speed.id().to_string(), s.game_speed)
+        } else {
+            let game_speed = GameSpeed::from_id(&s.speed).unwrap_or(s.game_speed);
+            (game_speed.id().to_string(), game_speed)
+        };
+        // The board every game starts from holds what a save leaves out: the caches,
+        // the settings of a search, and the host's answers of one turn. Below stands
+        // each saved field, which `every_saved_field_is_loaded` checks.
+        let options = GameOptions::new(
+            s.players.len(),
+            s.map.width,
+            s.map.height,
+            s.seed,
+            s.max_turns,
+            0,
+        );
+        let mut g = Game {
+            seed: s.seed,
+            difficulty: s.difficulty,
+            barbarian_difficulty: s.barbarian_difficulty,
+            speed,
+            human_seats: s.human_seats,
+            handicap_exempt: s.handicap_exempt,
+            seat_cheat_levels: s.seat_cheat_levels,
+            ai_yield_rung: s.ai_yield_rung,
+            ai_space_project_cost_pct: s.ai_space_project_cost_pct,
+            ai_late_science_pct: s.ai_late_science_pct,
+            ai_yield_curve: s.ai_yield_curve,
+            ai_space_tech_floor: s.ai_space_tech_floor,
+            ai_luxury_sale_pct: s.ai_luxury_sale_pct,
+            ai_leaves_the_statue: s.ai_leaves_the_statue,
+            ai_statue_opens: s.ai_statue_opens,
+            ai_contests_diplomacy: s.ai_contests_diplomacy,
+            ai_theological_attack_pct: s.ai_theological_attack_pct,
+            mods: s.mods,
+            base_ruleset: s.base_ruleset,
+            start_era: s.start_era,
+            future_era: s.future_era,
+            turn_structure: s.turn_structure,
+            moon_deposits: s.moon_deposits.into(),
+            map_script: s.map_script,
+            leader_pool: s.leader_pool.available_or_default(),
+            map_poles: s.map_poles,
+            start_position: s.start_position,
+            world_age: s.world_age,
+            game_speed,
+            max_turns: s.max_turns,
+            turn: s.turn,
+            current: s.current,
+            winner: s.winner,
+            victory_type: s.victory_type,
+            decided: s.decided,
+            victory_conditions: s.victory_conditions,
+            mercy_rule: s.mercy_rule,
+            mercy_lanes: s.mercy_lanes,
+            required_victory_types: s.required_victory_types,
+            tactics: s.tactics,
+            arena_flags: s.arena_flags.into(),
+            victories_won: s.victories_won.into(),
+            next_id: s.next_id,
+            players: s.players.into(),
+            units: s.units.into_iter().map(|u| (u.id, u)).collect(),
+            spies: s.spies.into_iter().map(|spy| (spy.id, spy)).collect(),
+            cities: s.cities.into_iter().map(|c| (c.id, c)).collect(),
+            at_war: s.at_war.into_iter().collect(),
+            peace_treaties: s.peace_treaties.into_iter().collect(),
+            wars: s.wars.into_iter().collect(),
+            chronicle: Chronicle {
+                events: s.events.into(),
+                siege: SiegeCensus::default(),
+                disasters: DisasterCensus::default(),
+                concluded_wars: Arc::new(s.concluded_wars),
+                nuclear_strikes: Arc::new(s.nuclear_strikes),
+                turn_stats: Arc::new(s.turn_stats),
+                unit_move_trails: Arc::new(UnitMoveTrails::from_vec(s.unit_move_trails)),
+            },
+            barb_pid: s.barb_pid,
+            barb_camps: s.barb_camps.into_iter().collect(),
+            barb_naval_camps: s.barb_naval_camps.into_iter().collect(),
+            barb_camp_guards: s.barb_camp_guards.into_iter().collect(),
+            barb_scout_homes: s.barb_scout_homes.into(),
+            barb_raider_homes: s.barb_raider_homes.into(),
+            barb_scout_targets: s.barb_scout_targets.into(),
+            barb_camp_targets: s.barb_camp_targets.into_iter().collect(),
+            barb_alerted_until: s.barb_alerted_until.into_iter().collect(),
+            barb_raid_stages: s.barb_raid_stages.into_iter().collect(),
+            barb_boldness: s.barb_boldness.into_iter().collect(),
+            barb_next_recruit: s.barb_next_recruit.into_iter().collect(),
+            barb_camp_sites: s.barb_camp_sites.into_iter().collect(),
+            antiquities: s.antiquities.into_iter().collect(),
+            antiquities_laid: s.antiquities_laid,
+            routes: s.routes,
+            route_ways: s.route_ways,
+            world_era: s.world_era,
+            world_era_since: s.world_era_since,
+            world_era_countdown_end: s.world_era_countdown_end,
+            climate_phase: s.climate_phase,
+            forest_at_start: s.forest_at_start,
+            deforestation_points: s.deforestation_points,
+            deforestation_turns: s.deforestation_turns,
+            meteor_strikes: s.meteor_strikes,
+            disaster_intensity: s.disaster_intensity,
+            disaster_frequency: s.disaster_frequency,
+            game_modes: s.game_modes.into(),
+            disaster_sites: s.disaster_sites,
+            storms: s.storms,
+            droughts: s.droughts,
+            fires: s.fires,
+            black_swans: s.black_swans,
+            retired_great_people: s.retired_great_people.into(),
+            great_person_offer_costs: s.great_person_offer_costs.into(),
+            pending_deals: s.pending_deals,
+            active_trade_deals: s.active_trade_deals,
+            next_deal_id: s.next_deal_id,
+            congress: s.congress,
+            next_regular_congress: s.next_regular_congress,
+            active_congress_effects: s.active_congress_effects,
+            competition: s.competition,
+            aid_requests: s.aid_requests,
+            competition_lockout_until: s.competition_lockout_until.into(),
+            native_competitions: s.native_competitions,
+            last_special_session: s.last_special_session,
+            pending_emergencies: s.pending_emergencies,
+            active_emergencies: s.active_emergencies,
+            host: Arc::new(HostMirror {
+                observed_military_power: Arc::new(s.observed_military_power),
+                host_unit_facts: Arc::new(s.host_unit_facts),
+                host_inbound_spy_posts: Arc::new(s.host_inbound_spy_posts),
+                host_maintenance: Arc::new(s.host_maintenance),
+                observed_score: Arc::new(s.observed_score),
+                observed_rival_wars: Arc::new(s.observed_rival_wars),
+                observed_person_rivals: Arc::new(s.observed_person_rivals),
+                observed_rival_cards: Arc::new(s.observed_rival_cards),
+                observed_fellow_seats: Arc::new(s.observed_fellow_seats),
+                observed_city_palaces: Arc::new(s.observed_city_palaces),
+                observed_city_religion_markers: Arc::new(s.observed_city_religion_markers),
+                observed_city_faiths: Arc::new(s.observed_city_faiths),
+                observed_strategic_income_adjustments: Arc::new(
+                    s.observed_strategic_income_adjustments,
+                ),
+                observed_trade_capacity: Arc::new(s.observed_trade_capacity),
+                observed_spy_capacity: s.observed_spy_capacity,
+                observed_leader_types: Arc::new(s.observed_leader_types),
+                observed_yield_adjustments: Arc::new(s.observed_yield_adjustments),
+                observed_public_empire_stats: Arc::new(s.observed_public_empire_stats),
+                unseen_city_owners: s.unseen_city_owners,
+                observed_majority_religion: Arc::new(s.observed_majority_religion),
+                observed_visiting_tourists: Arc::new(
+                    s.observed_visiting_tourists.into_iter().collect(),
+                ),
+                observed_city_yield_adjustments: Arc::new(s.observed_city_yield_adjustments),
+                observed_city_amenity_adjustments: Arc::new(s.observed_city_amenity_adjustments),
+                observed_luxury_adjustments: Arc::new(
+                    s.observed_luxury_adjustments.into_iter().collect(),
+                ),
+                observed_city_housing_adjustments: Arc::new(s.observed_city_housing_adjustments),
+                observed_tile_yield_adjustments: Arc::new(
+                    s.observed_tile_yield_adjustments.into_iter().collect(),
+                ),
+                observed_route_posts: Arc::new(s.observed_route_posts.into_iter().collect()),
+                great_commanders: Arc::new(s.great_commanders),
+                observed_great_work_housing: s.observed_great_work_housing.map(Arc::new),
+                observed_route_yields: Arc::new(s.observed_route_yields.into_iter().collect()),
+                observed_incoming_route_deltas: Arc::new(s.observed_incoming_route_deltas),
+                observed_route_options: Arc::new(s.observed_route_options.into_iter().collect()),
+                observed_appeal: Arc::new(s.observed_appeal.into_iter().collect()),
+                observed_fresh_water: Arc::new(s.observed_fresh_water.into_iter().collect()),
+                observed_tourism_per_turn: Arc::new(
+                    s.observed_tourism_per_turn.into_iter().collect(),
+                ),
+                observed_climate: s.observed_climate,
+                observed_city_worked_tiles: Arc::new(s.observed_city_worked_tiles),
+                observed_city_specialists: Arc::new(s.observed_city_specialists),
+                observed_city_loyalty_per_turn: Arc::new(s.observed_city_loyalty_per_turn),
+                observed_settlement_loyalty: s.observed_settlement_loyalty.map(Arc::new),
+                observed_city_strength: Arc::new(s.observed_city_strength),
+                observed_city_ranged_strength: Arc::new(s.observed_city_ranged_strength),
+                observed_city_max_wall_hp: Arc::new(s.observed_city_max_wall_hp),
+                host_competitions: Arc::new(s.host_competitions),
+                // Not carried in a save: host refusals are rebuilt from the run's event
+                // log on every reconstruction, so a stale copy would only mislead.
+                ..HostMirror::default()
+            }),
+            ..options.empty_board(rules, s.map, s.rng)
+        };
+        g.set_host_research_prerequisites(s.host_research_prerequisites)
+            .unwrap_or_else(|error| panic!("invalid saved native research prerequisites: {error}"));
+        // Saves from before the two-stage Loyalty model have no Free Cities
+        // seat. Appending it preserves every existing player id.
+        g.ensure_free_city_player();
+        for u in g.units.values() {
+            g.occ.push(&g.map.tiles, u.pos, u.id);
+        }
+        for c in g.cities.values() {
+            g.city_by_pos.insert(&g.map.tiles, c.pos, c.id);
+        }
+        let legacy: Vec<u32> = g
+            .cities
+            .values()
+            .filter(|c| c.wall_hp < 0)
+            .map(|c| c.id)
+            .collect();
+        for cid in legacy {
+            let max = g.city_max_wall_hp(&g.cities[&cid]);
+            g.cities.get_mut(&cid).unwrap().wall_hp = max;
+        }
+        let legacy_encampments: Vec<u32> = g
+            .cities
+            .values()
+            .filter(|c| g.city_has_district_family(c, crate::name!("encampment")))
+            .map(|c| c.id)
+            .collect();
+        for cid in legacy_encampments {
+            let max = g.city_max_wall_hp(&g.cities[&cid]);
+            let city = g.cities.get_mut(&cid).unwrap();
+            if city.encampment_hp <= 0 && !city.encampment_pillaged {
+                city.encampment_hp = 100;
+            }
+            if city.encampment_wall_hp < 0 {
+                city.encampment_wall_hp = max;
+            }
+        }
+        for cid in g.cities.keys().copied().collect::<Vec<_>>() {
+            g.restore_other_defending_districts(cid);
+        }
+        let unit_ids: Vec<u32> = g.units.keys().copied().collect();
+        for uid in unit_ids {
+            let max_attacks = g.unit_max_attacks(uid);
+            let unit = g.units.get_mut(&uid).unwrap();
+            // Missing legacy fields already deserialize through `one_attack`.
+            // Preserve a real mid-turn zero so save/load cannot restore an
+            // attack that the unit has already spent.
+            unit.attacks_left = unit.attacks_left.clamp(0, max_attacks);
+            if unit.religion.is_none() && g.rules.units[unit.kind].class == "religious" {
+                unit.religion = g.players[unit.owner].religion.clone();
+            }
+        }
+        let governor_ids: Vec<Name> = g.rules.governors.keys().cloned().collect();
+        for player in g.players.iter_mut() {
+            // Favor lived in the generic counter map in pre-trade saves.
+            // Migrate it once into the typed balance used by Congress and
+            // diplomatic trades without changing the save format version.
+            // Only a save with no favor field qualifies: the engine still adds
+            // every grant to `counters["diplomatic_favor"]`, so it is a
+            // lifetime total, and treating a spent balance of exactly zero as
+            // "never migrated" handed a seat back everything it had ever
+            // earned (seen by the core-state probe, #5749).
+            if player.diplomatic_favor.is_nan() {
+                player.diplomatic_favor = player
+                    .counters
+                    .get("diplomatic_favor")
+                    .copied()
+                    .unwrap_or(0)
+                    .max(0) as f64;
+            }
+            if player.governor_roster.is_empty() && !player.governors.is_empty() {
+                for (governor, city) in governor_ids.iter().zip(player.governors.iter().copied()) {
+                    player.governor_roster.insert(
+                        governor.to_string(),
+                        GovernorState {
+                            city: Some(city),
+                            assigned_turn: 0,
+                            disabled_until: 0,
+                            promotions: BTreeSet::new(),
+                        },
+                    );
+                }
+                player.governor_titles_spent = player.governor_roster.len();
+            }
+        }
+        g.refresh_great_person_offers();
+        if needs_visibility_backfill {
+            // Legacy saves know which tiles were explored but predate
+            // last-seen snapshots. Seed those once from the loaded world.
+            g.backfill_visibility_memory();
+            g.refresh_all_visibility();
+        }
+        g.repair_legacy_war_log();
+        g
+}
+
+#[cfg(test)]
+mod trial63 {
+    use super::*;
+    use crate::ai::{run_game_observed, AdvancedAi, Ai, BasicAi};
+    use serde_json::{json, Value};
+    struct Dice(u64);
+    impl Dice {
+        fn of(&mut self, n: usize) -> usize { self.0 ^= self.0 << 13; self.0 ^= self.0 >> 7; self.0 ^= self.0 << 17; (self.0 >> 11) as usize % n }
+        fn one_in(&mut self, n: usize) -> bool { self.of(n) == 0 }
+    }
+    fn boards(seed: u64, minors: usize) -> Vec<Game> {
+        let mut game = Game::new_with(GameOptions::new(3, 40, 26, seed, 120, minors));
+        let mut ais: Vec<Box<dyn Ai + Send>> = game.players.iter().map(|p| -> Box<dyn Ai + Send> { if p.is_major() { let mut ai = AdvancedAi::new(); ai.enable_site_deployment(); Box::new(ai) } else { Box::new(BasicAi::new()) } }).collect();
+        let mut out = Vec::new();
+        run_game_observed(&mut game, &mut ais, |b| if [1, 40, 80, 118].contains(&b.turn) { out.push(b.clone()); });
+        out
+    }
+    fn drop_key(v: &mut Value, k: &str) { v.as_object_mut().unwrap().remove(k); }
+    /// As before wars had numbers of their own.
+    fn strip_conflicts(v: &mut Value) {
+        match v {
+            Value::Object(m) => { if m.contains_key("conflict") { m.insert("conflict".into(), json!(0)); m.insert("participants".into(), json!([])); } m.values_mut().for_each(strip_conflicts); }
+            Value::Array(a) => a.iter_mut().for_each(strip_conflicts),
+            _ => {}
+        }
+    }
+    fn age(v: &mut Value, d: &mut Dice) {
+        if d.one_in(3) { drop_key(v, "visibility_memory_version"); }
+        if d.one_in(3) { drop_key(v, "future_tree_layout"); }
+        if d.one_in(3) { v["speed"] = json!(["standard", "online", "marathon", "quick", "bogus"][d.of(5)]); }
+        if d.one_in(3) { v["game_speed"] = json!(["Standard", "Online", "Marathon", "standard", "online"][d.of(5)]); }
+        if d.one_in(6) { drop_key(v, "wars"); }
+        if d.one_in(6) { drop_key(v, "concluded_wars"); }
+        if d.one_in(8) { let t = d.of(3); if let Some(tiles) = v["map"]["tiles"].as_array_mut() { if let Some(x) = tiles.get_mut(t) { if x["terrain"].is_string() { x["terrain"] = json!("unknown"); } } } }
+        if d.one_in(8) { v["players"][0]["civ"] = json!(["Atlantis", "Sumeria", "Player 1"][d.of(3)]); }
+        if d.one_in(6) { let other: Vec<_> = leader_roster::all().iter().map(|e| e.civ.clone()).filter(|c| !leader_roster::uses_civ6_mechanics(c)).collect(); assert!(!other.is_empty()); v["players"][0]["civ"] = json!(other[d.of(other.len())]); }
+        for log in ["wars", "concluded_wars"] { if d.one_in(2) { strip_conflicts(&mut v[log]); } }
+        let cids: Vec<Value> = v["cities"].as_array().unwrap().iter().map(|c| c["id"].clone()).collect();
+        for c in v["cities"].as_array_mut().unwrap() {
+            if d.one_in(3) { c["wall_hp"] = json!([-1, 0, 50][d.of(3)]); }
+            if d.one_in(3) { drop_key(c, "wall_hp"); }
+            if d.one_in(2) { c["encampment_hp"] = json!([-1, 0, 40][d.of(3)]); }
+            if d.one_in(2) { c["encampment_wall_hp"] = json!([-1, 0, 40][d.of(3)]); }
+            if d.one_in(3) { c["encampment_pillaged"] = json!(d.one_in(2)); }
+            if d.one_in(3) { drop_key(c, "defending_districts"); }
+            if d.one_in(3) { let at = c["pos"].clone(); if let Some(x) = c["districts"].as_object_mut() { x.insert(["encampment", "ikanda", "thanh", "oppidum"][d.of(4)].to_string(), at); } }
+            if d.one_in(3) { if let Some(x) = c["buildings"].as_array_mut() { x.push(json!("walls")); } }
+        }
+        for u in v["units"].as_array_mut().unwrap() {
+            if d.one_in(4) { drop_key(u, "attacks_left"); } else if d.one_in(3) { u["attacks_left"] = json!([-2, 0, 1, 7][d.of(4)]); }
+            if d.one_in(6) { u["kind"] = json!("missionary"); }
+            if d.one_in(3) { drop_key(u, "religion"); }
+        }
+        for p in v["players"].as_array_mut().unwrap() {
+            if d.one_in(3) { drop_key(p, "diplomatic_favor"); } else if d.one_in(3) { p["diplomatic_favor"] = json!(0.0); }
+            if d.one_in(2) { p["counters"]["diplomatic_favor"] = json!([-4, 0, 60][d.of(3)]); }
+            if d.one_in(3) { p["religion"] = json!("Trial"); }
+            if d.one_in(3) { drop_key(p, "governor_roster"); p["governors"] = json!(cids.iter().take(d.of(4)).collect::<Vec<_>>()); }
+        }
+    }
+    fn seen(g: &Game) -> String {
+        let at: Vec<_> = g.units.values().map(|u| (u.id, g.unit_ids_at(u.pos).to_vec())).collect();
+        let towns: Vec<_> = g.cities.values().map(|c| (c.id, g.city_by_pos.get(&g.map.tiles, c.pos).is_some())).collect();
+        let rules = (g.rules.civs.keys().collect::<Vec<_>>(), g.rules.terrains.keys().collect::<Vec<_>>(), g.rules.techs.iter().map(|(k, t)| (*k, t.requires.clone())).collect::<Vec<_>>());
+        format!("{} | {} {:?} | {at:?} | {towns:?} | {rules:?}", serde_json::to_string(g).unwrap(), g.speed, g.game_speed)
+    }
+    #[test]
+    fn old_and_new_loaders_agree() {
+        std::panic::set_hook(Box::new(|_| {}));
+        let (mut saves, mut unreadable, mut panics, mut bad) = (0, 0, 0, Vec::new());
+        for (seed, minors) in [(20_261_225, 2), (77, 4), (4_242, 0)] {
+            for board in boards(seed, minors) {
+                let plain = serde_json::to_value(&board).unwrap();
+                for k in 0..60u64 {
+                    let mut d = Dice(seed ^ (board.turn as u64) << 20 ^ (k + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+                    let mut v = plain.clone();
+                    if k > 0 { age(&mut v, &mut d); }
+                    let Ok(ser) = serde_json::from_value::<GameSer>(v) else { unreadable += 1; continue };
+                    let twin = ser.clone();
+                    let load = |f: fn(GameSer) -> Game, s: GameSer| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| seen(&f(s)))).ok();
+                    let (a, b) = (load(old_load, ser), load(<Game as From<GameSer>>::from, twin));
+                    saves += 1; panics += usize::from(a.is_none());
+                    if a != b { bad.push((seed, board.turn, k, a.is_some(), b.is_some())); }
+                }
+            }
+        }
+        let _ = std::panic::take_hook();
+        println!("TRIAL63 {saves} saves, {unreadable} unreadable, {panics} neither loads, {} differ {:?}", bad.len(), &bad[..bad.len().min(6)]);
+        assert!(bad.is_empty() && saves > 300 && panics * 3 < saves);
     }
 }
