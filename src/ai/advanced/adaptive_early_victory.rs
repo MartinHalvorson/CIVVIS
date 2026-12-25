@@ -27,7 +27,9 @@
 //! two or three civilizations, and turned to Science at turn 120. Where
 //! **conquest is the only victory**, every seat plays for that. It opened on
 //! nothing there too. Nor does it make friends or allies, whom it could not
-//! attack ([`AdvancedAi::conquest_bars_pacts`]).
+//! attack ([`AdvancedAi::conquest_bars_pacts`]). Where **Religion is the only
+//! victory**, every seat that can still found one races for a Prophet; it used
+//! to need another victory to fall back on.
 //!
 //! A game that **starts in a later era** has its World Congress open from the
 //! first turns, so a third seat plays for Diplomacy as well.
@@ -171,6 +173,16 @@ impl AdvancedAi {
         let rules = &g.victory_conditions;
         rules.domination
             && !(rules.science || rules.culture || rules.diplomatic || rules.religious)
+            && !rules.score
+            && !super::battle_planner::mirrored_board(g, pid)
+    }
+
+    /// Whether converting every civilization is the one way to win. A live board
+    /// was not measured and opens as before.
+    fn only_religion_wins(g: &Game, pid: usize) -> bool {
+        let rules = &g.victory_conditions;
+        rules.religious
+            && !(rules.science || rules.culture || rules.diplomatic || rules.domination)
             && !rules.score
             && !super::battle_planner::mirrored_board(g, pid)
     }
@@ -359,10 +371,11 @@ impl AdvancedAi {
             return true;
         }
         // Only risk a contested founding when we can switch out if the last
-        // Prophet goes elsewhere. The model has a civilization but no separate
+        // Prophet goes elsewhere, or when nothing else wins the game anyway.
+        // The model has a civilization but no separate
         // leader identity for Kongo, so do not presume its leader can found
         // without evidence of our own Prophet.
-        Self::race_after_religion(g, majors).is_some()
+        (Self::race_after_religion(g, majors).is_some() || Self::only_religion_wins(g, pid))
             && us.civ != "Kongo"
             && !Self::religion_race_lost(g, pid)
     }

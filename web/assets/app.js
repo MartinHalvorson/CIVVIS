@@ -9213,6 +9213,9 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     document.getElementById("mappoles").value = st.map.poles || "poles";
     document.getElementById("startposition").value = st.map.start_position || "standard";
     document.getElementById("worldage").value = st.map.world_age || "standard";
+    document.getElementById("disasters").value = String(st.disaster_intensity ?? 2);
+    // An arena has no Barbarians whatever was chosen for a world.
+    if (!tactics) document.getElementById("barbarians").value = st.barbarians === false ? "off" : "on";
     syncEarthShape();
     document.getElementById("gamespeed").value = st.game_speed || "standard";
     // Every other control here adopts the world on screen; the seed must not.
