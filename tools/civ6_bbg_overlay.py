@@ -59,14 +59,10 @@ OPTIONAL_CRITERIA = frozenset(
 )
 
 # A change CIVVIS has no field for, by table, entry and field (None is any).
-ENGINE = "a constant of the engine, not a row of data"
 UNKNOWN_BOOST = "the engine has no such trigger"
 NO_NEIGHBOUR = "a district does not count this neighbour"
 DRAWN_COST = "drawn from TechnologyRandomCosts, which the mod leaves alone"
 NOT_CARRIED: dict[tuple[str, str | None, str | None], str] = {
-    ("GlobalParameters", None, None): ENGINE,
-    ("Happinesses", None, None): ENGINE,
-    ("Buildings", "palace", "amenity"): "paid back by CITY_AMENITIES_FOR_FREE, " + ENGINE,
     ("Boosts", "nationalism", None): UNKNOWN_BOOST,
     ("Boosts", "steel", "count"): "a building asked for no times is one asked for once",
     **{
@@ -209,6 +205,24 @@ def drop_rules_for_others(database: fidelity.Database, path: Path, ours: Ours) -
         connection.close()
 
 
+def drop_level_above_ecstatic(database: fidelity.Database) -> None:
+    """Take out a happiness level the mod adds over the best one.
+
+    BBG reuses the row of Unhappy for a level from 8 Amenities up, so that the
+    game's own menu shows it, and lets Unrest and Displeased close the gap. Its
+    rates are Ecstatic's: only two abilities ask whether a city is on it.
+    """
+    levels = database.tables["Happinesses"]
+    best = next(row for row in levels.values() if row["HappinessType"] == "HAPPINESS_ECSTATIC")
+    rates = ("GrowthModifier", "NonFoodYieldModifier")
+    for key, row in list(levels.items()):
+        if float(row.get("MinimumAmenityScore") or 0) <= float(best["MinimumAmenityScore"]):
+            continue
+        if any(float(row[rate]) != float(best[rate]) for rate in rates):
+            raise SystemExit(f"{row['HappinessType']} has rates of its own over Ecstatic")
+        del levels[key]
+
+
 def without_unknown_cards(rows: dict, cards: set[str]) -> dict:
     """``ObsoletePolicies`` as a ruleset without the mod's new cards would have
     it: a card retired by a new one is retired by whatever retires that one."""
@@ -305,6 +319,27 @@ class Ours:
             return False
         put(self.file(FILES[table])[entry], field, value)
         return True
+
+    def _globalparameters(self, name: str, _field: str, value) -> bool:
+        parameters = self.file("parameters")
+        if name.lower() not in parameters:
+            return False
+        parameters[name.lower()] = value
+        return True
+
+    def _happinesses(self, band: str, field: str, value) -> bool:
+        put(self.file("parameters")["happiness"][band], field, value)
+        return True
+
+    def remove(self, table: str, entry: str) -> bool:
+        """Drop a row the mod drops. False when CIVVIS has no such row."""
+        if table == "Happinesses":
+            rows = self.file("parameters")["happiness"]
+        elif table in FILES:
+            rows = self.file(FILES[table])
+        else:
+            return False
+        return rows.pop(entry, None) is not None
 
     def _districts(self, name: str, field: str, value) -> bool:
         entry = self.file("districts")[name]
@@ -492,6 +527,7 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         modded.tables["ObsoletePolicies"],
         {f"POLICY_{name.upper()}" for name in ours.file("policies")},
     )
+    drop_level_above_ecstatic(modded)
     written: dict[str, int] = {}
     left: dict[str, list[str]] = {}
     new_rows: dict[str, list[str]] = {}
@@ -511,8 +547,7 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         if added := sorted(set(after) - set(before)):
             new_rows[table] = added
         for entry in sorted(set(before) - set(after)):
-            if table in FILES and ours.models(table, entry):
-                del ours.file(FILES[table])[entry]
+            if ours.remove(table, entry):
                 written[table] = written.get(table, 0) + 1
 
     # Read the result again the way the audit reads the shipped files.

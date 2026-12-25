@@ -182,9 +182,11 @@ impl BasicAi {
                     } else {
                         false
                     };
+                    let deal_turns = g.diplomatic_deal_turns() as f64;
                     deal.peace
                         || special_accept
-                        || deal.give_gold >= deal.request_gold
+                        || deal.give_gold + deal.give_gpt * deal_turns
+                            >= deal.request_gold + deal.request_gpt * deal_turns
                         || ((deal.friendship || deal.alliance.is_some() || deal.open_borders)
                             && grievance < 75.0
                             && partner_power < g.military_power(pid) * 1.8 + 20.0)
@@ -330,6 +332,7 @@ impl BasicAi {
                 // for peace when this pair is present in the declared set.
                 && g.at_war.contains(&(pid.min(*o), pid.max(*o)))
                 && !g.emergency_war_pair(pid, *o)
+                && !g.fight_to_the_last(pid, *o)
                 && my_power < self.w.peace_ratio * g.military_power(*o)
             {
                 let _ = g.apply(pid, &Action::MakePeace { player: *o });
@@ -423,6 +426,7 @@ impl BasicAi {
                         give_gold: 0.0,
                         give_gpt: 0.0,
                         request_gold: 0.0,
+                        request_gpt: 0.0,
                         // `no_free_passage`: passage is sold, not bundled.
                         open_borders: g.players[pid]
                             .civics

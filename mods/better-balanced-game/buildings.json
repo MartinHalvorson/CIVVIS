@@ -122,6 +122,9 @@
       "production": 2
     }
   },
+  "palace": {
+    "amenity": 1
+  },
   "palgum": {
     "housing": 0
   },

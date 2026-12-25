@@ -110,7 +110,7 @@ class SetupPage(unittest.TestCase):
         self.assertNotIn(" hidden", guide)
         self.assertIn(f'href="{url}" target="_blank" rel="noopener"', guide)
         for label in ("CIVVIS AI fix", "Steam Workshop", "Public beta", "Subscribe", "Single Player",
-                      "Create Game", "Computer", "above Prince", "Reports", "Global", "Connected"):
+                      "Create Game", "Computer", "from Prince up", "Reports", "Global", "Connected"):
             self.assertIn(label, said(guide))
         self.assertIn("default CIVVIS - Mixed AI Strategies", said(guide))
         self.assertIn("Choose AI", said(guide))
@@ -128,7 +128,7 @@ class SetupPage(unittest.TestCase):
         extra = card.split('<details class="bt-ai-help">', 1)[1].split("</details>", 1)[0]
         self.assertIn("<summary>", extra)
         for label in ("Advanced Setup", "Choose AI above Game Difficulty", "Standard Rules", "Rise and Fall",
-                      "King, Emperor, Immortal and Deity", "CIVVIS and Firaxis opponents the same difficulty bonuses",
+                      "From Prince up", "CIVVIS and Firaxis opponents the same difficulty bonuses",
                       "Firaxis (original AI)", "CIVVIS + Firaxis", "at least two",
                       "Computer", "Additional Content → Mods", "CIVVIS AI fix"):
             self.assertIn(label, said(extra))
@@ -237,8 +237,8 @@ class SetupPage(unittest.TestCase):
         mod = steps("mac")[2]
         for gone in ("App Management", "Open System Settings", "Quit &amp; Reopen", "permission"):
             self.assertNotIn(gone, panel("mac"))
-        self.assertEqual(re.findall(r'<span class="bt-ui[^"]*">([^<]+)</span>', mod), ["Remove CIVVIS from Civ VI"],
-                         "Play, and the window's remove button: nothing else to press")
+        self.assertEqual(re.findall(r'<span class="bt-ui[^"]*">([^<]+)</span>', mod), ["Single Player", "Remove CIVVIS from Civ VI"],
+                         "the choice of Single Player, Play, and the window's remove button: nothing else to press")
         self.assertIn("Open Anyway", panel("mac"))
         self.assertNotIn("App Management", panel("windows"))
         self.assertIn("Run anyway", panel("windows"))

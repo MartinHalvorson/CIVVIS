@@ -256,7 +256,7 @@ impl AdvancedAi {
         if self.napoleon_refuses_prepared_ground && !takes && city.is_none() {
             if let Some(defender) = defender {
                 let mut prepared = g.tile_defense_bonus(facts.target).max(0.0)
-                    + 3.0 * defender.fortify_turns.clamp(0, 2) as f64;
+                    + g.rules.parameters.fortification(defender.fortify_turns);
                 if !ranged
                     && g.wdist(unit.pos, facts.target) == 1
                     && g.map.has_river_edge(unit.pos, facts.target)

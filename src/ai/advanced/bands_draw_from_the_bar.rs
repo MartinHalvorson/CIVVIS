@@ -41,10 +41,10 @@ mod tests {
 
     /// Five majors on open grassland: us, the bar holder (400 domestic), a
     /// rival just under it (390), one in between (340), and one we already
-    /// draw 150 visitors from (100 generated, 0 left at home).
+    /// draw 150 visitors from (150 generated, 0 left at home).
     fn race() -> Game {
         let mut game = Game::new_full(5, 40, 16, 472_501, 250, 0, false);
-        for (pid, culture) in [(1, 40_000.0), (2, 39_000.0), (3, 34_000.0), (4, 10_000.0)] {
+        for (pid, culture) in [(1, 40_000.0), (2, 39_000.0), (3, 34_000.0), (4, 15_000.0)] {
             game.players[pid].culture_lifetime = culture;
             game.record_contact(0, pid);
         }
@@ -74,6 +74,7 @@ mod tests {
     #[test]
     fn with_the_bar_cleared_every_host_is_one() {
         let mut game = race();
+        game.players[4].culture_lifetime = 100_000.0;
         game.players[0]
             .tourism_pressure
             .insert(4, 5.0 * 200.0 * 1_000.0);

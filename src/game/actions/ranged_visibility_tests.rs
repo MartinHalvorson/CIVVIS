@@ -74,7 +74,7 @@ fn ranged_visibility_resolver_uses_the_forecast_and_preserves_the_random_roll() 
     g.players[1].observed_visibility.insert(0, 2.0);
     let (attack, defense) = g.ranged_strike_strengths(a, d, target).unwrap();
     let mut expected_rng = g.rng.clone();
-    let expected = damage(attack, defense, &mut expected_rng);
+    let expected = damage(attack, defense, &g.rules.parameters, &mut expected_rng);
     g.do_ranged(0, a, target).expect("adjacent visible shot");
     no_advantage
         .do_ranged(0, a, target)

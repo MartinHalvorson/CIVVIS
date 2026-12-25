@@ -56,18 +56,20 @@ fn projected_healing_uses_destination_without_mutating_the_unit() {
     assert_eq!(g.unit_heal_rate_at(uid, shore), 0);
 }
 
+/// Friendly water heals a land unit 15 a turn and its city 20, so the gun
+/// beside its city goes in.
 #[test]
-fn an_embarked_unit_can_stay_in_friendly_water_to_recover() {
+fn a_wounded_unit_at_sea_beside_its_city_recovers_in_it() {
     let (mut g, uid, sea) = embarked_siege();
-    let city = g.found_city_for(0, crate::hex::offset_to_axial(11, 8), None);
+    let center = crate::hex::offset_to_axial(11, 8);
+    let city = g.found_city_for(0, center, None);
     g.map.tiles.get_mut(&sea).unwrap().owner_city = Some(city);
-    assert_eq!(g.unit_heal_rate(uid), 20);
+    assert_eq!(g.unit_heal_rate(uid), 15);
     let mut ai = AdvancedAi::new();
     ai.enable_battle_planner_2();
     let mut field = DangerField::new(&g, 0);
     ai.rotate_wounded(&mut g, 0, &mut field, &BTreeSet::new(), &BTreeSet::new());
-    assert_eq!(g.units[&uid].pos, sea);
-    assert_eq!(g.unit_heal_rate(uid), 20);
+    assert_eq!(g.units[&uid].pos, center);
     assert!(ai.battle_planner_claims(uid));
 }
 
