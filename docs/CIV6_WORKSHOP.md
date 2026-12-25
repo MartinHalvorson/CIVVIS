@@ -174,7 +174,10 @@ A free policy change needs a complete set of legal cards. The rival can
 weigh its districts, buildings, population and city-state bonuses. With
 paid units and at most eight turns of gold left at the current deficit,
 it can take Conscription or Levée en Masse. It can give up Limes for
-the discount when it sees no siege or wall construction.
+the discount when it sees no siege or wall construction. During a siege
+it keeps Bastions and can add it in a vacant military or wildcard slot.
+If a yield bonus would take the last vacancy, urgent upkeep comes first,
+then Bastions.
 
 After 60 turns at Standard speed, a rival with less than eight turns of
 gold left can favor gold in cities of four or more citizens. It keeps
