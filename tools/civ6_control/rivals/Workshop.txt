@@ -34,7 +34,7 @@ No app or configuration files are needed. Keep CIVVIS AI fix enabled when contin
 [*]With the engine, opponents trade, form friendships and alliances, denounce each other and go to war. They also offer you trades and their friendship, on the leader screen at the start of your turn.
 [*]With the engine, an opponent with idle soldiers denounces you and comes for a city you leave without walls. Build them, keep an army or make friends.
 [*]Without the app, opponents choose their policy cards more often again, build a Government Plaza, and prepare a launch city's power plant before Rocketry. In the space race they use the Aerospace Contractors card.
-[*]New in Advanced Setup: CIVVIS bonuses. Keep your own difficulty and give the CIVVIS opponents the bonuses of a higher level, up to Lv 10, two steps past Deity.
+[*]New in Advanced Setup, for a new Ancient Era game: CIVVIS bonuses. Keep your own difficulty and give the CIVVIS opponents the bonuses of any level from 1 to 10. Levels 9 and 10 go beyond Deity.
 [*]Cities put a Campus and its Library first again, as in version 7. In our test games that brought opponents more science.
 [/list]
 Existing games keep their opening strategies. Start a new game to change the AI lineup.
