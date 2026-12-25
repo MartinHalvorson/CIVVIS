@@ -358,8 +358,8 @@ def check_flags(runs: Sequence[Sequence[str]], commit: str, program: str = "gene
 
     It refuses one itself, but when its turn comes: on 2026-12-25 a second arm
     with a flag of another branch cost the build, the first arm and five
-    runners. `gene_screen` takes the flags it knows from the same words in its
-    source (`unknown_flags`), and leaves out its tests, which this does not."""
+    runners. `gene_screen` knows the flags of its table (`gene_screen/flags.rs`),
+    where this finds them; the retired ones there pass here and stop the run."""
     known = set(git("grep", "-hoE", '"--[a-z0-9-]+', commit, "--",
                     *PROGRAMS[program].source).stdout.split())
     unknown = sorted({word for args in runs for word in args
