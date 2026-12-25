@@ -193,6 +193,65 @@ class RivalsBuild(unittest.TestCase):
             self.assertIn(("CivvisOpenBook", "Game", "CIVVIS_LINEUP", "NotEquals", "firaxis"),
                           list(db.execute("SELECT * FROM ParameterDependencies")))
 
+    def test_bonus_check_reads_the_actual_package_before_replaying_sql(self):
+        payload = rivals.bonuses()
+        for standard in (False, True):
+            with self.subTest(standard=standard), closing(sqlite3.connect(":memory:")) as db:
+                db.executescript("""
+                    CREATE TABLE Types(Type);
+                    CREATE TABLE MajorStartingUnits(AiOnly, Era);
+                    CREATE TABLE GlobalParameters(Name, Value);
+                    CREATE TABLE TraitModifiers(TraitType, ModifierId);
+                    CREATE TABLE Modifiers(ModifierId PRIMARY KEY, ModifierType, RunOnce, Permanent,
+                                           OwnerRequirementSetId, SubjectRequirementSetId);
+                    CREATE TABLE ModifierArguments(ModifierId, Name, Type, Value TEXT, Extra, SecondExtra);
+                    CREATE TABLE ModifierStrings(ModifierId, Context, Text);
+                """)
+                if not standard:
+                    db.execute("INSERT INTO Types VALUES ('DISTRICT_GOVERNMENT')")
+                for name, step in (("SCIENCE", 8), ("CULTURE", 8), ("FAITH", 8), ("GOLD", 20), ("PRODUCTION", 20),
+                                   ("UNIT_XP", 10), ("COMBAT", 1), ("FREE_TECH_BOOSTS", 1), ("FREE_CIVIC_BOOSTS", 1)):
+                    boost = name.startswith("FREE_")
+                    key = "HIGH_DIFFICULTY_" + name + ("" if boost else "_SCALING")
+                    db.execute("INSERT INTO Modifiers(ModifierId, OwnerRequirementSetId) VALUES (?, 'AI')", (key,))
+                    db.execute("INSERT INTO ModifierArguments VALUES (?, 'Amount', 'LinearScaleFromDefaultHandicap', "
+                               "?, ?, NULL)", (key, -1 if name == "COMBAT" else 0, step))
+                    if name == "SCIENCE":
+                        db.execute("INSERT INTO ModifierArguments VALUES (?, 'YieldType', 'ARGTYPE_IDENTITY', "
+                                   "'YIELD_SCIENCE', NULL, NULL)", (key,))
+                    if standard or not boost:
+                        db.execute("INSERT INTO TraitModifiers VALUES ('TRAIT_LEADER_MAJOR_CIV', ?)", (key,))
+                check = verify._check_bonus_effects
+                self.assertEqual(check(db, payload), {"bonus_database": "replayed in memory",
+                                                      "bonus_effects": 243 if standard else 189,
+                                                      "bonus_exact_opening": False})
+                self.assertEqual(check(db, payload)["bonus_database"], "found in gameplay cache")
+                # The exact opening has already detached the stock major AI effects.
+                db.execute("DELETE FROM TraitModifiers")
+                db.execute("INSERT INTO GlobalParameters VALUES ('CIVVIS_EXACT_OPENING','1')")
+                self.assertTrue(check(db, payload)["bonus_exact_opening"])
+                key = "CIVVIS_HANDICAP_RAISE_4_TO_6_HIGH_DIFFICULTY_SCIENCE_SCALING"
+                for damage, message in (
+                    ("UPDATE ModifierArguments SET Value=56 WHERE ModifierId=? AND Name='Amount'",
+                     "fixed amount of 16"),
+                    ("UPDATE ModifierArguments SET Value='YIELD_CULTURE' WHERE ModifierId=? AND Name='YieldType'",
+                     "changes the stock effect"),
+                    ("UPDATE ModifierArguments SET Type='LinearScaleFromDefaultHandicap' WHERE ModifierId=?", "fixed"),
+                    ("DELETE FROM Modifiers WHERE ModifierId=?", "Missing CIVVIS bonus effect"),
+                    ("DELETE FROM ModifierArguments WHERE ModifierId=?", "Incorrect CIVVIS bonus effect"),
+                    ("INSERT INTO TraitModifiers VALUES ('TRAIT_LEADER_MAJOR_CIV', ?)", "shared trait"),
+                    ("INSERT INTO TraitModifiers VALUES ('TRAIT_LEADER_MAJOR_CIV', "
+                     "'HIGH_DIFFICULTY_SCIENCE_SCALING')", "stock AI effects"),
+                    ("INSERT INTO MajorStartingUnits VALUES (1,'ERA_ANCIENT')", "stock AI starting units"),
+                ):
+                    with self.subTest(damage=damage):
+                        db.execute("SAVEPOINT mutation")
+                        db.execute(damage, (key,) if "?" in damage else ())
+                        with self.assertRaisesRegex(ValueError, message):
+                            check(db, payload)
+                        db.execute("ROLLBACK TO mutation")
+                        db.execute("RELEASE mutation")
+
     def test_exact_opening_moves_only_complete_stock_ancient_packages(self):
         script = rivals.files()["CivvisOpening.sql"]
         for scenario in ("standard", "expansion", "custom_start", "custom_effect", "custom_tile", "extra_ai"):
@@ -371,6 +430,16 @@ class RivalsBuild(unittest.TestCase):
             verify.verify(self.content, logs=self.stage)
         self.modding.write_text(self.mod + "\n" + components + "UpdateDatabase - Loading CivvisOpening.sql")
         self.assertEqual(verify.verify(self.content, logs=self.stage)["bonus_choice"], "ai2")
+        cache = {"bonus_database": "replayed in memory", "bonus_exact_opening": False}
+        with patch.object(verify, "_check_cache", return_value=cache):
+            with self.assertRaisesRegex(ValueError, "absent from the gameplay cache"):
+                verify.verify(self.content, cache=self.stage, logs=self.stage)
+            cache["bonus_database"] = "found in gameplay cache"
+            with self.assertRaisesRegex(ValueError, "exact opening"):
+                verify.verify(self.content, cache=self.stage, logs=self.stage)
+            cache["bonus_exact_opening"] = True
+            self.assertTrue(verify.verify(self.content, cache=self.stage, logs=self.stage)["bonus_exact_opening"])
+
         config.write_text(choice("difficulty"))
         with self.assertRaisesRegex(ValueError, "CivvisBonuses.sql"):
             verify.verify(self.content, logs=self.stage)

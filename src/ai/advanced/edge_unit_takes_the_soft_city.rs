@@ -1038,10 +1038,7 @@ impl AdvancedAi {
                 g.cities[&cid].is_capital && g.player_city_ids(pid).len() >= EDGE_MIN_CITIES
             }
             Item::Unit { unit } => matches!(unit.as_str(), "builder" | "scout" | "trader"),
-            Item::Building { building } => !matches!(
-                building.as_str(),
-                "walls" | "medieval_walls" | "renaissance_walls"
-            ),
+            Item::Building { building } => !g.rules.is_wall(*building),
             Item::District { .. } => g.item_invested_production(cid, item) <= 0.0,
             _ => false,
         }

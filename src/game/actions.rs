@@ -537,8 +537,8 @@ impl Game {
         //   writes the tile, and the tile grid's epoch drops what is kept on
         //   the next read (`Game::kept_derivations_for`), as for any action;
         // * a garrison: city yields and amenities read the units on the city's
-        //   own centre, and nothing else of any unit. So a move that starts or
-        //   ends on a city centre drops everything;
+        //   own centre and its defending districts, and nothing else of any
+        //   unit. So a move that starts or ends on one drops everything;
         // * first contact (`record_contacts_in_sight`): a meeting can hand out
         //   an envoy and with it a suzerain's bonuses, so a move after which
         //   any seat has met anyone new drops everything;
@@ -548,7 +548,7 @@ impl Game {
         //
         // The unit roster's epoch, the city roster's generation and the seats'
         // epoch beyond sight are read before and after for those three, with
-        // the city centre at both ends; anything
+        // the garrison plot at both ends; anything
         // else a move writes (the unit itself, sight, trails, zone-of-control
         // flags) no city yield reads. `Fortify` writes only the unit.
         // Fast single dispatch over `action` instead of repeated `matches!` checks.
@@ -560,23 +560,23 @@ impl Game {
             | Action::Paradrop { unit, .. }
             | Action::AirPatrol { unit, .. } => {
                 let uid = *unit;
-                let before_on_city = self
+                let before_on_garrison = self
                     .units
                     .get(&uid)
-                    .is_some_and(|u| self.city_at(u.pos).is_some());
+                    .is_some_and(|u| self.holds_a_garrison(u.pos));
                 let units_epoch = self.units.roster_epoch();
                 let cities_gen = self.cities.generation();
                 let players_epoch = self.players.epoch_beyond_sight();
                 self.query_memo.action_begins(ActionReach::UnitOnly);
                 let result = self.apply_unbracketed(pid, action);
-                let reached = if before_on_city
+                let reached = if before_on_garrison
                     || self.units.roster_epoch() != units_epoch
                     || self.cities.generation() != cities_gen
                     || self.players.epoch_beyond_sight() != players_epoch
                     || self
                         .units
                         .get(&uid)
-                        .is_some_and(|u| self.city_at(u.pos).is_some())
+                        .is_some_and(|u| self.holds_a_garrison(u.pos))
                 {
                     ActionReach::Board
                 } else {
@@ -587,31 +587,31 @@ impl Game {
             }
             Action::Swap { unit, other } => {
                 let (uid, oid) = (*unit, *other);
-                let before_on_city = self
+                let before_on_garrison = self
                     .units
                     .get(&uid)
-                    .is_some_and(|u| self.city_at(u.pos).is_some())
+                    .is_some_and(|u| self.holds_a_garrison(u.pos))
                     || self
                         .units
                         .get(&oid)
-                        .is_some_and(|u| self.city_at(u.pos).is_some());
+                        .is_some_and(|u| self.holds_a_garrison(u.pos));
                 let units_epoch = self.units.roster_epoch();
                 let cities_gen = self.cities.generation();
                 let players_epoch = self.players.epoch_beyond_sight();
                 self.query_memo.action_begins(ActionReach::UnitOnly);
                 let result = self.apply_unbracketed(pid, action);
-                let reached = if before_on_city
+                let reached = if before_on_garrison
                     || self.units.roster_epoch() != units_epoch
                     || self.cities.generation() != cities_gen
                     || self.players.epoch_beyond_sight() != players_epoch
                     || self
                         .units
                         .get(&uid)
-                        .is_some_and(|u| self.city_at(u.pos).is_some())
+                        .is_some_and(|u| self.holds_a_garrison(u.pos))
                     || self
                         .units
                         .get(&oid)
-                        .is_some_and(|u| self.city_at(u.pos).is_some())
+                        .is_some_and(|u| self.holds_a_garrison(u.pos))
                 {
                     ActionReach::Board
                 } else {
@@ -919,6 +919,26 @@ impl Game {
         true
     }
 
+    /// Folds the units on `city`'s defending districts into a watch. They
+    /// garrison it as those on its City Center do.
+    fn fold_fort_garrisons(
+        &self,
+        city: &City,
+        mut watch: u64,
+        mix: impl Fn(u64, u64) -> u64,
+    ) -> u64 {
+        if city.districts.0.is_empty() {
+            return watch;
+        }
+        for plot in self.garrison_plots(city).skip(1) {
+            watch = mix(watch, 1);
+            for &uid in self.unit_ids_at(plot) {
+                watch = mix(watch, u64::from(uid));
+            }
+        }
+        watch
+    }
+
     /// Split `(rival_hash, own_hash)` snapshot around combat actions so field
     /// skirmishes that touch no tiles, cities, garrisons, religious pressure,
     /// war weariness, contacts, or counters preserve kept city yields.
@@ -1006,6 +1026,7 @@ impl Game {
             for &uid in occ {
                 ch = mix(ch, u64::from(uid));
             }
+            ch = self.fold_fort_garrisons(c, ch, mix);
             if c.owner == pid {
                 oh = mix(oh, ch);
             } else {
@@ -1132,6 +1153,7 @@ impl Game {
                         h = mix(h, u64::from(uid));
                     }
                 }
+                h = self.fold_fort_garrisons(c, h, mix);
             } else {
                 h = mix(h, c.great_person_foreign_route_gold.to_bits());
             }
@@ -1208,6 +1230,7 @@ impl Game {
                 for &uid in occ {
                     h = mix(h, u64::from(uid));
                 }
+                h = self.fold_fort_garrisons(c, h, mix);
             } else {
                 h = mix(h, c.great_person_foreign_route_gold.to_bits());
             }
@@ -4055,34 +4078,7 @@ impl Game {
             self.promotion_effect(&band, crate::name!("rock_convert_city")) > 0.0;
         if converts_religion {
             if let Some(religion) = self.players[pid].religion.clone() {
-                // The promotion converts the host city outright, so the
-                // religion must clear every rival faith and the city's
-                // atheists put together rather than only the largest rival.
-                let city = &self.cities[&host_city];
-                let competing = city
-                    .pressure
-                    .iter()
-                    .filter(|(faith, _)| **faith != religion)
-                    .map(|(_, pressure)| pressure.max(0.0))
-                    .sum::<f64>()
-                    + city.atheist_pressure.max(0.0);
-                self.cities
-                    .get_mut(&host_city)
-                    .unwrap()
-                    .pressure
-                    .insert(religion.clone(), competing + 1.0);
-                // Followers are whole Citizens, so one point past the rest
-                // can still seat fewer than half of them when the rest is
-                // split over several rows. Out-press them by the city's size
-                // and every split leaves this faith at least half.
-                if self.city_religion(&self.cities[&host_city]) != Some(religion.as_str()) {
-                    let size = f64::from(self.cities[&host_city].pop.max(1));
-                    self.cities
-                        .get_mut(&host_city)
-                        .unwrap()
-                        .pressure
-                        .insert(religion, competing * size + 1.0);
-                }
+                self.convert_city_outright(host_city, &religion, 1);
             }
         }
         if converts_religion {
@@ -4202,19 +4198,49 @@ impl Game {
         base: f64,
     ) {
         let amount = self.scaled_pillage_amount(pid, yield_type, base);
-        match yield_type {
-            "" | "none" => {}
-            "heal" => {
-                if let Some(unit) = self.units.get_mut(&uid) {
-                    unit.hp = (unit.hp + amount.round() as i32).min(100);
-                }
+        if yield_type == "heal" {
+            if let Some(unit) = self.units.get_mut(&uid) {
+                unit.hp = (unit.hp + amount.round() as i32).min(100);
             }
+        } else {
+            self.credit_plunder(pid, yield_type, amount);
+        }
+    }
+
+    /// What was pillaged goes to `pid`. Healing is the pillaging unit's alone.
+    pub(super) fn credit_plunder(&mut self, pid: usize, yield_type: &str, amount: f64) {
+        match yield_type {
+            "" | "none" | "heal" => {}
             "science" => self.players[pid].research_overflow += amount,
             "faith" => self.players[pid].faith += amount,
             "culture" => self.players[pid].civic_overflow += amount,
             "gold" => self.players[pid].gold += amount,
             unknown => panic!("unknown pillage yield {unknown:?}"),
         }
+    }
+
+    /// The yield and the amount of it that pillaging this improvement or
+    /// district pays.
+    fn plunder_of(&self, source: &str, improvement: bool) -> (String, f64) {
+        if improvement {
+            let spec = &self.rules.improvements[source];
+            return (
+                spec.plunder_type.clone().unwrap_or_default(),
+                spec.plunder_amount,
+            );
+        }
+        // An Oppidum pays nothing where its Industrial Zone would.
+        let source = Name::new(source);
+        let own = &self.rules.districts[source];
+        let spec = if own.plunder_type.is_some() {
+            own
+        } else {
+            &self.rules.districts[self.district_family(source)]
+        };
+        (
+            spec.plunder_type.clone().unwrap_or_default(),
+            spec.plunder_amount,
+        )
     }
 
     pub(super) fn grant_pillage_reward(
@@ -4225,27 +4251,11 @@ impl Game {
         improvement: bool,
         coastal: bool,
     ) {
-        let (yield_type, base, bonuses) = if improvement {
-            let spec = &self.rules.improvements[source];
-            (
-                spec.plunder_type.clone().unwrap_or_default(),
-                spec.plunder_amount,
-                spec.bonus_pillage.clone(),
-            )
+        let (yield_type, base) = self.plunder_of(source, improvement);
+        let bonuses = if improvement {
+            self.rules.improvements[source].bonus_pillage.clone()
         } else {
-            // An Oppidum pays nothing where its Industrial Zone would.
-            let source = Name::new(source);
-            let own = &self.rules.districts[source];
-            let spec = if own.plunder_type.is_some() {
-                own
-            } else {
-                &self.rules.districts[self.district_family(source)]
-            };
-            (
-                spec.plunder_type.clone().unwrap_or_default(),
-                spec.plunder_amount,
-                BTreeMap::new(),
-            )
+            BTreeMap::new()
         };
         self.grant_pillage_yield(pid, uid, &yield_type, base);
         for (ability, bonus) in bonuses {
@@ -4349,6 +4359,11 @@ impl Game {
         self.scatter_aircraft_from(pos);
         if award_spoils {
             self.grant_pillage_reward(pid, uid, &source, improvement, coastal);
+            if let Some(enemy) = enemy {
+                let (yield_type, base) = self.plunder_of(&source, improvement);
+                let amount = self.scaled_pillage_amount(pid, &yield_type, base);
+                self.share_plunder(pid, enemy, &yield_type, amount);
+            }
         }
         Ok(())
     }

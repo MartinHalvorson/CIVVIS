@@ -709,24 +709,7 @@ impl Game {
         let garrison_formation = if !need_garrison {
             None
         } else {
-            let tile_units = self.unit_ids_at(cpos);
-            if tile_units.is_empty() {
-                None
-            } else {
-                tile_units
-                    .iter()
-                    .filter(|uid| {
-                        let u = &self.units[uid];
-                        u.owner == pid
-                            && tf_table
-                                .unit_is_military
-                                .get(u.kind.id() as usize)
-                                .copied()
-                                .unwrap_or(false)
-                    })
-                    .map(|uid| self.units[uid].formation)
-                    .max()
-            }
+            self.garrison_formation(city)
         };
         let garrisoned = garrison_formation.is_some();
         if let Some(formation) = garrison_formation {

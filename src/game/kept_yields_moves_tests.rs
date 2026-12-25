@@ -105,6 +105,34 @@ fn an_ordinary_move_and_a_fortify_keep_every_kept_yield() {
     );
 }
 
+/// A soldier in the Encampment is the city's garrison too.
+#[test]
+fn a_move_onto_an_encampment_drops_them() {
+    let (mut game, ours, theirs) = two_capitals();
+    let (uid, step) = walker(&mut game, ours);
+    game.cities
+        .get_mut(&ours)
+        .unwrap()
+        .districts
+        .insert(crate::name!("encampment"), step);
+    let tile = game.map.tiles.get_mut(&step).unwrap();
+    tile.district = Some(crate::name!("encampment"));
+    tile.owner_city = Some(ours);
+    tile.pillaged = false;
+    game.city_yields(theirs);
+    game.city_yields(ours);
+    assert_eq!(kept(&game), (vec![theirs], vec![ours]));
+    game.apply(
+        0,
+        &Action::Move {
+            unit: uid,
+            to: step,
+        },
+    )
+    .expect("the warrior garrisons the Encampment");
+    assert_eq!(kept(&game), (Vec::new(), Vec::new()));
+}
+
 #[test]
 fn a_move_onto_or_off_a_city_centre_drops_them() {
     let (mut game, ours, theirs) = two_capitals();

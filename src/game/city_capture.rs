@@ -140,7 +140,7 @@ impl Game {
             .rules
             .buildings
             .iter()
-            .filter(|(_, spec)| conquest && spec.outer_defense > 0)
+            .filter(|(_, spec)| conquest && spec.is_wall())
             .map(|(name, _)| *name)
             .collect();
         let converted_districts: Vec<(Name, Pos, bool)> = self.cities[&cid]

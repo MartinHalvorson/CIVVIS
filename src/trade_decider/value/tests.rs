@@ -352,6 +352,13 @@ fn favor_is_a_diplomacy_seats_votes() {
         diplomat.value_of_getting(&favor, None),
         10.0 * FAVOR_GOLD_PER_POINT * DIPLOMACY_FAVOR_PREMIUM
     );
+    let idle = |position: Position| Position {
+        idle_favor_gold: Some(1.5),
+        ..position
+    };
+    assert_eq!(idle(general).value_of_getting(&favor, None), 15.0);
+    let votes = diplomat.favor_point_gold();
+    assert_eq!(idle(diplomat).favor_point_gold(), votes);
 }
 
 #[test]
