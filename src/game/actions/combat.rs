@@ -1341,6 +1341,7 @@ impl Game {
             .ground_pillage_cost(&unit)
             .ok_or_else(|| "unit cannot pillage".to_string())?;
         self.pillage_tile(pid, uid, unit.pos, false, true)?;
+        self.note_barbarian_pillage(uid);
         let unit = self.units.get_mut(&uid).unwrap();
         unit.moves_left -= cost;
         unit.acted = true;

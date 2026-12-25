@@ -313,6 +313,8 @@ impl GameOptions {
             barb_camp_targets: CowMap::new(),
             barb_alerted_until: CowMap::new(),
             barb_raid_stages: CowMap::new(),
+            barb_plans: CowMap::new(),
+            barb_report_pause: CowMap::new(),
             barb_boldness: CowMap::new(),
             barb_next_recruit: CowMap::new(),
             barb_camp_sites: CowMap::new(),

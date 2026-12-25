@@ -548,7 +548,7 @@ pub(crate) use amenities::AmenityRuleTables;
 /// Barbarians: camps, raids, scouts, and clearing a camp. See
 /// `game/barbarians.rs`.
 mod barbarians;
-pub use barbarians::BarbRaidStage;
+pub use barbarians::{BarbCampPlans, BarbRaidStage};
 /// Battle board: the engine reads `ai/advanced/fight_model` takes once per fight.
 /// See `game/battle_board.rs`.
 mod battle_board;
@@ -1335,9 +1335,6 @@ const BARBARIAN_CAMP_MINIMUM_DISTANCE_CITY: i32 = 4;
 /// Shipped `BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP`: camps stand seven
 /// tiles apart, so a region that already has one is done.
 const BARBARIAN_CAMP_MINIMUM_DISTANCE_ANOTHER_CAMP: i32 = 7;
-/// A camp without a Scout raises one, one turn in this many. Fitted to the
-/// Scouts the live seat meets, not shipped data.
-const BARBARIAN_SCOUT_REPLACEMENT_ODDS: usize = 5;
 
 /// Combat Strength a unit loses to its wounds: a tenth of a point for each hit
 /// point lost. The host's preview prints the whole number (0 at 95, 1 at 94 and
@@ -12566,6 +12563,11 @@ pub struct Game {
     pub barb_alerted_until: CowMap<Pos, u32>,
     /// How far each camp's raid has got (`barbarians/raids.rs`).
     pub barb_raid_stages: CowMap<Pos, BarbRaidStage>,
+    /// What each camp has in mind: the cities on its two lists and the party
+    /// it has out.
+    pub barb_plans: CowMap<Pos, BarbCampPlans>,
+    /// The turn from which each civilization may be reported to a camp again.
+    pub barb_report_pause: CowMap<usize, u32>,
     /// How ready each camp is to raid (`BARBARIAN_BOLDNESS_*`).
     pub barb_boldness: CowMap<Pos, i32>,
     /// The turn each camp next raises a unit of its own accord
@@ -13058,6 +13060,10 @@ struct GameSer {
     barb_alerted_until: Vec<(Pos, u32)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     barb_raid_stages: Vec<(Pos, BarbRaidStage)>,
+    #[serde(default)]
+    barb_plans: Vec<(Pos, BarbCampPlans)>,
+    #[serde(default)]
+    barb_report_pause: BTreeMap<usize, u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     barb_boldness: Vec<(Pos, i32)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -13263,6 +13269,8 @@ impl From<GameSer> for Game {
             barb_camp_targets: s.barb_camp_targets.into_iter().collect(),
             barb_alerted_until: s.barb_alerted_until.into_iter().collect(),
             barb_raid_stages: s.barb_raid_stages.into_iter().collect(),
+            barb_plans: s.barb_plans.into_iter().collect(),
+            barb_report_pause: s.barb_report_pause.into(),
             barb_boldness: s.barb_boldness.into_iter().collect(),
             barb_next_recruit: s.barb_next_recruit.into_iter().collect(),
             barb_camp_sites: s.barb_camp_sites.into_iter().collect(),
@@ -13615,6 +13623,8 @@ impl From<Game> for GameSer {
             barb_camp_targets: g.barb_camp_targets.into_iter().collect(),
             barb_alerted_until: g.barb_alerted_until.into_iter().collect(),
             barb_raid_stages: g.barb_raid_stages.into_iter().collect(),
+            barb_plans: g.barb_plans.into_iter().collect(),
+            barb_report_pause: g.barb_report_pause.into_inner(),
             barb_boldness: g.barb_boldness.into_iter().collect(),
             barb_next_recruit: g.barb_next_recruit.into_iter().collect(),
             barb_camp_sites: g.barb_camp_sites.into_iter().collect(),

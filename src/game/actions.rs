@@ -4450,6 +4450,7 @@ impl Game {
             .unwrap_or(0.0);
         let movement = if advanced > 0.0 { 0.0 } else { 3.0 };
         self.pillage_tile(pid, uid, target, true, true)?;
+        self.note_barbarian_pillage(uid);
         let unit = self.units.get_mut(&uid).unwrap();
         unit.moves_left = (unit.moves_left - movement).max(0.0);
         unit.acted = true;
