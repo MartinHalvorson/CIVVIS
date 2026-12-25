@@ -219,6 +219,8 @@ impl Game {
         {
             let city = self.cities.get_mut(&cid).unwrap();
             city.owner = new_owner;
+            // Its Palace went with the old owner; one that comes back is new.
+            city.ruined.remove(&crate::name!("palace"));
             city.queue.clear();
             city.production_progress
                 .retain(|item, _| !item.starts_with("district:"));
@@ -724,6 +726,8 @@ impl Game {
         {
             let city = self.cities.get_mut(&cid).unwrap();
             city.owner = original_owner;
+            // Its Palace went with the old owner; one that comes back is new.
+            city.ruined.remove(&crate::name!("palace"));
             city.captured_from = None;
             city.occupied_from = None;
             city.occupation_grievance = None;
