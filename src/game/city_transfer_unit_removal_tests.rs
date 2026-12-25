@@ -103,7 +103,7 @@ fn port() -> (Game, u32, Pos) {
 }
 
 #[test]
-fn a_levied_garrison_falls_with_its_city() {
+fn a_levied_garrison_falls_with_its_city_or_fort() {
     for levied in [true, false] {
         let (mut game, _, _) = port();
         let minor = game.players.len();
@@ -114,8 +114,23 @@ fn a_levied_garrison_falls_with_its_city() {
         let garrison = game.spawn_unit("warrior", owner, (12, 13));
         game.units.get_mut(&garrison).unwrap().levied_from = levied.then_some(minor);
 
-        game.capture_city(city, 1);
+        let fort = (12, 11);
+        game.map.tiles.get_mut(&fort).unwrap().owner_city = Some(city);
+        game.cities.get_mut(&city).unwrap().owned_tiles.push(fort);
+        let encampment = Item::District {
+            district: crate::name!("encampment"),
+            pos: fort,
+        };
+        assert!(game.complete_item(minor, city, &encampment));
+        let at_the_fort = game.spawn_unit("archer", owner, fort);
+        game.units.get_mut(&at_the_fort).unwrap().levied_from = levied.then_some(minor);
+        let attacker = game.spawn_unit("warrior", 1, (12, 10));
 
+        game.pillage_encampment(attacker, city, fort);
+        assert!(!game.units.contains_key(&at_the_fort), "levied: {levied}");
+        assert_eq!(game.units[&attacker].pos, fort);
+
+        game.capture_city(city, 1);
         assert_eq!(game.cities[&city].owner, 1);
         assert!(!game.units.contains_key(&garrison), "levied: {levied}");
     }
