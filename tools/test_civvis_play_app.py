@@ -1300,6 +1300,39 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(said.phase, "stopped")
         self.assertIn("was closed", said.body)
 
+    def test_a_game_that_was_open_before_play_stays_closed_once_it_is_quit(self):
+        self.session.options = window.Options(setup=window.SINGLE_SETUP)
+        self.session.play()
+        self.take(civ_running=True)
+        up = dict(civ_running=True, harness_installed=True, menu_ready=True)
+        self.take(**up)
+        self.take(**up, single={"phase": "playing", "seats": [1], "turn": 7})
+        # Its program looks for the game every few seconds: this window sees it gone first.
+        gone = dict(harness_installed=True, single={"phase": "playing", "seats": [1], "turn": 9})
+        self.assertEqual(self.take(**gone), "closed")
+        self.assertEqual(self.take(**gone), "closed")
+        self.assertIsNone(self.session.want.launched_at, "they quit it")
+        self.child.exit = 0
+        self.assertEqual(self.take(harness_installed=True, ended_reason="Civ VI closed"), "stopped")
+
+    def test_a_game_that_must_start_again_does_though_its_program_was_first_to_see_it_go(self):
+        self.session.options = window.Options(setup=window.SINGLE_SETUP)
+        self.session.play()
+        self.take(civ_running=True)
+        up = dict(civ_running=True, harness_installed=True, menu_ready=True)
+        self.take(**up, single={"phase": "restart"})
+        self.take(**up, single={"phase": "ready"})  # the game went during this reading
+        self.take(harness_installed=True, single={"phase": "ready"})
+        self.assertIsNotNone(self.session.want.launched_at)
+
+    def test_an_engine_that_started_with_the_game_is_not_called_another_window(self):
+        said = self.reading(other_harness="single-20261224T190000Z")
+        view = window.derive(said, window.Want())
+        self.assertEqual((view.phase, view.secondary[1]), ("other", "stop_other"))
+        self.assertNotIn("another window", view.body)
+        self.assertIn("another window", window.derive(
+            self.reading(other_harness="hotseat-1"), window.Want()).body)
+
     def test_stopping_a_single_player_game_says_who_plays_on(self):
         self.session.options = window.Options(setup=window.SINGLE_SETUP)
         self.session.play()
@@ -1310,6 +1343,68 @@ class SessionTest(unittest.TestCase):
         said = self.session.view()
         self.assertIn("own AI plays your rivals", said.body)
         self.assertNotIn("person's again", said.body)
+
+    def test_closing_the_window_asks_first_where_it_ends_something(self):
+        playing = {"phase": "playing", "seats": [1, 2], "turn": 40}
+        self.assertIn("its own AI plays your rivals", window.closing_loss(
+            self.reading(civ_running=True, single=playing)))
+        self.assertIn("every seat becomes a person's", window.closing_loss(
+            self.reading(civ_running=True, lobby={"kind": "hotseat_lobby"})))
+        for nothing in (dict(), dict(single=playing), dict(civ_running=True, single={"phase": "ready"}),
+                        dict(civ_running=True, single={**playing, "seats": []})):
+            self.assertIsNone(window.closing_loss(self.reading(**nothing)), nothing)
+
+    def test_closing_the_window_leaves_the_engine_that_starts_with_the_game(self):
+        from civ6_control import solo
+        env, hotseat, launcher, modinstall = window.backend()
+        agent = self.runs / "with-civ.plist"
+        for on, closing, goes in ((True, True, False), (True, False, True),
+                                  (False, True, True), (False, False, True)):
+            with self.subTest(on=on, closing=closing), \
+                    mock.patch.object(env, "game_pids", return_value=[]), \
+                    mock.patch.object(hotseat, "read_current", return_value=None), \
+                    mock.patch.object(modinstall, "uninstall", return_value=False) as hot_seat, \
+                    mock.patch.object(solo, "remove", return_value=True) as single, \
+                    mock.patch.object(window.start_with_civ, "agent", return_value=agent), \
+                    mock.patch.object(window.start_with_civ, "turn_off") as switch:
+                agent.touch() if on else agent.unlink(missing_ok=True)
+                self.assertIn("is removed" if goes else "nothing to remove",
+                              window.remove_mod(closing=True) if closing else window.remove_mod())
+                self.assertEqual((switch.called, single.called), (goes, goes))
+                hot_seat.assert_called_once()
+
+    def test_the_window_that_closes_asks_and_tidies_so(self):
+        """`App.close` on a stand-in for the window, with no display."""
+        def close(running: bool, answer: bool):
+            self.session.running = lambda: running
+            self.session.installed_here = True
+            self.session.stop = mock.Mock()
+            self.session.snapshot = self.reading(
+                civ_running=running, single={"phase": "playing", "seats": [1], "turn": 3})
+            app = mock.Mock(session=self.session, _closing_in_progress=False, closing=False)
+            box = mock.Mock()
+            box.askokcancel.return_value = answer
+            threads = []
+            with mock.patch.dict(sys.modules, {"tkinter": mock.Mock(messagebox=box)}), \
+                    mock.patch.object(window, "remove_mod") as tidied, \
+                    mock.patch.object(window.threading, "Thread",
+                                      side_effect=lambda target, daemon: threads.append(target)
+                                      or mock.Mock()):
+                window.App.close(app)
+                for work in threads:
+                    work()
+            return app, box, tidied
+
+        app, box, tidied = close(running=True, answer=False)
+        self.assertIn("own AI plays your rivals", box.askokcancel.call_args.args[1])
+        self.assertFalse(app.closing, "they would rather play on")
+        app, box, tidied = close(running=True, answer=True)
+        self.assertTrue(app.closing)
+        self.session.stop.assert_called_once()
+        tidied.assert_not_called()
+        app, box, tidied = close(running=False, answer=True)
+        box.askokcancel.assert_not_called()
+        tidied.assert_called_once_with(closing=True)
 
     def test_before_the_first_reading_nothing_is_said_to_be_missing(self):
         """Live 2026-12-01: every window opened on "Civilization VI was not
