@@ -118,11 +118,13 @@ fn production_to_spare(city: &mirror::StateCity) -> Option<f64> {
     None
 }
 
+/// `unpaid`: only a tile that costs the city no Production will do.
 fn richer_unworked_food(
     snapshot: &mirror::Snapshot,
     city: &mirror::StateCity,
     turn: u32,
     rescue_for: Option<i32>,
+    unpaid: bool,
 ) -> bool {
     let Some(worked) = &city.worked else {
         return false;
@@ -137,7 +139,11 @@ fn richer_unworked_food(
     let Some(lowest) = workers().map(|y| y.food).min_by(f64::total_cmp) else {
         return false;
     };
-    let spare = production_to_spare(city);
+    let spare = if unpaid {
+        Some(0.0)
+    } else {
+        production_to_spare(city)
+    };
     let center = hex::offset_to_axial(city.x, city.y);
     // Search only the 37 positions in the city's working radius. For a
     // rescue the replacement must cover the whole shortfall in one swap.
@@ -275,14 +281,15 @@ pub(super) fn choices(
             && city.overall_growth_mult > 0.0
             && snapshot.turn <= state.turn
         {
-            // A full sweep still gates growth. A starving city's own tiles
-            // also arrive in a turn-start delta between sweeps. This leaves
-            // snapshot.turn behind, so require the plot's own turn above.
-            let grow = snapshot.turn == state.turn
-                && state.turn <= 100
+            // The tiles of a starving, stalled or slow city also arrive in a
+            // turn-start delta between sweeps. This leaves snapshot.turn
+            // behind, so require the plot's own turn above. Between sweeps a
+            // slow city, unlike a stalled one, asks only for a free trade.
+            let stalled = city.food_surplus.abs() <= 1e-6;
+            let grow = state.turn <= 100
                 && (1..=if widened { WIDE_MAX_POP } else { 4 }).contains(&city.pop)
                 && headroom >= 2.0
-                && (city.food_surplus.abs() <= 1e-6
+                && (stalled
                     || (widened
                         && !settler_pump
                         && (0.0..=WIDE_MAX_SURPLUS).contains(&city.food_surplus)));
@@ -296,6 +303,7 @@ pub(super) fn choices(
                     city,
                     state.turn,
                     rescue.then_some(state.seat.local_player),
+                    grow && !stalled && snapshot.turn != state.turn,
                 ))
             .then_some("FAVOR_FOOD")
         } else {

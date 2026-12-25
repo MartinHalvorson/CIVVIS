@@ -5774,12 +5774,14 @@ impl Game {
                         // Rivals in `view` have empty `policies`/`attached_modifiers`,
                         // so `player_income_yields` can only be non-zero for
                         // Science/Culture when `other` has a founder belief paying
-                        // Science or Culture.
+                        // Science or Culture, or is Kupe with no city in sight.
                         let rate = if view.players[other].religion.is_some()
                             && view.founder_belief_has_science_or_culture(other)
                         {
                             let extras = view.founder_belief_yields(other);
-                            let (mut science, mut culture) = (extras.science, extras.culture);
+                            let voyage = view.kupes_voyage_yield(other);
+                            let mut science = extras.science + voyage;
+                            let mut culture = extras.culture + voyage;
                             for &(s, c) in &e.city_rates {
                                 science += s;
                                 culture += c;
