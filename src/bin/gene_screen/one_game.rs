@@ -645,16 +645,36 @@ mod tests {
             let seating = table.seating(&world);
             let of = |pid: usize| {
                 let pay = world.handicap_yield_pct(pid);
+                // The Settlers and Builders come with the first cities.
+                let owed = |key: &str| *world.players[pid].counters.get(key).unwrap_or(&0) as usize;
                 let own = |kind: &str| {
                     let mine = world.units.values().filter(|unit| unit.owner == pid);
                     mine.filter(|unit| unit.kind == kind).count()
                 };
-                let paid = [pay.production, pay.gold, pay.science, pay.culture, pay.faith];
-                let fight = [world.handicap_combat_strength(pid), world.handicap_xp_pct(pid)];
-                (paid, fight, [own("settler"), own("builder"), own("warrior")])
+                let paid = [
+                    pay.production,
+                    pay.gold,
+                    pay.science,
+                    pay.culture,
+                    pay.faith,
+                ];
+                let fight = [
+                    world.handicap_combat_strength(pid),
+                    world.handicap_xp_pct(pid),
+                ];
+                (
+                    paid,
+                    fight,
+                    [
+                        owed("start_settlers_owed"),
+                        owed("start_builders_owed"),
+                        own("warrior"),
+                    ],
+                )
             };
-            println!("level {level}: seat {:?} rival {:?}", of(seating.measured[0]), of(seating.chairs[0]));
-            (of(seating.measured[0]), of(seating.chairs[0]))
+            let chair = *seating.chairs.first().expect("a rival chair");
+            println!("level {level}: seat {:?}", of(seating.measured[0]));
+            (of(seating.measured[0]), of(chair))
         };
         let (base, chair) = row(0);
         assert_eq!((base.0, base.1), ([0.0; 5], [0.0; 2]));
