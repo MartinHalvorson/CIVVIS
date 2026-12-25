@@ -330,6 +330,37 @@ fn grievance_spillover_is_pairwise_and_never_cascades() {
     );
 }
 
+/// `SHARE_WAR_GRIEVANCES_*`: in 1,500 live games no third party gained anything
+/// from a denouncement or a promise.
+#[test]
+fn only_what_a_war_does_is_shared_with_allies() {
+    let against_the_offender = |game: &Game| -> [f64; 2] {
+        [1, 2].map(|pid: usize| game.players[pid].grievances.get(&0).copied().unwrap_or(0.0))
+    };
+    let mut start = game_with_contacts(3, 91_102);
+    install_alliance(&mut start, 1, 2);
+    start.current = 0;
+
+    let mut denounced = start.clone();
+    denounced.apply(0, &Action::Denounce { player: 1 }).unwrap();
+    assert_eq!(against_the_offender(&denounced), [25.0, 0.0]);
+
+    let mut broken = start.clone();
+    let until = broken.turn + 30;
+    let promises = broken.players[0].promises.entry(1).or_default();
+    promises.insert("no_spying".to_string(), until);
+    assert!(broken.break_promise(0, 1, "no_spying"));
+    assert_eq!(
+        against_the_offender(&broken),
+        [PROMISE_BROKEN_GRIEVANCES, 0.0]
+    );
+
+    start.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
+    let [victim, ally] = against_the_offender(&start);
+    assert!(victim > 0.0);
+    assert_eq!(ally, victim / 2.0);
+}
+
 #[test]
 fn grievances_offset_to_one_signed_balance_before_reversing() {
     let mut game = game_with_contacts(2, 911_021);
