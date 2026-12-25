@@ -235,6 +235,25 @@ impl BasicAi {
         taken || (!dig_wanted && Self::civ_building(g, pid, cid, "art_museum").is_some())
     }
 
+    /// The point the strategic production picker docks the Museum Gold would
+    /// not buy. The two score the same there, and it broke the tie by name:
+    /// live, that picker started 77 Archaeological Museums and 18 Art Museums
+    /// while the governor, which has its own tie-break, started 7 and 167.
+    pub(super) fn wrong_museum_tiebreak(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        building: Name,
+        dig_wanted: bool,
+    ) -> f64 {
+        if self.buys_the_wrong_museum(g, pid, cid, building, dig_wanted) {
+            -1.0
+        } else {
+            0.0
+        }
+    }
+
     pub(super) fn buy_gold_infrastructure(
         &self,
         g: &mut Game,

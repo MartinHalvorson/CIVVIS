@@ -332,7 +332,8 @@ fn stonehenge_is_a_holy_site_for_founding_and_alhambra_is_a_fort() {
     game.players[0].pantheon = Some("divine_spark".to_string());
     let follower = *game.rules.beliefs.follower.keys().next().unwrap();
     let founder = *game.rules.beliefs.founder.keys().next().unwrap();
-    game.do_found_religion(0, &follower, &founder).unwrap();
+    game.do_found_religion(0, &follower, &founder, None)
+        .unwrap();
     assert_eq!(game.players[0].holy_city, Some(city));
 
     let tile = game.map.tiles.get_mut(&position).unwrap();

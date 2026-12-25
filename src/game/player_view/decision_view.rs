@@ -190,7 +190,7 @@ impl Game {
         //
         // A city's modelled yields read only that city's own correction
         // (`city_yields_inner`), and each met rival's public science/culture
-        // reads only that rival's cities (`player_yield_extras_inner(..., false)`),
+        // reads only that rival's cities (`player_income_yields(..., false)`),
         // so both the own-city readings and every met rival's public rates can
         // share one memo on `view` (and one on `self`) before any correction is
         // written. That computes luxury allocations, national parks, regional

@@ -4274,15 +4274,16 @@ function strangeWorldFate() {
   const turn = state.victory_turn ?? state.turn;
   const winners = Array.isArray(state.winners) && state.winners.length ? state.winners
     : state.winner !== null && state.winner !== undefined ? [state.winner] : [];
-  if (winners.includes(0)) return {how: "won", turn, kicker: "Victory", title: `${me.civ} won`, verdict};
+  if (winners.includes(0)) return {how: "won", turn, who: me.civ, kicker: "Victory", title: `${me.civ} won`, verdict};
   if (!winners.length) return {how: "over", turn, kicker: "Game over", title: "No one won",
     verdict: state.draw === true ? "Turn limit reached" : ""};
-  return {how: "lost", turn, kicker: "Defeat", title: `${winners.map(civ).join(" + ")} won`, verdict};
+  const who = winners.map(civ).join(" + ");
+  return {how: "lost", turn, who, kicker: "Defeat", title: `${who} won`, verdict};
 }
 function strangePaneResult() {
   if (!STRANGE_PANE || !state) return;
   const fate = strangeWorldFate();
-  const over = fate && fate.how !== "fell" ? {turn: fate.turn, how: fate.how} : null;
+  const over = fate && fate.how !== "fell" ? {turn: fate.turn, how: fate.how, who: fate.who} : null;
   const said = JSON.stringify(over);
   if (said !== strangeResultSaid) {
     strangeResultSaid = said;
@@ -7949,7 +7950,7 @@ function strangeEnded(letter, turn) {
 function strangeOver(letter, over) {
   const pane = debugSplit && debugSplit.panes[letter];
   if (!pane) return;
-  pane.over = over && typeof over.turn === "number" ? {turn: over.turn, how: over.how} : null;
+  pane.over = over && typeof over.turn === "number" ? {turn: over.turn, how: over.how, who: over.who} : null;
   // A world left standing short of a turn because its game was over, which
   // it says only now (`strangeStep`): it is over, and if time stopped on it,
   // what is said is that.
@@ -8386,6 +8387,19 @@ function strangeSeen(letter, told, how) {
   }
   strangeDraw();
 }
+// Whether a world stands on the turn its game ended on.
+function strangeEndedOn(pane) { return !!pane.over && pane.turn === pane.over.turn; }
+// What is seen of a world's future. One that stands on the end of its game
+// says itself how it ended, and is not waited for: while Send it runs, no
+// future is played, and the Outcome Tracker would read "Not decided" of a
+// game that is lost until its future had been played there from the start.
+function strangeSightOf(pane) {
+  const sight = pane.sight, over = pane.over;
+  if (!strangeEndedOn(pane) || (sight && sight.done)) return sight;
+  const seen = sight ? sight.seen.filter(event => event.turn <= over.turn) : [];
+  return {from: over.turn, limit: null, pace: 0, ...sight, turn: over.turn, done: true, victory: null,
+    seen: [...seen, {turn: over.turn, kind: over.how === "won" ? "won" : "over", text: over.who ? `${over.who} wins the game` : "The game ends"}]};
+}
 // What the sign over a world's branch says (operator 2026-11-24: "the top of
 // each branch should have either: no nuclear war in the next N turns, no
 // nuclear war, or nuclear war in N turns (Era). we should note wars as
@@ -8405,7 +8419,7 @@ function strangeSeen(letter, told, how) {
 // `line` and `word` the first said in less room, `seen` how much of the game
 // the future has been played through, and `title` all of it.
 function strangeFate(letter) {
-  const pane = debugSplit.panes[letter], sight = pane.sight, turn = pane.turn;
+  const pane = debugSplit.panes[letter], sight = strangeSightOf(pane), turn = pane.turn;
   const turns = count => `${count} turn${count === 1 ? "" : "s"}`;
   const none = (head, word, title) => ({state: "none", path: "", head, line: head, word, wars: "", seen: 0, title});
   if (!strange.futures && !sight) return none("Futures off", "off", "Futures are off: this world's future is not being played out");
@@ -8462,7 +8476,7 @@ function strangeFate(letter) {
 // score is better); a nuclear war coming but the game not lost (later is
 // better); the game lost (later is better); a future not yet seen.
 function strangeOutcome(letter) {
-  const pane = debugSplit.panes[letter], sight = pane.sight, turn = pane.turn;
+  const pane = debugSplit.panes[letter], sight = strangeSightOf(pane), turn = pane.turn;
   const score = Number((pane.numbers || {}).score) || 0;
   const fate = strangeFate(letter);
   if (!sight || typeof turn !== "number" || typeof sight.turn !== "number")
@@ -8491,7 +8505,7 @@ function strangeOutcome(letter) {
 // far it has got, and what it has seen so far. It ranks as `strangeOutcome`
 // does, which was the order of the predicted paths it replaces.
 function strangeEndOutcome(letter) {
-  const pane = debugSplit.panes[letter], sight = pane.sight, turn = pane.turn;
+  const pane = debugSplit.panes[letter], sight = strangeSightOf(pane), turn = pane.turn;
   const told = strangeOutcome(letter);
   if (!sight || typeof turn !== "number" || typeof sight.turn !== "number") return {...told, text: "Looking ahead…"};
   const end = sight.done ? [...sight.seen].reverse().find(seen => seen.kind === "won" || seen.kind === "over") || null : null;
@@ -8501,6 +8515,9 @@ function strangeEndOutcome(letter) {
   const who = !end ? `Not decided by turn ${sight.turn}`
     : end.text === "The game ends" ? "No winner"
     : String(end.text).replace(" wins the game", " wins").replace(" is out of the game", " is out");
+  // Over: nothing is ahead of it, and a nuclear war is named if one was seen.
+  if (end && strangeEndedOn(pane))
+    return {...told, text: `${who}, turn ${end.turn}${first ? `, nuclear war since turn ${first.turn}` : ""}`};
   const text = [who, ...(end ? [`turn ${end.turn}`] : []),
     wars ? `${wars} war${wars === 1 ? "" : "s"}${yet}` : `no wars${yet}`,
     !first ? `no nuclear wars${yet}` : first.turn < turn ? `nuclear war since turn ${first.turn}` : `nuclear war turn ${first.turn}`].join(", ");
@@ -8533,12 +8550,14 @@ function strangeHudsTell(ranked = strangeBoxes()) {
 // (`debugPaneNumbers`).
 function strangeCurrent(letter) {
   const numbers = debugSplit.panes[letter].numbers || {};
+  const over = strangeEndedOn(debugSplit.panes[letter]) ? debugSplit.panes[letter].over : null;
   if (numbers.out === true) return {text: "Out of the game", outcome: "lost"};
   if (typeof numbers.place !== "number" || typeof numbers.majors !== "number" || numbers.place < 1)
     return {text: "…", outcome: "unknown"};
   const nth = count => `${count}${count % 100 >= 11 && count % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][count % 10] || "th"}`;
   const wars = Number(numbers.wars) || 0;
   const parts = [`${nth(numbers.place)} of ${numbers.majors}`];
+  if (over) return {text: `Game over, ${parts[0]}`, outcome: over.how === "won" || over.how === "lost" ? over.how : "clear"};
   if (numbers.place > 1 && numbers.leader) parts.push(`${numbers.leader} leads`);
   parts.push(wars === 0 ? "at peace" : wars === 1 ? "at war" : `${wars} wars`);
   return {text: parts.join(", "), outcome: numbers.place === 1 ? "won" : "clear"};

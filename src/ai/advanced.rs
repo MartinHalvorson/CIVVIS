@@ -8031,6 +8031,9 @@ pub struct AdvancedAi {
     /// `siege-goes-on-the-forecast`: each city's run of hopeless forecasts,
     /// by tile. Empty with the gene off.
     siege_forecast_hopeless: BTreeMap<Pos, assault_forecast::HopelessRun>,
+    /// `siege-goes-on-the-forecast`: the cities the forecast sends the train
+    /// at. See `advanced/landing_siege_keeps_the_war.rs`.
+    siege_forecast_lands: BTreeMap<Pos, landing_siege_keeps_the_war::LandingRun>,
     /// `science-seat-builds-the-statue`: a seat aiming at Science builds a
     /// Harbor from t120 and the Statue of Liberty for its four Diplomatic
     /// Victory Points. See `advanced/diplo_statue_harbor.rs`.
@@ -9876,6 +9879,9 @@ mod duel_war_learns_the_castle_3;
 /// an empire with none takes one from a working queue. No gene of its own; see
 /// `advanced/land_eye_keeps_its_queue.rs`.
 mod land_eye_keeps_its_queue;
+/// `siege-goes-on-the-forecast` at the peace desk: see
+/// `advanced/landing_siege_keeps_the_war.rs`.
+mod landing_siege_keeps_the_war;
 /// With four civilizations or fewer the computer defends its cities against
 /// conversion.
 mod table_guards_its_faith;
@@ -10672,6 +10678,8 @@ mod parity_upgrades_before_it_buys;
 /// `paused-district-finishes`: a foundation the host quotes at two turns or
 /// less finishes first at full health. See `advanced/paused_district_finish.rs`.
 mod paused_district_finish;
+#[cfg(test)]
+mod picker_takes_the_art_museum_tests;
 /// `pillaged-districts-repair-first`: see `advanced/pillaged_repairs_first.rs`.
 mod pillaged_repairs_first;
 /// `plant-reads-the-grid`: a fuel plant is worth every city it can fuel in
@@ -21317,6 +21325,13 @@ impl AdvancedAi {
                         + wartime_infrastructure_debt
                         + self.culture_floor_building_bonus(g, pid, spec)
                         + self.dig_museum_bonus(g, pid, *building)
+                        + self.base.wrong_museum_tiebreak(
+                            g,
+                            pid,
+                            cid,
+                            *building,
+                            self.dig_museum_bonus(g, pid, *building) > 0.0,
+                        )
                         + if building == "monument" && g.turn < 120 {
                             240.0
                         } else {
