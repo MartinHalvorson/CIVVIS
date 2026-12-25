@@ -37,8 +37,9 @@
 //! The signature is the set of *queue cards*, held or unlocked, that would
 //! add at least [`DECK_QUEUE_MIN_BOOST`] Production a turn to the current
 //! queue heads. A queue card is one whose every effect is an item-production
-//! bonus `item_prod_mult` reads ([`QUEUE_CARD_EFFECTS`]): its value lives
-//! entirely in the queue, so a review the queue does not ask for cannot price
+//! bonus `item_prod_mult` reads (`QUEUE_CARD_EFFECTS` in
+//! `game/policy_cards.rs`): its value lives entirely in the queue, so a
+//! review the queue does not ask for cannot price
 //! it differently. When the signature differs from last turn's, the review
 //! runs off its cadence. The review itself, its scoring and its hysteresis are
 //! unchanged; only when it runs changes.
@@ -57,47 +58,11 @@ use crate::game::Game;
 use crate::name::Name;
 use std::collections::BTreeSet;
 
-/// The per-item production effects `Game::item_prod_mult` reads. A card all
-/// of whose effects are in this list is a queue card: the production it adds
-/// to the items being built is the whole of what it does.
-pub(super) const QUEUE_CARD_EFFECTS: [&str; 18] = [
-    "infantry_production_pct",
-    "cavalry_production_pct",
-    "naval_production_pct",
-    "air_production_pct",
-    "support_production_pct",
-    "carrier_production_pct",
-    "gdr_production_pct",
-    "spy_production_pct",
-    "builder_production_pct",
-    "settler_production_pct",
-    "wall_production_pct",
-    "military_port_production_pct",
-    "wonder_production_pct",
-    "classical_wonder_production_pct",
-    "renaissance_wonder_production_pct",
-    "project_production_pct",
-    "space_project_production_pct",
-    "nuclear_project_production_pct",
-];
-
 /// The Production a turn a queue card must add across the empire's queue
 /// heads to enter the signature. Below it a city of three or four Production
 /// building a Warrior under Agoge would flip the signature, and a review,
 /// every time its queue rolled over.
 pub(super) const DECK_QUEUE_MIN_BOOST: f64 = 1.0;
-
-/// Whether every effect of `card` is an item-production bonus.
-pub(super) fn is_queue_card(g: &Game, card: Name) -> bool {
-    g.rules.policies.get_interned(card).is_some_and(|spec| {
-        !spec.dark_age
-            && !spec.effects.is_empty()
-            && spec
-                .effects
-                .keys()
-                .all(|effect| QUEUE_CARD_EFFECTS.contains(&effect.as_str()))
-    })
-}
 
 /// The queue cards, held or unlocked, that add at least
 /// [`DECK_QUEUE_MIN_BOOST`] Production a turn to `pid`'s current queue heads.
@@ -113,11 +78,11 @@ pub(super) fn queue_card_signature(g: &mut Game, pid: usize) -> BTreeSet<Name> {
     if cities.is_empty() {
         return BTreeSet::new();
     }
-    let mut cards: Vec<Name> = g.available_policies(pid);
-    cards.extend(g.players[pid].policies.iter().copied());
+    let mut cards: Vec<Name> = g.available_queue_cards(pid);
+    let held = g.players[pid].policies.iter().copied();
+    cards.extend(held.filter(|card| g.is_queue_card(*card)));
     cards.sort();
     cards.dedup();
-    cards.retain(|card| is_queue_card(g, *card));
     if cards.is_empty() {
         return BTreeSet::new();
     }

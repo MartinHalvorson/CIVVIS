@@ -3747,6 +3747,9 @@ made on this field do not merge with older ones (`--analyze` refuses).
 a citizen: the median of 38 live six-player Deity games of 12-20 to 12-24.
 From turn 40 a RHAI citizen makes less Science and Culture than the unmodded AI's,
 and from turn 50 more Production (a third more at turn 100).
+Prince has its own reading since 2026-12-24, the median of 39 filmed games
+([the check](CHEAT_SCALE.md#--rival-mod-rhai-5-live-rivals-that-fight-as-hard-as-the-live-ones)).
+Between them the unmodded AI's yields are moved by what RHAI changes at Deity.
 Without the option the simulated RHAI rivals are far too rich, and they win
 about 30 turns early. Measured on `rhai-5-live` at war rate 525, 48 maps, 200 turns,
 the same maps in both rows (seeds 956000000+). Mean rival at turn 40 / 60 / 80 /

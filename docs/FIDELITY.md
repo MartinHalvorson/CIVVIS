@@ -1682,20 +1682,79 @@ tiles the Trader walks, and lets it start the count again on the way.
 | Shipbuilding embarks Traders too | `Technologies.EmbarkAll` | the games without Celestial Navigation were wrong until it counted |
 | A finished route leaves a Trading Post at both ends | Civilopedia TRADE_4: "to or from that city" | a later route to the city it left from found one 142 of 150 times, to our own city it went to 1,181 of 1,188 |
 | A post in a city-state counts, and pays 1 Gold | `TRADING_POST_GOLD_IN_FOREIGN_CITY` 1 | seen in Bologna, Lisbon, Armagh and Preslav |
-| A post in one of our own cities starts the count again | `TRADE_ROUTE_LAND_RANGE_REFUEL` 15, `_WATER_RANGE_REFUEL` 30 | by land, all 933 offers and 23 of 31 refusals |
+| A post on the way starts the count again, in anybody's city but an enemy's | `TRADE_ROUTE_LAND_RANGE_REFUEL` 15, `_WATER_RANGE_REFUEL` 30; Civilopedia TRADE_4 | 41,502 of 42,195 offers in 178 games, below |
 | Portugal: 15 tiles more by water, Traders embark at once, routes abroad only between coastal cities or Harbors | `TRAIT_WATER_TRADE_ROUTE_RANGE`, `TRAIT_TRADER_EARLY_EMBARK`, `TRAIT_FORBID_INTERNATIONAL_LAND_ROUTES` | none logged |
 
 An origin counts here only where the export held all its offers: it sends the 12
 richest from each city.
 
-**Where the logs and the text differ.** Civilopedia TRADE_4 lets a route refuel in
-any city with your post, another player's included. The host does not: counting
-those posts explains 66 more offers and allows 735 pairs it refused. CIVVIS
-follows the host.
+**A post abroad counts too.** Until 2026-12-25 CIVVIS let a route refuel only in
+one of its owner's cities, against Civilopedia TRADE_4: a first count had found
+735 pairs the host refused past a post abroad. It left out war. Of 871 such
+refusals in a wider count, 569 lay past the posts of enemies only. Every sixth
+turn of the 178 games with a post abroad, 43,227 pairs:
 
-**Not settled.** With Traders afloat and posts on the way, 23,644 of 24,762 pairs
-agree. A refill of 15 on water, and not the shipped 30, would agree with 86 more.
-Mountain Tunnels carry no route yet.
+| A post refuels in | Offered and out of range | Refused and within it |
+|---|---|---|
+| our own cities | 4,456 | 386 |
+| and the cities of players we are at peace with | 693 | 536 |
+| and an enemy's | 649 | 590 |
+| the second row, with 15 tiles afloat and not 30 | 3,501 | 441 |
+
+The Traders' own walks agree: of 390 logged walks abroad, 22 went further than
+posts in our own cities allow, and none further than posts anywhere do.
+
+**Not settled.** What stops the 536, and Mountain Tunnels, which carry no route
+yet.
+
+
+## What a route's way adds to its Gold (2026-12-25)
+
+`src/game/trade_routes/range.rs`. CIVVIS doubled a route's Gold from a Commercial
+Hub, a Harbor and a Government Plaza when it passed the Golden Gate Bridge or the
+Panama Canal, and paid nothing for any other way. The game pays a part of a
+route's Gold again for every water and Railroad tile it crosses, and the two
+Wonders count as such tiles, only worth more.
+
+A route abroad gets, on top of the Gold its destination's City Center and
+districts pay, that Gold x score / tiles, at the most as much again and cut to a
+256th:
+
+| Rule | Shipped | Live games |
+|---|---|---|
+| 2 for a water tile | `TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_SCORE_WATER_TILE` 2 | on 25,679 readings of routes under way, 6,680 with a fraction: water alone gives 2,998 of them |
+| 2 for a Railroad tile, none for other roads | `_SCORE_BEST_ROUTE_TILE` 2 | with Railroads 4,767; 34 of 59 games then fit throughout |
+| 15 for the Golden Gate Bridge or the Panama Canal | `_SCORE_PORTAL_USE` 15 and the Wonders' texts, "can multiply the Gold they get from districts" | none logged |
+| At the most the same Gold again | `_MAX_RATIO` 1 | routes all on water pay 6 for a City Center's 3 |
+| Both ends count as tiles | no row | the counts above |
+| Gold alone, and only abroad | no row | 3,093 offers abroad with a fraction of Gold, the other yields whole in all but 14 |
+
+**The way** is the one of the fewest tiles within the Trader's range; of two as
+short the one past more Trading Posts, then the one with more water and Railroads.
+Of 6,498 offers in 96 games to cities that pay a plain 3 Gold, 1 more for each
+post passed abroad:
+
+| | Offers exact | Mean miss |
+|---|---|---|
+| nothing for the way, as before | 5,384 of 6,455 | 0.28 Gold |
+| this rule | 5,527 of 6,455 | 0.19 Gold |
+
+Of the 5,214 that pay 3 Gold it leaves 5,101 at 3. For the other 43 it found no
+way.
+
+**A Trader embarks at a City Center, a Harbor or a Canal**, and not from any coast
+its owner holds: of 1,452 changes between land and water in logged walks, 1,415
+were at one.
+
+**Not settled.** About one logged walk abroad in five has a stretch one to three
+tiles longer than it need be, and an offer over such a way is missed. Seventeen other costs (rivers,
+hills and woods, embarking, roads, each in several weights) do no better: 83.6% to
+85.2% exact, against 85.1%. In the game the part grows while a Trader is on its
+way, as Railroads are laid under it. Here it is what it was when the Trader left,
+as only the ends of a route are kept and not its way. For the same reason the
+turns a route takes, the tile it is plundered on and the posts it is paid for
+still follow a straight walk.
+
 
 ## Leaders' own trade routes (2026-12-23)
 
@@ -2421,6 +2480,14 @@ the whole rule (`src/game/disasters.rs`, `Game::disaster_wheel`):
 - `ChanceIncreasePerDegree` widens a slice by that percentage for each degree,
   and a degree is two climate points of CO2. When the slices outgrow the wheel,
   the wheel grows with them.
+- **Every slice is a whole number**, rounded down before the warming and again
+  after it: a river's floods take 26, 19 and 13 until each first strikes, where the
+  row times 1.3 is 26, 19.5 and 13. The climate screen's own chances, logged each
+  turn, say so (2026-12-25). While the wheel is less than 60% full, storms read what
+  these slices give on 24,696 of 24,711 turns on Small maps and 16,631 of 16,641 on
+  Duel ones, and droughts on 24,706 and 16,628. Before the first flood, 67 games read
+  6% with three rivers known and 85 read 13% with six; none ever read the 7% and 14%
+  of unrounded slices.
 - On a turn that gains a climate point the roll is out of 1 and nothing strikes.
 - The mild tornado has a slice and never happens: none in eleven games.
 
@@ -3129,8 +3196,9 @@ from the kinds that can be done, as the live ones are.
 draws from. In two games with five recorded players each, 22 draws can be tied to
 the one quest that appeared. The lists below have the logged length in all 22, and
 the quest asked for stands at the drawn place in 20. In the other two a District
-is one place off. That count leaves out what a leader may never have: Mvemba's
-Holy Site and Prophet, and the Maori Writer. CIVVIS does not bar those yet.
+is one place off. One of the ten players was Mvemba and one was the Maori, and
+their lists leave out what they may never have ("What Mvemba and the Maori never
+have").
 
 | List | Civilization VI | CIVVIS before |
 |---|---|---|
@@ -3185,6 +3253,19 @@ turn before against the turn after, less its normal pressure for the turn.
 Six is `RELIGION_SPREAD_RANGE_COMBAT_VICTORY`. The Proselytizer's row is 50 and
 adds to the Apostle's own 25, as its text ("75%") says. Followers of no religion
 are not reduced by any of them.
+
+The winner of a theological fight moves onto the loser's tile, as a soldier does
+after a melee kill, unless a soldier stands there. CIVVIS left it where it struck
+from until 2026-12-25. In 600 live games, 1,324 of 1,437 winners moved in. For our
+own 1,146 winners the export also shows who else was on the tile, in the last
+frame before the fight:
+
+| Also on the loser's tile | Moved in | Stayed |
+|---|---|---|
+| nobody | 934 | 3 |
+| civilians or Traders only | 105 | 1 |
+| a soldier at peace with us | 0 | 81 |
+| a soldier of ours | 7 | 15 |
 
 ## Resolved: resource placement follows the shipped weights
 
@@ -3338,7 +3419,7 @@ multipliers), for the same reason: a modelled total that disagrees must be able
 to name the term. Two model-side observations already fell out of the ledgers
 that were there: Firaxis does not hand a luxury to the neediest city first the
 way CIVVIS' allocator does (Rome sat at 3 luxuries → 0 with a deficit of three
-while smaller cities held theirs), and the host's `amenities_needed` is
+while smaller cities held theirs; see "Luxuries go down one queue"), and the host's `amenities_needed` is
 `ceil(pop/2)` exactly as `Game::city_amenities_required` has it.
 
 What to expect from the instrument going forward: the two `after` columns are
@@ -7524,6 +7605,159 @@ within two turns. Ours shrank 0 to 5 times in 1,000 turns, over two games.
 No log shows a lone citizen starving; here it stays. Only Online was measured, and
 the other speeds use their own growth costs.
 
+## Historic Moments that come once (2026-12-25)
+
+`src/game/actions.rs`, `src/game/visibility.rs`, `src/game/disasters.rs`. The
+exports of 330 logged games list the player's Historic Moments with their count
+and their Era Score. All 137 kinds that turned up pay what
+`data/historic_moments.json` says, 1 more for those of 2 or more with the Taj
+Mahal. Seven came too often or too seldom in CIVVIS. Five of them:
+
+| Moment | CIVVIS | Live games |
+|---|---|---|
+| `CITY_BUILT_NEAR_FLOODABLE_RIVER` | every such city | the first: 228 of 231. After it: 1 of 494 |
+| `CITY_BUILT_NEAR_VOLCANO` | every such city | the first: 102 of 111. After it: 2 of 49 |
+| `CITY_BUILT_NEAR_NATURAL_WONDER` | every such city | the first by each Wonder: 147 of 148. By one that has paid: 0 of 54 |
+| `MITIGATED_RIVER_FLOOD` | every flood | 43 games in 1,871 turns with a Dam or the Great Bath, and no second one in the 3,131 turns after it |
+| `FIND_NEW_CONTINENT_FIRST_IN_WORLD` | rivals' homelands paid, and nothing counted before the first city | below |
+
+**A new continent** pays 4 Era Score to the first who sees it. CIVVIS never noted
+the continent a player starts on, so the first rival to sight it was its finder.
+After the first turn the logged players sighted 259 continents that were some
+rival's homeland and none paid; of 79 with no known capital 3 did, as rivals had
+mostly seen them before. Of 15 games with a second continent in sight on the
+first turn, 12 paid for it on that turn; the other three have no export of the
+Moments before turns 2, 7 and 10. CIVVIS now does the same: the continent under a
+player's Settler is theirs, any other is a find, and players look in their
+seating order.
+
+**A hostile Suzerain toppled** pays 2, and so does ending its levy. CIVVIS asked
+that the player become Suzerain in its place. As many Envoys as the Suzerain are
+enough, though the city-state then follows nobody. In 586 logged turns the player
+sent Envoys to one city-state whose Suzerain they were at war with: reaching its
+count paid 282 times of 285, 8 of them on a tie, and stopping short never did (0
+of 301). A levy ended on 74 of the 998 turns that passed another Suzerain, and on
+4 of the 82 that tied one.
+
+A levy pays 2 and not 1 when the city-state has an enemy's city within 6 tiles:
+129 of 129 logged levies up to 6 tiles away and none of the 94 further off, as
+here.
+
+The rest agrees: cities on Desert, Snow and Tundra pay each time (610 of 623), a
+city within 5 tiles of another civilization's each time (180 of 186), the first
+city on each new continent (43 of 43).
+
+**Not settled.** `MITIGATED_COASTAL_FLOOD` came once in each of the 6 games that
+had it. That is too few to prove, and it follows the river's rule here. No game
+founded a city beside two Natural Wonders at once; here both pay.
+
+## Ground shown all at once (2026-12-25)
+
+`src/game/visibility.rs`, `show_ground`. Two things show a player ground that no
+unit of theirs has seen. Both find its Natural Wonders, meet the owners of its
+land and leave nothing in sight afterwards.
+
+**An Earth Satellite** "reveals the geography of any unexplored corner of the
+world". CIVVIS uncovered the tiles and stopped there. In 33 logged launches the
+player had found every Natural Wonder of the map once the satellite was up, and 22
+of them were paid for finding the last ones. The launch introduced rivals not yet
+met in 2 games and city-states in 17. It is no voyage around the world: where the
+launch uncovered the last columns of the map no `WORLD_CIRCUMNAVIGATED` came, then
+or later (0 of 9), and in every other game that saw all columns it did (158 of
+158).
+
+**A new Suzerain** gets the city-state's map, all it has ever explored. CIVVIS
+showed only what the city-state sees now. New tiles in the turn, in games logged
+from the start:
+
+| Turn | Turns | Median | Most | 150 or more |
+|---|---:|---:|---:|---:|
+| becomes Suzerain of a city-state for the first time | 512 | 57 | 969 | 9.4% |
+| becomes its Suzerain again | 990 | 4 | 431 | 0.9% |
+| any other, from turn 30 | 26,059 | 2 | 1,105 | under 0.05% |
+
+Most city-states never leave home, so most maps are small. The large ones are far
+more than a city-state's land and units can have in sight. That they are its
+explored map is our reading, as the log does not hold that map. They are not its
+last Suzerain's, or nearly all that had one would be large, and 84% are not. They
+pay for Wonders and complete a voyage around the world as any other ground does.
+A city-state first met at war shares no sight ("What is in sight"), and here it
+keeps its map too, which no log settles.
+
+## Home tourists count Culture spent, not earned (2026-12-25)
+
+`src/game/study.rs`. A Culture Victory needs more visitors than any rival has
+tourists at home. A player's home tourists are one for every 100 Culture put into
+civics (`TOURISM_CULTURE_PER_CITIZEN`), less those abroad. CIVVIS counted Culture as
+it was earned, and a Moon Landing's bonus all at once.
+
+In a logged duel the count can be read whole: our tourists at home plus the rival's
+visitors, who are ours. 87 duels logged from the start, until the tree is finished:
+
+| Count | exact before turn 120 | exact from turn 120 |
+|---|---:|---:|
+| turns | 6,628 | 5,231 |
+| Culture earned, Inspirations included | 74.8% | 34.5% |
+| Culture put into civics | 99.8% | 97.7% |
+
+The second is within one tourist on all but 12 turns. What "put into civics" means:
+
+- **A civic counts at its price as it finishes**, which is the new era's when an era
+  begins that turn. Progress counts as it is made, an Inspiration as it is awarded.
+- **What is left over waits uncounted.** A civic finished on the turn of all 26
+  logged Moon Landings, which pay ten turns of Science. The rest went into later
+  civics, about one a turn, and the tourists came with them.
+- **A free civic counts at its price too.** The 15 turns that finished a Bolshoi
+  Theatre in those duels all fit, some with 20 tourists more from its two civics.
+- **What a civic holds stays counted when its price falls.** The part over the price
+  is handed to the next civic: Medieval Faires held 202 when its price fell to 168,
+  and the next civic had 112 a turn later, 34 of them from it and 78 from two turns'
+  Culture.
+
+Two rules of both trees came out of the same turns:
+
+- **A boost pays no more than the study still asks.** CIVVIS kept the rest for the
+  next one. In 148 finishes where that would show (92 Inspirations, 56 Eurekas), 81
+  brought nothing over, 29 at most that turn's yield, and one fits a boost kept whole.
+  The other 37 brought some other amount.
+- **A windfall goes into what is under study.** Progress rose by more than the yield
+  and 12 points on 342 turns for civics and 241 for technologies, with no new boost.
+  CIVVIS left pillaged Science and Culture lying until the next choice.
+
+With the tree finished the game's count goes on rising as `CIVIC_FUTURE_CIVIC`
+repeats, and so does ours. The logs do not show what the free civics of a later
+start count for, and CIVVIS counts nothing for them.
+
+## Luxuries go down one queue, the widest first (2026-12-25)
+
+Each luxury serves the four neediest cities, or six. With more cities than that it
+matters which of two level cities it serves, and CIVVIS took the older one each time.
+The live log has every city's luxury Amenities every turn (`amenities_luxuries`),
+over 330 games:
+
+- **The game keeps one list of cities and sorts it again for each luxury.** Level
+  cities stay as the last luxury left them, so those just served stay ahead. The
+  list starts in the order of the empire's cities. On 5,901 turns when no city's need
+  or split had moved since the turn before, this gives the whole empire's split on
+  5,630. Taking the older city each time gave 2,326.
+- **Luxuries that serve six cities go first.** Of 203 such turns with more than six
+  cities and Cinnamon and Cloves or Perfume in hand, 196 fit that. Our order, by name,
+  fits 174, and going last fits 91.
+- **A turn's split is made before that turn's growth**, by the Amenities of the new
+  turn. Where only the need had moved, 2,920 of 4,069 turns fit the need before the
+  growth and 1,743 the need after. CIVVIS takes the split when it is asked for, and the
+  city yields of a turn are worked out before growth, so what a turn pays is the
+  same. The split it shows between turns can be a turn ahead.
+
+All Amenity sources count toward a city's need, war weariness included.
+
+Not known: why the other 271 settled turns differ. One likely cause is that the
+game's list goes by when a city joined the empire, and ours by when it was founded,
+which is not the same for a captured city.
+
+`deal_luxuries` in `src/game/amenities.rs`, and
+`luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
+
 ## Four leaders' missing rows (2026-12-24)
 
 `game/leader_grants.rs`, and where the last column says.
@@ -7586,9 +7820,14 @@ Mapuche with these rules; Kublai and Eleanor only play where a game names them.
   tile from La Rochelle, in our Golden Age. The city went from 100 to 82: 40
   off for the kill, 22 back that turn.
 
+- **Mvemba** (`single-20261224T214233Z`, a computer player). Six Theater Squares
+  were finished. The three in a city with a religion each brought an Apostle of
+  it on that turn (t92, t99 and t130), and the three in a city without one
+  brought nothing.
+
 **From the rows and the text alone:** the Loyalty that Eleanor's Great Works take
-(she had none in that game), Mvemba's Apostles, and Cyrus's 5 Loyalty for a
-garrison in an occupied city.
+(she had none in that game) and Cyrus's 5 Loyalty for a garrison in an occupied
+city.
 
 **Our readings where the text is short:** Eleanor takes a city if her Citizens
 press on it harder than any other civilization's, her Great Works not counted.
@@ -7597,6 +7836,24 @@ Encampment's strike does not shake the city it fell in.
 
 **Not modelled:** Mvemba's use of the beliefs of his cities' religion, and the
 experience a Mapuche Governor gives new units.
+
+## What Mvemba and the Maori never have (2026-12-24)
+
+`ExcludedDistricts` has one row and `ExcludedGreatPersonClasses` two, and CIVVIS
+read neither table: Mvemba a Nzinga could build Holy Sites and found a religion,
+and the Maori recruited Great Writers.
+
+| Never | Seen in a recorded game of 131 turns |
+|---|---|
+| Mvemba: a Holy Site | none in ten cities; a city-state's first District quest was drawn from 4, not 5 |
+| Mvemba: a Great Prophet | his 4 Prophet points a turn were paid as "+4 from excess Great Person points" at t40 and t60, with religions still free at t40 |
+| The Maori: a Great Writer | 771 Writer points and nobody recruited; the excess points paid 7, 12, 20, 27 and 27 Faith at t40, 60, 80, 100 and 120, which is their Prophet and Writer points together each time |
+
+So such a class behaves like one with nobody left: its points still come in and
+each is a Faith.
+
+A Kongo led by Nzinga Mbande is bound by neither, but a simulated Kongo is always
+Mvemba's.
 
 ## Caesar, the Varangian Harald and Victoria (2026-12-24)
 
@@ -8120,9 +8377,9 @@ What is left is in the reading, or known:
 - **Amenities match on 55.6% of city-turns, and on 97.6% before luxuries, war weariness and
   bankruptcy.** The live board does not know the last two, nor the luxuries we have by
   deals or from Great Merchants: 2,092 of the 8,991 kinds held on a turn are not on our
-  land. Which of several equally needy cities a
-  luxury serves is not settled either: no order of ties that we tried matches more than
-  73% of cities. The live game's own totals correct both before the AI plans.
+  land. The live game's own totals correct
+  both before the AI plans. Which of several equally needy cities a luxury serves was
+  open here too; "Luxuries go down one queue" settles it.
 
 ## The first ten turns of a leader's war (2026-12-24)
 

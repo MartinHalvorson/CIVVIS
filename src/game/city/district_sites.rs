@@ -589,7 +589,7 @@ impl Game {
     /// (`ai/advanced/district_planning.rs`).
     pub(crate) fn city_accepts_new_district_site(&self, city: &City, dname: Name) -> bool {
         let spec = &self.rules.districts[dname];
-        if !spec.buildable {
+        if !spec.buildable || self.leader_never_builds(city.owner, dname) {
             return false;
         }
         if let Some(limit) = spec.max_per_city {
@@ -1295,6 +1295,7 @@ impl Game {
             return;
         }
         let accepts_new = accepts_new_city_gates
+            && !self.leader_never_builds(city.owner, dname)
             && spec.max_per_empire.is_none_or(|limit| {
                 self.cities.with_ids_for_owner(city.owner, |cids| {
                     let mut empire_family_count = 0usize;

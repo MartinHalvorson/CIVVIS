@@ -315,8 +315,15 @@ fn a_holding_source_guard_can_finish_a_wounded_spreader() {
     assert!(g.log.since(start).any(|(_, action)| {
         matches!(action, Action::TheologicalAttack { unit, .. } if *unit == inquisitor)
     }));
-    assert!(g.units.get(&invader).is_none_or(|unit| unit.hp < 40));
-    assert_eq!(g.units[&inquisitor].pos, g.cities[&source].pos);
+    // A kill takes the winner onto the loser's tile, one step from its post.
+    let stands = match g.units.get(&invader) {
+        Some(unit) => {
+            assert!(unit.hp < 40);
+            g.cities[&source].pos
+        }
+        None => (11, 10),
+    };
+    assert_eq!(g.units[&inquisitor].pos, stands);
     assert_eq!(g.units[&inquisitor].charges, 3);
 }
 

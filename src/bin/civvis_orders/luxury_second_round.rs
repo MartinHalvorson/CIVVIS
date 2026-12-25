@@ -22,9 +22,18 @@
 //!   on anything it sells in the last two rounds.
 //!
 //! How RHAI answers cannot be simulated, so only live games can judge it.
+//!
+//! **At a Hot Seat table the round is always on, and it asks for more.** Of 133
+//! answers RHAI gave there to a Gold ask for one luxury, half cost 14 Gold or
+//! less over the 30 turns, nine in ten 43 or less, and none over 112; our seats
+//! took 102. Yet in the five verified matches a quarter of our cities stood
+//! short of Amenities from turn 90 while about four kinds we lacked were for
+//! sale. So every computer player at peace is asked, until each city has the
+//! three Amenities to spare that pay 10% more yields; our own price
+//! ([`super::hotseat_deals`]) still answers each offer.
 
 use super::luxury_market::listens;
-use super::{Order, LUXURY_BUY_CADENCE, LUXURY_BUY_INCOME_FLOOR, LUXURY_BUY_PHASE};
+use super::{hotseat_deals, Order, LUXURY_BUY_CADENCE, LUXURY_BUY_INCOME_FLOOR, LUXURY_BUY_PHASE};
 use civvis::mirror::{StateRival, StateSnapshot};
 
 /// Three turns from the first round either way, the mod's own retry wait.
@@ -40,6 +49,11 @@ const WORTH_PER_CITY: i32 = 75;
 const LEAST_ASK: i32 = 50;
 /// Copies one round tries for.
 const MOST_COPIES: usize = 3;
+/// At a Hot Seat table: the most one ask may carry, the Gold a seat must hold
+/// for the round, and the Amenities to spare it buys toward.
+const HOTSEAT_ASK: i32 = 75;
+const HOTSEAT_GOLD: i64 = 30;
+const HOTSEAT_SPARE: f64 = 3.0;
 
 /// The host's non-food yield change, in percent, at an Amenity balance. Read
 /// from 214,000 live city-turns (`happiness_yield_mult`); 20 of them, at +3 and
@@ -60,12 +74,7 @@ fn step(balance: f64) -> i32 {
 /// gives one Amenity to each of the four cities that need it most. Stops at
 /// the first copy that lifts none.
 fn lifts(state: &StateSnapshot) -> Vec<usize> {
-    let mut balances: Vec<f64> = state
-        .cities
-        .iter()
-        .filter(|city| city.amenities >= 0.0 && city.amenities_needed >= 0.0)
-        .map(|city| city.amenities - city.amenities_needed)
-        .collect();
+    let mut balances = balances(state);
     let mut copies = Vec::new();
     while copies.len() < MOST_COPIES {
         balances.sort_by(f64::total_cmp);
@@ -82,17 +91,28 @@ fn lifts(state: &StateSnapshot) -> Vec<usize> {
     copies
 }
 
-/// Append the round's asks; the reason for none, for the note.
-pub(super) fn append(state: &StateSnapshot, orders: &mut Vec<Order>) -> Option<&'static str> {
-    if state.turn % LUXURY_BUY_CADENCE != PHASE {
-        return Some("luxury_second_hold:cadence");
-    }
+/// The balances of the cities whose ledger the host reports.
+fn balances(state: &StateSnapshot) -> Vec<f64> {
+    state
+        .cities
+        .iter()
+        .filter(|city| city.amenities >= 0.0 && city.amenities_needed >= 0.0)
+        .map(|city| city.amenities - city.amenities_needed)
+        .collect()
+}
+
+/// What a round may do: the asks it sends at most, what one copy is worth, and
+/// the Gold all its asks together may carry.
+type Round = (usize, i32, i32);
+
+/// The round of a table with one CIVVIS seat, or the reason for none.
+fn priced_round(state: &StateSnapshot) -> Result<Round, &'static str> {
     let copies = lifts(state);
     let Some(&first) = copies.first() else {
-        return Some("luxury_second_hold:no_lift");
+        return Err("luxury_second_hold:no_lift");
     };
     let Some(income) = state.gold_per_turn.filter(|income| income.is_finite()) else {
-        return Some("luxury_second_hold:income_unknown");
+        return Err("luxury_second_hold:income_unknown");
     };
     let reserve = if state.rivals.iter().any(|rival| rival.at_war) {
         WAR_RESERVE
@@ -103,8 +123,48 @@ pub(super) fn append(state: &StateSnapshot, orders: &mut Vec<Order>) -> Option<&
     let carried = (25.0 * (income - LUXURY_BUY_INCOME_FLOOR)).clamp(0.0, 1e6) as i64;
     let budget = (state.gold - reserve).min(carried).clamp(0, 1_000_000) as i32;
     if budget < LEAST_ASK {
-        return Some("luxury_second_hold:budget");
+        return Err("luxury_second_hold:budget");
     }
+    // About half the asks close: two for each copy wanted, as in round one.
+    Ok((
+        (2 * copies.len()).min((budget / LEAST_ASK) as usize),
+        WORTH_PER_CITY * first as i32,
+        budget,
+    ))
+}
+
+/// The round of a Hot Seat table, or the reason for none. A copy gives one
+/// Amenity in four cities, and about half the asks close.
+fn hotseat_round(state: &StateSnapshot) -> Result<Round, &'static str> {
+    let missing: f64 = balances(state)
+        .into_iter()
+        .map(|balance| (HOTSEAT_SPARE - balance).max(0.0))
+        .sum();
+    if missing < 1.0 {
+        return Err("luxury_second_hold:no_lift");
+    }
+    let earns = state.gold_per_turn.is_some_and(|income| income > 0.0);
+    if state.gold < HOTSEAT_GOLD || !earns {
+        return Err("luxury_second_hold:budget");
+    }
+    let most = 2 * (missing / 4.0).ceil() as usize;
+    Ok((most, HOTSEAT_ASK, i32::MAX))
+}
+
+/// Append the round's asks; the reason for none, for the note.
+pub(super) fn append(state: &StateSnapshot, orders: &mut Vec<Order>) -> Option<&'static str> {
+    if state.turn % LUXURY_BUY_CADENCE != PHASE {
+        return Some("luxury_second_hold:cadence");
+    }
+    let round = if state.deals.is_some() {
+        hotseat_round(state)
+    } else {
+        priced_round(state)
+    };
+    let (most, worth, budget) = match round {
+        Ok(round) => round,
+        Err(why) => return Some(why),
+    };
     let lacked = |name: &String| {
         state
             .luxury_counts
@@ -115,6 +175,7 @@ pub(super) fn append(state: &StateSnapshot, orders: &mut Vec<Order>) -> Option<&
         .rivals
         .iter()
         .filter(|rival| listens(state, rival) && !rival.luxury_asks_unpriced)
+        .filter(|rival| hotseat_deals::answers_asks(state, rival.player))
         .filter(|rival| {
             rival
                 .tradeable_luxuries
@@ -150,11 +211,8 @@ pub(super) fn append(state: &StateSnapshot, orders: &mut Vec<Order>) -> Option<&
             .total_cmp(&gold(left).unwrap_or(0.0))
             .then_with(|| left.player.cmp(&right.player))
     });
-    // About half the asks close: two for each copy wanted, as in round one.
-    let asks = (2 * copies.len())
-        .min(sellers.len())
-        .min((budget / LEAST_ASK) as usize);
-    let price = (WORTH_PER_CITY * first as i32).min(budget / asks as i32);
+    let asks = most.min(sellers.len());
+    let price = worth.min(budget / asks as i32);
     for seller in sellers.into_iter().take(asks) {
         orders.push(Order {
             kind: "buy",
@@ -353,5 +411,38 @@ mod tests {
         append(&board(), &mut orders);
         let subjects: Vec<_> = orders.iter().filter_map(|order| order.subject).collect();
         assert_eq!(subjects, [2, 3, 1], "one deal a rival a turn");
+    }
+
+    #[test]
+    fn a_hot_seat_round_buys_cheaply_toward_three_to_spare() {
+        // Nobody is short, and off Hot Seat one copy would lift no city.
+        let mut state = board();
+        state.cities = vec![city(0.0), city(1.0), city(1.0)];
+        assert!(asked(&state).is_empty());
+        state.deals = Some(serde_json::json!({
+            "v": 1,
+            "counterparts": [
+                {"kind": "ai", "player": 1}, {"kind": "civvis", "player": 2},
+                {"kind": "ai", "player": 3}, {"kind": "ai", "player": 4}
+            ]
+        }));
+        assert_eq!(
+            asked(&state),
+            [(3, 75), (1, 75)],
+            "not the CIVVIS seat, nor the player with only a kind we hold"
+        );
+        state.gold = 30;
+        assert_eq!(asked(&state).len(), 2, "the price is small change");
+        state.gold = 29;
+        assert!(asked(&state).is_empty());
+        state.gold = 400;
+        state.gold_per_turn = Some(0.0);
+        assert!(asked(&state).is_empty());
+        state.gold_per_turn = Some(40.0);
+        state.cities = vec![city(3.0), city(4.0)];
+        assert!(asked(&state).is_empty(), "every city has three to spare");
+        state.cities = vec![city(-1.0)];
+        state.turn += 1;
+        assert!(asked(&state).is_empty(), "one turn in six");
     }
 }

@@ -556,7 +556,8 @@ impl Game {
             }
         }
         for owner in protected_by_infrastructure {
-            self.add_historic_moment(owner, "MOMENT_MITIGATED_RIVER_FLOOD");
+            let first = "MOMENT_MITIGATED_RIVER_FLOOD";
+            self.first_historic_moment(owner, "mitigated_river_flood", Some(first), None);
         }
     }
 
@@ -779,7 +780,9 @@ impl Game {
     ///   and three tenths wider there until that severity first strikes
     ///   (`RANDOM_EVENT_FIRST_TIME_OCCURRENCE_BOOST`);
     /// * for the whole map otherwise, in proportion to its tiles;
-    /// * wider with each degree of warming, by [`DisasterSpec::warming`].
+    /// * wider with each degree of warming, by [`DisasterSpec::warming`];
+    /// * a whole number of the wheel's marks, ten to an occurrence, rounded
+    ///   down before the warming and again after it.
     ///
     /// With no number fitted, those slices name 114 of the 120 disasters in
     /// three recorded games from the roll alone, and none on 145 turns that
@@ -807,7 +810,11 @@ impl Game {
                             FIRST_STRIKE_BOOST
                         }
                     });
-                    let per_game = occurrences * count * (1.0 + spec.warming(severity) * degrees);
+                    // Whole tenths, cut before the warming and after it. 1e-9
+                    // keeps 25.999… from losing one.
+                    let cut = |tenths: f64| (tenths + 1e-9).floor();
+                    let cool = cut(10.0 * occurrences * count);
+                    let per_game = cut(cool * (1.0 + spec.warming(severity) * degrees)) / 10.0;
                     if per_game > 0.0 {
                         wheel.push(DisasterSlice {
                             class: *class,
@@ -1569,7 +1576,8 @@ impl Game {
             self.damage_disaster_tile(position, 20);
         }
         for owner in protected_by_barrier {
-            self.add_historic_moment(owner, "MOMENT_MITIGATED_COASTAL_FLOOD");
+            let first = "MOMENT_MITIGATED_COASTAL_FLOOD";
+            self.first_historic_moment(owner, "mitigated_coastal_flood", Some(first), None);
         }
     }
 

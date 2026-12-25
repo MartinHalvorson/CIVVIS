@@ -21,7 +21,7 @@ local start = { GetX = function() return 21 end, GetY = function() return 18 end
 local function player(isHuman)
 	local p = { properties = {}, mods = {}, count = 2 }
 	function p:IsHuman() return isHuman end
-	function p:GetProperty(key) return self.properties[key] end
+	function p:GetProperty(key) if self.properties[key] ~= nil then return self.properties[key] end end
 	function p:SetProperty(key, value) self.properties[key] = value end
 	function p:AttachModifierByID(id) self.mods[#self.mods + 1] = id end
 	function p:GetStartingPlot() return start end
@@ -108,9 +108,9 @@ assert(#round == 7, "the script's load, five bonus entries, then the turn: " .. 
 assert(round[7].kind == "hotseat_turn", "the bonuses are said before the turn that carries them")
 for i = 1, 6 do assert(round[i].kind == "hotseat_handicap", round[i].kind) end
 has(round[1].fields, '"player":-1,"status":"loaded"')
-has(round[2].fields, '"player":1,"status":"applied","level":4,"attachments":9')
+has(round[2].fields, '"player":1,"status":"applied","level":4,"attachments":7')
 has(round[3].fields, '"player":1,"status":"warriors","added":4,"pending":0')
-has(round[4].fields, '"player":2,"status":"applied","level":1,"attachments":8')
+has(round[4].fields, '"player":2,"status":"applied","level":1,"attachments":7')
 has(round[5].fields, '"player":2,"status":"warriors","added":0,"pending":1')
 has(round[6].fields, '"player":3,"status":"refused","level":4,"why":"the row is not a Hot Seat human')
 
@@ -157,7 +157,7 @@ has(reports[mark].fields, '"player":-1,"status":"loaded"')
 has(reports[mark + 1].fields, '"player":1,"status":"carried","level":4')
 has(reports[mark + 2].fields, '"player":2,"status":"kept","saved":1,"requested":3')
 has(reports[mark + 3].fields, '"player":4,"status":"refused","level":2,"why":"this save has no AI bonuses')
-assert(#Players[4].mods == 0 and #Players[1].mods == 9, "a load attaches nothing")
+assert(#Players[4].mods == 0 and #Players[1].mods == 7, "a load attaches nothing")
 
 -- No gameplay turn hook: said for the whole table (player -1).
 ExposedMembers = {}

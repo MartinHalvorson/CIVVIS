@@ -119,8 +119,10 @@ completed every other family the engine can emit, at its exact
 | `TECH_RESEARCHED_IN_ERA_FIRST` / `_IN_WORLD` | +1 / +2 | once per era per civ |
 | `CIVIC_CULTURVATED_IN_ERA_FIRST` / `_IN_WORLD` | +1 / +2 | once per era per civ |
 | `CITY_BUILT_ON_DESERT` / `_SNOW` / `_TUNDRA` | +1 each | per city, stacking |
-| `CITY_BUILT_NEAR_FLOODABLE_RIVER` / `_VOLCANO` / `_OTHER_CIV_CITY` | +1 each | per city, stacking |
-| `CITY_BUILT_NEAR_NATURAL_WONDER` | +3 | per city, stacking |
+| `CITY_BUILT_NEAR_OTHER_CIV_CITY` | +1 | per city, stacking |
+| `CITY_BUILT_NEAR_FLOODABLE_RIVER` / `_VOLCANO` | +1 each | the first such city |
+| `CITY_BUILT_NEAR_NATURAL_WONDER` | +3 | the first city by each Natural Wonder |
+| `FIND_NEW_CONTINENT_FIRST_IN_WORLD` | +4 | a continent that is nobody's homeland, to whoever sees it first |
 | `CITY_BUILT_NEW_CONTINENT` | +2 | first settlement on each new continent |
 | `PLAYER_MET_MAJOR` | +1 | per rival |
 | `PLAYER_MET_ALL_MAJORS` / `_FIRST_IN_WORLD` | +3 / +5 | once |
