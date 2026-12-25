@@ -284,6 +284,60 @@ impl AdvancedAi {
             .map(|(_, cid)| cid)
     }
 
+    /// SCRATCH `CIVVIS_TRADER`: 1 = the first Trader goes ahead of all but a
+    /// Settler and what finishes this turn, 2 = ahead of soldiers at peace.
+    /// 0 once a route runs or a Trader stands or trains.
+    pub(super) fn scratch_first_trader(g: &Game, pid: usize) -> u32 {
+        let over = crate::rival_war_pace::scratch_dial("CIVVIS_TRADER", 0.0) as u32;
+        if over == 0
+            || !g.is_handicap_exempt(pid)
+            || Self::empty_trade_slots(g, pid, None) != g.trade_capacity(pid)
+        {
+            return 0;
+        }
+        over
+    }
+
+    fn scratch_gives_way(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        item: &Item,
+        at_major_war: bool,
+        over: u32,
+    ) -> bool {
+        if over == 0
+            || g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item)
+                <= g.city_yields(cid).production
+        {
+            return false;
+        }
+        match item {
+            Item::Unit { unit } => match g.rules.units.get(unit) {
+                Some(spec) if spec.class == "military" => !at_major_war,
+                Some(_) => over == 1 && *unit == "builder",
+                None => false,
+            },
+            Item::Building { building } => {
+                over == 1
+                    && g.rules.buildings.get(building).is_some_and(|spec| {
+                        !spec.wonder
+                            && match building.as_str() {
+                                "monument" | "shrine" | "temple" => false,
+                                "walls" => !at_major_war,
+                                _ => true,
+                            }
+                    })
+            }
+            Item::District { district, .. } => {
+                over == 1
+                    && g.district_family(*district) != crate::name!("holy_site")
+                    && g.item_invested_production(cid, item) <= 0.0
+            }
+            _ => false,
+        }
+    }
+
     /// See the module: while a trade slot stands empty, the safe origin that
     /// trains a Trader soonest puts one at the head of its queue, idle or
     /// over a deferrable item. One claim a turn. Exact no-op with the gene
@@ -303,6 +357,7 @@ impl AdvancedAi {
         let settlers = self.counts(g, pid).settlers;
         let workshop_city =
             self.first_workshop_keeps_trade_queue(g, pid, plan, &city_ids, at_major_war);
+        let over = Self::scratch_first_trader(g, pid);
         let mut best: Option<(f64, u32, Item)> = None;
         for cid in city_ids {
             if workshop_city == Some(cid) {
@@ -316,7 +371,9 @@ impl AdvancedAi {
             }
             match g.cities[&cid].queue.first() {
                 Some(item) => {
-                    if self.deterrence_unit_holds(g, pid, item)
+                    if Self::scratch_gives_way(g, pid, cid, item, at_major_war, over) {
+                        // SCRATCH: the first Trader goes ahead of it.
+                    } else if self.deterrence_unit_holds(g, pid, item)
                         || self.bound_granary_holds(g, pid, cid, plan, item)
                         // `monument-first`: the Monument the city opened on
                         // keeps its queue.

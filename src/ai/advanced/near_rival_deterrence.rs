@@ -151,6 +151,10 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> bool {
         if plan.threatened_city == Some(cid)
+            || (crate::rival_war_pace::scratch_dial("CIVVIS_TRADER", 0.0) > 0.0
+                && g.cities[&cid].queue.first().is_some_and(|head| {
+                    self.idle_route_trader_holds(g, pid, cid, plan, head)
+                }))
             || self.early_settler_floor_holds(g, pid, cid, plan)
             || !Self::queue_head_may_give_way(g, pid, cid)
             || self.native_deterrence_spares_the_first_temple(g, pid, cid)
