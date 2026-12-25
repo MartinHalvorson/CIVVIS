@@ -1356,6 +1356,30 @@ class Drawn(unittest.TestCase):
         self.assertEqual(re.findall(r"(its own choice|[A-Z][a-z]+) (rose|fell) from", since), [(name, way) for _, name, way in sorted(moved, reverse=True)])
         self.assertIn("The batch of " + before["began"], self.read("document.getElementById('int-aims-key').textContent"))
 
+    def test_a_kind_of_seat_the_batch_before_did_not_have_stands_alone(self):
+        # ProdMaxxer's seats came to the tables on 2026-12-24. The batch before
+        # had none, the page stopped at the first of them, and no batch could
+        # be published after it.
+        page = self.stage / "newcomer.html"
+        plans = json.loads(json.dumps(self.plans))
+        was = plans["before"]["rules"]["none"]["targets"]
+        for gone in (lambda: was.pop("culture"), lambda: was["science"].update(seats=0, wins=0)):
+            gone()
+        page.write_text(interpretability_page.fill(PAGE, {**self.record, "plans": plans}), encoding="utf-8")
+        self.opened(1440, page.as_uri())
+        rows = json.loads(self.read("""JSON.stringify([...document.querySelectorAll("#int-aims .int-aim")].map((row) => {
+            row.dispatchEvent(new PointerEvent("pointermove"));
+            const tip = document.getElementById("int-tip").textContent;
+            return [row.querySelector(".int-aim-name").textContent, !!row.querySelector(".int-aim-was"), tip.includes("In the batch of 2026-11-01 it was ")]; }))"""))
+        self.assertEqual(len(rows), 7)
+        for name, ringed, told in rows:
+            with self.subTest(name):
+                self.assertEqual((ringed, told), (name not in ("Science", "Culture"),) * 2)
+        said = self.read("document.getElementById('int-aims-say').textContent")
+        moved = said[said.index("by aim: "):]
+        self.assertIn("Diplomatic", moved)
+        self.assertNotIn("Culture", moved)
+
     def test_the_page_says_what_made_nine_games_in_ten_end_by_diplomacy(self):
         # The page told the jump, from 31% to 90%, and not its cause: every
         # seat's World Congress votes began to move onto the winning side.
