@@ -151,3 +151,14 @@ pub fn new_pal(seed: u64, pal: (usize, f64, u32)) {
         all.entry(seed).or_default().push(pal);
     }
 }
+
+/// `CIVVIS_MEETPAL=from:percent`: a major first met on or after that turn is won
+/// over at the meeting with that chance, and stays our declared friend.
+pub fn meetpal() -> Option<(u32, u64)> {
+    static ON: std::sync::OnceLock<Option<(u32, u64)>> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let word = std::env::var("CIVVIS_MEETPAL").ok()?;
+        let (from, percent) = word.split_once(':')?;
+        Some((from.parse().ok()?, percent.parse().ok()?))
+    })
+}

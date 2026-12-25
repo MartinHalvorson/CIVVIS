@@ -776,7 +776,39 @@ impl Game {
         }
     }
 
+    /// SCRATCH: `CIVVIS_MEETPAL`: what winning rivals over at the meeting is worth.
+    fn scratch_meetpal(&mut self, pid: usize) {
+        let Some((from, percent)) = crate::scratch::meetpal() else { return };
+        if self.planning_role != PlanningRole::Off || !self.handicap_exempt.contains(&pid) || !self.players[pid].alive {
+            return;
+        }
+        let mut known = crate::scratch::pals(self.seed);
+        for p in 0..self.players.len() {
+            if p == pid || !self.players[p].alive || !self.players[p].is_major() || !self.has_met(pid, p) {
+                continue;
+            }
+            if !known.iter().any(|&(q, _, _)| q == p) {
+                // splitmix64 of the map and the rival: the same roll in every arm.
+                let mut z = self.seed.wrapping_mul(64).wrapping_add(p as u64).wrapping_add(0x9e37_79b9_7f4a_7c15);
+                z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+                z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+                let won = self.turn >= from && !self.is_at_war(pid, p) && (z ^ (z >> 31)) % 100 < percent;
+                let entry = (p, if won { 1.0 } else { 0.0 }, self.turn);
+                crate::scratch::new_pal(self.seed, entry);
+                known.push(entry);
+                crate::scratch::note(self.seed, format!("MET t{} {p} {}", self.turn, if won { "won" } else { "not" }));
+            }
+            let won = known.iter().any(|&(q, won, _)| q == p && won > 0.0);
+            if won && !self.is_at_war(pid, p) && !self.are_friends(pid, p) {
+                let until = self.turn + 30;
+                self.players[pid].friends_until.insert(p, until);
+                self.players[p].friends_until.insert(pid, until);
+            }
+        }
+    }
+
     pub(super) fn begin_turn(&mut self, pid: usize) {
+        self.scratch_meetpal(pid);
         self.scratch_pal(pid);
         self.scratch_annex(pid);
         self.scratch_doomed_city_sale(pid);
