@@ -1,7 +1,7 @@
 //! Where an explorer goes next: [`BasicAi::exploration_goal`].
 //!
 //! [`Fog`] knows which unseen tiles the unit may aim at and finds the nearest of them.
-//! [`Worth`] ranks them.
+//! [`Worth`] ranks them. Neither reads anything that the empire has not seen.
 
 use super::super::scout_inference::RivalFrontierContext;
 use super::*;
@@ -60,8 +60,12 @@ impl<'a> SeenRows<'a> {
             } else {
                 from.rem_euclid(self.width)
             };
-            let before_the_seam = len.min(self.width - from);
-            (low_bits(before_the_seam) << from) | low_bits(len - before_the_seam)
+            let before_the_seam = self.width - from;
+            if len <= before_the_seam {
+                low_bits(len) << from
+            } else {
+                (low_bits(before_the_seam) << from) | low_bits(len - before_the_seam)
+            }
         } else {
             let (from, to) = (from.max(0), (from + len).min(self.width));
             if from < to {
@@ -279,14 +283,10 @@ impl Fog<'_> {
             let Some(index) = map.tiles.index_of(pos) else {
                 return;
             };
-            if let Some(visited) = &mut visited {
-                if visited.contains(index) {
-                    return;
-                }
-                visited.insert(index);
+            if visited.as_mut().is_none_or(|visited| visited.insert(index)) {
+                count += 1;
+                visit(pos);
             }
-            count += 1;
-            visit(pos);
         };
         let (top, bottom) = (-self.origin.1, map.height - 1 - self.origin.1);
         for dq in -radius..=radius {
