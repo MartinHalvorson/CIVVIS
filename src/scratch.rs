@@ -17,6 +17,11 @@ pub fn take(seed: u64) -> Vec<String> {
     NOTES
         .lock()
         .ok()
-        .and_then(|mut notes| notes.remove(&seed))
+        .map(|mut notes| {
+            // Lines a player's view wrote: it hides the seed.
+            let mut lines = notes.remove(&seed).unwrap_or_default();
+            lines.extend(notes.remove(&0).unwrap_or_default());
+            lines
+        })
         .unwrap_or_default()
 }

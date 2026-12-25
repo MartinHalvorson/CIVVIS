@@ -298,6 +298,62 @@ impl AdvancedAi {
         over
     }
 
+    fn scratch_why_no_trader(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        at_major_war: bool,
+        over: u32,
+    ) -> String {
+        let city = &g.cities[&cid];
+        let head = city.queue.first();
+        let making = head.map_or_else(|| "nothing".to_string(), Self::plain_item);
+        let trader = Item::Unit {
+            unit: crate::name!("trader"),
+        };
+        let left = head.map_or(0.0, |item| {
+            g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item)
+        });
+        let why = if plan.threatened_city == Some(cid) {
+            "threatened".to_string()
+        } else if city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4 {
+            "attacked".to_string()
+        } else if !g
+            .cities
+            .keys()
+            .any(|to| g.can_establish_trade_route(pid, cid, *to))
+        {
+            "noroute".to_string()
+        } else if !self.idle_route_origin_safe(g, pid, cid) {
+            "unsafe".to_string()
+        } else if !g.can_produce(pid, cid, &trader) {
+            "cannot".to_string()
+        } else if self.idle_route_trader_item(g, pid, cid, plan).is_none() {
+            "slow".to_string()
+        } else if self.early_settler_floor_holds(g, pid, cid, plan) {
+            "floor".to_string()
+        } else if head.is_some_and(|item| {
+            Self::scratch_gives_way(g, pid, cid, item, at_major_war, over)
+        }) {
+            "wide".to_string()
+        } else if head.is_some_and(|item| self.deterrence_unit_holds(g, pid, item)) {
+            "deterrent".to_string()
+        } else if head.is_some_and(|item| {
+            !Self::idle_route_trader_may_defer(g, pid, cid, item, at_major_war)
+        }) {
+            if left <= g.city_yields(cid).production {
+                "ending".to_string()
+            } else {
+                "kept".to_string()
+            }
+        } else {
+            "open".to_string()
+        };
+        format!("{why} making {making} war {at_major_war} prod {:.0}", g.city_yields(cid).production)
+    }
+
     fn scratch_gives_way(
         g: &Game,
         pid: usize,
@@ -358,6 +414,12 @@ impl AdvancedAi {
         let workshop_city =
             self.first_workshop_keeps_trade_queue(g, pid, plan, &city_ids, at_major_war);
         let over = Self::scratch_first_trader(g, pid);
+        if over > 0 && (18..=45).contains(&g.turn) {
+            for &cid in &city_ids {
+                let line = self.scratch_why_no_trader(g, pid, cid, plan, at_major_war, over);
+                crate::scratch::note(0, format!("TRADERWHY t{} city {} {}", g.turn, cid, line));
+            }
+        }
         let mut best: Option<(f64, u32, Item)> = None;
         for cid in city_ids {
             if workshop_city == Some(cid) {
