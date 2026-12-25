@@ -1498,7 +1498,9 @@ impl Game {
             Action::Denounce { player } => self.do_denounce(pid, *player),
             Action::SendDelegation { player } => self.do_send_delegation(pid, *player),
             Action::SendEmbassy { player } => self.do_send_embassy(pid, *player),
-            Action::ProposeDefensivePact { player } => self.do_propose_defensive_pact(pid, *player),
+            Action::ProposeDefensivePact { .. } => {
+                Err("an Alliance is the only Defensive Pact there is".into())
+            }
             Action::ProposeJointWar { player, target } => {
                 self.do_propose_joint_war(pid, *player, *target)
             }
@@ -4799,7 +4801,7 @@ impl Game {
     }
 
     /// What a Delegation or an Embassy costs at this game's speed, in fives.
-    pub(super) fn diplomatic_mission_gold(&self, standard: f64) -> f64 {
+    pub(crate) fn diplomatic_mission_gold(&self, standard: f64) -> f64 {
         Self::round_purchase_cost(self.game_speed.scale(standard))
     }
 
@@ -6682,31 +6684,6 @@ impl Game {
         self.same_team(first, second) || self.alliance_with(first, second).is_some()
     }
 
-    /// The expiry of an active, reciprocal Defensive Pact.  A typed Alliance
-    /// is a prerequisite to signing one; it is not itself an automatic call
-    /// to war.  Keeping the distinction here prevents every alliance from
-    /// behaving like an invisible defensive pact.
-    pub fn defensive_pact_until(&self, first: usize, second: usize) -> Option<u32> {
-        let until = self
-            .players
-            .get(first)?
-            .defensive_pacts
-            .get(&second)
-            .copied()?;
-        (until > self.turn
-            && self.are_allied(first, second)
-            && self
-                .players
-                .get(second)
-                .and_then(|player| player.defensive_pacts.get(&first))
-                .is_some_and(|other_until| *other_until > self.turn))
-        .then_some(until)
-    }
-
-    pub fn has_defensive_pact(&self, first: usize, second: usize) -> bool {
-        self.defensive_pact_until(first, second).is_some()
-    }
-
     /// An outgoing delegation/embassy has one visibility level.  The precise
     /// mission kind remains observable because an Embassy replaces, rather
     /// than stacks with, the earlier Delegation.
@@ -7228,7 +7205,6 @@ impl Game {
         &mut self,
         from: usize,
         to: usize,
-        defensive_pact: bool,
         joint_war_target: Option<usize>,
         promise: Option<String>,
         demand_gold: Option<f64>,
@@ -7246,12 +7222,33 @@ impl Game {
             friendship: false,
             peace: false,
             alliance: None,
-            defensive_pact,
             joint_war_target,
             promise,
             demand: demand_gold.is_some(),
             expires: self.turn + self.standard_duration(10),
         });
+    }
+
+    /// Whether `pid` may send `other` a mission of `kind` by its civics and by
+    /// what the two make of each other. Diplomatic Service puts the Resident
+    /// Embassy in the Delegation's place (`InitiatorPrereqCivic` of the one,
+    /// `InitiatorObsoleteCivic` of the other), and `DiplomaticStateActions` has
+    /// neither while one of the two has denounced the other.
+    pub(super) fn diplomatic_mission_open(&self, pid: usize, other: usize, kind: &str) -> bool {
+        let service = self.players[pid]
+            .civics
+            .contains(&crate::name!("diplomatic_service"));
+        service == (kind == "embassy")
+            && !self.denounced_active(pid, other)
+            && !self.denounced_active(other, pid)
+    }
+
+    /// Diplomatic Service calls a civilization's own Delegations home. It is
+    /// without a mission there until it pays for an Embassy.
+    pub(super) fn recall_delegations(&mut self, pid: usize) {
+        self.players[pid]
+            .diplomatic_missions
+            .retain(|_, mission| mission.kind != "delegation");
     }
 
     pub(super) fn do_send_diplomatic_mission(
@@ -7263,18 +7260,13 @@ impl Game {
         if !self.major_diplomatic_counterpart(pid, other) || self.is_at_war(pid, other) {
             return Err("cannot establish a diplomatic mission with that player".into());
         }
-        let (cost, permitted) = match kind {
-            "delegation" => (self.diplomatic_mission_gold(DELEGATION_GOLD), true),
-            "embassy" => (
-                self.diplomatic_mission_gold(EMBASSY_GOLD),
-                self.players[pid]
-                    .civics
-                    .contains(&crate::name!("diplomatic_service")),
-            ),
+        let cost = match kind {
+            "delegation" => self.diplomatic_mission_gold(DELEGATION_GOLD),
+            "embassy" => self.diplomatic_mission_gold(EMBASSY_GOLD),
             _ => return Err("unknown diplomatic mission".into()),
         };
-        if !permitted {
-            return Err("Resident Embassies require Diplomatic Service".into());
+        if !self.diplomatic_mission_open(pid, other, kind) {
+            return Err("that diplomatic mission is not open now".into());
         }
         if self.players[pid].gold + f64::EPSILON < cost {
             return Err("not enough gold for that diplomatic mission".into());
@@ -7321,31 +7313,6 @@ impl Game {
         self.do_send_diplomatic_mission(pid, other, "embassy")
     }
 
-    pub(super) fn defensive_pact_available(&self, first: usize, second: usize) -> bool {
-        self.major_diplomatic_counterpart(first, second)
-            && !self.is_at_war(first, second)
-            && self.are_allied(first, second)
-            && self.players[first]
-                .civics
-                .contains(&crate::name!("mobilization"))
-            && self.players[second]
-                .civics
-                .contains(&crate::name!("mobilization"))
-            && !self.has_defensive_pact(first, second)
-    }
-
-    pub(super) fn do_propose_defensive_pact(
-        &mut self,
-        pid: usize,
-        other: usize,
-    ) -> Result<(), String> {
-        if !self.defensive_pact_available(pid, other) {
-            return Err("a Defensive Pact is unavailable".into());
-        }
-        self.queue_special_diplomatic_deal(pid, other, true, None, None, None);
-        Ok(())
-    }
-
     pub(super) fn joint_war_available(&self, first: usize, second: usize, target: usize) -> bool {
         first != second
             && first != target
@@ -7380,7 +7347,7 @@ impl Game {
         if !self.joint_war_available(pid, partner, target) {
             return Err("a Joint War is unavailable".into());
         }
-        self.queue_special_diplomatic_deal(pid, partner, false, Some(target), None, None);
+        self.queue_special_diplomatic_deal(pid, partner, Some(target), None, None);
         Ok(())
     }
 
@@ -7395,14 +7362,7 @@ impl Game {
         }
         self.reserve_promise_request(pid, other, promise);
         self.players[pid].diplomatic_favor -= PROMISE_REQUEST_FAVOR;
-        self.queue_special_diplomatic_deal(
-            pid,
-            other,
-            false,
-            None,
-            Some(promise.to_string()),
-            None,
-        );
+        self.queue_special_diplomatic_deal(pid, other, None, Some(promise.to_string()), None);
         Ok(())
     }
 
@@ -7419,7 +7379,7 @@ impl Game {
         {
             return Err("that demand is unavailable".into());
         }
-        self.queue_special_diplomatic_deal(pid, other, false, None, None, Some(gold));
+        self.queue_special_diplomatic_deal(pid, other, None, None, Some(gold));
         Ok(())
     }
 

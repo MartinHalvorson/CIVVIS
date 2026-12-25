@@ -250,16 +250,6 @@ impl AdvancedAi {
                 _ => 55.0,
             };
         }
-        if deal.defensive_pact {
-            // The engine only offers a pact to an existing Ally. Its value is
-            // protection against a surprise declaration, but it is never
-            // worth protecting the campaign target (handled above).
-            value += if partner_power > my_power * 0.8 {
-                95.0
-            } else {
-                55.0
-            };
-        }
         if let Some(target) = deal.joint_war_target {
             let strategic_target = plan.target_player == Some(target)
                 || self.rival_victory_pressure(g, target).progress >= 78;
@@ -303,7 +293,6 @@ impl AdvancedAi {
             friendship: true,
             peace: false,
             alliance: None,
-            defensive_pact: false,
             joint_war_target: None,
             promise: None,
             demand: false,
@@ -1773,6 +1762,8 @@ impl AdvancedAi {
                         && other.is_major()
                         && g.has_met(pid, other.id)
                         && !g.is_at_war(pid, other.id)
+                        && !g.denounced_active(pid, other.id)
+                        && !g.denounced_active(other.id, pid)
                         && Some(other.id) != denied_partner
                         && g.players[pid]
                             .grievances

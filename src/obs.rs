@@ -948,7 +948,6 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                 "alliance": g.alliance_with(pid, o.id),
                 "relationship": g.relationship_state(pid, o.id),
                 "their_relationship": g.relationship_state(o.id, pid),
-                "defensive_pact": g.defensive_pact_until(pid, o.id),
                 // Keep the old delegation-named fields for API consumers,
                 // but publish neutral names too: an Embassy replaces a
                 // Delegation and is not a second kind of delegation.
@@ -971,6 +970,11 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
         "turn_limit": g.turn_limit(),
         "seed": g.seed,
         "game_speed": g.game_speed.id(),
+        // What a Delegation and an Embassy cost at this speed.
+        "mission_gold": {
+            "delegation": g.diplomatic_mission_gold(crate::game::DELEGATION_GOLD),
+            "embassy": g.diplomatic_mission_gold(crate::game::EMBASSY_GOLD),
+        },
         // The setup panel can faithfully read a running arena back after a
         // reload, including its selected deadline. Worlds carry the stock
         // value but never consult it.
@@ -1197,7 +1201,6 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
             "open_borders_until": p.open_borders_until,
             "alliances": p.alliances,
             "diplomatic_missions": p.diplomatic_missions,
-            "defensive_pacts": p.defensive_pacts,
             "promises": p.promises,
             "diplomatic_incidents": p.diplomatic_incidents,
             "broken_promises_until": p.broken_promises_until,

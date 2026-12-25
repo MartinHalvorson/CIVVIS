@@ -1406,6 +1406,10 @@ the same to the last pixel, and the other seven differ by at most 5 levels of
 255, because the old light came out a little differently on a page of another
 height. It is now one light on all of them.
 
+Counted over all the browser's processes, opening Unreviewed takes 1.75 s of
+processor where it took 6.84, and one scroll down Home paints 170 ms of tiles
+and not 907.
+
 **One scroll down Home started six YouTube players.** The videos play by
 themselves, each from the moment half of it is on screen, so a scroll that
 stopped at none of them started every one, and a computer that says it has
@@ -2439,6 +2443,37 @@ frames the world against the standings' own box, so the hidden strip is the
 dark margin above the world. A growth past 4 px, a new world, a resize or a
 hand-set area fits afresh as before. `beta/frame_budget_test.py`
 (`FittedMapTop`) runs the rule in node.
+
+## The icons had no font of their own (2026-12-24)
+
+**The browser searched the computer's fonts 46 times to open the page.** The
+game page shows some 40 icons that are characters: ◆ ⚔ ▸ ⋮ ◎ ⠿ ⚑. Windows'
+interface font has few of them, and for each of the others the browser asks
+every font of the list, at that size and weight, and then the system for any
+font that would do. It got ▸ and ◆ from Cambria Math, ⓘ from a Japanese font
+and the zoom button's wide ＋ from a Chinese one, and had to load each. One
+such character costs 5 to 17 ms the first time a page shows it, and the first
+of them come before the first picture: a script at the top of the page that
+reads one width took 86 and 94 ms, and takes 53 and 63.
+
+The page names the font now: a rule that hands the arrows, signs, shapes and
+dingbats to Windows' own Segoe UI Symbol and fetches nothing. The characters a
+browser draws in colour (⚡ ⚓ and 58 more) are left out of the rule's range,
+so they stay in colour, and so does a ⚙ that is followed by the mark that asks
+for it. The zoom button has a plain +. Three searches are left, the only long
+one for the emoji font itself.
+
+| medians of 5 warm visits in turns, the engine held back, a 4 GB Windows on ARM laptop | before | after |
+| --- | --- | --- |
+| work on text | 316 ms | 140 ms |
+| first picture | 340 ms | 292 ms |
+| page read | 1,430 ms | 1,302 ms |
+| long tasks, together | 1,167 ms | 1,049 ms |
+
+Of the page's 2,347 boxes nine differ, all of them an icon's own, by 1.7 px at
+most. Of 167 such characters in the
+page and its scripts, 40 changed font. A computer without Segoe UI Symbol (a
+Mac, a phone) finds nothing under that name and goes on as before.
 
 ## The minimap projected each corner three times (2026-12-08)
 
