@@ -2860,6 +2860,7 @@ fn a_future_card_pays_back_half_of_a_vote_that_takes_victory_points() {
     let left = |card: bool, outcome: &str| {
         let mut g = game_with_capitals(3, 413, 300);
         g.turn = 30;
+        g.players[0].met.insert(1);
         g.players[1].dvp = 5;
         g.players[0].diplomatic_favor = 30.0;
         if card {
