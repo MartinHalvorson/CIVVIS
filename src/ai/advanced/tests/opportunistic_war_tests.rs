@@ -13,7 +13,9 @@ fn competitive_religious_opening_produces_multiple_founders() {
         4,
         24,
         16,
-        crate::rng::fixture_seed("PROPHET", 76_106),
+        // 96 in 100 seeds have two founders, before and after disasters came
+        // from one roll a turn (1,000 each); 76,106 became one of the other four.
+        crate::rng::fixture_seed("PROPHET", 76_107),
         110,
         0,
         false,

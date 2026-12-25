@@ -25,13 +25,19 @@ const MOST_PLOTS: usize = 10;
 /// Lay every river's floodplain. `courses` are the rivers' edges, each from
 /// its source down, in the order the rivers were made.
 pub(super) fn add_floodplains(wm: &mut WorldMap, land: &BTreeSet<Pos>, courses: &[Vec<RiverEdge>]) {
+    let mut rivers = Vec::new();
     for course in courses {
         let banks = banks_from_the_source(wm, course);
-        for pos in stretch_nearest_the_mouth(wm, land, &banks) {
-            let tile = wm.tiles.get_mut(&pos).unwrap();
+        let stretch = stretch_nearest_the_mouth(wm, land, &banks);
+        for pos in &stretch {
+            let tile = wm.tiles.get_mut(pos).unwrap();
             tile.feature = floodplain_of(&tile.terrain).map(Name::from);
         }
+        if !stretch.is_empty() {
+            rivers.push(stretch);
+        }
     }
+    wm.set_floodplains(rivers);
 }
 
 /// The feature a flat plot of this terrain floods into.
