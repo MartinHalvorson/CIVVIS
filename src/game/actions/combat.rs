@@ -568,19 +568,21 @@ impl Game {
 
     pub(in crate::game) fn pillage_encampment(&mut self, uid: u32, cid: u32, target: Pos) {
         let defender = self.cities[&cid].owner;
-        let garrison: Vec<u32> = self
+        // A levied garrison is its Suzerain's, and falls with the fort too.
+        let garrison: Vec<(u32, usize)> = self
             .unit_ids_at(target)
             .iter()
-            .filter(|id| {
-                self.units[id].owner == defender
-                    && self.rules.units[self.units[id].kind].class == "military"
+            .map(|id| (*id, &self.units[id]))
+            .filter(|(_, unit)| {
+                (unit.owner == defender || unit.levied_from == Some(defender))
+                    && self.rules.units[unit.kind].class == "military"
             })
-            .copied()
+            .map(|(id, unit)| (id, unit.owner))
             .collect();
-        for id in garrison {
+        for (id, owner) in garrison {
             self.tally_combat_death(self.units[&uid].owner, id);
             self.remove_unit(id);
-            self.on_unit_lost(defender);
+            self.on_unit_lost(owner);
         }
         let mut state = self.defending_district_state(cid, target).unwrap();
         state.hp = 0;

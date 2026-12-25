@@ -161,7 +161,7 @@ class FakeGitHub:
         self.patches = [mock.patch.object(hosted, "api", self.api),
                         mock.patch.object(hosted, "gh", self.gh),
                         mock.patch.object(hosted, "say"),
-                        mock.patch.object(hosted, "commit_to_play", lambda asked: "c" * 40),
+                        mock.patch.object(hosted, "commit_to_play", lambda asked: "HEAD"),
                         mock.patch.object(hosted.time, "sleep")]
         for patch in self.patches:
             patch.start()
@@ -230,6 +230,12 @@ class TheCommit(unittest.TestCase):
         with self.answers(), mock.patch.object(hosted, "api", absent):
             with self.assertRaisesRegex(hosted.Refused, "push it first"):
                 hosted.commit_to_play(None)
+
+    def test_a_flag_the_commit_does_not_read_is_refused_before_anything_starts(self):
+        known = ["--difficulty", "deity", "--games", "4", "--out", "rows.jsonl"]
+        hosted.check_flags([known], "HEAD")
+        with self.assertRaisesRegex(hosted.Refused, "does not read --nor-this --not-a-flag$"):
+            hosted.check_flags([known, [*known, "--not-a-flag", "--nor-this", "5"]], "HEAD")
 
     def test_a_commit_that_is_named_plays_whatever_lies_here(self):
         with self.answers(dirty=" M src/ai.rs\n"), mock.patch.object(hosted, "api"):
