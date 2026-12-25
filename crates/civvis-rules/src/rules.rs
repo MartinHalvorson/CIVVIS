@@ -957,14 +957,6 @@ pub struct BuildingSpec {
     #[serde(default)]
     pub amenity: f64,
     #[serde(default)]
-    pub wonder: bool,
-    #[serde(default)]
-    pub coastal: bool,
-    #[serde(default)]
-    pub growth_pct: f64,
-    #[serde(default)]
-    pub builder_charges: i32,
-    #[serde(default)]
     pub unique_to: Option<String>,
     #[serde(default)]
     pub replaces: Option<Name>,
@@ -1013,10 +1005,6 @@ pub struct BuildingSpec {
     /// were the Civilization V rule.
     #[serde(default)]
     pub worship_belief: Option<Name>,
-    /// The game's `MustPurchase`: bought, never produced. No building this
-    /// ruleset ships sets it.
-    #[serde(default)]
-    pub purchase_only: bool,
 }
 
 impl BuildingSpec {

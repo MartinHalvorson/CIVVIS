@@ -124,8 +124,7 @@ impl AdvancedAi {
                     return false;
                 };
                 let family = spec.replaces.unwrap_or(*building);
-                !spec.wonder
-                    && spec.trade_route_capacity <= 0
+                spec.trade_route_capacity <= 0
                     && !STUCK_MARKET_KEPT_WALLS.contains(&family.as_str())
                     && !TRADE_CLAIM_KEPT_BUILDINGS.contains(&family.as_str())
             }

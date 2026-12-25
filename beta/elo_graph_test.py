@@ -243,6 +243,19 @@ class Graph(unittest.TestCase):
             *drawn, note = self.picked("6p", "on", read)
             self.assertEqual(drawn, [False, None, 0, True], width)
             self.assertNotIn("new games only", note)
+        # Two such fits close together are two lines and one label: from
+        # 2026-12-25 the second was printed over the first.
+        view["6p", "off"]["afresh"] = [[DAYS[2], 10], [DAYS[3], 4]]
+        address = self.written(view)
+        for width in (1280, 320):
+            opened(self.dev, address, width)
+            lines, boxes, note = self.picked("6p", "off", """(() => { const svg = document.querySelector("#elo-plot svg");
+                const marks = [...svg.querySelectorAll("text")].filter((text) => text.textContent.endsWith("new games only"));
+                return [svg.querySelectorAll(".elo-afresh").length, marks.map((mark) => { const r = mark.getBoundingClientRect(); return [r.left, r.right]; }),
+                    document.getElementById("elo-over-time-note").textContent]; })()""")
+            self.assertEqual(lines, 2, width)
+            self.assertTrue(boxes and all(one[1] <= two[0] for one, two in zip(boxes, boxes[1:])), (width, boxes))
+            self.assertEqual(note.count("is from new games only"), 2, width)
 
     def test_every_point_is_in_the_table_and_the_table_in_the_window(self):
         for width in (360, 390, 800, 1159, 1280):
