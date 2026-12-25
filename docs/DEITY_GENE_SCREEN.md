@@ -118,9 +118,13 @@ What it does not get right:
   What is left is income: 5.4 Favor a turn at turn 111, live 6.8, mostly fewer
   city-states and a Diplomatic Quarter in half the games where all six live ones
   had it. Do not pool Diplomatic wins from before and after.
-- **Main of 2026-12-25 04:00 wins fewer of these maps than that of 01:30**: 39 of 150
-  in place of 57, 14 only with the newer rules and 32 only with the older. Not
-  explained yet. Play both arms of a test on one build.
+- **One set of 150 maps can be off by a lot.** On maps 936000000 to 149 main of
+  2026-12-25 04:00 won 39 where that of 01:30 had won 57 (32 only with the older, 14
+  only with the newer, z 2.7). On the next 150 maps both won 35%, with our seat alive
+  at turn 125 in 78% and 75% and 5.1 and 4.9 cities at turn 100: no sign of a loss.
+  So the rows above that share those first maps differ partly by luck. Check a
+  difference seen after the fact on maps neither arm has played before looking for
+  its cause.
 - **Peace** is about right since #9826. Before it a chair took nearly any offer: 303
   of 593 wars that ended in peace did so before their tenth turn, live none of 41.
   With `--rival-peace-rate 65` ([how it was fitted](gene_screens/rival_war_pace.md))
