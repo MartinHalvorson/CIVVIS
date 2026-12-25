@@ -334,7 +334,7 @@ KEEP = ("visibility_memory_version",)
 SUSPECTS = (
     "players[*].gold_per_turn",
     "cities[*].last_attacked",
-    "players[*].war_weariness",
+    "players[*].war_weariness_by_enemy",
     "units[*].moved",
     "players[*].city_power",
     "players[*].tourism_pressure",

@@ -1346,7 +1346,7 @@ impl Game {
             .max()
             .unwrap_or(0)
             .saturating_add(1);
-        let mut congress = self.congress.clone();
+        let mut congress = self.congress_session_for(pid);
         if let Some(session) = congress.as_mut() {
             for resolution in &mut session.resolutions {
                 resolution.ballots.retain(|seat, _| *seat == pid);
@@ -1477,6 +1477,9 @@ impl Game {
             world_era_since: self.world_era_since,
             world_era_countdown_end: self.world_era_countdown_end,
             climate_phase: self.climate_phase,
+            forest_at_start: self.forest_at_start,
+            deforestation_points: self.deforestation_points,
+            deforestation_turns: self.deforestation_turns,
             meteor_strikes: self.meteor_strikes,
             disaster_intensity: self.disaster_intensity,
             disaster_frequency: self.disaster_frequency,
@@ -8166,6 +8169,7 @@ fn public_city(c: &RememberedCity) -> City {
         religion_next_seen: None,
         occupied_from: c.occupied_from,
         occupation_grievance: None,
+        won_in_war: false,
         reactor_age: 0,
         great_person_foreign_route_gold: 0.0,
         keepsakes: Default::default(),

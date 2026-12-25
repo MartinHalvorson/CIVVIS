@@ -116,6 +116,7 @@ pub mod mirror;
 pub mod obs;
 pub mod odds;
 pub mod parallel;
+mod per_rules;
 pub mod protocol;
 /// Rival declaration pace, RHAI army scaling, and diplomatic mood harness
 /// shared by `gene_screen` and `decision_corpus`.

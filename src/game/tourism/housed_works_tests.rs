@@ -106,11 +106,8 @@ fn reference_housing(
                     .or_insert(0) += 1;
             }
             if let Some((work, count)) = extra {
-                let compatible = |slot: &str| {
-                    work == slot
-                        || (matches!(work, "art" | "religious_art")
-                            && matches!(slot, "art" | "religious_art"))
-                };
+                let compatible =
+                    |slot: &str| work == slot || (work == "religious_art" && slot == "art");
                 for _ in 0..count {
                     let destination = slots
                         .iter()
@@ -140,22 +137,19 @@ fn reference_housing(
     }
 
     let mut used = BTreeSet::<usize>::new();
-    let compatible = |work: &str, slot: &str| {
-        work == slot
-            || (matches!(work, "art" | "religious_art") && matches!(slot, "art" | "religious_art"))
-    };
-    for work in [
-        "relic",
-        "music",
-        "religious_art",
-        "art",
-        "artifact",
-        "writing",
+    for (work, slot_kind) in [
+        ("relic", "relic"),
+        ("music", "music"),
+        ("religious_art", "religious_art"),
+        ("religious_art", "art"),
+        ("art", "art"),
+        ("artifact", "artifact"),
+        ("writing", "writing"),
     ] {
         let mut candidates: Vec<usize> = slots
             .iter()
             .enumerate()
-            .filter(|(index, (_, slot))| !used.contains(index) && compatible(work, slot))
+            .filter(|(index, (_, slot))| !used.contains(index) && slot == slot_kind)
             .map(|(index, _)| index)
             .collect();
         candidates.sort_by_shared(|left, right| {

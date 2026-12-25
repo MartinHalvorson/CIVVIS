@@ -2422,18 +2422,7 @@ fn civvis_congress_effect(
             },
         ),
         "WC_RES_ESPIONAGE_PACT" => ("espionage_pact", suffix("UNITOPERATION_SPY_")?),
-        // The engine keys the visual-art objects — sculpture, portrait,
-        // landscape, religious art — as one "art" class.
-        "WC_RES_HERITAGE_ORG" => (
-            "heritage_organization",
-            match target {
-                "GREATWORKOBJECT_SCULPTURE"
-                | "GREATWORKOBJECT_PORTRAIT"
-                | "GREATWORKOBJECT_LANDSCAPE"
-                | "GREATWORKOBJECT_RELIGIOUS" => "art".to_string(),
-                _ => suffix("GREATWORKOBJECT_")?,
-            },
-        ),
+        "WC_RES_HERITAGE_ORG" => ("heritage_organization", suffix("GREATWORKOBJECT_")?),
         "WC_RES_WORLD_IDEOLOGY" => (
             "world_ideology",
             civvis_node_name(&rules.governments, target, "GOVERNMENT_")?,
@@ -10617,11 +10606,9 @@ impl LiveMirror {
                 // rivals second with NO guard, so the board could see a major's
                 // Trader stacked on a barbarian and never the city-state's.
                 //
-                // A unit the mirror cannot see is a unit no veto can refuse to
-                // shoot. Measured 2026-08-29: `civvis-20260827T145140Z` t52 struck
-                // the plot Bologna's TRADER stood on and `civvis-20260829T022207Z`
-                // t66 the plot Kumasi's did — both invisible on our own board, both
-                // a surprise war on the host. `rebuild_from_state` has always
+                // `civvis-20260827T145140Z` t52 struck the plot Bologna's TRADER
+                // stood on and `civvis-20260829T022207Z` t66 the plot Kumasi's did,
+                // both invisible on our own board. `rebuild_from_state` has always
                 // planted minors through the same `plant_unit` as rivals, with no
                 // such guard; `sync` was the odd one out. See
                 // `Game::peaceful_foreign_unit_at`.

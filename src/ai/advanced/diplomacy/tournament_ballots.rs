@@ -196,11 +196,16 @@ fn the_last_free_vote_waits_for_a_city_decision_and_respects_session_bounds() {
     late.turn = late.congress.as_ref().unwrap().closes;
     ai.finish_tournament_ballots(&mut late, 0);
     assert_eq!(late.congress, empty);
-    let unit = game
-        .player_unit_ids(0)
-        .into_iter()
-        .find(|u| game.units[u].kind == "settler" && game.can_found_city(*u))
-        .unwrap();
+    let settler = |game: &Game, pid: usize| {
+        game.player_unit_ids(pid)
+            .into_iter()
+            .find(|u| game.units[u].kind == "settler" && game.can_found_city(*u))
+            .unwrap()
+    };
+    // The other side keeps a city, or taking this one would end it.
+    let theirs = game.units[&settler(&game, 1)].pos;
+    game.found_city_for(1, theirs, None);
+    let unit = settler(&game, 0);
     game.apply(0, &Action::FoundCity { unit }).unwrap();
     let city = game.player_city_ids(0)[0];
     game.cities.get_mut(&city).unwrap().captured_from = Some(1);

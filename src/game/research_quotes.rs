@@ -68,8 +68,8 @@ impl Game {
     /// Switching the host's research path banks the previous node's work.
     /// TechTree.lua:238-245 sends VALUE_EXCLUSIVE while another node is active;
     /// :1114 reads saved progress for every node. Use that measured bank, not a
-    /// fresh eureka or the previous node's progress. Ordinary games retain their
-    /// existing action contract until per-node research banks are modeled there.
+    /// fresh eureka or the previous node's progress. An ordinary game keeps its
+    /// own banks (`Player::banked_eurekas`).
     pub(crate) fn switch_host_research(
         &mut self,
         pid: usize,
