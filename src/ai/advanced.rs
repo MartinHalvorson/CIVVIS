@@ -7422,6 +7422,13 @@ pub struct AdvancedAi {
     /// opening holds four Archers. See
     /// `advanced/outgunned_seat_opens_armed.rs`. Off by default.
     outgunned_seat_opens_armed: bool,
+    /// `lane-takes-the-weak-neighbour`: see
+    /// `advanced/lane_takes_the_weak_neighbour.rs`. Off by default.
+    lane_takes_the_weak_neighbour: bool,
+    /// The neighbour's cities the seat has left its own victory for.
+    neighbour_campaign: Option<lane_takes_the_weak_neighbour::NeighbourCampaign>,
+    /// The turn from which it may leave again.
+    neighbour_campaign_rests_until: u32,
     // ---- append: p-r ------------------------------------------------
     /// Opt-in gene `royal-society-feeds-the-launch`: claims the Government
     /// Plaza chain through Royal Society for Science-committed seats, reserves
@@ -8080,13 +8087,6 @@ pub struct AdvancedAi {
     /// has not landed, the best pad city keeps the Satellite at its head. See
     /// `advanced/satellite_holds_the_pad.rs`. Off by default.
     satellite_holds_the_pad: bool,
-    /// `lane-takes-the-weak-neighbour`: see
-    /// `advanced/lane_takes_the_weak_neighbour.rs`. Off by default.
-    lane_takes_the_weak_neighbour: bool,
-    /// The neighbour's cities the seat has left its own victory for.
-    neighbour_campaign: Option<lane_takes_the_weak_neighbour::NeighbourCampaign>,
-    /// The turn from which it may leave again.
-    neighbour_campaign_rests_until: u32,
     /// `stalled-conquest-takes-science`: a Domination seat that holds no rival
     /// capital at standard turn 180 retargets to Science. See
     /// `advanced/stalled_conquest_takes_science.rs`. Off by default.
