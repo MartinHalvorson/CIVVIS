@@ -164,6 +164,8 @@ mod host_trade_route_receipts;
 mod hotseat_deals;
 #[path = "civvis_orders/hotseat_favor.rs"]
 mod hotseat_favor;
+#[path = "civvis_orders/hotseat_spares.rs"]
+mod hotseat_spares;
 #[path = "civvis_orders/kristina_fills_to_theme.rs"]
 mod kristina_fills_to_theme;
 #[path = "civvis_orders/native_aluminum_barter.rs"]
