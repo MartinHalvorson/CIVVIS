@@ -34,6 +34,7 @@
 pub mod fractal;
 
 use crate::rng::Rng;
+use crate::setup::WorldAge;
 use fractal::{CvFractal, FRAC_POLAR, FRAC_WRAP_X};
 
 /// `g_PLOT_TYPE_*` (`MapEnums.lua`). `PLOT_NONE` also stands for an entry a
@@ -184,12 +185,17 @@ impl StockWorld {
     }
 }
 
-/// `world_age_normal`, which the Standard world-age option selects. Every
-/// script names it 3 but Island Plates, which names it 2.
-fn world_age_normal(script: StockScript) -> i32 {
-    match script {
-        StockScript::IslandPlates => 2,
-        _ => 3,
+/// `world_age_new`, `world_age_normal` and `world_age_old`: the number a script
+/// gives the lobby's World Age. They are the same in every script drawn here
+/// but Island Plates.
+pub fn world_age(island_plates: bool, setting: WorldAge) -> i32 {
+    match (setting, island_plates) {
+        (WorldAge::New, false) => 5,
+        (WorldAge::Standard, false) => 3,
+        (WorldAge::Old, false) => 2,
+        (WorldAge::New, true) => 3,
+        (WorldAge::Standard, true) => 2,
+        (WorldAge::Old, true) => 1,
     }
 }
 
@@ -208,10 +214,11 @@ pub fn wraps_east_west(script: StockScript) -> bool {
 pub fn generate(
     script: StockScript,
     grid: Grid,
+    age: WorldAge,
     scattered_heat: bool,
     rng: &mut Rng,
 ) -> StockWorld {
-    let world_age = world_age_normal(script);
+    let world_age = world_age(script == StockScript::IslandPlates, age);
     let mut plot_table = match script {
         StockScript::Continents => continents_plot_types(grid, world_age, rng),
         StockScript::Pangaea => pangaea_plot_types(grid, world_age, rng),
