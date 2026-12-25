@@ -41,6 +41,7 @@ SteamAPI's state, and any crash in it, stays out of the caller.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -67,6 +68,7 @@ _UGC_NAME = re.compile(rb"STEAMUGC_INTERFACE_VERSION\d{3}")
 DETAILS_URL = "https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/"
 
 # EItemState (steam/isteamugc.h)
+SUBSCRIBED = 1
 INSTALLED = 4
 NEEDS_UPDATE = 8
 DOWNLOADING = 16
@@ -162,7 +164,7 @@ def ready(state: int) -> bool:
     return bool(state & INSTALLED) and not state & (NEEDS_UPDATE | DOWNLOADING | DOWNLOAD_PENDING)
 
 
-def _child(library: str, item_ids: list[int], timeout_s: float) -> dict:
+def _child(library: str, item_ids: list[int], timeout_s: float, *, state_only: bool = False) -> dict:
     """Run in its own process, from a folder holding `steam_appid.txt`.
 
     One Steam session for every item: `{"items": {id: result}}`, where a result
@@ -223,12 +225,14 @@ def _child(library: str, item_ids: list[int], timeout_s: float) -> dict:
         if not ugc:
             return {"error": f"Steam has no {interface.decode()} interface "
                              f"(user {user}, pipe {pipe}, tried {tried})"}
-        download = lib.SteamAPI_ISteamUGC_DownloadItem
-        download.restype = ctypes.c_bool
-        download.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_bool]
         state_of = lib.SteamAPI_ISteamUGC_GetItemState
         state_of.restype = ctypes.c_uint32
         state_of.argtypes = [ctypes.c_void_p, ctypes.c_uint64]
+        if state_only:
+            return {"items": {str(item): {"state": state_of(ugc, item)} for item in item_ids}}
+        download = lib.SteamAPI_ISteamUGC_DownloadItem
+        download.restype = ctypes.c_bool
+        download.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_bool]
         install_info = lib.SteamAPI_ISteamUGC_GetItemInstallInfo
         install_info.restype = ctypes.c_bool
         install_info.argtypes = [ctypes.c_void_p, ctypes.c_uint64,
@@ -288,10 +292,10 @@ class _GameLock:
         self.gamelock.release()
 
 
-def download_many(item_ids, *, timeout_s: float = SESSION_S, game_pids=env.game_pids,
-                  runner=subprocess.run, library: Path | None = None,
-                  lock=_GameLock) -> dict[int, dict]:
-    """Have the local Steam client download Workshop items in one short session.
+def _session(item_ids, *, state_only: bool = False, timeout_s: float = SESSION_S,
+             game_pids=env.game_pids, runner=subprocess.run, library: Path | None = None,
+             lock=_GameLock) -> dict[int, dict]:
+    """Ask the local Steam client about Workshop items in one short session.
 
     Returns `{item: result}` (a result holds `folder` or `error`). Raises
     RuntimeError while a game is running or the installation is reserved (see
@@ -313,9 +317,9 @@ def download_many(item_ids, *, timeout_s: float = SESSION_S, game_pids=env.game_
             extra["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         if steam_workshop_x64.needed():
             command = steam_workshop_x64.prepare(Path(tmp), library, ugc_interface(library),
-                                                 timeout_s, ids)
+                                                 timeout_s, ids, state_only=state_only)
         else:
-            command = child_command(library, timeout_s, ids)
+            command = child_command(library, timeout_s, ["--state-only", *ids] if state_only else ids)
         done = runner(command, cwd=tmp, capture_output=True, text=True,
                       timeout=timeout_s + 20, **extra)
     lines = [line for line in (done.stdout or "").splitlines() if line.startswith("{")]
@@ -326,6 +330,36 @@ def download_many(item_ids, *, timeout_s: float = SESSION_S, game_pids=env.game_
     if "error" in result:
         raise RuntimeError(result["error"])
     return {int(item): value for item, value in result["items"].items()}
+
+
+def subscribed(item_id: int) -> bool | None:
+    """Read the client's subscription flag without downloading or changing it.
+
+    During install this process already owns the lock. Keep both checks
+    for an open game even then. An uncertain answer must not cause a second
+    copy of a subscribed mod to be installed.
+    """
+    from civ6_control import gamelock
+
+    held = gamelock._holder()
+    already_held = isinstance(held, dict) and held.get("pid") == os.getpid()
+    lock = contextlib.nullcontext if already_held else _GameLock
+    try:
+        result = _session([item_id], state_only=True, timeout_s=5, lock=lock)
+        state = result[item_id]["state"]
+    except (OSError, RuntimeError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        return None
+    if type(state) is int and state >= 0 and state & (SUBSCRIBED | INSTALLED):
+        return bool(state & SUBSCRIBED)
+    return None
+
+
+def download_many(item_ids, *, timeout_s: float = SESSION_S, game_pids=env.game_pids,
+                  runner=subprocess.run, library: Path | None = None,
+                  lock=_GameLock) -> dict[int, dict]:
+    """Download Workshop items, reporting a folder or error per item."""
+    return _session(item_ids, timeout_s=timeout_s, game_pids=game_pids, runner=runner,
+                    library=library, lock=lock)
 
 
 def download(item_id: int, **kwargs) -> dict:
@@ -340,7 +374,10 @@ def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[:1] == ["_child"]:
         _, library, timeout, *items = argv
-        print(json.dumps(_child(library, [int(item) for item in items], float(timeout))),
+        state_only = items[:1] == ["--state-only"]
+        if state_only:
+            items = items[1:]
+        print(json.dumps(_child(library, [int(item) for item in items], float(timeout), state_only=state_only)),
               flush=True)
         return 0
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
