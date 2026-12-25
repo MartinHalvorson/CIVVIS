@@ -839,9 +839,15 @@ the first two eras when it is built. `GREATLIBRARY_BOOST_SCIENTIST`
 class Scientist, `TechBoost` 1, `OtherPlayers` 1) gives its holder a random
 Eureka each time another player recruits a Great Scientist, and was missing
 until 2026-12-24 (`src/game/great_people/great_library.rs`). It follows the
-Wonder, so whoever takes the city takes the news with it. The row names no era;
-the simulator draws from every technology still to be learned and boosted. On a
-live board the host pays it.
+Wonder, so whoever takes the city takes the news with it. On a live board the
+host pays it.
+
+The row names no era, and until 2026-12-25 the simulator drew from every
+technology still to be learned and boosted. The game draws from the earliest era
+with one left, as for a village. `RandCalls.csv` logs each such draw with the
+length of its list and no player. In 12 recordings there are 87 from turn 60 on,
+82 of them on the turn of a Great Scientist or the next. No list is longer than 8,
+and in one game they run 6, 4, 3, 2, 1, 2, 1, 5, 3, 2, one Scientist after another.
 
 ### Two Information Era merchants grant Tourism
 
@@ -3516,6 +3522,12 @@ have").
 
 A Warrior quest pays an Envoy for a unit everybody builds anyway, and an Artist
 quest in the Ancient era cannot be done for a hundred turns.
+
+**Every game has its own draw (2026-12-25).** The order was made from the player,
+the city-state and the era, without the game's seed. So the same two seats asked
+for the same things in every simulated game, and over 432 such pairs and eras a
+District came first 27 times where the other kinds did 51 to 66 times. The seed is
+in it now, and all eight kinds come first equally often.
 
 ## What a city's religion exerts each turn (2026-12-24)
 
@@ -7450,11 +7462,16 @@ by piece (`src/game/art_museum.rs`).
 
 **The draw.** Two resolutions come up in a session. In 7,481 pairs of sessions, one
 right after the other, 1,380 share one resolution and none share both. A free draw
-from 8 to 14 candidates would share in about a third. So the engine takes the first from those the last session did not have, and
-the second from all the others, which gives 439 repeats over 2,377 pairs whose era
-is known, where the game shows 429. 🟡 The game's own rule is in compiled code. In
-the first session after an era has taken one of the two out of the pool, the other
-comes back less often than this gives.
+from 8 to 14 candidates would share in about a third.
+
+`RandCalls.csv` shows how (2026-12-25). The game draws three, without putting any
+back, from the candidates in the order of their table. The first two sit. If the
+last session had the first one, it is dropped and the second and third sit. So a
+repeat only ever sits second. This gives both resolutions of all 24 sessions that
+could be read, and lists of the logged length (10, 10, 12, 14 and 13 as the eras
+pass). With `n` candidates a session repeats one with odds of 2 in `n - 1`, or 1 in
+`n` when an era has taken the other out of the pool. The engine had the first odds
+right and gave 1 in `n - 1` for the second.
 
 **Special Sessions** stand 17 turns apart at every speed.
 `WORLD_CONGRESS_MIN_TIME_BETWEEN_SPECIAL_SESSIONS` is 15, with no row in
@@ -8659,6 +8676,14 @@ each is a Faith.
 A Kongo led by Nzinga Mbande is bound by neither, but a simulated Kongo is always
 Mvemba's.
 
+**His founder beliefs pay nothing.** The text gives him the beliefs of a religion
+that a majority of his cities follows
+(`TRAIT_GAINS_FOUNDER_BELIEF_MAJORITY_RELIGION`). In that game six of his ten
+cities followed Buddhism from t119 to the end at t131. Its founder belief was
+Pilgrimage, 2 Faith for each city that follows it: the founder's own Faith reads
+"+76 from Beliefs" for 38 cities at t119, and Mvemba's has no such line on any
+turn. So the engine pays him nothing either.
+
 ## Caesar, the Varangian Harald and Victoria (2026-12-24)
 
 `game/leader_spoils.rs`. A simulated game plays Norway as the other Harald and
@@ -8774,10 +8799,11 @@ measured against a live game except where it says so.
 not a Free City brings a Eureka each for its Encampment and its Campus and an
 Inspiration each for its Holy Site and its Theater Square. A replacement
 district counts as the one it replaces, and one the conqueror has not unlocked
-counts for nothing, because the city loses it as it falls. Which boost comes is
-random, as with every other random boost of the engine. Not seen live: Alexander
-conquered no city in the logged games of 2026-12-22. (The city with a Campus he
-regained on t109 of `civvis-t11-20261222T204318Z` came back through Loyalty,
+counts for nothing, because the city loses it as it falls. The rows have the
+effect of a tribal village (`EFFECT_ADJUST_PLAYER_RANDOM_*_BOOST_GOODY_HUT`), so
+each boost is a random one of the earliest era with any left. Not seen live:
+Alexander conquered no city in the logged games of 2026-12-22. (The city with a
+Campus he regained on t109 of `civvis-t11-20261222T204318Z` came back through Loyalty,
 undamaged.)
 
 **To World's End** (Alexander). `TRAIT_TOWORLDSEND_NO_WAR_WEARINESS` is -100%
