@@ -1527,6 +1527,22 @@ impl AdvancedAi {
             } else if !at_war && !self.campaign_target_legal(g, pid, plan.target_player) {
                 self.record_air_surge_abort(g, "diplomacy made war illegal");
                 ended = true;
+            } else if !at_war
+                && !fought
+                && self.air_surge_denial_rival(g, pid) != Some(plan.target_player)
+                && matches!(
+                    self.active_victory_target(g),
+                    Some(VictoryTarget::Science | VictoryTarget::Culture)
+                )
+            {
+                // `air_surge_open` starts none for such a seat at peace, so one
+                // left from a time it aimed elsewhere ends too. Game
+                // rhai5-ffa-20261225T120025Z, seat 2: `lane-takes-the-weak-
+                // neighbour` sent it at Inca at turn 130 and back to Science at
+                // 135; on turn 144 its new pad still put a Bomber for Inca
+                // ahead of the Moon Landing.
+                self.record_air_surge_abort(g, "the seat is back in its own race");
+                ended = true;
             } else if at_war && plan.declared_turn.is_none() && !plan.opened_at_war {
                 if self.active_victory_target(g) == Some(VictoryTarget::Domination) {
                     // The rival's declaration removes our diplomatic wait; it
