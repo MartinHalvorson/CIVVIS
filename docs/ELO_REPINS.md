@@ -3495,15 +3495,3 @@ The engine before this change measures **16,235 decisions /
 `0x25e5_6114_87ba_0ad8`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
-
-## v112 (2026-12-24) — religious units fight with the terms the game counts
-
-A rules correction (`src/game/religion.rs`, `src/game/leader_combat.rs`). In a
-fight between two religious units only the defender has Holy Ground, worth 15 or
-5, and Flanking, Support, visibility, difficulty, alliances and two leaders'
-traits count as in the host's 2,366 logged previews.
-
-The engine before this change measures **16,677 decisions /
-`0x25e5_6114_87ba_0ad8`**. The corrected engine measures **MEASURED**. The legacy
-planning configuration and the five anchor profiles are unchanged. This re-pin
-records a rules boundary and does not establish stronger play.
