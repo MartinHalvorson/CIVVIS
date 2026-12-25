@@ -233,7 +233,7 @@ fn main() {
         if number::<u32>(&args, "--master", "0") == 1 && force < 0 {
             masks
                 .iter_mut()
-                .for_each(|mask| *mask = if *mask & 1 == 1 { 0 } else { 128 });
+                .for_each(|mask| *mask = if *mask & 1 == 1 { 1 } else { 128 });
         }
         game.set_fog_memory(ais.iter().any(|ai| ai.uses_player_observation()));
         game.set_war_ledger(false);

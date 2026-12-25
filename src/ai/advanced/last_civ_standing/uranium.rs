@@ -104,12 +104,7 @@ impl AdvancedAi {
     /// Uranium under our own ground that no working mine digs, and whether
     /// the mine is there and only has to be repaired.
     fn final_war_uranium_jobs(g: &Game, pid: usize) -> Vec<(Pos, bool)> {
-        let ores: Vec<Name> = [uranium(), crate::name!("aluminum")]
-            .into_iter()
-            .take(if lever(3) { 2 } else { 1 })
-            .filter(|ore| g.resource_visible_to(pid, *ore))
-            .collect();
-        if ores.is_empty() {
+        if !g.resource_visible_to(pid, uranium()) {
             return Vec::new();
         }
         let mine = crate::name!("mine");
@@ -119,9 +114,7 @@ impl AdvancedAi {
                 let Some(tile) = g.map.get(*pos) else {
                     continue;
                 };
-                if tile.resource.is_none_or(|ore| !ores.contains(&ore))
-                    || tile.district.is_some()
-                    || g.fallout_at(*pos)
+                if tile.resource != Some(uranium()) || tile.district.is_some() || g.fallout_at(*pos)
                 {
                     continue;
                 }

@@ -29,11 +29,6 @@ impl AdvancedAi {
         let metal = "aluminum";
         let rate = g.strategic_resource_rate(pid, metal).max(0.0);
         let stock = g.strategic_stockpile(pid, crate::name!("aluminum"));
-        if lever(0) {
-            // An unpaid Bomber loses the unpaid share of 20 Strength, and still
-            // breaks walls: twice what the income feeds hits half as hard again.
-            return ((2.0 * rate + stock / 5.0) as usize).min(12);
-        }
         let fed = rate + stock / WING_STOCK_TURNS;
         (fed as usize).min(FINAL_WAR_WING)
     }
@@ -104,7 +99,7 @@ impl AdvancedAi {
                 return Some(hangar.clone());
             }
         }
-        if fields >= if lever(0) { 4 } else { WING_FIELDS } || fields > 0 && slots >= goal {
+        if fields >= WING_FIELDS || fields > 0 && slots >= goal {
             return None;
         }
         // The field stands within a Bomber's flight of the objective.
@@ -177,9 +172,6 @@ impl AdvancedAi {
                 )
             })
             .collect();
-        if lever(6) {
-            targets.retain(|(_, march, _, _)| *march <= 6);
-        }
         targets.sort_unstable();
         let seen: Vec<(Pos, u32)> = targets
             .iter()

@@ -211,7 +211,7 @@ impl AdvancedAi {
             } else {
                 FINAL_WAR_STRIKE_FLOOR
             };
-            let floor = if lever(5) { floor.min(200.0) } else { floor };
+            let floor = if doctrine() { floor.min(200.0) } else { floor };
             if value < floor || g.apply(pid, &action).is_err() {
                 break;
             }

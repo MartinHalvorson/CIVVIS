@@ -162,17 +162,9 @@ impl AdvancedAi {
             .map(|cid| g.cities[&cid].pos)
             .collect();
         // A seat with no uranium of its own takes some.
-        let wanted: Vec<Name> = ["uranium", "aluminum"]
-            .into_iter()
-            .take(if lever(3) { 2 } else { 1 })
-            .filter(|ore| {
-                doctrine()
-                    && g.resource_visible_to(pid, Name::new(ore))
-                    && g.strategic_resource_rate(pid, ore) <= 0.0
-            })
-            .map(Name::new)
-            .collect();
-        let strength = g.military_power(pid).max(1.0);
+        let wants_uranium = doctrine()
+            && g.resource_visible_to(pid, crate::name!("uranium"))
+            && g.strategic_resource_rate(pid, "uranium") <= 0.0;
         let mut by_land: BTreeMap<usize, bool> = BTreeMap::new();
         let mut ranked: Vec<(u8, i32, u32, usize)> = Vec::new();
         for city in g.cities.values() {
@@ -192,20 +184,13 @@ impl AdvancedAi {
                 .map(|mine| g.wdist(*mine, city.pos))
                 .min()
                 .unwrap_or(i32::MAX);
-            let digs = !wanted.is_empty()
+            let digs = wants_uranium
                 && city.owned_tiles.iter().any(|pos| {
                     g.map
                         .get(*pos)
-                        .is_some_and(|tile| tile.resource.is_some_and(|ore| wanted.contains(&ore)))
+                        .is_some_and(|tile| tile.resource == Some(crate::name!("uranium")))
                 });
             let reach = if digs { reach - URANIUM_LEAN } else { reach };
-            // A weak rival is worth a longer march than a strong one.
-            let reach = if lever(4) {
-                let odds = (g.military_power(city.owner) / strength).min(2.0);
-                reach + (6.0 * (odds - 1.0)).round() as i32
-            } else {
-                reach
-            };
             ranked.push((u8::from(!land), reach, city.id, city.owner));
         }
         let best = ranked.iter().copied().min()?;
