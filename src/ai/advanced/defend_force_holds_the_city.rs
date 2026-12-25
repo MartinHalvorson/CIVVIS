@@ -215,6 +215,83 @@ fn ring_rank(g: &Game, uid: u32) -> Option<u8> {
     })
 }
 
+/// Keep the ordinary doctrine's preference for strong infantry over
+/// cavalry, then break ties by travel distance and unit id.
+fn ring_preference(g: &Game, uid: u32, tile: Pos) -> (u8, std::cmp::Reverse<i64>, i32, u32) {
+    let unit = &g.units[&uid];
+    let strength = crate::game::effective_strength(defence_at_tile(g, unit, tile, false), unit.hp);
+    (
+        ring_rank(g, uid).unwrap_or(u8::MAX),
+        std::cmp::Reverse((strength * 100.0) as i64),
+        g.wdist(unit.pos, tile),
+        uid,
+    )
+}
+
+/// Match the at most six threatened tiles to distinct defenders. Soldiers
+/// already on the line stay in place. An augmenting path moves a flexible
+/// assignment aside for a soldier with only one legal post. Process the most
+/// urgent tile last so it gets first choice among complete assignments.
+fn full_ring_posts(
+    g: &Game,
+    pid: usize,
+    tiles: &[Pos],
+    candidates: &[u32],
+    posted: &BTreeSet<u32>,
+) -> BTreeMap<Pos, u32> {
+    fn assign(
+        tile: Pos,
+        fits: &BTreeMap<Pos, Vec<u32>>,
+        assigned: &mut BTreeMap<u32, Pos>,
+        seen: &mut BTreeSet<u32>,
+    ) -> bool {
+        for &uid in &fits[&tile] {
+            if !seen.insert(uid) {
+                continue;
+            }
+            if let Some(old) = assigned.get(&uid).copied() {
+                if !assign(old, fits, assigned, seen) {
+                    continue;
+                }
+            }
+            assigned.insert(uid, tile);
+            return true;
+        }
+        false
+    }
+
+    let mut fits = BTreeMap::new();
+    if tiles.is_empty() || tiles.len() > candidates.len().saturating_sub(posted.len()) {
+        return BTreeMap::new();
+    }
+    for &uid in candidates {
+        if posted.contains(&uid) || ring_rank(g, uid).is_none() {
+            continue;
+        }
+        let here = g.units[&uid].pos;
+        let held = tiles.contains(&here);
+        let reach = (!held).then(|| g.reachable(uid));
+        for &tile in tiles {
+            if (here == tile || reach.as_ref().is_some_and(|r| r.contains(&tile)))
+                && open_for(g, pid, uid, tile)
+            {
+                fits.entry(tile).or_insert_with(Vec::new).push(uid);
+            }
+        }
+    }
+    let mut assigned = BTreeMap::new();
+    for &tile in tiles.iter().rev() {
+        let Some(choices) = fits.get_mut(&tile) else {
+            return BTreeMap::new();
+        };
+        choices.sort_by_key(|&uid| ring_preference(g, uid, tile));
+        if !assign(tile, &fits, &mut assigned, &mut BTreeSet::new()) {
+            return BTreeMap::new();
+        }
+    }
+    assigned.into_iter().map(|(uid, pos)| (pos, uid)).collect()
+}
+
 /// A tile one of our soldiers may be posted on: passable land, no enemy on
 /// it, and none of our soldiers but `uid`.
 fn open_for(g: &Game, pid: usize, uid: u32, pos: Pos) -> bool {
@@ -1154,19 +1231,26 @@ impl AdvancedAi {
                     HoldRole::Ring => survives,
                     HoldRole::Shooter | HoldRole::March => survives && kills,
                 };
-                // Under v2, keep Ring defenders from advancing off the ring
-                // (`wdist > 1`) into lethal crossfire on a killing blow.
+                // A defender may survive the exchange and still die on
+                // the enemy turn. Price the square it would occupy after
+                // the blow, including loss of fortification. A kill
+                // removes the target from the reply. A chip does not.
                 if allowed
                     && self.defend_force_holds_the_city_2
-                    && role == HoldRole::Ring
-                    && may_kill
+                    && role != HoldRole::Centre
                     && g.wdist(tile, centre) > 1
+                    && (may_kill || (taken >= dealt && !(city_has_walls && target_spec.siege)))
                 {
-                    let hp_after = (unit.hp - taken.ceil() as i32).max(1);
+                    let hp_after = (unit.hp - (taken * roll).ceil() as i32).max(1);
                     let threats =
                         ring_threats.get_or_insert_with(|| self.hold_threats(g, pid, centre, true));
-                    if post_death_chance_at_hp(g, uid, tile, hp_after, Some(did), threats, true)
-                        >= 0.25
+                    let reply = if may_kill {
+                        post_death_chance_at_hp(g, uid, tile, hp_after, Some(did), threats, true)
+                    } else {
+                        post_death_chance_at_hp(g, uid, here, hp_after, None, threats, true)
+                    };
+                    if reply >= 0.25
+                        && (may_kill || post_death_chance(g, uid, here, threats) < 0.25)
                     {
                         allowed = false;
                     }
@@ -1722,7 +1806,7 @@ impl AdvancedAi {
             .map(|threat| threat.attack)
             .fold(0.0, f64::max);
         let outclassed = theirs >= ours + OUTCLASSED_EDGE;
-        let mut limit = if outclassed {
+        let limit = if outclassed {
             OUTCLASSED_RING_DEATH_LIMIT
         } else {
             RING_DEATH_LIMIT
@@ -1762,29 +1846,13 @@ impl AdvancedAi {
                 .collect();
             ring.sort();
             threatened = ring.len();
-            // A full ring stops a capture this turn whatever each blocker's
-            // odds: a blocker absorbs a blow, and the killer that advances
-            // into its tile has spent its attack. So when enough ring
-            // soldiers can reach the threatened tiles to fill them all, no
-            // post is refused for its death chance. (Live Rome
-            // civvis-20261112T221330Z t120: Puteoli, unwalled and at full
-            // health, fell in one enemy turn to two Cuirassiers while eight
-            // Heavy Chariots stood within eight tiles; each would die to one
-            // blow.)
-            let fillers = candidates
-                .iter()
-                .filter(|uid| !posted.contains(*uid) && ring_rank(g, **uid).is_some())
-                .filter(|uid| {
-                    let here = g.units[*uid].pos;
-                    let reach = g.reachable(**uid);
-                    ring.iter()
-                        .any(|(_, _, tile)| *tile == here || reach.contains(tile))
-                })
-                .count();
-            full_ring = threatened > 0 && fillers >= threatened;
-            if full_ring {
-                limit = f64::INFINITY;
-            }
+            // A blocker can absorb a blow even from a much stronger army.
+            // Allow the last stand only if every open approach can actually
+            // be staffed. Two soldiers in range of the same gap may both be
+            // unable to reach the next one.
+            let tiles: Vec<_> = ring.iter().map(|&(_, _, tile)| tile).collect();
+            let cover = full_ring_posts(g, pid, &tiles, &candidates, &posted);
+            full_ring = !cover.is_empty();
             for (_, _, tile) in ring {
                 if let Some(holder) = g.unit_ids_at(tile).iter().copied().find(|id| {
                     let unit = &g.units[id];
@@ -1796,7 +1864,7 @@ impl AdvancedAi {
                     if !candidates.contains(&holder) || posted.contains(&holder) {
                         blocked += 1;
                     } else if ring_rank(g, holder).is_some()
-                        && post_death_chance(g, holder, tile, &threats) < limit
+                        && (full_ring || post_death_chance(g, holder, tile, &threats) < limit)
                     {
                         blocked += 1;
                         posted.insert(holder);
@@ -1804,28 +1872,17 @@ impl AdvancedAi {
                     }
                     continue;
                 }
-                let pick = candidates
-                    .iter()
-                    .copied()
-                    .filter(|uid| !posted.contains(uid))
-                    .filter_map(|uid| ring_rank(g, uid).map(|rank| (uid, rank)))
-                    .filter(|(uid, _)| open_for(g, pid, *uid, tile) && can_reach(g, *uid, tile))
-                    .filter(|(uid, _)| post_death_chance(g, *uid, tile, &threats) < limit)
-                    .min_by_key(|(uid, rank)| {
-                        let unit = &g.units[uid];
-                        (
-                            *rank,
-                            std::cmp::Reverse(
-                                (crate::game::effective_strength(
-                                    defence_at_tile(g, unit, tile, false),
-                                    unit.hp,
-                                ) * 100.0) as i64,
-                            ),
-                            g.wdist(unit.pos, tile),
-                            *uid,
-                        )
-                    })
-                    .map(|(uid, _)| uid);
+                let pick = if full_ring {
+                    cover.get(&tile).copied()
+                } else {
+                    candidates
+                        .iter()
+                        .copied()
+                        .filter(|uid| !posted.contains(uid) && ring_rank(g, *uid).is_some())
+                        .filter(|uid| open_for(g, pid, *uid, tile) && can_reach(g, *uid, tile))
+                        .filter(|uid| post_death_chance(g, *uid, tile, &threats) < limit)
+                        .min_by_key(|&uid| ring_preference(g, uid, tile))
+                };
                 let Some(pick) = pick else {
                     continue;
                 };
@@ -1844,6 +1901,9 @@ impl AdvancedAi {
                     blocked += 1;
                     posted.insert(pick);
                     posts.push((pick, post(tile, HoldRole::Ring)));
+                } else {
+                    // Revert to the survival limit if the live move failed.
+                    full_ring = false;
                 }
             }
         } else if breach_imminent {
@@ -2025,6 +2085,9 @@ impl AdvancedAi {
             .copied()
             .filter(|uid| !posted.contains(uid))
             .collect();
+        // Share the visible attackers' next-turn movement once the centre
+        // and ring are in place. The field prices each shooter on each post.
+        let mut replies = None;
         for uid in rest {
             let shooter = is_shooter(g, uid);
             if sea_only && !shooter {
@@ -2035,41 +2098,26 @@ impl AdvancedAi {
             } else {
                 HoldRole::March
             };
-            let here = g.units[&uid].pos;
-            let moves_left = g.units[&uid].moves_left;
-            let can_attack = g.units[&uid].attacks_left > 0 && moves_left > 0.0;
-            let reach: BTreeSet<Pos> = g.reachable(uid).into_iter().collect();
-            let range = if shooter {
-                g.unit_attack_range(uid).max(1)
+            let unit = &g.units[&uid];
+            let here = unit.pos;
+            let range = g.unit_attack_range(uid).max(1);
+            // A road may leave movement after two hexes. A hill or zone of
+            // control can spend it all on one. Read the same movement flood
+            // as the attack planner, including exhausted arrivals.
+            let arrivals: BTreeMap<Pos, f64> = if shooter {
+                g.approach_arrivals(uid).into_iter().collect()
             } else {
-                1
+                g.reachable(uid).into_iter().map(|p| (p, 0.0)).collect()
             };
-            let in_enemy_zoc = |tile: Pos| {
-                threats
-                    .iter()
-                    .any(|threat| threat.melee && !threat.sea && g.wdist(threat.pos, tile) <= 1)
-            };
-            let here_in_zoc = shooter && in_enemy_zoc(here);
-            // A shooter can still fire this turn after arriving on `tile` only
-            // when it keeps movement (staying put, or a single step that does
-            // not spend all remaining moves or cross enemy ZOC into enemy ZOC)
-            // and has a visible enemy in range and line of sight from `tile`.
-            let fires_this_turn = |tile: Pos| -> bool {
-                if !shooter || !can_attack {
-                    return false;
-                }
-                let keeps_moves = if tile == here {
-                    true
-                } else if g.wdist(here, tile) == 1 {
-                    moves_left - g.step_cost_for(uid, here, tile) > 1e-9
-                        && !(here_in_zoc && in_enemy_zoc(tile))
-                } else {
-                    moves_left > f64::from(g.wdist(here, tile)) + 1e-9 && !here_in_zoc
-                };
-                keeps_moves
+            let mobile =
+                !g.rules.units[unit.kind].sets_up() || g.siege_may_attack_after_moving(unit);
+            let shot = |tile: Pos| {
+                shooter
                     && threats.iter().any(|threat| {
                         g.wdist(tile, threat.pos) <= range
+                            && g.city_at(threat.pos).is_none()
                             && g.unit_has_line_of_sight_from(uid, tile, threat.pos)
+                            && !g.strike_blocked(uid, threat.pos)
                     })
             };
             let covers = |tile: Pos| {
@@ -2082,41 +2130,54 @@ impl AdvancedAi {
                 .wdisk(at, 2)
                 .into_iter()
                 .filter(|tile| *tile != at && open_for(g, pid, uid, *tile))
-                .filter(|tile| *tile == here || reach.contains(tile))
+                .filter(|tile| *tile == here || arrivals.contains_key(tile))
                 .map(|tile| {
+                    let in_range = shot(tile);
+                    let fires = in_range
+                        && unit.attacks_left > 0
+                        && if tile == here {
+                            unit.moves_left > 0.0 && (!unit.moved || mobile)
+                        } else {
+                            mobile && arrivals[&tile] > 0.0
+                        };
+                    let death = post_death_chance(g, uid, tile, &threats);
+                    // A full-strength Archer can survive a blow, yet lose
+                    // most of its health and spend the next turn retreating.
+                    // For the same shot prefer the post with less return fire.
+                    let incoming = if shooter {
+                        replies
+                            .get_or_insert_with(|| self.danger_field(g, pid, true))
+                            .danger(tile, uid)
+                            .round() as i32
+                    } else {
+                        0
+                    };
+                    let terrain = (g.tile_defense_bonus(tile) * 10.0).round() as i64;
                     (
                         tile,
-                        post_death_chance(g, uid, tile, &threats),
-                        (g.tile_defense_bonus(tile) * 10.0).round() as i64,
-                        fires_this_turn(tile),
+                        death,
+                        fires,
+                        (
+                            incoming,
+                            !in_range,
+                            !covers(tile),
+                            std::cmp::Reverse(terrain),
+                        ),
                     )
                 })
-                .min_by(|(a, da, defa, fa), (b, db, defb, fb)| {
-                    if shooter {
-                        let safe_a = *da < 0.05;
-                        let safe_b = *db < 0.05;
-                        (!safe_a)
-                            .cmp(&(!safe_b))
-                            .then_with(|| {
-                                if safe_a && safe_b {
-                                    (!*fa).cmp(&(!*fb)).then(da.total_cmp(db))
-                                } else {
-                                    da.total_cmp(db).then((!*fa).cmp(&(!*fb)))
-                                }
-                            })
-                            .then((!covers(*a)).cmp(&!covers(*b)))
-                            .then(defb.cmp(defa))
-                            .then(g.wdist(*a, at).cmp(&g.wdist(*b, at)))
-                            .then(g.wdist(*a, here).cmp(&g.wdist(*b, here)))
-                            .then(a.cmp(b))
+                .min_by(|(a, da, fa, ka), (b, db, fb, kb)| {
+                    // Among comparably safe posts preserve today's shot.
+                    // In danger, survival still comes first. With no shot
+                    // today, set up a line of fire for the next turn.
+                    let risk = if *da < 0.05 && *db < 0.05 {
+                        fb.cmp(fa).then(da.total_cmp(db))
                     } else {
-                        da.total_cmp(db)
-                            .then((!covers(*a)).cmp(&!covers(*b)))
-                            .then(defb.cmp(defa))
-                            .then(g.wdist(*a, at).cmp(&g.wdist(*b, at)))
-                            .then(g.wdist(*a, here).cmp(&g.wdist(*b, here)))
-                            .then(a.cmp(b))
-                    }
+                        da.total_cmp(db).then(fb.cmp(fa))
+                    };
+                    risk.then(ka.cmp(kb))
+                        .then(g.wdist(*a, at).cmp(&g.wdist(*b, at)))
+                        .then(g.wdist(*a, here).cmp(&g.wdist(*b, here)))
+                        .then(a.cmp(b))
                 })
                 .map(|(tile, _, _, _)| tile);
             match best {
