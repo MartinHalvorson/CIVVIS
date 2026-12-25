@@ -709,6 +709,7 @@ mod antiquities;
 /// What a Great Work pays beyond its kind's flat rate: Art Museum repeats and
 /// theming, and the works worth more than others. See `game/art_museum.rs`.
 mod art_museum;
+mod automatic_themes;
 pub use antiquities::Antiquity;
 /// What a city's religion presses on its neighbours each turn. See
 /// `game/passive_pressure.rs`.
