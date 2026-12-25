@@ -526,6 +526,14 @@ impl Game {
     }
 
     pub fn apply(&mut self, pid: usize, action: &Action) -> Result<(), String> {
+        let result = self.apply_bracketed(pid, action);
+        if self.query_memo.audits_rival_yields.get() {
+            self.audit_kept_after(action);
+        }
+        result
+    }
+
+    fn apply_bracketed(&mut self, pid: usize, action: &Action) -> Result<(), String> {
         // Bracketed rather than cleared on success: a refused action has
         // usually changed nothing, but "usually" is the word every stale
         // cache in this file's history was built on. See
@@ -667,7 +675,7 @@ impl Game {
                 }
                 self.query_memo.action_begins(ActionReach::OwnCities);
                 let result = self.apply_unbracketed(pid, action);
-                self.query_memo.action_ends(ActionReach::OwnCities);
+                self.own_cities_action_ends(pid);
                 return result;
             }
             Action::Fortify { .. }
@@ -703,7 +711,7 @@ impl Game {
             {
                 self.query_memo.action_begins(ActionReach::OwnCities);
                 let result = self.apply_unbracketed(pid, action);
-                self.query_memo.action_ends(ActionReach::OwnCities);
+                self.own_cities_action_ends(pid);
                 return result;
             }
             Action::AppointGovernor { governor, .. }
@@ -713,7 +721,7 @@ impl Game {
             {
                 self.query_memo.action_begins(ActionReach::OwnCities);
                 let result = self.apply_unbracketed(pid, action);
-                self.query_memo.action_ends(ActionReach::OwnCities);
+                self.own_cities_action_ends(pid);
                 return result;
             }
             Action::EndTurn
@@ -750,6 +758,8 @@ impl Game {
                             epoch_before,
                             epoch_after,
                         );
+                        // `nxt` may have learned something as its turn began.
+                        self.forget_route_partners(nxt);
                     } else {
                         self.query_memo.action_ends(ActionReach::Board);
                     }
@@ -873,6 +883,30 @@ impl Game {
             && tile.improvement != Some(crate::name!("feitoria"))
     }
 
+    /// An action that reached no city but `pid`'s own is over.
+    fn own_cities_action_ends(&self, pid: usize) {
+        self.query_memo.action_ends(ActionReach::OwnCities);
+        self.forget_route_partners(pid);
+    }
+
+    /// Drop what is kept about the cities of others that a Trade Route joins to
+    /// one of `pid`'s. A route is how one empire's affairs reach another's city:
+    /// Democracy feeds the ally's city it trades with, and Peter's Grand Embassy
+    /// pays by how far the other side's technologies are ahead.
+    fn forget_route_partners(&self, pid: usize) {
+        if !self.query_memo.keeps_rival_yields.get() {
+            return;
+        }
+        for route in &self.routes {
+            let theirs = |cid: u32| self.cities.owner_of(cid) != Some(pid);
+            match (theirs(route.origin), theirs(route.dest)) {
+                (true, false) => self.query_memo.forget_kept_city(route.origin),
+                (false, true) => self.query_memo.forget_kept_city(route.dest),
+                _ => {}
+            }
+        }
+    }
+
     /// True when every tile written since `chain_before` leaves every other
     /// player's `city_yields`, citizen plans, and luxury splits untouched:
     /// owned by `owner` (or unowned), carrying no wonder/district/resource/
@@ -909,8 +943,8 @@ impl Game {
     }
 
     /// Split `(rival_hash, own_hash)` snapshot around combat actions so field
-    /// skirmishes that touch no tiles, cities, garrisons, war weariness,
-    /// contacts, or counters preserve kept city yields.
+    /// skirmishes that touch no tiles, cities, garrisons, religious pressure,
+    /// war weariness, contacts, or counters preserve kept city yields.
     fn combat_yield_watch(&self, pid: usize) -> (u64, u64) {
         const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
         let mix = |hash: u64, value: u64| {
@@ -969,6 +1003,10 @@ impl Game {
                 ch,
                 u64::from(c.encampment_pillaged) | (u64::from(c.center_pillaged) << 1),
             );
+            // Byzantium's Taxis: a kill presses its Religion on the cities about.
+            for &val in c.pressure.values() {
+                ch = mix(ch, val.to_bits());
+            }
             let occ = if dense_cyl && c.pos.1 >= 0 && c.pos.1 < map_height {
                 let mut col = c.pos.0 + (c.pos.1 >> 1);
                 if col < 0 {
@@ -5866,16 +5904,8 @@ impl Game {
             && self.buys_commercial_buildings_with_faith(pid)
             && self.can_produce(pid, cid, &item);
         let religion = self.city_religion(city);
-        let worship = religion.is_some_and(|religion| {
-            spec.worship_belief.as_ref().is_some_and(|belief| {
-                self.religion_founder(religion).is_some_and(|founder| {
-                    self.players[founder]
-                        .religion_beliefs
-                        .iter()
-                        .any(|chosen| chosen == belief)
-                })
-            })
-        });
+        let worship = matches!(item, Item::Building { building }
+            if spec.worship_belief.is_some() && self.worship_house_is_open(cid, city, building));
         // Jesuit Education used to bypass the technology, civilization,
         // society and exclusion checks. Georgia could buy both a Madrasa
         // and an Alchemical Society in the same Campus.
@@ -5956,6 +5986,9 @@ impl Game {
             Err(settled) => return settled,
         };
         if spec.wonder
+            // The nine worship buildings are the only ones the game sells for
+            // Faith and not for Gold (`PurchaseYield="YIELD_FAITH"`).
+            || spec.worship_belief.is_some()
             || district == "government_plaza"
             || spec
                 .effects
