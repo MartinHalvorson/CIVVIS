@@ -4,7 +4,7 @@
 //! every game turn since the walk began. See the module notes on
 //! `advanced/settler_walk_deadline.rs`.
 
-use super::super::{AdvancedAi, SETTLER_DEAD_SITE_AVOID_TURNS};
+use super::super::AdvancedAi;
 use super::SETTLER_WALK_DEADLINE_STEP_MARGIN;
 use crate::game::{Action, Game};
 use crate::think;
@@ -166,10 +166,7 @@ impl AdvancedAi {
             if expired || self.settler_legal_among(g, pid, uid, vec![site]).is_empty() {
                 self.overdue_settler_sites.remove(&uid);
                 if expired {
-                    self.settler_dead_sites.entry(uid).or_default().insert(
-                        site,
-                        g.turn + g.standard_duration(SETTLER_DEAD_SITE_AVOID_TURNS),
-                    );
+                    self.retire_settler_site(g, uid, site);
                 }
                 think!(self.journal(), Expansion, Detail,
                        "Overdue settler releases {site:?}";

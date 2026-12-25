@@ -3016,6 +3016,16 @@ function syncPlayerHudEloFloor() {
 // costs the table no column it kept before.
 const HUD_PLAYER_MIN_TYPE_SIZE = 10;
 let ratedPlayerFloorKey = "";
+// What the two come out at for the names and ratings of CIVVIS's own tables. The
+// first table is seated by these: without them it was built with two columns too
+// many and built again as soon as it was measured, on every visit (2026-12-25).
+// Where the names are wider, or the system's own face is, it still is.
+const RATED_PLAYER_FLOORS_OPEN = {"--hud-player-min":"137px", "--hud-elo-min":"48px"};
+function openRatedPlayerFloors(hud) {
+  if (ratedPlayerFloorKey || !namedTableInPlay()) return;
+  ratedPlayerFloorKey = "to be measured";
+  for (const [property, floor] of Object.entries(RATED_PLAYER_FLOORS_OPEN)) hud.style.setProperty(property, floor);
+}
 function syncRatedPlayerFloors(hud) {
   if (!namedTableInPlay()) {
     if (!ratedPlayerFloorKey) return false;
@@ -7377,7 +7387,12 @@ async function boot() {
     // already be selected by the time it lands.
     syncSetupMode();
     fillStrategies(RULES);
+    await openingRead;
+    const drawnFrom = performance.now();
     render(adoptTiles(adoptPlanetGeometry(await openingRead)));
+    // As after any other new world: the turn after it is drawn in as many pictures as
+    // this computer needs, and not in one because no turn has been timed yet.
+    turnCost = performance.now() - drawnFrom;
     if (bootAttempts) { bootAttempts = 0; clearBootRetrying(); }
     if (firstLoad) {
       firstLoad = false;
@@ -28668,6 +28683,7 @@ function drawPlayerHud() {
   const standingsExisted = Boolean(hud.querySelector(".player-standings"));
   // Asked with the reads above: after a write below, the table's width costs a
   // layout of the whole page.
+  if (!standingsExisted) openRatedPlayerFloors(hud);
   syncPlayerHudShedColumns();
   if (!trackerIsDrawn) drawVictoryTracker();
   const acting = SPEC ? state.current : 0;

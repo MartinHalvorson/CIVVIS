@@ -411,7 +411,7 @@ pub(super) fn drop_human_seat_asks(
     before - orders.len()
 }
 
-fn human_counterpart(board: &DealBoard, subject: Option<i64>) -> bool {
+pub(super) fn human_counterpart(board: &DealBoard, subject: Option<i64>) -> bool {
     subject
         .and_then(|player| usize::try_from(player).ok())
         .and_then(|player| board.counterparts.get(&player))
