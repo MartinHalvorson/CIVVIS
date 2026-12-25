@@ -149,7 +149,8 @@ impl Shop<'_, '_> {
         currency: Currency,
         purchases: &mut Vec<Action>,
     ) {
-        for &building in self.buyer.game.rules.buildings.keys() {
+        let game = self.buyer.game;
+        let mut add = |building: Name| {
             let price = self.building_price(building, currency);
             if price.is_some_and(|price| self.is_affordable(price, currency)) {
                 purchases.push(Action::BuyBuilding {
@@ -158,6 +159,14 @@ impl Shop<'_, '_> {
                     currency: currency.name().to_string(),
                 });
             }
+        };
+        if game.host_purchasable.contains_key(&self.cid) {
+            game.rules.buildings.keys().copied().for_each(add);
+        } else {
+            let buildable = self
+                .buildable
+                .get_or_init(|| self.menu.buildings().collect());
+            buildable.iter().copied().for_each(&mut add);
         }
     }
 }

@@ -17,7 +17,7 @@ mod units;
 /// What one player brings to every purchase, each worked out when a price first needs it.
 pub(super) struct Buyer<'a> {
     game: &'a Game,
-    pid: usize,
+    pub(super) pid: usize,
     player: &'a Player,
     monumentality: OnceCell<bool>,
     faith_buys_soldiers: OnceCell<bool>,
@@ -34,14 +34,16 @@ pub(super) struct Buyer<'a> {
 
 /// One city selling to its owner.
 pub(super) struct Shop<'a, 'b> {
-    buyer: &'b Buyer<'a>,
-    cid: u32,
+    pub(super) buyer: &'b Buyer<'a>,
+    pub(super) cid: u32,
     city: &'a City,
     menu: Menu<'a>,
     preaches: OnceCell<bool>,
     has_jesuit_education: OnceCell<bool>,
     district_discount: OnceCell<f64>,
     encampment_discount: OnceCell<f64>,
+    /// What the city could build, once a list of purchases needs it.
+    buildable: OnceCell<Vec<Name>>,
 }
 
 /// What a unit is paid with.
@@ -214,6 +216,7 @@ impl<'a, 'b> Shop<'a, 'b> {
             has_jesuit_education: OnceCell::new(),
             district_discount: OnceCell::new(),
             encampment_discount: OnceCell::new(),
+            buildable: OnceCell::new(),
         })
     }
 
@@ -224,6 +227,19 @@ impl<'a, 'b> Shop<'a, 'b> {
                 .game
                 .city_district_effect(self.city, "gold_faith_purchase_discount_pct")
         })
+    }
+
+    /// The purchases of the EMPIRE block: preachers, then the buildings Faith buys. Only a
+    /// full player has them.
+    pub(super) fn add_empire_purchases(&self, keep_prices: bool, purchases: &mut Vec<Action>) {
+        if self.buyer.player.is_minor {
+            return;
+        }
+        for preacher in ["missionary", "apostle", "guru", "inquisitor"] {
+            let unit = Name::new(preacher);
+            purchases.extend(self.unit_purchase(unit, 0, Currency::Faith, keep_prices));
+        }
+        self.add_buildings(Currency::Faith, purchases);
     }
 
     /// Whether the owner has `price`.

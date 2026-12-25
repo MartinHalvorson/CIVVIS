@@ -547,8 +547,10 @@ impl Game {
     ) -> (Vec<Action>, Vec<Action>) {
         let prefilter = self.purchase_prefilter(pid);
         let (mut purchases, mut empire) = (Vec::new(), Vec::new());
-        self.push_city_purchases(pid, cid, true, &prefilter, &mut purchases);
-        self.push_empire_purchases(pid, cid, true, &prefilter, &mut empire);
+        if let Some(shop) = Shop::of(&prefilter.buyer, cid) {
+            self.push_city_purchases(&shop, true, &prefilter, &mut purchases);
+            shop.add_empire_purchases(true, &mut empire);
+        }
         (purchases, empire)
     }
 
@@ -624,15 +626,12 @@ impl Game {
     /// asks each price once, so only a caller that already holds a memo gains by it.
     fn push_city_purchases(
         &self,
-        pid: usize,
-        cid: u32,
+        shop: &Shop<'_, '_>,
         keep_prices: bool,
         prefilter: &PurchasePrefilter<'_>,
         purchases: &mut Vec<Action>,
     ) {
-        let Some(shop) = Shop::of(&prefilter.buyer, cid) else {
-            return;
-        };
+        let (pid, cid) = (shop.buyer.pid, shop.cid);
         self.push_legal_plot_purchases_with(pid, cid, prefilter, purchases);
         shop.add_buildings(Currency::Gold, purchases);
         let p = &self.players[pid];
@@ -645,28 +644,6 @@ impl Game {
             }
         }
         shop.add_units(keep_prices, purchases);
-    }
-
-    /// One city's part of the EMPIRE block: its preachers, then the buildings Faith buys.
-    fn push_empire_purchases(
-        &self,
-        pid: usize,
-        cid: u32,
-        keep_prices: bool,
-        prefilter: &PurchasePrefilter<'_>,
-        purchases: &mut Vec<Action>,
-    ) {
-        if self.players[pid].is_minor {
-            return;
-        }
-        let Some(shop) = Shop::of(&prefilter.buyer, cid) else {
-            return;
-        };
-        for preacher in ["missionary", "apostle", "guru", "inquisitor"] {
-            let unit = Name::new(preacher);
-            purchases.extend(shop.unit_purchase(unit, 0, Currency::Faith, keep_prices));
-        }
-        shop.add_buildings(Currency::Faith, purchases);
     }
 
     /// The plots one city may buy, by position: the head of that city's
@@ -799,9 +776,11 @@ impl Game {
         let mut actions = Vec::new();
         let mut empire_actions = Vec::new();
         for cid in city_ids {
-            self.push_city_purchases(pid, cid, cache_unit_prices, &prefilter, &mut actions);
-            let empire = &mut empire_actions;
-            self.push_empire_purchases(pid, cid, cache_unit_prices, &prefilter, empire);
+            let Some(shop) = Shop::of(&prefilter.buyer, cid) else {
+                continue;
+            };
+            self.push_city_purchases(&shop, cache_unit_prices, &prefilter, &mut actions);
+            shop.add_empire_purchases(cache_unit_prices, &mut empire_actions);
         }
         actions.append(&mut empire_actions);
         actions
@@ -1308,7 +1287,9 @@ impl Game {
             // One enumeration asks each price once, so there is nothing to
             // remember, and `push_empire_actions` lists the EMPIRE block.
             let mut menu = Vec::new();
-            self.push_city_purchases(pid, cid, false, &prefilter, &mut menu);
+            if let Some(shop) = Shop::of(&prefilter.buyer, cid) {
+                self.push_city_purchases(&shop, false, &prefilter, &mut menu);
+            }
             let mut menu = menu.into_iter().peekable();
             while let Some(plot) = menu.next_if(|act| matches!(act, Action::BuyPlot { .. })) {
                 acts.push(plot);
@@ -1789,9 +1770,11 @@ impl Game {
                 }
             }
         }
-        let prefilter = self.purchase_prefilter(pid);
+        let buyer = Buyer::of(self, pid);
         for cid in self.player_city_ids(pid) {
-            self.push_empire_purchases(pid, cid, true, &prefilter, acts);
+            if let Some(shop) = Shop::of(&buyer, cid) {
+                shop.add_empire_purchases(true, acts);
+            }
         }
     }
 
