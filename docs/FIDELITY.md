@@ -1729,31 +1729,98 @@ districts pay, that Gold x score / tiles, at the most as much again and cut to a
 | Both ends count as tiles | no row | the counts above |
 | Gold alone, and only abroad | no row | 3,093 offers abroad with a fraction of Gold, the other yields whole in all but 14 |
 
-**The way** is the one of the fewest tiles within the Trader's range; of two as
-short the one past more Trading Posts, then the one with more water and Railroads.
-Of 6,498 offers in 96 games to cities that pay a plain 3 Gold, 1 more for each
-post passed abroad:
+**The way** is the one of the next section. On the 3,349 offers of 51 games to cities
+that pay a plain 3 Gold, 1 more for each post passed abroad:
 
 | | Offers exact | Mean miss |
 |---|---|---|
-| nothing for the way, as before | 5,384 of 6,455 | 0.28 Gold |
-| this rule | 5,527 of 6,455 | 0.19 Gold |
+| nothing for the way | 2,650 | 0.32 Gold |
+| by the way of the fewest tiles | 2,866 | 0.16 Gold |
+| by the way that costs least, past more posts | 2,979 | 0.12 Gold |
+| the same, and of two as cheap the one of the next section | 3,018 | 0.12 Gold |
 
-Of the 5,214 that pay 3 Gold it leaves 5,101 at 3. For the other 43 it found no
-way.
+Of the 699 that pay more than 3, the way of the fewest tiles gets 282 exactly and this
+one 423. With half the ground's cost, or a river or going aboard at 1, fewer fit.
 
 **A Trader embarks at a City Center, a Harbor or a Canal**, and not from any coast
 its owner holds: of 1,452 changes between land and water in logged walks, 1,415
 were at one.
 
-**Not settled.** About one logged walk abroad in five has a stretch one to three
-tiles longer than it need be, and an offer over such a way is missed. Seventeen other costs (rivers,
-hills and woods, embarking, roads, each in several weights) do no better: 83.6% to
-85.2% exact, against 85.1%. In the game the part grows while a Trader is on its
-way, as Railroads are laid under it. Here it is what it was when the Trader left,
-as only the ends of a route are kept and not its way. For the same reason the
-turns a route takes, the tile it is plundered on and the posts it is paid for
-still follow a straight walk.
+The part changes while a Trader is on its way, as Railroads are laid under it: of 2,969
+readings with another count of such tiles than at the start, 2,843 fit the count of that
+turn and 1,069 the first one. Here it is counted again as each of its owner's turns ends.
+
+## The way a Trader goes (2026-12-25)
+
+`cities_a_trader_reaches` in `src/game/trade_routes/range.rs`, `traders_step` in
+`src/game/trade_routes.rs`. A route's turns, the tile it is plundered on, its road, the
+land a Cree Trader claims and the posts it is paid for followed a straight line, and its
+Gold the way of the fewest tiles. The game takes **the way that costs a walker least**:
+each tile costs what its ground does, 2 for hills, woods, rainforest or marsh and 3 for
+woods on hills, and 1 under a road, on water and in a city.
+
+| Way, by the cost of a tile | Of 2,246 logged walks at home | Of 1,474 abroad |
+|---|---|---|
+| 1, the fewest tiles | 85.6% | 64.5% |
+| its ground, or 1 under a road | **96.7%** | **86.0%** |
+
+On half of those walks, where that rule has 96.9% and 84.0%, these changes to it fit worse:
+
+| Change | At home | Abroad |
+|---|---|---|
+| hills free | 91.3% | 73.8% |
+| woods free | 94.0% | 75.7% |
+| a road at 0.9 | 91.9% | 75.3% |
+| a Railroad at half | 96.9%, as many | 80.9% |
+| 1 for crossing a river | 95.2% | 81.7% |
+| 0.5 for going aboard or ashore | 94.3% | 79.3% |
+| water at 0.9 or 1.1 | 93.4%, 93.7% | 77.2%, 78.7% |
+| foreign land dearer by 0.1 | 96.4% | 63.8% |
+
+**Of two ways as cheap** it takes the one with less bare land, which is land with neither a
+road nor a city, then the one through more cities, then the shorter. These are the walks
+that had such a choice, among the 3,439 of least cost:
+
+| Choice, the rows above it being even | Took it | Took the opposite |
+|---|---|---|
+| less bare land | 1,554 | 28 |
+| more cities | 330 | 16 |
+| fewer tiles | 57 | 0 |
+| more water and Railroads | 70 | 42 |
+
+All three together leave 3,338 of the 3,439. The last row is not part of the rule. Trading
+Posts, which came first in #9718, decide nothing once cities are counted.
+
+**This corrects #9718**, which found that roads explain nothing and took the way of the
+fewest tiles. Its test read the wrong field of the log, a tile's resource, for its road.
+
+**The road comes with the Trader.** Of 1,846 tiles without a road when a Trader left and
+seen with one later, 1,701 got it on the turn the Trader stood there and the other 145
+before that. So a road is laid tile by tile, at the level its owner knows by then, over a
+worse one too. The Cree's text says the same of their land: "when a Trader first moves
+into them".
+
+**A new era betters the roads at home at once.** `better_roads_for_a_new_era`. On the 194
+turns when an empire of ours came to the Classical, Industrial or Modern Era and ten or
+more of its roads changed:
+
+| Worse roads in sight on that turn | Bettered |
+|---|---|
+| on its own land | 7,121 of 7,133 |
+| on nobody's land | 8 of 675 |
+| on foreign land | 95 of 2,330 |
+
+A worse road on land that joined the empire later was better on the next turn in 5 cases of
+212, and 108 never were. So it happens once, with the first technology or civic of the era.
+Here nothing did it, and old roads stayed as they were until a Trader came by.
+
+Rome's new cities have their road to the Capital by the same way, if a Trade Route
+reaches it.
+
+**Not settled.** Of the 281 walks that do not cost least, 166 cost 1 more, and for 41 the
+search found no way. Our map of foreign land is as old as our last sight of it, which may be
+part of it. Free passage through cities would explain 93 walks more and 71 fewer, too even
+to tell.
 
 
 ## Leaders' own trade routes (2026-12-23)
@@ -7363,9 +7430,7 @@ turn, as Condemn Heretic does, which the Civilopedia says "works similarly"; the
 logs do not show the raider's movement left.
 
 **Not modelled.** Gilgamesh's `TRAIT_ADJUST_JOINTWAR_PLUNDER`, which shares it with
-an ally. The road is still laid all at once when the route starts, and the Trader
-still walks toward its goal by the nearest tile: in 649 of 702 logged routes it took
-the cheapest way by movement, with a road tile costing 1.
+an ally.
 On a board that mirrors a live game the host moves the Traders and the order is not
 offered yet.
 
@@ -7769,6 +7834,42 @@ which is not the same for a captured city.
 
 `deal_luxuries` in `src/game/amenities.rs`, and
 `luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
+
+## A blast and the sea pillage roads (2026-12-25)
+
+`Tile::pillage_road` in `src/world.rs`, called from `detonate_tile` and
+`flood_lowland_band`. Nothing here could harm a road. A nuclear strike left every road and
+Railroad under it whole (`WMDs.AffectRoutes` is 1 for both devices), and so did the rising
+sea. In 73 of 110 logged games 1,505 roads we had seen whole were pillaged:
+
+| What happened | Roads | |
+|---|---|---|
+| the sea flooded the tile | 381 | every road it flooded |
+| anything else | 1,124 | in 230 places, 229 of them no wider than a blast; 204 in City Centers, 57 Railroads |
+
+The logs do not name the blasts, so the second row rests on its shape and on the shipped
+column. Storms, river floods and raiders are not in it. Where something other than the sea
+pillaged an improvement on a road and no other road within two tiles was hit, 657 of 659
+roads stayed whole. No road was pillaged before turn 111.
+
+A tile that goes under for good loses its road. All 316 roads that vanished went that way,
+292 of them pillaged before.
+
+**A pillaged road is no road.** None of 93 steps of our own units onto or off one paid the
+price of a road. 67 paid exactly that of the ground; the other 26 are unexplained. Here
+`road` is 0 and `pillaged_road` keeps the level, so all that reads a road finds none.
+
+**Only a better road mends it.** 1,199 were still pillaged when the log ended, 437 of them
+after 20 turns or more. Not one came back as the road it had been. The 15 that did come back
+were a better kind, 11 Modern Roads and 4 Railroads. Traders walked over a pillaged Modern
+Road 8 times and left it so. Here a Trader, too, mends one only with a better road, and a
+Military Engineer with a Railroad.
+
+**A new era betters it and leaves it pillaged,** as with 16 of 16 at 9 new eras.
+
+**Not modelled.** `UNITOPERATION_PILLAGE_ROUTE` and `UNITOPERATION_REPAIR_ROUTE`: a unit may
+pillage a road and another repair it. The rows name neither the units nor a price, and no
+log shows either for certain.
 
 ## Four leaders' missing rows (2026-12-24)
 

@@ -89,6 +89,10 @@ pub struct Tile {
     // Route level, the shipped PlacementValue ladder: 0 none, 1 Ancient,
     // 2 Medieval, 3 Industrial, 4 Modern, 5 Railroad.
     pub road: u8,
+    /// The level of a road that a nuclear blast or the sea pillaged, 0 for
+    /// none. `road` is 0 until it is whole again, so nobody gains by it.
+    #[serde(default, skip_serializing_if = "no_route")]
+    pub pillaged_road: u8,
     /// Stock Civ VI continent region, zero-based. Water has no continent.
     #[serde(default)]
     pub continent: Option<usize>,
@@ -125,7 +129,24 @@ pub struct Tile {
     pub storm: Option<Name>,
 }
 
+fn no_route(level: &u8) -> bool {
+    *level == 0
+}
+
 impl Tile {
+    /// Its road is pillaged, if it has one.
+    pub(crate) fn pillage_road(&mut self) {
+        if self.road > 0 {
+            self.pillaged_road = std::mem::take(&mut self.road);
+        }
+    }
+
+    /// A new road of that level, over a pillaged one too.
+    pub(crate) fn build_road(&mut self, level: u8) {
+        self.road = level;
+        self.pillaged_road = 0;
+    }
+
     /// Compare every field except `pos` with minimal branching; callers like
     /// `TileGrid::differing_positions` have already checked `pos` and nearly
     /// every pair compared is equal.
@@ -150,6 +171,7 @@ impl Tile {
             riverside,
             cliff_edges,
             road,
+            pillaged_road,
             continent,
             disaster_faith,
             disaster_food,
@@ -185,6 +207,7 @@ impl Tile {
             | (opt_name(*storm) ^ opt_name(other.storm))
             | u64::from(*fallout_until ^ other.fallout_until)
             | u64::from(*road ^ other.road)
+            | u64::from(*pillaged_road ^ other.pillaged_road)
             | u64::from(*coastal_lowland ^ other.coastal_lowland)
             | u64::from(*hills ^ other.hills)
             | u64::from(*pillaged ^ other.pillaged)
@@ -1086,6 +1109,7 @@ impl Tile {
             riverside: false,
             cliff_edges: [false; 6],
             road: 0,
+            pillaged_road: 0,
             continent: None,
             disaster_faith: 0.0,
             disaster_food: 0.0,

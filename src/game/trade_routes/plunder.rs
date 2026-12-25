@@ -23,38 +23,27 @@ const ELIZABETH_PCT: f64 = 100.0;
 const SAFE_AT_SEA: &str = "Mogadishu";
 
 impl Game {
-    /// How many tiles a Trader walks from one city to the other. A pair the
-    /// walk cannot join counts the tiles between them.
-    pub(super) fn trader_steps(&self, from: Pos, to: Pos) -> u32 {
-        let walk = self.route_walk(from, to);
-        if walk.last() == Some(&to) {
-            walk.len() as u32
-        } else {
-            self.wdist(from, to).max(1) as u32
-        }
-    }
-
     /// Where a route's Trader stands now, its two cities included. It takes its
     /// step when its owner's turn ends. `None` on a board that mirrors the host,
     /// which moves the Traders there and shows them as units.
     pub fn trader_position(&self, route: &TradeRoute) -> Option<Pos> {
+        self.trader_after(route, u32::from(route.owner < self.current))
+    }
+
+    /// Where it stands when it has taken `stepped` steps since the turn began.
+    pub(super) fn trader_after(&self, route: &TradeRoute, stepped: u32) -> Option<Pos> {
         if !self.host_observed.is_empty() {
             return None;
         }
         let from = self.cities.get(&route.origin)?.pos;
-        let to = self.cities.get(&route.dest)?.pos;
-        let walk = self.route_walk(from, to);
-        if walk.last() != Some(&to) {
-            return None;
-        }
-        let one_way = walk.len() as u32;
-        let stepped = u32::from(route.owner < self.current);
+        let way = &self.kept_way(route.origin, route.dest)?.tiles;
+        let one_way = way.len() as u32;
         // Counted back from its last arrival at home.
         let to_go = route.ends.saturating_sub(self.turn + stepped) % (2 * one_way);
         let from_home = to_go.min(2 * one_way - to_go);
         Some(match from_home {
             0 => from,
-            steps => walk[steps as usize - 1],
+            steps => way[steps as usize - 1],
         })
     }
 

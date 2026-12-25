@@ -708,7 +708,7 @@ mod tourism;
 /// Trade routes: establishing, pricing, running and cancelling them. See
 /// `game/trade_routes.rs`.
 mod trade_routes;
-pub use trade_routes::RouteBonus;
+pub use trade_routes::RouteWay;
 /// The turn: beginning a turn, a city's turn and upkeep, modernizing unit
 /// queues, and fallout damage. See `game/turn.rs`.
 mod turn;
@@ -2330,9 +2330,6 @@ impl<K: std::hash::Hash + Eq, V> MemoMap<K, V> for crate::fast_map::FastMap<K, V
     }
 }
 
-/// Kept trade-route walks by their two ends. See `Game::route_walk`.
-type RouteWalks = crate::fast_map::FastMap<(Pos, Pos), std::sync::Arc<[Pos]>>;
-
 /// The movement floods [`Game::threat_reach`] has already answered, and the
 /// board they were answered on.
 ///
@@ -2959,9 +2956,6 @@ pub struct QueryCache {
     // The tile-grid epoch `rival_yields` was derived under. A tile that
     // changed hands, was improved or was pillaged moves it, whoever wrote it.
     rival_yields_epoch: std::cell::Cell<u64>,
-    /// Each trade route's straight walk (`Game::route_walk`), by its two
-    /// ends, and the tile grid's epoch every kept walk was taken at.
-    route_walks: std::cell::RefCell<(u64, RouteWalks)>,
     /// The cities each city's Trade Routes reach (`Game::trade_route_reaches`).
     trade_reaches: std::cell::RefCell<trade_routes::TradeReaches>,
     /// The attack-envelope key's fold over the units (every unit but one
@@ -12464,8 +12458,8 @@ pub struct Game {
     /// goes as far from all of them as it can.
     pub barb_camp_sites: CowMap<Pos, u32>,
     pub routes: Vec<TradeRoute>,
-    /// What the way adds to each route's Gold (`trade_routes/range.rs`).
-    pub route_bonuses: Vec<RouteBonus>,
+    /// The way each route's Trader walks (`trade_routes/range.rs`).
+    pub route_ways: Vec<RouteWay>,
     pub world_era: usize,
     /// Turn `world_era` last changed. Shipped `Eras_XP1.GameEraMinimumTurns`
     /// holds an era open for 40 standard turns before the next one may start.
@@ -12937,7 +12931,7 @@ struct GameSer {
     #[serde(default)]
     routes: Vec<TradeRoute>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    route_bonuses: Vec<RouteBonus>,
+    route_ways: Vec<RouteWay>,
     #[serde(default)]
     world_era: usize,
     #[serde(default)]
@@ -13140,7 +13134,7 @@ impl From<GameSer> for Game {
             barb_next_recruit: s.barb_next_recruit.into_iter().collect(),
             barb_camp_sites: s.barb_camp_sites.into_iter().collect(),
             routes: s.routes,
-            route_bonuses: s.route_bonuses,
+            route_ways: s.route_ways,
             world_era: s.world_era,
             world_era_since: s.world_era_since,
             world_era_countdown_end: s.world_era_countdown_end,
@@ -13531,7 +13525,7 @@ impl From<Game> for GameSer {
             barb_next_recruit: g.barb_next_recruit.into_iter().collect(),
             barb_camp_sites: g.barb_camp_sites.into_iter().collect(),
             routes: g.routes,
-            route_bonuses: g.route_bonuses,
+            route_ways: g.route_ways,
             world_era: g.world_era,
             world_era_since: g.world_era_since,
             world_era_countdown_end: g.world_era_countdown_end,
@@ -14026,7 +14020,7 @@ impl Game {
             barb_next_recruit: CowMap::new(),
             barb_camp_sites: CowMap::new(),
             routes: Vec::new(),
-            route_bonuses: Vec::new(),
+            route_ways: Vec::new(),
             world_era: start_era,
             world_era_since: 0,
             world_era_countdown_end: None,
@@ -20055,6 +20049,7 @@ impl Game {
         self.sync_war_log();
         self.recall_routes_to_enemies();
         let ending = self.current;
+        self.traders_step(ending);
         let n = self.players.len();
         let mut nxt = None;
         for i in 1..=n {
@@ -20394,8 +20389,6 @@ mod kept_yields_moves_tests;
 mod produce_reach_tests;
 #[cfg(test)]
 mod refused_deck_tests;
-#[cfg(test)]
-mod route_wonder_tests;
 #[cfg(test)]
 mod yield_carry_tests;
 

@@ -64,11 +64,57 @@ fn a_route_lasts_whole_trips_of_the_road_and_not_of_the_line() {
     // A mountain in the way: five tiles each way and not four.
     game.map.tiles.get_mut(&(8, 10)).unwrap().terrain = crate::name!("mountain");
     game.do_trade_route(0, trader, cities[1]).unwrap();
-    assert_eq!(game.trader_steps((6, 10), (10, 10)), 5);
+    assert_eq!(game.route_ways[0].tiles.len(), 5);
     assert_eq!(game.routes[0].ends, 80);
     let route = game.routes[0].clone();
     when(&mut game, 80, 0);
     assert_eq!(game.trader_position(&route), Some((6, 10)));
+}
+
+/// The road comes with the Trader, a tile a turn, and a later era's over it on
+/// the way home. Hills cost 2 and flat ground 1, so the way goes round them.
+#[test]
+fn a_trader_lays_the_road_as_it_goes_and_round_the_hills() {
+    let (mut game, cities, trader) = road();
+    let hills = [(7, 10), (8, 10), (9, 10)];
+    for pos in hills {
+        game.map.tiles.get_mut(&pos).unwrap().hills = true;
+    }
+    game.do_trade_route(0, trader, cities[1]).unwrap();
+    let way = game.route_ways[0].tiles.clone();
+    assert_eq!(
+        way.len(),
+        5,
+        "one tile more, and one movement less: {way:?}"
+    );
+    assert!(way.iter().all(|pos| !hills.contains(pos)));
+    assert_eq!(game.routes[0].ends, 80, "two round trips of five tiles");
+    let laid = |game: &Game| {
+        way.iter()
+            .filter(|pos| game.map.tiles[pos].road > 0)
+            .count()
+    };
+    assert_eq!(laid(&game), 0);
+    for steps in 1..=5 {
+        when(&mut game, 59 + steps, 0);
+        game.traders_step(0);
+        assert_eq!(laid(&game), steps as usize);
+        assert_eq!(game.map.tiles[&way[steps as usize - 1]].road, 1);
+    }
+    game.players[0]
+        .techs
+        .insert(crate::name!("horseback_riding"));
+    assert_eq!(game.road_level_for(0), 2);
+    when(&mut game, 65, 0);
+    game.traders_step(0);
+    assert_eq!(game.map.tiles[&way[3]].road, 2);
+    assert_eq!(game.map.tiles[&way[2]].road, 1);
+    // Under a road hills cost no more than flat ground.
+    for pos in hills {
+        game.map.tiles.get_mut(&pos).unwrap().road = 1;
+    }
+    let direct = game.trade_route_way(0, (6, 10), (10, 10)).unwrap();
+    assert_eq!(direct.tiles[..], [hills[0], hills[1], hills[2], (10, 10)]);
 }
 
 #[test]
