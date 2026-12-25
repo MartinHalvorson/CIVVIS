@@ -180,12 +180,7 @@ impl Game {
                         let spec = &self.rules.buildings[building];
                         spec.district
                             .is_some_and(|family| self.district_is_family(district, family))
-                            && spec
-                                .effects
-                                .get("immune_to_disasters")
-                                .copied()
-                                .unwrap_or(0.0)
-                                <= 0.0
+                            && !spec.not_pillaged()
                     })
                     .cloned()
                     .collect();
@@ -297,14 +292,18 @@ impl Game {
         unit_damage: i32,
         culprit: Option<usize>,
     ) {
-        self.damage_tile_area_by(position, culprit, |_, _| unit_damage);
+        let spares = culprit.is_none();
+        self.damage_tile_area_by(position, culprit, spares, |_, _| unit_damage);
     }
 
     /// [`Self::damage_tile_area`], with the damage each unit takes its own.
+    /// `spares` leaves standing what no disaster may pillage; a nuclear strike
+    /// does not, and the one in the logs took a Flood Barrier with its city.
     pub(super) fn damage_tile_area_by(
         &mut self,
         position: Pos,
         culprit: Option<usize>,
+        spares: bool,
         unit_damage: impl Fn(&Game, &Unit) -> i32,
     ) {
         let Some(tile) = self.map.get(position) else {
@@ -328,12 +327,7 @@ impl Game {
                     let spec = &self.rules.buildings[building];
                     spec.district
                         .is_some_and(|family| self.district_is_family(district, family))
-                        && spec
-                            .effects
-                            .get("immune_to_disasters")
-                            .copied()
-                            .unwrap_or(0.0)
-                            <= 0.0
+                        && !(spares && spec.not_pillaged())
                 })
                 .cloned()
                 .collect();
