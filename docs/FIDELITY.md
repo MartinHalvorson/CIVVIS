@@ -1054,6 +1054,14 @@ Six more had only part of their action until 2026-12-25. The logs are 330 games:
 | Giovanni de' Medici (mer) | two Great Works of any kind in the Bank he builds | 29 of the 37 games that used him kept works in a Bank, never more than two: Writing, Religious, Portrait and Landscape |
 | Mary Leakey (sci) | Artifacts at 300% Tourism | 8 Artifacts, Heritage Tourism in a slot and 25% on all Tourism: 60 more, so 6 each. The two add up to 400% |
 
+Where a person may retire is a column too (`ActionRequiresCompletedDistrictType`).
+Read against all of them on 2026-12-25, eight Great Merchants (de' Bardi, Ibn
+Fadlan, Todar Mal, Fugger, Smith, Astor, Rockefeller and Bentz) were recruited with
+no Commercial Hub and Magellan with no Harbor; Joan of Arc came with no slot for her
+Relic (`ActionRequiresPlayerRelicSlot`); and al-Zahrawi, whose row names no place,
+waited for a Campus. All now follow their rows. The five Admirals who bring a ship
+ask only for open water, so a coastal city is enough and no Harbor is needed.
+
 Colaeus and Magellan retire here on the nearest luxury their owner has seen and
 lacks. In the game a player picks the tile. 🟡 Al-Zahrawi also heals the units
 beside him by 20 while he stands on the map (`MEDIC_INCREASE_HEAL_RATE`), as a

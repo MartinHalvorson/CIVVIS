@@ -60,7 +60,7 @@ const GP_REQ_SPACEPORT: u16 = 1 << 7;
 const GP_REQ_NAVAL_PROMO: u16 = 1 << 8;
 const GP_REQ_SPACE_PROJECT: u16 = 1 << 9;
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 struct GpActivationReqs {
     flags: u16,
     land_formation: u8,
@@ -68,6 +68,7 @@ struct GpActivationReqs {
     gw_writing: u8,
     gw_art: u8,
     gw_music: u8,
+    gw_relic: u8,
 }
 
 impl GpActivationReqs {
@@ -110,6 +111,10 @@ impl GpActivationReqs {
                 }
                 (16, b'g') if s == "great_work_music" => {
                     reqs.gw_music = (v.round() as usize).min(u8::MAX as usize) as u8;
+                }
+                // `ActionRequiresPlayerRelicSlot`: Joan of Arc.
+                (6, b'r') if s == "relics" => {
+                    reqs.gw_relic = (v.round() as usize).min(u8::MAX as usize) as u8;
                 }
                 _ => {}
             }
@@ -401,7 +406,7 @@ impl GpKindIndex {
                 continue;
             }
             let reqs = GpActivationReqs::from_effects(&spec.effects);
-            if reqs.flags != 0 || reqs.gw_writing != 0 || reqs.gw_art != 0 || reqs.gw_music != 0 {
+            if reqs != GpActivationReqs::default() {
                 gp_reqs.push(reqs);
                 gp_req_slot[gp_id.id() as usize] = gp_reqs.len() as u16;
             }
@@ -524,6 +529,7 @@ enum GpActivationBlocker<'a> {
     NeedsPromotableSeaUnit,
     NeedsSpaceRaceProject,
     NeedsDistrict(Name),
+    NeedsPort,
     NeedsLandFormationUnit,
     NeedsSeaFormationUnit,
     NeedsGreatWorkSlots { count: usize, work: &'static str },
@@ -575,6 +581,7 @@ impl GpActivationBlocker<'_> {
                 "this Great Person requires an active {}",
                 pretty(district.as_str())
             ),
+            Self::NeedsPort => "this Great Admiral requires a coastal city or a Harbor".into(),
             Self::NeedsLandFormationUnit => {
                 "this Great General requires a military land unit".into()
             }
@@ -1888,6 +1895,13 @@ impl Game {
                 return Err(GpActivationBlocker::NeedsDistrict(district));
             }
         }
+        // An Admiral's ship appears on the open water they stand on.
+        if kind == "admiral"
+            && gifts.is_some_and(|gifts| gifts.unit.is_some() || gifts.unit_class.is_some())
+            && self.cities_to_muster_in(pid, kind).is_empty()
+        {
+            return Err(GpActivationBlocker::NeedsPort);
+        }
         let class_district = !live_named_offer && gifts.is_none();
         let reqs = if live_named_offer || spec.effects.is_empty() {
             GpActivationReqs::default()
@@ -2008,6 +2022,7 @@ impl Game {
                 (reqs.gw_writing as usize, "writing"),
                 (reqs.gw_art as usize, "art"),
                 (reqs.gw_music as usize, "music"),
+                (reqs.gw_relic as usize, "relic"),
             ] {
                 if count > 0 && !self.can_house_great_works(pid, work, count) {
                     return Err(GpActivationBlocker::NeedsGreatWorkSlots { count, work });
