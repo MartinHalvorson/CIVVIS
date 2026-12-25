@@ -56,13 +56,21 @@ impl Ruler<'_> {
         }
     }
 
-    /// Whether `pos` is at most `limit` steps away. On a flat map most tiles
-    /// that are not lie in a row too far.
+    /// The distance to `pos` if that is at most `limit`. On a flat map most
+    /// tiles farther away than that already lie too many rows away.
+    #[inline]
+    pub(crate) fn within(&self, pos: Pos, limit: i32) -> Option<i32> {
+        if matches!(self.shape, Shape::Wraps(_) | Shape::Flat)
+            && (self.from.1 - pos.1).abs() > limit
+        {
+            return None;
+        }
+        Some(self.to(pos)).filter(|steps| *steps <= limit)
+    }
+
     #[inline]
     pub(crate) fn reaches(&self, pos: Pos, limit: i32) -> bool {
-        let too_far = matches!(self.shape, Shape::Wraps(_) | Shape::Flat)
-            && (self.from.1 - pos.1).abs() > limit;
-        !too_far && self.to(pos) <= limit
+        self.within(pos, limit).is_some()
     }
 
     #[cold]

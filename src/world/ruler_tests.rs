@@ -22,6 +22,8 @@ fn a_ruler_reads_the_maps_own_distances() {
                 let case = format!("{:?}: {from:?} to {to:?}", map.topology);
                 assert_eq!(ruler.to(to), steps, "{case}");
                 assert_eq!(map.distance(to, from), steps, "{case}, and back");
+                let near = (steps <= 5).then_some(steps);
+                assert_eq!(ruler.within(to, 5), near, "{case}, within 5");
                 assert_eq!(map.distance_capped(to, from, 5) <= 5, ruler.reaches(to, 5));
             }
         }

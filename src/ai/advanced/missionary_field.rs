@@ -479,9 +479,10 @@ impl AdvancedAi {
             {
                 continue;
             }
-            let dist = ruler.to(tile.pos);
-            if dist > MISSIONARY_EXPEDITION_RADIUS
-                || !g.class_can_enter_index(tables, class, idx, tile)
+            let Some(dist) = ruler.within(tile.pos, MISSIONARY_EXPEDITION_RADIUS) else {
+                continue;
+            };
+            if !g.class_can_enter_index(tables, class, idx, tile)
                 || (has_threats && Self::religious_tile_in_reach(g, pid, tile.pos, threats))
             {
                 continue;

@@ -1563,9 +1563,8 @@ impl AdvancedAi {
             let mut enemy_distance = 6;
             let ruler = g.map.ruler(pos);
             for &cpos in other_cities {
-                let d = ruler.to(cpos);
-                if d < enemy_distance {
-                    enemy_distance = d;
+                if let Some(nearer) = ruler.within(cpos, enemy_distance - 1) {
+                    enemy_distance = nearer;
                     if enemy_distance == 0 {
                         break;
                     }
@@ -2604,10 +2603,9 @@ impl AdvancedAi {
             } else {
                 info.attack_range.max(info.approach_range)
             };
-            let distance = ruler.to(info.pos);
-            if distance > max_r {
+            let Some(distance) = ruler.within(info.pos, max_r) else {
                 return;
-            }
+            };
             // Combat strength contributes only inside one of the threat ranges below.
             // Compute it at most once per threat unit after a range test succeeds.
             let strength = || {

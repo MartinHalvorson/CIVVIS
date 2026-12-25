@@ -304,11 +304,6 @@ impl Game {
         let mut domestic_pressure = 0.0;
         let mut foreign_pressure = 0.0;
         let mut pressure_by_civ: BTreeMap<usize, f64> = BTreeMap::new();
-        let flat_row_filter = matches!(
-            self.map.topology,
-            crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
-        ) && self.map.sphere().is_none()
-            && self.map.folded(cpos) == cpos;
         // "This city will be immune to Loyalty pressure from your cities and
         // governors" (`LOC_RAZE_CITY_LIBERATE_EXPLANATION`), as one they
         // refused is.
@@ -328,13 +323,9 @@ impl Game {
                     continue;
                 }
             }
-            if flat_row_filter && (source.pos.1 - cpos.1).abs() > 9 {
+            let Some(distance) = ruler.within(source.pos, 9) else {
                 continue;
-            }
-            let distance = ruler.to(source.pos);
-            if distance > 9 {
-                continue;
-            }
+            };
             let Some((pressure_per_citizen, side)) = self.citizen_pressure_source(pid, source, own)
             else {
                 continue;
