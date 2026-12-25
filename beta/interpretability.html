@@ -725,7 +725,7 @@
         <a class="site-link" href="../general/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
         <div class="site-menu">
           <a class="site-link sub-link" href="../general/" title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing and Dev Playtesting.">General</a>
-          <a class="site-link sub-link" href="../elo-rankings/" title="The Civ AI Agents and Civilization VI&#8217;s own AI on one Elo scale, now and over time.">ELO Rankings</a>
+          <a class="site-link sub-link" href="../elo-rankings/" title="Compare AI ratings by game setup and track changes over time.">ELO Rankings</a>
           <a class="site-link sub-link" href="../tournaments/" title="Series of verification games against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>
           <a class="site-link sub-link" href="../win-analytics/" title="Who wins, how and when: the games against Civilization VI&#8217;s own AI beside the CIVVIS self-play games.">Win Analytics</a>
           <a class="site-link sub-link" href="../civ-analytics/" title="How CIVVIS does as each civ, and the early build orders that win against Deity.">Civ Analytics</a>
@@ -818,8 +818,7 @@
          line saying how to read it; what the figures count is under "How it
          is counted", closed until it is pressed. -->
     <p class="intro">
-      A CIVVIS AI agent is a program of written rules, not a neural network.
-      Every decision it makes traces to the line that made it.
+      CIVVIS makes decisions using written rules. Walk through one turn, then see how switching individual rules (called “genes”) on or off affects wins.
     </p>
     <span id="intro-read" hidden></span>
 
@@ -871,7 +870,7 @@
            newest finished tournament batch recorded it. -->
       <section class="res-section" id="int-plans" aria-labelledby="int-plans-title" hidden>
         <h2 class="rank-title" id="int-plans-title">Top down: the plan through a game</h2>
-        <p class="rank-sub">A seat aims for a victory and, every few turns, names its posture: what the turn is for. These are its own words.</p>
+        <p class="rank-sub">Each seat is one civilization. The AI chooses a victory to pursue and updates its immediate plan, called its posture, every few turns.</p>
         <div class="res-controls">
           <div class="res-control" role="group" aria-label="Seats counted">
             <span>The seat aims for</span>
@@ -901,7 +900,7 @@
         <div class="res-kind">
           <h3 class="res-kind-title">What it aims for, and what it wins by</h3>
           <p class="int-genes-say" id="int-aims-say"></p>
-          <p class="int-kind-sub">The share of each row&#8217;s seats that won, by the victory they won with. Press a row to count only its seats.</p>
+          <p class="int-kind-sub">Each row shows how often those civilizations won and which victory they achieved. Select a row to focus on that group.</p>
           <ul class="res-legend" id="int-aims-key" aria-label="Victories"></ul>
           <div class="int-aims" id="int-aims"></div>
           <details class="res-details">
@@ -917,7 +916,7 @@
         <div class="res-kind">
           <h3 class="res-kind-title">The empire it builds, at every 25th turn</h3>
           <p class="int-genes-say" id="int-smalls-say"></p>
-          <p class="int-kind-sub">The middle seat of each kind, among those still playing. Dashed: fewer than half are.</p>
+          <p class="int-kind-sub">Lines show the median for civilizations still playing, grouped by their target victory. A dashed line means fewer than half remain.</p>
           <ul class="res-legend" id="int-smalls-key" aria-label="What the seat aims for"></ul>
           <div class="int-smalls" id="int-smalls"></div>
         </div>
@@ -942,20 +941,20 @@
       <!-- Bottom up: the gene pool, every rule with what it is worth. -->
       <section class="res-section" id="int-genes" aria-labelledby="int-genes-title" hidden>
         <h2 class="rank-title" id="int-genes-title">Bottom up: one rule at a time</h2>
-        <p class="rank-sub">A gene switches one rule, such as <q>a Settler always has somewhere to go</q>. Its price, in Prince self-play with no Firaxis AI: the win rate with it on, less with it off.</p>
+        <p class="rank-sub">Does a rule help CIVVIS win? In simulator games at Prince difficulty, we subtract the win rate with the rule off from the win rate with it on.</p>
         <div class="res-control" id="int-genes-control" role="group" aria-label="Victories allowed in the games counted" hidden>
           <span>Victories allowed</span>
         </div>
         <div class="res-kind" id="int-subjects-box" hidden>
           <h3 class="res-kind-title">What kind of rule wins games</h3>
           <p class="int-genes-say" id="int-subjects-say"></p>
-          <p class="int-kind-sub">A dot is the average worth of a subject&#8217;s rules, its bar the 95% range; hollow, it may be nothing. Pick a subject to see its rules.</p>
+          <p class="int-kind-sub">Each dot shows the average change in win rate for that group of rules. A hollow dot means the 95% range includes zero. Choose a group to explore its rules.</p>
           <div class="int-subjects" id="int-subjects" role="group" aria-label="Rules by subject"></div>
         </div>
         <div class="res-kind">
           <h3 class="res-kind-title">Every rule, by what it is worth</h3>
           <p class="int-genes-say" id="int-genes-say"></p>
-          <p class="int-kind-sub">A dot is a rule, right of zero when seats win more with it on. A large dot is clear of chance. <span id="int-genes-games"></span></p>
+          <p class="int-kind-sub">Each dot is a rule. Dots to the right of zero indicate more wins with the rule on. Larger dots show clearer results. <span id="int-genes-games"></span></p>
           <div class="int-tools" id="int-genes-tools"></div>
           <ul class="res-legend" id="int-genes-key" aria-label="Genes"></ul>
           <div class="res-plot" id="int-genes-plot"></div>
@@ -1104,8 +1103,8 @@
     if (turn && turn.code) tiles.push([fmt(turn.code.lines), "lines of Rust", fmt(turn.code.files) + " files, tests not counted"]);
     if (turn) tiles.push([fmt(turn.steps.length), "steps in a turn", "the same order, every turn"]);
     if (genes) tiles.push([fmt(genes.rows.length), "genes", "each a switch on one rule"]);
-    if (genes) tiles.push([fmt(genes.on), "genes switched on", "the best genome so far"]);
-    if (genes && genes.seats) tiles.push([fmt(genes.seats), "seats behind one gene's price", "the most of any; a seat is one civ in a Prince self-play game"]);
+    if (genes) tiles.push([fmt(genes.on), "genes switched on", "in the best combination tested so far"]);
+    if (genes && genes.seats) tiles.push([fmt(genes.seats), "seats in the largest test of a rule", "one seat is one civilization in a Prince self-play game"]);
     for (const [figure, name, say] of tiles) {
       const tile = el("div", "int-tile");
       tile.append(el("b", "", figure), el("span", "", name), el("small", "", say));

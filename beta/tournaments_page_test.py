@@ -851,7 +851,7 @@ class TournamentsPage(unittest.TestCase):
         section = record[record.index('id="tour-elo"'):]
         section = section[:section.index("</section>")]
         self.assertIn('<h2 class="rank-title" id="tour-elo-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>', section)
-        self.assertIn('title="ELO Rankings: the ratings now and over time">Elo over time</a>', section)
+        self.assertIn('title="Elo history for the simulator and Civilization VI">Elo over time</a>', section)
         self.assertIn('<div class="fair-elo" hidden>', section)
         for gone in ("elo-table: begin", 'class="elo-table"', " .elo-table"):
             self.assertNotIn(gone, PAGE, gone)
@@ -964,7 +964,7 @@ class TournamentsPage(unittest.TestCase):
             PAGE,
         )
         self.assertIn(
-            'now and over time.">ELO Rankings</a>\n'
+            'track changes over time.">ELO Rankings</a>\n'
             '          <a class="site-link sub-link" href="./" aria-current="page">Tournaments</a>\n'
             '          <a class="site-link sub-link" href="../win-analytics/" ',
             PAGE,
@@ -1735,7 +1735,7 @@ class Drawn(unittest.TestCase):
         self.assertEqual(drawn["names"][:3], ["Lv 4 (Prince) CIVVIS HolyRoller Religion", "Lv 4 (Prince) CIVVIS MoonshotMaven Science", "Lv 4 (Prince) Firaxis"])
         self.assertEqual(set(drawn["cheat"]), {"(none)"})
         self.assertEqual(drawn["unsure"], ["±240", "±240"])
-        self.assertEqual(drawn["more"], [["Elo over time", "../elo-rankings/"]])
+        self.assertEqual(drawn["more"], [["Elo over time", "../elo-rankings/#elo-over-time"]])
         # One table: every row runs from the player and the scale through
         # the four kinds of game, a column each, and in this column's width
         # the four stand side by side: nothing scrolls, and nothing spills

@@ -506,8 +506,25 @@
   /* The honeypot: a field no person ever sees or fills; a filled one is a bot. */
   .report-nectar { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 
-  .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
-  .intro a { color: var(--accent); }
+  .intro { margin: 20px 0 14px; color: var(--text); font-size: 16px; line-height: 1.55; text-wrap: pretty; }
+  .start-here {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
+    margin: 0 0 26px;
+  }
+  .start-here a {
+    display: grid; grid-template-columns: 24px 1fr; align-items: center; gap: 2px 12px;
+    padding: 14px; border: 1px solid var(--border-strong); border-radius: var(--radius-md);
+    background: var(--panel); text-decoration: none; color: var(--text); line-height: 1.4;
+  }
+  .start-here svg { grid-row: span 2; width: 24px; height: 24px; color: var(--accent); }
+  .start-here a:first-child svg { color: var(--gold); }
+  .start-here span { font-size: 13px; color: #b6c6d9; }
+  .start-here a:hover, .start-here a:focus-visible { border-color: var(--accent); background: var(--panel-raised); }
+  .start-here a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (max-width: 819px) {
+    .start-here { grid-template-columns: 1fr; gap: 6px; margin-bottom: 20px; }
+    .start-here a { padding: 10px 12px; }
+  }
 
   /* Under the ELO Leaderboard and above the six videos: vertically stacked
      rows showing all-time game totals, short explanations, trend sparklines,
@@ -822,7 +839,7 @@
         <a class="site-link" href="../charts/general/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
         <div class="site-menu">
           <a class="site-link sub-link" href="../charts/general/" title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing and Dev Playtesting.">General</a>
-          <a class="site-link sub-link" href="../charts/elo-rankings/" title="The Civ AI Agents and Civilization VI&#8217;s own AI on one Elo scale, now and over time.">ELO Rankings</a>
+          <a class="site-link sub-link" href="../charts/elo-rankings/" title="Compare AI ratings by game setup and track changes over time.">ELO Rankings</a>
           <a class="site-link sub-link" href="../charts/tournaments/" title="Series of verification games against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>
           <a class="site-link sub-link" href="../charts/win-analytics/" title="Who wins, how and when: the games against Civilization VI&#8217;s own AI beside the CIVVIS self-play games.">Win Analytics</a>
           <a class="site-link sub-link" href="../charts/civ-analytics/" title="How CIVVIS does as each civ, and the early build orders that win against Deity.">Civ Analytics</a>
@@ -906,20 +923,28 @@
   </header>
 
   <main class="shell">
-    <!-- One line, where a paragraph stood until 2026-11-24 (operator:
-         "there is too much text on pages, particualrly home/ and charts/.
-         should be a more visual experience. some text ok. just not too
-         much"). What it left out is in the header over it: the code under
-         GitHub, requests and issues under Suggest Feature / Report Issue.
-         Its words are the operator's, 2026-11-26: the re-implementation
-         "with some new ideas built on top", and the whole site, not only
-         the game, the work in progress. -->
     <p class="intro">
-      An open source re-implementation of <cite>Sid Meier&#8217;s Civilization VI</cite>
-      with some new ideas built on top. Whole site remains a best-effort work
-      in progress. Lots still to polish.
+      We’re building stronger AI opponents for <cite>Civilization VI</cite>. We try strategies in the CIVVIS simulator, then test them against the game’s built-in AI.
     </p>
     <span id="intro-read" hidden></span>
+
+    <nav class="start-here" aria-label="Try CIVVIS">
+      <a href="../">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M10 8v8l6-4z" fill="currentColor" stroke-linejoin="round"/></svg>
+        <b>Watch a simulation</b>
+        <span>AI plays every side in your browser.</span>
+      </a>
+      <a href="../debugger">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="6" cy="19" r="2.5"/><circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M6 7.5v9M18 7.5c0 6-12 2-12 9"/></svg>
+        <b>Try the AI Debugger</b>
+        <span>Rewind turns and compare strategies.</span>
+      </a>
+      <a href="../battle-civvis-ai-in-civ-6/">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v13H3zM8 21h8m-4-4v4M9 10l2 2 4-4"/></svg>
+        <b>Play against CIVVIS in Civ VI</b>
+        <span>Set up a Steam mod or desktop app.</span>
+      </a>
+    </nav>
 
     <!-- The ELO Leaderboard, first on Home: its head, the title and at the
          right the page with the ratings over time, and under it the
@@ -931,7 +956,7 @@
           <h2 class="res-side-title" id="home-elo-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>
           <p class="fair-elo-scale" data-fair-scale>Firaxis play · Scale of Cheating: no stars</p>
         </div>
-        <p class="home-bench-more"><a href="../charts/elo-rankings/">Elo over time</a></p>
+        <p class="home-bench-more"><a href="../charts/elo-rankings/#elo-over-time">Elo over time</a></p>
       </header>
       <!-- scoreboard: markup -->
     </section>

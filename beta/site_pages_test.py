@@ -83,7 +83,7 @@ class Home(Page):
              'AI agents&#8217; games.">Charts/</a>\n'
              '        <div class="site-menu">\n'
              '          <a class="site-link sub-link" href="../charts/general/" '),
-            ('now and over time.">ELO Rankings</a>\n'
+            ('track changes over time.">ELO Rankings</a>\n'
              '          <a class="site-link sub-link" href="../charts/tournaments/" title="Series of verification games '
              'against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>\n'
              '          <a class="site-link sub-link" href="../charts/win-analytics/" '),
@@ -233,8 +233,7 @@ class Charts(Page):
              '        <div class="site-menu">\n'
              '          <a class="site-link sub-link" href="../general/" title="How many games are played, over time: CIVVIS '
              'self-play, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing and Dev Playtesting.">General</a>\n'
-             '          <a class="site-link sub-link" href="../elo-rankings/" title="The Civ AI Agents and Civilization '
-             'VI&#8217;s own AI on one Elo scale, now and over time.">ELO Rankings</a>\n'
+             '          <a class="site-link sub-link" href="../elo-rankings/" title="Compare AI ratings by game setup and track changes over time.">ELO Rankings</a>\n'
              '          <a class="site-link sub-link" href="../tournaments/" title="Series of verification games against '
              'Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>\n'
              '          <a class="site-link sub-link" href="../win-analytics/" title="Who wins, how and when: the games '

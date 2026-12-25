@@ -2872,7 +2872,7 @@ class Page(unittest.TestCase):
             '          <a class="site-link sub-link" href="../general/" '
             'title="How many games are played, over time: CIVVIS self-play, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing and Dev Playtesting.">General</a>\n'
             '          <a class="site-link sub-link" href="../elo-rankings/" '
-            'title="The Civ AI Agents and Civilization VI&#8217;s own AI on one Elo scale, now and over time.">ELO Rankings</a>\n'
+            'title="Compare AI ratings by game setup and track changes over time.">ELO Rankings</a>\n'
             '          <a class="site-link sub-link" href="../tournaments/" '
             'title="Series of verification games against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>\n'
             '          <a class="site-link sub-link" href="./" aria-current="page">Win Analytics</a>\n'
