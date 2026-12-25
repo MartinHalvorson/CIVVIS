@@ -3617,9 +3617,9 @@ Three turns in four now measure and read nothing; the fitter takes 4.2 ms of a t
 
 As no box is read, a change of the table's own width has to say so:
 `noteStandingsWidth`, from the watcher the table had. Its width did not change in
-any game looked at. The sizes were checked through 13 games in windows 860 to 1440
+any game looked at. The sizes were checked through 12 games in windows 860 to 1440
 pixels wide: every ten turns or so all of them were fitted again from nothing, and
-of 20,000 none was another.
+of 18,522 none was another.
 
 ## The needle and the clock dirtied every picture of a zoom (2026-12-25)
 
