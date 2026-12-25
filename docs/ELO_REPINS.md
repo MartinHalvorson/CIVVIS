@@ -3584,6 +3584,7 @@ it has explored, and an Earth Satellite finds the Natural Wonders and meets the
 peoples of the ground it uncovers. The anchor knows more of its world, sooner.
 
 The engine before this change measures **16,538 decisions /
-`0x5861_5217_1bfd_44ca`**. The corrected engine measures **MEASURED**. The legacy
+`0x5861_5217_1bfd_44ca`**. The corrected engine measures **16,539 decisions /
+`0x4e90_841a_d0bd_5517`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
