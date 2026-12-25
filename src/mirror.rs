@@ -3426,6 +3426,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "turns_to_establish",
         "neutralized_turns",
         "promotions",
+        "can_earn_embrasure",
     ];
     const RIVAL_ROUTE: &[&str] = &[
         "origin_x",

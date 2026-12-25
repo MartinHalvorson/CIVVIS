@@ -15743,6 +15743,25 @@ fn captives_of_ours_cross_as_a_count() {
     }
 }
 
+/// The host can offer or refuse Embrasure. An older roster says neither.
+#[test]
+fn victors_offer_crosses_without_a_schema_gap() {
+    for (fields, expected) in [
+        (r#","can_earn_embrasure":true"#, Some(true)),
+        (r#","can_earn_embrasure":false"#, Some(false)),
+        ("", None),
+    ] {
+        let state = state_from_json(&format!(
+            r#"{{"turn":71,"governors":[{{"type":"GOVERNOR_THE_DEFENDER"{fields}}}]}}"#
+        ))
+        .unwrap();
+        let victor = &state.governors.as_ref().unwrap()[0];
+        assert_eq!(victor.kind, "GOVERNOR_THE_DEFENDER");
+        assert_eq!(victor.can_earn_embrasure, expected);
+        assert!(state.schema_gaps.is_empty(), "{:?}", state.schema_gaps);
+    }
+}
+
 /// A rival's wars with other majors (#4452) cross without a schema gap.
 #[test]
 fn rival_wars_cross_without_a_schema_gap() {
