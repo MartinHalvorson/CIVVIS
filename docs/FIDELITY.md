@@ -5551,7 +5551,8 @@ value in `UnitOperationTypes.PARAM_FLAGS` — `RazeCity.lua:39` (`KEEP`), `:48`
 (`RAZE`), `:17` (`LIBERATE_FOUNDER`), and `:28` (`LIBERATE_PREVIOUS_OWNER`) for
 `RESTORE`, and for a `LIBERATE` whose founder also held the city before the
 occupation, where the shipped screen shows that button alone — requested after
-`CanStartCommand` with the same table (`:18-20`). A directive the host will not take is the named refusal
+`CanStartCommand` with the same table (`:18-20`). A directive the host will not
+take is the named refusal
 `cannot_<verb>`; a `city_disposition` ledger event records each request.
 Liberation is reachable from the InGame UI context: `RazeCity.lua` is itself
 an InGame popup context using the same `CityManager.RequestCommand`.
@@ -7263,6 +7264,7 @@ whose Science the tenth is taken from is read off the modifier's name
 
 The controllers do not yet count the allies who would answer when they choose a war.
 
+
 ## Delegations, visibility, Envoys in a Suzerain's war, and a trade ban (2026-12-24)
 
 | Rule | Shipped | CIVVIS before |
@@ -7294,13 +7296,13 @@ city fought far above what the game allows.
   Civilopedia's sentence.
 - All 19,783 readings of a city-state at war with us through its Suzerain let us
   send Envoys. All 24 of one we had declared war on did not.
-
 - The World Congress banned our trade 34 times. In the 658 readings from the 20
   turns after each ban we never had a route to a rival, and in 196 of them we had
   one to a city-state. In the 10 turns before, 79 of 325 had one to a rival.
 
 The mission tooltips named the Online prices at every speed. They read the game's
 own now (`mission_gold`).
+
 
 ## Giving a captured city back (2026-12-24)
 
@@ -7332,7 +7334,6 @@ Great Works still count.
 The AI does not use the second choice. The control mod can order it
 (`LIBERATE_PREVIOUS_OWNER`), but the live board does not offer it yet, because the
 log does not say who held a city before.
-
 
 ## Four leaders' missing rows (2026-12-24)
 

@@ -84,8 +84,14 @@ decision rather than an accident:
   also played identical full games, so these calls agree in practice. If the
   simulation loop ever reports "map identical, game diverged" on a globe,
   convert this next.
-- AI evaluation `exp`/`ln` in `src/ai.rs` and `src/ai/advanced.rs` — same
-  empirical status. This used to carry a second objection: converting those
+- AI evaluation `exp`/`ln` in `src/ai.rs` and `src/ai/advanced.rs`, and the
+  chairs' strike odds in `src/host_tactics.rs` — same empirical status.
+  Measured on 2026-12-25: 200 Deity games against `rhai-5-live` chairs, played
+  by one commit on an Apple Mac and on GitHub's x86 Linux runners
+  (`tools/hosted_games.py`), agree on every field of their 1,200 rows. The one
+  exception shows that the libraries do round differently: the sums of those
+  odds in `chair_tactics` part in the eighth digit or later in 107 of the games,
+  and no game took another turn for it. This used to carry a second objection: converting those
   files re-pinned the `advanced_v1` byte-hash source contract. That hash is
   gone (#1841); the anchor is now pinned by its decision stream, so a
   conversion that changes no float result changes nothing to re-pin — and one
