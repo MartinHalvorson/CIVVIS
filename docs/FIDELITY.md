@@ -1744,7 +1744,7 @@ districts pay, that Gold x score / tiles, at the most as much again and cut to a
 |---|---|---|
 | 2 for a water tile | `TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_SCORE_WATER_TILE` 2 | on 25,679 readings of routes under way, 6,680 with a fraction: water alone gives 2,998 of them |
 | 2 for a Railroad tile, none for other roads | `_SCORE_BEST_ROUTE_TILE` 2 | with Railroads 4,767; 34 of 59 games then fit throughout |
-| 15 for the Golden Gate Bridge or the Panama Canal, and for a trip through the mountains (above) | `_SCORE_PORTAL_USE` 15 and the Wonders' texts, "can multiply the Gold they get from districts" | none logged |
+| 15 for a Canal, the Panama Canal or the Golden Gate Bridge, and for a trip through the mountains (above) | `_SCORE_PORTAL_USE` 15 and the texts, a Canal's "Trade Routes traveling through it can multiply the Gold they get" | on 940 offers past a Canal with a fraction of Gold, 54 in 16 games are exact with a Canal at 15, 13 at 0, none at 17 or 30; of 4,409 in whole Gold, 2,557 and 1,711. None logged for the two Wonders |
 | At the most the same Gold again | `_MAX_RATIO` 1 | routes all on water pay 6 for a City Center's 3 |
 | Both ends count as tiles | no row | the counts above |
 | Gold alone, and only abroad | no row | 3,093 offers abroad with a fraction of Gold, the other yields whole in all but 14 |
@@ -2655,6 +2655,61 @@ Plains with no regard to the river.
 | Grassland | 48% | 21% |
 | Plains | 39% | 14% |
 | Desert | 46% | 100% |
+
+## Closed: a Dam holds its whole river, and the first one finished takes it
+
+A Dam's text: "Prevents damage from flooding of this river", and "only one may be
+built along each river's floodplain (whichever player completes one first)". The
+Great Bath's: "The Floodplains tiles along the river containing the Great Bath
+are now immune to Flood damage". Read against 330 logged games on 2026-12-25.
+The code is `src/game/city/rivers.rs` and `Game::resolve_flood`.
+
+**What it protects.** 9,189 tiles of a city's floodplains that held an improvement
+or a finished District when the river flooded. A patch of touching Floodplains
+stands in for the river, which the logs do not name:
+
+| A finished Dam or the Great Bath | tiles | pillaged |
+|---|---:|---:|
+| none on the patch | 6,520 | 10.1% |
+| none on the patch, one elsewhere in the same city | 735 | 6.4% |
+| on the patch, same city | 660 | 0.8% |
+| on the patch, same player | 919 | 1.3% |
+| on the patch, another player's | 355 | 2.3% |
+
+CIVVIS kept a city's floodplains whole by the city's own Dam or Bath, on whatever
+river, and left the rest of the river to the flood. The river now keeps all of its
+floodplain, whoever owns it. All of it takes half the silt too, which the texts
+say and no log tested. The Bath's Faith goes to its own city's tiles, as its text says.
+A Spy who breaches a Dam floods that Dam's river ("Flooding the river valley
+containing a Dam"), where every river in the city used to flood at once.
+
+**How many.** 185 pairs of finished Dams stand on rivers that join. For 176 of them
+a tributary ends on the way from one to the other or beside one of the two, and a
+tributary is a river of its own (above). CIVVIS took every river that joined for
+one and refused all of these.
+
+**Who gets it.** CIVVIS gave the river to the first foundation. The menu of each
+city of ours names every tile the game lets it lay a Dam on. Over all games, on
+floodplains with two sides on a river and no resource:
+
+| Dams on the patch | tiles | offered |
+|---|---:|---:|
+| none | 1,088 | 987 |
+| another player's foundation | 68 | 60 |
+| a foundation of our own | 19 | 2 |
+| another player's, finished | 66 | 28 |
+| our own, finished | 17 | 2 |
+
+So a rival's foundation takes nothing, and a player's own keeps their other cities
+off the river. (A patch can hold several rivers, which is why a finished Dam leaves
+some of its tiles open.) On civvis-20261223T073909Z two players had foundations on
+one patch of eight tiles from turn 113. On turn 125 the second one's Dam was
+finished, and the first one's foundation was gone.
+
+**Two sides.** Of 470 such tiles with one side on a river or none, one was offered.
+
+Not known: what becomes of the work in a foundation that lost (CIVVIS: gone; a lost
+Wonder leaves half).
 
 ## Closed: the tests a start site has to pass
 
