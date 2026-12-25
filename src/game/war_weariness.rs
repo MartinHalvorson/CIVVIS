@@ -204,7 +204,8 @@ impl Game {
                 self.policy_effect(pid, crate::name!("home_war_weariness_reduction_pct"))
             } else {
                 0.0
-            };
+            }
+            - self.betrayer_weariness_pct(pid);
         (1.0 - reduction / 100.0).max(0.0)
     }
 

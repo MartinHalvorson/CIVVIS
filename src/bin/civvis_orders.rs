@@ -8237,6 +8237,7 @@ fn translate_with_pos(
         Action::AcceptDeal { .. }
         | Action::RejectDeal { .. }
         | Action::CongressVote { .. }
+        | Action::CallSpecialSession { .. }
         | Action::EndTurn
         | Action::AssignGovernor { .. }
         // The caller folds every policy change into one deck order.

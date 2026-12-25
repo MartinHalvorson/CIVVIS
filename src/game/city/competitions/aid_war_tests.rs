@@ -2,17 +2,18 @@ use super::*;
 
 fn request(kind: &str, scores: &[(usize, f64)]) -> Game {
     let mut game = Game::new_full(4, 24, 16, 41, 60, 0, false);
-    game.competition = Some(Competition {
+    game.aid_requests.push(Competition {
         kind: kind.into(),
         ends: game.turn + 5,
         target: Some(1),
         scores: scores.iter().copied().collect(),
+        members: Default::default(),
     });
     game
 }
 
 fn score(game: &Game, pid: usize) -> Option<f64> {
-    game.competition.as_ref().unwrap().scores.get(&pid).copied()
+    game.aid_requests[0].scores.get(&pid).copied()
 }
 
 #[test]
@@ -50,7 +51,7 @@ fn a_score_below_zero_wins_nothing() {
     let favor = game.players[0].diplomatic_favor;
     game.turn += 5;
     game.close_native_competition();
-    assert!(game.competition.is_none());
+    assert!(game.aid_requests.is_empty());
     assert_eq!(game.players[0].dvp, 0);
     assert_eq!(game.players[0].diplomatic_favor, favor);
 }

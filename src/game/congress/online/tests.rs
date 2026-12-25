@@ -62,6 +62,8 @@ fn propose(g: &mut Game, city: u32) {
         original_owner: 0,
         eligible: BTreeSet::from([0, 2]),
         requested: 70,
+        religion: None,
+        called_by: Some(0),
     });
 }
 

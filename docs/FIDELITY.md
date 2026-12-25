@@ -275,12 +275,8 @@ of. The two `FROM_AT_WAR` penalties (-30 and -200) do not say whether they are
 charged once or every turn. Choosing a number for any of them is the #2049
 mistake.
 
-⚠ **The congress's choice among eligible competitions is not in the data.**
-`Emergencies_XP2` says which competitions exist and when; how one is picked lives
-in the compiled engine. `NATIVE_COMPETITIONS` is therefore ordered
-newest-era-first and takes the first eligible entry, so the latest competition an
-era has unlocked takes the seat. That is a stated simplification, not a shipped
-rule.
+**The congress's choice among eligible competitions** is a draw, and nothing
+is offered before its lockout is over. See "Aid Requests are voted on".
 
 **Every player tied for the highest positive score gets Gold.** A competition
 with no positive scores awards no points or Favor. Settlement still starts
@@ -1197,8 +1193,8 @@ What was wrong:
   The blow is struck with the fraction (next section).
 - **Diplomatic Visibility is between major civilizations**: named in none of
   2,292 strikes on barbarians, Free Cities and city-states.
-- **An Emergency takes strength from its target** (2, or 3 for a Betrayal) and
-  gives its members none.
+- **An Emergency takes strength from its target's units against a member's
+  units** (2, or 3 for a Betrayal) and gives its members none.
 - **City-states' units have nothing for the suzerain's Envoys.** The city's own
   strength still does; no preview of one names it either way.
 - **The AI's bonus is 1, 2 and 3 at King, Emperor and Immortal**, not 0, 1 and
@@ -1514,8 +1510,7 @@ decided by whose city it is:
 | "Intel on opponent's movements", +3 a level of Diplomatic Visibility | 40 | 40 | 1, a battleship short of Coal |
 | Wars of Religion, +4 | 4 | 4 | 0 |
 
-`matchup_bonus` had both, and the rest of its kind (an Emergency's target loses
-2 or 3, Cyber Warfare's +10), but takes a unit as its opponent, so a city or an
+`matchup_bonus` had both, and the rest of its kind (Cyber Warfare's +10), but takes a unit as its opponent, so a city or an
 Encampment was fought without them. `matchup_bonus_against_player` is the part
 that asks only for the owner, and every attack on a city or an Encampment reads
 it: melee, ranged and from the air, the fight model's bases included. The
@@ -6739,8 +6734,157 @@ every 10 turns.
 is the City-State Emergency's goal, and paid the target when a member kept or razed
 the city.
 
-Still missing: the Religious, Nuclear and Betrayal Emergencies, more than one
-request in a Special Session, and the 30 Favor it costs to call one.
+Still missing: more than one request in a Special Session, and the 30 Favor it
+costs to call one. The Religious, Nuclear and Betrayal Emergencies are in "The
+three other Emergencies".
+
+
+
+
+
+## Promises and refusals (2026-12-24)
+
+`DiplomaticActions_XP2` has four rows a leader can be asked to promise, all with
+the same prices: 30 Favor to ask, 25 Grievances for a refusal and 25 for each time
+it is done after one. The live log keeps which stand with each rival and the
+balance of Grievances: 736 of them in 361 games.
+
+| | The game | The engine had |
+|---|---|---|
+| What can be asked | not to spy, settle too near, convert cities or dig up Artifacts | attacking city-states in place of Artifacts |
+| Asking | 30 Favor, returned on a refusal | free |
+| Refusing | 25, each time | 25, 50, 75 |
+| Doing it again after refusing | 25 each time, for 30 turns | nothing |
+| Not answering | the same as refusing | nothing |
+| Breaking a promise | 100, each time | 100, 125, 150 |
+| How long either stands | 30 turns at every speed | 20 on Online |
+| Settling too near | within 8 hexes (`CITY_MIN_DISTANCE_FOR_INCURSION`) | 9 |
+| Spying | a Spy caught or killed | any mission, from its first turn |
+| At war with the one who asked | nothing counts | counted |
+| A refused demand for Gold | no Grievances | 25, 50, 75 |
+
+A Spy lost in peacetime no longer costs 25 by itself. Of 211 of ours that were
+caught 117 drew a request at once, and the 25 came with our refusal. Of 150 that
+got away 2 did. A third of the cities we founded within 8 hexes of a rival drew
+one (131 of 386), and 1 of 80 at 9 hexes.
+
+**The live seat.** The export calls these `promises_received`, and the mirror took
+them for promises the rival had made to us. They are what it asked of us, and our
+controller answers every request with a refusal. `src/mirror/rivals.rs` now books
+them as such. 🟡 No computer player asks for a promise in CIVVIS yet, so between
+them a caught Spy costs nothing. That is a choice for its strategy, not a rule.
+
+
+
+## Aid Requests are voted on (2026-12-24)
+
+`EMERGENCY_SEND_AID` and `EMERGENCY_SEND_MILITARY_AID` are requests to the World
+Congress. The engine opened one the moment a citizen died or the war began, let every
+major compete in it, and ran nothing else beside it.
+
+| Rule | Source | Live |
+|---|---|---|
+| A Special Session votes on the request; a tie refuses it | `Emergencies_XP2` | 1,828 votes in 1,500 games, 303 refused; every tie among them was refused |
+| One session hears every request that waits | | 449 of 3,198 sessions heard two or more, up to seven |
+| Those who vote for it take part, nobody else | "If the Discussion passes, you will join the resulting Scored Competition" | 1 to 5 members in 87 requests |
+| The one that asks may only vote for it, the target of a hostile request only against | `VotingBlockers` | |
+| Nobody votes on a civilization it has not met | `WC_VOTING_BLOCKER_HAVENT_MET_TARGET` | |
+| It runs beside the Congress's competition and beside other requests | | in 149 games, 617 recorded boards show one beside a World's Fair and 57 beside another Send Aid |
+| A target asks again 30 turns after its last request opened, others when they like | `LockoutTime` 30 | after one that passed 2 of about 60 came sooner; 206 for another target after 17 turns |
+
+A Gold gift counts for the request of the civilization it went to, and a finished Send Aid
+project for every request its owner takes part in.
+
+**A request waits until somebody calls a Special Session for it**, for 30 Favor
+(`FAVOR_COST_FOR_EMERGENCY`; the live menu asks 30 for every kind, aid as well, though
+`FAVOR_COST_FOR_REQUEST` is 20). Aid is its target's to ask for. A hostile request is
+anybody's who is asked to join, one for each target in a call. The session opens at the end
+of the turn, and others may add their requests until then. Calls are blocked from the last
+special session's result until 15 turns after it (`WC_PROPOSAL_BLOCKER_CONGRESS_LOCKOUT`).
+In 149 live games our own seat, which calls nothing, had a request for aid waiting for
+tens of turns. The engine put every request, for nothing. 🟡 The AI calls whatever it
+would vote for and can pay.
+
+**The Congress's own competitions are voted on in a regular session**, and those who vote
+for one take part in it. Live: 2,908 passed, 229 refused. The engine opened one without a
+vote, for every major, and always the newest the era had. The recorded sessions of 1,500
+games settle what the shipped tables leave to the compiled game:
+
+| World era | Offered |
+|---|---|
+| Modern | World's Fair |
+| Atomic | World Games |
+| Information | Climate Accords, World Games |
+| Future | Space Station, Climate Accords, World Games |
+
+- **One is free again `LockoutTime` 60 turns after it ends, and those turns do not scale
+  with the game speed.** On Online one runs 20 turns, and all 142 repeats of the
+  World Games, Climate Accords and Space Station came 80 turns after the first or later.
+  158 sessions 60 turns after the World Games held no World Games. The engine waited 40
+  turns, scaled for Online.
+- **A refused one is free 60 turns after the vote** (41 cases, none sooner).
+- **With several free, one is drawn**: World Games 15 times against 12 for the Climate
+  Accords, 4 against 2 for the Space Station.
+- **Something is offered whenever something is free.** One session of about 3,500 is an
+  exception. The engine also asked whether anyone could score in it.
+
+A Religious Emergency waits as well: `LockoutTime` 10 turns after it ends, for the same
+target. The soonest repeat after one that passed is 22 turns, after a refused one 17.
+
+## The three other Emergencies (2026-12-24)
+
+CIVVIS had the Military and City-State Emergencies. In 1,500 live games the world
+was also asked for a Religious one 549 times, a Nuclear one 119 and a Betrayal one
+30. `EmergencyAlliances`, `EmergencyBuffs`, `EmergencyRewards` and
+`EmergencyScoreSources` in `Expansion1_Emergencies.xml` describe them:
+
+| | Religious | Nuclear | Betrayal |
+|---|---|---|---|
+| Called by | a religious unit's spread that turns another faith's Holy City | a nuclear weapon used on a city | a war on a partner of an Alliance that reached level 2 |
+| Asked to join | founders of a religion | everyone | everyone, the target's friends and allies too |
+| Friends and allies of the target | not asked | not asked | asked |
+| Turns (Online) | 30 (20) | 60 (40) | 60 (40) |
+| Members must | keep the city off the new faith for half the turns | take the target's Capital | take the target's Capital |
+| War, open borders, shared sight | no | yes | yes |
+| Meanwhile | nothing | target's units -2 against a member's, +1 Movement in its land | -3, +1 Movement, +2 Production on a route between members |
+| Members who scored win | 100 Favor and a Relic | 100 Favor, and -3 for the target's units from then on | the same as Nuclear, in attacks on cities as well |
+| The target wins | 200 Favor and 250 pressure in every city within 9 | 200 Favor, and members' Citizens press 1 less on Loyalty | 200 Favor and the row below |
+
+**Whom a Military Emergency is called on.** `REQUIREMENT_PLAYER_IS_WINNING_ANY_VICTORY`,
+in the text "leading in some victory type". The engine asked for the lead in score. Of
+220 in the live log 92 were called on the leader in score, and 175 on a leader in some
+lane: score, Diplomatic Victory points, visiting tourists, civilizations converted,
+Capitals taken or the space race (the others at the table led in one 56% of the time).
+🟡 The other 45 led in none that the log can show. Its members need a city on the
+continent of the one that fell (`REQUIRES_EMERGENCY_TARGET_IS_ON_CONTINENT`); the engine
+asked everybody.
+
+**When a Religious one ends.** It is over as soon as it is decided. Of the 17 that
+live games saw to the end, 20 turns each, nine were lost on turn 11, the first that
+leaves fewer than ten, and three on turn 13. The five won ones took 12 to 14 turns.
+
+**Score.** An attack on a city of the target is 5 points and a unit killed 5. The
+engine gave 1 for any blow and 1 more for a kill, so a member that only scratched a
+unit took the reward. A Religious Emergency scores 1 a turn for each religious unit in
+the land of the Holy City.
+
+**Unit against unit.** All the running buffs ask for
+`REQUIRES_COMBAT_UNIT_VS_UNIT`. The engine also took them off an attack on a
+member's city.
+
+**A nuclear strike costs no Grievances of its own.** The engine charged 150 to each
+civilization whose land was hit. The live log has 59 strikes by one rival
+that halved one of our cities. In 48 of those turns the Grievances between us did not
+move, and in the other 11 they moved by anything from -147 to 258.
+
+🟡 No row names the city of a Nuclear or Betrayal Emergency. In the four Betrayal
+ones against us it was our Capital. No log shows the inside of a Nuclear one, which is
+read the same way.
+
+🟡 `BACKSTAB_EMERGENCY_TARGET_WAR_WEARINESS_REWARD` is +50. Every row that lessens
+weariness is negative (Propaganda -25), and Fascism's +20 adds to it, so the target
+that holds out tires *faster* at war with a member. The text promises the opposite.
+CIVVIS follows the row.
 
 
 
