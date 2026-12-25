@@ -1509,7 +1509,8 @@ fn added_merchants_generals_and_admirals_fire_their_exact_effects() {
     );
     assert_eq!(game.strategic_resource_rate(0, "oil") - oil, 1.0);
 
-    // Ferdinand Magellan's 300 Gold and Ching Shih's 500.
+    // Ferdinand Magellan's 300 Gold, at a Harbor, and Ching Shih's 500.
+    install_test_district(&mut game, home, "harbor");
     for (id, gold) in [("ferdinand_magellan", 300.0), ("ching_shih", 500.0)] {
         let before = game.players[0].gold;
         skip_to_great_person(&mut game, id);
