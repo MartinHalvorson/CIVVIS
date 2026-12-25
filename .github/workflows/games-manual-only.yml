@@ -1,8 +1,9 @@
 name: games-manual-only
 run-name: games ${{ inputs.batch }}
 
-# Plays `gene_screen` games for a strategy test, on runners that would
-# otherwise stand idle, and keeps the rows for three days.
+# Plays the games of a strategy test (`gene_screen`) or of a study of the
+# victory clocks (`clock_export`), on runners that would otherwise stand idle,
+# and keeps the rows for three days.
 #
 # Not started by hand: `tools/hosted_games.py` fills in the inputs, waits, and
 # joins the rows; `tools/deity_gene_screen.py run --hosted` plays a whole test
@@ -16,8 +17,13 @@ on:
         description: "The batch's name, by which the tool finds its run"
         required: true
       commit:
-        description: "The commit whose gene_screen plays"
+        description: "The commit whose program plays"
         required: true
+      program:
+        description: "The program that plays"
+        type: choice
+        options: [gene_screen, clock_export]
+        default: gene_screen
       runners:
         description: "A JSON list with one number for each runner asked for, from 0"
         required: true
@@ -53,6 +59,7 @@ jobs:
       # is asked to. Neither setting changes a game.
       CARGO_PROFILE_RELEASE_LTO: "off"
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      PROGRAM: ${{ inputs.program }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -62,24 +69,24 @@ jobs:
       - id: kept
         uses: actions/cache/restore@v4
         with:
-          path: gene_screen
-          key: gene-screen-${{ runner.os }}-${{ inputs.commit }}
+          path: ${{ inputs.program }}
+          key: ${{ inputs.program }}-${{ runner.os }}-${{ inputs.commit }}
       - uses: ./.github/actions/rust-gate-toolchain
         if: steps.kept.outputs.cache-hit != 'true'
-      - name: Build gene_screen
+      - name: Build the program
         if: steps.kept.outputs.cache-hit != 'true'
         run: |
-          cargo build --release --features developer-tools --bin gene_screen --locked
-          cp target/release/gene_screen gene_screen
+          cargo build --release --features developer-tools --bin "$PROGRAM" --locked
+          cp "target/release/$PROGRAM" "$PROGRAM"
       - uses: actions/cache/save@v4
         if: steps.kept.outputs.cache-hit != 'true'
         with:
-          path: gene_screen
-          key: gene-screen-${{ runner.os }}-${{ inputs.commit }}
+          path: ${{ inputs.program }}
+          key: ${{ inputs.program }}-${{ runner.os }}-${{ inputs.commit }}
       - uses: actions/upload-artifact@v4
         with:
-          name: gene-screen
-          path: gene_screen
+          name: program
+          path: ${{ inputs.program }}
           retention-days: 1
       # Last, and not when the batch was sent: how many runners the gate leaves
       # free changes from minute to minute. The first two batches took fourteen
@@ -116,18 +123,19 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v4
         with:
-          name: gene-screen
-          path: /tmp/gene-screen
+          name: program
+          path: /tmp/program
       - name: Play this runner's games
         env:
           PLAN: ${{ inputs.plan }}
+          PROGRAM: ${{ inputs.program }}
           # What the rows say played them. Without it gene_screen asks the
           # checkout beside it, which here is `main`'s.
           CIVVIS_COMMIT: ${{ inputs.commit }}
         run: |
-          chmod +x /tmp/gene-screen/gene_screen
+          chmod +x "/tmp/program/$PROGRAM"
           python3 tools/hosted_games.py slice --index ${{ matrix.runner }} --of ${{ strategy.job-total }} \
-            --binary /tmp/gene-screen/gene_screen --out /tmp/games
+            --binary "/tmp/program/$PROGRAM" --out /tmp/games
       - uses: actions/upload-artifact@v4
         with:
           name: games-${{ matrix.runner }}
