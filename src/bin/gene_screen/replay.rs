@@ -333,7 +333,7 @@ mod tests {
     fn replay_uses_the_worker_index_and_never_appends_to_a_screen() {
         let parse = |line: &str| {
             let args: Vec<_> = line.split_whitespace().map(str::to_string).collect();
-            assert!(super::super::unknown_flags(&args).is_empty());
+            assert!(super::super::flags::unknown(&args).is_empty());
             index(&args, 625)
         };
         assert_eq!(parse("--replay-game 0").unwrap(), 0);
