@@ -7802,6 +7802,13 @@ fn conquest_waits_to_recapture_an_unholdable_original_capital() {
 #[test]
 fn culture_production_trains_one_archaeologist_for_available_artifact_slots() {
     let mut game = Game::new(2, 24, 16, 7_100, 1_500, 0);
+    // The museum needs its Theater Square, whose festival costs less than an
+    // Archaeologist this early. The question here is the empty slot.
+    Arc::make_mut(&mut game.rules)
+        .projects
+        .get_mut("theater_square_festival")
+        .unwrap()
+        .civic = Some(crate::name!("conservation"));
     let settler = game
         .player_unit_ids(0)
         .into_iter()
