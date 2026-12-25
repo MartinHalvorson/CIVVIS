@@ -18,8 +18,7 @@ use super::*;
 
 const IK_KIL_PRODUCTION: f64 = 0.5;
 const PAITITI_ROUTE_GOLD: f64 = 4.0;
-/// Of each class, every turn.
-pub(in crate::game) const ZHANGYE_POINTS: f64 = 2.0;
+const ZHANGYE_POINTS: f64 = 2.0;
 /// `ERA_ATOMIC`.
 const ATOMIC_ERA: usize = 6;
 
@@ -49,17 +48,23 @@ impl Game {
         self.desert_origin_route_gold(city) + if holds { PAITITI_ROUTE_GOLD } else { 0.0 }
     }
 
-    /// Whether `pid` owns a tile of Zhangye Danxia (`PLAYER_HAS_FEATURE`).
-    pub(in crate::game) fn holds_zhangye_danxia(&self, pid: usize) -> bool {
+    /// The Great General points a turn, and as many Great Merchant points, for
+    /// owning a tile of Zhangye Danxia (`PLAYER_HAS_FEATURE`).
+    pub(in crate::game) fn zhangye_danxia_points(&self, pid: usize) -> f64 {
         let zhangye = crate::name!("zhangye_danxia");
-        self.cities.with_ids_for_owner(pid, |cids| {
+        let holds = self.cities.with_ids_for_owner(pid, |cids| {
             cids.iter().any(|cid| {
                 self.cities[cid]
                     .owned_tiles
                     .iter()
                     .any(|position| self.map.tiles[position].feature == Some(zhangye))
             })
-        })
+        });
+        if holds {
+            ZHANGYE_POINTS
+        } else {
+            0.0
+        }
     }
 
     /// What a Natural Wonder's own tile gains with the age of the game.

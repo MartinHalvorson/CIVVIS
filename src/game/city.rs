@@ -37,7 +37,6 @@ mod leader_land;
 mod mining_civilizations;
 mod mother_russia;
 mod natural_wonder_gifts;
-pub(in crate::game) use natural_wonder_gifts::ZHANGYE_POINTS;
 /// Appeal and national parks. See `game/city/parks.rs`.
 mod parks;
 /// The production catalogue: what a city may produce, its costs, and what
