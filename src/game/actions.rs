@@ -4834,6 +4834,26 @@ impl Game {
             .is_some_and(|spec| spec.stays_under_districts)
     }
 
+    /// Clears `pos` for a district or a wonder: the improvement goes, a feature
+    /// that neither stays under buildings nor is `kept`, and a Bonus resource,
+    /// which `Resource_Harvests` has a row for. Any other resource stays.
+    pub(super) fn clear_for_building(&mut self, pos: Pos, kept: bool) {
+        let keeps_feature = kept || self.feature_stays_under_districts(pos);
+        let harvested = self.map.tiles[&pos]
+            .resource
+            .and_then(|resource| self.rules.resources.get_interned(resource))
+            .is_some_and(|resource| resource.harvest.is_some());
+        let tile = self.map.tiles.get_mut(&pos).unwrap();
+        tile.improvement = None;
+        tile.pillaged = false;
+        if !keeps_feature {
+            tile.feature = None;
+        }
+        if harvested {
+            tile.resource = None;
+        }
+    }
+
     pub(super) fn place_district_foundation(
         &mut self,
         pid: usize,
@@ -4856,15 +4876,10 @@ impl Game {
         // mirror the host may already be offering a different discount.
         let cost = self.item_cost_for_city(pid, cid, &Item::District { district, pos });
         let spec = &self.rules.districts[district];
-        let preserve_feature = (self.players[pid].civ == "Vietnam" && spec.specialty)
-            || self.feature_stays_under_districts(pos);
+        let kept = self.players[pid].civ == "Vietnam" && spec.specialty;
+        self.clear_for_building(pos, kept);
         let tile = self.map.tiles.get_mut(&pos).unwrap();
         tile.district_foundation = Some(DistrictFoundation { district, cost });
-        tile.improvement = None;
-        tile.pillaged = false;
-        if !preserve_feature {
-            tile.feature = None;
-        }
         true
     }
 

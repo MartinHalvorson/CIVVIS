@@ -1183,7 +1183,9 @@ impl Game {
                 WonderPlacement::AdjacentCapital => (st.flags & SITE_ADJ_OWN_CAPITAL) != 0,
                 WonderPlacement::LakeAdjacentLand => (st.flags & SITE_ADJ_LAND) != 0,
                 WonderPlacement::PanamaCanal => {
-                    (st.flags & SITE_HILLS) == 0 && self.panama_canal_fits(city.owner, st.pos)
+                    (st.flags & SITE_HILLS) == 0
+                        && (self.panama_canal_fits(city.owner, st.pos)
+                            || Self::wonder_is_begun_at(city, wname, st.pos))
                 }
                 WonderPlacement::GoldenGateBridge => self.golden_gate_bridge_fits(st.pos),
                 _ => true,
@@ -2079,7 +2081,9 @@ impl Game {
                         .iter()
                         .any(|&ni| !self.rules.is_water(&tiles_slice[ni as usize])),
                     WonderPlacement::PanamaCanal => {
-                        !tile.hills && self.panama_canal_fits(city.owner, pos)
+                        !tile.hills
+                            && (self.panama_canal_fits(city.owner, pos)
+                                || Self::wonder_is_begun_at(city, wname, pos))
                     }
                     WonderPlacement::GoldenGateBridge => self.golden_gate_bridge_fits(pos),
                     _ => true,
@@ -2162,7 +2166,9 @@ impl Game {
                     })
                 }),
                 WonderPlacement::PanamaCanal => {
-                    !tile.hills && self.panama_canal_fits(city.owner, pos)
+                    !tile.hills
+                        && (self.panama_canal_fits(city.owner, pos)
+                            || Self::wonder_is_begun_at(city, wname, pos))
                 }
                 WonderPlacement::GoldenGateBridge => self.golden_gate_bridge_fits(pos),
                 WonderPlacement::LakeAdjacentLand => neighbors.iter().any(|neighbor| {
