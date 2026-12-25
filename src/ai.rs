@@ -370,11 +370,6 @@ const NAVAL_RECON_MIN_WATERWAY_TILES: usize = 4;
 /// the generic navy policy may still ask for more combat ships.
 const NAVAL_RECON_WARTIME_ARM_MAX: usize = 2;
 
-/// Once a scout reaches the nearest fog, inspect this many additional rings
-/// before choosing where to go.  A short horizon is enough to distinguish a
-/// dead-end nibble of fog from the edge of a broad unexplored region, without
-/// making every scout sweep the whole world every turn.
-const EXPLORATION_FRONTIER_LOOKAHEAD: i32 = 4;
 /// Once the capital's connected land has at most this many independently
 /// settleable sites left, the island-exploration gene starts looking offshore.
 const ISLAND_EXPLORATION_HOME_SITE_LIMIT: usize = 2;
