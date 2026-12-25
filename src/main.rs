@@ -11,7 +11,9 @@ use civvis::game::{
 };
 use civvis::leader_roster;
 use civvis::rules::Rules;
-use civvis::setup::{self, BaseRuleset, GameSpeed, MapPoles, MapScript, MapSize, MapTopology};
+use civvis::setup::{
+    self, BaseRuleset, GameSpeed, MapPoles, MapScript, MapSize, MapTopology, StartPosition,
+};
 
 /// `advanced_v1` — `AdvancedAi::legacy()`, every gene off — freezes the
 /// planning configuration, but deliberately shares the production
@@ -229,6 +231,16 @@ fn map_topology(args: &[String]) -> MapTopology {
 /// Whether the world has cold ends.
 fn map_poles(args: &[String]) -> MapPoles {
     MapPoles::from_id(&arg_text(args, "--poles", "poles")).unwrap_or_default()
+}
+
+/// How the starts are chosen, and what is laid around them.
+fn start_position(args: &[String]) -> StartPosition {
+    let id = arg_text(args, "--start-position", StartPosition::default().id());
+    StartPosition::from_id(&id).unwrap_or_else(|| {
+        let known = StartPosition::ALL.map(StartPosition::id).join(", ");
+        eprintln!("unknown start position {id:?}; choose one of: {known}");
+        std::process::exit(2);
+    })
 }
 
 /// Which published game's rules the world is played by.
@@ -550,6 +562,7 @@ fn game_options(
         map_script: map_script(args),
         map_topology: map_topology(args),
         map_poles: map_poles(args),
+        start_position: start_position(args),
         difficulty,
         barbarian_difficulty,
         speed,
@@ -1993,6 +2006,13 @@ fn play_command(args: Vec<String>) {
     // `simulate` and `soak` play it headless either way.
     let spectate = args.iter().any(|a| a == "--spectate" || a == "--watch");
     let play_options = game_options(&args, players, seed, setup::TurnStructure::Sequential);
+    if play_options.start_position != StartPosition::default() {
+        eprintln!(
+            "the lobby of `civvis play` has no start position yet; \
+             `civvis simulate --start-position` plays one"
+        );
+        std::process::exit(2);
+    }
     if !spectate && play_options.turn_structure == setup::TurnStructure::Simultaneous {
         eprintln!(
             "a played game is sequential by construction; simultaneous \
@@ -2108,6 +2128,7 @@ fn print_usage() {
               [--city-states N] [--games N] [--port N] [--no-open] \
               [--map land_only|lakes|inland_sea|tenins_ball|grand_canals|grand_canals_2|pangaea|earth|true_start_earth|continents|small_continents|fjords|islands|water_world|duel_pangaea|mirror_planet|mirror_tennis_ball|mirror_continents|tetrahedron|mobius_strip|battlefield|tactics_planet|tactics_ocean|trafalgar] \
               [--shape flat|planet|tetrahedron|mobius|portals] [--poles poles|randomized] \
+              [--start-position balanced|standard|legendary] \
               [--difficulty settler|chieftain|warlord|prince|king|emperor|immortal|deity] \
               [--barbarian-difficulty <the same ladder; the barbarian seat's own rung, emperor by default>] \
               [--speed online|quick|standard|epic|marathon] \

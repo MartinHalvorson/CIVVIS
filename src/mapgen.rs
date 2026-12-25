@@ -8,7 +8,7 @@ use crate::leader_roster::{self, TrueStartPoint};
 use crate::name::Name;
 use crate::rng::Rng;
 use crate::rules::{volcanic_soil_valid_terrain, Rules};
-use crate::setup::{MapPoles, MapScript, MapTopology};
+use crate::setup::{MapPoles, MapScript, MapTopology, StartPosition};
 use crate::sphere::trig;
 use crate::world::{Tile, WorldMap};
 use crate::{hex, Pos};
@@ -1978,8 +1978,17 @@ pub fn generate_with_script(
         poles,
         &[],
         &[],
+        StartRule::default(),
         rng,
     )
+}
+
+/// The Start Position setting, and the era the game opens in, which decides
+/// the strategic resources that setting puts beside a start.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct StartRule {
+    pub position: StartPosition,
+    pub era: usize,
 }
 
 /// Generate a world with the supplied identities' exact True Start addresses.
@@ -1996,6 +2005,10 @@ pub fn generate_with_script(
 /// `None` when the roster carries no coordinates for that identity, and an
 /// empty slice keeps the regional model for every seat -- which is what every
 /// other script uses regardless.
+///
+/// `start_rule` reaches every start chosen by the script's tests
+/// (`mapgen/starts/sites.rs`). A true start, a mirrored or portal world and an
+/// arena place theirs by a rule of their own and are left alone.
 #[allow(clippy::too_many_arguments)]
 pub fn generate_with_script_and_leader_starts(
     rules: &Rules,
@@ -2010,6 +2023,7 @@ pub fn generate_with_script_and_leader_starts(
     poles: MapPoles,
     leader_starts: &[TrueStartPoint],
     minor_starts: &[Option<TrueStartPoint>],
+    start_rule: StartRule,
     rng: &mut Rng,
 ) -> (WorldMap, Vec<Pos>) {
     // The world's shape is asked for separately from what fills it. Fixed
@@ -2461,6 +2475,12 @@ pub fn generate_with_script_and_leader_starts(
         num_minor_spawns,
         leader_starts,
         minor_starts,
+        // A mirror world seats the reflections of one sector afterwards.
+        start_rule: if symmetry.is_some() {
+            StartRule::default()
+        } else {
+            start_rule
+        },
     };
     let (mut wm, spawns) = place_starts_and_finish(wm, land, rules, script, rows, seats, rng);
     // Everything above rolled an ordinary world. A mirror world keeps one
