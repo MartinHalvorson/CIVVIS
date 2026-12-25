@@ -437,7 +437,16 @@ class SubscriptionBonusTest(unittest.TestCase):
         self.assertFalse((self.root / rival_mods.installed_folder(rival_mods.OWN_NAME)).exists())
         manifest = ET.parse(self.target / "CivvisControl.modinfo")
         for name, text in rivals.bonuses().items():
-            self.assertEqual((self.target / name).read_text(encoding="utf-8"), text)
+            contents = (self.target / name).read_text(encoding="utf-8")
+            if name == "CivvisBonuses.sql":
+                self.assertTrue(contents.startswith(text))
+                with contextlib.closing(sqlite3.connect(":memory:")) as db:
+                    db.execute("CREATE TABLE GlobalParameters(Name PRIMARY KEY, Value)")
+                    db.executescript(contents[len(text):])
+                    self.assertEqual(db.execute("SELECT * FROM GlobalParameters").fetchall(),
+                                     [("CIVVIS_CONTROL_BONUSES", "1")])
+            else:
+                self.assertEqual(contents, text)
             self.assertEqual([f.text for f in manifest.findall("Files/File")].count(name), 1)
             self.assertEqual([f.text for f in manifest.findall("InGameActions/*/File")].count(name), 1)
         self.assertEqual(len(manifest.findall("ActionCriteria/Criteria")), 2)
