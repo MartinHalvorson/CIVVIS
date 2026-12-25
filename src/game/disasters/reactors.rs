@@ -20,10 +20,6 @@ struct Accident {
     tile: DisasterDamage,
 }
 
-/// `RandomEvent_Frequencies.OccurrencesPerGame`, the same for all three
-/// severities: 2 at the lowest setting (`REALISM_SETTING_MINIMAL`), else 1.
-const ACCIDENTS_PER_GAME: [f64; 5] = [2.0, 1.0, 1.0, 1.0, 1.0];
-
 /// Radioactive Steam Venting, Major Radiation Leak and Nuclear Meltdown.
 fn accidents() -> [Accident; 3] {
     [
@@ -85,7 +81,8 @@ impl Game {
             return [0.0; 3];
         }
         let age = f64::from(city.reactor_age);
-        let often = ACCIDENTS_PER_GAME[self.disaster_intensity() as usize];
+        let often =
+            self.rules.parameters.reactor_accidents_per_game[self.disaster_intensity() as usize];
         accidents().map(|accident| {
             let safe = self.game_speed.scale(f64::from(accident.min_age)).floor();
             if age < safe {

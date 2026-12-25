@@ -298,9 +298,12 @@ The public option rejects new IDs and the desktop companion. Private staging
 without an item ID would prepare a **new** listing. Use the existing public
 item for releases. `build OUT` produces the content folder alone. Both default
 to AI fix. Use `verify OUT --cache PATH_TO_CACHE` with the game's debug
-databases to exercise the SQL on in-memory copies. The check substitutes
-unique test IDs for Civ VI's hash function. This proves the database
-relations. Verify in-game execution separately.
+databases to exercise the SQL on in-memory copies. The check derives each
+full bonus and each increase from the game's difficulty scale. It checks
+189 fixed amounts in either expansion and 243 under Standard Rules. The
+report's `bonus_database` field says whether the game had already loaded
+the effects or the check ran the SQL in memory. The check substitutes
+unique test IDs for Civ VI's hash function. Verify in-game execution separately.
 
 `verify OUT --play` needs the game installed and `pip install lupa`. In about
 25 seconds it plays OUT through some 880 whole games outside Civ VI. It covers
