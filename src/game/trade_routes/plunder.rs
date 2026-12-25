@@ -64,7 +64,10 @@ impl Game {
         if self.dedication_active(owner, "reform_the_coinage") {
             return true;
         }
-        let at_sea = self.map.get(pos).is_some_and(|tile| self.is_water(tile));
+        let at_sea = self
+            .map
+            .get(pos)
+            .is_some_and(|tile| self.rules.is_water(tile));
         if at_sea && self.grants_city_state_unique_bonus(owner, SAFE_AT_SEA) {
             return true;
         }

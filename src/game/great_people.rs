@@ -583,7 +583,7 @@ impl GpActivationBlocker<'_> {
 
 /// What a Great Person leaves on the whole empire for good, and the counter
 /// that keeps it.
-const LASTING_EFFECTS: [(&str, &str); 22] = [
+const LASTING_EFFECTS: [(&str, &str); 23] = [
     ("campus_tourism", "great_person:campus_tourism"),
     (
         "industrial_zone_tourism",

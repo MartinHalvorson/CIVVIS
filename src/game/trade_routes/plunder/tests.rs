@@ -18,7 +18,8 @@ fn road() -> (Game, [u32; 2], u32) {
         tile.hills = false;
         tile.resource = None;
         tile.wonder = None;
-        tile.rivers.clear();
+        tile.river_edges = [false; 6];
+        tile.riverside = false;
     }
     game.turn = 60;
     let cities = [(6, 10), (10, 10)].map(|pos| game.place_city(0, pos, None));

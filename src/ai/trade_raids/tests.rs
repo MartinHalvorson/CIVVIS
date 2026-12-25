@@ -1,5 +1,5 @@
 use super::*;
-use crate::game::GameSpeed;
+use crate::setup::GameSpeed;
 
 /// Player 0's Trader, one tile out of its city on a road of four, and a
 /// Horseman of player 1 two tiles from it.
@@ -16,7 +16,8 @@ fn raid() -> (Game, u32) {
         tile.hills = false;
         tile.resource = None;
         tile.wonder = None;
-        tile.rivers.clear();
+        tile.river_edges = [false; 6];
+        tile.riverside = false;
     }
     game.turn = 60;
     game.place_city(0, (6, 10), None);
@@ -34,7 +35,6 @@ fn raid() -> (Game, u32) {
     game.at_war.insert((0, 1));
     game.current = 1;
     let horseman = game.spawn_test_unit("horseman", 1, (7, 12));
-    game.refresh_player_visibility(1);
     (game, horseman)
 }
 

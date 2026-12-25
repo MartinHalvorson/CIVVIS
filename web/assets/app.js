@@ -25625,7 +25625,7 @@ function drawPlanetMap() {
     }
     if (cityState) cx.restore();
   }
-  const visibleUnits = empireLens ? [] : state.units;
+  const visibleUnits = empireLens ? [] : mapUnits();
   const unitAlpha = mapLens === "settler" ? SETTLER_LENS_UNIT_ALPHA : 1;
   drawPlanetClaims(cellByKey, onSheet, now);
   drawSitePicksPlanet(cellByKey, onSheet);
@@ -26237,10 +26237,23 @@ function drawFlatTileMarks(t, k, x, y, cityTiles, campSet, districtBuildings) {
   if (t.district) drawDistrict(t, x, y - built, districtBuildings.get(k));
   if (t.wonder) drawWorldWonderMarker(t.wonder, x, y - built);
 }
+// The units on the map, with the Traders on the road among them. A Trader that
+// serves a route is no unit in the game, so nothing else here lists it.
+let mapUnitsCache = {state: null, units: []};
+function mapUnits() {
+  if (mapUnitsCache.state !== state) {
+    const traders = (state.road_traders || []).map(trader => ({
+      id: `trader-${trader.owner}-${trader.id}`, type: "trader", owner: trader.owner,
+      pos: trader.pos, hp: 100, level: 1, fortified: false,
+    }));
+    mapUnitsCache = {state, units: traders.length ? state.units.concat(traders) : state.units};
+  }
+  return mapUnitsCache.units;
+}
 // Everything over that ground which moves, or answers to a selection.
 function drawFlatOverGround(ground, now0) {
   const {tiles, visible, visSet, workedSet} = ground;
-  const drawnUnits = mapLens === "empire" ? [] : state.units;
+  const drawnUnits = mapLens === "empire" ? [] : mapUnits();
   cx.textAlign = "center"; cx.textBaseline = "middle";
   const hl = {};
   if (sel) {

@@ -90,7 +90,7 @@ impl BasicAi {
     /// one of our cities.
     fn has_a_post_to_keep(&self, g: &Game, pid: usize, uid: u32) -> bool {
         let here = g.units[&uid].pos;
-        let ours = |pos: Pos, wanted: &dyn Fn(&Unit) -> bool| {
+        let ours = |pos: Pos, wanted: &dyn Fn(&crate::game::Unit) -> bool| {
             g.unit_ids_at(pos)
                 .iter()
                 .any(|id| *id != uid && g.units[id].owner == pid && wanted(&g.units[id]))

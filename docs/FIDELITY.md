@@ -7072,6 +7072,39 @@ one of them gained at least 20:
 Now a denouncement and a promise are between the two. A declaration, a captured or
 razed city and a cession at peace are shared as before.
 
+## Plundered Trade Routes (2026-12-24)
+
+`src/game/trade_routes/plunder.rs`, `src/ai/trade_raids.rs`. A Trader left the
+board when its route began and came back when it ended, so no war or raider ever
+touched one: CIVVIS had no order for `UNITCOMMAND_PLUNDER_TRADE_ROUTE`. In 330
+logged Online games 5,153 of our routes were followed from turn to turn, and 1,044
+of them ended with the Trader taken.
+
+| Rule | Shipped | Live games |
+|---|---|---|
+| A Trader walks one tile a turn, out and home again | - | 96,310 of 96,388 steps between two turns |
+| The route ends at home, after the first whole trips past the minimum of the era it ends in | `TRADE_ROUTE_TURN_DURATION_BASE` 20, `Eras_XP2.TradeRouteMinimumEndTurnChange` | 2,949 of 3,109 finished routes last whole trips, 2,918 of them just as many as the era's minimum asks |
+| The trip is the tiles it walks, not the distance | - | 980 of those 2,949 walked further than the line |
+| An enemy combat unit on its tile plunders it: the route ends and the Trader is lost | the command's text, "plundered your Trader unit" | a raider stood where the Trader was in 644 of the 1,026 losses with an enemy in sight |
+| One order takes every Trader on the tile | - | 113 of 121 that shared a tile with one taken went with it |
+| Barbarians do it too | - | 98 losses had a Barbarian on or beside the tile |
+| It pays 5 for each point of the route's Gold and 10 for each point of its other yields, 50 at the least | none, it is in the program | exact in 44 of 461 turns, for 50 up to 240 Gold; a flat 50 or 75 fits 19. The other turns also hold what the raider bought or sold |
+| Total War +50% | `TOTAL_WAR_PLUNDER_BONUS` 50 | 13 of those 44 are half as much again (75, 90, 105, 165), every one to a rival with The Scorched Earth |
+| Francis Drake +50%, Ching Shih +60%, Elizabeth +100%, for naval units | `ABILITY_*_PLUNDER_BONUS` | none logged |
+| Safe: a Golden Age with Reform the Coinage; at sea under Mogadishu's Suzerain; within 4 tiles of the owner's Bireme at sea or Mandekalu Cavalry on land | `ADJUST_TRADE_ROUTE_PLUNDER_IMMUNITY` rows | none logged |
+
+The Gold was read on Online only. CIVVIS takes it for the half of a Standard price,
+as for pillaging, so Standard pays 10, 20 and 100. 🟡 It also ends the raider's
+turn, as Condemn Heretic does, which the Civilopedia says "works similarly"; the
+logs do not show the raider's movement left.
+
+**Not modelled.** Gilgamesh's `TRAIT_ADJUST_JOINTWAR_PLUNDER`, which shares it with
+an ally. The road is still laid all at once when the route starts, and the Trader
+still walks toward its goal by the nearest tile: in 649 of 702 logged routes it took
+the cheapest way by movement, with a road tile costing 1.
+On a board that mirrors a live game the host moves the Traders and the order is not
+offered yet.
+
 ## Four leaders' missing rows (2026-12-24)
 
 `game/leader_grants.rs`, and where the last column says.
