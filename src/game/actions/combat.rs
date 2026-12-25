@@ -920,15 +920,12 @@ impl Game {
                     .unwrap_or(0.0)
                     > 0.0
             {
-                match self.forced_retreat_tile(did, attacker.pos) {
-                    Some(to) => self.relocate(did, to),
-                    None => {
-                        // Cornered. Civilization VI charges the defender for the
-                        // retreat it could not make; this can finish it, so the
-                        // death is handled by the same path every other kill
-                        // takes rather than a second copy of it here.
-                        self.apply_unit_damage(uid, did, FORCED_RETREAT_BLOCKED_DAMAGE);
-                    }
+                if !self.force_retreat(did, attacker.pos) {
+                    // Cornered. Civilization VI charges the defender for the
+                    // retreat it could not make; this can finish it, so the
+                    // death is handled by the same path every other kill
+                    // takes rather than a second copy of it here.
+                    self.apply_unit_damage(uid, did, FORCED_RETREAT_BLOCKED_DAMAGE);
                 }
             }
             let prisoner = (d_dead && !attacker_dead)

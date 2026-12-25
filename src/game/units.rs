@@ -6,7 +6,7 @@
 //! parts, `remove_unit_recording_lifetime` with the lifetime stats it
 //! records) and the accounting cost a unit carries; setting its formation;
 //! handing it to another owner (`transfer_unit_owner`); and placing it on a
-//! tile it did not walk to (`relocate`, `forced_retreat_tile`).
+//! tile it did not walk to (`relocate`, `force_retreat`).
 //!
 //! Moved verbatim out of the main `impl Game` block in `game.rs`
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
@@ -408,14 +408,53 @@ impl Game {
     /// The choice is the first legal one in map order — deliberately not a
     /// random pick, because combat already consumes the RNG and a retreat that
     /// drew from it would move every later roll in the game.
-    pub(super) fn forced_retreat_tile(&self, defender: u32, attacker_at: Pos) -> Option<Pos> {
+    ///
+    /// With a `partner`, the tile has to take the two of them.
+    fn forced_retreat_tile(
+        &self,
+        defender: u32,
+        partner: Option<u32>,
+        attacker_at: Pos,
+    ) -> Option<Pos> {
         let from = self.units.get(&defender)?.pos;
         let standing = self.wdist(attacker_at, from);
         self.wdisk(from, 1)
             .into_iter()
             .filter(|pos| *pos != from)
             .filter(|pos| self.wdist(attacker_at, *pos) > standing)
-            .find(|pos| self.can_enter(defender, from, *pos))
+            .find(|pos| {
+                let mut both = std::iter::once(defender).chain(partner);
+                both.all(|unit| self.can_enter(unit, from, *pos))
+            })
+    }
+
+    /// Push `defender` off its tile, away from `attacker_at`. The unit linked to
+    /// it goes along, or stays behind without the link where no tile takes both.
+    /// False when the defender has nowhere to go.
+    pub(super) fn force_retreat(&mut self, defender: u32, attacker_at: Pos) -> bool {
+        let Some(unit) = self.units.get(&defender) else {
+            return false;
+        };
+        let here = unit.pos;
+        let partner = unit
+            .linked_to
+            .filter(|peer| self.units.get(peer).is_some_and(|peer| peer.pos == here));
+        if partner.is_some() {
+            if let Some(to) = self.forced_retreat_tile(defender, partner, attacker_at) {
+                for unit in std::iter::once(defender).chain(partner) {
+                    self.relocate(unit, to);
+                }
+                return true;
+            }
+        }
+        let Some(to) = self.forced_retreat_tile(defender, None, attacker_at) else {
+            return false;
+        };
+        for unit in partner.into_iter().chain([defender]) {
+            self.units.get_mut(&unit).unwrap().linked_to = None;
+        }
+        self.relocate(defender, to);
+        true
     }
 
     /// Move a unit and keep the occupancy index and revealed ground with it.

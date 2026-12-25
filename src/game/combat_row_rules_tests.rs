@@ -211,8 +211,10 @@ fn a_city_of_one_trains_no_janissary() {
     };
     game.cities.get_mut(&city).unwrap().pop = 1;
     assert!(!game.can_produce(0, city, &item), "PrereqPopulation is 2");
+    assert!(!game.producible_items(0, city).contains(&item));
     game.cities.get_mut(&city).unwrap().pop = 2;
     assert!(game.can_produce(0, city, &item));
+    assert!(game.producible_items(0, city).contains(&item));
 }
 
 #[test]

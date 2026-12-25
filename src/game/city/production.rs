@@ -5424,8 +5424,8 @@ impl Game {
                         && meta
                             .unique_to
                             .is_none_or(|civ| civ == player_civ_name && uses_civ6_flag())
-                        && !(name == names.settler
-                            && (player.is_minor || city.pop < 2 || check_no_settling()))
+                        && !(name == names.settler && (player.is_minor || check_no_settling()))
+                        && !(city.pop < 2 && self.unit_needs_two_citizens(name))
                         && (!is_arena || self.arena_allows_production(&unit_item))
                         && (!has_host_gate || host_allows(&unit_item))
                         && !((flags & U_SEA) != 0 && !is_coastal())
@@ -5647,8 +5647,8 @@ impl Game {
                             .unique_to
                             .as_deref()
                             .is_some_and(|civ| !owns_civ_unique(civ))
-                        && !(name == names.settler
-                            && (player.is_minor || city.pop < 2 || check_no_settling()))
+                        && !(name == names.settler && (player.is_minor || check_no_settling()))
+                        && !(city.pop < 2 && self.unit_needs_two_citizens(name))
                         && (!is_arena || self.arena_allows_production(&unit_item))
                         && (!has_host_gate || host_allows(&unit_item))
                         && !(spec.domain.as_deref() == Some("sea") && !is_coastal())
