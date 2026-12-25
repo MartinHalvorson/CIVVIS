@@ -8135,6 +8135,7 @@ fn public_city(c: &RememberedCity) -> City {
         food: 0.0,
         production: 0.0,
         production_progress: Default::default(),
+        leftover_production: 0.0,
         strategic_resource_commitments: Default::default(),
         border_culture: 0.0,
         border_tiles_grown: 0,

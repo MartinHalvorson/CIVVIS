@@ -1720,6 +1720,47 @@ impl Game {
         }
     }
 
+    /// What the last build left over and no turn has used yet.
+    pub(crate) fn leftover_production(city: &City) -> f64 {
+        city.leftover_production.min(city.production)
+    }
+
+    /// What finishing a build leaves for the next one: the work paid into it
+    /// before this turn and the city's plain Production, less its cost. What
+    /// the build before left over and the Production that only this kind of
+    /// build gets both help to finish it, and are lost when it needs neither.
+    /// Two live Online games, 3,408 builds finished by cities of ours: 2,962
+    /// as logged, 85,559 Production in all where the host logged 85,660
+    /// (docs/FIDELITY.md, "What a finished build leaves over").
+    pub(crate) fn production_left_over(paid: f64, plain: f64, cost: f64) -> f64 {
+        (paid + plain - cost).max(0.0)
+    }
+
+    /// Take a Wonder that now stands elsewhere off the head of `cid`'s queue.
+    /// Half of the work in it is left over for the next build: 13 of 14 lost in
+    /// two live Online games (docs/FIDELITY.md, "What a finished build leaves
+    /// over").
+    pub(in crate::game) fn give_up_a_lost_wonder(&mut self, cid: u32) {
+        let lost = match self.cities[&cid].queue.first() {
+            Some(Item::Wonder { wonder, .. }) => self.wonder_built(wonder),
+            Some(Item::Building { building }) => {
+                self.rules.buildings[building].wonder && self.wonder_built(building)
+            }
+            _ => false,
+        };
+        if !lost {
+            return;
+        }
+        let city = self.cities.get_mut(&cid).unwrap();
+        let leftover = Self::leftover_production(city);
+        city.queue.remove(0);
+        city.leftover_production = leftover + (city.production - leftover) / 2.0;
+        city.production = city.leftover_production;
+        if let Some(next) = city.queue.first().cloned() {
+            city.production += Self::take_saved_item_progress(city, &next);
+        }
+    }
+
     /// Pause a city's queue while keeping its paid work on the current item.
     /// A replacement may resume its own saved work, but cannot spend this
     /// item's progress as overflow. An already empty queue keeps its overflow.
@@ -1734,11 +1775,12 @@ impl Game {
         };
         let key = Self::item_progress_key(&item);
         let city = self.cities.get_mut(&cid).unwrap();
-        let paid = Self::take_saved_item_progress(city, &item) + city.production;
+        let leftover = Self::leftover_production(city);
+        let paid = Self::take_saved_item_progress(city, &item) + city.production - leftover;
         if paid > 0.0 {
             city.production_progress.insert(key, paid);
         }
-        city.production = 0.0;
+        city.production = leftover;
         city.queue.clear();
         true
     }
