@@ -404,7 +404,10 @@ impl AdvancedAi {
                 .map_or(0.0, |adjustment| adjustment.science)
     }
 
-    /// The seat's science against every living major's.
+    /// The seat's science against every living major's, as far as `g` shows it. A
+    /// native seat plans on its own view of the board, where a rival it has not
+    /// met makes no science and no rival holds a technology (the public count is
+    /// in `observed_public_empire_stats`): there `best_rival_techs` is 0.
     pub fn science_standing(g: &Game, pid: usize) -> ScienceStanding {
         let _memo = g.query_memo();
         let mut standing = ScienceStanding {
