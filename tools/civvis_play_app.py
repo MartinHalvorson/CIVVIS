@@ -1322,7 +1322,9 @@ def checks_text(snapshot: Snapshot, single: bool) -> str:
     if snapshot.steam is False:
         marks.append("Steam is not running")
     if single:
-        if snapshot.single is not None:
+        # The last run's status stays on disk even after Remove. A stopped
+        # process can also leave a stale "playing" record behind.
+        if snapshot.child_running and (snapshot.single or {}).get("phase") in ("restart", "ready", "playing"):
             marks.append("CIVVIS added for Single Player")
     else:
         marks.append("CIVVIS mod added" if snapshot.mod_installed else "CIVVIS mod not added yet")
