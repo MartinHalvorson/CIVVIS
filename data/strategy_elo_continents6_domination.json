@@ -8,122 +8,122 @@
   "ratings": {
     "civ6:deity": {
       "bound": "lower",
-      "elo": 1795.4,
-      "games": 60,
-      "margin95": 94.0,
-      "sd": 48.1,
-      "wins": 23
+      "elo": 1985.5,
+      "games": 120,
+      "margin95": 62.0,
+      "sd": 31.8,
+      "wins": 59
     },
     "civ6:emperor": {
       "bound": "lower",
-      "elo": 1641.6,
-      "games": 60,
-      "margin95": 103.0,
-      "sd": 52.7,
-      "wins": 12
+      "elo": 1730.1,
+      "games": 120,
+      "margin95": 79.0,
+      "sd": 40.1,
+      "wins": 22
     },
     "civ6:immortal": {
       "bound": "lower",
-      "elo": 1603.0,
-      "games": 60,
-      "margin95": 123.0,
-      "sd": 62.9,
-      "wins": 10
+      "elo": 1830.5,
+      "games": 120,
+      "margin95": 67.0,
+      "sd": 34.2,
+      "wins": 34
     },
     "civ6:prince": {
       "bound": "upper",
       "elo": 1000.0,
-      "games": 176,
+      "games": 353,
       "margin95": 0.0,
       "sd": 0.0,
       "wins": 0
     },
     "forward": {
       "bound": "lower",
-      "elo": 1630.4,
-      "games": 178,
-      "margin95": 63.0,
-      "sd": 32.3,
-      "wins": 32
+      "elo": 1750.1,
+      "games": 357,
+      "margin95": 40.0,
+      "sd": 20.5,
+      "wins": 66
     },
     "foundry": {
       "bound": "lower",
-      "elo": 1677.6,
-      "games": 181,
-      "margin95": 54.0,
-      "sd": 27.7,
-      "wins": 42
+      "elo": 1774.5,
+      "games": 356,
+      "margin95": 44.0,
+      "sd": 22.5,
+      "wins": 75
     },
     "holy": {
       "bound": "lower",
-      "elo": 1679.9,
-      "games": 177,
-      "margin95": 57.0,
-      "sd": 29.3,
-      "wins": 41
+      "elo": 1774.9,
+      "games": 359,
+      "margin95": 44.0,
+      "sd": 22.5,
+      "wins": 74
     },
     "jack": {
       "bound": "lower",
-      "elo": 1656.0,
-      "games": 180,
-      "margin95": 61.0,
-      "sd": 31.1,
-      "wins": 38
+      "elo": 1743.4,
+      "games": 370,
+      "margin95": 39.0,
+      "sd": 20.1,
+      "wins": 67
     },
     "moonshot": {
       "bound": "lower",
-      "elo": 1700.5,
-      "games": 182,
-      "margin95": 58.0,
-      "sd": 29.5,
-      "wins": 47
+      "elo": 1806.4,
+      "games": 366,
+      "margin95": 38.0,
+      "sd": 19.6,
+      "wins": 91
     },
     "oldguard": {
       "bound": "upper",
-      "elo": 996.3,
-      "games": 181,
-      "margin95": 23.0,
-      "sd": 11.5,
+      "elo": 995.4,
+      "games": 366,
+      "margin95": 16.0,
+      "sd": 8.0,
       "wins": 0
     },
     "siege": {
       "bound": "lower",
-      "elo": 1663.1,
-      "games": 180,
-      "margin95": 61.0,
-      "sd": 31.1,
-      "wins": 38
+      "elo": 1777.1,
+      "games": 358,
+      "margin95": 41.0,
+      "sd": 20.8,
+      "wins": 75
     },
     "stock": {
       "bound": "upper",
       "elo": 1000.0,
-      "games": 176,
+      "games": 353,
       "margin95": 0.0,
       "sd": 0.0,
       "wins": 0
     },
     "swing": {
       "bound": "lower",
-      "elo": 1617.0,
-      "games": 184,
-      "margin95": 69.0,
-      "sd": 35.2,
-      "wins": 31
+      "elo": 1765.3,
+      "games": 362,
+      "margin95": 44.0,
+      "sd": 22.7,
+      "wins": 73
     },
     "tourist": {
       "bound": "lower",
-      "elo": 1696.0,
-      "games": 181,
-      "margin95": 55.0,
-      "sd": 28.0,
-      "wins": 46
+      "elo": 1797.9,
+      "games": 358,
+      "margin95": 40.0,
+      "sd": 20.4,
+      "wins": 84
     },
     "wheels": {
       "bound": "upper",
-      "elo": 997.0,
-      "games": 180,
-      "margin95": 22.0,
-      "sd": 11.0,
+      "elo": 1001.0,
+      "games": 355,
+      "margin95": 17.0,
+      "sd": 8.6,
       "wins": 0
     }
   },
@@ -132,14 +132,18 @@
     {
       "run": "2026-12-25-c93012f",
       "tables": 360
+    },
+    {
+      "run": "2026-12-25-1a55947",
+      "tables": 360
     }
   ],
   "setup": "continents6-domination",
   "speed": "online",
-  "tables": 360,
+  "tables": 720,
   "turns": 250,
   "victories": {
-    "score-at-cap": 360
+    "score-at-cap": 720
   },
   "victory_conditions": [
     "domination"

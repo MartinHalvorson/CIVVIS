@@ -11301,7 +11301,8 @@ impl std::ops::BitOr for ActionFamilies {
     }
 }
 
-/// What should end a world after somebody chooses "one more turn".
+/// What should end a world somebody plays on past its result. The site's
+/// button for [`PlayOnMode::LastCivStanding`] says "Last civ standing".
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlayOnMode {
@@ -11384,7 +11385,7 @@ pub const DRAW_RESULT: &str = "draw";
 pub const FLAG_VICTORY: &str = "flag";
 /// The result of a world played on until one civilization was left. It is not
 /// one of [`VictoryConditions::NAMES`] either: no lobby checkbox asks for it,
-/// and only "one more turn" can lead here.
+/// and only playing on to it can lead here.
 pub const LAST_CIV_VICTORY: &str = "last_civ_standing";
 
 /// The notation a Mercy Rule verdict is written and displayed under.
@@ -15024,7 +15025,7 @@ impl Game {
             if pa.is_free_city || pb.is_free_city || self.is_arena() {
                 return true;
             }
-            if self.plays_to_the_last_civ() && self.major_diplomatic_counterpart(a, b) {
+            if self.fight_to_the_last(a, b) {
                 return true;
             }
             if self.at_war.is_empty() {
@@ -15043,7 +15044,7 @@ impl Game {
         if self.is_arena() {
             return true;
         }
-        if self.plays_to_the_last_civ() && self.major_diplomatic_counterpart(a, b) {
+        if self.fight_to_the_last(a, b) {
             return true;
         }
         if pa.is_some_and(|player| player.is_free_city)
@@ -18655,6 +18656,15 @@ impl Game {
     fn process_emergencies(&mut self) {
         // No Congress, no Emergencies: a battlefield has nobody to convene.
         if self.is_arena() {
+            return;
+        }
+        // Nor in a world played to its last civilization. A save from before
+        // that rule can hold one, and its members at peace: they go back to
+        // war here.
+        if self.plays_to_the_last_civ() {
+            if !self.active_emergencies.is_empty() || !self.pending_emergencies.is_empty() {
+                self.open_the_final_war();
+            }
             return;
         }
         self.share_emergency_visibility();
