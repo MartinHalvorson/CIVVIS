@@ -24,7 +24,7 @@ local info = {
 }
 -- Six civilizations: the person is 0. `faith[id]` is the religion that leads there, `mine` those of the person's cities, and
 -- `souls` how many of the ten people of each follow it. City n of the person lies at (n, 0), the capital of rival r at (r, 9).
--- The game keeps one notice of a kind at a place (measured in Civ VI): `panel` is what the person sees.
+-- `panel` is what the person sees. Two of our kind at a time are one too many (Warn.lua says why).
 local function world(more)
     local h = {faith = {}, mine = {}, met = {true, true, true, true, true}, done = {}, off = {}, votes = {}, seen = {}, souls = {}, panel = {}, count = 6, sent = {}, kept = {}, team = {}, founders = {{Religion = ISLAM, Founder = 2}}}
     for name, value in pairs(more or {}) do h[name] = value end
@@ -51,13 +51,12 @@ local function world(more)
         Game = {IsVictoryEnabled = function(name) return not h.off[name] end, GetReligion = function() return {GetReligions = function() return h.founders end, GetName = function(_, faith) return ({"Islam", "Taoism"})[faith] end} end},
         NotificationManager = {
             SendNotification = function(who, kind, title, text, x, y)
-                for _, old in ipairs(h.panel) do assert(old.gone or old.kind ~= kind or old.x ~= x or old.y ~= y, "the game drops it: " .. title) end
+                for _, old in ipairs(h.panel) do assert(old.gone or old.kind ~= kind, "two of a kind: " .. title) end
                 h.sent[#h.sent+1] = {who = who, kind = kind, title = title, text = text, x = x, y = y}
                 h.panel[#h.panel+1] = h.sent[#h.sent]
             end,
             GetList = function(who) local list = {} for n, one in ipairs(h.panel) do if not one.gone then list[#list+1] = n end end assert(who == 0) return list end,
-            Find = function(_, n) local one = h.panel[n] return {IsLocationValid = constant(one.x ~= nil), GetLocation = function() assert(one.x) return one.x, one.y end, GetMessage = constant(one.title),
-                GetTypeName = constant(({[11] = "CIVVIS_NOTICE_RELIGION", [12] = "CIVVIS_NOTICE_SPACE", [13] = "CIVVIS_NOTICE_VOTES", [14] = "NOTIFICATION_TECH_DISCOVERED"})[one.kind])} end,
+            Find = function(_, n) local one = h.panel[n] return {GetTypeName = constant(({[11] = "CIVVIS_NOTICE_RELIGION", [12] = "CIVVIS_NOTICE_SPACE", [13] = "CIVVIS_NOTICE_VOTES", [14] = "NOTIFICATION_TECH_DISCOVERED"})[one.kind])} end,
             Dismiss = function(_, n) h.panel[n].gone = true end}}, {__index = _G})
     local warnings = setfenv(assert(loadstring(reads .. sides .. finds .. "return warnings", "=Warn.lua")), env)()
     env.ExposedMembers.CivvisRivalsWarnings = warnings
@@ -131,19 +130,19 @@ assert(spot({done = {[3] = 3}, seen = {[3] = true}, homeless = true}) == "nil,ni
 assert(spot({votes = {[4] = 17}, seen = {[4] = true}}) == "4,9")
 assert(spot({mine = {ISLAM}, faith = {[0] = ISLAM, ISLAM, ISLAM, ISLAM, ISLAM}, seen = {[5] = true}}) == "5,9")
 assert(spot({mine = {ISLAM}, faith = {[0] = ISLAM, ISLAM, ISLAM, ISLAM, ISLAM}, seen = {[5] = true}, met = {true, true}}) == "nil,nil", "not of one it has not met")
--- The game keeps one notice of a kind at a place. With no place to show, the second of a turn comes a turn later, and nothing is lost.
-h = world({done = {[1] = 2, [3] = 3}, votes = {[1] = 17}})
-sent = h:turn()
-assert(#sent == 2 and sent[1].title == "Greece Nears a Science Victory" and sent[2].title == "Greece Nears a Diplomatic Victory")
-sent = h:turn()
-assert(#sent == 1 and sent[1].title == "Korea Needs One More Launch" and #h:turn() == 0)
-assert(h:listed() == "Greece Nears a Diplomatic Victory, Korea Needs One More Launch", h:listed())
--- Side by side when each has its place. News of a rival replaces the older notice about it, and touches no other.
-h = world({done = {[1] = 2, [3] = 3}, seen = {true, true, true}})
-h.panel[1] = {kind = 14, title = "Greece Discovered Pottery", x = 1, y = 9}
-assert(#h:turn() == 2)
-h.done[1], h.seen[1] = 4, nil
-assert(#h:turn() == 1 and h:listed() == "Greece Discovered Pottery, Greece Has Sent Its Expedition, Korea Needs One More Launch", h:listed())
+-- Of each kind the most urgent comes first and the next a turn later, in place of the one before. Nothing is lost, and what
+-- is out of date by then is not told.
+h = world({done = {[1] = 2, [3] = 3, [4] = 4, [5] = 2}, votes = {[1] = 17, [2] = 19}, mine = {ISLAM}, faith = {[0] = ISLAM}})
+h.panel[1] = {kind = 14, title = "Discovered Pottery"}
+assert(#h:turn() == 3 and h:listed() == "Arabia Nears a Diplomatic Victory, Discovered Pottery, Islam Leads in Your Civilization, Kongo Has Sent Its Expedition", h:listed())
+h.done[5] = 3
+assert(#h:turn() == 2 and h:listed() == "Discovered Pottery, Greece Nears a Diplomatic Victory, Islam Leads in Your Civilization, Korea Needs One More Launch", h:listed())
+assert(#h:turn() == 1 and h.sent[1].title == "Norway Needs One More Launch")
+assert(#h:turn() == 1 and h.sent[1].title == "Greece Nears a Science Victory")
+assert(#h:turn() == 0 and h:listed() == "Discovered Pottery, Greece Nears a Diplomatic Victory, Greece Nears a Science Victory, Islam Leads in Your Civilization", h:listed())
+h = world({mine = {TAOISM, TAOISM, ISLAM}, faith = {[0] = TAOISM, [2] = ISLAM, [3] = TAOISM}, founders = {{Religion = ISLAM, Founder = 2}, {Religion = TAOISM, Founder = 3}}})
+assert(#h:turn() == 1 and h.sent[1].title == "Taoism Leads in Your Civilization")
+assert(#h:turn() == 1 and h.sent[1].title == "Islam Spreads in Your Cities" and #h:turn() == 0)
 h = world({mine = {ISLAM, ISLAM, -1, -1}, souls = {9, 9, 3, 4}, faith = {[2] = ISLAM}})
 assert(h:turn()[1].x == 4)
 h.mine[4], h.faith[0] = ISLAM, ISLAM

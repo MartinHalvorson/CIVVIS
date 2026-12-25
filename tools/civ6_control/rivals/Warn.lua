@@ -3,20 +3,22 @@
 -- here is on the World Rankings screen too (WorldRankings.lua:2153 and :2048, WorldRankings_Expansion2.lua:303 and :67),
 -- and a civilization that has not been met is not named. CivvisRivals.lua sends each notice once.
 -- A click on a notice shows its place: the person's own city that decides, or the rival's capital if the person has seen it.
+--
+-- Never two of a kind at a time: the game drops the second one at the same place without a word, and when the player changes
+-- in Hot Seat its panel loses every second of a kind and later writes to the button it has destroyed (NotificationPanel.lua:1751,
+-- a crash: pull request 9331). So the most urgent of a kind comes first, the next a turn later, and each replaces the one before.
 local warnings
 do
 local launches = {{"PROJECT_LAUNCH_EARTH_SATELLITE", "PROJECT_LAUNCH_MOON_LANDING", "PROJECT_LAUNCH_MARS_BASE", "PROJECT_LAUNCH_EXOPLANET_EXPEDITION"},
     {"PROJECT_LAUNCH_EARTH_SATELLITE", "PROJECT_LAUNCH_MOON_LANDING", "PROJECT_LAUNCH_MARS_REACTOR", "PROJECT_LAUNCH_MARS_HABITATION", "PROJECT_LAUNCH_MARS_HYDROPONICS"}}
 -- `told`: the keys of the notices this person has had, ",key,key,".
 function warnings(id, told)
-    local player, list = Players[id], {}
+    local player, news = Players[id], {}
     local diplo, team, majors = player:GetDiplomacy(), side(player), PlayerManager.GetAliveMajors()
-    local function add(kind, key, about, title, text, x, y)
-        if string.find(told, "," .. key .. ",", 1, true) then return end
-        local notice = {kind = "CIVVIS_NOTICE_" .. kind, key = key, about = about .. " ", title = about .. " " .. title, text = text, x = x, y = y}
-        -- The game keeps one notice of a kind at a place and drops the next without a word: a second one waits a turn.
-        for _, other in ipairs(list) do if other.kind == notice.kind and other.x == x and other.y == y then return end end
-        list[#list+1] = notice
+    local function add(kind, rank, key, title, text, x, y)
+        local other = news[kind]
+        if string.find(told, "," .. key .. ",", 1, true) or other and other.rank <= rank then return end
+        news[kind] = {kind = "CIVVIS_NOTICE_" .. kind, rank = rank, key = key, title = title, text = text, x = x, y = y}
     end
     local function known(who) return who == id or diplo:HasMet(who) end
     local function nation(who) return Locale.Lookup(PlayerConfigurations[who]:GetCivilizationShortDescription()) end
@@ -53,18 +55,18 @@ function warnings(id, told)
                 local at = 2 * own > cities and weakest or nextOne
                 local x, y = at and at:GetX(), at and at:GetY()
                 if won == #majors - 1 and last ~= id then
-                    add("RELIGION", key .. "other", faith, "Nears a Religious Victory", faith .. " leads in every civilization but "
+                    add("RELIGION", 1, key .. "other", faith .. " Nears a Religious Victory", faith .. " leads in every civilization but "
                         .. (known(last) and nation(last) or "one you have not met") .. ". If that one falls too, " .. winner .. " wins the game.", capital(last))
                 elseif won == #majors - 1 and oneMore then
-                    add("RELIGION", key .. "end", faith, "Needs One More of Your Cities", faith .. " leads in every other civilization and in " .. own .. " of your " .. cities
+                    add("RELIGION", 0, key .. "end", faith .. " Needs One More of Your Cities", faith .. " leads in every other civilization and in " .. own .. " of your " .. cities
                         .. " cities. One more, and " .. winner .. " wins the game." .. back, x, y)
                 elseif won == #majors - 1 then
-                    add("RELIGION", key .. "last", faith, "Leads Everywhere but in Your Cities", "When it leads in more than half of your cities too, " .. winner .. " wins the game.", x, y)
+                    add("RELIGION", 1, key .. "last", faith .. " Leads Everywhere but in Your Cities", "When it leads in more than half of your cities too, " .. winner .. " wins the game.", x, y)
                 elseif 2 * own > cities then
-                    add("RELIGION", key .. "led", faith, "Leads in Your Civilization", "It leads in " .. won .. " of " .. #majors
+                    add("RELIGION", 2, key .. "led", faith .. " Leads in Your Civilization", "It leads in " .. won .. " of " .. #majors
                         .. " civilizations. When it leads in all of them, " .. winner .. " wins the game." .. back, x, y)
                 elseif oneMore then
-                    add("RELIGION", key .. "near", faith, "Spreads in Your Cities", "It leads in " .. own .. " of your " .. cities
+                    add("RELIGION", 3, key .. "near", faith .. " Spreads in Your Cities", "It leads in " .. own .. " of your " .. cities
                         .. ". One more, and your civilization counts toward a Religious Victory of " .. winner .. ".", x, y)
                 end
             end
@@ -83,29 +85,26 @@ function warnings(id, told)
                 if left == 0 then
                     local far = read(stats, "GetScienceVictoryPointsTotalNeeded", 0) - read(stats, "GetScienceVictoryPoints", 0)
                     local turns = math.ceil(far / math.max(1, read(stats, "GetScienceVictoryPointsPerTurn", 1)))
-                    add("SPACE", "space" .. who .. "gone", nation(who), "Has Sent Its Expedition", nation(who) .. " has sent its expedition to another star, and wins the game when it arrives. At today's speed that takes "
+                    add("SPACE", 0, "space" .. who .. "gone", nation(who) .. " Has Sent Its Expedition", nation(who) .. " has sent its expedition to another star, and wins the game when it arrives. At today's speed that takes "
                         .. turns .. (turns == 1 and " turn." or " turns, and fewer with every laser station."), capital(who))
                 elseif left <= 2 then
-                    add("SPACE", "space" .. who .. "left" .. left, nation(who), left == 1 and "Needs One More Launch" or "Nears a Science Victory", nation(who) .. (left == 1 and " needs only one more launch" or " needs two more launches")
+                    add("SPACE", left, "space" .. who .. "left" .. left, nation(who) .. (left == 1 and " Needs One More Launch" or " Nears a Science Victory"), nation(who) .. (left == 1 and " needs only one more launch" or " needs two more launches")
                         .. " for a Science Victory. Spies can disrupt its Spaceport, and an army can pillage it.", capital(who))
                 end
             end
             local goal, points = tonumber(GlobalParameters.DIPLOMATIC_VICTORY_POINTS_REQUIRED), read(stats, "GetDiplomaticVictoryPoints", 0)
             if goal and points >= goal - 4 and Game.IsVictoryEnabled("VICTORY_DIPLOMATIC") then
-                add("VOTES", "votes" .. who, nation(who), "Nears a Diplomatic Victory", nation(who) .. " has " .. points .. " of the " .. goal
+                add("VOTES", goal - points, "votes" .. who, nation(who) .. " Nears a Diplomatic Victory", nation(who) .. " has " .. points .. " of the " .. goal
                     .. " points for a Diplomatic Victory. The World Congress can take points away.", capital(who))
             end
         end
     end
-    -- An older notice at the same place, or about the same civilization or religion, makes room for the new one.
+    local list = {}
+    for _, kind in ipairs({"RELIGION", "SPACE", "VOTES"}) do list[#list+1] = news[kind] end
     for _, number in ipairs(#list > 0 and NotificationManager.GetList(id) or {}) do
-        local old, x, y = NotificationManager.Find(id, number), nil, nil
-        if old and old:IsLocationValid() then x, y = old:GetLocation() end
+        local old = NotificationManager.Find(id, number)
         for _, new in ipairs(list) do
-            if old and old:GetTypeName() == new.kind and (x == new.x and y == new.y or string.sub(old:GetMessage(), 1, #new.about) == new.about) then
-                NotificationManager.Dismiss(id, number)
-                break
-            end
+            if old and old:GetTypeName() == new.kind then NotificationManager.Dismiss(id, number) end
         end
     end
     return list
