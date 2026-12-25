@@ -149,7 +149,8 @@ impl Game {
             .city_district_family_position(city, crate::name!("industrial_zone"))
             .unwrap_or(city.pos);
         let mut rng = self.disaster_rng("reactor_accident", u64::from(city_id));
-        for position in self.wdisk(center, accident.radius) {
+        let ground = self.wdisk(center, accident.radius);
+        for position in ground.iter().copied() {
             if let Some(tile) = self.map.tiles.get_mut(&position) {
                 tile.fallout_until = tile
                     .fallout_until
@@ -165,6 +166,7 @@ impl Game {
                 }
             }
         }
+        self.leave_contaminated_work(&ground);
         if rng.chance(accident.building_destroyed) {
             self.destroy_reactor_district_buildings(city_id);
         }

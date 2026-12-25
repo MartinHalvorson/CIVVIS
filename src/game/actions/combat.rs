@@ -2018,8 +2018,8 @@ impl Game {
                     aggrieved.insert(owner);
                 }
             }
-            self.detonate_tile(position, fallout_until, Some(pid));
         }
+        self.detonate(&blast, fallout_until, Some(pid));
         // A detonation belongs in the account of the war it was used in — on
         // the city it hit where it hit one, and otherwise on the front whose
         // land took it.

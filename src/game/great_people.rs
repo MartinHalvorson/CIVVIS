@@ -1642,6 +1642,12 @@ impl Game {
         {
             add_total_slot(6, 4.0);
         }
+        // `GREAT_GENERAL_ZHANGYE` and `GREAT_MERCHANT_ZHANGYE`.
+        let zhangye = self.zhangye_danxia_points(pid);
+        if zhangye > 0.0 {
+            add_total_slot(3, zhangye);
+            add_total_slot(4, zhangye);
+        }
         let divine_spark = if player.pantheon.is_some() {
             self.pantheon_effect(pid, crate::name!("district_gpp"))
         } else {

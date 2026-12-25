@@ -2851,6 +2851,7 @@ fn online_congress_uses_the_host_cost_curve_for_actions_and_refunds() {
 fn online_congress_respects_the_diplomatic_switch_when_it_sets_the_agenda() {
     let mut start = game_with_capitals(3, 4_134, 300);
     start.game_speed = GameSpeed::Online;
+    start.native_competitions = false;
     for era in 2..=8 {
         let mut enabled = start.clone();
         enabled.world_era = era;
@@ -2908,7 +2909,9 @@ fn congress_generates_two_stock_outcome_target_proposals_by_era() {
     g.turn = 60;
     g.process_congress();
     let modern = &g.congress.as_ref().unwrap().resolutions;
-    assert_eq!(modern.len(), 3);
+    // Two laws, the Diplomatic Victory's and a competition.
+    assert_eq!(modern.len(), 4);
+    assert_eq!(modern[3].id, "competition:EMERGENCY_WORLDS_FAIR");
     assert!(modern.iter().any(|resolution| {
         resolution.id == "world_leader"
             && resolution.choices.contains(&"A:0".to_string())
@@ -2932,6 +2935,7 @@ fn a_stale_emergency_queue_does_not_cost_the_world_its_regular_session() {
         eligible: BTreeSet::from([0, 2]),
         requested: 30,
         religion: None,
+        called_by: None,
     });
     g.process_congress();
     assert!(
@@ -3406,6 +3410,7 @@ fn special_sessions_stand_seventeen_turns_apart_at_every_speed() {
         eligible: BTreeSet::from([0, 2]),
         requested: 0,
         religion: None,
+        called_by: Some(0),
     };
     g.turn = 40;
     g.pending_emergencies = vec![proposal(1), proposal(2)];
@@ -4310,8 +4315,7 @@ fn space_station_counts_each_completed_campus_replacement_even_when_pillaged() {
 
 /// ★★★★★ THE LANE'S MISSING ENGINE. Gathering Storm pays a Diplomatic Victory
 /// Point to the first-place finisher of a scored competition, and CIVVIS had no
-/// way to run one until now; #2167 recorded the gap and this closes it. Off by default,
-/// because turning it on changes what every participant faces.
+/// way to run one until now; #2167 recorded the gap and this closes it.
 #[test]
 fn a_native_competition_pays_its_winner_a_diplomatic_victory_point() {
     let mut game = game_with_capitals(3, 61_000, 400);
@@ -4411,19 +4415,16 @@ fn a_native_competition_pays_its_winner_a_diplomatic_victory_point() {
     );
 }
 
-/// And none of it happens unless the game asked for it.
-///
-/// ⚠ This is the whole safety argument for an off-by-default rules mechanism,
-/// so it checks the scorers too, not only the seating. Every path #2379 adds
-/// runs off `Game::competition`, and nothing but `competition_vote` and
-/// `ask_for_aid` can set it — both of which return immediately with
-/// the flag off. A default game therefore faces exactly the board it always
-/// did, and the frozen rating anchor does not move.
+/// Every game holds its competitions, as Civilization VI does. A mirror of a
+/// live game holds none of its own, because its host does: no path may seat one
+/// there or score in one.
 #[test]
-fn native_competitions_are_off_unless_a_game_turns_them_on() {
+fn every_game_holds_its_competitions_and_a_mirror_leaves_them_to_the_host() {
     let mut game = game_with_capitals(3, 61_001, 400);
-    assert!(!game.native_competitions, "off by default");
     game.world_era = 8;
+    assert!(game.native_competitions && !game.competitions_on_offer().is_empty());
+    assert!(!crate::mirror::native_base_game(3, 26, 16, 61_001, 0).native_competitions);
+    game.native_competitions = false;
     let city = *game.cities.keys().next().expect("the fixture has a city");
     let pos = game.cities[&city].pos;
     game.cities
@@ -4433,13 +4434,11 @@ fn native_competitions_are_off_unless_a_game_turns_them_on() {
         .insert(crate::name!("spaceport"), pos);
     assert!(
         game.competitions_on_offer().is_empty() && game.competition_vote().is_none(),
-        "a seat that did not ask for native competitions must face the same \
-         board it always did, or the frozen rating anchor moves without a \
-         protocol bump"
+        "the host's competitions are its own to call"
     );
 
-    // And the three per-turn scorers, which run in `begin_turn` for every
-    // player of every game whether the flag is on or not.
+    // Nor do the three per-turn scorers, which run in `begin_turn` for every
+    // player of every game.
     let dvp: Vec<i64> = game.players.iter().map(|player| player.dvp).collect();
     let favor: Vec<f64> = game
         .players
