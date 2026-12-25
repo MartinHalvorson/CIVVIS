@@ -9286,6 +9286,7 @@ pub fn is_agent_note(key: &str) -> bool {
                 | "sea_scout_claims"
                 | "seen_pad_disrupts"
                 | "seen_pad_posts"
+                | "spaceport_guard_posts"
                 | "sources_before_disrupt"
                 | "space_person_project_claims"
                 | "spy_steals"
