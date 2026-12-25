@@ -691,6 +691,13 @@ Events.LocalPlayerTurnEnd.Add(function()
 	if me == nil then return; end
 	-- This one's turn is the very next, with nobody's in between.
 	local nextSeat = X.CivvisSoloAfter(me);
+	-- An End Turn sent while the core still begins the person's turn (a slow computer, Civ
+	-- VI's own auto end turn) is carried out in that same step, and rivals after them have
+	-- moved before the interface hears of it. A mark is then too late: Civ VI sees a person
+	-- at a seat whose turn is over, waits for them and tells the core nothing more
+	-- (single-20261225T174027Z t72, for good). Left alone, Civ VI plays that rival itself
+	-- this once, and the seats behind it have their engine.
+	if nextSeat ~= nil and X.CivvisSoloPassed(me, nextSeat) then return; end
 	if nextSeat ~= nil then mark(nextSeat, true); end
 end);
 -- Civ VI can refuse, when a trade has just opened for one, and hands the person their

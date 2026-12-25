@@ -57,6 +57,17 @@ GameEvents.CivvisSoloPlays.Add(function(pid)
 end);
 local person = nil;
 X.CivvisSoloAfter = following;
+-- Whether the core is past `seat`, which moves right after `me`, or has begun its turn.
+-- The interface can be steps behind. The core does not raise `PlayerTurnStarted` for every
+-- rival it passes in one step, so whose turn it is now counts as well.
+local began = nil;
+X.CivvisSoloPassed = function(me, seat)
+	if began ~= nil and began ~= me then return true; end
+	for id = 0, 63 do
+		if id ~= me and id ~= seat and Players[id] ~= nil and Players[id]:IsTurnActive() then return true; end
+	end
+	return false;
+end
 
 -- `SoloDiag`: what a seat earns while it counts as a person and while it
 -- counts as a computer player, whose difficulty bonuses ask which it is.
@@ -91,6 +102,7 @@ X.CivvisSoloRelease = function(expected)
 end
 
 GameEvents.PlayerTurnStarted.Add(function(pid)
+	began = pid;
 	if ours(pid) then yields(pid, "started"); end
 	X.CivvisSoloRelease();
 	if ours(pid) and Players[pid]:IsHuman() then
