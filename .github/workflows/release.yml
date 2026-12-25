@@ -114,6 +114,11 @@ jobs:
           - os: macos-15-intel
             target: x86_64-apple-darwin
             asset: civvis-macos-x86_64
+    env:
+      # What `civvis --version` answers. For the whole job: "Prove it runs"
+      # calls cargo again, which would build again under another value. Empty on
+      # a dispatch, which releases nothing.
+      CIVVIS_RELEASE: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -189,6 +194,17 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: ./dist/${{ matrix.asset }} simulate --players 4 --width 24 --height 16 --turns 20 --seed 1
+
+      # Before anybody downloads it: a release that cannot say which one it is
+      # leaves a bug report without its first line.
+      - name: Prove it says which release it is
+        if: env.CIVVIS_RELEASE != ''
+        shell: bash
+        run: |
+          # The commit released is the one civvis.ai serves, which may be older
+          # than the question.
+          grep -q CIVVIS_RELEASE src/main.rs || exit 0
+          test "$(./dist/${{ matrix.asset }} --version | tr -d '\r')" = "civvis $CIVVIS_RELEASE"
 
       - uses: actions/upload-artifact@v4
         with:

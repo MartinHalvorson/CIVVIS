@@ -9,7 +9,58 @@ fn world(script: StockScript, w: i32, h: i32, seed: u64) -> StockWorld {
         h,
         wrap_x: wraps_east_west(script),
     };
-    generate(script, grid, false, &mut Rng::new(seed))
+    generate(script, grid, WorldAge::Standard, false, &mut Rng::new(seed))
+}
+
+/// The number each script gives New, Standard and Old, from the head of its
+/// file, and what comes of it: many more Hills on a new world. Mountains go
+/// either way, since its ranges are more and its lone peaks fewer
+/// (`8 + world_age * 3` land plots for each).
+#[test]
+fn a_new_world_has_more_hills_and_an_old_one_fewer() {
+    let numbers = |island_plates| WorldAge::ALL.map(|age| world_age(island_plates, age));
+    assert_eq!(numbers(false), [5, 3, 2]);
+    assert_eq!(numbers(true), [3, 2, 1]);
+    for script in [
+        StockScript::Continents,
+        StockScript::Pangaea,
+        StockScript::SmallContinents,
+        StockScript::IslandPlates,
+        StockScript::InlandSea,
+    ] {
+        let grid = Grid {
+            w: 74,
+            h: 46,
+            wrap_x: wraps_east_west(script),
+        };
+        let [new, standard, old] = WorldAge::ALL.map(|age| {
+            let drawn = |seed| generate(script, grid, age, false, &mut Rng::new(seed));
+            (500..508).map(drawn).fold((0, 0), |(land, hills), world| {
+                let count = |wanted: &dyn Fn(i8) -> bool| {
+                    world
+                        .plot_types
+                        .iter()
+                        .filter(|plot| wanted(**plot))
+                        .count()
+                };
+                let hill = count(&|plot| plot == PLOT_HILLS);
+                (land + count(&|plot| plot != PLOT_OCEAN), hills + hill)
+            })
+        });
+        assert_eq!(
+            (new.0, old.0),
+            (standard.0, standard.0),
+            "the land is the same"
+        );
+        assert!(
+            new.1 * 10 > standard.1 * 12,
+            "{script:?}: {new:?} {standard:?}"
+        );
+        assert!(
+            old.1 * 10 < standard.1 * 9,
+            "{script:?}: {old:?} {standard:?}"
+        );
+    }
 }
 
 fn land_flags(world: &StockWorld) -> Vec<bool> {

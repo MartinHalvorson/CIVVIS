@@ -1480,6 +1480,17 @@ local function screen()
     buttons.Next()
     assert(controls.Bonuses.text=="AI   /   Lv 9 (Deity+1)", controls.Bonuses.text)
     assert(controls.Bonuses.tip:find("+120%%") and controls.Title.truncate==292)
+    for _,pending in ipairs({"CivvisHandicapOpeningWarriors", "CivvisHandicapWaitingCities"}) do
+        row.players[1].GetProperty=function(self,key)
+            if key=="CivvisHandicapDifficulty" then return 8 end
+            if key==pending then return key=="CivvisHandicapOpeningWarriors" and 1 or {{city=1}} end
+            return given(self,key)
+        end
+        buttons.Previous()
+        assert(controls.Bonuses.text=="Lv 8 / Units pending",controls.Bonuses.text)
+        assert(controls.Bonuses.tip:find("retry each turn") and controls.Bonuses.tip:find("+100%%"))
+        buttons.Next()
+    end
     row.players[1].GetProperty=given
     buttons.Previous()
     assert(controls.Bonuses.tip=="" and controls.Title.truncate==475)

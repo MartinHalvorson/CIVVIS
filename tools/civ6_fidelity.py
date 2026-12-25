@@ -1292,6 +1292,15 @@ def project_features(database: Database) -> dict[str, dict]:
         for row in database.rows("Features_XP2")
         if truthy(row.get("Volcano"))
     }
+    # A district or a wonder goes over a feature that is `Removable`, and over
+    # the few that `Features_XP2` lets stay underneath. Nothing else is built on.
+    stays_under = {
+        FEATURE_ALIASES.get(
+            slug(row["FeatureType"], "FEATURE_"), slug(row["FeatureType"], "FEATURE_")
+        )
+        for row in database.rows("Features_XP2")
+        if truthy(row.get("ValidDistrictPlacement"))
+    }
     chops: dict[str, dict] = {}
     for row in database.rows("Feature_Removes"):
         yield_type = slug(row["YieldType"], "YIELD_")
@@ -1308,6 +1317,12 @@ def project_features(database: Database) -> dict[str, dict]:
             "impassable": truthy(row.get("Impassable")),
             "natural_wonder": truthy(row.get("NaturalWonder")),
             "volcano": name in volcanoes,
+            "stays_under_districts": name in stays_under,
+            "blocks_district": name not in stays_under
+            and not any(
+                truthy(row.get(column))
+                for column in ("Removable", "Impassable", "NaturalWonder")
+            ),
             "defense": number(row.get("DefenseModifier")),
             "sight_through": number(row.get("SightThroughModifier")),
             "chop": chops.get(name, {}),
@@ -3044,6 +3059,8 @@ def ours_features() -> dict[str, dict]:
             "impassable": entry.get("impassable", False),
             "natural_wonder": entry.get("natural_wonder", False),
             "volcano": entry.get("volcano", False),
+            "stays_under_districts": entry.get("stays_under_districts", False),
+            "blocks_district": entry.get("blocks_district", False),
             "defense": entry.get("defense", 0),
             "sight_through": entry.get("sight_through", 0),
             "chop": entry.get("chop", {}),

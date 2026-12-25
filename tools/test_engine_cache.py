@@ -170,8 +170,8 @@ class TheKey(Fixture):
             self.assertNotIn(other, keys, why)
             keys.add(other)
 
-        named = ("CIVVIS_COMMIT", "CIVVIS_COMMIT_TIME", "CIVVIS_BUILT_AT", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS",
-                 "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "RUSTC_BOOTSTRAP", "RUSTUP_TOOLCHAIN", "CARGO_INCREMENTAL")
+        named = ("CIVVIS_COMMIT", "CIVVIS_COMMIT_TIME", "CIVVIS_BUILT_AT", "CIVVIS_RELEASE", "RUSTFLAGS",
+                 "CARGO_ENCODED_RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "RUSTC_BOOTSTRAP", "RUSTUP_TOOLCHAIN", "CARGO_INCREMENTAL")
         self.assertEqual(set(engine_cache.BUILD_ENV), {*named, "RUSTC"})     # RUSTC names the compiler; below
         for name in (*named, "CARGO_PROFILE_RELEASE_LTO", "CARGO_PROFILE_RELEASE_OPT_LEVEL",
                      "CARGO_BUILD_RUSTFLAGS", "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS"):

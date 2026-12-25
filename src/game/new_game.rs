@@ -206,9 +206,10 @@ impl GameOptions {
             self.map_poles,
             &leader_starts,
             &minor_starts,
-            mapgen::StartRule {
-                position: self.start_position,
-                era: self.start_era,
+            mapgen::MapOptions {
+                start_position: self.start_position,
+                start_era: self.start_era,
+                world_age: self.world_age,
             },
             rng,
         );
@@ -275,6 +276,7 @@ impl GameOptions {
             leader_pool: self.leader_pool,
             map_poles: self.map_poles,
             start_position: self.start_position,
+            world_age: self.world_age,
             game_speed: GameSpeed::from_id(&self.speed).unwrap_or(GameSpeed::Standard),
             mods: crate::mods::active_names(),
             max_turns: self.max_turns,

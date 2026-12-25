@@ -134,6 +134,13 @@ class OnlyWhatReadsItIsRestyled(unittest.TestCase):
                             self.assertLessEqual({"#playerhud", ".player-standings", ".diplomacy-ribbon"}, given.get(name, set()), f"{names} is not in the page")
         self.assertGreater(reads, 90)
 
+    def test_safari_inherits_them_all(self):
+        """Safari lays an element that asks out by the measurement before (2026-12-25)."""
+        spared = re.search(r"@supports not \(font: -apple-system-body\) \{((?:\s*@property [^{}]*\{[^{}]*\})+)\s*\}", STYLE)
+        self.assertIsNotNone(spared, "the @property rules have lost the condition that spares Safari")
+        self.assertEqual(set(re.findall(r"@property (--[\w-]+)", spared[1])), KEPT)
+        self.assertEqual(STYLE.count("inherits: false;"), len(KEPT))
+
     def test_a_kept_property_is_written_only_where_its_readers_ask(self):
         for name in KEPT:
             declared = {subject(one).split(":")[0].split("[")[0].split(".")[0]

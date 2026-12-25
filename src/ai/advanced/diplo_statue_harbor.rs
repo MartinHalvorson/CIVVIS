@@ -203,17 +203,11 @@ impl AdvancedAi {
                 && g.wdist(pos, city.pos) <= 3
                 && g.map.tiles.get(&pos).is_some_and(|tile| {
                     tile.terrain == "coast"
-                        && !Game::reef_bars_a_wonder(tile)
+                        && !g.plot_is_never_cleared(city.owner, tile)
                         && !tile.flooded
                         && tile.district.is_none()
                         && tile.district_foundation.is_none()
                         && tile.wonder.is_none()
-                        && tile.resource.as_ref().is_none_or(|resource| {
-                            matches!(
-                                g.rules.resources[resource].class.as_str(),
-                                "bonus" | "artifact"
-                            )
-                        })
                 })
                 && g.nbrs(pos)
                     .into_iter()

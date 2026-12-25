@@ -57,6 +57,19 @@ class Page(unittest.TestCase):
                     if flag.startswith("--"):
                         self.assertIn(f'"{flag}"', source)
 
+    def test_the_program_s_own_help_gives_the_same_commands(self):
+        source = (ROOT / "src/main.rs").read_text(encoding="utf-8")
+        shown = source.split("fn print_help()", 1)[1].split("Every command and flag:", 1)[0]
+        for command in re.findall(r"<dt>\./(.*?)</dt>", PAGE):
+            with self.subTest(command=command):
+                self.assertRegex(shown, rf"(?m)^  {re.escape(html.unescape(command))}  ")
+
+    def test_a_release_is_built_with_its_own_number(self):
+        release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        name, = set(re.findall(r'option_env!\("(CIVVIS_RELEASE)"\)', (ROOT / "src/main.rs").read_text(encoding="utf-8")))
+        self.assertIn(f"{name}: ${{{{ inputs.tag || ", release)
+        self.assertIn(f'--version | tr -d \'\\r\')" = "civvis ${name}"', release)
+
     def test_the_build_leaves_out_only_folders_the_program_does_not_read(self):
         steps = html.unescape(re.search(r"<pre>(git clone.*?)</pre>", PAGE, re.S).group(1))
         self.assertIn("--depth 1 --filter=blob:none --no-checkout", steps)
