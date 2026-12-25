@@ -259,7 +259,9 @@ So does a CIVVIS rival without a strategy, or an order, a strategy or a note for
 rival that belongs to the original AI: in an online game, in a game set to Firaxis
 and in every second slot of a mixed one. In every other game a city needs as long as
 its work costs. There, two rules that disagree show as a city sent back to what it was
-just taken off. The pace is invented, so it says nothing about strength.
+just taken off. In every third game the rival's own AI takes a city back the turn after
+an order, as Civ VI's does, and a district that was placed keeps its tile. The pace is
+invented, so it says nothing about strength.
 
 Steam updates the mod in the middle of a campaign. Add `--after BUILD` with the
 published build's `content` folder to save each of those games with that build

@@ -4521,7 +4521,7 @@ impl Game {
     /// it may stand on. Home gets no preference. Of 1,008 live units with
     /// neutral ground nearer than their own, 965 landed on the neutral ground;
     /// with both equally near, 91 did and 82 landed at home.
-    fn border_displacement_destination(
+    pub(super) fn border_displacement_destination(
         &self,
         uid: u32,
         forbidden_owner: Option<usize>,
