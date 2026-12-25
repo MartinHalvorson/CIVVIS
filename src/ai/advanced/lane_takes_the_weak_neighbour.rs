@@ -36,16 +36,24 @@
 //! those rivals are our own AI, with only the units our seat could see, and most
 //! of the boards were still undecided at turn 250.
 //!
-//! It is rare: 6 of 81 filmed seats that reached turn 120 had such a neighbour.
+//! 6 of 81 filmed seats that reached turn 120 were at peace with such a
+//! neighbour. Another 10 Culture and Religion seats were already at war with
+//! one and took two cities in all, so a war already running with it becomes the
+//! campaign too. On ten boards of a running war at 1.5 times its army or more,
+//! three seeds and 40 turns, that took or razed 1.77 cities against 0.93, better
+//! on four and worse on none; 1.5 times in place of twice took no more. The real
+//! seats took one city from those ten boards, so these rivals are far softer
+//! than RHAI: read the direction, not the size.
 //!
 //! ## The rule
 //!
-//! From [`WEAK_NEIGHBOUR_MIN_TURN`], at peace with every major, the seat turns to
-//! Domination against the nearest such neighbour. The shipped war machinery does
-//! the rest: the staging march, the capture forecast before a declaration, the
-//! siege. It goes back to its lane when the war ends, when another major is at
-//! war with it, when the neighbour's army has caught up, or after
-//! [`WEAK_NEIGHBOUR_PATIENCE`] without a war or another city, and then rests for
+//! From [`WEAK_NEIGHBOUR_MIN_TURN`], at peace with every major or at war with
+//! that neighbour alone, the seat turns to Domination against the nearest one.
+//! The shipped war machinery does the rest: the staging march, the capture
+//! forecast before a declaration, the siege. It goes back to its lane when the
+//! war ends, when another major is at war with it, when the neighbour's army has
+//! caught up, or after [`WEAK_NEIGHBOUR_PATIENCE`] without a war or another
+//! city, and then rests for
 //! [`WEAK_NEIGHBOUR_REST`]. Off, nothing changes.
 
 use super::{AdvancedAi, VictoryTarget};
@@ -92,12 +100,15 @@ impl AdvancedAi {
     }
 
     /// The neighbour to take cities from: a legal target in reach with at
-    /// most half our army, the nearest first and then the weakest.
+    /// most half our army, the nearest first and then the weakest. A seat
+    /// already at war looks only at its one enemy.
     fn weak_neighbour(&self, g: &Game, pid: usize) -> Option<usize> {
         let power = g.military_power(pid);
+        let enemies = self.one_war_enemies(g, pid);
         g.players
             .iter()
-            .filter(|p| p.is_major() && self.campaign_target_legal(g, pid, p.id))
+            .filter(|p| p.is_major() && enemies.iter().all(|&enemy| enemy == p.id))
+            .filter(|p| self.campaign_target_legal(g, pid, p.id))
             .filter_map(|p| {
                 let theirs = self.steady_rival_power(g, p.id).max(1.0);
                 let distance = Self::neighbour_distance(g, pid, p.id)?;
@@ -191,7 +202,6 @@ impl AdvancedAi {
         };
         if g.turn < g.standard_duration(WEAK_NEIGHBOUR_MIN_TURN)
             || g.turn < self.neighbour_campaign_rests_until
-            || !self.one_war_enemies(g, pid).is_empty()
         {
             return;
         }
@@ -209,7 +219,7 @@ impl AdvancedAi {
             civ,
             since: g.turn,
             cities: g.player_city_ids(rival).len(),
-            at_war: false,
+            at_war: g.is_at_war(pid, rival),
         });
         self.retarget_against(VictoryTarget::Domination, rival);
     }

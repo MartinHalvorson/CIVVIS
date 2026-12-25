@@ -171,3 +171,19 @@ fn the_march_does_not_use_up_the_war() {
     ai.take_the_weak_neighbour(&g, 0);
     assert_eq!(aim(&ai), (Some(VictoryTarget::Religion), None));
 }
+
+#[test]
+fn a_war_already_running_with_that_neighbour_becomes_the_campaign() {
+    let (mut g, mut ai) = board(VictoryTarget::Culture);
+    g.at_war.insert((0, 1));
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(aim(&ai), CAMPAIGN);
+    g.at_war.remove(&(0, 1));
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(aim(&ai), (Some(VictoryTarget::Culture), None), "peace");
+
+    let (mut g, mut ai) = board(VictoryTarget::Culture);
+    g.at_war.extend([(0, 1), (0, 2)]);
+    ai.take_the_weak_neighbour(&g, 0);
+    assert_eq!(aim(&ai), (Some(VictoryTarget::Culture), None), "two wars");
+}
