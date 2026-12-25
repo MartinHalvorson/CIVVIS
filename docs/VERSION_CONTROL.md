@@ -442,6 +442,23 @@ Before marking the PR ready:
 
 ```bash
 git diff --check origin/main...
+python3 tools/harness_share.py --changed
+```
+
+The second line builds and runs the tests of what your branch changed, and
+the gate runs every test. The checklist asked for the whole suite on your own
+machine until 2026-12-25. Of 218 pull requests with Rust in them, merged
+after 12-23 12:00Z with that line ticked, 104 said they had run it whole and
+114 that they had left it to the gate or run a part. The gate went red on a
+Rust test for 2 of the first and 3 of the second, so the whole run saved next
+to nothing, and the gate says the same about six minutes after a push. The
+library's tests alone took 14 minutes of processor time to build and run from
+nothing (856 s, #9599), on computers that also play games and self-play.
+
+To run the whole suite yourself all the same (GitHub is down, or the change
+is to the build itself):
+
+```bash
 CARGO_PROFILE_CI_LTO=off CARGO_PROFILE_CI_CODEGEN_UNITS=256 cargo test --profile ci --locked
 ```
 
@@ -462,8 +479,8 @@ tests took 118 to 201 s with 256 units and 212 to 518 s with 16. The first
 build was the same (705 and 710 s), and the whole suite runs in the same
 time. The gate builds from nothing, where more units do not help (#7327),
 and the profile also builds the simulators that are measured and played, so
-the setting is on this command and nowhere else. Use the one command for the
-whole of a task, with a test filter after it while iterating: a build with a
+the setting is on this command and nowhere else. Keep to the one command if
+you use it, with a test filter after it while iterating: a build with a
 different setting is a second build from nothing.
 
 While you work you do not need every test built to run the ones your change
@@ -532,17 +549,17 @@ A file is that file and a directory is every file under it; with no command
 it runs the gate's. After the first build the next is short, because the
 `ci` profile builds incrementally on your own machine: on a 16 GB laptop the
 tests of `settling_tests.rs` took 96 s from nothing, 26 s after a changed
-line in the test file and 52 s after one in a source file it reaches. It
-builds into `target/harness-share` and nowhere else,
+line in the test file and 52 s after one in a source file it reaches. That
+was at opt-level 3; it now builds at 1 with the gate's short list of LLVM's
+passes, a quarter to a half sooner (#9588; `CARGO_PROFILE_CI_OPT_LEVEL=3`
+for the release's level). It builds into `target/harness-share` and nowhere else,
 and the tool's own account says why that matters. It rewrites the working
 tree while it builds and puts it back: a file you change in that time keeps
 your change, and if the process is killed outright,
 `python3 tools/harness_share.py --undo` switches the tests back on and
-touches nothing else. This is for the loop; the checklist's command above is
-still what a pull request reports, and the gate runs every test whatever you
-ran.
+touches nothing else. The gate runs every test whatever you ran.
 
-Also run the soak validation required by `CONTRIBUTING.md` for engine changes.
+Also run a soak (`civvis soak`) for engine changes.
 Record exact commands and results in the PR. CI is a required independent gate,
 not a substitute for focused local tests.
 
@@ -745,7 +762,9 @@ every core and not on one (`tools/rustc_threads.sh`, which has the figures):
 `rust-quality`. `paired-cost` does not (10 s in 141, and it measures speed). The
 option is unstable, so it is tried on an empty crate first, and a compiler that
 refuses it builds the old way and says so in a notice. Unstable language
-features stay refused.
+features stay refused. The same file gives the unit tests a short list of
+LLVM's passes in place of all of opt-level 1 (a half builds in 183 s, not 261,
+and runs in 67, not 62), tried and given up in the same way.
 
 The gate builds a pull request's unit tests in two shares, and nothing else
 does. One
@@ -995,6 +1014,31 @@ merged:
   run, including the runs that measured nothing and why, and delete the
   branch. The comment is the record: link it from the pull request that acts
   on it.
+
+### A strategy test's games on idle runners
+
+A test of a gene plays hundreds of games, and a game is the same game on every
+machine. Play them on the runners when this machine has other work:
+
+```
+python3 tools/deity_gene_screen.py run --hosted --work-dir ~/my_test \
+    --profile rhai-5-live --genes <tag> --games 200
+python3 tools/hosted_games.py play -- <gene_screen's arguments> --out rows.jsonl
+```
+
+Both build `gene_screen` at this checkout's commit, which has to be pushed (no
+pull request is needed), and leave the files a run here would have left. When
+the wait is cut off, `tools/hosted_games.py fetch` with the
+`hosted-run-*.json` beside the rows brings them later, for three days.
+
+- The runners are the forty that pull requests are checked on. The tool asks
+  for as few as the games need, ten at most and five while runs are waiting,
+  and lets two batches play at a time. Do not start the workflow
+  (`games-manual-only.yml`) around it.
+- Only the games are the same: the times on the rows are the runner's, and
+  runners differ by a third. A question about speed goes to one machine.
+- Play a test there, not self-play for the ledger, which has its own hosts
+  and publisher.
 
 ### Quality and queue hygiene
 

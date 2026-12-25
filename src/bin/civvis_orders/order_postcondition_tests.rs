@@ -4,10 +4,19 @@ use civvis::mirror::{
     StateTradeRoute, StateUnit, TilesChunk,
 };
 
+/// The modules that judge orders. Their kinds and verbs are not ours to send.
+const JUDGES: &[&str] = &[
+    "board_changes.rs",
+    "host_log.rs",
+    "order_audit.rs",
+    "readback.rs",
+    "unit_readback.rs",
+    "verification.rs",
+];
+
 /// The source of everything that writes an order: `civvis_orders.rs` and the
 /// modules beside it, so that an order moved into a module of its own is still
-/// seen. Left out are the tests, and `verification.rs`, whose `kind`s are
-/// verdicts.
+/// seen. Left out are the tests and the [`JUDGES`].
 fn order_writers() -> String {
     let bin = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bin");
     let mut source = include_str!("../civvis_orders.rs").to_string();
@@ -20,13 +29,50 @@ fn order_writers() -> String {
                 continue;
             }
             let name = path.file_name().unwrap_or_default().to_string_lossy();
-            if name.ends_with(".rs") && !name.ends_with("tests.rs") && name != "verification.rs" {
+            if name.ends_with(".rs") && !name.ends_with("tests.rs") && !JUDGES.contains(&&*name) {
                 source.push('\n');
                 source.push_str(&std::fs::read_to_string(&path).expect("a readable module"));
             }
         }
     }
     source
+}
+
+/// Source text without its comments: they quote verbs, and they quote ordinary
+/// shouted words too ("ZERO captures"), which a scan for literals cannot tell apart.
+fn without_comments(source: &str) -> String {
+    let code = |line: &'_ str| match line.find("//") {
+        Some(at) if line[..at].matches('"').count().is_multiple_of(2) => line[..at].to_string(),
+        _ => line.to_string(),
+    };
+    source.lines().map(code).collect::<Vec<_>>().join("\n")
+}
+
+/// The part of the translation table that writes units' orders: the table without
+/// the calls that make an order of another kind, and the verbs of a Builder's work.
+/// What a new arm says is therefore a unit's verb unless its call says otherwise.
+fn unit_orders_of_the_table() -> String {
+    let mut table = without_comments(include_str!("translation.rs"));
+    for call in ["player(", "minor(", "dispose(", "seat(", "order("] {
+        let mut from = 0;
+        while let Some(start) = table[from..].find(call).map(|at| from + at) {
+            from = start + call.len();
+            if table[from..].trim_start().starts_with("\"unit\"") {
+                continue;
+            }
+            let mut depth = 1;
+            let closes = |ch: char| {
+                depth += i32::from(ch == '(') - i32::from(ch == ')');
+                depth == 0
+            };
+            let end = table[from..].find(closes).expect("a call that closes");
+            table.replace_range(from..from + end, "");
+        }
+    }
+    let names = include_str!("translation/names.rs");
+    let improve = names.split("fn civ6_improve_verb(").nth(1);
+    let improve = improve.and_then(|rest| rest.split("\n}\n").next());
+    table + improve.expect("the verbs of a Builder's work")
 }
 
 fn order(
@@ -328,16 +374,16 @@ fn a_move_superseded_by_a_later_same_turn_replan_is_not_a_host_noop() {
     after.units = vec![unit(7, "UNIT_WARRIOR", 13, 11)];
 
     assert_eq!(
-        verify_unit_order(
+        verify_order_later(
             &walk,
             before.turn,
             &before,
             &after,
             &no_tiles(),
             &[],
-            LaterFrames {
+            Later {
                 moved: true,
-                ..LaterFrames::default()
+                ..Later::default()
             },
         ),
         failed("superseded_by_move")
@@ -611,7 +657,15 @@ fn a_purchased_unit_cannot_verify_a_same_turn_production_order() {
     // evidence for the production postcondition.
     assert_eq!(check(&produce, &before, &after, &[]), Verdict::Verified);
 
-    let checks = verify_orders(&pending, &after, &no_tiles(), &[], &pending.orders);
+    let checks = judge_alone(
+        &pending,
+        &after,
+        &no_tiles(),
+        &[],
+        &pending.orders,
+        &[],
+        LaterFrames::default(),
+    );
     assert_eq!(checks[0].order, produce);
     assert_eq!(
         checks[0].verdict,
@@ -647,17 +701,16 @@ fn a_later_same_turn_fortify_frame_proves_a_transient_fortify() {
         before,
     };
     let later = later_fortified_units(&[same_turn.clone()], 30, pending.frame);
-    let checks = verify_orders_with_later_fortifications(
+    let checks = judge_alone(
         &pending,
         &after,
         &no_tiles(),
         &[],
         &pending.orders,
-        LaterOrderEvidence {
-            states: &[],
-            fortified: &later,
-            moved: &std::collections::BTreeSet::new(),
-            policy_deck: false,
+        &[],
+        LaterFrames {
+            fortified: later.clone(),
+            ..Default::default()
         },
     );
     assert_eq!(checks[0].verdict, Verdict::Verified);
@@ -679,17 +732,16 @@ fn a_later_same_turn_fortify_frame_proves_a_transient_fortify() {
         orders: vec![order("unit", Some(7), Some("FORTIFY"), None)],
         before: already_fortified,
     };
-    let checks = verify_orders_with_later_fortifications(
+    let checks = judge_alone(
         &repeated,
         &after,
         &no_tiles(),
         &[],
         &repeated.orders,
-        LaterOrderEvidence {
-            states: &[],
-            fortified: &later,
-            moved: &std::collections::BTreeSet::new(),
-            policy_deck: false,
+        &[],
+        LaterFrames {
+            fortified: later.clone(),
+            ..Default::default()
         },
     );
     assert_eq!(checks[0].verdict, failed("not_fortified"));
@@ -710,17 +762,16 @@ fn a_later_same_turn_fortify_frame_proves_a_transient_fortify() {
     };
     let mut walked_away = std::collections::BTreeSet::new();
     walked_away.insert(7);
-    let checks = verify_orders_with_later_fortifications(
+    let checks = judge_alone(
         &overridden,
         &after,
         &no_tiles(),
         &[],
         &overridden.orders,
-        LaterOrderEvidence {
-            states: &[],
-            fortified: &std::collections::BTreeSet::new(),
-            moved: &walked_away,
-            policy_deck: false,
+        &[],
+        LaterFrames {
+            moved: walked_away.clone(),
+            ..Default::default()
         },
     );
     assert_eq!(
@@ -820,23 +871,27 @@ fn a_later_same_turn_policy_replan_is_not_a_missing_card_failure() {
         failed("missing=POLICY_GOD_KING"),
         "without same-turn context, the final state correctly lacks the old card"
     );
-    assert!(later_policy_deck_matches(
-        &[later_pending],
-        64,
-        pending.frame,
-        &after
-    ));
-    let checks = verify_orders_with_later_fortifications(
+    let superseded = |later: PendingOrders, after: &StateSnapshot| {
+        let answer = HostAnswer {
+            after,
+            tiles: &no_tiles(),
+            evidence: &[],
+            states: &[],
+            arrivals: &Default::default(),
+        };
+        LaterFrames::of(&pending, &[later], &answer).policy_deck
+    };
+    assert!(superseded(later_pending, &after));
+    let checks = judge_alone(
         &pending,
         &after,
         &no_tiles(),
         &[],
         &pending.orders,
-        LaterOrderEvidence {
-            states: &[],
-            fortified: &std::collections::BTreeSet::new(),
-            moved: &std::collections::BTreeSet::new(),
+        &[],
+        LaterFrames {
             policy_deck: true,
+            ..Default::default()
         },
     );
     assert_eq!(checks[0].verdict, failed("superseded_by_policy_deck"));
@@ -848,17 +903,13 @@ fn a_later_same_turn_policy_replan_is_not_a_missing_card_failure() {
         "POLICY_COLONIZATION".to_string(),
         "POLICY_URBAN_PLANNING".to_string(),
     ];
-    assert!(!later_policy_deck_matches(
-        &[PendingOrders {
-            turn: 64,
-            frame: 2,
-            orders: vec![later],
-            before: pending.before.clone(),
-        }],
-        64,
-        pending.frame,
-        &unchanged
-    ));
+    let not_landed = PendingOrders {
+        turn: 64,
+        frame: 2,
+        orders: vec![later],
+        before: pending.before.clone(),
+    };
+    assert!(!superseded(not_landed, &unchanged));
 
     let deferred = event(
         r#"{"kind":"policy_deck_deferred","turn":64,"desired":["POLICY_CHARISMATIC_LEADER","POLICY_COLONIZATION","POLICY_GOD_KING","POLICY_URBAN_PLANNING"],"why":"same_turn_transaction_in_flight"}"#,
@@ -1620,18 +1671,14 @@ fn recruits_consumed_before_next_turn_are_verified_from_later_frames() {
                     None,
                 )],
             };
-            let checks = verify_orders_with_later_fortifications(
+            let checks = judge_alone(
                 &pending,
                 &after,
                 &no_tiles(),
                 &[],
                 &[],
-                LaterOrderEvidence {
-                    states: &[observed],
-                    fortified: &std::collections::BTreeSet::new(),
-                    moved: &std::collections::BTreeSet::new(),
-                    policy_deck: false,
-                },
+                &[observed],
+                LaterFrames::default(),
             );
             assert_eq!(
                 checks[0].verdict,
@@ -1874,7 +1921,7 @@ fn unit_states_are_read_back_from_the_unit() {
 /// for the axis that had no guard.
 ///
 /// ⚠⚠ The kind list has been discovered-not-listed since it was written;
-/// the unit VERBS never were. `verify_unit_order` ends in
+/// the unit VERBS never were. `UnitReadback::verdict` ends in
 /// `_ => Verdict::Unverifiable`, so a verb added to `translate` without a
 /// matching arm leaves the actuation contract in silence — no failure, no
 /// notice, and no row in any rate, because `Unverifiable` orders are
@@ -1895,18 +1942,9 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
     //
     // Two shapes carry a verb: the literal `verb: Some("FORTIFY"…)` inside
     // such a block, and a `let verb = if … { "CAPTURE" } else { "MOVE_TO" }`
-    // above one. Both are read. Comments are stripped first — they quote
-    // verbs, and they quote ordinary shouted words too ("ZERO captures"),
-    // which a bare literal scan cannot tell apart.
-    let source = order_writers();
-    let code: String = source
-        .lines()
-        .map(|line| match line.find("//") {
-            Some(at) if line[..at].matches('"').count() % 2 == 0 => &line[..at],
-            _ => line,
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
+    // above one. Both are read. The translation table makes its orders by
+    // calls instead, and is read by `unit_orders_of_the_table`.
+    let code = without_comments(&order_writers());
     fn upper_literals(block: &str, into: &mut std::collections::BTreeSet<String>) {
         for (at, _) in block.match_indices('"') {
             let rest = &block[at + 1..];
@@ -1958,6 +1996,7 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
         &code[from..from + end]
     }
     let mut verbs: std::collections::BTreeSet<String> = Default::default();
+    upper_literals(&unit_orders_of_the_table(), &mut verbs);
     for (index, _) in code.match_indices("Order {") {
         let block = balanced(&code, index + "Order ".len());
         if !block.contains("kind: \"unit\"") {
@@ -2025,7 +2064,7 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
         .filter(|verb| !verb.starts_with("SPY_"))
         .collect();
     assert!(
-        issued.len() > 10,
+        issued.len() > 30,
         "the scan found only {issued:?}; it has stopped seeing the verbs"
     );
     let after = frame(2);
@@ -2055,7 +2094,7 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
         let verdict = check(&probe, &before, &after, evidence);
         assert!(
             (verdict != Verdict::Unverifiable) != unverifiable_unit_verb(verb),
-            "unit verb {verb:?} is neither checked by `verify_unit_order` nor listed in \
+            "unit verb {verb:?} is neither checked by `verify_order_later` nor listed in \
                  UNVERIFIABLE_UNIT_VERBS with a reason (got {verdict:?})"
         );
     }
@@ -2583,7 +2622,22 @@ fn every_issued_order_kind_is_checked_or_declared_unverifiable() {
             }
         }
     }
-    assert!(kinds.len() > 20, "the scan found only {kinds:?}");
+    // In the translation table a kind is the first argument of the call that makes
+    // the order: `bridge.city("produce", …)`.
+    let table = include_str!("translation.rs");
+    for call in table.split('(').skip(1) {
+        let Some((kind, rest)) = call
+            .trim_start()
+            .strip_prefix('"')
+            .and_then(|s| s.split_once('"'))
+        else {
+            continue;
+        };
+        if rest.starts_with(',') && kind.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
+            kinds.insert(kind);
+        }
+    }
+    assert!(kinds.len() > 40, "the scan found only {kinds:?}");
     let mut before = frame(1);
     before.units = vec![unit(1, "UNIT_WARRIOR", 1, 1)];
     let mut after = frame(2);
@@ -3221,18 +3275,14 @@ fn later_same_turn_queue_and_interturn_wall_damage_verify_bombarded_repairs() {
         orders: vec![repair.clone()],
         before: before.clone(),
     };
-    let checks = verify_orders_with_later_fortifications(
+    let checks = judge_alone(
         &pending,
         &after_same_dmg,
         &no_tiles(),
         &[],
         &pending.orders,
-        LaterOrderEvidence {
-            states: &[same_turn],
-            fortified: &std::collections::BTreeSet::new(),
-            moved: &std::collections::BTreeSet::new(),
-            policy_deck: false,
-        },
+        &[same_turn],
+        LaterFrames::default(),
     );
     assert_eq!(
         checks[0].verdict,
@@ -3352,18 +3402,14 @@ fn retreating_rock_band_capture_verifies_via_same_turn_displacement_and_arrival(
 
     // 1. Same-turn displacement of the retreating Rock Band verifies CAPTURE
     // even when the Rock Band remains visible at full HP in its home city.
-    let via_displacement = verify_orders_with_later_fortifications(
+    let via_displacement = judge_alone(
         &pending,
         &next_turn,
         &Snapshot::from_chunks(&[]),
         &[],
         &pending.orders,
-        LaterOrderEvidence {
-            states: std::slice::from_ref(&same_turn_after),
-            fortified: &std::collections::BTreeSet::new(),
-            moved: &std::collections::BTreeSet::new(),
-            policy_deck: false,
-        },
+        std::slice::from_ref(&same_turn_after),
+        LaterFrames::default(),
     );
     assert_eq!(via_displacement[0].verdict, Verdict::Verified);
 
@@ -3385,7 +3431,15 @@ fn retreating_rock_band_capture_verifies_via_same_turn_displacement_and_arrival(
     // 3. Without same-turn displacement or arrival evidence, a Rock Band that
     // merely walked away on the rival's own turn between t123 and t124 does not
     // falsely verify a failed CAPTURE.
-    let unverified = verify_orders(&pending, &next_turn, &Snapshot::from_chunks(&[]), &[], &[]);
+    let unverified = judge_alone(
+        &pending,
+        &next_turn,
+        &Snapshot::from_chunks(&[]),
+        &[],
+        &[],
+        &[],
+        LaterFrames::default(),
+    );
     assert_eq!(unverified[0].verdict, failed("not_captured"));
 }
 
@@ -3538,12 +3592,14 @@ fn consumed_builder_move_to_verifies_when_improved_on_destination() {
         before,
     };
     let improved = event(r#"{"kind":"improved","turn":80,"x":11,"y":10,"im":"IMPROVEMENT_MINE"}"#);
-    let checks = verify_orders(
+    let checks = judge_alone(
         &pending,
         &after,
         &Snapshot::from_chunks(&[]),
         &[improved],
         &pending.orders,
+        &[],
+        LaterFrames::default(),
     );
     assert_eq!(checks[0].verdict, Verdict::Verified);
     assert_eq!(checks[1].verdict, Verdict::Verified);

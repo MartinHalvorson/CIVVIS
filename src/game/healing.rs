@@ -190,7 +190,7 @@ impl Game {
     /// gun. The Strength an unpaid bill costs is modelled separately in
     /// `process_strategic_resources`.
     pub(crate) fn unit_fuel_starved(&self, unit: &Unit) -> bool {
-        if unit.free_upkeep {
+        if unit.free_upkeep || self.units_need_no_resource(unit.owner) {
             return false;
         }
         let spec = &self.rules.units[unit.kind];
@@ -267,6 +267,13 @@ impl Game {
         let owner_city = tile
             .and_then(|tile| tile.owner_city)
             .and_then(|city_id| self.cities.get(&city_id));
+        // Twilight Valor: nothing its owner has heals outside the owner's own
+        // territory, not even beside a Medic.
+        if owner_city.is_none_or(|city| city.owner != owner)
+            && self.policy_effect(owner, crate::name!("no_healing_abroad")) > 0.0
+        {
+            return 0;
+        }
         if !player.governor_roster.is_empty()
             && owner_city.is_some_and(|city| {
                 city.owner == owner

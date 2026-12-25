@@ -18,7 +18,9 @@ impl Game {
     /// unit can enter, but victory and elimination are deferred until the
     /// conqueror chooses the city's fate.
     pub(super) fn capture_city(&mut self, cid: u32, new_owner: usize) {
+        let old = self.cities[&cid].owner;
         self.transfer_city(cid, new_owner, true);
+        self.win_emergency_by_capture(cid, old, new_owner);
         // A battlefield puts no verdict to the captor. There is no reason to
         // raze the objective and nobody to liberate it for, so the city is
         // kept the moment it falls and the battle goes on — or ends, if that
@@ -26,6 +28,30 @@ impl Game {
         // stopping the turn.
         if self.is_arena() {
             let _ = self.do_keep_city(new_owner, cid);
+        }
+    }
+
+    /// A Military, Nuclear or Betrayal Emergency asks its members to capture
+    /// the city, whatever they do with it then (`GoalTrigger` `EMERGENCY_TRIGGER_TAKE_CITY`,
+    /// `LOC_EMERGENCY_GOAL_CAPTURE_SPECIFIC_CITY`). The City-State Emergency
+    /// asks for its freedom, so that one waits for `do_liberate_city`.
+    fn win_emergency_by_capture(&mut self, cid: u32, target: usize, captor: usize) {
+        let won: Vec<u32> = self
+            .active_emergencies
+            .iter_mut()
+            .filter(|emergency| {
+                emergency.arms_its_members()
+                    && emergency.city == cid
+                    && emergency.target == target
+                    && emergency.members.contains(&captor)
+            })
+            .map(|emergency| {
+                *emergency.contributions.entry(captor).or_insert(0) += 1;
+                emergency.id
+            })
+            .collect();
+        for emergency in won {
+            self.resolve_emergency(emergency, true);
         }
     }
 
@@ -193,6 +219,8 @@ impl Game {
         {
             let city = self.cities.get_mut(&cid).unwrap();
             city.owner = new_owner;
+            // Its Palace went with the old owner; one that comes back is new.
+            city.ruined.remove(&crate::name!("palace"));
             city.queue.clear();
             city.production_progress
                 .retain(|item, _| !item.starts_with("district:"));
@@ -330,7 +358,12 @@ impl Game {
                 let Some(unit) = self.units.get(&oid) else {
                     continue;
                 };
-                if unit.owner == old {
+                // A levied unit is its Suzerain's, and falls with the city too.
+                let levied = conquest
+                    && unit.owner != new_owner
+                    && unit.levied_from == Some(old)
+                    && self.is_at_war(new_owner, unit.owner);
+                if unit.owner == old || levied {
                     if conquest {
                         self.tally_combat_death(new_owner, oid);
                     }
@@ -384,8 +417,10 @@ impl Game {
             .ok_or_else(|| "that city's fate is already resolved".to_string())
     }
 
+    /// What the war counts as for `attacker`, who takes the city.
     fn war_profile_for(&self, attacker: usize, defender: usize) -> CasusBelliProfile {
-        self.war_sides(attacker, defender)
+        let profile = self
+            .war_sides(attacker, defender)
             .and_then(|(first, second)| self.wars.get(&pair(first, second)))
             .and_then(|war| war.casus_belli.as_deref())
             .and_then(casus_belli_profile)
@@ -393,7 +428,8 @@ impl Game {
             // without a durable declaration record.  Preserve the old formal
             // capture baseline rather than charging a surprise multiplier
             // simply because the history predates the new field.
-            .unwrap_or_else(|| casus_belli_profile("formal_war").unwrap())
+            .unwrap_or_else(|| casus_belli_profile("formal_war").unwrap());
+        self.war_profile_of(attacker, profile)
     }
 
     fn city_fate_grievances(
@@ -632,6 +668,16 @@ impl Game {
         // a unique World Wonder cannot be constructed for a second time.
         self.city_by_pos.remove(&self.map.tiles, city.pos);
         self.cities.remove(&cid);
+        // The ship that took the city cannot stay where its harbour was.
+        for uid in self.units_at(city.pos) {
+            let ship = self
+                .units
+                .get(&uid)
+                .is_some_and(|unit| self.rules.units[unit.kind].domain.as_deref() == Some("sea"));
+            if ship && !self.unit_can_traverse(uid, city.pos) {
+                self.displace_unit_from_closed_border(uid, None);
+            }
+        }
         // The card in the place a Wonder here gave its conqueror goes too.
         if !city.wonders.is_empty() {
             self.trim_policies_to_slots(pid);
@@ -680,7 +726,9 @@ impl Game {
         let emergency_ids: Vec<u32> = self
             .active_emergencies
             .iter_mut()
-            .filter(|emergency| emergency.city == cid && emergency.target == defeated)
+            .filter(|emergency| {
+                emergency.is_a_war() && emergency.city == cid && emergency.target == defeated
+            })
             .map(|emergency| {
                 if emergency.members.contains(&pid) {
                     *emergency.contributions.entry(pid).or_insert(0) += 1;
@@ -693,6 +741,8 @@ impl Game {
         {
             let city = self.cities.get_mut(&cid).unwrap();
             city.owner = original_owner;
+            // Its Palace went with the old owner; one that comes back is new.
+            city.ruined.remove(&crate::name!("palace"));
             city.captured_from = None;
             city.occupied_from = None;
             city.occupation_grievance = None;

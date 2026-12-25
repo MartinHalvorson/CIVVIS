@@ -1557,6 +1557,18 @@ const HEALTH_FIGURE_MIN_DEVICE_PX = 6;
 function healthFigureLegible(context, size, scale = canvasScale(context)) {
   return size * scale >= HEALTH_FIGURE_MIN_DEVICE_PX;
 }
+// A bar grows with the map, and the browser makes a font for every size it is asked for:
+// a zoom asked for some hundred that nothing would use again, and as it keeps fifty to a
+// canvas the plates' own went with them. So the letters keep to one size and the canvas
+// grows them, round the point they are written at. The caller restores it.
+const HEALTH_FIGURE_FONT = '900 10px "Arial Narrow",Inter,sans-serif';
+function inOneFont(context, font, size, x, y) {
+  const grown = size / parseFloat(font.slice(font.indexOf(" ")));
+  context.save();
+  context.translate(x * (1 - grown), y * (1 - grown)); context.scale(grown, grown);
+  context.font = font;
+  return grown;
+}
 // How many device pixels one unit of a canvas is. Each answer is an object of
 // the browser's own, about a kilobyte that stays until the browser next clears
 // up, so a painter that has just set the scale itself hands it on instead: the
@@ -2321,13 +2333,17 @@ function* planetMiniLookMap(index) {
   }
   index.look = map;
 }
-const PLANET_MINI_LOOK_SLICE_MS = 4, PLANET_MINI_LOOK_WAIT_MS = 2000;
+// ★★ A SLOW COMPUTER'S PAGE IS NEVER IDLE while a game runs, so there the wait is what
+// each slice takes. At two seconds the map was not there 102 turns into a game, and
+// their minimaps cost 25 ms each, not 11 (2026-12-25, docs/VIEWER_SMOOTHNESS.md).
+const PLANET_MINI_LOOK_SLICE_MS = 4;
+const PLANET_MINI_LOOK_WAIT_MS = 50;
 function planetMiniLookSoon(index, projection, width, height) {
   if (index.lookFor) { index.lookFor = [projection, width, height]; return; }
   index.lookFor = [projection, width, height];
   const drawnUp = planetMiniLookMap(index);
   const ask = () => typeof requestIdleCallback === "function"
-    ? requestIdleCallback(some, {timeout:PLANET_MINI_LOOK_WAIT_MS}) : setTimeout(some, 50);
+    ? requestIdleCallback(some, {timeout:PLANET_MINI_LOOK_WAIT_MS}) : setTimeout(some, PLANET_MINI_LOOK_WAIT_MS);
   const some = () => {
     if (PLANET_MINI_INDEX !== index) return;                // of a world that has gone
     const until = performance.now() + PLANET_MINI_LOOK_SLICE_MS;
@@ -3919,17 +3935,17 @@ const tileYieldSheet = {canvas: null, context: null, full: false, side: 0, place
 // tile is painted once on a sheet, and every tile of that kind is stamped.
 //
 // What a kind is, the globe's marks have worked out: all a tile says that its
-// painters read (`planetGpuMapMarkFields`). One seen for the first time is inked
-// on the page, and painted on the sheet after that drawing, the commonest first:
-// a sheet written to between two stamps would be copied each time.
+// painters read (`planetGpuMapMarkFields`). Those a drawing finds missing are painted
+// on the sheet before it stamps any, the commonest first: a sheet written to between
+// two stamps would be copied each time.
 // A map unit is less than this many points wide and less than this many of the canvas's
 // pixels; and a picture has so many pixels for each one that it covers.
 const FLAT_MARK_FAR = .5, FLAT_MARK_SHARP = .8, FLAT_MARK_FINE = 1.75;
 // Half a picture, in map units: the glow round a wonder on a hill is what reaches furthest.
-const FLAT_MARK_HALF = S * 1.6, FLAT_MARK_ACROSS = 24, FLAT_MARK_SIDE = 2048, FLAT_MARK_NEW = 24;
+const FLAT_MARK_HALF = S * 1.6, FLAT_MARK_ACROSS = 24, FLAT_MARK_SIDE = 2048;
 const FLAT_MARK_TILES = new WeakMap();
 const flatMarks = {
-  canvas: null, context: null, places: new Map(), free: [], next: 0, across: 0, side: 0, fine: 0, about: "", drawing: 0,
+  canvas: null, context: null, places: new Map(), free: [], next: 0, across: 0, side: 0, fine: 0, about: "", drawing: 0, rot: 0,
 };
 function beginFlatMarks(fine, about) {
   const sheet = flatMarks, side = 2 * (Math.ceil(FLAT_MARK_HALF * fine) + 1);
@@ -3941,78 +3957,93 @@ function beginFlatMarks(fine, about) {
   Object.assign(sheet, {fine, about, side, across, next: 0});
 }
 function dropFlatMarks() {
+  dropFlatTowns();
   const sheet = flatMarks;
   if (!sheet.canvas) return;
   sheet.canvas.width = sheet.canvas.height = 0;
   Object.assign(sheet, {canvas: null, context: null, fine: 0});
 }
-// For one drawing of the ground: `stamp` answers whether the tile is dealt with,
-// `made` paints what was missing. Null when the map is too near, or is turned: a
-// landmark is cut to its hex, which turns with the map while the landmark does not.
+// For one drawing of the ground: `ready` is given its tiles and paints the pictures that
+// are missing, `stamp` answers whether a tile is dealt with. Null when the map is too near,
+// or is being turned: a landmark is cut to its hex, which turns with the map while the
+// landmark does not, so a sheet is of one bearing. A player's map keeps to one until it
+// has found north, and one that a hand is turning has another in every drawing.
 function flatMarkStamper(cityTiles, campSet, districtBuildings) {
   const shown = cam.scale * DPR;
-  if (cam.scale >= FLAT_MARK_FAR || shown >= FLAT_MARK_SHARP || cam.rot) return null;
+  const turning = flatMarks.rot !== cam.rot;
+  flatMarks.rot = cam.rot;
+  if (cam.scale >= FLAT_MARK_FAR || shown >= FLAT_MARK_SHARP || turning) return null;
   const sheet = flatMarks, near = sheet.fine / (shown * FLAT_MARK_FINE);
   const about = [state.seed, SHOW_RESOURCES, RESOURCE_DISPLAY, SHOW_ARTIFACT_SITES,
-                 shouldDrawResourceBadges(), state.view_player ?? ""].join("|");
+                 shouldDrawResourceBadges(), state.view_player ?? "", cam.rot].join("|");
   if (!(near >= .75 && near <= 1.4) || sheet.about !== about) beginFlatMarks(shown * FLAT_MARK_FINE, about);
-  const {canvas, places, side} = sheet, half = side / 2 / sheet.fine, drawing = ++sheet.drawing, missing = new Map();
+  const {canvas, places, side} = sheet, half = side / 2 / sheet.fine, drawing = ++sheet.drawing;
   // Weather that moves is not the tile's own, and stays on the page.
   const weather = new Set();
   for (const event of state.active_disasters || []) for (const pos of event.tiles || []) weather.add(key(pos));
+  const paintMissing = missing => {
+    const squares = sheet.across ** 2;
+    // Kinds that this drawing has no use for give up their squares.
+    if (missing.size > squares - sheet.next + sheet.free.length)
+      for (const [kind, place] of places)
+        if (place.used !== drawing) { places.delete(kind); place.kind = null; sheet.free.push(place); }
+    for (const [kind, alike] of [...missing].sort((a, b) => b[1].length - a[1].length)) {
+      let place = sheet.free.pop();
+      if (!place) {
+        if (sheet.next === squares) break;
+        const n = sheet.next++;
+        place = {x: n % sheet.across * side, y: Math.floor(n / sheet.across) * side};
+      }
+      const made = {x: place.x, y: place.y, kind, used: drawing}, {t, k} = alike[0];
+      paintFlatMark(made.x, made.y, () => drawFlatTileMarks(t, k, 0, 0, cityTiles, campSet, districtBuildings));
+      places.set(kind, made);
+      for (const {own} of alike) own.place = made;
+    }
+  };
   return {
-    stamp(t, k, x, y) {
-      let own = FLAT_MARK_TILES.get(t);
-      if (!own || own.about !== about) {
-        const badge = resourceMarkerVisible(t);
-        own = {about, badge, place: null, camp: false, seated: false, buildings: "",
-               bare: !(t.terrain === "mountain" || t.feature || t.hills || t.improvement || badge || t.district ||
-                       t.wonder || t.storm || t.drought || t.flooded || t.submerged)};
-        FLAT_MARK_TILES.set(t, own);
-      }
-      const camp = campSet.has(k);
-      if (weather.size && weather.has(k)) return false;
-      if (own.bare && !camp) return true;
-      const seated = hillSeatsLow(t, k, cityTiles);
-      const buildings = t.district ? JSON.stringify(districtBuildings.get(k) || null) : "";
-      let place = own.place;
-      if (!place?.kind || own.camp !== camp || own.seated !== seated || own.buildings !== buildings) {
-        const kind = `${planetGpuMapMarkFields(t)}|${own.badge ? 1 : 0}${camp ? 1 : 0}${seated ? 1 : 0}|${buildings}`;
-        place = places.get(kind);
-        if (!place) {
-          const seen = missing.get(kind);
-          if (seen) seen.count++; else missing.set(kind, {count: 1, t, k});
-          return false;
+    ready(onscreen) {
+      const missing = new Map();
+      for (const [, , t] of onscreen) {
+        if (isNaturalWonder(t.feature)) continue;      // it is painted whole, over all its tiles
+        const k = key(t.pos);
+        let own = FLAT_MARK_TILES.get(t);
+        if (!own || own.about !== about) {
+          const badge = resourceMarkerVisible(t);
+          own = {about, badge, place: null, camp: false, seated: false, buildings: "", drawing: 0, inked: false,
+                 bare: !(t.terrain === "mountain" || t.feature || t.hills || t.improvement || badge || t.district ||
+                         t.wonder || t.storm || t.drought || t.flooded || t.submerged)};
+          FLAT_MARK_TILES.set(t, own);
         }
-        Object.assign(own, {place, camp, seated, buildings});
+        const camp = campSet.has(k);
+        own.drawing = drawing; own.inked = weather.size > 0 && weather.has(k);
+        if (own.inked || own.bare && !camp) { own.place = null; continue; }
+        const seated = hillSeatsLow(t, k, cityTiles);
+        const buildings = t.district ? JSON.stringify(districtBuildings.get(k) || null) : "";
+        if (!own.place?.kind || own.camp !== camp || own.seated !== seated || own.buildings !== buildings) {
+          const kind = `${planetGpuMapMarkFields(t)}|${own.badge ? 1 : 0}${camp ? 1 : 0}${seated ? 1 : 0}|${buildings}`;
+          Object.assign(own, {place: places.get(kind) || null, camp, seated, buildings});
+          if (!own.place) {
+            own.inked = true;                          // unless there is a square for it
+            const alike = missing.get(kind);
+            if (alike) alike.push({own, t, k}); else missing.set(kind, [{own, t, k}]);
+          }
+        }
+        if (own.place) own.place.used = drawing;
       }
-      place.used = drawing;
+      if (missing.size) paintMissing(missing);
+    },
+    stamp(t, x, y) {
+      const own = FLAT_MARK_TILES.get(t);
+      if (own?.drawing !== drawing) return false;
+      const {place} = own;
+      if (!place) return !own.inked;
       cx.drawImage(canvas, place.x, place.y, side, side, x - half, y - half, half * 2, half * 2);
       return true;
     },
-    made() {
-      const wanted = [...missing].sort((a, b) => b[1].count - a[1].count).slice(0, FLAT_MARK_NEW);
-      const squares = sheet.across ** 2;
-      // Kinds that this drawing had no use for give up their squares.
-      if (wanted.length > squares - sheet.next + sheet.free.length)
-        for (const [kind, place] of places)
-          if (place.used !== drawing) { places.delete(kind); place.kind = null; sheet.free.push(place); }
-      for (const [kind, {t, k}] of wanted) {
-        let place = sheet.free.pop();
-        if (!place) {
-          if (sheet.next === squares) break;
-          const n = sheet.next++;
-          place = {x: n % sheet.across * side, y: Math.floor(n / sheet.across) * side};
-        }
-        const {x, y} = place;
-        paintFlatMark(x, y, () => drawFlatTileMarks(t, k, 0, 0, cityTiles, campSet, districtBuildings));
-        places.set(kind, {x, y, kind, used: drawing});
-      }
-    },
   };
 }
-function paintFlatMark(x, y, paint) {
-  const {context: g, side, fine} = flatMarks, page = cx;
+function paintFlatMark(x, y, paint, sheet = flatMarks) {
+  const {context: g, side, fine} = sheet, page = cx;
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.clearRect(x, y, side, side);
   g.save();
@@ -4021,6 +4052,54 @@ function paintFlatMark(x, y, paint) {
   g.textAlign = "center"; g.textBaseline = "middle";
   cx = g;
   try { paint(); } finally { cx = page; g.restore(); }
+}
+// The towns of a world seen from afar, likewise: houses and a keep of some
+// twelve to forty strokes in a few pixels, painted again for every frame. One
+// picture to a city, of its size and its empire's colour.
+const FLAT_TOWN_HALF = 32, FLAT_TOWN_ACROSS = 16;
+const flatTowns = {
+  canvas: null, context: null, places: new Map(), free: [], next: 0, side: 0, fine: 0, drawing: 0,
+};
+function dropFlatTowns() {
+  if (!flatTowns.canvas) return;
+  flatTowns.canvas.width = flatTowns.canvas.height = 0;
+  Object.assign(flatTowns, {canvas: null, context: null, fine: 0});
+}
+function flatTownStamper() {
+  const shown = cam.scale * DPR, sheet = flatTowns, near = sheet.fine / (shown * FLAT_MARK_FINE);
+  if (cam.scale >= FLAT_MARK_FAR || shown >= FLAT_MARK_SHARP) return null;
+  if (!(near >= .75 && near <= 1.4)) {
+    const fine = shown * FLAT_MARK_FINE, side = 2 * (Math.ceil(FLAT_TOWN_HALF * fine) + 1);
+    if (!sheet.canvas) { sheet.canvas = document.createElement("canvas"); sheet.context = sheet.canvas.getContext("2d"); }
+    sheet.canvas.width = sheet.canvas.height = side * FLAT_TOWN_ACROSS;
+    sheet.places.clear(); sheet.free.length = 0;
+    Object.assign(sheet, {fine, side, next: 0});
+  }
+  const {canvas, places, side, fine} = sheet, half = side / 2 / fine, drawing = ++sheet.drawing, missing = new Map();
+  return {
+    stamp(city, x, y) {
+      const kind = `${city.pos}|${city.pop}|${cityBannerColor(city.owner)}|${city.is_capital ? 1 : 0}|${LITF}`;
+      const place = places.get(kind);
+      if (!place) { missing.set(kind, city); return false; }
+      place.used = drawing;
+      cx.drawImage(canvas, place.x, place.y, side, side, x - half, y - half, half * 2, half * 2);
+      return true;
+    },
+    made() {
+      if (missing.size > FLAT_TOWN_ACROSS ** 2 - sheet.next + sheet.free.length)
+        for (const [kind, place] of places) if (place.used !== drawing) { places.delete(kind); sheet.free.push(place); }
+      for (const [kind, city] of missing) {
+        let place = sheet.free.pop();
+        if (!place) {
+          if (sheet.next === FLAT_TOWN_ACROSS ** 2) break;
+          const n = sheet.next++;
+          place = {x: n % FLAT_TOWN_ACROSS * side, y: Math.floor(n / FLAT_TOWN_ACROSS) * side};
+        }
+        paintFlatMark(place.x, place.y, () => drawSettlement(city, 0, 0), sheet);
+        places.set(kind, {x: place.x, y: place.y, used: drawing});
+      }
+    },
+  };
 }
 // ---- end of the flat map's stamps
 
@@ -4407,6 +4486,114 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
   };
 }
 
+// ---- A flat world's minimap is looked up, not painted
+//
+// It was every tile's outline, filled by colour and again by owner, each turn: 3,404 of
+// them on 224 by 80 pixels, 3.2 ms of a turn and 13 at a quarter of the speed
+// (2026-12-25, "A flat world's minimap was 3,404 shapes" in docs/VIEWER_SMOOTHNESS.md).
+// But its tiles stay where they are: which of them a pixel holds, and how much of each,
+// is worked out once (`flatMiniStage`), and a turn only mixes their colours.
+//
+// Working it out takes some 10 ms, so a turn does an eighth of it, and the tiles are
+// painted (`drawFlatMiniTiles`) until it is done. A chart that still grows is laid out
+// anew with every tile found, so it never gets that far and is painted as it was.
+const FLAT_MINI_GOES = 8;
+let flatMini = null;
+function flatMiniLooked(tiles, layout, visible, chart, width, height) {
+  if (typeof ImageData !== "function") return false;
+  const wide = Math.max(1, Math.round(width * DPR)), tall = Math.max(1, Math.round(height * DPR));
+  const asked = `${wide}|${tall}|${DPR}|${chart}|${layout.size}|${layout.originX}|${layout.originY}|${tiles.length}`;
+  if (flatMini?.asked !== asked) { flatMini = {asked, stage:null}; return false; }
+  const stage = flatMini.stage ||= flatMiniStage(tiles, layout, chart, width, height, wide, tall);
+  if (stage.done < tall) { stage.some(Math.ceil(tall / FLAT_MINI_GOES)); return false; }
+  const {columns, rows, shade, out, ends, cells, parts} = stage, inks = new Map(), everyone = visible.size >= tiles.length;
+  for (let i = 0; i < tiles.length; i++) {
+    const {pos, owner} = tiles[i], color = tileGroundColor(tiles[i]);
+    if (columns[i] !== pos[0] || rows[i] !== pos[1]) { flatMini = null; return false; }
+    const held = owner === null || owner === undefined ? 0 : owner + 1, seen = everyone || visible.has(key(pos)) ? 1 : 0;
+    let own = inks.get(color);
+    if (!own) inks.set(color, own = []);
+    shade[i] = own[2 * held + seen] ??= flatMiniInk(color, held ? owner : null, seen);
+  }
+  for (let pixel = 0, i = 0; pixel < out.length; pixel++) {
+    const end = ends[pixel];
+    if (end - i === 1) { out[pixel] = shade[cells[i++]]; continue; }
+    let odd = 0x800080, even = 128;
+    for (; i < end; i++) {
+      const ink = shade[cells[i]], part = parts[i];
+      odd += (ink & 0xff00ff) * part; even += (ink >>> 8 & 255) * part;
+    }
+    out[pixel] = 255 << 24 | odd >>> 8 & 0xff00ff | even >>> 8 << 8;
+  }
+  mx2.putImageData(stage.image, 0, 0);
+  return true;
+}
+// A tile's ground, darker where it is out of sight, under its owner's wash.
+function flatMiniInk(color, owner, seen) {
+  let ink = rgbOf(seen ? color : shade(color, 0.42));
+  if (owner !== null) {
+    const over = rgbOf(cityBannerColor(owner)), alpha = TERRITORY_TINT_SCALE * (ownerIsCityState(owner)
+      ? MAP_CIV_HIERARCHY.minimapCityState : MAP_CIV_HIERARCHY.minimapMajor);
+    ink = ink.map((part, i) => part * (1 - alpha) + over[i] * alpha);
+  }
+  return (255 << 24 | Math.round(ink[2]) << 16 | Math.round(ink[1]) << 8 | Math.round(ink[0])) >>> 0;
+}
+// Which tiles each pixel holds, in 256ths of it: the pixel's own run of `cells` and
+// `parts` ends at `ends`. A place past the world's edge holds cell `many`, which is black.
+function flatMiniStage(tiles, layout, chart, width, height, wide, tall) {
+  const {size, originX, originY} = layout, stepX = SQ3 * size / 2, stepY = 1.5 * size, many = tiles.length;
+  const columns = new Int32Array(many), rows = new Int32Array(many), across = new Int32Array(many), down = new Int32Array(many);
+  let west = Infinity, east = -Infinity, north = Infinity, south = -Infinity;
+  tiles.forEach(({pos}, i) => {
+    const [x, y] = miniHexCenter(pos, layout);
+    columns[i] = pos[0]; rows[i] = pos[1];
+    across[i] = Math.round((x - originX) / stepX); down[i] = Math.round((y - originY) / stepY);
+    west = Math.min(west, across[i]); east = Math.max(east, across[i]);
+    north = Math.min(north, down[i]); south = Math.max(south, down[i]);
+  });
+  // A place is counted in half columns and rows, with two to spare on every side.
+  west -= 2; east += 2; north -= 2; south += 2;
+  const row = east - west + 1, bottom = south - north, grid = new Int32Array(row * (bottom + 1)).fill(-1);
+  for (let i = 0; i < many; i++) grid[(down[i] - north) * row + across[i] - west] = i;
+  // Every other place of a row is a tile's middle, and a point is the tile's whose middle
+  // is nearest: that of the row above or that of the row below.
+  const odd = many ? across[0] - west + down[0] - north & 1 : 0;
+  const cellAt = (u, v) => {
+    if (!(u >= 1 && u < row - 2 && v >= 0 && v < bottom)) return many;
+    const above = v | 0;
+    let best = -1, near = Infinity;
+    for (let j = above; j <= above + 1; j++) {
+      const first = j + odd & 1, k = 2 * ((u - first) / 2 + .5 | 0) + first;
+      const dx = (u - k) * stepX, dy = (v - j) * stepY, far = dx * dx + dy * dy;
+      if (far < near) { near = far; best = grid[j * row + k]; }
+    }
+    return best < 0 ? many : best;
+  };
+  // Four looks each way where a tile is hardly wider than a pixel, or two.
+  const looks = size * DPR < 3 ? 4 : 2, part = 256 / (looks * looks), fine = 1 / (looks * DPR);
+  const cos = Math.cos(chart), sin = Math.sin(chart), midX = width / 2, midY = height / 2;
+  const image = new ImageData(wide, tall), shade = new Uint32Array(many + 1), ends = new Uint32Array(wide * tall), cells = [], parts = [];
+  shade[many] = 0xff000000;
+  const some = goes => {
+    const from = stage.done, to = stage.done = Math.min(tall, from + goes);
+    for (let y = from, pixel = from * wide; y < to; y++) for (let x = 0; x < wide; x++, pixel++) {
+      const begin = cells.length;
+      for (let j = 0; j < looks; j++) for (let i = 0; i < looks; i++) {
+        const h = (x * looks + i + .5) * fine - midX, v = (y * looks + j + .5) * fine - midY;
+        const cell = cellAt((midX + h * cos + v * sin - originX) / stepX - west, (midY - h * sin + v * cos - originY) / stepY - north);
+        let at = begin;
+        while (at < cells.length && cells[at] !== cell) at++;
+        if (at < cells.length) parts[at] += part; else { cells.push(cell); parts.push(part); }
+      }
+      ends[pixel] = cells.length;
+    }
+    if (to === tall) { stage.cells = Uint32Array.from(cells); stage.parts = Uint16Array.from(parts); }
+  };
+  const stage = {done:0, some, image, out:new Uint32Array(image.data.buffer), shade, columns, rows, ends, cells, parts};
+  return stage;
+}
+// --- end of the looked-up minimap of a flat world
+
 // ---- Flat map, flat minimap, and flat movement-tail batching
 //
 // Simulator views (/debugger, /doctor-strange, /edge-of-tomorrow, /moneyball,
@@ -4528,9 +4715,23 @@ function flatCoverTest(across, down = across) {
   flatCover.cut = flatCover.panels;
   return (x, y) => boxes.some(box => x > box[0] && x < box[2] && y > box[1] && y < box[3]);
 }
+// The same of what stands on the ground, or past the edges of the map. The ground asks for
+// the tiles in view; cities and units were painted wherever they were, in every frame.
+function flatUnseenTest(across, down = across) {
+  const covered = flatCoverTest(across, down);
+  const right = MAPW / (2 * cam.scale) + across, bottom = MAPH / (2 * cam.scale * cameraTiltProjection()) + down;
+  return (x, y) => x < -right || x > right || y < -bottom || y > bottom || covered !== null && covered(x, y);
+}
 function flatCityHidden() {
   const glow = FLAT_COVER_GLOW / cam.scale;
-  return flatCoverTest(FLAT_COVER_CITY[0] * S + glow, FLAT_COVER_CITY[1] * S + glow);
+  return flatUnseenTest(FLAT_COVER_CITY[0] * S + glow, FLAT_COVER_CITY[1] * S + glow);
+}
+// Of a line through some points: whether the box round it is past an edge of the map.
+function flatPathUnseenTest() {
+  const right = MAPW / (2 * cam.scale) + FLAT_COVER_TILE * S;
+  const bottom = MAPH / (2 * cam.scale * cameraTiltProjection()) + FLAT_COVER_TILE * S;
+  return points => points.every(([x]) => x > right) || points.every(([x]) => x < -right) ||
+                   points.every(([, y]) => y > bottom) || points.every(([, y]) => y < -bottom);
 }
 function uncoveredFlatTiles(onscreen) {
   flatCover.cut = null;
@@ -4663,7 +4864,7 @@ function flatWorldTransform() {
 // The ground under this frame: a sheet if one serves, or painted on the page.
 function flatGroundFor(now0) {
   flatGround.now = {x: cam.x, y: cam.y, scale: cam.scale, at: performance.now()};
-  const held = heldFlatGround(now0);
+  const held = chartedFlatGround(now0) || heldFlatGround(now0);
   if (held) return held;
   const began = performance.now(), drawn = drawFlatGround(now0);
   flatGround.cost = performance.now() - began;
@@ -4762,10 +4963,271 @@ function showFlatVeil(ground) {
 }
 // A globe needs no sheets, and two of a large screen are tens of megabytes.
 function dropFlatSheets() {
-  for (const name of ["picture", "veil"]) if (flatGround[name]) { flatGround[name].width = 0; flatGround[name] = null; }
-  flatGround.drawn = null;
+  dropFlatPictures();
+  dropFlatChart();
   dropFlatMarks();
 }
+function dropFlatPictures() {
+  for (const name of ["picture", "veil"]) if (flatGround[name]) { flatGround[name].width = 0; flatGround[name] = null; }
+  flatGround.drawn = null;
+}
+// --- The ground of a whole world, kept from turn to turn ----------------------
+//
+// With a whole world in view its camera seldom rests: it drifts, or follows, a
+// little every frame. No sheet made for a place of the camera could serve that
+// (the seam where a round world is cut stands at the edge of the view), so all of
+// the ground was painted once or twice a turn, some 3,400 tiles, for the thirty
+// that had changed. This picture is of the world, not of the view: a turn paints
+// boxes round what changed, and every frame shows it where the camera has got to,
+// a second time past the seam.
+//
+// It is asked for ground that nobody has to be told about: a world known whole,
+// with no lens and no fog. A drawing asked for twice in one turn is asked for by
+// something no tile shows (a switch, art that has arrived), and paints it all.
+//
+// A zoom has another scale in every frame, and none of them is worth a picture. It is
+// shown the one there is, larger or smaller by up to twice, and turns go on being
+// painted at that one's scale; once the camera rests it is painted for where it stopped.
+const FLAT_CHART_TURNS = 32;          // it is painted whole after 2 turns then 4 and so on up to so many
+const FLAT_CHART_MOST = 2.5;          // views: of a map nearer than that a sheet is smaller
+const FLAT_CHART_SHARE = .4;          // of the picture: past this it is painted whole
+const FLAT_CHART_REACH = 2.4;         // hex sides from a tile's middle that a change of it may show
+const FLAT_CHART_NEAR = 1.7;          // and that a change of its marks or its owner does
+const FLAT_CHART_INK = 1.65;          // hex sides from its middle that its own ink reaches
+const FLAT_CHART_BLOCK = 4;           // pixels: the grid that boxes are laid on
+const FLAT_CHART_STRETCH = 2;         // times larger or smaller than painted: in a zoom only
+const FLAT_CHART_PINCH_MS = 120;      // fingers that moved so lately still zoom
+const flatChart = {
+  canvas: null,
+  work: null,
+  asked: "",
+  view: "",
+  scale: 0,
+  zoomed: 0,
+  state: null,
+  tiles: null,
+  beside: null,
+  over: null,
+  near: null,
+  turns: 0,
+  lasts: 2,
+  x: 0,
+  y: 0,
+  stats: {whole: 0, patched: 0, shown: 0, share: 0},
+};
+// What the engine says of a tile that no painter of the ground reads.
+const FLAT_TILE_UNREAD = new Set(["pos", "appeal", "yields", "disaster_yields", "improvement_yields", "tourism", "adjacency",
+  "district_yields", "owner_city", "owner_city_name", "continent", "coastal_lowland", "planned_district", "resource_inactive"]);
+const FLAT_TILE_NEAR = new Set(["owner", "improvement", "pillaged", "resource", "district", "wonder", "storm", "drought"]);
+// What the picture is good for at any scale, or "" for a view that is painted as it was.
+function flatChartView() {
+  const {width, height} = state.map, page = cx.canvas;
+  if (!(width > 0) || TMAP.size < width * height || tileSight().turnVisible !== TMAP) return "";
+  if (mapLens || cam.rot || cameraTiltProjection() !== 1 || mapWrapsY() || falloutHeld.size) return "";
+  if (Number.isInteger(state.view_player) || chartIsOpen() || mapEdgeVeiled()) return "";
+  if (document.documentElement.classList.contains("strange-pane")) return "";
+  if (Math.abs(DPR * MAPW - page.width) > 1 || Math.abs(DPR * MAPH - page.height) > 1) return "";
+  return [DPR, YS, state.seed, width, height, mapWrapsX()].join();
+}
+function flatChartFits() {
+  const page = cx.canvas, pixels = DPR * cam.scale;
+  return WW() * pixels * WH() * YS * pixels <= FLAT_CHART_MOST * page.width * page.height;
+}
+function chartedFlatGround(now0) {
+  const chart = flatChart, view = flatChartView(), {scale} = cam, before = chart.asked;
+  chart.asked = view && `${view}|${scale}`;
+  if (chart.asked !== before) chart.zoomed = now0;
+  // Asked for at one scale twice, the camera rests or only moves. But a turn has a drawing
+  // of its own, which comes between two frames of a zoom at the scale of the first.
+  const glides = Boolean(cameraZoom || cameraFlight || touchGesture && now0 - chart.zoomed < FLAT_CHART_PINCH_MS);
+  const stood = view !== "" && chart.asked === before && !glides;
+  const zooms = !stood && (flatGround.moving || glides) && before.startsWith(`${view}|`);
+  const stretch = view !== "" && chart.view === view ? scale / chart.scale : 0;
+  const serves = stood ? stretch === 1 : stretch >= 1 / FLAT_CHART_STRETCH && stretch <= FLAT_CHART_STRETCH;
+  if (view === "" || !(serves || (stood || zooms) && flatChartFits())) { dropFlatChart(); return null; }
+  if (!serves) beginFlatChart(view);
+  const again = chart.state === state;
+  if (!again || stood && flatGround.moving === null) paintFlatChart(now0, again || ++chart.turns >= chart.lasts);
+  if (chart.scale !== scale || again && glides && flatGround.moving === null) gpuNeedsSettledPaint = true;
+  dropFlatPictures();
+  flatGround.shown = true;
+  showFlatChart();
+  if (chart.state === state) return chart.over;
+  chart.state = state;
+  // What lies over the ground asks this of it, and the same of every frame of a turn.
+  const {visible, turnVisible} = tileSight();
+  return chart.over = {
+    hiddenMap: {open: false, solid: false, cells: [], monsterCells: []}, onscreen: [], tiles: state.map.tiles, visible, visSet: turnVisible,
+    workedSet: new Set(state.cities.flatMap(city => city.citizens ? city.citizens.worked_tiles.map(key) : [])),
+  };
+}
+function beginFlatChart(view) {
+  const chart = flatChart, across = DPR * cam.scale, down = across * YS, room = 2 * Math.ceil(3 * S * across);
+  chart.view = view; chart.scale = cam.scale; chart.lasts = 2; chart.tiles = null; chart.state = null;
+  chart.canvas ||= document.createElement("canvas"); chart.work ||= document.createElement("canvas");
+  let width = Math.ceil(WW() * across) + room, height = Math.ceil(WH() * down) + room;
+  width += (width ^ cx.canvas.width) & 1; height += (height ^ cx.canvas.height) & 1;
+  for (const canvas of [chart.canvas, chart.work]) { canvas.width = width; canvas.height = height; }
+  // About the middle of the world, on the pixels of the page as it now stands.
+  chart.x = cam.x + Math.round((WW() / 2 - cam.x) * across) / across;
+  chart.y = cam.y + Math.round((WH() / 2 - cam.y) * down) / down;
+}
+function dropFlatChart() {
+  const chart = flatChart;
+  for (const name of ["canvas", "work"]) if (chart[name]) { chart[name].width = 0; chart[name] = null; }
+  chart.view = ""; chart.state = chart.tiles = chart.beside = chart.over = null;
+}
+// How far from the tile's middle it looks another way, in hex sides.
+function flatTileChange(tile, old) {
+  let reach = 0;
+  const compare = name => {
+    const now = tile[name], was = old[name];
+    if (now === was || FLAT_TILE_UNREAD.has(name) || (now ?? false) === (was ?? false)) return;
+    if (now && was && typeof now === "object" && typeof was === "object" && JSON.stringify(now) === JSON.stringify(was)) return;
+    reach = Math.max(reach, FLAT_TILE_NEAR.has(name) ? FLAT_CHART_NEAR : FLAT_CHART_REACH);
+  };
+  for (const name in tile) compare(name);
+  for (const name in old) if (!(name in tile)) compare(name);
+  return reach;
+}
+// Everything the ground is painted from that is not a tile's own.
+function flatChartBeside() {
+  const beside = new Map(), note = (tileKey, what) => beside.set(tileKey, `${beside.get(tileKey) || ""}|${what}`);
+  for (const pos of state.camps) note(key(pos), "camp");
+  for (const city of state.cities) note(key(city.pos), "city");
+  for (const [tileKey, buildings] of districtBuildingsByTile()) note(tileKey, JSON.stringify(buildings));
+  // Weather moves and fallout glows: both are painted again every turn.
+  for (const tile of falloutTiles()) note(key(tile.pos), `fallout${state.turn}`);
+  for (const event of state.active_disasters || []) for (const pos of event.tiles || []) note(key(pos), `${event.kind}${state.turn}`);
+  return beside;
+}
+// The places that look another way than when they were painted, or null for all.
+function flatChartChanged() {
+  const chart = flatChart, tiles = state.map.tiles, before = chart.tiles, was = chart.beside, beside = flatChartBeside(), changed = [];
+  chart.tiles = tiles; chart.beside = beside;
+  if (!before || before.length !== tiles.length) return null;
+  for (let at = 0; at < tiles.length; at++) {
+    const tile = tiles[at], old = before[at];
+    if (tile === old) continue;
+    const reach = flatTileChange(tile, old);
+    if (!reach) continue;
+    // A natural wonder is one picture over several tiles.
+    if (tile.pos[0] !== old.pos[0] || tile.pos[1] !== old.pos[1] ||
+        tile.feature !== old.feature && (isNaturalWonder(tile.feature) || isNaturalWonder(old.feature))) return null;
+    changed.push([...tile.pos, reach]);
+  }
+  const beheld = tileKey => changed.push([...tileKey.split(",").map(Number), FLAT_CHART_REACH]);
+  for (const [tileKey, what] of beside) if (was.get(tileKey) !== what) beheld(tileKey);
+  for (const tileKey of was.keys()) if (!beside.has(tileKey)) beheld(tileKey);
+  return changed;
+}
+// Boxes of the picture round those places, and which tiles have ink in them.
+function flatChartBoxes(changed) {
+  const {canvas, stats} = flatChart, block = FLAT_CHART_BLOCK, scale = DPR * cam.scale, ink = FLAT_CHART_INK * S * scale + 1;
+  const across = Math.ceil(canvas.width / block), down = Math.ceil(canvas.height / block);
+  const stale = new Uint8Array(across * down), near = new Uint8Array(across * down);
+  const mark = (grid, x, y, far) => {
+    const x0 = Math.max(0, Math.floor((x - far) / block)), x1 = Math.min(across - 1, Math.floor((x + far) / block));
+    const y0 = Math.max(0, Math.floor((y - far) / block)), y1 = Math.min(down - 1, Math.floor((y + far) / block));
+    if (x0 <= x1) for (let row = y0; row <= y1; row++) grid.fill(1, row * across + x0, row * across + x1 + 1);
+  };
+  const toX = x => x * scale + canvas.width / 2, toY = y => y * scale + canvas.height / 2;
+  const round = WW() * scale, copies = mapWrapsX() ? [-round, 0, round] : [0];
+  for (const [q, r, sides] of changed) {
+    const [x, y] = hexXY(q, r), reach = sides * S * scale + 1;
+    // What stands by the seam shows on both sides of it.
+    for (const past of copies) {
+      mark(stale, toX(x) + past, toY(y), reach);
+      mark(near, toX(x) + past, toY(y), reach + ink + block);
+    }
+  }
+  const boxes = []; let open = [], area = 0;
+  for (let row = 0; row < down; row++) {
+    const now = [];
+    for (let col = 0; col < across; col++) {
+      if (!stale[row * across + col]) continue;
+      let end = col; while (end < across && stale[row * across + end]) end++;
+      let box = open.find(above => above.col === col && above.end === end);
+      if (box) box.to++; else boxes.push(box = {col, end, from: row, to: row + 1});
+      now.push(box); area += end - col; col = end;
+    }
+    open = now;
+  }
+  stats.share = area / (across * down);
+  if (stats.share > FLAT_CHART_SHARE) return null;
+  const at = (x, y) => Math.floor(toY(y) / block) * across + Math.floor(toX(x) / block);
+  return {boxes, near: ([y, x, tile]) => near[at(x, y)] === 1 || isNaturalWonder(tile.feature)};
+}
+// The ground as this turn has it: boxes of it, or all.
+function paintFlatChart(now0, whole) {
+  const chart = flatChart, page = cx, {x, y, scale} = cam, width = MAPW, height = MAPH, {canvas, work, stats} = chart;
+  let done = false;
+  cam.x = chart.x; cam.y = chart.y; cam.scale = chart.scale; MAPW = canvas.width / DPR; MAPH = canvas.height / DPR;
+  try {
+    const changed = flatChartChanged(), patch = whole || !changed ? null : flatChartBoxes(changed);
+    if (!patch) {
+      chart.near = () => true; cx = canvas.getContext("2d");
+      drawFlatGround(now0);
+      if (chart.turns >= chart.lasts) chart.lasts = Math.min(FLAT_CHART_TURNS, 2 * chart.lasts);
+      chart.turns = 0; stats.whole++;
+    } else if (patch.boxes.length) {
+      chart.near = patch.near; cx = work.getContext("2d");
+      drawFlatGround(now0);
+      const g = canvas.getContext("2d"), block = FLAT_CHART_BLOCK;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      for (const {col, end, from, to} of patch.boxes) {
+        const box = [col * block, from * block, (end - col) * block, (to - from) * block];
+        g.clearRect(...box);
+        g.drawImage(work, ...box, ...box);
+      }
+      stats.patched++;
+    }
+    done = true;
+  } finally {
+    cx = page; cam.x = x; cam.y = y; cam.scale = scale; MAPW = width; MAPH = height; chart.near = null;
+    if (!done) chart.tiles = null;
+  }
+}
+function showFlatChart() {
+  const {canvas, x, y, stats} = flatChart, scale = DPR * cam.scale, round = Math.floor(WW() * scale), stretch = cam.scale / flatChart.scale;
+  // On whole pixels, as a sheet is: between two of them the picture would be soft.
+  const page = cx.canvas, place = stretch === 1 ? Math.round : at => at, width = canvas.width * stretch, height = canvas.height * stretch;
+  const left = place(DPR * MAPW / 2 + scale * (wrapX(x) - cam.x) - width / 2);
+  const top = place(DPR * MAPH / 2 + scale * YS * (y - cam.y) - height / 2);
+  stats.shown++;
+  cx.setTransform(1, 0, 0, 1, 0, 0);
+  cx.globalAlpha = 1; cx.lineCap = "butt"; cx.lineJoin = "miter";
+  cx.fillStyle = "#0a0e14"; cx.fillRect(0, 0, page.width, page.height);
+  const lay = at => { if (stretch === 1) cx.drawImage(canvas, at, top); else cx.drawImage(canvas, at, top, width, height); };
+  if (!mapWrapsX()) lay(left);
+  else {
+    cx.save();
+    if (round < page.width) clipToFlatWorld(left + width / 2, top + height / 2, round);
+    for (const at of [left - round, left, left + round]) if (at < page.width && at + width > 0) lay(at);
+    cx.restore();
+  }
+  flatWorldTransform();
+}
+// A view wider than the world shows it once: every tile where it is nearest to
+// the camera, and so an edge that runs along the hexes on both sides.
+function clipToFlatWorld(midX, midY, round) {
+  const {x, y} = flatChart, scale = DPR * cam.scale, hex = S * SQ3, edge = [];
+  for (let row = 0; row < state.map.height; row++) {
+    const first = cam.x - WW() / 2, odd = (row & 1) / 2, col = Math.ceil(first / hex - odd - 1e-9);
+    let at = midX + scale * ((col + odd - .5) * hex - x);
+    // On the copy of the picture that this edge is in.
+    at += round * Math.round((DPR * MAPW / 2 - scale * WW() / 2 - at) / (scale * WW()));
+    const down = midY + scale * YS * (S * 1.5 * row - y);
+    edge.push([at, down - scale * YS * S / 2], [at, down + scale * YS * S / 2]);
+  }
+  const past = 2 * S * scale, [[first, from]] = edge, [last, to] = edge[edge.length - 1];
+  edge.unshift([first, from - past]); edge.push([last, to + past]);
+  cx.beginPath();
+  for (const [at, down] of edge) cx.lineTo(at, down);
+  for (const [at, down] of edge.reverse()) cx.lineTo(at + round, down);
+  cx.closePath(); cx.clip();
+}
+// --- end of the kept ground of a whole world
 function strokeFlatHexBatch(onscreen, color) {
   if (!onscreen.length) return;
   cx.strokeStyle = color;
@@ -5275,19 +5737,36 @@ function stampCityNameplateShell(ctx, bx, by, tw, bannerHeight, popWidth, minorP
 // A capital's star is not in the plate's font, nor a building's sign in any the
 // page names: the first of each sends the browser looking for a font that has
 // it, 79 ms for the star on a slow computer, and that came in the middle of the
-// first zoom on a city. They are looked for once the page has been up a while,
-// each in an idle moment of its own.
-const CITY_SIGN_FONT = "'Segoe UI Symbol', 'Segoe UI Emoji', sans-serif", CITY_SIGNS_AFTER_MS = 3000;
-const CITY_SIGNS = [["800 12px Georgia, serif", "★"], ["12px " + CITY_SIGN_FONT, "⬡"], ["12px " + CITY_SIGN_FONT, "🏛"], ["12px " + CITY_SIGN_FONT, "🛠"]];
-function findCitySigns() {
-  if (!CITY_SIGNS.length || typeof requestIdleCallback !== "function") return;
+// first zoom on a city. So did the narrow figures of a health bar, 30 ms. They
+// are looked for once the page has been up a while: by a worker, which has
+// nothing to paint meanwhile, and what it has found is found for the page too
+// (283 ms of first uses came to 38, docs/VIEWER_SMOOTHNESS.md). The page asks
+// for each after it, in an idle moment of its own: that is quick then, and where
+// there is no such worker it is how they are found.
+const CITY_SIGN_FONT = "'Segoe UI Symbol', 'Segoe UI Emoji', sans-serif", MAP_LETTERS_AFTER_MS = 1500;
+const MAP_LETTERS = [["800 12px Georgia, serif", "★ CITY"], ["700 12px Georgia, serif", "12"], [HEALTH_FIGURE_FONT, "72"], ["12px " + CITY_SIGN_FONT, "⬡"], ["12px " + CITY_SIGN_FONT, "🏛"], ["12px " + CITY_SIGN_FONT, "🛠"], ["10px " + CITY_SIGN_FONT, "🛡"]];
+const MAP_LETTERS_WORKER = `onmessage = event => {
+  const g = new OffscreenCanvas(1, 1).getContext("2d");
+  for (const [font, letters] of event.data) { g.font = font; g.measureText(letters); }
+  postMessage(0);
+};`;
+function findMapLetters() {
+  if (!MAP_LETTERS.length || typeof requestIdleCallback !== "function") return;
   requestIdleCallback(() => {
-    const g = document.createElement("canvas").getContext("2d"), [font, sign] = CITY_SIGNS.shift();
-    g.font = font; g.measureText(sign);
-    findCitySigns();
+    const g = document.createElement("canvas").getContext("2d"), [font, letters] = MAP_LETTERS.shift();
+    g.font = font; g.measureText(letters);
+    findMapLetters();
   });
 }
-setTimeout(findCitySigns, CITY_SIGNS_AFTER_MS);
+function sendForMapLetters() {
+  try {
+    const source = URL.createObjectURL(new Blob([MAP_LETTERS_WORKER], {type: "text/javascript"}));
+    const worker = new Worker(source);
+    worker.onmessage = worker.onerror = () => { worker.terminate(); URL.revokeObjectURL(source); findMapLetters(); };
+    worker.postMessage(MAP_LETTERS);
+  } catch (_) { findMapLetters(); }
+}
+setTimeout(sendForMapLetters, MAP_LETTERS_AFTER_MS);
 
 // ── a nameplate's glow ───────────────────────────────────────────────────────
 // A page that is not lean has a soft glow of the owner's colour round each

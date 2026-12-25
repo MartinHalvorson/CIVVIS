@@ -33,6 +33,14 @@ with an opening rush). A report says how its baseline compares with 36 live game
 under "Field v live games", and warns when the two part. See
 [`docs/CHEAT_SCALE.md`](CHEAT_SCALE.md), "rivals that fight as hard as the live ones".
 
+Since later on 2026-12-24 (PR #9542) its chairs vote on World Leader one by one,
+as RHAI v5 does (`src/ai/advanced/diplomacy/host_world_leader.rs`). Before, they
+turned on a seat with 15 points together, in nearly every session; live, RHAI v5
+voted such a seat down in 1 of 15. The faithful chairs of the other profiles
+turn in 62% to 80% of sessions, now drawn afresh in each game: until then the
+draw was the same in all of them. Do not pool wins with the Diplomatic victory
+on from before and after.
+
 Note on `deity-no-diplo-religion`: refitted on 2026-12-23, and its rivals'
 Culture race on 2026-12-24 (every chair plays Science and draws the visitors a
 real rival does). Snapshots before 2026-12-23 played rivals that launched at a median turn 160 to 171, where real ones do
@@ -140,6 +148,12 @@ python3 tools/deity_gene_screen.py run \
   --work-dir /tmp/deity_rhai_screen --resume \
   --json /tmp/deity_rhai_screen/report.json \
   --markdown /tmp/deity_rhai_screen/report.md
+
+# The same kind of test with its games on GitHub's runners, for this checkout's pushed commit
+# (docs/VERSION_CONTROL.md, "A strategy test's games on idle runners")
+python3 tools/deity_gene_screen.py run --hosted \
+  --profile rhai-5-live --mode paired --genes settle-sooner \
+  --games 300 --start-seed 93500000 --work-dir ~/deity_settle
 
 # Single-gene paired counterfactuals against shared baseline on Deity (no Diplo/Religion)
 python3 tools/deity_gene_screen.py run \

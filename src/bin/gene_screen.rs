@@ -1015,7 +1015,7 @@ const HANDICAP_RIVALS: &str = "rivals";
 /// EVERY major alike, because no seat is a person's — so an Emperor screen
 /// prices genes among six equally boosted seats, which is not what the live
 /// Civilization VI seat meets: there WE get nothing and every rival AI gets
-/// Emperor's +16% science/culture, +40% production/gold and its bonus start
+/// Emperor's +24% science/culture, +60% production/gold and its bonus start
 /// units. `--handicap rivals` exempts every MEASURED seat from the handicap
 /// (`GameOptions::handicap_exempt`) so only the rival chairs play with it,
 /// and `--rival-chairs N` seats up to `players - 1` of them, so a six-player
@@ -1236,7 +1236,8 @@ const RHAI_LIVE_EDGE: f64 = 3.0;
 ///
 /// ⭐ `rhai-5-live` (2026-12-22): those rules, and the chairs fight as live RHAI
 /// does. They keep its army (`rival_army`), attack our cities at its rates
-/// (`RHAI_RATES`), join each other's wars, carry [`RHAI_LIVE_EDGE`] and play a
+/// (`RHAI_RATES`), join each other's wars, carry [`RHAI_LIVE_EDGE`], split their
+/// votes on World Leader (since 2026-12-24) and play a
 /// frozen genome ([`rhai_live_genome`]). It needs `--rival-host-tactics` and `--rival-war-pace`.
 ///
 /// ⭐ `rhai-5-moods` (2026-12-22): `rhai-5-live` whose wars and friendships
@@ -1299,7 +1300,7 @@ fn rival_seat_on(
     // ...and votes on World Leader the way the live field does: `A` on
     // itself until a rival nears twenty points. See
     // `AdvancedAi::set_rival_votes_host_world_leader`.
-    ai.set_rival_votes_host_world_leader();
+    ai.set_rival_votes_host_world_leader(seed);
     // ...and races for the Great Prophet on every lane, as the live Deity
     // field does: our genome keeps a Science chair out of the race and a
     // Culture chair out of it at Deity, which left the third and fourth
@@ -8371,6 +8372,8 @@ fn usage() -> ! {
          row as `trace`; rows are unchanged without it; [--journal SEED[,SEED]] writes those seeds' \
          measured and pinned seats' reasoning (strategy, war, diplomacy, research and city decisions) to \
          <out>.journal.<seed>.txt\n       \
+         [--slice I/N] plays game I of the batch and every N-th after it, so N processes with the same \
+         flags (each its own --out) play the batch between them, game for game what one process plays\n       \
          [--replay-game INDEX] runs only the zero-based game in the original --games N --start-seed S batch. \
          Pass its original setup flags. Writes one diagnostic JSON document to a new --out path.\n       \
          [--replay-flip SEAT:TAG] toggles one gene outside a version family on one measured seat \

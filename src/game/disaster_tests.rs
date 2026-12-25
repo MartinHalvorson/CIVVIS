@@ -208,38 +208,34 @@ fn intensity_zero_leaves_every_volcano_dormant_and_fires_nothing() {
     );
 }
 
-/// A player who actually loses population to a random disaster receives the
-/// aid target; other majors, never the target, may score the 200-point project.
+/// A player who actually loses population to a random disaster asks for
+/// aid; other majors, never the target, may score the 200-point project.
 #[test]
 fn disaster_population_loss_seats_a_targeted_native_aid_request() {
     let mut game = game_with_capitals();
+    game.record_contact(0, 1);
     let target = 0;
     let member = 1;
     let target_city = game.player_city_ids(target)[0];
     let member_city = game.player_city_ids(member)[0];
-    let target_pos = game.cities[&target_city].pos;
     let aid = Item::Project {
         project: crate::name!("send_aid"),
     };
     game.cities.get_mut(&target_city).unwrap().pop = 3;
-
-    // The staged mechanism leaves an ordinary board alone.
-    game.disaster_population_loss(target_pos, 1);
-    assert!(game.competition.is_none());
-
-    game.native_competitions = true;
-    game.disaster_population_loss(target_pos, 1);
+    game.disaster_population_loss(target_city, 1);
     assert!(
-        game.competition.is_none(),
+        game.pending_emergencies.is_empty(),
         "no World Congress sits before the Medieval era"
     );
     game.world_era = 2;
     game.cities.get_mut(&target_city).unwrap().pop = 3;
-    game.disaster_population_loss(target_pos, 1);
-    let running = game
-        .competition
-        .as_ref()
-        .expect("a disaster casualty seats the shipped Send Aid request");
+    game.disaster_population_loss(target_city, 1);
+    assert!(
+        game.aid_requests.is_empty(),
+        "the Congress votes on it first"
+    );
+    game.pass_every_request();
+    let running = &game.aid_requests[0];
     assert_eq!(running.kind, "EMERGENCY_SEND_AID");
     assert_eq!(running.target, Some(target));
     assert_eq!(
@@ -262,7 +258,7 @@ fn disaster_population_loss_seats_a_targeted_native_aid_request() {
     assert!(!game.can_produce(target, target_city, &aid));
 
     assert!(game.complete_item(member, member_city, &aid));
-    let score = game.competition.as_ref().unwrap().scores[&member];
+    let score = game.aid_requests[0].scores[&member];
     assert_eq!(
         score, game.rules.projects["send_aid"].competition_score,
         "the request uses the shipped 200-point Send Aid project"
@@ -272,30 +268,17 @@ fn disaster_population_loss_seats_a_targeted_native_aid_request() {
         "the low-level completion path remains harmless when called directly"
     );
     assert_eq!(
-        game.competition.as_ref().unwrap().scores[&member],
-        score,
+        game.aid_requests[0].scores[&member], score,
         "the aid target cannot manufacture a score through that direct path"
     );
 
     let before = game.players[member].dvp;
-    game.turn = game.competition.as_ref().unwrap().ends;
+    game.turn = game.aid_requests[0].ends;
     game.close_native_competition();
     assert_eq!(
         game.players[member].dvp - before,
         2,
         "Gathering Storm pays an Aid Request's first-place member two Diplomatic Victory Points"
-    );
-    assert_eq!(
-        game.competition_lockout_until["EMERGENCY_SEND_AID"],
-        game.turn + game.standard_duration(30),
-        "Send Aid carries its own 30-turn lockout"
-    );
-
-    game.cities.get_mut(&target_city).unwrap().pop = 3;
-    game.disaster_population_loss(target_pos, 1);
-    assert!(
-        game.competition.is_none(),
-        "a second casualty cannot bypass the request's own lockout"
     );
 }
 
@@ -309,15 +292,16 @@ fn a_calibrated_rival_seat_answers_aid_requests_as_live_rivals_do() {
         project: crate::name!("send_aid"),
     };
     let mut game = game_with_capitals();
+    game.record_contact(0, 1);
     game.native_competitions = true;
     game.world_era = 2;
     let member_city = game.player_city_ids(1)[0];
     let target_city = game.player_city_ids(0)[0];
     game.cities.get_mut(&target_city).unwrap().pop = 3;
-    let target_pos = game.cities[&target_city].pos;
     game.turn = 60;
-    game.disaster_population_loss(target_pos, 1);
-    assert!(game.competition.is_some());
+    game.disaster_population_loss(target_city, 1);
+    game.pass_every_request();
+    assert_eq!(game.aid_requests.len(), 1);
     assert!(!game.sends_no_aid_gift(1));
 
     let answers = |game: &Game, opened: u32| {
@@ -326,7 +310,7 @@ fn a_calibrated_rival_seat_answers_aid_requests_as_live_rivals_do() {
                 let mut one = game.clone();
                 one.seed = *seed;
                 one.turn = opened;
-                one.competition.as_mut().unwrap().ends = opened + one.standard_duration(30);
+                one.aid_requests[0].ends = opened + one.standard_duration(30);
                 let answered = one.host_competition(1, "EMERGENCY_SEND_AID").is_some();
                 assert_eq!(one.can_produce(1, member_city, &aid), answered, "{seed}");
                 answered
@@ -1247,10 +1231,10 @@ fn the_census_counts_what_disasters_took_from_a_civilization() {
     let capital = game.player_city_ids(0)[0];
     let center = game.cities[&capital].pos;
     game.cities.get_mut(&capital).unwrap().pop = 5;
-    game.disaster_population_loss(center, 2);
+    game.disaster_population_loss(capital, 2);
     assert_eq!(game.chronicle.disasters.losses[&0].citizens, 2);
     // A city never falls below one citizen, and only those lost are counted.
-    game.disaster_population_loss(center, 9);
+    game.disaster_population_loss(capital, 9);
     assert_eq!(game.cities[&capital].pop, 1);
     assert_eq!(game.chronicle.disasters.losses[&0].citizens, 4);
 

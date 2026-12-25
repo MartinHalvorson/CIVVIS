@@ -1,8 +1,9 @@
 //! `gold-buys-the-idle-trader`: while a trade route slot has no route and no
 //! Trader afield to answer it, no city of ours is threatened and no major is
 //! at war with us, the treasury buys the Trader for Gold above the purchase
-//! upkeep floor. It buys in the city that is already training one (its
-//! Production then goes to the next item), else in the safe origin
+//! upkeep floor. A safe city one turn from finishing a Trader for the last
+//! slot keeps that work and the Gold. Otherwise the buyer prefers a city
+//! training one (its Production then goes to the next item), else the safe origin
 //! (`BasicAi::safe_trade_origin_for_controller`) that sells it cheapest. One
 //! purchase a turn.
 //!
@@ -44,7 +45,8 @@ impl AdvancedAi {
             .into_iter()
             .filter(|uid| g.units[uid].kind == "trader")
             .count() as i64;
-        if capacity - g.active_routes(pid) - afield <= 0 {
+        let open_slots = capacity - g.active_routes(pid) - afield;
+        if open_slots <= 0 {
             return false;
         }
         // `watched-capital-keeps-its-defender-gold`: the capital's missing
@@ -68,8 +70,24 @@ impl AdvancedAi {
                 // the origin. The old test while the gene is off.
                 || !self.idle_route_origin_safe(g, pid, cid)
                 || !g.can_produce(pid, cid, &trader)
-                || g.purchase_is_blocked(cid, &trader)
             {
+                continue;
+            }
+            // Byblos had 40 of 42 Production in its sixth Trader on turn 97.
+            // Buying it cost 165 Gold. It had no moves until turn 98, when
+            // the city would have finished it. The last slot is spoken for
+            // even if a different city offers a cheaper Trader.
+            if open_slots == 1
+                && city.queue.first() == Some(&trader)
+                && city.production > 0.0
+                && g.host_production_turns(cid, &trader) == Some(1.0)
+            {
+                think!(self.journal(), Economy, Detail,
+                    "{} finishes its Trader for the last slot", city.name;
+                    "gold-buys-the-idle-trader: the city's Trader completes next turn"; city.pos);
+                return false;
+            }
+            if g.purchase_is_blocked(cid, &trader) {
                 continue;
             }
             let Some(price) = g.unit_purchase_cost(pid, cid, "trader", "gold") else {

@@ -1,0 +1,110 @@
+name: games-manual-only
+run-name: games ${{ inputs.batch }}
+
+# Plays `gene_screen` games for a strategy test, on runners that would
+# otherwise stand idle, and keeps the rows for three days.
+#
+# Not started by hand: `tools/hosted_games.py` fills in the inputs, waits, and
+# joins the rows; `tools/deity_gene_screen.py run --hosted` plays a whole test
+# through it. The tool also decides how many runners to ask for, because these
+# are the forty that pull requests are checked on.
+
+on:
+  workflow_dispatch:
+    inputs:
+      batch:
+        description: "The batch's name, by which the tool finds its run"
+        required: true
+      commit:
+        description: "The commit whose gene_screen plays"
+        required: true
+      runners:
+        description: "A JSON list with one number for each runner, from 0"
+        required: true
+      plan:
+        description: "The runs and their files, as tools/hosted_games.py packs them"
+        required: true
+
+permissions:
+  contents: read
+
+# Every batch is a run of its own: `my_turn` in the tool holds the third back.
+concurrency:
+  group: games-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: 0
+      # Not the released build: 211 s to make and not 662, for games that take
+      # 3.3 s and not 2.8 (#9654, one runner, twelve games at four at a time).
+      # The longer build pays once a runner plays for over 40 minutes, and none
+      # is asked to. Neither setting changes a game.
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+      # By commit and not by the files Rust reads: a list of those that missed
+      # one would play yesterday's rules, and nothing would say so.
+      - id: kept
+        uses: actions/cache/restore@v4
+        with:
+          path: gene_screen
+          key: gene-screen-${{ runner.os }}-${{ inputs.commit }}
+      - uses: ./.github/actions/rust-gate-toolchain
+        if: steps.kept.outputs.cache-hit != 'true'
+      - name: Build gene_screen
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          cargo build --release --features developer-tools --bin gene_screen --locked
+          cp target/release/gene_screen gene_screen
+      - uses: actions/cache/save@v4
+        if: steps.kept.outputs.cache-hit != 'true'
+        with:
+          path: gene_screen
+          key: gene-screen-${{ runner.os }}-${{ inputs.commit }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gene-screen
+          path: gene_screen
+          retention-days: 1
+
+  play:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
+    steps:
+      # The tool of `main`, which sent the plan, and not the commit's.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/hosted_games.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: gene-screen
+          path: /tmp/gene-screen
+      - name: Play this runner's games
+        env:
+          PLAN: ${{ inputs.plan }}
+          # What the rows say played them. Without it gene_screen asks the
+          # checkout beside it, which here is `main`'s.
+          CIVVIS_COMMIT: ${{ inputs.commit }}
+        run: |
+          chmod +x /tmp/gene-screen/gene_screen
+          python3 tools/hosted_games.py slice --index ${{ matrix.runner }} --of ${{ strategy.job-total }} \
+            --binary /tmp/gene-screen/gene_screen --out /tmp/games
+      - uses: actions/upload-artifact@v4
+        with:
+          name: games-${{ matrix.runner }}
+          path: /tmp/games
+          retention-days: 3
+          if-no-files-found: error

@@ -306,12 +306,37 @@ impl Game {
         }
     }
 
+    /// `ABILITY_TWILIGHT_VALOR_ATTACK_BONUS`: what its owner's card gives `u` when
+    /// it attacks, whatever it attacks. The ability goes by the unit's class, and
+    /// the War Cart is a Heavy Cavalry unit without the class tag.
+    #[inline]
+    pub(super) fn attack_card_strength(&self, u: &Unit) -> f64 {
+        let strength = self.policy_effect(u.owner, crate::name!("melee_attack_strength"));
+        if strength != 0.0
+            && u.kind != "war_cart"
+            && matches!(
+                self.rules.units[u.kind].promotion_class.as_str(),
+                "melee"
+                    | "anti_cavalry"
+                    | "light_cavalry"
+                    | "heavy_cavalry"
+                    | "naval_melee"
+                    | "recon"
+                    | "nihang"
+            )
+        {
+            strength
+        } else {
+            0.0
+        }
+    }
+
     /// What `u` has striking a City Center or an Encampment. These name an
     /// opponent and no side, but each text says attacking, and the city's own
     /// strike is priced without them.
     #[inline]
     pub(super) fn ability_against_district(&self, u: &Unit) -> f64 {
-        match self.ability_of(u) {
+        let ability = match self.ability_of(u) {
             // `GAESATAE_STRONG_AGAINST_DISTRICTS`, `HYPASPIST_SIEGE_BONUS`.
             Some(UnitAbility::Gaesatae | UnitAbility::Hypaspist) => 5.0,
             // `ZEVEN_PROVINCIEN_BONUS_VS_DEF_DISTRICTS`.
@@ -319,7 +344,8 @@ impl Game {
             // `UNIT_STRONG_WHEN_ATTACKING`, whatever it attacks.
             Some(UnitAbility::Berserker) => 10.0,
             _ => 0.0,
-        }
+        };
+        ability + self.attack_card_strength(u)
     }
 
     /// `UNIT_WEAK_WHEN_DEFENDING`: a Berserker under a melee blow, and not a shot.

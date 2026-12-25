@@ -2176,6 +2176,24 @@ impl Game {
                                 self.great_work_extras(pid, city.id, pieces.as_slice())
                                     .tourism,
                             );
+                            if !self.active_congress_effects.is_empty() {
+                                let flat_pct = self.governor_effect(
+                                    pid,
+                                    city.id,
+                                    names.great_work_tourism_pct,
+                                );
+                                Self::add_tourism_source(
+                                    &mut tourism,
+                                    &mut by_tile,
+                                    city.pos,
+                                    self.heritage_art_tourism(
+                                        pid,
+                                        city.id,
+                                        pieces.as_slice(),
+                                        flat_pct,
+                                    ),
+                                );
+                            }
                         }
                     }
                     if !housed_works.is_empty() {

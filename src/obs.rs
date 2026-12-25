@@ -948,7 +948,6 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                 "alliance": g.alliance_with(pid, o.id),
                 "relationship": g.relationship_state(pid, o.id),
                 "their_relationship": g.relationship_state(o.id, pid),
-                "defensive_pact": g.defensive_pact_until(pid, o.id),
                 // Keep the old delegation-named fields for API consumers,
                 // but publish neutral names too: an Embassy replaces a
                 // Delegation and is not a second kind of delegation.
@@ -1021,6 +1020,24 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                     "pos": [storm.pos.0, storm.pos.1],
                     "severity": storm.severity,
                     "ends": storm.ends,
+                })
+            })
+            .collect::<Vec<_>>(),
+        // Traders between their cities, where this viewer can see them. Idle
+        // ones are ordinary units; these are what a raider plunders.
+        "road_traders": g
+            .routes
+            .iter()
+            .filter_map(|route| Some((route, g.trader_position(route)?)))
+            .filter(|(route, at)| {
+                g.city_at(*at).is_none()
+                    && (omniscient || route.owner == pid || vis.contains(at))
+            })
+            .map(|(route, at)| {
+                json!({
+                    "id": format!("{}-{}", route.origin, route.dest),
+                    "owner": route.owner,
+                    "pos": [at.0, at.1],
                 })
             })
             .collect::<Vec<_>>(),
@@ -1179,7 +1196,6 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
             "open_borders_until": p.open_borders_until,
             "alliances": p.alliances,
             "diplomatic_missions": p.diplomatic_missions,
-            "defensive_pacts": p.defensive_pacts,
             "promises": p.promises,
             "diplomatic_incidents": p.diplomatic_incidents,
             "broken_promises_until": p.broken_promises_until,
@@ -1274,6 +1290,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
         "active_congress_effects": g.active_congress_effects,
         "pending_emergencies": g.pending_emergencies,
         "active_emergencies": g.active_emergencies,
+        "competitions": g.running_competitions().collect::<Vec<_>>(),
         "barbarian_alerts": g.barb_alerted_until.iter()
             .filter(|(camp, _)| {
                 if omniscient {

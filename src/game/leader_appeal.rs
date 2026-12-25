@@ -22,6 +22,9 @@ const BREATHTAKING: i32 = 4;
 /// What one Rainforest tile of Brazil's adds to each tile beside it.
 const AMAZON_APPEAL: i32 = 2;
 
+/// What one Floodplains tile of the Ptolemaic Cleopatra's adds to each beside it.
+const PTOLEMAIC_APPEAL: i32 = 2;
+
 /// `Amount` of `TRAIT_GREAT_PERSON_REFUND`, as a share of the price.
 const PEDRO_REFUND: f64 = 0.2;
 
@@ -75,6 +78,26 @@ impl Game {
         } else {
             0
         }
+    }
+
+    /// `CLEOPATRA_FLOODPLAINS_APPEAL` and its two siblings: "Owned Floodplains
+    /// tiles grant +1 Appeal to adjacent tiles instead of usual -1" for the
+    /// Ptolemaic Cleopatra.
+    pub(super) fn ptolemaic_appeal(&self, tile: &crate::world::Tile) -> i32 {
+        let owner = tile.owner_city.and_then(|city| self.cities.owner_of(city));
+        if owner.is_some_and(|owner| self.led_by_the_ptolemaic_cleopatra(owner)) {
+            PTOLEMAIC_APPEAL
+        } else {
+            0
+        }
+    }
+
+    pub(super) fn led_by_the_ptolemaic_cleopatra(&self, pid: usize) -> bool {
+        self.owns_civ_unique(pid, "Egypt")
+            && self
+                .observed_leader_types
+                .get(&pid)
+                .is_some_and(|leader| leader == "LEADER_CLEOPATRA_ALT")
     }
 
     /// Great Person points `pid` gets back for one that cost `price`, recruited

@@ -506,9 +506,7 @@ impl Game {
                 }
                 let spec = self.rules.buildings[building].clone();
                 if spec.wonder && self.wonder_built(building) {
-                    // wonder race lost: drop the item, keep banked production
-                    let city = self.cities.get_mut(&cid).unwrap();
-                    city.queue.clear();
+                    self.give_up_a_lost_wonder(cid);
                     return false;
                 }
                 let city = self.cities.get_mut(&cid).unwrap();
@@ -738,7 +736,7 @@ impl Game {
             }
             Item::Wonder { wonder, pos } => {
                 if self.wonder_built(wonder) {
-                    self.cities.get_mut(&cid).unwrap().queue.clear();
+                    self.give_up_a_lost_wonder(cid);
                     return false;
                 }
                 if !self.wonder_sites(cid, wonder).contains(pos) {
@@ -788,6 +786,7 @@ impl Game {
             }
             Item::Repair { repair, pos } => {
                 if repair == "district" && *pos == self.cities[&cid].pos {
+                    // A ruined Palace stays one: no menu offers its repair.
                     self.cities.get_mut(&cid).unwrap().center_pillaged = false;
                 } else if repair == "district" {
                     self.map.tiles.get_mut(pos).unwrap().pillaged = false;
@@ -800,8 +799,10 @@ impl Game {
                 } else {
                     let city = self.cities.get_mut(&cid).unwrap();
                     let repair = Name::new(repair);
-                    city.pillaged_buildings.remove(&repair);
-                    city.building_eras.insert(repair, self.world_era);
+                    if !city.ruined.remove(&repair) {
+                        city.pillaged_buildings.remove(&repair);
+                        city.building_eras.insert(repair, self.world_era);
+                    }
                 }
                 true
             }
@@ -837,18 +838,7 @@ impl Game {
                 // The score the project declares only means something while a
                 // competition CIVVIS runs itself is open; a mirrored one is
                 // counted by the host and must not be counted twice.
-                if spec.competition_score > 0.0 && self.victory_eligible(pid) {
-                    if let Some(running) = self.competition.as_mut() {
-                        if running.ends > self.turn
-                            && running.target != Some(pid)
-                            && spec
-                                .host_competition_kinds()
-                                .any(|kind| kind == running.kind)
-                        {
-                            *running.scores.entry(pid).or_insert(0.0) += spec.competition_score;
-                        }
-                    }
-                }
+                self.score_competition_project(pid, &spec);
                 if !spec.repeatable
                     && self.players[pid]
                         .science_projects
@@ -1110,6 +1100,8 @@ impl Game {
         }
     }
 
+    /// The unit a Hippodrome or a building in one brings. It needs no strategic
+    /// resource to maintain (`ABILITY_FREE_RESOURCE_MAITENANCE_HIPPODROME`).
     pub(super) fn grant_heavy_cavalry(&mut self, pid: usize, cid: u32) {
         let mut candidates: Vec<Name> = self
             .rules
@@ -1135,6 +1127,9 @@ impl Game {
         if let Some(kind) = candidates.first() {
             if let Some(unit) = self.place_new_unit(kind, pid, self.cities[&cid].pos) {
                 self.apply_training_district_effects(cid, unit);
+                if let Some(unit) = self.units.get_mut(&unit) {
+                    unit.free_upkeep = true;
+                }
             }
         }
     }

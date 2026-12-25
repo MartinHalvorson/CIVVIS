@@ -583,7 +583,7 @@ impl GpActivationBlocker<'_> {
 
 /// What a Great Person leaves on the whole empire for good, and the counter
 /// that keeps it.
-const LASTING_EFFECTS: [(&str, &str); 22] = [
+const LASTING_EFFECTS: [(&str, &str); 23] = [
     ("campus_tourism", "great_person:campus_tourism"),
     (
         "industrial_zone_tourism",
@@ -629,6 +629,10 @@ const LASTING_EFFECTS: [(&str, &str); 22] = [
     (
         "naval_combat_strength",
         "great_person:naval_combat_strength",
+    ),
+    (
+        "naval_trade_plunder_pct",
+        "great_person:naval_trade_plunder_pct",
     ),
     (
         "war_weariness_reduction_pct",
@@ -1637,6 +1641,12 @@ impl Game {
             && self.dedication_active(pid, "exodus_of_the_evangelists")
         {
             add_total_slot(6, 4.0);
+        }
+        // `GREAT_GENERAL_ZHANGYE` and `GREAT_MERCHANT_ZHANGYE`.
+        let zhangye = self.zhangye_danxia_points(pid);
+        if zhangye > 0.0 {
+            add_total_slot(3, zhangye);
+            add_total_slot(4, zhangye);
         }
         let divine_spark = if player.pantheon.is_some() {
             self.pantheon_effect(pid, crate::name!("district_gpp"))

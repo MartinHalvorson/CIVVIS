@@ -52,3 +52,36 @@ fn a_barbarian_scout_on_foot_still_takes_the_builder() {
     let (_, _, kept) = scout_beside_a_builder("scout");
     assert!(!kept, "the Builder is taken");
 }
+
+/// 7 of 60 self-play games had a Scout and a Builder on one tile (2026-12-24):
+/// the Scout looks beside it before it sets out, and its second step went there.
+#[test]
+fn a_barbarian_scout_takes_a_builder_it_walks_onto() {
+    let mut game = Game::new_full(1, 26, 16, 88_110, 100, 0, true);
+    let barbarian = game.barb_pid.expect("barbarian-enabled fixture");
+    for id in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(id);
+    }
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("plains");
+        tile.feature = None;
+        tile.hills = false;
+        tile.river_edges = [false; 6];
+    }
+    // Two steps apart, with one way between them.
+    let from = (8, 8);
+    let far = |pos: &Pos| game.wdist(from, *pos) == 2;
+    let ring: Vec<Pos> = game.wdisk(from, 2).into_iter().filter(far).collect();
+    let shared = |pos: &Pos| {
+        let between = game.nbrs(from).into_iter();
+        between.filter(|near| game.wdist(*near, *pos) == 1).count()
+    };
+    let there = ring.into_iter().find(|pos| shared(pos) == 1).unwrap();
+    let builder = game.spawn_unit("builder", 0, there);
+    let scout = game.spawn_unit("scout", barbarian, from);
+
+    game.barbarian_scout_walks(scout, there, 0);
+
+    assert_eq!(game.units[&scout].pos, there);
+    assert_eq!(game.units[&builder].owner, barbarian);
+}

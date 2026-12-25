@@ -61,13 +61,19 @@
     margin: 0;
     overflow-x: hidden;
     color: var(--text);
+    font: 15px/1.55 var(--sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  /* The light at the top of a page has a box of its own. On `body` it was
+     painted over the whole page, 8,000 px of it on Tournaments, for the 340
+     it shows in, and all of it again whenever the page's height changed. */
+  body::before {
+    content: ""; position: absolute; z-index: -1; inset: 0 0 auto; height: 340px; pointer-events: none;
     background:
       radial-gradient(ellipse 90% 420px at 18% -80px, rgba(102, 192, 244, 0.11), transparent 70%),
       radial-gradient(ellipse 70% 340px at 84% -60px, rgba(215, 182, 106, 0.08), transparent 72%),
       linear-gradient(180deg, #131c28 0%, var(--bg) 340px);
-    font: 15px/1.55 var(--sans);
-    -webkit-font-smoothing: antialiased;
-    text-rendering: optimizeLegibility;
   }
   ::selection { background: rgba(102, 192, 244, 0.28); color: #fff; }
   @media (prefers-reduced-motion: reduce) {
@@ -1326,16 +1332,23 @@
     // string, a field to each "|", a character a game and one more for each
     // "~" the field leads with: digits of 88, the highest place of every game
     // first, of the figure and one.
-    const unpackRows = (rows) => (typeof rows !== "string" ? rows : !rows ? []
-      : ((columns) => columns[0].map((_, game) => columns.map((figures) => figures[game])))(
-        rows.replace(/[ !}]/g, (mark) => ({ " ": "<", "!": "\\", "}": "@" })[mark]).split("|").map((field) => {
-          const more = field.lastIndexOf("~") + 1, games = (field.length - more) / (more + 1);
-          return Array.from({ length: games }, (_, game) => {
-            let figure = 0;
-            for (let at = more + game; at < field.length; at += games) figure = figure * 88 + field.charCodeAt(at) - 35;
-            return figure - 1;
-          });
-        })));
+    const unpackRows = (rows) => {
+      if (typeof rows !== "string") return rows;
+      // Plain loops: a call for each figure took five times as long, and the
+      // page is not shown until they are read.
+      const games = [], fields = rows ? rows.split("|") : [], stood = { 32: 60, 33: 92, 125: 64 };
+      const digits = Array.from({ length: 128 }, (_, code) => (stood[code] || code) - 35);
+      fields.forEach((field, place) => {
+        const more = field.lastIndexOf("~") + 1, many = (field.length - more) / (more + 1);
+        for (let game = 0; game < many; game++) {
+          let figure = 0;
+          for (let at = more + game; at < field.length; at += many) figure = figure * 88 + digits[field.charCodeAt(at)];
+          if (!place) games.push(new Array(fields.length));
+          games[game][place] = figure - 1;
+        }
+      });
+      return games;
+    };
     if (data.games) data.games.rows = unpackRows(data.games.rows);
     if (data.games && data.games.modded) data.games.modded.rows = unpackRows(data.games.modded.rows);
     const el = (tag, cls, text) => {

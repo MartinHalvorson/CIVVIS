@@ -38,9 +38,10 @@
 //! did until both sides defended against it (`table_guards_its_faith`): from
 //! then on it won 91 of 201 duels and Diplomacy 137 of 189. A live seat, whose
 //! rival is the host's, still opens on Religion before an Industrial start, and
-//! so does any seat with Diplomacy closed. With Religion closed it is Culture on
-//! level terms, and Diplomacy against a difficulty bonus, which piles up the
-//! Culture that keeps a rival's people at home.
+//! so does any seat with Diplomacy closed. With Religion closed it is Culture. A
+//! live seat plays for that on level terms only, and for Diplomacy against a
+//! difficulty bonus, which piles up the Culture that keeps a rival's people at
+//! home.
 //!
 //! A seat leaves the Religion it opened on once a rival it has met holds to a
 //! faith of its own ([`AdvancedAi::leave_a_contested_religion`]). So does a
@@ -114,6 +115,12 @@ impl AdvancedAi {
             Some(majors) if majors > 2 => Self::split_opening(g, pid, majors),
             Some(2) if Self::congress_decides_a_duel(g, pid) => Some(VictoryTarget::Diplomacy),
             Some(2) if Self::may_found(g, pid, 2) => Some(VictoryTarget::Religion),
+            Some(2)
+                if g.victory_conditions.culture
+                    && !super::battle_planner::mirrored_board(g, pid) =>
+            {
+                Some(VictoryTarget::Culture)
+            }
             Some(majors) => Self::opening_beside_religion(g, majors),
         };
         let Some(target) = target else {
@@ -130,7 +137,7 @@ impl AdvancedAi {
     /// (`table_guards_its_faith`) is seldom converted before the World Congress
     /// is won. The host's players on a live board do not, until the Congress is
     /// near from the start.
-    fn congress_decides_a_duel(g: &Game, pid: usize) -> bool {
+    pub(super) fn congress_decides_a_duel(g: &Game, pid: usize) -> bool {
         g.victory_conditions.diplomatic
             && (g.world_era >= INDUSTRIAL
                 || g.victory_conditions.religious && !super::battle_planner::mirrored_board(g, pid))
@@ -426,16 +433,20 @@ impl AdvancedAi {
     }
 
     /// Whether a seat assigned Religion may leave a lost or contested race as
-    /// one that chose it does: for Culture, on level terms, without teams,
-    /// among three civilizations or more. At Prince 54 of 376 six-player seats
-    /// won with this and 13 of 348 without. With four it did nothing until the
-    /// others defended their cities against conversion
-    /// (`table_guards_its_faith.rs`). A live Civilization VI seat keeps its
-    /// assignment.
+    /// one that chose it does: for Culture, without teams. On level terms it
+    /// may among three civilizations or more: at Prince 54 of 376 six-player
+    /// seats won with this and 13 of 348 without. With four it did nothing
+    /// until the others defended their cities against conversion
+    /// (`table_guards_its_faith.rs`). Against a difficulty bonus it takes more
+    /// than [`CRUSADE_MAJORS`] and Diplomacy open too; with it closed the seat
+    /// would leave for Science, which won no more. A live Civilization VI seat
+    /// keeps its assignment.
     fn assigned_crusade_may_end(g: &Game, pid: usize) -> bool {
+        let level = Self::on_level_terms(g);
+        let fewest = if level { 2 } else { CRUSADE_MAJORS };
         g.victory_conditions.culture
-            && Self::on_level_terms(g)
-            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
+            && (level || g.victory_conditions.diplomatic)
+            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals >= fewest)
             && !super::battle_planner::mirrored_board(g, pid)
     }
 

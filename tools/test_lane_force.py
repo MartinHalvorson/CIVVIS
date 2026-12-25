@@ -251,8 +251,8 @@ class ArmedTest(unittest.TestCase):
 
 class ShippedListsTest(unittest.TestCase):
     """Every shipped lane file against the registry on this revision: the
-    same predicates `civvis_orders.rs::forced_live_treatments` applies to a
-    `--with`, as `tools/genes.py` mirrors them."""
+    same predicates `civvis_orders/agent.rs::forced_live_treatments` applies
+    to a `--with`, as `tools/genes.py` mirrors them."""
 
     @classmethod
     def setUpClass(cls):
@@ -299,6 +299,60 @@ class ShippedListsTest(unittest.TestCase):
                                or tag in deployed)]
             self.assertEqual(refused, [], f"{path.name}: `civvis_orders --with` refuses these "
                                           "(a production gene has no live arm)")
+
+    #: Rules that act in a live game only, with the lists that must arm each:
+    #: "live" is `deploy/live-force-on.txt`, a lane's name its lane file, and
+    #: an empty tuple means it is off on purpose.
+    #: - The Congress race of a Science seat is off: 25 of 48 Deity games won
+    #:   racing against 8 of 18 not racing (2026-12-04 to 12-23, alive at T112).
+    #: - Nobody has measured the Food focus and the wonder's Production focus.
+    #:   They were on by chance in the games of 2026-12-24 (seven of ten won)
+    #:   and stay as they were; the Settler pump was off and stays off.
+    LIVE_ONLY = {"culture-and-religion-race-the-congress": ("culture", "religious"),
+                 "diplo-wonder-leans-on-production": ("live",),
+                 "food-focus-grows-the-small-city": ("live",),
+                 "science-seat-races-the-congress": (),
+                 "settler-pump-leans-on-production": (),
+                 "space-city-leans-on-production": ("science",)}
+
+    @staticmethod
+    def rules_the_simulator_never_reads() -> set[str]:
+        """The tags whose flag no code outside `civvis_orders` reads, and those
+        marked `dead_code`. A flag is the one its `enable_` method sets, since
+        some tags do not carry their flag's name; a rule with a hand-written
+        method is taken as read."""
+        source = REPO / "src"
+        flags = {enable: flag for flag, enable in re.findall(
+            r"(\w+) => (enable_\w+)", (source / "ai" / "advanced" / "treatment_flags.rs").read_text(encoding="utf-8"))}
+        tags = {flags[enable]: tag for tag, enable in re.findall(
+            r'tag: "([^"]+)", field: "[^"]+", kind: [^,]+, enable: \w+::(\w+)',
+            (source / "ai" / "advanced" / "genes.rs").read_text(encoding="utf-8")) if enable in flags}
+        read = set()
+        for path in source.rglob("*.rs"):
+            name = path.relative_to(source).as_posix()
+            if ("test" in name or name.startswith("bin/civvis_orders")
+                    or name in ("ai/advanced/genes.rs", "ai/advanced/treatment_flags.rs")):
+                continue
+            text = re.sub(r"//[^\n]*", "", path.read_text(encoding="utf-8"))
+            # A getter that only hands the flag out is not a reader.
+            text = re.sub(r"fn (\w+)\(&self\) -> bool \{\s*self\.\1\s*\}", "", text)
+            read.update(re.findall(r"\.\s*(\w+)\b", text))
+        unread = {tag for flag, tag in tags.items() if flag not in read}
+        dead = re.findall(r"#\[allow\(dead_code\)\]\s+(\w+): bool",
+                          (source / "ai" / "advanced.rs").read_text(encoding="utf-8"))
+        return unread | {tags[flag] for flag in dead if flag in tags}
+
+    def test_a_rule_the_simulator_never_reads_is_not_left_to_its_batches(self):
+        """A batch of simulated games ranks every gene, also one that acts in a
+        live game only. `culture-and-religion-race-the-congress` left the
+        deployment genome that way on 2026-12-22, on chance alone."""
+        self.assertEqual(self.rules_the_simulator_never_reads(), set(self.LIVE_ONLY),
+                         "say in LIVE_ONLY which lists arm a rule the simulator cannot judge")
+        live = lane_force.parse((REPO / "deploy" / "live-force-on.txt").read_text(encoding="utf-8"))
+        for tag, lists in self.LIVE_ONLY.items():
+            for name in lists:
+                self.assertIn(tag, live if name == "live" else lane_force.read(name),
+                              f"the {name} list must arm {tag}")
 
     def test_one_version_per_lane_and_only_explicit_pairs_against_the_live_list(self):
         tags = [row.tag for row in self.rows]

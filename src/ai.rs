@@ -482,6 +482,7 @@ mod settlers;
 mod siege_support;
 #[cfg(test)]
 mod spreader_march_tests;
+mod trade_raids;
 
 /// The baseline controller's unit turn: `military_step`, tactics, retreat and
 /// healing, barbarians, exploration and villages. See `ai/unit_turn.rs`.
@@ -503,10 +504,10 @@ pub use advanced::{
     deployment_treatments, gene, gene_ledger, gene_ledger_rows, host_only_tags, ledger_default_on,
     ledger_verdict, live_tags, repair_tags, repair_tags_on, screenable_genes, AdvancedAi,
     AirCityAssault, ArmyUpgradeMaterialWant, Axis, BarterSpare, ForceDomain, ForceGroup,
-    ForcePosture, Gene, GeneLedgerApplied, GeneVerdict, GrandStrategy, GunResourceWant, Kind,
-    Measure, StrategicPlan, StrategyCensus, Verdict, VictoryTarget, GENES, LAND_GRAB_CITY_CEILING,
-    LAND_GRAB_CITY_FLOOR, LAND_GRAB_PIPELINE_BASE, LAND_GRAB_TILES_PER_CITY,
-    PRODUCTION_CITY_TARGET_FLOOR,
+    ForcePosture, Gene, GeneLedgerApplied, GeneVerdict, GrandStrategy, GunResourceWant,
+    HostFrameMovement, Kind, Measure, StrategicPlan, StrategyCensus, Verdict, VictoryTarget, GENES,
+    LAND_GRAB_CITY_CEILING, LAND_GRAB_CITY_FLOOR, LAND_GRAB_PIPELINE_BASE,
+    LAND_GRAB_TILES_PER_CITY, PRODUCTION_CITY_TARGET_FLOOR,
 };
 pub(crate) use policy_deck::*;
 pub use weights::*;
@@ -2821,6 +2822,10 @@ pub struct BasicAi {
     /// rating experiment does not move. Operator directive 2026-08-24; the
     /// victim's seat counts it as `religious_lost_to_barbarians`.
     pub(crate) barbarian_heretic_hunt: bool,
+    /// Combat units plunder the enemy Trade Routes they can reach. See
+    /// `ai/trade_raids.rs`. On in every current controller; off on the frozen
+    /// anchor (`AdvancedAi::legacy`), as the religious hunt is.
+    pub(crate) plunders_trade_routes: bool,
     /// A Settler is due only in a city that can train one. See
     /// [`BasicAi::city_trains_settlers`]. Default-ON in every current
     /// controller; OFF on the frozen anchor (`AdvancedAi::legacy`).
@@ -2886,6 +2891,10 @@ pub struct BasicAi {
     /// while fewer stand. Lent by the Advanced gene to a Culture seat's
     /// delegated call; zero (off) by default.
     pub(crate) dig_museums_wanted: usize,
+    /// The spare project that feeds the victory this seat plays for. Lent by
+    /// the Advanced seat for its delegated call; `None` by default. See
+    /// `AdvancedAi::goal_project`.
+    pub(crate) goal_project: Option<&'static str>,
     /// `pingala-runway-reads-the-rate`: the spared Governor's runway
     /// (`pingala_loyalty_runway`) is compared with the turns until the city
     /// flips at its measured Loyalty rate, where [`Self::loyalty_emergency`]
@@ -4224,6 +4233,7 @@ impl BasicAi {
             legacy_movement: false,
             fog_honest_targets: false,
             barbarian_heretic_hunt: true,
+            plunders_trade_routes: true,
             settler_due_asks_the_city: true,
             deals_for_our_gain: false,
             deals_at_the_ceiling: false,
@@ -4243,6 +4253,7 @@ impl BasicAi {
             launch_pad_resumes_its_foundation: false,
             digs_one_museum: false,
             dig_museums_wanted: 0,
+            goal_project: None,
             pingala_runway_reads_the_rate: false,
             pressed_site_sends_the_governor: false,
             founder_takes_the_faith_beliefs: false,
@@ -5048,6 +5059,8 @@ impl BasicAi {
                 .get_mut()
                 .retain(|_, marked| *marked + 1 >= turn);
         }
+        // The watch is a hash map; the journal tells the units in one order.
+        blocked.sort_unstable_by_key_shared(|(uid, ..)| *uid);
         for (uid, from, step, kind) in blocked {
             think!(self.journal, Military, Detail,
                    "{kind} {uid} stops re-asking a move the host keeps refusing";
@@ -5364,7 +5377,9 @@ impl BasicAi {
             let diplomatic_liberation = can_liberate
                 && (prefer_diplomacy
                     || g.active_emergencies.iter().any(|emergency| {
-                        emergency.city == cid && emergency.members.contains(&pid)
+                        emergency.is_a_war()
+                            && emergency.city == cid
+                            && emergency.members.contains(&pid)
                     })
                     || g.players[founder].is_minor
                     || !g.players[founder].alive

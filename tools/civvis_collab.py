@@ -4311,7 +4311,7 @@ Draft claim; implementation is in progress.
 - [ ] Ownership/overlap is coordinated above
 - [ ] Latest `origin/main` merged, or left to `ship` (which merges it or keeps a fresh gate run)
 - [ ] `git diff --check origin/main...`
-- [ ] `CARGO_PROFILE_CI_LTO=off CARGO_PROFILE_CI_CODEGEN_UNITS=256 cargo test --profile ci --locked`
+- [ ] `python3 tools/harness_share.py --changed`, or why it has nothing to test (the gate runs every test)
 - [ ] Relevant focused tests
 - [ ] Soak run for engine changes, or reason it is not applicable
 - [ ] No unrelated formatting, generated output, or runtime artifacts
@@ -6350,6 +6350,14 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
                     install_ledger_publish_service(root)
                 except CommandError as error:
                     report["ledger_publish_service_error"] = str(error)
+            # And the memory guard, which a task may have installed from a
+            # worktree that is gone (see `service_source`).
+            if (scheduled and sys.platform == "darwin" and MEMGUARD_LABEL not in disabled
+                    and memguard_source(root).is_file()):
+                try:
+                    install_memory_guard(root)
+                except CommandError as error:
+                    report["memory_guard_error"] = str(error)
             if (scheduled and sys.platform == "darwin" and CACHE_PRUNE_LABEL not in disabled
                     and cache_prune_source(root).is_file()):
                 try:
@@ -6644,8 +6652,30 @@ MEMGUARD_SOFT_GB = "16"
 MEMGUARD_PRESSURE_PCT = "12"
 
 
+def service_source(repo: Path, *parts: str) -> Path:
+    """The program of a managed service, in the tree that outlives the task.
+
+    `start` repairs the services from wherever it is run, which is often a task
+    worktree, and `ship` and the hourly prune delete those. The program is the
+    clone's `main` worktree's, and the caller's own only where there is none.
+
+    Every installer has to ask here. The ledger publisher and the cache pruner
+    each had this rule to themselves; the memory guard and the ladder watchdog
+    did not have it. By 2026-12-25 one computer's guard had been installed from
+    19 worktrees that were then deleted, and its log held 6,392 starts, one
+    every ten seconds, that found no program: 18 hours without a guard.
+    """
+    try:
+        source = main_worktree(repo).joinpath(*parts)
+        if source.is_file():
+            return source
+    except CommandError:
+        pass
+    return repo_root(repo).joinpath(*parts)
+
+
 def memguard_source(repo: Path) -> Path:
-    return repo_root(repo) / "tools" / "ops" / "memguard.py"
+    return service_source(repo, "tools", "ops", "memguard.py")
 
 
 def macos_memguard_plist(guard: Path) -> bytes:
@@ -6721,11 +6751,11 @@ CACHE_PRUNE_INTERVAL_SECONDS = 7200
 
 
 def ladder_supervisor_source(repo: Path) -> Path:
-    return repo_root(repo) / "tools" / "ops" / "civvis-game-supervisor.sh"
+    return service_source(repo, "tools", "ops", "civvis-game-supervisor.sh")
 
 
 def ladder_watchdog_source(repo: Path) -> Path:
-    return repo_root(repo) / "tools" / "ops" / "ladder_watchdog.py"
+    return service_source(repo, "tools", "ops", "ladder_watchdog.py")
 
 
 #: The operator's own launch wrapper, if this host has one. Only its EXISTENCE
@@ -6747,28 +6777,40 @@ def ephemeral_service_source(path: Path) -> bool:
     own restart loop could not recover either.
 
     Every one of these roots is a `.civvis-*` state directory in $HOME that some
-    other job creates, rotates and deletes. A tracked checkout is not.
+    other job creates, rotates and deletes. A tracked checkout is not. A clone in
+    a temporary folder goes the same way, at the latest with the next restart.
     """
-    return any(part.startswith(".civvis-") for part in Path(path).parts)
+    path = Path(path)
+    if any(part.startswith(".civvis-") for part in path.parts):
+        return True
+    # macOS spells its temporary folder /var and /private/var.
+    if {Path.home(), Path.home().resolve()} & set(path.parents):
+        return False
+    return any(Path(root) in path.parents for root in (
+        tempfile.gettempdir(), "/tmp", "/private/tmp", "/var/folders", "/private/var/folders"))
 
 
-def installed_keeper_is_durable(path: Path) -> bool:
-    """Whether a ladder keeper is already installed from a tree that will last.
+def installed_program_is_durable(path: Path, program: str) -> bool:
+    """Whether the LaunchAgent at `path` already runs `program` from a tree that
+    will last.
 
-    Read as text rather than parsed: this only has to answer whether some
-    `ladder_watchdog.py` in the plist's arguments sits outside a `.civvis-*`
-    state directory, and an unreadable or absent file answers "no" so the
-    caller installs one.
+    Read as text rather than parsed: an unreadable or absent file answers "no",
+    so the caller installs one.
     """
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return False
     return any(
-        candidate.endswith("ladder_watchdog.py")
+        candidate.endswith(program)
         and not ephemeral_service_source(Path(candidate))
         for candidate in re.findall(r"<string>([^<]*)</string>", text)
     )
+
+
+def installed_keeper_is_durable(path: Path) -> bool:
+    """Whether a ladder keeper is already installed from a tree that will last."""
+    return installed_program_is_durable(path, "ladder_watchdog.py")
 
 
 def host_plays_civ6(runs: Optional[Path] = None) -> bool:
@@ -6943,30 +6985,12 @@ def install_ladder_supervisor(repo: Path) -> List[Path]:
 
 
 def ledger_publisher_source(repo: Path) -> Path:
-    """Durable `tools/civ6_ladder.py` path, preferring the clone's `main`
-    worktree so a service installed during a task never points at a task
-    worktree that `ship` will delete."""
-    try:
-        owner = main_worktree(repo)
-    except CommandError:
-        owner = repo_root(repo)
-    candidate = owner / "tools" / "civ6_ladder.py"
-    if candidate.is_file():
-        return candidate
-    return repo_root(repo) / "tools" / "civ6_ladder.py"
+    return service_source(repo, "tools", "civ6_ladder.py")
 
 
 def installed_ledger_publisher_is_durable(path: Path) -> bool:
     """Whether an installed ledger publisher already names a durable tree."""
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return False
-    return any(
-        candidate.endswith("civ6_ladder.py")
-        and not ephemeral_service_source(Path(candidate))
-        for candidate in re.findall(r"<string>([^<]*)</string>", text)
-    )
+    return installed_program_is_durable(path, "civ6_ladder.py")
 
 
 def ledger_publish_command(ladder: Path) -> List[str]:
@@ -7232,17 +7256,15 @@ def install_memory_guard(repo: Path) -> Optional[Path]:
     if sys.platform != "darwin":
         return None
     path = Path.home() / "Library" / "LaunchAgents" / f"{MEMGUARD_LABEL}.plist"
+    if ephemeral_service_source(guard) and installed_program_is_durable(path, "memguard.py"):
+        return path
     domain = f"gui/{os.getuid()}"
     changed = write_managed_service(path, macos_memguard_plist(guard))
     loaded = not run(
         ("launchctl", "print", f"{domain}/{MEMGUARD_LABEL}"), check=False
     ).returncode
-    if loaded and not changed:
-        return path
-    if loaded:
-        run(("launchctl", "bootout", f"{domain}/{MEMGUARD_LABEL}"), check=False)
-    run(("launchctl", "bootstrap", domain, str(path)), check=False)
-    run(("launchctl", "kickstart", f"{domain}/{MEMGUARD_LABEL}"), check=False)
+    if changed or not loaded:
+        load_managed_job(MEMGUARD_LABEL, path)
     return path
 
 
@@ -7267,28 +7289,12 @@ def install_memory_guard(repo: Path) -> Optional[Path]:
 #: a hand-written list of things to repair is complete on the day it is written
 #: and silently shrinks afterwards.
 def cache_prune_source(repo: Path) -> Path:
-    """Durable `tools/ops/civvis_cache_prune.py` path, preferring the main worktree."""
-    try:
-        owner = main_worktree(repo)
-    except CommandError:
-        owner = repo_root(repo)
-    candidate = owner / "tools" / "ops" / "civvis_cache_prune.py"
-    if candidate.is_file():
-        return candidate
-    return repo_root(repo) / "tools" / "ops" / "civvis_cache_prune.py"
+    return service_source(repo, "tools", "ops", "civvis_cache_prune.py")
 
 
 def installed_cache_prune_is_durable(path: Path) -> bool:
     """Whether an installed cache-prune LaunchAgent already names a durable tree."""
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return False
-    return any(
-        candidate.endswith("civvis_cache_prune.py")
-        and not ephemeral_service_source(Path(candidate))
-        for candidate in re.findall(r"<string>([^<]*)</string>", text)
-    )
+    return installed_program_is_durable(path, "civvis_cache_prune.py")
 
 
 def macos_cache_prune_plist(pruner: Path) -> bytes:

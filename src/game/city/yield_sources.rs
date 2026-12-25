@@ -1266,7 +1266,7 @@ impl Game {
     }
 
     /// What the trade routes `cid` sends pay it.
-    pub(super) fn add_trade_route_yields(
+    pub(in crate::game) fn add_trade_route_yields(
         &self,
         cid: u32,
         city: &City,
@@ -1594,6 +1594,9 @@ impl Game {
                             _ => {}
                         }
                     }
+                }
+                if !domestic && !self.active_emergencies.is_empty() {
+                    rys.production += self.emergency_route_production(owner, dc.owner);
                 }
                 if self.players[dc.owner].is_minor {
                     rys.gold += *cs_route_pol.get_or_insert_with(|| {

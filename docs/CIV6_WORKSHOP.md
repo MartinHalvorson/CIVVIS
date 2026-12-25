@@ -599,11 +599,14 @@ sees what that rival can see, and saves are ordinary Single Player saves.
 **Each rival gets a goal of its own** (`share_out` in `tools/civ6_solo.py`). Asked to
 choose, every engine at a Civ VI table took the others for strangers and opened on
 Diplomacy: all twelve engine rivals of our first four Deity games did, and took each
-other's votes. Now one plays for Culture, one for Religion, one for Diplomacy and the
-others for Science. The game's seed decides who has which, so opponents differ from game
-to game and a loaded save goes on with the same ones. A closed victory is left out, Kongo
-is never sent for a religion, beside Firaxis' own players no rival plays for Religion, and
-a specialty in **Choose AI** still gives every rival that one. In the simulator, six seats
+other's votes. Now one plays for Culture, one for Religion, one for Science, one for
+Diplomacy, one for conquest, and any others for Science. The game's seed decides who has which, so opponents differ from game
+to game and a loaded save goes on with the same ones. The mix skips disabled victories.
+With at least two engine rivals and both Culture and Religion open, the mix reserves
+the only eligible founder for Religion if just one rival can recruit a Great Prophet.
+Kongo can found a religion under Nzinga Mbande. Mvemba a Nzinga cannot.
+In **CIVVIS + Firaxis** the engine skips Religion. Choosing a specialty in **Choose AI**
+still gives every rival that one. In the simulator, six seats
 with Deity's bonuses on a small map with continents, Online speed (150 maps, default
 genome with the live lists):
 
@@ -626,13 +629,39 @@ seat alone in its race won 44% of the time on Culture, 32% on Religion, 30% on S
 8% on Diplomacy. A second Religion seat left almost nothing for either (1% each); Science
 bears a second one best (24% each, 48% together).
 
+The conqueror is there for the wars. Without one, five rivals played 129 turns in the
+real game and fought none (`single-20261224T225040Z`). In 315 simulated games of six
+seats with Deity's bonuses and goals drawn from the same mix:
+
+| Conquerors at the table | Games | First win, median turn | Cities a conqueror took | Cities each other seat lost |
+|---:|---:|---:|---:|---:|
+| 0 | 65 | 126 | | 0.13 |
+| 1 | 118 | **125** | 2.9 | 0.55 |
+| 2 | 73 | 129 | 2.9 | 1.00 |
+| 3 or more | 59 | 136 or later | 3.2 | 2.2 |
+
+One makes the table no slower, two do. It rarely wins by conquest (3%) and changes over
+when another victory is nearer. In the real game (`single-20261225T001615Z`, Deity,
+Online) it declared war on two rivals (t84, t91), took two city-states, had the most
+cities (14) and won the game on Science at turn 137.
+
 Release the app first and the item second: the Workshop page sends players to a download
 that must already have **Single Player** in it.
 
+**What stays on a player's disk.** Each session of the program has a folder of its own in
+`~/civvis-civ6-runs/hotseat`, with one log a rival: 65 to 85 MB each for a whole game. The
+packaged program packs the logs of earlier sessions as it starts (to about a seventh, in a
+second or less each) and keeps the newest five
+(`civ6_solo.tidy`). A session started with a `--tag` of your own, one from a checkout and
+every Hot Seat game stay as they are; `tools/civ6_events.py` reads both kinds.
+
 Rivals played by the engine trade and make peace with each other through a mailbox: Civ
 VI answers no offer in their place, and a deal is made only after both engines agreed.
-What a rival offers you, and its friendships and denouncements, come up on the usual
-leader screen at the start of your next turn, one at a time.
+They become friends and allies the same way: each engine says every turn whose friendship
+it would accept, and what another asks for is made when the game offers it (an alliance
+takes a friendship and Civil Service on both sides). What a rival offers you and its
+denouncements come up on the usual leader screen at the start of your next turn, one at a
+time.
 
 `python3 tools/civ6_solo.py --seats 1,3,5` sets up and plays a whole game by itself,
 with the engine in those seats and Civ VI's own AI in the others at the same

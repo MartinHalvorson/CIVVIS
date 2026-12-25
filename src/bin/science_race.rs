@@ -18,8 +18,9 @@
 //!   `AdvancedAi::targeting(VictoryTarget::Science)`, then
 //!   `enable_live_bridge_universe` + `apply_gene_ledger_with_forced_live` on
 //!   the `--with` list, then every `--without` tag disabled
-//!   (`configure_live_bridge` in `src/bin/civvis_orders.rs`). It plays the rung
-//!   without its handicap (`GameOptions::handicap_exempt`), as a person's seat.
+//!   (`configure_live_bridge` in `src/bin/civvis_orders/agent.rs`). It plays the
+//!   rung without its handicap (`GameOptions::handicap_exempt`), as a person's
+//!   seat.
 //! - **The five rival chairs** carry the rung's full handicap. `--field`
 //!   chooses who sits in them: `calibrated` (default) is `oldguard`
 //!   (`AdvancedAi::legacy`, the Elo table's closest stand-in for a Firaxis

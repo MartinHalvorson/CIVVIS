@@ -81,13 +81,19 @@
     margin: 0;
     overflow-x: hidden;
     color: var(--text);
+    font: 15px/1.55 var(--sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  /* The light at the top of a page has a box of its own. On `body` it was
+     painted over the whole page, 8,000 px of it on Tournaments, for the 340
+     it shows in, and all of it again whenever the page's height changed. */
+  body::before {
+    content: ""; position: absolute; z-index: -1; inset: 0 0 auto; height: 340px; pointer-events: none;
     background:
       radial-gradient(ellipse 90% 420px at 18% -80px, rgba(102, 192, 244, 0.11), transparent 70%),
       radial-gradient(ellipse 70% 340px at 84% -60px, rgba(215, 182, 106, 0.08), transparent 72%),
       linear-gradient(180deg, #131c28 0%, var(--bg) 340px);
-    font: 15px/1.55 var(--sans);
-    -webkit-font-smoothing: antialiased;
-    text-rendering: optimizeLegibility;
   }
   ::selection { background: rgba(102, 192, 244, 0.28); color: #fff; }
   @media (prefers-reduced-motion: reduce) {
@@ -1002,7 +1008,7 @@
             help and be off: another version of it is on, or it is held off by hand. A rule that costs wins stays in the pool,
             switched off, as the record of what was tried. In a tournament every seat draws its own genes: one of the best
             genome is on for about three seats in four, any other for about one in four. Every batch is six CIVVIS seats
-            against each other at Prince, where the level hands no seat anything; the live seat plays one CIVVIS agent
+            against each other at Prince, where such a table hands no seat anything; the live seat plays one CIVVIS agent
             against five Firaxis AIs at Deity, so these prices are not evidence against the Firaxis AI.
           </p>
         </details>
@@ -1461,7 +1467,10 @@
       // games that allowed one set of victories.
       const past = plans.before && plans.before.rules ? plans.before : null;
       const setOf = (r) => (r ? plans.rules[r] : { ends: T.all.won_by, targets: T });
-      const pastOf = (r) => (r && past && past.rules[r] && aims.every((a) => past.rules[r].targets[a].seats > 0) ? past.rules[r] : null);
+      // A kind of seat the batch before did not deal has nothing to be set
+      // against: the rest are compared, and it stands alone.
+      const had = (set, a) => (set && set.targets[a] && set.targets[a].seats > 0 ? set.targets[a] : null);
+      const pastOf = (r) => (r && past && past.rules[r] && aims.some((a) => had(past.rules[r], a)) ? past.rules[r] : null);
       // Wilson's 95% range of a share, as Unreviewed Gen AI Charts draws one.
       const range = (won, n) => {
         const z = 1.96, p = won / n, mid = (p + z * z / (2 * n)) / (1 + z * z / n);
@@ -1475,8 +1484,8 @@
       };
       // One scale for every set, so a bar is as long under each.
       const scale = Math.max(0.05, Math.ceil(20 * Math.max(...(rules.length ? rules : [""]).flatMap((r) => aims.map((a) => {
-        const t = setOf(r).targets[a], then = pastOf(r);
-        return Math.max(range(t.wins, t.seats)[1], then ? rate(then.targets[a]) : 0);
+        const t = setOf(r).targets[a], old = had(pastOf(r), a);
+        return Math.max(range(t.wins, t.seats)[1], old ? rate(old) : 0);
       })))) / 20);
       const ringed = el("li");
       if (past) ringed.append(el("i", "int-was-key"), "The batch of " + past.began);
@@ -1528,7 +1537,7 @@
           whisker.style.left = (100 * least / scale).toFixed(2) + "%";
           whisker.style.width = (100 * (most - least) / scale).toFixed(2) + "%";
           track.append(mark, whisker);
-          if (then) {
+          if (had(then, a)) {
             const ring = el("span", "int-aim-was");
             ring.style.left = (100 * was(a) / scale).toFixed(2) + "%";
             track.append(ring);
@@ -1543,7 +1552,7 @@
               .map((v) => ({ colour: vcol(v), value: pct(t.won_by[v] / t.seats), name: "won by " + VICTORY[v], n: fmt(t.won_by[v]) }));
             const others = rules.filter((r) => r !== state.rule).map((r) => pct(rate(plans.rules[r].targets[a])) + " with " + ruled(r));
             showTip(event, AIM[a] + " · " + fmt(t.seats) + " seats", parts, pct(rate(t)) + " won, 95% range " + between + ". An even share is " + pct(1 / 6) + "."
-              + (then ? " In the batch of " + past.began + " it was " + pct(was(a)) + "." : "") + (others.length ? " It is " + listed(others) + "." : ""));
+              + (had(then, a) ? " In the batch of " + past.began + " it was " + pct(was(a)) + "." : "") + (others.length ? " It is " + listed(others) + "." : ""));
           });
           row.addEventListener("pointerleave", hideTip);
           aimRows[a] = row;
@@ -1571,7 +1580,7 @@
         const share = " an even share, one seat in six: ";
         const beats = [over.length && "Above" + share + listed(over.map(aimed)) + ".", under.length && "Below" + (over.length ? ": " : share) + listed(under.map(aimed)) + "."].filter(Boolean);
         const aimBar = clearOf(aims.length);
-        const moved = then ? aims.map((a) => [a, apart(now[a].wins, now[a].seats, then.targets[a].wins, then.targets[a].seats)])
+        const moved = then ? aims.filter((a) => had(then, a)).map((a) => [a, apart(now[a].wins, now[a].seats, then.targets[a].wins, then.targets[a].seats)])
           .filter(([, z]) => Math.abs(z) > aimBar).sort(([, y], [, z]) => Math.abs(z) - Math.abs(y)).slice(0, 3) : [];
         const big = Math.abs(turned) > 1.96;
         // Why nine games in ten end by Diplomacy: the same deals, played with
@@ -1764,6 +1773,28 @@
 
     // ---- One rule at a time.
     let drawGenes = () => {};
+    // The rules' chart, lists and tables are far below the first screen and drawn once
+    // the page shows, a task each, `html` being `drawing` until the last. Where
+    // the page opens on a place whose height they make (a link into it, a
+    // reload, a step back) they are drawn at once.
+    const html = document.documentElement, came = performance.getEntriesByType("navigation")[0];
+    const waits = !location.hash && document.readyState === "loading" && (!came || came.type === "navigate");
+    // Once it shows: after its first picture, which a timer alone does not
+    // wait for. A tab nobody looks at draws no pictures.
+    const shows = waits && new Promise((go) => addEventListener("DOMContentLoaded", () => {
+      if (document.hidden) go(); else requestAnimationFrame(() => setTimeout(go));
+    }));
+    let undrawn = 0;
+    const later = (draw) => {
+      if (!waits) { draw(); return; }
+      undrawn += 1;
+      html.classList.add("drawing");
+      shows.then(() => setTimeout(() => {
+        undrawn -= 1;
+        if (!undrawn) html.classList.remove("drawing");
+        draw();
+      }));
+    };
     if (genes) {
       const byWorth = (list) => list.sort((a, b) => b[2] - a[2]);
       const pooled = byWorth(genes.rows.filter((r) => Array.isArray(r) && Number.isFinite(r[2]) && Number.isFinite(r[3])));
@@ -2011,7 +2042,7 @@
           $("int-subjects-box").hidden = false;
         }
       };
-      drawSubjects();
+      later(drawSubjects);
       // The rules worth something else across the sets of victories dealt,
       // the widest apart first. A row carries its per-mask prices only when
       // at least one pair stands further apart than any of this many would by
@@ -2109,7 +2140,7 @@
         };
         more.hidden = depend.length <= FEW;
         more.addEventListener("click", () => list(more.getAttribute("aria-expanded") !== "true"));
-        list(false);
+        later(() => list(false));
         $("int-apart-box").hidden = false;
       }
       drawGenes = () => {
@@ -2310,7 +2341,7 @@
         table("int-genes-best", best, false);
         table("int-genes-worst", worst, true);
       };
-      drawLists();
+      later(drawLists);
       if (SETS.length > 1 && prices.size) {
         const control = $("int-genes-control"), seg = el("div", "res-seg");
         for (const set of [{ at: -1, name: "All games" }, ...SETS]) {
@@ -2334,7 +2365,7 @@
       $("int-genes").hidden = false;
     }
 
-    drawGenes();
+    later(drawGenes);
     const draw = () => { drawPlans(); drawGenes(); };
     let queued = 0, lastWidth = document.documentElement.clientWidth;
     window.addEventListener("resize", () => {

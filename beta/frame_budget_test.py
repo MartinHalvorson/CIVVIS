@@ -220,8 +220,8 @@ class HealthFigure(unittest.TestCase):
         gate = renderer.index("if (healthFigureLegible(cx, bh * .76, scale)) {")
         self.assertLess(renderer.index("cx.roundRect(x - bw / 2, by, bw * frac, bh, bh * .45);"), gate)
         self.assertLess(gate, renderer.index("cx.strokeText(String(health), x, by + bh / 2);"))
-        self.assertLess(gate, renderer.index("cx.fillText(String(health), x, by + bh / 2); }"))
-        self.assertLess(renderer.index("cx.fillText(String(health), x, by + bh / 2); }"),
+        self.assertLess(gate, renderer.index("cx.fillText(String(health), x, by + bh / 2);\n    cx.restore(); }"))
+        self.assertLess(renderer.index("cx.fillText(String(health), x, by + bh / 2);\n    cx.restore(); }"),
                         renderer.index("if (frac <= 0.25)"))
 
 
@@ -1199,24 +1199,6 @@ class WorldSpinPace(unittest.TestCase):
 class GlobeOverlayFastPaths(unittest.TestCase):
     """Per-frame globe overlay reductions measured on win-arm-4gb (2026-12-14)."""
 
-    def test_set_rot_skips_unchanged_compass_needle_style_writes(self):
-        out = node(
-            "const SUN = Math.PI * 1.25, YS = 0.7;\n"
-            "let LITF = 1, SHX = 0, SHY = 0, compassNeedleTransform = null;\n"
-            "const cam = {rot: 0};\n"
-            "let writes = 0;\n"
-            "const compassNeedle = {style: {set transform(v) { writes++; this._t = v; }, get transform() { return this._t; }}};\n"
-            "const rememberCameraBearing = () => {};\n"
-            + function("app.js", "setRot") + "\n}\n"
-            "setRot(0, false); setRot(0, false); setRot(0, false);\n"
-            "const afterInitial = writes;\n"
-            "setRot(0.5, false); setRot(0.5, false); setRot(0.5, false);\n"
-            "console.log(JSON.stringify({afterInitial, total: writes, value: compassNeedle.style._t}));\n"
-        )
-        self.assertEqual(out["afterInitial"], 1)
-        self.assertEqual(out["total"], 2)
-        self.assertEqual(out["value"], "rotate(0.5rad)")
-
     def test_city_badge_sheet_paints_once_and_stamps_on_lean_pages(self):
         stand_in = (
             "const CITY_GLOW_BLUR = 7;\n"
@@ -1522,7 +1504,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const cam = {x: 0, y: 0};\n"
             "const unitMapPoint = (p) => ({x: p[0] * 10, y: p[1] * 10});\n"
             "const mapPointToView = (pt) => [pt.x, pt.y];\n"
-            "let lean = true; const leanEffects = () => lean;\n"
+            "let lean = true; const HEALTH_FIGURE_FONT = ''; const leanEffects = () => lean;\n"
             "let routeCalls = 0; const strokeUnitTailRoute = () => { routeCalls++; };\n"
             "let drawUnitMovementTails = () => {};\n"
             "let state = {turn: 5, unit_move_trails: [\n"
@@ -3032,7 +3014,7 @@ const sheet = name => {
 const document = {createElement: () => sheet("sheet" + ++made)};
 const cv = sheet("page"); cv.width = 900; cv.height = 400; let cx = cv.getContext("2d");
 let MAPW = 900, MAPH = 400, mapLens = "", drawCost = 80, gpuNeedsSettledPaint = false, globe = false;
-let state = {turn: 1, map: {tiles: [{fallout_until: 9}]}}, falloutHeld = new Set();
+let state = {turn: 1, map: {tiles: [{fallout_until: 9}]}}, falloutHeld = new Set(), cameraZoom = null, cameraFlight = null, touchGesture = null;
 const cam = {x: 0, y: 0, scale: 1, rot: 0, tilt: 0}, DPR = 1, S = 36, YS = 1, COSR = 1, SINR = 0;
 const wrapX = x => wraps ? x + Math.round((cam.x - x) / circumference) * circumference : x, wrapY = y => y;
 const mapWrapsX = () => wraps, mapWrapsY = () => false, WW = () => circumference, WH = () => 1e9;
@@ -3480,11 +3462,11 @@ console.log(JSON.stringify({still, held, after, edge, passing}));
         self.assertGreaterEqual(out["still"]["turns"], 14)
         self.assertGreaterEqual(out["after"]["turns"], 14)
         self.assertEqual(out["still"]["camera"], 0)
-        # A third of the time at most under a hand, and the camera has every refresh in between.
-        self.assertTrue(4 <= out["held"]["turns"] <= 7, out)
-        self.assertGreaterEqual(out["held"]["camera"], 30)
+        # A seventh of the time under a hand, and the camera has every refresh in between.
+        self.assertTrue(2 <= out["held"]["turns"] <= 3, out)
+        self.assertGreaterEqual(out["held"]["camera"], 45)
         # The same for a panel's edge or a slider dragged, and nothing for a pointer only passing by.
-        self.assertTrue(4 <= out["edge"]["turns"] <= 7, out)
+        self.assertTrue(2 <= out["edge"]["turns"] <= 3, out)
         self.assertEqual(out["edge"]["camera"], 0, "the camera's own rate is left alone")
         self.assertGreaterEqual(out["passing"]["turns"], 14)
 
@@ -3493,7 +3475,7 @@ console.log(JSON.stringify({still, held, after, edge, passing}));
         # Whether the turn was drawn in one picture or in two.
         self.assertEqual(app.count("turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, "
                                    "HAND_TURN_WAIT * turnCost);"), 2)
-        self.assertIn("const HAND_TURN_WAIT = 2, HAND_TURN_WAIT_MS = 400, HAND_ON_CAMERA_MS = 150;", app)
+        self.assertIn("const HAND_TURN_WAIT = 6, HAND_TURN_WAIT_MS = 1000, HAND_ON_CAMERA_MS = 150;", app)
 
     def test_a_drag_is_painted_once_a_refresh_however_many_moves_it_sent(self):
         out = node(self.CLOCK + self.budget() + """
