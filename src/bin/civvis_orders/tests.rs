@@ -4836,6 +4836,23 @@ fn religious_unit_actions_reach_firaxis_unit_orders() {
         assert_eq!(operation.pos, None);
     }
 
+    // A mountain is improved from beside it, so that order names the plot.
+    let road = translate(
+        &Action::ImproveBeside {
+            unit,
+            improvement: civvis::name!("qhapaq_nan"),
+            pos: civvis::hex::offset_to_axial(6, 5),
+        },
+        &mirror,
+        &state,
+    )
+    .expect("the aimed improvement crosses");
+    assert_eq!(
+        road.verb.as_deref(),
+        Some("IMPROVE:IMPROVEMENT_MOUNTAIN_ROAD")
+    );
+    assert_eq!(road.pos, Some((6, 5)));
+
     // ★★★ And the one order that touches an ENEMY religious unit. It used
     // to fall through this match's `_ => None` and be counted
     // untranslatable, so a rival Apostle standing in our territory —
@@ -6488,6 +6505,7 @@ fn a_friendship_only_deal_crosses_as_a_declare_friend_session() {
         give_gold,
         give_gpt: 0.0,
         request_gold,
+        request_gpt: 0.0,
         open_borders,
         friendship: true,
         peace,
@@ -6545,6 +6563,34 @@ fn a_friendship_only_deal_crosses_as_a_declare_friend_session() {
         ("passage", deal(true, None, 0.0, 0.0, false)),
         ("gold given", deal(false, None, 30.0, 0.0, false)),
         ("gold asked", deal(false, None, 0.0, 30.0, false)),
+        (
+            "gpt asked",
+            Action::ProposeDeal {
+                player: 1,
+                give_gold: 0.0,
+                give_gpt: 0.0,
+                request_gold: 0.0,
+                request_gpt: 2.0,
+                open_borders: false,
+                friendship: true,
+                peace: false,
+                alliance: None,
+            },
+        ),
+        (
+            "alliance with gpt asked",
+            Action::ProposeDeal {
+                player: 1,
+                give_gold: 0.0,
+                give_gpt: 0.0,
+                request_gold: 0.0,
+                request_gpt: 2.0,
+                open_borders: false,
+                friendship: true,
+                peace: false,
+                alliance: Some("research".to_string()),
+            },
+        ),
     ] {
         assert!(
             translate(&bundled, &mirror, &state).is_none(),
@@ -8467,10 +8513,10 @@ fn luxury_buys_fill_the_amenity_gap() {
     assert_eq!(wide_orders.len(), 2);
     assert_eq!(wide_orders[0].pos, Some((150, 0)));
 
-    // Content, or with only a ledger the host never sent: no ask.
+    // Every city Happy, or with only a ledger the host never sent: no ask.
     let mut held = Vec::new();
     let mut content = state.clone();
-    content.cities = vec![short(4.0, 4.0), short(3.0, 4.0)];
+    content.cities = vec![short(4.0, 7.0), short(3.0, 7.0)];
     assert_eq!(
         append_luxury_buy_order(&content, &mut held),
         Some("luxury_buy_hold:content")
@@ -12294,6 +12340,7 @@ fn found_religion_waits_for_en_route_prophet_and_allows_on_site_or_confirmation(
     let action = Action::FoundReligion {
         follower: "work_ethic".into(),
         founder: "tithe".into(),
+        city: None,
     };
 
     assert!(

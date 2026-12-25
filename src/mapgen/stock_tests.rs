@@ -1,19 +1,24 @@
 use super::shipped::{self, Grid, StockScript, PLOT_HILLS, PLOT_OCEAN};
 use super::*;
-use crate::setup::{MapPoles, MapScript, MapTopology, CIV6_MAP_SIZES};
+use crate::setup::{MapPoles, MapScript, MapTopology, WorldAge, CIV6_MAP_SIZES};
 
 const FLAT: MapTopology = MapTopology::Flat;
 const GLOBE: MapTopology = MapTopology::Planet;
 const POLED: MapPoles = MapPoles::Poles;
 
 /// The world types the game ships, each with the script that draws it.
-const STOCK: [(MapScript, StockScript); 6] = [
+const STOCK: [(MapScript, StockScript); 11] = [
     (MapScript::Continents, StockScript::Continents),
     (MapScript::Pangaea, StockScript::Pangaea),
     (MapScript::SmallContinents, StockScript::SmallContinents),
     (MapScript::Islands, StockScript::IslandPlates),
     (MapScript::InlandSea, StockScript::InlandSea),
     (MapScript::Lakes, StockScript::Lakes),
+    (MapScript::SevenSeas, StockScript::SevenSeas),
+    (MapScript::ContinentsIslands, StockScript::ContinentsIslands),
+    (MapScript::Primordial, StockScript::Primordial),
+    (MapScript::TiltedAxis, StockScript::TiltedAxis),
+    (MapScript::Highlands, StockScript::Highlands),
 ];
 
 fn is_sea(tile: &crate::world::Tile) -> bool {
@@ -38,7 +43,7 @@ fn small_world(script: MapScript, topology: MapTopology, seed: u64) -> WorldMap 
 /// Every world type the game ships is on the list, and nothing of CIVVIS's
 /// own is: a type either has a script to follow or it does not.
 #[test]
-fn the_six_shipped_world_types_and_no_others_have_a_stock_script() {
+fn the_shipped_world_types_and_no_others_have_a_stock_script() {
     for (script, stock) in STOCK {
         assert_eq!(stock_script(script), Some(stock), "{script:?}");
     }
@@ -116,7 +121,8 @@ fn a_flat_stock_world_has_the_seas_its_script_drew() {
                 h: size.height,
                 wrap_x: shipped::wraps_east_west(stock),
             };
-            let drawn = shipped::generate(stock, grid, false, &mut Rng::new(seed));
+            let drawn =
+                shipped::generate(stock, grid, WorldAge::Standard, false, &mut Rng::new(seed));
             for row in 0..size.height {
                 for col in 0..size.width {
                     let tile = &world.tiles[&hex::offset_to_axial(col, row)];
@@ -171,15 +177,15 @@ fn a_small_continents_world_has_two_continents() {
 }
 
 /// `InlandSea.lua` returns `WrapX = false` from `GetMapInitData`: the world
-/// has an east edge and a west edge, and land along both. Every other stock
-/// world wraps.
+/// has an east edge and a west edge, and land along both. `Tilted_Axis.lua`
+/// does too. Every other stock world wraps.
 #[test]
-fn a_flat_inland_sea_does_not_wrap_and_every_other_stock_world_does() {
+fn a_flat_inland_sea_and_a_tilted_world_do_not_wrap_and_every_other_stock_world_does() {
     for (script, _) in STOCK {
         let world = small_world(script, FLAT, 77);
         assert_eq!(
             world.wraps_east_west(),
-            script != MapScript::InlandSea,
+            !matches!(script, MapScript::InlandSea | MapScript::TiltedAxis),
             "{script:?}"
         );
     }
@@ -204,7 +210,12 @@ fn a_flat_inland_sea_does_not_wrap_and_every_other_stock_world_does() {
 /// touches land: the shallows are found on the globe's own adjacency.
 #[test]
 fn a_stock_globe_keeps_its_pentagons_wet_and_its_shores_shallow() {
-    for (script, _) in STOCK {
+    let on_a_globe = |script: &MapScript| script.shape_built(GLOBE) == GLOBE;
+    for script in STOCK
+        .map(|(script, _)| script)
+        .into_iter()
+        .filter(on_a_globe)
+    {
         let world = small_world(script, GLOBE, 31);
         let sphere = world.sphere().expect("a globe");
         for pentagon in sphere.pentagons() {
@@ -292,7 +303,7 @@ fn cliffs_stand_on_coastal_hills_and_never_on_flat_coast() {
             h: 46,
             wrap_x: shipped::wraps_east_west(stock),
         };
-        let drawn = shipped::generate(stock, grid, false, &mut Rng::new(seed));
+        let drawn = shipped::generate(stock, grid, WorldAge::Standard, false, &mut Rng::new(seed));
         // Which land stands on a landmass the rule cliffs at all.
         let land: BTreeSet<Pos> = world
             .tiles
@@ -454,4 +465,102 @@ fn a_standard_continents_world_has_the_live_games_relief() {
         (150.0..=270.0).contains(&land_per_volcano),
         "{land_per_volcano:.0} land plots per volcano"
     );
+}
+
+/// `Primordial.lua` carries its own `AddTerrainFromContinents` (four
+/// volcanoes where the shared one wants one), its own `MarkCoastalLowlands`
+/// (half as much again, and a lake's shore counts), and asks the feature
+/// generator for three times the marsh and half as much rainforest again.
+/// The land drawing is held plot for plot by `shipped/tests.rs`; these passes
+/// run after it.
+#[test]
+fn a_primordial_world_erupts_floods_and_steams() {
+    let per_land = |script, wanted: &dyn Fn(&crate::world::Tile) -> bool| {
+        let (mut found, mut land) = (0, 0);
+        for seed in 0..6 {
+            for tile in small_world(script, FLAT, 9_100 + seed).tiles.values() {
+                land += usize::from(!is_water(tile));
+                found += usize::from(wanted(tile));
+            }
+        }
+        found as f64 / land as f64
+    };
+    let ratio = |wanted: &dyn Fn(&crate::world::Tile) -> bool| {
+        per_land(MapScript::Primordial, wanted) / per_land(MapScript::ContinentsIslands, wanted)
+    };
+    let feature =
+        |name: &'static str| move |tile: &crate::world::Tile| tile.feature.as_deref() == Some(name);
+    let volcanoes = ratio(&feature("volcano"));
+    assert!(volcanoes > 2.5, "{volcanoes:.2} times the volcanoes");
+    let marsh = ratio(&feature("marsh"));
+    assert!(marsh > 2.0, "{marsh:.2} times the marsh");
+    let jungle = ratio(&feature("jungle"));
+    assert!(jungle > 1.1, "{jungle:.2} times the rainforest");
+    let lowland = ratio(&|tile| tile.coastal_lowland > 0);
+    assert!(lowland > 1.4, "{lowland:.2} times the lowland");
+    // The budget itself, at each World Age: `iDivisor` times fifty, over four.
+    let budget = |script| crate::setup::WorldAge::ALL.map(|age| land_per_volcano(script, age));
+    assert_eq!(budget(MapScript::Primordial), [25.0, 37.5, 50.0]);
+    assert_eq!(budget(MapScript::Continents), [150.0, 250.0, 300.0]);
+}
+
+/// `Tilted_Axis.lua` puts a pole in the middle of the map. Everything its own
+/// functions lay goes by the distance from there: the polar sea and its ice,
+/// the cold round them and in the corners, the rainforest on a ring between.
+#[test]
+fn a_tilted_world_is_laid_out_round_the_pole_in_its_middle() {
+    let (mut ice, mut near_water, mut rainforest) = (0, 0, 0);
+    let (mut reefs, mut coast) = (0, 0);
+    for seed in 0..12 {
+        let world = small_world(MapScript::TiltedAxis, GLOBE, 4_200 + seed);
+        assert!(world.sphere().is_none(), "a tilted world is flat");
+        let pole = hex::offset_to_axial((world.width + 1) / 2, (world.height + 1) / 2);
+        // The nearest a layer of islands comes, the script's equator, and
+        // twenty degrees either side of it.
+        let (sea, equator) = (world.height / 19, (world.height + 1) / 2);
+        let tropics = f64::from(20 * world.height) / 180.0;
+        for (pos, tile) in &world.tiles {
+            let plots = hex::distance(*pos, pole);
+            let feature = tile.feature.as_deref();
+            // A layer is written one plot along from where it was judged.
+            if plots < sea {
+                assert!(is_sea(tile), "land {plots} plots from the pole");
+            }
+            match feature {
+                Some("ice") => {
+                    assert!(plots <= 4, "ice {plots} plots from the pole");
+                    ice += 1;
+                }
+                Some("jungle") => {
+                    let off = f64::from((plots - equator).abs());
+                    assert!(off <= tropics, "rainforest {plots} plots from the pole");
+                    rainforest += 1;
+                }
+                Some("oasis" | "geothermal_fissure") => panic!("{feature:?} on a tilted world"),
+                Some("reef") => {
+                    assert!(plots > (world.height + 9) / 10);
+                    reefs += 1;
+                }
+                _ => {}
+            }
+            coast += usize::from(tile.terrain == "coast");
+            near_water += usize::from(plots <= 4 && is_sea(tile));
+            // The bands' edges are roughened by up to two plots.
+            if tile.terrain == "snow" {
+                let cold = f64::from(65 * world.height) / 180.0 - 2.0;
+                assert!(
+                    f64::from((plots - equator).abs()) >= cold,
+                    "snow at {plots}"
+                );
+            }
+        }
+    }
+    // Sixty throws in sixty-five freeze a plot on a Small map.
+    let share = ice as f64 / near_water as f64;
+    assert!(
+        (0.85..0.97).contains(&share),
+        "{share:.2} of the polar sea froze"
+    );
+    assert!(rainforest > 100, "{rainforest}");
+    assert!(reefs * 100 < coast * 9, "{reefs} reefs on {coast}");
 }

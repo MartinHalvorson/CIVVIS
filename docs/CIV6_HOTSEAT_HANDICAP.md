@@ -28,7 +28,8 @@ A game played through our own seat (`civ6_play.py`, the ranked-game harness) and
 game whose computer players are ours (`civ6_solo.py`) can each use AI bonuses.
 For new games, use the normal difficulty numbers from **1 (Settler)** through
 **8 (Deity)**. `--civvis-difficulty` sets the original human controller.
-`--ai-fix-difficulty` sets the Workshop opponents. Either works on its own.
+`--ai-fix-difficulty` sets the Workshop opponents or the full engine seats
+in an automated Single Player game. Either works on its own.
 
 ```sh
 # Play the human seat through the CIVVIS engine with Deity bonuses.
@@ -40,6 +41,9 @@ python3 tools/civ6_play.py --civvis-decides --difficulty DIFFICULTY_DEITY \
 python3 tools/civ6_play.py --civvis-decides --difficulty DIFFICULTY_DEITY --rival-mods rhai-5 --cheat-level match
 # Match the level selected for all CIVVIS AI fix opponents.
 python3 tools/civ6_play.py --civvis-decides --difficulty DIFFICULTY_DEITY --rival-mods civvis-ai-fix --ai-fix-difficulty 6 --cheat-level match
+# Let the full engine play seats 2 and 4 on Settler, seat 0 on King, and leave the other rivals on Deity.
+python3 tools/civ6_solo.py --seat0-engine --seats 2,4 --difficulty DIFFICULTY_DEITY \
+    --ai-fix-difficulty 1 -- --civvis-difficulty 5
 # Every computer player a step past Deity, two of them played by CIVVIS.
 python3 tools/civ6_solo.py --seats 1,3 -- --rival-cheat-level 5
 ```
@@ -48,6 +52,15 @@ python3 tools/civ6_solo.py --seats 1,3 -- --rival-cheat-level 5
   Firaxis seats in a split game. When matching a standard AI or using
   `--civvis-difficulty`, the controller gives up the normal human difficulty
   adjustments to combat, experience, garrison loyalty and camp gold.
+- With `civ6_solo.py`, `--seats` chooses exactly which rivals the full
+  engine plays. Omit `--rival-mods civvis-ai-fix` in this mode. Use
+  **Advanced Setup â†’ CIVVIS bonuses** for a game you start yourself with
+  `--person`. Pick the level before an Ancient Era start and keep the same
+  settings when loading that save. An idle Workshop install can stay in
+  place. After an automated game with an explicit level, `solo-readback.json`
+  records each engine seat's level and first turn with an applied CIVVIS
+  order. Exit code 2 means a bonus or seat could not be verified, including
+  a seat that never moved during a short continuation.
 - The original step numbers still work. `--cheat-level 0` leaves our seat alone,
   1 means King, 4 means Deity and 5 or 6 extend beyond Deity. The original
   `--ai-fix-bonuses` accepts raises only. Use the new flags to select a lower level.
@@ -74,7 +87,27 @@ before anybody moves. The state export carries the chosen `bonus_difficulty` (1â
 (`ai_bonuses`). The game exports the board automatically for these checks.
 An incomplete placement, a script failure or a missing civilian grant for a city
 observed in our new game makes `took` false. A loaded game keeps its existing
-bonuses. The check skips the opening grants that happened before the save.
+bonuses. If nearby tiles are full, the game remembers which Settlers and
+Builders still need space and retries on the founder's following turns.
+The check skips grants completed before the save and still flags an
+outstanding placement until it succeeds.
+
+If Steam still supplies [version 8](CIV6_WORKSHOP.md) (build `a9829bfa8524`),
+the controller supplies the missing bonus scripts for a game launched with
+`--ai-fix-difficulty` or `--ai-fix-bonuses`. It leaves Steam's files and
+the old strategy scripts alone. Use the same flags to resume a saved game.
+The old report has no bonus badge, so check `ai_bonuses` in the run summary.
+A newer copy with the picker uses its own files. If the download is incomplete,
+let Steam finish the update before trying again.
+
+For ordinary Single Player, start the companion before Civ VI. Alongside
+the seven-file version 8 it adds the visible picker to **CIVVIS Single
+Player**. This uses the same saved choice and scripts as the newer AI fix.
+Leave the helper enabled when loading the game. The app checks the level
+the game reports applying or loading for each rival. It reports
+a mismatch in the window and clears the previous game's confirmation on
+load. On a later launch with the updated Workshop item the companion
+removes its own helper and uses the item's scripts.
 
 ## In the Steam mod
 

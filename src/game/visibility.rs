@@ -821,8 +821,24 @@ impl Game {
         level.min(Self::TOP_SECRET)
     }
 
-    /// The last of the five `Visibilities`, counted from none.
+    /// The last two of the five `Visibilities`, counted from none.
+    const SECRET: f64 = 3.0;
     const TOP_SECRET: f64 = 4.0;
+
+    /// Whether `pid`'s access to a rival opens the panel of its `city`: Secret opens
+    /// the Capital's, Top Secret every city's (`Visibilities_XP2`; docs/FIDELITY.md,
+    /// "What Secret access shows").
+    pub fn sees_inside_city(&self, pid: usize, city: &City) -> bool {
+        let level = if city.is_capital {
+            Self::SECRET
+        } else {
+            Self::TOP_SECRET
+        };
+        city.owner != pid
+            && self.players[city.owner].is_major()
+            && self.has_met(pid, city.owner)
+            && self.diplomatic_visibility(pid, city.owner) >= level
+    }
 
     /// Whether a resource is revealed to a player by its technology/civic.
     pub fn resource_visible_to(&self, pid: usize, res: impl crate::specmap::SpecKey) -> bool {
@@ -3083,12 +3099,12 @@ impl Game {
 
     /// Everything [`Self::standing_sight_uncached`] reads: this seat's borders
     /// and which spies of its stand established where. Border rings
-    /// are unconditional (independent of terrain blockers), so on a complete
-    /// dense map `geometry_stamp` is only folded when this seat actually has an
-    /// active established spy casting sight rays.
+    /// are unconditional (independent of terrain blockers), so on a map with
+    /// no tile missing `geometry_stamp` is only folded when this seat actually
+    /// has an active established spy casting sight rays.
     fn standing_sight_key(&self, pid: usize, geometry_stamp: u64) -> u64 {
         let city_stamps = self.cities.vision_stamps();
-        let dense = self.map.tiles.is_complete_dense();
+        let whole = self.map.is_whole();
         let topology = match self.map.topology {
             crate::world::Topology::Cylinder => 0,
             crate::world::Topology::Rectangle => 1,
@@ -3101,7 +3117,7 @@ impl Game {
                 .wrapping_mul(1 << 32)
                 .wrapping_add(frequency as i64 as u64),
         };
-        let mut key = if dense {
+        let mut key = if whole {
             vision_key(&[
                 0x73,
                 pid as u64,
@@ -3128,7 +3144,7 @@ impl Game {
                     key = vision_key(&[key, position.0 as i64 as u64, position.1 as i64 as u64]);
                 }
             }
-            if dense && has_active_spy {
+            if whole && has_active_spy {
                 key = vision_key(&[key, 6, geometry_stamp]);
             }
         }

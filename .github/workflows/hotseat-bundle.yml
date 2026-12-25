@@ -51,7 +51,9 @@ name: hotseat-bundle
 # seat release that became latest would break every one of those links.
 # `draft` is for looking before anyone else can: a draft release is visible to
 # the repository's owner only, and `publish` (or the Publish button on the
-# draft) makes it public. A pull request never releases.
+# draft) makes it public. Once it is public there is no draft of it any more: a
+# `draft` run would put its archives in place of the public ones, so it stops
+# instead. A pull request never releases.
 
 on:
   workflow_dispatch:
@@ -481,6 +483,11 @@ jobs:
           WINDOWS_SIGNED: ${{ secrets.WINDOWS_SIGN_COMMAND != '' }}
         run: |
           set -euo pipefail
+          public="$(gh release view "$TAG" --json isDraft --jq '.isDraft | not' 2>/dev/null || true)"
+          if [ "${{ inputs.release }}" = "draft" ] && [ "$public" = "true" ]; then
+            echo "::error title=The release is public::a draft run would replace the downloads players use now; run with publish when that is meant"
+            exit 1
+          fi
           ls -l archives
           test -f archives/civvis-hotseat-macos-arm64.zip
           test -f archives/civvis-hotseat-windows-x86_64.zip
@@ -504,7 +511,7 @@ jobs:
           actual_assets="$(wc -l < archives/SHA256SUMS.txt | tr -d ' ')"
           test "$actual_assets" -eq "$expected_assets"
           {
-            echo "CIVVIS for Civilization VI: play a Hot Seat game of your own Civ VI against CIVVIS."
+            echo "CIVVIS for Civilization VI: the full CIVVIS engine plays your opponents in Single Player, or play a Hot Seat game against it."
             echo
             echo "Download the archive for your computer, unzip it and open CIVVIS (CIVVIS.app on macOS, CIVVIS.exe on Windows). The guide, with what is and is not verified, is docs/CIV6_HOTSEAT_RELEASE.md."
             echo
@@ -514,9 +521,9 @@ jobs:
               echo "macOS: not signed with a Developer ID, so a browser download is stopped on first open (the guide says what to press, and the README has a terminal line that avoids it)."
             fi
             if [ "$WINDOWS_SIGNED" = "true" ]; then
-              echo "Windows: signed. Untested with the game."
+              echo "Windows: signed. With the game, so far only first turns on one Snapdragon laptop are tested, not yet an Intel or AMD computer."
             else
-              echo "Windows: not signed, so SmartScreen warns on first open. Untested with the game."
+              echo "Windows: not signed, so SmartScreen warns on first open. With the game, so far only first turns on one Snapdragon laptop are tested, not yet an Intel or AMD computer."
             fi
             if [ "$WINDOWS_ARM64" = "present" ]; then
               echo "Windows on ARM (Snapdragon): take civvis-hotseat-windows-arm64.zip, which runs natively; the x86-64 archive also works there, more slowly, under emulation."

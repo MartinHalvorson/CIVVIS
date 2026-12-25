@@ -85,3 +85,35 @@ fn unowned_ground_reads_the_same_from_the_full_map_pass() {
         );
     }
 }
+
+/// Pillage costs a neighbour 1 on top of what the improvement or district there
+/// does to it, which goes on.
+#[test]
+fn pillaged_land_keeps_its_own_appeal() {
+    let (mut game, _, at) = beside_a_mine("plains", None);
+    let mine = game
+        .nbrs(at)
+        .into_iter()
+        .find(|pos| game.map.tiles[pos].improvement.is_some())
+        .unwrap();
+    for (improvement, district, whole) in [
+        (Some("mine"), None, -2),
+        (Some("farm"), None, -1),
+        (Some("sphinx"), None, 1),
+        (None, Some("holy_site"), 0),
+        (None, Some("campus"), -1),
+        (None, Some("industrial_zone"), -2),
+    ] {
+        for (pillaged, appeal) in [(false, whole), (true, whole - 1)] {
+            let tile = game.map.tiles.get_mut(&mine).unwrap();
+            tile.improvement = improvement.map(Name::new);
+            tile.district = district.map(Name::new);
+            tile.pillaged = pillaged;
+            assert_eq!(
+                game.tile_appeal(at),
+                appeal,
+                "{improvement:?} {district:?} pillaged: {pillaged}"
+            );
+        }
+    }
+}

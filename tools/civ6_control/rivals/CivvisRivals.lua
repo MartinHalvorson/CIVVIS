@@ -4,6 +4,7 @@ local memoryKey = "CivvisRivalsMemory1"
 local historyKey = "CivvisRivalsHistory1"
 local statueKey = "CivvisRivalsLiberty1"
 local faultKey = "CivvisRivalsFault1"
+local warnedKey = "CivvisRivalsWarned1"
 local cache, exclusions = {}, {}
 local settings
 -- Session only. A saved decision predating a reload cannot prove that the
@@ -214,8 +215,20 @@ if civvisGame then
         ExposedMembers.CivvisAiFixBuild = build
     end
     GameEvents.CivvisRivalsActive.Add(active)
+    -- What a person is told when somebody else comes close to winning (Warn.lua). Each notice comes once in a game.
+    local function warn(player)
+        local ask, told = ExposedMembers and ExposedMembers.CivvisRivalsWarnings, player:GetProperty(warnedKey) or ","
+        for _, notice in ipairs(ask and ask(player:GetID(), told) or {}) do
+            told = told .. notice.key .. ","
+            player:SetProperty(warnedKey, told)
+            NotificationManager.SendNotification(player:GetID(), GameInfo.Notifications[notice.kind].Hash, notice.title, notice.text, notice.x, notice.y)
+        end
+    end
     GameEvents.PlayerTurnStartComplete.Add(function(id)
         local choice, player, turn = current(id), Players[id], Game.GetCurrentGameTurn()
+        if not choice and player and player:IsHuman() and player:IsMajor() and player:IsAlive() and not civvisSeat(id) then
+            order(player, turn, "warn", warn, player)
+        end
         local entry = cache[id]
         if entry and entry.fault then
             fault(player, turn, entry.fault[1], entry.fault[2])

@@ -240,6 +240,10 @@ To play the games on GitHub's runners, put `python3 tools/hosted_games.py play
 --` before the flags instead of `gene_screen` (docs/VERSION_CONTROL.md, "A
 strategy test's games on idle runners").
 
+A gene's own test says nothing about the sum. `python3 tools/old_ai_seat.py`
+seats the AI of some days ago in the measured chair of today's game, with the
+same maps, rules and rivals, and says whether all merges since then win more.
+
 Read the gene on the `legacy` games only (the third of the batch whose rival
 rows say `rival_mix: "legacy"`). `--max-miss PP` makes the second command
 exit 1 when any level's engine games miss live by more than PP points. That
@@ -1157,8 +1161,9 @@ probe:
   asked for, instead of keeping it between the plan's passes. It prices the
   keeping: about 5% of a game's instructions on the Deity recipe.
 - `--audit-kept-yields` keeps them, derives every reused yield, citizen plan
-  and luxury split again on the spot, and panics with the city and the turn
-  when the two differ. Run a few games of it after adding a gene that writes
+  and luxury split again on the spot, and every yield still kept once an action
+  is over. It panics with the city, the turn and that action when the two
+  differ. Run a few games of it after adding a gene that writes
   the planning board without an action: such a write must call
   `Game::board_written`, and this is what shows that it does.
 

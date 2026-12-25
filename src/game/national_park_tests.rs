@@ -91,6 +91,8 @@ fn naturalists_are_progressive_faith_only_purchases() {
         .is_err());
 
     game.players[0].faith = 600.0;
+    // A Naturalist needs the City Center clear of civilians.
+    empty_the_center(&mut game, city);
     game.apply(
         0,
         &Action::Buy {
@@ -107,6 +109,28 @@ fn naturalists_are_progressive_faith_only_purchases() {
 
     let restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
     assert_eq!(restored.naturalist_purchase_cost(0), 700.0);
+}
+
+/// `Units.ParkCharges` 2: "Can create 2 National Parks", and it stays a soldier.
+#[test]
+fn a_mountie_founds_national_parks_and_stays_a_mountie() {
+    let (mut game, _, positions) = controlled_park_game();
+    let mountie = game.spawn_unit("mountie", 0, positions[0]);
+    assert_eq!(game.units[&mountie].charges, 2);
+    let found = Action::Improve {
+        unit: mountie,
+        improvement: crate::name!("national_park"),
+    };
+    assert!(game.legal_actions(0).contains(&found));
+    game.apply(0, &found).unwrap();
+    assert!(positions.iter().all(|position| {
+        game.map.tiles[position].improvement.as_deref() == Some("national_park")
+    }));
+    assert_eq!(game.units[&mountie].charges, 1);
+    assert!(
+        !game.legal_actions(0).contains(&found),
+        "no second one here"
+    );
 }
 
 #[test]

@@ -4183,6 +4183,40 @@ fn a_settler_that_stops_walking_stops_blocking_the_next_one() {
     assert!(ai.settler_idle.is_empty(), "dead settlers are pruned");
 }
 
+/// The live bridge numbers every unit afresh on each board. A Settler that has
+/// stood still keeps its count of turns under its new number, or neither the
+/// stranded discount nor the backlog brake ever reaches its threshold there.
+#[test]
+fn a_settlers_idle_turns_follow_it_to_a_new_number() {
+    let mut game = Game::new_full(2, 32, 20, 91_336, 100, 0, false);
+    for unit in game.player_unit_ids(0) {
+        game.remove_unit(unit);
+    }
+    let parked = game
+        .map
+        .tiles
+        .iter()
+        .find(|(_, tile)| game.rules.is_passable(tile) && !game.rules.is_water(tile))
+        .map(|(position, _)| *position)
+        .unwrap();
+    let mut settler = game.spawn_unit("settler", 0, parked);
+    let mut ai = BasicAi::new();
+    ai.settler_backlog_brake = true;
+    for turn in 1..=BasicAi::SETTLER_BACKLOG_IDLE_TURNS + 1 {
+        game.turn = turn;
+        ai.refresh_settler_idle(&game, 0);
+        game.remove_unit(settler);
+        let renumbered = game.spawn_unit("settler", 0, parked);
+        assert_ne!(renumbered, settler);
+        ai.remap_unit_memory(&[(settler, renumbered)].into());
+        settler = renumbered;
+    }
+    assert_eq!(
+        ai.parked_settlers(&game, 0, BasicAi::SETTLER_BACKLOG_IDLE_TURNS),
+        1
+    );
+}
+
 /// The early Cities route: a two-city empire with a Settler walking and pop
 /// to spare starts a second one only under `parallel_settlers`, and never
 /// past the city target.
@@ -11714,6 +11748,7 @@ fn headless_archaeologist_routes_to_and_extracts_an_artifact() {
         .unwrap();
     g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
     let city = g.player_city_ids(0)[0];
+    crate::game::install_test_district(&mut g, city, "theater_square");
     g.cities
         .get_mut(&city)
         .unwrap()
@@ -11740,7 +11775,9 @@ fn headless_archaeologist_routes_to_and_extracts_an_artifact() {
         .iter()
         .copied()
         .find(|position| {
-            g.wdist(*position, g.cities[&city].pos) == 1 && g.unit_ids_at(*position).is_empty()
+            g.wdist(*position, g.cities[&city].pos) == 1
+                && g.unit_ids_at(*position).is_empty()
+                && g.map.tiles[position].district.is_none()
         })
         .unwrap();
     let tile = g.map.tiles.get_mut(&site).unwrap();

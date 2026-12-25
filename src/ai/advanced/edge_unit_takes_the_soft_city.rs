@@ -1833,10 +1833,9 @@ impl AdvancedAi {
     /// The rush: the city that buys the next edge unit and its Gold price,
     /// while the force has room for one ([`Self::edge_rush_cap`]). The training
     /// city nearest the target (the capital before one is named) that quotes
-    /// a price: the host buys a land soldier into the City Center, so a city
-    /// with a soldier on its tile or at the head of its queue quotes none
-    /// (`Game::land_combat_purchase_slot_open`), nor one whose purchase the
-    /// host has refused.
+    /// a price: a city with no room for a bought soldier quotes none
+    /// (`Game::purchase_slot_open`), nor one whose purchase the host has
+    /// refused.
     fn edge_rush_price(
         &self,
         g: &Game,
@@ -3212,6 +3211,7 @@ impl AdvancedAi {
                                     give_gold: 0.0,
                                     give_gpt: 0.0,
                                     request_gold: 0.0,
+                                    request_gpt: 0.0,
                                     open_borders: false,
                                     friendship: false,
                                     peace: true,
@@ -3647,6 +3647,7 @@ impl AdvancedAi {
                     give_gold: 0.0,
                     give_gpt: 0.0,
                     request_gold: 0.0,
+                    request_gpt: 0.0,
                     open_borders: false,
                     friendship: false,
                     peace: true,

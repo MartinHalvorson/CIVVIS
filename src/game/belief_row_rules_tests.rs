@@ -87,6 +87,7 @@ fn a_religion_needs_a_pantheon_first() {
     let found = Action::FoundReligion {
         follower: crate::name!("work_ethic"),
         founder: crate::name!("tithe"),
+        city: None,
     };
     assert!(!game.legal_actions(0).contains(&found));
     assert!(game.apply(0, &found).is_err());
@@ -188,6 +189,30 @@ fn each_belief_scores_five_and_future_nodes_score_again() {
     assert_eq!(after[0] - before[0], 3, "one repeat at 3");
 }
 
+/// `ScoringLineItems.TieBreakerPriority`: buildings come first, civics fourth.
+#[test]
+fn a_tied_score_goes_to_the_side_with_more_buildings() {
+    let (mut game, home, away) = two_cities(88_108);
+    for city in [home, away] {
+        let city = game.cities.get_mut(&city).unwrap();
+        (city.pop, city.buildings) = (1, vec![crate::name!("palace")]);
+    }
+    for player in game.players.iter_mut() {
+        player.civics.clear();
+        player.era_score = 0;
+    }
+    assert_eq!(game.score_rank_key(0), game.score_rank_key(1));
+    game.players[0].civics.insert(crate::name!("early_empire"));
+    for building in ["monument", "granary", "water_mill"] {
+        let city = game.cities.get_mut(&away).unwrap();
+        city.buildings.push(Name::new(building));
+    }
+    assert_eq!(game.score(0), game.score(1));
+    assert!(game.score_rank_key(1) > game.score_rank_key(0));
+    assert!(game.team_score_rank_key(1) > game.team_score_rank_key(0));
+    assert_eq!(game.score_parts(0).iter().sum::<i64>(), game.score(0));
+}
+
 #[test]
 fn pilgrim_pays_beside_its_first_natural_wonder() {
     let (mut game, home, _) = two_cities(88_109);
@@ -261,4 +286,92 @@ fn an_aerodrome_building_earns_the_sky_and_stars_point() {
     let hangar = rules.buildings["hangar"].clone();
     game.note_dedicated_building(0, "hangar", &hangar);
     assert_eq!(game.players[0].era_score, before + 1);
+}
+
+/// Four live games had two cities a religion could be founded in, and both took
+/// it, at `RELIGION_SPREAD_HOLY_CITY_PRESSURE_PER_POP` 200. In all 100 logged
+/// foundings the pressure of no faith stayed, and that of the others went.
+#[test]
+fn a_religion_is_founded_where_the_prophet_stands() {
+    let (mut game, home, _) = two_cities(88_120);
+    let [second, third] = [0; 2].map(|_| {
+        let far = |pos: &Pos| {
+            let mut cities = game.cities.values();
+            !game.rules.is_water(&game.map.tiles[pos])
+                && cities.all(|city| game.wdist(city.pos, *pos) > 4)
+        };
+        let site = game.map.tiles.keys().copied().find(far).unwrap();
+        game.place_city(0, site, None)
+    });
+    for (city, pop) in [(home, 6), (second, 3), (third, 4)] {
+        let city = game.cities.get_mut(&city).unwrap();
+        city.pop = pop;
+        city.atheist_pressure = 250.0;
+        city.pressure.insert("Taoism".to_string(), 400.0);
+    }
+    game.players[0].prophet_pending = true;
+    game.players[0].pantheon = Some("divine_spark".to_string());
+    let found = |city: Option<u32>| Action::FoundReligion {
+        follower: crate::name!("work_ethic"),
+        founder: crate::name!("tithe"),
+        city,
+    };
+    let offered = |game: &Game| -> Vec<Action> {
+        let ours = [None, Some(home), Some(second), Some(third)].map(found);
+        let legal = game.legal_actions(0);
+        ours.into_iter().filter(|a| legal.contains(a)).collect()
+    };
+    assert_eq!(offered(&game), [], "no Holy Site and no Stonehenge");
+    assert!(game.apply(0, &found(None)).is_err());
+    install_test_district(&mut game, home, "holy_site");
+    assert_eq!(offered(&game), [found(None)], "nothing to choose");
+    install_test_district(&mut game, second, "holy_site");
+    assert_eq!(offered(&game), [found(Some(home)), found(Some(second))]);
+    assert!(game.apply(0, &found(Some(third))).is_err());
+
+    game.apply(0, &found(Some(second))).unwrap();
+    assert_eq!(game.players[0].holy_city, Some(second));
+    let faith = game.players[0].religion.clone().unwrap();
+    for (city, pressure) in [(home, 1_200.0), (second, 600.0)] {
+        let city = &game.cities[&city];
+        let only: Vec<(&str, f64)> = city
+            .pressure
+            .iter()
+            .map(|(f, p)| (f.as_str(), *p))
+            .collect();
+        assert_eq!(only, [(faith.as_str(), pressure)]);
+        assert_eq!(city.atheist_pressure, 250.0);
+    }
+    assert_eq!(game.cities[&third].pressure["Taoism"], 400.0);
+    assert!(!game.cities[&third].pressure.contains_key(&faith));
+}
+
+/// An Apostle of December 16, 2026 launched it from the Holy Site of its Holy
+/// City, two tiles from the centre.
+#[test]
+fn an_inquisition_starts_at_the_holy_city_or_on_its_holy_site() {
+    let (mut game, home, _) = two_cities(88_121);
+    found_faith(&mut game, home, &["work_ethic", "tithe"]);
+    let centre = game.cities[&home].pos;
+    let ring = |game: &Game, away: i32| {
+        let mut tiles = game.wdisk(centre, away);
+        tiles.retain(|pos| game.wdist(centre, *pos) == away);
+        tiles
+    };
+    let (beside, out) = (ring(&game, 1)[0], ring(&game, 2));
+    let districts = &mut game.cities.get_mut(&home).unwrap().districts;
+    districts.insert(crate::name!("holy_site"), out[0]);
+    for (pos, allowed) in [
+        (centre, true),
+        (beside, true),
+        (out[0], true),
+        (out[1], false),
+    ] {
+        let mut game = game.clone();
+        let apostle = faithful(&mut game, "apostle", 0, pos);
+        game.units.get_mut(&apostle).unwrap().charges = 3;
+        let launch = Action::LaunchInquisition { unit: apostle };
+        assert_eq!(game.legal_actions(0).contains(&launch), allowed, "{pos:?}");
+        assert_eq!(game.apply(0, &launch).is_ok(), allowed, "{pos:?}");
+    }
 }

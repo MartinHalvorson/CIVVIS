@@ -963,6 +963,13 @@ fn grove_and_sanctuary_yields_follow_appeal_and_unimproved_rules() {
     game.cities.get_mut(&city).unwrap().buildings = buildings;
     assert_eq!(improved, improved_without_preserve_buildings);
 
+    game.map.tiles.get_mut(&target).unwrap().improvement = Some(crate::name!("national_park"));
+    assert_eq!(
+        game.player_tile_yields(0, target, &game.map.tiles[&target]),
+        breathtaking,
+        "a National Park is no improvement"
+    );
+
     game.map.tiles.get_mut(&target).unwrap().improvement = None;
     game.map.tiles.get_mut(&preserve).unwrap().pillaged = true;
     assert_eq!(
@@ -1491,13 +1498,19 @@ fn special_placement_rules_cover_land_water_features_and_city_distance() {
     let far_neighbors = game.nbrs(far);
     assert!(game.map.set_river_edge(far, far_neighbors[0], true));
     assert!(game.map.set_river_edge(far, far_neighbors[1], true));
+    game.map
+        .set_floodplains(vec![vec![far, far_neighbors[0]], vec![far_neighbors[1]]]);
     assert!(is_site(&game, "dam", far));
 
-    game.map.tiles.get_mut(&far_neighbors[0]).unwrap().district = Some(crate::name!("dam"));
+    let dam = Some(crate::name!("dam"));
+    game.map.tiles.get_mut(&far_neighbors[1]).unwrap().district = dam;
     assert!(
-        !is_site(&game, "dam", far),
-        "a placed Dam reserves its connected river"
+        is_site(&game, "dam", far),
+        "a Dam on a river that joins this one leaves it open"
     );
+    game.map.tiles.get_mut(&far_neighbors[1]).unwrap().district = None;
+    game.map.tiles.get_mut(&far_neighbors[0]).unwrap().district = dam;
+    assert!(!is_site(&game, "dam", far), "one Dam to a river");
     game.map.tiles.get_mut(&far_neighbors[0]).unwrap().district = None;
     game.map.clear_rivers();
     assert!(game.map.set_river_edge(far, far_neighbors[0], true));
@@ -3451,6 +3464,39 @@ fn a_side_with_a_city_it_cannot_field_from_falls_with_its_last_unit() {
     }
 }
 
+/// Gold with no Production behind it fields the next unit all the same: what the city
+/// offers for sale is what it sells.
+#[test]
+fn an_arena_that_grants_gold_alone_sells_the_next_unit() {
+    let mut game = Game::new_with(GameOptions {
+        map_script: MapScript::Battlefield,
+        tactics: TacticsRules {
+            cities: 1,
+            production: 0,
+            gold: 500,
+            ..TacticsRules::default()
+        },
+        ..GameOptions::new(2, 10, 10, 7_311, 250, 0)
+    });
+    for uid in game.player_unit_ids(0) {
+        game.remove_unit(uid);
+    }
+    game.players[0].gold = 5_000.0;
+    let city = game.player_city_ids(0)[0];
+    assert!(game.producible_items(0, city).is_empty(), "it builds none");
+    let for_sale: Vec<Action> = game
+        .legal_actions(0)
+        .into_iter()
+        .filter(|action| matches!(action, Action::Buy { .. }))
+        .collect();
+    assert!(!for_sale.is_empty());
+    for purchase in &for_sale {
+        let mut after = game.clone();
+        assert_eq!(after.apply(0, purchase), Ok(()), "{purchase:?}");
+        assert_eq!(after.player_unit_ids(0).len(), 1, "{purchase:?}");
+    }
+}
+
 /// An arena has no empire behind it, so it runs none of an empire's
 /// bookkeeping against the army: no city may be founded on it, an army
 /// costs nothing to keep — bankruptcy would otherwise disband the units
@@ -3683,7 +3729,18 @@ fn alliance_routes_progression_and_favor_match_gathering_storm() {
         .insert(crate::name!("civil_service"));
     routed.record_contact(0, 1);
     routed
-        .do_propose_deal(0, 1, 0.0, 0.0, 0.0, false, true, false, Some("economic"))
+        .do_propose_deal(
+            0,
+            1,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            false,
+            true,
+            false,
+            Some("economic"),
+        )
         .unwrap();
     let renewal = routed.pending_deals.last().unwrap().id;
     routed.do_accept_deal(1, renewal).unwrap();
@@ -4411,6 +4468,7 @@ fn a_pending_offer_cannot_settle_a_war_before_its_minimum_turns() {
         give_gold: 50.0,
         give_gpt: 0.0,
         request_gold: 0.0,
+        request_gpt: 0.0,
         open_borders: false,
         friendship: false,
         peace: true,
@@ -4456,7 +4514,7 @@ fn emergency_combat_qualifies_a_remote_member_and_blocks_deal_peace() {
     });
 
     assert!(game
-        .do_propose_deal(0, 1, 0.0, 0.0, 0.0, false, false, true, None)
+        .do_propose_deal(0, 1, 0.0, 0.0, 0.0, 0.0, false, false, true, None)
         .is_err());
     game.pending_deals.push(DiplomaticDeal {
         id: 902,
@@ -4465,6 +4523,7 @@ fn emergency_combat_qualifies_a_remote_member_and_blocks_deal_peace() {
         give_gold: 0.0,
         give_gpt: 0.0,
         request_gold: 0.0,
+        request_gpt: 0.0,
         open_borders: false,
         friendship: false,
         peace: true,

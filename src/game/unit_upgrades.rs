@@ -78,6 +78,15 @@ impl Game {
         {
             return true;
         }
+        if self
+            .rules
+            .units
+            .get_interned(kind)
+            .and_then(|spec| spec.obsolete_civic)
+            .is_some_and(|civic| self.players[pid].civics.contains(&civic))
+        {
+            return true;
+        }
         let Some(target) = self.unit_upgrade_target(pid, kind) else {
             return false;
         };
@@ -459,23 +468,7 @@ impl Game {
         // (14 logged games, 2026-12-24).
         let formation = self.unit_formation_bonus(&self.units[&uid]);
         let target_spec = &self.rules.units[&target];
-        if target_spec.class == "military" {
-            if target_spec.domain.as_deref() != Some("air") {
-                let best = self.players[pid]
-                    .counters
-                    .entry("strongest_unit_built".to_string())
-                    .or_insert(0);
-                *best = (*best).max((target_spec.strength + formation).round() as i64);
-            }
-            if target_spec.ranged_strength > 0.0 {
-                let best_ranged = self.players[pid]
-                    .counters
-                    .entry("strongest_ranged_built".to_string())
-                    .or_insert(0);
-                *best_ranged =
-                    (*best_ranged).max((target_spec.ranged_strength + formation).round() as i64);
-            }
-        }
+        self.players[pid].arm_cities(target_spec, formation);
         self.note(
             pid,
             "War",

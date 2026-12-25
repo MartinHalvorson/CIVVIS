@@ -783,9 +783,7 @@ Depth is worth more than per-individual completeness *because* of the Faith
 conversion above: an individual who delivers half their kit still keeps the
 class earning Great People, while a missing one turns the whole class's output
 into Faith. Where only part of a kit is modelled, the missing part is a row in
-the triage table below — Ferdinand Magellan pays his 300 Gold but not the
-luxury under his feet; Alfred Nobel grants his Modern/Atomic Eureka but not
-his 100 Great Person points.
+the triage table below.
 
 ### Four Merchants with a luxury of their own
 
@@ -841,9 +839,15 @@ the first two eras when it is built. `GREATLIBRARY_BOOST_SCIENTIST`
 class Scientist, `TechBoost` 1, `OtherPlayers` 1) gives its holder a random
 Eureka each time another player recruits a Great Scientist, and was missing
 until 2026-12-24 (`src/game/great_people/great_library.rs`). It follows the
-Wonder, so whoever takes the city takes the news with it. The row names no era;
-the simulator draws from every technology still to be learned and boosted. On a
-live board the host pays it.
+Wonder, so whoever takes the city takes the news with it. On a live board the
+host pays it.
+
+The row names no era, and until 2026-12-25 the simulator drew from every
+technology still to be learned and boosted. The game draws from the earliest era
+with one left, as for a village. `RandCalls.csv` logs each such draw with the
+length of its list and no player. In 12 recordings there are 87 from turn 60 on,
+82 of them on the turn of a Great Scientist or the next. No list is longer than 8,
+and in one game they run 6, 4, 3, 2, 1, 2, 1, 5, 3, 2, one Scientist after another.
 
 ### Two Information Era merchants grant Tourism
 
@@ -974,8 +978,7 @@ fire at once here, where a player would carry the second to another Wonder.
 Simplified: Galileo and Janaki Ammal stand on the best tile their owner has
 seen; an Admiral's ship needs a Harbor; Hanno's ship is the newest naval melee
 unit its owner can train, without the +1 Movement; bonus-experience abilities
-are not modelled. Also missing are Colaeus' luxury, Mary Leakey's Artifact
-Tourism and the Medici Bank's Great Work slots.
+are not modelled.
 
 ### What a Great Person costs ahead of the era (2026-12-24)
 
@@ -1019,8 +1022,9 @@ person leaves the offer standing.
 All ten are the **`comandante_general` class**, Gran Colombia's unique Great
 General: Jose Antonio Paez, Antonio Jose de Sucre, Gregor MacGregor, Santiago
 Marino, Mariano Montilla, Antonio Narino, Francisco de Paula Santander, Manuel
-Piar, Jose Felix Ribas and Rafael Urdaneta. They need the class itself, which
-nobody recruits: Gran Colombia is given one at each new era.
+Piar, Jose Felix Ribas and Rafael Urdaneta. Nobody recruits them, so they are not
+in the roster: Gran Colombia is given one at each new era
+(`src/game/comandantes.rs`; "What Kupe, Bolívar and Laurier were never given").
 
 The other twelve joined on 2026-12-24, each with its whole shipped action. What
 the table's database says, and what we do:
@@ -1046,6 +1050,29 @@ here they are recruited and **wait**: each of the owner's turns asks again
 what the other conditions do, would hold up a whole class: no second Classical
 General for anybody while Boudica had no Barbarian. Since a person here has no
 unit, the two who go with the army act beside any of its land troops.
+
+Six more had only part of their action until 2026-12-25. The logs are 330 games:
+
+| individual | the missing part | in the logs |
+|---|---|---|
+| Abu al-Qasim al-Zahrawi (sci) | 5 more HP a turn for every wounded land unit | units that stood still healed 20, 15 or 10 before, and 20, 25, 15 or 10 after |
+| Colaeus (mer), Ferdinand Magellan (adm) | one copy of the luxury they retire on, for the Capital | the turn after, that luxury's count is one higher in 16 games of 18, two higher in one and the same in one, for a reason not found |
+| Raja Todar Mal (mer) | half a Gold on a domestic route for each specialty district at its destination | 66 of 70 routes gained exactly that, no route abroad gained any |
+| Giovanni de' Medici (mer) | two Great Works of any kind in the Bank he builds | 29 of the 37 games that used him kept works in a Bank, never more than two: Writing, Religious, Portrait and Landscape |
+| Mary Leakey (sci) | Artifacts at 300% Tourism | 8 Artifacts, Heritage Tourism in a slot and 25% on all Tourism: 60 more, so 6 each. The two add up to 400% |
+
+Where a person may retire is a column too (`ActionRequiresCompletedDistrictType`).
+Read against all of them on 2026-12-25, eight Great Merchants (de' Bardi, Ibn
+Fadlan, Todar Mal, Fugger, Smith, Astor, Rockefeller and Bentz) were recruited with
+no Commercial Hub and Magellan with no Harbor; Joan of Arc came with no slot for her
+Relic (`ActionRequiresPlayerRelicSlot`); and al-Zahrawi, whose row names no place,
+waited for a Campus. All now follow their rows. The five Admirals who bring a ship
+ask only for open water, so a coastal city is enough and no Harbor is needed.
+
+Colaeus and Magellan retire here on the nearest luxury their owner has seen and
+lacks. In the game a player picks the tile. 🟡 Al-Zahrawi also heals the units
+beside him by 20 while he stands on the map (`MEDIC_INCREASE_HEAL_RATE`), as a
+Medic does. A person here has no unit, so ours does not.
 
 Still paid a stand-in, for want of the same surfaces: John Roebling (Housing
 and Amenities), Nikola Tesla (regional range and Production), Togo Heihachiro
@@ -1704,8 +1731,28 @@ turn of the 178 games with a post abroad, 43,227 pairs:
 The Traders' own walks agree: of 390 logged walks abroad, 22 went further than
 posts in our own cities allow, and none further than posts anywhere do.
 
-**Not settled.** What stops the 536, and Mountain Tunnels, which carry no route
-yet.
+**Not settled.** What stops the 536. Mountain Tunnels are the next section's.
+
+## Traders go through Mountain Tunnels (2026-12-25)
+
+`src/game/trade_routes/range.rs`, over the trips of `game/movement/tunnels.rs`
+("Mountain Tunnels are portals"). CIVVIS Traders walked round a mountain range
+whatever stood on it. In 330 live games, 71 of them with a tunnel in sight:
+
+| A trip through a range | Shipped | Live games |
+|---|---|---|
+| is a way a Trader takes | `MOVEMENT_PORTAL_COST` is for units | of 272 logged first legs, a tunnel made the way cheaper for 14: 12 went through, and 3 of the other 258 |
+| costs only what the tile it comes out on does | no row | those 12 of 14; were a trip 2 dearer, 6 of the 13 that went through and whose way is known had a cheaper one round |
+| is one tile of the range | no row | cities offered that turn from another of ours: 98 of 108 offered in range without a tunnel, 2 of 3 in range only with one, 2 of 47 out of range |
+| adds 15 to the Gold's score, on top of what the tile it comes out on does | `_SCORE_PORTAL_USE` 15 | 671 offers with a fraction of Gold and a tunnel on the way: 122 exact, 24 as if the Trader went round, 9 at the most for a score of 0, 2, 4 or 30 |
+
+The last row's other 549 are ways this count does not find: it knows a city's
+own Gold and Trading Posts only in part, and takes a range's tunnels from the
+tiles in sight. The third row is thin: three
+pairs of cities in two games.
+
+A Trader asks nobody's leave on the way, so borders on a tunnel do not stop it;
+nor do they elsewhere. It leaves no road inside, where a tunnel has its own.
 
 
 ## What a route's way adds to its Gold (2026-12-25)
@@ -1724,7 +1771,7 @@ districts pay, that Gold x score / tiles, at the most as much again and cut to a
 |---|---|---|
 | 2 for a water tile | `TRADE_ROUTE_TRANSPORTATION_EFFICIENCY_SCORE_WATER_TILE` 2 | on 25,679 readings of routes under way, 6,680 with a fraction: water alone gives 2,998 of them |
 | 2 for a Railroad tile, none for other roads | `_SCORE_BEST_ROUTE_TILE` 2 | with Railroads 4,767; 34 of 59 games then fit throughout |
-| 15 for the Golden Gate Bridge or the Panama Canal | `_SCORE_PORTAL_USE` 15 and the Wonders' texts, "can multiply the Gold they get from districts" | none logged |
+| 15 for a Canal, the Panama Canal or the Golden Gate Bridge, and for a trip through the mountains (above) | `_SCORE_PORTAL_USE` 15 and the texts, a Canal's "Trade Routes traveling through it can multiply the Gold they get" | on 940 offers past a Canal with a fraction of Gold, 54 in 16 games are exact with a Canal at 15, 13 at 0, none at 17 or 30; of 4,409 in whole Gold, 2,557 and 1,711. None logged for the two Wonders |
 | At the most the same Gold again | `_MAX_RATIO` 1 | routes all on water pay 6 for a City Center's 3 |
 | Both ends count as tiles | no row | the counts above |
 | Gold alone, and only abroad | no row | 3,093 offers abroad with a fraction of Gold, the other yields whole in all but 14 |
@@ -1889,7 +1936,7 @@ an `effects` key in `data/units.json`.
 | Cossack | +5 in its own territory or beside it; moves after attacking | `COSSACK_LOCAL_COMBAT`, `COSSACK_MOVE_AND_ATTACK` |
 | Malón Raider | +5 within 4 tiles of its own territory | `MALON_RAIDER_TERRITORY_COMBAT_BONUS` |
 | U-Boat | +10 on Ocean | `UBOAT_OCEAN_COMBAT` |
-| Mountie | +5 within 2 tiles of a National Park, and 5 more if it is its own | `ALL_PARK_COMBAT_BONUS`, `OWNER_PARK_COMBAT_BONUS` |
+| Mountie | +5 within 2 tiles of a National Park, and 5 more if it is its own; founds two National Parks and stays a soldier | `ALL_PARK_COMBAT_BONUS`, `OWNER_PARK_COMBAT_BONUS`; `Units.ParkCharges` 2 |
 | Berserker | +10 attacking, -5 under a melee blow | `UNIT_STRONG_WHEN_ATTACKING`, `UNIT_WEAK_WHEN_DEFENDING` |
 | Hul'che | +5 against a wounded unit | `HULCHE_BONUS_VS_WOUNDED_UNITS` |
 | Sabum Kibittum | +17 against light and heavy cavalry, the War Cart included | `SABUM_KIBITTUM_ANTI_CAVALRY` |
@@ -2100,10 +2147,16 @@ Eight rows, all of them unique-district or unique-civilization projects.
 
 ### Policies
 
-One row remains, the Dark Age card Letters of Marque. The file that deletes it
-and Twilight Valor loads only in the Dramatic Ages mode
+No row remains. The file that deletes the Dark Age cards Letters of Marque and
+Twilight Valor loads only in the Dramatic Ages mode
 (`DramaticAges_Expansion2_Mode` in `Byzantium_Gaul.modinfo`), so an ordinary Dark
 Age offers both: 43 and 54 of 241 logged seats had them on the menu.
+
+**Letters of Marque** has its rules since 2026-12-25: twice the Production for
+naval raiders, 2 more Movement for them, twice the Gold for every unit that
+plunders a Trade Route, and half of all six yields from our own routes. The
+percents on a route add up (`Game::with_leader_route_yields`), so João III's +50%
+abroad cancels it. 🟡 No logged seat has slotted it, so the sums are the rows'.
 
 **Twilight Valor** has its rules since 2026-12-24
 (`Game::attack_card_strength`, `Game::unit_heal_rate`). It gives +5 Combat
@@ -2583,7 +2636,9 @@ only disaster was one storm the rolls come to exactly that. Of 74 hurricane turn
 41 covered eight tiles; a storm on land mostly covers four. The way is
 the Earth's wind belts: west in the tropics and past the sixtieth parallels, east
 between, each step drawn 2:2:1 between the belt's wind, the one leaning to the
-pole (to the equator past the sixtieth), and the third. All 930 logged steps away
+pole (to the equator past the sixtieth), and the third. Within five degrees of the
+equator there is no third and the two are even, by the `PrevailingWinds` rows. All
+930 logged steps away
 from the rows where belts meet go the belt's way. CIVVIS moved a storm one tile a
 turn on a heading drawn at random.
 
@@ -2629,6 +2684,61 @@ Plains with no regard to the river.
 | Grassland | 48% | 21% |
 | Plains | 39% | 14% |
 | Desert | 46% | 100% |
+
+## Closed: a Dam holds its whole river, and the first one finished takes it
+
+A Dam's text: "Prevents damage from flooding of this river", and "only one may be
+built along each river's floodplain (whichever player completes one first)". The
+Great Bath's: "The Floodplains tiles along the river containing the Great Bath
+are now immune to Flood damage". Read against 330 logged games on 2026-12-25.
+The code is `src/game/city/rivers.rs` and `Game::resolve_flood`.
+
+**What it protects.** 9,189 tiles of a city's floodplains that held an improvement
+or a finished District when the river flooded. A patch of touching Floodplains
+stands in for the river, which the logs do not name:
+
+| A finished Dam or the Great Bath | tiles | pillaged |
+|---|---:|---:|
+| none on the patch | 6,520 | 10.1% |
+| none on the patch, one elsewhere in the same city | 735 | 6.4% |
+| on the patch, same city | 660 | 0.8% |
+| on the patch, same player | 919 | 1.3% |
+| on the patch, another player's | 355 | 2.3% |
+
+CIVVIS kept a city's floodplains whole by the city's own Dam or Bath, on whatever
+river, and left the rest of the river to the flood. The river now keeps all of its
+floodplain, whoever owns it. All of it takes half the silt too, which the texts
+say and no log tested. The Bath's Faith goes to its own city's tiles, as its text says.
+A Spy who breaches a Dam floods that Dam's river ("Flooding the river valley
+containing a Dam"), where every river in the city used to flood at once.
+
+**How many.** 185 pairs of finished Dams stand on rivers that join. For 176 of them
+a tributary ends on the way from one to the other or beside one of the two, and a
+tributary is a river of its own (above). CIVVIS took every river that joined for
+one and refused all of these.
+
+**Who gets it.** CIVVIS gave the river to the first foundation. The menu of each
+city of ours names every tile the game lets it lay a Dam on. Over all games, on
+floodplains with two sides on a river and no resource:
+
+| Dams on the patch | tiles | offered |
+|---|---:|---:|
+| none | 1,088 | 987 |
+| another player's foundation | 68 | 60 |
+| a foundation of our own | 19 | 2 |
+| another player's, finished | 66 | 28 |
+| our own, finished | 17 | 2 |
+
+So a rival's foundation takes nothing, and a player's own keeps their other cities
+off the river. (A patch can hold several rivers, which is why a finished Dam leaves
+some of its tiles open.) On civvis-20261223T073909Z two players had foundations on
+one patch of eight tiles from turn 113. On turn 125 the second one's Dam was
+finished, and the first one's foundation was gone.
+
+**Two sides.** Of 470 such tiles with one side on a river or none, one was offered.
+
+Not known: what becomes of the work in a foundation that lost (CIVVIS: gone; a lost
+Wonder leaves half).
 
 ## Closed: the tests a start site has to pass
 
@@ -2700,6 +2810,218 @@ the same.
 (`__AddLeyLine`). CIVVIS does not.
 
 
+## Seven Seas, Continents & Islands and Primordial (2026-12-25)
+
+Three more of the game's map types, each of them in the league's pool
+([COMPETITIVE.md](COMPETITIVE.md#the-leagues-maps)), drawn by their own scripts
+from `DLC/Expansion2/Maps` on the same port (`src/mapgen/shipped`).
+
+| Script | Land | After it |
+|---|---|---|
+| `Seven_Seas.lua` | a grain-3 fractal at 56%, land where the field lies *under* the cut, then an island layer at 85% | as Small Continents |
+| `Continents_Islands.lua` | Continents' own land, rift and all, then island layers at 82%, 87% and 95% | relief one step younger than the World Age asked for |
+| `Primordial.lua` | a rifted fractal at 72% with lone peaks and hills in its sea, then island layers at 72%, 81%, 90% and 99% | its own World Age numbers, climate, volcanoes, lowlands and features |
+
+Primordial changes what the shared passes do, and those changes are ported too:
+
+| | Shared | Primordial |
+|---|---|---|
+| Land plots for each volcano, at New, Standard, Old | 150, 250, 300 | 25, 37.5, 50 |
+| Marsh, of land; Rainforest, of the tropics; ice, of the map | 3%, 40%, 15% | 9%, 60%, 10% |
+| Snow, Tundra and all-Grass latitudes; Plains | 0.8, 0.65, 0.1; 50% | 0.85, 0.75, 0.05; 56% |
+| Coastal lowlands | 45% of the flat coast; none beside a lake | 68%, and a lake's shore counts and is preferred |
+
+What they come to at Small and Standard World Age, over 20 worlds each, flat then
+globe. Continents is there to compare with:
+
+| | Land | Hills, of land | Mountains, of land | Volcanoes a world |
+|---|---:|---:|---:|---:|
+| Seven Seas | 60%, 58% | 30%, 30% | 11%, 12% | 10, 9 |
+| Continents & Islands | 45%, 46% | 31%, 30% | 8%, 9% | 8, 8 |
+| Primordial | 47%, 46% | 39%, 39% | 8%, 9% | 28, 25 |
+| Continents | 34%, 39% | 26%, 27% | 8%, 9% | 6, 7 |
+
+A flat Seven Seas world has 5 to 13 separate seas.
+
+Two things the scripts do not say. Seven Seas asks for its layer of tiny islands
+at `95 + water_percent`, where Small Continents adds a modifier of the same name;
+that is the 151st percentile, so the layer never lays an island. Primordial adds
+its High sea level modifier at Standard and leaves it out at High. Both are ported
+as they run.
+
+The shipped Lua drew 324 further worlds of all nine scripts, over four sizes and
+the three World Ages, and the port drew each of them plot for plot
+(`tools/civ6_map_script_golden.py sweep`). The committed fixtures now hold every
+script at New and Old as well.
+
+On a globe the polar caps of all three are open sea. Seven Seas is the one where
+that is a choice: two plots in five of its first and last rows are land.
+
+## Tilted Axis (2026-12-25)
+
+`Tilted_Axis.lua` draws a flat map with four edges and a pole in its middle.
+CIVVIS builds it flat whatever shape is asked for: a globe tipped over is the
+globe it was. The script brings its own copies of most shared passes, and each
+measures from the middle plot instead of from the middle row
+(`src/mapgen/shipped`, `Rows::round_a_pole`). `H` is the map's height:
+
+| | Tilted Axis | Shared |
+|---|---|---|
+| Open sea | within `H / 8` of the pole, but for small islands | the first and last rows |
+| Equator | the ring `H / 2` from the pole; cold inside it, and again in the corners | the middle row |
+| Rainforest | within `H / 9` of that ring, 42% of the ground there | the same reach of the middle row, 40% |
+| Woods, Marsh | 20%, 2% of the land | 18%, 3% |
+| Reefs | 8% of shallow water, thinning out away from the pole | 9%, thinning out away from the equator |
+| Ice | open water within four plots of the pole; none of it melts | a band along both edges, in eight layers |
+| Oases, Geothermal Fissures | none | by the land |
+| Starts | on any row but the first | not in the 15% of rows at each edge |
+
+Two of those rows are slips in the script, ported as they run. It counts the land
+in a variable of its own, so the shared pass that lays Oases and Fissures by that
+count finds none. And in the seven layers of ice that would melt it never sets
+which plot to freeze. What the engine does with the empty number cannot be read;
+if it takes it for zero, the south-west corner plot freezes, and CIVVIS leaves
+that out.
+
+Over 20 Small worlds at Standard World Age, as the script hands them over: land
+46% of the map (Continents 35%), Hills 27% of the land (24%), Mountains 6% (7%),
+Snow and Tundra 20% (13%). Volcanoes, lakes, rivers, cliffs, coastal lowlands and
+resources are the shared passes'.
+
+The shipped Lua drew five fixtures and 36 further worlds, over four sizes and the
+three World Ages, and the port drew each of them plot for plot.
+
+## Highlands, and rivers walked up from the sea (2026-12-25)
+
+`Highlands_XP2.lua` (the Byzantium & Gaul Pack) is land from edge to edge, cut
+from three fractals: one for lakes and small seas, 15% of the map, one for
+heights, whose top quarter is Mountain and next third Hills, and one that opens
+the ranges with passes of Hills. No plate is laid and no lone peak raised. The
+script never reads World Age. Majors keep off the 5% of rows at each pole, where every
+other script keeps them off 15%, and the sea is dealt as few luxuries as Inland
+Sea's.
+
+It lays its rivers with functions of its own, and `InlandSea.lua` carries the same
+ones. CIVVIS had given Inland Sea the rivers every other map has:
+
+| | Every other script | Inland Sea and Highlands |
+|---|---|---|
+| Starts | in the hills, 4 plots clear of any river | where it meets the water, 5 plots clear of any other mouth and not beside a Mountain |
+| Runs | down to the sea or into another river | inland, for `8 + 3 * map size` sides and on to a Mountain, or half as long again |
+| Faces | any way | south in the west half and north in the east, west in the south half and east in the north |
+| Ends | one mouth to a river | at any water it meets, so some have water at both ends |
+
+(`src/mapgen/shipped/sea_rivers.rs`.) What that comes to at Small, flat, over 20
+worlds each:
+
+| | Land | Hills, of land | Mountains, of land | Volcanoes | Rivers | River sides | Land beside a river |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Highlands | 86% | 51% | 14% | 22 | 33 | 418 | 15% |
+| Inland Sea | 82% | 25% | 11% | 14 | 10 | 158 | 6% |
+| Inland Sea before | 83% | 25% | 11% | 14 | 11 | 1,021 | 35% |
+| Continents, to compare | 34% | 27% | 10% | 7 | 13 | 234 | 21% |
+
+`InlandSea.lua` is also the one script that never marks coastal lowlands, so a
+rising sea takes nothing there. CIVVIS had marked them and no longer does.
+
+Three slips in those functions are ported as they run: a turn is judged by a plot
+the river has left behind, the first river of a world is not one the others keep
+clear of, and the Mountains it heads for are the script's own and not the ones
+raised along the continents' seams. Where a river runs into water from behind, the
+script also marks one side of the water; CIVVIS leaves that side off. 🟡 The order
+Lua walks its table of directions in decides which plot gets which dice, and is
+read off Lua 5.1.
+
+The walk goes by the points of the compass, which a globe does not have, so on a
+globe and the other shapes both maps keep the rivers every other map has.
+
+The shipped Lua drew ten fixtures and 72 further worlds of the two scripts, over
+four sizes and the three World Ages, with their rivers, and the port drew each of
+them plot for plot and side for side.
+
+## World Age (2026-12-25)
+
+CIVVIS rolled every world at Civ VI's Standard World Age. `--world-age
+new|standard|old` now gives each script the number its own file gives it:
+
+| | New | Standard | Old |
+|---|---:|---:|---:|
+| Island Plates | 3 | 2 | 1 |
+| Continents, Pangaea, Small Continents, Inland Sea, Lakes, Seven Seas, Continents & Islands, Tilted Axis | 5 | 3 | 2 |
+| Primordial | 7 | 5 | 3 |
+| Highlands, for its Volcanoes alone | 5 | 5 | 5 |
+
+What that number does was already here (`src/mapgen/shipped/mod.rs`), held at the
+middle column. It widens the two bands of the hills field and lowers the cuts for
+Mountains and their foothills, multiplies the tectonic plates by 1.5 on New and
+0.75 on Old, and sets land for each lone peak (`8 + 3 * age`) and each Volcano
+(`(8 - age) * 50`). Lakes sets its own age for the ground, so there only the
+Volcanoes follow the setting.
+
+20 six-player worlds for each, flat; a globe reads alike:
+
+| | Hills, of land | Mountains, of land | Volcanoes a world |
+|---|---:|---:|---:|
+| Continents: New, Standard, Old | 33.8%, 25.2%, 21.0% | 8.1%, 8.4%, 9.4% | 9.3, 6.2, 5.5 |
+| Pangaea: New, Standard, Old | 36.8%, 27.5%, 22.4% | 8.4%, 8.3%, 8.1% | 10.5, 7.1, 6.2 |
+
+A new world has no more Mountains than an old one: it has more ranges and fewer
+lone peaks.
+
+CIVVIS's own world types take the same changes to their own cuts. Earth's ranges
+are real and an arena has none, so neither follows the setting. The lobby's fourth
+choice, Random, is not offered. Standard is the default and its worlds are the same
+as before, seed for seed. No recorded game was played on New or Old, so those two
+rest on the scripts.
+
+## Balanced and Legendary starts (2026-12-25)
+
+Civ VI's Start Position has three settings, and CIVVIS played only Standard.
+`--start-position balanced|standard|legendary` now takes all three, by
+`AssignStartingPlots.lua` (`src/mapgen/starts/sites.rs`, `starts/gifts.rs`).
+Standard is still the default, and its worlds are the same as before, seed for
+seed.
+
+**Balanced** asks more of a major's site (`__GetValidAdjacent`) and changes the
+ground around it (`__AddResourcesBalanced`):
+
+| | Standard | Balanced |
+|---|---:|---:|
+| impassable plots beside it, at most | 1 | 0 |
+| water plots beside it, at most | 2 | 1 |
+| water and impassable together, at most | 3 | 2 |
+| Desert, Snow, its own plot included, at most | 2, 1 | 1, 0 |
+
+- **One resource within three plots is taken away.** `__RemoveBonus` means a bonus
+  resource, but it searches the list of all of them in table order. So a start
+  with no bonus resource in reach loses a luxury. Bananas, the first row, are
+  never taken, because `ipairs` starts at the second.
+- **Each strategic resource of the opening era and the eras beside it is within
+  three plots,** laid within two where one of them can take it. From the Ancient
+  era that is Horses and Iron (`RevealedEra` files Iron under Classical).
+- 🟡 **No luxury and no bonus resource is added.** The script has a loop for each,
+  which runs while the fertility of the start's own plot is at least 250 or 75.
+  `GetPlotFertility` is compiled. Its shipped terms are 1 for a river or a
+  Mountain, 2 for fresh water and 5 for a luxury, `Continents.lua` asks 150 of a
+  whole region, and 455 recorded starts were chosen by their own plot alone. So
+  a plot cannot come near 75. This is read from the script and not checked against
+  a recorded Balanced game.
+
+**Legendary** keeps Standard's tests, asks for no distance from a Natural Wonder,
+lays the same strategic resources, and shares out three luxuries and five bonus
+resources. The script counts both down over all the starts together, so the first
+start in line gets nearly all of them. A start with two continents within four
+plots spends a luxury and gets none; water counts as another continent there
+(`GetContinentType` is -1).
+
+Neither setting reaches a True Start, a mirrored world, a Portals world or an
+arena, which place their starts by rules of their own. A globe has no west to
+walk from, so its plots are tried in the order of its lattice.
+
+Over 120 starts on six-player Continents, Horses and Iron are both in reach of 5%
+at Standard, 93% at Balanced and 89% at Legendary. The rest have no plot that can
+take one.
+
 ## Closed: Tribal Villages and the wonder buffer
 
 Read against the shipped `DLC/Expansion2/Maps` scripts on 2026-11-09.
@@ -2707,8 +3029,7 @@ Read against the shipped `DLC/Expansion2/Maps` scripts on 2026-11-09.
 `__NaturalWonderBuffer` refuses a site with a wonder within
 `START_DISTANCE_MAJOR_NATURAL_WONDER` 2 or `START_DISTANCE_MINOR_NATURAL_WONDER`
 3, that distance included. CIVVIS allowed a wonder at exactly that distance. The
-shipped buffer is skipped under the Legendary Start setting. CIVVIS has no such
-setting, so the buffer always applies.
+Legendary Start setting skips it, here too.
 
 **Tribal Villages** now follow `AddGoodies` and `CanPlaceGoodyAt` in
 `MapUtilities.lua`, run last as the scripts run them. CIVVIS had rolled 2.5% of
@@ -2737,6 +3058,14 @@ and all 20 pairs of ranges follow from these rules:
 | No healing for a healthy finder | kind Military out of 75, not 100 |
 | No Trader without a free Trade Route slot | kind Survivors out of 75 for two players whose one route was running |
 | A village swallowed by borders has no finder | kind Military out of 20, no Survivors |
+
+**No strategic resources before one is revealed** (2026-12-25). The two columns of
+`GoodyHutSubTypes_XP2` are `CityState`, set for the Envoy, and `StrategicResources`,
+set for the resources. We had the first and rolled the second for a player with
+nothing revealed, who then got nothing. 🟡 The logs lean this way and do not prove
+it: in 306 villages of 330 games the state one turn later shows nothing gained in 4
+of the 106 found before any was revealed, where about 8 would show nothing if the
+roll were wasted on them; and Horses came in 5 of the 200 found after.
 
 How far the halving goes is not known: no logged kind weighs less than 200.
 The Epic Quest's reward for a cleared camp is taken to count like a village.
@@ -2961,8 +3290,9 @@ our seat had met all five rivals, so every major's technologies are on the row
 
 The step between three and four majors is the rule; five sightings in 392 fall
 under it, and a unit first *seen* on a turn can have been raised earlier, which
-only ever moves a sighting up this table. `Game::barbarian_known_techs` now
-counts the living majors who know each technology and hands it to the camps at
+only ever moves a sighting up this table. (Sailing, Bronze Working and
+Shipbuilding are theirs from the start: `BarbarianFree`.)
+`Game::barbarian_known_techs` now counts the living majors who know each technology and hands it to the camps at
 `BARBARIAN_TECH_PERCENT`; `barbarian_tribe_pool` reads that set. City-states,
 the Free Cities, the Barbarians and dead majors are not counted.
 
@@ -3018,9 +3348,53 @@ pillaged districts pay like the rest. The host lists the site of a Wonder that
 was started and never finished as well, and the board does not keep those, so
 his Tourism still reads a few points low where he has some.
 
-Not modelled yet: Ludwig II's 2 Culture for each Wonder beside a district, with
-the same again as Tourism from Castles on (seen in a logged game, from the turn
-the Wonder is placed), and Kristina's automatic themes.
+Ludwig II's Culture from the districts beside his Wonders is under "Ludwig's
+Wonders and Choral Music", and Kristina's themes are the next section.
+
+## Measured: Kristina's halls theme themselves (2026-12-25)
+
+`TRAIT_LEADER_KRISTINA_AUTO_THEME`: a building with at least three slots for
+Great Works and a Wonder with at least two are themed once every slot is
+filled, whoever made the works. A themed hall pays each work in full, repeated
+artists too, and doubles all of its yields and its Tourism.
+
+Every hall that filled in the one logged game she led for us far enough:
+
+| Hall | Works | Culture before the last work | after |
+|---|---|---|---|
+| Queen's Bibliotheque (6 slots) | 2 writing, 2 music, 2 art by one artist | 15 | 36 |
+| Art Museum | three by one artist | 4 | 18 |
+| Art Museum | three by two artists | 6 | 18 |
+| Amphitheater (2 slots), three cities | two by one writer | 2 | 4 |
+
+- 🟡 Wonders, the Archaeological Museum and the National History Museum go by
+  the rows alone; no logged game filled one. So does the doubled Faith of the
+  Relics in Mont St. Michel and St. Basil's Cathedral, which we take on the
+  printed 4, before Kandy's or a belief's share.
+- 🟡 Whether a museum that also meets the usual theme pays more than double is
+  not known; we pay double.
+- In a simulated game works fill the cities in order, and a city gives its
+  works to the halls with the most slots first.
+
+## Policy cards, read row by row (2026-12-25)
+
+Every row of `PolicyModifiers` in the base game and Gathering Storm, less what
+`Expansion1_RemoveData.xml` deletes and with the later `<Update>` rows, beside
+the effects in `data/policies.json`. Of the 140 cards two were short:
+
+| Card | Row | Here |
+|---|---|---|
+| Rabblerousing | `FUTURE_COUNTER_DIPLOMATIC_REFUND_VP_RESOLUTION`: half of the Favor back for a vote that takes Diplomatic Victory Points from a player | pays it since this date (`src/game/congress.rs`); it paid only its +1 Favor a turn |
+| Military Organization | `MILITARYORGANIZATION_GREATGENERAL_MOVEMENT`: Great Generals +2 Movement | 🟡 not applied: a simulated game has no Great General on the map ("Generals and Admirals"); a live board takes the Movement the host prints |
+
+## Measured: what a Corps keeps (2026-12-25)
+
+The Civilopedia says a Corps or Army keeps the promotions of the more
+experienced unit. The game keeps those of both. In 330 logged games we formed
+1,774 with one partner that can be named. In 627 of those at least one unit had
+a promotion, and in four each had one the other lacked: the result had all of
+them. Experience and level are the higher of the two. The engine does the same
+(`do_combine_units`).
 
 ## Measured: England, Workshop of the World (2026-12-23)
 
@@ -3205,8 +3579,9 @@ The occupation term went with it. Rise & Fall charged a flat penalty between
 rescaled the range to 0..10 and added `_MULTIPLIER` **25**, which the
 Civilopedia reads as "Loyalty penalties based on the conqueror's Grievances
 caused against the city's original owner". CIVVIS charged R&F's flat -5 and
-cancelled it outright when a unit was garrisoned. It now charges 25% of those
-Grievances clamped to [0, 10] whether or not anyone is garrisoned, and a
+cancelled it outright when a unit was garrisoned. It then charged 25% of those
+Grievances clamped to [0, 10] whether or not anyone was garrisoned (a tenth of
+that since 2026-12-25: "What a city's founder still charges" below), and a
 garrison instead pays the separate `IDENTITY_PER_TURN_FROM_MARTIAL_LAW` **+8** —
 so holding a fresh conquest down with troops raises its Loyalty rather than
 merely stopping the bleed.
@@ -3276,6 +3651,12 @@ have").
 
 A Warrior quest pays an Envoy for a unit everybody builds anyway, and an Artist
 quest in the Ancient era cannot be done for a hundred turns.
+
+**Every game has its own draw (2026-12-25).** The order was made from the player,
+the city-state and the era, without the game's seed. So the same two seats asked
+for the same things in every simulated game, and over 432 such pairs and eras a
+District came first 27 times where the other kinds did 51 to 66 times. The seed is
+in it now, and all eight kinds come first equally often.
 
 ## What a city's religion exerts each turn (2026-12-24)
 
@@ -3823,7 +4204,7 @@ matched; only the Dark Age set did not:
   (`Intercontinental=0`) — no route capacity, no Gold, which were both
   invented. **Letters of Marque** supplies +100% plunder from every unit, +100%
   Production and 2 Movement for naval raiders, and −50% Trade Route yields at
-  both ends; it is not modelled. **Elite Forces** +2 maintenance (was 1) and
+  both ends; it is modelled since 2026-12-25. **Elite Forces** +2 maintenance (was 1) and
   Industrial–Future (was Classical–Renaissance).
 - **Six cards CIVVIS never carried**, now on the roster with the shipped
   amounts: Collectivism (Modern–Atomic: +2 Housing, +1 Food per worked
@@ -4608,10 +4989,10 @@ Two honest boundaries around it:
   `HaltsStormFertility`). Not modelled: from the fifth, storms and
   droughts take earlier fertility away (`FertilityRemovalChance` 15, 30
   and 45); the rows do not say how much of it.
-- **Not modelled: Science and Culture from a volcano.** A Catastrophic
+- **Science and Culture from a volcano** (2026-12-25). A Catastrophic
   eruption also leaves Science on 10% of its plots and a Megacolossal one
-  on 15%; Vesuvius leaves Science on 25% and Culture on 50%. A tile here
-  holds only Food, Production and Faith.
+  on 15%; Vesuvius leaves Science on 25% and Culture on 50%. See "Every
+  volcano by its own rows".
 
 **Tenth wave (the fires):** forest and jungle fires break out, spread and
 regrow (`src/game/fires.rs`). Like the meteor shower they are **not** a game
@@ -4670,7 +5051,7 @@ Forces (+100% unit experience, +2 Gold per military unit) and Robber Barons
 everywhere). They are offered only while the civilization is actually in a Dark
 Age and inside the card's own eras, and an age change takes them back out of
 their slot. Twilight Valor (+5 when a melee, cavalry or recon unit attacks, no
-healing abroad) is modelled too. Letters of Marque is not yet. An ordinary game
+healing abroad) is modelled too, and so is Letters of Marque. An ordinary game
 offers both; only the Dramatic Ages mode deletes them.
 
 ### Next inside phase 1
@@ -6006,6 +6387,44 @@ games fell with it: Simon Bolivar's from 77 to 2, Laurier's from 112 to 9.
   game works move freely inside a city, so its museum takes the best three: a
   themed trio, else one work by each artist, with repeats in the city's other
   slots for art while there are any.
+- **Works move between cities too (2026-12-25).** A simulated game handed them to
+  its cities in the order they were made, so an artist's three works shared one
+  museum, paid 5 where three artists pay 9, and a theme came about by chance. A
+  player moves them on the Great Works screen. No order for that exists here, so
+  they hang as a player would want them: themes in as many museums as can be,
+  then three artists in each of the other Art Museums. Both limits of that
+  screen's `CanMoveWorkAtAll` hold:
+  - a work of art stays put for the 10 turns after it is made
+    (`GREATWORK_ART_LOCK_TIME`; the screen adds it to the turn as it is, so it is
+    10 at every speed; the host refused 69 swaps of ours for it in one live game);
+  - artifacts are only swapped between Archaeological Museums that are full.
+  🟡 A new work hangs in the last open slot, where a player picks the museum in
+  which the artist makes it. The live board keeps the host's own housing.
+- **A repeated artist pays less in other halls too (2026-12-25).** We cut the
+  repeat in the Art Museum alone. Over 330 logged games, what one more work added
+  to its city's "from GreatWorks" line, for a second work by the same person in
+  the same hall:
+
+  | Hall (its `NonUniquePersonYield`) | Art | Writing, music |
+  |---|---|---|
+  | Art Museum (1) | 1 in 288 of 290 (the other two themed a whole museum) | |
+  | Palace (1) | 1 in 4 of 4 | 4 in 1 of 1 |
+  | Bank with a gift of slots (no row) | 0 in 14 of 14 | in full, 6 of 6 |
+  | National History Museum (0) | | in full, 1 of 1 |
+  | Apadana (1) | | 2 in 1 of 1 |
+  | Amphitheater, Market (0) | | in full, 190 of 190 |
+
+  So the row counts for art alone, and where it names no amount a repeat pays
+  nothing. That holds for the National History Museum's four slots as well (🟡 by
+  the row; no log has art twice there). The Hermitage and the Queen's
+  Bibliotheque name 3 and 2 and pay every work in full. A simulated game hangs a
+  repeat where it pays most. Tourism follows `NonUniquePersonTourism`, 1 or 0, by
+  the rows.
+- **An Artifact fits an Archaeological Museum and nothing else (2026-12-25).**
+  `GreatWork_ValidSubTypes` gives the slots of the Palace, the Apadana and the
+  National History Museum every kind but that one. All 104 logged Artifacts were
+  in a museum, and 301 works of the other kinds in the Palace, the Apadana, a
+  Bank or a National History Museum. We put a fourth in the Palace.
 - The live board also credited works to the wrong city when the host listed its
   cities in another order than ours (88 logged turns with works in two or more).
 
@@ -6235,6 +6654,40 @@ beside mines read below zero.
 Four readings in rivals' land were 0 instead (three on Mountains, one on
 Paititi). The three we traced went back to 4 and 5 after 10 to 25 turns. We do
 not know why.
+
+## Appeal, tile by tile, and what National Parks are (2026-12-25)
+
+`src/game/city/parks.rs`. The Appeal of ordinary land at the end of 330 live
+games, against the sum over its neighbours by our rules: 40,738 of 43,742 tiles
+exact (land nobody owns, and ours in the 257 games where one figure for the
+whole empire explains three quarters of it). Every feature, improvement and
+district that occurs has the Appeal we give it, but for this:
+
+| Beside a pillaged | Tiles | We said | The game says |
+|---|---:|---|---|
+| Mine, Quarry, Oil Well, Encampment, Industrial Zone, Spaceport, camp, each -1 | 666 | an improvement -1, a district -2 | -2, 568 exact |
+| Holy Site, Theater Square, Dam, Entertainment Complex, Chateau, each +1 | 151 | an improvement -1, a district 0 | 0, 134 exact |
+| anything else | 2,023 | -1 | -1, 1,762 exact |
+
+So pillage takes 1 and leaves what stands there its own.
+
+**Some of the rest is late.** The host does not count again at once: the
+neighbours of an Angkor Wat finished on turn 105 gained their 1 on turn 115, and
+those of two other Wonders six and seven turns after. Ours gain it at once.
+
+**Old Woods gain nothing from Conservation.** Its text says that Woods "that have
+never been removed (old-growth) gain +1 Appeal". No row does it, and nor does the
+game: over the dozen turns after we learned it in 77 games, 2,280 of 2,409 of our
+tiles beside our own Woods and with nothing else new kept their Appeal, as 3,138
+of 3,316 beside none did.
+
+**National Parks.** All 62 seen whole are a tile, two below it and one below
+those, each of Appeal 2 or more; 19 of their tiles had a road and 35 a resource.
+None reads an improvement (`GetImprovementType`, 248 of 248 tiles), where ours
+carry one, so a Grove or a Sanctuary beside a park, a Shipyard and Reyna's
+Forestry Management took park land for improved. They no longer do. 🟡 That the
+game pays them there is read from their rows, which ask for no improvement; no
+log has a park beside a Preserve.
 
 ## Appeal for Australia and Brazil (2026-12-23)
 
@@ -7051,9 +7504,8 @@ Two of these have no row that says so outright. That the War Cart is outside Hol
 Line follows from its tags, and that a Legion with no charge left stays on the board
 from its other builds.
 
-Still open: whether Neighborhoods, Mbanzas and Preserves exert a zone of control. Their
-rows say yes (`Districts.ZOC` 1, as for the City Center and the Encampment). The engine
-gives it to the defensible districts only, and the logs have not been asked yet.
+Neighborhoods, Mbanzas and Preserves exert no zone of control, though their rows have
+`Districts.ZOC` 1 like the City Center's: "Whose zone of control stops a unit", below.
 
 ## Culture and religion rules taken from their own rows (2026-12-24)
 
@@ -7088,6 +7540,12 @@ was gone afterwards in all 26 without the Dark Age card. With the card slotted
 it paid one charge and stood there with no movement left, except in 3 of 22
 where it was gone; those may have dropped the card on the same turn.
 
+**Where it is launched, live.** Our Apostles launch it at the Holy City or one
+tile from it, which is where our rule let them. On December 16, 2026 one launched
+it from the Holy City's Holy Site two tiles out, and the game took it: an
+Inquisitor was bought the same turn. So the Holy Site counts too. 🟡 No order was
+refused for the tile it stood on, so the game's true limit may be wider still.
+
 **Beliefs in the score, live.** In 92 turns that added a belief to our religion
 the host's score rose a median 6 after Era Score, technologies and civics are
 taken out, against 1 in 12,608 turns that did not.
@@ -7095,10 +7553,18 @@ taken out, against 1 in 12,608 turns that did not.
 **Disrupt Rocketry, live.** `docs/CLOCK_MARGIN.md` finds three to four turns
 lost for each pillage of a racer's pad: a repair, not a project begun again.
 
-Open: which work a Great Work Heist takes (the victim's newest of that kind
-here), who chooses the Holy City, an Artifact's era and origin, the World
-Religion resolution's +10 for Warrior Monks, and the Dark Age cards Twilight
-Valor and Letters of Marque.
+**A Great Work Heist** takes a work the city houses ("Steal
+{1_GreatWorkName} from this city"), with its own artist and era. Until
+2026-12-25 it took the last of its kind the victim had made, wherever that was.
+🟡 Which of several works in one city it takes is not named; ours is the first.
+
+**World Religion's +10** is for religious combat only. The text says "Combat and
+Religious", but its one modifier is
+`MODIFIER_MAJOR_PLAYERS_ADJUST_UNITS_RELIGIOUS_STRENGTH_BY_RELIGION_TYPE`, so a
+Warrior Monk's blow gains nothing from it. 🟡 No live fight shows either.
+
+Who chooses the Holy City is below, under "Where a religion is founded, and how
+strongly it starts".
 
 ## A blow passes over a peaceful civilian (2026-12-24)
 
@@ -7163,11 +7629,16 @@ by piece (`src/game/art_museum.rs`).
 
 **The draw.** Two resolutions come up in a session. In 7,481 pairs of sessions, one
 right after the other, 1,380 share one resolution and none share both. A free draw
-from 8 to 14 candidates would share in about a third. So the engine takes the first from those the last session did not have, and
-the second from all the others, which gives 439 repeats over 2,377 pairs whose era
-is known, where the game shows 429. 🟡 The game's own rule is in compiled code. In
-the first session after an era has taken one of the two out of the pool, the other
-comes back less often than this gives.
+from 8 to 14 candidates would share in about a third.
+
+`RandCalls.csv` shows how (2026-12-25). The game draws three, without putting any
+back, from the candidates in the order of their table. The first two sit. If the
+last session had the first one, it is dropped and the second and third sit. So a
+repeat only ever sits second. This gives both resolutions of all 24 sessions that
+could be read, and lists of the logged length (10, 10, 12, 14 and 13 as the eras
+pass). With `n` candidates a session repeats one with odds of 2 in `n - 1`, or 1 in
+`n` when an era has taken the other out of the pool. The engine had the first odds
+right and gave 1 in `n - 1` for the second.
 
 **Special Sessions** stand 17 turns apart at every speed.
 `WORLD_CONGRESS_MIN_TIME_BETWEEN_SPECIAL_SESSIONS` is 15, with no row in
@@ -7470,6 +7941,42 @@ A levied unit stays on its tile, even when its city-state has a Builder there
 (`civvis-t12-20261224T205307Z`, turn 153), so `audit` no longer reports the two.
 
 
+## Every volcano by its own rows (2026-12-25)
+
+Vesuvius, Kilimanjaro and Eyjafjallajokull have rows of their own in
+`RandomEvent_Damages` and `RandomEvent_Yields`. The engine read their frequencies
+and then let them erupt like any other volcano, and no eruption left Science or
+Culture.
+
+| worst eruption of | citizens and civilians killed | units, garrison and walls lose | Food | Production | Science | Culture |
+|---|---|---|---|---|---|---|
+| an ordinary volcano | 35% | 60 to 80 | 75% | 35% | 15% | 0 |
+| Eyjafjallajokull | 40% | 60 to 80 | 75% | 35% | 15% | 0 |
+| Kilimanjaro | 20% | 40 to 60 | 50% | 35% | 15% | 0 |
+| Vesuvius | 100% | 70 to 90 | 25% | 25% | 25% | 50% |
+
+What the ground beside each gained in 330 logged games, on unimproved plots of
+which nothing else changed that turn:
+
+| beside | enriched | Production for each Food | Science for each Food | Culture |
+|---|---|---|---|---|
+| an ordinary volcano | 1,765 | 0.51 (rows, at Moderate: 0.46) | 0.14 (0.13) | 9 |
+| Eyjafjallajokull | 101 | 0.35 (0.48) | 0.29 (0.20) | none |
+| Kilimanjaro | 66 | 0.51 (0.58) | 0.20 (0.12) | none |
+| Vesuvius | 103 | 1.33 (1.00) | 1.90 (1.00) | 74 |
+
+Vesuvius' Food is lower than its row on so few plots; the others agree.
+
+**The second ring.** On Heavy and Hyperreal (`RealismSettings.ExtraRange`) the
+engine let every eruption do its full damage two tiles out and leave soil there.
+Only the worst eruption of each volcano has `ExtraRangePercentage`: 30% for an
+ordinary volcano, 40% for Eyjafjallajokull and 50% for the other two, in place of
+each kind of damage's own chance. 🟡 Nothing says whether that ring gains soil: the
+texts speak of "adjacent" tiles, so here it does not. No log has such a game.
+
+**A later start.** `StartEras_XP2` opens a game with 4, 6, 10 or 14 Diplomatic
+Victory points from the Industrial era on. Nobody had them here.
+
 ## What a strike ruins, and the way back (2026-12-24)
 
 `src/game/nuclear_blast.rs`. A detonation pillaged the districts and buildings in
@@ -7487,6 +7994,17 @@ our City Centers were ruined 311 times:
 
 The Eiffel Tower and St. Basil's wait for the City Center itself. A Wonder that asks
 for no neighbour never waits.
+
+**The City Center's own buildings are pillaged with it** (2026-12-25). In 314
+strikes on our City Centers 1,296 of the 1,301 buildings there were pillaged that
+turn, the other five one each of the Granaries, Monuments, Sewers, Walls and
+Medieval Walls. The engine pillaged the Palace alone. Nothing else
+does it to a city that stays ours, in 272,557 city-turns; storms and floods pass
+the City Center by, as they do here.
+
+Pillaged Walls keep their room for Outer Defenses. `REPAIR_OUTER_DEFENSES` was
+offered and filled the pool while the Walls themselves stayed pillaged (four
+cities, 2026-12-24).
 
 **A ruined Palace stays ruined.** Its repair was on the menu in none of 1,242
 readings. One city, Pella, did repair its City Center: from the next turn it was
@@ -7623,6 +8141,90 @@ log does not say who held a city before.
 
 
 
+
+## Paradrops and airlifts (2026-12-25)
+
+The Spec Ops could not paradrop at all, and an airlift ran only from the tile of one
+Aerodrome to the tile of another. Both rules now live in `src/game/airborne.rs`.
+
+| Rule | Shipped | Before |
+|---|---|---|
+| Paradrop | `ABILITY_PARADROP` on `CLASS_PARADROP`, the Spec Ops alone | missing |
+| Range | `PARADROP_SHORT_RANGE` 7; `PARADROP_LONG_RANGE` 12 on or beside an airfield | |
+| Where it starts | own land, a Suzerain's city-state, an ally's land, or on or beside an own airfield | |
+| What it needs | all its movement, and no enemy zone of control over the tile | |
+| Where it lands | land in sight that the unit may enter, with no foreign unit, city or Encampment on it and its own place in the stack free | |
+| After it | no movement left; a unit in a formation leaves it | |
+| Airlift, where it starts | on or beside an Aerodrome with an Airport, or an own Airstrip | on the Aerodrome only |
+| Airlift, where it lands | any free tile on or beside another such field | on the Aerodrome only |
+
+Range and refusals are in the shipped texts and `GlobalParameters`:
+`LOC_UNITCOMMAND_PARADROP_FAILURE_REQUIRES_FULL_MOVEMENT`, `_IN_ZOC` and
+`_FRIENDLY_TERRITORY` ("Must be in friendly territory or adjacent to a Airstrip or
+Aerodrome."). The rest is read from the game's own library in the Steam install, which
+is older than the last patch, so take it with medium confidence. An airlift needs only
+some movement left, as before, and no zone of control stops it.
+
+- 🟡 The text promises the 12 tiles for an Aerodrome or an Airstrip. The library asks for
+  any own district with room for aircraft, and `Districts.AirSlots` gives the City Center
+  one, so a drop from a city or beside it reaches 12 here as well. The logs do not settle
+  it. Two logged Spec Ops with 4 movement ended 8 tiles away, both from beside a City
+  Center with no Aerodrome near: by the roads we know of, one could have walked it for
+  exactly 4 and the other needed 5.5.
+- 🟡 An embarked Spec Ops does not drop here. Nothing shipped says either way.
+- No computer player uses either yet, and the live bridge has no verb for them.
+
+## What a city keeps when it changes hands (2026-12-25)
+
+Read off the frame each city first appears in as ours, 158 of them in 330 logged
+games: 110 that joined and 48 taken in war.
+
+| What | Live | CIVVIS before |
+|---|---|---|
+| Walls of a city that joins | 36 of the 70 that Loyalty brought had theirs, three with a Castle and a Star Fort | gone at every change of owner |
+| Walls of a conquered city | none, 48 of 48 (`CaptureRemovesCityDefenses`) | the same |
+| a district its new owner cannot build yet | stays, 8 of 8: Neighborhoods, a Harbor, a Holy Site, an Industrial Zone | removed, with its buildings |
+| an improvement its new owner cannot build yet | stays, 14 of 15 | removed |
+| another civilization's unique improvement | stays, 60 of 60 | removed |
+| City Center buildings of a conquered city | pillaged, 27 of 27 | the same |
+| Encampment buildings of a conquered city | whole, 11 of 11 | the same |
+
+Two districts have `CaptureRemovesDistrict`: the Government Plaza and the
+Diplomatic Quarter. No log shows either change hands, and the engine takes them out
+of a city that joins as well 🟡.
+
+**The damage the Walls had** depends on whether the new owner has Steel. The last
+reading before the change against the first one after it:
+
+| | the new owner has no Steel | has Steel |
+|---|---|---|
+| a city that rebels (71 with Walls) | whole, all 18 that were damaged | the same damage, all 17 |
+| a city that joins | whole, all 11 | the same damage, 10 of 11; the other one took more that turn |
+| a conquered city | no Walls | the same damage or a little more, 23 of 26 |
+
+So Walls that were down, 100 of 100, are at 300 of 400 for a conqueror with Steel,
+and a city that never had any stands at 400. The engine left a conqueror 100, and
+nothing when the loser had Steel too. The last three of the 26 read as undamaged,
+and nothing in the log says why 🟡. An Encampment follows the same rule: 7 of 100
+became 7 of 400, and a pillaged one that had lost 288 of 400 still had. The city's
+own hit points stay as they were, except in a conquest.
+
+**The city asks.** The game puts "Keep or Free City" to its new owner
+(`ENDTURN_BLOCKING_CONSIDER_DISLOYAL_CITY`), and only the end of the turn waits for
+the answer. CIVVIS never asked. A refused city "will remain a Free City. This city
+will be immune to Loyalty pressure from your cities and governors, and will not ask
+to join your civilization again. It could still be won over by a different"
+civilization (`LOC_DISLOYAL_CITY_CHOOSER_REFUSE_EXPLANATION`).
+
+Our seat was asked on 66 logged turns and never answered. The city stayed, and
+`MOMENT_CITY_TRANSFERRED_DISLOYAL_FREE_CITY` came with the next turn in 63 of them,
+so the moment is for keeping the city and not for its arrival. CIVVIS does the same:
+a turn that ends without an answer keeps it. The AIs never refuse one, and neither
+does the live seat.
+
+No log shows a refusal. The engine sends the city back as it does any that rebels,
+with two defenders 🟡, and the refusal holds until that civilization takes the city
+itself 🟡.
 
 ## Joining a war that is already running (2026-12-24)
 
@@ -7857,6 +8459,176 @@ which is not the same for a captured city.
 `deal_luxuries` in `src/game/amenities.rs`, and
 `luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
 
+## How far a Governor's Loyalty reaches, and two leaders' (2026-12-25)
+
+Read from `loyalty_per_turn` of our own cities in 40 logged games, 37,603 readings.
+
+**Ten tiles.** Garrison Commander pays each of Victor's owner's cities near him 4. The
+Civilopedia says within 9 tiles, and CIVVIS did too. The shipped constant is
+`CITIZEN_IDENTITY_PRESSURE_RADIUS_CUTOFF` 10. Citizens press with a tenth less for each
+tile, so at the tenth they weigh nothing and the two readings agree. A Governor's 4 is flat:
+
+| Tiles from Victor, established | Paid the 4 | Not paid | Unclear: other terms differ too |
+|---|---|---|---|
+| 9 | 273 | 0 | 64 |
+| 10 | 288, in 9 cities | 1 | 165 |
+| 11 | 0 | 310 | 18 |
+
+Amani's Emissary and Toqui have the same effect type
+(`ADJUST_GOVERNOR_IDENTITY_PRESSURE`) and now reach ten as well. No reading tells for them:
+a log does not show where a rival's Governors are. Eleanor's great works have a constant of
+their own, also 10 (`CITIZEN_IDENTITY_GREAT_WORK_RADIUS_CUTOFF`), and stay at 9 until a
+game shows it.
+
+**Tokugawa** (`TRAIT_TOKUGAWA_LOYALTY_NEAR_CAPITAL`): his cities within six tiles of the
+Capital are always loyal. All 1,039 readings at 0 and 4 tiles say 0 a turn at 100 Loyalty,
+none from 8 tiles on does. CIVVIS had his Tourism and Trade Routes and not this.
+
+**Wilhelmina** (`TRAIT_IDENTITY_FROM_DOMESTIC_TRADE_ROUTES`): a city gains 2 for each route
+it sends to another city of hers, from the turn it leaves to the turn it ends. CIVVIS had
+only her Culture.
+
+Wrong readings fell from 7,575 to 6,128. Outside the games of Tokugawa and Lautaro 5,394
+are left: 3,500 are fractions, from Citizens near the city, 1,227 are a turn early or late,
+and 660 are whole steps.
+
+Not built: Lautaro moved his only Governor on turn 45 of `civvis-t12-20261224T201046Z`, and
+Toqui's 4 was gone from every city, also once the Governor was established, until he
+appointed a second on turn 69. One game shows it, once.
+
+## What a city's founder still charges (2026-12-25)
+
+`IDENTITY_PER_TURN_FROM_OCCUPATION_MULTIPLIER` is 25, and CIVVIS took 25% of the
+Grievances of whom the city was taken from, while it was occupied. It is 25 thousandths,
+of the Grievances the city's **founder** holds, for as long as somebody else has the city.
+Issue #9962 said so; read from `loyalty_per_turn` of cities we did not found, in the 403
+logged games since 2026-12-10 that have one:
+
+| Turns on which the founder's Grievances changed and the population did not | Count |
+|---|---|
+| Loyalty moved by exactly 6/256 a Grievance (the host keeps 0.025 in 256ths) | 1,092 of 3,584, in 201 cities of 116 games |
+| moved by 25% of the change, up to 10 | 0 |
+
+On the other turns something else changed too. Both sides at 430 or more, where the charge
+has reached its most, 10, Loyalty stood still on 514.
+
+| How the city came to us | At war with its founder: exact | At peace: exact |
+|---|---|---|
+| stormed (first seen at 50 Loyalty), from a civilization | 76, in 55 cities | 500, in 71 cities |
+| joined (first seen at 100), from the Free Cities | 45, in 23 | 340, in 46 |
+
+- Where a third civilization held it last and nothing else changed, Loyalty never followed
+  that one's Grievances: 32 turns. On 16 it followed the founder's; on 16 it stood still.
+- At 100 Grievances a conquest loses 2.3 a turn. CIVVIS took 10.
+- Open: whether a founder who has fallen still charges. No log says; CIVVIS charges nothing.
+
+## What Pingala's Grants doubles (2026-12-25)
+
+Grants doubles the Great Person points of the city Pingala is in
+(`EFFECT_ADJUST_CITY_GREAT_PERSON_POINTS_MODIFIER`, 100). CIVVIS doubled every point a
+building or district there earns. The game keeps two kinds apart by effect type:
+
+| Effect type | Where it adds | Rows | Doubled |
+|---|---|---|---|
+| the tables of districts and buildings | the city | all | yes |
+| `ADJUST_DISTRICT_GREAT_PERSON_POINTS` | the city | Oracle, Divine Spark for a Holy Site, Taxis, a level 2 Cultural Alliance | yes |
+| `ADJUST_GREAT_PERSON_POINTS` | the empire | Divine Spark for a Library and an Amphitheater, cards that name a building, Stockholm, Bologna, the Nobel Prize, the Lavra's | no |
+
+| `board_great_person_points` in 40 games, 18,311 readings | Before | After |
+|---|---|---|
+| right | 15,193 | 15,572 |
+| ours a turn early or late: the game reports what it paid last turn | 2,184 | 2,305 |
+| 15 or more apart, as when a district's project pays | 353 | 360 |
+| wrong | 581 | 74 |
+
+The wrong ones were a point too many in every class for a Suzerain of Bologna, one for
+Divine Spark, and six for the Nobel Prize card's 2 and 4 (University and Research Lab,
+Factory and Power Plant).
+
+Scotland's points for happy cities have an effect type of their own, no logged game
+shows them in Pingala's city, and they stay doubled. The Dark Age card Collectivism has
+Grants' effect type with -50. CIVVIS takes it off the whole total, and no logged game
+of these 40 held it.
+
+## Units that arm no city (2026-12-25)
+
+Every city defends with the strongest unit its owner ever had, less 10, and strikes
+with the strongest ranged one. Two kinds of unit do not count. CIVVIS left aircraft out
+of the defence alone, and counted a robot for both.
+
+| Unit | Strike | Defence |
+|---|---|---|
+| Giant Death Robot (130, ranged 120) | never 120, in 59 games with one | the other cities' did not rise when one came: of 2,240 readings 1,997 did not move and 2 rose by 20 or more |
+| Aircraft (Biplane, Fighter, Jet Fighter) | never the aircraft's, on 163 turns of 4 games where it was the strongest | known before, "Aircraft do not count toward a city's Strength" |
+
+A robot does garrison the city it stands in: Salamanca read 137 with one inside, and
+two others of that empire 96. `UnitSpec::arms_cities` is the one place that says which units
+count; the engine, the live board's history of rivals and the AI ask it.
+
+In `civvis-t12-20261222T202908Z`, 52 turns with a robot, `live_divergence` had the strike
+wrong on all 580 readings by 30 to 50 and now has all 580 right. Of 612 readings of the
+defence it had 16 right and now has 439; 171 of the others are 10 too low.
+
+## Promotions of Apostles, Spies and Rock Bands come from a deck (2026-12-25)
+
+Civ VI offers these units three promotions. CIVVIS drew the three evenly each time (a
+Spy's were neighbours in the alphabet). The offers of 450 live games show a deck for
+each empire and kind of unit: a promotion it has taken is not offered again until fewer
+than three are left that it has not, and then those come with others at random.
+
+| Not taken yet | Offers of three | Taken ones among them |
+|---|---|---|
+| 3 or more | 1,841 | none in 1,814 (98.5%) |
+| 2 | 1,536 | one in every offer |
+| 1 | 100 | two in every offer |
+
+In 18 of the 27 others, the promotion was taken by another unit after this one had
+appeared: an offer is dealt when the unit appears and then stands (458 of 458 readings
+of a waiting unit). CIVVIS deals when it is asked, so there an offer can still change
+while two units wait. Seven more are in two games, and games continued from a save show
+the same, as if the deck starts over there; that is not settled.
+
+`Player::promotions_taken` holds what an empire took, `Game::deal_promotions` deals.
+What the game does once all are taken was not seen: CIVVIS then draws evenly. Yerevan,
+Hallyu and Non-State Actors still open the whole list, and a live board still uses the
+offer the game reports.
+
+## The luxuries a live board holds, and Buenos Aires (2026-12-25)
+
+A live board counted the Luxuries on our own plots, in the city-states we lead and
+from Great Merchants. It has no deals on it, so a Luxury we had bought was missing and
+one we had sold was still there: `live_divergence` now lists the copies of each
+(`board_luxury_copies`), and in 40 logged games 9,571 of 23,070 were wrong. 4,887
+readings had a Luxury the board did not know at all. The log has the game's own count
+(`luxury_counts`, `GetResourceAmount`), and it explains the Luxury Amenities of the
+whole empire on 4,501 of 5,175 turns; most of the others are the World Congress's
+Luxury Policy and Buenos Aires.
+
+- **The board takes the game's count** (`Game::observe_luxuries`), kept as the
+  difference from its own, so a Plantation planned here still adds a copy. Who is asked
+  what a Luxury is worth, which one is improved or researched first, and which city it
+  serves now start from what we hold.
+- **War weariness and bankruptcy are on the board too**
+  (`Game::observe_war_weariness`): the game reports what they take from each city, and
+  the Luxuries go to whoever that leaves short. The report does not say which war it
+  comes from.
+- **A bonus resource of Buenos Aires' Suzerain gives one Amenity, in one city.** The
+  modifier is `MODIFIER_PLAYER_OWNED_BONUS_RESOURCE_EXTRA_AMENITIES`, `Amount` 1.
+  CIVVIS dealt each kind to four cities like a Luxury, and counted it as one for
+  Montezuma's Strength and in trades. In the four games where we led Buenos Aires,
+  197 turns, the empire had one Amenity more for each kind improved on its own land;
+  those of the city-states it led did not count. Dealt after the Luxuries, to the
+  neediest city, that gives the whole split on 152 of the turns; dealt before them,
+  on 99.
+
+| Same 40 games, wrong of 37,603 city readings | Before | After |
+|---|---|---|
+| Amenities | 16,672 (44%) | 4,020 (11%) |
+| Loyalty a turn | 14,692 (39%) | 7,575 (20%) |
+
+What is left of the Amenities is mostly one Luxury at the other of two cities that need
+it as much: which one goes by the turns before, and a board has one turn.
+
 ## A blast and the sea pillage roads (2026-12-25)
 
 `Tile::pillage_road` in `src/world.rs`, called from `detonate_tile` and
@@ -7960,6 +8732,196 @@ No player's view shows what lies in the ground. A mirrored board gets its sites
 from the host and lays none. A game that opens in the Modern era or later has
 its sites from the first turn.
 
+## Where a religion is founded, and how strongly it starts (2026-12-25)
+
+A Great Prophet founds "at a Holy Site district or Stonehenge", and that
+"establishes this city as a Holy City". So a player with two such cities chooses
+between them. We always took the older one. `Action::FoundReligion` now names the
+city when there is more than one. Without a name it is still the oldest, and that
+is what our controllers ask for. In both live games with two finished Holy Sites
+the Holy City was the one whose Holy Site the Prophet stood on.
+
+100 of the 330 logged games have a founding of our own with a state on either
+side of it:
+
+| in the founder's cities | the host | the engine had |
+|---|---|---|
+| Pressure of the new religion in the Holy City | 200 a Citizen (`RELIGION_SPREAD_HOLY_CITY_PRESSURE_PER_POP`), exactly in 96 | 1,000 |
+| The founder's other city with a finished Holy Site or with Stonehenge | 200 a Citizen too, in all 4, one with that turn's gains on top | 1,000 |
+| A Holy Site still being built | only the turn's passive pressure, 16 at most, in all 9 | the same |
+| Pressure of other religions there | gone, in 30 of 31 | kept |
+| Pressure of no religion | unchanged, in all 100 | unchanged |
+
+Four Holy Cities were off the 200 by what else happened that turn. Two had 50
+more, as a new Citizen brings; one had the first turn's 4. The last had 2,880 of
+its 3,200 with 200 of the rival religion back, which looks like a rival
+Missionary's spread. A founder with neither a Holy Site nor Stonehenge is no
+longer offered a founding that would be refused.
+
+🟡 A Prophet of ours is not a unit and walks nowhere: it founds on the turn it
+comes.
+
+## Mountains are improved from beside them (2026-12-25)
+
+`Improvements_XP2` gives `BuildOnAdjacentPlot` to three improvements, the Ski
+Resort, the Mountain Tunnel and Qhapaq Ñan (`IMPROVEMENT_MOUNTAIN_ROAD`). The
+unit that builds one stands on the next tile. A mountain is impassable to it as
+to everyone.
+
+We had it the other way round. Once Professional Sports was in, every Builder
+could walk onto any mountain on the map, whether or not there was work on it;
+Foreign Trade did the same for an Incan Builder and Chemistry for a Military
+Engineer. The improvement was then laid under the unit's feet, and the route
+finder sent Builders straight across mountain ranges on their way to other work.
+
+The logs agree with the table. In 330 live games:
+
+- all 110 Ski Resorts our own seat built, in 16 games, went up with the Builder
+  on a tile beside the mountain and none on it;
+- no Builder of ours was on a mountain at the start of any logged turn.
+
+So the order is now `ImproveBeside { unit, improvement, pos }`, for a peak one
+tile away, and no unlock opens a bare mountain to any unit. It takes one charge
+and all the unit's Movement, as building does everywhere. A Mountain Tunnel and
+Qhapaq Ñan may still stand on neutral ground (`CanBuildOutsideTerritory`), and
+our controllers walk a Builder or an Engineer to the nearest tile beside the
+mountain. `tools/civ6_fidelity.py` now compares the column for every improvement.
+
+The rule had been worked around for the live seat alone, by the gene
+`builders-route-around-mountains`. That gene now has nothing to decide.
+
+What a finished tunnel does is the next section's.
+
+## Mountain Tunnels are portals (2026-12-25)
+
+`game/movement/tunnels.rs`. The Mountain Tunnel and Qhapaq Ñan "act as a
+movement portal on a mountain range, allowing units to move into it and exit
+from another portal at the cost of 2 Movement"
+(`LOC_IMPROVEMENT_MOUNTAIN_TUNNEL_DESCRIPTION`; `MOVEMENT_PORTAL_COST` 2). Here
+a finished one was ground like any other: a unit walked onto the mountain, could
+stop and fight there, and had to walk every tile of the range between two
+portals, each of which needed a portal of its own.
+
+71 of 330 live games had one, 391 in all, and 16 of them logged 81 trips of our
+own units.
+
+| | the game | how it shows |
+|---|---|---|
+| standing on a portal | never | no unit began a logged turn on any of the 391 |
+| a trip | one step from ground to ground | one `host_move` event, up to six tiles long with the steps after it |
+| where it leads | beside any portal of the same range, the one gone in by included | 7 trips began and ended beside one portal |
+| a range | mountains that touch, with or without portals | 58 of the 63 turns below fit; 56 if only portals side by side are joined; 51 if any two near each other are, and then 11 cost more than they should |
+| going in | what the road under the unit costs, 2 without one | 58 of 63 whole turns with a trip cost exactly this in all; one less, four more |
+| between portals | nothing | the same 63 |
+| coming out | nothing onto a road, else what the ground costs | the same 63 |
+| whose portal | anybody's, where the borders let the unit in | all 81 went in by another player's, 72 of them religious units |
+
+A search reads a trip as one more neighbour of the tile it starts from, so what
+stands at the far end, zones of control and stacking are asked as for any step,
+and a board without a portal is searched as before.
+
+🟡 Not seen, and so chosen:
+
+- **A trip dearer than all the unit's Movement**, such as a Warrior's from bare
+  ground (2 to go in, 1 or more to come out). The host makes a trip one step, and
+  a unit that has not moved may always take one step, so it may go.
+- **Water.** None of the 81 began or ended on it, so nobody goes in from the sea
+  or comes out on it.
+- **Borders on the mountains between two portals** are not asked, only those on
+  the portals.
+
+Traders go through as well: "Traders go through Mountain Tunnels".
+
+## Whose zone of control stops a unit (2026-12-25)
+
+330 live games, our own soldiers on land, neither cavalry nor afloat, that step onto a
+tile with one enemy thing beside it. "Went on" is those that took another step in the
+same turn, and "stopped" those a later look in that turn finds there.
+
+| beside | stopped | went on |
+|---|---|---|
+| City Center, Encampment, Ikanda | 451 | 1 |
+| the same, across a river | 85 | 0 |
+| an Encampment not finished yet | 151 | 65 |
+| a pillaged Encampment or Ikanda, with or without other districts | 18 | 8 |
+| Neighborhood | 131 | 62 |
+| Mbanza | 19 | 14 |
+| Preserve | 6 | 1 |
+| Campus | 162 | 57 |
+| a unit whose row has `ZoneOfControl` | 1,483 | 56 |
+| the same, across a river | 173 | 48 |
+| a Builder, a Settler or a Battering Ram | 246 | 97 |
+
+So the engine has it right. The defensible districts stop a unit, over a river too, while
+they stand; other districts do not, whatever `Districts.ZOC` says; and a unit's zone ends
+at a river. The 56 are mostly units seen a moment too late: the list of enemies is from
+before the step.
+
+## The Giant Death Robot's own class, and the last level (2026-12-25)
+
+The Robot's one tag is `CLASS_GIANT_DEATH_ROBOT` and its class
+`PROMOTION_CLASS_GIANT_DEATH_ROBOT`. The engine filed it under melee.
+
+| rule | shipped | the engine had |
+|---|---|---|
+| Robot on anti-cavalry | nothing: 130 besides Intel and flanking on two AT Crews and a Modern AT | +5 |
+| Oligarchy, Thrust, Battlecry, Twilight Valor and the rest for or against melee | not the Robot | the Robot |
+| Battering Rams and Siege Towers beside it | for melee and anti-cavalry | for the Robot too |
+| Free Cities' defenders, a leader's gift of the best melee unit | a melee unit | a Robot, once Robotics was known |
+| Its shot at a city or an Encampment | 17 off, as any land unit's: nine live previews | the same |
+| the same with Advanced Power Cells | `GDR_SIEGE_LASER` lifts the 17, `GDR_SIEGE_LASER_RANGE_STR` adds 30 | 30 more, 17 off |
+| an Encampment's walls under that shot | "100% effective" | half |
+
+Two more things the previews say were right: a shot at a ship keeps the 17 with every
+upgrade, and a Robot with none of its 3 Uranium a turn paid fights with 20 less.
+
+🟡 The row of the 30 names no side, so by the letter a Robot would have it in melee and
+under a city's fire. The text says "ranged attacks", and no log shows either; ours has it
+for shots. `MajorCivOnly` keeps the Robot from city-states ("Shipped columns nobody
+read", below).
+
+**Levels.** `EXPERIENCE_MAX_LEVEL` is 6, so a unit takes five of its class's seven
+promotions. Ours went on to level 8. None of 17,463 fighting units in the logs is past
+level 6: four reached it, and one of them went on earning experience there, 225 to 247.
+🟡 No log has a unit with the 315 that a seventh level would ask, so the limit rests on
+the row and on a player's guide that says the same.
+
+## Shipped columns nobody read (2026-12-25)
+
+Columns and tables of the shipped rules that `tools/civ6_fidelity.py` did not
+compare, checked one by one against the engine. It compares all but the winds now.
+
+| shipped | what it says | the engine had |
+|---|---|---|
+| `Improvements_XP2.DisasterResistant` | a disaster never destroys the Great Wall, the Rock-Hewn Church or a Corporation, only pillages them; the Ski Resort, Mountain Tunnel and Qhapaq Ñan not even that | all six destroyed like a Farm |
+| `RandomEvent_PillagedImprovements` | nine improvements a drought pillages, among them the Mound, Terrace Farm, Mekewap, Hacienda and Outback Station | Farm, Camp, Plantation and Pasture |
+| `RandomEvent_Damages` of a drought | an extreme one destroys three in ten of those | none destroyed |
+| `Technologies.BarbarianFree` | Sailing, Bronze Working and Shipbuilding are the Barbarians' from the start | theirs once half the majors knew them |
+| `Units_XP2.MajorCivOnly` | no city-state builds a Giant Death Robot | any with the Uranium |
+| `PrevailingWinds` within 5° of the equator | a storm goes west or leans to the pole, evenly | also towards the equator, one step in five |
+
+**Whom the texts keep from pillaging.** "Can only be pillaged (never destroyed)
+by natural disasters" had been read as "only a disaster may pillage it", so no
+unit could pillage the Great Wall, a Corporation, the Roman Fort, the Pā or the
+Feitoria. The sentence says a disaster cannot destroy them. The Great Wall's row
+has a `PlunderType` and 50 Gold, which its Civilopedia page prints as what a
+pillage pays; no pillage pays anything for a Fort, and our own units pillaged
+three in the logs. 🟡 No log shows a unit pillaging a Great Wall: every one of
+ours that was hit had no enemy soldier within three hexes.
+
+In 330 logged games, improvements ever seen pillaged: Ski Resorts 0 of 1,216,
+Mountain Tunnels 0 of 1,100, Qhapaq Ñan 0 of 90; Great Walls 32 of 151,
+Rock-Hewn Churches 8 of 50, Forts 148 of 1,550.
+
+A Barbarian Quadrireme, the ship of Shipbuilding, is first seen on turn 15, and
+by turn 70 in 77 of the 330; a Galley on turn 11, and in 131.
+
+🟡 What a drought does is read off its rows. No log names a drought's plots.
+
+Read and right already: `Unit_RebellionTags` (two anti-cavalry units rise for a
+Spy's partisans: 291 of the 333 bands in the logs are those two alone),
+`Improvement_InvalidAdjacentFeatures`, `Resource_Consumption`.
+
 ## Four leaders' missing rows (2026-12-24)
 
 `game/leader_grants.rs`, and where the last column says.
@@ -8036,8 +8998,7 @@ press on it harder than any other civilization's, her Great Works not counted.
 A city-state still becomes a Free City first. A kill by a city's or an
 Encampment's strike does not shake the city it fell in.
 
-**Not modelled:** Mvemba's use of the beliefs of his cities' religion, and the
-experience a Mapuche Governor gives new units.
+**Not modelled:** Mvemba's use of the beliefs of his cities' religion.
 
 ## What Mvemba and the Maori never have (2026-12-24)
 
@@ -8056,6 +9017,14 @@ each is a Faith.
 
 A Kongo led by Nzinga Mbande is bound by neither, but a simulated Kongo is always
 Mvemba's.
+
+**His founder beliefs pay nothing.** The text gives him the beliefs of a religion
+that a majority of his cities follows
+(`TRAIT_GAINS_FOUNDER_BELIEF_MAJORITY_RELIGION`). In that game six of his ten
+cities followed Buddhism from t119 to the end at t131. Its founder belief was
+Pilgrimage, 2 Faith for each city that follows it: the founder's own Faith reads
+"+76 from Beliefs" for 38 cities at t119, and Mvemba's has no such line on any
+turn. So the engine pays him nothing either.
 
 ## Caesar, the Varangian Harald and Victoria (2026-12-24)
 
@@ -8118,9 +9087,50 @@ brought none.
 Philosophy in both Persian games, Cyrus on t45 and Nader Shah on t37, with no
 Market or Lighthouse.
 
-Not modelled: the experience Mapuche units get from a Governor, and Ibrahim. The
-AI's own forecast of what a captured
-city will weigh still takes a quarter of its Citizens off for the Ottomans.
+**The Mapuche also teach their units** (2026-12-25): one trained in a city with an
+established Governor earns 10% more experience, or 30% if another player founded
+the city (`TOQUI_GOVERNOR_UNIT_EXPERIENCE` and its `_NOT_FOUNDED` twin). Carriers,
+robots, monks and the Nihang are not on the rows' lists.
+
+Not modelled: the AI's own forecast of what a captured city will weigh still takes
+a quarter of its Citizens off for the Ottomans.
+
+## The Grand Vizier (2026-12-25)
+
+Suleiman's trait brings an eighth Governor, Ibrahim (`TRAIT_LEADER_SULEIMAN_GOVERNOR`),
+whom we did not have. He is in `data/governors.json`, `unique_to` the Ottomans; the
+Suleiman of the second persona goes without him. He settles in three turns, as
+Victor does (`TransitionStrength` 150).
+
+| Title | What the row says | Where |
+|---|---|---|
+| Pasha (his first) | +20% Production toward military units | his city |
+| Head Falconer | +5 Combat Strength | the player's units fighting in his city's territory |
+| Serasker | +10 Combat Strength attacking a City Center or an Encampment | the player's units within ten tiles of his city |
+| Khass-Oda-Bashi | half an Alliance Point more a turn | posted in an ally's Capital |
+| Capou Agha | the host's Grievances fall by one more a turn | posted in a foreign Capital |
+| Grand Vizier | none of the host's cities press on the player's Loyalty | posted in a foreign Capital |
+
+**Who may be sent where** is one rule now, `Game::may_post_governor`
+(`src/game/governor_posts.rs`). `AssignCityState` is Amani's and Ibrahim's,
+`AssignToMajor` Ibrahim's, for a Capital. The game's own chooser
+(`GovernorAssignmentChooser.lua`) lists only players that have been met, and a city
+that is not revealed is refused (`LOC_GOVERNOR_CANNOT_ASSIGN_TO_UNREVEALED_CITY`).
+Two things were wrong before:
+
+- Amani could be sent to a city-state the player had not met or seen, and the AIs'
+  own list held those too. They now choose among the ones the rule allows.
+- The list of actions held a player's own cities alone, so on the page she could
+  not be sent to a city-state at all. It now holds every city the rule allows.
+
+"All Governors appointed" counts those a player may have: seven, and eight for
+Suleiman.
+
+🟡 Not known, and no logged game shows it: what becomes of him when war breaks out
+with his host (he stays, as Amani does, and may not be sent there anew); whether
+Head Falconer works in the land of a foreign Capital (here it does not); whether his
+8 Loyalty does anything abroad (here nothing). The AIs do not appoint him: which
+titles they take is a matter for the tested genes.
 
 ## Macedon's conquests and Arabia's Prophet
 
@@ -8130,11 +9140,12 @@ measured against a live game except where it says so.
 **Macedon**, `TRAIT_CIVILIZATION_HELLENISTIC_FUSION`. Conquering a city that is
 not a Free City brings a Eureka each for its Encampment and its Campus and an
 Inspiration each for its Holy Site and its Theater Square. A replacement
-district counts as the one it replaces, and one the conqueror has not unlocked
-counts for nothing, because the city loses it as it falls. Which boost comes is
-random, as with every other random boost of the engine. Not seen live: Alexander
-conquered no city in the logged games of 2026-12-22. (The city with a Campus he
-regained on t109 of `civvis-t11-20261222T204318Z` came back through Loyalty,
+district counts as the one it replaces, and one the conqueror cannot build yet
+counts too, because the city keeps it. The rows have the
+effect of a tribal village (`EFFECT_ADJUST_PLAYER_RANDOM_*_BOOST_GOODY_HUT`), so
+each boost is a random one of the earliest era with any left. Not seen live:
+Alexander conquered no city in the logged games of 2026-12-22. (The city with a
+Campus he regained on t109 of `civvis-t11-20261222T204318Z` came back through Loyalty,
 undamaged.)
 
 **To World's End** (Alexander). `TRAIT_TOWORLDSEND_NO_WAR_WEARINESS` is -100%
@@ -8180,10 +9191,9 @@ A pillaged University, Factory, Holy Site or Plaza pays nothing. "Coastal" is an
 water beside the City Center, as elsewhere in the engine.
 
 **Not modelled:** Qin's Canals at Masonry (his Builders are below); Dido's
-move of the capital and the embarked Settlers' rules beyond their sight; that
-Lincoln's Plantations cost 2 Loyalty; and Bolivar's Comandante Generals. Those
-came to his capital on the first turn of every new world era in both logged games
-played as him (12 of 12), but the engine keeps no unit for a General.
+move of the capital and the embarked Settlers' rules beyond their sight. Bolivar's
+Comandante Generals and Lincoln's Plantations are in "What Kupe, Bolívar and
+Laurier were never given".
 
 ## The rest of eight leaders' abilities (2026-12-24)
 
@@ -8247,6 +9257,38 @@ and the live bridge does not send it yet, so a live seat never plans on it. A
 simulated seat takes the job from a tile away, when the share is worth more than the
 charge and than a turn of the city's own Production, as an Aztec one does for a
 district.
+
+## Four percentages belong to the empire, not to its cities (2026-12-25)
+
+`game/empire_percent.rs`. International Space Agency, Collective Activism and Pericles's
+Surrounded by Glory (5% for each city-state under us) and Antananarivo (2% Culture for
+each Great Person, up to 30%) are `EFFECT_ADJUST_PLAYER_YIELD_MODIFIER_PER_TRIBUTARY` and
+`..._PER_EARNED_GREAT_PERSON`: effects on the player. We added them to each city's sum of
+percentages, so they did not multiply the cities' other bonuses, nor Raj's income.
+
+The game shows (cities + Raj) x (1 + percent). From 110 logged games, on every turn with
+one of the four:
+
+| Percentage | Turns | Exact |
+|---|---:|---:|
+| Antananarivo | 387 | 386 |
+| Pericles | 173 | 173 |
+| International Space Agency | 30 | 30 |
+| Collective Activism | 19 | 19 |
+
+The one miss is the turn a Raj was slotted, before it pays. `civvis-20261223T054123Z`,
+turn 142: 130.1 Culture from cities and 10 from Raj came to 182.137 at 30%.
+
+`live_divergence` now compares the seat's own Science, Culture and Faith
+(`board_empire_*`), taking each city's figure from the game. Before, it compared only
+cities, so a rule of this kind could not show. In the 24 games of the 110 with the most
+such turns, city Culture that agrees to 0.05 went from 93.5% to 98.7% of 28,905
+city-turns, and Science from 95.3% to 96.2%. A mirrored board still misses Antananarivo's
+share: the game does not export how many Great People we have earned. The live seat plans
+on the game's own total, so its income is right.
+
+**From the rows alone:** that two of the four add up and do not chain, and that they
+count a founder belief's Science and Culture as they count Raj's.
 
 ## What the Statue, Stonehenge and Forts give (2026-12-24)
 
@@ -8503,6 +9545,12 @@ Of 41 pauses in our cities (without a city-state that shares its name with one o
 them), 31 come within 6% of this. Of the other ten, one had set its Wonder aside
 and not lost it, and most had an item's own bonus on the last turn.
 
+The Civilopedia also promises "some Gold" for a lost Wonder. None is paid. In 330
+logged games a Wonder left our city's menu 54 times with the city's order gone
+and the Wonder not ours. The treasury then moved by its own income, within 5
+Gold, 34 times, fell further 12 times (purchases) and rose further 8 times, by 27
+at most. The two largest, about 780 and 580 Production in, brought 0.3 and 5.8.
+
 ## What is in sight (2026-12-24)
 
 Sight was set from the shipped `SightModifier` and `SightThroughModifier` values
@@ -8600,9 +9648,9 @@ What is left is in the reading, or known:
 - **Not modelled: half a Production.** The game shows a Granary at 32 on Online and
   prices its Gold from 32.5. We charge the 32.5.
 - **Amenities match on 55.6% of city-turns, and on 97.6% before luxuries, war weariness and
-  bankruptcy.** The live board does not know the last two, nor the luxuries we have by
-  deals or from Great Merchants: 2,092 of the 8,991 kinds held on a turn are not on our
-  land. The live game's own totals correct
+  bankruptcy.** The live board did not know the last two, nor the luxuries we have by
+  deals: 2,092 of the 8,991 kinds held on a turn are not on our land. It does since
+  ("The luxuries a live board holds, and Buenos Aires"). The live game's own totals correct
   both before the AI plans. Which of several equally needy cities a luxury serves was
   open here too; "Luxuries go down one queue" settles it.
 
@@ -8713,6 +9761,18 @@ upkeep on the turn each of six barriers was finished: exact on four, 2 and 3 Gol
 more on the other two.
 
 The one City Center seen flooded was founded on ground already under water.
+
+## What does not pillage a Flood Barrier, and who hurries one (2026-12-25)
+
+| rule | shipped | the engine before |
+|---|---|---|
+| a captured city's Flood Barrier | whole: `Buildings_XP2.Pillage="false"`, "Will not be pillaged if the city is captured" | pillaged with the rest of the City Center |
+| a Military Engineer in the City Center | adds 20% for a charge: `Building_BuildChargeProductions` | Aqueducts, Canals and Dams alone |
+| a nuclear strike | pillages it all the same: the only one struck in 330 logged games | spared it, and the Dar-e Mehr, the other row with that column |
+
+No log shows a city captured with a Flood Barrier, or an Engineer at work on one:
+those two follow the shipped rows and texts. 🟡 A live board does not send the
+Engineer's order yet (`UNITCOMMAND_BUILDING_PRODUCTION`).
 
 ## What a pillage costs a unit (2026-12-24)
 
@@ -8831,6 +9891,345 @@ a Gaesatae in 15 of 15. The engine gave both an ordinary Warrior.
 
 `Game::place_start_soldier`. If fewer than five tiles are free, the engine looks
 two and three tiles away; no log shows what the game does then.
+
+## Where a new unit starts, and what a city can buy (2026-12-25)
+
+Counted in 200 logged games of the last week, from the host's own menus and the
+board a turn later. The simulator put every new unit in the City Center, built
+ships in coastal cities alone, sold civilians and ships without looking for room,
+and let a city whose center was in ruins train anybody.
+
+**Where it stands first.** A ship lies in the Harbor, a land soldier stands in the
+Encampment (or the district a civilization has in its place), and everybody else
+in the City Center:
+
+| New unit | The district | It appears in | Turns |
+|---|---|---|---|
+| Ship | free | the Harbor | 145 of 145 |
+| Ship | busy, pillaged, unfinished or none | the City Center | 466 of 466 |
+| Land soldier | free | the Encampment | 136 of 137 |
+| Land soldier | busy, and the Center free | the City Center | 13 of 13 |
+| Land soldier | busy, and the Center too | the Encampment | 18 of 18 |
+| Land soldier | none | the City Center | 4,374 |
+| Support unit | any | the City Center | 28 of 28 |
+
+A trained unit appears on its tile even when another of its kind stands there, and
+its owner has to move one of them. The simulator never holds two on a tile, so
+there it starts on a free tile beside the first place.
+
+**An inland city with a working Harbor builds ships** (1,677 of 1,717 readings).
+With the Harbor unfinished or pillaged it builds none (0 of 337). One reading in
+800 of an inland city with no Harbor lists a ship all the same; that is not
+explained yet.
+
+**A purchase needs room.** The host refuses with "Too many units of the same class
+in this location" when every place the city could start the unit in holds one it
+cannot share a tile with:
+
+| Buying | The City Center holds | Sold | Not sold |
+|---|---|---|---|
+| a land soldier | a land soldier, and there is no Encampment | 247 | 12,372 |
+| a land soldier | a land soldier, and the Encampment is free | 262 | 6 |
+| a land soldier | a land soldier, and so does the Encampment | 0 | 88 |
+| a ship | a ship, and there is no Harbor | 0 | 344 |
+| a ship | a ship, and the Harbor is free | 70 | 2 |
+| a support unit | a support unit | 0 | 423 |
+| a Builder or Settler | a civilian or Great Person | 4 | 4,919 |
+| a Naturalist or Rock Band | a civilian or Great Person | 2 | 2,822 |
+
+A Trader of somebody else's that rests in the City Center on its way takes no room
+either. In 40 games the host listed 898 soldiers, 198 civilians and 66 religious units
+in cities with one, all refused by the simulator. Other foreign units are too rare to
+say (5 games of 240), and still take the room.
+
+Traders and religious units are in nobody's way, and a Trader can be bought into
+any city. A Trader shares its tile with every civilian, another Trader included:
+the logs hold 5,468 pairs of Traders on one tile and 2,906 of a Trader and a
+Builder. The simulator kept them apart.
+
+**What the city is working on does not matter.** One refused Scout, on a turn when
+a Warrior was due, had been read as a rule that a soldier in the queue takes the
+room. With a soldier in the making and the City Center free the host sells one on
+4,977 readings of 5,056.
+
+**A city whose center is in ruins** ("A ruined City Center" above; 5,619
+readings) trains and sells through its districts alone:
+
+| | With the working district | Without |
+|---|---|---|
+| Land soldiers and Military Engineers | 693 of 693 | 0 of 4,926 |
+| Ships | 760 of 787 | 0 of 4,832 |
+| Aircraft | 55 of 55 | 0 of 5,564 |
+
+It trains Builders exactly while its ground is contaminated (4,133 readings, and
+none of the 1,486 after), and no Settler, Trader, Spy, support unit or religious
+unit at all. Contamination of the center does not stop the districts.
+
+The checks are `Game::training_places` and `Game::purchase_slot_open`
+(`src/game/completion/training.rs`), which every menu asks; the tests beside them
+hold the tables.
+
+## What a city can buy, compared with the game's own list (2026-12-25)
+
+`live_divergence` now compares purchases as well (`buy:gold:…`, `buy:faith:…` in
+`menus`): what the game lists for a city against what our rules would sell there,
+plots included. The game lists only what its owner can pay for, so the engine shops
+with a full purse and the price is left to `board_gold_price` and
+`board_faith_price`. Settlers and Builders are priced from the game's own cost: a
+board does not know how many were trained. The same 40 games before and after:
+
+| Readings | Both sell | The game alone | The engine alone |
+|---|---|---|---|
+| Units for Gold | 61,066 → 62,263 | 1,649 → 452 | 367 → 379 |
+| Units for Faith | 19,439 → 19,542 | 146 → 43 | 129 |
+| Buildings for Gold | 11,372 | 0 | 96 |
+| Buildings for Faith | 516 → 575 | 60 → 1 | 0 |
+| Districts | 124 | 1 | 0 |
+| Plots | 306,188 | 48 | 417 |
+
+Most of the 452 are Traders whose Trade Routes come from Great Merchants, which one
+turn of the log does not show, and Builders in ruined cities on contaminated ground,
+which these logs do not show either. Most of the 417 plots and the 96 buildings last one
+reading: something was bought in the middle of the turn.
+
+**Valletta sells Walls.** Its Suzerain buys every building of the City Center and
+the Encampment for Faith, those without a `PurchaseYield` included: on 2,062
+readings in 13 of 240 games Walls, Medieval Walls or Renaissance Walls were on the
+list, and 69 were bought. The simulator refused them since August, when two games
+had refused 99 orders. They cost half of what other buildings do: 40 Faith for Walls
+of 40 Production. Theocracy's 15% adds to that half and does not follow it (25 Faith
+for the same Walls, 75 for Medieval Walls of 110). A Flood Barrier costs 80 Faith at
+Online speed on all 94 readings, however many tiles it guards. One game lost the
+whole bonus from turn 102 on, and the Walls went with it (265 readings).
+
+**A rebuilt board is not a new city.** The live board places our cities anew when it
+is built. Victoria's first city on each foreign continent brings a melee unit, and it
+came every time: in one of the 40 games a soldier who did not exist stood in
+Manchester on 44 turns, and the seat could count on him. `Game::place_city` now places a city without what
+founding one brings.
+
+## Where a district and a Wonder may stand (2026-12-25)
+
+The live board builds what the game's Production panel offers, so a rule of ours
+that lists too much never shows there. `live_divergence` now takes the game's
+answers off the board, lets the engine list the same city's work, and prints
+where the two lists part (`menus`; `mirror::board_menu`). On the first 40 games
+they agreed on 779,346 entries and on 784,740 district plots; 37,987 plots were
+ours alone and 22 the game's alone. Each difference below was then counted in up
+to 300 logged games.
+
+**The ground.** A district goes on Floodplains, on Volcanic Soil and on what a
+Builder could clear with the technology for it. Both columns of the shipped
+`Features_XP2` (`ValidDistrictPlacement`, `ValidWonderPlacement`) name only those
+two features:
+
+| The plot holds | A district is offered |
+|---|---|
+| Geothermal Fissure | 0 of 533 |
+| Woods or Rainforest that burn or have burnt | 0 of about 105 |
+| an Antiquity Site the seat can see | 0 of 1,059 |
+| an Antiquity Site it cannot see yet | like bare ground |
+| Maize or Cattle, for the Maori, who harvest nothing | 0 of 86, 0 of 41 |
+
+None of about 2,700 Wonders went up on a fissure, on burnt ground or on an oasis,
+and a Wonder reads its ground the same way. Its own tile is excused once the work
+is begun: what is found or burns there later does not take the site back. The
+engine had let both on all of these. The settlement planner reads the features
+too; it does not know what its player can see, so it still counts Antiquity Sites
+as free ground.
+
+**What has to be cleared first, and when.** A second count, on the same day, looked
+up every plot in a city's three rings in the game's list for each district but the
+Dam: 1,542,357 readings, every tenth turn of 330 games. Plots with one reason against
+them and no other:
+
+| On the plot | offered | refused | CIVVIS before |
+|---|---:|---:|---|
+| nothing against it | 649,342 | 527 | |
+| a Bonus resource before its harvest technology (`Resource_Harvests.PrereqTech`) | 0 | 699 | waited for its improvement's: Stone for Mining, not Masonry |
+| a Bonus resource, for the Maori | 0 | 1,144 | barred since the count above |
+| the feature a Deforestation Treaty protects (outcome A) | 0 | 1,251 | barred Builders only |
+| Geothermal Fissure, or Woods or Rainforest on fire or burnt over | 0 | 4,310 | barred since the count above |
+| an Antiquity Site or a Shipwreck in sight | 0 | 10,148 | barred since the count above |
+
+A Wonder waits for the same things. The game does not name a Wonder's plots, only
+whether a city may build it, so these are cities where every plot CIVVIS allowed had
+the same thing against it:
+
+| On every plot | offered | not offered |
+|---|---:|---:|
+| nothing against at least one | 141,702 | 11,738 |
+| a Bonus resource too early | 0 | 14 |
+| Woods, Rainforest or Marsh before the technology that clears it | 0 | 208 |
+| the same, under a Wonder that asks for it (Chichen Itza, Etemenanki) | 350 | 18 |
+| Woods or Rainforest under the treaty | 2 | 110 |
+| Rainforest or Marsh under the treaty, a Wonder that asks for it | 17 | 0 |
+
+CIVVIS asked neither the technology nor the treaty of a Wonder. One that asks for a
+feature stands on it and clears nothing. Not known: whether the treaty stops
+Vietnam's districts and the Mbanza, which have to stand on Woods or Rainforest. No
+logged game had both; CIVVIS lets them, as the game does for Wonders. The audit
+(`tools/civ6_fidelity.py`) now compares which features take buildings; the Reef's and
+the Volcano's rows were the only ones left to mark.
+
+**The Canal** needs exactly two separate ways out, each open water or a City
+Center, with land between them on both sides. That is the game's own text
+("straight through the hex or bend by 60 degrees", no "three-way Canal junctures",
+"a full land tile on each side"). A ring with one stretch of openings was offered 0
+times in thousands of plots, and `...W.c` 136 times of 143. The engine asked for
+any two openings.
+
+**The Panama Canal** needs a straight line through its tile that a Canal carries
+on at one end at least:
+
+| The two ways out | Offered |
+|---|---|
+| straight, and a Canal stands or could stand beside | 112 of 122 |
+| at a bend | 10 of 120 |
+| straight, with no such tile | 21 of 1,228 |
+
+Each end is open water, a city, a Canal, or a plot of the same empire that could
+take a Canal with the wonder's own tile counted as one of its two waters. That is
+how the 43 placed ones with known surroundings stood in 330 games, and it is the
+text's condition too. The wonder comes with a Canal on each end that has none of the
+three. CIVVIS used to cut Canals on up to two neighbours that could take one *without*
+the wonder, wherever they lay. These Canals leave the Woods or
+Rainforest they cross (12 of 12), which an ordinary Canal clears (0 of 44 kept).
+
+The game lays them out, unfinished, on the turn the wonder is begun, on the land of
+whichever city of the empire holds the tile. No city can work on them: they stand when
+the wonder does, and go when a rival finishes it first.
+
+**What a building clears.** The improvement goes, Woods, Rainforest and Marsh go
+(except under Vietnam's districts, the Mbanza and a Wonder that asks for them), and so
+does a Bonus resource, on the turn the site is laid out:
+
+| Laid out over a Bonus resource | the resource is gone | still there |
+|---|---:|---:|
+| a district other than a Canal | 2,400 | 0 |
+| a Canal not beside a Panama Canal | 52 | 0 |
+| a Canal of the Panama Canal | 10 | 6 |
+| a Wonder | 557 | 1 |
+
+CIVVIS left it under the building, where a Batey beside it and the suzerain of
+Buenos Aires still counted it. What decides the 6 is not known; CIVVIS clears
+those too. Luxury and strategic resources stay for their owner.
+
+**The Golden Gate Bridge** needs land on two opposite sides, with water between
+them both ways round.
+
+**What a city may start.** Read from the same menus:
+
+| | The game lists it | The engine had |
+|---|---|---|
+| Trader, with a free Trade Route | 25,208 of 25,239 | listed |
+| Trader, with none (Traders on a route or waiting count) | 52 of 130,378 | listed |
+| Trader, with the last route left to one another city trains | 22 of 5,567 | listed |
+| Trader for sale, with the last route left to one in training | 264 of 272 | sold |
+| Battering Ram after Civil Engineering | 0 of 63,144 | listed |
+| Siege Tower after Civil Engineering | 0 of 59,469 | listed |
+| Repair of a building in a pillaged district | 5 of about 41,700 | listed |
+| Repair of a building whose lower building is pillaged | 4 of 2,148 | listed |
+| Manhattan Project without an Industrial Zone | 16,648 of 16,656 | not listed |
+| Manhattan Project with the City Center in ruins | 0 of 2,275 | listed |
+| a new City Center building with the Center in ruins | 0 of 4,262 | listed |
+
+A live board keeps a Trader on the map while its route runs, so there the game's
+own menu answers for the Trader. Our AI kept its own count: the pinned reference
+games are the same with the limit in the engine. The rows for the two great bomb
+projects (`Projects.PrereqDistrict` is empty) lose their district, and a project
+without a district is worked on in the City Center. The other 68 obsolescence rows
+of the game's `Units` table already matched ours.
+
+**After the change**, on the same 40 games:
+
+| | Before | After |
+|---|---|---|
+| Entries both sides list | 779,346 | 780,321 |
+| The engine alone | 147,865 | 90,803 |
+| The game alone | 8,550 | 7,575 |
+| District plots, the engine alone | 37,987 | 11,916 |
+| District plots, the game alone | 22 | 22 |
+
+76798 of the entries that are still ours alone are Wonders; a board cannot know which
+ones a rival has built out of its sight. The 548 Traders that the game alone lists
+fall in games whose seat had used a Great Merchant for a Trade Route or, as Mali,
+entered a Golden Age: the engine has both rules, but one logged turn does not say
+that it happened.
+
+**Open.** The game's table names no district for the Nuclear and Thermonuclear Device
+either; no logged menu holds one, so they keep the Industrial Zone here.
+
+The rules are in `src/game/city/passages.rs`, `district_sites.rs`, `production.rs`
+and `production/menu.rs`; the tests in `src/game/city/menu_rules_tests.rs` and
+`site_clearing_tests.rs`.
+
+## One Archaeologist for each Archaeological Museum (2026-12-25)
+
+`Unit_BuildingPrereqs` lets an Archaeological Museum support one Archaeologist
+(`NumSupported` 1, on this row alone). The engine asked only for the building, so a
+city could train one after another. What the game listed for a city with the museum
+and Natural History, over the logged games that built one:
+
+| The city | Archaeologist listed |
+|---|---|
+| museum empty and working, no Archaeologist alive | 23,186 of 23,592 |
+| the Archaeologist it trained still lives | 0 of 1,252 |
+| three Artifacts in the museum | 0 of 2,982 |
+| the museum pillaged | 0 of 1,152 |
+
+The other 406 of the first row were all read in cities at 0 health, whose Center is
+in ruins and trains nobody.
+
+Another city's Archaeologist is no hindrance (699 listed). What one digs up goes to
+the museum of the city that trained it: 99 of 99 Artifacts, and three more came with
+a captured museum. The engine still houses works anywhere in the empire. The rule is
+`Game::museum_wants_an_archaeologist`, for training and buying alike.
+
+**A tied score.** The expansion's three lines of the score have places in the order
+that breaks a tie: `TieBreakerPriority` is 1030 for buildings, 1020 for foreign
+cities of the player's religion and 1010 for Era Score, against 100 for civics down
+to 30 for wonders. The engine counted buildings with districts and the cities with
+beliefs, and put Era Score last. 🟡 That the highest number comes first is a reading
+of the column's name; no logged game ended in a tie.
+
+## What Secret access shows (2026-12-25)
+
+`Visibilities_XP2` gives Secret access `EspionageViewCapital` and Top Secret
+`EspionageViewAll`. The city banner (`HasEspionageView` in
+`CityBannerManager.lua`) then shows what the rival city is making, and a click opens
+its panel, in sight or not. Below that level the banner says "Increase Access Level
+to view this city's details". Here a rival's city showed nothing at any level.
+
+The observation now carries such a city's yields, buildings, districts, Housing,
+Amenities, Loyalty, Power and current order (`Game::sees_inside_city`), and the page
+opens the same panel without its buttons. Which tiles the owner has told Citizens to
+work stays private. City-states and Free Cities are left out: only a civilization's
+banner has the line. The AIs read the game itself, so nothing changes for them.
+
+## A wonder takes its tile the day it is begun (2026-12-25)
+
+A wonder of ours was under way on 13,771 turns of 330 logged games, 3,674 of them with
+the city busy on something else. CIVVIS left the ground open until the wonder stood: its
+Farm still fed the city, a district could take the tile, and the next city could begin
+the same wonder.
+
+| | The game | CIVVIS before |
+|---|---|---|
+| The improvement on the tile | gone on the day the wonder is begun, 1,805 of 1,805 | gone with the finished wonder |
+| Woods, Rainforest, Marsh, a Bonus resource | the same day ("What a building clears", above) | with the finished wonder |
+| A citizen works the tile meanwhile | 0 of 6,384 turns (half of the games) | could |
+| The tile while the city builds something else | still the wonder's | open to anything |
+| Another city of ours may build it too | 5 of 13,771 | could begin it |
+| A rival finishes it first | the tile comes back bare | it had never been taken |
+| Appeal for the tiles around it | from the finished wonder on | the same |
+
+So a wonder begun holds its tile (`Tile::wonder_foundation`) until it stands, somebody
+else finishes it, the city changes hands, a rival's border claim takes the tile, or the
+sea does. A district's foundation already worked that way. Half of the work of a lost
+wonder is still left over for the next build ("What a finished build leaves over").
+
+The code is in `src/game/city/wonder_ground.rs`, with its tests beside it.
 
 ## Barbarian camps and soldiers, as logged (2026-12-24)
 
@@ -9020,6 +10419,34 @@ engine asked that when an alliance was offered and not when it was signed, so tw
 offers of one kind that crossed were both signed. It asks both times now
 (`Game::alliance_still_open`).
 
+Two players have one Alliance between them, too: `GetAllianceType` answers with a
+single kind. Offers of two kinds that crossed were both signed, and the second
+replaced the first. The second is refused now.
+
+## A team's alliances, and the friend who keeps it from war (2026-12-25)
+
+Teammates "share a permanent diplomatic alliance" (Civilopedia, Teams). It is one
+without a kind, and they may sign one that has a kind on top of it:
+`DiplomaticStateActions` lists all five under `DIPLO_STATE_ALLIED` with
+`TeamOnly="true"`, from Civil Service like any other. The engine took such an
+offer but never listed it among the legal actions, so a person could not make it.
+The computer players could, and hold nearly three at a time in a 4v4. The panel
+also hid the ones they had.
+
+A team goes to war as one, so one pact across the two sides stops all of it:
+"Some member of your team is a friend or ally of a member of this player's team"
+(`LOC_DIPLOMACY_ACTION_FAILURE_REASON_FRIENDLY_TEAM_MEMBERS`). The engine asked
+only the two who were named, then tore up the friendships of the rest. In 24
+league 4v4 games between computer players that happened 24 times, in 14 of the
+games. `Game::pact_bars_war` asks every pair, for a surprise war, a justified one
+and a Joint War, and a seat is shown its teammates' pacts so that it knows. The
+same 24 games after it: never, and 46 fronts opened a game where there had been
+62.
+
+Not ported: teammates may also renew an alliance before it ends
+(`DIPLOACTION_RENEW_ALLIANCE`, `RequiresAllianceSoonToEnd`). How soon is in the
+game's code and not in its data, so here they sign again once it has run out.
+
 ## A Winged Hussar pushes a pair back as one (2026-12-25)
 
 "Pushes defending enemy units back from their hex in any battle where they score
@@ -9050,3 +10477,49 @@ offers fall back to the first eligible person in `next_in_class`. On a live
 board, `apply_great_person_points` calls `Game::name_great_person_offer` so the
 engine holds and values the individual the live host names rather than its own
 draw (`src/game/great_people.rs`, `src/mirror/great_people.rs`).
+
+## What Kupe, Bolívar and Laurier were never given (2026-12-25)
+
+Every trait of every leader in the shipped database was read against the engine.
+These three are the ones a simulated game plays (each leads its civilization by
+default) whose missing part shows from the first turns.
+
+| Shipped rows | What the simulator does now | In the logged games |
+|---|---|---|
+| `SCIENCE_PRESETTLEMENT`, `CULTURE_PRESETTLEMENT` | Kupe has 2 Science and 2 Culture a turn while he holds no city | all 8 games of Kupe with a first turn on record |
+| `POPULATION_PRESETTLEMENT`, `BUILDER_PRESETTLEMENT` | the city that is his only one starts with 2 Citizens and a Builder | the same 8 |
+| `TRAIT_LEADER_COMANDANTE_GENERAL_GUARANTEE_*` | one Comandante General joins Bolívar on the first turn of every world era from the Classical on, in random order, none twice | 14 of 14 games |
+| `{TUNDRA,SNOW}[_HILLS]_PLOT_COST` -50 | Tundra and Snow cost Canada half, rounded down | 25 and 12, 30 and 15, 35 and 17, 45 and 22, 55 and 27 in three games |
+| `{TUNDRA,SNOW}[_HILLS]_RESOURCE_EXTRACTION` 100 | a strategic source under them pays Canada its own 2 or 3 a second time | a lone cold source: 4 Iron or Niter in 570 readings, 6 Coal or Oil |
+
+`TRAIT_LIBERATION_WAR_PREREQ_OVERRIDE` is Robert the Bruce's: he can declare a War
+of Liberation with Defensive Tactics, where others need Diplomatic Service.
+
+`PLANTATION_NEGATIVE_LOYALTY` -2 is on the Plantation, for Lincoln: each one costs
+its city 2 Loyalty a turn. In eight logged games our Loyalty for a city of his was
+exactly 2 too high in 1,116 of 1,587 readings with one Plantation and 4 too high in
+321 of 357 with two. A pillaged one costs nothing (47 readings, all exact without
+it).
+
+**What a Comandante does.** The engine keeps no unit for a Great Person, so he
+retires at once, or as soon as there is somebody his deed is for:
+
+| Comandante | His deed |
+|---|---|
+| Sucre | the strongest land unit there is, with a promotion and no resource to maintain |
+| MacGregor | a promotion for the strongest land unit, and half its Gold price. 12 of 15 logged payments are exactly that: 40 for a Warrior, 80 for a Horseman, 180 for a Crossbowman on Online |
+| Nariño | a Trader and a Trade Route |
+| Santander | a Governor title |
+| Piar | 7 Strength for the strongest land unit |
+| Páez, Mariño | 4 Strength for the cavalry, or the foot soldiers, on one tile and beside it |
+| Montilla | 4 Strength against cities and Encampments for the land units there |
+| Ribas | 30 damage to the enemies beside a soldier |
+| Urdaneta | nothing: he gives units beside him their Movement back in the turn they spent it, and nobody is there for that |
+
+Whoever retires heals the Llaneros beside him. The Strength stays with the unit
+(`Unit::wonder_lore`).
+
+**Not modelled:** the Strength and Movement a Comandante gives land units while he
+stands on the map, which a simulated Bolívar goes without; and whether a policy
+card's extra unit is doubled for Canada, as no logged game had the card and only
+cold sources. On a live board the host hands all of this out itself.

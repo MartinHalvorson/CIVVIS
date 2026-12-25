@@ -31,6 +31,9 @@ struct Interrupts {
     war_castle: Option<Name>,
     /// The native duel's wall tier, else `war_castle`.
     capital_walls: Option<Name>,
+    /// Next step toward `masonry` when entering a post-peace defense hold
+    /// without Masonry yet (`post_peace_defense_hold`).
+    post_peace_masonry: Option<Name>,
 }
 
 impl Interrupts {
@@ -41,6 +44,7 @@ impl Interrupts {
             || self.prophet.is_some()
             || self.ranged_duel_defense.is_some()
             || self.capital_walls.is_some()
+            || self.post_peace_masonry.is_some()
     }
 
     /// Whether `tech` may replace the one under way, `goal` owning the slot.
@@ -48,6 +52,7 @@ impl Interrupts {
         let step = Some(tech.as_str());
         self.revealed_launch
             .is_some_and(|(launch, next)| goal == Some(launch) && tech == next)
+            || (goal == Some("masonry") && self.post_peace_masonry == Some(tech))
             || goal == step
                 && (self.walls == step
                     || [
@@ -87,6 +92,9 @@ struct TechnologyGoals {
     /// declaration; version 2 climbs to Castles / Siege Tactics once Ancient
     /// Walls stand. See `advanced/border_cities_wall_against_the_stronger.rs`.
     border_masonry: Option<&'static str>,
+    /// Post-peace defense hold Masonry unlock so Ancient-era survivors can
+    /// finish Ancient Walls before the 10-turn peace treaty expires.
+    post_peace_masonry: Option<&'static str>,
     opening_archery: Option<&'static str>,
     native_line: Option<NativeLineDefender>,
 
@@ -110,6 +118,10 @@ struct TechnologyGoals {
     /// `breaker-research-first`: no non-breaker upgrade while a siege is held
     /// for its wall-breaker. See `advanced/decisive_window.rs`.
     modernization: Option<&'static str>,
+    /// Resource-free / empire-wide wartime defensive tech lifeline
+    /// (`Machinery` -> `Ballistics` -> `Steel` Urban Defenses) when pressed
+    /// in a home war against a stronger major.
+    wartime_defense_lifeline: Option<&'static str>,
 
     first_launch: Option<&'static str>,
     endgame: Option<&'static str>,
@@ -261,6 +273,7 @@ impl AdvancedAi {
             Some(_) => None,
             None => self.war_castle_research(g, pid),
         };
+        let post_peace_masonry = self.post_peace_masonry_research_switch(g, pid);
         Interrupts {
             revealed_launch,
             walls,
@@ -269,6 +282,7 @@ impl AdvancedAi {
             ranged_duel_defense,
             war_castle,
             capital_walls: duel_walls.or(war_castle),
+            post_peace_masonry,
         }
     }
 
@@ -311,10 +325,12 @@ impl AdvancedAi {
         let capital_archers = self.capital_archers_research_goal(g, pid);
         let edge_unit = self.edge_unit_research_goal(g, pid);
         let border_masonry = self.border_masonry_research(g, pid);
+        let post_peace_masonry = self.post_peace_masonry_research(g, pid);
         let city_walls = self
             .frontier_walls_research_goal(g, pid)
             .or_else(|| self.defensive_walls_research_goal(g, pid, plan))
-            .or(border_masonry);
+            .or(border_masonry)
+            .or(post_peace_masonry);
         let standing_army_fuel = self.standing_army_fuel_goal(g, pid);
         let arms_continuity = self.wartime_arms_continuity_goal(g, pid, plan);
         let frontier_archers = self.frontier_archers_goal(g, pid);
@@ -322,6 +338,7 @@ impl AdvancedAi {
             .wartime_modernization_tech(g, pid)
             .filter(|tech| !self.modernization_yields_to_the_breaker(g, pid, *tech))
             .map(Name::as_str);
+        let wartime_defense_lifeline = self.wartime_defense_lifeline_goal(g, pid, plan);
         let production = self
             .production_first_tech_goal(g, pid)
             .or_else(|| self.named_production_technology_goal(g, pid, plan));
@@ -358,6 +375,7 @@ impl AdvancedAi {
             capital_archers: capital_archers.map(Name::as_str),
             city_walls: city_walls.map(Name::as_str),
             border_masonry: border_masonry.map(Name::as_str),
+            post_peace_masonry: post_peace_masonry.map(Name::as_str),
             opening_archery: opening_archery.map(Name::as_str),
             native_line,
             edge_unit: edge_unit.map(Name::as_str),
@@ -371,6 +389,7 @@ impl AdvancedAi {
             barbarian_upgrade: barbarian_upgrade.map(|tech| Name::new(&tech).as_str()),
             frontier_archers: frontier_archers.map(Name::as_str),
             modernization,
+            wartime_defense_lifeline,
             first_launch,
             endgame,
             endgame_preempts_war,
@@ -582,6 +601,77 @@ impl AdvancedAi {
 
     /// What the war needs, what a launch under way needs, and the unlocks
     /// neither may put off.
+    /// Whether a wartime major poses a genuine home-war threat (rather than a
+    /// distant across-the-ocean phony war): at least one wartime major either
+    /// has a visible land soldier within 10 tiles of our cities, holds a city
+    /// within 14 tiles of ours (land-marchable neighbor), or we have a
+    /// threatened/recently-attacked city.
+    fn wartime_major_in_home_reach(&self, g: &Game, pid: usize, plan: &StrategicPlan) -> bool {
+        let Some(player) = g.players.get(pid) else {
+            return false;
+        };
+        if !player.is_major() {
+            return false;
+        }
+        let our_power = g.military_power(pid).max(1.0);
+        let wartime_enemies: Vec<usize> = g
+            .players
+            .iter()
+            .filter(|other| {
+                other.id != pid && other.alive && other.is_major() && g.is_at_war(pid, other.id)
+            })
+            .map(|other| other.id)
+            .collect();
+        if wartime_enemies.is_empty() {
+            return false;
+        }
+        let strongest_enemy_power = wartime_enemies
+            .iter()
+            .map(|&other| g.military_power(other))
+            .fold(0.0_f64, f64::max);
+        if strongest_enemy_power < our_power * 1.1 && plan.strategy != GrandStrategy::Recovery {
+            return false;
+        }
+        let city_ids = g.player_city_ids(pid);
+        if city_ids.is_empty() {
+            return false;
+        }
+        let recently_attacked = city_ids.iter().any(|cid| {
+            let last = g.cities[cid].last_attacked;
+            last > 0 && g.turn.saturating_sub(last) <= 8
+        });
+        if plan.threatened_city.is_some() || recently_attacked {
+            return true;
+        }
+        if plan.strategy != GrandStrategy::Recovery {
+            return false;
+        }
+        let visible = g.player_visibility(pid);
+        let enemy_unit_near = g.units.values().any(|unit| {
+            wartime_enemies.contains(&unit.owner)
+                && visible.contains(&unit.pos)
+                && g.rules.units.get(unit.kind).is_some_and(|spec| {
+                    spec.class == "military"
+                        && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                })
+                && city_ids
+                    .iter()
+                    .any(|cid| g.wdist(g.cities[cid].pos, unit.pos) <= 10)
+        });
+        if enemy_unit_near {
+            return true;
+        }
+        // Only check cities revealed to `pid` (tournament-legal explored map).
+        let explored = &player.explored;
+        g.cities.values().any(|enemy_city| {
+            wartime_enemies.contains(&enemy_city.owner)
+                && explored.contains(&enemy_city.pos)
+                && city_ids
+                    .iter()
+                    .any(|cid| g.wdist(g.cities[cid].pos, enemy_city.pos) <= 14)
+        })
+    }
+
     fn war_technology(
         &self,
         g: &Game,
@@ -680,9 +770,20 @@ impl AdvancedAi {
         // worked-tile production detour (e.g. Construction). One-step
         // immediate military upgrades, walls, Archery, barbarians, and
         // fuel still outrank it.
+        // During an outmatched neighboring home war, resource-free city-lift /
+        // Urban-Defenses lifelines (`Machinery`, `Ballistics`, `Steel`) outrank
+        // the long `Industrialization` chain (`Shipbuilding..Industrialization`),
+        // while leaving core `Apprenticeship` and `Education` untouched.
+        let lifeline_preempts_long_prod = goals.wartime_defense_lifeline.is_some()
+            && !goals
+                .production
+                .is_some_and(|tech| matches!(tech.as_str(), "apprenticeship" | "education"));
+        let production_slot = (!lifeline_preempts_long_prod)
+            .then_some(goals.production.map(Name::as_str))
+            .flatten();
         goals
             .writes_before_long_chains
-            .or(goals.production.map(Name::as_str))
+            .or(production_slot)
             // An owned Rocketry commits the first launch through Recovery
             // and optional modernization; urgent defenses remain above.
             .or(goals.first_launch)
@@ -692,6 +793,8 @@ impl AdvancedAi {
             .or(goals.education_before_modernization)
             .or(goals.religious_crossing.then_some("cartography"))
             .or(goals.modernization)
+            .or(goals.wartime_defense_lifeline)
+            .or(goals.production.map(Name::as_str))
             // Once the late launch chain is committed, finish its remaining
             // research before optional economic and bargain detours.
             .or(goals.endgame)
@@ -838,6 +941,8 @@ impl AdvancedAi {
             || owns(goals.standing_army_fuel)
             || owns(goals.arms_continuity.or(goals.frontier_archers))
             || owns(goals.standing_archers_machinery)
+            || owns(goals.wartime_defense_lifeline)
+            || (self.victory_planning && owns(goals.modernization))
         {
             self.admit_steps(g, pid, goal, available);
         }
@@ -977,6 +1082,11 @@ impl AdvancedAi {
                 return Some(reason);
             }
         }
+        if owns(goals.post_peace_masonry) {
+            if let Some(reason) = self.post_peace_masonry_research_reason(g, pid) {
+                return Some(reason);
+            }
+        }
         if !owns(goals.city_walls) {
             return None;
         }
@@ -1063,6 +1173,11 @@ impl AdvancedAi {
         }
         if owns(goals.arms_continuity) {
             return Some(format!("wartime-arms-continuity: the {order} step toward {toward}, holding the wartime upgrade path under active invasion"));
+        }
+        if owns(goals.wartime_defense_lifeline) {
+            return Some(format!(
+                "wartime-defense-lifeline: the {order} step toward {toward} to raise city defense and resource-free defenders under an outmatched home war"
+            ));
         }
         owns(goals.modernization).then(|| {
             format!(
@@ -1181,6 +1296,102 @@ impl AdvancedAi {
             && turns <= g.game_speed.scale(20.0)
             && turns < f64::from(g.max_turns.saturating_sub(g.turn)))
         .then_some("machinery")
+    }
+
+    /// Empire-wide wartime defensive technology lifeline (`Machinery` ->
+    /// `Ballistics` -> `Steel`) when pressed at home by a stronger major.
+    /// Crossbowmen (40 ranged CS) and Field Cannons (60 ranged CS) require zero
+    /// strategic resources (`Units.xml:798,809`) and immediately raise every
+    /// city's ranged strike, while `Steel` grants automatic 400-HP Urban
+    /// Defenses empire-wide for zero Production (`Technologies.xml:565-566`,
+    /// `Modifiers.xml:2765-2767`).
+    pub(in crate::ai::advanced) fn wartime_defense_lifeline_goal(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> Option<&'static str> {
+        if !self.victory_planning || !self.wartime_major_in_home_reach(g, pid, plan) {
+            return None;
+        }
+        let player = g.players.get(pid)?;
+        let wartime_enemies: Vec<usize> = g
+            .players
+            .iter()
+            .filter(|other| {
+                other.id != pid && other.alive && other.is_major() && g.is_at_war(pid, other.id)
+            })
+            .map(|other| other.id)
+            .collect();
+        let city_ids = g.player_city_ids(pid);
+        let visible = g.player_visibility(pid);
+        let visible_enemy_cs = g
+            .units
+            .values()
+            .filter(|unit| wartime_enemies.contains(&unit.owner) && visible.contains(&unit.pos))
+            .filter_map(|unit| g.rules.units.get(unit.kind))
+            .filter(|spec| {
+                spec.class == "military" && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+            })
+            .map(|spec| spec.strength.max(spec.ranged_attack_strength()))
+            .fold(0.0_f64, f64::max);
+
+        let science = Self::war_science_per_turn(g, pid);
+        let turns_left = f64::from(g.max_turns.saturating_sub(g.turn));
+        let within = |tech: Name, standard_cap: f64| -> bool {
+            let remaining = Self::war_remaining_research_cost(g, pid, tech);
+            let turns = (remaining / science).ceil();
+            turns > 0.0 && turns <= g.game_speed.scale(standard_cap) && turns < turns_left
+        };
+        let known = &player.techs;
+        let needs_urban_defenses = || {
+            !known.contains(&crate::name!("steel"))
+                && city_ids.iter().any(|cid| {
+                    !g.cities[cid]
+                        .buildings
+                        .contains(&crate::name!("renaissance_walls"))
+                })
+        };
+
+        // 1. One-step Urban Defenses (`Rifling` already known -> `Steel`):
+        // instant 400-HP walls in every city for zero Production.
+        let steel = crate::name!("steel");
+        if known.contains(&crate::name!("rifling"))
+            && needs_urban_defenses()
+            && (g.world_era >= 4 || visible_enemy_cs >= 55.0)
+            && within(steel, 18.0)
+        {
+            return Some("steel");
+        }
+        // 2. `Machinery` (Crossbowmen, 40 CS, zero strategic resources).
+        let machinery = crate::name!("machinery");
+        if !known.contains(&machinery)
+            && known.len() >= 8
+            && Self::city_lift_basis(g, pid).1 < 40.0
+            && (g.world_era >= 2 || visible_enemy_cs >= 30.0)
+            && within(machinery, 24.0)
+        {
+            return Some("machinery");
+        }
+        // 3. `Ballistics` (Field Cannons, 60 CS, zero strategic resources).
+        let ballistics = crate::name!("ballistics");
+        if known.contains(&machinery)
+            && !known.contains(&ballistics)
+            && Self::city_lift_basis(g, pid).1 < 60.0
+            && (g.world_era >= 4 || visible_enemy_cs >= 45.0)
+            && within(ballistics, 30.0)
+        {
+            return Some("ballistics");
+        }
+        // 4. `Steel` (Urban Defenses 400 HP empire-wide + Artillery).
+        if known.contains(&ballistics)
+            && needs_urban_defenses()
+            && (g.world_era >= 5 || visible_enemy_cs >= 55.0)
+            && within(steel, 34.0)
+        {
+            return Some("steel");
+        }
+        None
     }
 }
 

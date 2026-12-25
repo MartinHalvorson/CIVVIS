@@ -6,152 +6,218 @@ CIVVIS treats "tournament rules" as two distinct layers:
    in scope, including pre-game team rules. This is the deterministic engine
    baseline tracked in [MECHANICS.md](MECHANICS.md) and audited in
    [FIDELITY.md](FIDELITY.md).
-2. **Community tournament packages.** Current competitive events commonly use
-   Better Balanced Game (BBG), Better Balanced Starts (BBS), Multiplayer Helper
-   (MPH), and a spectator/map package. These are versioned mods and lobby tools,
-   not one permanent Firaxis ruleset. CPL describes them as community-maintained
-   tools used to create a level playing field, while its World Cup uses 4v4 teams
-   and a rotating map pool.
+2. **Community tournament packages.** League games run Better Balanced Game
+   (BBG), Better Balanced Maps (BBM, which replaced Better Balanced Starts),
+   Multiplayer Helper (MPH), and a spectator mod. These are versioned mods and
+   lobby tools, not one permanent Firaxis ruleset. The Civilization Players
+   League (CPL) plays its Premier League 4v4, on a map drafted from a pool.
 
 ## Implemented competitive behavior
 
-- Official free-for-all and pre-game team relationships and team victory rules.
+- Official free-for-all and pre-game team relationships and team victory rules,
+  including the alliances teammates may sign and the friendships that keep a team
+  from war ([FIDELITY.md](FIDELITY.md)).
 - Deterministic seeded games, stock map sizes/speeds, selectable maps and
   victories, full save/restore, fog-filtered observations, and an omniscient
   spectator view.
 - Headless agent tournaments, paired-seat evaluation, and replayable action
   logs.
-- Ruleset overlays through `--mods`, with reference validation before play.
+- Ruleset overlays through `--mods`, with reference validation before play, and
+  the league's rules mod as one of them: its numbers, not yet its abilities
+  ([Better Balanced Game](#better-balanced-game)).
 - The Gathering Storm world systems a tournament lobby actually configures:
   Ages with both halves of every Dedication, climate change and sea-level
   rise, and random natural disasters on the five-step intensity slider
-  (`--disasters 0..4`). Events run their lobbies at a chosen intensity
-  rather than off, so this is a pre-game setting a tournament preset must
-  pin like any other; `--disasters 0` reproduces a no-disaster lobby
-  exactly, leaving only the CO2-driven sea-level rise.
+  (`--disasters 0..4`). The league plays at 0, which leaves only the
+  CO2-driven sea-level rise.
 
 ## The CPL lobby, setting by setting
 
-The league publishes the lobby it plays, and every line of it is a pre-game
-setting an engine either reproduces or does not. Where CIVVIS reproduces one,
-this is the flag that pins it:
+The table follows the Premier League rulebook of October 2, 2026
+([Sources](#sources)): 4v4 on a Standard map. Where CIVVIS has the setting, this
+is the flag that pins it.
+
+The league's free-for-all settings were on cpl.gg, read here on 2026-07-25. That
+domain no longer belongs to the league and must not be linked. The rows marked
+FFA are from that reading, and no current page was found to check them against.
 
 | CPL setting | CIVVIS |
 |---|---|
 | Game Speed: Online | `--speed online` |
 | Limit Turns: By Game Speed | default (`data/speeds.json`; Online is 250) |
-| Map Size: Firaxis Default for Number of Players | default (`MapSize::for_players`) |
-| City States: Firaxis Default for Map Size | default (`--city-states` overrides) |
-| All Victory Conditions: ENABLED | default (`--victories` pins a subset) |
-| Barbarians ON for FFA, OFF for Teamers | `--barbarians on\|off` |
-| Tribal Villages: ENABLED | default (`data/goody_huts.json`) |
-| Teams Share Visibility: ENABLED | implied by `--teams` |
+| Map size: Standard, for eight players | default (`MapSize::for_players`) |
+| City-States: 12 | default for that size (`--city-states` overrides) |
+| Disaster: 0 | `--disasters 0`; not the default. "Disaster intensity" on the setup page |
+| Start Position: Balanced (4v4 and FFA) | `--start-position balanced`, by the script's own rules; not the default — see below |
+| World age: New (4v4 and FFA) | `--world-age new`, by the scripts' own numbers; not the default — see below |
+| No Barbarians in 4v4; FFA plays with them | `--barbarians on\|off`. "Barbarians" on the setup page |
+| Victory Conditions: all but Territorial | default (`--victories` pins a subset) |
+| Tribal Villages: on | default (`data/goody_huts.json`) |
+| Teams Share Visibility: Yes | implied by `--teams` |
 | Start Era: Ancient | default |
-| All Game Modes: DISABLED | The default leaves all modes off. Use `--game-modes` with a comma-separated selection of `apocalypse`, `secret_societies` and `monopolies` to opt in. Meteor showers and forest and jungle fires still happen under [ordinary disaster rules](FIDELITY.md). Apocalypse comets, solar flares and Soothsayer-called disasters stay off. Luxuries still supply Amenities, with no Monopoly bonuses. |
-| Duplicate Civs and Leaders: ALLOWED | seats past the eighth reuse the roster |
-| Start Position: Balanced (FFA) | **not ported, and not a default** — see below |
-| Teamers Start Position: Standard | default, and what every game gets: the stock scripts' own site tests, then a draw by the ground each site stands on (`docs/FIDELITY.md`, "the tests a start site has to pass"). Nothing evens the starts out afterwards |
-| Starts clear of Natural Wonders | `START_DISTANCE_MAJOR_NATURAL_WONDER` 2 and `START_DISTANCE_MINOR_NATURAL_WONDER` 3; majors already satisfied theirs (Natural Wonder tiles are not candidates), city-states now do too |
-| City-States: placed at the shipped distance | `add_minor_spawns` aims `START_DISTANCE_MINOR_MAJOR_CIVILIZATION` 6 from the nearest major and `START_DISTANCE_MINOR_CIVILIZATION_START` 5 from another city-state, both within `START_DISTANCE_RANGE_MINOR` 3 |
+| Game Modes: none | default. `--game-modes` opts in to `apocalypse`, `secret_societies` and `monopolies`. Meteor showers and forest and jungle fires still happen under [ordinary disaster rules](FIDELITY.md). Apocalypse comets, solar flares and Soothsayer-called disasters stay off. Luxuries still supply Amenities, with no Monopoly bonuses |
+| Duplicate civilizations and leaders: allowed | `--civs` may name one twice. Seats left open never share one until all 50 civilizations are seated |
+| Resources, Strategic Resources, Natural Wonders Density: Standard | what the generator does |
+| Temperature, Rainfall, Sea Level: Standard | what the generator does; there is no flag for another value |
+| Teamers Start Position: Standard | a BBM setting: whether teams are mixed or face each other as East and West. CIVVIS seats them as the map script does |
+| Ridges: Classic; floodplains of at most 8; Break Mountain Clumps; at least 5 attempts | BBM's own map generation, not ported |
+| Settler Capture: Capture; City Center yields: Balanced | options its mods add, not ported |
+| Smart Timer: Competitive · Turn Mode: Simultaneous | out of scope: sequential engine |
+| Trades, alliances, map pins, remaps, bans and drafts | referee policy and client tools, not engine rules |
+
+Starts are spaced by the game's own rule. BBM has its own, map by map: 12 tiles
+between players on Pangaea, 15 on Lakes.
+
+| Civ VI | CIVVIS |
+|---|---|
+| Starts clear of Natural Wonders | `START_DISTANCE_MAJOR_NATURAL_WONDER` 2 and `START_DISTANCE_MINOR_NATURAL_WONDER` 3 |
+| City-States placed at the shipped distance | `add_minor_spawns` aims `START_DISTANCE_MINOR_MAJOR_CIVILIZATION` 6 from the nearest major and `START_DISTANCE_MINOR_CIVILIZATION_START` 5 from another city-state, both within `START_DISTANCE_RANGE_MINOR` 3 |
 | Major civilizations 10–14 tiles apart | `targeted_layout` aims the shipped `START_DISTANCE_MAJOR_CIVILIZATION` 12 ± `START_DISTANCE_RANGE_MAJOR` 2; 96% of nearest-neighbour distances land in band on the Standard 8-player map |
-| Temperature / Rainfall / Sea Level: Standard | not exposed by the generator; these three are at their defaults, so the gap is expressiveness rather than divergence |
-| World Age: New | **not a default either**, and the setting no longer exists in current Civ VI — see below |
-| Smart Timer: Competitive · Turn Mode: Simultaneous | out of scope: sequential engine. CPL now publishes the timer as "Smart Timer: Competitive"; the older "MPH Dynamic" wording is gone |
-| Map Pins: DISABLED (MPH) | out of scope: a client annotation, not engine state |
-| No Gold or strategic-resource trading, no military alliances | referee policy, not a rule |
 
-### The two map lines are not defaults
+### The league's maps
 
-Every other unreproduced line above sits at its stock value, so a CIVVIS game
-differs from a CPL game only in what it cannot *say*. Two do not, and they are
-the reason a CIVVIS map is not a CPL map:
+The Season 6 pool has nine maps, and each match drafts from it:
 
-- **Start Position: Balanced.** "CIVVIS has fairness spacing" undersold this
-  and is corrected here. `balanced_major_spawns` scores whole layouts, not
-  spacing alone: minimum separation, landmass coverage, Voronoi territory,
-  nearest-neighbour range, and `start_quality` per site — then hill-climbs each
-  start over its neighbourhood to remove outliers the sampler never offered.
-  Separation and coverage are ranked ahead of quality on purpose, so quality
-  balance is what gives way when they conflict.
+| Map | CIVVIS |
+|---|---|
+| Lakes | `--map lakes`, by the game's script |
+| Pangaea, Classic Ridges | `--map pangaea`, by the game's script; BBM redraws one with too much water in its middle |
+| Seven Seas | `--map seven_seas`, by the game's script |
+| Continents & Islands | `--map continents_islands`, by the game's script |
+| Primordial | `--map primordial`, by the game's script |
+| Tilted Axis | `--map tilted_axis`, by the game's script; flat only |
+| Rich Highlands | `--map highlands`, the game's own Highlands by its script. BBM's variant is the same land with more luxuries, on land and at sea |
+| Rich Riverlands | BBM's own: a smaller Rich Highlands with more fresh water; not ported |
+| Pangaea Ultima East-West | BBM's own; not ported |
 
-  Separation is no longer *maximized*, though. `targeted_layout` aims each start
-  at the shipped 10-14 band rather than as far away as the landmass allows, and
-  that turned out to help fairness rather than cost it — maximizing separation
-  was fighting site quality for the same tiles.
+### Three lines are not defaults
 
-  `mapdump --start-quality` measures this independently of the generator's own
-  scorer, by summing the best twelve tiles a capital can work at radius 3.
-  (Measuring with `start_quality` instead would flatter the generator, since
-  that is the number it optimizes.) Over 24 standard 8-player maps, with the old
-  maximizing rule restored and then the shipped targeting:
+Disasters off, Balanced starts and a New world have to be asked for. Two of them
+make the map:
 
-  | | mean capital quality | best-worst spread |
-  |---|---|---|
-  | maximizing separation | 43.8 | 14.1 — **32.2%** of mean |
-  | shipped 10-14 targeting | 47.7 | 11.8 — **24.6%** of mean |
+- **Start Position: Balanced.** `civvis simulate --start-position balanced` (and
+  `soak`) deals the starts by the Balanced rules of the game's own map script
+  ([FIDELITY.md](FIDELITY.md#balanced-and-legendary-starts-2026-12-25)). The
+  default stays Standard, which is what a single-player lobby opens on and what
+  the live ladder plays. `civvis play` takes the same flag, and the setup page
+  has it as "Start position" under Advanced Settings.
 
-  The spread falls by about a quarter *and* the average capital gets better,
-  because the generator no longer has to shove civilizations into the map's far
-  corners. The 32.2% reading also reproduces the ~30% figure measured below by a
-  different hand, which is the check that the metric is measuring the same thing.
+  What it changes, over 120 starts for each setting on six-player Continents
+  (three map types, flat and globe, read alike):
 
-  Reproduce either column with
-  `mapdump --width 84 --height 54 --players 8 --city-states 12 --maps 24 --quiet --start-quality`.
+  | | Standard | Balanced |
+  |---|---:|---:|
+  | Horses and Iron both within three plots | 5% | 93% |
+  | Mountains beside a start | 0.24 | 0 |
+  | water plots beside a start | 0.57 | 0.40 |
+  | bonus resources within three plots | 4.6 | 3.5 |
+  | best-worst spread of site quality in one world | 33% | 30% |
 
-  What that leaves, measured over 24 standard 8-player maps against the twelve
-  tiles a capital actually works (independently of the generator's own scorer):
+  The name promises more than the script does. It evens out strategic resources
+  and the worst neighbours, not yields. League games add a mod for the rest
+  (BBM), which is not ported.
+- **World Age: New.** `--world-age new|standard|old`, and "World age" under
+  Advanced Settings on the setup page, hand the map scripts the number the game's
+  own setting does ([FIDELITY.md](FIDELITY.md#world-age-2026-12-25)). Standard is
+  the default in the game's lobby and here.
 
-  - **No seat bias.** Per-seat means run 39.3–41.7 against a grand mean of 40.6
-    — under 3.2% drift, i.e. nothing. Which seat you are handed does not decide
-    what land you get.
-  - **Within-map best-worst spread is ~12.2 points, about 30% of the mean.**
-    That is the cost of playing Start Position: Standard rather than Balanced,
-    and it is the real remaining gap. It is a residue of the ranking above, not
-    an oversight.
+  Over 20 six-player worlds for each, flat Continents: Hills are 33.8% of the
+  land on New against 25.2% on Standard, Volcanoes 9.3 a world against 6.2, and
+  Mountains 8.1% against 8.4%. The two rings around a start hold 5.5 Hills
+  against 4.2.
 
-  Anyone closing this line should re-measure both numbers rather than trust
-  these: the honest target is cutting the spread without disturbing separation
-  or coverage, and the seat-bias figure is the guard that the fix did not
-  introduce an ordering artefact.
-- **World Age: New.** More Hills — community measurement puts it as high as +75%
-  — with a mixed effect on Mountains. **Do not implement `--world-age`:** the
-  setting was removed from Civ VI and replaced by separate Mountain Level and
-  Hill Level controls, so porting it would be porting a feature the game no
-  longer has. If this line is ever closed, close it as those two controls, and
-  re-read CPL's published lobby first — it may simply predate the change.
+  This page used to say the setting had been removed from Civ VI and was not to
+  be ported. That was wrong: the installed game offers it on 15 map types, in
+  `MapSettings.xml` and the scripts themselves.
 
-For a stock 4v4 match, which is a teamers lobby and so plays without
-barbarians:
+A league free-for-all map is both together:
 
 ```bash
-civvis play --players 8 --teams 0,0,0,0,1,1,1,1 --speed online \
-  --barbarians off --spectate
+civvis play --players 6 --speed online --start-position balanced --world-age new \
+  --disasters 0
 ```
+
+A league 4v4, as near as the game's own rules come to it:
+
+```bash
+civvis play --players 8 --teams 0,0,0,0,1,1,1,1 --speed online --map lakes \
+  --start-position balanced --world-age new --disasters 0 --barbarians off \
+  --spectate
+```
+
+In a played game on the site, **8P League 4v4** over Start new game asks for the
+same lobby, on one of the seven maps above drawn at random. A link asks for the
+map settings with `start_position`, `world_age`, `disasters` and `barbarians`
+(`beta/README.md`).
+
+Eighty-four such games between the stock computer players (12 on each of the seven
+maps, 2026-12-25) all finished: Science won 74, Diplomacy 9 and Religion 1, at a
+median of turn 205 to 216 by map. With the default settings in place of the
+league's (Standard starts and World Age, disasters at 2, Barbarians), 24 of the
+same 4v4 games on Lakes and on Continents & Islands ended about 30 turns later,
+and Science won 7 of them where it had won 20.
+
+## Better Balanced Game
+
+`--mods mods/better-balanced-game` plays with the numbers of BBG 7.5.1, the
+version the rulebook names:
+
+```sh
+civvis play --players 8 --teams 0,0,0,0,1,1,1,1 --map lakes --speed online \
+    --disasters 0 --barbarians off --start-position balanced --world-age new \
+    --mods mods/better-balanced-game
+```
+
+The overlay is written by `tools/civ6_bbg_overlay.py`. It runs the mod's 4,277
+SQL statements on a copy of the game's own database, in the order the mod's
+manifest gives, compares the result with the stock game table by table, and
+writes 736 changed numbers. It then reads the overlay back through the rules
+audit, which must agree with the modded database on every field it compares
+except the ones below.
+
+| In the overlay | Not in it yet |
+|---|---|
+| Unit Combat Strength, cost, Movement, range, sight, resources and prerequisites | What an ability, policy card, belief, governor or Great Person does: 1,607 new rows of `Modifiers`, 24 removed and 267 with another value |
+| Costs and prerequisites of technologies, districts, buildings, wonders and projects | 14 new policy cards |
+| Yields of buildings, improvements, resources, Natural Wonders and district adjacency | Adjacency from the Nubian Pyramid, an oasis and single Natural Wonders |
+| Eurekas and Inspirations, tribal villages, disasters, government slots, what a raid pays | One Inspiration (Nationalism) with a trigger the engine does not have |
+| | Constants of the engine: fixed combat damage (30, where the game draws 24 to 36), a free Amenity in every city, the Amenity bonuses, the ten turns before peace, experience per fight, pressure from Trade Routes |
+
+The Palace gives one Amenity less under BBG because every city gets one free, so
+it keeps its second Amenity here until the free one is in. The mod's options
+(victory speed, City Center yields, settler capture) are at their defaults.
+
+The setup page does not load the overlay: its "Better Balanced Game" box is saved
+for a later loader.
 
 ## Remaining tournament-specific gaps
 
 | Layer | Current boundary |
 |---|---|
-| BBG balance/content | Overlay files can change existing data, but many BBG leader, civilization, policy, belief, and wonder changes require the general modifier interpreter in [MODIFIERS.md](MODIFIERS.md). CIVVIS currently ships 8 leaders rather than the full tournament roster. |
-| Balanced starts and maps | The stock-style generator balances whole layouts — separation, coverage, territory, neighbour spacing and per-site start quality, with a hill-climb pass — across four map scripts, and leaves no seat bias. It still leaves a ~30% best-worst spread within a map, because separation and coverage outrank quality; see the measurement above. Exact BBS/BBM start normalization, remap tokens, and the World Cup map rotation (including Highlands, Seven Seas, and Tilted Axis) remain to be ported. |
+| BBG balance/content | [Its numbers are in](#better-balanced-game). Overlay files can change existing data, but many BBG leader, civilization, policy, belief, and wonder changes require the general modifier interpreter in [MODIFIERS.md](MODIFIERS.md). CIVVIS seats 50 civilizations with one leader each, where the game has more than one for several. |
+| Balanced starts and maps | The game's own Balanced setting is ported (`--start-position balanced`). It leaves about a 30% spread between the best and worst start of a world. BBM's start scoring and guaranteed yields, remap tokens, and two of the league's nine maps, both BBM's own, remain to be ported. |
 | Multiplayer Helper | Lobby validation, dynamic turn timers, ready checks, pause/remap voting, reconnect administration, concede detection, and tournament result reporting are client/server work rather than simulation rules. |
 | Turn mode | The authoritative engine is sequential. Simultaneous-turn ordering, dynamic/hybrid turns during war, and network lockstep remain separate protocol work. |
 | Event policy | Drafts, civilization bans, disconnect/reload policy, no-quit enforcement, scheduling, and referee decisions belong to a tournament harness, not `Game` state transitions. |
 
 The practical implementation order is therefore: finish the modifier
-interpreter and full civilization roster; import a pinned BBG release as data;
-port balanced-start/map algorithms; then add simultaneous multiplayer and the
+interpreter and full civilization roster; import the rest of the pinned BBG
+release, its abilities;
+port the BBM start and map algorithms; then add simultaneous multiplayer and the
 lobby/referee workflow. A tournament preset should pin every mod version rather
 than silently tracking latest releases, so old matches remain reproducible.
 
 ## Sources
 
-- [Civilization Players League](https://cpl.gg/) — current competitive community
-  and its maintained mod stack.
-- [CPL in-game rules](https://cpl.gg/rules/in-game-rules/) — the published lobby
-  settings tabulated above.
-- [Civ VI World Cup](https://cpl.gg/civilization-world-cup/) — 4v4 format and map
-  rotation.
+- [CPL Premier League rules](https://docs.google.com/document/d/1G4CEnAM3qLMDKWBM_rNCj13OM_JgxmLDoYFZbcNdoVM/),
+  revised October 2, 2026 — the lobby, the mods with their versions, and the map
+  pool.
+- [Better Balanced Maps](https://docs.google.com/document/d/1IW7PyGcSt2QLkITqGMa7iuHo8YiwXUAN5RpqAXeHjw0/),
+  version 1.39 — its map list, settings and start placement.
+- [Better Balanced Game](https://github.com/CivilizationVIBetterBalancedGame/BetterBalancedGame/tree/7.5.1),
+  tag 7.5.1, MIT licence.
+- cpl.gg, the league's site until some time after 2026-07-25, is now an
+  advertisement unrelated to it (checked 2026-12-25).
 - [Official team overview](https://www.civilopedia.net/en-US/standard-rules/concepts/teams_1/)
   and [team diplomacy](https://www.civilopedia.net/en-US/gathering-storm/concepts/teams_2/).
 - Official team victory pages for

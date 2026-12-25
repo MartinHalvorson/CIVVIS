@@ -176,7 +176,7 @@ fn openings(g: &Game, players: usize) -> Vec<Option<VictoryTarget>> {
 fn computer_seats_split_the_scarce_races_and_the_rest_play_for_culture() {
     use VictoryTarget::{Culture, Diplomacy, Religion};
     for players in [3, 4, 5, 6, 8] {
-        for rung in ["prince", "king", "deity"] {
+        for rung in ["prince", "king", "emperor", "deity"] {
             for era in 0..=7 {
                 let mut g = opening(players);
                 for player in g.players.iter_mut().take(players) {
@@ -186,7 +186,13 @@ fn computer_seats_split_the_scarce_races_and_the_rest_play_for_culture() {
                 g.world_era = era;
                 let plan = openings(&g, players);
                 let count = |lane| plan.iter().filter(|&&seat| seat == Some(lane)).count();
-                let congress = 1 + usize::from(era >= MEDIEVAL);
+                let early = era < MEDIEVAL
+                    && match players {
+                        3 => ["emperor", "deity"].contains(&rung),
+                        4 => rung == "deity",
+                        _ => false,
+                    };
+                let congress = usize::from(!early) + usize::from(era >= MEDIEVAL);
                 let table = format!("{players} at {rung}, era {era}");
                 assert_eq!(count(Diplomacy), congress, "{table}");
                 assert_eq!(count(Religion), 1, "{table}");
@@ -197,6 +203,23 @@ fn computer_seats_split_the_scarce_races_and_the_rest_play_for_culture() {
             }
         }
     }
+}
+
+#[test]
+fn a_small_table_far_above_level_terms_leaves_the_congress_alone() {
+    use VictoryTarget::{Culture, Diplomacy, Religion, Science};
+    let mut g = opening(4);
+    for player in g.players.iter_mut().take(4) {
+        player.civ = "Rome".into();
+    }
+    g.difficulty = "immortal".to_string();
+    let [c, d, r, s] = [Culture, Diplomacy, Religion, Science].map(Some);
+    assert_eq!(openings(&g, 4), [c, c, c, r]);
+    lobby(&mut g, "science,culture,diplomatic,domination,score");
+    assert_eq!(openings(&g, 4), [c; 4]);
+    // With Culture closed the Congress is a race again.
+    lobby(&mut g, "science,religious,diplomatic,domination,score");
+    assert_eq!(openings(&g, 4), [s, s, d, r]);
 }
 
 #[test]
@@ -250,16 +273,30 @@ fn a_lone_computer_seat_takes_the_race_its_table_is_won_by() {
 }
 
 #[test]
-fn the_prophet_race_requires_a_usable_exit() {
+fn three_players_race_for_a_prophet_with_conquest_or_the_tally_beside_it() {
     let mut g = opening(3);
     lobby(&mut g, "religious,domination");
     assert_eq!(choice(&g), Some(VictoryTarget::Religion));
     lobby(&mut g, "religious,score");
     assert_eq!(choice(&g), Some(VictoryTarget::Religion));
-    lobby(&mut g, "religious");
-    assert_eq!(choice(&g), None);
-    g.players[0].prophet_pending = true;
-    assert_eq!(choice(&g), Some(VictoryTarget::Religion));
+}
+
+#[test]
+fn a_lobby_that_only_religion_wins_is_played_for_religion() {
+    for players in [2, 3, 4, 6, 8] {
+        for rung in ["prince", "immortal"] {
+            let mut g = opening(players);
+            for player in g.players.iter_mut().take(players) {
+                player.civ = "Rome".into();
+            }
+            g.difficulty = rung.to_string();
+            lobby(&mut g, "religious");
+            let plan = vec![Some(VictoryTarget::Religion); players];
+            assert_eq!(openings(&g, players), plan, "{players} at {rung}");
+            g.players[0].civ = "Kongo".into();
+            assert_eq!(choice(&g), None);
+        }
+    }
 }
 
 #[test]
@@ -359,19 +396,24 @@ fn an_assigned_crusade_is_left_for_culture_or_in_a_duel_diplomacy() {
         assert_eq!(after(&g), VictoryTarget::Culture, "{players} players");
         g.turn = 49;
         assert_eq!(after(&g), VictoryTarget::Religion, "too early");
-        // Against a bonus only at the larger tables, and with Diplomacy open too.
         for rung in ["king", "deity"] {
-            let mut g = table(players, rung);
-            let left = [VictoryTarget::Religion, VictoryTarget::Culture][usize::from(players > 4)];
-            assert_eq!(after(&g), left, "{players} players at {rung}");
-            g.victory_conditions.diplomatic = false;
-            assert_eq!(after(&g), VictoryTarget::Religion, "Diplomacy is closed");
+            let g = table(players, rung);
+            assert_eq!(
+                after(&g),
+                VictoryTarget::Religion,
+                "{players} players at {rung}"
+            );
         }
         // Never a second seat in the race for Diplomatic points.
         let mut g = table(players, "prince");
         g.victory_conditions.culture = false;
         assert_eq!(after(&g), VictoryTarget::Religion, "Culture is closed");
         let mut g = table(players, "prince");
+        let mut kept = adaptive();
+        kept.retarget(VictoryTarget::Religion);
+        kept.set_keeps_its_assignment();
+        kept.choose_early_victory(&g, 0);
+        assert_eq!(kept.victory_target(), Some(VictoryTarget::Religion));
         g.host_observed = Arc::new([(0, 0)].into());
         assert_eq!(after(&g), VictoryTarget::Religion, "a live board");
     }
@@ -465,10 +507,22 @@ fn points_opening_covers_any_table_left_to_the_tally() {
 }
 
 #[test]
+fn a_lobby_that_only_conquest_wins_is_played_for_conquest() {
+    for players in [2, 3, 4, 6, 8] {
+        for rung in ["prince", "immortal"] {
+            let mut g = opening(players);
+            g.difficulty = rung.to_string();
+            lobby(&mut g, "domination");
+            let plan = vec![Some(VictoryTarget::Domination); players];
+            assert_eq!(openings(&g, players), plan, "{players} at {rung}");
+            lobby(&mut g, "domination,score");
+            assert_eq!(choice(&g), Some(VictoryTarget::Score));
+        }
+    }
+}
+
+#[test]
 fn points_opening_needs_score_a_full_clock_and_no_other_peaceful_lane() {
-    let mut g = opening(2);
-    lobby(&mut g, "domination");
-    assert_eq!(choice(&g), None);
     for players in [3, 4, 6] {
         let mut g = opening(players);
         g.victory_conditions = VictoryConditions::parse("score").unwrap();
@@ -479,6 +533,7 @@ fn points_opening_needs_score_a_full_clock_and_no_other_peaceful_lane() {
         g.players[players - 1].team = Some(5);
         assert_eq!(choice(&g), None);
     }
+    let mut g = opening(2);
     g.victory_conditions = VictoryConditions::parse("domination,score").unwrap();
     g.turn = 26;
     assert_eq!(choice(&g), None);

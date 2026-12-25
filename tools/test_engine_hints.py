@@ -73,6 +73,27 @@ class TheRareBranches(unittest.TestCase):
         for (which, offset), kind in zip(read["where"], (0x0d, 0x04, 0x0d)):
             self.assertEqual((IDLE, GO)[which][offset], kind)
 
+    def test_the_counters_stand_clear_of_everything_the_engine_has(self):
+        read = self.node("""
+            const {module, where} = tool.counting(bytes);
+            const {exports} = (await WebAssembly.instantiate(module, {})).instance;
+            const had = exports.memory.buffer.byteLength;
+            new Uint8Array(exports.memory.buffer).fill(0xaa);
+            const first = tool.placeCounters(exports, where.length);
+            exports.go(5000);
+            const now = exports.memory.buffer;
+            console.log(JSON.stringify({had, first, room: now.byteLength - first,
+              touched: new Uint8Array(now, 0, had).filter(byte => byte !== 0xaa).length,
+              counts: [...new Uint32Array(now, first, where.length * 2)]}));""")
+        self.assertEqual(read, {"had": 65536, "first": 65536, "room": 65536, "touched": 0,
+                                "counts": [5000, 0, 4999, 1, 1, 4999]})
+
+    def test_the_counters_are_placed_before_the_engine_runs(self):
+        # Its first call is counted, and at address 0 the counts went into the
+        # rules it had not read yet: 21 publishes of 22 had no hints.
+        played = TOOL.read_text(encoding="utf-8").split("async function played(", 1)[1]
+        self.assertLess(played.index("placeCounters(wasm, branchCount)"), played.index("wasm.civvis_"))
+
     def test_the_hints_go_before_the_code_and_change_nothing_else(self):
         made = self.node(self.COUNTED + """
             const made = tool.hinted(bytes, tool.hints(where, counts));

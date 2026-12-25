@@ -17,6 +17,7 @@ fn g186_turn_48() -> (Game, AdvancedAi, u32) {
     }
     g.found_city_for(0, (6, 8), None);
     let bogota = g.player_city_ids(0)[0];
+    g.cities.get_mut(&bogota).unwrap().pop = 3;
     install_test_district(&mut g, bogota, "holy_site");
     g.cities.get_mut(&bogota).unwrap().buildings =
         vec![crate::name!("shrine"), crate::name!("temple")];
@@ -37,16 +38,21 @@ fn g186_turn_48() -> (Game, AdvancedAi, u32) {
 }
 
 /// `BasicAi`'s ancillary pass founding the religion on our board, as it does
-/// the moment a Prophet is pending. The engine hands the Holy City our faith.
+/// the moment a Prophet is pending. The engine hands the Holy City our faith,
+/// and a neighbour's Missionary then spreads its own there again.
 fn found_on_the_board(g: &mut Game) -> String {
     g.apply(
         0,
         &Action::FoundReligion {
             follower: crate::name!("work_ethic"),
             founder: crate::name!("tithe"),
+            city: None,
         },
     )
     .unwrap();
+    let holy = g.players[0].holy_city.unwrap();
+    let pressure = &mut g.cities.get_mut(&holy).unwrap().pressure;
+    pressure.insert("Hinduism".into(), 300.0);
     g.players[0].religion.clone().unwrap()
 }
 

@@ -848,7 +848,23 @@ const INTERFACE_MODE_NOTE = {
   move_to: "MOVE TO — click where this unit should go (Esc to cancel)",
   attack: "ATTACK — click the unit or city to strike (Esc to cancel)",
   ranged: "RANGED ATTACK — click a target in range (Esc to cancel)",
+  paradrop: "PARADROP — click a lit tile to come down on (Esc to cancel)",
+  airlift: "AIRLIFT — click a lit tile by another Airport or Airstrip (Esc to cancel)",
 };
+// The selected unit's orders to fly somewhere, for `mode` "paradrop" or
+// "airlift"; null for every other mode. An airlift is a move past the next tile.
+function flightOrders(mode) {
+  if (!sel || !state || (mode !== "paradrop" && mode !== "airlift")) return null;
+  return (state.legal_actions || []).filter(action => action.unit === sel.id &&
+    (mode === "paradrop" ? action.type === "paradrop"
+      : action.type === "move" && whexDist(sel.pos, action.to) > 1));
+}
+// The tiles the map lights for the selected unit: where it can walk this turn,
+// or where the flight that is armed can take it.
+function reachTiles() {
+  const flights = flightOrders(interfaceMode);
+  return flights ? flights.map(action => action.to) : (sel && sel.reachable) || [];
+}
 let worldTransitionHandoff = window.CIVVIS_RESTART_HANDOFF || null;
 let worldTransitionFinishing = false;
 let worldTransitionGeneration = 0;
@@ -9211,6 +9227,11 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
       document.getElementById("mapshape").value = st.map.shape || "planet";
     }
     document.getElementById("mappoles").value = st.map.poles || "poles";
+    document.getElementById("startposition").value = st.map.start_position || "standard";
+    document.getElementById("worldage").value = st.map.world_age || "standard";
+    document.getElementById("disasters").value = String(st.disaster_intensity ?? 2);
+    // An arena has no Barbarians whatever was chosen for a world.
+    if (!tactics) document.getElementById("barbarians").value = st.barbarians === false ? "off" : "on";
     syncEarthShape();
     document.getElementById("gamespeed").value = st.game_speed || "standard";
     // Every other control here adopts the world on screen; the seed must not.
@@ -9519,8 +9540,10 @@ function paintTurnPanels(st) {
 
 function drawCaptureChoice() {
   const panel = document.getElementById("capture-choice");
-  const actions = state && !SPEC ? state.legal_actions.filter(action =>
-    ["keep_city", "raze_city", "liberate_city", "restore_city"].includes(action.type)) : [];
+  const answers = state && !SPEC ? state.legal_actions.filter(action =>
+    ["keep_city", "raze_city", "liberate_city", "restore_city", "refuse_city"].includes(action.type)) : [];
+  // Loyalty can bring two cities in one turn: one question at a time.
+  const actions = answers.filter(action => action.city === answers[0].city);
   const endTurn = document.getElementById("endturn");
   if (!actions.length) {
     if (panel.classList.contains("open")) panel.classList.remove("open");
@@ -9536,16 +9559,20 @@ function drawCaptureChoice() {
   const holder = state.players[city.held_before];
   const freed = actions.filter(action => ["liberate_city", "restore_city"].includes(action.type))
     .map(action => action.type === "liberate_city" ? founderName : holder ? holder.civ : "its last owner");
+  const asks = actions.some(action => action.type === "refuse_city");
   const button = action => {
     const label = action.type === "keep_city" ? "🏛 Keep city" :
+      action.type === "refuse_city" ? "✋ Refuse city" :
       action.type === "raze_city" ? "🔥 Raze city" :
       `🕊 Liberate to ${freed[action.type === "liberate_city" ? 0 : freed.length - 1]}`;
     const cls = action.type === "raze_city" ? "danger" : action.type === "keep_city" ? "primary" : "";
     return `<button class="${cls}" onclick='send(${JSON.stringify(action)})'>${label}</button>`;
   };
-  panel.innerHTML = `<div class="capture-kicker">City conquered · decision required</div>
+  const copy = asks ? `Population ${city.pop}. Your Loyalty is the strongest there, so it asks to join you. Refuse it and it stays a Free City: your cities and Governors no longer press on its Loyalty, and it never asks you again.` :
+    `Population ${city.pop}. Keep this strategic foothold${actions.some(action => action.type === "raze_city") ? ", destroy it at severe diplomatic cost" : ""}${freed.length ? `, or give it back to ${freed.join(" or ")} for Diplomatic Favor` : ""}. Capitals can never be razed.`;
+  panel.innerHTML = `<div class="capture-kicker">${asks ? "A city asks to join" : "City conquered"} · decision required</div>
     <div class="capture-title" id="capturetitle">The fate of ${city.name}</div>
-    <div class="capture-copy">Population ${city.pop}. Keep this strategic foothold${actions.some(action => action.type === "raze_city") ? ", destroy it at severe diplomatic cost" : ""}${freed.length ? `, or give it back to ${freed.join(" or ")} for Diplomatic Favor` : ""}. Capitals can never be razed.</div>
+    <div class="capture-copy">${copy}</div>
     <div class="capture-actions">${actions.map(button).join("")}</div>`;
   panel.classList.add("open");
 }
@@ -17212,7 +17239,7 @@ function planetGpuMapOverlayCells(camera, scale, centerX, centerY, radius, visib
   const asked = new Set(), addKey = k => asked.add(k);
   if (sel) {
     if (Array.isArray(sel.pos)) addKey(key(sel.pos));
-    for (const pos of sel.reachable || []) addKey(key(pos));
+    for (const pos of reachTiles()) addKey(key(pos));
     for (const a of state.legal_actions || [])
       if (a.unit === sel.id && Array.isArray(a.target) && (a.type === "attack" || a.type === "ranged" || a.type === "theological_attack")) addKey(key(a.target));
   }
@@ -18122,7 +18149,7 @@ function drawPlanetVisibilityPerimeter(cells, visible) {
 // globe's own geometry — the boundary keeps reading over fog and bare sphere,
 // which is exactly where a scout's reach matters most.
 function drawPlanetReachOverlay(cells, camera, scale, centerX, centerY) {
-  if (!sel || !(sel.reachable || []).length) return;
+  if (!sel || !reachTiles().length) return;
   const region = selReachRegion();
   const behind = camera.chart
     ? planetChartHorizon(camera, scale, planetStageReach(centerX, centerY))
@@ -24632,7 +24659,7 @@ function drawFlatVisibilityPerimeter(tiles, visible) {
 // tiles because the range routinely runs past the surveyed map, and the line
 // has to keep saying "you can walk here" over fog and blank parchment alike.
 function selReachRegion() {
-  const region = new Set((sel.reachable || []).map(key));
+  const region = new Set(reachTiles().map(key));
   region.add(key(sel.pos));
   return region;
 }
@@ -24955,7 +24982,7 @@ function drawPlanetUnitIntel(cells) {
 // unexplored ground the boundary keeps reading, which is exactly where a
 // player most needs to know how far a scout can push.
 function drawFlatReachPerimeter() {
-  if (!sel || !(sel.reachable || []).length) return;
+  if (!sel || !reachTiles().length) return;
   const region = selReachRegion();
   const segments = [];
   for (const regionKey of region) {
@@ -25549,7 +25576,7 @@ function drawPlanetMap() {
 
   const highlighted = new Map();
   if (sel) {
-    for (const pos of sel.reachable || []) highlighted.set(key(pos), "#74d7ff");
+    for (const pos of reachTiles()) highlighted.set(key(pos), "#74d7ff");
     for (const action of state.legal_actions || [])
       if (action.unit === sel.id && ["attack", "ranged", "theological_attack"].includes(action.type))
         highlighted.set(key(action.target), "#ff685e");
@@ -26305,7 +26332,7 @@ function drawFlatOverGround(ground, now0, stood = false) {
   if (stood) break standing;
   const hl = {};
   if (sel) {
-    for (const p of (sel.reachable || [])) hl[key(p)] = 1;
+    for (const p of reachTiles()) hl[key(p)] = 1;
     for (const a of state.legal_actions)
       if (a.unit === sel.id && (a.type === "attack" || a.type === "ranged" || a.type === "theological_attack"))
         hl[key(a.target)] = 2;
@@ -29668,7 +29695,7 @@ function civDossier(p, rank, relation) {
         ? `${plan.target_city.name}${plan.target_civ ? ` (${plan.target_civ})` : ""}`
         : plan.target_civ || "None",
         plan.target_city
-          ? `Working towards ${plan.target_city.name}, a ${plan.target_city.owner_civ} city at ${plan.target_city.pos?.[0]},${plan.target_city.pos?.[1]}`
+          ? `Working towards ${plan.target_city.name}, ${boostArticle(plan.target_city.owner_civ)} ${plan.target_city.owner_civ} city at ${plan.target_city.pos?.[0]},${plan.target_city.pos?.[1]}`
           : plan.target_civ ? `${plan.target_civ} is the civilization this plan is measured against` : "") +
       row("Defending", plan.threatened_city ? plan.threatened_city.name : "Nothing under threat",
         plan.threatened_city
@@ -30498,6 +30525,10 @@ function allianceWord(player) {
   const kind = held && typeof held === "object" ? held.kind : held;
   return typeof kind === "string" && kind ? `${titleCase(kind)} ally` : "Ally";
 }
+// Teammates are allies without a kind, and may sign an alliance that has one.
+function teammateWord(player) {
+  return player.alliance ? `Teammate, ${allianceWord(player)}` : "Teammate";
+}
 // Whoever answers a declaration of war on `player`: an Alliance is a Defensive
 // Pact, but it does not set friends of ours against us.
 function warAnsweredBy(player) {
@@ -30512,7 +30543,7 @@ function warAnsweredBy(player) {
 function ribbonStance(player) {
   const relationship = player.their_relationship || player.relationship || "neutral";
   if (player.at_war_with_me) return {tone: "war", word: "At war", mark: "⚔"};
-  if (player.teammate) return {tone: "friend", word: "Teammate", mark: "★"};
+  if (player.teammate) return {tone: "friend", word: teammateWord(player), mark: "★"};
   if (player.allied)
     return {tone: "friend", word: allianceWord(player), mark: "★"};
   if (player.friend || relationship === "declared_friend")
@@ -30768,10 +30799,20 @@ function empireReligion() {
     title: titleCase(a.belief), kind: "Pantheon belief", note: noteFor(a.belief),
     actions: [empireAct(a, "Adopt", "primary")],
   }));
-  const found = legalFor("found_religion").map(a => empireCard({
-    title: `${titleCase(a.follower)} · ${titleCase(a.founder)}`, kind: "Found a religion",
-    note: [noteFor(a.follower), noteFor(a.founder)].filter(Boolean).join("<br>"),
-    actions: [empireAct(a, "Found it", "primary")],
+  // One card for each pair of beliefs, and a button for each city that may be
+  // the Holy City when there is more than one.
+  const foundings = new Map();
+  for (const a of legalFor("found_religion")) {
+    const pair = `${a.follower} ${a.founder}`;
+    if (!foundings.has(pair)) foundings.set(pair, []);
+    foundings.get(pair).push(a);
+  }
+  const cityName = id => (state.cities.find(city => city.id === id) || {}).name || `city ${id}`;
+  const found = [...foundings.values()].map(choices => empireCard({
+    title: `${titleCase(choices[0].follower)} · ${titleCase(choices[0].founder)}`, kind: "Found a religion",
+    note: [noteFor(choices[0].follower), noteFor(choices[0].founder)].filter(Boolean).join("<br>"),
+    actions: choices.map(a =>
+      empireAct(a, a.city == null ? "Found it" : `Holy City: ${cityName(a.city)}`, "primary")),
   }));
   const evangelise = legalFor("evangelize_belief").map(a => empireCard({
     title: titleCase(a.belief), kind: "Add a belief", note: noteFor(a.belief),
@@ -30853,7 +30894,10 @@ function empireGovernors() {
   const reassign = legalFor("reassign_governor");
   const promote = legalFor("promote_governor");
   const cityName = id => (state.cities.find(city => city.id === id) || {}).name || `city ${id}`;
-  const roster = Object.entries(specs).map(([id, spec]) => {
+  // Ibrahim is Suleiman's alone.
+  const ours = Object.entries(specs).filter(([id, spec]) =>
+    !spec.unique_to || spec.unique_to === me.civ || (me.governor_roster || {})[id]);
+  const roster = ours.map(([id, spec]) => {
     const posting = (me.governor_roster || {})[id];
     const mine = posting !== undefined;
     const city = posting && posting.city !== null
@@ -31207,7 +31251,7 @@ function dealWords(action) {
   const parts = [];
   if (action.peace) parts.push("peace");
   if (action.friendship) parts.push("a declaration of friendship");
-  if (action.alliance) parts.push(`a ${titleCase(action.alliance)} alliance`);
+  if (action.alliance) parts.push(`${boostArticle(action.alliance)} ${titleCase(action.alliance)} alliance`);
   if (action.joint_war_target !== undefined && action.joint_war_target !== null) {
     const target = state.players[action.joint_war_target] || {};
     parts.push(`a Joint War against ${target.civ || "a rival"}`);
@@ -31284,7 +31328,7 @@ function drawDiplomacy() {
       const relationship = player.their_relationship || player.relationship || "neutral";
       const stance = atWar ? "war" : player.allied || player.friend ? "friend" : relationship;
       const stanceWord = atWar ? "At war"
-        : player.teammate ? "Teammate"
+        : player.teammate ? teammateWord(player)
         : player.allied ? allianceWord(player)
         : player.friend ? "Friend"
         : player.is_minor ? (player.suzerain === 0 ? "Your suzerainty" : "Independent")
@@ -31402,6 +31446,10 @@ function cityScreenOpen() {
 // view and in play (CityPanel.xml and ProductionPanel.xml are docked panels,
 // neither is a screen). A unit's panel and a city's share one corner, so the
 // city is what is selected for as long as this is up.
+// A rival's city opens as far as your access to its owner reaches: Secret opens
+// the Capital, Top Secret every city. The server sends its figures then
+// (`Game::sees_inside_city`), and the panel shows them and takes no order.
+const cityCanBeRead = city => city.owner === 0 || (!SPEC && Boolean(city.yields));
 function openCityScreen(id) {
   if (SPEC || window.civvisSeatLookOnly) return;
   const arriving = !cityScreenOpen() || (id !== undefined && id !== cityScreenId);
@@ -31410,7 +31458,7 @@ function openCityScreen(id) {
   document.getElementById("cityscreen").classList.add("open");
   document.body.classList.add("city-open");
   const city = state && state.cities.find(candidate =>
-    candidate.id === cityScreenId && candidate.owner === 0);
+    candidate.id === cityScreenId && cityCanBeRead(candidate));
   if (city && arriving) {
     selCity = city;
     if (sel) { sel = null; clearUnitIntel(); drawUbar(); }
@@ -31904,8 +31952,9 @@ function drawCityScreen() {
   if (!cityScreenOpen()) return;
   if (!state || SPEC) { closeCityScreen(); return; }
   const city = state.cities.find(candidate =>
-    candidate.id === cityScreenId && candidate.owner === 0);
+    candidate.id === cityScreenId && cityCanBeRead(candidate));
   if (!city) { closeCityScreen(); return; }
+  const rival = city.owner !== 0;
 
   const yields = city.yields || {};
   const perTurn = yields.production || 0;
@@ -32025,6 +32074,19 @@ function drawCityScreen() {
     }
   }
   document.getElementById("cityscreen-dossier").innerHTML = dossier;
+  if (rival) {
+    document.getElementById("cityscreen-build").innerHTML =
+      `<div class="build-head"><div class="build-title">${escapeAttr(
+        titleCase(state.players[city.owner]?.civ || "Rival"))} city</div></div>` +
+      `<div class="build-scroll"><div class="city-group"><div class="city-group-head">Producing` +
+      `<span>${!current ? "nothing" : queueTurns === Infinity ? "stalled" : `${turnsWord(queueTurns)} left`}</span></div>` +
+      (current ? `<div class="build-item current"><span class="build-glyph">` +
+        `${current.unit ? "⚔" : prodGlyph(current)}</span>` +
+        `<span class="build-text"><span class="build-name">${escapeAttr(itemPlainName(current))}</span>` +
+        prog(banked, queueCost, "#d7b66a") + `</span></div>` : "") +
+      `</div><div class="empty-state">Open to you through your Access Level.</div></div>`;
+    return;
+  }
 
   // Everything this city could start, gathered by what it is rather than by
   // where it would go, with its purchases attached.
@@ -32276,12 +32338,19 @@ function drawUbar() {
   const escortPeer = linked && state.units.find(candidate => candidate.id === u.linked_to);
   const escortName = escortPeer ? titleCase(escortPeer.type) : null;
   let h = unitPlaque(u, {linked, escortName});
+  // One button each, and the map asks where to: a drop has hundreds of tiles.
+  if (flightOrders("paradrop").length)
+    h += `<button onclick='setInterfaceMode("paradrop")'>✈ Paradrop</button>`;
+  if (flightOrders("airlift").length)
+    h += `<button onclick='setInterfaceMode("airlift")'>✈ Airlift</button>`;
   for (const a of state.legal_actions) {
     if (a.unit !== u.id && a.with !== u.id) continue;
     if (a.type === "found_city")
       h += `<button onclick='send({type:"found_city",unit:${u.id}})'>🏛 Found city</button>`;
     if (a.type === "improve")
       h += `<button onclick='send({type:"improve",unit:${u.id},improvement:"${a.improvement}"})'>⚒ ${a.improvement.replaceAll("_"," ")}</button>`;
+    if (a.type === "improve_beside")
+      h += `<button onclick='send(${JSON.stringify(a)})'>⚒ ${a.improvement.replaceAll("_"," ")} @ ${a.pos.join(",")}</button>`;
     if (a.type === "contribute_project") {
       const city = state.cities.find(candidate => candidate.id === a.city);
       h += `<button class="primary" onclick='send(${JSON.stringify(a)})'>🚀 Contribute to ${city ? city.name : "project"}</button>`;
@@ -33726,6 +33795,7 @@ const WAR_LOSS_CATEGORIES = [
   ["air_fighter", "Air fighter"],
   ["air_bomber", "Air bomber"],
   ["warrior_monk", "Warrior monk"],
+  ["giant_death_robot", "Giant Death Robot"],
   ["other", "Other"],
 ];
 const WAR_LOSS_CATEGORY_INDEX = new Map(WAR_LOSS_CATEGORIES.map(([kind], index) => [kind, index]));
@@ -34170,7 +34240,10 @@ function worldPoliticsMark(kind, level = "") {
 }
 function worldPoliticsBondTie(bond) {
   const left = bond.until === null || bond.until === undefined ? null : Math.max(0, bond.until - state.turn);
-  const kind = bond.kind === "team" ? "on the same team for the whole game"
+  // Teammates may sign an alliance besides, and that one runs out.
+  const kind = bond.kind === "team"
+    ? "on the same team for the whole game" +
+      (bond.alliance ? `, with ${boostArticle(bond.alliance)} ${bond.alliance} alliance at level ${bond.level}` : "")
     : bond.kind === "alliance" ? `${titleCase(bond.alliance)} alliance, level ${bond.level}`
     : "declared friends";
   return {
@@ -34663,7 +34736,7 @@ function boostRequirement(spec) {
   }
   if (trigger.startsWith("unit_and_improve:")) {
     const [unit, resource] = trigger.slice("unit_and_improve:".length).split(":");
-    return `Train a ${titleCase(unit)} and improve ${titleCase(resource)}`;
+    return `Train ${boostArticle(unit)} ${titleCase(unit)} and improve ${titleCase(resource)}`;
   }
   return `${titleCase(trigger)}${count > 1 ? ` · ${count}` : ""}`;
 }
@@ -35052,14 +35125,15 @@ function catalogTileYields(t) {
   return tileYieldsSuppressed(t) ? emptyTileYields() : y;
 }
 // What a storm's silt left behind. Gathering Storm's disasters are a trade, not
-// a pure loss, and `Game::player_tile_yields` adds these three straight onto the
+// a pure loss, and `Game::player_tile_yields` adds these straight onto the
 // tile — which is why a twice-flooded Floodplain outyields the catalogue row it
 // is still filed under.
 function tileDisasterYields(t) {
   const d = t && t.disaster_yields;
   if (!d) return null;
   return { food: Number(d.food) || 0, production: Number(d.production) || 0,
-           gold: 0, science: 0, culture: 0, faith: Number(d.faith) || 0 };
+           gold: 0, science: Number(d.science) || 0, culture: Number(d.culture) || 0,
+           faith: Number(d.faith) || 0 };
 }
 // Ground that pays nothing at all, matching the first line of
 // `Game::player_tile_yields`: a flooded lowland waiting on a Flood Barrier and a
@@ -37174,7 +37248,9 @@ cv.addEventListener("click", ev => {
   if (!tackMode && !interfaceMode && !sitePick && !SPEC && state && !debuggerView() && !window.civvisSeatLookOnly) {
     const plate = cityPlateAt(sx, sy);
     const city = plate && state.cities.find(candidate => candidate.id === plate.city);
-    if (city && city.owner === 0) {
+    // A tap with a unit in hand is that unit's order, a rival's plate or not.
+    const ordering = sel && mapPointerType === "touch";
+    if (city && (city.owner === 0 || (cityCanBeRead(city) && !ordering))) {
       selCity = city; sel = null;
       clearUnitIntel();
       openCityScreen(city.id);
@@ -37627,6 +37703,10 @@ function tileTipLines(t, pos, tileKey) {
   }
 
   if (city) {
+    const owner = state.players[city.owner];
+    if (!SPEC && city.owner !== 0 && owner && !owner.is_minor && !owner.is_barbarian)
+      lines.push(cityCanBeRead(city) ? "Click the city's name to view its details"
+        : "Increase Access Level to view this city's details");
     if (mapLens === "religion") {
       const entries = religiousPressureEntries(city);
       const total = entries.reduce((sum, entry) => sum + entry.pressure, 0);
@@ -38167,7 +38247,7 @@ function turnBlockers() {
   if (legal("keep_city").length || legal("raze_city").length || legal("liberate_city").length)
     out.push({kind: "capture", icon: "🏛", tone: "action", label: "Decide a city's fate",
       button: "Keep city?",
-      detail: "A captured city is waiting on you.", act: () => {}});
+      detail: `A ${legal("refuse_city").length ? "Free City" : "captured city"} is waiting on you.`, act: () => {}});
   const replies = state.legal_actions.filter(a => a.type === "accept_deal" || a.type === "reject_deal");
   if (replies.length)
     out.push({kind: "deal", icon: "✉", tone: "action", label: "Answer a proposal",
@@ -38778,7 +38858,13 @@ function applyInterfaceMode(pos) {
   if (!interfaceMode || !sel || SPEC) return false;
   const mode = interfaceMode;
   const k = key(pos);
+  const flights = flightOrders(mode);
   interfaceMode = null; modeline();
+  if (flights) {
+    const flight = flights.find(action => key(action.to) === k);
+    if (flight) { send(flight); return true; }
+    draw(); return true;
+  }
   if (mode === "attack" || mode === "ranged") {
     const wanted = mode === "attack"
       ? ["attack"] : ["ranged", "theological_attack"];

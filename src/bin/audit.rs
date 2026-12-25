@@ -14,6 +14,7 @@
 //!              [--genome deployment|stock] [--roster-order] [--quiet]
 //!              [--map ID] [--shape ID] [--start-era ID] [--game-modes A,B]
 //!              [--difficulty ID] [--team-size N] [--leaders civ6|historical|today]
+//!              [--victories science,culture,religious,diplomatic,domination,score]
 //!
 //! Each seed draws its own civilizations, map type and shape, so a batch plays
 //! all of them, and each game's line names its map and shape. Until 2026-12-25
@@ -84,7 +85,9 @@
 use std::collections::{BTreeMap, HashSet};
 
 use civvis::ai::{AdvancedAi, Ai, CommitmentCensus};
-use civvis::game::{default_speed, Action, Game, GameOptions, LeaderPool, WarRecord, GAME_MODES};
+use civvis::game::{
+    default_speed, Action, Game, GameOptions, LeaderPool, VictoryConditions, WarRecord, GAME_MODES,
+};
 use civvis::rules::Rules;
 use civvis::setup::{self, MapScript, MapSize, MapTopology};
 
@@ -115,7 +118,7 @@ fn text(args: &[String], flag: &str, default: &str) -> String {
 /// The worlds a batch is spread over: every map type that is no battle, and the
 /// live games' Continents twice. Their number shares no factor with that of the
 /// shapes, so counting through both meets every pair.
-const MAPS: [MapScript; 21] = [
+const MAPS: [MapScript; 26] = [
     MapScript::Pangaea,
     MapScript::Continents,
     MapScript::SmallContinents,
@@ -123,6 +126,11 @@ const MAPS: [MapScript; 21] = [
     MapScript::TeninsBall,
     MapScript::Lakes,
     MapScript::InlandSea,
+    MapScript::SevenSeas,
+    MapScript::ContinentsIslands,
+    MapScript::Primordial,
+    MapScript::TiltedAxis,
+    MapScript::Highlands,
     MapScript::Fjords,
     MapScript::WaterWorld,
     MapScript::LandOnly,
@@ -1384,6 +1392,10 @@ fn main() {
         known.then(|| id.to_string())
     });
     let team_size = number(&args, "--team-size", 1).max(1) as usize;
+    // `--victories score` plays every game to the turn limit.
+    let victories = asked(&args, "--victories", |names| {
+        VictoryConditions::parse(names).ok()
+    });
     if let Some(mode) = modes
         .iter()
         .find(|mode| !GAME_MODES.contains(&mode.as_str()))
@@ -1423,6 +1435,9 @@ fn main() {
         options.start_era = era.unwrap_or(0);
         options.game_modes = modes.iter().cloned().collect();
         options.leader_pool = leaders.unwrap_or_default();
+        if let Some(victories) = victories {
+            options.victory_conditions = victories;
+        }
         if let Some(id) = &difficulty {
             options.difficulty = id.clone();
         }

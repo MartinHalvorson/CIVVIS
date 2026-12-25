@@ -275,6 +275,9 @@ impl AdvancedAi {
         if self.campaign_bars_pact(g, pid, other) {
             return Some("an active city campaign targets them");
         }
+        if self.conquest_bars_pacts(g, pid) {
+            return Some("only conquest wins this game, and a friend cannot be attacked");
+        }
         // `friendship-only-with-the-stronger`: a weaker rival is a conquest to
         // make, not a war to forestall.
         if self.friendship_only_with_the_stronger
@@ -428,6 +431,7 @@ impl AdvancedAi {
                     give_gold: 0.0,
                     give_gpt: 0.0,
                     request_gold: 0.0,
+                    request_gpt: 0.0,
                     open_borders: false,
                     friendship: true,
                     peace: false,

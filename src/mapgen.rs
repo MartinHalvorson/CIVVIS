@@ -8,7 +8,7 @@ use crate::leader_roster::{self, TrueStartPoint};
 use crate::name::Name;
 use crate::rng::Rng;
 use crate::rules::{volcanic_soil_valid_terrain, Rules};
-use crate::setup::{MapPoles, MapScript, MapTopology};
+use crate::setup::{MapPoles, MapScript, MapTopology, StartPosition, WorldAge};
 use crate::sphere::trig;
 use crate::world::{Tile, WorldMap};
 use crate::{hex, Pos};
@@ -73,10 +73,14 @@ fn draws_by_stock_script(script: MapScript, width: i32, height: i32) -> Option<S
 /// for every one of these.
 fn compact_land_percent(script: MapScript) -> u32 {
     match script {
-        MapScript::Lakes => 81,
+        MapScript::Lakes | MapScript::Highlands => 81,
         MapScript::InlandSea => 68,
-        MapScript::Pangaea | MapScript::Continents => 42,
-        MapScript::SmallContinents => 36,
+        MapScript::SevenSeas => 56,
+        MapScript::Pangaea
+        | MapScript::Continents
+        | MapScript::ContinentsIslands
+        | MapScript::TiltedAxis => 42,
+        MapScript::SmallContinents | MapScript::Primordial => 36,
         MapScript::Islands => 22,
         other => other.land_percent(),
     }
@@ -541,7 +545,7 @@ fn flat_land(
             }
             land
         }
-        MapScript::Continents => {
+        MapScript::Continents | MapScript::ContinentsIslands | MapScript::TiltedAxis => {
             let gap = (width / 18).max(2);
             let midpoint = width / 2;
             let regions = [
@@ -557,7 +561,7 @@ fn flat_land(
             }
             land
         }
-        MapScript::SmallContinents => {
+        MapScript::SmallContinents | MapScript::Primordial => {
             let count = num_major_spawns.div_ceil(2).clamp(4, 8);
             let columns = if count <= 4 { 2 } else { 3 };
             let rows = count.div_ceil(columns);
@@ -600,7 +604,7 @@ fn flat_land(
             land
         }
         MapScript::TeninsBall => tennis_ball_land(wm, poles),
-        MapScript::Lakes => {
+        MapScript::Lakes | MapScript::Highlands | MapScript::SevenSeas => {
             // The basins this leaves behind are the map's water. They are cut
             // from the field rather than grown, so they arrive in the range of
             // sizes the fractal happens to hold: most of them small enough to
@@ -608,7 +612,11 @@ fn flat_land(
             // are kept open, because a world with no sea at all has nowhere for
             // a river to run to and no shelf for polar ice.
             let basin = Fractal::new(rng, width, height, 3);
-            let waterline = basin.percentile(LAKES_SCRIPT_LAND_PERCENT);
+            let waterline = basin.percentile(if script == MapScript::SevenSeas {
+                compact_land_percent(script)
+            } else {
+                LAKES_SCRIPT_LAND_PERCENT
+            });
             let mut land = BTreeSet::new();
             for row in 1..height - 1 {
                 for col in 0..width {
@@ -1098,7 +1106,8 @@ fn globe_land(
         let water = tiles * (100 - land_share) / 100;
         let seas = match script {
             MapScript::InlandSea => 1,
-            MapScript::Lakes => (tiles / 320).clamp(6, 40),
+            MapScript::SevenSeas => 7,
+            MapScript::Lakes | MapScript::Highlands => (tiles / 320).clamp(6, 40),
             _ => (tiles / 220).clamp(8, 60),
         };
         let sea = scatter_bodies(wm, &mut field, seas, water, rng);
@@ -1187,7 +1196,7 @@ fn globe_land(
         _ => {
             let continents = match script {
                 MapScript::Pangaea | MapScript::TacticsPlanet => 1,
-                MapScript::Continents => 2,
+                MapScript::Continents | MapScript::ContinentsIslands | MapScript::TiltedAxis => 2,
                 _ => num_major_spawns.div_ceil(2).clamp(3, 7),
             };
             let mut land = scatter_bodies(wm, &mut field, continents, target, rng);
@@ -1978,8 +1987,19 @@ pub fn generate_with_script(
         poles,
         &[],
         &[],
+        MapOptions::default(),
         rng,
     )
+}
+
+/// What the lobby says of a world besides its type, shape and climate.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct MapOptions {
+    pub start_position: StartPosition,
+    /// The era the game opens in, which decides the strategic resources that
+    /// `start_position` puts beside a start.
+    pub start_era: usize,
+    pub world_age: WorldAge,
 }
 
 /// Generate a world with the supplied identities' exact True Start addresses.
@@ -1996,6 +2016,11 @@ pub fn generate_with_script(
 /// `None` when the roster carries no coordinates for that identity, and an
 /// empty slice keeps the regional model for every seat -- which is what every
 /// other script uses regardless.
+///
+/// `options.start_position` reaches every start chosen by the script's tests
+/// (`mapgen/starts/sites.rs`). A true start, a mirrored or portal world and an
+/// arena place theirs by a rule of their own and are left alone. The world age
+/// reaches every world whose ranges are rolled: not Earth's, and no arena's.
 #[allow(clippy::too_many_arguments)]
 pub fn generate_with_script_and_leader_starts(
     rules: &Rules,
@@ -2010,6 +2035,7 @@ pub fn generate_with_script_and_leader_starts(
     poles: MapPoles,
     leader_starts: &[TrueStartPoint],
     minor_starts: &[Option<TrueStartPoint>],
+    options: MapOptions,
     rng: &mut Rng,
 ) -> (WorldMap, Vec<Pos>) {
     // The world's shape is asked for separately from what fills it. Fixed
@@ -2032,6 +2058,7 @@ pub fn generate_with_script_and_leader_starts(
             num_minor_spawns,
             script,
             poles,
+            options.world_age,
             rng,
         );
     }
@@ -2132,7 +2159,7 @@ pub fn generate_with_script_and_leader_starts(
     // `GeneratePlotTypes` and `GenerateTerrainTypes` hand them over. See
     // `mapgen/stock.rs`.
     let mut stock_ground = draws_by_stock_script(script, width, height)
-        .map(|stock| paint_stock_world(&mut wm, stock, poles, rng));
+        .map(|stock| paint_stock_world(&mut wm, stock, poles, options.world_age, rng));
     let mut land = match &blocks {
         Some(plan) => plan.land.clone(),
         None if script.is_fixed_geography() => earth_land_from_cache(&wm, earth.as_ref().unwrap()),
@@ -2155,7 +2182,10 @@ pub fn generate_with_script_and_leader_starts(
     }
     // The rows the passes below band the world by: a stock globe's are its
     // chart's. See `mapgen/rows.rs`.
-    let rows = Rows::of(stock_ground.as_ref().and_then(|ground| ground.chart));
+    let rows = match &stock_ground {
+        Some(_) if script == MapScript::TiltedAxis => Rows::round_a_pole(&wm),
+        ground => Rows::of(ground.as_ref().and_then(|ground| ground.chart)),
+    };
 
     let land_list: Vec<Pos> = land.iter().cloned().collect();
 
@@ -2175,7 +2205,7 @@ pub fn generate_with_script_and_leader_starts(
         table_hills = Some(ground.hills);
         ground.mountain_terrain
     } else {
-        apply_tectonics(&mut wm, &land, script, rng);
+        apply_tectonics(&mut wm, &land, script, options.world_age, rng);
         assign_biomes(&mut wm, &land_list, poles, rng)
     };
     if let Some(barrier) = &barrier {
@@ -2208,11 +2238,17 @@ pub fn generate_with_script_and_leader_starts(
     // --- `AddTerrainFromContinents`, which the stock scripts run after the
     // biomes and before the rivers, so a river can start in the mountains it
     // raises. An arena has no room for eruptions rewriting its ground.
+    // Two scripts keep rivers off the Mountains of their own table, which the
+    // ranges raised here are not in.
+    let table_mountains = (topology == MapTopology::Flat
+        && draws_by_stock_script(script, width, height)
+            .is_some_and(shipped::rivers_start_at_the_sea))
+    .then(|| mountain_terrain.keys().copied().collect::<BTreeSet<Pos>>());
     if !script.is_battlefield() {
         let desired_volcanoes = if script.is_fixed_geography() {
             land.len() as f64 / FIXED_GEOGRAPHY_LAND_PER_VOLCANO
         } else {
-            land.len() as f64 / f64::from((8 - stock_world_age(script)) * 50)
+            land.len() as f64 / land_per_volcano(script, options.world_age)
         };
         let seams = stamped_seams(&wm, stamps_continents);
         add_terrain_from_continents(
@@ -2338,12 +2374,21 @@ pub fn generate_with_script_and_leader_starts(
     // it drains into, so it has the one mouth a river has. Walking the corner
     // graph (rather than the tile-center graph) keeps every consecutive segment
     // joined at a hex corner and never sends a channel through a tile.
-    let plots: Vec<Pos> = rows
-        .south_to_north(&wm)
-        .into_iter()
-        .filter(|pos| land.contains(pos))
-        .collect();
-    let courses = generate_rivers(&mut wm, &plots, rng);
+    //
+    // Inland Sea and Highlands lay theirs from the mouth up instead
+    // (`mapgen/shipped/sea_rivers.rs`). That walk goes by the points of the
+    // compass on the script's own grid, so a world of another shape takes the
+    // other one.
+    let courses = if let Some(table_mountains) = &table_mountains {
+        rivers_from_the_sea(&mut wm, table_mountains, rng)
+    } else {
+        let plots: Vec<Pos> = rows
+            .south_to_north(&wm)
+            .into_iter()
+            .filter(|pos| land.contains(pos))
+            .collect();
+        generate_rivers(&mut wm, &plots, rng)
+    };
 
     // --- lakes and inland seas, in the stock order: the rivers already have
     // their outlets, so nothing that floods now can dam one. `add_lakes` only
@@ -2380,7 +2425,11 @@ pub fn generate_with_script_and_leader_starts(
     // a poleless world are as open as its middle, which is most of what the
     // setting is for.
     if poles.has_poles() && !script.is_battlefield() {
-        ice::add_ice(&mut wm, rows, rng);
+        if rows.has_a_pole_inside() {
+            ice::add_ice_round_the_pole(&mut wm, rows, rng);
+        } else {
+            ice::add_ice(&mut wm, rows, FeatureShares::of(script).ice, rng);
+        }
     }
 
     // --- vegetative, wetland and river-basin features, and the reefs that
@@ -2388,7 +2437,7 @@ pub fn generate_with_script_and_leader_starts(
     // The walk returns `iNumLandPlots`, the open land it counted, which sets
     // the oasis and fissure budgets further down.
     floodplains::add_floodplains(&mut wm, &land, &courses);
-    let open_land = add_features(&mut wm, &land, rows, rng);
+    let open_land = add_features(&mut wm, &land, rows, &FeatureShares::of(script), rng);
 
     // --- cliffs, where the stock scripts lay them: after the features, so
     // the sea ice a cliff gives way to is already on the map.
@@ -2412,7 +2461,7 @@ pub fn generate_with_script_and_leader_starts(
     // (`AddFeaturesFromContinents`): after the wonders, so a wonder never has
     // to give way to one, and an oasis is rolled only where nothing now
     // stands beside it.
-    if !script.is_battlefield() {
+    if !script.is_battlefield() && FeatureShares::of(script).springs {
         add_oases(&mut wm, rows, open_land, rng);
         let desired_fissures = if script.is_fixed_geography() {
             land.len() as f64 / FIXED_GEOGRAPHY_LAND_PER_FISSURE
@@ -2424,9 +2473,10 @@ pub fn generate_with_script_and_leader_starts(
     }
 
     // --- coastal lowlands, where the stock scripts mark them: once every
-    // feature that sways the score is down. An arena has no rising sea.
-    if !script.is_battlefield() {
-        lowlands::mark_coastal_lowlands(&mut wm, rules, rows);
+    // feature that sways the score is down. An arena has no rising sea, and
+    // `InlandSea.lua` is the one stock script that never marks any.
+    if !script.is_battlefield() && script != MapScript::InlandSea {
+        lowlands::mark_coastal_lowlands(&mut wm, rules, rows, script == MapScript::Primordial);
     }
 
     // --- resources, by the shipped rule (`mapgen/resources.rs`), which deals
@@ -2461,6 +2511,12 @@ pub fn generate_with_script_and_leader_starts(
         num_minor_spawns,
         leader_starts,
         minor_starts,
+        // A mirror world seats the reflections of one sector afterwards.
+        options: if symmetry.is_some() {
+            MapOptions::default()
+        } else {
+            options
+        },
     };
     let (mut wm, spawns) = place_starts_and_finish(wm, land, rules, script, rows, seats, rng);
     // Everything above rolled an ordinary world. A mirror world keeps one
@@ -2481,8 +2537,8 @@ pub fn generate_with_script_and_leader_starts(
     (wm, spawns)
 }
 
-/// World Age, which the stock scripts pass to every elevation percentile.
-/// Continents.lua's "normal" is 3; a younger world raises more mountains.
+/// World Age, which the stock scripts pass to every elevation percentile, as
+/// Continents.lua numbers the lobby's Standard.
 const WORLD_AGE: i32 = 3;
 
 /// Terrain band shares from `TerrainGenerator.lua` at Temperate: the driest
@@ -2531,12 +2587,19 @@ fn stamped_seams(wm: &WorldMap, stamps_continents: bool) -> BTreeMap<Pos, i32> {
     }
 }
 
-/// The `world_age_normal` each stock script declares. Only Island Plates
-/// differs, and it is what sets that script's volcano budget.
-fn stock_world_age(script: MapScript) -> i32 {
-    match script {
-        MapScript::Islands => 2,
-        _ => WORLD_AGE,
+/// The land plots a stock script's `AddTerrainFromContinents` counts for each
+/// volcano it wants, by the lobby's World Age. The shared one is
+/// `(8 - world_age) * 50`. `Primordial.lua` carries its own copy, which asks
+/// for four volcanoes in every `(5 - floor(world_age / 2)) * 50`.
+fn land_per_volcano(script: MapScript, setting: WorldAge) -> f64 {
+    let world_age = shipped::world_age(
+        stock_script(script).unwrap_or(StockScript::Continents),
+        setting,
+    );
+    if script == MapScript::Primordial {
+        f64::from((5 - world_age / 2) * 50) / 4.0
+    } else {
+        f64::from((8 - world_age) * 50)
     }
 }
 
@@ -2958,8 +3021,30 @@ fn balance_mountain_share(
     }
 }
 
-fn apply_tectonics(wm: &mut WorldMap, land: &BTreeSet<Pos>, script: MapScript, rng: &mut Rng) {
-    let profile = tectonic_profile(script);
+fn apply_tectonics(
+    wm: &mut WorldMap,
+    land: &BTreeSet<Pos>,
+    script: MapScript,
+    age: WorldAge,
+    rng: &mut Rng,
+) {
+    let mut profile = tectonic_profile(script);
+    let mut world_age = WORLD_AGE;
+    if !script.is_battlefield() {
+        // As `ApplyTectonics` has it: half as many plates again for a new
+        // world and a quarter fewer for an old one, and the cuts moved.
+        world_age = shipped::world_age(StockScript::Continents, age);
+        match age {
+            WorldAge::New => profile.plates = profile.plates * 3 / 2,
+            WorldAge::Standard => {}
+            WorldAge::Old => profile.plates = profile.plates * 3 / 4,
+        }
+        let younger = world_age - WORLD_AGE;
+        let cut = |percentile: u32, by: i32| (percentile as i32 - by) as u32;
+        profile.mountain_percentile = cut(profile.mountain_percentile, younger);
+        profile.foothills_percentile = cut(profile.foothills_percentile, 2 * younger);
+        profile.pass_percentile = cut(profile.pass_percentile, 2 * younger);
+    }
     let (width, height) = (wm.width, wm.height);
     let mountain_grain = if script == MapScript::Fjords { 4 } else { 3 };
     let mut mountains = Fractal::new_without_index(rng, width, height, mountain_grain);
@@ -2985,10 +3070,10 @@ fn apply_tectonics(wm: &mut WorldMap, land: &BTreeSet<Pos>, script: MapScript, r
         &cells,
         &[
             profile.pass_percentile,
-            (28 - WORLD_AGE) as u32,
-            (28 + WORLD_AGE) as u32,
-            (72 - WORLD_AGE) as u32,
-            (72 + WORLD_AGE) as u32,
+            (28 - world_age) as u32,
+            (28 + world_age) as u32,
+            (72 - world_age) as u32,
+            (72 + world_age) as u32,
         ],
     );
     let pass_threshold = hill_bands[0];
@@ -3128,14 +3213,59 @@ fn assign_biomes(
     mountain_terrain
 }
 
-/// Feature shares from the Gathering Storm `FeatureGenerator.lua` at Normal
-/// rainfall: Rainforest fills 40% of the tropical band it is allowed in,
-/// Woods 18% of land, Marsh 3%, Oasis 1%, and Reef 9% of eligible water.
-const JUNGLE_PERCENT: usize = 40;
-const FOREST_PERCENT: usize = 18;
-const MARSH_PERCENT: usize = 3;
+/// `iOasisPercent`, of the open land.
 const OASIS_PERCENT: usize = 1;
-const REEF_PERCENT: usize = 9;
+
+/// Feature shares from the Gathering Storm `FeatureGenerator.lua` at Normal
+/// rainfall: Rainforest fills 40% of the tropical band it is allowed in, Woods
+/// 18% of land, Marsh 3%, and Reef 9% of eligible water. A map script may ask
+/// `FeatureGenerator.Create` for others, or carry a copy of its own.
+struct FeatureShares {
+    jungle: usize,
+    forest: usize,
+    marsh: usize,
+    reef: usize,
+    /// `iIcePercent`, in points added to the share of the map under ice.
+    ice: f64,
+    /// Whether the world gets its Oases and Geothermal Fissures.
+    springs: bool,
+}
+
+impl FeatureShares {
+    fn of(script: MapScript) -> FeatureShares {
+        let shared = FeatureShares {
+            jungle: 40,
+            forest: 18,
+            marsh: 3,
+            reef: 9,
+            ice: 0.0,
+            springs: true,
+        };
+        match script {
+            // `{iMarshPercent = 9, iJunglePercent = 60, iIcePercent = -5}`
+            MapScript::Primordial => FeatureShares {
+                jungle: 60,
+                marsh: 9,
+                ice: -5.0,
+                ..shared
+            },
+            // The script walks the map with functions of its own and takes the
+            // lobby's Rainfall for its number, 2 where Normal means no change:
+            // `40 + rainfall`, `18 + rainfall`, `1 + rainfall / 2` and 8. It
+            // counts the land in a variable of its own too, so the shared pass
+            // that lays Oases and Fissures by that count finds none.
+            MapScript::TiltedAxis => FeatureShares {
+                jungle: 42,
+                forest: 20,
+                marsh: 2,
+                reef: 8,
+                springs: false,
+                ..shared
+            },
+            _ => shared,
+        }
+    }
+}
 
 /// The shipped clustering weight. A tile with two or three neighbours already
 /// carrying the feature is the most likely to take it, and one ringed by five
@@ -3200,7 +3330,13 @@ fn within_share(count: usize, considered: usize, percent: usize) -> bool {
 /// woods, in that order, on each plot of open land. Returns `iNumLandPlots`,
 /// the open land the walk counted, which the oasis and fissure budgets are
 /// measured against afterwards.
-fn add_features(wm: &mut WorldMap, land: &BTreeSet<Pos>, rows: Rows, rng: &mut Rng) -> usize {
+fn add_features(
+    wm: &mut WorldMap,
+    land: &BTreeSet<Pos>,
+    rows: Rows,
+    shares: &FeatureShares,
+    rng: &mut Rng,
+) -> usize {
     let order = rows.south_to_north(wm);
     let height = rows.count(wm);
     // `iEquator`, and the rainforest's reach either side of it: twenty
@@ -3233,17 +3369,28 @@ fn add_features(wm: &mut WorldMap, land: &BTreeSet<Pos>, rows: Rows, rng: &mut R
         if terrain == "mountain" || has_feature {
             continue;
         }
-        let from_equator = (rows.row(wm, pos) - equator).abs();
+        // A world with its pole in the middle of the map has its equator on a
+        // ring round it.
+        let from_pole = rows.plots_to_pole(pos);
+        let from_equator = (from_pole.unwrap_or_else(|| rows.row(wm, pos)) - equator).abs();
 
         if !land.contains(&pos) {
             // Reefs favour warm water and thin out where they are already
             // dense, so they form scattered banks rather than a border round
             // every continent.
-            if terrain != "coast" || rows.latitude(wm, pos) >= 0.78 * 0.9 {
+            // Round a pole in the middle of the map (`Tilted_Axis.lua`) every
+            // plot past a tenth of the map's height may hold one, and they
+            // thin out with the distance from there.
+            let pole_reach = (height + 9) / 10;
+            let (warm, spread) = match from_pole {
+                Some(plots) => (plots > pole_reach, (plots - pole_reach + 1) / 2),
+                None => (rows.latitude(wm, pos) < 0.78 * 0.9, from_equator),
+            };
+            if terrain != "coast" || !warm {
                 continue;
             }
             reefable += 1;
-            if !within_share(reefs, reefable, REEF_PERCENT) {
+            if !within_share(reefs, reefable, shares.reef) {
                 continue;
             }
             let crowding = match adjacent_feature_count(wm, pos, "reef") {
@@ -3253,7 +3400,7 @@ fn add_features(wm: &mut WorldMap, land: &BTreeSet<Pos>, rows: Rows, rng: &mut R
                 3 | 4 => 175,
                 _ => 10_000,
             };
-            if (rng.below(200) as i32) >= 3 * from_equator + crowding {
+            if (rng.below(200) as i32) >= 3 * spread + crowding {
                 wm.tiles.get_mut(&pos).unwrap().feature = Some("reef".into());
                 reefs += 1;
             }
@@ -3264,7 +3411,7 @@ fn add_features(wm: &mut WorldMap, land: &BTreeSet<Pos>, rows: Rows, rng: &mut R
         // Marsh, then Rainforest, then Woods — the shipped precedence.
         if terrain == "grassland"
             && !hills
-            && within_share(marshes, land_plots, MARSH_PERCENT)
+            && within_share(marshes, land_plots, shares.marsh)
             && (rng.below(450) as i32) <= cluster_score(adjacent_feature_count(wm, pos, "marsh"))
         {
             wm.tiles.get_mut(&pos).unwrap().feature = Some("marsh".into());
@@ -3275,7 +3422,7 @@ fn add_features(wm: &mut WorldMap, land: &BTreeSet<Pos>, rows: Rows, rng: &mut R
         if f64::from(from_equator) <= tropics && matches!(terrain.as_str(), "grassland" | "plains")
         {
             jungle_candidates += 1;
-            if within_share(jungles, jungle_candidates, JUNGLE_PERCENT)
+            if within_share(jungles, jungle_candidates, shares.jungle)
                 && (rng.below(450) as i32)
                     <= cluster_score(adjacent_feature_count(wm, pos, "jungle"))
             {
@@ -3289,7 +3436,7 @@ fn add_features(wm: &mut WorldMap, land: &BTreeSet<Pos>, rows: Rows, rng: &mut R
         }
 
         if matches!(terrain.as_str(), "grassland" | "plains" | "tundra")
-            && within_share(forests, land_plots, FOREST_PERCENT)
+            && within_share(forests, land_plots, shares.forest)
             && (rng.below(450) as i32) <= cluster_score(adjacent_feature_count(wm, pos, "forest"))
         {
             wm.tiles.get_mut(&pos).unwrap().feature = Some("forest".into());

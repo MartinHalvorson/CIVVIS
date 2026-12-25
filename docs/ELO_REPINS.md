@@ -3671,3 +3671,128 @@ The engine before this change measures **16,443 decisions /
 `0x3ad8_cd7c_4a04_ba56`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v125 (2026-12-25) — four percentages belong to the empire, not to its cities
+
+A rules correction (`src/game/empire_percent.rs`). International Space Agency,
+Collective Activism, Pericles's Surrounded by Glory and Antananarivo multiply the
+empire's whole Science and Culture, with the income paid to the player in it, where
+they were added to each city's own percentages.
+
+The engine before this change measures **16,345 decisions /
+`0x3ad8_cd7c_4a04_ba56`**. The corrected engine measures
+**16,531 decisions /
+`0x5ec8_b1f6_4628_c62c`**. Four of the five games are the same to the last action;
+the six-player one parts at its 4,716th, a move of Greece's. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v126 (2026-12-25) — units start, and are sold, where Civ VI has them
+
+A rules correction (`src/game/completion/training.rs`). A ship starts in the Harbor and
+a land soldier in the Encampment, each before the City Center; an inland city with a
+working Harbor builds ships; a purchase needs a tile free of the unit's own kind,
+whatever the city is working on; and a Trader shares its tile with anybody.
+
+The engine before this change measures **16,531 decisions /
+`0x5ec8_b1f6_4628_c62c`**. The corrected engine measures
+**16,427 decisions /
+`0xd1be_4a92_c9ad_5b59`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v127 (2026-12-25) — districts and wonders wait for the ground to be clearable
+
+A Bonus resource now waits for the technology of its `Resource_Harvests` row, not
+for its improvement's; a Deforestation Treaty (outcome A) keeps districts and
+wonders off the feature it protects; and a wonder waits for the technology that
+clears Woods, Rainforest or Marsh unless it asks for that feature itself. The
+numbers are in `FIDELITY.md`, "Where a district and a Wonder may stand". The two
+reference players start a few things elsewhere or later, and take three more
+decisions between them.
+
+The engine before this change measures **16,427 decisions /
+`0xd1be_4a92_c9ad_5b59`**. The corrected engine measures
+**16,430 decisions /
+`0xbae0_1915_3fa8_c958`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v128 (2026-12-25) — a wonder takes its tile the day it is begun
+
+The tile a wonder stands on is the wonder's from the turn a city begins it: the
+improvement and the Bonus resource go at once, no citizen works it, and no
+district, improvement or second city takes it. Before, all that waited for the
+finished wonder. The Panama Canal's own Canals are laid out the same day. The
+numbers are in `FIDELITY.md`, "A wonder takes its tile the day it is begun". The
+two reference players lose a few worked tiles while they build and take seven
+fewer decisions between them.
+
+The engine before this change measures **16,430 decisions /
+`0xbae0_1915_3fa8_c958`**. The corrected engine measures
+**16,423 decisions /
+`0x6d5c_f745_635d_0381`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v129 (2026-12-25) — the shipped columns nobody had read
+
+Barbarians know Sailing, Bronze Working and Shipbuilding from the first turn, so
+their camps by the sea send Quadriremes long before half the majors could. A
+disaster leaves a Ski Resort, a Mountain Tunnel and a Qhapaq Nan alone and only
+pillages a Great Wall; a drought harms nine kinds of improvement and destroys
+some; a storm at the equator has two winds; no city-state builds a Giant Death
+Robot. The numbers are in `FIDELITY.md`, "Shipped columns nobody read". The two
+reference players take 67 more decisions between them.
+
+The engine before this change measures **16,423 decisions /
+`0x6d5c_f745_635d_0381`**. The corrected engine measures
+**16,490 decisions /
+`0xa055_9511_bc4b_32fd`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v130 (2026-12-25) — each volcano by its own rows
+
+A Catastrophic or Megacolossal eruption now also rolls for Science, so every roll
+after it falls differently, and Science in the soil raises what the plot is worth.
+Vesuvius, Kilimanjaro and Eyjafjallajokull have their own damage and yields. The
+numbers are in `FIDELITY.md`, "Every volcano by its own rows". The two reference
+players take 188 more decisions between them.
+
+The engine before this change measures **16,490 decisions /
+`0xa055_9511_bc4b_32fd`**. The corrected engine measures
+**16,678 decisions /
+`0xe1c3_8569_d7fd_cd5a`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v131 (2026-12-25) — Quests, the Congress and random boosts follow the game's draws
+
+Engine rules, not an AI change. City-states now ask for other things in every
+game, because the draw has the game's seed in it. The World Congress draws three
+resolutions and drops the first if the last session had it. The Great Library and
+Macedon's conquests boost something of the earliest era with a boost left. The
+anchor answers other quests and other resolutions, and plays on from there.
+
+The engine before this change measures **16,678 decisions /
+`0xe1c3_8569_d7fd_cd5a`**. The corrected engine measures **16,657 decisions /
+`0x081c_e2af_721b_f4e5`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v132 (2026-12-25) — a city keeps what it has when it changes hands
+
+A city that rebels, joins or is handed over keeps its Walls, and any city keeps the
+districts and improvements its new owner cannot build yet. The wall damage goes over
+to an owner with Steel; for any other the Walls are whole. The engine took all of
+that away. The numbers are in `FIDELITY.md`, "What a city keeps when it changes
+hands". The two reference players take as many decisions as before and choose
+differently in some of them.
+
+The engine before this change measures **16,657 decisions /
+`0x081c_e2af_721b_f4e5`**. The corrected engine measures
+**16,657 decisions /
+`0xa549_a2ae_8655_22bd`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

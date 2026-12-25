@@ -9,10 +9,11 @@ const PORTALS: MapTopology = MapTopology::Portals;
 const POLED: MapPoles = MapPoles::Poles;
 const SCATTERED: MapPoles = MapPoles::Randomized;
 
-/// Every non-Earth world type, in the order the lobby lists them. The
+/// Every non-Earth world type. A test that numbers its seeds by this list
+/// gives each type a world of its own, so a new type goes at the end. The
 /// Battlefield arena is deliberately absent: it is not a world, and its
 /// own tests below pin what it promises instead.
-const ROLLED_TYPES: [MapScript; 12] = [
+const ROLLED_TYPES: [MapScript; 17] = [
     MapScript::LandOnly,
     MapScript::Lakes,
     MapScript::InlandSea,
@@ -25,6 +26,11 @@ const ROLLED_TYPES: [MapScript; 12] = [
     MapScript::Fjords,
     MapScript::Islands,
     MapScript::WaterWorld,
+    MapScript::SevenSeas,
+    MapScript::ContinentsIslands,
+    MapScript::Primordial,
+    MapScript::TiltedAxis,
+    MapScript::Highlands,
 ];
 
 const FIXED_GEOGRAPHY_TYPES: [MapScript; 2] = [MapScript::Earth, MapScript::TrueStartEarth];
@@ -60,7 +66,7 @@ fn world_digest(world: &WorldMap, spawns: &[Pos]) -> u64 {
 ///
 /// Hoisted out of the test so `every_rolled_map_script_has_a_pinned_world`
 /// can check the coverage of this very table rather than a copy of it.
-const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 45] = [
+const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 54] = [
     (1013, GLOBE, MapScript::Continents, 0xeaa5_d44e_88ed_1859),
     (1037, GLOBE, MapScript::Continents, 0xf9fc_431c_5556_7fc7),
     (4242, GLOBE, MapScript::Continents, 0x019c_239e_82a7_e118),
@@ -83,8 +89,10 @@ const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 45] = [
     (777, FLAT, MapScript::LandOnly, 0x2b2e_8bee_316f_8a0d),
     (1013, GLOBE, MapScript::Lakes, 0xf922_f003_df0e_afc2),
     (777, FLAT, MapScript::Lakes, 0xbded_45e6_e739_c387),
-    (1013, GLOBE, MapScript::InlandSea, 0x6172_6598_6846_eb61),
-    (777, FLAT, MapScript::InlandSea, 0x0c92_fabf_9350_0506),
+    (1013, GLOBE, MapScript::InlandSea, 0x069f_81e9_bb99_9bbf),
+    (777, FLAT, MapScript::InlandSea, 0xb1b8_956c_a7cb_2583),
+    (1013, GLOBE, MapScript::SevenSeas, 0x7295_f81f_11df_9c34),
+    (777, FLAT, MapScript::SevenSeas, 0x9ec0_2346_6657_f864),
     (1013, GLOBE, MapScript::GrandCanals, 0xbf88_b90a_32c1_1180),
     (777, FLAT, MapScript::GrandCanals, 0x8c90_3fcf_8424_af96),
     (
@@ -103,6 +111,23 @@ const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 45] = [
         0x90cd_53ea_441a_59f4,
     ),
     (777, FLAT, MapScript::SmallContinents, 0x779b_aa98_9cb3_114a),
+    (
+        1013,
+        GLOBE,
+        MapScript::ContinentsIslands,
+        0x5f50_1f99_1b0e_6427,
+    ),
+    (
+        777,
+        FLAT,
+        MapScript::ContinentsIslands,
+        0x2f3f_e4f9_a562_ddd1,
+    ),
+    (1013, GLOBE, MapScript::Primordial, 0x1035_42fb_aa92_298b),
+    (777, FLAT, MapScript::Primordial, 0xa711_9525_2022_6f99),
+    (777, FLAT, MapScript::TiltedAxis, 0x6acc_3868_c3be_c50e),
+    (1013, GLOBE, MapScript::Highlands, 0x76f1_c68e_d848_393a),
+    (777, FLAT, MapScript::Highlands, 0x7816_1423_23c2_a64f),
     (1013, GLOBE, MapScript::Fjords, 0x2ed1_faa8_a017_f0fc),
     (777, FLAT, MapScript::Fjords, 0x9f28_b2c8_3cdc_36d4),
     (1013, GLOBE, MapScript::Islands, 0x2920_57b0_4d64_6a67),
@@ -219,7 +244,7 @@ fn the_same_seed_generates_the_same_world_on_every_platform() {
     assert!(floodplains.iter().flatten().count() > 100);
     assert_eq!(
         format!("{:016x}", digest_of(&floodplains)),
-        "ec5b36e30a849707",
+        "941e9963476f2393",
         "a river floods other ground than every platform agreed on"
     );
 }
@@ -239,12 +264,17 @@ fn rolls_a_world(script: MapScript) -> bool {
         MapScript::LandOnly
         | MapScript::Lakes
         | MapScript::InlandSea
+        | MapScript::SevenSeas
         | MapScript::TeninsBall
         | MapScript::GrandCanals
         | MapScript::GrandCanalsTwo
         | MapScript::Pangaea
         | MapScript::Continents
+        | MapScript::ContinentsIslands
         | MapScript::SmallContinents
+        | MapScript::Primordial
+        | MapScript::TiltedAxis
+        | MapScript::Highlands
         | MapScript::Fjords
         | MapScript::Islands
         | MapScript::WaterWorld
@@ -290,10 +320,11 @@ fn rolls_a_world(script: MapScript) -> bool {
 }
 
 /// Every script this test knows about, checked against the enum itself.
-const EVERY_MAP_SCRIPT: [MapScript; 47] = [
+const EVERY_MAP_SCRIPT: [MapScript; 52] = [
     MapScript::LandOnly,
     MapScript::Lakes,
     MapScript::InlandSea,
+    MapScript::SevenSeas,
     MapScript::TeninsBall,
     MapScript::GrandCanals,
     MapScript::GrandCanalsTwo,
@@ -301,7 +332,11 @@ const EVERY_MAP_SCRIPT: [MapScript; 47] = [
     MapScript::Earth,
     MapScript::TrueStartEarth,
     MapScript::Continents,
+    MapScript::ContinentsIslands,
     MapScript::SmallContinents,
+    MapScript::Primordial,
+    MapScript::TiltedAxis,
+    MapScript::Highlands,
     MapScript::Fjords,
     MapScript::Islands,
     MapScript::WaterWorld,
@@ -1570,10 +1605,10 @@ fn every_world_type_lays_out_on_either_shape() {
             }
             assert_eq!(
                 world.sphere().is_some(),
-                topology.is_globe(),
+                script.shape_built(topology).is_globe(),
                 "{where_}: shape"
             );
-            if topology.is_globe() {
+            if script.shape_built(topology).is_globe() {
                 let mut pentagons = 0;
                 for (pos, _) in world.tiles.iter() {
                     match world.neighbors(*pos).len() {
@@ -1893,7 +1928,11 @@ fn stock_map_scripts_create_distinct_playable_topologies() {
                 / total.max(1)
         };
         match script {
-                MapScript::Pangaea | MapScript::InlandSea | MapScript::Lakes => assert!(
+                MapScript::Pangaea
+                | MapScript::InlandSea
+                | MapScript::Lakes
+                | MapScript::Highlands
+                | MapScript::SevenSeas => assert!(
                     share(1) >= 80,
                     "{script:?} should be one continent with at most a few islets, \n                     largest holds {}%",
                     share(1)
@@ -1905,6 +1944,24 @@ fn stock_map_scripts_create_distinct_playable_topologies() {
                         components.iter().map(|c| c.len()).collect::<Vec<_>>()
                     )
                 }
+                // Continents' own two landmasses, and islands in the sea
+                // round them. One of the layers can join the two.
+                MapScript::ContinentsIslands => assert!(
+                    components.len() >= 12 && share(2) >= 60,
+                    "Continents & Islands needs its continents and many islands, got {:?}",
+                    components.iter().map(|c| c.len()).collect::<Vec<_>>()
+                ),
+                MapScript::Primordial => assert!(
+                    components.len() >= 12 && share(1) >= 25,
+                    "Primordial needs broken land and many islands, got {:?}",
+                    components.iter().map(|c| c.len()).collect::<Vec<_>>()
+                ),
+                // Continents' field round a polar sea, with the same islands.
+                MapScript::TiltedAxis => assert!(
+                    components.len() >= 12 && share(1) <= 80,
+                    "Tilted Axis needs land on more than one side of its pole, got {:?}",
+                    components.iter().map(|c| c.len()).collect::<Vec<_>>()
+                ),
                 MapScript::SmallContinents => assert!(
                     components.iter().filter(|component| component.len() >= 20).count() >= 4,
                     "Small Continents needs several separated landmasses, got {:?}",
@@ -2991,6 +3048,7 @@ fn true_start_earth_uses_the_selected_leaders_not_legacy_seat_indices() {
         POLED,
         &homes,
         &[],
+        MapOptions::default(),
         &mut rng,
     );
 
@@ -3060,6 +3118,7 @@ fn true_start_earth_seats_city_states_on_their_own_ground() {
         POLED,
         &homes,
         &sites,
+        MapOptions::default(),
         &mut rng,
     );
 
@@ -3887,10 +3946,17 @@ fn drainage_systems(world: &WorldMap) -> (Vec<BTreeSet<RiverEdge>>, BTreeMap<Cor
 /// Every system here is traced downhill from a headwater instead, and stops
 /// the moment it reaches water — so it reaches the sea exactly once, no
 /// matter how many tributaries drain into it on the way.
+///
+/// Inland Sea and Highlands are the two exceptions the game ships. Their own
+/// scripts walk each river up from its mouth and end it at whatever water it
+/// meets (`inland_sea_and_highlands_walk_their_rivers_up_from_the_water`).
 #[test]
 fn every_river_system_reaches_the_sea_at_exactly_one_mouth() {
     let rules = Rules::embedded();
     for (index, script) in ROLLED_TYPES.into_iter().enumerate() {
+        if matches!(script, MapScript::InlandSea | MapScript::Highlands) {
+            continue;
+        }
         let mut rng = Rng::new(74_200 + index as u64);
         let (world, _) =
             generate_with_script(&rules, 60, 38, 6, 6, 3, 4, script, FLAT, POLED, &mut rng);
@@ -3913,6 +3979,67 @@ fn every_river_system_reaches_the_sea_at_exactly_one_mouth() {
                 "{script:?} drew a {}-segment river entering the sea at {mouths} \
                      separate mouths",
                 system.len(),
+            );
+        }
+    }
+}
+
+/// `InlandSea.lua` and `Highlands_XP2.lua` start every river where it meets
+/// the water and lay it inland. So no river is without a mouth, and some have
+/// water at both ends, which a river walked down from the hills never does. A
+/// globe has no compass to walk them by and takes the other walk.
+#[test]
+fn inland_sea_and_highlands_walk_their_rivers_up_from_the_water() {
+    let rules = Rules::embedded();
+    for script in [MapScript::InlandSea, MapScript::Highlands] {
+        for topology in [FLAT, GLOBE] {
+            let (mut rivers, mut through) = (0, 0);
+            for seed in 0..6 {
+                let (world, _) = generate_with_script(
+                    &rules,
+                    74,
+                    46,
+                    6,
+                    6,
+                    4,
+                    4,
+                    script,
+                    topology,
+                    POLED,
+                    &mut Rng::new(61_300 + seed),
+                );
+                let water = |pos: Pos| {
+                    world.tiles.get(&pos).is_some_and(|tile| {
+                        matches!(tile.terrain.as_str(), "ocean" | "coast" | "lake")
+                    })
+                };
+                let (systems, degree) = drainage_systems(&world);
+                for system in &systems {
+                    let mouths = system
+                        .iter()
+                        .flat_map(|edge| corners_at(&world, *edge))
+                        .filter(|corner| degree[corner] == 1)
+                        .filter(|(a, b, c)| water(*a) || water(*b) || water(*c))
+                        .count();
+                    assert!(
+                        mouths > 0,
+                        "{script:?}/{topology:?} drew a river that meets no water"
+                    );
+                    rivers += 1;
+                    through += usize::from(mouths > 1);
+                }
+                let lowlands = world.tiles.values().filter(|tile| tile.coastal_lowland > 0);
+                assert_eq!(
+                    lowlands.count() > 0,
+                    script == MapScript::Highlands,
+                    "{script:?}: only Inland Sea's script leaves a rising sea nothing to take"
+                );
+            }
+            assert!(rivers >= 24, "{script:?}/{topology:?}: {rivers} rivers");
+            assert_eq!(
+                through > 0,
+                topology == FLAT,
+                "{script:?}/{topology:?}: {through} of {rivers} rivers with water at both ends"
             );
         }
     }
@@ -5530,8 +5657,13 @@ fn large_lake_budgets_follow_each_stock_script() {
         (MapScript::Pangaea, 6, 8),
         (MapScript::Continents, 4, 5),
         (MapScript::SmallContinents, 4, 5),
+        (MapScript::SevenSeas, 4, 5),
+        (MapScript::ContinentsIslands, 4, 5),
+        (MapScript::Primordial, 4, 5),
+        (MapScript::TiltedAxis, 4, 5),
         (MapScript::InlandSea, 2, 3),
         (MapScript::Islands, 2, 3),
+        (MapScript::Highlands, 2, 3),
     ] {
         assert_eq!(large_lake_budget(script, 4), four, "{script:?} on four");
         assert_eq!(large_lake_budget(script, 5), five, "{script:?} on five");
@@ -5550,6 +5682,11 @@ fn every_stamped_script_seats_every_player_at_every_stock_size() {
         MapScript::Islands,
         MapScript::Lakes,
         MapScript::InlandSea,
+        MapScript::SevenSeas,
+        MapScript::ContinentsIslands,
+        MapScript::Primordial,
+        MapScript::TiltedAxis,
+        MapScript::Highlands,
     ] {
         for size in CIV6_MAP_SIZES.iter().take(6) {
             for seed in 0..3 {

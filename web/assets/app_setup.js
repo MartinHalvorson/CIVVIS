@@ -319,6 +319,10 @@ function selectedSimulationSettings() {
   const mapScript = tactics ? tacticsMapScript() : readSetting("maptype");
   const mapTopology = battlefield ? (battlefield.topology || "flat") : readSetting("mapshape");
   const mapPoles = readSetting("mappoles");
+  const startPosition = readSetting("startposition");
+  const worldAge = readSetting("worldage");
+  const disasters = Number(readSetting("disasters") || 2);
+  const barbarians = readSetting("barbarians") !== "off";
   const gameSpeed = readSetting("gamespeed");
   const leaderPool = readSetting("leaderpool");
   const baseRuleset = readSetting("baseruleset");
@@ -349,7 +353,9 @@ function selectedSimulationSettings() {
     ? (civ6Maps().find(map => map.id === civ6Map) || {}).civvis || "continents"
     : mapScript;
   return {num_players: np, map_script: ourMap, map_topology: mapTopology,
-          map_poles: mapPoles, game_speed: gameSpeed,
+          map_poles: mapPoles, start_position: startPosition, world_age: worldAge,
+          disasters, barbarians,
+          game_speed: gameSpeed,
           leader_pool: leaderPool,
           leader_selection: leaderSelection,
           base_ruleset: baseRuleset, start_era: startEra,
@@ -495,6 +501,10 @@ function applyQueuedSimulationSettings(settings) {
     if (settings.shape) document.getElementById("mapshape").value = settings.shape;
   }
   if (settings.poles) document.getElementById("mappoles").value = settings.poles;
+  if (settings.start_position) document.getElementById("startposition").value = settings.start_position;
+  if (settings.world_age) document.getElementById("worldage").value = settings.world_age;
+  if (settings.disasters != null) document.getElementById("disasters").value = String(settings.disasters);
+  if (settings.barbarians != null) document.getElementById("barbarians").value = settings.barbarians ? "on" : "off";
   syncEarthShape();
   document.getElementById("gamespeed").value = settings.speed;
   // The queue's seed is not read back. It always holds one — the live world's
@@ -1473,6 +1483,29 @@ function startPresetGame(players, map, shape) {
 }
 for (const button of document.querySelectorAll("#preset-games [data-preset-players]"))
   button.onclick = () => startPresetGame(Number(button.dataset.presetPlayers), button.dataset.presetMap, button.dataset.presetShape);
+// The league's 4v4 lobby (docs/COMPETITIVE.md): each setting the league fixes
+// that this panel has, and a map drawn from those of its pool the engine
+// draws. A match drafts its map; here the roll does. Everything else, such as
+// the seat's leader and the rivals' strategy, stays as it was chosen.
+const LEAGUE_MAPS = ["lakes", "pangaea", "seven_seas", "continents_islands", "primordial", "tilted_axis", "highlands"];
+const LEAGUE_LOBBY = {
+  np: "8", gamespeed: "online", startera: "ancient", teams: "2", leaderselection: "automatic",
+  startposition: "balanced", worldage: "new", disasters: "0", barbarians: "off",
+  mercyrule: "", requiredvictories: "1",
+};
+function startLeagueGame() {
+  if (newSimulationBusy) return;
+  for (const [id, value] of Object.entries(LEAGUE_LOBBY)) {
+    const select = document.getElementById(id);
+    if (select && [...select.options].some(option => option.value === value)) select.value = value;
+    // The size decides which team splits there are to choose from.
+    if (id === "np") syncTeams();
+  }
+  for (const track of VICTORY_TRACKS) document.getElementById(`victory-${track.id}`).checked = true;
+  syncCustomLeaderSelection();
+  startPresetGame(8, LEAGUE_MAPS[Math.floor(Math.random() * LEAGUE_MAPS.length)], "flat");
+}
+document.getElementById("league-game").onclick = startLeagueGame;
 document.getElementById("mapseed-replay").onclick = replayShownWorldSeed;
 document.getElementById("newgame-options").addEventListener("change", stageSelectedSimulationSettings);
 

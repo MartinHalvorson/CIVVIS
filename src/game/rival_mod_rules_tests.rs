@@ -48,6 +48,11 @@ fn gold_quote(game: &Game, pid: usize, unit: Name) -> f64 {
 fn rhai5_buys_builders_and_settlers_at_a_third_of_the_list_price_or_less() {
     let mut game = game_with_capitals(86_101);
     let builder = crate::name!("builder");
+    // The settlers still stand in the capitals they founded.
+    for pid in 0..2 {
+        let capital = game.player_city_ids(pid)[0];
+        empty_the_center(&mut game, capital);
+    }
     let list = gold_quote(&game, 0, builder);
     attach_rhai5(&mut game, 0);
     let rhai = gold_quote(&game, 0, builder);

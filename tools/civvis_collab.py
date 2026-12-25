@@ -94,8 +94,9 @@ DEFAULT_BRANCH = "main"
 #: else, so #2059 — six times slower, four PRs and four days to pay back —
 #: would have merged again with a red advisory X beside it. What made it safe
 #: to require is not confidence, it is three properties the check now has:
-#: it always reports (no `paths:` filter and no job-level `if:`, because an
-#: absent required check reads as pending here and a skipped one reads as a
+#: it always reports on a pull request that is ready (no `paths:` filter,
+#: because an absent required check reads as pending here, and a draft's
+#: skipped job goes by another name, because a skipped check reads as a
 #: failure); its verdict is the MEDIAN of five paired blocks and it re-measures
 #: on a disjoint block of seeds before failing anything, so one contended pair
 #: cannot fail a merge; and an intended cost is accepted by a
@@ -127,6 +128,11 @@ REQUIRED_CHECKS = (
     "paired-cost",
     "rust-quality",
 )
+
+#: Required checks a draft does not have: marking it ready starts them
+#: (`speed.yml` says why). Until then they are absent, never skipped, and
+#: `required_check_state` waits for them like for any check still to come.
+STARTED_BY_READY = frozenset({"paired-cost"})
 
 #: Generated artifacts a merge conflict may be resolved in by regenerating,
 #: mapped to the command that rebuilds them (argv relative to the repo root,
@@ -3297,9 +3303,12 @@ def keepable_gate(repo: Path, pr: Dict[str, Any], local_head: str) -> Optional[s
         return str(row.get("startedAt") or row.get("started_at") or "")
 
     # The policy check is left out: marking ready starts it again, and `ship`
-    # waits for that run whatever the draft's said.
-    others = [name for name in REQUIRED_CHECKS if name != "collaboration-policy"]
+    # waits for that run whatever the draft's said. A draft without a check
+    # that begins when it is ready lacks nothing yet.
     present = {str(row.get("name") or row.get("context") or "") for row in rollup}
+    begins = STARTED_BY_READY - present if pr.get("isDraft") else frozenset()
+    others = [name for name in REQUIRED_CHECKS
+              if name != "collaboration-policy" and name not in begins]
     if any(name not in present for name in others):
         # A check with no run on this head never gets one unless something
         # is pushed, and `ship` would wait for it until it timed out.
@@ -4814,8 +4823,8 @@ def start_task(args: argparse.Namespace) -> int:
     print(f"draft PR: {result.stdout.strip()}")
     if shared:
         print(shared)
-    for line in (*red_on_main(), *site_not_publishing(), *site_behind_pace(),
-                 *site_near_budget(), *disk_low_space(root)):
+    for line in (*red_on_main(), *site_not_publishing(), *site_published_without(),
+                 *site_behind_pace(), *site_near_budget(), *disk_low_space(root)):
         print(line)
     return 0
 
@@ -5124,6 +5133,47 @@ def site_not_publishing(now: Optional[dt.datetime] = None) -> List[str]:
         return []
 
 
+#: The publish's job that makes the site, how many of its finished runs are
+#: opened to find the newest one in which that job ran (one that had nothing to
+#: deploy leaves it out), and how the warnings begin that GitHub writes there
+#: about its own machinery.
+PUBLISH_JOB = "publish"
+PUBLISH_RUNS_OPENED = 3
+GITHUBS_OWN_WARNING = "Node.js "
+
+
+def site_published_without() -> List[str]:
+    """A line for each warning of civvis.ai's newest publish.
+
+    A step of the publish that may be left out says so with a warning and the
+    run stays green, which is right for the site and tells nobody. From
+    2026-12-24 to the 25th, 21 publishes of 22 left out the engine's branch
+    hints, 5% of its speed, because a tool had a fault (#9868). Each run
+    said it, in words, on a page nobody opens.
+
+    Empty when there was none, and when GitHub could not be asked.
+    """
+    try:
+        status, listed = gh_api_optional(
+            f"repos/{REPOSITORY}/actions/workflows/{PUBLISH_WORKFLOW}/runs"
+            f"?status=success&per_page={PUBLISH_RUNS_OPENED}"
+        )
+        for run in [] if status else (listed or {}).get("workflow_runs") or []:
+            status, jobs = gh_api_optional(f"repos/{REPOSITORY}/actions/runs/{run['id']}/jobs?per_page=50")
+            made = [job for job in ([] if status else (jobs or {}).get("jobs") or [])
+                    if job.get("name") == PUBLISH_JOB and job.get("conclusion") == "success"]
+            if not made:
+                continue
+            status, notes = gh_api_optional(f"repos/{REPOSITORY}/check-runs/{made[0]['id']}/annotations")
+            said = [" ".join(str(note.get("message") or "").split()) for note in ([] if status else notes or [])
+                    if note.get("annotation_level") == "warning"]
+            return [f"note: civvis.ai's newest publish (run {run['id']}) went out with a warning: {words}"
+                    for words in dict.fromkeys(said) if words and not words.startswith(GITHUBS_OWN_WARNING)]
+    except Exception:  # whatever GitHub answered, a task still starts
+        pass
+    return []
+
+
 #: The publish's first job, and what it prints of the month's deploys on every
 #: run: how many went out, how many its pace allows by now, and how many it
 #: stretches to when a change to the site is waiting. `tools/test_civvis_collab.py`
@@ -5240,6 +5290,12 @@ BUNDLE_SHARE_TO_SAY = 97
 SITE_STABLE_STAMP = "https://civvis.ai/build.json"
 BUDGET_DAYS_TO_SAY = 7
 PACE_HOURS_TO_READ = 3
+#: And only from this share of the budget up. The engine is compiled from a
+#: record of games that is made anew every day, and the same code is a megabyte
+#: larger or smaller by it: between two lanes six hours apart that reads as four
+#: megabytes a day. On 2026-12-24 and 25 this line gave the site two and three
+#: days, at 66% and 70% of the budget, while the days themselves grew it 0.8 MB.
+PACE_SHARE_TO_SAY = 80
 
 
 def bundle_budget(root: Optional[Path] = None) -> Optional[int]:
@@ -5330,7 +5386,9 @@ def site_near_budget(stamp: Optional[Dict[str, Any]] = None, budget: Optional[in
     budget within `BUDGET_DAYS_TO_SAY` days, the line says the pace, how
     much of it is the engine, and about when. It is the pace of a few hours
     and is said as that: a quiet night after it and the line is gone, which
-    is the right answer to "is it still growing like that".
+    is the right answer to "is it still growing like that". Under
+    `PACE_SHARE_TO_SAY` of the budget no pace is said: one new record of games
+    for the compiler looks like days of growth, and there is room for it.
 
     With no pace to read (a promotion has just made the lanes one site, the
     front page's stamp could not be read, the bundle shrank) the share alone
@@ -5359,9 +5417,9 @@ def site_near_budget(stamp: Optional[Dict[str, Any]] = None, budget: Optional[in
         budget = bundle_budget() if budget is None else budget
         at = str(stamp.get("short") or "")[:12] or "the published commit"
 
-        def close(size: Any, limit: Optional[int]) -> bool:
+        def close(size: Any, limit: Optional[int], percent: int = BUNDLE_SHARE_TO_SAY) -> bool:
             return (type(size) is int and type(limit) is int and limit > 0
-                    and size * 100 >= limit * BUNDLE_SHARE_TO_SAY)
+                    and size * 100 >= limit * percent)
 
         def share(size: int, limit: int) -> str:
             # Rounded down: 99.96% is not yet "100.0%".
@@ -5370,7 +5428,7 @@ def site_near_budget(stamp: Optional[Dict[str, Any]] = None, budget: Optional[in
         lines = []
         bundle = stamp.get("bundle_bytes")
         pace = bundle_pace(stamp, stable)
-        if pace and type(budget) is int and bundle < budget:
+        if pace and close(bundle, budget, PACE_SHARE_TO_SAY) and bundle < budget:
             # Bytes a second, and the moment the budget is reached at it,
             # counted from the commit the newer lane was built from. Counted
             # in seconds first: a slow pace puts that moment past the last

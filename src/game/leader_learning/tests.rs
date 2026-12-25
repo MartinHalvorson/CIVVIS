@@ -62,7 +62,7 @@ fn a_conquered_city_teaches_macedon_by_its_districts() {
         |civ: &str, districts: &[&str], conquest: bool, free: bool, unlocked: bool| {
             let (mut g, [_, egypt, _]) = board(civ, None);
             give_districts(&mut g, egypt, districts);
-            // A district its new owner has not unlocked is lost with the city.
+            // It learns from a district it could not build itself, too.
             for district in districts.iter().filter(|_| unlocked) {
                 let spec = g.rules.districts[*district].clone();
                 g.players[0].techs.extend(spec.tech);
@@ -70,6 +70,15 @@ fn a_conquered_city_teaches_macedon_by_its_districts() {
             }
             g.players[1].is_free_city = free;
             g.transfer_city(egypt, 0, conquest);
+            // As a village's: the earliest era with a boost left.
+            let taught = &g.players[0];
+            let techs = taught
+                .boosted_techs
+                .iter()
+                .map(|tech| g.rules.techs[*tech].era);
+            let civics = taught.boosted_civics.iter();
+            let civics = civics.map(|civic| g.rules.civics[*civic].era);
+            assert!(techs.chain(civics).all(|era| era == 0));
             boosts(&g)
         };
     let taught = |civ: &str, districts: &[&str], conquest: bool, free: bool| {
@@ -83,7 +92,7 @@ fn a_conquered_city_teaches_macedon_by_its_districts() {
     assert_eq!(taught("Macedon", &all, false, false), (0, 0));
     assert_eq!(taught("Macedon", &all, true, true), (0, 0));
     assert_eq!(taught("Rome", &all, true, false), (0, 0));
-    assert_eq!(taught_with("Macedon", &all, true, false, false), (0, 0));
+    assert_eq!(taught_with("Macedon", &all, true, false, false), (2, 2));
 }
 
 #[test]

@@ -13,10 +13,12 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import sqlite3
 import sys
 import tarfile
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -26,7 +28,7 @@ sys.path.insert(0, str(HERE))
 
 import civ6_civvis_climb as climb  # noqa: E402
 import civ6_play  # noqa: E402
-from civ6_control import install, rival_mods  # noqa: E402
+from civ6_control import install, rival_mods, rivals  # noqa: E402
 
 MODINFO = (
     "﻿<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
@@ -331,6 +333,7 @@ class InstallTest(unittest.TestCase):
                 patch.dict(rival_mods.REGISTRY, {"fake-ai": fake_mod(digest)}),
                 patch.dict("os.environ", {rival_mods.HOME_ENV: str(self.root / "home")}),
                 patch.object(install.env, "scanned_user_mods_dir", side_effect=lambda: self.mods),
+                patch.object(install.env, "windows_fallback_mods_dir", return_value=None),
                 patch.object(install.env, "assets_dir", return_value=self.root / "Assets"),
                 patch.object(install, "_write_mod", side_effect=write),
                 patch.object(install, "_drop_mod_index", self.drops)):
@@ -395,6 +398,124 @@ class InstallTest(unittest.TestCase):
         install.install({**self.UNATTENDED, "RivalMods": ["fake-ai"]})
         self.assertTrue(install.uninstall())
         self.assertEqual(rival_mods.installed_names(self.dlc), [])
+
+
+class SubscriptionBonusTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.item = self.root / "subscribed"
+        self.target = self.root / "control"
+        self.item.mkdir()
+        self.config = {"RunTag": "u", "Play": True, "RivalMods": [rival_mods.OWN_NAME],
+                       "AiFixSeats": "1,2,3", "AiFixLineup": "split",
+                       "AiFixBonuses": {"1": -3, "3": -3}, "AiFixExactDifficulty": True}
+        for patcher in (
+                patch.object(install, "install_dir", return_value=self.target),
+                patch.object(install, "_copies", return_value=[self.target]),
+                patch.object(install, "_drop_mod_index"),
+                patch.object(install, "sync_player_mods", return_value=False),
+                patch.object(rival_mods, "own_subscribed", return_value=self.item)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def version_eight(self):
+        # The public build has the original seven files and the lineup picker.
+        payload = rivals.own_ai()
+        payload["CivvisSetup.sql"] = "-- lineup only"
+        for name, text in payload.items():
+            (self.item / name).write_text(text, encoding="utf-8")
+        return payload
+
+    def test_only_the_known_old_build_gets_the_missing_files_in_control(self):
+        old = self.version_eight()
+        with patch.object(rivals, "build_id", return_value="a9829bfa8524") as identify:
+            install.install(self.config)
+        identify.assert_called_once_with(old)
+        self.assertEqual(old, {f.name: f.read_text(encoding="utf-8") for f in self.item.iterdir()})
+        self.assertFalse((self.root / rival_mods.installed_folder(rival_mods.OWN_NAME)).exists())
+        manifest = ET.parse(self.target / "CivvisControl.modinfo")
+        for name, text in rivals.bonuses().items():
+            contents = (self.target / name).read_text(encoding="utf-8")
+            if name == "CivvisBonuses.sql":
+                self.assertTrue(contents.startswith(text))
+                with contextlib.closing(sqlite3.connect(":memory:")) as db:
+                    db.execute("CREATE TABLE GlobalParameters(Name PRIMARY KEY, Value)")
+                    db.executescript(contents[len(text):])
+                    self.assertEqual(db.execute("SELECT * FROM GlobalParameters").fetchall(),
+                                     [("CIVVIS_CONTROL_BONUSES", "1")])
+            else:
+                self.assertEqual(contents, text)
+            self.assertEqual([f.text for f in manifest.findall("Files/File")].count(name), 1)
+            self.assertEqual([f.text for f in manifest.findall("InGameActions/*/File")].count(name), 1)
+        self.assertEqual(len(manifest.findall("ActionCriteria/Criteria")), 2)
+        with contextlib.closing(sqlite3.connect(":memory:")) as db:
+            db.executescript("""
+                CREATE TABLE DomainValues(Domain, Value, Name);
+                CREATE TABLE Parameters(ParameterId, Name, Domain, DefaultValue,
+                    ConfigurationGroup, ConfigurationId, GroupId, Visible);
+                INSERT INTO Parameters (ConfigurationGroup, ConfigurationId, DefaultValue)
+                    VALUES ('Game', 'CIVVIS_LINEUP', 'mixed'), ('Game', 'GAME_HANDICAP', 'DIFFICULTY_DEITY');
+            """)
+            db.executescript((self.target / "CivvisBenchBonuses.sql").read_text())
+            self.assertEqual(dict(db.execute("SELECT ConfigurationId, DefaultValue FROM Parameters")),
+                             {"CIVVIS_LINEUP": "split", "GAME_HANDICAP": "DIFFICULTY_DEITY",
+                              "CIVVIS_BONUSES": "ai1"})
+        # A following game on the old item without an override loads no bonus script.
+        install.install({**self.config, "AiFixBonuses": None})
+        self.assertNotIn("CivvisBonuses", (self.target / "CivvisControl.modinfo").read_text())
+
+    def test_current_and_broken_subscriptions_are_distinguished_before_install(self):
+        self.version_eight()
+        with self.assertRaisesRegex(SystemExit, "no CIVVIS bonuses picker"):
+            install.install(self.config)
+        self.assertFalse(self.target.exists())
+        for name, text in rivals.files().items():
+            (self.item / name).write_text(text, encoding="utf-8")
+        for key in rivals.BONUS_LEVELS:
+            self.assertFalse(install._needs_bonus_files(self.item, key))
+        install.install({**self.config, "AiFixLegacyBonuses": True})
+        self.assertFalse((self.target / "CivvisBonuses.lua").exists())
+        self.assertNotIn("CivvisBonusOpening", (self.target / "CivvisControl.modinfo").read_text())
+        self.assertIn("DefaultValue = 'ai1'", (self.target / "CivvisBenchBonuses.sql").read_text())
+        path = self.item / rivals.MANIFEST
+        original = path.read_text(encoding="utf-8")
+        for changed in (original.replace("<Value>ai1</Value>", "<Value>ai8</Value>"),
+                        original.replace(rivals.BONUS_ACTIONS, 2 * rivals.BONUS_ACTIONS),
+                        original.replace("<File>CivvisOpening.sql</File>", "")):
+            path.write_text(changed, encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "Finish updating"):
+                install.install(self.config)
+        path.write_text(original, encoding="utf-8")
+        (self.item / "CivvisOpening.sql").unlink()
+        self.assertFalse(install._needs_bonus_files(self.item, "lv9"))
+        with self.assertRaisesRegex(SystemExit, "CivvisOpening.sql"):
+            install.install(self.config)
+        (self.item / "CivvisBonuses.lua").write_text("")
+        with self.assertRaisesRegex(SystemExit, "CivvisBonuses.lua"):
+            install.install(self.config)
+        (self.item / rivals.MANIFEST).write_text("<Mod")
+        with self.assertRaisesRegex(SystemExit, "Finish updating"):
+            install.install(self.config)
+
+    def test_local_install_is_used_once_and_two_copies_leave_both_alone(self):
+        write_files(self.item, rivals.files())
+        temporary = self.root / rival_mods.installed_folder(rival_mods.OWN_NAME)
+        with patch.object(rival_mods, "own_subscribed", return_value=None):
+            install.install(self.config)
+            self.assertFalse(temporary.exists())
+            install.install({**self.config, "AiFixBonuses": {}})
+            self.assertFalse(temporary.exists(), "a default game must also use the manual install")
+            temporary.mkdir()
+            (temporary / rivals.MANIFEST).write_text("<Mod/>")
+            install.install(self.config)
+            self.assertFalse(temporary.exists())
+        local = write_files(self.root / "local", {rivals.MANIFEST: "<Mod/>"})
+        with self.assertRaisesRegex(SystemExit, "Multiple CIVVIS AI fix copies"):
+            install.install(self.config)
+        self.assertTrue((self.item / rivals.MANIFEST).is_file())
+        self.assertTrue((local / rivals.MANIFEST).is_file())
 
 
 class PlayTest(unittest.TestCase):

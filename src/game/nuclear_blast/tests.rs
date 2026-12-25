@@ -125,6 +125,8 @@ fn a_contaminated_center_trains_builders_alone() {
     assert_eq!(bought(&game), ["builder"]);
 
     game.turn = 110;
+    assert_eq!(units(&menu(&game)), [], "the ruin has to be repaired first");
+    game.cities.get_mut(&city).unwrap().center_pillaged = false;
     assert!(units(&menu(&game)).contains(&unit("warrior")), "it is over");
 }
 
@@ -306,4 +308,62 @@ fn a_blast_pillages_every_road_in_it_and_only_an_engineer_lays_a_new_one() {
     game.current = 0;
     game.do_build_railroad(0, engineer).unwrap();
     assert_eq!(roads(&game, center), (5, 0));
+}
+
+/// 1,296 City Center buildings of 1,301 were pillaged in 314 logged strikes, the
+/// one Flood Barrier among them; the room for Outer Defenses never shrank.
+#[test]
+fn a_strike_pillages_every_building_of_the_city_center() {
+    let (mut game, city, _) = town(774_603);
+    let names = ["monument", "granary", "walls", "flood_barrier"].map(Name::new);
+    let library = crate::name!("library");
+    let held = game.cities.get_mut(&city).unwrap();
+    held.buildings.extend(names);
+    if !held.buildings.contains(&library) {
+        held.buildings.push(library);
+    }
+    let walls = game.city_max_wall_hp(&game.cities[&city]);
+    assert_eq!(walls, 100);
+
+    let center = game.cities[&city].pos;
+    game.detonate(&[center], 110, None);
+    let struck = &game.cities[&city];
+    for name in names {
+        assert!(struck.pillaged_buildings.contains(&name), "{name}");
+    }
+    assert!(
+        !struck.pillaged_buildings.contains(&library),
+        "the Campus stands"
+    );
+    assert_eq!((struck.wall_hp, game.city_max_wall_hp(struck)), (0, walls));
+}
+
+/// Only a storm or a flood passes over what `Buildings_XP2.Pillage` keeps.
+#[test]
+fn a_strike_pillages_what_no_disaster_may() {
+    let (start, city, campus) = town(774_604);
+    let ground = |game: &mut Game| {
+        let tile = game.map.tiles.get_mut(&campus).unwrap();
+        tile.district = Some(crate::name!("holy_site"));
+        let held = game.cities.get_mut(&city).unwrap();
+        held.districts.clear();
+        held.districts.insert(crate::name!("holy_site"), campus);
+        held.buildings
+            .extend(["shrine", "dar_e_mehr"].map(Name::new));
+    };
+    let broken = |game: &Game| {
+        ["shrine", "dar_e_mehr"].map(|name| {
+            game.cities[&city]
+                .pillaged_buildings
+                .contains(&Name::new(name))
+        })
+    };
+    let mut disaster = start.clone();
+    ground(&mut disaster);
+    disaster.damage_disaster_tile(campus, 0);
+    assert_eq!(broken(&disaster), [true, false]);
+    let mut strike = start.clone();
+    ground(&mut strike);
+    strike.detonate(&[campus], 110, None);
+    assert_eq!(broken(&strike), [true, true]);
 }

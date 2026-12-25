@@ -51,7 +51,8 @@ pub struct MapSpec {
 ///
 /// Transcribed from the `Maps` rows of
 /// `Base/Assets/Configuration/Data/StandardMaps.xml` and
-/// `DLC/Expansion1|2/Config/*_StandardMaps.xml`, ordered by their `SortIndex`.
+/// `DLC/Expansion1|2/Config/*_StandardMaps.xml`, ordered by their `SortIndex`,
+/// then Highlands, which comes with the Byzantium & Gaul Pack.
 /// `WorldBuilderMap.lua` is omitted: it is flagged `WorldBuilderOnly` and is an
 /// empty map, not a generator.
 ///
@@ -60,7 +61,7 @@ pub struct MapSpec {
 /// machine happens to serve the page — the mode is offered everywhere and
 /// *refused* with a reason where it cannot run. `tools/civ6_setup.py` is where
 /// the list is checked against an install that does exist.
-pub const MAPS: [MapSpec; 15] = [
+pub const MAPS: [MapSpec; 16] = [
     MapSpec {
         id: "Continents.lua",
         name: "Continents",
@@ -94,7 +95,7 @@ pub const MAPS: [MapSpec; 15] = [
     MapSpec {
         id: "Seven_Seas.lua",
         name: "Seven Seas",
-        civvis: None,
+        civvis: Some("seven_seas"),
     },
     MapSpec {
         id: "Shuffle.lua",
@@ -119,12 +120,12 @@ pub const MAPS: [MapSpec; 15] = [
     MapSpec {
         id: "Continents_Islands.lua",
         name: "Continents & Islands",
-        civvis: None,
+        civvis: Some("continents_islands"),
     },
     MapSpec {
         id: "Primordial.lua",
         name: "Primordial",
-        civvis: None,
+        civvis: Some("primordial"),
     },
     MapSpec {
         id: "Splintered_Fractal.lua",
@@ -134,7 +135,12 @@ pub const MAPS: [MapSpec; 15] = [
     MapSpec {
         id: "Tilted_Axis.lua",
         name: "Tilted Axis",
-        civvis: None,
+        civvis: Some("tilted_axis"),
+    },
+    MapSpec {
+        id: "Highlands_XP2.lua",
+        name: "Highlands",
+        civvis: Some("highlands"),
     },
 ];
 
@@ -1312,6 +1318,7 @@ mod tests {
             assets.join("Base/Assets/Maps"),
             assets.join("DLC/Expansion1/Maps"),
             assets.join("DLC/Expansion2/Maps"),
+            assets.join("DLC/Byzantium_Gaul/Maps"),
         ];
         if !dirs.iter().any(|dir| dir.is_dir()) {
             return; // an install laid out some other way, or a partial one

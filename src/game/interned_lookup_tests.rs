@@ -93,7 +93,7 @@ fn roster_walks_agree_with_the_text_lookup_for_every_governor_and_city() {
     asked.push(stale);
     assert!(
         cities.iter().any(|cid| game.cities[cid].owner == minor),
-        "the fixture seats a city-state city, where only Amani may sit"
+        "the fixture seats a city-state city, where only Amani and Ibrahim may sit"
     );
 
     let governors: Vec<(Name, Vec<String>)> = game

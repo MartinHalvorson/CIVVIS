@@ -63,10 +63,10 @@ from pathlib import Path
 KEY_VERSION = "1"
 
 #: What a build reads of its environment, by name: what the engine is stamped
-#: with (`src/` reads these three at compile time), and what changes how
+#: with (`src/` reads these four at compile time), and what changes how
 #: cargo and rustc compile.
 BUILD_ENV = (
-    "CIVVIS_COMMIT", "CIVVIS_COMMIT_TIME", "CIVVIS_BUILT_AT",
+    "CIVVIS_COMMIT", "CIVVIS_COMMIT_TIME", "CIVVIS_BUILT_AT", "CIVVIS_RELEASE",
     "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER",
     "RUSTC_BOOTSTRAP", "RUSTUP_TOOLCHAIN", "CARGO_INCREMENTAL",
 )

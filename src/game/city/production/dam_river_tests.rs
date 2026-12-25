@@ -1,6 +1,6 @@
-//! A Dam is one per river, whoever owns the river. The build list a city
-//! keeps must follow a Dam placed or cleared anywhere on its river, however
-//! far from the city.
+//! A Dam is one per river, whoever owns the river, and the first one finished
+//! takes it. The build list a city keeps must follow a Dam placed or cleared
+//! anywhere on its river, however far from the city.
 use super::*;
 
 /// A city beside a long river: every tile of the row below its centre has a
@@ -49,6 +49,7 @@ fn city_on_a_long_river() -> (Game, u32, Pos) {
         t.resource = None;
         t.improvement = None;
     }
+    game.map.set_floodplains(vec![river_row.clone()]);
     let far = *river_row
         .iter()
         .filter(|&&tile| game.wdist(pos, tile) >= 12)
@@ -98,32 +99,68 @@ fn a_dam_up_the_river_closes_and_opens_the_citys_dam() {
     );
 }
 
-/// ★ A Dam's foundation clears the floodplains it is placed on
-/// (`Game::place_district_foundation` drops every feature but a Vietnamese
-/// specialty's), so the tile it was written on no longer reads as floodplains.
-/// The city's build list must still drop its Dam: on an eight-player Deity
-/// pangaea (`CIVVIS_PRODUCIBLE_CACHE_AUDIT`, turn 140) a city kept offering a
-/// Dam after a rival placed one up its river.
-#[test]
-fn a_dam_foundation_up_the_river_closes_the_citys_dam() {
-    let (mut game, cid, far) = city_on_a_long_river();
-    assert!(offers_a_dam(&game, cid), "an open river offers a Dam");
-
-    let tile = game.map.tiles.get_mut(&far).unwrap();
+/// Lay a Dam's foundation for player `pid` in a new city beside `at`.
+fn found_a_dam(game: &mut Game, pid: usize, at: Pos) -> u32 {
+    let centre = game
+        .nbrs(at)
+        .into_iter()
+        .find(|tile| tile.1 < at.1 && !game.map.tiles[tile].is_floodplain())
+        .unwrap();
+    let ground = game.map.tiles.get_mut(&centre).unwrap();
+    ground.terrain = crate::name!("grassland");
+    ground.feature = None;
+    let city = game.place_city(pid, centre, None);
+    let tile = game.map.tiles.get_mut(&at).unwrap();
+    tile.owner_city = Some(city);
     tile.district_foundation = Some(crate::world::DistrictFoundation {
         district: crate::name!("dam"),
         cost: 100.0,
     });
-    tile.feature = None;
+    let queued = Item::District {
+        district: crate::name!("dam"),
+        pos: at,
+    };
+    let rival = game.cities.get_mut(&city).unwrap();
+    rival.queue = vec![queued];
+    rival.production = 50.0;
     game.query_memo.producible.borrow_mut().clear();
+    city
+}
+
+/// "Whichever player completes one first." On civvis-20261223T073909Z two
+/// players had foundations on one river from turn 113 to turn 125, when the
+/// second one's Dam was finished and the first one's foundation was gone.
+#[test]
+fn the_first_dam_finished_takes_the_river_and_the_others_work_on_it() {
+    let (mut game, cid, far) = city_on_a_long_river();
+    let rival = found_a_dam(&mut game, 1, far);
     assert!(
-        !offers_a_dam(&game.clone(), cid),
-        "a fresh copy agrees the river is taken"
+        offers_a_dam(&game, cid),
+        "a rival's foundation takes nothing"
     );
-    assert!(
-        !offers_a_dam(&game, cid),
-        "a Dam's foundation up the river takes the river"
-    );
+    let site = game.district_sites(cid, crate::name!("dam"))[0];
+    assert!(game.place_district_foundation(0, cid, "dam", site));
+    assert!(game.map.tiles[&far].district_foundation.is_some());
+
+    let dam = Item::District {
+        district: crate::name!("dam"),
+        pos: site,
+    };
+    assert!(game.complete_item(0, cid, &dam));
+    assert_eq!(game.map.tiles[&far].district_foundation, None);
+    assert!(game.cities[&rival].queue.is_empty());
+    assert_eq!(game.cities[&rival].production, 0.0);
+    assert!(!offers_a_dam(&game, rival), "the river is taken");
+}
+
+/// With a foundation of ours on the patch, 2 of 19 tiles were offered to our
+/// other cities; with a rival's, 60 of 68.
+#[test]
+fn a_foundation_of_ones_own_keeps_the_river() {
+    let (mut game, cid, far) = city_on_a_long_river();
+    found_a_dam(&mut game, 0, far);
+    assert!(!offers_a_dam(&game.clone(), cid));
+    assert!(!offers_a_dam(&game, cid));
 }
 
 /// ★ Floodplains stay under a district, as Gathering Storm's

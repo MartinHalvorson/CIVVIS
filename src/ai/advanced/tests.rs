@@ -7802,6 +7802,13 @@ fn conquest_waits_to_recapture_an_unholdable_original_capital() {
 #[test]
 fn culture_production_trains_one_archaeologist_for_available_artifact_slots() {
     let mut game = Game::new(2, 24, 16, 7_100, 1_500, 0);
+    // The museum needs its Theater Square, whose festival costs less than an
+    // Archaeologist this early. The question here is the empty slot.
+    Arc::make_mut(&mut game.rules)
+        .projects
+        .get_mut("theater_square_festival")
+        .unwrap()
+        .civic = Some(crate::name!("conservation"));
     let settler = game
         .player_unit_ids(0)
         .into_iter()
@@ -7810,6 +7817,7 @@ fn culture_production_trains_one_archaeologist_for_available_artifact_slots() {
     game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
     let city = game.player_city_ids(0)[0];
     clear_barbarian_fixture(&mut game);
+    crate::game::install_test_district(&mut game, city, "theater_square");
     game.cities
         .get_mut(&city)
         .unwrap()
@@ -7822,7 +7830,9 @@ fn culture_production_trains_one_archaeologist_for_available_artifact_slots() {
         .owned_tiles
         .iter()
         .copied()
-        .find(|position| *position != game.cities[&city].pos)
+        .find(|position| {
+            *position != game.cities[&city].pos && game.map.tiles[position].district.is_none()
+        })
         .unwrap();
     let tile = game.map.tiles.get_mut(&site).unwrap();
     tile.terrain = crate::name!("plains");
@@ -8316,16 +8326,10 @@ fn surplus_faith_keeps_a_founded_secondary_campaign_in_motion() {
     );
 }
 
-/// A Valletta suzerain's Faith buys city-centre buildings, and never the walls.
-///
-/// This asserted the opposite: that the spender bought `walls` for 80 Faith. The
-/// shipped ruleset gives no wall tier a `PurchaseYield`, so Civilization VI
-/// sells them for no currency at all, and the live seat had 99 such purchases
-/// refused across the two runs where it held Valletta. The half of this test
-/// that was always about the spender -- that it never reaches for Gold -- is
-/// unchanged.
+/// A Valletta suzerain's Faith buys the Walls, for the 80 Faith the game asks,
+/// and the spender never reaches for Gold.
 #[test]
-fn faith_spending_never_buys_walls_and_ignores_gold_actions() {
+fn faith_spending_buys_vallettas_walls_and_ignores_gold_actions() {
     let mut game = Game::new_full(1, 30, 18, 7_107, 160, 1, false);
     let settler = game
         .player_unit_ids(0)
@@ -8352,16 +8356,10 @@ fn faith_spending_never_buys_walls_and_ignores_gold_actions() {
         GrandStrategy::Conquest,
     );
 
-    assert!(
-        !game.cities[&city]
-            .buildings
-            .contains(&crate::name!("walls")),
-        "the Faith spender must not buy a city defence the host will not sell"
-    );
-    assert_eq!(
-        game.players[0].faith, 200.0,
-        "no Faith spent on a refused item"
-    );
+    assert!(game.cities[&city]
+        .buildings
+        .contains(&crate::name!("walls")));
+    assert_eq!(game.players[0].faith, 120.0);
     assert_eq!(
         game.players[0].gold, 10_000.0,
         "and the Gold reserve is untouched"

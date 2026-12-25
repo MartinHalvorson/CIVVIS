@@ -20,7 +20,7 @@ fn frame() -> (Snapshot, StateSnapshot) {
     let state = state_from_json(
         &serde_json::json!({
             "kind": "state", "turn": 8, "gold": 10, "faith": 0,
-            "science": 1.0, "culture": 1.0, "units": [], "rivals": [],
+            "science": 9.0, "culture": 9.0, "faith_per_turn": 9.0, "units": [], "rivals": [],
             "trade_capacity": 9,
             "cities": [{
                 "id": 7, "name": "Rome", "x": 3, "y": 3, "pop": 3, "loyalty": 100.0,
@@ -58,9 +58,12 @@ fn a_number_is_ours_and_not_the_one_the_game_reported() {
     for (name, key, live) in [
         ("board_housing", "Rome", 40.0),
         ("board_amenities", "Rome", 30.0),
-        ("board_amenities_without_luxuries", "Rome", 31.0),
+        ("board_amenities_without_luxuries", "Rome", 28.0),
         ("board_city_strength", "Rome", 90.0),
         ("board_trade_capacity", "seat", 9.0),
+        ("board_empire_science", "seat", 9.0),
+        ("board_empire_culture", "seat", 9.0),
+        ("board_empire_faith", "seat", 9.0),
         ("board_item_cost", "unit:warrior", 77.0),
         ("board_item_cost", "building:monument", 79.0),
     ] {
@@ -79,6 +82,30 @@ fn a_number_is_ours_and_not_the_one_the_game_reported() {
     let told = &mirror.game;
     assert_eq!(told.city_housing(&told.cities[&cid]), 40.0);
     assert_eq!(told.city_banner_strength(cid), 90.0);
+    assert_eq!(told.war_weariness_amenity_loss(0), 3);
+    assert_eq!(told.players[0].bankruptcy_amenity_penalty, 2);
+    assert_eq!(told.city_amenities(&told.cities[&cid]) - 2, 30);
+}
+
+/// Silk by a deal: the row compares the copies on our own land, and the
+/// Amenities are worked out with the ones the game says we hold.
+#[test]
+fn luxury_copies_are_compared_without_the_games_own_count() {
+    let (snapshot, mut state) = frame();
+    state.luxury_counts = Some([("RESOURCE_SILK".to_string(), 1.0)].into());
+    let mirror = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let rows = board_numbers(&state, &mirror);
+    let row = |name: &str| rows.iter().find(|row| row.name == name).unwrap();
+    let silk = row("board_luxury_copies");
+    assert_eq!(
+        (silk.key.as_str(), silk.live, silk.ours),
+        ("silk", 1.0, 0.0)
+    );
+    state.luxury_counts = Some(Default::default());
+    let without = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let without = board_numbers(&state, &without);
+    let without = without.iter().find(|row| row.name == "board_amenities");
+    assert_eq!(row("board_amenities").ours, without.unwrap().ours + 1.0);
 }
 
 #[test]

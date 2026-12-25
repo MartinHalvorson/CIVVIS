@@ -22,6 +22,7 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+use super::movement::Tunnels;
 use super::*;
 use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
@@ -80,16 +81,14 @@ const TRAV_T_UNKNOWN: u8 = 1 << 0;
 const TRAV_T_PASSABLE: u8 = 1 << 1;
 const TRAV_T_WATER: u8 = 1 << 2;
 const TRAV_T_OCEAN: u8 = 1 << 3;
-const TRAV_T_MOUNTAIN: u8 = 1 << 4;
 
-/// Compact per-ruleset lookup tables for computing all 16 `TraversalClass`
-/// traversability bits of a tile in one pass (`u16` per tile, ~6.8 KB L1-resident),
+/// Compact per-ruleset lookup tables for computing all 8 `TraversalClass`
+/// traversability bits of a tile in one pass (`u8` per tile, ~3.4 KB L1-resident),
 /// avoiding repeated full-map scans over the 550 KB `Tile` array when a board or
 /// decision view queries multiple `TraversalClass`es.
 struct TravRuleFlags {
     terrain_flags: Vec<u8>,
     feature_impassable: Vec<bool>,
-    passage_improvement: Vec<bool>,
     district_naval_passage: Vec<bool>,
     district_defensible: Vec<bool>,
     wonder_naval_passage: Vec<bool>,
@@ -99,7 +98,6 @@ struct TravRuleFlags {
 impl TravRuleFlags {
     fn build(rules: &crate::rules::Rules) -> Self {
         let ocean = crate::name!("ocean");
-        let mountain = crate::name!("mountain");
         let naval_passage = crate::name!("naval_passage");
         let golden_gate_bridge = crate::name!("golden_gate_bridge");
         let city_center = crate::name!("city_center");
@@ -122,9 +120,6 @@ impl TravRuleFlags {
             if name == ocean {
                 f |= TRAV_T_OCEAN;
             }
-            if name == mountain {
-                f |= TRAV_T_MOUNTAIN;
-            }
             terrain_flags[id] = f;
         }
         let mut feature_impassable = Vec::new();
@@ -134,16 +129,6 @@ impl TravRuleFlags {
                 feature_impassable.resize(id + 1, false);
             }
             feature_impassable[id] = spec.impassable;
-        }
-        let mut passage_improvement = Vec::new();
-        for (&name, spec) in &rules.improvements {
-            let id = name.id() as usize;
-            if id >= passage_improvement.len() {
-                passage_improvement.resize(id + 1, false);
-            }
-            if spec.effects.get("passage").copied().unwrap_or(0.0) > 0.0 {
-                passage_improvement[id] = true;
-            }
         }
         let mut district_naval_passage = Vec::new();
         let mut district_defensible = Vec::new();
@@ -176,7 +161,6 @@ impl TravRuleFlags {
         Self {
             terrain_flags,
             feature_impassable,
-            passage_improvement,
             district_naval_passage,
             district_defensible,
             wonder_naval_passage,
@@ -200,13 +184,13 @@ impl TravRuleFlags {
         TABLES.with(|kept| kept.get(rules, |rules| Rc::new(Self::build(rules))))
     }
 
-    /// 14-bit exact traversability bitmask for one tile across all 16
+    /// 7-bit exact traversability bitmask for one tile across all 8
     /// `TraversalClass` combinations:
-    /// - bits `0..8`: `!sea`, indexed by `(embark << 2) | (ocean << 1) | mountain`
-    /// - bits `8..12`: `sea` (without city center), indexed by `(ocean << 1) | mountain`
-    /// - bits `12..14`: `sea` iff `city_slots[idx]` names a city, indexed by `mountain`
+    /// - bits `0..4`: `!sea`, indexed by `(embark << 1) | ocean`
+    /// - bits `4..6`: `sea` (without city center), indexed by `ocean`
+    /// - bit `6`: `sea` iff `city_slots[idx]` names a city
     #[inline]
-    fn tile_mask(&self, tile: &Tile) -> u16 {
+    fn tile_mask(&self, tile: &Tile) -> u8 {
         let tf = self
             .terrain_flags
             .get(tile.terrain.id() as usize)
@@ -215,27 +199,20 @@ impl TravRuleFlags {
         if tile.feature.is_none() && tile.wonder.is_none() {
             let common = tf & (TRAV_T_UNKNOWN | TRAV_T_WATER | TRAV_T_PASSABLE);
             if common == TRAV_T_PASSABLE && tile.district.is_none() {
-                return 0x30FF;
+                return 0x4F;
             }
             if common == (TRAV_T_WATER | TRAV_T_PASSABLE) {
-                return if (tf & TRAV_T_OCEAN) != 0 {
-                    0x0CC0
-                } else {
-                    0x0FF0
-                };
+                return if (tf & TRAV_T_OCEAN) != 0 { 0x28 } else { 0x3C };
             }
-            if (common | (tf & TRAV_T_MOUNTAIN)) == TRAV_T_MOUNTAIN
-                && tile.improvement.is_none()
-                && tile.district.is_none()
-            {
-                return 0x20AA;
+            if common == 0 {
+                return 0;
             }
         }
         if (tf & TRAV_T_UNKNOWN) != 0 {
             return if tile.assumed_traversable {
-                0x0FFF
+                0x3F
             } else if tile.assumed_navigable {
-                0x0F00
+                0x30
             } else {
                 0
             };
@@ -246,21 +223,10 @@ impl TravRuleFlags {
                 .copied()
                 .unwrap_or(false)
         });
-        let passable_m0 = ((tf & TRAV_T_PASSABLE) != 0 && feature_ok)
-            || (!tile.pillaged
-                && tile.improvement.is_some_and(|imp| {
-                    self.passage_improvement
-                        .get(imp.id() as usize)
-                        .copied()
-                        .unwrap_or(false)
-                }));
-        let passable_m1 = passable_m0 || (tf & TRAV_T_MOUNTAIN) != 0;
-        if !passable_m1 {
+        if (tf & TRAV_T_PASSABLE) == 0 || !feature_ok {
             return 0;
         }
-        let mtn_pair = u16::from(passable_m0) | (u16::from(passable_m1) << 1);
         if (tf & TRAV_T_WATER) == 0 {
-            let land_bits = mtn_pair * 0x0055;
             let static_naval = (!tile.pillaged
                 && tile.district.is_some_and(|d| {
                     self.district_naval_passage
@@ -275,25 +241,21 @@ impl TravRuleFlags {
                         .unwrap_or(false)
                 });
             if static_naval {
-                land_bits | (mtn_pair * 0x0500)
+                0x3F
             } else {
-                land_bits | (mtn_pair << 12)
+                0x4F
             }
         } else {
-            let ocean_pair = if (tf & TRAV_T_OCEAN) != 0 {
-                mtn_pair << 2
-            } else {
-                mtn_pair * 0x0005
-            };
-            let mut mask = (ocean_pair << 8) | (ocean_pair << 4);
+            let by_ocean = if (tf & TRAV_T_OCEAN) != 0 { 0b10 } else { 0b11 };
+            let mut mask = (by_ocean << 4) | (by_ocean << 2);
             if tile.wonder == Some(self.golden_gate_bridge) {
-                mask |= ocean_pair;
+                mask |= by_ocean;
             }
             mask
         }
     }
 
-    fn build_tile_bits(&self, tiles: &[Tile]) -> Arc<Vec<u16>> {
+    fn build_tile_bits(&self, tiles: &[Tile]) -> Arc<Vec<u8>> {
         let mut bits = Vec::with_capacity(tiles.len());
         for tile in tiles {
             bits.push(self.tile_mask(tile));
@@ -303,12 +265,12 @@ impl TravRuleFlags {
 
     fn patch_tile_bits(
         &self,
-        prev_bits: &Arc<Vec<u16>>,
+        prev_bits: &Arc<Vec<u8>>,
         grid: &crate::world::TileGrid,
         tiles: &[Tile],
         writes: &[(u64, u64, Option<Pos>)],
-    ) -> Arc<Vec<u16>> {
-        let mut owned: Option<Vec<u16>> = None;
+    ) -> Arc<Vec<u8>> {
+        let mut owned: Option<Vec<u8>> = None;
         for &(_, _, pos_opt) in writes {
             let Some(idx) = pos_opt.and_then(|pos| grid.index_of(pos)) else {
                 return self.build_tile_bits(tiles);
@@ -332,21 +294,18 @@ impl TravRuleFlags {
 #[inline]
 fn extract_traversable_from_bits(
     class: TraversalClass,
-    flags: &[u16],
+    flags: &[u8],
     city_slots: &[u32],
     out: &mut Vec<u8>,
 ) {
     out.clear();
     out.reserve(flags.len());
     if !class.sea {
-        let bit = 1u16
-            << ((u8::from(class.embark) << 2)
-                | (u8::from(class.ocean) << 1)
-                | u8::from(class.mountain));
+        let bit = 1u8 << ((u8::from(class.embark) << 1) | u8::from(class.ocean));
         out.extend(flags.iter().map(|&f| u8::from((f & bit) != 0)));
     } else {
-        let base_bit = 1u16 << (8 | (u8::from(class.ocean) << 1) | u8::from(class.mountain));
-        let city_bit = 1u16 << (12 | u8::from(class.mountain));
+        let base_bit = 1u8 << (4 | u8::from(class.ocean));
+        let city_bit = 1u8 << 6;
         let city_len = city_slots.len();
         for (idx, &f) in flags.iter().enumerate() {
             let ok = (f & base_bit) != 0
@@ -824,7 +783,7 @@ struct BoardZonesCache {
     topology: crate::world::Topology,
     has_sphere: bool,
     city_slots: Arc<Vec<u32>>,
-    tile_trav_bits: Arc<Vec<u16>>,
+    tile_trav_bits: Arc<Vec<u8>>,
     entries: Vec<BoardZoneEntry>,
 }
 
@@ -1553,7 +1512,8 @@ impl Game {
         const NO_PARENT_16: u16 = u16::MAX;
         let _memo = self.movement_query_memo();
         let tile_count = self.map.tiles.len();
-        if tile_count >= usize::from(u16::MAX) {
+        let tunnels = self.tunnels();
+        if tile_count >= usize::from(u16::MAX) || tunnels.is_some() {
             return self.route_step_and_len_fallback(
                 uid,
                 unit,
@@ -1566,6 +1526,7 @@ impl Game {
                 territory_access.as_slice(),
                 &traversal_zones,
                 neg_key,
+                tunnels.as_deref(),
                 reachable_component,
             );
         }
@@ -1583,6 +1544,7 @@ impl Game {
                     territory_access.as_slice(),
                     &traversal_zones,
                     neg_key,
+                    tunnels.as_deref(),
                     reachable_component,
                 );
             };
@@ -2332,7 +2294,6 @@ impl Game {
                 start_passer(start_index, index, start_tile, dest_tile)
                     && self.can_stop_indexed_with_tables(
                         unit,
-                        None,
                         tables,
                         uflags,
                         war_mask,
@@ -2389,10 +2350,16 @@ impl Game {
         territory_access: &[bool],
         traversal_zones: &Arc<Vec<u32>>,
         neg_key: Option<UnreachableComponentKey>,
+        tunnels: Option<&Tunnels>,
         reachable_component: Option<&mut Option<TileBits>>,
     ) -> Option<(Pos, usize)> {
         const UNREACHED: i32 = i32::MAX;
         const NO_PARENT: u32 = u32::MAX;
+        // A trip through the mountains is one step however long it is, so
+        // where there are tunnels no distance says how many steps are left.
+        // What a search did not reach is kept by what lies beside what it did.
+        let farthest = if tunnels.is_some() { 1 } else { i32::MAX };
+        let neg_key = neg_key.filter(|_| tunnels.is_none());
         let map_tiles = self.map.tiles.values().as_slice();
         let tile_count = map_tiles.len();
         let mut game_guard = self.route_scratch.borrow_mut();
@@ -2449,9 +2416,13 @@ impl Game {
             }
             let next_distance = traveled + 1;
             let neighbors = self.map.neighbor_indices(cur_index);
+            let ways = tunnels.map_or_else(Vec::new, |tunnels| {
+                self.ways_through(tunnels, unit, cur_index)
+            });
+            let next = neighbors.as_slice().iter().map(|&index| index as usize);
+            let next = next.chain(ways);
             if cur_index == start_index {
-                for &neighbor_index in neighbors.as_slice() {
-                    let index = neighbor_index as usize;
+                for index in next {
                     if next_distance >= distance[index] {
                         continue;
                     }
@@ -2508,12 +2479,11 @@ impl Game {
                             .and_then(|row| row.distance_from(n))
                             .unwrap_or_else(|| self.wdist(n, to))
                     };
-                    let estimate = next_distance + (to_go - range).max(0);
+                    let estimate = next_distance + (to_go - range).clamp(0, farthest);
                     astar_frontier.push(estimate, next_distance, index);
                 }
             } else {
-                for &neighbor_index in neighbors.as_slice() {
-                    let index = neighbor_index as usize;
+                for index in next {
                     if next_distance >= distance[index] || zones[index] == 0 {
                         continue;
                     }
@@ -2550,7 +2520,7 @@ impl Game {
                                 .unwrap_or_else(|| self.wdist(n, to))
                         }
                     };
-                    let estimate = next_distance + (to_go - range).max(0);
+                    let estimate = next_distance + (to_go - range).clamp(0, farthest);
                     astar_frontier.push(estimate, next_distance, index);
                 }
             }
@@ -3248,6 +3218,11 @@ impl Game {
             return None;
         }
 
+        // The plain search is the one that takes the ways through mountains.
+        if self.tunnels().is_some() {
+            return self.first_route_step(uid, |position| goals.contains(&position));
+        }
+
         // A singleton target is usually a one-off city/ring query. Flooding
         // its whole region would cost more than the forward search that stops
         // as soon as that one target is found; reserve fields for the
@@ -3301,6 +3276,7 @@ impl Game {
         }
         let _memo = self.query_memo();
         let territory_access = self.unit_territory_access(unit);
+        let tunnels = self.tunnels();
 
         // Same breadth-first walk in the same neighbour order, but the map
         // already numbers its tiles, so the frontier's bookkeeping is two
@@ -3336,8 +3312,11 @@ impl Game {
         let mut goal = None;
         'search: while let Some((cur, cur_index)) = scratch.bfs_frontier.pop_front() {
             let neighbors = self.map.neighbor_indices(cur_index);
-            for &neighbor_index in neighbors.as_slice() {
-                let index = neighbor_index as usize;
+            let ways = tunnels.as_deref().map_or_else(Vec::new, |tunnels| {
+                self.ways_through(tunnels, unit, cur_index)
+            });
+            let next = neighbors.as_slice().iter().map(|&index| index as usize);
+            for index in next.chain(ways) {
                 let n = map_tiles[index].pos;
                 // Settle the cheap disqualifiers before asking whether the
                 // unit may enter. Every interior tile is reached as a
@@ -3411,7 +3390,7 @@ impl Game {
         let _memo = self.query_memo();
         let zones = self.routing_zones(self.traversal_class(uid));
         let start_zone = zones[start_index];
-        if start_zone == 0 || max_depth == 0 {
+        if start_zone == 0 || max_depth == 0 || self.tunnels().is_some() {
             return None;
         }
         let territory_access = self.unit_territory_access(unit);
@@ -3699,7 +3678,6 @@ impl Game {
         let zoc_active = zoc.test.mover.is_some() || zoc.test.peer.is_some();
         let min_non_road = tables.min_non_road_step_cost;
         let min_road = tables.min_road_step_cost;
-        #[cfg(not(test))]
         let min_road_exit = min_road.min(min_non_road);
         let city_slots = self.city_by_pos.slots().as_slice();
         const UNSEEN: f64 = f64::NEG_INFINITY;
@@ -3711,6 +3689,30 @@ impl Game {
         let map_tiles = self.map.tiles.values().as_slice();
         let start_embarked = position(&map_tiles[start_index]).embarked;
         let fast_ordinary = self.flood_ordinary_allowance_for(unit, max_moves, start_embarked);
+        if let Some(tunnels) = self.tunnels() {
+            return self.relax_movement_indexed_reentrant::<V, P, R, O, MAX_FIRST>(
+                unit,
+                start_index,
+                moves,
+                max_moves,
+                terms,
+                tables,
+                &zoc,
+                zoc_active,
+                min_non_road,
+                min_road,
+                min_road_exit,
+                city_slots,
+                tile_count,
+                map_tiles,
+                fast_ordinary,
+                &passable,
+                &mut record_parent_index,
+                output,
+                ring1_out,
+                Some(&tunnels),
+            );
+        }
         #[cfg(not(test))]
         {
             TLS_MOVEMENT_SCRATCH.with(|cell| {
@@ -4236,6 +4238,7 @@ impl Game {
                     &mut record_parent_index,
                     output,
                     ring1_out,
+                    None,
                 );
             });
         }
@@ -4819,7 +4822,6 @@ impl Game {
         let _memo = self.movement_query_memo();
         let tables = movement::movement_tables(&self.rules);
         let uflags = tables.unit_flags(unit.kind);
-        let spec = &self.rules.units[unit.kind];
         let war_mask = self.war_mask_cached(unit.owner);
         let has_gp_plots = !self.great_person_plots.is_empty();
         self.relax_movement_indexed_core::<(f64, bool), _, _, _, true>(
@@ -4834,7 +4836,6 @@ impl Game {
             &mut StrikeStands {
                 game: self,
                 unit,
-                spec,
                 tables,
                 uflags,
                 war_mask,
@@ -4863,13 +4864,11 @@ impl Game {
         let _memo = self.movement_query_memo();
         let tables = movement::movement_tables(&self.rules);
         let uflags = tables.unit_flags(unit.kind);
-        let spec = &self.rules.units[unit.kind];
         let war_mask = self.war_mask_cached(unit.owner);
         let has_gp_plots = !self.great_person_plots.is_empty();
         let mut sink = ApproachWithFloodSink {
             game: self,
             unit,
-            spec,
             tables,
             uflags,
             war_mask,
@@ -4914,13 +4913,11 @@ impl Game {
         let _memo = self.movement_query_memo();
         let tables = movement::movement_tables(&self.rules);
         let uflags = tables.unit_flags(unit.kind);
-        let spec = &self.rules.units[unit.kind];
         let war_mask = self.war_mask_cached(unit.owner);
         let has_gp_plots = !self.great_person_plots.is_empty();
         let mut sink = ApproachStopsSink {
             game: self,
             unit,
-            spec,
             tables,
             uflags,
             war_mask,
@@ -5337,7 +5334,6 @@ impl Game {
             if position != start
                 && self.can_stop_indexed_with_tables(
                     u,
-                    None,
                     tables,
                     uflags,
                     war_mask,
@@ -5371,7 +5367,6 @@ impl Game {
         let Some(u) = self.units.get(&uid) else {
             return Vec::new();
         };
-        let spec = &self.rules.units[u.kind];
         let war_mask = self.war_mask_cached(u.owner);
         let has_gp_plots = !self.great_person_plots.is_empty();
         let grid = &self.map.tiles;
@@ -5380,7 +5375,7 @@ impl Game {
                 p != start
                     && match grid.index_of(p) {
                         Some(index) => {
-                            self.can_stop_indexed_for(u, spec, war_mask, has_gp_plots, index, p)
+                            self.can_stop_indexed_for(u, war_mask, has_gp_plots, index, p)
                         }
                         None => self.can_stop(uid, p),
                     }
@@ -5501,6 +5496,11 @@ impl Game {
         kind: KeptFloodKind,
         read: impl FnOnce(&KeptThreatReach) -> R,
     ) -> Option<R> {
+        // Which units a flood read is worked out from the ground around it,
+        // and a trip ends far from there.
+        if self.tunnels().is_some() {
+            return None;
+        }
         let mut kept = self.query_memo.threat_reaches.borrow_mut();
         if !kept
             .stamp
@@ -5540,6 +5540,9 @@ impl Game {
     /// Keep a flood just taken under the board's stamp, taking the stamp
     /// first if nothing is kept.
     fn keep_flood(&self, uid: u32, kind: KeptFloodKind, entry: Option<KeptThreatReach>) {
+        if self.tunnels().is_some() {
+            return; // see `kept_flood_read`
+        }
         let mut kept = self.query_memo.threat_reaches.borrow_mut();
         if kept.stamp.is_none() {
             kept.stamp = Some(ThreatReachStamp::of(self));
@@ -5755,6 +5758,7 @@ impl Game {
         let _memo = self.query_memo();
         let best = self.flow(uid, start, moves);
         let mut steps = Vec::new();
+        let tunnels = self.tunnels();
         for &(from, rem) in &best {
             if rem <= 0.0 {
                 continue;
@@ -5770,8 +5774,12 @@ impl Game {
             };
             let neighbors = self.map.neighbor_indices(from_index);
             let map_tiles = self.map.tiles.values().as_slice();
-            for &neighbor_index in neighbors.as_slice() {
-                let to = map_tiles[neighbor_index as usize].pos;
+            let ways = tunnels.as_deref().map_or_else(Vec::new, |tunnels| {
+                self.ways_through(tunnels, &self.units[&uid], from_index)
+            });
+            let next = neighbors.as_slice().iter().map(|&index| index as usize);
+            for index in next.chain(ways) {
+                let to = map_tiles[index].pos;
                 if !self.can_enter_neighbor(uid, from, to) {
                     continue;
                 }
@@ -5820,7 +5828,10 @@ impl Game {
             }
         }
         // Built outside the borrow: the flood only reads map and rules.
-        let zones = self.kept_routing_zones(class);
+        let mut zones = self.kept_routing_zones(class);
+        if let Some(tunnels) = self.tunnels().filter(|_| !class.sea) {
+            zones = Arc::new(tunnels.join(&zones));
+        }
         let mut cache = self.routing.borrow_mut();
         if cache.stamp == stamp && !cache.zones.iter().any(|(c, _)| *c == class) {
             cache.zones.push((class, zones.clone()));
@@ -5847,16 +5858,16 @@ impl Game {
                 let can_cache_board = Arc::strong_count(&self.rules) > 1;
                 enum BoardZonesLookup {
                     Exact(Arc<Vec<u8>>, Arc<Vec<u32>>),
-                    HaveFlags(Arc<Vec<u16>>),
+                    HaveFlags(Arc<Vec<u8>>),
                     DeltaUnchanged(
                         Arc<Vec<u8>>,
                         Arc<Vec<u32>>,
-                        Arc<Vec<u16>>,
+                        Arc<Vec<u8>>,
                         u64,
                         Vec<BoardZoneEntry>,
                     ),
-                    DeltaFlipped(Arc<Vec<u8>>, Arc<Vec<u16>>, u64, Option<Arc<Vec<u32>>>),
-                    DeltaFlags(Arc<Vec<u16>>, u64),
+                    DeltaFlipped(Arc<Vec<u8>>, Arc<Vec<u8>>, u64, Option<Arc<Vec<u32>>>),
+                    DeltaFlags(Arc<Vec<u8>>, u64),
                     Miss,
                 }
                 let tls_lookup = if can_cache_board {
@@ -5866,7 +5877,7 @@ impl Game {
                     let tables = movement::movement_tables(&self.rules);
                     BOARD_ZONES_CACHE.with(|cell| {
                         let mut cache = cell.borrow_mut();
-                        let mut same_board_flags: Option<Arc<Vec<u16>>> = None;
+                        let mut same_board_flags: Option<Arc<Vec<u8>>> = None;
                         for pos in 0..cache.len() {
                             let b = &cache[pos];
                             if b.width != self.map.width
@@ -5906,7 +5917,7 @@ impl Game {
                         // reconcile against the cached ancestor board via
                         // `TileGrid`'s write log instead of rescanning all 3,400
                         // tiles and relabeling every connected component.
-                        let mut best_delta_flags: Option<(Arc<Vec<u16>>, u64)> = None;
+                        let mut best_delta_flags: Option<(Arc<Vec<u8>>, u64)> = None;
                         for b in cache.iter() {
                             if b.tile_trav_bits.len() != tile_len
                                 || b.width != self.map.width
@@ -6688,7 +6699,9 @@ impl Game {
         enough: &dyn Fn(&[i32]) -> bool,
     ) {
         let map_tiles = self.map.tiles.values().as_slice();
-        let owner = self.units[&uid].owner;
+        let unit = &self.units[&uid];
+        let owner = unit.owner;
+        let tunnels = self.tunnels();
         let city_slots = self.city_by_pos.slots().as_slice();
         let any_territory_denied = territory_access.iter().any(|&ok| !ok);
         let (city_bits_fit, denied_city_bits, foreign_city_bits, blocked_tile_bits) =
@@ -6702,6 +6715,12 @@ impl Game {
         let adj = self.map.cached_neighbor_indices();
         while !frontier.is_empty() {
             let next_distance = distance[frontier[0]].saturating_add(1);
+            // A way through the mountains leads back as it leads there.
+            let ways: Vec<usize> = tunnels.as_deref().map_or_else(Vec::new, |tunnels| {
+                let from = frontier.iter();
+                from.flat_map(|&at| self.ways_through(tunnels, unit, at))
+                    .collect()
+            });
             // Finish the layer even after discovering a legal first step.
             // A tied step earlier in map order may be discovered last.
             if let Some(blocked) = blocked_tile_slice {
@@ -6769,6 +6788,16 @@ impl Game {
                             frontier.push_back(index);
                         }
                     }
+                }
+            }
+            for index in ways {
+                let there = map_tiles[index].pos;
+                if distance[index] == i32::MAX
+                    && zones[index] != 0
+                    && self.can_path_through_known_traversable(uid, there, territory_access)
+                {
+                    distance[index] = next_distance;
+                    frontier.push_back(index);
                 }
             }
             if enough(distance) {
@@ -6899,7 +6928,8 @@ impl Game {
         );
     }
 
-    #[cfg(not(test))]
+    /// The same relaxation in its plain form: for a flood asked inside a
+    /// flood, and for a board with tunnels, whose trips are more neighbours.
     #[cold]
     #[inline(never)]
     #[allow(clippy::too_many_arguments)]
@@ -6924,6 +6954,7 @@ impl Game {
         record_parent_index: &mut R,
         output: &mut O,
         mut ring1_out: Option<&mut Vec<u32>>,
+        tunnels: Option<&Tunnels>,
     ) where
         V: FloodArrival,
         P: Fn(usize, usize, &Tile, &Tile) -> bool,
@@ -6995,8 +7026,13 @@ impl Game {
             let mut cur_embark_fac: Option<bool> = None;
             let fresh = cur_index == start_index && rem >= max_moves;
             let neighbors = self.map.neighbor_indices(cur_index);
-            for &neighbor_index in neighbors.as_slice() {
-                let index = neighbor_index as usize;
+            let ways = tunnels.map_or_else(Vec::new, |tunnels| {
+                self.ways_through(tunnels, unit, cur_index)
+            });
+            let beside = neighbors.as_slice().iter();
+            let beside = beside.map(|&index| (index as usize, false));
+            let through = ways.into_iter().map(|index| (index, true));
+            for (index, is_trip) in beside.chain(through) {
                 let previous = s.movement_score[index];
                 if previous >= rem {
                     continue;
@@ -7019,19 +7055,23 @@ impl Game {
                     continue;
                 }
                 let destination = position(dest_tile);
-                let cost = self.price_step_for_flood(
-                    terms,
-                    tables,
-                    source,
-                    cur_index,
-                    cur_road,
-                    cur_river_check,
-                    cur_is_ggb,
-                    &mut cur_embark_fac,
-                    destination,
-                    index,
-                    city_slots,
-                );
+                let cost = if is_trip {
+                    self.trip_price(terms, cur_tile, dest_tile)
+                } else {
+                    self.price_step_for_flood(
+                        terms,
+                        tables,
+                        source,
+                        cur_index,
+                        cur_road,
+                        cur_river_check,
+                        cur_is_ggb,
+                        &mut cur_embark_fac,
+                        destination,
+                        index,
+                        city_slots,
+                    )
+                };
                 if (rem < cost && !fresh) || (O::NEEDS_MOVEMENT_LEFT && rem <= cost) {
                     continue;
                 }
@@ -7181,16 +7221,11 @@ impl Game {
         let traversal = self.unit_traversal_for(u, tables);
         let (trav_base_bit, trav_city_bit) = match traversal {
             Some(class) if !class.sea => (
-                1u16 << ((u8::from(class.embark) << 2)
-                    | (u8::from(class.ocean) << 1)
-                    | u8::from(class.mountain)),
-                0u16,
+                1u8 << ((u8::from(class.embark) << 1) | u8::from(class.ocean)),
+                0u8,
             ),
-            Some(class) => (
-                1u16 << (8 | (u8::from(class.ocean) << 1) | u8::from(class.mountain)),
-                1u16 << (12 | u8::from(class.mountain)),
-            ),
-            None => (0u16, 0u16),
+            Some(class) => (1u8 << (4 | u8::from(class.ocean)), 1u8 << 6),
+            None => (0u8, 0u8),
         };
         let patrols = {
             let roster = self.units.patrol_epoch();
@@ -7468,7 +7503,6 @@ impl Game {
 struct StrikeStands<'a> {
     game: &'a Game,
     unit: &'a Unit,
-    spec: &'a crate::rules::UnitSpec,
     tables: &'a movement::MovementTables,
     uflags: u8,
     war_mask: Option<u64>,
@@ -7496,7 +7530,6 @@ impl MovementFloodOutput<(f64, bool)> for StrikeStands<'_> {
             && kept > 0.0
             && self.game.can_stop_indexed_with_tables(
                 self.unit,
-                Some(self.spec),
                 self.tables,
                 self.uflags,
                 self.war_mask,
@@ -7514,7 +7547,6 @@ impl MovementFloodOutput<(f64, bool)> for StrikeStands<'_> {
 struct ApproachWithFloodSink<'a> {
     game: &'a Game,
     unit: &'a Unit,
-    spec: &'a crate::rules::UnitSpec,
     tables: &'a movement::MovementTables,
     uflags: u8,
     war_mask: Option<u64>,
@@ -7544,7 +7576,6 @@ impl MovementFloodOutput<(f64, bool)> for ApproachWithFloodSink<'_> {
         if pos != self.start
             && self.game.can_stop_indexed_with_tables(
                 self.unit,
-                Some(self.spec),
                 self.tables,
                 self.uflags,
                 self.war_mask,
@@ -7561,7 +7592,6 @@ impl MovementFloodOutput<(f64, bool)> for ApproachWithFloodSink<'_> {
 struct ApproachStopsSink<'a> {
     game: &'a Game,
     unit: &'a Unit,
-    spec: &'a crate::rules::UnitSpec,
     tables: &'a movement::MovementTables,
     uflags: u8,
     war_mask: Option<u64>,
@@ -7586,7 +7616,6 @@ impl MovementFloodOutput<(f64, bool)> for ApproachStopsSink<'_> {
         if pos != self.start
             && self.game.can_stop_indexed_with_tables(
                 self.unit,
-                Some(self.spec),
                 self.tables,
                 self.uflags,
                 self.war_mask,

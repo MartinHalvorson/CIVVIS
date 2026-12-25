@@ -645,19 +645,22 @@ impl AdvancedAi {
             .filter(|city| !occupied.contains(city))
             .collect();
         if governor == "amani" {
+            // Those she may be sent to: met, revealed and at peace with us.
             candidates.extend(
                 g.players
                     .iter()
-                    .filter(|player| {
-                        player.alive && player.is_city_state() && !g.is_at_war(pid, player.id)
-                    })
+                    .filter(|player| player.alive && player.is_city_state())
                     .flat_map(|player| g.player_city_ids(player.id))
-                    .filter(|city| !occupied.contains(city)),
+                    .filter(|city| !occupied.contains(city))
+                    .filter(|city| g.may_post_governor(pid, Name::new(governor), *city)),
             );
         }
         // `max_by` re-evaluates both sides of every comparison, so each city's
         // yields would otherwise be recomputed a logarithmic number of times.
         let _memo = g.query_memo();
+        let victor_vision =
+            (governor == "victor" && self.victory_planning && g.at_war_with_a_major(pid))
+                .then(|| g.player_vision_frame(pid));
         candidates.into_iter().max_by(|left, right| {
             let value = |city_id: u32| {
                 let city = &g.cities[&city_id];
@@ -700,9 +703,22 @@ impl AdvancedAi {
                         "liang" => yields.production * 10.0 + city.owned_tiles.len() as f64 * 2.0,
                         "reyna" => city.pop as f64 * 8.0 + yields.gold * 13.0 + commercial * 150.0,
                         "victor" => {
+                            let hostiles = victor_vision.as_ref().map_or(0, |vision| {
+                                Self::victor_city_hostiles(g, pid, city_id, vision)
+                            });
+                            let attacked = if self.victory_planning
+                                && city.last_attacked > 0
+                                && g.turn.saturating_sub(city.last_attacked) <= 4
+                            {
+                                400.0
+                            } else {
+                                0.0
+                            };
                             plan.threatened_city.is_some_and(|target| target == city_id) as i32
                                 as f64
                                 * 600.0
+                                + attacked
+                                + hostiles as f64 * 150.0
                                 + city.wall_hp.max(0) as f64
                                 + city.pop as f64 * 5.0
                         }
@@ -736,6 +752,32 @@ impl AdvancedAi {
             .iter()
             .find(|promotion| available.iter().any(|candidate| candidate == **promotion))
             .map(|promotion| (*promotion).to_string())
+    }
+
+    /// Visible non-embarked hostile major military units within 4 tiles of `cid`.
+    fn victor_city_hostiles(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        vision: &crate::world::TileBits,
+    ) -> usize {
+        let Some(city) = g.cities.get(&cid) else {
+            return 0;
+        };
+        g.units
+            .values()
+            .filter(|u| {
+                u.owner != pid
+                    && g.players[u.owner].alive
+                    && g.players[u.owner].is_major()
+                    && g.is_at_war(pid, u.owner)
+                    && g.wdist_capped(city.pos, u.pos, 4) <= 4
+                    && g.sees(vision, u.pos)
+                    && g.unit_visible_to(u.id, pid)
+                    && !g.is_embarked(u)
+                    && g.rules.units[u.kind].class == "military"
+            })
+            .count()
     }
 
     pub(super) fn strategic_governors(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {

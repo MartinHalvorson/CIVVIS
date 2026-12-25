@@ -148,3 +148,147 @@ fn the_window_closes_at_standard_turn_225() {
     let plan = ai.assess(&game, 0);
     assert!(ai.backlog_builder_shortfall(&game, 0, &plan).is_none());
 }
+
+fn enable_monumentality(game: &mut Game, faith: f64) {
+    game.players[0].age = "golden".to_string();
+    game.players[0]
+        .dedications
+        .insert("monumentality".to_string());
+    game.players[0].faith = faith;
+    game.players[0].civics.insert(crate::name!("foreign_trade"));
+}
+
+fn count_unit(game: &Game, kind: &str) -> usize {
+    game.player_unit_ids(0)
+        .into_iter()
+        .filter(|uid| game.units[uid].kind == kind)
+        .count()
+}
+
+#[test]
+fn monumentality_buys_idle_trader_with_faith_before_gold_builder() {
+    let (mut game, _, _) = fixture(2_000.0);
+    enable_monumentality(&mut game, 500.0);
+    assert!(
+        game.trade_capacity(0) >= 1,
+        "fixture: Foreign Trade opens a route"
+    );
+    let ai = armed();
+    let plan = ai.assess(&game, 0);
+    let gold_before = game.players[0].gold;
+    let faith_before = game.players[0].faith;
+    assert!(ai.monumentality_faith_purchase(&mut game, 0, &plan));
+    assert_eq!(count_unit(&game, "trader"), 1);
+    assert_eq!(game.players[0].gold, gold_before, "Gold stays untouched");
+    assert!(game.players[0].faith < faith_before, "paid with Faith");
+}
+
+#[test]
+fn monumentality_prefers_magnus_provision_city_for_faith_settler() {
+    let (mut game, capital, second) = fixture(0.0);
+    enable_monumentality(&mut game, 600.0);
+    // Fill the single trade route slot with an existing Trader so Settler is next.
+    let cap_pos = game.cities[&capital].pos;
+    game.spawn_unit("trader", 0, cap_pos);
+    // Give the capital more pop, but establish Magnus with Provision in `second`.
+    game.cities.get_mut(&capital).unwrap().pop = 7;
+    game.cities.get_mut(&second).unwrap().pop = 4;
+    game.players[0].governor_roster.insert(
+        "magnus".to_string(),
+        crate::game::GovernorState {
+            city: Some(second),
+            assigned_turn: 0,
+            disabled_until: 0,
+            promotions: BTreeSet::from(["provision".to_string()]),
+        },
+    );
+    game.players[0].governors.push(second);
+    assert!(
+        !game.settler_consumes_population(0, second),
+        "fixture: Magnus Provision removes Settler population loss"
+    );
+    assert!(
+        game.settler_consumes_population(0, capital),
+        "fixture: capital without Provision would lose population"
+    );
+
+    let ai = armed();
+    let mut plan = ai.assess(&game, 0);
+    plan.desired_cities = 6;
+    assert!(ai.monumentality_faith_purchase(&mut game, 0, &plan));
+    assert_eq!(count_unit(&game, "settler"), 1);
+    assert_eq!(
+        game.cities[&second].pop, 4,
+        "Magnus Provision city bought the Settler with zero population loss"
+    );
+    assert_eq!(game.cities[&capital].pop, 7);
+}
+
+#[test]
+fn monumentality_prefers_liang_city_for_faith_builder() {
+    let (mut game, capital, second) = fixture(0.0);
+    enable_monumentality(&mut game, 500.0);
+    let cap_pos = game.cities[&capital].pos;
+    game.spawn_unit("trader", 0, cap_pos);
+    game.players[0].governor_roster.insert(
+        "liang".to_string(),
+        crate::game::GovernorState {
+            city: Some(second),
+            assigned_turn: 0,
+            disabled_until: 0,
+            promotions: BTreeSet::new(),
+        },
+    );
+    game.players[0].governors.push(second);
+    assert!(
+        game.governor_effect(0, second, crate::name!("builder_charges")) > 0.0,
+        "fixture: Liang grants extra Builder charges"
+    );
+
+    let ai = armed();
+    let mut plan = ai.assess(&game, 0);
+    // City target already satisfied -> skips Settler and buys Builder.
+    plan.desired_cities = 2;
+    let base_charges = game.builder_charges(0);
+    assert!(ai.monumentality_faith_purchase(&mut game, 0, &plan));
+    assert_eq!(count_unit(&game, "builder"), 1);
+    let builder = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| game.units[uid].kind == "builder")
+        .unwrap();
+    assert!(
+        game.units[&builder].charges > base_charges,
+        "Builder bought in Liang's city receives extra charge"
+    );
+}
+
+#[test]
+fn monumentality_respects_normal_age_religion_reserve_and_legacy() {
+    // 1. Normal age with Monumentality does not unlock Faith purchases.
+    let (mut normal, _, _) = fixture(0.0);
+    enable_monumentality(&mut normal, 600.0);
+    normal.players[0].age = "normal".to_string();
+    let ai = armed();
+    let plan = ai.assess(&normal, 0);
+    assert!(!ai.monumentality_faith_purchase(&mut normal, 0, &plan));
+
+    // 2. Founded Religion seat preserves its 300-Faith reserve.
+    let (mut founded, _, _) = fixture(0.0);
+    enable_monumentality(&mut founded, 250.0);
+    founded.players[0].religion = Some("Own Faith".to_string());
+    let mut rel_ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    rel_ai.enable_gold_buys_the_backlog_builder();
+    let rel_plan = rel_ai.assess(&founded, 0);
+    assert!(
+        !rel_ai.monumentality_faith_purchase(&mut founded, 0, &rel_plan),
+        "founded Religion seat keeps its Faith reserve"
+    );
+
+    // 3. AdvancedAi::legacy() stays completely untouched.
+    let (mut leg_game, _, _) = fixture(0.0);
+    enable_monumentality(&mut leg_game, 600.0);
+    let legacy = AdvancedAi::legacy();
+    let leg_plan = legacy.assess(&leg_game, 0);
+    assert!(!legacy.monumentality_faith_purchase(&mut leg_game, 0, &leg_plan));
+}

@@ -15,6 +15,9 @@
 
 use super::*;
 
+/// `EXPERIENCE_MAX_LEVEL`: a unit has five promotions of its class's seven at
+/// most, and goes on learning.
+pub(super) const MAX_LEVEL: i32 = 6;
 /// `EXPERIENCE_MAXIMUM_ONE_COMBAT`.
 const MAXIMUM_ONE_COMBAT: i64 = 8;
 /// `EXPERIENCE_DISTRICT_VS_UNIT`: a unit that lives through a city's shot.

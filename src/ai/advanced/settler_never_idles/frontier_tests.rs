@@ -1,4 +1,4 @@
-//! A Galley cuts off the nearest frontier. The only walk away from
+//! A naval raider cuts off the nearest frontier. The only walk away from
 //! its shore crosses a coastal tile before reaching inland safety.
 use super::*;
 use std::sync::Arc;
@@ -7,7 +7,7 @@ const START: Pos = (6, 6);
 const GOAL: Pos = (7, 6);
 const SHORE: Pos = (6, 5);
 const INLAND: Pos = (6, 4);
-const GALLEY: Pos = (8, 5);
+const RAIDER: Pos = (7, 5);
 
 fn peninsula() -> (Game, AdvancedAi, u32, u32) {
     let mut g = Game::new_full(2, 24, 16, 6_293, 250, 0, true);
@@ -21,7 +21,7 @@ fn peninsula() -> (Game, AdvancedAi, u32, u32) {
     for tile in g.map.tiles.values_mut() {
         tile.terrain = match tile.pos {
             START | GOAL | SHORE | INLAND => crate::name!("grassland"),
-            GALLEY | (7, 5) => crate::name!("coast"),
+            RAIDER | (8, 5) => crate::name!("coast"),
             _ => crate::name!("mountain"),
         };
         tile.feature = None;
@@ -32,8 +32,8 @@ fn peninsula() -> (Game, AdvancedAi, u32, u32) {
     }
     let uid = g.spawn_test_unit("settler", 0, START);
     let guard = g.spawn_test_unit("swordsman", 0, START);
-    g.spawn_test_unit("galley", g.barb_pid.unwrap(), GALLEY);
-    g.host_observed = Arc::new([GALLEY].into_iter().collect());
+    g.spawn_test_unit("privateer", g.barb_pid.unwrap(), RAIDER);
+    g.host_observed = Arc::new([RAIDER].into_iter().collect());
     g.players[0].explored.extend(g.map.tiles.keys().copied());
     g.players[0].explored.remove(&GOAL);
     let mut ai = AdvancedAi::new();

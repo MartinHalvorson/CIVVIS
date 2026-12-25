@@ -52,6 +52,7 @@ local CITY_UNITS = {
 };
 local citiesKey = "CivvisHandicapCities";
 local lastCityKey = "CivvisHandicapLastCity";
+local waitingKey = "CivvisHandicapWaitingCities";
 local baseKey = "CivvisHandicapBase";
 -- A property nobody set comes back as no value at all, not nil, and `tonumber()` raises
 -- (live 2026-12-24: every city-state's city). The brackets make it one value.
@@ -143,7 +144,7 @@ local function apply(pid, player, level, base, stock)
 end
 
 -- Resolve a civilization's unique replacement for UNIT_WARRIOR (e.g. Aztec Eagle
--- Warrior, Gaul Gaesatae, Babylon Sabum Kibittum) when the database exposes it.
+-- Warrior or Gaul Gaesatae) when the database exposes it.
 local function openingWarriorType(pid)
 	local unitType = "UNIT_WARRIOR";
 	pcall(function()
@@ -187,6 +188,48 @@ local function place(pid, player, opening)
 	report(pid, "warriors", { { "added", added }, { "pending", pending - added } });
 end
 
+-- One receipt for the whole grant, even if only one civilian fits at first.
+-- Keep the balance with the player, as PiratesScenario_StartScript.lua:147-163
+-- keeps a list of treasure maps. Both copies of the script see the same save.
+local function giveCivilians(pid, player, grant, x, y)
+	local left = grant.remaining;
+	local units = player:GetUnits();
+	for _, row in ipairs(CITY_UNITS) do
+		local name = row[2];
+		if left[name] == 1 and x ~= nil then
+			local before = units:GetCount();
+			for radius = 1, 3 do
+				UnitManager.InitUnitValidAdjacentHex(pid, row[1], x, y, radius);
+				if units:GetCount() > before then left[name] = 0; break; end
+			end
+		end
+	end
+	local done = left.settlers + left.builders == 0;
+	local totals = done and grant or left;
+	report(pid, done and "city_units" or "city_pending", { { "city", grant.city },
+		{ "settlers", totals.settlers }, { "builders", totals.builders } });
+	grant.turn = Game.GetCurrentGameTurn();
+	return done;
+end
+
+local function retryCivilians(pid, player)
+	local waiting = player:GetProperty(waitingKey);
+	if waiting == nil then return; end
+	local cities = player:GetCities();
+	local turn = Game.GetCurrentGameTurn();
+	for i = #waiting, 1, -1 do
+		local grant = waiting[i];
+		if grant.turn ~= turn then
+			-- If the city fell, keep the grant with its founder.
+			local city = cities:FindID(grant.id) or cities:GetCapitalCity();
+			if giveCivilians(pid, player, grant, city and city:GetX(), city and city:GetY()) then
+				table.remove(waiting, i);
+			end
+		end
+	end
+	player:SetProperty(waitingKey, #waiting > 0 and waiting or nil);
+end
+
 -- `pid` has founded a city: the Settler and the Builder that come with it. A raised
 -- computer player has those of its own level from the game, with its first cities, so
 -- what it gets here comes with the ones after them.
@@ -209,22 +252,17 @@ local function cityUnits(pid, cityId, x, y)
 	cities = cities + 1;
 	player:SetProperty(citiesKey, cities);
 	local base = number(player, baseKey) or 0;
-	local fields, any = { { "city", cities } }, false;
+	local grant = { city = cities, id = cityId, remaining = {} };
 	for _, row in ipairs(CITY_UNITS) do
-		local units, added = player:GetUnits(), 0;
-		if cities > (row[3][base] or 0) and cities <= (row[3][level] or 0) then
-			local before = units:GetCount();
-			-- Keep civilians nearby. Only widen the search for a crowded
-			-- or coastal opening when the previous attempt placed nothing.
-			for radius = 1, 3 do
-				UnitManager.InitUnitValidAdjacentHex(pid, row[1], x, y, radius);
-				if units:GetCount() > before then break; end
-			end
-			added, any = units:GetCount() - before, true;
-		end
-		fields[#fields + 1] = { row[2], added };
+		local due = cities > (row[3][base] or 0) and cities <= (row[3][level] or 0);
+		grant[row[2]] = due and 1 or 0;
+		grant.remaining[row[2]] = grant[row[2]];
 	end
-	if any then report(pid, "city_units", fields); end
+	if grant.settlers + grant.builders > 0 and not giveCivilians(pid, player, grant, x, y) then
+		local waiting = player:GetProperty(waitingKey) or {};
+		waiting[#waiting + 1] = grant;
+		player:SetProperty(waitingKey, waiting);
+	end
 end
 
 -- A seat whose level is "row" (the quick game, `civ6_hotseat.py --quick-game`)
@@ -383,6 +421,7 @@ local function turnStarted(pid, newGame)
 		reportOnce(pid, "carried", { { "level", level } });
 	end
 	place(pid, player, opening);
+	retryCivilians(pid, player);
 end
 
 -- ★★ NOTHING HERE AT THE TOP LEVEL MAY RAISE. A gameplay script that raises
