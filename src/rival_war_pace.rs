@@ -629,7 +629,7 @@ impl Ai for PacedSeat {
                 self.vetoed_walls += veto_walls(g, pid, pace.seed, walls_pct);
             }
             if pace.live_army {
-                rival_army::raise(g, pid, pace.seed);
+                rival_army::keep(g, pid, pace.seed);
             }
             // The war footing ends on its clock or at peace with every seat
             // the knob declared on; the drawn lane returns.
