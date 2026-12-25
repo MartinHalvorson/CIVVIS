@@ -533,6 +533,48 @@ impl AdvancedAi {
                 && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
         });
         let occupant_ours = occupant.filter(|id| candidates.contains(id));
+        // Experiment only: the soldier that makes the city strongest goes in,
+        // when that is worth five points over whoever holds it now.
+        if crate::game::experiment_gift() == "rule-inside" {
+            let floor = g.players[pid]
+                .counters
+                .get("strongest_unit_built")
+                .map_or(10.0, |best| (*best as f64 - 10.0).max(10.0));
+            let worth = |uid: u32| {
+                let unit = &g.units[&uid];
+                crate::game::effective_strength(g.rules.units[unit.kind].strength, unit.hp)
+                    .max(floor)
+            };
+            let now = occupant.map_or(floor, worth);
+            let best = candidates
+                .iter()
+                .copied()
+                .filter(|uid| Some(*uid) != occupant && worth(*uid) >= now + 5.0)
+                .filter(|uid| match occupant {
+                    Some(_) => occupant_ours.is_some() && g.wdist(g.units[uid].pos, at) == 1,
+                    None => can_reach(g, *uid, at),
+                })
+                .max_by(|a, b| worth(*a).total_cmp(&worth(*b)).then(b.cmp(a)));
+            if let Some(best) = best {
+                let (kind, gain) = (g.units[&best].kind.to_string(), worth(best) - now);
+                let was = occupant.map(|id| g.units[&id].kind.to_string());
+                let order = match occupant_ours {
+                    Some(other) => Action::Swap { unit: best, other },
+                    None => Action::MoveTo { unit: best, to: at },
+                };
+                if g.apply(pid, &order).is_ok()
+                    && g.units.get(&best).is_some_and(|unit| unit.pos == at)
+                {
+                    eprintln!("INSIDE t{} {kind} +{gain:.0} for {was:?}", g.turn);
+                    posts.push((best, post(at, HoldRole::Centre)));
+                    return;
+                }
+            } else if occupant_ours.is_some() && now >= floor + 5.0 {
+                // The strongest already stands there: no shooter takes its place.
+                posts.push((occupant_ours.unwrap(), post(at, HoldRole::Centre)));
+                return;
+            }
+        }
         match occupant {
             Some(holder) if is_shooter(g, holder) => {
                 if occupant_ours.is_some() {
