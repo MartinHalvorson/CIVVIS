@@ -149,7 +149,7 @@ fn the_deck_keeps_the_relief_the_host_held_through_the_base_reshuffle() {
     let (mut game, mut ai) = deficit_campaign();
     game.players[0].gold_per_turn = 2.9;
     ai.turn_start_policies =
-        BTreeSet::from([crate::name!("conscription"), crate::name!("urban_planning")]);
+        NameSet::from([crate::name!("conscription"), crate::name!("urban_planning")]);
     let mut stock = game.clone();
     ai.strategic_policies(&mut stock, 0, GrandStrategy::Conquest);
     assert!(
@@ -198,7 +198,7 @@ fn a_windfall_over_the_reserve_keeps_the_relief_the_income_needs() {
     game.players[0].gold = 500.0;
     game.players[0].gold_per_turn = military as f64 - 0.5;
     ai.turn_start_policies =
-        BTreeSet::from([crate::name!("conscription"), crate::name!("urban_planning")]);
+        NameSet::from([crate::name!("conscription"), crate::name!("urban_planning")]);
     ai.enable_policy_deck_hysteresis();
     let mut first = game.clone();
     ai.strategic_policies(&mut first, 0, GrandStrategy::Conquest);

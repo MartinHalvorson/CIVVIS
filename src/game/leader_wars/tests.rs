@@ -265,6 +265,23 @@ fn a_city_curtin_frees_starts_the_ten_turns() {
     assert_eq!(g.leader_war_production_pct(0), 100.0);
 }
 
+/// Better Balanced Game takes the turns after an attack from him and halves
+/// what a liberation is worth.
+#[test]
+fn in_the_league_curtin_has_only_a_liberation_and_half_of_it() {
+    let (mut g, [_, _, city]) = board("Australia", None);
+    g.rules = Rules::better_balanced_game();
+    g.place_city(2, (46, 12), None);
+    g.capture_city(city, 1);
+    g.do_keep_city(1, city).unwrap();
+    war(&mut g, 1, 0, "surprise_war");
+    g.turn += 1;
+    assert_eq!(g.leader_war_production_pct(0), 0.0);
+    g.capture_city(city, 0);
+    g.do_liberate_city(0, city).unwrap();
+    assert_eq!(g.leader_war_production_pct(0), 50.0);
+}
+
 #[test]
 fn a_save_keeps_the_ten_turns() {
     let (mut g, _) = board("Persia", None);

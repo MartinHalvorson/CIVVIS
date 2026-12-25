@@ -56,7 +56,7 @@
 use super::BasicAi;
 use crate::game::Game;
 use crate::name::Name;
-use std::collections::BTreeSet;
+use crate::name_set::NameSet;
 
 /// The Production a turn a queue card must add across the empire's queue
 /// heads to enter the signature. Below it a city of three or four Production
@@ -69,14 +69,14 @@ pub(super) const DECK_QUEUE_MIN_BOOST: f64 = 1.0;
 ///
 /// Each card is toggled on the seat's deck and put back exactly as it was,
 /// the same counterfactual the deck review itself runs.
-pub(super) fn queue_card_signature(g: &mut Game, pid: usize) -> BTreeSet<Name> {
+pub(super) fn queue_card_signature(g: &mut Game, pid: usize) -> NameSet {
     let cities: Vec<u32> = g
         .player_city_ids(pid)
         .into_iter()
         .filter(|cid| g.cities.get(cid).is_some_and(|city| !city.queue.is_empty()))
         .collect();
     if cities.is_empty() {
-        return BTreeSet::new();
+        return NameSet::new();
     }
     let mut cards: Vec<Name> = g.available_queue_cards(pid);
     let held = g.players[pid].policies.iter().copied();
@@ -84,7 +84,7 @@ pub(super) fn queue_card_signature(g: &mut Game, pid: usize) -> BTreeSet<Name> {
     cards.sort();
     cards.dedup();
     if cards.is_empty() {
-        return BTreeSet::new();
+        return NameSet::new();
     }
     // Trace all cities' `item_prod_mult` once on the unchanged deck. A queue
     // card that touches none of the traced policy keys leaves every city's
@@ -100,7 +100,7 @@ pub(super) fn queue_card_signature(g: &mut Game, pid: usize) -> BTreeSet<Name> {
     };
     cards.retain(|card| !all_reads.card_is_inert(&g.rules, *card));
     if cards.is_empty() {
-        return BTreeSet::new();
+        return NameSet::new();
     }
     // Each card's positive per-city gain, measured on the rearranged decks.
     // The Production it is weighed against is read after, on the real deck.
@@ -145,7 +145,7 @@ pub(super) fn queue_card_signature(g: &mut Game, pid: usize) -> BTreeSet<Name> {
         }
     });
     if gains.is_empty() {
-        return BTreeSet::new();
+        return NameSet::new();
     }
     // The deck is the real one again and the kept yields are back, so a
     // city's Production read here is the one every other reader this turn
@@ -154,7 +154,7 @@ pub(super) fn queue_card_signature(g: &mut Game, pid: usize) -> BTreeSet<Name> {
     // luxury/regional derivations across unkept cities.
     let _memo = g.query_memo();
     let mut production: Vec<Option<f64>> = vec![None; cities.len()];
-    let mut signature = BTreeSet::new();
+    let mut signature = NameSet::new();
     for (card, gain) in gains {
         let mut boost = 0.0;
         for (index, delta) in gain {

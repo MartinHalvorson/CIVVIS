@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use civvis::game::{Action, Game, Unit};
 use civvis::name::Name;
+use civvis::name_set::NameSet;
 use civvis::Pos;
 
 use super::pieces::audit_pieces;
@@ -45,8 +46,8 @@ pub(super) struct Before {
     /// Orders given so far, to tell this turn's from the rest.
     orders: usize,
     stockpile: BTreeMap<Name, f64>,
-    techs: BTreeSet<Name>,
-    civics: BTreeSet<Name>,
+    techs: NameSet,
+    civics: NameSet,
     /// Specialty Districts in each of the player's cities.
     specialty: BTreeMap<u32, usize>,
     routes: i64,

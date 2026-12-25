@@ -5,6 +5,11 @@
       "tundra"
     ]
   },
+  "apadana": {
+    "effects": {
+      "envoys_per_wonder": 1
+    }
+  },
   "big_ben": {
     "cost": 1620
   },
@@ -24,6 +29,11 @@
   },
   "cristo_redentor": {
     "cost": 1240
+  },
+  "etemenanki": {
+    "effects": {
+      "empire_marsh_science": 1
+    }
   },
   "forbidden_city": {
     "cost": 1060
@@ -67,6 +77,11 @@
   },
   "panama_canal": {
     "tech": "industrialization"
+  },
+  "statue_of_zeus": {
+    "effects": {
+      "anti_cavalry_production_pct": 35
+    }
   },
   "sydney_opera_house": {
     "cost": 1620

@@ -8,6 +8,7 @@ use crate::game::{
     TraversalClass,
 };
 use crate::name::{AsName, Name};
+use crate::name_set::NameSet;
 use crate::parallel::WorkPool;
 use crate::reasoning::{plain, Journal};
 use crate::rng::Rng;
@@ -2918,7 +2919,7 @@ pub struct BasicAi {
     pub(crate) deck_follows_the_queue: bool,
     /// `deck-follows-the-queue`: each seat's queue-card signature as of its
     /// last turn. Empty while the gene is off.
-    deck_queue_signature: RefCell<BTreeMap<usize, BTreeSet<Name>>>,
+    deck_queue_signature: RefCell<BTreeMap<usize, NameSet>>,
     /// Reserve the first usable empty trade slot before ordinary production
     /// and judge safety at the city that can actually start the route. The
     /// old gate vetoes every Trader when any city in the empire has a local
@@ -3290,7 +3291,7 @@ impl BasicAi {
         {
             10.0
         } else if spec.promotion_class == "melee" && other.promotion_class == "anti_cavalry" {
-            5.0
+            g.rules.abilities.anti_spear
         } else {
             0.0
         }

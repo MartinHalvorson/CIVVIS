@@ -459,7 +459,8 @@ class TheModStaysOutOfOtherGames(unittest.TestCase):
                 self.assertFalse(folder.exists())
                 (steam / rivals.PUBLIC_ITEM).mkdir(parents=True)
                 (steam / rivals.PUBLIC_ITEM / rivals.MANIFEST).write_text("<Mod/>")
-                self.assertFalse(rival_mods.sync(dlc, [], own=True), "two copies of one mod")
+                with patch("civ6_control.steam_workshop.subscribed", return_value=True):
+                    self.assertFalse(rival_mods.sync(dlc, [], own=True), "two copies of one mod")
 
     def test_the_stamp_names_the_files(self) -> None:
         payload = rivals.own_ai()  # not the app's half: the benchmarks never run it
