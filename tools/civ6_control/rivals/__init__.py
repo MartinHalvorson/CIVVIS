@@ -97,7 +97,7 @@ def own_ai() -> dict[str, str]:
         "CivvisVotes.sql": source("CivvisVotes.sql"),
         "CivvisRivals.lua": game,
         "CivvisReport.xml": source("CivvisReport.xml"),
-        "CivvisReport.lua": pace + source("Observe.lua") + source("Governments.lua") + source("Cards.lua") + source("Cities.lua") + source("Warn.lua") + source("CivvisReport.lua"),
+        "CivvisReport.lua": pace + source("Observe.lua") + source("Governments.lua") + source("Cards.lua") + source("Cities.lua") + source("SpaceCrew.lua") + source("Warn.lua") + source("CivvisReport.lua"),
     }
     # Which build a game played, read back from inside it by the strength test.
     # Hashed before the line is added: a file cannot hold its own digest.

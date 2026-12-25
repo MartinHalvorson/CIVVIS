@@ -8,6 +8,7 @@ if not civvisGame then
         ExposedMembers.CivvisRivalsWars = nil
         ExposedMembers.CivvisRivalsCards = nil
         ExposedMembers.CivvisRivalsCities = nil
+        ExposedMembers.CivvisRivalsSpaceCrew = nil
         ExposedMembers.CivvisRivalsWarnings = nil
     end
     return
@@ -75,6 +76,7 @@ if ExposedMembers then
     ExposedMembers.CivvisRivalsCivicOpen, ExposedMembers.CivvisRivalsModern = civicOpen, modern
     ExposedMembers.CivvisRivalsCards = chooseCards
     ExposedMembers.CivvisRivalsCities = directCities
+    ExposedMembers.CivvisRivalsSpaceCrew = spaceCrew
     ExposedMembers.CivvisRivalsWarnings = warnings
 end
 
