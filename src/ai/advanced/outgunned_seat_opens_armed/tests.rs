@@ -13,7 +13,7 @@ fn outgunned_seat_opens_armed_is_opt_in() {
 /// Two majors at Online turn 30, our seat human (the difficulty arms the other
 /// one), with Archery and Political Philosophy, a founded capital that makes
 /// something and no soldier.
-fn opening(difficulty: &str, gene: bool) -> (Game, AdvancedAi, u32) {
+pub(super) fn opening(difficulty: &str, gene: bool) -> (Game, AdvancedAi, u32) {
     let mut g = Game::new_full(2, 24, 16, 41_046, 250, 0, false);
     g.game_speed = GameSpeed::Online;
     g.turn = 30;
@@ -43,13 +43,13 @@ fn opening(difficulty: &str, gene: bool) -> (Game, AdvancedAi, u32) {
     (g, ai, city)
 }
 
-fn unit_item(unit: &str) -> Item {
+pub(super) fn unit_item(unit: &str) -> Item {
     Item::Unit {
         unit: Name::from(unit),
     }
 }
 
-fn head(g: &Game, city: u32) -> Option<Item> {
+pub(super) fn head(g: &Game, city: u32) -> Option<Item> {
     g.cities[&city].queue.first().cloned()
 }
 

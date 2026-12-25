@@ -258,5 +258,7 @@ impl AdvancedAi {
     }
 }
 
+mod strong_soldier;
+
 #[cfg(test)]
 mod tests;
