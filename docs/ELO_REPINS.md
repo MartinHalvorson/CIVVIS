@@ -3522,3 +3522,17 @@ The engine before this change measures **16,493 decisions /
 `0x5e00_74df_4620_490c`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v114 (2026-12-24) — A city's borders take the nearest ring first
+
+An engine rule, not an AI change. A ring out from the City Center costs a border
+200, as the game's two shipped prices add up to, and not 100. A city finishes a
+ring before a Resource draws it on, and within the ring it goes by the order of
+1,350 logged tiles. The anchor's cities hold other tiles, and it works and
+builds on them.
+
+The engine before this change measures **16,493 decisions /
+`0x5e00_74df_4620_490c`**. The corrected engine measures **16,574 decisions /
+`0x615e_14de_c40f_ce7f`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
