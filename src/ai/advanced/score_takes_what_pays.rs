@@ -102,6 +102,37 @@
 //!
 //! A city is remembered by its tile and its owner by name: the live mirror
 //! rebuilds city and city-state ids every frame.
+//!
+//! ## The idle army (`idle-army-takes-the-open-city`)
+//!
+//! In 45 Single Player games of 2026-12-24 the engine played five rivals at
+//! Deity bonuses beside a person's seat (a test script with one city). They
+//! declared one war on it. On the recorded boards of two of them a rival
+//! with 25 to 29 soldiers stood five to eight tiles from that city, which
+//! had no walls and a centre of 23: this board read "1 body, 1 standing, 3
+//! turns to it, 3 to take it" on four of eight turns between 45 and 90, and
+//! nothing asked it, because the seat played for Religion.
+//!
+//! The gene opens the family to the Science, Culture and Diplomatic lanes,
+//! as version two with these differences:
+//!
+//! - **The army that stands.** Nothing is built for the war and the peacetime
+//!   army cap stays: the soldiers in reach take the city, or it is left.
+//! - **Majors only**, with a city worth [`IDLE_ARMY_MIN_POINTS`] or more,
+//!   whose military is no stronger than ours.
+//! - **The home front** asks Walls or a garrison, not both, and nothing
+//!   beside an owner with half our military or less.
+//!
+//! A friend or ally is never named, as before. Armed for the games a person
+//! plays (`deploy/hotseat-force-on.txt`), not for our own seat's.
+//!
+//! **It costs nothing against equals.** In 288 simulated tables of six live
+//! seats at Deity (24 maps) every map was played twice from the same seats,
+//! the second time with the gene on the other half of them. Seats with it won
+//! 270 of 1,440 and seats without 269. The mirror matters: agents take their
+//! seats in one fixed order, and a first run without it read 79 of 480
+//! against 108. The Religion lane is left out because it has not been tested
+//! there in this form.
 
 use super::open_city_objective::open_city_take_turns;
 use super::soft_city_window::SOFT_CITY_GARRISON_BONUS;
@@ -174,6 +205,15 @@ pub(crate) const SCORE_TAKE_TALLY_MARGIN: u32 = 2;
 pub(crate) const SCORE_TAKE_TAKER_HP: i32 = 50;
 /// How often the board line repeats while it names the same city.
 const SCORE_TAKE_LINE_EVERY: u32 = 10;
+/// The least a city is worth to an idle army: five and three citizens. A
+/// Settler costs a hundred Production and founds a city of one.
+pub(crate) const IDLE_ARMY_MIN_POINTS: f64 = 8.0;
+/// The owner's military, as a share of ours, under which an idle army leaves
+/// for its city without asking whether every border city of ours is held.
+pub(crate) const IDLE_ARMY_NO_ANSWER: f64 = 0.5;
+/// The owner's military, as a multiple of ours, at which an idle army breaks
+/// off the war it began.
+pub(crate) const IDLE_ARMY_LEAVES_AT: f64 = 1.25;
 
 /// A city on the board and what it pays.
 #[derive(Clone, Debug, PartialEq)]
@@ -232,11 +272,21 @@ impl AdvancedAi {
     /// version off. A seat plays at most one of the family; the grab
     /// overrides it.
     pub(crate) fn score_take_version(&self) -> u8 {
-        if self.score_seat_takes_what_pays_2 {
+        if self.idle_army_takes() || self.score_seat_takes_what_pays_2 {
             2
         } else {
             u8::from(self.score_seat_takes_what_pays)
         }
+    }
+
+    /// Whether the family plays as `idle-army-takes-the-open-city`: that gene
+    /// on, for a Science, Culture or Diplomatic seat.
+    pub(crate) fn idle_army_takes(&self) -> bool {
+        self.idle_army_takes_the_open_city
+            && matches!(
+                self.victory_target,
+                Some(VictoryTarget::Science | VictoryTarget::Culture | VictoryTarget::Diplomacy)
+            )
     }
 
     /// Whether a graded version (`-2`, `-3`) or the grab plays.
@@ -246,6 +296,9 @@ impl AdvancedAi {
 
     /// The most the owner's military may be, as a multiple of ours.
     pub(crate) fn score_take_power_ratio(&self) -> f64 {
+        if self.idle_army_takes() {
+            return SCORE_TAKE_POWER_RATIO;
+        }
         match self.score_take_version() {
             2 => SCORE_TAKE_POWER_RATIO_2,
             3 => SCORE_TAKE_POWER_RATIO_3,
@@ -264,9 +317,11 @@ impl AdvancedAi {
     }
 
     /// Whether the gene acts for this seat: a version on, and on the Score
-    /// lane.
+    /// lane; for the idle army, on its three.
     pub(crate) fn score_take_on(&self, g: &Game) -> bool {
-        self.score_take_version() > 0 && self.active_victory_target(g) == Some(VictoryTarget::Score)
+        self.idle_army_takes()
+            || (self.score_take_version() > 0
+                && self.active_victory_target(g) == Some(VictoryTarget::Score))
     }
 
     /// The named city as this frame knows it: its owner and id, resolved
@@ -298,7 +353,9 @@ impl AdvancedAi {
     /// gene off; the name is only ever held on the Score lane
     /// (`score_take_observe` clears it elsewhere).
     pub(crate) fn score_take_lifts_the_cap(&self) -> bool {
-        self.score_take_version() > 0 && self.score_take_state.named.is_some()
+        self.score_take_version() > 0
+            && !self.idle_army_takes()
+            && self.score_take_state.named.is_some()
     }
 
     /// The city's score to its holder: 5, its citizens, its districts, 1 a
@@ -553,8 +610,14 @@ impl AdvancedAi {
         board
     }
 
-    /// Whether a priced city pays.
-    pub(crate) fn score_take_pays(take: &ScoreTake) -> bool {
+    /// Whether a priced city pays: for the idle army, a major's city its
+    /// standing soldiers take with nothing built for it.
+    pub(crate) fn score_take_pays(&self, take: &ScoreTake) -> bool {
+        if self.idle_army_takes() {
+            return !take.minor
+                && take.standing == take.bodies
+                && take.points >= IDLE_ARMY_MIN_POINTS;
+        }
         take.points >= SCORE_TAKE_MIN_POINTS
             && take.production <= SCORE_TAKE_MAX_PRODUCTION
             && take.per_hundred >= SCORE_TAKE_PER_HUNDRED
@@ -568,6 +631,9 @@ impl AdvancedAi {
         take: &ScoreTake,
         threatened: bool,
     ) -> Result<(), String> {
+        if self.idle_army_is_committed(g, pid, take) {
+            return Ok(());
+        }
         let ours = g.military_power(pid);
         let ratio = self.score_take_power_ratio();
         if g.military_power(take.rival) > ratio * ours {
@@ -631,6 +697,28 @@ impl AdvancedAi {
         Ok(())
     }
 
+    /// Whether the idle army's war for this city has begun and goes on: from
+    /// the declaration the city stays named until it is taken, raises walls,
+    /// a city of ours falls, or its owner's military stands
+    /// [`IDLE_ARMY_LEAVES_AT`] times above ours.
+    ///
+    /// The circumstances are the declaration's, not the march's: the owner's
+    /// soldiers come into sight as the army arrives and go out of it as it
+    /// falls back, and a city dropped and named again with them sends the
+    /// army back and forth. The assault forecast counts them where the
+    /// assault is decided.
+    fn idle_army_is_committed(&self, g: &Game, pid: usize, take: &ScoreTake) -> bool {
+        self.idle_army_takes()
+            && g.is_at_war(pid, take.rival)
+            && self
+                .score_take_state
+                .war_base
+                .as_ref()
+                .is_some_and(|(civ, _)| *civ == g.players[take.rival].civ)
+            && g.military_power(take.rival) <= IDLE_ARMY_LEAVES_AT * g.military_power(pid)
+            && !Self::our_cities_falling(g, pid)
+    }
+
     /// The graded versions' local circumstances: the owner's soldiers in
     /// sight near the city no stronger than the corps, every city of ours in
     /// the owner's reach walled and garrisoned, the treasury carrying the
@@ -651,10 +739,17 @@ impl AdvancedAi {
             ));
         }
         let trainable = Self::score_take_trainable(g, pid);
+        // The idle army is every soldier in reach, not the few the capture
+        // asks for.
+        let bodies = if self.idle_army_takes() {
+            usize::MAX
+        } else {
+            take.standing
+        };
         let standing: f64 = self
             .score_take_standing(g, pid, city.pos, SCORE_TAKE_REACH)
             .iter()
-            .take(take.standing)
+            .take(bodies)
             .map(|(_, strength, hp, _)| effective_strength(*strength, *hp))
             .sum();
         let new = (take.bodies - take.standing) as f64;
@@ -679,7 +774,13 @@ impl AdvancedAi {
             .into_iter()
             .map(|cid| g.cities[&cid].pos)
             .collect();
+        // An owner at half our army or less brings no war home with it.
+        let no_answer = self.idle_army_takes()
+            && g.military_power(city.owner) <= IDLE_ARMY_NO_ANSWER * g.military_power(pid);
         for ours in g.player_city_ids(pid) {
+            if no_answer {
+                break;
+            }
             let home = &g.cities[&ours];
             if !owner_cities
                 .iter()
@@ -692,6 +793,10 @@ impl AdvancedAi {
                     unit.owner == pid && g.rules.units[unit.kind].class == "military"
                 })
             });
+            // The idle army's owner is no stronger than us: either holds.
+            if self.idle_army_takes() && (home.wall_hp > 0 || garrisoned) {
+                continue;
+            }
             if home.wall_hp <= 0 || !garrisoned {
                 return Err(format!(
                     "{} lies within {SCORE_TAKE_BORDER_REACH} tiles of its owner without {}",
@@ -730,7 +835,7 @@ impl AdvancedAi {
         }
         self.score_take_board(g, pid)
             .into_iter()
-            .filter(Self::score_take_pays)
+            .filter(|take| self.score_take_pays(take))
             .find(|take| {
                 self.score_take_circumstances(g, pid, take, threatened)
                     .is_ok()
@@ -787,6 +892,16 @@ impl AdvancedAi {
                 .iter()
                 .any(|p| p.civ == *civ && p.alive && g.is_at_war(pid, p.id))
         });
+        // A war that is over is nobody's ledger, and commits no army.
+        if let Some((civ, _)) = self.score_take_state.war_base.as_ref() {
+            if !g
+                .players
+                .iter()
+                .any(|p| p.civ == *civ && p.alive && g.is_at_war(pid, p.id))
+            {
+                self.score_take_state.war_base = None;
+            }
+        }
         let plan = self.plan.clone();
         let threatened = plan
             .as_ref()
@@ -941,7 +1056,7 @@ impl AdvancedAi {
             None => {
                 let paying: Vec<&ScoreTake> = board
                     .iter()
-                    .filter(|take| Self::score_take_pays(take))
+                    .filter(|take| self.score_take_pays(take))
                     .collect();
                 match paying.first() {
                     None if board.is_empty() => {
@@ -1093,6 +1208,12 @@ impl AdvancedAi {
         let points = Self::score_city_points(g, cid);
         if g.apply(pid, &action).is_err() {
             return false;
+        }
+        // From here the idle army's war for this city is begun
+        // (`idle_army_is_committed`).
+        if !denounce {
+            let base = self.one_war_ledger(g, pid, rival);
+            self.score_take_state.war_base = Some((civ.clone(), base));
         }
         let what = if denounce {
             "Denouncing"

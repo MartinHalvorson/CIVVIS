@@ -94,8 +94,9 @@ DEFAULT_BRANCH = "main"
 #: else, so #2059 — six times slower, four PRs and four days to pay back —
 #: would have merged again with a red advisory X beside it. What made it safe
 #: to require is not confidence, it is three properties the check now has:
-#: it always reports (no `paths:` filter and no job-level `if:`, because an
-#: absent required check reads as pending here and a skipped one reads as a
+#: it always reports on a pull request that is ready (no `paths:` filter,
+#: because an absent required check reads as pending here, and a draft's
+#: skipped job goes by another name, because a skipped check reads as a
 #: failure); its verdict is the MEDIAN of five paired blocks and it re-measures
 #: on a disjoint block of seeds before failing anything, so one contended pair
 #: cannot fail a merge; and an intended cost is accepted by a
@@ -127,6 +128,11 @@ REQUIRED_CHECKS = (
     "paired-cost",
     "rust-quality",
 )
+
+#: Required checks a draft does not have: marking it ready starts them
+#: (`speed.yml` says why). Until then they are absent, never skipped, and
+#: `required_check_state` waits for them like for any check still to come.
+STARTED_BY_READY = frozenset({"paired-cost"})
 
 #: Generated artifacts a merge conflict may be resolved in by regenerating,
 #: mapped to the command that rebuilds them (argv relative to the repo root,
@@ -3297,9 +3303,12 @@ def keepable_gate(repo: Path, pr: Dict[str, Any], local_head: str) -> Optional[s
         return str(row.get("startedAt") or row.get("started_at") or "")
 
     # The policy check is left out: marking ready starts it again, and `ship`
-    # waits for that run whatever the draft's said.
-    others = [name for name in REQUIRED_CHECKS if name != "collaboration-policy"]
+    # waits for that run whatever the draft's said. A draft without a check
+    # that begins when it is ready lacks nothing yet.
     present = {str(row.get("name") or row.get("context") or "") for row in rollup}
+    begins = STARTED_BY_READY - present if pr.get("isDraft") else frozenset()
+    others = [name for name in REQUIRED_CHECKS
+              if name != "collaboration-policy" and name not in begins]
     if any(name not in present for name in others):
         # A check with no run on this head never gets one unless something
         # is pushed, and `ship` would wait for it until it timed out.

@@ -21,6 +21,7 @@ use crate::shared_sort::SharedSort;
 mod capital_sortie;
 mod garrison_firepower;
 mod native_paid_garrison;
+mod strategic_wonders;
 
 impl AdvancedAi {
     pub(super) fn culture_preserves_resort_site(
@@ -192,6 +193,7 @@ impl AdvancedAi {
                 scaled("empire_production_pct", &mut equivalent.production, &|| {
                     empire_yield(|yields| yields.production)
                 });
+                Self::add_science_tile_wonder_yields(g, pid, cid, spec, &mut equivalent);
                 equivalent.science += effect("incoming_route_city_science");
                 direct += effect("free_random_techs") * tech;
                 // The Great Library boosts every unresearched ancient and
@@ -239,7 +241,6 @@ impl AdvancedAi {
                         * 0.25;
                 }
                 direct += effect("free_random_civics") * civic;
-                direct += effect("wildcard_policy_slots") * STRATEGIC_WONDER_POLICY_SLOT;
             }
             // ──────────────────────────────────────────────────────────────
             // Religion. The win is converted cities; converted cities are
@@ -306,6 +307,16 @@ impl AdvancedAi {
             // priced by the tally itself; Recovery never opens the lane.
             GrandStrategy::Expansion | GrandStrategy::Recovery => {}
         }
+
+        Self::add_cross_lane_strategic_wonder_effects(
+            g,
+            pid,
+            cid,
+            spec,
+            lane,
+            &mut equivalent,
+            &mut direct,
+        );
 
         self.yield_value(equivalent, lane) * 45.0 + direct
     }
@@ -2156,3 +2167,5 @@ mod loyalty_project_tests;
 mod paid_host_defender_tests;
 #[cfg(test)]
 mod regional_amenities_tests;
+#[cfg(test)]
+mod strategic_wonders_tests;

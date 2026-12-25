@@ -1,0 +1,27 @@
+{
+  "dandara": {
+    "charges": 1
+  },
+  "ibn_fadlan": {
+    "cost": 60,
+    "era": 1
+  },
+  "imhotep": {
+    "charges": 1
+  },
+  "marco_polo": {
+    "cost": 240,
+    "era": 3
+  },
+  "mimar_sinan": {
+    "charges": 2
+  },
+  "raja_todar_mal": {
+    "cost": 120,
+    "era": 2
+  },
+  "zhang_qian": {
+    "cost": 120,
+    "era": 2
+  }
+}

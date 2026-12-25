@@ -1312,6 +1312,25 @@ def last_line(text: str) -> str:
     return lines[-1]
 
 
+def checks_text(snapshot: Snapshot, single: bool) -> str:
+    """The line of what was found, at the window's foot. Single Player has an add-on of its
+    own, which its program puts in before it says anything (`SINGLE_STATUS`): the Hot Seat
+    mod (`mod_installed`) is never added for it, and is not what a player waits for."""
+    if snapshot.install is None:
+        return ""
+    marks = ["Civilization VI found"]
+    if snapshot.steam is False:
+        marks.append("Steam is not running")
+    if single:
+        # The last run's status stays on disk even after Remove. A stopped
+        # process can also leave a stale "playing" record behind.
+        if snapshot.child_running and (snapshot.single or {}).get("phase") in ("restart", "ready", "playing"):
+            marks.append("CIVVIS added for Single Player")
+    else:
+        marks.append("CIVVIS mod added" if snapshot.mod_installed else "CIVVIS mod not added yet")
+    return "   ·   ".join(marks)
+
+
 def ended_text(reason: str | None, mod_installed: bool, civ_running: bool,
                single: bool = False) -> str:
     """How a Play ended, for a person, from the harness's `reason`."""
@@ -1351,7 +1370,10 @@ def starting_screen(snapshot: Snapshot, want: Want, stop: tuple[str, str]) -> Vi
                         "press PLAY in it.", secondary=stop, busy=True)
         return View("closed", "Start Civilization VI",
                     "CIVVIS is ready and waiting for the game. Start Civilization VI "
-                    "here, or from Steam as you always do.",
+                    "here, or from Steam as you always do."
+                    if since is None or sys.platform != "win32" else
+                    "The game has not started. If Steam is asking to stream it from "
+                    "another computer, press Cancel there. Then start it here.",
                     primary=("Start Civilization VI", "launch"), secondary=stop)
     if not snapshot.menu_ready:
         late = since is not None and since > LOAD_LATE_S
@@ -2176,6 +2198,27 @@ def start_game(run_dir: Path | None = None) -> str:
     return "steam"
 
 
+def start_here() -> str | None:
+    """Windows: start the game's own program, past Steam's questions; "direct",
+    or None where Steam has to be asked.
+
+    Steam can answer Play with a question of its own: to stream the game from
+    another computer that has it (asked again after every start of Steam), or
+    which DirectX to use. Cancelled, it starts nothing, and asking Steam again
+    only brings the question back (seen 2026-12-25)."""
+    if sys.platform != "win32":
+        return None
+    env, *_ = backend()
+    try:
+        exe = env.windows_game_exe() if _windows_steam_running(env) and not env.game_pids() else None
+        if exe is not None:
+            env.start_windows_game(exe)
+            return "direct"
+    except (OSError, SystemExit):
+        pass
+    return None
+
+
 _COCOA_CACHE = None
 
 
@@ -2330,9 +2373,8 @@ def with_civ(on: bool) -> str:
 
 
 def remove_mod(closing: bool = False) -> str:
-    """Take the control mod out of the game; what happened, for a person. When the window
-    is only `closing`, an engine that starts by itself with Civ VI keeps its switch and
-    the Single Player mod it plays through: nobody asked for that to end."""
+    """On window close, keep auto-start and the bonus rules needed by old saves.
+    The Remove button explicitly removes the helper and turns off auto-start."""
     env, hotseat, _launcher, modinstall = backend()
     if env.game_pids():
         return "Quit Civilization VI first: the game is using the mod."
@@ -2344,7 +2386,7 @@ def remove_mod(closing: bool = False) -> str:
         single = False
         if not (closing and start_with_civ.agent().is_file()):
             start_with_civ.turn_off()
-            single = solo.remove()
+            single = solo.remove(keep_bonuses=closing)
         return ("CIVVIS is removed from Civilization VI." if modinstall.uninstall() or single
                 else "CIVVIS is not in Civilization VI: there is nothing to remove.")
     except SystemExit as missing:
@@ -2370,10 +2412,11 @@ class Session:
 
     def __init__(self, runs: Path, options: Options | None = None, *,
                  start_game=start_game, extra_flags: list[str] | None = None,
-                 bring_forward=bring_forward) -> None:
+                 bring_forward=bring_forward, start_here=start_here) -> None:
         self.runs = runs
         self.options = options or Options()
         self.start_game = start_game
+        self.start_here = start_here
         self.bring_forward = bring_forward
         #: Harness options beyond the player's (`--orders-bin` from a checkout).
         self.extra_flags = list(extra_flags or [])
@@ -2427,14 +2470,16 @@ class Session:
                 self.forward(snapshot)
 
     def launch(self) -> None:
-        """Start Civilization VI, off the caller's thread."""
+        """Start Civilization VI, off the caller's thread. Pressed again
+        because Steam was asked and no game came, without Steam where that works."""
         want = self.want
+        here = want.launched_how == "steam"
         want.launched_at = time.monotonic()
         self.reader.set_launched(time.time())
         run_dir = self.reader.run_dir
 
         def work() -> None:
-            want.launched_how = self.start_game(run_dir)
+            want.launched_how = (self.start_here() if here else None) or self.start_game(run_dir)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -3527,12 +3572,7 @@ class App:
                 self.choices_box.pack_forget()
             self.fit()
         snapshot = self.session.snapshot
-        marks = []
-        if snapshot.install is not None:
-            marks.append("Civilization VI found")
-            if snapshot.steam is False:
-                marks.append("Steam is not running")
-            marks.append("CIVVIS mod added" if snapshot.mod_installed else "CIVVIS mod not added yet")
+        checks = checks_text(snapshot, self.vars["setup"].get() == SINGLE_SETUP)
         lines = ((snapshot.log_tail or self.session.own_output())
                  if self.details_open else None)
         mods_text = mods_status_text(self.options.standard_mods, self.options.bbs,
@@ -3546,7 +3586,7 @@ class App:
                      or ("  ".join(snapshot.mod_warnings[:2]) if snapshot.mod_warnings else ""))
         note_warn = not self.note and (bool(path_warning) or bool(snapshot.mod_warnings))
         saves_key = tuple((s.get("name"), s.get("age"), s.get("auto")) for s in snapshot.recent_saves)
-        around = ("   ·   ".join(marks), note_text, note_warn, lines, mods_text, saves_key)
+        around = (checks, note_text, note_warn, lines, mods_text, saves_key)
         if around == self.around:
             return
         self.around = around
@@ -3745,9 +3785,8 @@ class App:
             pass
 
     def close(self) -> None:
-        """Closing the window stops CIVVIS (never the game), and takes the mod
-        back out when the game is not running — off the Tk thread so the window
-        never freezes."""
+        """Stop CIVVIS and clean up temporary mods after Civ VI exits.
+        Work off the Tk thread so the window stays responsive."""
         from tkinter import messagebox  # noqa: PLC0415
 
         if self._closing_in_progress:

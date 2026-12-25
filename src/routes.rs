@@ -915,8 +915,10 @@ pub fn forecast(session: &Session, parsed: &Value) -> Value {
     let Some(blow) = session.game.combat_forecast(0, unit, target, ranged) else {
         return json!({"forecast": Value::Null, "error": Value::Null});
     };
-    let (dealt_low, dealt_high) = crate::game::CombatForecast::roll_range(blow.damage_dealt);
-    let (taken_low, taken_high) = crate::game::CombatForecast::roll_range(blow.damage_taken);
+    let parameters = &session.game.rules.parameters;
+    let range = |mean| crate::game::CombatForecast::roll_range(mean, parameters);
+    let (dealt_low, dealt_high) = range(blow.damage_dealt);
+    let (taken_low, taken_high) = range(blow.damage_taken);
     json!({
         "forecast": {
             "ranged": blow.ranged,
@@ -943,6 +945,15 @@ pub fn forecast(session: &Session, parsed: &Value) -> Value {
 /// already produced. The browser decorates the result afterwards; that is its
 /// business, not the protocol's.
 pub fn view(session: &mut Session, parsed: &Value) -> Value {
+    let error = set_view(session, parsed);
+    let mut out = session.state();
+    out["error"] = error;
+    out
+}
+
+/// What [`view`] changes, without the state it answers with: the error, or
+/// null.
+pub fn set_view(session: &mut Session, parsed: &Value) -> Value {
     let result = match parsed.get("player") {
         Some(Value::Null) => session.set_view_player(None),
         Some(value) => value
@@ -951,12 +962,10 @@ pub fn view(session: &mut Session, parsed: &Value) -> Value {
             .and_then(|pid| session.set_view_player(Some(pid as usize))),
         None => Err("missing player".to_string()),
     };
-    let mut out = session.state();
-    out["error"] = match result {
+    match result {
         Ok(()) => Value::Null,
         Err(error) => Value::String(error),
-    };
-    out
+    }
 }
 
 /// What `POST /action` produced, and the two facts its callers act on.

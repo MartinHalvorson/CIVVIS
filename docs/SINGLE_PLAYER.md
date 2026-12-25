@@ -626,26 +626,39 @@ result screen shows it with **Pause**, which keeps the result up until
 **Unpause**, and with the wait between games. Under the final standings are
 **Charts** and:
 
-- **One more turn** resumes the same map, seed, and empires with no turn limit
-  until only one civilization remains. Every other victory is ignored, every
-  civilization left is at war with every other, peace is refused, and every AI
-  plays to conquer the world as a total war. None falls back to a defensive
-  plan. Each researches and builds the Manhattan Project, then Nuclear
-  Submarines (or Missile Silos where its ports build none) and a small stock of
-  nuclear and thermonuclear devices, and trains soldiers with every other queue
-  its income carries; space projects, grants and new Builders stop. Strikes go
-  first where a soldier can walk in behind them, and never where they cost more
-  of our own army than they win. The nearest soldiers take every city standing
-  open, and those the war has left behind march to the nearest rival.
+- **Last civ standing** (called *One more turn* until December 2026) resumes
+  the same map, seed, and empires with no turn limit until only one
+  civilization remains. Every other victory is ignored, and every civilization
+  left is at war with every other until then: peace is refused and no AI offers
+  it, agreements and open offers end, and no Emergency is called, because its
+  members would make peace with each other.
+
+  Every AI plays to conquer the world as a total war, and none falls back to a
+  defensive plan. Each one:
+  - researches and builds the Manhattan Project, then Nuclear Submarines (or
+    Missile Silos where its ports build none) and a stock of up to five nuclear
+    and thermonuclear devices;
+  - keeps its uranium for those devices: Builders mine it first, a seat with
+    none aims at a rival city that has some, and Giant Death Robots that would
+    burn all of it are not built, or are scrapped;
+  - flies up to eight Bombers, as many as its aluminum feeds, all at one city
+    at a time;
+  - strikes first where soldiers can walk in within three turns, and never
+    where a strike costs more of its own army than it wins;
+  - trains soldiers with every other queue its income carries. Space projects,
+    grants and other new Builders stop.
+
+  The nearest soldiers take every city standing open, and those the war has
+  left behind march to the nearest rival.
   A civilization that loses its last city is out at once, even with a Settler
   left, and liberating a city does not bring one back.
   City-states and Free Cities do not count, and a team left together counts as
   one. **Restart sim** still ends it early. The button is not offered when one
   civilization is already left.
-- **Always on**, to the right of **One more turn**, does the same after every
+- **Always on**, to the right of **Last civ standing**, does the same after every
   game. It is off until you tick it, and the browser remembers it. The result
-  still shows for the time set in **Between games**, the count reads *One more
-  turn in* instead of *Next game in*, and at zero the same world plays on. Once
+  still shows for the time set in **Between games**, the count reads *Last civ
+  standing in* instead of *Next game in*, and at zero the same world plays on. Once
   one civilization is left, or after a drawn battle, the next game starts as
   usual.
 

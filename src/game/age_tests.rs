@@ -206,7 +206,7 @@ fn a_legacy_save_recovers_the_exact_dynamic_threshold() {
 #[test]
 fn an_online_game_asks_the_live_era_score() {
     let ask = |era, cities, dark, golden| {
-        Game::age_thresholds(GameSpeed::Online, era, cities, dark, golden)
+        Game::age_thresholds(14, GameSpeed::Online, era, cities, dark, golden)
     };
     // Every one of 313 logged games opens at 8 and 19.
     assert_eq!(ask(0, 1, 0, 0), (8, 19));
@@ -222,9 +222,9 @@ fn an_online_game_asks_the_live_era_score() {
         (GameSpeed::Epic, (15, 30)),
         (GameSpeed::Marathon, (16, 33)),
     ] {
-        assert_eq!(Game::age_thresholds(speed, 1, 1, 0, 0), bases);
+        assert_eq!(Game::age_thresholds(14, speed, 1, 1, 0, 0), bases);
         let shifted = (bases.0 + 7, bases.1 + 7);
-        assert_eq!(Game::age_thresholds(speed, 1, 3, 0, 1), shifted);
+        assert_eq!(Game::age_thresholds(14, speed, 1, 3, 0, 1), shifted);
     }
 }
 

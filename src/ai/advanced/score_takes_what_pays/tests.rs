@@ -138,7 +138,7 @@ fn the_open_city_pays_and_is_picked_only_with_the_gene_on_a_score_seat() {
         take.standing >= 1 && take.bodies <= SCORE_TAKE_MAX_BODIES,
         "{take:?}"
     );
-    assert!(AdvancedAi::score_take_pays(&take));
+    assert!(seat(true).score_take_pays(&take));
 }
 
 #[test]
@@ -283,3 +283,136 @@ fn the_takers_at_the_city_open_the_war_and_every_hold_keeps_it() {
 }
 
 // ---- The graded versions (`-2`, `-3`, `-4`).
+
+/// The board with three Swordsmen, a treasury and weak rivals.
+fn idle_board() -> (Game, u32) {
+    let (mut game, forward) = board();
+    swordsmen(&mut game);
+    weak_rivals(&mut game);
+    game.players[0].gold = 500.0;
+    (game, forward)
+}
+
+fn idle_army(target: VictoryTarget) -> AdvancedAi {
+    let mut ai = AdvancedAi::targeting(target);
+    ai.enable_idle_army_takes_the_open_city();
+    ai
+}
+
+#[test]
+fn the_idle_army_ships_off() {
+    opt_in_off_in_both_controllers("idle-army-takes-the-open-city", |ai| {
+        ai.idle_army_takes_the_open_city
+    });
+}
+
+#[test]
+fn an_idle_army_takes_the_open_city_on_three_lanes() {
+    let (game, forward) = idle_board();
+    for target in [
+        VictoryTarget::Science,
+        VictoryTarget::Culture,
+        VictoryTarget::Diplomacy,
+    ] {
+        assert_eq!(
+            AdvancedAi::targeting(target).score_take_pick(&game, 0, false),
+            None,
+            "off: nothing"
+        );
+        // The Score seat's version two is on in the live list: it stays the Score seat's.
+        let mut ai = idle_army(target);
+        ai.enable_score_seat_takes_what_pays_2();
+        let take = ai
+            .score_take_pick(&game, 0, false)
+            .expect("the open city is taken");
+        assert_eq!((take.rival, take.city), (1, forward));
+        assert_eq!(take.production, 0.0, "nothing is built for it");
+    }
+    for (target, why) in [
+        (VictoryTarget::Domination, "a conqueror plans its own wars"),
+        (VictoryTarget::Religion, "left out until a fair test"),
+    ] {
+        assert_eq!(
+            idle_army(target).score_take_pick(&game, 0, false),
+            None,
+            "{why}"
+        );
+    }
+}
+
+#[test]
+fn an_idle_army_builds_nothing_and_leaves_the_strong_alone() {
+    let (mut game, _) = idle_board();
+    let ai = idle_army(VictoryTarget::Science);
+    assert!(ai.score_take_pick(&game, 0, false).is_some());
+    for unit in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(unit);
+    }
+    assert_eq!(
+        ai.score_take_pick(&game, 0, false),
+        None,
+        "no soldier stands: none is raised for it"
+    );
+    let (mut game, _) = idle_board();
+    let ours = game.military_power(0);
+    Arc::make_mut(&mut game.observed_military_power).insert(1, 1.1 * ours);
+    assert_eq!(
+        ai.score_take_pick(&game, 0, false),
+        None,
+        "its owner is stronger than us"
+    );
+}
+
+#[test]
+fn an_idle_army_asks_a_real_city() {
+    let (mut game, forward) = idle_board();
+    let ai = idle_army(VictoryTarget::Culture);
+    game.cities.get_mut(&forward).unwrap().pop = 2;
+    assert_eq!(
+        ai.score_take_pick(&game, 0, false),
+        None,
+        "two citizens are not worth a war"
+    );
+    game.cities.get_mut(&forward).unwrap().pop = 3;
+    assert!(ai.score_take_pick(&game, 0, false).is_some());
+}
+
+#[test]
+fn an_idle_army_sees_the_war_it_began_through() {
+    let (mut game, forward) = idle_board();
+    let mut ai = idle_army(VictoryTarget::Culture);
+    // Obsolete soldiers come into sight round the city, many of them.
+    for x in 7..11 {
+        for y in 13..15 {
+            game.spawn_test_unit("warrior", 1, (x, y));
+        }
+    }
+    // Our army is the larger one all told, but not beside the city.
+    let ours = 2.0 * game.military_power(1);
+    Arc::make_mut(&mut game.observed_military_power).insert(0, ours);
+    let picks =
+        |ai: &AdvancedAi, game: &Game| ai.score_take_pick(game, 0, false).map(|take| take.city);
+    let board = ai.score_take_board(&game, 0);
+    let refused = ai.score_take_circumstances(&game, 0, &board[0], false);
+    assert!(
+        refused.as_ref().is_err_and(|why| why.contains("outweigh")),
+        "{refused:?}"
+    );
+    assert_eq!(picks(&ai, &game), None, "no war is begun against them");
+    game.at_war.insert((0, 1));
+    assert_eq!(picks(&ai, &game), None, "nor is a war they began ours");
+    ai.score_take_state.war_base = Some((game.players[1].civ.clone(), (0, 0, 0, 0)));
+    assert_eq!(
+        picks(&ai, &game),
+        Some(forward),
+        "the war it declared goes on"
+    );
+    Arc::make_mut(&mut game.observed_military_power).insert(1, 1.3 * ours);
+    assert_eq!(picks(&ai, &game), None, "until its owner outgrows us");
+    game.at_war.clear();
+    ai.score_take_observe(&game, 0);
+    assert!(
+        ai.score_take_state.war_base.is_none(),
+        "peace ends the commitment"
+    );
+}

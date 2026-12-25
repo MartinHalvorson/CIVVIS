@@ -33,11 +33,12 @@ with five computer opponents and all victories enabled. If a leader
 cannot recruit a Great Prophet, an eligible opponent can take the
 religion opening instead. Play Now also uses the default mix.
 
-Version 8 gives rivals new ways to handle a shortage of gold or
-production. They can also protect their religion and contest a
-diplomatic victory. Existing games keep their opening strategies.
-Version 8 also fixes a Hot Seat issue that left CIVVIS opponents
-without strategies even when **Choose AI** was set to the default.
+With version 9 the [full CIVVIS engine](#the-full-engine-in-single-player)
+can play these opponents, once the free CIVVIS app is open beside the
+game; on a Mac the app can also start by itself with the game. Without the app the mod's own AI plays them: it chooses policy
+cards more often again, puts a Campus and its Library first, and
+prepares a launch city before Rocketry. Existing games keep their
+opening strategies.
 
 | Choose AI | What happens |
 | --- | --- |
@@ -88,6 +89,26 @@ checked the download. It never edits your subscription.
 For local play, choose **Multiplayer → Hot Seat** and leave at least one
 slot set to **Computer**. Use one major AI overhaul at a time and keep the
 mod enabled while continuing a save that uses it.
+
+### When a rival is close to winning
+
+Civ VI warns you when another civilization nears a Culture Victory, but has
+no such warning for the other victories. In a game with CIVVIS opponents you
+get a notification when:
+
+- a foreign religion leads in your civilization, or is one city short of it
+- a foreign religion leads in every civilization but one
+- a rival needs two more launches for a Science Victory, then one, and when
+  its expedition has left
+- a rival is four points or less from a Diplomatic Victory
+
+Click one to see the place: the city of yours that decides, or the rival's
+capital if you have explored it. Each notification comes once in a game, and
+a newer one takes the place of the last about the same kind of victory.
+
+World Rankings shows the same facts. A civilization you have not met is never
+named. Teammates and victory types that are switched off cause no warning.
+Network games have none.
 
 ### Checking a CIVVIS opponent
 
@@ -623,7 +644,8 @@ establish installation and activation. They do not measure win rates.
 With the CIVVIS app open beside the game (**Single Player** in its window, or
 `python3 tools/civ6_solo.py --person` from a checkout), the Rust engine that plays our
 own games plays the computer rivals **Choose AI** gives to CIVVIS. They stay computer
-players and use the same **CIVVIS bonuses** setting as the standalone mod. The engine
+players and use the same **CIVVIS bonuses** setting as the standalone mod
+([In the Steam mod](CIV6_HOTSEAT_HANDICAP.md#in-the-steam-mod)). The engine
 sees what that rival can see, and saves are ordinary Single Player saves.
 
 1. As a game loads, `CivvisSoloMark.lua` looks for a living program in the settings
@@ -665,7 +687,9 @@ genome with the live lists):
 | One Diplomacy, one Religion, the rest Culture | **119** | Culture 90, Religion 54, Diplomacy 6 |
 
 The first row is the real game's too: engine rivals won there on Science at turns 138 and
-140.
+140. With goals of their own they won real games on Science at turns 129 and 137 and on Culture
+at turn 117, and, played on from one save of turn 64, on Religion at turn 102 and on Culture at
+turn 111 (Deity, Online, five engine rivals, the person's seat played by a test script).
 
 Only one seat plays for Culture, although the simulator likes several. That victory needs
 more visitors than any rival keeps tourists at home, and in the real game a second Culture
@@ -690,6 +714,21 @@ One makes the table no slower, two do. It rarely wins by conquest (3%) and chang
 when another victory is nearer. In the real game (`single-20261225T001615Z`, Deity,
 Online) it declared war on two rivals (t84, t91), took two city-states, had the most
 cities (14) and won the game on Science at turn 137.
+
+**A city left open is taken, by you or by anyone else.** A rival on Science, Culture or
+Diplomacy builds no army for a war, but it has soldiers, and it uses them on a neighbour's
+city of three or more citizens that they can take as they stand
+(`idle-army-takes-the-open-city`, armed in `deploy/hotseat-force-on.txt`). As a rule it
+denounces the owner first and declares war about five turns later, so there is time for
+Walls. It leaves friends and allies alone, and an owner whose army is the larger. In
+three real games from one save (`single-20261225T052542Z`, `T060604Z` and `T165520Z`, Deity,
+Online) a Culture rival denounced the person at turns 69 to 71, declared war at turns 74 to 76
+and took their only city at turns 101, 95 and 84 to 89; before the rule, about 45 games had seen
+one war on the person. In the last of them the person had what the game allows a player, up to
+eight soldiers, one a tile; in the first two 27 stood on the city's own tile. The test script
+builds no Walls, which a real player can in the turns between. Against other engine rivals the rule costs nothing: 270 of
+1,440 simulated seats won with it and 269 without, each map played both ways. A Religion
+seat does without it.
 
 Release the app first and the item second: the Workshop page sends players to a download
 that must already have **Single Player** in it.

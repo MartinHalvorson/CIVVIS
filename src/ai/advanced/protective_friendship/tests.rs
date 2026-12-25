@@ -397,6 +397,7 @@ fn a_pending_alliance_proposal_does_not_block_the_renewal() {
                 give_gold: 0.0,
                 give_gpt: 0.0,
                 request_gold: 0.0,
+                request_gpt: 0.0,
                 // An alliance proposal bundles the friendship, as the
                 // alliance desk's does; the other pending deal is a
                 // passage sale, which carries neither.
@@ -487,6 +488,7 @@ fn an_active_city_campaign_bars_friendship_offers_and_accepts() {
         give_gold: 0.0,
         give_gpt: 0.0,
         request_gold: 0.0,
+        request_gpt: 0.0,
         open_borders: false,
         friendship: true,
         peace: false,
@@ -532,6 +534,7 @@ fn nobody_is_befriended_where_only_conquest_wins() {
             give_gold: 0.0,
             give_gpt: 0.0,
             request_gold: 0.0,
+            request_gpt: 0.0,
             open_borders: false,
             friendship: true,
             peace: false,

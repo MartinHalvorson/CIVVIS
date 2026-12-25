@@ -330,12 +330,57 @@ local function nextAsk(open)
 		if list[i].turn ~= open.turn then table.remove(list, i); end
 	end
 	for i, ask in ipairs(list) do
-		if ask.to ~= person() then return table.remove(list, i); end
+		if ask.kind == "ACCEPTED" and ask.to ~= person() and (X.CivvisSoloSeats or listed)[ask.to] then
+			return table.remove(list, i);
+		end
 	end
 	return nil;
 end
 
--- Put a deal's terms (CivvisSoloSeat.lua `terms`) on the open seat's side of the table,
+-- The proposal, the other engine's answer and the deal the game validated must
+-- describe the same exchange. Civ VI can reorder items. Match each only once.
+local function sameTerms(a, b)
+	if #a ~= #b then return false; end
+	local used = {};
+	for _, item in ipairs(a) do
+		local found;
+		for i, term in ipairs(b) do
+			if not used[i] and item.from == term.from and item.kind == term.kind
+					and item.sub == term.sub and item.value == term.value
+					and item.amount == term.amount and item.duration == term.duration then
+				used[i], found = true, true;
+				break;
+			end
+		end
+		if not found then return false; end
+	end
+	return true;
+end
+
+-- Both the seat and this context read the same fields. Keep only plain values:
+-- the agent will use the working deal again while this one waits.
+local function readTerms(from, to, expected)
+	local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, from, to);
+	local items = {};
+	for item in deal:Items() do
+		local owner, kind = item:GetFromPlayerID(), item:GetType();
+		if (owner ~= from and owner ~= to) or kind == nil then return nil; end
+		local term = { from = owner, kind = kind, amount = item:GetAmount(), duration = item:GetDuration() or 0 };
+		if kind ~= DealItemTypes.GOLD and kind ~= DealItemTypes.FAVOR then
+			term.sub, term.value = item:GetSubType(), item:GetValueType();
+		end
+		items[#items + 1] = term;
+	end
+	if #items == 0 or #items ~= deal:GetItemCount() then return nil; end
+	if expected ~= nil and not sameTerms(items, expected) then return nil; end
+	return items;
+end
+X.CivvisSoloTerms = function(from, to, expected)
+	local ok, items = pcall(readTerms, from, to, expected);
+	if ok then return items; end
+end
+
+-- Put the agreed terms on the open seat's side of the table,
 -- item by item as the trade screen does (DiplomacyDealView.lua:870-879, :1336-1342).
 -- False when it cannot be had as agreed: the goods are gone, or the Gold is spent.
 local function lay(from, to, items)
@@ -355,7 +400,7 @@ local function lay(from, to, items)
 		end
 	end
 	deal:Validate();
-	return deal:IsValid() == true and deal:GetItemCount() > 0;
+	return deal:IsValid() == true and X.CivvisSoloTerms(from, to, items) ~= nil;
 end
 
 -- A deal both engines have agreed to is made: the ACCEPTED alone, in a session with the
@@ -392,8 +437,9 @@ local function trade(open, dt)
 		deal.step, deal.wait, made = 1, 0, nil;
 		DiplomacyManager.RequestSession(deal.seat, deal.to, "MAKE_DEAL");
 	elseif deal.step == 1 and (deal.wait > 0.5 or DiplomacyManager.FindOpenSessionID(deal.seat, deal.to) ~= nil) then
-		deal.sent = deal.wait <= 0.5 and lay(deal.seat, deal.to, deal.items);
-		if deal.sent then DealManager.SendWorkingDeal(DealProposalAction.ACCEPTED, deal.seat, deal.to); end
+		local ok, laid = false, false;
+		if deal.wait <= 0.5 then ok, laid = pcall(lay, deal.seat, deal.to, deal.items); end
+		deal.sent = ok and laid and pcall(DealManager.SendWorkingDeal, DealProposalAction.ACCEPTED, deal.seat, deal.to);
 		deal.step, deal.wait = 2, 0;
 	elseif deal.step == 2 and deal.wait >= 0.05 and (made ~= nil or not deal.sent or deal.wait >= LATE) then
 		deal.closings = closings;

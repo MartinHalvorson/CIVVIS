@@ -1,0 +1,208 @@
+{
+  "airport": {
+    "cost": 400
+  },
+  "amphitheater": {
+    "cost": 120,
+    "yields": {
+      "culture": 3
+    }
+  },
+  "archaeological_museum": {
+    "yields": {
+      "culture": 4
+    }
+  },
+  "armory": {
+    "great_person_points": {
+      "general": 2
+    }
+  },
+  "bank": {
+    "great_person_points": {
+      "merchant": 2
+    },
+    "yields": {
+      "gold": 6
+    }
+  },
+  "barracks": {
+    "yields": {
+      "production": 2
+    }
+  },
+  "basilikoi_paides": {
+    "yields": {
+      "production": 2
+    }
+  },
+  "cathedral": {
+    "great_work_slots": {
+      "any": 1,
+      "religious_art": null
+    }
+  },
+  "coal_power_plant": {
+    "cost": 330
+  },
+  "dar_e_mehr": {
+    "yields": {
+      "culture": 3
+    }
+  },
+  "electronics_factory": {
+    "cost": 290,
+    "yields": {
+      "culture": 4
+    }
+  },
+  "factory": {
+    "cost": 290
+  },
+  "flood_barrier": {
+    "cost": 120,
+    "tech": "scientific_theory"
+  },
+  "food_market": {
+    "cost": 290,
+    "yields": {
+      "food": 5
+    }
+  },
+  "grand_bazaar": {
+    "civic": "guilds",
+    "great_person_points": {
+      "merchant": 2
+    },
+    "tech": null,
+    "yields": {
+      "gold": 6
+    }
+  },
+  "gurdwara": {
+    "yields": {
+      "food": 3
+    }
+  },
+  "hangar": {
+    "cost": 320
+  },
+  "lighthouse": {
+    "housing": 0
+  },
+  "medieval_walls": {
+    "cost": 200,
+    "outer_defense": 75
+  },
+  "meeting_house": {
+    "yields": {
+      "production": 3
+    }
+  },
+  "military_academy": {
+    "great_person_points": {
+      "general": 2
+    }
+  },
+  "nuclear_power_plant": {
+    "yields": {
+      "production": 8,
+      "science": 6
+    }
+  },
+  "oil_power_plant": {
+    "tech": "refining",
+    "yields": {
+      "production": 6
+    }
+  },
+  "ordu": {
+    "cost": 90,
+    "yields": {
+      "production": 2
+    }
+  },
+  "palace": {
+    "amenity": 1
+  },
+  "palgum": {
+    "housing": 0
+  },
+  "queens_bibliotheque": {
+    "great_work_slots": {
+      "any": 6,
+      "art": null,
+      "music": null,
+      "writing": null
+    }
+  },
+  "renaissance_walls": {
+    "outer_defense": 75
+  },
+  "seaport": {
+    "cost": 360,
+    "great_person_points": {
+      "admiral": 3
+    },
+    "tech": "steam_power"
+  },
+  "sewer": {
+    "amenity": 1
+  },
+  "shopping_mall": {
+    "yields": {
+      "gold": 10
+    }
+  },
+  "stable": {
+    "cost": 90,
+    "yields": {
+      "production": 2
+    }
+  },
+  "stock_exchange": {
+    "great_person_points": {
+      "merchant": 3
+    },
+    "yields": {
+      "gold": 8
+    }
+  },
+  "synagogue": {
+    "yields": {
+      "faith": 9
+    }
+  },
+  "tlachtli": {
+    "amenity": 1,
+    "cost": 100,
+    "regional_range": 6,
+    "yields": {
+      "culture": 1,
+      "faith": null
+    }
+  },
+  "tsikhe": {
+    "cost": 100,
+    "great_person_points": {
+      "prophet": 1
+    },
+    "outer_defense": 100,
+    "tech": "masonry",
+    "yields": {
+      "culture": 1
+    }
+  },
+  "walls": {
+    "cost": 100,
+    "outer_defense": 75
+  },
+  "wat": {
+    "yields": {
+      "science": 3
+    }
+  },
+  "workshop": {
+    "cost": 160
+  }
+}
