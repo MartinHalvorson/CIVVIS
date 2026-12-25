@@ -8078,7 +8078,7 @@ in-game text.
 A pillaged University, Factory, Holy Site or Plaza pays nothing. "Coastal" is any
 water beside the City Center, as elsewhere in the engine.
 
-**Not modelled:** Qin's Builders on Wonders and his Canals at Masonry; Dido's
+**Not modelled:** Qin's Canals at Masonry (his Builders are below); Dido's
 move of the capital and the embarked Settlers' rules beyond their sight; that
 Lincoln's Plantations cost 2 Loyalty; and Bolivar's Comandante Generals. Those
 came to his capital on the first turn of every new world era in both logged games
@@ -8123,6 +8123,29 @@ none of those games had it.
 Inquisitors remove all of the other religions (75 and `TRAIT_INQUISITORS_FULL_EVICT`
 25); healing after acting on a Pā (`TRAIT_MAORI_PA`); and that the 5% Culture for each
 city-state is Pericles's and not Gorgo's.
+
+## First Emperor is Qin's, and his Builders work on Wonders (2026-12-25)
+
+`game/leader_remainders.rs`. `FIRST_EMPEROR_TRAIT` belongs to `LEADER_QIN` alone. We
+gave its extra charge to all of China. In 25 logged games, five for each leader, the
+Builders first seen by turn 60 had:
+
+| Leader | Builders | Charges |
+|---|---:|---|
+| Qin (Mandate of Heaven) | 22 | 4 on 21, 5 on one |
+| Qin (Unifier), Yongle, Wu Zetian, Kublai Khan of China | 89 | 3 on all |
+
+The other row, `TRAIT_BUILDER_WONDER_PERCENT` 15, was missing. A Builder of Qin's on
+the site of the Ancient or Classical Wonder its city is building now spends a charge
+for 15% of the cost, at most once a turn for each Builder, and the last charge can
+finish it. The Wonder's era is the one of its technology or civic, and the command's
+`MaxEra` 2 is the Classical Era.
+
+**From the rows and the text alone:** the 15%. No logged game has used the command,
+and the live bridge does not send it yet, so a live seat never plans on it. A
+simulated seat takes the job from a tile away, when the share is worth more than the
+charge and than a turn of the city's own Production, as an Aztec one does for a
+district.
 
 ## What the Statue, Stonehenge and Forts give (2026-12-24)
 
