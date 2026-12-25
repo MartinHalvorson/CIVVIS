@@ -55,8 +55,11 @@ that wins at the World Congress is a science-lane win, so each lane says which
 victories its wins were. The level's one number is an average over lanes and
 civilizations that stand far apart, and which of them the host deals is the
 operator's choice (`tools/leader_ledger.py` holds the leader table's evidence
-from a seat's own run directories). With `--victory-settings` each lane is
-split by the Diplomatic setting too. The same read separates stock Firaxis
+from a seat's own run directories). Each lane is split by the Diplomatic
+setting too (`--no-victory-settings` leaves that out). It is read without
+being asked for because the level's one number hides it: in the seven days to
+2026-12-25 it was 17/62 at Lv 8, and that was 17/28 with the Diplomatic
+victory open and 0/34 with it off. The same read separates stock Firaxis
 rivals from games with rival mods. Only the counted seat's explicit empty
 `rival_mods` list confirms stock. A missing readback stays unknown, even
 when the game was launched as a stock game. Within the stock field the
@@ -1641,19 +1644,19 @@ def text(state: dict) -> str:
     rec = f["record"]
     out += ["", f"{f['name']}: {rec['wins']}/{rec['games']} = {pct(rec['rate'])} "
                 f"(95% {interval_text(rec)}, par {pct(rec['par'])}, {rec['verdict'] or 'no games'})"]
-    against = level_by_opponent(state.get("opponents"), f["level"])
-    if against:
-        out.append("  by the AI across the table, and how each was lost (the line above adds these together):")
-        for row in against:
-            out.append(f"    {row['opponent']:<22} {row['wins']:>3}/{row['games']:<4} {pct(row['rate']):>5}  "
-                       f"95% {interval_text(row)}  ({losses_text(row['losses'])})")
     if "diplomatic" in f:
         d = f["diplomatic"]
         out.append(f"  Diplomatic victory off: {d['off']['wins']}/{d['off']['games']} = {pct(d['off']['rate'])} "
                    f"(95% {interval_text(d['off'])}); on: {d['on']['wins']}/{d['on']['games']} = "
                    f"{pct(d['on']['rate'])}; setting unknown: {d['unknown']}")
     else:
-        out.append("  Diplomatic setting not read (add --victory-settings; it reads each game's seat event)")
+        out.append("  Diplomatic setting not read (--no-victory-settings)")
+    against = level_by_opponent(state.get("opponents"), f["level"])
+    if against:
+        out.append("  by the AI across the table, and how each was lost (the line above adds these together):")
+        for row in against:
+            out.append(f"    {row['opponent']:<22} {row['wins']:>3}/{row['games']:<4} {pct(row['rate']):>5}  "
+                       f"95% {interval_text(row)}  ({losses_text(row['losses'])})")
     if f.get("by_opponent"):
         out.append("  Rival mods reported by the game")
         for row in f["by_opponent"]:
@@ -1916,9 +1919,9 @@ def main(argv: list[str] | None = None) -> int:
                         help="count every game, not only 1 CIVVIS + 5 AI on 6P Continents")
     parser.add_argument("--level", default=DEFAULT_LEVEL, choices=RUNGS,
                         help="the level the detail sections read (default: deity)")
-    parser.add_argument("--victory-settings", action="store_true",
+    parser.add_argument("--victory-settings", action=argparse.BooleanOptionalAction, default=True,
                         help="split the level by rival mods and Diplomatic victory, and stock games by all six "
-                             "victory switches from each recorded seat (summary first, event log if needed)")
+                             "victory switches from each recorded seat (summary first, event log if needed; default)")
     parser.add_argument("--runs", metavar="DIR", help="a local runs directory (runs/<tag>/summary.json, "
                                                       "`live_ledger.py pull` layout) to read before the ledger tree")
     parser.add_argument("--summaries", type=int, default=SUMMARY_LIMIT, metavar="N",
