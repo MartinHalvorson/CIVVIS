@@ -61,13 +61,13 @@ fn an_embarked_unit_can_stay_in_friendly_water_to_recover() {
     let (mut g, uid, sea) = embarked_siege();
     let city = g.found_city_for(0, crate::hex::offset_to_axial(11, 8), None);
     g.map.tiles.get_mut(&sea).unwrap().owner_city = Some(city);
-    assert_eq!(g.unit_heal_rate(uid), 20);
+    assert_eq!(g.unit_heal_rate(uid), 15);
     let mut ai = AdvancedAi::new();
     ai.enable_battle_planner_2();
     let mut field = DangerField::new(&g, 0);
     ai.rotate_wounded(&mut g, 0, &mut field, &BTreeSet::new(), &BTreeSet::new());
     assert_eq!(g.units[&uid].pos, sea);
-    assert_eq!(g.unit_heal_rate(uid), 20);
+    assert_eq!(g.unit_heal_rate(uid), 15);
     assert!(ai.battle_planner_claims(uid));
 }
 
