@@ -8801,10 +8801,10 @@ class TheLadderKeeperIsInstalledSomewhereItSurvives(unittest.TestCase):
 
     def test_nor_is_a_temporary_folder(self):
         # Services were found naming clones in a temporary folder twice.
-        with mock.patch.object(collab.Path, "home", staticmethod(lambda: Path("/Users/somebody"))):
+        with mock.patch.object(collab.Path, "home", staticmethod(lambda: Path("/Users/civvis"))):
             for root in (tempfile.gettempdir(), "/private/tmp", "/tmp"):
                 self.assertTrue(collab.ephemeral_service_source(Path(root) / "scratch/CIVVIS/tools/ops/memguard.py"), root)
-            self.assertFalse(collab.ephemeral_service_source(Path("/Users/somebody/tmp/CIVVIS/tools/ops/memguard.py")))
+            self.assertFalse(collab.ephemeral_service_source(Path("/Users/civvis/tmp/CIVVIS/tools/ops/memguard.py")))
 
     def test_a_scratch_clone_leaves_a_durable_memory_guard_alone(self):
         with tempfile.TemporaryDirectory() as tmp:

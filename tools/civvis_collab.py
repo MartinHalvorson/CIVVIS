@@ -6783,7 +6783,8 @@ def ephemeral_service_source(path: Path) -> bool:
     path = Path(path)
     if any(part.startswith(".civvis-") for part in path.parts):
         return True
-    if Path.home() in path.parents:
+    # macOS spells its temporary folder /var and /private/var.
+    if {Path.home(), Path.home().resolve()} & set(path.parents):
         return False
     return any(Path(root) in path.parents for root in (
         tempfile.gettempdir(), "/tmp", "/private/tmp", "/var/folders", "/private/var/folders"))
