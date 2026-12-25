@@ -6301,6 +6301,76 @@ impl Game {
         self.refresh_visibility_parallel(members, memory_world, pool);
     }
 
+    /// Show `pid` the ground in `shown` once, as it stands now. What it had not
+    /// explored it now has: its Natural Wonders and continents are found and the
+    /// owners of its land are met. Nothing of it stays in sight, and what was
+    /// explored before keeps the memory it had.
+    fn show_ground(&mut self, pid: usize, shown: impl Iterator<Item = Pos>) {
+        if self.visibility_suppressed {
+            return;
+        }
+        let explored = &self.players[pid].explored;
+        let mut fresh: Vec<(u32, Pos)> = shown
+            .filter(|pos| !explored.contains(pos))
+            .filter_map(|pos| Some((self.map.tiles.index_of(pos)? as u32, pos)))
+            .collect();
+        if fresh.is_empty() {
+            return;
+        }
+        fresh.sort_unstable();
+        let mut bits = TileBits::with_capacity(self.map.tiles.len());
+        for &(index, _) in &fresh {
+            bits.insert(index as usize);
+        }
+        let span = (0, bits.words().len());
+        self.record_contacts_in_sight_bounded(
+            pid,
+            &bits,
+            span,
+            None,
+            ContactRosterSource::None,
+            None,
+        );
+        let _ = self.refresh_visibility_snapshot_inner(pid, &bits, &fresh, false, None);
+        self.forget_last_snapshots();
+    }
+
+    /// The Earth Satellite "reveals the geography of any unexplored corner of
+    /// the world". That is no voyage around it: in 9 logged games a launch
+    /// uncovered the last longitudes and none paid for a circumnavigation, then
+    /// or later.
+    pub(super) fn show_the_world(&mut self, pid: usize) {
+        let world: Vec<Pos> = self.map.tiles.keys().copied().collect();
+        if !self.host_runs(pid) {
+            let player = &mut self.players[pid];
+            player.went_around = true;
+            player.lap_bands.clear();
+            self.show_ground(pid, world.iter().copied());
+        }
+        self.players[pid].explored.extend(world);
+    }
+
+    /// A city-state shows its Suzerain everything it has explored, and not only
+    /// what it sees now. One first met at war shares neither.
+    pub(super) fn show_city_state_map(&mut self, pid: usize, minor: usize) {
+        if self.host_runs(pid) || self.players[pid].met_at_war.contains(&minor) {
+            return;
+        }
+        let known = self.players[minor].explored.clone();
+        self.show_ground(pid, known.iter().copied());
+    }
+
+    /// The maps of every city-state that follows `pid` as its turn begins,
+    /// however it came to: a Governor makes a Suzerain too.
+    pub(super) fn show_city_state_maps(&mut self, pid: usize) {
+        if !self.may_be_a_suzerain(pid) {
+            return;
+        }
+        for minor in self.suzerained_minors(pid) {
+            self.show_city_state_map(pid, minor);
+        }
+    }
+
     /// Permanently exchange the newest last-seen map state among players who
     /// share explored-map knowledge. Current visibility is still calculated
     /// separately and units are deliberately never copied into memory.
@@ -6355,18 +6425,7 @@ impl Game {
                 }
             }
         }
-        // Memory just arrived from somewhere other than a sweep, so no seat's
-        // last snapshot can be assumed to still describe it.
-        self.remembered_under.iter_mut().for_each(|slot| {
-            let under = Arc::make_mut(slot);
-            under.stamp = 0;
-            under.tiles = 0;
-            under.turn_vis_flags = 0;
-            under.explored_only = false;
-            under.explored_state_id = 0;
-            under.city_owners_mask = 0;
-            under.city_world_stamp = 0;
-        });
+        self.forget_last_snapshots();
         // Allies pool what they know, and a ring closed between two of them is
         // still a closed ring: each side has sailed its half and the charts
         // agree where they meet. Shared memory is the one path that grows
@@ -6377,6 +6436,21 @@ impl Game {
         for member in members {
             self.update_world_lap(*member, &pooled);
         }
+    }
+
+    /// Memory just arrived from somewhere other than a sweep, so no seat's last
+    /// snapshot can be assumed to still describe it.
+    fn forget_last_snapshots(&mut self) {
+        self.remembered_under.iter_mut().for_each(|slot| {
+            let under = Arc::make_mut(slot);
+            under.stamp = 0;
+            under.tiles = 0;
+            under.turn_vis_flags = 0;
+            under.explored_only = false;
+            under.explored_state_id = 0;
+            under.city_owners_mask = 0;
+            under.city_world_stamp = 0;
+        });
     }
 
     pub(super) fn backfill_visibility_memory(&mut self) {

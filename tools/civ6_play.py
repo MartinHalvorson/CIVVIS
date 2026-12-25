@@ -1409,6 +1409,7 @@ def build_config(args: argparse.Namespace) -> dict:
     deal_sessions = getattr(args, "deal_sessions", None)
     if deal_sessions is None:
         deal_sessions = False
+    bonuses = ai_bonuses.config(args, requested_players(args) or 0)
     config = {
         "RunTag": args.tag,
         "AutoStart": True,
@@ -1446,7 +1447,7 @@ def build_config(args: argparse.Namespace) -> dict:
         "AiFixId": rival_mods.OWN_MOD_ID,
         **own_mod_config(args),
         # `--cheat-level`, `--rival-cheat-level`: no key at all in any other game.
-        **ai_bonuses.config(args, requested_players(args) or 0),
+        **bonuses,
         "Difficulty": args.difficulty,
         "GameSpeed": args.speed,
         # The seed rows are a diagnostic probe only. They are omitted from normal
@@ -1548,7 +1549,8 @@ def build_config(args: argparse.Namespace) -> dict:
         "GarrisonPerCity": args.garrison_per_city,
         # Mirror the board into the log once a turn so CIVVIS can be the engine
         # that decides. Off by default: it is the largest emit in the mod.
-        "ExportState": state_export_enabled(args),
+        # The board export also relays the gameplay script's seat_bonus events.
+        "ExportState": state_export_enabled(args) or bool(bonuses),
         "ActionTransitions": getattr(args, "action_transitions", False),
         "IsolatedActionProbes": getattr(args, "isolated_action_probes", False),
         # Ask every candidate inbound API what it holds, once a turn, and emit the
@@ -6326,6 +6328,14 @@ def _attach_running_game(args: argparse.Namespace) -> int:
     # mod that started it, not a host policy edited for the next game.
     args.victories_off = config["VictoriesOff"] = installed.get("VictoriesOff") or []
     args.rival_mods = config["RivalMods"] = installed.get("RivalMods") or []
+    # The running mod owns the levels even when the attaching command omits them.
+    for key in ("HandicapSinglePlayer", "HotseatAgentCheatLevels", "HotseatFiraxisCheatLevels",
+                "AiFixBonuses"):
+        if key in installed:
+            config[key] = installed[key]
+        else:
+            config.pop(key, None)
+    ai_bonuses.mark(run_dir, config)
     config.pop("AiFixTrial", None)
     config.update(own_mod_config(args))
 
@@ -6390,7 +6400,10 @@ def _attach_running_game(args: argparse.Namespace) -> int:
                 state["turn"] = max(state["turn"], turn)
         if kind == "state":
             record_development(state, event)
-        if kind == "seat":
+            ai_bonuses.observe_cities(state, event)
+        elif kind == "seat_bonus":
+            state["bonuses"].append(event)
+        elif kind == "seat":
             state["seat"] = event
             configured, modes_match, ruleset_match = seat_matches_requested(event, args)
             state["configured"] = configured
@@ -7013,8 +7026,15 @@ def run_summary(args: argparse.Namespace, config: dict, state: dict,
     """
     decides = getattr(args, "civvis_decides", False)
     founds = sorted(state.get("founds") or [])
+    bonuses = ai_bonuses.readback(state.get("bonuses", ()), config,
+                                  founded=len(state["bonus_cities"]) if "bonus_cities" in state else None)
+    if bonuses and not bonuses["took"]:
+        print(f"⚠ [bonuses] asked for {bonuses['asked']} by seat, the game gave "
+              f"{bonuses['given']}: {bonuses.get('problems') or 'incomplete readback'}",
+              file=sys.stderr, flush=True)
     return {
         "tag": args.tag,
+        **({"ai_bonuses": bonuses} if bonuses else {}),
         "finished_utc": utc_stamp(),
         "difficulty": config["Difficulty"],
         "map_size": config["MapSize"],
@@ -7710,6 +7730,7 @@ def _play(args: argparse.Namespace,
                   f"{event.get('held_s')}s", flush=True)
         if kind == "state" and event.get("ctx") == "agent":
             # Re-read every turn: see `victory_race_lead`.
+            ai_bonuses.observe_cities(state, event)
             state["race_lead"] = civ6_give_up.victory_race_lead(event)
         if kind == "host":
             state["hosted"] = bool(event.get("started"))
@@ -8196,12 +8217,6 @@ def _play(args: argparse.Namespace,
         summary["firaxis_self_play"] = firaxis_self_play_summary(
             self_play, load_start=self_play["load_start"], load_end=host_load(),
             run_seconds=(summary.get("timing") or {}).get("seconds"))
-    if bonuses := ai_bonuses.readback(state["bonuses"], config):
-        summary["ai_bonuses"] = bonuses
-        if not bonuses["took"]:
-            print(f"⚠ [bonuses] asked for {bonuses['asked']} by seat, the game gave "
-                  f"{bonuses['given']}: {bonuses.get('problems') or 'the script said nothing'}",
-                  file=sys.stderr, flush=True)
     summary = with_diagnostic(summary, run_dir / "summary.json")
     (run_dir / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True))
     end_mark("summary_written")
@@ -8656,9 +8671,9 @@ def build_parser() -> argparse.ArgumentParser:
                          f"{rival_mods.TRIAL_NAME} = this checkout's build of it")
     ap.add_argument("--cheat-level", type=ai_bonuses.read_level, default=None, metavar="0-6|match",
                     help="the AI bonuses our own seat plays with: 1 King ... 4 Deity, 5 and 6 the "
-                         "two steps past it, or `match` for as much as this game's computer players "
-                         "get, a mod's own step included (docs/CHEAT_SCALE.md). Such a game is off "
-                         "the record")
+                         "two steps past it, or `match` for the highest opposing bonus level "
+                         "including explicit raises and RHAI's estimated step, capped at 6 "
+                         "(docs/CHEAT_SCALE.md). Such a game is off the record")
     ap.add_argument("--rival-cheat-level", type=ai_bonuses.read_levels, default=None,
                     metavar="0-6[,0-6...]",
                     help="raise the computer players past the bonuses their difficulty gives them, "

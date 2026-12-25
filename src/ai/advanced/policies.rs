@@ -1350,10 +1350,12 @@ impl AdvancedAi {
                    "standing Industrial Zones gain {production:.1} Production per turn; \
                     routine Logistics ranks below it while at peace");
         }
-        let upgrade_card = self.domination_upgrade_policy(g, pid);
-        if let Some(card) = upgrade_card {
-            desired.retain(|wanted| *wanted != card);
-            desired.insert(0, card);
+        let upgrade_card = self.all_lane_upgrade_policy(g, pid);
+        if domination_target {
+            if let Some(card) = upgrade_card {
+                desired.retain(|wanted| *wanted != card);
+                desired.insert(0, card);
+            }
         }
         // `medina-quarter-houses-the-districts`: while housing-limited cities
         // with three specialty districts qualify, the housing card joins the
@@ -1560,6 +1562,16 @@ impl AdvancedAi {
             think!(self.journal(), Policies, Detail, "Bastions for {}", g.cities[&front.city].name;
                    "a visible enemy army is still beside a breached city or badly damaged walls");
         }
+        // Non-Domination lanes place the upgrade discount card at the end of
+        // `passes` (like Bastions) so it never steals a Wildcard slot ahead of
+        // Economic/Science/Culture multipliers; it takes only a free Military
+        // slot or displaces a routine Military card below.
+        if !domination_target {
+            if let Some(card) = upgrade_card {
+                passes.retain(|(_, existing)| *existing != card);
+                passes.push((passes.len(), card));
+            }
+        }
         let wanted = passes.len();
         for (rank, card) in passes {
             if card == "bastions" && bastions.is_some() && Self::unpaid_army_needs_the_slot(g, pid)
@@ -1710,6 +1722,8 @@ impl AdvancedAi {
                                 current.as_str(),
                                 "conscription" | "levee_en_masse" | "limitanei" | "praetorium"
                             )
+                            && (domination_target
+                                || !matches!(current.as_str(), "bastions" | "limes" | "retainers"))
                             && !culture_defense_cards.contains(&current.as_str());
                     }
                     // `bankruptcy-exits-the-drain`: a drain gold card takes an

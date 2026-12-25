@@ -1510,6 +1510,35 @@ that does not change either. With Religion closed as well Culture won 48 of 64
 against 16 of 49. At King, with only Religion closed, it won 22 of 24 against 3
 of 19, and at Deity 15 of 16 against 4 of 22.
 
+### A Science seat that trails leaves for Culture (2026-12-25)
+
+At Prince a Culture victory lands around turn 156 of an Online game and a Science
+one around turn 175, so few seats assigned Science live to finish. Three ways of
+leaving for Culture were dealt at random among those seats, at tables that also
+seated Culture, Religion, Domination, Diplomacy and default seats (random
+civilizations, every victory open in half the games and Diplomacy closed in the
+other half; wins of the seats assigned Science):
+
+| Players | Stays | From turn 75 unless it leads | At turn 75, always | From turn 100 unless it leads |
+|---|---:|---:|---:|---:|
+| 4 | 8 of 138 | **30 of 160** | 40 of 129 | 13 of 147 |
+| 6 | 12 of 280 | **36 of 248** | 54 of 246 | 15 of 223 |
+
+"Leads" is more science a turn than any rival and at least as many technologies.
+Bold is the rule now, at Prince and below with four civilizations or more. Leaving
+whatever the standing wins more, since even a seat a third ahead in science at
+turn 75 won more often by Culture (21 of 44 against 5 of 28 that stayed, four
+players). It was not taken because it leaves no strategy that plays Science.
+The seats already on Culture did not pay for it. With none, one and two or more
+leavers beside them they won 30%, 31% and 38% of their games with four players,
+and 20%, 19% and 21% with six. With six players 10 of the 36 wins under the new
+rule were still by Science.
+
+What did not make Science itself faster, in games where every seat played it:
+counting Science in full from turn 50 (172 of 800, against 418 of 1,600 as now), and
+industry alone to turn 75 (210 of 800). `science-multiplier-payoff` read +8.2
+points (z +3.6) as the best of 22 switches and -1.6 (z -0.4) on new maps.
+
 ### A duel is not lost to a Missionary (2026-12-24)
 
 A Religious Victory needs every other civilization to follow the faith. In a

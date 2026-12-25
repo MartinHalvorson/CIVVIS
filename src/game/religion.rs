@@ -1614,9 +1614,27 @@ impl Game {
                 RELIGIOUS_COMBAT_RADIUS,
                 250.0,
             );
+        } else if defender_dead {
+            self.enter_after_theological_kill(uid, target);
         }
         self.check_religious_victory();
         Ok(())
+    }
+
+    /// The winner moves onto the loser's tile unless a soldier still stands
+    /// there (docs/FIDELITY.md, "a theological kill"). An escort stays behind.
+    fn enter_after_theological_kill(&mut self, uid: u32, target: Pos) {
+        let held = self.unit_ids_at(target).iter().any(|id| {
+            let spec = &self.rules.units[self.units[id].kind];
+            spec.class == "military" && spec.domain.as_deref() != Some("air")
+        });
+        if held || !self.can_stop(uid, target) {
+            return;
+        }
+        if let Some(peer) = self.units.get_mut(&uid).unwrap().linked_to.take() {
+            self.units.get_mut(&peer).unwrap().linked_to = None;
+        }
+        self.enter_tile(uid, target);
     }
 
     pub(super) fn do_heal_religious(&mut self, pid: usize, uid: u32) -> Result<(), String> {

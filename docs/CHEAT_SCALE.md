@@ -335,6 +335,9 @@ accepted 9% of our peace offers, against Firaxis's 28%).
 
 ### `--rival-mod rhai-5-live`: rivals that fight as hard as the live ones
 
+For whole games use the profile `rhai-5-live-whole` ([`docs/DEITY_GENE_SCREEN.md`](DEITY_GENE_SCREEN.md)):
+the field below is fitted to turn 120, and its rivals finish some 40 turns early.
+
 **Use this field for anything about survival** (2026-12-22). The one above opens
 as many wars as live RHAI and matches it to about turn 60, but its armies do not
 hurt: by turn 100 our seat had lost a quarter of the cities it loses live. A
@@ -637,12 +640,13 @@ on Science nine times in ten, for two reasons:
   fitted before RHAI v5). `--rival-lanes` states the mix. It needs `--rivals
   firaxis-faithful` and refuses a victory the lobby has closed.
 - **The bar was too high.** The free boosts fell on techs and civics of any era,
-  and an Inspiration credits 40% of its civic's cost to lifetime Culture. The
-  chairs held two to three times the live rivals' home tourists for the Culture
-  they earned, and a Culture victory has to pass the largest of those. They are
-  the base game's `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS`, and the expansions
-  delete both attachments (`DLC/Expansion2/Data/Expansion1_Leaders.xml:136`).
-  RHAI does not restore them.
+  and an Inspiration credits 40% of its civic's cost to the Culture that home
+  tourists are counted from. The chairs held two to three times the live rivals'
+  home tourists for the Culture they earned, and a Culture victory has to pass the
+  largest of those. They are the base game's
+  `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS`, and the expansions delete both
+  attachments (`DLC/Expansion2/Data/Expansion1_Leaders.xml:136`). RHAI does not
+  restore them.
 
 **Check the first turn.** The row's `rival_target` records the draw. Compare
 it with `victory_portfolio.trace[0].primary` to see what the chair actually
@@ -802,6 +806,19 @@ held the Statue in 47 of the 48.
 (`civvis-20261224T030320Z`). That seat reached 19 points and lost to a rival's
 launch at t155; the simulated one ends on 13 at the median, so the field may be
 harsher than the live one. Read the flag again when more games are in.
+
+#### `--seat-cheat-level N`: our seat with bonuses of its own
+
+**Add `--seat-cheat-level 4` to a Deity field to play our seat with the bonuses
+its rivals get** (2026-12-24). It takes a place on this page's scale, 1 to 6, and
+pays every measured seat that level's yields, starting units, Combat Strength and
+experience, as `--cheat-level` does in the real game. The rivals and their
+calibration do not change, so the same seeds without the flag are the other half
+of a paired test. It needs `--handicap rivals`, and the header records it.
+
+Use it to ask how much of a result is the rivals' bonuses and how much is our
+play. `--handicap all` cannot answer that: the calibrated rivals need a seat
+outside the handicap, so `rhai-5-live` refuses it.
 
 #### `--rival-apostle-attacks HEALTHY:HURT`: rivals that fight our preachers as live ones do
 

@@ -1028,6 +1028,8 @@ fn founded_projects_pay_their_world_and_ordinary_rows() {
             .unwrap();
         game.apply(pid, &Action::FoundCity { unit: settler })
             .unwrap();
+        // Nothing is left for the satellite to find, which pays on its own.
+        game.show_the_world(pid);
         game.players[pid].era_score = 0;
     }
     let first_city = game.player_city_ids(0)[0];
@@ -1273,6 +1275,10 @@ fn as_many_envoys_as_a_hostile_suzerain_topple_it() {
         .find(|player| player.is_city_state())
         .unwrap()
         .id;
+    // Everyone has met, as whoever sends an Envoy has: a first meeting brings one.
+    for (seat, others) in [(0, [1, minor]), (1, [0, minor]), (minor, [0, 1])] {
+        game.players[seat].met.extend(others);
+    }
     let toppled = "MOMENT_PLAYER_GAVE_ENVOY_CANCELED_SUZERAIN_DURING_WAR";
     let canceled = "MOMENT_PLAYER_GAVE_ENVOY_CANCELED_LEVY";
     game.land_envoys(1, minor, 4);

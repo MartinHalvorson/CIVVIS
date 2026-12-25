@@ -64,6 +64,9 @@ pub struct RouteBonus {
     pub share: u16,
 }
 
+/// The cities a Trader reaches, each with what the way there adds in 256ths.
+type TradeWays = Arc<BTreeMap<Pos, u16>>;
+
 /// The cities each origin reaches with the bonus of the way there, kept until
 /// the ground a route crosses is another. Tiles are written on nearly every order, and hardly ever so.
 #[derive(Default)]
@@ -73,7 +76,7 @@ pub(in crate::game) struct TradeReaches {
     /// By tile index, the bits above.
     ground: Vec<u8>,
     /// By player and origin: the range it was worked out for, and the cities.
-    kept: crate::fast_map::FastMap<(usize, Pos), (TraderRange, Arc<BTreeMap<Pos, u16>>)>,
+    kept: crate::fast_map::FastMap<(usize, Pos), (TraderRange, TradeWays)>,
 }
 
 impl Game {
@@ -96,7 +99,7 @@ impl Game {
 
     /// Every city a route of `pid`'s reaches from `origin`, each with what its
     /// way adds.
-    fn trade_ways(&self, pid: usize, origin: Pos, range: TraderRange) -> Arc<BTreeMap<Pos, u16>> {
+    fn trade_ways(&self, pid: usize, origin: Pos, range: TraderRange) -> TradeWays {
         let mut reaches = self.query_memo.trade_reaches.borrow_mut();
         self.read_trade_ground(&mut reaches);
         let TradeReaches { ground, kept, .. } = &mut *reaches;

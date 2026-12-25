@@ -284,6 +284,7 @@ class Lanes(unittest.TestCase):
         shutil.copy(BETA / "publish.sh", beta / "publish.sh")
         shutil.copy(BETA / "cache_bust.py", beta / "cache_bust.py")
         shutil.copy(BETA / "minify_html.py", beta / "minify_html.py")
+        shutil.copy(BETA / "link_preview.py", beta / "link_preview.py")
         shutil.copy(BETA / "bake_openings.mjs", beta / "bake_openings.mjs")
         shutil.copy(BETA / "held_versions.py", beta / "held_versions.py")
         # The serving shell, one per deployment.
@@ -872,6 +873,9 @@ class Script(unittest.TestCase):
                 # Lists what the lane holds, by the sha256 of each file as
                 # the lane ends: of the lane, whatever revision it is.
                 "beta/held_versions.py",
+                # Repeats a page's own title and description as the tags a
+                # shared link is drawn from (beta/link_preview_test.py).
+                "beta/link_preview.py",
                 "beta/minify_html.py",
                 # Runs the engine's build, or names the engine a run kept of
                 # exactly that build; what it names was compiled from the
