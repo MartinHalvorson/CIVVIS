@@ -76,6 +76,16 @@ default for a normal game, Emperor's. Each logged table says which it met
 (`"barbarians"`; a line without the field met Emperor's), and the fit reads
 both: the older tables leave with their runs as the window moves.
 
+The civilizations are drawn from the table's seed, as a lobby draws them, and
+each logged table names them (`"civs"`). Until 2026-12-25 they were not: every
+table seated Rome, Egypt, Greece and China in that order, with Sumeria and the
+Aztecs after them at six players, and Rome and Egypt alone in a duel. The
+agents are dealt evenly over the seats, so none was favoured, but a rating said
+how an agent does with those few. In the 2026-12-22 run Rome's seat won 62% of
+the duels, 37% of the four-player tables and 32% of the six-player ones. A log
+that has tables of the new kind is fitted on them alone, and a setup that was
+not replayed since still shows its rating with the few.
+
 Every major at a table plans through fog. Until 2026-12-13 it did not: a
 roster row was built to plan on the whole board, civvis.ai turned that over at
 its own tables and `strategy_elo` never did, so every rating was of agents
