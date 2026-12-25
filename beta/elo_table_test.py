@@ -339,10 +339,10 @@ class Cheating(unittest.TestCase):
         # Prince's own AI has a step of yields and nothing else; the scale
         # counts from there, so the level's row says it and a seat of ours,
         # which the game gives nothing, does not.
-        self.assertEqual([key for key in ladder["prince"] if key.startswith("ai_")], ["ai_yield_pct"])
+        self.assertEqual({key for key in ladder["prince"] if key.startswith("ai_")}, {"ai_yield_pct", "ai_xp_pct"})
         prince = ladder["prince"]["ai_yield_pct"]
-        self.assertIn(f"at Prince, where the scale starts: +{prince['science']}% Science/Culture/Faith, "
-                      f"+{prince['production']}% Production/Gold and nothing else.", FAIR_SCRIPT)
+        self.assertIn(f"at Prince, where the scale starts, gains +{prince['science']}% Science/Culture/Faith, "
+                      f"+{prince['production']}% Production/Gold and +{ladder['prince']['ai_xp_pct']}% unit XP.", FAIR_SCRIPT)
         self.assertEqual(said.pop("0"), "Plays under base Prince rules with no AI-only bonuses.")
         self.assertEqual(sorted(said), ["1", "2", "3", "4", "5", "6"])
         plural = lambda n, word: f"{n} {word}{'' if n == 1 else 's'}"

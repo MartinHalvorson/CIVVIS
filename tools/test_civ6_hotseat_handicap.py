@@ -208,7 +208,7 @@ class HandicapSQLTest(unittest.TestCase):
             "SELECT ModifierId, Value FROM ModifierArguments WHERE Name = 'Amount' "
             "AND ModifierId LIKE 'CIVVIS_HANDICAP_0_%'")},
             {**{id_: ladders["prince"]["ai_yield_pct"][kind] for id_, kind in zip(traits, yields)},
-             traits[5]: 0, traits[6]: 0})
+             traits[5]: 0, traits[6]: ladders["prince"]["ai_xp_pct"]})
         # A raise is the difference of two levels, to the digit: what makes a
         # row Civ VI's own AI plays at `base` a level-`level` AI.
         def amounts_of(spec):
@@ -274,16 +274,16 @@ class HandicapReadbackTest(unittest.TestCase):
     def test_the_summary_is_the_tested_ladder(self):
         self.assertEqual(hotseat.cheat_summary(4),
                          "Deity: +40% Science, Culture and Faith, +100% Production and Gold, "
-                         "+40% unit XP, +4 Combat Strength; 4 extra Warriors, 2 Builders and "
+                         "+50% unit XP, +4 Combat Strength; 4 extra Warriors, 2 Builders and "
                          "2 Settlers with its first cities")
         # The sentence joins yields the ladder must keep equal.
         self.assertEqual(hotseat.cheat_summary(5),
                          "Lv 9: +48% Science, Culture and Faith, +120% Production and Gold, "
-                         "+50% unit XP, +5 Combat Strength; 5 extra Warriors, 3 Builders and "
+                         "+60% unit XP, +5 Combat Strength; 5 extra Warriors, 3 Builders and "
                          "2 Settlers with its first cities")
         self.assertEqual(hotseat.cheat_summary(6),
                          "Lv 10: +56% Science, Culture and Faith, +140% Production and Gold, "
-                         "+60% unit XP, +6 Combat Strength; 6 extra Warriors, 3 Builders and "
+                         "+70% unit XP, +6 Combat Strength; 6 extra Warriors, 3 Builders and "
                          "3 Settlers with its first cities")
         ladders = hotseat.cheat_ladder()
         for level, name in enumerate(hotseat.CHEAT_PRESETS[1:], 1):
