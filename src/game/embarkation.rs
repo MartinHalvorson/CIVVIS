@@ -1281,10 +1281,8 @@ impl Game {
         }
         s += self.leader_unit_strength(u) + self.commander_strength(u) + self.ability_strength(u);
         s += self.wonder_strength(u);
-        if !owner.strategic_resource_shortages.is_empty() {
-            if let Some(resource) = maintenance_resource {
-                s -= self.strategic_shortage_penalty(u.owner, resource) as f64;
-            }
+        if !owner.strategic_resource_shortages.is_empty() && maintenance_resource.is_some() {
+            s += self.unpaid_fuel_strength(u);
         }
         if u.hp < 100 || tracing_policies {
             s += self.wounded_combat_recovery_bonus(
