@@ -117,21 +117,38 @@ end
 function CivvisHarness.dormant()
 	return cfg.RequireHarness == true and not CivvisHarness.hotseat();
 end
+-- UI contexts share the connection. Check its actual file once before an
+-- ATTACH. SQLite reports an absolute path with native separators on Windows.
+-- A stale alias cannot prove a new session is ready.
+function CivvisHarness.channel(path)
+	if CivvisHarness.attached then return true; end
+	local ok, rows = pcall(function() return DB.Query("PRAGMA database_list"); end);
+	if ok and type(rows) == "table" then
+		for _, row in ipairs(rows) do
+			if row.name == "civvis" then
+				local file = string.gsub(tostring(row.file or ""), "\\", "/");
+				return file == path;
+			end
+		end
+	end
+	return nil;
+end
 function CivvisHarness.read()
 	if not CivvisHarness.hotseat() then return false; end
 	local path = string.gsub(tostring(cfg.OrdersDb or ""), "['\\]", "");
 	local run = string.gsub(tostring(cfg.HarnessRun or ""), "['\\]", "");
 	if path == "" or run == "" then return false; end
-	if not CivvisHarness.attached then
-		-- One connection serves every context: a second ATTACH of the alias
-		-- fails, and the read below goes through whichever context's took.
+	local attached = CivvisHarness.channel(path);
+	if attached == false then return false; end
+	if not attached then
 		pcall(function() DB.Query("ATTACH DATABASE '" .. path .. "' AS civvis"); end);
 	end
 	local fresh = tonumber(cfg.HarnessFreshSeconds) or 20;
 	local live = false;
 	local rows = DB.Query("SELECT CAST(strftime('%s','now') AS INTEGER) - beat AS age"
 			.. " FROM civvis.harness WHERE run = '" .. run .. "'");
-	-- Attached once a read went through; until then each reading tries again.
+	-- Try again on the next reading if the database did not answer.
+	if type(rows) ~= "table" then return false; end
 	CivvisHarness.attached = true;
 	for _, row in ipairs(rows) do
 		local age = tonumber(row.age);
@@ -14438,22 +14455,23 @@ local function attachOrders()
 		ordersAttached = false;
 		return false;
 	end
-	local ok = CivvisK.attempt(function()
-		DB.Query("ATTACH DATABASE '" .. sqlSafe(path) .. "' AS civvis");
-	end);
-	-- Prove the attach by reading through it, not by the absence of a throw:
-	-- `applied = true` on a request the engine discarded is this project's
-	-- signature bug.
-	-- ⚠ A hotseat game runs one agent context per seat against ONE database
-	-- connection, so the second seat's ATTACH fails on the alias the first
-	-- seat already holds. There the read alone is the proof: it reaches the
-	-- same file, because every seat is installed with the same `OrdersDb`.
-	local shared = not ok and CivvisSeat.seat ~= nil;
+	path = sqlSafe(path);
+	local shared = CivvisHarness.channel(path);
+	local ok = shared;
+	if shared == nil then
+		ok = CivvisK.attempt(function()
+			DB.Query("ATTACH DATABASE '" .. path .. "' AS civvis");
+		end);
+		-- A build without the database list can still share an alias
+		-- first opened by another seat. Verify it with a real read.
+		shared = not ok and CivvisSeat.seat ~= nil;
+	end
 	local reads = false;
 	if ok or shared then
-		reads = pcall(function()
-			DB.Query("SELECT count(*) AS n FROM civvis.ready");
+		local queried, rows = pcall(function()
+			return DB.Query("SELECT count(*) AS n FROM civvis.ready");
 		end);
+		reads = queried and type(rows) == "table";
 	end
 	ordersAttached = (ok or shared) and reads;
 	emit("orders_channel", { attached = ordersAttached, path = tostring(path),

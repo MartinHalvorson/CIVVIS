@@ -12,6 +12,8 @@
 //!   heals after acting.
 //! - **Trajan**, not Rome, has the free Monument; **Pericles**, not Greece,
 //!   the Culture of his city-states.
+//! - **Qin Shi Huang**, not China, has Builders with one more charge, and a
+//!   charge pays 15% of an Ancient or Classical Wonder.
 //!
 //! `docs/FIDELITY.md`, "The rest of eight leaders' abilities", has the logged
 //! games each was read from.
@@ -26,6 +28,11 @@ const RAVEN_KING_ENVOYS: i64 = 2;
 const RAVEN_KING_UPGRADE_SHARE: f64 = 0.25;
 /// The base Remove Heresy's `ReligionEvictPercent`, 75, as what is left.
 const HERESY_LEFT: f64 = 0.25;
+/// `TRAIT_BUILDER_WONDER_PERCENT`: what a Builder's charge pays of a Wonder.
+pub(super) const FIRST_EMPEROR_PCT: f64 = 15.0;
+/// The Classical Era, the last whose Wonders it pays for. The command's
+/// `MaxEra`, 2, counts eras from 1.
+const FIRST_EMPEROR_LAST_ERA: usize = 1;
 /// The smallest city a Janissary takes a citizen from.
 const JANISSARY_SPARES_BELOW: i32 = 3;
 
@@ -130,6 +137,26 @@ impl Game {
                 .observed_leader_types
                 .get(&pid)
                 .is_none_or(|leader| leader == "LEADER_TRAJAN")
+    }
+
+    /// First Emperor is Qin's: China's other leaders have traits of their own.
+    pub(super) fn led_by_the_first_emperor(&self, pid: usize) -> bool {
+        self.played_by(pid, "China", "LEADER_QIN", true)
+    }
+
+    /// The site of the Wonder `cid` is building now, if a Builder of `pid` can
+    /// spend a charge on it.
+    pub(crate) fn first_emperor_site(&self, pid: usize, cid: u32) -> Option<Pos> {
+        if !self.led_by_the_first_emperor(pid) {
+            return None;
+        }
+        let city = self.cities.get(&cid).filter(|city| city.owner == pid)?;
+        let Some(Item::Wonder { wonder, pos }) = city.queue.first() else {
+            return None;
+        };
+        (self.map.get(*pos)?.owner_city == Some(cid)
+            && self.wonder_era(wonder) <= FIRST_EMPEROR_LAST_ERA)
+            .then_some(*pos)
     }
 
     /// Surrounded by Glory is Pericles's.

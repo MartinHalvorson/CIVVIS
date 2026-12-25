@@ -3169,6 +3169,10 @@ pub const GENES: &[Gene] = &[
     // Ballistics and wartime upgrades, then owned Satellites at t196.
     // Keep the first launch through Recovery and optional modernization.
     Gene { tag: "first-launch-keeps-research", field: "first_launch_keeps_research", kind: Kind::OptIn, enable: AdvancedAi::enable_first_launch_keeps_research, disable: AdvancedAi::disable_first_launch_keeps_research },
+    // A Culture or Science seat never plans a war, whatever its army. With twice
+    // a neighbour's army it takes cities from it, then goes back to its lane. See
+    // `advanced/lane_takes_the_weak_neighbour.rs`.
+    Gene { tag: "lane-takes-the-weak-neighbour", field: "lane_takes_the_weak_neighbour", kind: Kind::OptIn, enable: AdvancedAi::enable_lane_takes_the_weak_neighbour, disable: AdvancedAi::disable_lane_takes_the_weak_neighbour },
     // Live King 11-01/02: Domination seats won 0 of 13 (8 lost to Science,
     // 5 to Culture, tech gap −5 at t150) while Religion seats, which
     // `religion-lane-hands-over` retargets to Science near t47, won 6 of 20,
@@ -5362,6 +5366,11 @@ pub const GENES: &[Gene] = &[
     // bar. 825 paired Deity maps: 401 > 421 wins, z 3.2. Opt-in; see
     // `advanced/statue_starts_the_day_it_can.rs`.
     Gene { tag: "statue-starts-the-day-it-can", field: "statue_starts_the_day_it_can", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_starts_the_day_it_can, disable: AdvancedAi::disable_statue_starts_the_day_it_can },
+    // Hot Seat Game 5, 2026-12-25: our faith held every rival we could see at
+    // turn 160, by one city each, and the released corps walked away from the
+    // eighth city that broke it. Opt-in; see
+    // `advanced/spare_charges_hold_the_majority.rs`.
+    Gene { tag: "spare-charges-hold-the-majority", field: "spare_charges_hold_the_majority", kind: Kind::OptIn, enable: AdvancedAi::enable_spare_charges_hold_the_majority, disable: AdvancedAi::disable_spare_charges_hold_the_majority },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on

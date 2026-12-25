@@ -21,9 +21,8 @@ fn units(g: &Game, pid: usize, kind: &str) -> usize {
 }
 
 /// The scale is the ladder's own steps over Prince, 0 to 4, and then two
-/// steps past Deity that carry each shipped per-step amount on: the yields by
-/// Prince's one step a level, experience, era boosts and Warriors by one King
-/// step a level, Combat Strength by one a level from Deity's measured 4, and
+/// steps past Deity. Prince pays one step of yields and experience. Each
+/// higher level adds one more, a Warrior, one point of Combat Strength, and
 /// the Builders and Settlers on the half-step pattern the shipped start table
 /// truncates to.
 #[test]
@@ -44,9 +43,9 @@ fn the_scale_of_cheating_runs_prince_to_deity_and_two_steps_past_it() {
     // difficulty, only a seat's bonus package.
     assert_eq!(rules.difficulties.len(), 8);
     assert!(!rules.difficulties.contains_key("lv9"));
-    let step = &rules.difficulties["king"];
+    let prince = &rules.difficulties["prince"];
     let deity = &rules.difficulties["deity"];
-    let yields = rules.difficulties["prince"].ai_yield_pct;
+    let yields = prince.ai_yield_pct;
     for (level, name) in [(5usize, "Lv 9"), (6, "Lv 10")] {
         let rung = rules.cheat_rung(level).unwrap();
         let steps = level as f64;
@@ -60,7 +59,7 @@ fn the_scale_of_cheating_runs_prince_to_deity_and_two_steps_past_it() {
         assert_eq!(rung.ai_yield_pct.production, paid * yields.production);
         assert_eq!(rung.ai_yield_pct.gold, paid * yields.gold);
         assert_eq!(rung.ai_yield_pct.food, 0.0, "food is never handicapped");
-        assert_eq!(rung.ai_xp_pct, steps * step.ai_xp_pct);
+        assert_eq!(rung.ai_xp_pct, paid * prince.ai_xp_pct);
         assert_eq!(rung.ai_era_boosts, 0);
         assert_eq!(
             rung.ai_combat_strength,
