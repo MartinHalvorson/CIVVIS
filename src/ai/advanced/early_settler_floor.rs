@@ -162,10 +162,7 @@ impl AdvancedAi {
             return false;
         }
         match item {
-            Item::Building { building } => !matches!(
-                building.as_str(),
-                "walls" | "medieval_walls" | "renaissance_walls"
-            ),
+            Item::Building { building } => !g.rules.is_wall(*building),
             Item::District { .. } => g.item_invested_production(cid, item) <= 0.0,
             Item::Unit { unit } => matches!(unit.as_str(), "scout" | "trader"),
             _ => false,

@@ -181,12 +181,9 @@ pub(crate) const TRADE_CLAIM_MAX_TURNS: f64 = 20.0;
 /// production scorer's four-turn `threatened` window.
 const TRADE_CLAIM_ATTACK_MEMORY: u32 = 4;
 
-/// Buildings the Market or Lighthouse never passes: defence, faith, housing,
+/// Buildings the Market or Lighthouse never passes, beside walls: faith, housing,
 /// the Monument and the Library.
-pub(super) const TRADE_CLAIM_KEPT_BUILDINGS: [&str; 9] = [
-    "walls",
-    "medieval_walls",
-    "renaissance_walls",
+pub(super) const TRADE_CLAIM_KEPT_BUILDINGS: [&str; 6] = [
     "shrine",
     "temple",
     "granary",
@@ -597,6 +594,7 @@ impl AdvancedAi {
             // The Market or Lighthouse is a few turns' work.
             Item::Building { building } => {
                 kind == TradeClaim::Building
+                    && !g.rules.is_wall(*building)
                     && !TRADE_CLAIM_KEPT_BUILDINGS.contains(&building.as_str())
             }
             _ => false,

@@ -2152,6 +2152,11 @@ fn every_wall_tier_carries_its_shipped_outer_defence() {
         rules.buildings["tsikhe"].replaces,
         Some(crate::name!("renaissance_walls"))
     );
+    let walls = rules.buildings.keys().filter(|name| rules.is_wall(**name));
+    let walls: BTreeSet<&str> = walls.map(|name| name.as_str()).collect();
+    let tiers = ["medieval_walls", "renaissance_walls", "tsikhe", "walls"];
+    assert_eq!(walls, BTreeSet::from(tiers));
+    assert!(!rules.is_wall(crate::name!("no_such_building")));
 }
 
 #[test]
