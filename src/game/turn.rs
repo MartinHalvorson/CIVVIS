@@ -871,6 +871,9 @@ impl Game {
         } {
             self.place_district_foundation(pid, cid, &district, pos);
         }
+        if let Some(Item::Wonder { wonder, pos }) = self.cities[&cid].queue.first().cloned() {
+            self.begin_wonder(cid, wonder, pos);
+        }
         if let Some(memo) = city_memo.as_deref_mut() {
             if memo.valid
                 && (self.cities.generation() != pre_cities_gen

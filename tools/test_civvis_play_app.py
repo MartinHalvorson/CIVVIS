@@ -1292,6 +1292,17 @@ class SessionTest(unittest.TestCase):
         said = self.session.view()
         self.assertEqual(said.phase, "single_playing")
         self.assertIn("Turn 7. CIVVIS plays your 3 computer rivals", said.body)
+        for levels, shown in (({"1": 8}, False), ({"1": 8, "2": 1, "3": 8}, False),
+                              ({"1": 8, "2": 8, "3": 8}, True)):
+            current = dict(phase="playing", seats=[1, 2, 3], turn=7, levels=levels, requested=8)
+            self.session.take(self.reading(**up, single=current))
+            self.assertEqual("confirmed at Lv 8 (Deity)" in self.session.view().body, shown)
+            self.assertEqual("Checking Lv 8 (Deity)" in self.session.view().body, not shown)
+        self.session.take(self.reading(**up, single=dict(current, pending_units=["1/1"])))
+        self.assertIn("retry", self.session.view().body)
+        self.session.take(self.reading(**up, single=dict(current, bonus_error=True)))
+        self.assertEqual(self.session.view().tone, "warn")
+        self.assertNotIn("confirmed", self.session.view().body)
         self.session.take(self.reading(**up, single={"phase": "playing", "seats": [], "turn": 1}))
         self.assertEqual(self.session.view().phase, "single_none")
         self.child.exit = 0
