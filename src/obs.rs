@@ -2980,6 +2980,9 @@ fn live_city(
     if city.owner != pid && !omniscient {
         return None;
     }
+    if let Some(holder) = city.held_before {
+        out.put("held_before", holder);
+    }
 
     let seat = &g.players[city.owner];
     let citizens = g.city_citizen_plan(city.id);

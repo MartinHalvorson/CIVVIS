@@ -5499,7 +5499,7 @@ verb. The `combat_damage` scoreboard row will move on the next
 Corrected 2026-12-23: a ranged unit beside its target with no verb joined was
 priced as a melee blow, which it does not have, and two religious units as two
 equal strengths of 0. The first is a shot now, and the second
-`theological_exchange_with_host_edge`, or no row where a faith is not known.
+`theological_exchange_preview`, or no row where a faith is not known.
 
 ### Shipped: the air verbs cross (2026-09-02)
 
@@ -5558,10 +5558,11 @@ own city, Liberate when the founder is neither us nor the loser.
 the host city id, `pos` = the city plot. Civilization VI has one command for
 all three, `CityCommandTypes.DESTROY`, told apart by a `CityDestroyDirectives`
 value in `UnitOperationTypes.PARAM_FLAGS` — `RazeCity.lua:39` (`KEEP`), `:48`
-(`RAZE`), `:17` (`LIBERATE_FOUNDER`; the engine's `do_liberate_city` returns
-the city to `original_owner`, so the owner-before-occupation button at `:28`
-has no board action) — requested after `CanStartCommand` with the same table
-(`:18-20`). A directive the host will not take is the named refusal
+(`RAZE`), `:17` (`LIBERATE_FOUNDER`), and `:28` (`LIBERATE_PREVIOUS_OWNER`) for
+`RESTORE`, and for a `LIBERATE` whose founder also held the city before the
+occupation, where the shipped screen shows that button alone — requested after
+`CanStartCommand` with the same table (`:18-20`). A directive the host will not
+take is the named refusal
 `cannot_<verb>`; a `city_disposition` ledger event records each request.
 Liberation is reachable from the InGame UI context: `RazeCity.lua` is itself
 an InGame popup context using the same `CityManager.RequestCommand`.
@@ -6826,9 +6827,9 @@ taken out, against 1 in 12,608 turns that did not.
 lost for each pillage of a racer's pad: a repair, not a project begun again.
 
 Open: which work a Great Work Heist takes (the victim's newest of that kind
-here), who chooses the Holy City, an Artifact's era and origin, theological
-combat, the World Religion resolution's +10 for Warrior Monks, and the Dark Age
-cards Twilight Valor and Letters of Marque.
+here), who chooses the Holy City, an Artifact's era and origin, the World
+Religion resolution's +10 for Warrior Monks, and the Dark Age cards Twilight
+Valor and Letters of Marque.
 
 ## A blow passes over a peaceful civilian (2026-12-24)
 
@@ -7065,38 +7066,6 @@ CIVVIS follows the row.
 
 
 
-## Promises and refusals (2026-12-24)
-
-`DiplomaticActions_XP2` has four rows a leader can be asked to promise, all with
-the same prices: 30 Favor to ask, 25 Grievances for a refusal and 25 for each time
-it is done after one. The live log keeps which stand with each rival and the
-balance of Grievances: 736 of them in 361 games.
-
-| | The game | The engine had |
-|---|---|---|
-| What can be asked | not to spy, settle too near, convert cities or dig up Artifacts | attacking city-states in place of Artifacts |
-| Asking | 30 Favor, returned on a refusal | free |
-| Refusing | 25, each time | 25, 50, 75 |
-| Doing it again after refusing | 25 each time, for 30 turns | nothing |
-| Not answering | the same as refusing | nothing |
-| Breaking a promise | 100, each time | 100, 125, 150 |
-| How long either stands | 30 turns at every speed | 20 on Online |
-| Settling too near | within 8 hexes (`CITY_MIN_DISTANCE_FOR_INCURSION`) | 9 |
-| Spying | a Spy caught or killed | any mission, from its first turn |
-| At war with the one who asked | nothing counts | counted |
-| A refused demand for Gold | no Grievances | 25, 50, 75 |
-
-A Spy lost in peacetime no longer costs 25 by itself. Of 211 of ours that were
-caught 117 drew a request at once, and the 25 came with our refusal. Of 150 that
-got away 2 did. A third of the cities we founded within 8 hexes of a rival drew
-one (131 of 386), and 1 of 80 at 9 hexes.
-
-**The live seat.** The export calls these `promises_received`, and the mirror took
-them for promises the rival had made to us. They are what it asked of us, and our
-controller answers every request with a refusal. `src/mirror/rivals.rs` now books
-them as such. 🟡 No computer player asks for a promise in CIVVIS yet, so between
-them a caught Spy costs nothing. That is a choice for its strategy, not a rule.
-
 ## Friends and allies share the Grievances of a war only (2026-12-24)
 
 `SHARE_WAR_GRIEVANCES_ALLY` 50 and `SHARE_WAR_GRIEVANCES_DECLARED_FRIENDS` 25 are the
@@ -7287,6 +7256,9 @@ whose Science the tenth is taken from is read off the modifier's name
 The controllers do not yet count the allies who would answer when they choose a war.
 
 
+
+
+
 ## Delegations, visibility, Envoys in a Suzerain's war, and a trade ban (2026-12-24)
 
 | Rule | Shipped | CIVVIS before |
@@ -7324,6 +7296,124 @@ city fought far above what the game allows.
 
 The mission tooltips named the Online prices at every speed. They read the game's
 own now (`mission_gold`).
+
+
+
+
+
+## Giving a captured city back (2026-12-24)
+
+| Rule | Shipped | CIVVIS before |
+|---|---|---|
+| Whom it can go back to | the founder, and the owner before the occupation when that is somebody else (`RazeCity_Expansion2.lua:45` and `:54`) | the founder only |
+| Favor for bringing a civilization back | `FAVOR_FOR_REVIVE_PLAYER` 200, once for each civilization (`GetHasRevivedPlayer`, `:41`) | every time |
+| Loyalty afterwards | "This city will be immune to Loyalty pressure from your cities and governors" (`LOC_RAZE_CITY_LIBERATE_EXPLANATION`) | the liberator pressed on it like anybody else |
+| Grievances against the liberator | `WARMONGER_LIBERATE_POINTS` 32 | up to 50 by population, 50 for a city-state |
+
+**Live**, 330 games. No text says what the 32 points do, so this is read off the
+ledgers around each city that went back to its founder:
+
+- A city-state came back nine times, and the Envoys there name who freed it. In
+  every case where we held 96 Grievances or more against that one we lost exactly
+  96: 710 to 614, 704 to 608, 563 to 467, 138 to 42. Three smaller sums went to 0,
+  and twice there was nothing to lose. The city of the 138 came out of the Free
+  Cities.
+- A major's city freed from another major took off 32, in the one case logged:
+  150 to 118.
+- We gave one major's city back ourselves, out of the Free Cities. It paid 100
+  Favor, and the 95 Grievances one rival held against us stayed 95.
+
+The last two rest on one case each. No log shows a major brought back, a major's
+original Capital freed, or how long the Loyalty rule lasts: here a major's city
+always counts 32, and the rule holds until the city changes hands again. Eleanor's
+Great Works still count.
+
+The AI does not use the second choice. The control mod can order it
+(`LIBERATE_PREVIOUS_OWNER`), but the live board does not offer it yet, because the
+log does not say who held a city before.
+
+
+
+
+
+## Joining a war that is already running (2026-12-24)
+
+`DiplomaticActions` has two agreements to fight a third civilization together:
+`DIPLOACTION_JOINT_WAR` and `DIPLOACTION_THIRD_PARTY_WAR`, "Join another player's war
+against a target civilization". Both have Foreign Trade, 30 turns and the same
+Grievances (100, 100 and 300 percent). CIVVIS had the first only, so whoever was
+attacked could not ask for help and nobody could offer it.
+
+`DiplomaticStateActions` lists both for every state but Denounced and War. A
+civilization could propose a Joint War to one it had denounced. The coalition
+planner leaves such partners out too, so it is not refused.
+
+The one already fighting declares nothing new and owes no more Grievances. It
+signs for the same 30 turns, so it cannot make peace before they are up either;
+that follows from the row's `Duration` and no log shows it. The scripted
+controllers answer such an offer as they answer any Joint War, and do not make
+one.
+
+
+
+## A religious fight, term by term (2026-12-24)
+
+The host previews a fight between two religious units with every term it counts.
+In 2,366 of them, from 64 logged games, the terms add up to its totals, to the
+rounding of one point. So the list below is all there is.
+
+| Term | Host | CIVVIS before |
+|---|---|---|
+| Holy Ground | the defender only: 15 on the land of its Holy City (242), or else 5 on that of a city of its faith (487), never both | both sides, all added: 5, 5 beside a Holy Site, and 15 |
+| Flanking | +2 for each other religious unit of the attacker's beside the target (943) | none; +2 for each unit of its faith, anybody's, beside the attacker |
+| Support | +2 for each other religious unit of the defender's beside it (440) | the same, anybody's of its faith |
+| Visibility | +3 a level, on either side (489 and 857) | none |
+| Difficulty | as in any fight (0 to +4) | none |
+| Military Alliance | +5 (2) | none |
+| Philip II's +5, Ba Trieu's +10 and +5 | on every religious unit (6 and 27) | none |
+| Wars of Religion's +4, Defender of the Faith's +5 | on Inquisitors only (40 and 4) | none |
+| A Varu beside it | -5 (2) | none |
+
+`COMBAT_RELIGIOUS_FOLLOWING_CITY_TILE` is 5 and `COMBAT_RELIGIOUS_HOLY_CITY_TILE`
+15. The Civilopedia also says "in or adjacent to a Holy Site following their
+Religion"; no row has a number for that and no fight had a third amount. One
+reading of 13 stands alone.
+
+- **An attacker has no Holy Ground.** 561 attackers struck from right beside a city
+  of their own faith and none had it. An Apostle on its Holy City's land used to
+  attack 25 too strong here, about 2.7 times the damage.
+- **Plots are the defender's.** An Inquisitor's +35 at home came in 12 of 12 strikes
+  into its own land and in 0 of 4 out of it. A Grand Inquisitor's +10 reached 8
+  Apostles who stood outside his player's land and struck into it.
+- **Flanking does not wait for Military Tradition**: 137 fights had it before the
+  civic. Where none of the attacker's units nearby had a move left since the last
+  reading, the count is right in 146 of 147. For Support it is right in 2,313 of
+  2,366. Soldiers never count, nor another player's units of the same faith.
+- **Inquisitors are not `CLASS_RELIGIOUS`**, the class both army beliefs and Wars of
+  Religion leave out, so those reach them and no other religious unit.
+
+Not modelled: +6 for a religious unit that has rested and fortified (12 defenders).
+`theology-fights-count-the-host-edge` gave the AI's own reading some of this, and
+has nothing left to add.
+
+## A starved city grows back at once (2026-12-24)
+
+When a city's Food ran out CIVVIS took a citizen and left the bank empty, so the
+citizen cost a whole growth to win back. In 330 logged games our own cities ran out
+and lost one citizen 862 times. In 830 of them the bank then held the growth cost of
+the smaller size less that turn's deficit: 16 - 1 = 15 at three citizens, 89 - 11 = 78
+at fifteen. In 22 more it was a whole number of Food short of that cost, so the
+deficit had changed since the last reading. What was left in the bank is lost. All 41
+cities that came to exactly 0 Food kept their citizens, but for one whose deficit
+changed too.
+
+So a city that can feed five and not six is five and six by turns. Live city-states
+do that: their capitals shrink about 10 times in 1,000 turns, and about half are back
+within two turns. Ours shrank 0 to 5 times in 1,000 turns, over two games.
+
+No log shows a lone citizen starving; here it stays. Only Online was measured, and
+the other speeds use their own growth costs.
+
 
 ## Four leaders' missing rows (2026-12-24)
 

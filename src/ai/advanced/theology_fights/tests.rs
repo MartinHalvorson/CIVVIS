@@ -97,20 +97,20 @@ fn deity_duel() -> (Game, u32, Pos) {
     (game, mine, target)
 }
 
-fn counting_the_edge() -> AdvancedAi {
-    let mut ai = AdvancedAi::new();
-    ai.enable_theology_fights_count_the_host_edge();
-    ai
+/// The rule has the host's terms itself, so the gene that added them to the
+/// reading has nothing left to change.
+fn with_and_without_the_gene() -> [AdvancedAi; 2] {
+    let mut counting = AdvancedAi::new();
+    counting.enable_theology_fights_count_the_host_edge();
+    [AdvancedAi::new(), counting]
 }
 
 #[test]
-fn an_even_apostle_duel_is_refused_once_the_host_edge_is_counted() {
+fn an_even_apostle_duel_is_refused_at_deity() {
     let (game, mine, target) = deity_duel();
-    assert!(
-        AdvancedAi::new().theology_fight_is_winnable(&game, mine, target),
-        "fixture: without the edge the duel reads as an exact tie and passes"
-    );
-    assert!(!counting_the_edge().theology_fight_is_winnable(&game, mine, target));
+    for ai in with_and_without_the_gene() {
+        assert!(!ai.theology_fight_is_winnable(&game, mine, target));
+    }
 }
 
 #[test]
@@ -118,7 +118,9 @@ fn the_host_edge_still_takes_a_killing_blow() {
     let (mut game, mine, target) = deity_duel();
     let rival = game.units_at(target)[0];
     game.units.get_mut(&rival).unwrap().hp = 5;
-    assert!(counting_the_edge().theology_fight_is_winnable(&game, mine, target));
+    for ai in with_and_without_the_gene() {
+        assert!(ai.theology_fight_is_winnable(&game, mine, target));
+    }
 }
 
 #[test]
@@ -129,51 +131,7 @@ fn a_debater_still_wins_through_the_host_edge() {
         .unwrap()
         .promotions
         .insert(crate::name!("debater"));
-    assert!(counting_the_edge().theology_fight_is_winnable(&game, mine, target));
-}
-
-#[test]
-fn the_rivals_intel_lowers_our_blow() {
-    let (mut game, mine, target) = deity_duel();
-    let (without_intel, _, _) = game
-        .theological_exchange_with_host_edge(mine, target)
-        .expect("fixture: the exchange reads");
-    game.players[1].observed_visibility.insert(0, 2.0);
-    let (with_intel, _, _) = game
-        .theological_exchange_with_host_edge(mine, target)
-        .expect("fixture: the exchange reads");
-    assert!(with_intel < without_intel);
-}
-
-#[test]
-fn an_attacker_gets_no_holy_ground_in_the_host_reading() {
-    let (mut game, mine, target) = deity_duel();
-    let before = game
-        .theological_exchange_with_host_edge(mine, target)
-        .expect("fixture: the exchange reads");
-    let preview_before = game
-        .theological_exchange_preview(mine, target)
-        .expect("fixture: the exchange reads");
-    let here = game.units[&mine].pos;
-    let settler = game.spawn_unit("settler", 0, here);
-    game.apply(0, &Action::FoundCity { unit: settler })
-        .expect("fixture: a city on the attacker's tile");
-    let city = game.player_city_ids(0)[0];
-    game.cities
-        .get_mut(&city)
-        .unwrap()
-        .pressure
-        .insert("buddhism".to_string(), 100.0);
-    let (preview_dealt, _, _) = game
-        .theological_exchange_preview(mine, target)
-        .expect("fixture: the exchange reads");
-    assert!(
-        preview_dealt > preview_before.0,
-        "fixture: the plain preview credits an attacker on its faith's land"
-    );
-    assert_eq!(
-        game.theological_exchange_with_host_edge(mine, target)
-            .expect("fixture: the exchange reads"),
-        before,
-    );
+    for ai in with_and_without_the_gene() {
+        assert!(ai.theology_fight_is_winnable(&game, mine, target));
+    }
 }

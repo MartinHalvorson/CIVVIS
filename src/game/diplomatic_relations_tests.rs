@@ -595,7 +595,7 @@ fn returning_an_occupied_city_relieves_its_former_owner_only() {
 }
 
 #[test]
-fn liberation_relieves_a_city_value_without_erasing_unrelated_grievances() {
+fn liberation_relieves_its_points_without_erasing_unrelated_grievances() {
     let mut game = game_with_contacts(4, 911_024);
     let target_position = game
         .map
@@ -610,7 +610,7 @@ fn liberation_relieves_a_city_value_without_erasing_unrelated_grievances() {
     game.capture_city(target, 2);
     game.do_keep_city(2, target).unwrap();
     game.capture_city(target, 0);
-    let relief = game.city_capture_base_grievances(target);
+    let relief = LIBERATION_RELIEF;
     game.players[1].grievances.insert(0, relief + 30.0);
     game.players[3].grievances.insert(0, relief + 30.0);
 
@@ -619,7 +619,7 @@ fn liberation_relieves_a_city_value_without_erasing_unrelated_grievances() {
     for observer in [1, 3] {
         assert!(
             (game.players[observer].grievances[&0] - 30.0).abs() < 1e-9,
-            "liberation removes one city value for observer {observer}"
+            "liberation removes its own points for observer {observer}"
         );
     }
 }
@@ -732,6 +732,56 @@ fn joint_war_records_both_signatories_and_enforces_its_thirty_turn_term() {
     let observed = crate::obs::observation(&game, 1);
     assert_eq!(observed["wars"][0]["casus_belli"], "joint_war");
     assert_eq!(observed["wars"][0]["joint_war_until"], until);
+}
+
+/// `DIPLOACTION_THIRD_PARTY_WAR`: a civilization at war may ask another to join
+/// it, or be asked by one that wants to, unless one has denounced the other.
+#[test]
+fn a_third_civilization_can_join_an_ongoing_war() {
+    // Whether the one at war asks (0) or the one at peace (1).
+    for asker in [0, 1] {
+        let mut game = game_with_contacts(3, 91_104);
+        for pid in [0, 1] {
+            game.players[pid]
+                .civics
+                .insert(crate::name!("foreign_trade"));
+        }
+        game.do_declare_war(0, 2).unwrap();
+        let declared = game.wars[&pair(0, 2)].casus_belli.clone();
+        let other = 1 - asker;
+        let ask = Action::ProposeJointWar {
+            player: other,
+            target: 2,
+        };
+        game.current = asker;
+        assert!(game.legal_actions(asker).contains(&ask));
+        for (denouncer, denounced) in [(asker, other), (other, asker)] {
+            let mut hostile = game.clone();
+            hostile.players[denouncer]
+                .denounced_until
+                .insert(denounced, hostile.turn + 10);
+            assert!(!hostile.legal_actions(asker).contains(&ask));
+        }
+
+        game.apply(asker, &ask).unwrap();
+        let offer = game.pending_deals.last().unwrap().id;
+        let owed = game.players[2].grievances.get(&0).copied();
+        game.current = other;
+        game.apply(other, &Action::AcceptDeal { deal: offer })
+            .unwrap();
+        let until = game.turn + game.standard_duration(STANDARD_DEAL_TURNS);
+        assert!(game.is_at_war(1, 2));
+        let joined = &game.wars[&pair(1, 2)];
+        assert_eq!(joined.casus_belli.as_deref(), Some("joint_war"));
+        assert_eq!(joined.declarer, 1);
+        // Both signed for 30 turns; the first war is otherwise what it was.
+        for front in [pair(0, 2), pair(1, 2)] {
+            assert_eq!(game.wars[&front].joint_war_until, Some(until));
+        }
+        assert_eq!(game.wars[&pair(0, 2)].casus_belli, declared);
+        assert_eq!(game.players[2].grievances.get(&0).copied(), owed);
+        assert!(!game.joint_war_available(0, 1, 2), "nobody is left to join");
+    }
 }
 
 /// `DiplomaticActions_XP2`: asking costs 30 Favor. A refusal gives it back,
