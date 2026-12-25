@@ -237,6 +237,7 @@ if civvisGame then
             order(player, turn, "choose cards", ui.CivvisRivalsCards or function() end, id, choice.job)
         end
         order(player, turn, "direct cities", ui.CivvisRivalsCities or function() end, id, choice.lane, choice.job, choice.support)
+        order(player, turn, "put Builders to work", putToWork, player)
         order(player, turn, "favor yields", favorYields, player,
             100 * (turn - GameConfiguration.GetStartTurn()) / getSettings().speed)
     end)

@@ -7,7 +7,7 @@ if not civvisGame then
         ExposedMembers.CivvisRivalsCivicOpen, ExposedMembers.CivvisRivalsModern = nil, nil
         ExposedMembers.CivvisRivalsWars = nil
         ExposedMembers.CivvisRivalsCards = nil
-        ExposedMembers.CivvisRivalsCities = nil
+        ExposedMembers.CivvisRivalsCities, ExposedMembers.CivvisRivalsCrew = nil, nil
     end
     return
 end
@@ -73,7 +73,7 @@ if ExposedMembers then
     ExposedMembers.CivvisRivalsBeyond = beyond
     ExposedMembers.CivvisRivalsCivicOpen, ExposedMembers.CivvisRivalsModern = civicOpen, modern
     ExposedMembers.CivvisRivalsCards = chooseCards
-    ExposedMembers.CivvisRivalsCities = directCities
+    ExposedMembers.CivvisRivalsCities, ExposedMembers.CivvisRivalsCrew = directCities, crewOrders
 end
 
 local books = {

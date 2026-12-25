@@ -304,7 +304,10 @@ local function sendBuilders(player, taken, atWar, site)
     local ask = {Hash = {UnitType = builder.Hash, MilitaryFormationType = MilitaryFormationTypes.STANDARD_MILITARY_FORMATION}}
     local work, rows = 0, {}
     for _, unit in player:GetUnits():Members() do
-        if unit:GetType() == builder.Index then work = work - unit:GetBuildCharges() end
+        -- Work.lua keeps count of the charges it used.
+        if unit:GetType() == builder.Index then
+            work = work - unit:GetBuildCharges() + (read(unit, "GetProperty", nil, "CivvisRivalsWork1") or 0)
+        end
     end
     for _, city in player:GetCities():Members() do
         local queue, bare = city:GetBuildQueue(), 0

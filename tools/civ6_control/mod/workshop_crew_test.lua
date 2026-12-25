@@ -1,0 +1,200 @@
+-- What the built subscriber Lua has a rival's idle Builders do: the interface half that picks
+-- (Crew.lua) and the game half that does it (Work.lua), on a strip of tiles.
+-- Run from the repository root under Lua 5.1.
+local here = arg and arg[0]:match("(.*)/[^/]*$") or "tools/civ6_control/mod"
+local file = assert(io.open(here .. "/workshop_rivals_test.lua"))
+local setup = assert(file:read("*a"):match("^(.-)\nlocal h = world%(%)"),
+    "expected the Workshop game fixture before its first match")
+file:close()
+local script, report = assert(loadstring(setup .. "\nreturn script, report"))()
+local land = assert(report:match("(local improvements\nlocal function improvable.-\nend\n)"))
+local picks = assert(report:match("(local refused = {}\n.-local function crewOrders%(id, idle%).-\nend\n)"))
+local does = assert(script:match('(local workKey = "[%w]+"\nlocal rested = {}\nlocal function putToWork%(player%).-\nend\n)'))
+assert(report:find("ExposedMembers.CivvisRivalsCities, ExposedMembers.CivvisRivalsCrew = directCities, crewOrders", 1, true))
+assert(script:find('order(player, turn, "put Builders to work", putToWork, player)', 1, true))
+assert(report:find('"GetProperty", nil, ' .. does:match('workKey = ("[%w]+")'), 1, true), "both halves count under one name")
+
+local function constant(value) return function() return value end end
+local function rows(key, list)
+    local out = setmetatable({}, {__call = function() local i = 0 return function() i = i + 1 return list[i] end end})
+    for i, row in ipairs(list) do
+        row.Index, row.Hash = i, -7 * i
+        out[i], out[row[key]], out[row.Hash] = row, row, row
+    end
+    return out
+end
+local info = {
+    Units = rows("UnitType", {{UnitType = "UNIT_BUILDER", Combat = 0, RangedCombat = 0, FormationClass = "FORMATION_CLASS_CIVILIAN"},
+        {UnitType = "UNIT_WARRIOR", Combat = 20, RangedCombat = 0, FormationClass = "FORMATION_CLASS_LAND_COMBAT"}}),
+    Improvements = rows("ImprovementType", {{ImprovementType = "IMPROVEMENT_FARM", Buildable = true},
+        {ImprovementType = "IMPROVEMENT_MINE", Buildable = true, PrereqTech = "TECH_MINING"},
+        {ImprovementType = "IMPROVEMENT_LUMBER_MILL", Buildable = true, PrereqTech = "TECH_MACHINERY"},
+        {ImprovementType = "IMPROVEMENT_PLANTATION", Buildable = true, PrereqTech = "TECH_IRRIGATION"}}),
+    Improvement_ValidTerrains = rows("Row", {{Row = 1, ImprovementType = "IMPROVEMENT_FARM", TerrainType = "TERRAIN_PLAINS"},
+        {Row = 2, ImprovementType = "IMPROVEMENT_MINE", TerrainType = "TERRAIN_HILLS"}}),
+    Improvement_ValidFeatures = rows("Row", {{Row = 1, ImprovementType = "IMPROVEMENT_LUMBER_MILL", FeatureType = "FEATURE_FOREST"}}),
+    Improvement_ValidResources = rows("Row", {{Row = 1, ImprovementType = "IMPROVEMENT_PLANTATION", ResourceType = "RESOURCE_SILK", MustRemoveFeature = false},
+        {Row = 2, ImprovementType = "IMPROVEMENT_PLANTATION", ResourceType = "RESOURCE_BANANAS", MustRemoveFeature = true}}),
+    Resources = rows("ResourceType", {{ResourceType = "RESOURCE_SILK", ResourceClassType = "RESOURCECLASS_LUXURY"},
+        {ResourceType = "RESOURCE_BANANAS", ResourceClassType = "RESOURCECLASS_BONUS"},
+        {ResourceType = "RESOURCE_OIL", ResourceClassType = "RESOURCECLASS_STRATEGIC"}}),
+    Terrains = rows("TerrainType", {{TerrainType = "TERRAIN_PLAINS"}, {TerrainType = "TERRAIN_HILLS"}, {TerrainType = "TERRAIN_DESERT"}}),
+    Features = rows("FeatureType", {{FeatureType = "FEATURE_FOREST", Removable = true}}),
+    Technologies = rows("TechnologyType", {{TechnologyType = "TECH_MINING"}, {TechnologyType = "TECH_MACHINERY"}, {TechnologyType = "TECH_IRRIGATION"}}),
+    Civics = {},
+}
+local BUILDER, FARM, MINE, PLANTATION = 1, 1, 2, 4
+
+-- Seat 1's land, one tile a step: P plains, H hills, D desert, W water, F forest. In small letters nobody works it.
+-- `tiles` adds to single tiles: resource, owner, district, improved, hidden, offers (what the unit panel lists), best.
+local function match(line, tiles, units)
+    local h = {turn = 40, plots = {}, units = {}, asked = 0, eligible = true}
+    for x = 1, #line do
+        local letter, more = line:sub(x, x), tiles and tiles[x] or {}
+        local kind = letter:upper()
+        local plot = {improvement = more.improved and FARM or -1, more = more}
+        plot.GetIndex, plot.GetX, plot.GetY = constant(x), constant(x), constant(0)
+        plot.GetOwner = constant(more.owner or 1)
+        plot.GetDistrictType, plot.IsWater = constant(more.district and 1 or -1), constant(kind == "W")
+        plot.GetWorkerCount = constant(letter == kind and 1 or 0)
+        plot.GetTerrainType = constant(info.Terrains["TERRAIN_" .. (({H = "HILLS", D = "DESERT"})[kind] or "PLAINS")].Index)
+        plot.GetFeatureType = constant(kind == "F" and 1 or -1)
+        plot.GetResourceType = constant(more.resource and info.Resources["RESOURCE_" .. more.resource].Index or -1)
+        plot.GetImprovementType = function(self) return self.improvement end
+        plot.offers = more.offers or ({P = {FARM}, H = {FARM, MINE}, F = {3}})[kind] or {}
+        h.plots[x] = plot
+    end
+    for id, spec in ipairs(units) do
+        local unit = {x = spec.x, charges = spec.charges or 3, moves = spec.moves or 2, used = spec.used, spec = spec}
+        unit.GetID, unit.GetOwner = constant(id), constant(spec.owner or 1)
+        unit.GetType, unit.GetUnitType = constant(spec.soldier and 2 or BUILDER), constant(spec.soldier and 2 or BUILDER)
+        function unit:GetX() return self.x end
+        unit.GetY = constant(0)
+        function unit:GetBuildCharges() return self.charges end
+        function unit:GetMovesRemaining() return self.moves end
+        function unit:HasMovedIntoZOC() return spec.held == true end
+        -- Civ VI returns nothing at all, not nil, for a property nobody has set.
+        function unit:GetProperty() if self.used ~= nil then return self.used end end
+        function unit:SetProperty(_, value) self.used = value end
+        h.units[id] = unit
+    end
+    local function own() local list = {} for _, unit in pairs(h.units) do if unit:GetOwner() == 1 then list[#list+1] = unit end end return ipairs(list) end
+    local player = {GetID = constant(1), IsBarbarian = constant(false),
+        GetUnits = constant({Members = own, FindID = function(_, id) return assert(h.units[id]) end}),
+        GetCities = constant({Members = function() return ipairs({{}}) end}),
+        GetDiplomacy = constant({IsAtWarWith = function(_, id) return id == 2 end}),
+        GetTechs = constant({HasTech = function(_, index) return not (h.lacks and info.Technologies[index].TechnologyType == h.lacks) end}),
+        GetCulture = constant({HasCivic = constant(true)}),
+        GetResources = constant({IsResourceVisible = function(_, index) return info.Resources[index].ResourceType ~= "RESOURCE_OIL" end})}
+    local function at(x) local list = {} for _, unit in pairs(h.units) do if unit.x == x then list[#list+1] = unit end end return list end
+    local env = setmetatable({GameInfo = info, ExposedMembers = {},
+        Players = {[1] = player, [2] = {IsBarbarian = constant(false)}, [3] = {IsBarbarian = constant(false)}, [63] = {IsBarbarian = constant(true)}},
+        eligible = function() return h.eligible end, Game = {GetCurrentGameTurn = function() return h.turn end},
+        PlayersVisibility = {[1] = {IsVisible = function(_, x) return not h.plots[x].more.hidden end, IsUnitVisible = constant(true)}},
+        MapLayers = {ANY = -1}, Units = {GetUnitsInPlotLayerID = function(x, _, layer) assert(layer == -1) return at(x) end},
+        UnitOperationTypes = {PARAM_X = "x", PARAM_Y = "y", PARAM_IMPROVEMENT_TYPE = "kind", BUILD_IMPROVEMENT = "improve"},
+        UnitOperationResults = {IMPROVEMENTS = "list", BEST_IMPROVEMENT = "best"},
+        Map = {GetPlot = function(x, y) assert(y == 0) return h.plots[x] end, GetPlotByIndex = function(index) return h.plots[index] end,
+            GetPlotDistance = function(ax, _, bx) return math.abs(ax - bx) end,
+            GetPlotXYWithRangeCheck = function(x, _, dx, dy, range) assert(range == 3) return dy == 0 and h.plots[x + dx] or nil end,
+            GetCityPlots = constant({GetPurchasedPlots = function() local all = {} for x, p in ipairs(h.plots) do if p:GetOwner() == 1 then all[#all+1] = x end end return all end})},
+        UnitManager = {
+            CanStartOperation = function(unit, operation, _, ask, list)
+                assert(operation == "improve" and ask.x == unit.x and ask.y == 0)
+                local plot = h.plots[unit.x]
+                h.asked = h.asked + 1
+                if list then return #plot.offers > 0, {list = plot.offers, best = plot.more.best or -559038737} end
+                for _, kind in ipairs(plot.offers) do if info.Improvements[kind].Hash == ask.kind then return plot.more.closed ~= true end end
+                return false
+            end,
+            GetMoveToPathEx = function(unit, goal)
+                local plots, step = {unit.x}, goal > unit.x and 1 or -1
+                for x = unit.x + step, goal, step do plots[#plots+1] = x end
+                return {plots = plots}
+            end,
+            GetReachableMovement = function(unit) return unit.moves > 0 and {unit.x - 1, unit.x + 1} or nil end,
+            MoveUnit = function(unit, x, y) assert(y == 0 and math.abs(x - unit.x) == 1, "one step") unit.x, unit.moves = x, unit.moves - 1 end,
+            FinishMoves = function(unit) unit.moves = 0 end,
+            Kill = function(unit) h.units[unit:GetID()] = nil end},
+        ImprovementBuilder = {SetImprovementType = function(plot, kind, id) assert(id == 1) if not h.stubborn then plot.improvement = kind end end}},
+        {__index = _G})
+    env.ExposedMembers.CivvisRivalsCrew = setfenv(assert(loadstring(land .. picks .. "return crewOrders")), env)()
+    local work = setfenv(assert(loadstring(does .. "return putToWork")), env)()
+    -- The rival's next turn. Units have their moves again.
+    function h:go(turns)
+        for _ = 1, turns or 1 do
+            h.turn = h.turn + 1
+            for _, unit in pairs(h.units) do unit.moves = unit.spec.moves or 2 end
+            work(player)
+        end
+        return self
+    end
+    return h
+end
+
+-- Civ VI's AI has the first turn. A Builder that did not use it improves the worked tile it stands on.
+local h = match("P", nil, {{x = 1}}):go()
+assert(h.plots[1].improvement == -1, "not before it has rested")
+h:go()
+assert(h.plots[1].improvement == FARM and h.units[1].used == 1 and h.units[1].moves == 0, "one charge and the rest of the turn")
+assert(match("H", nil, {{x = 1}}):go(2).plots[1].improvement == MINE, "a Mine before a Farm")
+assert(match("H", {{offers = {FARM}}}, {{x = 1}}):go(2).plots[1].improvement == FARM, "or what the panel offers")
+assert(match("P", {{resource = "SILK", offers = {PLANTATION}, best = PLANTATION}}, {{x = 1}}):go(2).plots[1].improvement == PLANTATION)
+assert(match("p", {{resource = "SILK", offers = {PLANTATION}}}, {{x = 1}}):go(2).plots[1].improvement == PLANTATION, "a luxury nobody works yet")
+
+-- The unit keeps count of the charges it used here, next to those the game takes, and leaves with the last one.
+h = match("PP", nil, {{x = 1, charges = 1}}):go(2)
+assert(h.plots[1].improvement == FARM and not h.units[1])
+h = match("PP", nil, {{x = 1, charges = 2}}):go(2)
+assert(h.units[1].used == 1)
+h.units[1].charges = 1 -- the game took the other one for an order of its own AI
+assert(not h:go().units[1] and h.plots[2].improvement == -1)
+-- A tile that did not take the improvement costs nothing.
+h = match("P", nil, {{x = 1}})
+h.stubborn = true
+assert(h:go(2).units[1].used == nil and h.units[1].moves == 2)
+
+-- One that Civ VI's AI moves about, or that has no moves, is left alone.
+h = match("ddP", nil, {{x = 1}}):go()
+h.units[1].x = 2
+assert(h:go().units[1].x == 2)
+assert(match("P", nil, {{x = 1, moves = 0}}):go(3).plots[1].improvement == -1)
+
+-- Otherwise it takes a step a turn to the best tile near: more for the way, more for a luxury.
+h = match("dddP", nil, {{x = 1}}):go(2)
+assert(h.units[1].x == 2 and h:go().units[1].x == 3 and h:go().units[1].x == 4)
+assert(h:go().plots[4].improvement == FARM)
+assert(match("Pddds", {[5] = {resource = "SILK", offers = {PLANTATION}}}, {{x = 3}}):go(2).units[1].x == 4, "silk before a field")
+assert(match("Pdddd", {[5] = {resource = "OIL"}}, {{x = 3}}):go(2).units[1].x == 2, "it does not know of the oil")
+h = match("Pdddd", {[5] = {resource = "SILK"}}, {{x = 3}})
+h.lacks = "TECH_IRRIGATION"
+assert(h:go(2).units[1].x == 2, "nor how to use the silk")
+assert(match("Pdddf", {[5] = {resource = "BANANAS"}}, {{x = 3}}):go(2).units[1].x == 2, "trees in the way would have to be felled")
+assert(match("d" .. ("d"):rep(8) .. "P", nil, {{x = 1}}):go(3).units[1].x == 1, "nine tiles are too far")
+-- Two do not walk to one tile, and none to a tile where another stands.
+h = match("dddP", nil, {{x = 1}, {x = 2}}):go(2)
+assert(h.units[2].x == 3 and h.units[1].x == 1)
+
+-- It stays where a step would not be safe or allowed.
+for what, case in pairs({
+    ["an enemy in sight"] = {"dddPd", nil, {{x = 1}, {x = 5, owner = 2, soldier = true}}},
+    ["a barbarian in sight"] = {"dddPd", nil, {{x = 1}, {x = 5, owner = 63, soldier = true}}},
+    ["foreign land"] = {"ddP", {[2] = {owner = 3}}, {{x = 1}}},
+    ["water"] = {"dwP", nil, {{x = 1}}},
+    ["another civilian"] = {"ddP", nil, {{x = 1}, {x = 2, moves = 0}}},
+    ["held by an enemy"] = {"ddP", nil, {{x = 1, held = true}}},
+}) do assert(match(unpack(case)):go(3).units[1].x == 1, what) end
+assert(match("dddPd", nil, {{x = 1}, {x = 5, owner = 3, soldier = true}}):go(2).units[1].x == 2, "a neutral soldier")
+assert(match("dddPd", {[5] = {hidden = true}}, {{x = 1}, {x = 5, owner = 2, soldier = true}}):go(2).units[1].x == 2, "nor does it know of one it cannot see")
+assert(match("ddP", {[2] = {owner = -1}}, {{x = 1}}):go(2).units[1].x == 2, "nobody's land")
+
+-- A tile the panel refuses is not asked about again for ten turns.
+h = match("P", {{closed = true}}, {{x = 1}}):go(2)
+local asked = h.asked
+assert(asked > 0 and h:go(9).asked == asked and h:go().asked > asked and h.plots[1].improvement == -1)
+
+-- A seat that is not a CIVVIS rival keeps its Builders to itself.
+h = match("P", nil, {{x = 1}})
+h.eligible = false
+assert(h:go(3).plots[1].improvement == -1)
+print("workshop_crew_test: ok")
