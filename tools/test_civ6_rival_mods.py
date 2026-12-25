@@ -333,6 +333,7 @@ class InstallTest(unittest.TestCase):
                 patch.dict(rival_mods.REGISTRY, {"fake-ai": fake_mod(digest)}),
                 patch.dict("os.environ", {rival_mods.HOME_ENV: str(self.root / "home")}),
                 patch.object(install.env, "scanned_user_mods_dir", side_effect=lambda: self.mods),
+                patch.object(install.env, "windows_fallback_mods_dir", return_value=None),
                 patch.object(install.env, "assets_dir", return_value=self.root / "Assets"),
                 patch.object(install, "_write_mod", side_effect=write),
                 patch.object(install, "_drop_mod_index", self.drops)):

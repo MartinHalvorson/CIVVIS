@@ -506,6 +506,7 @@ pub mod adjacency;
 pub mod quests;
 
 mod actions;
+use actions::Currency;
 mod built_from_beside;
 mod city;
 pub(crate) use city::{BuildingYieldTable, CITY_WORK_RANGE};
@@ -515,6 +516,9 @@ mod congress;
 mod defending_district;
 mod pos_map;
 pub use defending_district::DefendingDistrict;
+/// Great People: points, offers, activation, patronage and effects. See
+/// `game/great_people.rs`.
+mod deck_facts;
 #[cfg(test)]
 pub(crate) mod defending_district_tests;
 /// Espionage: spies, missions, promotions and counterspies. See
@@ -523,8 +527,6 @@ mod espionage;
 /// Experience: what a unit earns from fights and from exploring. See
 /// `game/experience.rs`.
 mod experience;
-/// Great People: points, offers, activation, patronage and effects. See
-/// `game/great_people.rs`.
 mod government_legacies;
 mod great_people;
 mod growth;
@@ -2296,7 +2298,7 @@ struct RegionalSlot {
 /// sweep. Hashing the interned name avoids ordering it by ruleset text.
 /// Hashed with the crate's fast hasher: a lookup is asked for every price a
 /// purchase loop quotes, and SipHash was most of the lookup.
-type PurchasePriceMemo = crate::fast_map::FastMap<(usize, u32, Name, u8, bool), Option<f64>>;
+type PurchasePriceMemo = crate::fast_map::FastMap<(usize, u32, Name, u8, Currency), Option<f64>>;
 
 /// Answer `key` from one query-memo slot, or compute it and keep it there.
 ///
@@ -2961,6 +2963,8 @@ pub struct QueryCache {
     // What the acting seat's governor settings were when `own_yields` was
     // derived: see `Game::own_settings_stamp`.
     own_yields_stamp: std::cell::Cell<u64>,
+    // What each seat's policy cards settle: see `game/deck_facts.rs`.
+    deck_facts: std::cell::RefCell<deck_facts::DeckFacts>,
     // The tile-grid epoch `rival_yields` was derived under. A tile that
     // changed hands, was improved or was pillaged moves it, whoever wrote it.
     rival_yields_epoch: std::cell::Cell<u64>,
@@ -12180,11 +12184,6 @@ pub(crate) const LEADER_UNITS: [LeaderUnit; 5] = [
         leaders: &["LEADER_SULEIMAN"],
     },
 ];
-
-/// Whether `unit` is one [`LEADER_UNITS`] can hand back to the ordinary unit.
-pub(crate) fn is_leader_unit(unit: Name) -> bool {
-    LEADER_UNITS.iter().any(|row| unit.as_str() == row.unit)
-}
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(from = "GameSer", into = "GameSer")]
