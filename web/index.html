@@ -3300,7 +3300,9 @@
   @container final-standings (max-width: 936px) {
     .final-standings tr > :is(:first-child, :last-child) { position: sticky; z-index: 1; background: #0d1011; }
     .final-standings tr > :first-child { left: 0; }
-    .final-standings tr > :last-child { right: 0; border-left: 1px solid #d7b66a55; }
+    /* A pixel past the edge: at a part of a pixel the held column is painted
+       short of it, and what passes under showed there as slivers of figures. */
+    .final-standings tr > :last-child { right: -1px; border-left: 1px solid #d7b66a55; }
     .final-standings thead tr > :is(:first-child, :last-child) { z-index: 2; }
     /* Square, or the cells passing under show at the box's round corners. */
     .final-standings tr.final-winner > :is(:first-child, :last-child) { border-radius: 0; background: #221e13; }
@@ -3319,6 +3321,21 @@
     }
     .final-standings thead th { vertical-align: bottom; }
     .final-standings thead .final-closest { white-space: normal; }
+    /* The turns may go under the road's name, in a row three lines tall as it
+       is. On one line the held Score covered the end of it: "Diplomatic -13"
+       read "Diplomatic -1", another figure. */
+    .final-standings td.final-closest { white-space: normal; }
+  }
+  /* An upright phone has no room for the name's end either: the version, which
+     is every row's. The narrowest have none for the Elo. This leaves the
+     closest victory whole beside "Gran Colombia" and in a wide typeface (a
+     phone's own, not the one a page is tried in). */
+  @container final-standings (max-width: 420px) {
+    .final-name { max-width: min(17em, 34cqi); }
+    .final-standings th, .final-standings td { padding-inline: 1.5px; }
+  }
+  @container final-standings (max-width: 300px) {
+    .final-standings :is(th, td).elo { display: none; }
   }
   .reign {
     display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; width: 100%;
