@@ -25,3 +25,9 @@ pub fn take(seed: u64) -> Vec<String> {
         })
         .unwrap_or_default()
 }
+
+/// A dial that re-rolls draws: 0 where it is not set.
+pub fn salt(name: &str) -> u64 {
+    let set: u64 = std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    set.wrapping_mul(0xD6E8_FEB8_6659_FD93)
+}

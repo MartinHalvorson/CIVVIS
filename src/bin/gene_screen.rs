@@ -3233,7 +3233,7 @@ fn draw_genome(
     families: &[Vec<usize>],
 ) -> Vec<bool> {
     let mut rng = Rng::new(
-        start_seed
+        (start_seed ^ civvis::scratch::salt("CIVVIS_DRAW"))
             .wrapping_mul(0x9E37_79B9_7F4A_7C15)
             .wrapping_add((game * players + seat) as u64)
             .wrapping_add(0x5EED_6E4E),

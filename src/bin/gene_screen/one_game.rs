@@ -379,7 +379,7 @@ impl<'a> Table<'a> {
         let mut record = RivalRecord::new(world.players.len());
         let host =
             (profile.rival_host_tactics || profile.chair_tactics_census).then(|| HostTactics {
-                seed: self.seed,
+                seed: self.seed ^ civvis::scratch::salt("CIVVIS_SALT"),
                 victims: seating.measured.clone(),
                 gate: profile.rival_host_tactics,
                 rates: if self.rhai_live {
@@ -423,7 +423,7 @@ impl<'a> Table<'a> {
         rival_war_pace::Pace {
             pct: self.profile.rival_war_pace.unwrap_or(0),
             walls_pct: self.profile.rival_walls,
-            seed: self.seed,
+            seed: self.seed ^ civvis::scratch::salt("CIVVIS_SALT"),
             targets: seating.measured.clone(),
             // The Deity opening rush (see `rival_war_pace`).
             opening: deity,
