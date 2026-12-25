@@ -189,6 +189,19 @@ class ClimbTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(ai_bonuses.policy_level("deity"), 0)
 
+    def test_a_game_with_bonuses_is_not_named_like_a_ranked_one(self):
+        from test_civ6_civvis_climb import batch_of  # noqa: PLC0415
+        for flags, named in (((), "civvis-t11-now"), (("--cheat-level", "match"), "civvis-bonus-now")):
+            batch = batch_of("--difficulty", "DIFFICULTY_DEITY", *flags)
+            batch.block_prefix, batch.difficulty_blocks = "civvis-t11-", mock.Mock()
+            with self.subTest(flags=flags), contextlib.redirect_stdout(io.StringIO()), \
+                    mock.patch.multiple(climb, stamp=lambda: "now", start_ladder_backfill=mock.Mock()), \
+                    mock.patch.multiple(batch, checked_revision=lambda: "r", freeze_decider=Path,
+                                        reserve_slot=mock.Mock(return_value={})):
+                self.assertEqual(batch.next_attempt().tag, named)
+                # Its place in the schedule is asked for by the schedule's own name.
+                batch.reserve_slot.assert_called_once_with("civvis-t11-now")
+
     def test_a_game_with_bonuses_spends_neither_a_ledger_row_nor_a_difficulty_slot(self):
         from test_civ6_civvis_climb import batch_of  # noqa: PLC0415
         for flags, counted in (((), 1), (("--cheat-level", "4"), 0)):

@@ -32,6 +32,9 @@ DIFFICULTIES = ("DIFFICULTY_PRINCE", "DIFFICULTY_KING", "DIFFICULTY_EMPEROR",
 MOD_STEPS = {"rhai": 1, "rhai-5": 1}
 #: The file that keeps a game out of every record (`civ6_ladder.with_diagnostic`).
 MARK = "native-diagnostic.json"
+#: How the ranked loop names such a game. Whatever picks ranked games by name (the win
+#: videos, the publisher, a leader's record) never sees one; what watches `civvis-*` does.
+TAG_PREFIX = "civvis-bonus-"
 KIND = "ai_bonuses"
 #: Our own Steam mod in every computer seat (`rival_mods.OWN_NAME`).
 OWN_MOD = "civvis-ai-fix"

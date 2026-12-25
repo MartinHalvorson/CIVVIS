@@ -4492,9 +4492,12 @@ class Batch:
         if self.started and not self.args.load_save:
             self.backfill = start_ladder_backfill(self.logs, self.backfill)
         self.started += 1
-        tag = f"{self.block_prefix or run_tag_prefix()}{stamp()}"
+        started = stamp()
+        tag = f"{self.block_prefix or run_tag_prefix()}{started}"
         code_rev = self.checked_revision()
         slot = self.reserve_slot(tag) if self.difficulty_blocks is not None else None
+        if ai_bonuses.marker(ai_bonuses.config(self.args, 0)):
+            tag = f"{ai_bonuses.TAG_PREFIX}{started}"
         decider = self.freeze_decider(tag)
         print(f"\n=== attempt {self.played + 1}/{self.args.attempts}  {tag}  code={code_rev} ===",
               flush=True)

@@ -46,7 +46,7 @@ python3 tools/civ6_solo.py --seats 1,3 -- --rival-cheat-level 5
 - The ranked-game loop reads `CIVVIS_CHEAT_LEVEL` from the policy file at each game.
 
 Such a game is off the record: its folder is marked before it starts, and neither the
-ladder nor a page read from it counts it. The bonuses are given as the new game is made,
+ladder nor a page read from it counts it. The ranked-game loop names it `civvis-bonus-…`. The bonuses are given as the new game is made,
 before anybody moves. The state export carries each seat's `cheat_level`, read back from
 the game, and the engine's board plays by it. The run says what each seat was given
 (`[bonuses]` lines), and its summary keeps what was asked for beside what the game took
