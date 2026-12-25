@@ -7239,6 +7239,27 @@ In 149 live games our own seat, which calls nothing, had a request for aid waiti
 tens of turns. The engine put every request, for nothing. 🟡 The AI calls whatever it
 would vote for and can pay.
 
+**A disaster gives a request for aid only from four losses** (2026-12-25).
+`WORLD_CONGRESS_REQUEST_FOR_AID_DAMAGE_MIN` is 4. The files do not say what counts. The live
+seat logs the turn its menu first offers the request (`wc_available`), so 44 games of
+2026-12-23 and 12-24 say what it had just lost: citizens and pillaged buildings that turn, added
+up, from the Medieval Era to the first offer.
+
+| Lost that turn | Offered | Not offered |
+|---|---:|---:|
+| 4 or more, with a citizen | 12 | 3 |
+| Less than 4, with a citizen | 2 | 48 |
+| Buildings, but no citizen | 0 | 80 |
+
+Citizens alone do not decide it: three offers came after one citizen and three buildings, and
+43 of 46 turns that cost one citizen brought none. Improvements in place of buildings fit worse,
+and districts fall with their buildings too often to tell. 🟡 The two offers below four followed
+two and three citizens; a citizen born on the same turn hides one that died. The three turns
+without an offer (seven, five and four losses) are not explained. Whether units killed count is
+unknown: those lost on these turns were nearly all Settlers that founded a city and Builders used
+up. The engine asked after any citizen: in simulated Deity games 3.2 requests had passed by turn
+130, against 0.95 in 66 live games.
+
 **The Congress's own competitions are voted on in a regular session**, and those who vote
 for one take part in it. Live: 2,908 passed, 229 refused. The engine opened one without a
 vote, for every major, and always the newest the era had. The recorded sessions of 1,500
