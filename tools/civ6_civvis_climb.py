@@ -3745,7 +3745,7 @@ def _main(resources: ExitStack) -> int:
     # `advanced_target_domination` recording ZERO victories of any type in 60 games.
     #
     # ⚠ THE REASONING THAT MOTIVATED PINNING A LANE AT ALL DOES NOT HOLD. The note
-    # on `--victory` in civvis_orders.rs says that left to itself the agent "picked
+    # on `--victory` in the decider said that left to itself the agent "picked
     # `religion` with `victory=None`, unreachable in 250 turns". Untargeted
     # `advanced` wins 48 of its 60 BY RELIGION at a 250-turn cap in the run above.
     # Whatever made religion look unreachable, it was not the turn budget.
