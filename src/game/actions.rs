@@ -5089,7 +5089,7 @@ impl Game {
     }
 
     /// The spread charges that `cid`'s buildings add go with the unit it sold. `spawn_unit`
-    /// has given it those of the city it stands in, which may be another or none.
+    /// has given it those of the city it stands in, which may be another of its owner's or none.
     fn give_spread_charges_of(&mut self, cid: u32, uid: u32) {
         let unit = &self.units[&uid];
         if !units::carries_spread_charges(&self.rules.units[unit.kind], unit.kind.as_str()) {
@@ -5099,10 +5099,7 @@ impl Game {
             let effect = crate::name!("religious_unit_spread_charges");
             self.city_building_effect(&self.cities[&cid], effect) as i32
         };
-        let stands_in = self
-            .city_at(unit.pos)
-            .filter(|city| self.cities[city].owner == unit.owner);
-        let change = bonus(cid) - stands_in.map_or(0, bonus);
+        let change = bonus(cid) - self.city_at(unit.pos).map_or(0, bonus);
         self.units.get_mut(&uid).unwrap().charges += change;
     }
 
