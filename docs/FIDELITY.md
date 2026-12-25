@@ -8594,7 +8594,10 @@ sample of 134 logged games; the total CIVVIS used fits 124. At 561 against us an
 own the game charged nothing, and CIVVIS 7 Favor a turn.
 
 - Open: whether the Enlightenment's and another religion's halves of religious Tourism
-  multiply, as the issue says, or add up to nothing, as here. No logged game tells.
+  multiply, as the issue says, or add up to nothing, as here; and whether "another
+  religion" means the one most of the other's cities follow, as it says, or the one the
+  other founded. No logged game tells. From #10017 on, a live game records the host's own
+  account of each rival's tourists (`tourists_sources`), which will.
 
 ## What Pingala's Grants doubles (2026-12-25)
 
