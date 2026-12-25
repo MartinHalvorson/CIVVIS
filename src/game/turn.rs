@@ -495,6 +495,11 @@ impl Game {
         if self.turn % 10 == 1 {
             crate::scratch::note(self.seed, format!("FVB t{} {bank:.0} gold {:.0}", self.turn, self.players[pid].gold));
         }
+        if self.turn % 20 == 13 {
+            let points = |p: usize| self.players[p].dvp;
+            let best = (0..self.players.len()).filter(|&p| p != pid && !self.players[p].is_minor).map(points).max().unwrap_or_default();
+            crate::scratch::note(self.seed, format!("DVT t{} {} {} f{bank:.0} c{}", self.turn, points(pid), best, self.player_city_ids(pid).len()));
+        }
         let Some((from, until, reserve, lot)) = crate::scratch::favor() else { return };
         // The Gold of earlier sales, while the buyer lives and is at peace with us.
         for (buyer, gold, ends) in crate::scratch::debts(self.seed) {
