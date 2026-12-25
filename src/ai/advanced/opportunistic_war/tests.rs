@@ -530,3 +530,85 @@ fn a_raid_that_ended_in_peace_still_stands_down() {
     );
     assert!(ai.raid_opportunity(&game, 0).is_none());
 }
+
+/// A raid on an observed host whose Warrior stands on one of the enemy mines
+/// with `moves` movement left.
+fn raider_on_its_prize(moves: f64) -> (Game, AdvancedAi, u32, Pos) {
+    let mut game = pillage_raid_board();
+    let away = game.player_unit_ids(0)[0];
+    game.remove_unit(away);
+    let enemy_city = game.player_city_ids(1)[0];
+    let mine = game.cities[&enemy_city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|position| {
+            game.map.tiles[position].improvement == Some(crate::name!("mine"))
+                && game.units_at(*position).is_empty()
+        })
+        .expect("the fixture has a free mine");
+    game.at_war.insert((0, 1));
+    game.host_observed = Arc::new(game.map.tiles.keys().copied().collect());
+    let warrior = game.spawn_test_unit("warrior", 0, mine);
+    game.units.get_mut(&warrior).unwrap().moves_left = moves;
+    let mut ai = AdvancedAi::new();
+    ai.enable_opportunistic_war();
+    ai.enable_raid_pillage_prizes();
+    ai.raid_war = Some(RaidWar {
+        target: 1,
+        declared: game.turn,
+        value: RAID_WAR_MIN_VALUE,
+        settlers: 0,
+        builders: 0,
+        pillage_tiles: 6,
+    });
+    (game, ai, warrior, mine)
+}
+
+#[test]
+fn a_raider_too_tired_to_pillage_waits_on_its_prize() {
+    let (mut game, mut ai, warrior, mine) = raider_on_its_prize(1.0);
+    let plan = ai.assess(&game, 0);
+    assert_eq!(
+        ai.raid_prize_step(&mut game, 0, warrior, &plan, false),
+        Some(false),
+        "the raid keeps the soldier instead of handing it back to the unit loop"
+    );
+    assert_eq!(game.units[&warrior].pos, mine);
+    assert!(!game.map.tiles[&mine].pillaged);
+
+    // The next turn's full movement pays for the tile.
+    let full = game.unit_max_moves(warrior);
+    let unit = game.units.get_mut(&warrior).unwrap();
+    unit.moves_left = full;
+    unit.acted = false;
+    assert_eq!(
+        ai.raid_prize_step(&mut game, 0, warrior, &plan, false),
+        Some(true)
+    );
+    assert!(game.map.tiles[&mine].pillaged);
+}
+
+#[test]
+fn a_raider_does_not_wait_on_a_prize_that_would_kill_it() {
+    let (mut game, mut ai, warrior, mine) = raider_on_its_prize(1.0);
+    for position in game.nbrs(mine) {
+        if game.units_at(position).is_empty()
+            && game.city_at(position).is_none()
+            && game.rules.is_passable(&game.map.tiles[&position])
+            && !game.rules.is_water(&game.map.tiles[&position])
+        {
+            game.spawn_test_unit("musketman", 1, position);
+        }
+    }
+    game.units.get_mut(&warrior).unwrap().hp = 20;
+    let plan = ai.assess(&game, 0);
+    assert!(
+        super::super::battle_planner::danger(&game, 0, mine, warrior) >= 20.0,
+        "the fixture must be lethal before testing the wait"
+    );
+    assert_eq!(
+        ai.raid_prize_step(&mut game, 0, warrior, &plan, false),
+        None
+    );
+}

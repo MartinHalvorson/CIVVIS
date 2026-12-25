@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import io
+import os
 import sqlite3
 import sys
 import tempfile
@@ -887,6 +888,28 @@ class OrderPublicationDiskRecoveryTest(unittest.TestCase):
                     self.assertIs(attempts[0][1], attempts[1][1])
                     self.assertEqual(decide.call_count, 1)
                     self.assertEqual(committed, [122])
+
+    def test_a_worker_ends_when_the_program_at_its_wake_pipe_is_gone(self):
+        for lines, seconds in (("\n", 60), ("", 1)):
+            with self.subTest(lines=lines), tempfile.TemporaryDirectory() as tmp:
+                run = Path(tmp) / "run"
+                run.mkdir()
+                (run / "events.jsonl").touch()
+                reader, writer = os.pipe()
+                os.write(writer, lines.encode())
+                os.close(writer)
+                argv = ["civ6_brain.py", "--run-dir", str(run), "--mode", "stub",
+                        "--wake-stdin", "--seconds", str(seconds)]
+                began = time.monotonic()
+                with os.fdopen(reader) as pipe, mock.patch.object(sys, "argv", argv), \
+                        mock.patch.object(sys, "stdin", pipe), \
+                        mock.patch("sys.stdout", io.StringIO()):
+                    self.assertEqual(civ6_brain.main(), 0)
+                took = time.monotonic() - began
+                if lines:
+                    self.assertLess(took, 30, "it was woken before, so the closed pipe ends it")
+                else:
+                    self.assertGreaterEqual(took, 0.9, "never woken: it stays for its time")
 
     def test_retry_only_while_the_host_still_needs_the_frame(self):
         def needed(*events):
