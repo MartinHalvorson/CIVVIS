@@ -39299,7 +39299,7 @@ function strategiesByElo(roster) {
 function fillRivalStrategies(rules, roster) {
   const select = document.getElementById("rivalstrategy");
   if (!select) return;
-  select.innerHTML = `<option value="">House mix</option>` + strategiesByElo(roster).map(entry => {
+  select.innerHTML = `<option value="">CIVVIS default</option>` + strategiesByElo(roster).map(entry => {
     // Level before tilt: the sidebar is narrow, and a closed select shows
     // only the start of its option.
     const level = entry.civ6_level && strategyElo(entry) ? ` ≈ ${entry.civ6_level}` : "";
