@@ -255,13 +255,8 @@ impl AdvancedAi {
         if !self.native_city_emergency_on(g, pid, cid) {
             return None;
         }
-        for building in ["walls", "medieval_walls", "renaissance_walls"] {
-            let wall = Item::Building {
-                building: Name::new(building),
-            };
-            if g.can_produce(pid, cid, &wall) {
-                return Some(wall);
-            }
+        if let Some(wall) = g.next_wall(pid, cid) {
+            return Some(wall);
         }
         self.base
             .best_military(g, pid, cid, Some(false))

@@ -119,7 +119,7 @@ fn only_open_tile(game: &mut Game, terrain: Name, feature: Option<Name>) -> Pos 
 
 #[test]
 fn meteors_fall_with_every_game_mode_off_at_the_shipped_counts() {
-    for (intensity, expected) in [(0u8, 0u32), (1, 4), (2, 6), (3, 10), (4, 15)] {
+    for (intensity, expected) in [(0u8, 3u32), (1, 4), (2, 6), (3, 10), (4, 15)] {
         let mut game = quiet_game();
         assert!(!game.game_mode("apocalypse"));
         game.disaster_intensity = intensity;
@@ -199,20 +199,49 @@ fn the_default_intensity_is_the_middle_of_the_five_settings() {
     assert_eq!(DEFAULT_DISASTER_INTENSITY, 2);
 }
 
+/// "0 (less frequent and intense natural disasters) to 4", the game says of its
+/// slider. The lowest is `REALISM_SETTING_MINIMAL`, with rows of its own and
+/// none for the worst of a kind.
 #[test]
-fn intensity_zero_leaves_every_volcano_dormant_and_fires_nothing() {
+fn the_lowest_setting_is_the_shipped_minimal_and_not_none() {
     let mut game = quiet_game();
     game.disaster_intensity = 0;
+    let shipped = |class: &str| game.shipped_occurrences(&game.rules.disasters[class]);
+    for (class, minimal) in [
+        ("volcanic_eruption", vec![2.0, 1.0, 0.5]),
+        ("river_flood", vec![1.0, 0.6, 0.0]),
+        ("drought", vec![6.0, 0.0]),
+        ("hurricane", vec![4.0, 0.0]),
+        ("tornado", vec![4.0, 0.0]),
+        ("blizzard", vec![2.0, 0.0]),
+        ("dust_storm", vec![2.0, 0.0]),
+        ("forest_fire", vec![3.0]),
+        ("jungle_fire", vec![3.0]),
+    ] {
+        assert_eq!(shipped(class), minimal, "{class}");
+    }
+    assert!(game.volcanoes_erupt());
+
+    // What happens in a game, and that the worst of it never does.
+    let struck = weather_of_a_game(0, 4711);
+    let storms = |struck: &BTreeMap<String, u32>| -> u32 { struck.values().sum() };
+    assert!(storms(&struck) > 0, "{struck:?}");
+    assert!(storms(&struck) < storms(&weather_of_a_game(2, 4711)));
+}
+
+/// Chaos Monkey's dial at nought is a world without disasters of any kind.
+#[test]
+fn the_dial_at_nought_is_the_world_without_disasters() {
+    let mut game = quiet_game();
+    game.set_disaster_frequency(0.0);
+    assert!(!game.volcanoes_erupt());
     let volcano = land_tile(&game);
     game.map.tiles.get_mut(&volcano).unwrap().feature = Some(crate::name!("volcano"));
-    assert!(!game.volcano_active(volcano));
-
+    game.players[0].explored.insert(volcano);
     advance(&mut game, 30);
-    assert!(game.storms.is_empty(), "no storms form with disasters off");
-    assert!(
-        game.droughts.is_empty(),
-        "no droughts form with disasters off"
-    );
+    assert!(game.storms.is_empty() && game.droughts.is_empty() && game.fires.is_empty());
+    rain_meteors(&mut game);
+    assert_eq!(game.meteor_strikes, 0);
 }
 
 /// A player who actually loses population to a random disaster asks for
@@ -816,7 +845,7 @@ fn a_storm_drifts_for_three_turns_and_then_dissipates() {
     });
     // Anything a storm forms on top of is not what the storm is; clear the
     // rest of the roll so only this system is under test.
-    game.disaster_intensity = 0;
+    game.set_disaster_frequency(0.0);
 
     advance(&mut game, 1);
     let moved = game.storms.first().map(|storm| storm.pos);
@@ -1041,9 +1070,12 @@ fn the_dial_multiplies_every_rate_and_at_one_is_the_shipped_game() {
     for (class, shipped) in CLASSES.iter().zip(&shipped) {
         assert_eq!(game.disaster_rate(class), shipped * 30.0, "{class}");
     }
-    // The lobby's "no disasters" still means none, whatever the dial says.
+    // It turns the wheel of the setting it stands on.
     game.disaster_intensity = 0;
-    assert_eq!(game.disaster_rate("river_flood"), 0.0);
+    game.set_disaster_frequency(1.0);
+    let minimal = game.disaster_rate("river_flood");
+    game.set_disaster_frequency(30.0);
+    assert_eq!(game.disaster_rate("river_flood"), minimal * 30.0);
 }
 
 /// At one the wheel turns once and stops on one disaster at most. The dial

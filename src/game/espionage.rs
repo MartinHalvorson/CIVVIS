@@ -740,7 +740,7 @@ impl Game {
 
     /// Read only an offer from this Spy's current operation menu. A future
     /// turn of a rollout can retain facts from an older board.
-    fn current_spy_offer(&self, id: u32, kind: &str) -> Option<&HostSpyTarget> {
+    pub(crate) fn current_spy_offer(&self, id: u32, kind: &str) -> Option<&HostSpyTarget> {
         let facts = self.host_unit_facts.get(&id)?;
         if !facts.spy_missions.as_ref()?.contains(kind) {
             return None;

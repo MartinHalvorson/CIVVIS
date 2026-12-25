@@ -3,7 +3,7 @@ use super::*;
 
 /// The scout after its phase, and who owns the Builder that stood beside it.
 fn scout_beside_a_builder(kind: &str) -> (Pos, Pos, bool) {
-    let mut game = Game::new_full(1, 26, 16, 88_110, 100, 0, true);
+    let mut game = Game::new_full(1, 26, 16, 88_110, 100, 0, true).with_opening_camps();
     let barbarian = game.barb_pid.expect("barbarian-enabled fixture");
     let home = *game.barb_camps.keys().next().expect("opening camp");
     game.barb_scout_homes.clear();

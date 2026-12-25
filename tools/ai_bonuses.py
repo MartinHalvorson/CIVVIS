@@ -372,7 +372,10 @@ def readback(events, settings: dict, *, founded: int | None = None) -> dict | No
         elif event.get("status") == "warriors":
             seat = event["seat"]
             warriors[seat] = event
-            placed[seat] = placed.get(seat, 0) + int(event["added"])
+            added = int(event["added"])
+            if added < 0:
+                problems.append(f"negative Warrior count for seat {seat}")
+            placed[seat] = placed.get(seat, 0) + added
         elif event.get("status") != "loaded":
             problems.append(said(event))
     problems.extend(said(event) for event in warriors.values() if event.get("pending"))
@@ -386,23 +389,34 @@ def readback(events, settings: dict, *, founded: int | None = None) -> dict | No
         problems.append(f"unexpected bonus units for seat {seat}")
     if founded is not None:
         observed[0] = founded
-    for seat, base in bases.items():
-        level = max(levels.get(seat, 0), 0)
-        expected = level - base
-        if placed.get(seat, 0) != expected:
-            problems.append(f"seat {seat} got {placed.get(seat, 0)} extra Warriors, expected {expected}")
+    # A save can carry both completed grants and unfinished placement.
+    # Check new receipts against the same package. Earlier grants and
+    # cities already lost may be missing from the current log.
+    unit_bases = {seat: bases.get(seat, (stock_base or 0) if seat else 0) for seat in levels}
+    for seat, base in unit_bases.items():
+        fresh = seat in bases
+        level = levels[seat]
+        expected = max(level - base, 0)
+        count = placed.get(seat, 0)
+        if count > expected or (fresh and count != expected):
+            limit = str(expected) if fresh else f"at most {expected}"
+            problems.append(f"seat {seat} got {count} extra Warriors, expected {limit}")
+        if not fresh:
+            continue
         # Only freshly applied seats owe a history of opening grants.
         for city in range(1, min(observed.get(seat, 0), (level + 1) // 2) + 1):
             if ((seat, city) not in grants and (seat, city) not in waiting
                     and any(_city_units(base, level, city))):
                 problems.append(f"no unit report for seat {seat}, city {city}")
     for (seat, city), actual in grants.items():
-        if seat not in bases:
+        if seat not in unit_bases:
             continue
-        due = _city_units(bases[seat], levels.get(seat, 0), city)
-        if seat == 0 and founded is not None and city > founded:
+        due = _city_units(unit_bases[seat], levels[seat], city)
+        if seat == 0 and seat in bases and founded is not None and city > founded:
             problems.append(f"units reported for our city {city} after only {founded} foundations")
-        if actual != due:
+        if not any(due):
+            problems.append(f"unexpected unit grant for seat {seat}, city {city}")
+        elif actual != due:
             problems.append(f"seat {seat}, city {city} got {actual}, expected {due} (Settlers, Builders)")
     wanted = {str(seat): level for seat, level in levels.items()}
     return {"asked": wanted, "given": given, "took": given == wanted and not problems,

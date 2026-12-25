@@ -560,10 +560,7 @@ impl AdvancedAi {
                     {
                         match queued {
                             Item::Unit { unit } => matches!(unit.as_str(), "builder" | "trader"),
-                            Item::Building { building } => !matches!(
-                                building.as_str(),
-                                "walls" | "medieval_walls" | "renaissance_walls"
-                            ),
+                            Item::Building { building } => !g.rules.is_wall(*building),
                             _ => false,
                         }
                     }

@@ -3854,3 +3854,31 @@ The engine before this change measures **16,910 decisions /
 `0xa1c7_a862_9f9b_01ba`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v137 (2026-12-25) — a Barbarian camp stands where the game puts it
+
+The game scores every plot that may hold a camp by how far it stands from the other
+camps and from the cities, and takes the best. A third of the camps come in the
+Barbarians' first turn. The engine drew any allowed plot, and seated the first camps
+during setup. The rules are in `FIDELITY.md`, "Where a Barbarian camp stands". Setup
+no longer rolls for camps, so every later roll of the shared stream moves too.
+
+The engine before this change measures **16,604 decisions /
+`0xa1c7_a862_9f9b_01ba`**. The corrected engine measures **15,951 decisions /
+`0xf942_4e18_e30e_8f77`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v138 (2026-12-25) — land becomes continents as the game splits it
+
+The game shares the continents out among the large stretches of land by size, splits a
+stretch that gets several from its middles outward, and gives every island to the
+nearest. The engine grew them from random seeds. Mountains, Volcanoes and Hills follow
+the seams between continents, and resources are dealt out by continent, so a rolled
+world has other ground. The rules are in `FIDELITY.md`, "How land becomes continents".
+
+The engine before this change measures **15,951 decisions /
+`0xf942_4e18_e30e_8f77`**. The corrected engine measures **16,191 decisions /
+`0xb20a_cbdc_15df_e146`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

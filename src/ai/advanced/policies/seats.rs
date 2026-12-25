@@ -79,8 +79,13 @@ impl AdvancedAi {
             .flatten();
         if let Some(front) = &bastions {
             ask_last("bastions");
-            think!(self.journal(), Policies, Detail, "Bastions for {}", g.cities[&front.city].name;
-                   "a visible enemy army is still beside a breached city or badly damaged walls");
+            if front.under_assault() {
+                think!(self.journal(), Policies, Detail, "Bastions for {}", g.cities[&front.city].name;
+                       "a visible force can take the city before another free policy change");
+            } else {
+                think!(self.journal(), Policies, Detail, "Bastions for {}", g.cities[&front.city].name;
+                       "a visible enemy army is still beside a breached city or badly damaged walls");
+            }
         }
         // Non-Domination lanes ask for the upgrade discount last (like
         // Bastions) so it never steals a Wildcard slot ahead of
@@ -232,8 +237,7 @@ impl AdvancedAi {
                 return Some(false);
             }
             if claim.card == "bastions" {
-                let capital_limes = deck.limes == Some(Limes::ForTheCapital);
-                return Some(front.can_replace(g, &claim.current, capital_limes));
+                return Some(front.can_replace(g, &claim.current, front.keep_limes(deck.limes)));
             }
         }
         match deck.limes.filter(|_| claim.card == "limes")? {
@@ -660,7 +664,16 @@ impl AdvancedAi {
 
     fn log_the_swap(&self, g: &Game, now: &Outlook, deck: &Deck, pass: &Pass, claim: &Claim) {
         let (card, current) = (claim.card, claim.current);
-        if deck.builder == Some(card) {
+        if let Some(front) = pass
+            .bastions
+            .as_ref()
+            .filter(|front| card == "bastions" && front.under_assault())
+        {
+            think!(self.journal(), Policies, Decision,
+                   "Slotted bastions over {}", plain(&current);
+                   "reinforce {} against the visible attack during this policy change",
+                   g.cities[&front.city].name);
+        } else if deck.builder == Some(card) {
             think!(self.journal(), Policies, Decision,
                    "Slotted {} over {}", plain(card), plain(&current);
                    "a Builder is almost finished; Serfdom adds two build charges");
