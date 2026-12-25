@@ -2490,30 +2490,64 @@ now follow `RandomEvents` and `RandomEvent_Damages`
 
 | | Steam Venting | Radiation Leak | Meltdown |
 |---|---|---|---|
-| Reactor age from which it can happen, Standard speed | 10 | 20 | 30 |
+| `MinTurnAtRisk`, Standard speed | 10 | 20 | 30 |
 | ... Online speed | 5 | 10 | 15 |
-| ... before | 11 | 30 | 50 |
-| Fallout, turns at every speed | 2 | 10 | 20 |
-| ... before | 10 | 20 | 30 |
-| Improvement pillaged | 10% | 40% | 100% |
-| District pillaged | - | 50% | 100% |
-| Building | 20% pillaged | pillaged | destroyed |
+| Fallout on the plant's tile, turns at every speed | 2 | 10 | 20 |
+| The Nuclear Power Plant pillaged | always | always | always |
+| The dearest other building pillaged | 20% | always | always |
+| The district pillaged, with every building in it | - | 50% | always |
 | Citizen lost | - | - | 80% |
-| Civilian unit killed | - | 50% | 100% |
-| Soldiers, ships, the city's garrison: 20 to 50 HP | - | 50% | 100% |
+| Civilian unit on the tile killed | - | 50% | always |
+| Soldier or ship on the tile: 20 to 50 HP | - | 50% | always |
 
-The ages (`MinTurnAtRisk`) scale as costs do, which is how the game's library
-reads them; no logged game has shown it. The fallout does not scale.
+What the rows leave open was read on 2026-12-25 from the installed game's own
+library, `GameCore_XP2`, whose dice rolls carry labels. Its older Windows build
+does the same. No logged game has had an accident.
 
-Each is expected once a game (`RandomEvent_Frequencies`), twice at the lowest
-disaster setting. The risk per turn was 0.05% for each turn past the tenth, up to
-5%.
+- **An accident is a slice of the disaster wheel**, so the world has at most one
+  disaster a turn. For each plant the slice of each severity is the reactor's age,
+  times `OccurrencesPerGame` (1, or 2 at the lowest setting), less `MinTurnAtRisk`,
+  in tenths of an occurrence a game. A plant 60 turns old in a Standard-speed game
+  of 500 turns has 5.0 + 4.0 + 3.0 = 12 accidents a game ahead of it, 2.4% a turn.
+  CIVVIS had a flat one a game for each severity, 0.6% a turn, however old it was.
+- **It stays on the plant's own tile.** `Hexes` is 0 and the library adds nothing
+  to it. CIVVIS reached 1 tile with a leak and 2 with a meltdown. The
+  `CITY_GARRISON` rows never act, because the tile is no City Center.
+- **Nothing is destroyed.** The library does not know the row's
+  `BUILDING_DESTROYED`, by text or by hash. CIVVIS removed every building of the
+  district.
+- **A pillaged plant grows older and has no accidents.** An accident does not make
+  the reactor new. Recommission Reactor does, and repairs the plant.
+- Reinforced Materials spares the district and its other buildings, not the plant.
 
-Not in the shipped files: how far an accident reaches (`Hexes` is 0, as for a
-flood or an eruption, so the game's own code decides). It stays at 0, 1 and 2
-tiles around the plant. The logs cannot settle it yet: the bridge has exported
-fallout only since 2026-12-23, and the yields it exported before do not change on
-contaminated ground. "Destroyed" is read as the plant's own district.
+## Closed: what one pillaging roll takes (2026-12-25)
+
+Floods, storms, eruptions and accidents roll `BUILDING_PILLAGED` and
+`DISTRICT_PILLAGED` once for each tile they strike. The library gives:
+
+| Roll | It takes | CIVVIS before |
+|---|---|---|
+| `BUILDING_PILLAGED` | the dearest building that stands, and only that one | each building, on a roll of its own |
+| `DISTRICT_PILLAGED` | the district and every building in it | the district; its buildings kept standing |
+
+A district with hit points of its own (an Encampment) loses no single building. It
+falls whole, to a disaster or to the unit that storms it. When a unit stormed one,
+CIVVIS pillaged the district and left its Barracks and Armory standing.
+
+In 330 logged games, districts of ours other than City Centers:
+
+- fell 1,170 times with no building pillaged before: all 2,376 buildings in them
+  were pillaged that turn;
+- lost buildings and stood 946 times, Industrial Zones aside (a Spy's sabotage
+  takes all of theirs): 938 times it was one building. Of all 1,105 one-building
+  falls, 554 had a choice, and the dearest that stood went every time;
+- Encampments fell with a building standing 71 times and lost every one of them
+  each time; none lost a building and stood;
+- were repaired 752 times: every building that was pillaged with the district was
+  still pillaged after it. So the flag is each building's own.
+
+The logs do not say what struck. The first figure holds disasters, stormed
+Encampments and nuclear strikes together.
 
 ## Closed: who buys soldiers with Faith (2026-12-24)
 
