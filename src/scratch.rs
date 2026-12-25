@@ -17,6 +17,9 @@ pub fn take(seed: u64) -> Vec<String> {
     let mut lines = NOTES.lock().ok().and_then(|mut notes| notes.remove(&seed)).unwrap_or_default();
     let paid = PAID.lock().ok().and_then(|mut all| all.remove(&seed));
     let owed = OWED.lock().ok().and_then(|mut all| all.remove(&seed));
+    if let Ok(mut all) = SOLD.lock() {
+        all.remove(&seed);
+    }
     if let Some(paid) = paid.filter(|_| owed.is_some()) {
         lines.push(format!("FVP {paid:.0}"));
     }
@@ -52,4 +55,34 @@ pub fn paid(seed: u64, gold: f64) {
     if let Ok(mut all) = PAID.lock() {
         *all.entry(seed).or_default() += gold;
     }
+}
+
+static SOLD: Mutex<BTreeMap<u64, Vec<(String, u32)>>> = Mutex::new(BTreeMap::new());
+
+/// Whether our seat's `kind` is away on a sale of the game on `seed`.
+pub fn sold(seed: u64, kind: &str, turn: u32) -> bool {
+    SOLD.lock().is_ok_and(|all| all.get(&seed).is_some_and(|v| v.iter().any(|(k, ends)| k == kind && turn < *ends)))
+}
+
+pub fn sell(seed: u64, kind: String, ends: u32) {
+    if let Ok(mut all) = SOLD.lock() {
+        all.entry(seed).or_default().push((kind, ends));
+    }
+}
+
+/// `CIVVIS_SOLE=from`: last copies of our own Luxuries go for Gold from that turn.
+pub fn sole() -> Option<u32> {
+    static ON: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("CIVVIS_SOLE").ok()?.parse().ok())
+}
+
+/// `CIVVIS_LUX=spare:gold:percent`: buy a missing Luxury until every city has
+/// `spare` Amenities to spare, at `gold` a copy, closing `percent` of asks.
+pub fn lux() -> Option<(i64, f64, u64)> {
+    static ON: std::sync::OnceLock<Option<(i64, f64, u64)>> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let word = std::env::var("CIVVIS_LUX").ok()?;
+        let mut bits = word.split(':');
+        Some((bits.next()?.parse().ok()?, bits.next()?.parse().ok()?, bits.next()?.parse().ok()?))
+    })
 }
