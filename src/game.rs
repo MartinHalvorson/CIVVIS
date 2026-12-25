@@ -703,6 +703,7 @@ mod tourism;
 /// Trade routes: establishing, pricing, running and cancelling them. See
 /// `game/trade_routes.rs`.
 mod trade_routes;
+pub use trade_routes::RouteBonus;
 /// The turn: beginning a turn, a city's turn and upkeep, modernizing unit
 /// queues, and fallout damage. See `game/turn.rs`.
 mod turn;
@@ -2953,10 +2954,6 @@ pub struct QueryCache {
     // The tile-grid epoch `rival_yields` was derived under. A tile that
     // changed hands, was improved or was pillaged moves it, whoever wrote it.
     rival_yields_epoch: std::cell::Cell<u64>,
-    /// Whether any tile holds a wonder that multiplies a trade route's district
-    /// Gold, and the tile grid's epoch it was read at. See
-    /// `Game::route_gold_wonder_stands`.
-    route_gold_wonders: std::cell::Cell<Option<(u64, bool)>>,
     /// Each trade route's straight walk (`Game::route_walk`), by its two
     /// ends, and the tile grid's epoch every kept walk was taken at.
     route_walks: std::cell::RefCell<(u64, RouteWalks)>,
@@ -3404,7 +3401,6 @@ impl Clone for QueryCache {
             unit_territory_access_stable: std::cell::RefCell::new(
                 self.unit_territory_access_stable.borrow().clone(),
             ),
-            route_gold_wonders: std::cell::Cell::new(self.route_gold_wonders.get()),
             units_fold: std::cell::Cell::new(self.units_fold.get()),
             settlement_loyalty_index: std::cell::RefCell::new(
                 self.settlement_loyalty_index.borrow().clone(),
@@ -12457,6 +12453,8 @@ pub struct Game {
     /// goes as far from all of them as it can.
     pub barb_camp_sites: CowMap<Pos, u32>,
     pub routes: Vec<TradeRoute>,
+    /// What the way adds to each route's Gold (`trade_routes/range.rs`).
+    pub route_bonuses: Vec<RouteBonus>,
     pub world_era: usize,
     /// Turn `world_era` last changed. Shipped `Eras_XP1.GameEraMinimumTurns`
     /// holds an era open for 40 standard turns before the next one may start.
@@ -12927,6 +12925,8 @@ struct GameSer {
     barb_camp_sites: Vec<(Pos, u32)>,
     #[serde(default)]
     routes: Vec<TradeRoute>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    route_bonuses: Vec<RouteBonus>,
     #[serde(default)]
     world_era: usize,
     #[serde(default)]
@@ -13129,6 +13129,7 @@ impl From<GameSer> for Game {
             barb_next_recruit: s.barb_next_recruit.into_iter().collect(),
             barb_camp_sites: s.barb_camp_sites.into_iter().collect(),
             routes: s.routes,
+            route_bonuses: s.route_bonuses,
             world_era: s.world_era,
             world_era_since: s.world_era_since,
             world_era_countdown_end: s.world_era_countdown_end,
@@ -13519,6 +13520,7 @@ impl From<Game> for GameSer {
             barb_next_recruit: g.barb_next_recruit.into_iter().collect(),
             barb_camp_sites: g.barb_camp_sites.into_iter().collect(),
             routes: g.routes,
+            route_bonuses: g.route_bonuses,
             world_era: g.world_era,
             world_era_since: g.world_era_since,
             world_era_countdown_end: g.world_era_countdown_end,
@@ -14013,6 +14015,7 @@ impl Game {
             barb_next_recruit: CowMap::new(),
             barb_camp_sites: CowMap::new(),
             routes: Vec::new(),
+            route_bonuses: Vec::new(),
             world_era: start_era,
             world_era_since: 0,
             world_era_countdown_end: None,

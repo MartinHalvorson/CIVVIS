@@ -3548,3 +3548,31 @@ The engine before this change measures **16,574 decisions /
 `0x4b1d_a0a7_eeaa_fd05`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v116 (2026-12-25) — a route's way adds to its Gold
+
+A rules correction (`src/game/trade_routes/range.rs`). A Trade Route abroad earns
+more Gold for the water and Railroad tiles on its way, and a Trader embarks at a
+City Center, a Harbor or a Canal and not from any coast its owner holds, so the
+anchor chooses other routes and has other Gold to spend.
+
+The engine before this change measures **16,568 decisions /
+`0x4b1d_a0a7_eeaa_fd05`**. The corrected engine measures **16,568 decisions /
+`0x6a58_5bab_da8d_95fe`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v117 (2026-12-25) — seven Historic Moments come as often as in the game
+
+A rules correction (`src/game/actions.rs`, `src/game/visibility.rs`,
+`src/game/disasters.rs`, `src/game/city_states.rs`). A floodable river, a volcano
+and a flood held back pay one Moment a player, and a Natural Wonder pays one for
+the first city beside it. A rival's homeland is no find, while a second continent
+in sight of the start is. As many Envoys as a hostile Suzerain topple it. The
+anchor's ages turn on other Era Score.
+
+The engine before this change measures **16,568 decisions /
+`0x6a58_5bab_da8d_95fe`**. The corrected engine measures **16,538 decisions /
+`0x5861_5217_1bfd_44ca`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

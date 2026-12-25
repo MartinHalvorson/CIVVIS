@@ -992,7 +992,6 @@ impl AdvancedAi {
             || g.turn < self.air_surge_cooldown_until
             || g.turn < self.peace_until
             || g.player_city_ids(pid).len() < 2
-            || self.threatened_city(g, pid).is_some()
             || g.emergency_objective(pid).is_some()
             || Self::air_surge_bomber(g, pid).is_none()
         {
@@ -1014,7 +1013,10 @@ impl AdvancedAi {
         if g.turn.saturating_add(reserve) >= g.max_turns {
             return false;
         }
+        // The homeland is asked about last: that weighs every enemy in sight
+        // against every city, and most turns the technologies already say no.
         if Self::air_surge_missing_techs(g, pid) > AIR_SURGE_TECH_HORIZON
+            || self.threatened_city(g, pid).is_some()
             || !self.air_surge_affordable(g, pid)
         {
             return false;
