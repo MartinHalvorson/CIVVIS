@@ -679,7 +679,7 @@ impl Game {
                 .cloned()
                 .collect();
             line += &format!(" {seller}:{}", lacked.len());
-            if short == 0 || self.players[pid].gold < gold + 60.0 {
+            if short == 0 || self.players[pid].gold < gold.max(60.0) {
                 continue;
             }
             let mut draw = self.seed ^ (u64::from(self.turn) << 32) ^ ((seller as u64) << 16) ^ 0x1c55;
