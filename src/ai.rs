@@ -6486,13 +6486,12 @@ impl BasicAi {
         }
         let mut count = 0;
         for origin in g.cities.values().filter(|c| c.owner == pid) {
-            for &dest in g.cities.keys() {
-                if g.can_establish_trade_route(pid, origin.id, dest) {
-                    count += 1;
-                    if count == limit {
-                        return count;
-                    }
-                }
+            count += g
+                .trade_route_destinations(pid, origin.id)
+                .take(limit - count)
+                .count();
+            if count == limit {
+                return count;
             }
         }
         count
@@ -6534,18 +6533,14 @@ impl BasicAi {
         g.cities.get(&cid).is_some_and(|city| city.owner == pid)
             && !Self::barbarian_local_alarm(g, pid, cid)
             && Self::barbarian_threat_pressure(g, pid, cid) == 0
-            && g.cities
-                .keys()
-                .any(|destination| g.can_establish_trade_route(pid, cid, *destination))
+            && g.trade_route_destinations(pid, cid).next().is_some()
     }
 
     pub(crate) fn safe_trade_origin_for_controller(&self, g: &Game, pid: usize, cid: u32) -> bool {
         g.cities.get(&cid).is_some_and(|city| city.owner == pid)
             && !self.barbarian_local_alarm_for_controller(g, pid, cid)
             && self.barbarian_threat_pressure_for_controller(g, pid, cid) == 0
-            && g.cities
-                .keys()
-                .any(|destination| g.can_establish_trade_route(pid, cid, *destination))
+            && g.trade_route_destinations(pid, cid).next().is_some()
     }
 
     fn has_safe_trade_origin(&self, g: &Game, pid: usize) -> bool {
@@ -7594,10 +7589,8 @@ impl BasicAi {
         if let Some(origin) = g.city_at(upos).filter(|c| g.cities[c].owner == pid) {
             // best destination: most districts in range (domestic or foreign)
             let mut best: Option<(usize, usize, u32)> = None;
-            for (cid, c) in &g.cities {
-                if !g.can_establish_trade_route(pid, origin, *cid) {
-                    continue;
-                }
+            for cid in g.trade_route_destinations(pid, origin) {
+                let c = &g.cities[&cid];
                 let alliance_connection = g.alliance_with(pid, c.owner).is_some_and(|_| {
                     !g.routes.iter().any(|route| {
                         route.owner == pid
@@ -7607,7 +7600,7 @@ impl BasicAi {
                                 .is_some_and(|destination| destination.owner == c.owner)
                     })
                 }) as usize;
-                let key = (alliance_connection, c.districts.len() + 1, *cid);
+                let key = (alliance_connection, c.districts.len() + 1, cid);
                 if best.map(|old| key > old).unwrap_or(true) {
                     best = Some(key);
                 }
@@ -7631,11 +7624,7 @@ impl BasicAi {
             .cities
             .values()
             .filter(|c| c.owner == pid)
-            .filter(|origin| {
-                g.cities
-                    .values()
-                    .any(|destination| g.can_establish_trade_route(pid, origin.id, destination.id))
-            })
+            .filter(|origin| g.trade_route_destinations(pid, origin.id).next().is_some())
             .min_by_key(|c| (g.wdist(upos, c.pos), c.id))
             .map(|c| c.pos);
         match target {
