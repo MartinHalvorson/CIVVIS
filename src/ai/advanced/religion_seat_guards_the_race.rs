@@ -166,9 +166,7 @@ impl AdvancedAi {
         }
         match city.queue.first() {
             Some(Item::Repair { .. }) => return None,
-            Some(Item::Building { building })
-                if building.as_str() == "walls" || g.rules.is_wall(*building) =>
-            {
+            Some(Item::Building { building }) if g.rules.is_wall(*building) => {
                 return None;
             }
             Some(head) if Self::race_guard_finishes_this_turn(g, pid, cid, head) => return None,
