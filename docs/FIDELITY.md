@@ -5968,8 +5968,10 @@ a district or a Wonder there. Before, it listed the tile and refused the order.
 ### Sunk land is still walked (2026-12-25)
 
 A submerged tile is coast in everything but this: land units go on walking it,
-without embarking, until it changes hands. From then on it is sea to them. One
-standing there when it sinks is neither hurt nor embarked. Ships may enter at once.
+without embarking, until it changes hands. From then on it is sea to them. Ships may
+enter at once. A unit standing there when it sinks is neither hurt nor embarked: of
+143 in the logs, 142 were alive a turn later, 139 of them with the hit points they
+had. CIVVIS drowned every one.
 
 The game keeps for every tile which kinds of unit may enter it, and works it out
 again when the tile changes owner. It does so for a sinking tile too, but before it

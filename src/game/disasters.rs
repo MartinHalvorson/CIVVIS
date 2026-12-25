@@ -1849,12 +1849,6 @@ impl Game {
             if self.lowland_has_barrier(position) {
                 continue;
             }
-            let units = self.units_at(position);
-            let stood = self.owners_of(&units);
-            for unit in units {
-                self.remove_unit(unit);
-            }
-            self.lost_among(stood);
             let owner_city = self.map.tiles[&position].owner_city;
             let district = self.map.tiles[&position].district;
             let wonder = self.map.tiles[&position].wonder;
@@ -1913,6 +1907,9 @@ impl Game {
             tile.submerged = true;
             // Who may enter was settled while it was still land.
             tile.still_walked = true;
+            // Whoever stood there stands there still, unhurt. Aircraft lost
+            // their base.
+            self.scatter_aircraft_from(position);
         }
     }
 
