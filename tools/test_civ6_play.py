@@ -6,6 +6,7 @@ from __future__ import annotations
 import io
 import ast
 import builtins
+import inspect
 import json
 import os
 import re
@@ -4639,87 +4640,7 @@ class AnAbandonedGameIsRetiredSoItCounts(unittest.TestCase):
 
 
 class ScoreGapsRemainTelemetryForLiveVerification(unittest.TestCase):
-    """Full games retain score gaps instead of treating them as a loss call.
-
-    The former predicate stays tested below because the census uses it to show
-    what an early cutoff would have hidden, never to end a live game.
-    """
-
-    @staticmethod
-    def _turn(turn, score, rival, ctx="agent", kind="turn"):
-        return {"kind": kind, "ctx": ctx, "turn": turn, "score": score,
-                "rival_best": rival}
-
-    def test_live_default_is_disabled_but_the_historical_floor_is_stable(self):
-        self.assertEqual(civ6_play.DEFAULT_LEADER_SCORE_RATIO, 0.0)
-        self.assertEqual(civ6_play.LEADER_SCORE_MIN_TURN, 51)
-
-    def test_targeted_science_is_not_auto_retired_for_a_score_gap(self):
-        self.assertFalse(civ6_play.leader_score_stop_allowed(
-            civvis_decides=True, victory_target="science"))
-
-    def test_every_other_lane_also_plays_score_gaps_out(self):
-        for decides, target in ((False, "science"), (True, "civvis"),
-                                (True, "culture"), (True, None)):
-            with self.subTest(decides=decides, target=target):
-                self.assertFalse(civ6_play.leader_score_stop_allowed(
-                    civvis_decides=decides, victory_target=target))
-
-    def test_a_historical_reading_marks_where_the_former_line_would_have_fired(self):
-        state = {}
-        verdict = civ6_play.below_leader_score_reading(
-            state, self._turn(51, 49, 100), 0.50)
-        self.assertEqual(verdict, {
-            "rule": "below_leader_score", "turn": 51, "score": 49,
-            "rival_best": 100, "score_ratio": 0.49,
-            "score_ratio_ceiling": 0.50, "min_turn": 51,
-        })
-        self.assertEqual(state, {})
-
-    def test_nothing_fires_through_turn_50_however_far_behind(self):
-        state = {}
-        for turn in range(1, 51):
-            self.assertIsNone(civ6_play.below_leader_score_reading(
-                state, self._turn(turn, 10, 500), 0.50))
-        self.assertEqual(state, {})
-
-    def test_at_the_line_is_not_under_it_but_the_next_low_reading_ends_it(self):
-        state = {}
-        # Exactly half is not more than 50 % behind.
-        self.assertIsNone(civ6_play.below_leader_score_reading(
-            state, self._turn(51, 50, 100), 0.50))
-        self.assertEqual(civ6_play.below_leader_score_reading(
-            state, self._turn(52, 49, 100), 0.50)["turn"], 52)
-
-    def test_only_a_readable_agent_turn_is_a_termination_reading(self):
-        state = {}
-        # No standing is not a decision to abandon.
-        self.assertIsNone(civ6_play.below_leader_score_reading(
-            state, self._turn(171, 300, None), 0.50))
-        self.assertIsNone(civ6_play.below_leader_score_reading(
-            state, self._turn(172, 300, 0), 0.50))
-        self.assertIsNone(civ6_play.below_leader_score_reading(
-            state, self._turn(173, None, 500), 0.50))
-        # Other contexts and event kinds are not termination readings either.
-        # 100/500 is 20 %: it fires on an agent `turn` event and must stay
-        # silent on every other one.
-        self.assertIsNone(civ6_play.below_leader_score_reading(
-            state, self._turn(174, 100, 500, ctx="spectator"), 0.50))
-        self.assertIsNone(civ6_play.below_leader_score_reading(
-            state, self._turn(174, 100, 500, kind="state"), 0.50))
-        self.assertEqual(civ6_play.below_leader_score_reading(
-            state, self._turn(174, 100, 500), 0.50)["turn"], 174)
-        self.assertEqual(state, {})
-
-    def test_zero_or_an_invalid_line_has_no_historical_reading(self):
-        for ceiling in (civ6_play.DEFAULT_LEADER_SCORE_RATIO, 0, 0.0, -1,
-                        1.5, True, None, "0.6"):
-            with self.subTest(ceiling=ceiling):
-                state = {}
-                for turn in range(51, 190):
-                    self.assertIsNone(civ6_play.below_leader_score_reading(
-                        state, self._turn(turn, 10, 500), ceiling))
-                self.assertEqual(state, {})
+    """Full games retain score gaps instead of treating them as a loss call."""
 
     def test_a_historical_abandoned_game_keeps_its_original_reason(self):
         """Old records remain legible; new score gaps cannot create one."""
@@ -4741,16 +4662,8 @@ class ScoreGapsRemainTelemetryForLiveVerification(unittest.TestCase):
     def test_the_live_loop_keeps_score_telemetry_behind_the_full_game_policy(self):
         source = (Path(__file__).resolve().parent / "civ6_play.py").read_text(
             encoding="utf-8")
-        self.assertIn("below_leader_score_reading(\n"
-                      "            state, event, args.restart_below_leader_ratio", source)
-        self.assertIn("leader_score_stop_allowed(\n"
-                      "            civvis_decides=args.civvis_decides", source)
+        # Old launchers still pass it; `play` says that it is ignored.
         self.assertIn('"--restart-below-leader-ratio"', source)
-        self.assertIn("default=DEFAULT_LEADER_SCORE_RATIO", source)
-        self.assertIn("DEFAULT_LEADER_SCORE_RATIO = 0.0", source)
-        policy = source.split("def leader_score_stop_allowed", 1)[1].split(
-            "\ndef _nonnegative_metric", 1)[0]
-        self.assertIn("return False", policy)
         self.assertIn('"abandoned": state.get("abandoned"),', source)
         self.assertNotIn("LEADER_SCORE_PATIENCE", source)
         for scrapped in ("opening_city_target_reading(state",
@@ -6588,8 +6501,7 @@ class RestartInPlaceTests(unittest.TestCase):
         self.assertIn("could not call the restart", record["why"])
 
     def test_the_parked_runs_exit_leaves_the_game_and_its_mod_to_the_next_run(self):
-        source = Path(civ6_play.__file__).read_text(encoding="utf-8")
-        play = source.split("def _play(args: argparse.Namespace) -> int:")[1]
+        play = inspect.getsource(civ6_play._play)
         # Claimed before anything stops the game; a refusal falls back to the stop.
         self.assertLess(play.index("restart_handoff.claim(config, env.game_pids())"),
                         play.index("if handoff is None and not launcher.stop():"))
@@ -6608,8 +6520,7 @@ class RestartInPlaceTests(unittest.TestCase):
         self.assertRegex("[turn 19] parked for the next run's restart in place",
                          r"^\[turn [0-9]+\]")
         self.assertIn('[turn {max(1, int(state.get(\'turn\') or 1))}] parked for the ', parked)
-        outer = source.split("def play(args: argparse.Namespace) -> int:")[1].split(
-            "def _attach_running_game(")[0]
+        outer = inspect.getsource(civ6_play.play)
         self.assertIn("if not restart_handoff.parked_for(args.tag):\n"
                       "                launcher.stop()", outer)
         with patch.object(civ6_play.restart_handoff, "parked_for", return_value=True), \
