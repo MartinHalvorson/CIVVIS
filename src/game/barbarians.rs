@@ -987,6 +987,7 @@ impl Game {
             return false;
         }
         self.remove_barbarian_camp(pos);
+        self.leave_in_the_ground(pos, owner, None);
         // `Improvements.DispersalGold` 50, moved by difficulty, then scaled: a
         // logged Online camp paid 25 at Prince, 22 at King, 17 at Immortal.
         self.players[owner].gold +=

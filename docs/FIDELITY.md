@@ -3346,7 +3346,8 @@ outnumber Crabs. Before that a single lottery drew each tile's resource by the
 same weights.
 
 A resource with a zero weight is not placed by the generator. That is
-intentional: artifacts are assigned only by their later, dedicated quota pass.
+intentional: Antiquity Sites and Shipwrecks are laid in play (see "Artifacts
+lie where history happened" below).
 The fidelity audit compares every exported land and sea weight against the
 installed game data, and a mapgen test pins the full shipped table.
 
@@ -7858,6 +7859,73 @@ Military Engineer with a Railroad.
 **Not modelled.** `UNITOPERATION_PILLAGE_ROUTE` and `UNITOPERATION_REPAIR_ROUTE`: a unit may
 pillage a road and another repair it. The rows name neither the units nor a price, and no
 log shows either for certain.
+
+## Artifacts lie where history happened (2026-12-25)
+
+CIVVIS scattered six Antiquity Sites and two Shipwrecks for each civilization
+over the map when it was made, and a dig brought up an Artifact of a random
+past era and a random people. The game lays them during play, where something
+happened, and the Artifact remembers it: `ChooseArtifact.lua` names a tribal
+village, a Barbarian camp, a battle fought, a ship sunk or a "heroic relic",
+with the era and the people of it, and lets the digger pick a side of the two
+that fought.
+
+No shipped file says how the plots are picked. The live logs do: 184 games in
+which sites came into view, with every village taken, camp dispersed and blow
+struck that the seat saw before then.
+
+| Open land | plots | with a site |
+|---|---|---|
+| something had happened there | 3,962 | 18.3% |
+| nothing we saw | 28,147 | 6.6% |
+| nothing, on our own land and watched since before turn 60 | 3,114 | 4.6% |
+
+| Water | plots | with a wreck |
+|---|---|---|
+| a ship had sunk there | 1,009 | 3.7% |
+| coast, nothing we saw | 69,400 | 0.37% |
+| ocean, nothing we saw | 162,995 | 0.05% |
+
+What the engine now does:
+
+- **How many.** At most 36 land sites and 12 wrecks came into view with six
+  civilizations and 12 and 4 with two: `ARCHAEOLOGY_SITES_PER_CIV_LAND` 6 and
+  `ARCHAEOLOGY_SITES_PER_CIV_SEA` 2, for the whole world.
+- **When.** Once, for the first major civilization to learn Natural History.
+  Events of the last turns before our own Natural History leave fewer sites
+  than older ones, as they would if a rival had learned it first. 🟡 That is
+  inferred: no log shows the moment.
+- **Where.** By lot over every open plot. A plot where something happened
+  draws four lots on land for one of a plot without a past; at sea a plot where
+  a ship sank draws 70, other coast 7 and other ocean 1. Several events on a
+  plot count no more than one. 🟡 The lots are the measured ratios, rounded.
+- **Never** on another resource, a district or an improvement. None of 6,035
+  land plots with another resource had one. Of 56,079 plots built over by the
+  time the sites came into view 377 had one, 0.7% against 8.0% of the open
+  ones; those are taken for land built on after the sites were laid. Nor does
+  one lie on a natural wonder or on sea ice, and no two sites on land are
+  neighbours: the nearest other site to 3,787 of them was never closer than
+  two tiles, and was at two for 1,983.
+- **The resources' own terrain rows are not read.** `Resource_ValidTerrains`
+  gives the wreck coast alone and `Resource_ValidFeatures` leaves fissures and
+  volcanic soil out for the site, yet 92 of 383 wrecks lay in the ocean, 16 on
+  reefs, 48 sites on fissures and 52 on volcanic soil.
+- **What lies there** is the first thing that happened on the plot. Of 29
+  Artifacts from plots with one, 19 were of the world era in which we first saw
+  something happen there, 10 of an older one and none of a newer, which leaves
+  room for events we did not see. No Artifact is of an era after the
+  Industrial one (`ARCHAEOLOGY_MAX_ERA` 4).
+- **Whose it is.** The people who took the village, dispersed the camp or
+  attacked; in a fight the digger may take the other side instead. 🟡 There is
+  no order for that choice: the engine takes the other side when the digger
+  already has a piece of the first people from that era and none of the
+  second, as a themed museum needs three peoples.
+- 🟡 A site on a plot without a past gives a random past era and a random
+  major civilization, as every site did before.
+
+No player's view shows what lies in the ground. A mirrored board gets its sites
+from the host and lays none. A game that opens in the Modern era or later has
+its sites from the first turn.
 
 ## Four leaders' missing rows (2026-12-24)
 

@@ -816,6 +816,9 @@ impl Game {
         if !technology && first && node == "diplomatic_service" {
             self.recall_delegations(pid);
         }
+        if !technology && first && node == "natural_history" && self.players[pid].is_major() {
+            self.lay_antiquities();
+        }
         if first {
             self.better_roads_for_a_new_era(pid, technology, node);
             self.note_era_first_tree_node(pid, technology, node);

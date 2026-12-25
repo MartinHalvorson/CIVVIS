@@ -3125,17 +3125,7 @@ impl Game {
             }
         }
         if excavates_artifact {
-            // A dig raises something from a past era, left by one of the
-            // world's peoples - the shipped sites record whose history
-            // happened there, and museum theming asks for variety.
-            let era = self.rng.below(self.world_era.max(1));
-            let civs: Vec<String> = self
-                .players
-                .iter()
-                .filter(|player| !player.is_barbarian)
-                .map(|player| player.civ.clone())
-                .collect();
-            let origin = civs[self.rng.below(civs.len().max(1))].clone();
+            let (era, origin) = self.dig_up(pid, improvement_position);
             self.grant_great_work(pid, "artifact", era, &origin);
             self.break_promises_on_excavating(pid, improvement_position);
             self.add_historic_moment(pid, "MOMENT_ARTIFACT_EXTRACTED");
@@ -4661,6 +4651,7 @@ impl Game {
         self.apply_unit_damage(uid, defender_id, 65);
         let killed = self.units[&defender_id].hp <= 0;
         self.record_emergency_combat(pid, defender.owner, killed);
+        self.leave_a_battle(defender.pos, pid, defender.owner, killed);
         self.award_unit_combat_xp(uid, &defender, true, true, killed);
         if killed {
             bump(&mut self.players[pid], "kills");
@@ -6658,6 +6649,7 @@ impl Game {
         self.units.get_mut(&defender_id).unwrap().hp -= dealt;
         let defender_dead = self.units[&defender_id].hp <= 0;
         self.record_emergency_combat(pid, defender.owner, defender_dead);
+        self.leave_a_battle(target, pid, defender.owner, defender_dead);
         if !defender_dead {
             self.award_district_fire_xp(defender_id);
         } else {

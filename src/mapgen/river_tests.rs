@@ -3584,61 +3584,21 @@ fn every_strategic_resource_is_on_every_world_type() {
     }
 }
 
-/// Antiquity Sites and Shipwrecks are allocated per civilization, not
-/// rolled per tile. `ARCHAEOLOGY_SITES_PER_CIV_LAND` is 6 and
-/// `ARCHAEOLOGY_SITES_PER_CIV_SEA` is 2, so the eight-player tournament map
-/// carries 48 dig sites and 16 wrecks. Under the old lottery it averaged
-/// 17.8 and 9.0 — barely a third of the Artifacts Archaeology and the
-/// Culture victory are balanced around.
+/// Antiquity Sites and Shipwrecks are laid in play, when the first civilization
+/// learns Natural History (`game/antiquities.rs`): no map is made with one.
 #[test]
-fn artifacts_are_allocated_per_civilization_not_rolled_per_tile() {
+fn no_map_is_made_with_an_antiquity_site() {
     let rules = Rules::embedded();
     for (index, script) in ROLLED_TYPES.into_iter().enumerate() {
-        let majors = 8;
         let mut rng = Rng::new(82_000 + index as u64);
-        let (world, _) = generate_with_script(
-            &rules, 84, 54, majors, 12, 5, 4, script, FLAT, POLED, &mut rng,
+        let (world, _) =
+            generate_with_script(&rules, 84, 54, 8, 12, 5, 4, script, FLAT, POLED, &mut rng);
+        assert!(
+            world.tiles.values().all(|tile| tile
+                .resource
+                .is_none_or(|resource| rules.resources[resource].class != "artifact")),
+            "{script:?}"
         );
-        // A quota is a ceiling, not a promise: a water-poor script can run
-        // out of eligible Coast and a land-only one out of unclaimed dig
-        // terrain. So assert the quota is met *or* that nothing eligible is
-        // left over — never that some tiles were simply skipped.
-        for (resource, per_civ) in [("antiquity_site", 6), ("shipwreck", 2)] {
-            let spec = &rules.resources[resource];
-            let placed = world
-                .tiles
-                .values()
-                .filter(|tile| tile.resource.as_deref() == Some(resource))
-                .count();
-            let quota = per_civ * majors;
-            assert!(
-                placed <= quota,
-                "{script:?} placed {placed} {resource}, over the {quota} quota"
-            );
-            if placed == quota {
-                continue;
-            }
-            let spare = world
-                .tiles
-                .values()
-                .filter(|tile| {
-                    if tile.resource.is_some() {
-                        return false;
-                    }
-                    let by_feature = tile
-                        .feature
-                        .as_ref()
-                        .is_some_and(|feature| spec.feature.contains(feature));
-                    let by_terrain = tile.feature.is_none() && spec.terrain.contains(&tile.terrain);
-                    (by_feature || by_terrain) && spec.hills.is_none_or(|want| want == tile.hills)
-                })
-                .count();
-            assert_eq!(
-                spare, 0,
-                "{script:?} placed only {placed} of {quota} {resource} \
-                     with {spare} eligible tiles still free"
-            );
-        }
     }
 }
 

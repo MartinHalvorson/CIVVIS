@@ -1453,6 +1453,10 @@ impl Game {
             barb_boldness: CowMap::new(),
             barb_next_recruit: CowMap::new(),
             barb_camp_sites: CowMap::new(),
+            // What lies in the ground is nobody's to know before the dig, and
+            // a plan made on this view lays no sites of its own.
+            antiquities: CowMap::new(),
+            antiquities_laid: true,
             routes: self
                 .routes
                 .iter()
