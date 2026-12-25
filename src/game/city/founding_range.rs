@@ -188,7 +188,7 @@ fn still_touches_around(map: &WorldMap, areas: &[u32], index: usize) -> bool {
     let all = (0..around.len())
         .filter(|&at| ground(at))
         .fold(0u32, |mask, at| mask | 1 << at);
-    let mut joined = all & all.wrapping_neg();
+    let mut joined = all.isolate_lowest_one();
     let mut open = joined;
     while open != 0 {
         let at = open.trailing_zeros() as usize;
