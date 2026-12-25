@@ -1,0 +1,41 @@
+name: exp-games-on-a-runner
+on:
+  pull_request:
+    paths: [".github/workflows/exp-games-on-a-runner.yml"]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: ./.github/actions/rust-gate-toolchain
+      - name: Build two ways, play the same games with both
+        run: |
+          lscpu | grep -E "Model name|^CPU\(s\)|Thread"
+          cargo fetch --locked
+          timed() { local t=$SECONDS; "$@" > /tmp/log 2>&1 || { tail -30 /tmp/log; exit 1; }; echo "RESULT $label: $((SECONDS-t)) s"; }
+          # The fast build: no link-time pass, sixteen units.
+          label="build, lto off, 16 units"
+          CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_TARGET_DIR=/tmp/fast timed cargo build --release --bin gene_screen --locked
+          label="build, as released"
+          CARGO_TARGET_DIR=/tmp/full timed cargo build --release --bin gene_screen --locked
+          ls -la /tmp/fast/release/gene_screen /tmp/full/release/gene_screen
+          python3 tools/deity_gene_screen.py run --profile rhai-5-live --mode paired --genes settle-sooner --games 3 --work-dir /tmp/w --dry-run --binary /tmp/full/release/gene_screen > /tmp/plan
+          args=$(grep arm_baseline /tmp/plan | sed -E 's/^ *[^ ]+ //; s/--games.*//')
+          for arm in full fast full fast; do
+            label="12 games, 4 at once, $arm"
+            timed /tmp/$arm/release/gene_screen $args --games 12 --start-seed 92000000 --jobs 4 --out /tmp/$arm.jsonl --quiet
+          done
+          label="3 games, 1 at a time, full"
+          timed /tmp/full/release/gene_screen $args --games 3 --start-seed 92000000 --jobs 1 --out /tmp/one.jsonl --quiet
+          grep '"kind":"game"' /tmp/full.jsonl | python3 -c "
+          import sys,json
+          for l in sorted(sys.stdin, key=lambda l: json.loads(l)['seed']):
+              r=json.loads(l); print('GAME',r['seed'],r['seat'],r['civ'],r['turn'],r['victory'],r['score'],r['secs'])"
+          ls -la /tmp/*.jsonl; free -m
