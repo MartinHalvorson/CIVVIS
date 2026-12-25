@@ -250,7 +250,9 @@ impl Game {
                 .iter()
                 .filter(|building| {
                     let (_, was_pillaged, city_center) = converted_buildings[building];
-                    was_pillaged || (conquest && city_center)
+                    // A Flood Barrier "will not be pillaged if the city is captured".
+                    let stormed = conquest && city_center;
+                    was_pillaged || (stormed && !self.rules.buildings[*building].not_pillaged())
                 })
                 .cloned()
                 .collect();
