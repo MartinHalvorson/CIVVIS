@@ -43,6 +43,10 @@ impl WorldMap {
 }
 
 impl Ruler<'_> {
+    pub(crate) fn from(&self) -> Pos {
+        self.from
+    }
+
     #[inline]
     pub(crate) fn to(&self, pos: Pos) -> i32 {
         match &self.shape {

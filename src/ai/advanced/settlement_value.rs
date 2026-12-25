@@ -23,7 +23,7 @@ use crate::game::adjacency::PlotAdjacencies;
 use crate::per_rules::PerRules;
 use crate::shared_sort::SharedSort;
 use crate::small_list::SmallList;
-use crate::world::Tile;
+use crate::world::{Ruler, Tile};
 use std::cell::LazyCell;
 use std::rc::Rc;
 
@@ -424,7 +424,6 @@ struct SettlementGrowthSummary {
 #[derive(Clone)]
 struct SiteThreatUnit<'a> {
     unit: &'a crate::game::Unit,
-    pos: Pos,
     at_war: bool,
     is_sea: bool,
     is_barb_recon: bool,
@@ -438,14 +437,14 @@ struct SiteThreatUnit<'a> {
 /// One immutable settlement scan. Keep roster order so even the order
 /// of floating point additions is the same as for a single site.
 pub(super) struct SiteThreats<'a> {
-    units: Vec<SiteThreatUnit<'a>>,
-    posts: Vec<(Pos, f64)>,
+    units: Vec<(Ruler<'a>, SiteThreatUnit<'a>)>,
+    posts: Vec<(Ruler<'a>, f64)>,
     /// Per-row bitmask of `units` whose `site_max_r` reaches row `r` (for flat
     /// `Cylinder`/`Rectangle` maps with `height <= 128` and `units.len() <= 64`).
     unit_row_masks: Vec<u64>,
     /// Per-row bitmask of `posts` within radius 3 of row `r`.
     post_row_masks: Vec<u64>,
-    support: Vec<Pos>,
+    support: Vec<Ruler<'a>>,
     own_land_military: Vec<(Pos, i32)>,
     has_foreign_major_cities: bool,
     is_menelik: bool,
@@ -1562,14 +1561,11 @@ impl AdvancedAi {
             value += Self::early_city_water_adjustment(g, pid, pos);
         }
         if !other_cities.is_empty() {
-            let mut enemy_distance = 6;
             let ruler = g.map.ruler(pos);
-            for &cpos in other_cities {
-                if let Some(nearer) = ruler.within(cpos, enemy_distance - 1) {
+            let mut enemy_distance = 6;
+            for &city in other_cities {
+                if let Some(nearer) = ruler.within(city, enemy_distance - 1) {
                     enemy_distance = nearer;
-                    if enemy_distance == 0 {
-                        break;
-                    }
                 }
             }
             if enemy_distance < 6 {
@@ -2066,9 +2062,8 @@ impl AdvancedAi {
             } else {
                 attack_range.max(approach_range)
             };
-            units.push(SiteThreatUnit {
+            let threat = SiteThreatUnit {
                 unit,
-                pos: unit.pos,
                 at_war,
                 is_sea,
                 is_barb_recon,
@@ -2077,13 +2072,14 @@ impl AdvancedAi {
                 approach_range,
                 site_max_r,
                 effective_strength: std::cell::Cell::new(None),
-            });
+            };
+            units.push((g.map.ruler(unit.pos), threat));
         }
         let mut has_foreign_major_cities = false;
         let mut support = Vec::new();
         for city in g.cities.values() {
             if city.owner == pid {
-                support.push(city.pos);
+                support.push(g.map.ruler(city.pos));
             } else if let Some(owner) = g.players.get(city.owner) {
                 if !owner.is_barbarian && owner.alive && !owner.is_minor {
                     if self.settlement_safety {
@@ -2106,7 +2102,9 @@ impl AdvancedAi {
                 stall.closed_until.is_some_and(|until| g.turn < until)
                     && g.barb_camps.contains_key(camp)
             });
-        let posts: Vec<(Pos, f64)> = Self::settlement_posts(g, pid, visible).collect();
+        let posts: Vec<_> = Self::settlement_posts(g, pid, visible)
+            .map(|(post, price)| (g.map.ruler(post), price))
+            .collect();
         let flat_row_index = g.map.sphere().is_none()
             && matches!(
                 g.map.topology,
@@ -2117,10 +2115,11 @@ impl AdvancedAi {
         let unit_row_masks = if flat_row_index && !units.is_empty() && units.len() <= 64 {
             let h = g.map.height as usize;
             let mut masks = vec![0u64; h];
-            for (i, u) in units.iter().enumerate() {
+            for (i, (_, u)) in units.iter().enumerate() {
                 let bit = 1u64 << i;
-                let lo = (u.pos.1 - u.site_max_r).max(0) as usize;
-                let hi = (u.pos.1 + u.site_max_r).min(g.map.height - 1);
+                let row = u.unit.pos.1;
+                let lo = (row - u.site_max_r).max(0) as usize;
+                let hi = (row + u.site_max_r).min(g.map.height - 1);
                 if hi >= 0 {
                     for m in &mut masks[lo..=(hi as usize)] {
                         *m |= bit;
@@ -2134,10 +2133,11 @@ impl AdvancedAi {
         let post_row_masks = if flat_row_index && !posts.is_empty() && posts.len() <= 64 {
             let h = g.map.height as usize;
             let mut masks = vec![0u64; h];
-            for (i, &(p, _)) in posts.iter().enumerate() {
+            for (i, (post, _)) in posts.iter().enumerate() {
                 let bit = 1u64 << i;
-                let lo = (p.1 - 3).max(0) as usize;
-                let hi = (p.1 + 3).min(g.map.height - 1);
+                let row = post.from().1;
+                let lo = (row - 3).max(0) as usize;
+                let hi = (row + 3).min(g.map.height - 1);
                 if hi >= 0 {
                     for m in &mut masks[lo..=(hi as usize)] {
                         *m |= bit;
@@ -2228,8 +2228,7 @@ impl AdvancedAi {
                 },
             )
         };
-        let ruler = g.map.ruler(pos);
-        let distance = threats.support.iter().map(|&city| ruler.to(city)).min();
+        let distance = threats.support.iter().map(|city| city.to(pos)).min();
         // A different scan may have used the same controller between
         // calls. Verify the first site after each such change as well
         // as every miss. Never hold a RefCell borrow across a fill.
@@ -2558,7 +2557,7 @@ impl AdvancedAi {
         // and was gone on t131 — no land hostile in sight either time. A
         // naval melee unit reaches any coastal land tile its movement puts
         // it beside, so count sea units exactly there and nowhere inland.
-        let ruler = g.map.ruler(pos);
+        let ruler = LazyCell::new(|| g.map.ruler(pos));
         let known_pos_idx = match read {
             SettlementRiskRead::Sites { pos_idx, .. } => pos_idx,
             _ => None,
@@ -2581,7 +2580,8 @@ impl AdvancedAi {
             })
         };
         let mut risk = 0.0;
-        let mut add_unit_info = |info: &SiteThreatUnit<'_>| {
+        // The ruler is the unit's in a scan of many sites, else this tile's.
+        let mut add_unit_info = |info: &SiteThreatUnit<'_>, ruler: &Ruler<'_>, other: Pos| {
             let unit = info.unit;
             let at_war = info.at_war;
             // A person at peace takes a civilian by declaring and walking in,
@@ -2605,7 +2605,7 @@ impl AdvancedAi {
             } else {
                 info.attack_range.max(info.approach_range)
             };
-            let Some(distance) = ruler.within(info.pos, max_r) else {
+            let Some(distance) = ruler.within(other, max_r) else {
                 return;
             };
             // Combat strength contributes only inside one of the threat ranges below.
@@ -2677,11 +2677,12 @@ impl AdvancedAi {
                     while mask != 0 {
                         let idx = mask.trailing_zeros() as usize;
                         mask &= mask - 1;
-                        add_unit_info(&threats.units[idx]);
+                        let (ruler, info) = &threats.units[idx];
+                        add_unit_info(info, ruler, pos);
                     }
                 } else {
-                    for info in &threats.units {
-                        add_unit_info(info);
+                    for (ruler, info) in &threats.units {
+                        add_unit_info(info, ruler, pos);
                     }
                 }
             }
@@ -2717,9 +2718,8 @@ impl AdvancedAi {
                     } else {
                         attack_range.max(approach_range)
                     };
-                    add_unit_info(&SiteThreatUnit {
+                    let threat = SiteThreatUnit {
                         unit,
-                        pos: unit.pos,
                         at_war,
                         is_sea,
                         is_barb_recon,
@@ -2728,7 +2728,8 @@ impl AdvancedAi {
                         approach_range,
                         site_max_r,
                         effective_strength: std::cell::Cell::new(None),
-                    });
+                    };
+                    add_unit_info(&threat, &ruler, unit.pos);
                 }
             }
         }
@@ -2757,8 +2758,7 @@ impl AdvancedAi {
                 }
             }
         }
-        let mut add_post = |(post, price)| {
-            let distance = ruler.to(post);
+        let mut add_post = |distance: i32, price: f64| {
             if distance <= 3 {
                 risk += (4 - distance) as f64 * price;
             }
@@ -2773,13 +2773,17 @@ impl AdvancedAi {
                     while mask != 0 {
                         let idx = mask.trailing_zeros() as usize;
                         mask &= mask - 1;
-                        add_post(threats.posts[idx]);
+                        let (post, price) = &threats.posts[idx];
+                        add_post(post.to(pos), *price);
                     }
                 } else {
-                    threats.posts.iter().copied().for_each(add_post);
+                    for (post, price) in &threats.posts {
+                        add_post(post.to(pos), *price);
+                    }
                 }
             }
-            _ => Self::settlement_posts(g, pid, visible).for_each(add_post),
+            _ => Self::settlement_posts(g, pid, visible)
+                .for_each(|(post, price)| add_post(ruler.to(post), price)),
         }
         // With nothing to discount, no search for an escort is needed.
         if risk == 0.0 {
