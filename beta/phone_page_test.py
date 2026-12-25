@@ -302,6 +302,21 @@ class OnAPhone(first_frame.Drawn):
         self.tap("#phone-name")
         self.assertIsNone(dev.evaluate(name))
 
+    def test_the_menu_is_closed_before_the_page_s_scripts_arrive(self):
+        # Closing it is app.js's work, and on a slow line the menu lay over the
+        # whole screen until that had come. The page is read here without them.
+        seen = self.visits.dev.evaluate("""(async () => {
+          const page = await (await fetch('/')).text(), frame = document.createElement('iframe');
+          frame.style.cssText = `position:fixed;inset:0;width:${innerWidth}px;height:${innerHeight}px;border:0`;
+          frame.srcdoc = page.replace(/<script[^>]*(src|data-lazy-script)=[^]*?<[/]script>/g, '');
+          await new Promise(done => { frame.onload = done; document.body.append(frame); });
+          const inside = frame.contentDocument, deck = inside.getElementById('side'), style = frame.contentWindow.getComputedStyle(deck);
+          const out = {phone: frame.contentWindow.CIVVIS_PHONE, program: typeof frame.contentWindow.togglePanel, open: style.opacity !== '0'};
+          frame.remove();
+          return out;
+        })()""")
+        self.assertEqual(seen, {"phone": True, "program": "undefined", "open": False})
+
     def test_under_the_debugger_s_box_the_map_ends_where_the_screen_does(self):
         # The page does not scroll. Until 2026-12-25 the map area was a whole
         # screen tall under the box, and the bar at its foot was off a phone.
