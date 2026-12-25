@@ -640,8 +640,8 @@ seats with Deity's bonuses and goals drawn from the same mix:
 
 One makes the table no slower, two do. It rarely wins by conquest (3%) and changes over
 when another victory is nearer. In the real game (`single-20261225T001615Z`, Deity,
-Online) it had the most cities from t30 on, declared war on two rivals (t84, t91), took
-two city-states and won the game on Science at turn 137.
+Online) it declared war on two rivals (t84, t91), took two city-states, had the most
+cities (14) and won the game on Science at turn 137.
 
 Release the app first and the item second: the Workshop page sends players to a download
 that must already have **Single Player** in it.
