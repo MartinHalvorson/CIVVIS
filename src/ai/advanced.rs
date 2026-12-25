@@ -12026,7 +12026,8 @@ impl AdvancedAi {
     /// `gene_screen --assigned-lanes-stay`: a seat assigned Religion or Science
     /// never leaves it for a race that looks better, which a live board already
     /// rules out (`advanced/adaptive_early_victory.rs`,
-    /// `advanced/science_leaves_for_culture.rs`).
+    /// `advanced/science_leaves_for_culture.rs`), and one assigned Domination
+    /// leaves only at the live clock (`advanced/stalled_conquest_takes_science.rs`).
     pub fn set_keeps_its_assignment(&mut self) {
         self.keeps_its_assignment = true;
     }
