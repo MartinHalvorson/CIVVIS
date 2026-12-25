@@ -761,6 +761,9 @@ pub fn seat_level(game: &Game, pid: usize) -> Option<usize> {
     let level = |rung: &str| game.rules.difficulties.get(rung).map(|spec| spec.order + 1);
     let fair = level(PRINCE)?;
     if let Some(steps) = game.seat_cheat_level(pid) {
+        if let Some(actual) = game.players[pid].observed_bonus_difficulty {
+            return Some(actual);
+        }
         return Some(fair + steps);
     }
     if game.is_handicap_exempt(pid) {
