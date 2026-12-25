@@ -257,7 +257,7 @@ fn panes_fork_copy_and_adopt_without_a_socket() {
 
 /// A small table with a seat of its own, for the halves of a split to fork.
 fn small_table() -> super::super::Session {
-    let mut params = stock_opening_params(20_261_120);
+    let mut params = stock_opening_params(crate::rng::fixture_seed("PANESTABLE", 20_261_121));
     params.spectate = false;
     params.num_players = 2;
     params.num_city_states = 1;
