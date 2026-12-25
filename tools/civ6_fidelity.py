@@ -1808,7 +1808,7 @@ ENGINE_PARAMETERS = {
     # BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING (2) is shipped and not here: the
     # game added a camp on every one of the 466 logged turns that was short of
     # one, so the engine does not roll for it.
-    "BARBARIAN_CAMP_FIRST_TURN_PERCENT_OF_TARGET_TO_ADD": 33,  # game.rs new_with
+    "BARBARIAN_CAMP_FIRST_TURN_PERCENT_OF_TARGET_TO_ADD": 33,  # game/new_game.rs
     "BARBARIAN_TECH_PERCENT": 50,  # game/barbarians.rs barbarian_known_techs
     "BARBARIAN_NUM_RANDOM_UNIT_CHOICES": 3,
     # Verified against the engine during the 2026-07-26 tournament-rules sweep.
