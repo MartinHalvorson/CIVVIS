@@ -340,6 +340,11 @@ pub struct FeatureSpec {
     /// project these yields onto each neighbouring tile instead of their own.
     #[serde(default)]
     pub adjacent_yields: Yields,
+    /// `Features.DoubleAdjacentTerrainYield`, Torres del Paine's alone: what
+    /// the bare ground of a neighbouring tile pays, Hills included, is paid
+    /// twice. However many of its tiles touch, it is twice and no more.
+    #[serde(default)]
+    pub doubles_adjacent_ground: bool,
     /// Movement added on top of the terrain cost, the game database's
     /// ``MovementChange`` column: Woods on Hills costs 1 + 1 + 1 = 3 MP.
     #[serde(default)]
@@ -400,6 +405,23 @@ pub struct FeatureSpec {
     pub chop: BTreeMap<String, f64>,
     #[serde(default)]
     pub effects: BTreeMap<String, f64>,
+}
+
+impl FeatureSpec {
+    /// What a tile beside this can expect of it, for judging land before its
+    /// ground is read. Doubled ground is mostly 2 yields; the usual pair is
+    /// one Food and one Production (Plains).
+    pub fn expected_adjacent_yields(&self) -> Yields {
+        if self.doubles_adjacent_ground {
+            Yields {
+                food: 1.0,
+                production: 1.0,
+                ..Yields::default()
+            }
+        } else {
+            self.adjacent_yields
+        }
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -2281,8 +2303,10 @@ pub struct DifficultySpec {
     pub barb_force_scale: f64,
     /// Scales how long a camp waits between spawns.
     /// `BarbarianAttackForces.SpawnRate` is 2 for every band up to Emperor and
-    /// 1 from Immortal, so the top band assembles its forces twice as often.
-    /// Read from the barbarian seat's own rung, like `barb_force_scale`.
+    /// 1 from Immortal, so the top band would assemble its forces twice as often.
+    /// Kept as shipped, and read by nothing: the game logs a rate of 2 at Deity
+    /// too, and its speed sets the pace (`docs/FIDELITY.md`, "Barbarian camps
+    /// and soldiers, as logged").
     #[serde(default = "done")]
     pub barb_spawn_scale: f64,
     /// ⭐ THE FIELD CLOCK (2026-12-13): the Online-speed turn by which half of

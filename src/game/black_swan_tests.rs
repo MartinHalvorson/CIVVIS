@@ -123,6 +123,17 @@ fn an_instant_nuclear_war_sets_every_civilization_on_every_other() {
     game.players[0].friends_until.insert(1, game.turn + 30);
     game.players[1].friends_until.insert(0, game.turn + 30);
     assert!(game.are_friends(0, 1) && !game.is_at_war(0, 1));
+    let people = |game: &Game| -> Vec<(i32, i32)> {
+        let cities = (0..3).flat_map(|pid| game.player_city_ids(pid));
+        cities
+            .map(|cid| {
+                let plan = game.city_citizen_plan(cid);
+                let jobs = plan.worked_tiles.len() + plan.specialists.len();
+                (game.cities[&cid].pop, jobs as i32)
+            })
+            .collect()
+    };
+    let before = people(&game);
 
     let swan = game
         .black_swan(Some(BlackSwanKind::NuclearWar), 12)
@@ -147,16 +158,10 @@ fn an_instant_nuclear_war_sets_every_civilization_on_every_other() {
         let struck = game.city_at(strike.target).unwrap();
         assert_ne!(game.cities[&struck].owner, strike.attacker);
     }
-    let pops: Vec<i32> = (0..3)
-        .flat_map(|pid| game.player_city_ids(pid))
-        .map(|cid| game.cities[&cid].pop)
-        .collect();
-    assert_eq!(
-        pops.iter().filter(|pop| **pop == 5).count(),
-        3,
-        "every capital of ten is a city of five: {pops:?}"
-    );
-    assert_eq!(pops.iter().filter(|pop| **pop == 3).count(), 3, "{pops:?}");
+    for ((pop, jobs), (left, _)) in before.into_iter().zip(people(&game)) {
+        assert!(left < pop, "somebody worked beside each City Center");
+        assert!(left >= (pop - jobs).max(1), "only those at work die");
+    }
     assert!(
         swan.text.contains("All 3 civilizations") && swan.text.contains("6 nuclear devices"),
         "{}",

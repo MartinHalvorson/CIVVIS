@@ -620,26 +620,12 @@ mod tests {
         assert_eq!(Game::competition_victory_points("not_a_competition"), 0);
     }
 
-    /// ★★★ THE GENE IS INERT IN A DEFAULT NATIVE GAME, AND THAT IS A
-    /// PROPERTY OF THE RULES, NOT OF THE GENE.
-    ///
-    /// `Game::native_competitions` ships **off** — its own doc says so and
-    /// why: turning it on changes what every participant faces and moves the
-    /// frozen rating anchor, so it is an arm to be priced (`--native-competitions`,
-    /// `docs/ELO_REPINS.md`), not a silent rules change. With it off,
-    /// `competition_vote` returns nothing and no scored competition
-    /// is ever seated, so `gene_screen`'s native games cannot price this gene
-    /// — it reads exactly +0.0 there, which is what an unreachable branch
-    /// reads. The two regimes it IS live in are the `--native-competitions`
-    /// arm and the live Civilization VI bridge, whose mirror supplies real
-    /// Gathering Storm competitions in `Game::host_competitions`.
-    ///
-    /// This test seats one the way both of those do, so the branch is proved
-    /// rather than assumed.
+    /// Every game runs its competitions; the live bridge's mirror supplies
+    /// the host's in `Game::host_competitions`. This test seats one, so the
+    /// branch is proved rather than assumed.
     #[test]
     fn an_open_competition_pays_its_points_to_a_diplomacy_racer() {
         let mut g = game();
-        g.native_competitions = true;
         g.competition = Some(crate::game::Competition {
             kind: "EMERGENCY_CLIMATE_ACCORDS".to_string(),
             ends: g.turn + 30,

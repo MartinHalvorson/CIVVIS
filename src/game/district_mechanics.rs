@@ -2103,13 +2103,15 @@ fn a_scout_report_raises_one_finite_home_bound_raiding_party() {
         game.turn += 1;
         game.barbarian_phase();
     }
-    assert_eq!(
-        game.barb_raider_homes
-            .values()
-            .filter(|camp| **camp == home)
-            .count(),
-        raised,
-        "an unalerted camp does not turn one report into an endless army"
+    let after = game
+        .barb_raider_homes
+        .values()
+        .filter(|camp| **camp == home)
+        .count();
+    assert!(
+        (raised..=raised + 1).contains(&after),
+        "an unalerted camp raises one spare soldier on its own clock, \
+         not an endless army: {after} from {raised}"
     );
 }
 
@@ -4081,6 +4083,7 @@ fn emergencies_wait_for_medieval_and_queue_behind_a_regular_session() {
     );
     assert_eq!(medieval.pending_emergencies.len(), 1);
     medieval.turn = medieval.congress.as_ref().unwrap().closes;
+    medieval.call_every_request();
     medieval.process_congress();
     assert!(medieval.congress.as_ref().unwrap().resolutions[0]
         .id
@@ -4120,6 +4123,7 @@ fn city_state_emergency_votes_form_a_coalition_and_reward_liberation() {
     assert_eq!(queued.pending_emergencies, game.pending_emergencies);
     // The session opens before the next round's first player acts.
     assert_eq!((&queued.congress, &game.congress), (&None, &None));
+    game.call_every_request();
     game.turn += 1;
     game.process_congress();
     let resolution = game.congress.as_ref().unwrap().resolutions[0].id.clone();
@@ -4336,6 +4340,7 @@ fn military_emergency_times_out_into_target_favor_and_city_strike_strength() {
     game.capture_city(objective, 0);
     game.do_keep_city(0, objective).unwrap();
     assert_eq!(game.pending_emergencies[0].kind, "military");
+    game.call_every_request();
     game.turn += 1;
     game.process_congress();
     let resolution = game.congress.as_ref().unwrap().resolutions[0].id.clone();
@@ -5561,6 +5566,11 @@ fn tagma_replaces_knights_buffs_its_formation_and_is_the_hippodrome_reward() {
         .map(|unit| game.units[&unit].kind.as_str())
         .collect();
     assert_eq!(granted, vec!["tagma"]);
+    // It costs no Iron to keep, where one that is trained does.
+    assert!(game
+        .units
+        .values()
+        .all(|unit| unit.kind != "tagma" || unit.free_upkeep == (unit.pos != adjacent)));
 }
 
 #[test]

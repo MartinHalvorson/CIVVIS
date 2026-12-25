@@ -2524,7 +2524,9 @@ fn a_walk_back_seats_the_agent_that_was_sitting_then() {
 #[test]
 fn a_half_of_a_split_seats_new_agents_until_it_is_kept() {
     let minded = |session: &Session| matches!(session.debugger.marks.last(), Some(mark) if mark.minds.is_some());
-    let mut session = played();
+    // The counting agent leaves its Settler in the open. On the smallest world
+    // a camp's Scout takes it, and the game is over, inside six turns.
+    let mut session = played_on(34, 22);
     let said = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     session.ais[1] = Box::new(Counting {
         taken: 0,
