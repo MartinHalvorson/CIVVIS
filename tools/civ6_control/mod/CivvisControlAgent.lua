@@ -15303,6 +15303,7 @@ CivvisTrade.favorMarketReply = function(pid, other, action, session)
 	if pending == nil or pending.market == nil then return; end
 	trade.pending[other] = nil; -- Also protects against a synchronous acceptance echo.
 	local market = pending.market;
+	if market.city then trade.cityPriceReply(pid, other, action, market); return; end
 	local terms;
 	if trade.favorMarket == market and not session.end_turn_hold_expired
 			and try(function() return trade.favorMarketLive(market); end, false)
@@ -15371,7 +15372,9 @@ CivvisTrade.favorMarketAsk = function(market, other, commit)
 	local trade, pid, turn = CivvisTrade, market.pid, market.turn;
 	local rival, diplomacy = Players[other], Players[pid]:GetDiplomacy();
 	local retry = cfg.TradeRetryTurns or 3;
-	local probeKey = market.luxury and "luxuryProbeAsked" or "favorProbeAsked";
+	if market.city and commit then return false; end -- A price, never a sale.
+	local probeKey = market.city and "cityProbeAsked" or market.luxury and "luxuryProbeAsked"
+		or "favorProbeAsked";
 	local probeAsked = trade[probeKey] or {};
 	if rival == nil or not rival:IsMajor() or not rival:IsAlive()
 			or rival:IsHuman() or not diplomacy:HasMet(other) or diplomacy:IsAtWarWith(other)
@@ -15391,7 +15394,10 @@ CivvisTrade.favorMarketAsk = function(market, other, commit)
 	local buying = market.kind == "buy";
 	local amount = commit and market.best.amount or market.amount;
 	local item;
-	if market.luxury then
+	if market.city then
+		item = trade.cityOnTable(deal, pid, other, market);
+		if item == nil then return false; end
+	elseif market.luxury then
 		-- Expansion2/UI/Replacements/DiplomacyDealView.lua:1304-1341
 		-- OnClickAvailableResource. Recheck availability on the final ask.
 		if not trade.spareLot(pid, market.luxury, amount) then return false; end
@@ -15413,7 +15419,8 @@ CivvisTrade.favorMarketAsk = function(market, other, commit)
 		item:SetAmount(amount);
 	end
 	deal:Validate();
-	if item:GetAmount() ~= amount or not item:IsValid() or not deal:IsValid() then return false; end
+	if not market.city and (item:GetAmount() ~= amount or not item:IsValid())
+			or not deal:IsValid() then return false; end
 	trade.pending[other] = { market = market, turn = turn, direction = market.kind,
 		amount = amount, commit = commit };
 	if commit then
@@ -15425,6 +15432,123 @@ CivvisTrade.favorMarketAsk = function(market, other, commit)
 		probeAsked[other] = turn;
 	end
 	return trade.ask(pid, other, "EQUALIZE", market.kind, turn) == "session";
+end;
+
+-- What would a rival give for a city of ours? Asked and written down, never
+-- sold: `favorMarketAsk` refuses to commit with a city on the table, and only
+-- our own ACCEPTED enacts a deal (Expansion2 DiplomacyDealView.lua:530-544).
+-- In 34 live Deity games of December 2026 we lost 111 cities in war, 97 of
+-- them after turn 60. For over nine in ten of those a rival at peace with us
+-- could have been asked, with a median income of 147 to 443 Gold a turn to
+-- our 5 to 51, and the first damage came three to seven turns before the
+-- fall. No log says what such a city is worth to it.
+-- Put when the turn's orders are done and no other deal is open: every tenth
+-- turn from 40, and every fifth while a city of ours is damaged. The richest
+-- three rivals hear it. Off unless `CityPriceAsk` is set, and a rival that
+-- leaves it unanswered ends it for the game (`abandon`), so it never counts
+-- towards the stand-down that would silence peace asks too.
+CivvisTrade.CITY_PRICE_FROM, CivvisTrade.CITY_PRICE_RIVALS = 40, 3;
+CivvisTrade.cityPriceStart = function(pid, turn)
+	local trade = CivvisTrade;
+	if cfg.CityPriceAsk ~= true or cfg.CivvisDecides ~= true or cfg.Hotseat == true
+			or cfg.DealSessions ~= true or trade.disabled or trade.cityPriceSilent
+			or turn < trade.CITY_PRICE_FROM or trade.cityPriceTurn == turn
+			or DealItemTypes.CITIES == nil then return; end
+	if trade.favorMarket ~= nil or next(trade.sessions) ~= nil or next(trade.pending) ~= nil
+			or trade.turnHold ~= nil then return; end
+	trade.cityPriceTurn = turn;
+	local due = turn % 10 == 0;
+	if not due and turn % 5 ~= 0 then return; end
+	local now = CivvisClock.now();
+	if type(now) ~= "number" then return; end
+	-- The city in most trouble, else the smallest. The host never lists a capital.
+	local pick, cities = nil, 0;
+	for _, city in Players[pid]:GetCities():Members() do
+		cities = cities + 1;
+		if city:IsCapital() == false then
+			local _, damage, _, wallDamage = cityDefence(city:GetX(), city:GetY());
+			local row = { id = city:GetID(), name = city:GetName(), population = city:GetPopulation(),
+				damage = damage or 0, wall_damage = wallDamage or 0 };
+			local hurt, worst = row.damage + row.wall_damage, pick and pick.damage + pick.wall_damage;
+			if pick == nil or hurt > worst or (hurt == worst and row.population < pick.population) then
+				pick = row;
+			end
+		end
+	end
+	if pick == nil or not (due or pick.damage + pick.wall_damage > 0) then return; end
+	local hearers, diplomacy = {}, Players[pid]:GetDiplomacy();
+	for _, rival in ipairs(PlayerManager.GetAliveMajors()) do
+		local id = rival:GetID();
+		if id ~= pid and not rival:IsHuman() and diplomacy:HasMet(id) and not diplomacy:IsAtWarWith(id) then
+			hearers[#hearers + 1] = { id = id, income = rival:GetTreasury():GetGoldYield() or 0 };
+		end
+	end
+	table.sort(hearers, function(a, b)
+		if a.income ~= b.income then return a.income > b.income; end
+		return a.id < b.id;
+	end);
+	local targets = {};
+	for i = 1, math.min(#hearers, trade.CITY_PRICE_RIVALS) do targets[i] = hearers[i].id; end
+	if #targets == 0 then return; end
+	pick.cities = cities;
+	trade.favorMarket = { pid = pid, turn = turn, kind = "city", amount = 1, city = pick,
+		targets = targets, index = 1, until_at = now + 6 };
+end;
+
+-- Put the city on our side of the table as the shipped screen does
+-- (OnClickAvailableCity :1574-1597). A city the host will not let us offer is
+-- written down with its reason.
+CivvisTrade.cityOnTable = function(deal, pid, other, market)
+	local city, verdict = market.city, "not_listed";
+	for _, entry in ipairs(DealManager.GetPossibleDealItems(pid, other, DealItemTypes.CITIES, deal) or {}) do
+		if tonumber(entry.ForType) == city.id and tonumber(entry.SubType) == 0 then
+			verdict = tostring(entry.ValidationResult);
+			if entry.IsValid == true then
+				local item = deal:AddItemOfType(DealItemTypes.CITIES, pid, other, entry.SubType, city.id);
+				if item ~= nil then
+					item:SetSubType(entry.SubType);
+					item:SetValueType(city.id);
+					if item:IsValid(deal) then return item; end
+					deal:RemoveItemByID(item:GetID());
+				end
+				verdict = "item_refused";
+			end
+		end
+	end
+	CivvisTrade.cityPriceNote(market, other, { reason = verdict });
+	return nil;
+end;
+
+CivvisTrade.cityPriceNote = function(market, other, detail)
+	local payload = { turn = market.turn, target = other };
+	for _, key in ipairs({ "name", "population", "damage", "wall_damage", "cities" }) do
+		payload[key] = market.city[key];
+	end
+	payload.city = market.city.id;
+	for key, value in pairs(detail) do payload[key] = value; end
+	emit("city_price_quote", payload);
+end;
+
+CivvisTrade.cityPriceReply = function(pid, other, action, market)
+	local said = tostring(action);
+	for name, value in pairs(DealProposalAction) do
+		if value == action then said = name; end
+	end
+	local detail = { action = said };
+	pcall(function()
+		local deal = DealManager.GetWorkingDeal(DealDirection.INCOMING, pid, other);
+		local give, get = CivvisTrade.seatSides(deal, pid);
+		detail.we_give, detail.we_get = give, get;
+		local gold, gpt = 0, 0;
+		for _, item in ipairs(get) do
+			if item.type == "GOLD" and item.duration == 0 then gold = gold + item.amount;
+			elseif item.type == "GOLD" then gpt = gpt + item.amount; end
+		end
+		detail.gold, detail.gold_per_turn = gold, gpt;
+	end);
+	CivvisTrade.cityPriceNote(market, other, detail);
+	pcall(function() DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, other); end);
+	market.answered = true;
 end;
 
 CivvisTrade.favorMarketTick = function()
@@ -15621,7 +15745,8 @@ CivvisTrade.abandon = function(subject, why)
 	if session == nil then return false; end
 	trade.sessions[subject] = nil;
 	trade.pending[subject] = nil;
-	trade.unanswered = trade.unanswered + 1;
+	if session.kind == "city" then trade.cityPriceSilent = true;
+	else trade.unanswered = trade.unanswered + 1; end
 	pcall(function() LuaEvents.CivvisDealSession(subject, false, 0); end);
 	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
 	-- `queued` is whether a rival's session to us is waiting behind this one
@@ -35733,6 +35858,7 @@ CivvisQueue.requestEndTurn = function(turn, parameters)
 	if try(function() return UI.HasSentTurnComplete(); end, false) == true then
 		return false;
 	end
+	CivvisK.guard(function() CivvisTrade.cityPriceStart(Game.GetLocalPlayer(), turn); end);
 	-- Forced or not: the wedge needs only the turn to end under the reply.
 	if CivvisTrade.holdsEndTurn(turn) then return false; end
 	-- The completion flag can clear repeatedly while the host rejects a turn.
@@ -39203,6 +39329,7 @@ function Initialize()
 		unanswered_proposal_withdraw = cfg.UnansweredProposalWithdraw == true,
 		deal_ask_on_tick = cfg.DealAskOnTick == true,
 		deal_counter_refuse = cfg.DealCounterRefuse == true,
+		city_price_ask = cfg.CityPriceAsk == true,
 		dv_join_winner = cfg.DvJoinWinner == true,
 		wc_join_plurality = cfg.WcJoinPlurality == true,
 		wc_join_cast = cfg.WcJoinCast == true,

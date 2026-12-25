@@ -448,4 +448,129 @@ ask(2, 10)
 stock = 19
 offered(2, 150, 0)
 assert(#sends == 2, "the stock is read a last time before accepting")
+
+-- What a city of ours is worth to a rival: asked, written down, never sold.
+do
+	local cfg = CivvisControlConfig
+	cfg.CityPriceAsk, cfg.CivvisDecides = true, true
+	DealItemTypes.CITIES = "cities"
+	DefenseTypes = { DISTRICT_GARRISON = "garrison", DISTRICT_OUTER = "outer" }
+	local towns, verdict, atWar, blows
+	Map = { GetPlot = function(x) return x end }
+	CityManager = { GetDistrictAt = function(x)
+		return setmetatable({ GetDamage = function(_, pool) return pool == "garrison" and (blows[x] or 0) or 0 end },
+			{ __index = function() return function() return 0 end end })
+	end }
+	Players[0].GetCities = function()
+		return { Members = function() return ipairs(towns) end }
+	end
+	Players[0].GetDiplomacy = function() return {
+		HasMet = function() return true end, IsAtWarWith = function(_, id) return id == atWar end,
+	} end
+	local income = { 40, 300, 900 }
+	for id = 1, 3 do
+		Players[id].GetID = function() return id end
+		Players[id].GetTreasury = function() return { GetGoldYield = function() return income[id] end } end
+	end
+	Players[0].GetID = function() return 0 end
+	PlayerManager = { GetAliveMajors = function() return { Players[0], Players[1], Players[2], Players[3] } end }
+	local function town(id, people, capital)
+		return { GetID = function() return id end, GetName = function() return "T" .. id end,
+			GetPopulation = function() return people end, IsCapital = function() return capital end,
+			GetX = function() return id end, GetY = function() return 0 end }
+	end
+	DealManager.GetPossibleDealItems = function(from, _, kind)
+		assert(from == 0 and kind == "cities")
+		local list = {}
+		for _, city in ipairs(towns) do
+			list[#list + 1] = { ForType = city.GetID(), SubType = 0, IsValid = verdict == nil,
+				ValidationResult = verdict }
+		end
+		return list
+	end
+	DealManager.GetWorkingDeal = function(direction, _, other)
+		if direction == "incoming" then return incoming end
+		if not outgoing[other] then
+			outgoing[other] = { IsValid = function() return true end, Validate = function() end,
+				AddItemOfType = function(self, kind, owner, to, sub, id)
+					assert(kind == "cities" and owner == 0 and to == other and sub == 0)
+					self.amount, self.city = 1, id
+					return { SetSubType = function() end, SetValueType = function(_, v) assert(v == id) end,
+						IsValid = function(_, deal) return deal == self end }
+				end }
+		end
+		return outgoing[other]
+	end
+	local function begin(at, damage)
+		reset()
+		turn, atWar, verdict, blows = at, nil, nil, damage or {}
+		towns = { town(1, 1, true), town(2, 5, false), town(3, 2, false) }
+		trade.cityProbeAsked, trade.cityPriceTurn, trade.cityPriceSilent = nil, nil, nil
+		trade.unanswered, lines = 0, {}
+		trade.cityPriceStart(0, turn)
+	end
+	local function price(other, action)
+		reply(other, quote(false, other, 1, 12, 30, false, item("cities", 0, 0, 0, 3)), action)
+	end
+	local function log() return table.concat(lines, "\n") end
+
+	begin(50)
+	assert(trade.holdsEndTurn(turn), "the turn waits for the answers")
+	ask(2, 1) -- The richest rival first, and never the human in seat 3.
+	assert(outgoing[2].city == 3, "the smallest town, not the capital")
+	price(2)
+	ask(1, 1)
+	price(1, "accepted")
+	for _ = 1, 3 do trade.favorMarketTick() end
+	assert(trade.favorMarket == nil and not open and #asks == 2, "each rival is asked once")
+	assert(#sends == 2 and sends[1][1] == "equalize" and sends[2][1] == "equalize", "a city is never sold")
+	assert(next(outgoing) == nil and next(trade.pending) == nil and next(trade.asked) == nil)
+	assert(not trade.holdsEndTurn(turn))
+	local _, quotes = log():gsub("city_price_quote", "")
+	assert(quotes == 2 and log():find('"gold_per_turn": *12') and log():find('"city": *3'), log())
+	trade.cityPriceStart(0, turn)
+	assert(trade.favorMarket == nil, "once a turn")
+
+	-- A town under fire goes first, and every fifth turn.
+	begin(55)
+	assert(trade.favorMarket == nil)
+	begin(55, { [2] = 60 })
+	assert(trade.favorMarket.city.id == 2)
+	begin(56, { [2] = 60 })
+	assert(trade.favorMarket == nil)
+
+	-- A town the host will not list is written down with the reason.
+	begin(60)
+	verdict = 7
+	trade.favorMarketTick()
+	trade.favorMarketTick()
+	trade.favorMarketTick()
+	assert(#asks == 0 and trade.favorMarket == nil and log():find('"reason": *"7"'), log())
+
+	-- Silence ends the question and leaves the lane for peace asks alone.
+	begin(70)
+	trade.favorMarketTick()
+	trade.abandon(2, "session_closed")
+	assert(trade.unanswered == 0 and trade.cityPriceSilent and not trade.disabled)
+	open, trade.turnHold, trade.favorMarket = nil, nil, nil
+	turn = 80
+	trade.cityPriceStart(0, turn)
+	assert(trade.favorMarket == nil, "a silent game is not asked again")
+
+	-- Off unless asked for, before turn 40, behind another deal, and in Hot Seat.
+	begin(30)
+	assert(trade.favorMarket == nil)
+	for key, value in pairs({ CityPriceAsk = false, Hotseat = true, DealSessions = "peace" }) do
+		local was = cfg[key]
+		cfg[key] = value
+		begin(50)
+		assert(trade.favorMarket == nil, key)
+		cfg[key] = was
+	end
+	reset()
+	turn, trade.cityPriceTurn, trade.cityPriceSilent = 50, nil, nil
+	trade.pending[1] = { turn = 50 }
+	trade.cityPriceStart(0, turn)
+	assert(trade.favorMarket == nil and trade.cityPriceTurn == nil, "asked once the other deal is done")
+end
 realPrint("quick_deals_favor_test: ok")

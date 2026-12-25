@@ -53,6 +53,15 @@ SWITCHES = (
            "decline a refused peace or alliance ask left on the deal screen with "
            "REJECTED when its counter hold runs out, and let the game close the session",
            "close an expired counter wait as before"),
+    # `CivvisTrade.cityPriceStart`: "what would you give me for this?" with a
+    # city of ours on the table, never accepted. In 34 live Deity games of
+    # December 2026 97 cities fell to an enemy after turn 60, and at over nine
+    # in ten of them a rival at peace with us could have been asked; what one
+    # is worth to it is on no ledger (`city_price_quote`).
+    Switch("city_price_ask", "CityPriceAsk",
+           "ask the rivals at peace with us what they would give for a city of ours, "
+           "write the answer down and sell nothing",
+           "never ask"),
     # `CivvisTrade.luxuryQuote`. The rival's own price is proposed back once, as
     # a Great Work or Open Borders quote is: 58 Lv 8 games on 2026-11-19 walked
     # away from 140 such answers inside our ceiling (ledger: `deal_quote_wait`
