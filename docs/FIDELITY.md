@@ -2522,7 +2522,7 @@ does the same.
 
 Twenty logged games on Online speed had a plant of ours, 724 plant-turns in all.
 Seventeen times one was newly pillaged. Six of those were nuclear strikes, which
-took four to seven citizens as well. Two took all three buildings and left the
+took four to nine citizens as well. Two took all three buildings and left the
 district, as a Spy's sabotage does, and one came a turn after the plant was built.
 The other eight are accidents:
 
@@ -2534,8 +2534,8 @@ The other eight are accidents:
 
 The slices above come to 7.3 accidents over those plant-turns, the flat odds to
 5.1. In all eight every other district stood and the City Center, one or two tiles
-off, took no damage. One of the three district falls cost a citizen, so it was a
-meltdown. No building was destroyed.
+off, took no damage. One of the three district falls cost a citizen, as a meltdown
+may. No building was destroyed.
 
 ## Closed: what one pillaging roll takes (2026-12-25)
 
