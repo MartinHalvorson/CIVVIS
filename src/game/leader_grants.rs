@@ -101,7 +101,7 @@ impl Game {
         if self.owns_civ_unique(pid, "France") && !self.has_flying_squadron(pid) {
             return 0.0;
         }
-        self.civ_contextual_modifier_effect(pid, "spy_capacity")
+        self.civ_contextual_modifier_effect(pid, "spy_capacity") + self.wu_zetian_spy_room(pid)
     }
 
     /// `UNIQUE_LEADER_ADD_SPY_UNIT`: "Receives a free Spy (and extra spy
