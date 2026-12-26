@@ -14,6 +14,9 @@ For repeated measurements use the same private opening directory from
 each release checkout. Its first use plays a short setup game and keeps
 the round-two autosave. Every timing run, including the first, reloads
 that save in another clean profile. Only reuse trusted local openings.
+`pace` splits a rival's turn into thinking and waiting (workshop_game.py).
+Civ VI's clock runs three times as fast here as in a person's game, and what
+waits for that clock ends sooner: use --clock 1 to see what a person sees.
 The reported wall times are sampled at the lab's half-second interval.
 Game CPU time includes rendering, the host and all players. An identical
 opening does not guarantee identical later boards.
@@ -127,9 +130,9 @@ def process_cpu(pid: int) -> float | None:
 
 class Trial(lab.Game):
     def __init__(self, content: Path, size: str, lineup: str, ruleset: str, turns: int, *,
-                 first: int = 1, opening: bytes | None = None, native: Path | None = None):
+                 first: int = 1, opening: bytes | None = None, native: Path | None = None, clock: int = 3):
         super().__init__(1 if first == 1 else 2, lab.LAB / f"logs-{first}", None, turns)
-        self.first, self.opening, self.native = first, opening, native
+        self.first, self.opening, self.native, self.clock = first, opening, native, clock
         self.draw = None
         self.launched = None
         self.marks = {}
@@ -153,7 +156,7 @@ class Trial(lab.Game):
         if any(config.get(key) for key in ("Hotseat", "SoloSeats", "FiraxisSelfPlay", "CivvisDecides", "RivalMods")):
             raise RuntimeError("another controller selected")
         config.update(RuleSet=self.ruleset, GameValues={"CIVVIS_LINEUP": self.lineup},
-                      DebugTimeScale=3, AnnouncementSeconds=0.05, EraAnnouncementSeconds=0.05,
+                      DebugTimeScale=self.clock if self.clock > 1 else None, AnnouncementSeconds=0.05, EraAnnouncementSeconds=0.05,
                       MaxTurns=500, OrdersDb=str(self.root / "orders.sqlite"))
         front = {k: config[k] for k in ("RuleSet", "MapScript", "MapSize", "Difficulty", "GameSpeed", "MapSeed",
                                         "GameSeed", "MaxTurns", "GameValues", "Leader", "CivvisDecides")
@@ -236,7 +239,7 @@ class Trial(lab.Game):
         if self.lineup == "site" and self.until >= 2:
             self.draw = draw(records, self.first, self.until, expected)
         return {**result, "ruleset": self.ruleset, "size": self.size, "lineup": self.lineup,
-                "timing": self.timing()}
+                "clock": self.clock, "timing": self.timing()}
 
     def exercise(self) -> dict:
         try:
@@ -266,7 +269,8 @@ def profile():
             lab.LAB, lab.SEAT = old
 
 
-def matched(folder: Path, content: Path, size: str, lineup: str, ruleset: str, rounds: int) -> dict:
+def matched(folder: Path, content: Path, size: str, lineup: str, ruleset: str, rounds: int,
+            clock: int = 3) -> dict:
     """Start each measurement on the same human turn of the same unmodified game."""
     requested = {"map_size": size, "lineup": lineup, "ruleset": ruleset}
     save, info = folder / "AutoSave_0002.Civ6Save", folder / "opening.json"
@@ -291,7 +295,7 @@ def matched(folder: Path, content: Path, size: str, lineup: str, ruleset: str, r
             or any(details.get(k) != v for k, v in requested.items())):
         raise ValueError("different opening or trial settings")
     with profile():
-        test = Trial(content, size, lineup, ruleset, rounds + 1, first=2, opening=body)
+        test = Trial(content, size, lineup, ruleset, rounds + 1, first=2, opening=body, clock=clock)
         result = test.exercise()
         if lineup == "site" and hashlib.sha256(test.draw.encode()).hexdigest() != details.get("draw_sha256"):
             raise ValueError("the assignment changed from the saved opening")
@@ -309,6 +313,8 @@ def main() -> None:
     mode.add_argument("--opening", type=Path, help="create or reuse a private trial directory with a turn-two save")
     p.add_argument("--compare-native", type=Path, metavar="CIVVIS_ORDERS",
                    help="compare the actual game, packaged Lua and native worker for the site draw or a named plan")
+    p.add_argument("--clock", type=int, choices=range(1, 5), default=3,
+                   help="speed of the game's own clock; 1 waits as long as a person's game does")
     p.add_argument("--ruleset", choices=RULESETS, default=RULESETS[0])
     p.add_argument("--map-size", choices=SIZES, default="MAPSIZE_TINY")
     p.add_argument("--lineup", choices=(*install.AI_FIX_LINEUPS, "split"), default=install.AI_FIX_DEFAULT)
@@ -331,15 +337,16 @@ def main() -> None:
     signal.signal(signal.SIGTERM, halt)
     verify(args.content)
     if args.opening:
-        result = matched(args.opening, args.content, args.map_size, args.lineup, args.ruleset, args.turns)
+        result = matched(args.opening, args.content, args.map_size, args.lineup, args.ruleset, args.turns, args.clock)
         print(json.dumps(result, indent=2))
         return
     with profile():
-        trial = Trial(args.content, args.map_size, args.lineup, args.ruleset, args.turns, native=args.compare_native)
+        trial = Trial(args.content, args.map_size, args.lineup, args.ruleset, args.turns,
+                      native=args.compare_native, clock=args.clock)
         report = trial.exercise()
         if args.reload:
             resumed = Trial(args.content, args.map_size, args.lineup, args.ruleset, args.turns,
-                            first=args.turns - 1, native=args.compare_native)
+                            first=args.turns - 1, native=args.compare_native, clock=args.clock)
             report["resume"] = resumed.exercise()
             if args.lineup == "site" and trial.draw != resumed.draw:
                 raise ValueError("the assignment changed across a reload")

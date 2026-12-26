@@ -320,6 +320,48 @@ do
     assert(not only.CivvisSolo.channel.costly(4) and h.live())
 end
 
+-- One line a turn says where its seconds went, by the wall clock however fast
+-- the UI's runs. A slice is paid for in the frame after it, so that frame counts
+-- as thinking. The next seat's first frame still belongs to the turn before.
+do
+    local h = game()
+    local one, two = h.agent(1), h.agent(2)
+    assert(h.scheduler.start({1,2}))
+    h.X.CivvisTimeScale = 2
+    local function frames(...)
+        for _, dt in ipairs({...}) do h.frame(dt*2) end
+    end
+    local function lines()
+        local list = {}
+        for line in table.concat(h.log):gmatch("CIVVIS_SOLO time ([^\n]+)") do list[#list+1] = line end
+        return list
+    end
+    frames(8)
+    local open = h.open(1,9)
+    frames(4, 0.25, 0.5)
+    h.response, h.work = "9\t0\t0\n", 300
+    one.send("state", {turn=9})
+    frames(1, 0.0625, 0.125)
+    h.response, h.work = "9\t1\t0\n", 0
+    one.send("state", {turn=9,frame=1})
+    frames(0.25, 0.03125, 0.5, 0.75)
+    open.close = "agent"
+    frames(2, 1, 1)
+    assert(#lines() == 0)
+    h.open(2,9)
+    frames(3)
+    assert(lines()[1] == "seat=1 turn=9 looks=2 board=1.750 thinking=0.094 orders=0.375 last=3.250 closing=5.000 frames=13 work=300",
+        lines()[1])
+    -- A turn with no board has no engine work, and leaves its own line too.
+    frames(0.5)
+    h.X.CivvisSoloOpen = nil
+    frames(0.25, 1, 1)
+    assert(#lines() == 2 and h.live())
+    assert(lines()[2] == "seat=2 turn=9 looks=0 board=0.750 thinking=0.000 orders=0.000 last=0.000 closing=0.000 frames=2 work=0",
+        lines()[2])
+    assert(two.CivvisSolo.channel.live())
+end
+
 -- The same amount of work above the limit preserves every look on
 -- default settings and on saves from before the checkbox existed.
 for _, case in ipairs({{}, {false}, {0}, {true, true}, {1, true}}) do
