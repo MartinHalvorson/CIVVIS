@@ -33,7 +33,7 @@ struct TourismNames {
     wall_tourism: Name,
     flight: Name,
     coast: Name,
-    ocean: Name,
+    lake: Name,
     geothermal_fissure: Name,
     reef: Name,
     seaside_resort_tourism_pct: Name,
@@ -62,7 +62,7 @@ impl TourismNames {
             wall_tourism: crate::name!("wall_tourism"),
             flight: crate::name!("flight"),
             coast: crate::name!("coast"),
-            ocean: crate::name!("ocean"),
+            lake: crate::name!("lake"),
             geothermal_fissure: crate::name!("geothermal_fissure"),
             reef: crate::name!("reef"),
             seaside_resort_tourism_pct: crate::name!("seaside_resort_tourism_pct"),
@@ -2411,11 +2411,11 @@ impl Game {
                                         .filter(|&&position| {
                                             let tile = &self.map.tiles[&position];
                                             tile.terrain == names.coast
-                                                || tile.terrain == names.ocean
+                                                || tile.terrain == names.lake
                                                 || self.nbrs(position).iter().any(|neighbor| {
                                                     let nt = &self.map.tiles[neighbor];
                                                     nt.terrain == names.coast
-                                                        || nt.terrain == names.ocean
+                                                        || nt.terrain == names.lake
                                                 })
                                         })
                                         .count() as f64;

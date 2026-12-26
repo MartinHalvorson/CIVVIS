@@ -8975,6 +8975,25 @@ within two turns. Ours shrank 0 to 5 times in 1,000 turns, over two games.
 No log shows a lone citizen starving; here it stays. Only Online was measured, and
 the other speeds use their own growth costs.
 
+## What a lake counts for (2026-12-25)
+
+A lake's tiles are Coast in the game, and `Plot:IsLake` tells them apart. The library has
+two tests, and a lake passes one of them.
+
+| Test | Asks for | Who uses it |
+|---|---|---|
+| `REQUIREMENT_PLOT_ADJACENT_TO_COAST` (`d0838c`, `a8ea78`) | a neighbour whose terrain is shallow water, so a lake counts | the Lighthouse's 2 more Housing, the City Park's Amenity, the Moai, Nan Madol, Gitarja's Faith and her Entertainment Complexes, the Aquatics Center's Wonders |
+| Coastal land (`a8e338`) | a passable water neighbour in a body of water of a least size, so a lake does not | Australia's coastal Housing |
+
+CIVVIS asked for the sea in three of the first row: the Lighthouse, Gitarja's Entertainment
+Complexes and the Aquatics Center. In 240 logged games a Lighthouse finished beside a lake
+and no sea raised its city's Housing by 3 in 43 of 46 cities, and beside the sea in 272 of
+285 (other sources of Housing can change on the same turn).
+
+**Sailing's Eureka** ("Found a city on the Coast") asks for the sea. In the same games the
+first city with water beside it brought the Eureka 117 times of 117 by the sea and 2 times
+of 49 by a lake. CIVVIS gave it for a lake.
+
 ## Whom Cyber Warfare and an alliance's strength are against (2026-12-25)
 
 Both tests are compiled, and were read in the game's own library.
