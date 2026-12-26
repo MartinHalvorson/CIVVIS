@@ -24,7 +24,6 @@
   "religion_spread_trade_route_pressure_for_destination": 1.0,
   "religion_spread_trade_route_pressure_for_origin": 0.5,
   "religion_spread_unit_capture": 125,
-  "science_percentage_yield_per_pop": 50,
   "tech_cost_percent_change_after_game_era": 20,
   "trade_route_transportation_efficiency_max_ratio": 1.0
 }

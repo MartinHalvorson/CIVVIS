@@ -1826,10 +1826,25 @@ fn native_base_game_with_rules(
 /// separately mark a bounded ring as provisionally traversable; that planning prior
 /// never turns the underlying tile into invented land or water.
 pub fn rebuild_game(snapshot: &Snapshot, players: usize, seed: u64) -> crate::game::Game {
-    rebuild_game_with_city_states(snapshot, players, seed, 0, NativeCityRules::Current)
+    rebuild_game_with_city_states(snapshot, players, seed, 0)
 }
 
 fn rebuild_game_with_city_states(
+    snapshot: &Snapshot,
+    players: usize,
+    seed: u64,
+    city_states: usize,
+) -> crate::game::Game {
+    rebuild_game_with_rules(
+        snapshot,
+        players,
+        seed,
+        city_states,
+        NativeCityRules::Current,
+    )
+}
+
+fn rebuild_game_with_rules(
     snapshot: &Snapshot,
     players: usize,
     seed: u64,
@@ -8173,7 +8188,7 @@ pub fn rebuild_from_state(
     max_turns: u32,
     frontier_depth: u32,
 ) -> Reconstruction {
-    let mut game = rebuild_game_with_city_states(
+    let mut game = rebuild_game_with_rules(
         snapshot,
         players.max(2),
         seed,
