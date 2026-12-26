@@ -1,0 +1,111 @@
+name: exp-opening-world
+
+# An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
+# runner"): does the first world always come, and what a lost or stalled file costs
+
+on:
+  pull_request:
+    paths: ['.github/workflows/exp-opening-world.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exp-opening-world-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: windows-11-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: beta
+      - name: Measure
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+          JOBS: 'phone:::10:26,phone::once:2:45,phone::always:1:45,phone::stall:2:45'
+        run: |
+          cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
+          """Does the opening world always come? Many first visits to a page through a shared slow line, with every request for the world's file and what became of it; and, by LOSE=, visits where that file is lost once, always, or held back."""
+          import collections, ctypes, http.server, json, os, shutil, statistics, subprocess, sys, tempfile, threading, time, traceback, urllib.error, urllib.request
+          sys.path.insert(0, os.environ.get("BETA", "beta")); import headless
+          EDGE = next(p for p in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p)); SITE = os.environ.get("SITE", "https://www.civvis.ai")
+          KINDS = {"phone": dict(cpu=4, down=1.6e6, ms=.15, w=412, h=823, mobile=True), "laptop": dict(cpu=2, down=10e6, ms=.04, w=1366, h=720, mobile=False)}
+          PATCH = []
+          kept, locks, guard, line, rate, log, mode = {}, collections.defaultdict(threading.Lock), threading.Lock(), threading.Lock(), [1e9, 0.0], [], {"lose": "", "seen": 0, "patched": False}
+          class Site(http.server.BaseHTTPRequestHandler):
+              protocol_version = "HTTP/1.1"
+              def log_message(self, *_): pass
+              def do_POST(self): self.rfile.read(int(self.headers.get("Content-Length") or 0)); self.send_response(204); self.send_header("Content-Length", "0"); self.end_headers()
+              def do_GET(self):
+                  name, came = self.path.split("?")[0], time.time(); world = "/openings/" in name
+                  if world:
+                      mode["seen"] += 1; lose = mode["lose"]
+                      if lose == "always" or (lose == "once" and mode["seen"] == 1): log.append((name.split("/")[-1], "lost", round(came - start[0], 2))); self.close_connection = True; return
+                      if lose == "stall" and mode["seen"] == 1: log.append((name.split("/")[-1], "held", round(came - start[0], 2))); time.sleep(60); return
+                  with guard: own = locks[self.path]
+                  with own:
+                      if self.path not in kept:
+                          for k in range(3):
+                              try: r = urllib.request.urlopen(urllib.request.Request(SITE + self.path, headers={"User-Agent": "Mozilla/5.0", "Accept-Encoding": "identity" if "shim" in name else "br, gzip"}), timeout=60); kept[self.path] = r.status, r.headers.get("Content-Type", ""), r.headers.get("Content-Encoding"), r.read(); break
+                              except urllib.error.HTTPError as e: kept[self.path] = e.code, "text/plain", None, b""; break
+                              except Exception as e: log.append((name.split("/")[-1], type(e).__name__, k)); time.sleep(.3)
+                          else: self.close_connection = True; return
+                  status, kind, coded, body = kept[self.path]; got = time.time(); time.sleep(rate[1])
+                  if "shim" in name and mode["patched"]:
+                      text = body.decode("utf-8")
+                      for old, new in PATCH:
+                          if text.count(old) != 1: print("  ! patch does not fit:", text.count(old), old[:70], flush=True)
+                          text = text.replace(old, new)
+                      body = text.encode("utf-8")
+                  size = len(body) // (3 if "shim" in name else 1)
+                  try:
+                      self.send_response(status); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body)))
+                      if coded: self.send_header("Content-Encoding", coded)
+                      self.send_header("Cache-Control", "no-store"); self.end_headers()
+                      for i in range(0, len(body), 4096):
+                          piece = body[i:i + 4096]
+                          with line: time.sleep(max(0, len(piece) * 8 * size / max(1, len(body)) / rate[0] - .0002))
+                          self.wfile.write(piece)
+                      if world or status != 200: log.append((name.split("/")[-1], status, len(body) // 1024, coded, round(came - start[0], 2), round(got - came, 2), round(time.time() - start[0], 2)))
+                  except OSError as e: log.append((name.split("/")[-1], type(e).__name__, round(time.time() - start[0], 2)))
+          class Server(http.server.ThreadingHTTPServer):
+              daemon_threads = True; request_queue_size = 64
+              def handle_error(self, *_): log.append(("server", traceback.format_exc().splitlines()[-1][:120]))
+          start = [time.time()]; ctypes.windll.winmm.timeBeginPeriod(1); site = Server(("127.0.0.1", 0), Site); threading.Thread(target=site.serve_forever, daemon=True).start(); base = f"http://127.0.0.1:{site.server_address[1]}"
+          WATCH = """(() => { if (top !== window) return; const m = window.__m = {bad: []}, now = () => Math.round(performance.now()), at = (k, yes) => { if (yes && !m[k]) m[k] = now(); };
+            addEventListener('error', e => m.bad.push(String(e.message || e.target?.src || 'error').slice(0, 120)), true); addEventListener('unhandledrejection', e => m.bad.push(String(e.reason).slice(0, 120)));
+            const step = () => { const page = document.documentElement?.classList, card = document.getElementById('civvis-beta-loading'), told = window.__civvisBeta; at('card', card); at('gone', m.card && (!card || card.classList.contains('gone'))); at('drawn', page?.contains('seat-known')); at('settled', page?.contains('stage-settled')); at('engine', told?.ready); if (told) { m.opening = told.opening || m.opening; m.error = told.error; } setTimeout(step, 30); }; step(); })()"""
+          def visit(kind, page_, seconds):
+              k = KINDS[kind]; prof = tempfile.mkdtemp(prefix="exp-"); run = subprocess.Popen([EDGE, "--headless=new", "--remote-debugging-port=9471", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", f"--window-size={k['w']},{k['h']}", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              try:
+                  for _ in range(60):
+                      try: page = next(t for t in json.loads(urllib.request.urlopen("http://127.0.0.1:9471/json/list", timeout=5).read()) if t["type"] == "page"); break
+                      except (OSError, StopIteration): time.sleep(.3)
+                  dev = headless.Devtools(page["webSocketDebuggerUrl"]); dev.call("Page.enable"); dev.call("Emulation.setDeviceMetricsOverride", {"width": k["w"], "height": k["h"], "deviceScaleFactor": 1, "mobile": k["mobile"]})
+                  dev.call("Emulation.setCPUThrottlingRate", {"rate": k["cpu"]}); dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": WATCH}); log.clear(); mode["seen"] = 0; start[0] = time.time(); dev.call("Page.navigate", {"url": base + "/test" + page_})
+                  while time.time() - start[0] < seconds:
+                      time.sleep(.5)
+                      if dev.evaluate("!!(window.__m && __m.drawn && performance.now() > __m.drawn + 600)"): break
+                  return dev.evaluate("window.__m || {}"), list(log)
+              finally: subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], capture_output=True); time.sleep(.6); shutil.rmtree(prof, ignore_errors=True)
+          visit("laptop", "/", 6); rows = collections.defaultdict(list)
+          for job in os.environ["JOBS"].split(","):
+              kind, page_, lose, times, seconds = job.split(":")
+              for n in range(int(times)):
+                  for patched in ([False, True] if PATCH else [False]):
+                      rate[:] = [KINDS[kind]["down"], KINDS[kind]["ms"]]; mode.update(lose=lose, patched=patched); m, seen = visit(kind, "/" + page_, float(seconds)); rate[:] = [1e9, 0]; rows[kind, page_, lose, patched].append(m.get("drawn"))
+                      print(f"  {kind} /{page_} {lose or 'as it is'} {'patched' if patched else 'now'}: " + ", ".join(f"{q} {m[q]}" for q in ("card", "gone", "drawn", "settled", "engine", "error") if m.get(q)) + f" | opening {m.get('opening')} | {seen}" + (f" | {m['bad'][:3]}" if m.get("bad") else ""), flush=True)
+          for (kind, page_, lose, patched), r in rows.items():
+              v = sorted(x for x in r if x); print(f"== {kind} /{page_} {lose or 'as it is'} {'patched' if patched else 'now'}: world drawn in {len(v)} of {len(r)} visits, at " + (f"{statistics.median(v):.0f} ms ({v[0]} to {v[-1]})" if v else "-"), flush=True)
+          EOF_PY
+          python "$(cygpath -m "$RUNNER_TEMP")/exp.py" 
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: out
+          path: out
+          if-no-files-found: ignore
