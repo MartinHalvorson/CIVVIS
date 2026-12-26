@@ -29,7 +29,7 @@
 //! **A seat that plays for Science answers whoever leads the Culture race**, the
 //! ordinary leader too (2026-12-26). Among equals Culture is won some 15 turns
 //! before Science, so that race is what beats such a seat most often. One
-//! MoonshotMaxxer among three players at King won 84 of 270 games this way and 61
+//! MoonshotMaxxer among three players at King won 96 of 300 games this way and 72
 //! of the same games without it.
 //!
 //! Part of `adaptive-early-victory`. A live Civilization VI seat keeps the
@@ -52,8 +52,9 @@ const RUNAWAY_KNOWS_PERCENT: usize = 104;
 impl AdvancedAi {
     /// Whether `rival`'s Culture race is one we answer: it runs away with it, or
     /// leads it while we play for Science, or has more bonuses than we have and a
-    /// third civilization without them is there to cut it off too. Teams are left out: a teammate may be the one
-    /// that answers it. So are duels, where nobody else is there.
+    /// third civilization without them is there to cut it off too. Teams are left
+    /// out: a teammate may be the one that answers it. So are duels, where nobody
+    /// else is there.
     fn answers_the_culture_race_of(&self, g: &Game, pid: usize, rival: usize) -> bool {
         self.adaptive_early_victory
             && g.victory_conditions.culture
