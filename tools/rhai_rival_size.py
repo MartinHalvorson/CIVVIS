@@ -14,8 +14,8 @@ prints a simulated batch beside it:
 
 **Live.** Deity, six players, rival mod `rhai-5`, games logged from their first
 turn. Every state row lists the rivals our seat has met with their public
-statistics (cities, citizens, Production) and their Science, Culture,
-technologies and civics. A rival counts on a turn once it is met and has a
+statistics (cities, citizens, Production, wonders) and their Science, Culture,
+Faith and tourism a turn, technologies and civics. A rival counts on a turn once it is met and has a
 city. `world_era` on the same rows dates the eras.
 
 **Simulated.** `gene_screen --trace` rows: every `rival` row carries its chair's
@@ -51,7 +51,10 @@ REPO = Path(__file__).resolve().parent.parent
 #: The turns a simulated row has a sample at (`TRACE_TURNS` in gene_screen).
 MARKS = (30, 40, 50, 60, 70, 80, 90, 100, 125, 150, 175)
 #: What is compared, as the simulated trace names it.
-MEASURES = ("cities", "population", "production", "science", "culture", "techs", "civics")
+MEASURES = ("cities", "population", "production", "science", "culture", "techs", "civics",
+            "faith", "tourism", "wonders")
+#: The live row's name for a measure, where it is not the simulated one.
+LIVE_NAMES = {"faith": "faith_per_turn"}
 ERAS = ("Classical", "Medieval", "Renaissance", "Industrial", "Modern", "Atomic", "Information")
 #: Online speed: an era lasts 20 turns at the least, and the first ends on turn 31.
 SHORTEST_ERA = 20
@@ -64,9 +67,9 @@ def live_rival(rival: dict) -> dict | None:
     if not public.get("city_count"):
         return None
     size = {"cities": public["city_count"], "population": public.get("population"),
-            "production": public.get("production")}
-    for measure in ("science", "culture", "techs", "civics"):
-        value = rival.get(measure)
+            "production": public.get("production"), "wonders": public.get("wonder_count")}
+    for measure in ("science", "culture", "techs", "civics", "faith", "tourism"):
+        value = rival.get(LIVE_NAMES.get(measure, measure))
         size[measure] = len(value) if isinstance(value, list) else value
     return size
 
@@ -244,7 +247,8 @@ def report(root: Path, rows: list[Path] | None = None) -> dict:
                     line += f"  {number(best(sim[mark]))}"
                 if here is not None:
                     result["simulated"].setdefault(measure, {})[mark] = here
-                    line += f"    {100 * here / there:4.0f}%"
+                    if there > 0:
+                        line += f"    {100 * here / there:4.0f}%"
             print(line)
     live_clocks = live_eras(games)
     print("\nThe turn each world era begins (median, quartiles), and the games it came on time in")

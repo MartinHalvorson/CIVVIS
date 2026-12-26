@@ -16,8 +16,10 @@ import rhai_rival_size as size  # noqa: E402
 
 
 def _rival(cities: int, citizens: int = 0, *, science=10.0, techs=5) -> dict:
-    return {"public_stats": {"city_count": cities, "population": citizens, "production": 4.0 * cities},
-            "science": science, "culture": 2.0, "techs": techs, "civics": 3}
+    return {"public_stats": {"city_count": cities, "population": citizens, "production": 4.0 * cities,
+                             "wonder_count": cities // 3},
+            "science": science, "culture": 2.0, "techs": techs, "civics": 3,
+            "faith": 900.0, "faith_per_turn": 6.5, "tourism": 4}
 
 
 def _frame(turn: int, rivals: list[dict], era: int = 0) -> dict:
@@ -37,6 +39,12 @@ class Live(unittest.TestCase):
                          (7, 30, 41.5, 17))
         listed = size.live_rival({"public_stats": {"city_count": 2}, "techs": ["a", "b", "c"]})
         self.assertEqual(listed["techs"], 3)
+
+    def test_faith_is_what_the_rival_makes_a_turn_and_wonders_its_public_count(self):
+        rival = size.live_rival(_rival(7, 30))
+        self.assertEqual((rival["faith"], rival["tourism"], rival["wonders"]), (6.5, 4, 2))
+        bare = size.live_rival({"public_stats": {"city_count": 2}})
+        self.assertEqual((bare["faith"], bare["tourism"], bare["wonders"]), (None, None, None))
 
     def test_sizes_are_kept_a_game_each_at_the_marks_only(self):
         games = [_game([_frame(49, [_rival(9)]), _frame(50, [_rival(8), _rival(10)]),

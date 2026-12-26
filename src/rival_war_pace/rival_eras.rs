@@ -289,10 +289,19 @@ pub fn heads_for(g: &Game, pid: usize, era: usize, ours: &[usize]) -> bool {
 /// Whether what it studies changed. See the module.
 pub fn keep(g: &mut Game, pid: usize, seed: u64, ours: &[usize]) -> bool {
     let (era, opens) = next_era(g);
-    if g.turn + LEAD < opens || !on_time(seed, era) || !heads_for(g, pid, era, ours) {
+    if g.turn + LEAD < opens || !on_time(seed, era) {
         return false;
     }
-    let Some((tree, node)) = step_toward(g, pid, era) else {
+    let step = {
+        // The ranking and the step read every city's yields: once is enough.
+        let _memo = g.query_memo();
+        if heads_for(g, pid, era, ours) {
+            step_toward(g, pid, era)
+        } else {
+            None
+        }
+    };
+    let Some((tree, node)) = step else {
         return false;
     };
     if tree.under_way(g, pid, node) {
