@@ -15276,6 +15276,39 @@ CivvisTrade.sessionOrder = function(row)
 	return CivvisTrade.SESSION_ORDER_KINDS[tostring(row.kind or "")] == true
 		or row.verb == "TRIBUTE_BORDERS";
 end;
+-- The first session occupies the leader screen. In civvis-20261223T052403Z
+-- t81 a delegation opened first and peace with 4 opened only after EndTurn.
+-- As with the sale in civvis-t12-20261220T082237Z t111, move the first
+-- major peace ahead of independent requests. Never cross a reply, alliance,
+-- gift or another request to that same rival.
+CivvisTrade.peacePriority = function(rows, ordered, peace)
+	if cfg.CivvisDecides ~= true or cfg.Hotseat == true or cfg.DealSessions ~= true
+			or CivvisTrade.disabled then return; end
+	local target = tonumber(rows[peace].subject);
+	if target == nil or try(function() return Players[target]:IsMajor(); end, false) ~= true then return; end
+	local visits, linkedVisit, friendship;
+	for index, row in ipairs(rows) do
+		-- Every delegation runs in the earlier pass, even one listed after peace.
+		if not ordered[index] and row.kind == "delegation" then
+			local other = tonumber(row.subject);
+			if other == nil or other == target then linkedVisit = true; end
+			visits = visits or {};
+			visits[#visits + 1] = index;
+		elseif index < peace and not ordered[index] and CivvisTrade.sessionOrder(row) then
+			local other = tonumber(row.subject);
+			if other == nil or other == target then return; end
+			if row.kind == "friendship" then friendship = true;
+			elseif row.kind ~= "buy" and row.kind ~= "sell" then return; end
+		end
+	end
+	-- Keep linked visits together. The old priority over purchases and
+	-- sales still applies when there was no friendship in front of peace.
+	if linkedVisit then
+		if not friendship then return peace; end
+		return;
+	end
+	return peace, visits;
+end;
 CivvisTrade.concertWaits = function(turn)
 	return try(function() return CivvisTrade.holdsEndTurn(turn); end, false) == true;
 end;
@@ -33642,9 +33675,12 @@ local function applyOrders(player, pid, turn, rows)
 	-- read is that the deck chooser is broken and it is not.
 	-- Request order alone is insufficient: the policy handler also waits for
 	-- the asynchronous government change to become observable before clearing cards.
+	local peace;
 	for index, row in ipairs(rows) do
 		if not ordered[index] and tostring(row.kind or "") == "government" then
 			runOrder(index, row);
+		elseif row.kind == "peace" and not peace and not ordered[index] then
+			peace = index;
 		end
 	end
 	-- ★★★★★ THE FIRST ORDER PER UNIT RUNS NOW; EVERY LATER ONE IS QUEUED behind
@@ -33666,8 +33702,11 @@ local function applyOrders(player, pid, turn, rows)
 	local reciprocalFirsts = queueOn and CivvisQueue.reciprocalFirsts(rows) or nil;
 	-- See `CivvisTrade.concertWaits`: a deal ask goes out after the frame's unit
 	-- orders, so a concert in the same frame plays before its leader screen.
+	local visits;
+	if peace then peace, visits = CivvisTrade.peacePriority(rows, ordered, peace); end
 	for index, row in ipairs(rows) do
-		if not ordered[index] and not CivvisTrade.sessionOrder(row) then
+		-- Keep the visits ahead of the remaining session orders.
+		if not ordered[index] and not (visits and row.kind == "delegation") and not CivvisTrade.sessionOrder(row) then
 			local subject = tonumber(row.subject);
 			local isUnit = tostring(row.kind or "") == "unit" and subject ~= nil;
 			local departureWait, sentryWake, exchange, healBeforeWalk;
@@ -33850,27 +33889,9 @@ local function applyOrders(player, pid, turn, rows)
 	if (awaiting.frame or 0) == 0 then
 		CivvisK.guard(function() CivvisTrade.askOwedAlliances(player, pid, turn, rows, applyOrder); end);
 	end
-	-- A trade can occupy the leader screen until our turn ends. In
-	-- civvis-t12-20261220T082237Z t111 the sale to 3 opened first and
-	-- the peace with 1 closed unasked. Give the first major peace the
-	-- first session, ahead of independent purchases and sales only.
-	-- Unit orders (including concerts) have already had their turn.
-	if cfg.CivvisDecides == true and cfg.Hotseat ~= true and cfg.DealSessions == true
-			and not CivvisTrade.disabled then
-		local trades;
-		for index, row in ipairs(rows) do
-			if not ordered[index] then
-				local other = tonumber(row.subject);
-				if other == nil then break; end
-				if row.kind == "peace" and trades and not trades[other]
-						and try(function() return Players[other]:IsMajor(); end, false) == true then
-					runOrder(index, row);
-				end
-				if row.kind ~= "buy" and row.kind ~= "sell" then break; end
-				trades = trades or {};
-				trades[other] = true;
-			end
-		end
+	if peace then runOrder(peace, rows[peace]); end
+	if visits then
+		for _, index in ipairs(visits) do runOrder(index, rows[index]); end
 	end
 	for index, row in ipairs(rows) do
 		if not ordered[index] then runOrder(index, row); end
