@@ -365,8 +365,9 @@ impl Drop for CitySiteScan {
     }
 }
 
+/// `DistrictSpec::placement`, read.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum DistrictPlacement {
+pub(in crate::game) enum DistrictPlacement {
     CoastOrWaterPark,
     FlatLand,
     Canal,
@@ -383,7 +384,7 @@ enum DistrictPlacement {
 
 impl DistrictPlacement {
     #[inline]
-    fn parse(s: &str) -> Self {
+    pub(in crate::game) fn parse(s: &str) -> Self {
         match s {
             "coast" | "water_park" => Self::CoastOrWaterPark,
             "flat_land" => Self::FlatLand,

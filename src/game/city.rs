@@ -24,15 +24,13 @@ mod competitions;
 /// District sites: where a city may place a district or a wonder. See
 /// `game/city/district_sites.rs`.
 mod district_sites;
-/// Districts: families, yields, housing and amenity, and adjacency. See
+pub(in crate::game) use district_sites::DistrictPlacement;
+/// Districts: families, yields, housing and amenity. See
 /// `game/city/districts.rs`.
 mod districts;
 mod founding;
 /// The minimum distance between City Centers depends on land connectivity.
 pub(super) mod founding_range;
-pub(in crate::game) use districts::with_district_adj_cache;
-pub(crate) use districts::CachedDistrictAdj;
-pub(in crate::game) use districts::{LeaderAdjacency, LEADER_ADJACENCY_CIVS};
 mod great_mountains;
 mod last_best_west;
 mod leader_land;
@@ -53,6 +51,7 @@ mod production;
 pub(in crate::game) use production::Menu;
 /// What a leader's own trait pays a city. See `game/city/leader_yields.rs`.
 mod leader_yields;
+pub(in crate::game) use leader_yields::LeaderYields;
 /// Rivers: river edges and components, dams, and the river Holy Site. See
 /// `game/city/rivers.rs`.
 mod rivers;
