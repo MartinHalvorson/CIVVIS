@@ -135,9 +135,7 @@ impl Game {
                 .artemis_outlived
                 .retain(|kept| !city.owned_tiles.contains(kept));
         }
-        city.queue.clear();
-        city.production_progress
-            .retain(|item, _| !item.starts_with("district:"));
+        Self::empty_the_stores_of(city);
         for state in &mut city.defending_districts {
             state.struck = false;
             state.extra_strikes_used = 0;
@@ -150,6 +148,20 @@ impl Game {
         city.won_in_war = false;
         city.freed_by = None;
         city.asks_to_join = false;
+    }
+
+    /// A city that changes hands is a new one to the game. Its Food box, the work it had
+    /// begun, and the tiles its Culture had taken and was saving for all start from nothing
+    /// (`docs/FIDELITY.md`, "A city starts afresh with each owner").
+    fn empty_the_stores_of(city: &mut City) {
+        city.food = 0.0;
+        city.queue.clear();
+        city.production = 0.0;
+        city.leftover_production = 0.0;
+        city.production_progress.clear();
+        city.strategic_resource_commitments.clear();
+        city.border_culture = 0.0;
+        city.border_tiles_grown = 0;
     }
 
     /// The city has fallen to its new owner, who took it from `old`. `taken_from` is whom

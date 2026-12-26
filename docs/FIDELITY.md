@@ -9337,6 +9337,24 @@ some movement left, as before, and no zone of control stops it.
 - 🟡 An embarked Spec Ops does not drop here. Nothing shipped says either way.
 - No computer player uses either yet, and the live bridge has no verb for them.
 
+## A city starts afresh with each owner (2026-12-26)
+
+The game makes a new city, with a new id, for whoever takes one over. What the last owner
+had saved up in it is gone. Read off the first turns of cities that came to our seat, by
+war, by Loyalty or in a deal:
+
+| What | Live | CIVVIS before |
+|---|---|---|
+| Food box | empty: 83 of 90 cities showed no more than a turn or so of surplus at first sight; the other 7 were nearly full, as a city is that has just starved a citizen away | kept |
+| work begun | none: of 66 cities no menu showed progress on anything but the build its new owner had just begun, and repairs at the usual quarter of the price | kept, except on districts; what was at the head of the queue went into the new owner's first build |
+| price of the next tile | as for a city whose Culture has taken none: 92 cities that came with 17 tiles or so were 0.0 tiles off that price at the median, -0.3 to 1.0 from the 10th to the 90th percentile | the tiles taken before still counted |
+
+The city keeps its land, people and buildings; the next section has the rest. Cities of
+rivals show none of the three, so a city that rebels or that a rival takes is assumed to do
+the same 🟡, and strategic resources paid into an unfinished unit are assumed lost 🟡. A
+board read from a live game does not say how many tiles a city has taken since it came, so
+one that somebody else founded counts none there 🟡.
+
 ## What a city keeps when it changes hands (2026-12-25)
 
 Read off the frame each city first appears in as ours, 158 of them in 330 logged

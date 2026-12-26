@@ -106,3 +106,45 @@ fn a_captured_city_keeps_its_flood_barrier_whole() {
     assert!(taken.pillaged_buildings.contains(&granary));
     assert!(!taken.pillaged_buildings.contains(&barrier));
 }
+
+/// 90 live cities came with an empty Food box, 66 with nothing begun, and 92 paid for
+/// their next tiles as if their Culture had never taken one.
+#[test]
+fn a_city_starts_afresh_with_each_owner() {
+    let full = || {
+        let (mut game, city) = world();
+        let granary = Item::Building {
+            building: crate::name!("granary"),
+        };
+        let held = game.cities.get_mut(&city).unwrap();
+        held.food = 9.0;
+        held.queue = vec![granary.clone()];
+        held.production = 30.0;
+        held.leftover_production = 4.0;
+        held.production_progress = [("unit:warrior".to_string(), 12.0)].into();
+        held.strategic_resource_commitments = [("unit:swordsman".to_string(), 20.0)].into();
+        held.border_culture = 8.0;
+        held.border_tiles_grown = 7;
+        assert_eq!(game.item_invested_production(city, &granary), 30.0);
+        (game, city, granary)
+    };
+    let change: [fn(&mut Game, u32); 3] = [
+        |game, city| game.capture_city(city, 1),
+        |game, city| game.revolt_to_free_cities(city, 0),
+        |game, city| game.transfer_city(city, 1, false),
+    ];
+    for hand_over in change {
+        let (mut game, city, granary) = full();
+        let before = game.cities[&city].owned_tiles.len();
+        hand_over(&mut game, city);
+        assert_eq!(game.item_invested_production(city, &granary), 0.0);
+        let new = &game.cities[&city];
+        assert_ne!(new.owner, 0);
+        assert_eq!((new.food, new.production), (0.0, 0.0));
+        assert_eq!(new.leftover_production, 0.0);
+        assert!(new.queue.is_empty() && new.production_progress.is_empty());
+        assert!(new.strategic_resource_commitments.is_empty());
+        assert_eq!((new.border_culture, new.border_tiles_grown), (0.0, 0));
+        assert_eq!(new.owned_tiles.len(), before, "it keeps its land");
+    }
+}
