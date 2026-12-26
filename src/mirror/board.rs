@@ -1020,9 +1020,7 @@ mod improvement_translation_tests {
         assert_eq!(lookup(&game, 3), (resort, true));
         assert_eq!(lookup(&game, 4).0, None);
         assert_eq!(lookup(&game, 5).0, None);
-        std::sync::Arc::make_mut(&mut game.rules)
-            .improvements
-            .remove("seaside_resort");
+        game.edit_rules().improvements.remove("seaside_resort");
         apply_terrain(&mut game, &snapshot);
         assert_eq!(lookup(&game, 2).0, None);
         assert_eq!(lookup(&game, 3).0, None);

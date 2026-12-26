@@ -317,7 +317,7 @@ class InPlace(unittest.TestCase):
             db.executescript("""
                 CREATE TABLE Parameters(ParameterId, Name, Description, Domain, DefaultValue,
                     ConfigurationGroup, ConfigurationId, GroupId, SortIndex, SupportsLANMultiplayer,
-                    SupportsInternetMultiplayer, SupportsPlayByCloud);
+                    SupportsInternetMultiplayer, SupportsPlayByCloud, SupportsSinglePlayer, SupportsHotSeat);
                 CREATE TABLE DomainValues(Domain, Value, Name, Description, SortIndex);
                 CREATE TABLE ParameterDependencies(ParameterId, ConfigurationGroup, ConfigurationId,
                     Operator, ConfigurationValue);
@@ -484,6 +484,27 @@ class InPlace(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "notes"):
                 solo.mod_in_place(print)
 
+    def test_prince_without_bonuses_is_required_only_from_version_10(self) -> None:
+        item = rivals.build(self.root / "other" / rivals.PUBLIC_ITEM)
+        manifest = item / rivals.MANIFEST
+        root = ET.parse(manifest)
+        setup = item / "CivvisSetup.sql"
+        text = setup.read_text(encoding="utf-8")
+        setup.write_text(text.replace("'fair4'", "'missing'"), encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "Missing bonus choice fair4"):
+            solo._needs_helper(item)
+        setup.write_text(text, encoding="utf-8")
+        for criterion in root.findall("ActionCriteria/Criteria"):
+            for match in criterion.findall("ConfigurationValueMatches[Value='fair4']"):
+                criterion.remove(match)
+        root.write(manifest, encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "Incorrect difficulty choices"):
+            solo._needs_helper(item)
+        root.getroot().set("version", "9")
+        root.write(manifest, encoding="utf-8")
+        setup.write_text(text.replace("'fair4'", "'missing'"), encoding="utf-8")
+        self.assertFalse(solo._needs_helper(item))
+
     def test_keep_the_helper_until_the_whole_item_is_installed(self) -> None:
         helper, _ = solo.mod_in_place(lambda _: None)
         item = rivals.build(self.root / "other" / rivals.PUBLIC_ITEM)
@@ -593,6 +614,17 @@ class Said(unittest.TestCase):
             status.load(dict(game, requested_difficulty=None))
             send(1, kind="turn", turn=8)
             self.assertFalse(status.now["bonus_error"])
+            for fair in (True, False):
+                request = dict(game, requested_difficulty=4)
+                if fair:
+                    request["fair_prince"] = True
+                status.load(request)
+                self.assertEqual(status.now["fair_prince"], fair)
+                send(1, status="applied", level=0, fair_prince=fair)
+                self.assertFalse(status.now["bonus_error"])
+                send(3, status="carried", level=0, fair_prince=not fair)
+                self.assertTrue(status.now["bonus_error"])
+                self.assertEqual(status.now["levels"], {"1": 4, "3": 4})
             relay.close()
 
     def test_defeat_and_liberation_change_only_whose_bonuses_the_window_checks(self) -> None:

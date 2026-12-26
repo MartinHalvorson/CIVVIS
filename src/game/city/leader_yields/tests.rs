@@ -244,10 +244,9 @@ fn menelik_turns_a_hills_citys_finished_faith_into_science_and_culture() {
     assert!(on_hills.faith > 0.0);
     // The league pays 10%, and on a resource he can see as well.
     let mut league = g.clone();
-    let mut rules = (*league.rules).clone();
-    rules.abilities.trait_faith_into_science_hills = 10.0;
-    rules.abilities.trait_faith_into_science_resource = 10.0;
-    league.rules = rules.into();
+    let abilities = &mut league.edit_rules().abilities;
+    abilities.trait_faith_into_science_hills = 10.0;
+    abilities.trait_faith_into_science_resource = 10.0;
     for (hills, resource, share) in [
         (true, None, 2.0),
         (false, Some("wheat"), 2.0),
@@ -304,8 +303,8 @@ fn ludwigs_wonders_pay_two_culture_for_each_district_beside_them() {
     }
     assert!(g.city_yields(capital).culture >= without + 2.0);
 
-    // A district beside the Wonder counts as the City Center does, and a
-    // pillaged one does not.
+    // A district beside the Wonder counts as the City Center does, pillaged or
+    // not: 189 of 195 readings in 62 logged games of his with a pillaged one.
     let site = g
         .nbrs(beside)
         .into_iter()
@@ -316,7 +315,7 @@ fn ludwigs_wonders_pay_two_culture_for_each_district_beside_them() {
     tile.owner_city = Some(capital);
     assert_eq!(culture(&g), 4.0);
     g.map.tiles.get_mut(&site).unwrap().pillaged = true;
-    assert_eq!(culture(&g), 2.0);
+    assert_eq!(culture(&g), 4.0);
 }
 
 #[test]

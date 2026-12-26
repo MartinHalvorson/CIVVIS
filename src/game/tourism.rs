@@ -784,7 +784,7 @@ impl Game {
         let visiting_elsewhere = self
             .players
             .iter()
-            .filter(|source| source.id != pid)
+            .filter(|source| source.id != pid && source.is_major())
             .map(|source| self.visiting_tourists_from(source.id, pid, divisor))
             .sum::<i64>();
         // A civilization's tourists abroad come out of its own pool, which
@@ -972,7 +972,8 @@ impl Game {
         {
             return observed as i64;
         }
-        if self.starting_major_count() == 0 || !self.players[pid].alive {
+        let player = &self.players[pid];
+        if !player.alive || !player.is_major() {
             return 0;
         }
         // Each rival owns a separate integer tourist pool. Fractions do not
@@ -981,7 +982,7 @@ impl Game {
         let divisor = self.tourism_per_visitor();
         self.players
             .iter()
-            .filter(|rival| rival.id != pid && !self.same_team(pid, rival.id))
+            .filter(|rival| rival.id != pid && rival.is_major())
             .map(|rival| self.visiting_tourists_from(pid, rival.id, divisor))
             .sum()
     }
@@ -1023,10 +1024,7 @@ impl Game {
 
     #[inline]
     fn gw_slots_board_key(&self, pid: usize) -> Option<GwSlotsBoardKey> {
-        if Arc::strong_count(&self.rules) <= 1
-            || !self.observed_leader_types.is_empty()
-            || !self.observed_city_palaces.is_empty()
-        {
+        if !self.observed_leader_types.is_empty() || !self.observed_city_palaces.is_empty() {
             return None;
         }
         let palace_cid = self.cities.palace_city_id(pid).unwrap_or(u32::MAX);
@@ -1121,7 +1119,6 @@ impl Game {
     ) -> Option<HousedGwBoardKey> {
         if (pid == 0 && self.observed_great_work_housing.is_some())
             || self.query_memo.policy_reads_on.get()
-            || Arc::strong_count(&self.rules) <= 1
             || !self.observed_leader_types.is_empty()
             || !self.observed_city_palaces.is_empty()
         {

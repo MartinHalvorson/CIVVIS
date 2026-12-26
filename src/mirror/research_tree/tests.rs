@@ -229,7 +229,7 @@ fn install_generated_future_tree(g: &mut Game, columns: &[(&str, usize, &[&str])
         .filter(|(_, column, _)| *column == 1)
         .map(|(tech, _, _)| Name::new(tech))
         .collect();
-    let rules = Arc::make_mut(&mut g.rules);
+    let rules = g.edit_rules();
     crate::rules::apply_tree_layout("technology", &mut rules.techs, &layout.techs).unwrap();
     rules.tech_ancestors = crate::rules::ancestry(&rules.techs);
 }
