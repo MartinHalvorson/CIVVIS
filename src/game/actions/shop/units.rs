@@ -250,7 +250,7 @@ impl Shop<'_, '_> {
         let price = || self.unit_price(unit, formation, currency);
         let price = if keep {
             let key = (self.buyer.pid, self.cid, unit, formation, currency);
-            remembered(&self.buyer.game.query_memo.purchase_price, key, price)
+            self.buyer.game.memo.purchase_price.remembered(key, price)
         } else {
             price()
         };

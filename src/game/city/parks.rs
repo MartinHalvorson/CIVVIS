@@ -110,9 +110,9 @@ impl Game {
     /// under. Outside a scope this computes as it always did, so a caller that
     /// is mutating between reads cannot see a stale figure.
     pub fn tile_appeal(&self, position: Pos) -> i32 {
-        crate::game::remembered(&self.query_memo.appeal, position, || {
-            self.tile_appeal_uncached(position)
-        })
+        self.memo
+            .appeal
+            .remembered(position, || self.tile_appeal_uncached(position))
     }
 
     /// An unowned tile has no city, governor or empire modifiers. On a
@@ -122,8 +122,7 @@ impl Game {
         if !self.observed_appeal.is_empty() {
             return;
         }
-        let mut memo = self.query_memo.appeal.borrow_mut();
-        let Some(cache) = memo.as_mut() else {
+        let Some(mut cache) = self.memo.appeal.entries() else {
             return;
         };
         if !cache.is_empty() {
@@ -503,9 +502,9 @@ impl Game {
     }
 
     pub(in crate::game) fn established_national_parks(&self, pid: usize) -> Vec<(u32, [Pos; 4])> {
-        crate::game::remembered(&self.query_memo.national_parks, pid, || {
-            self.established_national_parks_uncached(pid)
-        })
+        self.memo
+            .national_parks
+            .remembered(pid, || self.established_national_parks_uncached(pid))
     }
 
     pub(in crate::game) fn established_national_parks_uncached(
