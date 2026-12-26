@@ -23,7 +23,7 @@ fn owned_plain() -> (Game, Pos) {
 
 fn set_earth_goddess(game: &mut Game, amount: f64) {
     game.players[0].pantheon = Some("earth_goddess".into());
-    Arc::make_mut(&mut game.rules)
+    game.edit_rules()
         .beliefs
         .pantheon
         .get_mut("earth_goddess")
