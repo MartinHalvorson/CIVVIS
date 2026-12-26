@@ -14,6 +14,7 @@
 
 use super::*;
 
+mod capital_relay;
 mod city_target;
 mod front;
 mod land;

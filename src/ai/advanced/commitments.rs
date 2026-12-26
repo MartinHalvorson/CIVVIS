@@ -38,8 +38,8 @@ use super::{civilian_safety, AdvancedAi, GrandStrategy};
 /// agree on what "not getting there" means.
 pub const STALL_TURNS: u32 = 3;
 
-/// A declared war whose objective has no own military unit within this many
-/// hexes is a war nobody is prosecuting this turn.
+/// Distance within which a military unit counts as present even if it
+/// has not fired on the objective. See `capture_fire_advanced`.
 pub const CAPTURE_PRESENCE_RADIUS: i32 = 3;
 
 /// A settler that vanished without a city at its site, but with a new city of
@@ -47,7 +47,7 @@ pub const CAPTURE_PRESENCE_RADIUS: i32 = 3;
 const SETTLED_ELSEWHERE_RADIUS: i32 = 3;
 
 /// `capture-go-or-stand-down`: consecutive declared-war turns with nobody of
-/// ours within [`CAPTURE_PRESENCE_RADIUS`] of the objective before the gene
+/// ours close to or advancing the siege of the objective before the gene
 /// stands the target down. Six was longer than any march the appointed war
 /// (since removed) priced for its objective, so a streak this long is a
 /// target no army is going to.
@@ -886,6 +886,13 @@ pub(super) enum OwnerAct {
     Released(&'static str),
 }
 
+/// The objective immediately before this seat spends its units.
+pub(super) struct CaptureWatch {
+    city: u32,
+    health: i32,
+    orders_begin: usize,
+}
+
 /// The Conquest target as the ledger reads it.
 struct CaptureReading {
     city: u32,
@@ -894,7 +901,7 @@ struct CaptureReading {
     /// walls.
     reading: i32,
     declared: bool,
-    /// An own military unit stands within [`CAPTURE_PRESENCE_RADIUS`].
+    /// An own unit is close, or our strike reached a new low with a taker en route.
     present: bool,
     /// `siege-needs-a-breaker`: the train holds outside the city's reach
     /// while a breaker comes or while it gathers on its staging ring
@@ -1028,10 +1035,69 @@ impl AdvancedAi {
         gathering.then_some("while its siege train gathers around the breaker that came")
     }
 
+    pub(super) fn watch_capture(&self, g: &Game) -> Option<CaptureWatch> {
+        if !self.capture_go_or_stand_down
+            || self.active_victory_target(g) != Some(super::VictoryTarget::Domination)
+        {
+            return None;
+        }
+        let city = g.cities.get(&self.plan.as_ref()?.target_city?)?;
+        Some(CaptureWatch {
+            city: city.id,
+            health: city.hp + city.wall_hp,
+            orders_begin: g.log.len(),
+        })
+    }
+
+    /// A Bomber or promoted gun can be prosecuting a siege well outside
+    /// the three-hex ring. On a team board another seat can also be doing
+    /// all the damage. Require both a strike of ours on this pass and a
+    /// new low for this campaign. Interception, a different target or
+    /// bombing away the same healing cannot keep renewing the order.
+    fn capture_fire_advanced(
+        &self,
+        g: &Game,
+        pid: usize,
+        city: &crate::game::City,
+        watch: &CaptureWatch,
+    ) -> bool {
+        let health = city.hp + city.wall_hp;
+        if watch.city != city.id || health >= watch.health {
+            return false;
+        }
+        let Some(campaign) = self.commitments.open_for(Kind::Capture, Owner::Empire) else {
+            return false;
+        };
+        if campaign.target != Target::City(city.id) || health >= campaign.best {
+            return false;
+        }
+        let start = watch.orders_begin.min(g.log.len());
+        let hit = g.log.since(start).any(|(who, order)| {
+            *who == pid
+                && matches!(order, Action::AirStrike { target, .. } | Action::Ranged { target, .. }
+                if *target == city.pos)
+        });
+        if !hit {
+            return false;
+        }
+        self.capture_body_turns(g, &self.campaign_field_army(g, pid), city.pos)
+            .is_some()
+    }
+
+    #[cfg(test)]
+    pub(super) fn reconcile_commitments(&mut self, g: &mut Game, pid: usize) {
+        self.reconcile_after_orders(g, pid, None);
+    }
+
     /// The end-of-turn reading. Called once per acting turn, after the unit
     /// pass and before `EndTurn`, so `Unit::acted` still says what each unit
     /// did this turn.
-    pub(super) fn reconcile_commitments(&mut self, g: &mut Game, pid: usize) {
+    pub(super) fn reconcile_after_orders(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        watch: Option<CaptureWatch>,
+    ) {
         let mut new_cities: Vec<Pos> = Vec::new();
         g.cities.with_ids_for_owner(pid, |cids| {
             for &cid in cids {
@@ -1073,7 +1139,11 @@ impl AdvancedAi {
                 eta,
                 reading: if declared { 0 } else { 1000 } + city.hp + city.wall_hp,
                 declared,
-                present: declared && presence(g, city.pos),
+                present: declared
+                    && (presence(g, city.pos)
+                        || watch
+                            .as_ref()
+                            .is_some_and(|w| self.capture_fire_advanced(g, pid, city, w))),
                 waiting: declared
                     .then(|| {
                         self.capture_waits_on_the_train(g, pid, cid)
@@ -1265,7 +1335,7 @@ impl AdvancedAi {
                         let (name, pos) = (city.name.clone(), city.pos);
                         if nobody_went {
                             think!(self.journal(), Military, Strategy, "Standing down the objective nobody went to";
-                                   "{name} was the target for {turns_open} turns and no unit of ours came within {} hexes on the last {forgotten}",
+                                   "{name} was the target for {turns_open} turns and for {forgotten} turns no unit came within {} hexes or advanced the siege from range",
                                    CAPTURE_PRESENCE_RADIUS; pos);
                         } else {
                             think!(self.journal(), Military, Strategy, "Standing down a siege that is not winning";

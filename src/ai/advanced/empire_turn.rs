@@ -1428,6 +1428,7 @@ impl AdvancedAi {
     }
 
     fn move_the_units(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        let watch = self.watch_capture(g);
         if self.victory_planning {
             self.advanced_command_actions(g, pid, plan);
         }
@@ -1455,9 +1456,8 @@ impl AdvancedAi {
             self.maintain_air_surge(g, pid);
         }
         self.resolve_city_dispositions(g, pid, plan.strategy);
-        // The last reading of the turn: what became of every decision, with
-        // `Unit::acted` still saying what each unit did. Observes only.
-        self.reconcile_commitments(g, pid);
+        // Credit only bombardment carried out during this unit pass.
+        self.reconcile_after_orders(g, pid, watch);
     }
 
     fn settle_the_last_heads(

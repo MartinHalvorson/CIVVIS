@@ -83,6 +83,21 @@ impl AdvancedAi {
         if let Some(take) = &open_city {
             (rival, city) = (Some(take.rival), Some(take.city));
         }
+        if posture.strategy == GrandStrategy::Conquest
+            && claims.emergency.is_none()
+            && claims.domination_finish.is_none()
+            && !claims.denial.is_some_and(|(enemy, _)| {
+                g.is_at_war(pid, enemy) && self.urgent_victory_threat(g, enemy)
+            })
+            && siege.finishing_capital.is_none()
+            && open_city.is_none()
+        {
+            if let Some((owner, capital)) =
+                rival.and_then(|enemy| self.next_capital_after_capture(g, pid, field, enemy, city))
+            {
+                (rival, city) = (Some(owner), Some(capital));
+            }
+        }
         // A final war aims at the nearest rival city, whichever race the
         // ranking above would still be countering. See `last_civ_standing`.
         if let Some((last, nearest)) = self.final_war_objective(g, pid) {

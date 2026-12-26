@@ -236,6 +236,20 @@ fn an_unfounded_living_major_is_still_a_remaining_domination_opponent() {
 }
 
 #[test]
+fn a_team_cannot_assume_an_unseen_opponent_already_lost_its_capital() {
+    let (mut g, _, target) = board();
+    g.players[0].team = Some(1);
+    g.players[1].team = Some(2);
+    g.players[2].team = Some(2);
+    let third = g.city_at(at(4, 18)).unwrap();
+    g.cities.remove(&third);
+    assert!(!AdvancedAi::capture_completes_domination(&g, 0, target));
+    assert!(AdvancedAi::should_defer_city_capture(&g, 0, target));
+    g.players[2].alive = false;
+    assert!(AdvancedAi::capture_completes_domination(&g, 0, target));
+}
+
+#[test]
 fn team_completion_keeps_its_own_capitals_and_only_needs_opponents_to_lose_theirs() {
     let (mut g, _, target) = board();
     g.players[0].team = Some(1);
