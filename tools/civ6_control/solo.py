@@ -130,7 +130,8 @@ def remove(*, keep_bonuses: bool = False) -> bool:
 
 
 def _source(name: str) -> str:
-    return install.installed_lua((install.MOD_SOURCE / name).read_text(encoding="utf-8"))
+    return install.installed_lua((install.MOD_SOURCE / name).read_text(encoding="utf-8"),
+                                 compact=name == "CivvisControlAgent.lua")
 
 
 def body() -> str:
