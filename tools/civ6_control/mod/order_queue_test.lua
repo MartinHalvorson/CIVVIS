@@ -505,6 +505,67 @@ do
 	check("a timeout grants no heal", ops(42), "")
 end
 
+-- single-20261225T060604Z-p2 t84. The Guru's orders came before
+-- the 74 HP Apostle's walk, but only its first order went out first.
+do
+	local function party()
+		reset()
+		host.units[41] = { id = 41, kind = "UNIT_APOSTLE", x = 11, y = 10, moves = 4, damage = 26, faith = 3 }
+		host.units[42] = { id = 42, kind = "UNIT_GURU", x = 8, y = 10, moves = 4, heals = 2, faith = 3 }
+		return { row(42, "MOVE_TO", 10, 10), row(42, "RELIGIOUS_HEAL"), row(41, "MOVE_TO", 15, 11) }
+	end
+	local rows = party()
+	applyOrders(player, PID, 7, rows)
+	check("only the Guru starts walking", ops(41), "")
+	queue.drain(player, PID, 7)
+	check("the wounded Apostle waits on its tile", ops(41), "")
+	host.arrive(42)
+	queue.drain(player, PID, 7)
+	queue.drain(player, PID, 7)
+	check("the Guru gets to request its heal first", host.ops[2] and host.ops[2].op, "UNITOPERATION_RELIGIOUS_HEAL")
+	check("the Apostle walks once after the heal", ops(41), "UNITOPERATION_MOVE_TO")
+	check("the Apostle keeps its destination", host.units[41].pendingX, 15)
+	check("the Apostle's landing is still watched", queue.pendingCount(), 1)
+	host.arrive(41)
+	queue.drain(player, PID, 7)
+	check("the party leaves no watch", queue.pendingCount(), 0)
+	for _, case in ipairs({"different religion", "healthy", "leaves the arrival tile", "stays in reach",
+			"later order", "no charges", "no heal", "earlier departure", "walk refused"}) do
+		rows = party()
+		if case == "different religion" then host.units[41].faith = 8
+		elseif case == "healthy" then host.units[41].damage = 0
+		elseif case == "leaves the arrival tile" then host.units[41].x = 10
+		elseif case == "stays in reach" then rows[3].x = 10
+		elseif case == "later order" then rows[4] = row(41, "SPREAD_RELIGION")
+		elseif case == "no charges" then host.units[42].heals = 0
+		elseif case == "no heal" then table.remove(rows, 2)
+		elseif case == "earlier departure" then table.insert(rows, 1, table.remove(rows, 3))
+		else host.refuse[42] = {UNITOPERATION_MOVE_TO = true} end
+		applyOrders(player, PID, 7, rows)
+		check("no wait with " .. case, ops(41), "UNITOPERATION_MOVE_TO")
+	end
+	for _, case in ipairs({"lost", "stuck", "heal refused", "patient lost", "patient refused"}) do
+		rows = party()
+		applyOrders(player, PID, 7, rows)
+		if case == "lost" then host.units[42] = nil
+		elseif case == "heal refused" then
+			host.arrive(42)
+			host.refuse[42] = {UNITOPERATION_RELIGIOUS_HEAL = true}
+		elseif case == "patient lost" then host.units[41] = nil
+		elseif case == "patient refused" then
+			host.arrive(42)
+			host.refuse[41] = {UNITOPERATION_MOVE_TO = true}
+		end
+		for _ = 1, 65 do
+			queue.drain(player, PID, 7)
+			if host.units[41] then host.arrive(41) end
+		end
+		local gone = case == "patient lost" or case == "patient refused"
+		check("only its own refusal or loss stops the Apostle: " .. case, ops(41), gone and "" or "UNITOPERATION_MOVE_TO")
+		check("the queue drains after " .. case, queue.pendingCount(), 0)
+	end
+end
+
 -- 1 + 2. Walk then strike: the strike waits for the walk, then fires.
 reset()
 host.units[10] = { id = 10, kind = "UNIT_ARCHER", x = 1, y = 1, moves = 2 }

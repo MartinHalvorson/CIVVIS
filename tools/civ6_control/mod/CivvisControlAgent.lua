@@ -28318,6 +28318,38 @@ CivvisQueue.waitForPatient = function(pid, guru)
 	end, false);
 end;
 
+-- single-20261225T060604Z-p2 t84: orders 42-44 were a Guru's walk,
+-- its heal, then the wounded Apostle's walk. Both walks went out before
+-- the queued heal. Preserve the order for a lone walk out of reach.
+CivvisQueue.healBeforeWalk = function(pid, subject, rows, index, gurus)
+	return try(function()
+		local unit = liveUnit(pid, subject);
+		if not unit or (unit:GetDamage() or 0) <= 0 then return; end
+		local kind = unitTypeName(unit);
+		if kind ~= "UNIT_APOSTLE" and kind ~= "UNIT_INQUISITOR" then return; end
+		local faith = unit:GetReligionType();
+		if type(faith) ~= "number" or faith < 0 then return; end
+		for i = index + 1, #rows do
+			if rows[i].kind == "unit" and tonumber(rows[i].subject) == subject then return; end
+		end
+		local dest = CivvisQueue.expectFor(rows[index]);
+		if not dest then return; end
+		for _, id in ipairs(gurus) do
+			local walk = CivvisQueue.pending[id];
+			local to = walk and walk.opening_verb == "MOVE_TO" and walk.expect;
+			local nextRow = walk and walk.rows[walk.next];
+			if to and nextRow and nextRow.verb == "RELIGIOUS_HEAL"
+					and Map.GetPlotDistance(to.x, to.y, unit:GetX(), unit:GetY()) == 1
+					and Map.GetPlotDistance(to.x, to.y, dest.x, dest.y) > 1 then
+				local guru = liveUnit(pid, id);
+				if guru and guru:GetReligionType() == faith and (guru:GetReligiousHealCharges() or 0) > 0 then
+					return id;
+				end
+			end
+		end
+	end, nil);
+end;
+
 -- Native 131233 t68 and 2026-12-20/21 live games: an awake ranged unit shared
 -- its city with a land-combat unit whose MOVE_TO was in the same batch (either
 -- earlier or later). Because UnitManager.RequestOperation(MOVE_TO) is
@@ -29681,6 +29713,17 @@ CivvisQueue.drain = function(player, pid, turn)
 					else
 						emit("queue_guru_wait_ended", { turn = turn, unit = subject, waited = entry.wait });
 						entry.patient_wait = nil;
+					end
+				end
+				-- A refusal, a missing Guru or the normal grace all free the
+				-- patient's own walk. It never depends on a heal succeeding.
+				if ready and entry.heal_before_walk then
+					local guru = q.pending[entry.heal_before_walk];
+					local nextRow = guru and guru.rows[guru.next];
+					if entry.wait < grace and nextRow and nextRow.verb == "RELIGIOUS_HEAL" then
+						ready = false;
+					else
+						entry.heal_before_walk = nil;
 					end
 				end
 				if ready and entry.departure_wait ~= nil and entry.departure_wait.move then
@@ -33445,6 +33488,7 @@ local function applyOrders(player, pid, turn, rows)
 	-- name rather than fired from the wrong one.
 	local queueOn = cfg.OrderQueue ~= false;
 	local firstRun, firstRefused = {}, {};
+	local movingGurus;
 	CivvisQueue.markReserveStrikes(player, pid, rows);
 	-- See `CivvisQueue.holdersAt`: read afresh for this batch.
 	CivvisQueue.plotHolders = nil;
@@ -33458,7 +33502,7 @@ local function applyOrders(player, pid, turn, rows)
 		if not ordered[index] and not CivvisTrade.sessionOrder(row) then
 			local subject = tonumber(row.subject);
 			local isUnit = tostring(row.kind or "") == "unit" and subject ~= nil;
-			local departureWait, sentryWake, exchange;
+			local departureWait, sentryWake, exchange, healBeforeWalk;
 			local hold = isUnit and CivvisBoard.civilianHoldReason(row);
 			if queueOn and isUnit and firstRun[subject] == nil and not hold then
 				if reciprocalFirsts ~= nil then
@@ -33469,6 +33513,8 @@ local function applyOrders(player, pid, turn, rows)
 						or CivvisQueue.moveDepartureWait(player, pid, row, rows, index);
 					if departureWait == nil and row.verb == "FORTIFY" then
 						sentryWake = CivvisQueue.beginSentryFortify(liveUnit(pid, subject), subject, turn);
+					elseif movingGurus and departureWait == nil and row.verb == "MOVE_TO" then
+						healBeforeWalk = CivvisQueue.healBeforeWalk(pid, subject, rows, index, movingGurus);
 					end
 				end
 			end
@@ -33503,6 +33549,10 @@ local function applyOrders(player, pid, turn, rows)
 					countRefusal("unit", "queue_prior_refused");
 				else
 					CivvisQueue.push(subject, row, firstRun[subject].expect);
+					if row.verb == "RELIGIOUS_HEAL" then
+						movingGurus = movingGurus or {};
+						movingGurus[#movingGurus + 1] = subject;
+					end
 				end
 			elseif queueOn and isUnit and row.verb == "RELIGIOUS_HEAL"
 					and CivvisQueue.waitForPatient(pid, liveUnit(pid, subject)) then
@@ -33557,12 +33607,16 @@ local function applyOrders(player, pid, turn, rows)
 				firstRun[subject] = { expect = nil };
 				emit("concert_deferred", { turn = turn, unit = subject,
 					frame = awaiting.frame or 0, from = "frame" });
-			elseif queueOn and isUnit and CivvisPace.routes(row) then
-				-- `--watch`: the queue issues it, one action at a time (`CivvisPace`).
+			elseif healBeforeWalk or (queueOn and isUnit and CivvisPace.routes(row)) then
+				-- A deferred first order, as with one action at a time in `--watch`.
 				ordered[index] = true;
 				CivvisQueue.push(subject, row, nil);
 				CivvisQueue.firstOrder(subject);
 				CivvisQueue.pending[subject].paced_first = true;
+				if healBeforeWalk then
+					CivvisQueue.pending[subject].heal_before_walk = healBeforeWalk;
+					emit("queue_heal_before_walk", { turn = turn, unit = subject, guru = healBeforeWalk });
+				end
 				firstRun[subject] = { activates = row.verb == "ACTIVATE_GREAT_PERSON" };
 			else
 				local dispatchIndex = index;
