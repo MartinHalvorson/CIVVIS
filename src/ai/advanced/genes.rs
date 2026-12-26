@@ -4732,9 +4732,10 @@ pub const GENES: &[Gene] = &[
     // a tile two steps on sent the walk of `settler-founds-close-to-home`
     // there and back with all its movement. In a Science-shape Deity game of
     // 2026-12-26 (seed 946000000) a Settler paced for 67 turns and founded
-    // nothing. Under this gene the walk steps back onto no tile the Settler
-    // has stood on, and a site it makes no way to for three Online turns is
-    // given up. Opt-in; see `advanced/settler_founds_close_to_home.rs`.
+    // nothing. Under this gene the walk remembers a tile its route led it
+    // back out of and asks for a route around it, and a site no route leads
+    // around to for three Online turns is set aside for the next best one.
+    // Opt-in; see `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "near-home-walk-gives-up-a-stalled-site", field: "near_home_walk_gives_up_a_stalled_site", kind: Kind::OptIn, enable: AdvancedAi::enable_near_home_walk_gives_up_a_stalled_site, disable: AdvancedAi::disable_near_home_walk_gives_up_a_stalled_site },
     // ---- append: p-r ------------------------------------------------
     // `royal-society-feeds-the-launch`: claims the Government Plaza chain

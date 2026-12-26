@@ -761,8 +761,8 @@ impl AdvancedAi {
         /// `advanced/outgunned_seat_opens_armed.rs`.
         outgunned_seat_opens_armed => enable_outgunned_seat_opens_armed, disable_outgunned_seat_opens_armed;
         /// Opt-in gene `near-home-walk-gives-up-a-stalled-site`: the walk to a
-        /// site near home steps back onto no tile it has left and gives up a
-        /// site it makes no way to; see
+        /// site near home goes around a tile its route led it back out of and
+        /// sets aside a site no route leads around to; see
         /// `advanced/settler_founds_close_to_home.rs`.
         near_home_walk_gives_up_a_stalled_site => enable_near_home_walk_gives_up_a_stalled_site, disable_near_home_walk_gives_up_a_stalled_site;
         // ---- append: p-r --------------------------------------------
