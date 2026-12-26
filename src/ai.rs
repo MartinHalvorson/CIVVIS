@@ -7,6 +7,7 @@ use crate::game::{
     effective_strength, expected_damage, Action, ActionFamilies, Game, Item, PolicyReadSet,
     TraversalClass,
 };
+use crate::game::pathfinding::route_lengths::RouteLengths;
 use crate::name::{AsName, Name};
 use crate::name_set::NameSet;
 use crate::parallel::WorkPool;
@@ -7782,26 +7783,34 @@ impl BasicAi {
     /// the seat plays (`bands-draw-from-the-bar`, `band-plays-its-stage`, or
     /// the stock tour).
     fn rock_band_ranked_venues(&self, g: &Game, pid: usize, uid: u32) -> Vec<Pos> {
-        let ranked = self.rock_band_scored_venues(g, pid, uid);
+        // One walk from the band measures every stage abroad.
+        let lengths = g.route_lengths(uid);
+        let ranked = self.rock_band_scored_venues(g, pid, uid, &lengths);
         let ranked = if self.band_plays_at_level_three {
-            Self::rock_band_level_three_first(g, pid, uid, ranked)
+            Self::rock_band_level_three_first(g, pid, uid, ranked, &lengths)
         } else {
             ranked
         };
         Self::rock_band_enemy_land_last(g, pid, uid, ranked)
     }
 
-    fn rock_band_scored_venues(&self, g: &Game, pid: usize, uid: u32) -> Vec<Pos> {
+    fn rock_band_scored_venues(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        lengths: &RouteLengths,
+    ) -> Vec<Pos> {
         if self.bands_draw_from_the_bar {
-            Self::rock_band_career_ranking(g, uid, |position| {
+            Self::rock_band_career_ranking(g, uid, lengths, |position| {
                 g.rock_concert_bar_value(pid, uid, position)
             })
         } else if self.band_plays_its_stage {
-            Self::rock_band_career_ranking(g, uid, |position| {
+            Self::rock_band_career_ranking(g, uid, lengths, |position| {
                 g.rock_concert_stage_value(pid, uid, position)
             })
         } else {
-            Self::rock_band_tour_ranking(g, pid, uid)
+            Self::rock_band_tour_ranking(g, pid, uid, lengths)
         }
     }
 
@@ -7922,10 +7931,17 @@ impl BasicAi {
     /// full movement allowance; it is not a terrain-exact arrival prediction.
     #[cfg(test)]
     fn rock_band_tour_destination(g: &Game, pid: usize, uid: u32) -> Option<Pos> {
-        Self::rock_band_tour_ranking(g, pid, uid).first().copied()
+        Self::rock_band_tour_ranking(g, pid, uid, &g.route_lengths(uid))
+            .first()
+            .copied()
     }
 
-    fn rock_band_tour_ranking(g: &Game, pid: usize, uid: u32) -> Vec<Pos> {
+    fn rock_band_tour_ranking(
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        lengths: &RouteLengths,
+    ) -> Vec<Pos> {
         let moves = g.unit_max_moves(uid).max(1.0);
         // Every legal Rock Band venue belongs to a foreign major city and
         // carries a wonder, district, improvement, or natural-wonder feature.
@@ -7970,7 +7986,7 @@ impl BasicAi {
             let Some(value) = g.rock_concert_ai_value(pid, uid, position) else {
                 continue;
             };
-            let Some(distance) = g.route_distance(uid, position, 0) else {
+            let Some(distance) = lengths.to(g, position) else {
                 continue;
             };
             let travel_turns = distance as f64 / moves;
@@ -7996,7 +8012,7 @@ impl BasicAi {
     /// fifteen turns is off the table.
     #[cfg(test)]
     pub(crate) fn rock_band_stage_destination(g: &Game, pid: usize, uid: u32) -> Option<Pos> {
-        Self::rock_band_career_ranking(g, uid, |position| {
+        Self::rock_band_career_ranking(g, uid, &g.route_lengths(uid), |position| {
             g.rock_concert_stage_value(pid, uid, position)
         })
         .first()
@@ -8008,7 +8024,7 @@ impl BasicAi {
     /// [`Game::rock_concert_bar_value`].
     #[cfg(test)]
     pub(crate) fn rock_band_bar_destination(g: &Game, pid: usize, uid: u32) -> Option<Pos> {
-        Self::rock_band_career_ranking(g, uid, |position| {
+        Self::rock_band_career_ranking(g, uid, &g.route_lengths(uid), |position| {
             g.rock_concert_bar_value(pid, uid, position)
         })
         .first()
@@ -8018,6 +8034,7 @@ impl BasicAi {
     fn rock_band_career_ranking(
         g: &Game,
         uid: u32,
+        lengths: &RouteLengths,
         value_at: impl Fn(Pos) -> Option<f64>,
     ) -> Vec<Pos> {
         let moves = g.unit_max_moves(uid).max(1.0);
@@ -8067,7 +8084,7 @@ impl BasicAi {
             let Some(value) = value_at(position) else {
                 continue;
             };
-            let Some(distance) = g.route_distance(uid, position, 0) else {
+            let Some(distance) = lengths.to(g, position) else {
                 continue;
             };
             let travel_turns = distance as f64 / moves;
