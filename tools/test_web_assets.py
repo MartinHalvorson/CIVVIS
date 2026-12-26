@@ -5660,29 +5660,26 @@ class AGreatGeneralSaysWhereToRetire(unittest.TestCase):
         """The Retire button is there only on the right tile, and nothing said
         which. He read as a unit on 100 health too, and nobody can hurt him."""
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
-        moments = (ASSETS / "app_moments.js").read_text(encoding="utf-8")
         code = """
 const assert = require("node:assert/strict");
 const RULES = {units:{great_general:{moves:4}, builder:{moves:2}, warrior:{moves:2, strength:20}},
-  great_people:{gustavus_adolphus:{name:"Gustavus Adolphus"}, nobody:{name:"Nobody"}},
-  great_people_words:{gustavus_adolphus:["A free Bombard", "Retires on a tile with no military unit"], nobody:["1 Relic"]}};
+  great_people:{gustavus_adolphus:{name:"Gustavus Adolphus"}},
+  great_people_words:{gustavus_adolphus:["A free Bombard", "Retires on a tile with no military unit"]}};
 const titleCase = s => s.replace(/_/g, " ").replace(/\\b\\w/g, c => c.toUpperCase());
 const escapeAttr = s => String(s);
 """
         code += app[app.index("const CAPTURE_ONLY_CIVILIAN_UNITS"):app.index("// The command map uses")]
         code += app[app.index("const greatPersonWords ="):app.index("function empireGreatPeople(")]
-        code += moments[moments.index("function retirePlace("):moments.index("// ---------------------------------------------------------------- moments")]
         code += app[app.index("function unitPlaque("):app.index("function drawUbar(")]
         code += """
 const plaque = unit => unitPlaque({hp:100, moves_left:4, ...unit}, {});
-const person = {type:"great_general", person:"gustavus_adolphus"};
-const his = plaque(person);
+const his = plaque({type:"great_general", person:"gustavus_adolphus"});
 assert.match(his, /Gustavus Adolphus/);
-assert.match(his, /Great General · Retires on a tile with no military unit</);
+assert.match(his, />Great General<.*>A free Bombard<br>Retires on a tile with no military unit</);
 assert.doesNotMatch(his, /health|capturable/);
-assert.match(plaque({...person, moves_left:0}), /no military unit, if there is Movement left</);
-assert.match(plaque({...person, person:"nobody"}), /<div class="ubar-notes">Great General</);
 assert.match(plaque({type:"warrior"}), /100 of 100 health/);
+assert.match(plaque({type:"warrior", moves_left:3, max_moves:3}), /<b>3\\/3<\\/b>/);
+assert.match(plaque({type:"warrior", moves_left:1, max_moves:3}), /<b>1\\/3<\\/b>/);
 assert.match(plaque({type:"builder"}), /capturable/);
 """
         done = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=30)

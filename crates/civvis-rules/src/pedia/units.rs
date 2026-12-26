@@ -116,18 +116,18 @@ fn engine_words(id: &str) -> &'static [&'static str] {
         "naturalist" => &["Creates one National Park, and is used up"],
         "great_general" => &[
             "Your land units of this person's era and the next have +5 Combat Strength within 2 tiles, and +1 Movement if they start their turn there",
-            "Retiring them gives you what that person is known for, where they stand",
+            "Retiring them uses a charge, and gives what their own page under Great People says",
             "Goes back to your nearest city if an enemy walks onto their tile",
         ],
         "comandante_general" => &[
             "Only Simón Bolívar has them: one joins on the first turn of every era from the Classical on, ten in all",
             "Your land units have +5 Combat Strength within 2 tiles, which adds to a Great General's",
-            "Retiring them gives you what that person is known for, where they stand",
+            "Retiring them uses their charge, and gives what the unit's panel says",
             "Goes back to your nearest city if an enemy walks onto their tile",
         ],
         "great_admiral" => &[
             "Your ships of this person's era and the next have +5 Combat Strength within 2 tiles, and +1 Movement if they start their turn there",
-            "Retiring them gives you what that person is known for, where they stand",
+            "Retiring them uses a charge, and gives what their own page under Great People says",
             "Goes back to your nearest city if an enemy sails onto their tile",
         ],
         "archaeologist" => &[

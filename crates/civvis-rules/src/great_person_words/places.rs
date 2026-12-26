@@ -2,12 +2,9 @@
 //! unit in a simulated game has no place, and no line.
 //!
 //! The conditions are `Game::retires_at` (`game/great_commanders/field.rs`).
-//! Every line begins with [`RETIRES`], by which the unit panel finds it.
 
 use crate::pedia::title;
 use crate::rules::{GreatPersonErrand, GreatPersonSpec};
-
-const RETIRES: &str = "Retires";
 
 pub(super) fn place(spec: &GreatPersonSpec) -> Option<String> {
     let sea = match spec.kind.as_str() {
@@ -50,7 +47,7 @@ pub(super) fn place(spec: &GreatPersonSpec) -> Option<String> {
     } else {
         "anywhere".to_string()
     };
-    Some(format!("{RETIRES} {at}"))
+    Some(format!("Retires {at}"))
 }
 
 #[cfg(test)]
