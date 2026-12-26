@@ -10549,6 +10549,7 @@ fn grass(x: i32, y: i32) -> Plot {
         im: None,
         rv: 0,
         cf: 0,
+        fa: false,
         ri: false,
         ct: None,
         cl: -1,
