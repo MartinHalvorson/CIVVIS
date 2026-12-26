@@ -1373,12 +1373,14 @@ impl Game {
                     else {
                         continue;
                     };
-                    if (has_pillaged && city.pillaged_buildings.contains(building_name))
-                        || (city.encampment_pillaged && building_family == encampment)
-                    {
+                    if city.encampment_pillaged && building_family == encampment {
                         continue;
                     }
-                    slots_per_d[d_idx] += row.citizen_slots as usize;
+                    // A pillaged one houses nobody, but its bonus stays with
+                    // whoever works in the district.
+                    if !(has_pillaged && city.pillaged_buildings.contains(building_name)) {
+                        slots_per_d[d_idx] += row.citizen_slots as usize;
+                    }
                     let yields = &mut districts[d_idx].1;
                     yields.add(row.bonus_yields);
                     if row.has_worship {
@@ -1415,12 +1417,13 @@ impl Game {
                     }
                     let building_family = self.district_family(building_district);
                     if building_family != family
-                        || (has_pillaged && city.pillaged_buildings.contains(building_name))
                         || (city.encampment_pillaged && building_family == encampment)
                     {
                         continue;
                     }
-                    slots += building.citizen_slots.max(0) as usize;
+                    if !(has_pillaged && city.pillaged_buildings.contains(building_name)) {
+                        slots += building.citizen_slots.max(0) as usize;
+                    }
                     if !building.effects.is_empty() {
                         yields.food += building.effects.get_name(citizen_food).unwrap_or(0.0);
                         yields.production +=
