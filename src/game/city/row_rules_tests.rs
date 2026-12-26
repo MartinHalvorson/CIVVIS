@@ -292,7 +292,7 @@ fn a_district_costs_half_as_much_faith_as_gold() {
         ["faith", "gold"].map(|paid| game.purchase_quote(0, &buy_campus(city, site, paid)))
     };
     let (reynas, city) = governed_city("reyna", "contractor");
-    let production = reynas.district_cost_for_placement(0, "campus", true);
+    let production = reynas.district_cost_for_placement(0, "campus");
     let gold = (production * 4.0 / 5.0).floor() * 5.0;
     assert_eq!(quotes(&reynas, city), [None, Some(gold)]);
 

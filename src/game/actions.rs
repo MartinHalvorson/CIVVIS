@@ -3355,10 +3355,14 @@ impl Game {
         // mirror the host may already be offering a different discount.
         let cost = self.item_cost_for_city(pid, cid, &Item::District { district, pos });
         let spec = &self.rules.districts[district];
-        let kept = self.players[pid].civ == "Vietnam" && spec.specialty;
+        let specialty = spec.specialty;
+        let kept = self.players[pid].civ == "Vietnam" && specialty;
         self.clear_for_building(pos, kept);
         let tile = self.map.tiles.get_mut(&pos).unwrap();
         tile.district_foundation = Some(DistrictFoundation { district, cost });
+        if specialty {
+            self.compare_district_family(pid, self.district_family(district));
+        }
         true
     }
 

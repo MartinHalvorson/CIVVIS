@@ -1312,15 +1312,14 @@ fn underbuilt_specialty_districts_receive_the_stock_discount() {
         pos: positions[2],
     };
     let progress = (100.0 * 2.0 / game.rules.techs.len() as f64).floor() / 100.0;
-    let scaled = (54.0 * (1.0 + 9.0 * progress)).floor();
     assert_eq!(
         game.item_cost_for_city(0, city, &holy_site),
         (32.0 * (1.0 + 9.0 * progress)).floor()
     );
     assert_eq!(
-        game.district_cost_for_placement(0, "holy_site", true),
-        scaled,
-        "Reyna and Moksha cannot discount an empire's first district of a type"
+        game.district_cost_for_placement(0, "holy_site"),
+        (32.0 * (1.0 + 9.0 * progress)).floor(),
+        "Gold and Faith pay the same price, for the first district of a type too"
     );
 
     game.players[0].civics.insert(crate::name!("mysticism"));
@@ -1331,34 +1330,46 @@ fn underbuilt_specialty_districts_receive_the_stock_discount() {
         .insert(crate::name!("campus"), positions[2]);
     let preserve_scaled = (54.0 * (1.0 + 9.0 * progress)).floor();
     assert_eq!(
-        game.district_cost_for_placement(0, "preserve", false),
+        game.district_cost_for_placement(0, "preserve"),
         preserve_scaled,
         "Preserves participate in A/B/C but cannot themselves receive the discount"
     );
 }
 
+/// The game compares every district family at a technology, a civic and a new
+/// city, and one family alone as a district of it is placed or finished.
 /// civvis-20261224T024734Z, turns 88 to 89: a Theater finished, no technology
-/// or civic did, and the next Theater fell from 97 to 57 until one had.
+/// or civic did, and the next Theater fell from 97 to 57 while the rest stood.
 #[test]
-fn a_finished_district_joins_the_discount_count_at_the_next_technology() {
-    let mut game = Game::new_full(1, 20, 14, 5156, 100, 0, false);
-    let settler = game
-        .player_unit_ids(0)
-        .into_iter()
-        .find(|unit| game.units[unit].kind == "settler")
-        .unwrap();
-    let city = game.found_city_for(0, game.units[&settler].pos, None);
-    game.players[0].civ = "Rome".to_string();
-    game.players[0].techs.clear();
-    game.players[0].civics.clear();
-    game.players[0]
-        .techs
-        .extend([crate::name!("writing"), crate::name!("astrology")]);
-    let discount = |game: &Game, district: &str| {
-        game.district_underbuilt_discount_name(0, Name::new(district), false)
+fn a_district_price_is_compared_again_only_when_the_game_does() {
+    let mut game = Game::new_full(2, 26, 18, 5156, 100, 0, false);
+    let mut capitals = Vec::new();
+    for pid in 0..2 {
+        let settler = game
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        capitals.push(game.found_city_for(pid, game.units[&settler].pos, None));
+        game.remove_unit(settler);
+        game.players[pid].civ = "Rome".to_string();
+        game.players[pid].techs.clear();
+        game.players[pid].civics.clear();
+    }
+    let city = capitals[0];
+    game.players[0].techs.extend([
+        crate::name!("writing"),
+        crate::name!("astrology"),
+        crate::name!("bronze_working"),
+    ]);
+    let cheap = |game: &Game| -> Vec<&str> {
+        ["campus", "encampment", "holy_site"]
+            .into_iter()
+            .filter(|family| game.district_underbuilt_discount(0, family) > 0.0)
+            .collect()
     };
-    for _ in 0..2 {
-        crate::game::install_test_district(&mut game, city, "campus");
+    for district in ["campus", "campus", "encampment"] {
+        crate::game::install_test_district(&mut game, city, district);
     }
     game.cities.get_mut(&city).unwrap().pop = 10;
     for position in game.cities[&city].owned_tiles.clone() {
@@ -1370,58 +1381,60 @@ fn a_finished_district_joins_the_discount_count_at_the_next_technology() {
             tile.resource = None;
         }
     }
-    // Two families unlocked, two Campuses counted.
-    game.refresh_district_tally(0);
-    assert_eq!(discount(&game, "holy_site"), 0.40);
-    assert_eq!(discount(&game, "campus"), 0.0);
+    // Three families and three districts: one each is the average.
+    game.compare_every_district_family(0);
+    assert_eq!(cheap(&game), ["holy_site"]);
 
-    // A foundation counts at once.
+    // The foundation is a Holy Site already.
     let site = game.district_sites(city, crate::name!("holy_site"))[0];
     let holy_site = Item::District {
         district: crate::name!("holy_site"),
         pos: site,
     };
     game.do_produce(0, city, &holy_site).unwrap();
-    assert_eq!(discount(&game, "holy_site"), 0.0);
+    assert!(cheap(&game).is_empty());
 
-    // Finished, it is no foundation any more and not yet counted.
+    // Finished, it is the fourth of three families. That is asked for Holy
+    // Sites alone, although one Encampment is below the average as well.
     assert!(game.complete_item(0, city, &holy_site));
-    assert_eq!(game.players[0].districts_finished_now, 1);
-    assert_eq!(discount(&game, "holy_site"), 0.40);
+    assert_eq!(cheap(&game), ["holy_site"]);
 
-    // A technology in the same turn processing counts it for its family only.
-    game.refresh_district_tally(0);
-    assert_eq!(discount(&game, "holy_site"), 0.0);
-    let tally = game.players[0].district_tally.clone().unwrap();
-    assert_eq!(tally.completed, 2);
+    // A technology of the same turn processing came before it on the host.
+    game.compare_every_district_family(0);
+    assert_eq!(cheap(&game), ["holy_site"]);
 
-    // By the next turn it is one of three.
     game.begin_turn(0);
-    game.refresh_district_tally(0);
-    assert_eq!(
-        game.players[0].district_tally.as_ref().unwrap().completed,
-        3
-    );
-    assert_eq!(discount(&game, "holy_site"), 0.40);
+    assert_eq!(cheap(&game), ["holy_site"]);
+    let mut learned = game.clone();
+    learned.compare_every_district_family(0);
+    assert_eq!(cheap(&learned), ["encampment", "holy_site"]);
 
-    // A founding counts again as well, and all that stand.
-    crate::game::install_test_district(&mut game, city, "holy_site");
-    let completed = |game: &Game| game.players[0].district_tally.as_ref().unwrap().completed;
-    assert_eq!(completed(&game), 3);
-    let open = game
+    let mut founded = game.clone();
+    let open = founded
         .map
         .tiles
         .iter()
         .find(|(pos, tile)| {
             tile.owner_city.is_none()
-                && !game.rules.is_water(tile)
-                && game.rules.is_passable(tile)
-                && game.wdist(**pos, game.cities[&city].pos) > 5
+                && !founded.rules.is_water(tile)
+                && founded.rules.is_passable(tile)
+                && founded
+                    .cities
+                    .values()
+                    .all(|other| founded.wdist(**pos, other.pos) > 5)
         })
         .map(|(pos, _)| *pos)
         .unwrap();
-    game.found_city_for(0, open, None);
-    assert_eq!(completed(&game), 4);
+    founded.found_city_for(0, open, None);
+    assert_eq!(cheap(&founded), ["encampment", "holy_site"]);
+
+    // A city taken makes the game compare before its districts join: with the
+    // second Encampment the average is below two.
+    crate::game::install_test_district(&mut game, capitals[1], "encampment");
+    game.transfer_city(capitals[1], 0, true);
+    assert_eq!(cheap(&game), ["encampment", "holy_site"]);
+    game.compare_every_district_family(0);
+    assert_eq!(cheap(&game), ["holy_site"]);
 }
 
 #[test]
