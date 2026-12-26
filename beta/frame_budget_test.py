@@ -3275,6 +3275,7 @@ console.log(JSON.stringify(out));
             "console.log(JSON.stringify({\n"
             "  errA: Math.abs(fastInA - refInA), errB: Math.abs(fastInB - refInB), errC: Math.abs(fastInC - refInC),\n"
             "  sameA: fastInA === fastInA2, fullProjCalls, inradCalls, tileMatch: hitA.tile === tileA,\n"
+            "  sharedRadius: hitA._calc === hitB._calc,\n"
             "  fillSame: f1 === f2, fillLogs: [c1, c2, c3], fillDiff: f3 < f1,\n"
             "  strokesAfterZoomReuse, drawImgs, spriteSize: cityTextSprites.map.size, zeroed,\n"
             "  arcCalls, maxErr, chartFallbackLines, chartClips, roundTheDisc,\n"
@@ -3287,6 +3288,7 @@ console.log(JSON.stringify(out));
         self.assertTrue(out["sameA"])
         self.assertEqual(out["fullProjCalls"], 0)
         self.assertEqual(out["inradCalls"], 2)
+        self.assertTrue(out["sharedRadius"])
         self.assertTrue(out["tileMatch"])
         self.assertTrue(out["fillSame"])
         self.assertEqual(out["fillLogs"], [1, 1, 2])
