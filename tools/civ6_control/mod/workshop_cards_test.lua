@@ -34,7 +34,7 @@ end
 for _, name in ipairs({"CONSCRIPTION", "LEVEE_EN_MASSE", "AGOGE", "INTEGRATED_SPACE_CELL", "BASTIONS"}) do
     policies[#policies+1] = {PolicyType = "POLICY_" .. name, GovernmentSlotType = "SLOT_MILITARY"}
 end
-for _, name in ipairs({"HERITAGE_TOURISM", "SATELLITE_BROADCASTS"}) do
+for _, name in ipairs({"HERITAGE_TOURISM", "SATELLITE_BROADCASTS", "SKYSCRAPERS"}) do
     policies[#policies+1] = {PolicyType = "POLICY_" .. name, GovernmentSlotType = "SLOT_ECONOMIC"}
 end
 policies[#policies+1] = {PolicyType = "POLICY_FUTURE_VICTORY_SCIENCE", GovernmentSlotType = "SLOT_WILDCARD"}
@@ -649,6 +649,12 @@ assert(not choose({{WILD, lateUpkeep}}, campus, broke))
 same(choose({{WILD, early}}, campus, broke), {"NATURAL_PHILOSOPHY"})
 broke.treasury.gold = 17
 same(choose({{WILD, lateUpkeep}}, campus, broke), {"NATURAL_PHILOSOPHY"})
+do
+    local held = {{ECO, "LIBERALISM"}}
+    same(choose(held, {}, {job = "STATUE", known = {"SKYSCRAPERS"}}), {"SKYSCRAPERS"})
+    assert(not choose(held, {}, {job = "CONGRESS", known = {"SKYSCRAPERS"}}))
+    assert(not choose(held, {}, {job = "STATUE", known = {"SKYSCRAPERS"}, banned = "SKYSCRAPERS"}))
+end
 -- Aerospace Contractors is a wildcard. Tourism only gives way in the space race.
 do
     local supply, art, music = "FUTURE_VICTORY_SCIENCE", "HERITAGE_TOURISM", "SATELLITE_BROADCASTS"

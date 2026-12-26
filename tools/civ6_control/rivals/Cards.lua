@@ -359,6 +359,9 @@ local function betterCards(player, culture, job)
     local changed = supply and not held[supply.PolicyType] and canSlot(culture, supply)
         and equipContractors(slots, total, supply, short)
     cityStateCards(player, culture, held, worth)
+    -- Skyscrapers unlocks with Civil Engineering. Use its wonder bonus
+    -- while the city has a legal Statue bid, and keep it during the build.
+    if job == "STATUE" then worth.POLICY_SKYSCRAPERS = 15 end
     -- Only consider switching from Diplomatic League to another diplomatic card
     -- if the rival is out of Envoys (CityStates.lua:635).
     local idleLeague = held.POLICY_DIPLOMATIC_LEAGUE and read(read(player, "GetInfluence"), "GetTokensToGive") == 0

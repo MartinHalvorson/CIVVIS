@@ -42,5 +42,86 @@
   "religion_spread_trade_route_pressure_for_origin": 1,
   "religion_spread_unit_capture": 0,
   "tech_cost_percent_change_after_game_era": 30,
-  "trade_route_transportation_efficiency_max_ratio": 0.5
+  "trade_route_transportation_efficiency_max_ratio": 0.5,
+  "world_congress": {
+    "arms_control": {
+      "from_era": 5
+    },
+    "border_control_treaty": {
+      "a": {
+        "culture_bombs": null,
+        "tile_price_pct": -50
+      },
+      "to_era": 4
+    },
+    "deforestation_treaty": {
+      "from_era": 3,
+      "to_era": 8
+    },
+    "espionage_pact": {
+      "from_era": 3
+    },
+    "global_energy_treaty": {
+      "from_era": 3
+    },
+    "heritage_organization": {
+      "b": {
+        "no_work_tourism": null,
+        "work_tourism_pct": -50
+      },
+      "from_era": 4
+    },
+    "mercenary_companies": {
+      "a": {
+        "soldier_cost_pct": 50
+      },
+      "b": {
+        "soldier_cost_pct": -25
+      }
+    },
+    "migration_treaty": {
+      "from_era": null,
+      "to_era": 3
+    },
+    "military_advisory": {
+      "a": {
+        "combat_strength": 3
+      },
+      "b": {
+        "combat_strength": -3
+      },
+      "to_era": 8
+    },
+    "patronage": {
+      "to_era": 8
+    },
+    "public_relations": null,
+    "public_works_program": {
+      "from_era": 4,
+      "to_era": 8
+    },
+    "trade_policy": {
+      "a": {
+        "guest_route_gold": 4,
+        "host_route_gold": 2
+      },
+      "b": {
+        "embargo": null,
+        "guest_route_gold": -4,
+        "own_route_gold": -4
+      },
+      "to_era": 8
+    },
+    "urban_development_treaty": {
+      "b": {
+        "bans_district_buildings": null,
+        "district_building_production_pct": -50
+      },
+      "to_era": 4
+    },
+    "world_ideology": {
+      "from_era": 2
+    },
+    "world_religion": null
+  }
 }
