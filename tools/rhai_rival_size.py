@@ -125,7 +125,7 @@ def on_time(clocks: list[list[int]]) -> list[tuple[int, int]]:
 def simulated(paths: list[Path], marks=MARKS) -> tuple[dict[int, list[list[dict]]], list[list[int]]]:
     """The chairs' sizes by turn, a game each, and every game's era clock."""
     games: dict[tuple, dict[int, list[dict]]] = {}
-    clocks: list[list[int]] = []
+    clocks: dict[tuple, list[int]] = {}
     for path in paths:
         with path.open() as lines:
             for line in lines:
@@ -134,7 +134,8 @@ def simulated(paths: list[Path], marks=MARKS) -> tuple[dict[int, list[list[dict]
                 row = json.loads(line)
                 key = (str(path), row.get("game"), row.get("seed"))
                 if row.get("kind") == "game" and row.get("world_era_turns"):
-                    clocks.append(list(row["world_era_turns"][:len(ERAS)]))
+                    # One clock a game, however many measured seats it has.
+                    clocks.setdefault(key, list(row["world_era_turns"][:len(ERAS)]))
                 if row.get("kind") != "rival":
                     continue
                 for sample in row.get("trace") or []:
@@ -145,7 +146,7 @@ def simulated(paths: list[Path], marks=MARKS) -> tuple[dict[int, list[list[dict]
     for samples in games.values():
         for turn, rivals in samples.items():
             by_turn[turn].append(rivals)
-    return by_turn, clocks
+    return by_turn, list(clocks.values())
 
 
 def mean(games: list[list[dict]], measure: str) -> float | None:

@@ -290,9 +290,9 @@ pub struct Pace {
     pub own_wars: bool,
     /// `--rival-mod rhai-5-live`: the chair keeps the live army
     /// (`rival_army`) and joins a war just opened on a measured seat at
-    /// [`JOINS`]. At Deity among four players or more it also settles at the
-    /// live pace (`rival_cities`) and reaches each era when a live rival does
-    /// (`rival_eras`).
+    /// [`JOINS`]. At Deity and Online speed among four players or more it also
+    /// settles at the live pace (`rival_cities`) and reaches each era when a
+    /// live rival does (`rival_eras`).
     pub live_army: bool,
     /// `--rival-mod rhai-5-moods`: the chair's wars and friendships follow its
     /// relationship with each measured seat (`rival_moods`), in place of the

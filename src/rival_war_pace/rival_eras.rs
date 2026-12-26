@@ -258,11 +258,18 @@ pub fn step_toward(g: &Game, pid: usize, era: usize) -> Option<(Tree, Name)> {
         .map(|(_, node)| (tree, node))
 }
 
+/// Whether seat `pid` is a chair this hook plays: a major under the handicap
+/// that is not one of `ours`, the measured seats. A seat outside the handicap
+/// (a measured seat, or one of a pinned field) plays for itself.
+fn is_chair(g: &Game, pid: usize, ours: &[usize]) -> bool {
+    !ours.contains(&pid) && !g.is_handicap_exempt(pid)
+}
+
 /// Whether chair `pid` is one of the chairs that head for `era`: the players
 /// the countdown still lacks, taken from the chairs nearest to the era. `ours`
 /// are the measured seats, which play for themselves.
 pub fn heads_for(g: &Game, pid: usize, era: usize, ours: &[usize]) -> bool {
-    if ours.contains(&pid) || holds(g, pid, era) {
+    if !is_chair(g, pid, ours) || holds(g, pid, era) {
         return false;
     }
     let majors: Vec<usize> = g
@@ -278,7 +285,7 @@ pub fn heads_for(g: &Game, pid: usize, era: usize, ours: &[usize]) -> bool {
     }
     let mut nearest: Vec<(f64, usize)> = majors
         .into_iter()
-        .filter(|other| !ours.contains(other) && !holds(g, *other, era))
+        .filter(|other| is_chair(g, *other, ours) && !holds(g, *other, era))
         .filter_map(|other| quickest_way(g, other, era).map(|(turns, _, _)| (turns, other)))
         .collect();
     nearest.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
@@ -546,6 +553,22 @@ mod tests {
         let going: Vec<usize> = (0..6).filter(|&pid| heads_for(&g, pid, 2, &[0])).collect();
         assert_eq!(going.len(), 2, "{going:?}");
         assert!(going.contains(&5) && !going.contains(&4), "{going:?}");
+    }
+
+    #[test]
+    fn a_seat_outside_the_handicap_takes_no_chairs_place() {
+        let mut g = Game::new_full(6, 40, 30, 44_800_202, 250, 0, false);
+        g.world_era = 1;
+        g.world_era_since = 31;
+        g.turn = 41;
+        // Seat 5 is the nearest of all, and plays a pinned lane of its own.
+        for tech in ["mining", "animal_husbandry", "pottery", "writing"] {
+            g.players[5].techs.insert(Name::new(tech));
+        }
+        g.handicap_exempt.insert(5);
+        let going: Vec<usize> = (0..6).filter(|&pid| heads_for(&g, pid, 2, &[0])).collect();
+        assert_eq!(going.len(), 3, "three chairs still go: {going:?}");
+        assert!(!going.contains(&5) && !going.contains(&0), "{going:?}");
     }
 
     #[test]

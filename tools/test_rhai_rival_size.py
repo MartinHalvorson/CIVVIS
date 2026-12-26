@@ -111,6 +111,16 @@ class Simulated(unittest.TestCase):
         self.assertAlmostEqual(size.mean(by_turn[100], "science"), 120.0)
         self.assertEqual(eras, [[31, 54, 75], [31, 51]])
 
+    def test_a_game_with_two_measured_seats_has_one_era_clock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _rows(Path(tmp) / "rows.jsonl", [([[_sample(100, 9)]], [31, 51, 71])])
+            second = {"kind": "game", "game": 0, "seed": 100, "world_era_turns": [31, 51, 71],
+                      "trace": [_sample(100, 4)]}
+            with path.open("a") as rows:
+                rows.write(json.dumps(second) + "\n")
+            _, eras = size.simulated([path])
+        self.assertEqual(eras, [[31, 51, 71]])
+
 
 class Planned(unittest.TestCase):
     def test_it_reads_the_curve_from_the_rust_source(self):

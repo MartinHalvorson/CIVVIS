@@ -369,7 +369,7 @@ they stand; another number scales them from there):
 | Part | Set from |
 | --- | --- |
 | Army: a chair short of the live army upgrades, buys and trains soldiers; one with the live number of soldiers trains no more and drops its weakest (`rival_army`) | the live rivals' mean army and soldiers by turn: 47 games at Deity, 39 at Prince, a straight line between |
-| Cities (since 2026-12-26, Deity among four players or more): a chair behind the live city count of twelve turns ahead trains a Settler, one at a time and only while a landmass of its own has a site (`rival_cities`) | the mean cities of a live rival by turn: 46 games, 138 rivals at turn 100 |
+| Cities (since 2026-12-26, Deity at Online speed among four players or more): a chair behind the live city count of twelve turns ahead trains a Settler, one at a time and only while a landmass of its own has a site (`rival_cities`) | the mean cities of a live rival by turn: 46 games, 138 rivals at turn 100 |
 | Eras (since 2026-12-26, the same games): from 15 turns before the countdown to the next era may begin, as many chairs as the countdown still lacks, the nearest ones, study the quickest way to a technology or civic of that era; each game draws once for every era whether it comes on time (`rival_eras`) | the same 46 games: the Medieval era on time in 42 of 45, the Renaissance in 40 of 40, the Industrial in 22 of 34, the Modern in 31 of 31, the Atomic in 21 of 22 |
 | Land assaults on our cities (`RHAI_RATES`) | 35 live games; an assault starts at ×0.2 of the rate read there and goes on at 0.9 |
 | Advance on our cities | x1.6: 2.1 soldiers a rival within 3 tiles on a war turn, live 2.06 |

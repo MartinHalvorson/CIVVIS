@@ -19,7 +19,9 @@
 //! [`live_cities`] says it should have [`LEAD`] turns from now starts a
 //! Settler in the city that makes the most Production and may train one. It
 //! goes ahead of the army: [`super::rival_army`] leaves a city alone that
-//! trains a unit. The Settler is then the chair's own to walk and found.
+//! trains a unit. A city that trains a siege unit keeps it: the siege train of
+//! `host_tactics` has played by then. The Settler is then the chair's own to
+//! walk and found.
 //!
 //! **One at a time, and only with room.** A chair with a Settler on the board
 //! or in a queue starts no other, and a chair whose landmasses hold no tile a
@@ -83,15 +85,24 @@ pub fn live_cities(turn: u32) -> f64 {
     low + (high - low) * f64::from(turn - from) / f64::from(to - from)
 }
 
-/// The curve was read at Deity among six players: only such a game follows
-/// it. A duel keeps the pace of its one rival, and other rungs their own.
+/// The curve was read at Deity among six players, in the turns of Online
+/// speed: only such a game follows it. A duel keeps the pace of its one rival,
+/// other rungs their own, and at another speed neither the curve's turns nor
+/// the era clock of [`super::rival_eras`] are the game's.
 pub fn follows(g: &Game) -> bool {
-    g.difficulty == "deity" && g.players.iter().filter(|p| p.is_major()).count() >= 4
+    g.difficulty == "deity"
+        && g.speed == "online"
+        && g.players.iter().filter(|p| p.is_major()).count() >= 4
 }
 
 /// Whether `item` is a Settler.
 fn is_settler(item: &Item) -> bool {
     matches!(item, Item::Unit { unit } if unit.as_str() == "settler")
+}
+
+/// Whether city `city` has a siege unit at the head of its queue.
+fn trains_siege(g: &Game, city: u32) -> bool {
+    matches!(g.cities[&city].queue.first(), Some(Item::Unit { unit }) if g.rules.units[unit].siege)
 }
 
 /// The Settlers chair `pid` has on the board and at the head of its queues.
@@ -148,6 +159,10 @@ pub fn keep(g: &mut Game, pid: usize) -> bool {
         .player_city_ids(pid)
         .into_iter()
         .filter(|&city| g.can_produce(pid, city, &item))
+        // The siege train (`host_tactics`) plays ahead of this hook and looks
+        // for its unit at the head of a queue: taking that queue would have
+        // the two swap it every turn.
+        .filter(|&city| !trains_siege(g, city))
         .map(|city| (g.city_yields(city).production, city))
         .collect();
     cities.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
@@ -282,6 +297,44 @@ mod tests {
         assert_eq!(g.player_city_ids(1).len(), 3);
         assert!(!keep(&mut g, 1));
         assert_eq!(g.cities[&city].queue, before);
+    }
+
+    #[test]
+    fn a_city_that_trains_a_siege_unit_keeps_it() {
+        let mut g = chair(60);
+        let city = g.player_city_ids(1)[0];
+        let gun = Item::Unit {
+            unit: crate::name!("catapult"),
+        };
+        g.cities.get_mut(&city).unwrap().queue = vec![gun.clone()];
+        assert!(!keep(&mut g, 1), "the siege train queued it this turn");
+        assert_eq!(g.cities[&city].queue, vec![gun]);
+        // Any other unit gives way: the army comes after the Settler.
+        g.cities.get_mut(&city).unwrap().queue = vec![Item::Unit {
+            unit: crate::name!("warrior"),
+        }];
+        assert!(keep(&mut g, 1));
+        assert!(g.cities[&city].queue.first().is_some_and(is_settler));
+    }
+
+    #[test]
+    fn only_a_deity_game_of_four_or_more_at_online_speed_follows() {
+        let mut g = Game::new_full(4, 40, 30, 44_800_101, 250, 0, false);
+        g.difficulty = "deity".into();
+        g.speed = "online".into();
+        assert!(follows(&g));
+        g.speed = "standard".into();
+        assert!(
+            !follows(&g),
+            "the curve and the era clock are in Online turns"
+        );
+        g.speed = "online".into();
+        g.difficulty = "immortal".into();
+        assert!(!follows(&g), "read at Deity");
+        let mut duel = Game::new_full(2, 40, 30, 44_800_101, 250, 0, false);
+        duel.difficulty = "deity".into();
+        duel.speed = "online".into();
+        assert!(!follows(&duel), "a duel keeps its own pace");
     }
 
     #[test]
