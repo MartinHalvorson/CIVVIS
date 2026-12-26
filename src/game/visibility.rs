@@ -3446,15 +3446,6 @@ impl Game {
         self.refresh_visibility_snapshot_span(pid, &visible, span, memory_world);
     }
 
-    /// Whether what a seat saw of each tile is written down for later. The
-    /// throwaway boards of a search leave it out, and so does the planner that
-    /// runs inside Civilization VI: the host keeps the fog there, and nothing
-    /// that plans asks what a tile looked like when it was last in sight.
-    pub(crate) fn keeps_tile_memory(&self) -> bool {
-        self.planning_role != PlanningRole::Seat
-            && !cfg!(all(target_arch = "wasm32", feature = "embedded-orders"))
-    }
-
     /// Whether a player's memory of one tile already matches what is there.
     /// Only `seen_turn` differs on a tile nobody has touched, and refreshing
     /// that in place saves cloning the tile — the common case by far, since
