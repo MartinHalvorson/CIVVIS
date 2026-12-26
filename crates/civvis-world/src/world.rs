@@ -703,6 +703,13 @@ impl TileMemory {
         }
     }
 
+    /// Restamp remembered tiles, in map order, that look as they did.
+    pub fn mark_seen_on(&mut self, sightings: &[(Pos, u32)]) {
+        debug_assert!(sightings.windows(2).all(|pair| pair[0].0 < pair[1].0));
+        debug_assert!(sightings.iter().all(|(pos, _)| self.contains_key(pos)));
+        self.apply_sorted_stamp_updates(sightings);
+    }
+
     /// The turn a tile was last seen on, or zero for one never seen.
     #[inline]
     pub fn seen_turn(&self, position: &Pos) -> u32 {
