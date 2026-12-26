@@ -966,7 +966,7 @@ local function testFrontier()
     local queue={GetUnitCost=function(_,i) assert(i==2) return cost end}
     for i=1,10 do row:addCity().GetBuildQueue=constant(queue) end
     row.p.districts={{GetType=constant(1)},{GetType=constant(1)}}
-    assert(row:active(1,"EXPAND"),"settlement can pay beyond the opening and city target")
+    assert(row:active(1,"EXPAND") and row:active(1,"SETTLE"),"a profitable eleventh city needs both the unit and its operation")
     cost=2000
     row:next()
     assert(not row:active(1,"EXPAND"),"use production cost")
@@ -998,7 +998,7 @@ for lane,suffix in pairs(solo) do
 end
 assert(h.reference(false,{tourist=true,moonshot=true})=="continents6_no_diplo_religion")
 for mask=0,31 do
-    for _, mode in ipairs({"mixed","firaxis","split","strong","jack","holy","tourist","moonshot","swing","siege"}) do
+    for _, mode in ipairs({"mixed","firaxis","split","strong","jack","forward","foundry","holy","tourist","moonshot","swing","siege"}) do
         local row=world(mode)
         for i,key in ipairs(keys) do row.off[key] = math.floor(mask / 2^(i-1)) % 2 == 0 end
         for seat=1,5 do
@@ -1010,10 +1010,39 @@ for mask=0,31 do
                 end
             end
             local plays=mode~="firaxis" and (mode~="split" or seat%2==1)
-            assert(total==(plays and mask~=0 and 1 or 0))
-            assert(row:active(seat,"SCORE")== (plays and mask==0))
+            assert(total==(plays and mode~="foundry" and mask~=0 and 1 or 0))
+            assert(row:active(seat,"SCORE")== (plays and mode~="foundry" and mask==0))
+            assert(row:active(seat,"INDUSTRY")== (mode=="foundry"))
+            if mode=="forward" then
+                row:start(seat)
+                assert(row.players[seat].properties.CivvisRivalsMemory1:match("^jack|"), "ForwardSettle shares Jack's plan")
+            end
         end
     end
+end
+
+-- A save loaded at the end of the industrial opening chooses the first
+-- available late race. The start turn and speed both count.
+do
+    for _, speed in ipairs({50, 100, 150}) do
+        for _, cap in ipairs({200, 500, 600}) do
+            local row = world("foundry")
+            row.info.GameSpeeds[1].CostMultiplier = speed
+            row.env.GameConfiguration.GetMaxTurns = constant(cap * speed / 100)
+            row.turn = math.min(cap,500) * speed * 48 / 10000
+            row:start(1)
+            assert(row:active(1,"INDUSTRY"))
+            row:load()
+            row:next()
+            assert(row:active(1,"CAMPUS") and row.p.properties.CivvisRivalsMemory1:match("^foundry|moonshot|"))
+        end
+    end
+    local s = {mode="foundry",age=240,turnLimit=500,enabled={tourist=true,swing=true}}
+    assert(h.choose(s,{}) == "tourist")
+    s.enabled.tourist = false
+    assert(h.choose(s,{}) == "swing")
+    s.enabled.swing = false
+    assert(h.choose(s,{}) == "score")
 end
 
 -- Strongest: science for four of five seats and culture for the fifth. A
@@ -1113,6 +1142,66 @@ local function checkPhases()
     assert(not turn:active(1,"EXPAND") and not turn:active(1,"SETTLE"),"200 standard turns are 100 online")
 end
 checkPhases()
+
+-- A Domination seat need not wait for a rival's victory clock to run out.
+do
+    local row=world("siege")
+    local env,p,victim=row.env,row.p,row.players[2]
+    local light,walls,legal,defence,near=true,0,true,25,0
+    local sent=0
+    for _=1,3 do row:addCity() end
+    p.met[2]=true
+    p.stats.GetMilitaryStrength=constant(200)
+    victim.stats.GetMilitaryStrength=constant(100)
+    env.PlayersVisibility={[1]={IsVisible=function() return light end}}
+    local city={GetX=constant(5),GetY=constant(0),IsOriginalCapital=constant(true)}
+    victim.GetCities=constant({GetCapitalCity=constant(city)})
+    env.DefenseTypes.DISTRICT_OUTER=1
+    env.Map.GetPlot=constant({GetArea=constant(1)})
+    env.Map.GetPlotDistance=function(x,y,u,v) return math.abs(x-u)+math.abs(y-v) end
+    env.CityManager={GetDistrictAt=function()
+        assert(light,"never inspect fogged defences")
+        return {GetMaxDamage=function() return walls end,GetDefenseStrength=function() return defence end}
+    end}
+    row.info.Units[10]={Domain="DOMAIN_LAND",Combat=25}
+    row.info.Units[11]={Domain="DOMAIN_LAND",Combat=15,RangedCombat=25}
+    for i=1,4 do
+        p.units[i]={GetUnitType=constant(i==1 and 10 or 11),GetX=constant(i==1 and 3 or i==2 and 4 or 1),
+            GetY=constant(0),IsEmbarked=constant(false),GetDamage=constant(0)}
+    end
+    env.ExposedMembers.CivvisRivalsObserve=function(id)
+        local s=row.observe(id)
+        s.nearby=near
+        return s
+    end
+    env.WarTypes={FORMAL_WAR=4}
+    env.ExposedMembers.CivvisRivalsWars=function(id,target)
+        assert(id==1 and target==2)
+        if legal then return "FORMAL_WAR" end
+    end
+    function p:DeclareWarOn(id,kind)
+        assert(id==2 and kind==4)
+        sent=sent+1
+        self.atWar[id]=true
+    end
+    local function peace()
+        row:next()
+        assert(sent==0 and not p.properties.CivvisRivalsFault1)
+    end
+    light=false; peace()
+    light,walls=true,100; peace()
+    walls,legal=0,false; peace()
+    legal,defence=true,40; peace()
+    defence,near=25,1; peace()
+    near=nil; peace()
+    near,p.units[1].GetDamage=0,constant(50); peace()
+    p.units[1].GetDamage,p.units[2].GetX=constant(0),constant(1); peace()
+    p.units[2].GetX,victim.stats.GetMilitaryStrength=constant(4),constant(180); peace()
+    victim.stats.GetMilitaryStrength=constant(100)
+    row:next()
+    row:next()
+    assert(sent==1 and not p.properties.CivvisRivalsFault1,"one legal strike on the visible capital")
+end
 
 -- Everybody turns on whoever is about to win: no new friendship from a third of
 -- the civilizations won over, war from half, by a seat that can carry it.
@@ -1261,6 +1350,10 @@ local function checkRocketry()
         s.enabled.moonshot=true
         s.mode=lane
         assert(h.choose(s,old)==lane,"a player who asked for this kind of opponent gets it: "..lane)
+        local before = s.age
+        s.age, s.spaceports, s.campuses = 300, 2, 6
+        assert(h.choose(s,old)==lane,"keep playing the selected specialist after the cooldown: "..lane)
+        s.age, s.spaceports, s.campuses = before, 0, 1
         for _,mode in ipairs({"split","strong","jack"}) do
             s.mode=mode
             assert(h.choose(s,old)=="moonshot",mode..": "..lane)
@@ -1875,4 +1968,4 @@ local function playerElo()
     assert(c.FinalElo.hidden and view()==1000)
 end
 playerElo()
-print("CIVVIS AI fix: verified the subscriber scripts, 8 difficulties, 32 victory masks, 10 AI choices and local report.")
+print("CIVVIS AI fix: verified the subscriber scripts, 8 difficulties, 32 victory masks, 12 AI choices and local report.")

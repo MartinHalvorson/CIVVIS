@@ -287,6 +287,7 @@ const heldByDefault = Object.fromEntries([
   "civvis.wasm", "shim.js", "worker.js", "assets/app.js", "assets/app_setup.js", "assets/engine-halves/0123456789abcdef.wasm",
   "assets/feature-atlas.webp", "home/assets/civvis-sim.webp", "assets/openings/123.json.gz",
   "assets/openings/0123456789ab-77.json.gz",
+  "assets/engine-deltas/abc.bin.gz", "assets/civ6-unit-flags.webp",
 ].map((name) => [name, "__HELD__"]));
 const sayingWhatItHolds = (chosen, held, count) => {
   const lists = held === undefined ? { "": heldByDefault, "/test": heldByDefault } : held;
@@ -665,6 +666,33 @@ def brotli_copies(hit: Hit, check) -> None:
     check("a like-named file elsewhere looks for no copy",
           nested["body"] == "asset:/home/civvis.wasm" and nested["contentEncoding"] is None,
           f"got {nested['body']!r}")
+
+
+@topic
+def what_the_edge_may_keep(hit: Hit, check) -> None:
+    """a file sent without its brotli copy is for the one who asked, not for the edge to send the next"""
+    kept = "public, max-age=31536000, immutable"
+    own = "private, max-age=31536000, immutable"
+    for path in ("/assets/app.js", "/test/shim.js", "/test/assets/openings/123.json.gz", "/civvis.wasm",
+                 "/assets/engine-halves/0123456789abcdef.wasm", "/test/assets/engine-deltas/abc.bin.gz"):
+        for accepts in ("gzip", "identity", None):
+            got = hit(path=path + V, accepts=accepts, compressed=True)
+            check(f"{path} to a request for {accepts or 'no encoding'} is its asker's to keep",
+                  got["status"] == 200 and got["contentEncoding"] != "br" and got["cacheControl"] == own,
+                  f"got {got['status']} {got['contentEncoding']!r} {got['cacheControl']!r}")
+        got = hit(path=path + V, accepts="gzip, deflate, br, zstd", compressed=True)
+        check(f"{path} in brotli is the edge's to keep",
+              got["contentEncoding"] == "br" and got["cacheControl"] == kept,
+              f"got {got['contentEncoding']!r} {got['cacheControl']!r}")
+        # From a build made with no brotli there is no better answer to wait for.
+        got = hit(path=path + V, accepts="br")
+        check(f"and so is {path} from a build with no copies, to a browser",
+              got["contentEncoding"] is None and got["cacheControl"] == kept,
+              f"got {got['contentEncoding']!r} {got['cacheControl']!r}")
+    for accepts in ("gzip", "br"):
+        got = hit(path="/test/assets/civ6-unit-flags.webp" + V, accepts=accepts, compressed=True)
+        check(f"a picture, which has no copy, is the edge's to keep ({accepts})", got["cacheControl"] == kept,
+              f"got {got['cacheControl']!r}")
 
 
 @topic

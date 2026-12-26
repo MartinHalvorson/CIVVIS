@@ -112,8 +112,12 @@ impl Game {
     /// The city is `owner`'s, and nothing is left of how its last owner came by it or of what
     /// they were doing with it.
     pub(super) fn pass_to(&mut self, cid: u32, owner: usize) {
+        // What the new owner's Great People have given their Universities and
+        // the like never comes to this one.
+        let missed = self.great_person_building_yields(owner);
         let city = self.cities.get_mut(&cid).unwrap();
         city.owner = owner;
+        city.keepsakes.missed = missed;
         for held in &city.owned_tiles {
             self.map.tiles.get_mut(held).unwrap().still_walked = false;
         }

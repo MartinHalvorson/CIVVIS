@@ -815,17 +815,8 @@ impl Game {
     }
 
     fn government_tourism_intolerance(&self, pid: usize) -> f64 {
-        match self.players[pid].government.as_deref() {
-            Some(
-                "communism"
-                | "democracy"
-                | "fascism"
-                | "corporate_libertarianism"
-                | "digital_democracy"
-                | "synthetic_technocracy",
-            ) => 20.0,
-            _ => 0.0,
-        }
+        self.player_gov_spec(pid)
+            .map_or(0.0, |government| government.tourism_intolerance)
     }
 
     pub(super) fn tourism_open_borders(&self, source: usize, target: usize) -> bool {
@@ -872,7 +863,8 @@ impl Game {
         target: usize,
         religious: bool,
     ) -> f64 {
-        let mut percent = self.policy_effect(target, crate::name!("incoming_tourism_pct"));
+        let mut percent = self.policy_effect(target, crate::name!("incoming_tourism_pct"))
+            + self.government_sum(target, |effects| effects.incoming_tourism_pct);
         if self.tourism_open_borders(source, target) {
             percent += 25.0;
         }
@@ -2172,6 +2164,7 @@ impl Game {
             None
         };
         let is_gaul = self.owns_civ_unique(pid, "Gaul");
+        let per_district = self.government_sum(pid, |effects| effects.tourism_per_district);
         let counters = &player.counters;
         let (campus, industrial, venue) = if counters.is_empty() {
             (0, 0, 0)
@@ -2302,6 +2295,18 @@ impl Game {
                                 pos,
                                 amount as f64,
                             );
+                        }
+                    }
+                    if per_district != 0.0 {
+                        for (district, &pos) in city.districts.iter() {
+                            if self.district_family(*district) != crate::name!("city_center") {
+                                Self::add_tourism_source(
+                                    &mut tourism,
+                                    &mut by_tile,
+                                    pos,
+                                    per_district,
+                                );
+                            }
                         }
                     }
                     if city.keepsakes.adjacency_tourism != 0 {
@@ -2761,8 +2766,8 @@ impl Game {
             "music" => self.policy_effect(pid, crate::name!("music_tourism_pct")),
             _ => 0.0,
         };
-        let doubled = self.congress_effect_active("heritage_organization", "A", law_target(kind));
-        own + if doubled { 100.0 } else { 0.0 }
+        let treaty = self.congress_side("heritage_organization", law_target(kind));
+        own + treaty.map_or(0.0, |side| side.work_tourism_pct)
     }
 
     /// A Great Work's Tourism where its city adds `local_pct` to it. Every
@@ -2770,7 +2775,8 @@ impl Game {
     /// Curator with Heritage Tourism makes 300 of a painting, not 400
     /// (0x2a2448).
     pub(super) fn great_work_tourism_with(&self, pid: usize, kind: &str, local_pct: f64) -> f64 {
-        if self.congress_effect_active("heritage_organization", "B", law_target(kind)) {
+        let treaty = self.congress_side("heritage_organization", law_target(kind));
+        if treaty.is_some_and(|side| side.no_work_tourism) {
             return 0.0;
         }
         let pct = 100.0 + self.great_work_tourism_pct(pid, kind) + local_pct;

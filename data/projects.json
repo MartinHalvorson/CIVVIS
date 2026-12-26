@@ -99,6 +99,25 @@
       "completion_loyalty": 20
     }
   },
+  "carnival": {
+    "cost": 25,
+    "district": "street_carnival",
+    "alternate_districts": [
+      "copacabana"
+    ],
+    "repeatable": true,
+    "cost_progression_max_pct": 1500,
+    "completion_gpp": {
+      "engineer": 5,
+      "merchant": 5,
+      "writer": 5,
+      "artist": 5,
+      "musician": 5
+    },
+    "effects": {
+      "amenity_while_active": 1
+    }
+  },
   "send_aid": {
     "cost": 200,
     "host_competitions": [

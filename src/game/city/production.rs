@@ -184,6 +184,8 @@ struct ProjectMeta {
     tech_bit: u8,
     civic_bit: u8,
     flags: u8,
+    /// The civilization whose own district the project is worked in.
+    unique_to: Option<Name>,
     main_district_fam: Option<Name>,
     alt_district_range: (u16, u16),
     req_building_range: (u16, u16),
@@ -721,6 +723,10 @@ impl ProductionRuleTables {
                 tech_bit: check_bit(tech_bit_of(rules, spec.tech)),
                 civic_bit: check_bit(civic_bit_of(rules, spec.civic)),
                 flags,
+                unique_to: spec
+                    .district
+                    .and_then(|district| rules.districts.get(district)?.unique_to.as_deref())
+                    .map(Name::new),
                 main_district_fam: spec.district.map(district_family_of),
                 alt_district_range: (alt_start, alt_len),
                 req_building_range: (req_start, req_len),
@@ -1406,11 +1412,12 @@ impl Game {
             _ => false,
         };
         if for_hire {
-            if self.congress_effect_active("mercenary_companies", "A", "production") {
-                cost *= 2.0;
-            } else if self.congress_effect_active("mercenary_companies", "B", "production") {
-                // A half is rounded up: 15 becomes 8, 45 becomes 23.
-                cost = (cost * 0.5).round();
+            if let Some(side) = self.congress_side("mercenary_companies", "production") {
+                cost *= 1.0 + side.soldier_cost_pct / 100.0;
+                if side.soldier_cost_pct % 100.0 != 0.0 {
+                    // A half is rounded up: 15 becomes 8, 45 becomes 23.
+                    cost = cost.round();
+                }
             }
         }
         if let Item::Building { building } = item {

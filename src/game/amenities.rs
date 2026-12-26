@@ -1404,7 +1404,7 @@ impl Game {
                         amenity: f64::from(amenity),
                         at_home: if watt != 0.0 && self.building_is_family(*building, names.factory)
                         {
-                            watt
+                            watt - f64::from(keepsakes.missed.factory_production)
                         } else {
                             0.0
                         },
@@ -3146,6 +3146,8 @@ impl Game {
         };
         supply += f64::from(city.keepsakes.amenities);
         supply += self.leader_amenities(city);
+        // `Projects.AmenitiesWhileActive`: Brazil's Carnival.
+        supply += self.city_active_project_effect(city, "amenity_while_active");
         let has_governor_roster = !self.players[pid].governor_roster.is_empty();
         let tiles = self.map.tiles.values().as_slice();
         let dense_cyl = self.map.sphere().is_none()
