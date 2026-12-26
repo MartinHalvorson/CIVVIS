@@ -184,7 +184,7 @@ do
 				local open = X.CivvisSoloOpen;
 				return open and open.seat == seat and open.turn == turn and open.close == "agent";
 			end
-			function port.emit(kind, payload, line)
+			function port.emit(kind, payload, line, queued)
 				if not live() or kind == "await" or payload.terminal_snapshot then return; end
 				-- A late queue notification cannot reopen a seat that has
 				-- already requested handoff. Keep receipts for the next turn.
@@ -194,8 +194,23 @@ do
 					if X.CivvisRivalsEngine == "ready" then diagnostic("active"); end
 					-- Counts from the dispatcher, not the board, plan or order details.
 					pcall(function()
-						Automation.Log(string.format("CIVVIS_SOLO decided seat=%d turn=%d frame=%d seen=%d applied=%d refused=%d\n",
-							seat, w.answer.turn, w.answer.frame, payload.seen or 0, payload.applied or 0, payload.refused or 0));
+						Automation.Log(string.format("CIVVIS_SOLO decided seat=%d turn=%d frame=%d seen=%d applied=%d refused=%d queued=%d\n",
+							seat, w.answer.turn, w.answer.frame, payload.seen or 0, payload.applied or 0, payload.refused or 0, queued));
+					end);
+				elseif kind == "strike_reserve_released" and w.plan and type(payload.rows) == "number" then
+					-- A reserve whose target disappeared leaves the queue
+					-- without a host request. Count only explicit releases.
+					if w.releaseTurn ~= payload.turn then
+						w.releaseTurn, w.released = payload.turn, 0;
+					end
+					w.released = w.released + payload.rows;
+				elseif kind == "orders_queue" and w.plan then
+					-- Cumulative for this seat and turn, even when another
+					-- replan drains only watches. A rollover can arrive late.
+					pcall(function()
+						Automation.Log(string.format("CIVVIS_SOLO queue seat=%d turn=%d queued=%d applied=%d refused=%d released=%d\n",
+							seat, payload.turn, payload.queued, payload.applied, payload.refused,
+							w.releaseTurn == payload.turn and w.released or 0));
 					end);
 				end
 				if kind == "seat" and payload.local_player ~= seat then stop("wrong seat"); return; end
