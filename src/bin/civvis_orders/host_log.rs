@@ -54,6 +54,7 @@ pub(super) struct ReceiptNeeds {
     pub(super) repairs: bool,
     pub(super) levies: bool,
     pub(super) detours: bool,
+    pub(super) pillages: bool,
 }
 
 /// Ledger evidence and state frames stamped with one of `turns`.
@@ -93,6 +94,7 @@ pub(super) fn ledger_evidence_and_states(
     for kind in EVIDENCE_KINDS
         .iter()
         .chain(host_move_postconditions::ARRIVAL_KINDS)
+        .chain(needs.pillages.then_some(&"tiles"))
     {
         // Most turns have no repair request. Do not search the growing log
         // for another event kind unless this settlement can use it.
