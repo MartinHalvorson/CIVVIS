@@ -436,6 +436,24 @@ class Table:
 
     def goals(self, seats: list[int], event: dict) -> str | dict[int, str]:
         """Translate Choose AI into the victory target each decision worker receives."""
+        dealt = self.openings(seats, event)
+        saved = event.get("saved_plans")
+        if (not isinstance(saved, dict) or self.victory != "civvis"
+                or event.get("lineup") not in ("mixed", "split", "strong")):
+            return dealt
+        # A save can have been played by the standalone mod. Carry the
+        # current plan, not the opening it may have left dozens of turns ago.
+        enabled = {RACES[key] for key in event.get("open", RACES) if key in RACES}
+        plans = dict(dealt) if isinstance(dealt, dict) else dict.fromkeys(seats, dealt)
+        for seat in seats:
+            key = saved.get(str(seat))
+            lane = hotseat_options.AGENT_LANES.get(key) if isinstance(key, str) else None
+            if lane in enabled and not (lane == "religious" and seat in event.get("no_religion", ())):
+                plans[seat] = lane
+        return plans
+
+    def openings(self, seats: list[int], event: dict) -> str | dict[int, str]:
+        """Deal a new table or fill seats with no usable saved plan."""
         choice = str(event.get("lineup"))
         if choice == "foundry":
             return "production"
@@ -500,6 +518,7 @@ class Table:
         # The game can ask for the very same seat, turn and frame while
         # we are still stopping the previous workers. Acknowledge only
         # after the reset. Older items omit the identifier altogether.
+        goals = self.goals(seats, event)
         load_id = event.get("load_id")
         if isinstance(load_id, str) and re.fullmatch(r"[0-9A-F]{32}", load_id):
             with contextlib.closing(sqlite3.connect(self.orders_db)) as db, db:
@@ -509,7 +528,16 @@ class Table:
                     db.execute("DELETE FROM ready")
                     db.execute("DELETE FROM orders WHERE frame < 990")
                 db.execute("INSERT OR REPLACE INTO solo_load VALUES (?, ?)", (self.tag, load_id))
-        goals = self.goals(seats, event)
+                # Save the assigned specialties in the same transaction as
+                # the load acknowledgement. Never pick up an earlier draw.
+                if event.get("lineup") in ("mixed", "split", "strong"):
+                    names = {lane: key for key, lane in hotseat_options.AGENT_LANES.items()
+                             if lane in RACES.values()}
+                    plans = goals if isinstance(goals, dict) else dict.fromkeys(seats, goals)
+                    db.execute("CREATE TABLE IF NOT EXISTS solo_plans (load_key TEXT, seat INTEGER, plan TEXT)")
+                    db.execute("DELETE FROM solo_plans")
+                    db.executemany("INSERT INTO solo_plans VALUES (?, ?, ?)",
+                                   [(load_id, seat, names[lane]) for seat, lane in plans.items() if lane in names])
         self.brains = hotseat.Brains(self.run_dir, self.tag, seats, self.orders_db, self.binary,
                                      goals, self.log, self.genes, 0.01, wake_stdin=True,
                                      prewarm=True, explain=False)

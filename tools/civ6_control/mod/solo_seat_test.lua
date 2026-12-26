@@ -1071,6 +1071,32 @@ fire(g.hooks.fought, 2, 70, 4, 5); fire(g.hooks.fought, 1, 70, 4, 5)
 for _ = 1, 5 do g.frame(0.02) end
 assert(done == 9 and killed == "7:3,4" and g.agent.CivvisFrames.wakeHeld == true)
 
+-- A mixed save keeps its current goal in both directions across the app boundary.
+do
+	local h = game(0, { age = 1, lineup = "mixed" })
+	local saved = "holy|moonshot|34|0"
+	h.shared.Players[1].GetProperty = function(_, k) if k == "CivvisRivalsMemory1" then return saved end end
+	h.shared.Players[1].SetProperty = function(_, k, v) if k == "CivvisRivalsMemory1" then saved = v end end
+	h.shared.CivvisControlConfig.SoloRoster = true
+	h.shared.CivvisControlConfig.SoloLoadCheck = true
+	local loadID = string.rep("B", 32)
+	local original, alias = h.shared.DB.Query
+	h.shared.DB.Query = function(sql)
+		if sql == "SELECT hex(randomblob(16)) AS load_id" then return {{load_id=loadID}} end
+		if sql:find("^ATTACH") and sql:find("civvisplans") then alias = true; return {} end
+		if alias then
+			if sql == "PRAGMA database_list" then return {{name="main"},{name="civvisplans",file="/o.sqlite"}} end
+			if sql:find("^DETACH") then alias = nil; return {} end
+			if sql:find("civvisplans.solo_plans") and sql:find(loadID, 1, true) then return {{seat=1, plan="swing"}} end
+		end
+		return original(sql)
+	end
+	fire(h.hooks.loaded)
+	assert(table.concat(h.log):find('"saved_plans":{"1":"moonshot"}', 1, true))
+	h.open(0); h.close(0); h.open(1)
+	assert(saved == "swing|swing|0|0" and not alias, saved)
+end
+
 -- A game a person set up: every computer player of "Choose AI" is CIVVIS's while its
 -- program runs, and the mod's own AI stands down for them.
 g = game(0, { age = 1, lineup = "mixed" }); g.slot[4] = 3
