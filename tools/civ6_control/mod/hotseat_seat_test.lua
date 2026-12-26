@@ -135,17 +135,23 @@ assert(started:find("if CivvisSeat.seat ~= nil then", 1, true)
 -- A second seat shares the first seat's ATTACH of the one orders database.
 local attach = assert(agent:match("(local function attachOrders%(%).-\nend\n)"))
 local harness = assert(agent:match("(%-%- >>> CivvisHarness.-%-%- <<< CivvisHarness\n)"))
-local function channel(file, ready)
+local function channel(file, ready, opts)
+	opts = opts or {}
 	local n, reads, reported = 0, 0
 	local g = setmetatable({
-		cfg = { OrdersDb = "/live.sqlite" }, CivvisSeat = { seat = 3 }, CivvisK = { attempt = pcall },
+		cfg = { OrdersDb = opts.path or "/live.sqlite" }, CivvisSeat = { seat = 3 }, CivvisK = { attempt = pcall },
+		CivvisClock = { now = function() if not opts.noClock then return opts.now or 100 end end },
 		sqlSafe = tostring, emit = function(_, report) reported = report end,
 		DB = { Query = function(sql)
 			if sql == "PRAGMA database_list" then
-				return file and { { name = "civvis", file = file } } or {}
+				if opts.noList then error("list unavailable") end
+				local list = { { name = "main", file = "game" } }
+				if file then list[2] = { name = opts.name or "civvis", file = file } end
+				return list
 			elseif sql:find("^ATTACH") then
 				n = n + 1
 				assert(not file)
+				if not opts.silent then file = opts.received or "/live.sqlite" end
 				return {}
 			end
 			assert(sql:find("FROM civvis.ready", 1, true))
@@ -158,6 +164,16 @@ local function channel(file, ready)
 	local open = chunk()
 	local first = open()
 	assert(first == open() and first == reported.attached)
+	if opts.retry then
+		assert(not first and reads == 1, "no tight loop on a missing ready count")
+		ready, opts.now = { { n = 0 } }, 104
+		if opts.noClock then
+			for _ = 2, 199 do assert(not open()) end
+			assert(reads == 1, "no polling at tick rate without a UI clock")
+		end
+		assert(open() and reported.attached and n == 1 and reads == 2,
+			"a delayed ready table is retried without attaching twice")
+	end
 	return first, n, reads, reported.shared
 end
 local ready, attaches, reads, shared = channel("/live.sqlite", { { n = 0 } })
@@ -167,6 +183,18 @@ assert(ready and attaches == 1 and reads == 1)
 ready, attaches, reads = channel("/stale.sqlite", { { n = 0 } })
 assert(not ready and attaches == 0 and reads == 0)
 assert(not channel("/live.sqlite", nil), "A failed ready read is not a channel")
+assert(not channel("/wrong.sqlite", { { n = 1 } }, { name = "CiVVis" }), "SQLite folds alias case")
+assert(channel([[d:\MY GAMES\orders.sqlite]], { { n = "0" } }, { path = "D:/My Games/orders.sqlite" }))
+assert(not channel(nil, { { n = 4 } }, { received = "/wrong.sqlite" }), "a conflicting ATTACH is refused")
+assert(not channel(nil, { { n = 4 } }, { silent = true }), "a listed connection must show the acquired alias")
+assert(channel("/live.sqlite", { { n = 0 } }, { noList = true }), "a shared seat can read without PRAGMA")
+assert(not channel("/live.sqlite", {}), "a SELECT count with no row is not a working channel")
+assert(not channel("/live.sqlite", { { count = 1 } }), "a different column is not the probe")
+assert(not channel("/live.sqlite", { { n = -1 } }), "a negative count cannot come from the ready table")
+assert(not channel("/live.sqlite", { { n = 1.5 } }))
+assert(not channel("/live.sqlite", { { n = "bad" } }))
+channel(nil, {}, { retry = true })
+channel(nil, {}, { retry = true, noClock = true })
 
 -- 3. The hand-over screen. --------------------------------------------------
 local screenBlock = assert(closer:match("(CivvisHotseatScreen = { .-\n)if NAME == \"PlayerChange\" then"),

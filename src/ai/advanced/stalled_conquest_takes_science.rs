@@ -77,7 +77,7 @@ impl AdvancedAi {
     /// Whether this seat keeps the live game's hand-over: turn 119 and Science.
     /// A live board does, and so does a bench seat told to play as one
     /// (`gene_screen --assigned-lanes-stay`).
-    fn conquest_keeps_the_live_clock(&self, g: &Game, pid: usize) -> bool {
+    pub(super) fn conquest_keeps_the_live_clock(&self, g: &Game, pid: usize) -> bool {
         self.keeps_its_assignment || super::battle_planner::mirrored_board(g, pid)
     }
 

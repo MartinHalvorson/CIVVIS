@@ -2232,11 +2232,15 @@ impl Game {
                                 industrial
                             } else if venue != 0
                                 && ((fam == crate::name!("entertainment_complex")
-                                    && city.buildings.contains(&crate::name!("stadium")))
+                                    && self.city_has_active_building_family(
+                                        city,
+                                        crate::name!("stadium"),
+                                    ))
                                     || (fam == crate::name!("water_park")
-                                        && city
-                                            .buildings
-                                            .contains(&crate::name!("aquatics_center"))))
+                                        && self.city_has_active_building_family(
+                                            city,
+                                            crate::name!("aquatics_center"),
+                                        )))
                             {
                                 venue
                             } else {

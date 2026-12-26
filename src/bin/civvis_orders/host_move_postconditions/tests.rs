@@ -264,6 +264,152 @@ fn callback_reaches(rows: &[Value]) -> bool {
     arrival_log(rows).reached(&pending, &pending.orders[0], &pending.orders)
 }
 
+fn raid() -> (PendingOrders, Vec<Value>) {
+    let mut sent = fixture((15, 7), (16, 6));
+    sent.orders.push(IssuedOrder {
+        kind: "unit".into(),
+        subject: Some(131073),
+        verb: Some("PILLAGE".into()),
+        pos: None,
+    });
+    sent.orders.push(fixture((16, 6), (17, 6)).orders.remove(0));
+    let mut second = callback();
+    second["from_x"] = json!(16);
+    second["from_y"] = json!(6);
+    second["x"] = json!(17);
+    let change = json!({"kind":"tiles","ctx":"agent","run":"test","turn":2,"frame":1,
+        "delta":true, "plots":[{"x":16,"y":6,"vis":true,"p":true}]});
+    (
+        sent,
+        vec![ledger_seat(), wake(0), callback(), second, change],
+    )
+}
+
+fn raid_checks(sent: &PendingOrders, log: &ArrivalLog, lost: bool) -> Vec<OrderCheck> {
+    let mut after = state(3, 0, (17, 6));
+    if lost {
+        after.units.clear();
+    }
+    let answer = HostAnswer {
+        after: &after,
+        tiles: &Snapshot::from_chunks(&[]),
+        evidence: &[],
+        states: &[],
+        arrivals: log,
+    };
+    judge_turn(std::slice::from_ref(sent), &answer).remove(0)
+}
+
+#[test]
+fn a_raid_can_succeed_before_the_ship_leaves_or_is_lost() {
+    let (mut sent, rows) = raid();
+    let log = arrival_log(&rows);
+    let checks = raid_checks(&sent, &log, false);
+    assert_eq!(checks[1].verdict, Verdict::Verified);
+    assert_eq!(checks[0].verdict, Verdict::Verified);
+    sent.orders.pop();
+    let checks = raid_checks(&sent, &log, true);
+    assert_eq!(checks[1].verdict, Verdict::Verified);
+}
+
+#[test]
+fn the_live_reader_loads_the_raid_delta_only_when_needed() {
+    let (sent, events) = raid();
+    let path = std::env::temp_dir().join(format!("civvis-raid-{}.jsonl", std::process::id()));
+    let text: String = events.iter().map(|e| format!("{e}\n")).collect();
+    std::fs::write(&path, text).unwrap();
+    let (_, _, skipped) = ledger_evidence_and_states(&path, &[2], ReceiptNeeds::default());
+    let mut pending = vec![sent];
+    let rows = settle_pending_orders(
+        &mut pending,
+        &path,
+        &state(3, 0, (17, 6)),
+        &Snapshot::from_chunks(&[]),
+        &mut HostOrderRefusals::default(),
+    );
+    std::fs::remove_file(&path).unwrap();
+    assert!(skipped.pillaged.is_empty());
+    assert!(rows.iter().any(|order| {
+        order.kind == "order_verified"
+            && order.subject == Some(131073)
+            && order
+                .verb
+                .as_deref()
+                .is_some_and(|v| v.ends_with("PILLAGE"))
+    }));
+}
+
+#[test]
+fn another_unit_or_old_damage_does_not_confirm_the_raid() {
+    for reason in [
+        "no wake",
+        "not a delta",
+        "two ships",
+        "early change",
+        "different seat",
+        "wrong ship",
+        "hidden move",
+        "elsewhere",
+        "already damaged",
+        "no damage",
+        "fog",
+        "wrong turn",
+        "old frame",
+        "refused",
+        "ambiguous landing",
+        "two raids",
+        "intervening order",
+    ] {
+        let (mut sent, mut rows) = raid();
+        match reason {
+            "not a delta" => rows[4]["delta"] = json!(false),
+            "two ships" => {
+                let mut other = sent.orders[0].clone();
+                other.subject = Some(999);
+                sent.orders.push(other);
+            }
+            "early change" => rows.swap(2, 4),
+            "no wake" => {
+                rows.remove(1);
+            }
+            "different seat" => {
+                rows.insert(3, ledger_seat());
+            }
+            "wrong ship" => rows[2]["unit"] = json!(131074),
+            "hidden move" => rows[2]["locally_visible"] = json!(false),
+            "elsewhere" => rows[4]["plots"][0]["x"] = json!(14),
+            "already damaged" => {
+                let mut old = rows[4].clone();
+                old["frame"] = json!(0);
+                rows.insert(1, old);
+            }
+            "no damage" => rows[4]["plots"][0]["p"] = json!(false),
+            "fog" => rows[4]["plots"][0]["vis"] = json!(false),
+            "wrong turn" => rows[4]["turn"] = json!(3),
+            "old frame" => rows[4]["frame"] = json!(0),
+            "refused" => rows.push(json!({"kind":"order_refused","verb":"PILLAGE",
+                "unit":131073,"turn":2,"run":"test","ctx":"agent"})),
+            "ambiguous landing" => sent.orders.push(sent.orders[0].clone()),
+            "two raids" => sent.orders.push(sent.orders[1].clone()),
+            "intervening order" => {
+                let mut before = sent.orders[1].clone();
+                before.verb = Some("FORTIFY".into());
+                sent.orders.insert(1, before);
+            }
+            _ => unreachable!(),
+        }
+        let log = arrival_log(&rows);
+        let checks = raid_checks(&sent, &log, false);
+        assert!(
+            checks
+                .iter()
+                .filter(|c| c.order.verb.as_deref() == Some("PILLAGE"))
+                .all(|c| c.verdict != Verdict::Verified),
+            "{reason}"
+        );
+    }
+}
+
 #[test]
 fn callback_accepts_exact_arrival_after_original_or_later_frame_wake() {
     assert!(callback_reaches(&[ledger_seat(), wake(0), callback()]));

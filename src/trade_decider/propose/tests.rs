@@ -544,3 +544,98 @@ fn a_culture_seat_sends_its_fellow_seats_the_passage_swap_before_its_luxury_ask(
     .expect("a proposal");
     assert!(!passage_swap(&religion.terms), "{religion:?}");
 }
+
+/// The Ottoman seat burning seven Coal a turn on an income of three, and a
+/// fellow seat at its cap.
+fn dark_labs() -> (Position, StateRival) {
+    let coal = || "RESOURCE_COAL".to_string();
+    let mut seat = ottoman();
+    seat.gold = 400.0;
+    seat.strategic_cap = 25.0;
+    seat.strategics.insert(coal(), 1.0);
+    seat.strategic_income.insert(coal(), 3.0);
+    seat.fuel_burn.insert(coal(), 7.0);
+    seat.strategic_needs.insert(coal(), 210.0);
+    let mut partner = seen(OTTOMAN_T32, 3);
+    partner.tradeable_strategics = Some([(coal(), 25)].into());
+    (seat, partner)
+}
+
+#[test]
+fn fuel_for_the_dark_labs_is_bought_alone_and_beside_every_swap() {
+    let (seat, partner) = dark_labs();
+    // Four a turn short for five turns, one in the bank: nineteen, at half of
+    // the eight Gold each is worth to us.
+    let coal = strategic("RESOURCE_COAL", 19);
+    let all = candidates(&seat, &partner, &History::default());
+    let alone = Terms {
+        give: vec![BoardItem::gold(76)],
+        get: vec![coal.clone()],
+    };
+    assert!(all.contains(&alone), "{all:?}");
+    let asks_gold = |terms: &&Terms| terms.get.iter().any(|item| item.gold_kind().is_some());
+    let plain = |terms: &&Terms| !terms.get.iter().any(|item| item.name == coal.name);
+    let payable = |terms: &&Terms| terms.lump_gold_from_us() + 76 <= 400;
+    for swap in all
+        .iter()
+        .filter(plain)
+        .filter(|t| !asks_gold(t))
+        .filter(payable)
+    {
+        let both = add_purchase(swap, &coal, 76, 400).unwrap();
+        assert!(all.contains(&both), "{swap:?}");
+        assert_eq!(both.lump_gold_from_us(), swap.lump_gold_from_us() + 76);
+        assert!(both.render().is_some());
+    }
+    assert!(
+        !all.iter().filter(asks_gold).any(|terms| !plain(&terms)),
+        "Gold is never sent both ways"
+    );
+}
+
+#[test]
+fn fuel_is_bought_only_for_what_the_plants_will_miss() {
+    let (mut seat, mut partner) = dark_labs();
+    let coal = |all: &[Terms]| -> Vec<i64> {
+        let mut lots: Vec<i64> = all
+            .iter()
+            .flat_map(|terms| &terms.get)
+            .filter(|item| item.name.as_deref() == Some("RESOURCE_COAL"))
+            .map(|item| item.amount)
+            .collect();
+        lots.dedup();
+        lots
+    };
+    let asked = |seat: &Position, partner: &StateRival| {
+        coal(&candidates(seat, partner, &History::default()))
+    };
+    partner.tradeable_strategics = Some([("RESOURCE_COAL".to_string(), 6)].into());
+    assert_eq!(asked(&seat, &partner), [6], "no more than they can give");
+    partner.tradeable_strategics = Some([("RESOURCE_COAL".to_string(), 25)].into());
+    seat.strategics.insert("RESOURCE_COAL".to_string(), 25.0);
+    assert!(!asked(&seat, &partner).contains(&19), "the bank lasts");
+    seat.strategics.insert("RESOURCE_COAL".to_string(), 1.0);
+    seat.gold = 70.0;
+    assert!(
+        !asked(&seat, &partner).contains(&19),
+        "the treasury is short"
+    );
+}
+
+#[test]
+fn a_seat_at_its_cap_lets_its_coal_go_and_one_that_burns_it_does_not() {
+    let coal = "RESOURCE_COAL".to_string();
+    let deal = Terms {
+        give: vec![strategic(&coal, 19)],
+        get: vec![BoardItem::gold(76)],
+    }
+    .deal(&none())
+    .expect("priced");
+    let mut seller = canada();
+    seller.strategic_cap = 25.0;
+    seller.strategics.insert(coal.clone(), 25.0);
+    seller.strategic_income.insert(coal.clone(), 3.0);
+    assert!(seller.net(&deal, None) >= margin(&seller, &deal, None));
+    seller.strategic_needs.insert(coal.clone(), 210.0);
+    assert!(seller.net(&deal, None) < 0.0);
+}

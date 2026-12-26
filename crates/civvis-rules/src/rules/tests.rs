@@ -659,9 +659,26 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // move out of the engine's code.
     // 2026-12-25: the Prasat's Tourism at 20 Citizens is its own row, 10, which adds
     // to the row for 10 Citizens.
+    // 2026-12-25: Finest Hour and Global Coalition have a key each: the first
+    // counts from beside the border too, the second on friendly land only.
+    // 2026-12-25: `abilities.json`: 42 amounts of `ModifierArguments` move out of
+    // the engine's code, at the same values.
+    // 2026-12-25: words only: the notes a player reads on policy cards and
+    // civilizations lose their code names, which move to `source`.
+    // 2026-12-25: Tegh, a Nihang's promotion, is for a Nihang that is flanked and
+    // not for one that flanks.
+    // 2026-12-25: words only: 53 promotions and the 13 governments get their
+    // description, and the beliefs' begin with a capital.
+    // 2026-12-25: Phoenicia's Move Capital, which had no row.
+    // 2026-12-25: words only: whom Cyber Warfare is against.
+    //
+    // Moved on 2026-12-25 by `colony_distance_from_capital`, 0 in the game: a
+    // colony is a city on another continent. It is a distance in the league.
+    // 2026-12-25: words only: Scripture and Itinerant Preachers are the founder's
+    // own cities'.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:b70d2299b76a39e4"
+        "fnv1a64:cd057d74960c0ef9"
     );
 }
 
@@ -887,9 +904,9 @@ fn modifier_requirements_support_all_any_none_and_player_collections() {
         "none": [{"age": "dark"}]
     }))
     .unwrap();
-    let policies = BTreeSet::from([Name::new("urban_planning")]);
-    let technologies = BTreeSet::new();
-    let civics = BTreeSet::new();
+    let policies = NameSet::from([Name::new("urban_planning")]);
+    let technologies = NameSet::new();
+    let civics = NameSet::new();
     let context = ModifierContext {
         player_type: Some("major"),
         civilization: Some("Rome"),
@@ -1610,7 +1627,7 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     assert_eq!(rules.wonders.len(), 53);
     assert_eq!(rules.improvements.len(), 76);
     assert_eq!(rules.resources.len(), 52);
-    assert_eq!(rules.projects.len(), 31);
+    assert_eq!(rules.projects.len(), 32);
     let aid = rules
         .projects
         .get(&crate::name!("send_aid"))

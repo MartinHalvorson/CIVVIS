@@ -1103,6 +1103,7 @@ Seats in teams and on a live Civilization VI board play the race out too.
 
 **A duel at Prince or below is left for Diplomacy**, when that is open (later the
 same day). Duels on Pangaea with every victory open, wins of assigned seats:
+(Too favourable: see "The same rules, counted against other strategies only" below.)
 
 | Difficulty | Stays | May leave for Culture | May leave for Diplomacy |
 |---|---:|---:|---:|
@@ -1485,6 +1486,7 @@ In teams and on a live Civilization VI board nothing changes.
 **In a duel such a seat leaves at turn 75 as well** (later the same day): for
 Culture when Religion is closed, at any difficulty, and for Diplomacy at Prince
 and below when it is open. Duels at Prince, Pangaea, wins of assigned seats:
+(Too favourable: see "The same rules, counted against other strategies only" below.)
 
 | Goes to | Every victory open | Religion closed |
 |---|---:|---:|
@@ -1527,7 +1529,7 @@ played. With the count the game shows for each met rival, 95% of the seats left
 instead of 79% and won 58 of 343 against 41 of 346 (six players, 600 games, z +1.9;
 always leaving won 56 of 328). That is within chance and would leave next to no
 Science play, so the rule stands as it was measured.
-Bold is the rule now, at Prince and below with four civilizations or more. Leaving
+Bold is the rule now, at Prince and below with three civilizations or more. Leaving
 whatever the standing wins more, since even a seat a third ahead in science at
 turn 75 won more often by Culture (21 of 44 against 5 of 28 that stayed, four
 players). It was not taken because it leaves no strategy that plays Science.
@@ -1541,10 +1543,24 @@ counting Science in full from turn 50 (172 of 800, against 418 of 1,600 as now),
 industry alone to turn 75 (210 of 800). `science-multiplier-payoff` read +8.2
 points (z +3.6) as the best of 22 switches and -1.6 (z -0.4) on new maps.
 
+**With three civilizations the rule was added later the same day.** Two sets on
+different maps (52x32, four city-states, random civilizations, half with Diplomacy
+closed), wins of the seats assigned Science:
+(Too favourable: see "The same rules, counted against other strategies only" below.)
+
+| Set | Stays | From turn 75 unless it leads | At turn 75, always |
+|---|---:|---:|---:|
+| 500 games | 24 of 166 | **29 of 133** | 44 of 141 |
+| 523 games | 19 of 202 | **56 of 202** | 62 of 205 |
+
+In the second set 22 of the 56 wins under the rule were still by Science. Leaving for
+Diplomacy unless it led won 29 of 150 in the first.
+
 **In a duel at Prince or below it leaves on the same reading** (later the same day),
 for the victory a stalled conquest takes there: Diplomacy with every victory open,
 Culture with Religion closed. Duels on Pangaea (44x26, three city-states, random
 civilizations), wins of the seats assigned Science, all from turn 75:
+(Too favourable: see "The same rules, counted against other strategies only" below.)
 
 | Closed | Stays | Culture unless it leads | Diplomacy unless it leads | Always |
 |---|---:|---:|---:|---:|
@@ -1557,11 +1573,11 @@ civilizations), wins of the seats assigned Science, all from turn 75:
 the rule. With only Diplomacy closed the seat stays: Science and conquest won it
 half of those duels. With Religion closed a lead in science at turn 75 won little,
 and leaving whatever the standing won most. It was not taken, for the reason above:
-it leaves no strategy that plays Science there. With three civilizations nothing
-changes.
+it leaves no strategy that plays Science there.
 
 **Above Prince it leaves a duel for Culture when Religion is closed** (the same day).
 The same duels, Religion closed:
+(Too favourable: see "The same rules, counted against other strategies only" below.)
 
 | Difficulty | Stays | Culture unless it leads | Diplomacy unless it leads | Always Culture |
 |---|---:|---:|---:|---:|
@@ -1573,6 +1589,63 @@ The same duels, Religion closed:
 In half of the games at King, Emperor and Deity Diplomacy was closed as well, and it
 made no difference (36 of 69 against 6 of 77). With every victory open at Immortal
 staying won 27 of 60, Culture 32 of 74 and Diplomacy 23 of 54, so there it stays.
+
+### A Diplomacy seat leaves a duel without Religion for Culture (2026-12-25)
+
+SwingVote won more than half of its duels at Prince with every victory open, and 37
+of 139 with Religion closed. There the rival plays Culture and wins around turn 146
+of an Online game, some 16 turns before the World Congress is won. Three ways of
+leaving for Culture were dealt at random among the seats assigned Diplomacy. Duels
+on Pangaea (44x26, three city-states, random civilizations), Religion closed:
+(Too favourable: see "The same rules, counted against other strategies only" below.)
+
+| Difficulty | Stays | From turn 75 unless it leads | At turn 75, always | At turn 50, always |
+|---|---:|---:|---:|---:|
+| Prince | 7 of 82 | **30 of 70** | 41 of 83 | 48 of 80 |
+| Immortal | 7 of 82 | **39 of 85** | 34 of 91 | 49 of 81 |
+
+"Leads" is more Diplomatic points than the rival. Bold is the rule now, at every
+difficulty: from turn 75 to turn 125 the seat leaves on the first turn it does not
+lead. 24 of its 69 wins were still by Diplomacy. Leaving at turn 50 won most and was
+not taken, because it leaves no strategy that plays Diplomacy there.
+
+With Religion open, at larger tables, in teams and on a live Civilization VI board
+nothing changes.
+
+### The same rules, counted against other strategies only (2026-12-25)
+
+**The tables of duels and of three civilizations above make most of these rules look
+better than they are.** Two seats of one table could be dealt the same victory, and
+then they always held different ways of playing it. What the new way won there, the
+old way lost. Counted again over the games where no other seat was dealt that victory:
+
+| Rule, from turn 75 | Old play | The rule | z |
+|---|---:|---:|---:|
+| Domination, duels at Prince, every victory open, to Diplomacy | 20 of 57 | **39 of 60** | +3.2 |
+| Domination, duels at Prince, Religion closed, to Culture | 10 of 59 | **40 of 69** | +4.7 |
+| The same at King, Immortal and Deity | 16 of 62 | **56 of 64** | +7.0 |
+| Religion, duels at Prince, to Diplomacy | 20 of 67 | **45 of 86** | +2.8 |
+| Science, duels at Prince, every victory open, to Diplomacy | 23 of 95 | **40 of 89** | +3.0 |
+| Science, duels at Prince, Religion closed, to Culture | 9 of 87 | **23 of 96** | +2.4 |
+| The same above Prince | 7 of 140 | **17 of 98** | +3.1 |
+| Science, three civilizations at Prince, to Culture | 9 of 128 | **16 of 97** | +2.2 |
+| Diplomacy, duels from Prince to Deity, Religion closed, to Culture | 15 of 159 | **38 of 147** | +3.8 |
+
+Each still reads better than the old play. The one with three civilizations is not
+proven. Leaving a duel without Religion whatever the standing keeps its lead: 56 of
+85 for Science at Prince, and 94 of 179 for Diplomacy at turn 50.
+
+A later check played all the rules of this section against none of them, at Prince,
+on `142e49ddb`. Counted the same way:
+
+| Assigned | 4 players, old | 4 players, rule | 6 players, old | 6 players, rule |
+|---|---:|---:|---:|---:|
+| Domination | 6 of 116 | **29 of 79** | 6 of 116 | **25 of 122** |
+| Science | 8 of 79 | **30 of 106** | 24 of 144 | 16 of 108 |
+| Religion | 30 of 96 | 32 of 115 | 32 of 116 | 26 of 124 |
+
+Science with six players and Religion show no gain there. Those rules are being
+played again with fewer seats dealt the same victory.
 
 ### A duel is not lost to a Missionary (2026-12-24)
 

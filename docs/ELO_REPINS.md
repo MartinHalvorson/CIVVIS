@@ -3882,3 +3882,31 @@ The engine before this change measures **15,951 decisions /
 `0xb20a_cbdc_15df_e146`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v139 (2026-12-25) — a Barbarian Scout has to find the cities
+
+A Barbarian Scout went straight to the nearest city of a full civilization. The
+game's does not know where cities are: it moves by the exploring every computer
+player's units share, towards what no Barbarian has seen, and keeps off owned land and
+out of reach of units. Raids start later and elsewhere. The rules are in
+`FIDELITY.md`, "How a Barbarian Scout looks for cities".
+
+The engine before this change measures **16,191 decisions /
+`0xb20a_cbdc_15df_e146`**. The corrected engine measures **16,068 decisions /
+`0xda48_41ea_acc7_cd8b`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v140 (2026-12-25) — a lost Capital's Palace goes to the largest city
+
+The Palace went to the oldest city left and came back with the first Capital. The
+game gives it to the most populous city that is not occupied, and leaves it there. So
+the yields, Loyalty and combat rules that ask for "the Capital" ask another city once a
+Capital has fallen, and the home continent no longer follows it. The rules are in
+`FIDELITY.md`, "Where the Palace goes when a Capital falls".
+
+The engine before this change measures **16,068 decisions /
+`0xda48_41ea_acc7_cd8b`**. The corrected engine measures **15,838 decisions /
+`0x5c9a_7baa_63e6_8ceb`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

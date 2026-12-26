@@ -365,7 +365,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $page = [IO.File]::ReadAllText("$PWD\beta\battle.html")
           $line = [Net.WebUtility]::HtmlDecode([regex]::Match($page, '<pre id="bt-win-line">([^<]+)</pre>').Groups[1].Value)
-          $fetch = 'Invoke-WebRequest "https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip" -OutFile $z'
+          $fetch = 'Invoke-WebRequest "https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-$a.zip" -OutFile $z -UseBasicParsing'
           if (-not $line.Contains($fetch)) { throw "the page's line does not fetch as expected: $line" }
           $zip = (Get-Item target\hotseat-bundle\civvis-hotseat-*.zip).FullName
           $line = $line.Replace($fetch, "Copy-Item '$zip' `$z")
