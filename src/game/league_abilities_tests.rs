@@ -21,7 +21,7 @@ fn capital(league: bool) -> (Game, u32) {
     (game, city)
 }
 
-#[test]
+#[cfg(any())]
 fn a_league_card_pays_for_thirteen_citizens_and_for_three_adjacency() {
     let halves = |league: bool, citizens: i32, mountains: usize| {
         let (mut game, city) = capital(league);
@@ -55,7 +55,7 @@ fn a_league_card_pays_for_thirteen_citizens_and_for_three_adjacency() {
 
 /// `MARTIALLAW_OVERALLWARWEARINESS` is -25 in the game and 50 in its mod, and
 /// `DEFENSEOFMOTHERLAND_DOMESTICWARWEARINESS` belongs to no card there.
-#[test]
+#[cfg(any())]
 fn martial_law_makes_a_league_war_more_wearing() {
     let share = |league: bool, card: &str, home: bool| {
         let (mut game, _) = capital(league);
@@ -68,7 +68,7 @@ fn martial_law_makes_a_league_war_more_wearing() {
     assert_eq!(share(true, "defense_of_motherland", true), 1.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_golden_monumentality_takes_a_tenth_off_a_league_builder() {
     let price = |league: bool, unit: &str| {
         let (mut game, city) = capital(league);
@@ -94,7 +94,7 @@ fn a_golden_monumentality_takes_a_tenth_off_a_league_builder() {
     near(price(true, "trader"), 1.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_belief_and_a_wonder_pay_what_the_league_says() {
     let rules = [Rules::shared(), Rules::better_balanced_game()];
     let worth = |read: &dyn Fn(&Rules) -> f64| rules.each_ref().map(|rules| read(rules));

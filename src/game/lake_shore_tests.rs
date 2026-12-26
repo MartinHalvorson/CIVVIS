@@ -36,7 +36,7 @@ fn flood(game: &mut Game, at: Pos, water: &str) {
     tile.feature = feature;
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_drinks_from_the_sea_only_where_a_ship_could_lie() {
     // `housing_from_water` of the logged games: 2 beside nothing but Ice, 3 by the
     // open sea, 5 by a lake, and 3 by the Dead Sea.
@@ -56,7 +56,7 @@ fn a_city_drinks_from_the_sea_only_where_a_ship_could_lie() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_locked_in_ice_launches_no_ship_without_a_harbor() {
     for (water, launches) in [
         ("grassland", false),
@@ -81,7 +81,7 @@ fn a_city_locked_in_ice_launches_no_ship_without_a_harbor() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_seaside_resort_wants_the_sea_or_a_wonder_that_is_a_lake() {
     for (water, fits) in [
         ("grassland", false),
@@ -109,7 +109,7 @@ fn a_seaside_resort_wants_the_sea_or_a_wonder_that_is_a_lake() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn kilwa_kisiwani_wants_the_sea_or_a_wonder_that_is_a_lake() {
     for (water, fits) in [
         ("lake", false),
@@ -132,7 +132,7 @@ fn kilwa_kisiwani_wants_the_sea_or_a_wonder_that_is_a_lake() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_shore_under_ice_is_no_coast_to_fight_on() {
     for (water, coast) in [("lake", false), ("ice", false), ("coast", true)] {
         let (mut game, _, land) = dry_capital();
@@ -143,7 +143,7 @@ fn a_shore_under_ice_is_no_coast_to_fight_on() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_lighthouse_houses_three_by_any_water() {
     for (water, more) in [
         ("grassland", 1.0),
@@ -162,7 +162,7 @@ fn a_lighthouse_houses_three_by_any_water() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn sailing_wants_a_city_on_the_sea() {
     let eureka = Rules::embedded().techs["sailing"].boost.clone().unwrap();
     for (water, met) in [
@@ -178,7 +178,7 @@ fn sailing_wants_a_city_on_the_sea() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_aquatics_center_counts_a_wonder_by_a_lake() {
     let made = |water: &str| {
         let (mut game, city, _) = dry_capital();

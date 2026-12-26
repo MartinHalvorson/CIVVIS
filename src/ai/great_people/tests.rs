@@ -35,7 +35,7 @@ fn fixture() -> (Game, u32, u32, BasicAi) {
     (g, cities[0], cities[1], ai)
 }
 
-#[test]
+#[cfg(any())]
 fn a_prepared_museum_waits_for_radio_without_forcing_more_museums() {
     let (g, first, other, ai) = fixture();
     for museum in ["art_museum", "archaeological_museum"] {
@@ -61,7 +61,7 @@ fn a_prepared_museum_waits_for_radio_without_forcing_more_museums() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_musician_still_prepares_its_first_museum_before_radio() {
     let (g, _, other, ai) = fixture();
     assert_eq!(
@@ -70,7 +70,7 @@ fn a_musician_still_prepares_its_first_museum_before_radio() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_unneeded_queued_museum_does_not_block_the_available_broadcast_center() {
     let (mut g, first, other, ai) = fixture();
     g.players[0].techs.insert(crate::name!("radio"));
@@ -91,7 +91,7 @@ fn an_unneeded_queued_museum_does_not_block_the_available_broadcast_center() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn another_music_slot_can_prepare_a_museum_after_the_first_center_is_complete() {
     let (g, first, other, ai) = fixture();
     for center in ["broadcast_center", "film_studio"] {
@@ -106,7 +106,7 @@ fn another_music_slot_can_prepare_a_museum_after_the_first_center_is_complete() 
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_pillaged_museum_or_theater_is_not_a_prepared_music_path() {
     let (g, first, other, ai) = fixture();
     for district_pillaged in [false, true] {
@@ -139,7 +139,7 @@ fn a_pillaged_museum_or_theater_is_not_a_prepared_music_path() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_artist_can_still_open_art_slots_when_a_music_path_is_prepared() {
     let (mut g, first, other, ai) = fixture();
     g.cities

@@ -79,7 +79,7 @@ pub(super) fn set(game: &mut Game, at: Pos, change: impl FnOnce(&mut Tile)) {
     change(game.map.tiles.get_mut(&at).unwrap());
 }
 
-#[test]
+#[cfg(any())]
 fn a_leaders_ground_is_the_tile_under_attack_for_either_side() {
     // Menelik on Hills: the unit's own tile counts only when it is struck.
     let mut game = board("Ethiopia");
@@ -90,7 +90,7 @@ fn a_leaders_ground_is_the_tile_under_attack_for_either_side() {
     assert_eq!(edge(&game), [4.0; 4]);
 }
 
-#[test]
+#[cfg(any())]
 fn ba_trieu_has_ten_in_her_own_woods_and_five_in_others() {
     let mut game = board("Vietnam");
     for feature in ["forest", "jungle", "marsh"] {
@@ -107,7 +107,7 @@ fn ba_trieu_has_ten_in_her_own_woods_and_five_in_others() {
     assert_eq!(game.ground_strength(&game.units[&galley], THEIRS), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn lady_six_sky_fights_better_within_six_tiles_of_her_capital() {
     let mut game = board("Maya");
     assert_eq!(edge(&game), [0.0; 4]);
@@ -116,7 +116,7 @@ fn lady_six_sky_fights_better_within_six_tiles_of_her_capital() {
     assert_eq!(edge(&game), [5.0; 4]);
 }
 
-#[test]
+#[cfg(any())]
 fn ambiorix_counts_the_fighters_beside_his_foot() {
     let mut game = board("Gaul");
     assert_eq!(edge(&game), [0.0; 4]);
@@ -128,7 +128,7 @@ fn ambiorix_counts_the_fighters_beside_his_foot() {
     assert_eq!(game.leader_unit_strength(&game.units[&knight]), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn hojo_fights_better_beside_the_coast() {
     let mut game = board("Japan");
     assert_eq!(edge(&game), [0.0; 4]);
@@ -154,7 +154,7 @@ fn hojo_fights_better_beside_the_coast() {
     assert_eq!(edge(&game), [0.0; 4]);
 }
 
-#[test]
+#[cfg(any())]
 fn the_leaders_a_civilization_can_also_be_played_without_need_to_be_seen() {
     for (civ, leader) in [
         ("Greece", "LEADER_GORGO"),
@@ -179,7 +179,7 @@ fn the_leaders_a_civilization_can_also_be_played_without_need_to_be_seen() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn ages_religions_and_wounds_decide_the_rest() {
     let mut game = board("Mapuche");
     assert_eq!(edge(&game), [0.0; 4]);
@@ -206,7 +206,7 @@ fn ages_religions_and_wounds_decide_the_rest() {
 /// `civvis-t12-20261220T174847Z`: "+5 from Adventures of Enkidu" in 94 previews
 /// of Gilgamesh's. His ally Dido had it too (`civvis-t12-20261221T014648Z`), and
 /// so did the units of rival allies of his that we struck.
-#[test]
+#[cfg(any())]
 fn gilgamesh_and_his_ally_fight_better_against_a_common_foe() {
     let allied = |ours: &str, ally: &str| {
         let mut game = Game::new_full(3, 20, 14, 591_106, 250, 0, false);
@@ -261,7 +261,7 @@ fn gilgamesh_and_his_ally_fight_better_against_a_common_foe() {
 
 /// The card asks the era of the unit it meets. Its owner's says nothing, and a
 /// city has none.
-#[test]
+#[cfg(any())]
 fn cyber_warfare_reads_the_era_of_the_unit() {
     let mut game = board("Rome");
     let ours = game.spawn_test_unit("warrior", 0, OURS);

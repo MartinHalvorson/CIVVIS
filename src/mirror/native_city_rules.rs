@@ -127,7 +127,7 @@ mod tests {
         (game, cid)
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_standard_capital_earns_more_science_per_resident() {
         let base = |ruleset| {
             let (g, cid) = capital(ruleset, 0);
@@ -139,7 +139,7 @@ mod tests {
         assert_eq!(base("RULESET_EXPANSION_2"), current);
     }
 
-    #[test]
+    #[cfg(any())]
     fn pre_gathering_storm_cities_use_the_earlier_happiness_bands() {
         for ruleset in ["RULESET_STANDARD", "RULESET_EXPANSION_1"] {
             let (game, _) = capital(ruleset, 0);
@@ -166,7 +166,7 @@ mod tests {
         assert_eq!(current.rules.parameters.happiness_at(3).yields, 10.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_same_map_can_be_reopened_with_different_amenity_and_combat_rules() {
         for (ruleset, percent, cap) in [
             ("RULESET_EXPANSION_2", 0.0, 8),

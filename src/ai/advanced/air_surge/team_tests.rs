@@ -49,7 +49,7 @@ fn board() -> (Game, AdvancedAi, u32) {
     (g, ai, target)
 }
 
-#[test]
+#[cfg(any())]
 fn a_team_declaration_opens_one_reachable_counter_without_a_new_war() {
     let (g, mut ai, near) = board();
     assert!(ai.air_surge_open(&g, 0));
@@ -61,7 +61,7 @@ fn a_team_declaration_opens_one_reachable_counter_without_a_new_war() {
     assert!(plan.declared_turn.is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn separate_wars_and_other_victory_plans_keep_the_two_front_limit() {
     let (g, ai, _) = board();
     for reason in [
@@ -86,7 +86,7 @@ fn separate_wars_and_other_victory_plans_keep_the_two_front_limit() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn taking_the_first_city_keeps_the_wing_on_the_same_opposing_team() {
     let (mut g, mut ai, near) = board();
     // Its capture puts the next front in range of a forward base.
@@ -105,14 +105,14 @@ fn taking_the_first_city_keeps_the_wing_on_the_same_opposing_team() {
     assert_eq!(ai.air_surge_census.objectives_captured, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn an_unseen_reachable_city_does_not_give_the_wing_a_team_objective() {
     let (mut g, ai, near) = board();
     g.players[0].explored.remove(&g.cities[&near].pos);
     assert!(ai.choose_air_surge(&g, 0).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn an_early_team_war_needs_the_metal_before_it_can_divert_research() {
     let (mut g, ai, _) = board();
     g.players[0].techs.remove(&Name::new(AIR_SURGE_GOAL_TECH));

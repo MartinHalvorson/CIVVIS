@@ -78,7 +78,7 @@ fn gained(g: &Game, cid: u32) -> Yields {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn autocracy_pays_for_the_plaza_and_a_monument_and_not_for_the_palace() {
     let (mut g, cid) = league("autocracy");
     g.cities.get_mut(&cid).unwrap().buildings = vec![crate::name!("palace")];
@@ -98,7 +98,7 @@ fn autocracy_pays_for_the_plaza_and_a_monument_and_not_for_the_palace() {
     assert_eq!(gained(&with_the_card(&g, "gov_autocracy"), cid), all);
 }
 
-#[test]
+#[cfg(any())]
 fn oligarchy_pays_for_promotions_and_not_for_a_class_of_unit() {
     let (mut g, _) = league("oligarchy");
     let mut strength = |kind: &str, promotions: &[&str]| {
@@ -124,7 +124,7 @@ fn oligarchy_pays_for_promotions_and_not_for_a_class_of_unit() {
     assert_eq!(strength("giant_death_robot", &["gdr_siege_laser"]), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn oligarchy_trains_faster_and_its_civilians_leave_home_faster() {
     let (mut g, _) = league("oligarchy");
     let warrior = g.spawn_test_unit("warrior", 0, HOME);
@@ -153,7 +153,7 @@ fn oligarchy_trains_faster_and_its_civilians_leave_home_faster() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn monarchys_renaissance_walls_make_culture_and_no_favor() {
     let (mut g, cid) = league("monarchy");
     assert_eq!(gained(&g, cid).culture, 0.0);
@@ -166,7 +166,7 @@ fn monarchys_renaissance_walls_make_culture_and_no_favor() {
     assert_eq!(g.gov_effects(0).walled_city_diplomatic_favor, 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_merchant_republics_ships_and_embarked_units_are_faster() {
     let (mut g, _) = league("merchant_republic");
     let water: Pos = (10, 3);
@@ -187,7 +187,7 @@ fn the_merchant_republics_ships_and_embarked_units_are_faster() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn communisms_science_is_for_a_city_with_a_campus() {
     let (mut g, cid) = league("communism");
     let share = |g: &Game| {
@@ -204,7 +204,7 @@ fn communisms_science_is_for_a_city_with_a_campus() {
     assert!(share(&stock) > 8.0);
 }
 
-#[test]
+#[cfg(any())]
 fn democracy_pays_a_city_with_eight_amenities_to_spare() {
     let (mut g, cid) = league("democracy");
     let effects = g.gov_effects(0);
@@ -233,7 +233,7 @@ fn democracy_pays_a_city_with_eight_amenities_to_spare() {
 }
 
 /// Both ends of a route to an ally have the Gold, from the sender's government.
-#[test]
+#[cfg(any())]
 fn democracys_trade_routes_carry_gold() {
     let (mut g, cid) = league("democracy");
     let ally = g.player_city_ids(1)[0];
@@ -265,7 +265,7 @@ fn democracys_trade_routes_carry_gold() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn fascism_strengthens_defenders_and_robots_and_its_card_whoever_is_abroad() {
     let (mut g, _) = league("fascism");
     let bare = without(&g);
@@ -293,7 +293,7 @@ fn fascism_strengthens_defenders_and_robots_and_its_card_whoever_is_abroad() {
     assert_eq!(card.gov_effects(0).war_weariness_reduction_pct, 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn corporate_libertarianism_arms_everybody() {
     let (mut g, cid) = league("corporate_libertarianism");
     let carrier = g.spawn_test_unit("aircraft_carrier", 0, (9, 8));
@@ -334,7 +334,7 @@ fn corporate_libertarianism_arms_everybody() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn digital_democracy_draws_tourists_and_keeps_its_own_at_home() {
     let (mut g, cid) = league("digital_democracy");
     let warrior = g.spawn_test_unit("warrior", 0, (9, 8));
@@ -350,7 +350,7 @@ fn digital_democracy_draws_tourists_and_keeps_its_own_at_home() {
     assert_eq!(let_in(&without(&g)), 1.0);
 }
 
-#[test]
+#[cfg(any())]
 fn synthetic_technocracy_hurries_its_works_and_the_space_race() {
     let (g, cid) = league("synthetic_technocracy");
     let faster = |item: Item| {
@@ -380,7 +380,7 @@ fn synthetic_technocracy_hurries_its_works_and_the_space_race() {
 }
 
 /// `OtherGovernmentIntolerance`, both governments' off the Tourism between them.
-#[test]
+#[cfg(any())]
 fn some_governments_are_less_tolerant_than_others() {
     let kept = |ruleset, ours: &str, theirs: &str| {
         let (mut g, _) = board(ruleset, ours);

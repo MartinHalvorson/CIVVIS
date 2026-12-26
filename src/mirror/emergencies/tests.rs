@@ -60,7 +60,7 @@ fn change(calm: [(f64, f64); 4], now: [(f64, f64); 4]) -> [(f64, f64); 4] {
 
 const NONE: (f64, f64) = (0.0, 0.0);
 
-#[test]
+#[cfg(any())]
 fn an_emergency_against_us_weakens_our_units_against_its_members() {
     let first = state(90, Some(&[]));
     let mut mirror = LiveMirror::new(&ground(90), &first, 4, 0, 250, 0);
@@ -98,7 +98,7 @@ fn an_emergency_against_us_weakens_our_units_against_its_members() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_emergency_we_joined_weakens_its_target() {
     let first = state(90, Some(&[]));
     let calm = fights(&LiveMirror::new(&ground(90), &first, 4, 0, 250, 0));

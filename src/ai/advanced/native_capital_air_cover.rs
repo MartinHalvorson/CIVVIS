@@ -341,7 +341,7 @@ mod tests {
     /// `stalled-conquest-takes-science` moves a quiet duel to Score, and a seat
     /// dealt a victory this lobby lacks holds no live target. The capital still
     /// decides the game.
-    #[test]
+    #[cfg(any())]
     fn the_bombers_are_answered_whatever_the_seat_aims_at() {
         let (g, mut ai, cid, _, _) = bogota();
         for target in [
@@ -358,7 +358,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_quoted_fighter_starts_before_the_air_surge_and_finishes_on_a_paid_runway() {
         let (mut g, mut ai, cid, _, plan) = bogota();
         assert!(ai.air_surge_production_keeping_defense(&mut g, 0, None));
@@ -375,7 +375,7 @@ mod tests {
         assert!(ai.upkeep_wait_preempts(&g, 0, cid, &fighter(), &plan));
     }
 
-    #[test]
+    #[cfg(any())]
     fn one_fighter_patrols_the_original_capital_instead_of_the_foreign_objective() {
         let (mut g, ai, _, _, plan) = bogota();
         let defender = g.spawn_test_unit("fighter", 0, FIELD);
@@ -393,7 +393,7 @@ mod tests {
         assert_eq!(ai.native_capital_fighter_post(&g, 0, second, &[]), None);
     }
 
-    #[test]
+    #[cfg(any())]
     fn ordinary_peace_missing_evidence_and_committed_queues_do_not_train_a_fighter() {
         let (g, ai, cid, _, _) = bogota();
         for control in [

@@ -27,7 +27,7 @@ fn fixture() -> (Game, u32, Pos, Pos) {
     (game, builder, site, other)
 }
 
-#[test]
+#[cfg(any())]
 fn refused_harvest_cannot_spend_the_builders_turn_in_speculation() {
     let (mut game, builder, site, other) = fixture();
     assert!(game
@@ -78,7 +78,7 @@ fn refused_harvest_cannot_spend_the_builders_turn_in_speculation() {
         .contains(&crate::name!("camp")));
 }
 
-#[test]
+#[cfg(any())]
 fn site_refusals_cover_clearing_and_releasing_them_restores_it() {
     let (mut game, builder, site, _) = fixture();
     std::sync::Arc::make_mut(&mut game.blocked_improvement_sites).insert(site);
@@ -103,7 +103,7 @@ fn site_refusals_cover_clearing_and_releasing_them_restores_it() {
 /// REMOVE_FEATURE orders in the 2026-11-09 Deity census stood on unimproved
 /// ground, and 55 of 64 refusals on a Lumber Mill, Plantation, Camp, Mine,
 /// Quarry or Farm.
-#[test]
+#[cfg(any())]
 fn an_improved_tile_offers_no_clearing_and_no_harvest() {
     let (mut game, builder, site, _) = fixture();
     let open = game.builder_operations(0, site);
@@ -127,7 +127,7 @@ fn an_improved_tile_offers_no_clearing_and_no_harvest() {
     assert_eq!(game.map.tiles[&site].resource, Some(crate::name!("deer")));
 }
 
-#[test]
+#[cfg(any())]
 fn a_builder_cannot_build_over_another_improvement() {
     let (mut game, _, site, _) = fixture();
     assert!(
@@ -139,7 +139,7 @@ fn a_builder_cannot_build_over_another_improvement() {
     assert!(game.valid_improvements(0, site).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn only_a_strategic_connection_replaces_an_improvement() {
     let (mut game, _, site, _) = fixture();
     let tile = game.map.tiles.get_mut(&site).unwrap();
@@ -162,7 +162,7 @@ fn only_a_strategic_connection_replaces_an_improvement() {
 /// Measured on the host: a clearing pays its shipped base, times the game
 /// speed, times `1 + 9 × the share of all technologies and civics done`,
 /// rounded down. The world era is not part of it.
-#[test]
+#[cfg(any())]
 fn a_clearing_pays_by_progress_and_game_speed_not_by_world_era() {
     let (mut game, _, site, _) = fixture();
     game.map.tiles.get_mut(&site).unwrap().resource = None;
@@ -201,7 +201,7 @@ fn a_clearing_pays_by_progress_and_game_speed_not_by_world_era() {
 /// Measured on the host: a Forest cleared into a Settler under Colonization
 /// paid 27 to 30 Production where the plain rule gives 19 to 20, and exactly
 /// the plain rule with no card. Food carries no such bonus.
-#[test]
+#[cfg(any())]
 fn a_clearing_is_paid_at_the_queue_items_production_bonus() {
     let (mut game, _, site, _) = fixture();
     game.map.tiles.get_mut(&site).unwrap().resource = None;

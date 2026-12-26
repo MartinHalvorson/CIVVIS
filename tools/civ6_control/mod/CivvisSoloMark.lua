@@ -374,6 +374,7 @@ local function sameTerms(a, b)
 		for i, term in ipairs(b) do
 			if not used[i] and item.from == term.from and item.kind == term.kind
 					and item.sub == term.sub and item.value == term.value
+					and item.war_type == term.war_type
 					and item.amount == term.amount and item.duration == term.duration then
 				used[i], found = true, true;
 				break;
@@ -395,6 +396,11 @@ local function readTerms(from, to, expected)
 		local term = { from = owner, kind = kind, amount = item:GetAmount(), duration = item:GetDuration() or 0 };
 		if kind ~= DealItemTypes.GOLD and kind ~= DealItemTypes.FAVOR then
 			term.sub, term.value = item:GetSubType(), item:GetValueType();
+			if kind == DealItemTypes.AGREEMENTS and DealAgreementTypes and DealAgreementTypes.JOINT_WAR
+					and term.sub == DealAgreementTypes.JOINT_WAR then
+				term.war_type = item:GetParameterValue("WarType");
+				if type(term.war_type) ~= "number" or type(term.value) ~= "number" then return nil; end
+			end
 		end
 		items[#items + 1] = term;
 	end
@@ -421,6 +427,7 @@ local function lay(from, to, items)
 			if term.value ~= nil then item:SetValueType(term.value); end
 		end
 		item:SetDuration(term.duration);
+		if term.war_type ~= nil then item:SetParameterValue("WarType", term.war_type); end
 		if (term.amount or 0) > 0 then
 			item:SetAmount(term.amount);
 			if item:GetAmount() ~= term.amount then return false; end

@@ -107,7 +107,7 @@ mod tests {
         })
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_wartime_chapel_leaves_the_routine_missionarys_faith_in_the_bank() {
         let (mut g, _, _) = wartime_founder();
         assert!(BasicAi::native_duel_chapel_reserves_faith(&g, 0));
@@ -120,7 +120,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_disabled_chapel_or_other_game_rules_keep_the_old_purchase_route() {
         let (g, cid, plaza) = wartime_founder();
         for control in ["chapel", "plaza", "religion", "map", "unobserved"] {

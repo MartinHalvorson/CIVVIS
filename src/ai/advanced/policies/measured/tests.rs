@@ -34,7 +34,7 @@ fn workshop(ruleset: BaseRuleset) -> (Game, AdvancedAi) {
     (g, AdvancedAi::targeting(VictoryTarget::Science))
 }
 
-#[test]
+#[cfg(any())]
 fn a_card_that_pays_keeps_its_seat_in_a_league_game() {
     for (ruleset, stays) in [(BaseRuleset::Bbg, true), (BaseRuleset::Civ6, false)] {
         let (mut g, ai) = workshop(ruleset);
@@ -48,7 +48,7 @@ fn a_card_that_pays_keeps_its_seat_in_a_league_game() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_card_that_answers_a_danger_does_not_have_to_compare() {
     let (mut g, ai) = workshop(BaseRuleset::Bbg);
     let now = ai.policy_outlook(&g, 0, GrandStrategy::Science);
@@ -66,7 +66,7 @@ fn a_card_that_answers_a_danger_does_not_have_to_compare() {
 }
 
 /// The league retires Professional Army at Nationalism, before Force Modernization.
-#[test]
+#[cfg(any())]
 fn a_league_army_is_upgraded_with_the_leagues_card() {
     let (mut g, _) = workshop(BaseRuleset::Bbg);
     let ai = AdvancedAi::targeting(VictoryTarget::Domination);

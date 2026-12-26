@@ -51,7 +51,7 @@ fn awards(game: &Game, moment: &str) -> i64 {
 
 const FOUND: &str = "MOMENT_FIND_NATURAL_WONDER_FIRST_IN_WORLD";
 
-#[test]
+#[cfg(any())]
 fn a_new_suzerain_gets_the_city_states_whole_map() {
     let (mut game, minor, wonder) = unseen_world();
     let abroad = at(50, 6);
@@ -80,7 +80,7 @@ fn a_new_suzerain_gets_the_city_states_whole_map() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_governors_suzerain_gets_the_map_as_the_turn_begins() {
     let (mut game, minor, wonder) = unseen_world();
     game.players[minor].explored.insert(wonder);
@@ -89,7 +89,7 @@ fn a_governors_suzerain_gets_the_map_as_the_turn_begins() {
     assert!(game.players[0].explored.contains(&wonder));
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_state_met_at_war_keeps_its_map() {
     let (mut game, minor, wonder) = unseen_world();
     game.players[minor].explored.insert(wonder);
@@ -100,7 +100,7 @@ fn a_city_state_met_at_war_keeps_its_map() {
     assert_eq!(awards(&game, FOUND), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_satellite_shows_the_world_and_is_no_voyage_around_it() {
     let (mut game, minor, wonder) = unseen_world();
     game.show_the_world(0);

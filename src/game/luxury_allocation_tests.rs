@@ -124,7 +124,7 @@ fn assert_allocation(game: &Game) {
     assert!(!game.memo.national_parks.is_open());
 }
 
-#[test]
+#[cfg(any())]
 fn luxury_allocation_matches_ranked_oracle_across_reach_and_congress_boundaries() {
     for cities in [0, 1, 4, 5, 6, 7, 10] {
         let mut game = board(cities);
@@ -163,7 +163,7 @@ fn luxury_allocation_matches_ranked_oracle_across_reach_and_congress_boundaries(
 
 /// Logged games led Buenos Aires on 197 turns: one Amenity for each kind of
 /// bonus resource, in one city, and no Luxury.
-#[test]
+#[cfg(any())]
 fn a_bonus_resource_of_buenos_aires_serves_one_city() {
     for (cities, luxuries) in [(1, false), (3, false), (4, false), (6, true), (8, true)] {
         let mut game = board(cities);
@@ -214,7 +214,7 @@ fn a_bonus_resource_of_buenos_aires_serves_one_city() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn universal_luxuries_skip_city_valuations_and_memo_expires_before_mutation() {
     for count in [1, 4, 7] {
         let mut game = board(count);

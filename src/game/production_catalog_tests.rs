@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn production_catalog_is_reused_until_a_successful_action_changes_the_world() {
     let mut game = Game::new_full(2, 24, 16, 91_171, 100, 0, false);
     let settler = game

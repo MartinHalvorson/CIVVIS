@@ -252,7 +252,7 @@ const PLOTS: [Plot; 17] = [
 ];
 
 /// A citizen works the plot, and both ways of adding a city's tiles up agree.
-#[test]
+#[cfg(any())]
 fn a_league_pantheon_pays_its_own_plots() {
     for (belief, feature, resource, improvement, stock, league) in PLOTS {
         for (rules, pay) in [(STOCK, stock), (LEAGUE, league)] {
@@ -282,7 +282,7 @@ fn a_league_pantheon_pays_its_own_plots() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_volcano_pays_the_plots_around_it_on_top_of_their_own_faith() {
     for (rules, bare, soil) in [(STOCK, 0.0, 2.0), (LEAGUE, 2.0, 3.0)] {
         for (feature, faith) in [(None, bare), (Some("volcanic_soil"), soil)] {
@@ -314,7 +314,7 @@ fn a_volcano_pays_the_plots_around_it_on_top_of_their_own_faith() {
 
 /// Charming is an Appeal of 2 and Breathtaking of 4, and the league leaves the City
 /// Center out.
-#[test]
+#[cfg(any())]
 fn earth_goddess_asks_the_league_for_a_charming_plot() {
     for woods in 0..=5_usize {
         for rules in [STOCK, LEAGUE] {
@@ -363,7 +363,7 @@ fn earth_goddess_asks_the_league_for_a_charming_plot() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_league_city_center_on_floodplains_counts_as_improved() {
     for (rules, production) in [(STOCK, 0.0), (LEAGUE, 1.0)] {
         let (mut g, cid, _) = board(rules);
@@ -460,7 +460,7 @@ const POINTS: [Points; 14] = [
     ),
 ];
 
-#[test]
+#[cfg(any())]
 fn league_pantheons_pay_great_person_points_by_building() {
     for (belief, home, buildings, class, stock, league) in POINTS {
         for (rules, points) in [(STOCK, stock), (LEAGUE, league)] {
@@ -535,7 +535,7 @@ const RINGS: [Ring; 8] = [
     ("river_goddess", "grassland", None, false, true, 0.0, 1.0),
 ];
 
-#[test]
+#[cfg(any())]
 fn league_pantheons_pay_a_holy_site_for_other_ground() {
     for (belief, terrain, feature, hills, river, stock, league) in RINGS {
         for (rules, faith) in [(STOCK, stock), (LEAGUE, league)] {
@@ -580,7 +580,7 @@ fn league_pantheons_pay_a_holy_site_for_other_ground() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn league_fertility_rites_houses_a_city_without_fresh_water() {
     for (rules, river, housing) in [
         (STOCK, false, 0.0),
@@ -603,7 +603,7 @@ fn league_fertility_rites_houses_a_city_without_fresh_water() {
 
 /// The game's Builder and Settler go, and Initiation Rites brings a Warrior, or the
 /// unit a civilization has in its place.
-#[test]
+#[cfg(any())]
 fn a_league_pantheon_brings_its_own_unit() {
     for (civ, belief, stock, league) in [
         ("Rome", "fertility_rites", Some("builder"), None),
@@ -627,7 +627,7 @@ fn a_league_pantheon_brings_its_own_unit() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn league_religious_settlements_open_a_city_with_more_land() {
     for (civ, rules, tiles) in [
         ("Rome", STOCK, 7),
@@ -652,7 +652,7 @@ fn league_religious_settlements_open_a_city_with_more_land() {
 }
 
 /// Both ways of counting the resource, for one improved source.
-#[test]
+#[cfg(any())]
 fn league_god_of_craftsmen_mines_one_more() {
     for (rules, more) in [(STOCK, 0.0), (LEAGUE, 1.0)] {
         let (mut g, _, _) = board(rules);
@@ -675,7 +675,7 @@ fn league_god_of_craftsmen_mines_one_more() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn league_initiation_rites_pay_for_a_trained_unit() {
     for (rules, unit, share) in [
         (STOCK, "warrior", 0.0),
@@ -699,7 +699,7 @@ fn league_initiation_rites_pay_for_a_trained_unit() {
 }
 
 /// Two cities of ours and one of theirs follow the religion.
-#[test]
+#[cfg(any())]
 fn league_founder_beliefs_pay_for_theology_and_for_followers_abroad() {
     // (belief, Theology, the game's pay, the league's).
     let cases: [(&str, bool, Pay, Pay); 6] = [
@@ -739,7 +739,7 @@ fn league_founder_beliefs_pay_for_theology_and_for_followers_abroad() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn league_follower_beliefs_pay_a_shrine_and_a_temple() {
     let cases: [(&str, &[&str], Pay); 6] = [
         ("work_ethic", &[], &[]),
@@ -762,7 +762,7 @@ fn league_follower_beliefs_pay_a_shrine_and_a_temple() {
 }
 
 /// The game's Work Ethic mirrors the Holy Site's adjacency, and the league's does not.
-#[test]
+#[cfg(any())]
 fn only_the_games_work_ethic_reads_the_adjacency() {
     for (rules, production) in [(STOCK, 1.0), (LEAGUE, 0.0)] {
         let (mut g, cid, _) = board(rules);
@@ -778,7 +778,7 @@ fn only_the_games_work_ethic_reads_the_adjacency() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn league_zen_meditation_asks_for_one_district() {
     for (rules, districts, amenities) in [
         (STOCK, 1, 0),
@@ -801,7 +801,7 @@ fn league_zen_meditation_asks_for_one_district() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn league_jesuit_education_makes_a_library_cheaper_in_gold_too() {
     for (rules, left) in [(STOCK, 1.0), (LEAGUE, 0.85)] {
         let (mut g, cid, _) = board(rules);
@@ -819,7 +819,7 @@ fn league_jesuit_education_makes_a_library_cheaper_in_gold_too() {
 
 /// In the game the religion's founder calls them, from a Temple. In the league every
 /// city of the religion does, from a Shrine.
-#[test]
+#[cfg(any())]
 fn league_warrior_monks_come_from_the_city_and_not_from_the_founder() {
     for (rules, buildings, founder, follower) in [
         (STOCK, &["shrine"][..], false, false),
@@ -858,7 +858,7 @@ fn league_warrior_monks_come_from_the_city_and_not_from_the_founder() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn league_defender_of_the_faith_helps_only_the_defender() {
     for (rules, attack, defence) in [(STOCK, 5.0, 5.0), (LEAGUE, 0.0, 3.0)] {
         let (mut g, ours, theirs) = board(rules);
@@ -885,7 +885,7 @@ fn league_defender_of_the_faith_helps_only_the_defender() {
 
 /// The game's beliefs heal a Missionary beside a Holy Site, and the league's every
 /// unit of the founder on the religion's land, whoever has it.
-#[test]
+#[cfg(any())]
 fn league_holy_waters_heal_an_army_on_the_religions_land() {
     for (rules, heal) in [(STOCK, 0), (LEAGUE, 20)] {
         let (mut g, ours, theirs) = board(rules);

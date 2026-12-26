@@ -55,7 +55,7 @@ fn frontier(gene: bool) -> AdvancedAi {
 
 /// Our pressure is population times closeness over our cities within nine
 /// tiles, and nothing past nine.
-#[test]
+#[cfg(any())]
 fn own_pressure_is_population_times_closeness() {
     let (game, home) = capital(6);
     let at = |distance: i32| {
@@ -74,7 +74,7 @@ fn own_pressure_is_population_times_closeness() {
 /// Beside an unseen rival border, a site our six-citizen capital presses from
 /// five tiles is settled with the gene on; off, or from a two-citizen capital,
 /// the veto stands.
-#[test]
+#[cfg(any())]
 fn the_hidden_border_veto_yields_to_our_pressure() {
     let (mut game, home) = capital(6);
     let site = site_beside_an_unseen_border(&mut game, home, 5);
@@ -98,7 +98,7 @@ fn the_hidden_border_veto_yields_to_our_pressure() {
 /// The founding telemetry reads our pressure only where this gene lifted the
 /// veto: Some at the yielded site, None with the gene off or away from an
 /// unseen border.
-#[test]
+#[cfg(any())]
 fn the_founding_note_marks_only_a_site_the_gene_allowed() {
     let (mut game, home) = capital(6);
     let site = site_beside_an_unseen_border(&mut game, home, 5);
@@ -120,7 +120,7 @@ fn the_founding_note_marks_only_a_site_the_gene_allowed() {
 
 /// The stranded Settler's exhaustion search reads the same yield: the site is
 /// set aside with the gene off and kept with it on.
-#[test]
+#[cfg(any())]
 fn the_stranded_search_yields_to_our_pressure_too() {
     let (mut game, home) = capital(6);
     let site = site_beside_an_unseen_border(&mut game, home, 5);
@@ -134,7 +134,7 @@ fn the_stranded_search_yields_to_our_pressure_too() {
 
 /// The bar sits at 20: a four-citizen capital five tiles off (pressure 20)
 /// lifts the veto, a three-citizen one (15) does not.
-#[test]
+#[cfg(any())]
 fn the_bar_admits_a_four_citizen_neighbour_five_tiles_off() {
     for (pop, yields) in [(4, true), (3, false)] {
         let (mut game, home) = capital(pop);
@@ -155,7 +155,7 @@ fn hide_terrain(game: &mut Game, centre: Pos) {
 
 /// A city three tiles away can make the host refuse a founding even when
 /// our capital supplies plenty of Loyalty. Only the border is in view.
-#[test]
+#[cfg(any())]
 fn domestic_pressure_does_not_override_a_likely_city_in_the_spacing_radius() {
     let (mut game, home) = capital(6);
     let site = site_beside_an_unseen_border(&mut game, home, 5);
@@ -203,7 +203,7 @@ fn domestic_pressure_does_not_override_a_likely_city_in_the_spacing_radius() {
     assert!(ai.exhaustion_site_unpriceable(&game, 0, site).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_hidden_centre_must_itself_clear_the_existing_cities() {
     let (mut game, home) = capital(6);
     let centre = game

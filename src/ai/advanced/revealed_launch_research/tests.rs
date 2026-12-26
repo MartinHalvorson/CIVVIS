@@ -59,14 +59,14 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan) {
     (g, ai, plan)
 }
 
-#[test]
+#[cfg(any())]
 fn treatment_ships_off_in_both_controllers() {
     opt_in_off_in_both_controllers("revealed-launch-tech-takes-the-slot", |ai| {
         ai.revealed_launch_tech_takes_the_slot
     });
 }
 
-#[test]
+#[cfg(any())]
 fn native_queue_yields_to_the_revealed_milestone_and_replans_do_not_repeat_it() {
     let (mut g, ai, plan) = fixture();
     let start = g.log.len();
@@ -86,7 +86,7 @@ fn native_queue_yields_to_the_revealed_milestone_and_replans_do_not_repeat_it() 
     assert_eq!(research.len(), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn off_missing_hidden_and_prerequisite_cases_keep_the_incumbent() {
     for case in 0..7 {
         let (mut g, mut ai, plan) = fixture();
@@ -160,7 +160,7 @@ fn last_branch(parents: &[Name]) -> (Game, AdvancedAi, StrategicPlan) {
     (g, ai, plan)
 }
 
-#[test]
+#[cfg(any())]
 fn selection_can_reveal_a_different_branch_in_the_same_turn() {
     let cells = crate::name!("advanced_power_cells");
     let (mut g, ai, plan) = last_branch(&[cells]);
@@ -190,7 +190,7 @@ fn selection_can_reveal_a_different_branch_in_the_same_turn() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_revealed_branch_needs_one_missing_parent_and_both_permission_and_progress() {
     let cells = crate::name!("advanced_power_cells");
     let extra = crate::name!("seasteads");

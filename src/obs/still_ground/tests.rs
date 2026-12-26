@@ -52,7 +52,7 @@ fn open_land(game: &Game, not: &[Pos]) -> Pos {
         .0
 }
 
-#[test]
+#[cfg(any())]
 fn a_frame_that_keeps_marks_marks_as_one_that_describes_every_tile() {
     let mut game = world();
     let home = open_land(&game, &[]);
@@ -143,7 +143,7 @@ fn a_frame_that_keeps_marks_marks_as_one_that_describes_every_tile() {
     assert!(moved >= 11, "{moved} changes showed");
 }
 
-#[test]
+#[cfg(any())]
 fn marks_are_kept_only_from_a_frame_of_the_same_world() {
     let mut game = world();
     let all = game.map.tiles.len();

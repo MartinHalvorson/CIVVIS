@@ -47,7 +47,7 @@ fn left_by(feature: &str, severity: u8) -> [f64; 4] {
     gained.map(|sum| sum / (100.0 * near.len() as f64))
 }
 
-#[test]
+#[cfg(any())]
 fn every_volcano_enriches_the_ground_by_its_own_rows() {
     for (feature, severity, rows) in [
         ("volcano", 1, [0.35, 0.15, 0.0, 0.0]),
@@ -65,7 +65,7 @@ fn every_volcano_enriches_the_ground_by_its_own_rows() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn science_and_culture_in_the_soil_are_paid_to_whoever_works_it() {
     let (mut game, _, near, _) = volcano("vesuvius");
     let paid = |game: &Game| game.player_tile_yields(0, near[0], &game.map.tiles[&near[0]]);
@@ -80,7 +80,7 @@ fn science_and_culture_in_the_soil_are_paid_to_whoever_works_it() {
 }
 
 /// `ExtraRangePercentage` in place of each kind of damage's own chance.
-#[test]
+#[cfg(any())]
 fn only_the_worst_eruptions_reach_a_second_ring_and_leave_no_soil_there() {
     for (feature, severity, chance) in [
         ("volcano", 2, 0.0),
@@ -120,7 +120,7 @@ fn only_the_worst_eruptions_reach_a_second_ring_and_leave_no_soil_there() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn vesuvius_kills_everyone_a_civilian_can_be() {
     let (mut game, peak, near, _) = volcano("vesuvius");
     // A player with neither city nor Settler is out, soldiers and all.

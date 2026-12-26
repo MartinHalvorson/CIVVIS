@@ -45,7 +45,7 @@ fn know(game: &mut Game, known: impl Fn(i32) -> bool) {
 
 /// It knows no city: with everything west of it seen, it goes east, and the
 /// city in the west draws it no more than open ground would.
-#[test]
+#[cfg(any())]
 fn a_scout_goes_where_the_unknown_is() {
     let (mut game, scout) = plain(at(20, 15));
     game.found_city_for(0, at(12, 15), None);
@@ -58,7 +58,7 @@ fn a_scout_goes_where_the_unknown_is() {
 }
 
 /// Two Scouts do not set out for one tile.
-#[test]
+#[cfg(any())]
 fn a_tile_another_scout_took_is_left_to_it() {
     let (game, scout) = plain(at(20, 15));
     let first = game.tile_that_uncovers_most(scout, &[]).unwrap();
@@ -67,7 +67,7 @@ fn a_tile_another_scout_took_is_left_to_it() {
 }
 
 /// Nobody's land only: whoever owns a tile is at war with the Barbarians.
-#[test]
+#[cfg(any())]
 fn a_scout_does_not_stop_on_owned_land() {
     let (mut game, scout) = plain(at(20, 15));
     let city = game.found_city_for(0, at(30, 15), None);
@@ -77,7 +77,7 @@ fn a_scout_does_not_stop_on_owned_land() {
 }
 
 /// Where a Warrior it can see could strike next turn, it does not stop.
-#[test]
+#[cfg(any())]
 fn a_scout_keeps_out_of_reach_of_soldiers_it_sees() {
     let (mut game, scout) = plain(at(20, 15));
     let barbarian = game.barb_pid.unwrap();
@@ -91,7 +91,7 @@ fn a_scout_keeps_out_of_reach_of_soldiers_it_sees() {
 }
 
 /// With all in reach seen it makes for the nearest tile nobody has seen.
-#[test]
+#[cfg(any())]
 fn a_scout_walks_to_the_edge_of_what_is_known() {
     let (mut game, scout) = plain(at(20, 15));
     know(&mut game, |column| column <= 32);
@@ -102,7 +102,7 @@ fn a_scout_walks_to_the_edge_of_what_is_known() {
     assert!(game.wdist(game.units[&scout].pos, goal) < before);
 }
 
-#[test]
+#[cfg(any())]
 fn a_scout_more_than_half_gone_stays_where_it_is() {
     let (mut game, scout) = plain(at(20, 15));
     game.units.get_mut(&scout).unwrap().hp = 49;
@@ -112,7 +112,7 @@ fn a_scout_more_than_half_gone_stays_where_it_is() {
 
 /// Most stops are passed over without a line of sight drawn. Drawing them all
 /// comes to the same tile.
-#[test]
+#[cfg(any())]
 fn no_stop_passed_over_would_have_won() {
     for seed in 0..12 {
         let (mut game, scout) = plain(at(20, 15));

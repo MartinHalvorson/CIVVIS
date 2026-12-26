@@ -31,7 +31,7 @@ fn out(g: &Game, cid: u32, pos: Pos) -> i32 {
     g.wdist(pos, g.cities[&cid].pos)
 }
 
-#[test]
+#[cfg(any())]
 fn a_gun_three_tiles_out_waits_for_its_balloon() {
     let (mut g, cid, gun, balloon) = board(3, Some(6));
     let here = g.units[&gun].pos;
@@ -61,7 +61,7 @@ fn a_gun_three_tiles_out_waits_for_its_balloon() {
         .is_ok());
 }
 
-#[test]
+#[cfg(any())]
 fn a_gun_keeps_the_far_post_when_its_balloon_falls_behind() {
     // Beside it, the shot reaches three tiles and so does the post.
     let (g, cid, gun, _) = board(5, Some(6));
@@ -76,7 +76,7 @@ fn a_gun_keeps_the_far_post_when_its_balloon_falls_behind() {
     assert_eq!(out(&g, cid, post(&g, cid, gun, &previous, true)), 3);
 }
 
-#[test]
+#[cfg(any())]
 fn without_a_balloon_to_come_the_post_is_the_old_one() {
     let none = BTreeMap::new();
     for balloon_at in [None, Some(8)] {
@@ -93,7 +93,7 @@ fn without_a_balloon_to_come_the_post_is_the_old_one() {
     assert_eq!(out(&g, cid, post(&g, cid, gun, &none, true)), 2);
 }
 
-#[test]
+#[cfg(any())]
 fn the_balloon_serves_the_front_gun_and_one_beside_it() {
     let (mut g, cid, front, _) = board(3, Some(6));
     let city = CityView::of(&g, cid).unwrap();

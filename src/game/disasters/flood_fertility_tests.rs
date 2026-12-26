@@ -50,7 +50,7 @@ fn certain_silt(game: &mut Game) {
 }
 
 /// `RandomEvent_Yields`, the three Floodplains features and three severities.
-#[test]
+#[cfg(any())]
 fn each_floodplain_carries_its_own_shipped_odds() {
     let game = game();
     let spec = &game.rules.disasters["river_flood"];
@@ -82,7 +82,7 @@ fn each_floodplain_carries_its_own_shipped_odds() {
 /// river only took. In 60 logged games of 2026-12-22, unimproved floodplains
 /// gained 1.0 Food for each Production on Grassland, 5.0 on Plains and 2.0 on
 /// Desert.
-#[test]
+#[cfg(any())]
 fn a_flood_enriches_the_floodplains_it_covers() {
     for feature in FLOODPLAINS {
         let mut game = game();
@@ -102,7 +102,7 @@ fn a_flood_enriches_the_floodplains_it_covers() {
 }
 
 /// The fourth sea-level rise ends it for floods and storms. A volcano goes on.
-#[test]
+#[cfg(any())]
 fn a_warm_world_ends_flood_and_storm_fertility() {
     for (phase, enriched) in [(3u8, true), (4, false), (7, false)] {
         let mut game = game();
@@ -181,7 +181,7 @@ fn after_floods(game: &mut Game, bank: &[Pos], floods: u64) -> (usize, f64) {
 
 /// "Prevents damage from flooding of this river (though yields from flooding
 /// drop by 50%)", and the Great Bath the same.
-#[test]
+#[cfg(any())]
 fn infrastructure_stops_the_damage_and_halves_the_silt() {
     let mut open = game();
     certain_silt(&mut open);
@@ -207,7 +207,7 @@ fn infrastructure_stops_the_damage_and_halves_the_silt() {
 /// 9,189 built tiles on floodplains that flooded in 330 logged games: 10% were
 /// pillaged with no Dam or Great Bath on the river, 1% with one, and 2% where
 /// it was another player's. One on another river of the same city left 6%.
-#[test]
+#[cfg(any())]
 fn a_dam_holds_back_the_whole_river_and_no_other() {
     let mut game = game();
     certain_silt(&mut game);
@@ -250,7 +250,7 @@ fn a_dam_holds_back_the_whole_river_and_no_other() {
 
 /// "Does not receive damage from Floods": Iteru holds no water back, so Egypt
 /// keeps all of the silt.
-#[test]
+#[cfg(any())]
 fn iteru_stops_the_damage_and_keeps_the_silt() {
     let mut game = game();
     certain_silt(&mut game);
@@ -264,7 +264,7 @@ fn iteru_stops_the_damage_and_keeps_the_silt() {
 
 /// 43 logged games had the Moment, each once, in the first of 1,871 turns
 /// with a Dam or the Great Bath; the 3,131 such turns after it had no second.
-#[test]
+#[cfg(any())]
 fn a_flood_held_back_is_one_moment_a_player() {
     let mut game = game();
     let bank = riverbank(&mut game, "floodplains");

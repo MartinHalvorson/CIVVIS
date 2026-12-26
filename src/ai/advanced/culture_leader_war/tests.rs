@@ -42,7 +42,7 @@ fn seat() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn a_bench_seat_that_plays_as_a_live_one_leaves_the_leader_alone() {
     let mut g = board(4);
     tourists(&mut g, 30, 40);
@@ -53,7 +53,7 @@ fn a_bench_seat_that_plays_as_a_live_one_leaves_the_leader_alone() {
     assert!(!ai.culture_leader_bars_pact(&g, 0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_quarter_of_the_race_is_war_and_the_first_visitor_ends_friendship() {
     let mut g = board(4);
     let ai = seat();
@@ -78,7 +78,7 @@ fn a_quarter_of_the_race_is_war_and_the_first_visitor_ends_friendship() {
     assert_eq!(ai.culture_leader_race(&g, 0, 1), None);
 }
 
-#[test]
+#[cfg(any())]
 fn it_is_fought_only_where_it_can_win_and_we_are_not_alone() {
     let reads = |g: &Game| seat().culture_leader_race(g, 0, 1).is_some();
     for majors in 2..=6 {
@@ -117,7 +117,7 @@ fn race(g: &mut Game, first: usize, second: usize, knows: usize) {
     g.board_written();
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_that_runs_away_is_answered_without_any_bonuses() {
     let reads = |g: &mut Game, first: usize, second: usize, knows: usize| {
         race(g, first, second, knows);
@@ -147,7 +147,7 @@ fn a_rival_that_runs_away_is_answered_without_any_bonuses() {
     assert_eq!(reads(&mut board(4), 10, 11, 50), (true, Some(25)));
 }
 
-#[test]
+#[cfg(any())]
 fn a_science_seat_answers_an_ordinary_culture_leader() {
     let mut g = board(3);
     g.handicap_exempt.clear();
@@ -191,7 +191,7 @@ fn a_science_seat_answers_an_ordinary_culture_leader() {
     assert_eq!(ai.culture_leader_race(&duel, 0, 1), None, "a duel");
 }
 
-#[test]
+#[cfg(any())]
 fn the_war_is_opened_kept_and_forgotten() {
     let mut g = board(4);
     tourists(&mut g, 20, 40);

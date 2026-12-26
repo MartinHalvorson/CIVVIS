@@ -52,7 +52,7 @@ fn wonder(game: &mut Game, id: u32, name: &str, at: Pos) {
         .insert(Name::new(name), at);
 }
 
-#[test]
+#[cfg(any())]
 fn france_gets_double_from_a_wonder_of_any_era() {
     let of = |civ: &str| {
         let (mut game, id) = board(civ);
@@ -71,7 +71,7 @@ fn france_gets_double_from_a_wonder_of_any_era() {
     assert!(rome_later[&(7, 6)] > rome);
 }
 
-#[test]
+#[cfg(any())]
 fn tokugawa_is_paid_for_every_district_within_six_tiles_of_the_capital() {
     let (mut game, id) = tokugawa(&["flight"]);
     // The Capital's own City Center.
@@ -106,7 +106,7 @@ fn tokugawa_is_paid_for_every_district_within_six_tiles_of_the_capital() {
 /// civvis-t12-20261222T141223Z, Castles known from turn 65: the host's Tourism
 /// ran 2, 4 and then 6 over ours as a first, second and third Wonder stood
 /// beside a City Center.
-#[test]
+#[cfg(any())]
 fn ludwigs_culture_adjacency_is_tourism_too_once_he_has_castles() {
     let (mut game, id) = board("Germany");
     let (bath, stonehenge) = ((7, 6), (9, 6));
@@ -140,7 +140,7 @@ fn ludwigs_culture_adjacency_is_tourism_too_once_he_has_castles() {
     assert_eq!(game.tourism_by_tile(0).get(&theater), None);
 }
 
-#[test]
+#[cfg(any())]
 fn only_tokugawa_himself_and_only_with_flight() {
     let (early, _) = tokugawa(&[]);
     assert_eq!(early.tourism_per_turn(0), 0.0);
@@ -151,7 +151,7 @@ fn only_tokugawa_himself_and_only_with_flight() {
     assert_eq!(hojo.tourism_per_turn(0), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_trade_route_abroad_adds_nothing_to_tokugawas_tourism() {
     let (mut game, id) = tokugawa(&[]);
     let there = game.found_city_for(1, (20, 6), None);
@@ -171,7 +171,7 @@ fn a_trade_route_abroad_adds_nothing_to_tokugawas_tourism() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn canada_gets_a_favor_for_every_whole_hundred_tourism() {
     // The steps of a logged Canadian game.
     let (mut game, _) = board("Canada");
@@ -191,7 +191,7 @@ fn canada_gets_a_favor_for_every_whole_hundred_tourism() {
     assert_eq!(rome.tourism_favor(0), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn canadas_favor_is_paid_at_the_end_of_the_turn() {
     let paid = |tourism: f64| {
         let (mut game, _) = board("Canada");

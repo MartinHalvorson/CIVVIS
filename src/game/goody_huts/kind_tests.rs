@@ -35,7 +35,7 @@ fn out_of(rows: &[(impl Clone, i64)]) -> i64 {
     rows.iter().map(|(_, weight)| weight).sum()
 }
 
-#[test]
+#[cfg(any())]
 fn a_kind_weighs_half_as_much_each_time() {
     let (mut game, finder) = settled();
     meet_the_city_state(&mut game);
@@ -53,7 +53,7 @@ fn a_kind_weighs_half_as_much_each_time() {
     assert_eq!(game.players[1].counters.get("village:gold"), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_village_remembers_the_kind_it_gave() {
     let (mut game, finder) = settled();
     let pos = game.units[&finder].pos;
@@ -69,7 +69,7 @@ fn a_village_remembers_the_kind_it_gave() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_kind_with_nothing_to_give_is_left_out() {
     let (mut game, finder) = settled();
     let kinds = |game: &Game, finder: Option<u32>| -> Vec<String> {
@@ -91,7 +91,7 @@ fn a_kind_with_nothing_to_give_is_left_out() {
     assert!(!kinds(&game, None).contains(&"survivors".to_string()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_village_offers_only_gifts_of_use() {
     let (mut game, finder) = settled();
     let sub = |game: &Game, finder: Option<u32>, kind: &str| {

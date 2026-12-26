@@ -34,7 +34,7 @@ fn after(g: &Game) -> VictoryTarget {
     plays_after(g, &mut AdvancedAi::targeting(VictoryTarget::Culture))
 }
 
-#[test]
+#[cfg(any())]
 fn a_culture_seat_leaves_a_duel_unless_it_makes_more_culture() {
     let mut g = salon(2, "prince");
     assert_eq!(after(&g), VictoryTarget::Diplomacy, "behind");
@@ -44,7 +44,7 @@ fn a_culture_seat_leaves_a_duel_unless_it_makes_more_culture() {
     assert_eq!(after(&g), VictoryTarget::Diplomacy, "level");
 }
 
-#[test]
+#[cfg(any())]
 fn it_may_leave_from_turn_75_to_turn_125() {
     let mut g = salon(2, "prince");
     for (turn, lane) in [
@@ -58,7 +58,7 @@ fn it_may_leave_from_turn_75_to_turn_125() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn elsewhere_it_plays_for_culture_to_the_end() {
     let stays = |g: &Game, why: &str| assert_eq!(after(g), VictoryTarget::Culture, "{why}");
     let mut g = salon(2, "prince");

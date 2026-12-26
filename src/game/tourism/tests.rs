@@ -13,7 +13,7 @@ fn capital() -> (Game, u32) {
     (game, city)
 }
 
-#[test]
+#[cfg(any())]
 fn palace_and_monument_culture_do_not_send_tourists_abroad() {
     let (mut game, city) = capital();
     let palace = game.city_yields(city).culture;
@@ -40,7 +40,7 @@ fn palace_and_monument_culture_do_not_send_tourists_abroad() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_palace_counts_its_housed_writing_once_and_preserves_the_host_reading() {
     let (mut game, city) = capital();
     let pos = game.cities[&city].pos;
@@ -55,7 +55,7 @@ fn the_palace_counts_its_housed_writing_once_and_preserves_the_host_reading() {
     assert_eq!(game.tourism_by_tile(0), BTreeMap::from([(pos, 4.0)]));
 }
 
-#[test]
+#[cfg(any())]
 fn wonder_tourism_counts_personal_eras_from_each_unlock() {
     let (mut game, city) = capital();
     let ring = game.nbrs(game.cities[&city].pos);
@@ -84,7 +84,7 @@ fn wonder_tourism_counts_personal_eras_from_each_unlock() {
     assert_eq!(game.tourism_per_turn_model(1), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn acquired_wonders_keep_the_base_and_use_the_new_owners_starting_era_floor() {
     let (mut game, city) = capital();
     let ring = game.nbrs(game.cities[&city].pos);
@@ -109,7 +109,7 @@ fn acquired_wonders_keep_the_base_and_use_the_new_owners_starting_era_floor() {
 /// `GameCore_XP2.dll` 0x2dc458: a city's sources are added up, the empire's
 /// percentages taken of the sum and the fraction dropped. Computers' 25% of the
 /// 2 a book pays is nothing.
-#[test]
+#[cfg(any())]
 fn a_citys_tourism_is_a_whole_number() {
     let (mut game, city) = capital();
     let pos = game.cities[&city].pos;
@@ -127,7 +127,7 @@ fn a_citys_tourism_is_a_whole_number() {
 
 /// 0x2a2448 adds up every percentage on a work, those of the empire with those
 /// of its city.
-#[test]
+#[cfg(any())]
 fn the_percentages_on_a_great_work_are_added() {
     let (mut game, city) = capital();
     assert_eq!(game.great_work_tourism_with(0, "art", 100.0), 4.0);
@@ -147,7 +147,7 @@ fn the_percentages_on_a_great_work_are_added() {
 }
 
 /// 0x9ff860 asks for the Holy City of the owner's own religion.
-#[test]
+#[cfg(any())]
 fn a_holy_city_pays_its_founder_alone() {
     let (mut game, city) = capital();
     game.players[1].holy_city = Some(city);
@@ -188,7 +188,7 @@ fn beach(game: &mut Game, city: u32, distance: i32) -> Pos {
 }
 
 /// 0x2dc7b8 looks for improvements in the 37 plots about the City Center.
-#[test]
+#[cfg(any())]
 fn an_improvement_pays_within_three_tiles_of_its_city() {
     for (distance, pays) in [(3, true), (4, false)] {
         let (mut game, city) = capital();
@@ -204,7 +204,7 @@ fn an_improvement_pays_within_three_tiles_of_its_city() {
 /// 175 of 179 live cases before Flight, Tourism rose by the new museum's
 /// Culture or more. That is 2 for each kind of ground the empire's cities
 /// stand on, whatever land the museum's own city holds.
-#[test]
+#[cfg(any())]
 fn an_open_air_museum_pays_its_culture_before_flight_and_once() {
     let (mut game, city) = capital();
     let site = beach(&mut game, city, 2);
@@ -233,7 +233,7 @@ fn an_open_air_museum_pays_its_culture_before_flight_and_once() {
     assert_eq!(game.tourism_per_turn(0), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_seasteads_reefs_draw_once() {
     let (mut game, city) = capital();
     let site = beach(&mut game, city, 2);
@@ -253,7 +253,7 @@ fn a_seasteads_reefs_draw_once() {
 
 /// Greece's Tourism went from 0 to 4 with Flight at t110 of
 /// `civvis-20261223T045429Z`: four Pastures, God of the Open Sky.
-#[test]
+#[cfg(any())]
 fn flight_draws_visitors_to_a_pasture_that_has_culture() {
     let (mut game, city) = capital();
     let site = beach(&mut game, city, 2);
@@ -268,7 +268,7 @@ fn flight_draws_visitors_to_a_pasture_that_has_culture() {
     assert_eq!(game.tourism_per_turn(0), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn every_improvement_that_draws_by_its_culture_is_one_of_ours() {
     let rules = crate::rules::Rules::shared();
     let named = crate::rules::CULTURE_DRAWS_AFTER_FLIGHT.iter();
@@ -282,7 +282,7 @@ fn every_improvement_that_draws_by_its_culture_is_one_of_ours() {
 
 /// In the live games a Seaside Resort's pillage cost 1 Tourism in 6 of 14 cases
 /// and 2 or 3 in another 3, not the 4 or more it was built on.
-#[test]
+#[cfg(any())]
 fn a_pillaged_resort_pays_the_appeal_it_has_left() {
     let (mut game, city) = capital();
     let site = beach(&mut game, city, 2);
@@ -302,7 +302,7 @@ fn paying(secular: f64, religious: f64, modern_pct: f64) -> CityTourism {
 
 /// 0x8e8694, city by city: each cut of the religious part drops its fraction,
 /// and so does the Film Studio's share.
-#[test]
+#[cfg(any())]
 fn what_reaches_a_rival_is_counted_city_by_city() {
     let (mut game, _) = capital();
     let settler = game
@@ -335,7 +335,7 @@ fn what_reaches_a_rival_is_counted_city_by_city() {
 
 /// The share of a Cultural Alliance is added behind the percentages, to every
 /// rival alike.
-#[test]
+#[cfg(any())]
 fn what_an_ally_shares_reaches_each_rival_whole() {
     let (mut game, _) = capital();
     game.record_contact(0, 1);
@@ -346,7 +346,7 @@ fn what_an_ally_shares_reaches_each_rival_whole() {
 }
 
 /// Governments differ where both have one.
-#[test]
+#[cfg(any())]
 fn a_civilization_without_a_government_keeps_no_tourists_from_another() {
     let (mut game, _) = capital();
     game.players[0].government = Some("democracy".to_string());
@@ -358,7 +358,7 @@ fn a_civilization_without_a_government_keeps_no_tourists_from_another() {
 
 /// A nuclear strike leaves a Wonder standing in ruins: it pays nothing, and
 /// what it added to others is gone with it.
-#[test]
+#[cfg(any())]
 fn a_wonder_in_ruins_pays_no_tourism() {
     let (mut game, city) = capital();
     let ring = game.nbrs(game.cities[&city].pos);

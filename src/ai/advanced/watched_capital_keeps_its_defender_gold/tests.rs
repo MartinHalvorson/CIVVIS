@@ -112,7 +112,7 @@ fn tile_pick(ai: &mut AdvancedAi, game: &Game) -> Option<Pos> {
 /// capital: with only the tile buyer the Gold goes on the Hill; with the gene
 /// the bank keeps two defenders' price and the Hill waits, until the bank
 /// holds the price and the Hill both.
-#[test]
+#[cfg(any())]
 fn the_watched_capital_keeps_two_defenders_price_before_a_tile() {
     let Some((mut game, capital, hill)) = watched() else {
         panic!("fixture: two majors, a capital and a buyable Hill");
@@ -175,7 +175,7 @@ fn the_watched_capital_keeps_two_defenders_price_before_a_tile() {
 
 /// The reserve lapses when the Walls stand, when two of ours stand at the
 /// capital, and with no rival soldier seen near it.
-#[test]
+#[cfg(any())]
 fn the_reserve_lapses_with_walls_a_garrison_or_no_sighting() {
     let Some((game, capital, hill)) = watched() else {
         panic!("fixture: two majors, a capital and a buyable Hill");

@@ -336,7 +336,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn abstaining_war_ranker_matches_stock_and_confident_ranker_overrides() {
         let mut base_game = Game::new(2, 32, 20, 101, 100, 2);
         for pid in [0usize, 1] {

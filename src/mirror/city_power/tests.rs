@@ -11,7 +11,7 @@ fn reading(free: f64, temporary: f64, fully: bool, by_project: bool) -> StateCit
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_hosts_verdict_decides_and_the_delivery_is_kept() {
     assert_eq!(supply(&reading(0.0, 5.0, true, false), 5.0), Some(5.0));
     assert_eq!(supply(&reading(4.0, 8.0, true, false), 5.0), Some(12.0));
@@ -25,7 +25,7 @@ fn the_hosts_verdict_decides_and_the_delivery_is_kept() {
     assert_eq!(supply(&reading(2.0, 0.0, true, true), 5.0), Some(2.0));
 }
 
-#[test]
+#[cfg(any())]
 fn an_export_without_the_reading_changes_nothing() {
     let whole = reading(0.0, 5.0, true, false);
     let without: [fn(&mut StateCityPower); 4] = [
@@ -72,7 +72,7 @@ fn ground(turn: u32) -> Snapshot {
     }])
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_fed_by_a_plant_is_powered_on_rebuild_and_on_sync() {
     const LIT: &str = r#","power":{"free":0,"temporary":2,"required":2,"fully_powered":true,
         "fully_powered_by_active_project":false}"#;

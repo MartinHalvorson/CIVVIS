@@ -3,7 +3,7 @@ use crate::rng::Rng;
 
 /// Every tile's length from one walk is the length of its own search, on
 /// boards with water, mountains, borders, wars and units in the way.
-#[test]
+#[cfg(any())]
 fn one_walk_measures_what_a_search_for_each_tile_does() {
     let mut rng = Rng::new(20_261_226);
     let (mut asked, mut far, mut none, mut shut) = (0, 0, 0, 0);

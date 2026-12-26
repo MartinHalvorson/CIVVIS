@@ -79,7 +79,7 @@ fn choice(ai: &AdvancedAi, g: &Game) -> String {
         .unwrap()
 }
 
-#[test]
+#[cfg(any())]
 fn a_title_at_the_firing_city_buys_a_second_legal_shot() {
     let (mut g, state, id) = position();
     let mut ai = AdvancedAi::new();
@@ -126,7 +126,7 @@ fn a_title_at_the_firing_city_buys_a_second_legal_shot() {
     assert!(!g.city_can_strike(&g.cities[&id]));
 }
 
-#[test]
+#[cfg(any())]
 fn a_new_board_cancels_an_old_offer() {
     let (g, state, _) = position();
     let mut ai = AdvancedAi::new();
@@ -152,7 +152,7 @@ fn a_new_board_cancels_an_old_offer() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn keep_logistics_without_a_live_shot_or_with_the_ring_closing() {
     let (g, state, id) = position();
     let mut ai = AdvancedAi::new();

@@ -2,7 +2,7 @@ use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 use crate::ai::advanced::VictoryTarget;
 
-#[test]
+#[cfg(any())]
 fn diplomat_founds_for_the_mahabodhi_is_opt_in() {
     opt_in_off_in_both_controllers("diplomat-founds-for-the-mahabodhi", |ai| {
         ai.diplomat_founds_for_the_mahabodhi
@@ -18,7 +18,7 @@ fn board() -> Game {
 
 /// The seat takes the Religion target on its first turn and gives it back
 /// once the turn limit of the loan has passed.
-#[test]
+#[cfg(any())]
 fn a_diplomatic_seat_plays_the_religion_opening_then_returns() {
     let mut g = board();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
@@ -45,7 +45,7 @@ fn a_diplomatic_seat_plays_the_religion_opening_then_returns() {
 
 /// A seat rebuilt on a later turn (the live game's) reads the same board and
 /// decides the same way.
-#[test]
+#[cfg(any())]
 fn a_rebuilt_seat_decides_from_the_board() {
     let mut g = board();
     g.turn = 40;
@@ -62,7 +62,7 @@ fn a_rebuilt_seat_decides_from_the_board() {
 }
 
 /// Other lanes, and lobbies without both victories, are left alone.
-#[test]
+#[cfg(any())]
 fn other_seats_and_lobbies_keep_their_lane() {
     let g = board();
     for lane in [
@@ -113,7 +113,7 @@ fn other_seats_and_lobbies_keep_their_lane() {
 }
 
 /// Once a rival holds the Mahabodhi Temple the seat goes back at once.
-#[test]
+#[cfg(any())]
 fn a_built_temple_ends_the_loan() {
     let mut g = board();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);

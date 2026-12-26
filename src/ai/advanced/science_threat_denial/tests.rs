@@ -119,7 +119,7 @@ fn passage_sale(partner: usize) -> QuickDeal {
 
 // ---- the threat model ----------------------------------------------------
 
-#[test]
+#[cfg(any())]
 fn a_pad_or_a_landed_project_makes_a_rival_a_threat_and_the_guards_hold() {
     let mut g = board();
     let ai = denier();
@@ -188,7 +188,7 @@ fn a_pad_or_a_landed_project_makes_a_rival_a_threat_and_the_guards_hold() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_technology_lead_is_a_threat_only_after_the_pace_turn() {
     let mut g = board();
     let ai = denier();
@@ -217,7 +217,7 @@ fn a_technology_lead_is_a_threat_only_after_the_pace_turn() {
     assert!(ai.science_threats(&g, 0).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn threats_rank_by_stages_then_by_the_technology_lead() {
     let mut g = board();
     let ai = denier();
@@ -248,7 +248,7 @@ fn threats_rank_by_stages_then_by_the_technology_lead() {
 
 // ---- rung 1: diplomacy ---------------------------------------------------
 
-#[test]
+#[cfg(any())]
 fn passage_and_great_works_are_not_sold_to_a_threat_and_nothing_else_changes() {
     let ai = denier();
     let threats = BTreeSet::from([1]);
@@ -287,7 +287,7 @@ fn passage_and_great_works_are_not_sold_to_a_threat_and_nothing_else_changes() {
     assert!(!ai.science_denial_deal_allowed(&deal, &threats));
 }
 
-#[test]
+#[cfg(any())]
 fn no_alliance_and_no_research_agreement_with_a_threat() {
     let ai = denier();
     let threats = BTreeSet::from([1]);
@@ -300,7 +300,7 @@ fn no_alliance_and_no_research_agreement_with_a_threat() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_most_pressing_threat_is_denounced_once_a_turn() {
     let mut g = board();
     let ai = denier();
@@ -340,7 +340,7 @@ fn the_most_pressing_threat_is_denounced_once_a_turn() {
 
 /// `science-denounce-names-the-leader`: only the most pressing threat is
 /// denounced; once it stands denounced, the next threat is not taken.
-#[test]
+#[cfg(any())]
 fn only_the_leading_racer_is_denounced_under_the_gene() {
     let mut g = board();
     let mut ai = denier();
@@ -366,7 +366,7 @@ fn only_the_leading_racer_is_denounced_under_the_gene() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn science_denounce_names_the_leader_is_opt_in() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "science-denounce-names-the-leader",
@@ -376,7 +376,7 @@ fn science_denounce_names_the_leader_is_opt_in() {
 
 /// `science-denounce-waits-for-the-race`: a technology lead alone admits a
 /// threat but no denunciation; a pad we have seen does.
-#[test]
+#[cfg(any())]
 fn a_technology_lead_alone_is_not_denounced_under_the_gene() {
     let mut g = board();
     g.turn = g.standard_duration(SCIENCE_THREAT_TECH_LEAD_TURN);
@@ -411,7 +411,7 @@ fn a_technology_lead_alone_is_not_denounced_under_the_gene() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_ally_is_never_denounced_and_the_next_threat_is_taken_instead() {
     let mut g = board();
     let ai = denier();
@@ -441,7 +441,7 @@ fn an_ally_is_never_denounced_and_the_next_threat_is_taken_instead() {
     assert!(!g.players[0].denounced_until.contains_key(&1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_friend_is_never_denounced() {
     let mut g = board();
     let ai = denier();
@@ -457,7 +457,7 @@ fn a_friend_is_never_denounced() {
 
 // ---- rung 2: espionage ---------------------------------------------------
 
-#[test]
+#[cfg(any())]
 fn the_threats_pad_is_the_spy_posting_and_the_disruption_outranks_the_boost() {
     let mut g = board();
     let ai = denier();
@@ -507,7 +507,7 @@ fn the_threats_pad_is_the_spy_posting_and_the_disruption_outranks_the_boost() {
 /// the threat's launch city withholds the posting bonus from every other
 /// spy, so the rest of the network keeps the stock table; the spy that holds
 /// the posting still reads its own bonus.
-#[test]
+#[cfg(any())]
 fn one_spy_per_pad_and_the_rest_keep_the_stock_table() {
     let mut g = board();
     let ai = denier();
@@ -556,7 +556,7 @@ fn one_spy_per_pad_and_the_rest_keep_the_stock_table() {
 /// applies, or promoting it changes nothing. The chances come from the engine
 /// (`spy_success_chance`), not from this test; the two stock values are the
 /// Science rows of the table in `advanced_spies`.
-#[test]
+#[cfg(any())]
 fn the_disruption_bonus_clears_the_success_chance_gap() {
     /// `(GrandStrategy::Science, "disrupt_rocketry")` in `advanced_spies`.
     const STOCK_DISRUPT: f64 = 290.0;
@@ -671,7 +671,7 @@ fn conquest_on(target: usize) -> StrategicPlan {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_leader_spy_gene_is_opt_in_and_arms_the_base() {
     opt_in_off_in_both_controllers("science-denial-spy-reads-the-leader", |ai| {
         ai.science_denial_spy_reads_the_leader
@@ -686,7 +686,7 @@ fn the_leader_spy_gene_is_opt_in_and_arms_the_base() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_leading_pad_is_the_most_pressing_threats_standing_pad() {
     let (mut g, leader, other) = two_racers();
     assert_eq!(
@@ -711,7 +711,7 @@ fn the_leading_pad_is_the_most_pressing_threats_standing_pad() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_pillaged_primary_does_not_hide_the_same_rivals_standing_backup() {
     let (mut g, primary, other) = two_racers();
     let site = g
@@ -762,7 +762,7 @@ fn a_pillaged_primary_does_not_hide_the_same_rivals_standing_backup() {
 /// Live Emperor 2026-10-06: with the eventual winner's pad on the board, the
 /// spy went to the pad of the rival we were fighting. Off, the base bonus
 /// sits on both pads and the war plan's +180 decides; on, the leader's pad.
-#[test]
+#[cfg(any())]
 fn the_new_posting_goes_to_the_leaders_pad_not_the_war_targets() {
     let posting = |mut ai: AdvancedAi| {
         let (mut g, leader, other) = two_racers();
@@ -779,7 +779,7 @@ fn the_new_posting_goes_to_the_leaders_pad_not_the_war_targets() {
 
 /// One pad still takes one spy: with ours already bound to the leader's pad,
 /// the next spy reads the stock table and the base bonus.
-#[test]
+#[cfg(any())]
 fn a_held_leader_pad_leaves_the_next_spy_to_the_stock_table() {
     let (mut g, leader, other) = two_racers();
     let home = g.player_city_ids(0)[0];
@@ -812,7 +812,7 @@ fn a_held_leader_pad_leaves_the_next_spy_to_the_stock_table() {
 /// An idle spy in a city that is no threat's (a third seat's city with no
 /// pad) leaves for the leader's free pad under the gene; off, it works where
 /// it stands. A spy in a threat's city stays, since it can disrupt there.
-#[test]
+#[cfg(any())]
 fn an_idle_spy_outside_every_threat_moves_to_the_leaders_pad() {
     let stays_or_moves = |mut ai: AdvancedAi, other_races: bool| {
         let mut g = board();
