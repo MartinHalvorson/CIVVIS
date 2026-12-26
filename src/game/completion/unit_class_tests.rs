@@ -67,8 +67,26 @@ fn training_buildings_teach_the_classes_on_their_lists() {
     }
 }
 
+/// `ABILITY_EXPERT_MARKSMAN` for `CLASS_WARAKAQ`: "+1 additional attack per turn".
 #[test]
-fn the_venetian_arsenal_copies_every_ship_but_a_raider() {
+fn the_warakaq_attacks_twice_a_turn() {
+    let (mut game, city) = capital();
+    let center = game.cities[&city].pos;
+    for (kind, attacks) in [("warakaq", 2), ("skirmisher", 1)] {
+        let unit = game.spawn_test_unit(kind, 0, center);
+        assert_eq!(game.unit_max_attacks(unit), attacks, "{kind}");
+        game.units
+            .get_mut(&unit)
+            .unwrap()
+            .promotions
+            .insert(crate::name!("breakthrough"));
+        assert_eq!(game.unit_max_attacks(unit), attacks + 1, "{kind}, promoted");
+        game.remove_unit(unit);
+    }
+}
+
+#[test]
+fn the_venetian_arsenal_copies_every_ship() {
     let (mut game, city) = capital();
     let center = game.cities[&city].pos;
     let wonder = crate::name!("venetian_arsenal");
@@ -82,10 +100,10 @@ fn the_venetian_arsenal_copies_every_ship_but_a_raider() {
         ("galley", true),
         ("frigate", true),
         ("aircraft_carrier", true),
-        ("privateer", false),
-        ("submarine", false),
-        ("nuclear_submarine", false),
-        ("sea_dog", false),
+        ("privateer", true),
+        ("submarine", true),
+        ("nuclear_submarine", true),
+        ("sea_dog", true),
         ("warrior", false),
     ] {
         assert_eq!(game.arsenal_copies(0, Name::new(kind)), copied, "{kind}");

@@ -19,8 +19,10 @@ impl Game {
         (yields, surplus)
     }
 
-    /// Bank Food once at the population that actually consumes it. A city
-    /// can gain at most one citizen and keeps any fractional overflow.
+    /// Bank Food once at the population that actually consumes it: a turn's
+    /// surplus, or what a Builder harvested. A city can gain at most one citizen
+    /// and keeps the rest, up to 1 less than the next one needs (`2e8118` in the
+    /// shipped library).
     ///
     /// A city that cannot feed itself loses a citizen, and what is left of its
     /// bank. It then stands one deficit short of growing back, which is why
@@ -32,6 +34,11 @@ impl Game {
         if city.food >= need {
             city.food -= need;
             self.increase_city_population(cid, 1);
+            let next = self.growth_cost(self.cities[&cid].pop);
+            let city = self.cities.get_mut(&cid).unwrap();
+            if city.food > next {
+                city.food = next - 1.0;
+            }
         } else if city.food < 0.0 {
             let left = city.pop - 1;
             if left > 0 {

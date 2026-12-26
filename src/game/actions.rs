@@ -1509,7 +1509,7 @@ impl Game {
             match yield_type.as_str() {
                 "production" => self.cities.get_mut(&cid).unwrap().production += amount,
                 "gold" => self.players[pid].gold += amount,
-                _ => self.cities.get_mut(&cid).unwrap().food += amount,
+                _ => self.bank_city_food(cid, amount),
             }
         }
         if removed_feature.as_deref().is_some_and(|feature| {
