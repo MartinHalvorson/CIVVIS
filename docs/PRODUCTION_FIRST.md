@@ -150,12 +150,19 @@ every victory open in half the games and Diplomacy closed in the other half):
 
 | Players | Science at turn 120 | Culture from turn 75 | How it was counted |
 | --- | ---: | ---: | --- |
-| 3 | 18 of 98 | **32 of 93** (z +2.5) | games with one ProdMaxxer (`9b24a6a81`) |
-| 4 | 39 of 300 | **59 of 300** (z +2.4) | one ProdMaxxer a game, both on the same maps (`ba68ab4ad`) |
+| 3 | 42 of 300 | **87 of 300** (z +4.8) | one ProdMaxxer a game, both on the same maps (`ba68ab4ad`) |
+| 3 | 18 of 98 | 32 of 93 (z +2.5) | games with one ProdMaxxer (`9b24a6a81`) |
+| 4 | 39 of 300 | **59 of 300** (z +2.4) | the same |
 | 6 | 45 of 250 | 35 of 250 (z -1.4) | the same |
 
 So it holds with three and four, and with more civilizations the plan still turns to
 Science on turn 120.
+
+With three players a seat on Science has since learned to fight the leader of the Culture
+race (#10507, `docs/VICTORY_GENES.md`). That took ProdMaxxer's Science from 42 to 57 of
+those 300 games. Culture from turn 75 still won more on the same maps, 87: 59 maps only
+that way and 29 only the other (z +3.2). Most of the difference is in the games with every
+victory open, 48 to 24; with Diplomacy closed it was 39 to 33.
 
 The day before it won more, before main changed how a runaway Culture race is answered
 and how well Science plays. Games with one ProdMaxxer only:
