@@ -667,6 +667,15 @@ pub struct ImprovementSpec {
     pub effects: BTreeMap<String, f64>,
 }
 
+impl ImprovementSpec {
+    /// Whether a game can have this improvement. Traps, barricades and the
+    /// like belong to scenarios and modes no game here is played in, and a
+    /// Rock Band plays and leaves nothing on the tile, so its row is unused.
+    pub fn is_in_play(&self, id: &str) -> bool {
+        id != "rock_concert" && !self.effects.contains_key("scenario_only")
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct UnitSpec {
     pub class: String,
@@ -4925,7 +4934,9 @@ impl Rules {
             add("district", id, &spec.tech, &spec.civic);
         }
         for (id, spec) in &self.improvements {
-            add("improvement", id, &spec.tech, &spec.civic);
+            if spec.is_in_play(id) {
+                add("improvement", id, &spec.tech, &spec.civic);
+            }
         }
         for (id, spec) in &self.resources {
             add("resource", id, &spec.tech, &spec.civic);
