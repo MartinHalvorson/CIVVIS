@@ -8086,6 +8086,8 @@ fn step_host_climate(ctx: &mut HostStepCtx<'_>) {
             }
             if let Some(submerged) = plot.submerged {
                 tile.submerged = submerged;
+                // The host does not say whether it has changed hands since.
+                tile.still_walked = submerged;
             }
             tile.fallout_until = plot.fo.unwrap_or(0);
         }
