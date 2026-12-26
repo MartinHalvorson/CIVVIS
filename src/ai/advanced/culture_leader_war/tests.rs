@@ -177,6 +177,10 @@ fn a_science_seat_answers_an_ordinary_culture_leader() {
         assert_eq!(reads(&mut g, 10, 0, other), (false, None), "{other:?}");
     }
 
+    let mut large = board(6);
+    large.handicap_exempt.clear();
+    assert_eq!(reads(&mut large, 10, 0, science), (false, None), "six");
+
     let mut duel = board(2);
     duel.handicap_exempt.clear();
     tourists(&mut duel, 20, 40);
