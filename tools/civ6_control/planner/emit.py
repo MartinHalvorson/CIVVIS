@@ -51,6 +51,54 @@ def short_exit(b: Block) -> bool:
     return not b.targets and len(b.lines) <= 2 and not b.loop
 
 
+def diamonds(blocks: list[Block]) -> list[Block]:
+    """Emit a local if/else when both arms continue in the same place.
+
+    Do this after checking register initialization, while the two arms are
+    still distinct paths. Never move a loop head or duplicate another entry.
+    Bound the number of lines folded into an arm so the Lua parser's nesting
+    and jump limits remain well out of reach.
+    """
+    incoming = Counter(t for b in blocks for t in b.targets)
+    incoming[blocks[0]] += 1
+
+    def arm(parent, child):
+        return (child.index > parent.index and not child.loop and incoming[child] == 1
+                and len(child.targets) == 1 and len(child.lines) <= 40)
+
+    for b in reversed(blocks):
+        if len(b.targets) != 2 or b.switch:
+            continue
+        yes, no = b.targets
+        y = yes.targets[0] if arm(b, yes) else None
+        n = no.targets[0] if arm(b, no) else None
+        if y is no:
+            tail = no
+        elif n is yes:
+            tail = yes
+        elif y is not None and y is n:
+            tail = y
+        else:
+            continue
+        b.lines.append(f"if {b.condition} then")
+        if yes is not tail:
+            b.lines.extend(yes.lines)
+            incoming[yes] = 0
+        if no is not tail:
+            b.lines.append("else")
+            b.lines.extend(no.lines)
+            incoming[no] = 0
+        b.lines.append("end")
+        incoming[tail] -= 1
+        b.targets = [tail]
+        if (tail.index > b.index and not tail.loop and incoming[tail] == 1
+                and len(b.lines) + len(tail.lines) <= 100):
+            incoming[tail] = 0
+            b.lines.extend(tail.lines)
+            b.targets, b.condition, b.switch = tail.targets, tail.condition, tail.switch
+    return [b for b in blocks if incoming[b]]
+
+
 def groups(blocks: list[Block]) -> list[Block]:
     """Only destinations of non-inlined edges need a program counter."""
     incoming = Counter(t for b in blocks for t in b.targets)
@@ -121,7 +169,7 @@ class Output:
             if fn.types[i] == I64:
                 self.given.append(f"w{i}")
         self.zeros = zeroed(blocks, set(self.given))
-        self.roots = groups(blocks)
+        self.roots = groups(diamonds(blocks))
         self.head = None
         self.closed = False
 

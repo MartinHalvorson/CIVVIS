@@ -45,7 +45,7 @@ ESCAPES = tuple(chr(i) if 32 <= i < 127 and i not in (34, 92)
 I = b"\x7f"
 NATIVE = {
     "memchr": (re.compile(r"6memchr6memchr6memchr$"), (I * 4, b"")),
-    "memcmp": (re.compile(r"^(memcmp|bcmp)$"), (I * 3, I)),
+    "memcmp": (re.compile(r"^memcmp$"), (I * 3, I)),
     "skip_to_escape": (re.compile(r"9SliceRead14skip_to_escape$"), (I * 2, b"")),
 }
 

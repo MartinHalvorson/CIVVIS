@@ -877,7 +877,10 @@ local function emit(kind, payload)
 	-- Hand the very same observations and receipts straight to the planner.
 	-- No board, especially a rival's fogged view, belongs in the user's log.
 	if cfg.SoloEmbedded == true then
-		CivvisSolo.channel.emit(kind, payload, encode(payload, memo));
+		-- pendingCount also includes watches. Only pushes represent real
+		-- queued requests. Keep the counter out of the worker's journal.
+		local queued = kind == "orders" and CivvisQueue.stats.queued or nil;
+		CivvisSolo.channel.emit(kind, payload, encode(payload, memo), queued);
 		return;
 	end
 	local line = CivvisK.PREFIX .. encode(payload, memo);
