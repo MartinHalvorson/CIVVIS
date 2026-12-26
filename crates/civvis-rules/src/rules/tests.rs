@@ -744,9 +744,10 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-26: Great Generals and Great Admirals are units, and `retires` says where
     // each may be used; Military Organization gives Generals their 2 Movement.
     // 2026-12-26: Bolívar's Comandante Generals are units.
+    // 2026-12-26: a City Park has 3 Culture from Liang beside its own 1.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:b55a1e2a283b8fb8"
+        "fnv1a64:fad92a71352af449"
     );
 }
 

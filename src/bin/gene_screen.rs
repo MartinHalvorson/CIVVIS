@@ -1646,6 +1646,10 @@ struct TraceSample {
     /// exempts every measured seat).
     handicapped: bool,
     cities: usize,
+    /// Power on this turn. The final row can be hundreds of turns later.
+    /// Older traces omit this field, even for a seat with an army.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    military: Option<f64>,
     population: i64,
     production: f64,
     food: f64,
@@ -1777,6 +1781,7 @@ impl TraceSample {
             turn: g.turn,
             alive: g.players[pid].alive,
             handicapped: !g.is_handicap_exempt(pid),
+            military: Some(g.military_power(pid)),
             cities: cities.len(),
             population,
             production: yields.production,
@@ -11088,6 +11093,7 @@ mod tests {
             alive: true,
             handicapped: true,
             cities: 6,
+            military: Some(521.5),
             population: 45,
             production: 134.5,
             food: 60.0,
@@ -11128,6 +11134,10 @@ mod tests {
         let text = serde_json::to_string(&traced).expect("serializes");
         let back: Row = serde_json::from_str(&text).expect("parses");
         assert_eq!(back.trace, traced.trace);
+        let mut old = serde_json::to_value(&traced.trace[0]).expect("sample");
+        old.as_object_mut().unwrap().remove("military");
+        let old: TraceSample = serde_json::from_value(old).expect("pre-military sample");
+        assert_eq!(old.military, None);
         let without: Row =
             serde_json::from_str(&serde_json::to_string(&plain).expect("serializes"))
                 .expect("parses");
@@ -12726,6 +12736,7 @@ mod tests {
         g.players[0].combat_ledger.units_lost_to_barbarians = 2;
         g.players[0].combat_ledger.civilians_lost = 1;
         let sample = TraceSample::observe(&g, 0);
+        assert_eq!(sample.military, Some(g.military_power(0)));
         assert_eq!(sample.units_killed, Some(4));
         assert_eq!(sample.units_lost, Some(2));
         assert_eq!(sample.units_lost_to_majors, Some(0));

@@ -215,10 +215,10 @@
       if (!gaps.length || !state.fair) return "";
       const clear = gaps.filter((g) => g.clear).map((g) => g.name), open = gaps.filter((g) => !g.clear).map((g) => g.name);
       const group = state.cheat ? "no-cheat CIVVIS" : "CIVVIS";
-      const first = (WITHIN[state.sort] || "In " + nameOf(state.sort)) + ", " + gaps[0].first + (clear.length ? " is clearly ahead of " : " leads the " + group + " strategies, but ");
+      const first = (WITHIN[state.sort] || "In " + nameOf(state.sort)) + ", " + gaps[0].first + (clear.length ? " is clearly ahead of " : " is rated highest of the " + group + " strategies, but ");
       if (!open.length) return first + (clear.length > 2 ? "every other " + group + " strategy" : listOf(clear)) + ".";
-      if (!clear.length) return first + (open.length > 2 ? "the other " + (NUMBER[open.length] || open.length) + " are" : listOf(open) + (open.length > 1 ? " are" : " is")) + " too close to call.";
-      return first + listOf(clear) + "; " + (open.length > 2 ? "the other " + (NUMBER[open.length] || open.length) + " " + group + " strategies are" : listOf(open) + (open.length > 1 ? " are" : " is")) + " too close to call.";
+      if (!clear.length) return first + (open.length > 2 ? "the other " + (NUMBER[open.length] || open.length) + " could each" : listOf(open) + " could") + " be as strong.";
+      return first + listOf(clear) + "; " + (open.length > 2 ? "the other " + (NUMBER[open.length] || open.length) + " " + group + " strategies could each" : listOf(open) + " could") + " be as strong.";
     };
     // What each mark on the table says, and whether it is on it.
     const marks = (listed) => {

@@ -446,7 +446,8 @@ fn liang_executes_district_fisheries_parks_and_water_works() {
     let amenities = game.city_local_amenities(&game.cities[&city]);
     game.map.tiles.get_mut(&park).unwrap().improvement = Some(crate::name!("city_park"));
     let developed_park = game.player_tile_yields(0, park, &game.map.tiles[&park]);
-    assert_eq!(developed_park.culture - bare_park.culture, 3.0);
+    // 1 of its own and 3 while Liang is there.
+    assert_eq!(developed_park.culture - bare_park.culture, 4.0);
     assert_eq!(game.tile_appeal(center) - center_appeal, 2);
     assert_eq!(
         game.city_local_amenities(&game.cities[&city]) - amenities,
