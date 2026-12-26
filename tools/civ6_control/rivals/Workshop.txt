@@ -69,6 +69,8 @@ Choose Strongest for a focus on science and culture, JackOfAllTrades for opponen
 [h2]See it working[/h2]
 After a CIVVIS opponent plays, open Reports → Global → CIVVIS AI fix. Connected means the game requested a strategy and the mod answered. With the CIVVIS app open it says CIVVIS app instead. After loading a save, play one more turn if it says Waiting.
 
+[b]Your Elo[/b] estimates your performance in this game. In an Ancient Era start, check back from turn 40 on Standard speed or turn 20 on Online speed. Compare your score, Science and Culture with recorded Prince and Deity games. In Single Player, the result and opponent difficulties also count at the end. The estimate stays on your computer.
+
 Compare your pace with simulated victories and browse the counterplay guides. For a closer look, enable CIVVIS open playbooks in Advanced Setup to see recent decisions by rivals you have met. It is off by default.
 
 [b]Beta scope[/b]

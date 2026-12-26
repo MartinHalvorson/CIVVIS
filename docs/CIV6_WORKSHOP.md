@@ -139,6 +139,27 @@ have met, enable **CIVVIS open playbooks** in Advanced Setup. Each page
 explains the most recent decision and lists up to three changes. This is
 off by default. A change of local player closes the panel.
 
+### Your Elo
+
+Open **Reports → Global → CIVVIS AI fix → Your Elo** in a local game.
+For an Ancient Era start, the first estimate appears on turn 20 at Online
+speed or turn 40 at Standard speed. Reopen the report as you play. It shows
+your score, Science and Culture alongside the typical Prince and Deity
+opponent at the same stage. It highlights your strongest measure relative
+to those benchmarks. You can check before meeting anyone.
+
+This is a rough estimate for **one game**. A religious rush can win with a
+small economy. A large empire can lead on score and still lose. At the end
+of a game against individual AI opponents the estimate takes account of the
+actual result, the number of opponents and their difficulties. Look for
+**Est. Elo** beside the tabs on the end screen. Hover for the breakdown.
+The estimate stays local. It adds nothing to the public leaderboard or
+your save.
+
+Team games, games with other people and games with unconfirmed difficulties
+use pace alone. Later-era starts have only a result estimate. In Hot Seat
+each person sees their own figures. Switching players hides the report.
+
 ## What opponents do
 
 | Playbook | Opening | Later priorities |
@@ -413,6 +434,52 @@ on which tile. It reads the scripts only. `not_compared` names the other files t
 6. Test a local Hot Seat handoff. The report must close. Compare fresh games
    against the same seeds and difficulty without AI fix before claiming
    changes in win rate.
+
+### How the player estimate is calculated
+
+The [report](../tools/civ6_control/rivals/PlayerElo.lua) uses two separate
+measurements. Neither needs a connection or the desktop engine.
+
+* **Pace.** Add the logs of one plus each of score, Science per turn and
+  Culture per turn. Equal proportional changes have equal weight. Place
+  that sum on a straight line between the sums for Prince (1000) and
+  Deity (1944), limiting the extrapolation to 400–2600. Interpolate the
+  benchmarks every turn, scaling time by the game speed cost multiplier.
+  Past Online turn 180 the report labels the projection and extends the
+  trend from turns 150–180. Display the estimate to the nearest ten.
+* **Result.** Use [CIVVIS multiplayer Elo](ELO.md) strengths
+  `10^((Elo - 1000) / 400)`. The other side's strength is the sum over
+  the original opponents, including those eliminated. Use each seat's
+  applied bonus level or its ordinary difficulty, with Prince and Deity
+  as the limits of the measured scale. The Firaxis level stands in for
+  the difficulty of an AI fix or app opponent too. One virtual draw
+  against the pace estimate (1000 without a reading) keeps one win or
+  loss finite. Solve for the strength whose expected wins against pace
+  and the field add up to 1.5 after victory or 0.5 after defeat. With
+  1000 pace against five Prince opponents, a win gives 1360 and a loss
+  gives 920. Reopening the report adds no games.
+
+The calibration used ledger `2204c6eb6013987b46f81110217e31954ec43ec3`
+and the readers at `146564ed2f`. From `home_rankings.results` take
+six-player Continents games from 2026-11-24 UTC onward with at least 15
+turns, `tag == game`, a win, rival victory or defeat, Online speed and no
+reported rival mods. Pool the victory settings. Applying
+`elo_page.fit_verified` to each target's twin against five opponents in
+those 824 games gives 1000, 1386, 1662, 1866 and 1944 from Prince through
+Deity. These fixed benchmarks differ from the site's rolling categories.
+
+For the pace table take the last 30 Prince and last 30 Deity games in
+ledger order. Every ten turns from 20 to 180, use the first `state` on
+that turn and take the median of each measure across its recorded rivals
+with all three measures available. Round each median to one decimal.
+Early samples are small because the recorder saw only rivals it had met.
+
+In a separate check on the first ten games at each of King, Emperor and
+Immortal, the built report rated 1,250 rival observations. Mean absolute
+error against the difficulty rating was 237 points, compared with 279
+using score alone, weighting each game equally. This checks the AI pace
+scale. Accuracy for humans, other setups and individual victory paths is
+unknown.
 
 ### Measuring strength in the game
 
