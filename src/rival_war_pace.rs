@@ -1054,8 +1054,8 @@ pub fn rhai_turn_chance(
     let (_, soldiers, _) = reach(g, rival, target, true)?;
     let soldiers = soldiers as f64 / RHAI_SOLDIERS_SEEN;
     let logit = rhai_logit(nearest_seen_city(g, rival, target), soldiers, also, g.turn)
-        + (f64::from(pct) / RHAI_FITTED_PCT).ln();
-    Some(1.0 / (1.0 + (-logit).exp()))
+        + crate::math::ln(f64::from(pct) / RHAI_FITTED_PCT);
+    Some(1.0 / (1.0 + crate::math::exp(-logit)))
 }
 
 /// The fitted log-odds per turn that a live RHAI rival opens a war:
@@ -1645,7 +1645,7 @@ mod tests {
         // soldier or more in sight near our cities on a quarter of them.
         let chance = |tiles, soldiers: f64, turn| {
             let logit = rhai_logit(tiles, soldiers, false, turn);
-            100.0 / (1.0 + (-logit).exp())
+            100.0 / (1.0 + crate::math::exp(-logit))
         };
         let far = chance(Some(30), 0.0, 40);
         let near = chance(Some(9), 0.0, 40);
@@ -1705,7 +1705,7 @@ mod tests {
         let soldiers = soldiers as f64 / RHAI_SOLDIERS_SEEN;
         let logit = rhai_logit(None, soldiers, false, g.turn);
         assert!(
-            (unseen - 1.0 / (1.0 + (-logit).exp())).abs() < 1e-12,
+            (unseen - 1.0 / (1.0 + crate::math::exp(-logit))).abs() < 1e-12,
             "{unseen}"
         );
         g.players[0].explored.insert(their_city);
@@ -1716,7 +1716,7 @@ mod tests {
         let half = rhai_turn_chance(&g, 1, 0, 280, false).expect("met and at peace");
         let logit = rhai_logit(nearest_seen_city(&g, 1, 0), soldiers, false, g.turn);
         assert!(
-            (full - 1.0 / (1.0 + (-logit).exp())).abs() < 1e-12,
+            (full - 1.0 / (1.0 + crate::math::exp(-logit))).abs() < 1e-12,
             "{full}"
         );
         assert!(
@@ -1778,11 +1778,11 @@ mod tests {
             g.turn,
         );
         assert!(
-            (after - 1.0 / (1.0 + (-logit).exp())).abs() < 1e-12,
+            (after - 1.0 / (1.0 + crate::math::exp(-logit))).abs() < 1e-12,
             "{after}"
         );
         let odds = |p: f64| p / (1.0 - p);
-        let step = (odds(after) / odds(before)).ln();
+        let step = crate::math::ln(odds(after) / odds(before));
         let want = RHAI_SOLDIERS * soldiers as f64 / RHAI_SOLDIERS_SEEN / SOLDIER_CAP as f64;
         assert!((step - want).abs() < 1e-9, "{step} against {want}");
     }

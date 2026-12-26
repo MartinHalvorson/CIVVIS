@@ -162,8 +162,12 @@ which is repeated multiplication on every target.
 
 The conversion (#10631) merged after its acceptance test: 192 fresh Deity
 games (seeds 944000000 to 944000095, with every victory on and with Diplomatic
-off) played by its head on an Apple-chip Mac and on the Intel runners, with no
-map differing in any seat's readings, final turn, winner or victory. It costs
+off) played at b50b2e85f9 on an Apple-chip Mac and on the Intel runners, with
+no map differing in any seat's readings, final turn, winner or victory. An
+Intel build of that commit run under Rosetta played the same 192 games as the
+Apple build too. Seven more calls came in with the rivals' war odds (#10630)
+after those games and were converted before the merge; the source-walking
+test covers them, the 192 games do not. It costs
 no time that can be measured: the gate's paired cost reads +0.7% a turn inside
 a floor of 1%, and the same game on the Mac with and without it differs by
 under 2% either way over five pairs.
