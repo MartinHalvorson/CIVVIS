@@ -3910,3 +3910,18 @@ The engine before this change measures **16,068 decisions /
 `0x5c9a_7baa_63e6_8ceb`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v141 (2026-12-25) — starts are dealt out as the game deals them
+
+The game adds the land up by continent, cuts it across by a fixed table, and gives each
+civilization the plot of its part that is worth most. The engine grew one region a seat
+out of each landmass and drew the plot by odds. Every generated world therefore has
+other starts, and the city-states go where the land is worth most rather than to each
+civilization in turn. The rules are in `FIDELITY.md`, "How the land is dealt among the
+starts".
+
+The engine before this change measures **15,838 decisions /
+`0x5c9a_7baa_63e6_8ceb`**. The corrected engine measures **15,816 decisions /
+`0x1f69_bcef_8a70_fe6d`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
