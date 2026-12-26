@@ -7487,6 +7487,10 @@ pub struct AdvancedAi {
     neighbour_campaign_rests_until: u32,
     /// The neighbour it builds soldiers for, until it can attack it.
     neighbour_to_arm_for: Option<String>,
+    /// `obsolete-army-seeks-mercenaries`: extends Mercenaries civic routing
+    /// and bounded upgrade-return to non-Domination planning seats. See
+    /// `advanced/obsolete_army_seeks_mercenaries.rs`. Off by default.
+    obsolete_army_seeks_mercenaries: bool,
     // ---- append: p-r ------------------------------------------------
     /// Opt-in gene `royal-society-feeds-the-launch`: claims the Government
     /// Plaza chain through Royal Society for Science-committed seats, reserves
@@ -9951,14 +9955,14 @@ mod duel_capital_calls_the_garrisons_tests;
 mod duel_capital_ring_holds_the_one_blow;
 #[cfg(test)]
 mod duel_capital_ring_holds_the_one_blow_tests;
-/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
-/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
-/// `advanced/duel_lead_hands_over_the_lane.rs`.
-mod duel_lead_hands_over_the_lane;
 /// `duel-grows-first-then-guards`: no early Walls, the Colosseum in the
 /// middle game, then an army close to the rival's. One opt-in gene; see
 /// `advanced/duel_grows_first_then_guards.rs`.
 mod duel_grows_first_then_guards;
+/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
+/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
+/// `advanced/duel_lead_hands_over_the_lane.rs`.
+mod duel_lead_hands_over_the_lane;
 /// `duel-lead-holds-the-handed-lane`: the duel hand-over to the lane
 /// holds while the lead stays above a tenth. One opt-in gene; see
 /// `advanced/duel_lead_holds_the_handed_lane.rs`.
@@ -10613,6 +10617,9 @@ mod nuclear_launcher;
 /// `nusantara-settles-the-shore`: Indonesia's site score prices the Coast.
 /// See `advanced/nusantara_settles_the_shore.rs`.
 mod nusantara_settles_the_shore;
+/// `obsolete-army-seeks-mercenaries`: see
+/// `advanced/obsolete_army_seeks_mercenaries.rs`.
+mod obsolete_army_seeks_mercenaries;
 /// `one-upgrade-lifts-every-city`: see
 /// `advanced/one_upgrade_lifts_every_city.rs`.
 mod one_upgrade_lifts_every_city;
@@ -11810,6 +11817,7 @@ impl AdvancedAi {
             opening_ranged_support: false,
             own_price_answers_the_deal: false,
             own_price_proposes_the_deal: false,
+            obsolete_army_seeks_mercenaries: false,
             // ---- append: p-r ----------------------------------------
             plaza_waits_for_the_backlog_builder: false,
             praetorium_holds_until_loyal: false,

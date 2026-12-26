@@ -110,6 +110,7 @@ impl AdvancedAi {
             })
             .or_else(|| self.domination_upgrade_civic_goal(g, pid))
             .or_else(|| self.civic_before_the_next_government(g, pid, plan, religion, available))
+            .or_else(|| self.all_lane_upgrade_civic_goal(g, pid))
             .or_else(|| self.government_ladder_goal(g, pid, self.decision_objective(plan.strategy)))
             .or_else(|| self.lane_civic(g, pid, plan))
     }

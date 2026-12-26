@@ -771,6 +771,10 @@ impl AdvancedAi {
         /// Classical Republic and four early Archers; see
         /// `advanced/outgunned_seat_opens_armed.rs`.
         outgunned_seat_opens_armed => enable_outgunned_seat_opens_armed, disable_outgunned_seat_opens_armed;
+        /// Opt-in gene `obsolete-army-seeks-mercenaries`: extend Mercenaries
+        /// civic routing and bounded upgrade-return to non-Domination planning
+        /// seats; see `advanced/obsolete_army_seeks_mercenaries.rs`.
+        obsolete_army_seeks_mercenaries => enable_obsolete_army_seeks_mercenaries, disable_obsolete_army_seeks_mercenaries;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `royal-society-feeds-the-launch`; see
         /// `advanced/royal_society_feeds_the_launch.rs`.

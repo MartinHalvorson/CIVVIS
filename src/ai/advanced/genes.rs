@@ -4742,6 +4742,12 @@ pub const GENES: &[Gene] = &[
     // Production +10%, alive at t80 .74 -> .77 (z 2.4). Deity only. Opt-in;
     // see `advanced/outgunned_seat_opens_armed.rs`.
     Gene { tag: "outgunned-seat-opens-armed", field: "outgunned_seat_opens_armed", kind: Kind::OptIn, enable: AdvancedAi::enable_outgunned_seat_opens_armed, disable: AdvancedAi::disable_outgunned_seat_opens_armed },
+    // Series 3 Game 1 (`rhai5-ffa-20261226T195304Z`) + 300-map live baseline:
+    // non-Domination lanes logged 176 unit-turns blocked by foreign/neutral
+    // territory and never routed to Mercenaries (-50% upgrade Gold), while 102
+    // of 112 eliminations fell on those seven lanes. Opt-in; see
+    // `advanced/obsolete_army_seeks_mercenaries.rs`.
+    Gene { tag: "obsolete-army-seeks-mercenaries", field: "obsolete_army_seeks_mercenaries", kind: Kind::OptIn, enable: AdvancedAi::enable_obsolete_army_seeks_mercenaries, disable: AdvancedAi::disable_obsolete_army_seeks_mercenaries },
     // ---- append: p-r ------------------------------------------------
     // `royal-society-feeds-the-launch`: claims the Government Plaza chain
     // through Royal Society for Science-committed seats, reserves Builder
