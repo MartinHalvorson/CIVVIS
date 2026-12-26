@@ -1436,12 +1436,22 @@ def verified(games: list[dict], names: dict[str, dict[str, str]] | None = None) 
         # last rated on, which the scoreboard names it by. A person's games
         # place the person and move no agent, so they date none.
         last: dict[tuple, datetime.datetime] = {}
+        # Give a first result its context. Five copies of a mod at the same
+        # table lost one game, and two builds can have identical evidence.
+        single = {("mod", m["id"], m["level"]): m for m in fitted["mods"] if m["games"] == 1}
+        single.update({("level", row["level"]): row for row in fitted["levels"] if row["games"] == 1 and not row.get("baseline")})
         for g in mine:
-            seated = [player for player, _ in table_of(g)[0]]
-            peopled = any(player[0] in ("person", "centaur") for player in seated)
-            for player in seated:
+            groups, _ = table_of(g)
+            seated = [player for player, _ in groups]
+            peopled = any(player[0] in PEOPLE for player in seated)
+            for player, count in groups:
                 if player[0] == "centaur" or not peopled:
                     last[player] = max(last.get(player, g["at"]), g["at"])
+                if player in single and not peopled and not g.get("stage"):
+                    agents = [(names or {}).get(p[1], {}).get("name", p[1]) for p in seated if p[0] == "agent"]
+                    if agents:
+                        seats = "1 seat" if count == 1 else f"{count} seats"
+                        single[player]["matchup"] = f"{seats} against CIVVIS " + " and ".join(agents)
         for agent in [*fitted["agents"], *fitted["boosted"], *fitted["centaurs"]]:
             shown = (names or {}).get(agent["id"], {"name": agent["id"], "tilt": ""})
             agent["name"], agent["tilt"] = shown["name"], shown["tilt"]
@@ -1818,7 +1828,10 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
         return (names or {}).get(agent, {"name": agent, "tilt": ""})
 
     def figure(rated: dict) -> dict:
-        return {name: rated[name] for name in ("elo", "margin", "bound", "games", "wins")}
+        cell = {name: rated[name] for name in ("elo", "margin", "bound", "games", "wins")}
+        if "matchup" in rated:
+            cell["matchup"] = rated["matchup"]
+        return cell
 
     def mod_row(mod_id: str, level: int, name: str | None = None) -> dict:
         note = mod_cheat_note(mod_id, level)

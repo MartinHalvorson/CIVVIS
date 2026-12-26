@@ -873,6 +873,17 @@ says who is listed (2026-12-10:
 ...Civ 6 AI)"): **ELO Leaderboard: Civ 6 no-cheat AI**, and **ELO
 Leaderboard: Civ 6 AI** once Cheating is checked.
 
+The table marks a rating from one official game with **≈** and shows the
+player’s result below it. For example, both Fair versions of RHAI first
+lost to MoonshotMaven on 6P Continents with Diplomatic victory off. Five
+seats at one table count as one game. The two builds had identical evidence
+and the same provisional estimate. The tooltip gives the matchup. Each build
+keeps its own record, separate from the versions with bonuses. The scheduler
+still sees the estimate, margin and direction of the result.
+
+Equal Elo in the selected column shares a place before rounding for display.
+If two players tie for second, the next player is fourth.
+
 **Firaxis play or CIVVIS self-play.** A switch over the table says which
 games rate it (operator 2026-12-10: "we should expand the first table with
 an firaxis play or civvis self-play. defaults to firaxis but same table with

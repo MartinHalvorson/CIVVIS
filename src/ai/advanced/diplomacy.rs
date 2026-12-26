@@ -294,6 +294,28 @@ impl AdvancedAi {
     /// Single Player game two engines cannot send each other one, so each says beforehand
     /// whose it would take (`hotseat_deals::pact_welcome`).
     pub fn welcomes_a_pact(&self, g: &Game, pid: usize, from: usize) -> bool {
+        self.welcomes_offer(g, pid, from, None)
+    }
+
+    /// Price a bare Joint War invitation on the receiving seat's own plan.
+    /// A pending deal is no permission to break an existing pact.
+    pub fn welcomes_joint_war(&self, g: &Game, pid: usize, from: usize, target: usize) -> bool {
+        from != target
+            && pid != target
+            && pid != from
+            && [from, target].iter().all(|&other| {
+                g.players
+                    .get(other)
+                    .is_some_and(|p| p.alive && p.is_major())
+                    && g.has_met(pid, other)
+                    && !g.is_at_war(pid, other)
+            })
+            && !g.pact_bars_war(pid, target)
+            && g.peace_treaty_until(pid, target).is_none()
+            && self.welcomes_offer(g, pid, from, Some(target))
+    }
+
+    fn welcomes_offer(&self, g: &Game, pid: usize, from: usize, target: Option<usize>) -> bool {
         let Some(plan) = self.plan.as_ref() else {
             return false;
         };
@@ -306,17 +328,17 @@ impl AdvancedAi {
             request_gold: 0.0,
             request_gpt: 0.0,
             open_borders: false,
-            friendship: true,
+            friendship: target.is_none(),
             peace: false,
             alliance: None,
-            joint_war_target: None,
+            joint_war_target: target,
             promise: None,
             demand: false,
             expires: g.turn,
         };
         !g.is_at_war(pid, from)
             && self.incoming_deal_value(g, pid, &offer, plan) >= 0.0
-            && !self.edge_rush_refuses_deal(g, from, true, false)
+            && !self.edge_rush_refuses_deal(g, from, offer.friendship, false)
     }
 
     /// Maximum mutually profitable surplus exchanges closed in one market cycle.

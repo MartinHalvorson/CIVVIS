@@ -157,15 +157,29 @@ local function fixture(opts)
 		function item:GetMaxAmount() return 999 end
 		function item:IsValid() return true end
 		function item:GetID() return self.id end
+		function item:GetFromPlayerID() return self.owner end
+		function item:GetType() return self.kind end
+		function item:GetDuration() return self.duration end
+		function item:GetValueType() return self.valueType end
+		function item:SetParameterValue(k, v) self[k] = v end
+		function item:GetParameterValue(k) return self[k] end
 		return item
 	end
 	local outgoing = {}
+	function outgoing:GetItemCount() return #state.items end
+	function outgoing:Items()
+		local i = 0
+		return function() i = i + 1; return state.items[i] end
+	end
 	function outgoing:AddItemOfType(kind, owner)
 		local item = newItem(kind); item.owner = owner
 		state.items[#state.items + 1] = item
 		return item
 	end
-	function outgoing:Validate() state.validated = (state.validated or 0) + 1 end
+	function outgoing:Validate()
+		state.validated = (state.validated or 0) + 1
+		if opts.change then opts.change(state.items) end
+	end
 	function outgoing:IsValid() return true end
 	function outgoing:RemoveItemByID() end
 	local incoming = {}
@@ -292,6 +306,96 @@ local requested = #sessions.requested
 ok, why = alliance(friendlyPlayer, 3)
 check("a second ask inside the cooldown waits", why, "alliance_cooldown")
 check("the cooldown opens no session", #sessions.requested, requested)
+
+-- An invitation uses the acting seat's offer, including when the target is player zero.
+do
+	DealAgreementTypes.JOINT_WAR = "joint"
+	GameInfo.Civics = { CIVIC_FOREIGN_TRADE = { Index = 14 } }
+	local function invite(opts)
+		local state, actor = fixture(opts)
+		actor.GetCulture = function()
+			return { HasCivic = function(_, i) return i == 14 and not opts.early end }
+		end
+		for _, i in ipairs({ 0, 3, 4, 5 }) do
+			local player = Players[i]
+			player.IsAlive = function() return true end
+			Players[i] = player
+		end
+		DealManager.GetPossibleDealItems = function(pid, other, kind, sub, deal)
+			assert(pid == 7 and other == 3 and kind == "agreements")
+			if deal == nil then
+				assert(sub == DealManager.GetWorkingDeal("outgoing"))
+				return { { SubType = "joint", Duration = 30 } }
+			end
+			assert(sub == "joint")
+			local function war(target, valid)
+				return { SubType = sub, ForType = target, Parameters = { WarType = -83 }, IsValid = valid }
+			end
+			return { war(4), war(0, not opts.changed), war(0, not opts.changed), war(5, false), war(7), war(3) }
+		end
+		return state, function()
+			return applyOrder(actor, 7, { kind = "joint_war", subject = "3", verb = "0" }, TURN)
+		end
+	end
+	local opts = { early = true }
+	local state, send = invite(opts)
+	check("no menu before our civic", trade.jointTargets(7, 3), nil)
+	opts.early = false
+	check("visible targets", table.concat(trade.jointTargets(7, 3), ","), "0,4")
+	opts.changed = true
+	check("offer gone", send(), false)
+	opts.changed = false
+	state.items[1] = { kind = "gold" }
+	check("never replace an existing offer", send(), false)
+	check("the offer is left in place", state.cleared, nil)
+	state, send = invite({ change = function(items) items[1].WarType = 100 end })
+	check("different war on validation", send(), false)
+	check("invalid offer cleared", state.cleared, "outgoing")
+	for i, outcome in ipairs({ "agreed", "declined", "counter", "unequal", "changed", "late" }) do
+		TURN = 54 + 6 * i
+		state, send = invite({ dealsEqual = outcome ~= "unequal" })
+		local id = 1010 + i
+		check("invitation", send(), true)
+		check("no declaration", sessions.requested[#sessions.requested].kind, "MAKE_DEAL")
+		check("partner", sessions.requested[#sessions.requested].subject, 3)
+		check("target", state.items[1].valueType, 0)
+		check("host war type", state.items[1].WarType, -83)
+		if outcome == "late" then state.items[1].valueType = 4 end
+		onStatement(7, 3, { StatementType = "MAKE_DEAL", SessionID = id })
+		if outcome == "late" then
+			check("changed before opening", #state.sends, 0)
+		else
+			check("invitation sent", state.sends[1] and state.sends[1][1], "proposed")
+			if outcome == "changed" then state.items[1].WarType = 104 end
+			local reply = ({ declined = "rejected", counter = "adjusted" })[outcome] or "accepted"
+			onStatement(3, 7, { StatementType = "MAKE_DEAL", SessionID = id, DealAction = reply })
+			check("only the requested war can be agreed", #state.sends, outcome == "agreed" and 2 or 1)
+			if outcome == "agreed" then check("their agreement", state.sends[2][1], "accepted") end
+		end
+		check("invitation closed", trade.sessions[3], nil)
+	end
+	-- In Single Player and Hot Seat there is no synchronous answer.
+	-- Send once on opening and leave the other seat free to reply later.
+	CivvisControlConfig.Hotseat = true
+	CivvisControlConfig.HotseatSeats = { 3, 7 }
+	CivvisControlConfig.DealSessions = false
+	for i, outcome in ipairs({ "proposal", "changed", "late" }) do
+		TURN = 93 + 3 * i
+		state, send = invite({})
+		check("seat invitation", send(), true)
+		check("wait for the opening", #state.sends, 0)
+		check("seat session", trade.sessions[3].verb, "JOINT_WAR")
+		if outcome == "changed" then state.items[1].WarType = 88 end
+		if outcome == "late" then TURN = TURN + 1 end
+		onStatement(7, 3, { StatementType = "MAKE_DEAL", SessionID = 1060 + i })
+		check("only a current offer is sent", #state.sends, outcome == "proposal" and 1 or 0)
+		if outcome == "proposal" then check("ask", state.sends[1][1], "proposed") end
+		check("no session kept open", trade.sessions[3], nil)
+	end
+	CivvisControlConfig.Hotseat = nil
+	CivvisControlConfig.HotseatSeats = nil
+	CivvisControlConfig.DealSessions = true
+end
 
 -- ── Declared friends: the ALLIANCE agreement in a MAKE_DEAL session ──
 TURN = 110

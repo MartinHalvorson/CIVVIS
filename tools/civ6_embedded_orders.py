@@ -50,7 +50,8 @@ def inputs() -> list[str]:
 
 
 PAGE = 65536
-STACK = 2 << 20
+# The deepest turn of a recorded game, up to turn 150, used a quarter of this.
+STACK = 1 << 20
 
 PRIME = r"""
 const fs = require("fs");
