@@ -86,25 +86,28 @@ impl Game {
             })
     }
 
-    /// Put a new `kind` in the first of `places` that has room, or else beside them. (The
+    /// The first of `places` that has room for a new `kind`, or else a tile beside them. (The
     /// real game stacks it in the first place all the same, and its owner has to step one of
     /// the two aside.)
-    pub(super) fn start_near(&mut self, kind: Name, owner: usize, places: &[Pos]) -> Option<u32> {
+    fn open_place_near(&self, kind: Name, owner: usize, places: &[Pos]) -> Option<Pos> {
         let beside = places.iter().flat_map(|place| self.nbrs(*place));
-        let start = places
+        places
             .iter()
             .copied()
             .chain(beside)
-            .find(|pos| self.may_start_at(kind, owner, *pos))?;
+            .find(|pos| self.may_start_at(kind, owner, *pos))
+    }
+
+    /// Put a new `kind` in the first of `places` that has room, or else beside them.
+    pub(super) fn start_near(&mut self, kind: Name, owner: usize, places: &[Pos]) -> Option<u32> {
+        let start = self.open_place_near(kind, owner, places)?;
         Some(self.spawn_unit(kind.as_str(), owner, start))
     }
 
-    /// Put a unit that `cid` trained or sold where that city starts its kind.
-    pub(in crate::game) fn place_city_unit(&mut self, cid: u32, kind: Name) -> Option<u32> {
-        let city = &self.cities[&cid];
-        let (owner, center) = (city.owner, city.pos);
+    /// Where a `kind` that `city` trains or sells first stands, if there is room for it.
+    pub(in crate::game) fn city_unit_start(&self, city: &City, kind: Name) -> Option<Pos> {
         if self.rules.units[kind].domain.as_deref() == Some("air") {
-            return self.place_new_unit(kind.as_str(), owner, center);
+            return self.new_aircraft_base(city.owner, city.pos);
         }
         let mut places: Vec<Pos> = self
             .training_places(city, kind)
@@ -112,9 +115,16 @@ impl Game {
             .flatten()
             .collect();
         if places.is_empty() {
-            places.push(center);
+            places.push(city.pos);
         }
-        let unit = self.start_near(kind, owner, &places)?;
+        self.open_place_near(kind, city.owner, &places)
+    }
+
+    /// Put a unit that `cid` trained or sold where that city starts its kind.
+    pub(in crate::game) fn place_city_unit(&mut self, cid: u32, kind: Name) -> Option<u32> {
+        let city = &self.cities[&cid];
+        let (owner, start) = (city.owner, self.city_unit_start(city, kind)?);
+        let unit = self.spawn_unit(kind.as_str(), owner, start);
         if kind == crate::name!("archaeologist") {
             self.units.get_mut(&unit)?.home_museum = Some(cid);
         }
