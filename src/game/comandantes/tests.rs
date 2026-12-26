@@ -93,7 +93,7 @@ fn he_stands_in_the_capital_or_where_the_encampment_is() {
     assert_eq!(g.commander_strength(&g.units[&soldier]), 5.0);
     assert_eq!(g.commander_movement(&g.units[&soldier]), 0.0);
 
-    let other = g.place_city(0, (20, 12), None).unwrap();
+    let other = g.place_city(0, (20, 12), None);
     crate::game::install_test_district(&mut g, other, "encampment");
     g.a_comandante_joins(0);
     assert_eq!(g.great_commanders[1].pos, (20, 12));
@@ -241,7 +241,8 @@ fn urdaneta_has_everybody_on_land_move_and_attack_again() {
     }
     assert!(retires(&mut g, Deed::Urdaneta, (12, 12)));
     for unit in near {
-        assert_eq!(g.units[&unit].moves_left, 2.0);
+        // 2 and Gran Colombia's own 1.
+        assert_eq!(g.units[&unit].moves_left, 3.0);
     }
     assert_eq!(g.units[&near[0]].attacks_left, 1);
     assert_eq!(
