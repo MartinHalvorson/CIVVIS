@@ -103,6 +103,20 @@ do
 			end
 		end
 
+		-- Do not suppress Firaxis plans or Workshop priorities for a
+		-- reserved rival the game actually opened as a computer. A late
+		-- mark cannot give that turn back. Keep the roster for next time.
+		local others, missed = nil, {};
+		function bridge.turn(unmarked, turn)
+			if not live() or not started then return; end
+			X.CivvisAiFixRest = others;
+			if unmarked then
+				X.CivvisAiFixRest = others .. unmarked .. ",";
+				missed[unmarked] = turn;
+				diagnostic("missed turn");
+			end
+		end
+
 		-- Stop at a regular checkpoint even if the UI clock has only
 		-- frame resolution. Only the generated engine calls this, from
 		-- inside its own Lua coroutine. No yield crosses a native callback.
@@ -191,7 +205,16 @@ do
 				if kind == "state" and port.closing(payload.turn) then return; end
 				if kind == "orders" and payload.source == "civvis" and w.answer
 						and w.answer.turn == payload.turn and w.answer.frame == (payload.frame or 0) then
-					if X.CivvisRivalsEngine == "ready" then diagnostic("active"); end
+					-- Another seat's receipt cannot confirm a retry. Wait for
+					-- each missed rival to dispatch on a later turn.
+					if next(missed) then
+						for id, turn in pairs(missed) do
+							if (seat == id and payload.turn > turn) or not Players[id]:IsAlive() then
+								missed[id] = nil;
+							end
+						end
+					end
+					if not next(missed) and X.CivvisRivalsEngine ~= "active" then diagnostic("active"); end
 					-- Counts from the dispatcher, not the board, plan or order details.
 					pcall(function()
 						Automation.Log(string.format("CIVVIS_SOLO decided seat=%d turn=%d frame=%d seen=%d applied=%d refused=%d\n",
@@ -240,7 +263,7 @@ do
 		-- included body can acknowledge the invitation.
 		local wanted;
 		function bridge.wants(id) return live() and wanted and wanted[id]; end
-		local function start(list)
+		local function start(list, rest)
 			if started or not live() then return false; end
 			wanted = {};
 			for _, id in ipairs(list) do wanted[id] = true; end
@@ -255,6 +278,8 @@ do
 				w.plan, w.config.VictoryLane = name, plans[name];
 				if save and plans[name] ~= "civvis" then assigned[id] = name; end
 			end
+			others = rest or ",";
+			X.CivvisAiFixRest = others;
 			X.CivvisSoloPlans, started = assigned, true;
 			diagnostic("ready");
 			pcall(function() Automation.Log("CIVVIS_SOLO module " .. code.module .. "\n"); end);
@@ -262,6 +287,7 @@ do
 		end
 		CivvisEmbedded = {
 			start = start,
+			timeout = function() stop("time limit"); end,
 			advance = function(open, dt)
 				local ok, progressed = pcall(advance, open, dt);
 				if not ok then stop("update error"); return; end

@@ -56,7 +56,12 @@ end
 -- its plans to settle and to fight. `CivvisAiFixRest` is there only while the program is
 -- (CivvisSoloMark.lua, `standIn`, just before each seat's turn).
 GameEvents.CivvisSoloPlays.Add(function(pid)
-	return ours(pid) and (type(X.CivvisSoloSeats) ~= "table" or X.CivvisAiFixRest ~= nil);
+	if not ours(pid) then return false; end
+	if type(X.CivvisSoloSeats) ~= "table" then return true; end
+	-- A reserved rival can still open as a computer, for example while a
+	-- deal waits for the person. Give it its operations on that turn too.
+	local rest = X.CivvisAiFixRest;
+	return type(rest) == "string" and string.find(rest, "," .. pid .. ",", 1, true) == nil;
 end);
 local person = nil;
 X.CivvisSoloAfter = following;
@@ -110,9 +115,15 @@ GameEvents.PlayerTurnStarted.Add(function(pid)
 	-- A turn that has started can no longer be handed to the engine.
 	local loading = X.CivvisSoloLoading;
 	if loading then loading.active, loading.ended = pid, nil; end
-	if ours(pid) then yields(pid, "started"); end
+	local mine = ours(pid);
+	if mine then yields(pid, "started"); end
 	X.CivvisSoloRelease();
-	if ours(pid) and Players[pid]:IsHuman() then
+	local marked = mine and Players[pid]:IsHuman();
+	local planner = X.CivvisSoloPlanner;
+	if type(planner) == "table" and planner.turn then
+		planner.turn(mine and not marked and pid or nil, Game.GetCurrentGameTurn());
+	end
+	if marked then
 		-- Leave AI fix the same race if the player closes the app. Keep
 		-- existing timing and guard state when the goal has not changed.
 		local plan = X.CivvisSoloPlans and X.CivvisSoloPlans[pid];
