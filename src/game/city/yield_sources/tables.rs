@@ -55,13 +55,13 @@ pub(super) struct FromAdjacency {
 
 impl FromAdjacency {
     pub(super) fn of(effects: &EffectMap) -> Option<Self> {
-        let worth = |effect: Name| effects.get_name(effect).unwrap_or(0.0);
+        let effect = |key: Name| effects.get_name(key).unwrap_or(0.0);
         let row = Self {
-            production_of_gold: worth(crate::name!("production_equal_harbor_adjacency")),
-            production_of_production: worth(crate::name!("production_equal_industrial_adjacency")),
-            faith_of_science: worth(crate::name!("faith_equal_campus_adjacency")),
-            gold_of_science: worth(crate::name!("gold_equal_campus_adjacency")),
-            culture_of_gold: worth(crate::name!("culture_equal_commercial_adjacency")),
+            production_of_gold: effect(crate::name!("production_equal_harbor_adjacency")),
+            production_of_production: effect(crate::name!("production_equal_industrial_adjacency")),
+            faith_of_science: effect(crate::name!("faith_equal_campus_adjacency")),
+            gold_of_science: effect(crate::name!("gold_equal_campus_adjacency")),
+            culture_of_gold: effect(crate::name!("culture_equal_commercial_adjacency")),
         };
         let paid = [
             row.production_of_gold,
@@ -194,14 +194,14 @@ impl BuildingYieldTables {
             cards.map(|(card, spec)| (card, &spec.effects))
         };
         let district_buildings = rules.districts.iter().filter_map(|(&district, spec)| {
-            let more = |effect: &str| spec.effects.get(effect).copied().unwrap_or(0.0);
+            let effect = |key: &str| spec.effects.get(key).copied().unwrap_or(0.0);
             let row = Yields {
-                food: more("building_food"),
-                production: more("building_production"),
-                gold: more("building_gold"),
-                science: more("building_science"),
-                culture: more("building_culture"),
-                faith: more("building_faith"),
+                food: effect("building_food"),
+                production: effect("building_production"),
+                gold: effect("building_gold"),
+                science: effect("building_science"),
+                culture: effect("building_culture"),
+                faith: effect("building_faith"),
             };
             (row != Yields::default()).then_some((district, row))
         });
@@ -218,7 +218,7 @@ impl BuildingYieldTables {
 }
 
 fn building_yields(rules: &Rules, building: Name, spec: &BuildingSpec) -> BuildingYields {
-    let worth = |effect: Name| spec.effects.get_name(effect).unwrap_or(0.0);
+    let effect = |key: Name| spec.effects.get_name(key).unwrap_or(0.0);
     let regional = spec.regional_range > 0;
     let seat = Seat::of(rules, spec);
     let powered = (!regional).then(|| {
@@ -237,12 +237,12 @@ fn building_yields(rules: &Rules, building: Name, spec: &BuildingSpec) -> Buildi
             spec.yields
         },
         powered: powered.filter(|powered| *powered != Yields::default()),
-        faith_per_era: worth(crate::name!("faith_per_era_since_built")),
-        full_loyalty_culture: worth(crate::name!("full_loyalty_culture")),
-        golden_age_faith_pct: worth(crate::name!("golden_age_faith_tourism_pct")),
-        coast_or_lake_science: worth(crate::name!("coastal_or_lake_tile_science")),
-        culture_per_population: worth(crate::name!("culture_per_population")),
-        electricity_culture: worth(crate::name!("electricity_culture")),
+        faith_per_era: effect(crate::name!("faith_per_era_since_built")),
+        full_loyalty_culture: effect(crate::name!("full_loyalty_culture")),
+        golden_age_faith_pct: effect(crate::name!("golden_age_faith_tourism_pct")),
+        coast_or_lake_science: effect(crate::name!("coastal_or_lake_tile_science")),
+        culture_per_population: effect(crate::name!("culture_per_population")),
+        electricity_culture: effect(crate::name!("electricity_culture")),
         from_adjacency: FromAdjacency::of(&spec.effects),
         gift: Gift::to(rules, building),
         multiplied_by: spec.district.and_then(BuildingCard::that_multiplies),

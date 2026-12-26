@@ -108,6 +108,44 @@ impl Game {
             && self.grants_city_state_unique_bonus(pid, "Mohenjo-Daro")
     }
 
+    /// Water a ship may enter, a lake's included. Under Sea Ice there is none.
+    #[inline]
+    pub(crate) fn is_open_water(&self, tile: &Tile) -> bool {
+        self.rules.is_water(tile) && self.rules.is_passable(tile)
+    }
+
+    /// Open water that is no lake.
+    #[inline]
+    pub(crate) fn is_open_sea(&self, tile: &Tile) -> bool {
+        let names = HousingNames::get();
+        (tile.terrain == names.coast || tile.terrain == names.ocean) && self.rules.is_passable(tile)
+    }
+
+    /// Water that makes the land beside it coastal (`Plot::IsCoastalLand`): the open
+    /// sea, and a lake that is a Natural Wonder. The game asks for a body of 10 plots,
+    /// and the Dead Sea has the size of the land it was laid on.
+    #[inline]
+    pub(crate) fn makes_a_coast(&self, tile: &Tile) -> bool {
+        self.is_open_sea(tile)
+            || tile
+                .feature
+                .is_some_and(|feature| self.rules.features[feature].lake)
+    }
+
+    /// Whether one of the plots beside `pos` is what `wanted` asks for.
+    #[inline]
+    pub(crate) fn plot_borders(&self, pos: Pos, wanted: impl Fn(&Tile) -> bool) -> bool {
+        let Some(index) = self.map.tiles.index_of(pos) else {
+            return false;
+        };
+        let tiles = self.map.tiles.values().as_slice();
+        match self.map.cached_neighbor_indices() {
+            Some(adj) => (adj[index].as_slice().iter()).any(|&n| wanted(&tiles[n as usize])),
+            None => (self.map.neighbor_indices(index).as_slice().iter())
+                .any(|&n| wanted(&tiles[n as usize])),
+        }
+    }
+
     #[inline]
     pub(crate) fn city_site_water_indexed(
         &self,
@@ -127,9 +165,6 @@ impl Game {
         let mut fresh = mohenjo_daro || observed_fresh.unwrap_or_else(|| center.has_river());
         let need_fresh_nbr = observed_fresh.is_none() && !fresh;
         let mut coastal = false;
-        let names = HousingNames::get();
-        let coast = names.coast;
-        let ocean = names.ocean;
         let fallback_nbrs;
         let nbrs = match self.map.cached_neighbor_indices() {
             Some(adj) => adj[index].as_slice(),
@@ -143,7 +178,7 @@ impl Game {
             if need_fresh_nbr && !fresh && self.rules.is_fresh_water_source(t) {
                 fresh = true;
             }
-            if !coastal && (t.terrain == coast || t.terrain == ocean) {
+            if !coastal && self.makes_a_coast(t) {
                 coastal = true;
             }
             if coastal && (!need_fresh_nbr || fresh) {

@@ -81,6 +81,9 @@ TOLD_S = 60.0
 #: The game's names of the victories a rival can race for -> their lanes.
 RACES = {"diplomatic": "diplomatic", "religious": "religious", "culture": "culture",
          "technology": "science", "conquest": "domination"}
+#: The Workshop modes that assign victory goals rather than strategy IDs.
+GOAL_LINEUPS = ("mixed", "split", "strong")
+AGENT_FOR_GOAL = {lane: name for name, lane in hotseat_options.AGENT_LANES.items()}
 
 
 def share_out(seats: list[int], event: dict) -> dict[int, str]:
@@ -454,12 +457,35 @@ class Table:
         self.brains: hotseat.Brains | None = None
         self.games = 0
 
+    @staticmethod
+    def site_agents(seats: list[int], event: dict) -> dict[int, str]:
+        """Read the saved Workshop deal by slot, including eliminated rivals.
+
+        The game supplies data, never arguments. Only a deployment ID can
+        reach a worker. If a race disappeared, that seat can still adapt.
+        """
+        dealt = event.get("site_agents")
+        if not isinstance(dealt, dict):
+            return dict.fromkeys(seats, "jack")
+        enabled = {RACES[name] for name in event.get("open", RACES) if name in RACES}
+        agents = {}
+        for seat in seats:
+            key = dealt.get(str(seat))
+            lane = hotseat_options.AGENT_LANES.get(key) if isinstance(key, str) else None
+            if key in ("jack", "forward", "foundry"):
+                agents[seat] = key
+            elif lane in enabled and not (lane == "religious" and seat in event.get("no_religion", ())):
+                agents[seat] = key
+            else:
+                agents[seat] = "jack"
+        return agents
+
     def goals(self, seats: list[int], event: dict) -> str | dict[int, str]:
         """Translate Choose AI into the victory target each decision worker receives."""
         dealt = self.openings(seats, event)
         saved = event.get("saved_plans")
         if (not isinstance(saved, dict) or self.victory != "civvis"
-                or event.get("lineup") not in ("mixed", "split", "strong")):
+                or event.get("lineup") not in GOAL_LINEUPS):
             return dealt
         # A save can have been played by the standalone mod. Carry the
         # current plan, not the opening it may have left dozens of turns ago.
@@ -538,7 +564,23 @@ class Table:
         # The game can ask for the very same seat, turn and frame while
         # we are still stopping the previous workers. Acknowledge only
         # after the reset. Older items omit the identifier altogether.
-        goals = self.goals(seats, event)
+        choice = event.get("lineup")
+        agents = self.site_agents(seats, event) if self.named and choice == "site" else {}
+        if agents:
+            lanes = {**hotseat_options.AGENT_LANES, "forward": "civvis", "foundry": "production"}
+            goals = {seat: lanes[key] for seat, key in agents.items()}
+        else:
+            goals = self.goals(seats, event)
+        plans = goals if isinstance(goals, dict) else dict.fromkeys(seats, goals)
+        if self.named and choice in GOAL_LINEUPS:
+            # Keep the seats and goals of older subscriptions and saves.
+            # Version 9 sends no load_id, so resolve these before the
+            # optional acknowledgement used by newer Workshop builds.
+            agents = {seat: AGENT_FOR_GOAL[goal] for seat, goal in plans.items()}
+        elif self.named and choice in (*hotseat_options.AGENT_LANES, "forward", "foundry"):
+            # A disabled victory or an excluded Prophet seat goes adaptive.
+            agents = {seat: "jack" if goal == "civvis" and choice != "forward" else choice
+                      for seat, goal in plans.items()}
         load_id = event.get("load_id")
         if isinstance(load_id, str) and re.fullmatch(r"[0-9A-F]{32}", load_id):
             with contextlib.closing(sqlite3.connect(self.orders_db)) as db, db:
@@ -550,22 +592,12 @@ class Table:
                 db.execute("INSERT OR REPLACE INTO solo_load VALUES (?, ?)", (self.tag, load_id))
                 # Save the assigned specialties in the same transaction as
                 # the load acknowledgement. Never pick up an earlier draw.
-                if event.get("lineup") in ("mixed", "split", "strong"):
-                    names = {lane: key for key, lane in hotseat_options.AGENT_LANES.items()
-                             if lane in RACES.values()}
-                    plans = goals if isinstance(goals, dict) else dict.fromkeys(seats, goals)
+                if choice in GOAL_LINEUPS:
                     db.execute("CREATE TABLE IF NOT EXISTS solo_plans (load_key TEXT, seat INTEGER, plan TEXT)")
                     db.execute("DELETE FROM solo_plans")
                     db.executemany("INSERT INTO solo_plans VALUES (?, ?, ?)",
-                                   [(load_id, seat, names[lane]) for seat, lane in plans.items() if lane in names])
-        agents = {}
-        choice = event.get("lineup")
-        if self.named and choice in (*hotseat_options.AGENT_LANES, "forward", "foundry"):
-            # A disabled race or a leader excluded from the Prophet race
-            # already fell back to adaptive play in openings().
-            for seat in seats:
-                lane = goals[seat] if isinstance(goals, dict) else goals
-                agents[seat] = "jack" if lane == "civvis" and choice != "forward" else choice
+                                   [(load_id, seat, AGENT_FOR_GOAL[goal])
+                                    for seat, goal in plans.items() if goal in RACES.values()])
         self.brains = hotseat.Brains(self.run_dir, self.tag, seats, self.orders_db, self.binary,
                                      goals, self.log, [] if agents else self.genes, 0.01, wake_stdin=True,
                                      prewarm=True, explain=False)

@@ -1210,13 +1210,9 @@ impl Game {
     /// games that had water beside them, 117 of 117 by the sea brought the
     /// Eureka and 2 of 49 by a lake did.
     fn boost_has_coastal_city(&self, pid: usize) -> bool {
-        let sea = [crate::name!("coast"), crate::name!("ocean")];
         self.cities.with_ids_for_owner(pid, |cids| {
-            cids.iter().any(|cid| {
-                self.nbrs(self.cities[cid].pos)
-                    .into_iter()
-                    .any(|beside| (self.map.get(beside)).is_some_and(|t| sea.contains(&t.terrain)))
-            })
+            (cids.iter())
+                .any(|cid| self.plot_borders(self.cities[cid].pos, |t| self.makes_a_coast(t)))
         })
     }
 

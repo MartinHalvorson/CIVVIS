@@ -10,7 +10,7 @@ Face computer opponents that change priorities as the game unfolds. Race a rival
 [list]
 [*]Close Civilization VI, click Subscribe and let Steam finish downloading.
 [*]Launch Civ VI and open [b]Single Player → Create Game[/b].
-[*]Leave [b]Choose AI[/b] on [b]CIVVIS - Mixed AI Strategies[/b]. Pick your difficulty and start with Computer opponents.
+[*]Leave [b]Choose AI[/b] on [b]CIVVIS - civvis.ai lineup[/b]. Pick your difficulty and start with Computer opponents.
 [/list]
 In Gathering Storm, look for Choose AI below Game Modes. In Advanced Setup, it appears above Game Difficulty.
 
@@ -28,39 +28,26 @@ Try [b]CIVVIS + Firaxis[/b] with the game on Deity and CIVVIS on Lv 4. In an Anc
 
 In [b]Reports → Global → CIVVIS AI fix[/b], hover over a level to see what an opponent received.
 
-For all five specialties, try Gathering Storm with five computer opponents and all victories enabled. If Choose AI is missing, check Additional Content → Mods and make sure CIVVIS AI fix is enabled.
+For all five specialties, choose Mixed AI Strategies in Gathering Storm with five computer opponents and all victories enabled. If Choose AI is missing, check Additional Content → Mods and make sure CIVVIS AI fix is enabled.
 
 [h2]Multiplayer[/h2]
 [b]Multiplayer is experimental.[/b] For Hot Seat, leave at least one player set to Computer and pass the game between human players as usual.
 
 In a new LAN, Internet, cross-play or Play by Cloud game, the host changes [b]Choose AI[/b] from Firaxis to a CIVVIS lineup in game options, then sets [b]CIVVIS bonuses[/b]. Everyone needs the same version. Leave computer slots to the AI. CIVVIS sets priorities and bonuses there, and Civ VI gives the orders. The desktop engine, open playbooks and extra alerts stay off.
 
-[h2]What changed in version 11[/h2]
+[h2]What changed in version 12[/h2]
 [list]
-[*]Cities finish what they begin instead of starting something else every few turns.
-[*]Builders no longer stand idle: each goes where its work is worth most.
-[*]Settlers leave at once for good land they have seen, and found cities sooner.
-[*]On the easier levels a soldier goes with them, and Settlers and Builders in danger go to safety.
-[*]They swap spare luxuries with each other.
-[*]The space race is faster from Rocketry to the last launch.
-[*]Under Standard Rules and Rise and Fall they now choose policy cards. Before, they never did.
-[*]You get a notification when an opponent comes close to a religious, scientific or diplomatic victory.
+[*]New local games draw from the civvis.ai rankings. The strongest distinct plans take the first places. One rival can try another rated plan, then the seats are shuffled. Larger tables repeat plans. Saves keep the draw.
+[*]Open the latest CIVVIS app for Gathering Storm Single Player to run the same planners as civvis.ai for this lineup or any named strategy. Without the app, the mod adapts those plans for Civ VI.
+[*]JackOfAllTrades and ForwardSettle now choose opening goals by table size, position and available victories.
 [/list]
 
-[h2]What changed in version 10[/h2]
-[list]
-[*]Choose Lv 4 for no difficulty bonuses. Existing Prince saves keep theirs.
-[*]CIVVIS levels work in every start era from Ancient through Information.
-[*]Network hosts can opt in. A disconnect no longer reshuffles a split lineup.
-[*]New strategies to choose: ProdMaxxer and ForwardSettle.
-[*]Specialists stick to their chosen race unless it closes or another victory is within reach.
-[*]SiegeTheDay can declare war near your original capital when it has the troops.
-[*]TouristTrap, HolyRoller and SwingVote learn the civics of their own victory sooner.
-[/list]
+[h2]Also new since version 9[/h2]
+Cities finish districts and launch projects sooner. Builders improve land, Settlers look for good sites and opponents trade spare luxuries. Choose Lv 4 for no difficulty bonuses or set separate CIVVIS levels in any regular start era. Network hosts can opt in. Older Prince saves keep their bonuses.
 Keep the mod enabled when you load an existing save. Start a new game to change lineups or levels.
 
 [h2]Want tougher opponents? Add the full engine[/h2]
-The CIVVIS engine plans every city, unit and deal of each opponent, every turn. It runs in the free CIVVIS app beside the game.
+The free CIVVIS app plans cities, units and deals each turn.
 [list]
 [*]Get the app for Windows or Mac at civvis.ai/battle-civvis-ai-in-civ-6
 [*]Open it, choose [b]Single Player[/b] and press Play. Then start or load your game in Civ VI as usual.
@@ -71,7 +58,6 @@ The engine plays the opponents Choose AI gives to CIVVIS. They keep your CIVVIS 
 The engine has played whole games on a Mac. On Windows it is new: we have tested the first turns of a game on one Snapdragon laptop, not yet on an Intel or AMD computer. Please tell us how it runs for you.
 
 [h2]Choose your opponents[/h2]
-Play Now uses the default mix.
 [list]
 [*][b]CIVVIS - Mixed AI Strategies[/b] gives computer opponents different openings, starting with the top-rated strategies for the victories in play.
 [*][b]Firaxis (original AI)[/b] turns off CIVVIS strategies and the report for this game.
@@ -95,5 +81,3 @@ Compare your pace with simulated victories and browse the counterplay guides. To
 
 [b]Beta scope[/b]
 The standalone mod supports Standard Rules, Rise and Fall and Gathering Storm on ordinary maps. We tested Single Player on macOS. Use one major AI overhaul at a time. To host without asking everyone to install this mod, disable it under Additional Content → Mods before creating the game.
-
-If a rival makes a puzzling choice, please share the turn, ruleset, difficulty and what happened.

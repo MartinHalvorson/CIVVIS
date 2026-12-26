@@ -1248,7 +1248,7 @@ impl Game {
                     // Units.CostProgressionModel = COST_PROGRESSION_GAME_PROGRESS,
                     // Param1 = 400 for UNIT_TRADER and UNIT_LAHORE_NIHANG. Their
                     // price runs from 1x to 4x as the leading tree advances.
-                    let percent = (100.0 * self.game_progress_ratio(pid)).round();
+                    let percent = self.game_progress_percent(pid);
                     let progressed = (standard
                         * (100.0 + (spec.cost_progression_max_pct / 100.0 - 1.0) * percent)
                         / 100.0)
@@ -1276,12 +1276,9 @@ impl Game {
                 } else {
                     // GAME_PROGRESS linearly interpolates from the base to
                     // Param1 percent of base; 1500 therefore caps at 15x.
-                    self.game_speed
-                        .scale(
-                            standard
-                                * (1.0 + (maximum / 100.0 - 1.0) * self.game_progress_ratio(pid)),
-                        )
-                        .floor()
+                    let percent = self.game_progress_percent(pid);
+                    let progressed = standard * (100.0 + (maximum / 100.0 - 1.0) * percent) / 100.0;
+                    self.game_speed.scale(progressed).floor()
                 }
             }
             _ => self.item_cost(item),
@@ -1813,25 +1810,19 @@ impl Game {
         })
     }
 
+    /// `REQUIREMENT_PLOT_ADJACENT_TO_COAST` of the City Center: water beside it, a
+    /// lake's or the sea's under Ice too.
     #[inline]
     pub(in crate::game) fn city_is_coastal(&self, city: &City) -> bool {
-        let Some(index) = self.map.tiles.index_of(city.pos) else {
-            return false;
-        };
-        let tiles = self.map.tiles.values().as_slice();
         let mtables = crate::game::movement::movement_tables(&self.rules);
-        match self.map.cached_neighbor_indices() {
-            Some(adj) => adj[index]
-                .as_slice()
-                .iter()
-                .any(|&nb| mtables.is_water(&tiles[nb as usize])),
-            None => self
-                .map
-                .neighbor_indices(index)
-                .as_slice()
-                .iter()
-                .any(|&nb| mtables.is_water(&tiles[nb as usize])),
-        }
+        self.plot_borders(city.pos, |tile| mtables.is_water(tile))
+    }
+
+    /// Whether a ship may lie in the City Center: water it can enter beside it, a
+    /// lake's too, and not under Ice.
+    #[inline]
+    pub(in crate::game) fn city_center_is_a_port(&self, city: &City) -> bool {
+        self.plot_borders(city.pos, |tile| self.is_open_water(tile))
     }
 
     #[inline]

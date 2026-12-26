@@ -992,7 +992,8 @@ def without_unseated_row_bonuses(config: dict) -> dict:
     return config
 
 
-AI_FIX_LINEUPS = ("mixed", "strong", "jack", "holy", "tourist", "moonshot", "swing", "siege", "forward", "foundry")
+AI_FIX_DEFAULT = "site"
+AI_FIX_LINEUPS = ("mixed", "strong", AI_FIX_DEFAULT, "jack", "holy", "tourist", "moonshot", "swing", "siege", "forward", "foundry")
 
 
 def _bench_database(target: Path, section: str, action_id: str, order: int, sql: str) -> None:
@@ -1041,8 +1042,8 @@ def _bench_lineup(target: Path, config: dict) -> None:
     if not config.get("FiraxisSelfPlay") or not config.get("AiFixSeats"):
         return
     mode = (config.get("GameValues") or {}).get("CIVVIS_LINEUP")
-    if mode is None or mode == "mixed":
-        return  # Exercise the subscriber default in the ordinary comparison.
+    if mode is None:
+        return  # Explicit comparisons also need to work against an older default.
     if mode not in AI_FIX_LINEUPS:
         raise ValueError(f"unknown CIVVIS AI lineup {mode!r}")
 

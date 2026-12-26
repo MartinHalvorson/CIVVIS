@@ -1071,6 +1071,30 @@ fire(g.hooks.fought, 2, 70, 4, 5); fire(g.hooks.fought, 1, 70, 4, 5)
 for _ = 1, 5 do g.frame(0.02) end
 assert(done == 9 and killed == "7:3,4" and g.agent.CivvisFrames.wakeHeld == true)
 
+-- Use exactly the assignments chosen by the Workshop item. An older
+-- companion, missing gameplay hook or incomplete table keeps every rival
+-- with the standalone mod.
+do
+    local function deal(named, read)
+        local h = game(0, { age = 1, lineup = "site" })
+        h.shared.CivvisControlConfig.SoloRoster = true
+        h.shared.CivvisControlConfig.SoloNamed = named
+        h.X.CivvisRivalsSite = read
+        fire(h.hooks.loaded)
+        return next(h.X.CivvisSoloSeats), table.concat(h.log)
+    end
+    local function all() return "1=holy,2=foundry,3=jack,4=tourist,5=siege" end
+    local seat, log = deal(true, all)
+    assert(seat and log:find('"site_agents":{"1":"holy","2":"foundry","3":"jack","4":"tourist","5":"siege"}', 1, true), log)
+    assert(not deal(false, all))
+	local direct, output = deal(true, all, true)
+	assert(direct and output:find('"lineup":"site"', 1, true), output)
+	assert(not deal(false, all, true))
+    assert(not deal(true, nil))
+    assert(not deal(true, function() error("unavailable") end))
+    assert(not deal(true, function() return "2=jack" end))
+end
+
 -- A mixed save keeps its current goal in both directions across the app boundary.
 do
 	local h = game(0, { age = 1, lineup = "mixed", bonuses = "fair4" })
