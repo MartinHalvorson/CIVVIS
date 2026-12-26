@@ -8677,8 +8677,8 @@ turn moved with it.
 
 **The Faith of a Religious Alliance at Level 3**, 1 for each citizen who follows the
 religion the ally founded, is paid to the player (`925d04`). CIVVIS paid it into the city,
-where Amenities and a rival's handicap took their percentages of it. No logged game has
-had a Religious Alliance at Level 3 to measure.
+where Amenities and a rival's handicap took their percentages of it. None of the 420
+games had a Religious Alliance to measure.
 
 ## An Alliance is a Defensive Pact (2026-12-24)
 
