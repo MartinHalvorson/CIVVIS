@@ -4825,6 +4825,10 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// The victory this seat was dealt when `keeps_its_assignment` was set. A
+    /// live game's mod reads this one for its Congress ballot
+    /// (`config.VictoryLane`) even after the planner took another lane.
+    dealt_lane: Option<VictoryTarget>,
     /// `diplomat-founds-for-the-mahabodhi`: see
     /// `advanced/diplomat_founds_for_the_mahabodhi.rs`. Off by default.
     diplomat_founds_for_the_mahabodhi: bool,
@@ -6801,10 +6805,6 @@ pub struct AdvancedAi {
     /// assigned, as a live seat does. See
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
-    /// The victory this seat was dealt when `keeps_its_assignment` was set. A
-    /// live game's mod reads this one for its Congress ballot
-    /// (`config.VictoryLane`) even after the planner took another lane.
-    dealt_lane: Option<VictoryTarget>,
     // ---- append: l-o ------------------------------------------------
     /// `luxury-asks-twice-a-week`: the live bridge sends a second Gold round
     /// for a luxury three turns after the first. See
