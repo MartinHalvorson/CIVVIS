@@ -55,6 +55,31 @@ class Package(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "planner"):
                 release.checksums(pages)
 
+    def test_footprint_counts_encoded_bytes_and_guards_windows_pages(self):
+        body = "-- é\r\n" + "\n" * 500
+        pages = {**PAGES, "CivvisPlanner0000.lua": body}
+        size = release.footprint(pages)
+        self.assertEqual(size["files"], 2)
+        self.assertEqual(size["bytes"], len((PAGES["CivvisPlanner.lua"] + body).encode()))
+        self.assertEqual(size["largest"], len(body.encode()))
+        self.assertEqual(size["largest_crlf"], size["largest"] + 500)
+        with patch.object(release.install, "LUA_SIZE_KNOWN_GOOD", size["largest_crlf"]):
+            release.checksums(pages)
+            with self.assertRaisesRegex(ValueError, "CRLF"):
+                release.checksums({**pages, "CivvisPlanner0000.lua": body + "x"})
+
+    def test_cpu_sample_separates_initialization_and_sums_replans(self):
+        ticks = b"100\n20\n3\n8\n7\n10\n22\n4\n0\n0\n0\n"
+        turns = [45, 45, 46]
+        sample = release.cpu_sample(ticks, ["a", "b"], turns)
+        self.assertEqual(sample["load"], 100)
+        self.assertEqual(sample["seats"]["a"], dict(new=20, genome=3, frames=3, turns=2,
+                                                    decisions=25, slowest_turn=15))
+        self.assertEqual(sample["seats"]["b"]["slowest_turn"], 0)
+        for bad in (b"", ticks + b"5\n", ticks[:-2], ticks.replace(b"20", b"-1")):
+            with self.assertRaisesRegex(ValueError, "CPU sample"):
+                release.cpu_sample(bad, ["a", "b"], turns)
+
     def test_rebuilds_when_inputs_change_and_only_commits_completed_results(self):
         self.swap("CACHE", self.folder / "cache.zip")
         self.swap("ROOT", self.folder)
@@ -65,7 +90,9 @@ class Package(unittest.TestCase):
         labels = dict(release.re.findall(r"\(\s*'CivvisLineups',\s*'(\w+)',\s*'([^']+)'", sql))
         roster = {name: labels[name] for name in solo.planner_lanes()}
 
-        def fake_build(jobs, directory):
+        def fake_build(jobs, directory, samples):
+            if samples is not None:
+                samples["sample"] = 1
             scores = {}
             for e in release.EVENTS:
                 stamps = [h for h, _ in release.worker.frames(e, 0)]
@@ -75,8 +102,11 @@ class Package(unittest.TestCase):
             return PAGES, {"roster": roster, "sha256": release.checksums(PAGES), "replay": scores}
 
         with patch.object(release, "compile_and_test", side_effect=fake_build) as build:
-            a = release.certified()
-            self.assertEqual(a, release.certified())
+            samples = {}
+            a = release.certified(samples=samples)
+            self.assertEqual(samples, {"sample": 1})
+            self.assertEqual(a, release.certified(samples=samples))
+            self.assertFalse(samples)
             coverage = a[1]["replay"][release.EVENTS[0].name]
             row = coverage[next(iter(coverage))]
             for bad in (None, {"order_verified": 3}, {"unit": 3}, {"produce": 3},
@@ -130,10 +160,15 @@ class Package(unittest.TestCase):
             'function decide(self,req) self.i=self.i+1; return req..self.i end\n'
             'CivvisPlanner={new=function(seat) return {i=seat,decide=decide} end}\n')
         data = b"reset 0 0\none 4 5\na\n\tba\n\tb1two 1 2\ncc2reset 2 0\nthree 1 2\ndd3"
+        reading = subprocess.check_output(["lua5.1", "-e", "local measure=true\n" + release.DRIVER],
+                                          cwd=self.folder, input=data, timeout=5)
+        self.assertEqual(len(reading.splitlines()), 6)
+        self.assertTrue(all(int(n) >= 0 for n in reading.splitlines()))
         for stream, passed in ((data, True), (data[:-1] + b"4", False)):
             proc = subprocess.run(["lua5.1", "-e", release.DRIVER], input=stream, cwd=self.folder,
                                   capture_output=True, timeout=5)
             self.assertEqual(proc.returncode == 0, passed, proc.stderr)
+            self.assertEqual(proc.stdout, b"")
             if not passed:
                 self.assertIn(b"three differs at byte 2", proc.stderr)
 

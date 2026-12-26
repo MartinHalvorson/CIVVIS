@@ -19,8 +19,10 @@ planning in Gathering Storm. Leave it closed to use only the mod.
   native executable and compiler stay on the build machine.
 * Each AI seat owns its state. Code and the initial data are shared.
   The controller yields to the UI during computation. A board update after
-  earlier orders can trigger a new decision in the same turn. The same
-  game-facing dispatcher handles orders in both modes.
+  earlier orders can trigger a new decision in the same turn. Inside the
+  game, newly revealed ground triggers a third one only while thinking is
+  short (`port.costly` in `CivvisSoloEmbedded.lua`). The same game-facing
+  dispatcher handles orders in both modes.
 * Civ VI supplies observations, validates orders and owns the final game
   state. Compare the same seat, strategy and sequence of observed events.
   Different game rules, hidden information, movement rejections and timing
@@ -177,6 +179,21 @@ Use a short run. Winning or eliminating a rival early makes the test
 inconclusive.
 
 ## Timing the packaged planner
+
+Each `tools/workshop_planner.py` report includes `planner_size`. It counts
+the loader and generated Lua files in UTF-8 bytes, including the largest
+file with Windows line endings. The build checks that size against the
+largest script known to load in Civ VI. Steam's download size and the
+size of the complete mod are separate measurements.
+
+A fresh build also records `lua_cpu_us` during the existing decision
+comparisons. Find it in `workshop-reports/planner.json` from qualification
+or run the build command above with `--refresh`. Each recording has one
+entry per Lua process. Page loading is shared by that process's seats.
+Each seat reports initialization, genome lookup, all decisions and its
+slowest turn in CPU microseconds. A turn includes its replans. These are
+short recorded samples, excluding rendering and the rest of the game.
+Cache hits omit timing data. For a speed comparison, use paired runs.
 
 Compare locally built stages on the same machine. Use a quiet host and the
 same Lua 5.1 build for both scripts. Run from the root of a source checkout.

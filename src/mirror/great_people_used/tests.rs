@@ -134,6 +134,34 @@ fn the_space_race_people_we_used_speed_up_a_rebuilt_boards_projects() {
     assert!((gained - 1.2).abs() < 1e-9, "+100% and +20%, got {gained}");
 }
 
+/// The host says how many routes we may have. Asked without that, as the replay
+/// does, the board counts the people who gave one.
+#[test]
+fn people_who_gave_a_trade_route_are_counted_and_only_once() {
+    let routes = |mirror: &LiveMirror| {
+        let mut game = mirror.game.clone();
+        let player = &mut game.players[0];
+        player.civics.insert(crate::name!("foreign_trade"));
+        game.trade_capacity(0)
+    };
+    let used = ["zhang_qian", "marco_polo", "hypatia"];
+    let nobody = LiveMirror::new(&ground(100), &state(100, &[]), 2, 0, 250, 0);
+    let mut mirror = LiveMirror::new(&ground(100), &state(100, &used), 2, 0, 250, 0);
+    assert_eq!(routes(&mirror) - routes(&nobody), 2);
+    mirror.sync(&ground(101), &state(101, &used), 0);
+    assert_eq!(routes(&mirror) - routes(&nobody), 2);
+}
+
+/// The host does not say how many people we have recruited.
+#[test]
+fn the_board_knows_everybody_we_have_recruited() {
+    let row = on_the_map(100, &[("EUCLID", 1), ("NOBODY_WE_KNOW", 1)]);
+    let mut now = state_from_json(&row).unwrap();
+    now.great_people_used = ["hypatia", "euclid"].map(String::from).into();
+    let mirror = LiveMirror::new(&ground(100), &now, 2, 0, 250, 0);
+    assert_eq!(mirror.game.players[0].great_people, ["euclid", "hypatia"]);
+}
+
 #[test]
 fn a_charge_is_counted_once_for_each_place_and_turn() {
     let row = |turn: u32, action: &str, who: &str, x: i32, y: i32| {
@@ -200,15 +228,51 @@ fn used_at_each_state(rows: &[String]) -> Vec<Vec<(String, crate::Pos)>> {
     found
 }
 
-/// Suleiman's Jane Drew: ordered at (31, 15) on turn 164, where nothing came of
-/// it, and used in Ankara, at (30, 11).
+/// An order for `who` at (`x`, `y`).
+fn row(turn: u32, who: &str, x: i32, y: i32) -> String {
+    format!(
+        r#"{{"kind":"gp","turn":{turn},"action":"activated","individual":"GREAT_PERSON_INDIVIDUAL_{who}","x":{x},"y":{y}}}"#
+    )
+}
+
+/// Suleiman's Jane Drew: ordered at (31, 15) on turn 164 and, still there,
+/// again in Ankara, at (30, 11). Ankara alone had her 4 Housing.
+#[test]
+fn of_two_orders_on_one_turn_the_last_one_counts() {
+    let at = crate::hex::offset_to_axial;
+    let drew = |x: i32, y: i32| ("jane_drew".to_string(), at(x, y));
+    let rows = [
+        on_the_map(164, &[("JANE_DREW", 1)]),
+        row(164, "JANE_DREW", 31, 15),
+        row(164, "JANE_DREW", 31, 15),
+        row(164, "JANE_DREW", 30, 11),
+        row(164, "JANE_DREW", 30, 11),
+        on_the_map(165, &[]),
+        on_the_map(166, &[]),
+    ];
+    let used = [drew(30, 11)];
+    let none: &[(String, crate::Pos)] = &[];
+    assert_eq!(used_at_each_state(&rows), [none, &used, &used]);
+
+    // Two charges gone with two orders: both counted. One gone: the last.
+    let roebling = |x: i32| ("john_a_roebling".to_string(), at(x, 5));
+    for (left, used) in [
+        (&[][..], vec![roebling(4), roebling(9)]),
+        (&[("JOHN_A_ROEBLING", 1)][..], vec![roebling(9)]),
+    ] {
+        let rows = [
+            on_the_map(150, &[("JOHN_A_ROEBLING", 2)]),
+            row(150, "JOHN_A_ROEBLING", 4, 5),
+            row(150, "JOHN_A_ROEBLING", 9, 5),
+            on_the_map(151, left),
+        ];
+        assert_eq!(used_at_each_state(&rows)[1], used);
+    }
+}
+
+/// Jane Drew again, had her first order been the only one that turn.
 #[test]
 fn a_person_who_still_stands_there_was_not_used() {
-    let row = |turn: u32, who: &str, x: i32, y: i32| {
-        format!(
-            r#"{{"kind":"gp","turn":{turn},"action":"activated","individual":"GREAT_PERSON_INDIVIDUAL_{who}","x":{x},"y":{y}}}"#
-        )
-    };
     let at = crate::hex::offset_to_axial;
     let drew = |x: i32, y: i32| ("jane_drew".to_string(), at(x, y));
     let here = [("JANE_DREW", 1)];
