@@ -46,7 +46,9 @@ opening strategies.
 | **Firaxis (original AI)** | All computer opponents keep the original AI. CIVVIS strategies and the report stay off for this game. |
 | **CIVVIS + Firaxis** | Computer opponents alternate in slot order, beginning with CIVVIS. Use at least two to face both. |
 | **Strongest** | With Science and Culture available, one rival in five aims for Culture and the others for Science. With the app, five computer opponents and all victories enabled, one Science rival can pursue Religion. |
-| **JackOfAllTrades** or a named specialist | Each opponent picks its own path or starts with the specialty you select. Impossible victories drop out. |
+| **JackOfAllTrades** or **ForwardSettle** | Both names use the same adaptive plan, including expansion when another city can pay for itself. |
+| **ProdMaxxer** | Build industry before choosing a victory. |
+| **A named specialist** | Pursue the selected victory while it remains possible. |
 
 ### Choosing an AI difficulty
 
@@ -162,10 +164,26 @@ each person sees their own figures. Switching players hides the report.
 
 ## What opponents do
 
+The source build adds **ForwardSettle** and **ProdMaxxer** to the six
+names in the original version 9 picker. The three comparison players
+ByTheBook, OldGuard and TrainingWheels stay out of the picker.
+
+With the mod alone, a named specialist keeps its goal even when another
+plan scores higher. An expedition already in flight or an available
+Statue of Liberty worth the last four points can still take priority.
+A leader who cannot found a religion can change course. Mixed and
+Strongest still adapt to the position.
+
+ProdMaxxer favors production, Workshops, Factories and Industrial Zones.
+Its research targets Construction, Apprenticeship, Education and
+Industrialization. After 48% of the game clock it takes the first open
+race in order of Science, Culture and Diplomacy, with a balanced Score
+plan as the fallback. Shorter turn limits shorten the opening.
+
 | Playbook | Opening | Later priorities |
 | --- | --- | --- |
 | HolyRoller | Astrology, Holy Site, Great Prophet | Temples, Apostles and defending a threatened majority |
-| TouristTrap | Four-city core, theaters and writers | Museums, Flight, Computers and tourism |
+| TouristTrap | Theaters and writers | Museums, Flight, Computers and tourism |
 | MoonshotMaven | First Campus, libraries | Industry, a Spaceport, launch technologies and projects, then lasers in Gathering Storm |
 | SwingVote | Explore, earn envoys and build influence | Favor, competitions and a coastal Statue of Liberty bid in Gathering Storm |
 | SiegeTheDay | Assemble melee and ranged units | Siege support, original capitals and air power |
@@ -295,6 +313,13 @@ Storm, a coastal city can build a Flood Barrier between launches to
 protect a Spaceport. A rival can order repairs to a pillaged
 Spaceport when the city can finish the program more than three turns
 sooner than the other available sites, or when it has no alternative.
+
+Idle cities can build Holy Sites from the second city during a Prophet
+race. After the opening, their specialty can put a Theater Square, an
+Industrial Zone, a Diplomatic Quarter, an Encampment or an Aerodrome
+ahead of a Campus. The game must offer a legal site. A conqueror keeps
+military training ahead of a school even at peace. SwingVote can start
+a Statue bid while leading with at most twelve points left to earn.
 
 After the opening, a land unit on visible, unclaimed fresh water four to six tiles
 from home can trigger an expansion bid. The planner compares the expected
@@ -777,6 +802,16 @@ sees what that rival can see, and saves are ordinary Single Player saves.
    person so the map keeps their fog of war. A waiting strip covers the handoff
    while the rival's totals and map icons are hidden. The person gets control
    back as the next turn starts.
+
+**The roster with the app.** The Single Player workers use the live
+engine and its victory-specific settings. They also enable the
+[deployment roster](../src/strategies.rs) expansion rule, `no-city-limit`.
+ProdMaxxer uses the engine’s production plan to defer the victory choice.
+The app checks the engine’s reported plan and expansion rule at startup.
+If the app or engine predates those choices, the mod plays those two
+lineups itself. The app and the mod use different decision systems.
+For example, the standalone scripts leave unit movement and combat
+to Civ VI. Tournament Elo does not measure either version in Civ VI.
 
 **Strongest with the app.** With five computer opponents and all five specialist
 victories open, the app gives one rival Culture, one Religion and three Science.

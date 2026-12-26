@@ -260,7 +260,8 @@ impl Game {
         if effect("culture_bomb") > 0.0 || self.district_claims_land(pid, district) {
             self.culture_bomb(cid, pos, true);
         }
-        if self.congress_effect_active("border_control_treaty", "A", &pid.to_string()) {
+        let treaty = self.congress_side_on("border_control_treaty", pid);
+        if treaty.is_some_and(|side| side.culture_bombs) {
             self.culture_bomb(cid, pos, true);
         }
         if effect("free_heavy_cavalry") > 0.0 {
