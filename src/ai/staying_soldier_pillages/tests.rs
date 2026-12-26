@@ -1,6 +1,6 @@
 //! A soldier that stays on an enemy tile pillages it.
 use super::*;
-use crate::ai::AdvancedAi;
+use crate::name::Name;
 use crate::Pos;
 
 /// Two empires at war, and a land tile of player 1's beside its capital with
@@ -42,13 +42,15 @@ fn board() -> (Game, Pos, u32) {
 
 fn with(improvement: &str) -> (Game, Pos, u32) {
     let (mut g, at, uid) = board();
-    g.map.tiles.get_mut(&at).unwrap().improvement = Some(crate::Name::from(improvement));
+    g.map.tiles.get_mut(&at).unwrap().improvement = Some(Name::from(improvement));
     (g, at, uid)
 }
 
 /// End the soldier's turn where it stands; whether the tile was pillaged.
 fn stays(g: &mut Game, at: Pos, uid: u32) -> bool {
-    AdvancedAi::new().base.fortify_or_stop(g, 0, uid);
+    let mut ai = BasicAi::new();
+    ai.staying_soldier_pillages = true;
+    ai.fortify_or_stop(g, 0, uid);
     g.map.get(at).unwrap().pillaged
 }
 
