@@ -348,7 +348,7 @@ impl UsedGreatPeople {
 
 /// `<runs>/<game>-cont2/events.jsonl` goes on from `<game>-cont1`, and that
 /// from `<game>`. Newest first.
-fn runs_before(path: &Path) -> Vec<PathBuf> {
+pub(super) fn runs_before(path: &Path) -> Vec<PathBuf> {
     let earlier = || {
         let run = path.parent()?;
         let (game, segment) = run.file_name()?.to_str()?.rsplit_once("-cont")?;
