@@ -133,7 +133,11 @@ two maps known to part, seed 941000010 with every victory on and seed
 | both | the same game |
 
 It is the math library. No ordering saw a not-a-number in either game on either
-chip. The first action that differed was a rival chair's each time: the tile a
+chip, nor in 300 more games counted on the Intel runners (5cec91027f, seeds
+943000000 to 943000149 on both shapes); the two orderings that saw zeros of
+each sign there (`diplomacy/missions_and_deals.rs`, a mission's host, and
+`tactics.rs`, an air strike's target) take them from plain arithmetic, which is
+the same on both chips. The first action that differed was a rival chair's each time: the tile a
 unit moves to, and the order two units attack in. A choice between two tiles
 or two targets that score nearly the same is decided by the last bit of an
 `exp`, and such near-ties are common enough to part one game in a hundred.
@@ -155,6 +159,14 @@ or two targets that score nearly the same is decided by the last bit of an
 
 Not converted and not a danger: `sqrt`, which the standard pins, and `powi`,
 which is repeated multiplication on every target.
+
+The conversion (#10631) merged after its acceptance test: 192 fresh Deity
+games (seeds 944000000 to 944000095, with every victory on and with Diplomatic
+off) played by its head on an Apple-chip Mac and on the Intel runners, with no
+map differing in any seat's readings, final turn, winner or victory. It costs
+no time that can be measured: the gate's paired cost reads +0.7% a turn inside
+a floor of 1%, and the same game on the Mac with and without it differs by
+under 2% either way over five pairs.
 
 The conversion changed games: a build from before it and one from after it
 play a different game on about one map in a hundred on the same machine, as
