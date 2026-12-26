@@ -2956,7 +2956,8 @@ impl AdvancedAi {
     /// `SETTLE_SOONER_PATIENCE` standard turns the Settler has already been
     /// walking (`settler_walk_started`, stamped by `advanced_settler_step`).
     pub(super) fn settle_sooner_walk_price(&self, g: &Game, uid: u32) -> Option<(f64, f64)> {
-        if !self.settle_sooner {
+        let hook = g.units.get(&uid).and_then(|u| crate::ai::hx("HX_PRICE", u.owner));
+        if !self.settle_sooner && hook.is_none() {
             return None;
         }
         let waited = self
@@ -2966,7 +2967,7 @@ impl AdvancedAi {
         let patience = g.standard_duration(SETTLE_SOONER_PATIENCE).max(1) as f64;
         let moves = g.unit_max_moves(uid).max(1.0);
         Some((
-            SETTLE_SOONER_TURN_PRICE * (1.0 + waited as f64 / patience),
+            hook.unwrap_or(SETTLE_SOONER_TURN_PRICE) * (1.0 + waited as f64 / patience),
             moves,
         ))
     }

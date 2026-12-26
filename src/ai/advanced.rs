@@ -20008,6 +20008,10 @@ impl AdvancedAi {
         city_count: usize,
         settlers: usize,
     ) -> usize {
+        if let Some(extra) = crate::ai::hx("HX_WIDE", pid) {
+            let plain = self.settler_in_flight_allowed(g, desired_cities, city_count, settlers);
+            return (plain + extra as usize).min(desired_cities.saturating_sub(city_count));
+        }
         if self.settler_backlog_brake
             && city_count >= BasicAi::SETTLER_BACKLOG_MIN_CITIES
             && self

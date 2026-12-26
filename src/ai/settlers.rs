@@ -230,6 +230,14 @@ impl BasicAi {
         settlers: usize,
     ) -> usize {
         let seats_short = (self.w.city_target.ceil().max(0.0) as usize).saturating_sub(n_cities);
+        if let Some(extra) = crate::ai::hx_turn_seat("HX_WIDE", g) {
+            let plain = if self.land_grab {
+                crate::ai::LAND_GRAB_PIPELINE_BASE + n_cities / 3
+            } else {
+                1
+            };
+            return (plain + extra as usize).min(seats_short);
+        }
         // `rapid-city-expansion-2` answers only while the empire trails
         // the opening pace; `None` falls through to the ordinary gates
         // below, exactly as `AdvancedAi::settler_in_flight_allowed` does.

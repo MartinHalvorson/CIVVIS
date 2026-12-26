@@ -8728,3 +8728,20 @@ impl<'a> WarMemo<'a> {
         self.war & bit != 0
     }
 }
+
+/// Throwaway: `hx` for the seat whose turn it is.
+pub(crate) fn hx_turn_seat(name: &'static str, g: &Game) -> Option<f64> {
+    hx(name, g.current)
+}
+
+/// Throwaway: the number in `name` for every second seat, by the real game's seed.
+pub(crate) fn hx(name: &'static str, pid: usize) -> Option<f64> {
+    static ALL: std::sync::OnceLock<Vec<(&str, Option<f64>)>> = std::sync::OnceLock::new();
+    let all = ALL.get_or_init(|| {
+        ["HX_PRICE", "HX_BRAVE", "HX_BCAP", "HX_WIDE", "HX_IMMUNE"]
+            .map(|n| (n, std::env::var(n).ok().and_then(|v| v.parse().ok())))
+            .to_vec()
+    });
+    let value = all.iter().find(|(n, _)| *n == name)?.1;
+    value.filter(|_| pid < 6 && (crate::game::HX_TRUE_SEED.get() as usize + pid) % 2 == 0)
+}

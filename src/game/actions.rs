@@ -1160,6 +1160,13 @@ impl Game {
             let class = self.rules.units[kind].class.as_str();
             if can_capture && matches!(kind.as_str(), "builder" | "settler") {
                 let old = self.units[&oid].owner;
+                let safe = crate::ai::hx("HX_IMMUNE", old).unwrap_or(0.0);
+                if mover_is_barbarian
+                    && (safe >= 2.0 || (safe >= 1.0 && kind == "settler"))
+                    && self.retreats_from_captor(oid, pos)
+                {
+                    continue;
+                }
                 affected_owners.insert(old);
                 if mover_is_barbarian {
                     bump(&mut self.players[old], "civilians_lost_to_barbarians");

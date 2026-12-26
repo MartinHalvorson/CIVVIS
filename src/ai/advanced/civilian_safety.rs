@@ -479,6 +479,11 @@ impl AdvancedAi {
         around: Pos,
         radius: i32,
     ) -> BarbarianReach {
+        if crate::ai::hx("HX_BRAVE", pid).is_some_and(|v| v >= 2.0) {
+            return BarbarianReach {
+                raiders: Vec::new(),
+            };
+        }
         self.raider_reach(g, pid, around, radius, true)
     }
 

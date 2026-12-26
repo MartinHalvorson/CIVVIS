@@ -2448,6 +2448,9 @@ impl AdvancedAi {
         visible: &TileBits,
         read: SettlementRiskRead<'_>,
     ) -> f64 {
+        if crate::ai::hx("HX_BRAVE", pid).is_some() {
+            return 0.0;
+        }
         let discount_support = match read {
             SettlementRiskRead::Sites {
                 discount_support, ..

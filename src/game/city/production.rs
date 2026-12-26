@@ -1117,6 +1117,15 @@ impl Game {
     /// Whether the city may build `item` now, in the place it names. Every queue, every
     /// AI production choice and every client menu asks this.
     pub fn can_produce(&self, pid: usize, cid: u32, item: &Item) -> bool {
+        if matches!(item, Item::Unit { unit } if *unit == "builder") && self.turn >= 60 {
+            if let Some(share) = crate::ai::hx("HX_BCAP", pid) {
+                let held = self.units.values().filter(|u| u.owner == pid && u.kind == "builder");
+                let cities = self.cities.values().filter(|c| c.owner == pid).count();
+                if held.count() as f64 >= share * cities as f64 {
+                    return false;
+                }
+            }
+        }
         !(self.is_arena() && self.tactics.production == 0) && Menu::of(self, pid, cid).offers(item)
     }
 
