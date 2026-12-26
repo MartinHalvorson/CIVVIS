@@ -78,9 +78,12 @@ impl AdvancedAi {
         // wonder when a route from there is worth more. The live bridge asks
         // `native_wonder_trade_origin` instead. `None` with the gene off. See
         // `advanced/statue_city_starts_the_routes.rs`.
-        if let Some(city) =
-            origin.and_then(|from| self.trader_transfers_to_the_wonder(g, pid, uid, from, strategy))
-        {
+        if let Some(city) = origin.and_then(|from| {
+            self.trader_transfers_to_the_wonder(g, pid, uid, from, strategy)
+                .or_else(|| {
+                    self.trader_transfers_to_spaceport_or_wonder(g, pid, uid, from, strategy)
+                })
+        }) {
             if g.apply(pid, &Action::TransferTrader { unit: uid, city })
                 .is_ok()
             {
