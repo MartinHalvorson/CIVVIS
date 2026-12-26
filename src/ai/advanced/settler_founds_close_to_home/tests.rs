@@ -1,5 +1,6 @@
 use super::super::test_support::opt_in_off_in_both_controllers;
 use super::*;
+use std::collections::BTreeSet;
 
 /// Two majors at war with a capital each on flat, explored ground, and a
 /// Settler of ours three tiles from home, away from the rival. Returns the
@@ -256,45 +257,90 @@ fn the_walk_as_merged_paces_in_and_out_of_a_pocket() {
 }
 
 #[test]
-fn the_walk_steps_back_onto_no_tile_and_gives_up_a_site_it_makes_no_way_to() {
+fn the_walk_learns_the_dead_end_and_goes_around_it() {
     let (mut game, mut ai, settler, [start, first, _, site]) = pocket();
     ai.enable_near_home_walk_gives_up_a_stalled_site();
     let walked = ai.settler_founds_close_to_home_step(&mut game, 0, settler);
     assert_eq!(walked, Some(true));
-    assert_eq!(game.units[&settler].pos, first, "into the pocket, not back");
+    assert_eq!(
+        game.units[&settler].pos, start,
+        "in, and out by the same step"
+    );
+    let walk = &ai.settler_home_walks[&settler];
+    assert_eq!(walk.dead_ends, BTreeSet::from([first]));
 
-    // It stands there, and the routine has each turn. The first of them is
-    // the last on new ground.
-    let due = patience(&game);
-    for turn in 1..=due + 1 {
+    let mut stood = BTreeSet::from([start]);
+    let founded = (1..=12).find(|turn| {
         next_turn(&mut game, settler);
         let walked = ai.settler_founds_close_to_home_step(&mut game, 0, settler);
-        assert_eq!(walked, None, "turn {turn}");
-        assert_eq!(game.units[&settler].pos, first, "turn {turn}");
+        assert_eq!(walked, Some(true), "turn {turn}");
+        let Some(unit) = game.units.get(&settler) else {
+            return true;
+        };
+        assert_ne!(unit.pos, first, "turn {turn}");
+        assert!(stood.insert(unit.pos), "turn {turn}: new ground every turn");
+        false
+    });
+    assert!(founded.is_some(), "it goes around and founds");
+    let city = game.city_at(site).expect("the city stands on its site");
+    assert_eq!(game.cities[&city].owner, 0);
+    assert!(ai.settler_home_walks[&settler].given_up.is_empty());
+}
+
+/// The same pocket with one other way to the site, held by a second Builder:
+/// the walk learns the first dead end, goes around to the second way in, and
+/// is turned back there.
+#[test]
+fn the_walk_sets_aside_a_site_every_way_to_is_held() {
+    let (pocket, mut ai, settler, [start, first, blocked, site]) = pocket();
+    ai.enable_near_home_walk_gives_up_a_stalled_site();
+    let around = BTreeSet::from([first]);
+    let two_ways = |other: Pos| {
+        let mut game = pocket.clone();
+        if other == blocked || !game.unit_ids_at(other).is_empty() {
+            return None;
+        }
+        for wall in game.nbrs(site) {
+            if wall != blocked && wall != other {
+                game.map.tiles.get_mut(&wall).unwrap().terrain = crate::name!("mountain");
+            }
+        }
+        game.spawn_test_unit("builder", 0, other);
+        let way = game.route_step_avoiding_tiles(settler, site, &around);
+        way.is_some().then_some(game)
+    };
+    let mut game = pocket
+        .nbrs(site)
+        .into_iter()
+        .find_map(two_ways)
+        .expect("a second way in");
+    assert_eq!(game.units[&settler].pos, start);
+
+    let due = patience(&game);
+    let mut idle = 0;
+    let set_aside = (0..40).find(|turn| {
+        let walked = ai.settler_founds_close_to_home_step(&mut game, 0, settler);
+        if ai.settler_home_walks[&settler].given_up.contains(&site) {
+            return true;
+        }
         assert_eq!(
             ai.settler_home_sites.get(&settler),
-            (turn <= due).then_some(&site),
-            "turn {turn} of {due}"
+            Some(&site),
+            "turn {turn}"
         );
-    }
+        idle = if walked.is_none() { idle + 1 } else { 0 };
+        next_turn(&mut game, settler);
+        false
+    });
+    assert!(set_aside.is_some(), "it sets the site aside");
+    assert_eq!(idle, due, "after {due} turns turned back");
+    assert!(game.city_at(site).is_none());
     assert!(ai.settler_dead_sites[&settler].contains_key(&site));
     assert_ne!(ai.settler_targets.get(&settler), Some(&site));
-    assert_ne!(site_of(&ai, &game, settler), Some(site));
-
-    // The routine has it for the rest, then the rule takes it elsewhere.
-    let rest = game.standard_duration(CLOSE_TO_HOME_RELEASE_STANDARD_TURNS);
-    for turn in 1..rest {
-        next_turn(&mut game, settler);
-        let walked = ai.settler_founds_close_to_home_step(&mut game, 0, settler);
-        assert_eq!(walked, None, "rest turn {turn}");
-        assert!(ai.settler_home_sites.is_empty(), "rest turn {turn}");
+    assert_ne!(ai.settler_home_sites.get(&settler), Some(&site));
+    if game.units.contains_key(&settler) {
+        assert_ne!(site_of(&ai, &game, settler), Some(site));
     }
-    next_turn(&mut game, settler);
-    let walked = ai.settler_founds_close_to_home_step(&mut game, 0, settler);
-    assert_eq!(walked, Some(true));
-    assert_eq!(game.units[&settler].pos, start, "out of the pocket");
-    let other = ai.settler_home_sites[&settler];
-    assert_ne!(other, site);
 }
 
 /// Waiting is not pacing: no step back was open to it, so it keeps its site
@@ -323,7 +369,40 @@ fn a_settler_that_waits_for_raiders_keeps_its_site() {
         );
         next_turn(&mut game, settler);
     }
-    assert_eq!(ai.settler_home_walks[&settler].released_until, 0);
+    assert!(ai.settler_home_walks[&settler].given_up.is_empty());
+}
+
+/// Only the walk's own steps count: a Settler the routine took back walks
+/// out the same way, turn after turn, and keeps its site.
+#[test]
+fn a_settler_brought_back_by_the_routine_walks_the_same_way_again() {
+    let (mut game, _, settler) = board();
+    let mut ai = waiting(&game, settler, patience(&game));
+    ai.enable_near_home_walk_gives_up_a_stalled_site();
+    let start = game.units[&settler].pos;
+    let visible = ai.battlefront_visibility(&game, 0);
+    let mut far = game.wring(start, 3).into_iter();
+    let site = far
+        .find(|site| ai.close_to_home_site_stands(&game, 0, settler, *site, &visible))
+        .expect("a site more than a turn's walk away");
+    ai.settler_home_sites.insert(settler, site);
+    let mut first = None;
+    for turn in 0..patience(&game) + 3 {
+        let walked = ai.settler_founds_close_to_home_step(&mut game, 0, settler);
+        assert_eq!(walked, Some(true), "turn {turn}");
+        let stands = game.units[&settler].pos;
+        assert_ne!(stands, start, "turn {turn}");
+        assert_eq!(*first.get_or_insert(stands), stands, "turn {turn}");
+        assert_eq!(
+            ai.settler_home_sites.get(&settler),
+            Some(&site),
+            "turn {turn}"
+        );
+        game.relocate(settler, start);
+        next_turn(&mut game, settler);
+    }
+    let walk = &ai.settler_home_walks[&settler];
+    assert!(walk.dead_ends.is_empty() && walk.given_up.is_empty());
 }
 
 /// The whole Settler turn, the ordinary routine included.
