@@ -447,6 +447,9 @@ mod domestic_tourist_tests;
 #[cfg(test)]
 mod military_power_tests;
 
+#[cfg(test)]
+mod pedia_figures_tests;
+
 /// Put `district` on a free tile of a test city and register it.
 ///
 /// One copy for the whole repository: `src/ai/advanced/tests.rs` carried a
