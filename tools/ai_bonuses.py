@@ -327,6 +327,7 @@ def readback(events, settings: dict, *, founded: int | None = None) -> dict | No
     # Stock seats in a split game also report the restored Firaxis start.
     stock = settings.get("AiFixStockBonuses") or {}
     levels.update({int(seat): int(level) for seat, level in stock.items()})
+    firaxis = dict(stock)
     given: dict[str, int] = {}
     problems = []
     # Placement retries can clear a shortage on a later turn.
@@ -345,6 +346,17 @@ def readback(events, settings: dict, *, founded: int | None = None) -> dict | No
             if str(seat) in given and given[str(seat)] != level:
                 problems.append(f"conflicting bonus levels for seat {seat}")
             given[str(seat)] = level
+            # On older saves the script only reported a number. When the
+            # script names the package, check it even if the levels match.
+            if exact and seat and "stock" in event:
+                key = str(seat)
+                if event["stock"] is not (key in stock):
+                    role = "Firaxis" if event["stock"] else "CIVVIS"
+                    problems.append(f"seat {seat} received the {role} package in a different lineup")
+                if event["stock"]:
+                    firaxis[key] = level
+                else:
+                    firaxis.pop(key, None)
             if event["status"] == "applied":
                 if seat in bases:
                     problems.append(f"duplicate effects for seat {seat}")
@@ -422,5 +434,5 @@ def readback(events, settings: dict, *, founded: int | None = None) -> dict | No
             problems.append(f"seat {seat}, city {city} got {actual}, expected {due} (Settlers, Builders)")
     wanted = {str(seat): level for seat, level in levels.items()}
     return {"asked": wanted, "given": given, "took": given == wanted and not problems,
-            **({"firaxis": stock} if stock else {}),
+            **({"firaxis": firaxis} if firaxis else {}),
             **({"problems": problems[:12]} if problems else {})}
