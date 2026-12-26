@@ -76,10 +76,10 @@ EXPERIMENT_WORKFLOW = re.compile(r"\.github/workflows/exp-[a-z0-9]+(?:-[a-z0-9]+
 # ★ FAST BY ITS FOLDER, AND READ BY RUST ALL THE SAME. The two prefixes above
 # say "documentation and tooling cannot change the Rust artifact", and for
 # these files that is not so: a Rust source takes each of them in whole
-# (`include_str!`) or opens it by name. Four are in the engine itself
+# (`include_str!`) or opens it by name. Three are in the engine itself
 # (`tools/civ6_control/vocab.json` is the vocabulary `src/mirror.rs` is built
-# with, `docs/gene_ledger.json`, `GENE_HEURISTIC_RANKING.md` and the words
-# for it in `beta/rule_words.json` are compiled into the library); the rest are held to something by a Rust test. A pull
+# with, `docs/gene_ledger.json` and `GENE_HEURISTIC_RANKING.md` are compiled
+# into the library); the rest are held to something by a Rust test. A pull
 # request that changed only one of them skipped the Rust suite, so nothing
 # built the engine with it and no test that reads it ran before the merge:
 # the first to say so would have been `main`, where every pull request is
@@ -94,7 +94,6 @@ EXPERIMENT_WORKFLOW = re.compile(r"\.github/workflows/exp-[a-z0-9]+(?:-[a-z0-9]+
 # pull request, and a file nothing reads any more loses it.
 READ_BY_RUST = frozenset((
     "GENE_HEURISTIC_RANKING.md",
-    "beta/rule_words.json",
     "docs/AI_GUIDE.md",
     "docs/ASSAULT_FORECAST.md",
     "docs/HOST_ENEMY_MODEL.md",
