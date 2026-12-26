@@ -10400,6 +10400,27 @@ Pilgrimage, 2 Faith for each city that follows it: the founder's own Faith reads
 "+76 from Beliefs" for 38 cities at t119, and Mvemba's has no such line on any
 turn. So the engine pays him nothing either.
 
+## Four leaders only a live game meets (2026-12-26)
+
+A simulated game seats each civilization's usual leader. A board read from a live
+game names the others too, and four of them had a trait of which nothing was here.
+The rules are in `game/leader_scholars.rs`.
+
+| Leader | Rule | In the logs |
+|---|---|---|
+| Saladin (Sultan) | Flanking and Support count twice, for religious units too | 8 games: his Flanking reads +4 on 129 lines and +8 on 43, never +2 or +6. Under the other Saladin it reads +2 on 117 and +4 on 17 |
+| Sejong | twice his Science a turn as Culture for his first technology of an era | 53 first technologies from the Classical Era on: 1.99 times his Science at the median, 1.90 to 2.04 for eight in ten. The Ancient Era has no row and paid nothing |
+| Ramses II | 15% of a building's cost as Culture, 30% of a Wonder's | 785 turns with one building finished: 15.0% at the median; 11 with one Wonder: 30.0%. The cost is this game speed's. A building not in production the turn before, mostly a bought one, pays the same |
+| Wu Zetian | Spies abroad a level better; a success brings the city's Science, Culture and Faith of that turn; a Spy and room for it with Defensive Tactics | the Spy and the room were there the turn she had the civic, in 4 games of 4; the rest is the rows' |
+
+**Percentages on Flanking and Support add up.** The library keeps one number for each
+on the unit (`cb4930` adds to it), so a promotion's 100%, a Great Person's 50% and the
+Sultan's 100% make 3.5 times 2. Ours multiplied the Great Person's by the rest.
+
+🟡 Not here: Wu Zetian buys Spies with Faith, and Qin (Unifier)'s melee units turn
+Barbarians to his side. On a live board the host's own menu lists the first; no order
+of ours asks for the second.
+
 ## Caesar, the Varangian Harald and Victoria (2026-12-24)
 
 `game/leader_spoils.rs`. A simulated game plays Norway as the other Harald and

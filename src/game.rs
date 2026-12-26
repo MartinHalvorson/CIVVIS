@@ -626,6 +626,8 @@ mod leader_reach;
 /// The parts of eight leaders' traits that were still missing. See
 /// `game/leader_remainders.rs`.
 mod leader_remainders;
+/// Saladin the Sultan, Sejong, Ramses II and Wu Zetian.
+mod leader_scholars;
 /// Caesar's, the Varangian Harald's and Victoria's rewards for war, levies and
 /// new continents. See `game/leader_spoils.rs`.
 mod leader_spoils;
