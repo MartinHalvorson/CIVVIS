@@ -320,7 +320,6 @@ pub(super) fn effect_words(effects: &EffectMap, regional_range: i32) -> Vec<Stri
                 science: figure("science"),
                 culture: figure("culture"),
                 faith: figure("faith"),
-                ..Yields::default()
             })
             .map(|yields| format!("{yields} {words}"))
         })

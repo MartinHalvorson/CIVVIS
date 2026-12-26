@@ -1675,6 +1675,10 @@ class Brains:
             cwd=str(HERE.parent), stdin=stdin_pipe, stdout=out,
             stderr=subprocess.STDOUT, text=True, **worker_session())
         out.close()
+        if self.wake_stdin:
+            # The worker trusts EOF only after receiving a line. Establish
+            # the pipe even for a rival still waiting for its first turn.
+            self.wake(seat)
         (seat_dir / "brain.pid").write_text(f"{self.procs[seat].pid}\n")
 
     def wake(self, seat: int) -> None:
