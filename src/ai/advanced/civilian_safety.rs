@@ -679,7 +679,7 @@ impl AdvancedAi {
                         (RaiderReach::Exact(Arc::from(tiles)), None)
                     }
                 };
-                let exact_naval_raid_rules = self.victory_planning;
+                let exact_naval_raid_rules = self.plays_planning_rules();
                 let can_raid_land = !sea
                     || (meta.flags & RAIDER_U_NAVAL_RAIDER) != 0
                     || ((meta.flags & RAIDER_U_NAVAL_MELEE) != 0

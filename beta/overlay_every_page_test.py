@@ -209,7 +209,7 @@ drawPlanetVisibilityPerimeter([at(2, 84, ["i", "j", "k", "1,0", "l", "m"])], new
                     "{unit: 1, type: 'move', to: [1, 0]}, {unit: 1, type: 'move', to: [4, 0]}, {unit: 1, type: 'paradrop', to: [2, 0]}, {unit: 2, type: 'paradrop', to: [1, 0]}]};".replace("ON", on) +
                     "let painted = 0; const cx = {fill() {}, stroke() { painted++; }}, planetPath = () => {};"
                     "const cells = [0, 1, 2, 3, 4].map(q => ({tile: {pos: [q, 0]}, ...hex(100 * q, 50)})), sel = " + selected + ", interfaceMode = " + mode + ";" +
-                    "const whexDist = (a, b) => Math.abs(a[0] - b[0]);" + function("app.js", "flightOrders") + function("app.js", "reachTiles") + body +
+                    "const planetMap = () => false, canonPos = pos => pos, DIRS = [[1, 0], [-1, 0]];" + function("app.js", "besideKeys") + function("app.js", "flightOrders") + function("app.js", "reachTiles") + body +
                     "const s = planetGpuOverlayState.ink; console.log(JSON.stringify({painted, tiles: s.filter((_, i) => i % 4 === 0).map((left, i) => Math.round((left + s[i * 4 + 2]) / 200)), size: s.slice(0, 4)}));")
 
     def test_the_tiles_a_selected_unit_may_go_to_or_strike_say_where_they_are(self):

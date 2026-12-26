@@ -1023,14 +1023,7 @@ impl Game {
                 continue;
             }
             self.players[founder].counters.insert(key, 1);
-            match self.players[founder]
-                .envoys
-                .iter_mut()
-                .find(|(city_state, _)| *city_state == minor)
-            {
-                Some((_, envoys)) => *envoys += 1,
-                None => self.players[founder].envoys.push((minor, 1)),
-            }
+            self.envoy_arrives(founder, minor);
         }
     }
 
@@ -1418,6 +1411,7 @@ impl Game {
         effective_strength(
             self.theological_strength_against(defender, attacker, ground)
                 + holy_ground
+                + self.rules.parameters.fortification(defender.fortify_turns)
                 + self.religious_company(defender, ground),
             defender.hp,
         )
