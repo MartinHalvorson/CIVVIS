@@ -108,7 +108,7 @@ its `units.json` and `speeds.json` overlays — and the tests in `src/mods.rs`
 are the specification for everything above.
 
 `mods/better-balanced-game/` is the largest one: the numbers of the rules mod
-the Civilization Players League plays on, and what its abilities are worth, written by
+the Civilization Players League plays on, its policy cards and what many abilities are worth, written by
 `tools/civ6_bbg_overlay.py` and not by hand. It runs the mod's own SQL on a copy
 of the game's database and writes what changed. The engine embeds the same
 folder as a lobby setting, `--ruleset bbg`. See

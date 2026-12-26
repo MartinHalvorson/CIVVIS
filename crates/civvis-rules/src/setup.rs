@@ -62,7 +62,7 @@ pub const BASE_RULESETS: [BaseRulesetSpec; 2] = [
         id: "bbg",
         name: "Better Balanced Game",
         description:
-            "The numbers of Better Balanced Game 7.5.1, the rules mod league games are played on: costs, strengths, yields, Amenities, combat without a die, and the new amounts of about a hundred abilities. The abilities it rebuilds and its new policy cards are not in yet.",
+            "The numbers of Better Balanced Game 7.5.1, the rules mod league games are played on: costs, strengths, yields, Amenities, combat without a die, its policy cards, and what many abilities are worth. The beliefs, governments and leaders it rebuilds are not in yet.",
         ruleset: BaseRuleset::Bbg,
     },
 ];

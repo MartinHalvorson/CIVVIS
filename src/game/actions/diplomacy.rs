@@ -1437,6 +1437,11 @@ impl Game {
                     0.0
                 }
             };
+            // Prosperity Pact, a card of the league's rules. The game keeps
+            // quarters of a point, and the card's row says 20.
+            let pact = |member: usize| {
+                self.policy_effect(member, crate::name!("alliance_points_per_turn"))
+            };
             let khass_oda_bashi = |member: usize, host: usize| {
                 self.vizier_effect_on(member, host, crate::name!("host_alliance_points"))
             };
@@ -1456,6 +1461,8 @@ impl Game {
                 + trade * self.alliance_trade_multiplier(pid, partner)
                 + partnership_bonus(pid)
                 + partnership_bonus(partner)
+                + pact(pid)
+                + pact(partner)
                 + khass_oda_bashi(pid, partner)
                 + khass_oda_bashi(partner, pid)
                 + if same_society { 0.5 } else { 0.0 }
