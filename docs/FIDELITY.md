@@ -4302,7 +4302,7 @@ to 176 and not 181, 190 to 232 and not 237, 60 to 73.
 | an improvement, `2dc7b8` | within three tiles of the City Center | any tile of the city |
 | a Seaside Resort | its tile's Appeal, pillaged too | nothing while pillaged |
 | a National Park, `63cbb8` | nothing if its four tiles come to 0 or less; Wish You Were Here's 100% and then the Golden Gate Bridge's of the result, four times in all | below 0 as well; three times |
-| Kenzo Tange's city | each yield of a district's adjacency in whole numbers, with the card that doubles it | fractions, no card |
+| Kenzo Tange's city | each yield of a district's adjacency in whole numbers, with the card that doubles it; both charges in one city pay twice (Aduatuca on T174 and T175, 14 Tourism each time) | fractions, no card; the second charge paid nothing until 2026-12-26 |
 | a Marae, `2dc9f0` | each tile with a feature within three tiles | no impassable feature, any distance |
 
 **A Wonder in ruins pays no Tourism** (`2a28cc`). In one logged game nuclear strikes

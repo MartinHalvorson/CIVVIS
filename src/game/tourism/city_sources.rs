@@ -252,11 +252,13 @@ impl<'a> Attractions<'a> {
 
     /// Kenzo Tange's, in the city he retired in.
     fn district_adjacency(&self, city: &City, draw: &mut Draw) {
-        if city.keepsakes.adjacency_tourism == 0 {
+        let uses = city.keepsakes.adjacency_tourism;
+        if uses == 0 {
             return;
         }
         for (district, &plot) in &city.districts {
-            let beside = self.game.district_adjacency_tourism(city, *district, plot);
+            let game = self.game;
+            let beside = game.district_adjacency_tourism(city, *district, plot, uses);
             draw.add(plot, beside);
         }
     }
