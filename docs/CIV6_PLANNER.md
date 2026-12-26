@@ -19,15 +19,23 @@ planning in Gathering Storm. Leave it closed to use only the mod.
   native executable and compiler stay on the build machine.
 * Each AI seat owns its state. Code and the initial data are shared.
   The controller yields to the UI during computation. A board update after
-  earlier orders can trigger a new decision in the same turn. Inside the
-  game, newly revealed ground triggers a third one only while thinking is
-  short (`port.costly` in `CivvisSoloEmbedded.lua`). The same game-facing
-  dispatcher handles orders in both modes.
+  earlier orders can trigger a new decision in the same turn. By default,
+  the built-in planner and desktop app get the same opportunities to review
+  newly explored land. The same dispatcher handles orders in both modes.
 * Civ VI supplies observations, validates orders and owns the final game
   state. Compare the same seat, strategy and sequence of observed events.
   Different game rules, hidden information, movement rejections and timing
   can all change what happens next. Matching planned orders alone cannot
   prove an order was executed or predict the winner of a game.
+
+For shorter turns, use **Single Player → Advanced Setup → Faster CIVVIS
+turns**. On busy turns this lets the built-in planner defer a third look
+at newly explored land until next turn. A unit may miss a chance to use its
+remaining movement. Combat, new contacts and idle city queues can still
+trigger decisions. The game estimates round cost from the
+current seat's work and the number of CIVVIS seats
+(`port.costly` in `CivvisSoloEmbedded.lua`). It is off by default, including
+on saves without the setting. The desktop app always keeps the full review.
 
 This controller is for **Single Player**. Multiplayer keeps the existing
 Workshop priorities and Civ VI control of individual moves. If the planner

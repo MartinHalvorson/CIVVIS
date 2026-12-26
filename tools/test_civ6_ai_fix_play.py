@@ -323,6 +323,8 @@ end
                         params = g.choose(which, choice)
                         self.assertEqual(g.settings.CIVVIS_LINEUP, choice)
                         expected = {which, "CivvisShowStrategies", "CivvisOpenBook"} if local else {which}
+                        if lobby == "single":
+                            expected.add("CivvisQuickTurns")
                         if era in verify.START_ERAS:
                             expected.add("CivvisBonuses")
                         self.assertEqual(set(params), expected, (lobby, rules, era, choice))
@@ -334,6 +336,13 @@ end
                             self.assertIs(g.refresh().CivvisShowStrategies.Value, True)
                             self.assertIs(g.settings.CIVVIS_SHOW_STRATEGIES, True)
                             self.assertIs(g.settings.CIVVIS_OPEN_BOOK, False)
+                        if lobby == "single":
+                            quick = params.CivvisQuickTurns
+                            self.assertTrue(quick.Visible and quick.Enabled)
+                            self.assertIs(quick.Value, False)
+                            g.menu.SetParameterValue(g.menu, quick, True)
+                            self.assertIs(g.refresh().CivvisQuickTurns.Value, True)
+                            self.assertIs(g.settings.CIVVIS_QUICK_TURNS, True)
                         if params.CivvisBonuses:
                             self.assertEqual(g.settings.CIVVIS_BONUSES, "difficulty")
                             for value in values:
@@ -352,6 +361,7 @@ end
                         self.assertEqual(set(g.choose(which, "firaxis")), {which})
                         self.assertIsNone(g.settings.CIVVIS_BONUSES)
                         self.assertIsNone(g.settings.CIVVIS_SHOW_STRATEGIES)
+                        self.assertIsNone(g.settings.CIVVIS_QUICK_TURNS)
                     g.settings.WORLD_BUILDER = True
                     self.assertFalse(list(g.refresh()))
 
