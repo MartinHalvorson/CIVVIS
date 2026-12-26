@@ -117,8 +117,6 @@ impl Game {
         for held in &city.owned_tiles {
             self.map.tiles.get_mut(held).unwrap().still_walked = false;
         }
-        // Its Palace went with the old owner; one that comes back is new.
-        city.ruined.remove(&crate::name!("palace"));
         city.queue.clear();
         city.production_progress
             .retain(|item, _| !item.starts_with("district:"));
