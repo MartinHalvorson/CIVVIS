@@ -105,6 +105,7 @@ pub(super) const GROUPS: &[(&str, &[Flag])] = &[
             flag("--chair-tactics-census", "", "Record how the chairs fight on each measured row."),
             flag("--rival-apostle-attacks", "HEALTHY:HURT", "The chances, in percent, a chair takes to attack a measured seat's religious unit."),
             flag("--rival-statue", "PCT:FROM-TO", "In this share of games the chairs may build the Statue of Liberty, from a turn drawn between these."),
+            flag("--rival-mahabodhi", "PCT:FROM-TO", "In this share of games a chair with a religion finishes the Mahabodhi Temple on a turn drawn between these, if nobody has."),
             flag("--rival-contests-diplomacy", "", "The chairs contest the leader of the Diplomatic race."),
             flag("--no-host-join", "", "The measured seats do not join the World Congress as the live game's seat does."),
             flag("--assigned-lanes-stay", "", "A measured seat assigned Religion, Science, Culture or Diplomacy never leaves it for another victory, and one assigned Domination leaves it only at the live clock; it opens and answers a rival's faith as a live seat does."),

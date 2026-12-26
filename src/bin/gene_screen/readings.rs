@@ -136,6 +136,8 @@ pub(super) struct Readings<'a> {
     lost_and_taken_at_100: AtTurn<(usize, usize)>,
     /// What became of every seat's Settlers (`settler_fates.rs`).
     settlers: settler_fates::Tally,
+    /// The raw turn the Mahabodhi Temple first stood, and whose city had it.
+    mahabodhi_built: Option<(u32, usize)>,
 }
 
 impl<'a> Readings<'a> {
@@ -173,6 +175,7 @@ impl<'a> Readings<'a> {
             techs_at_live_pace: AtTurn::new(LIVE_PACE_GAME_TURN, techs),
             lost_and_taken_at_100: AtTurn::new(100, cities_lost_and_taken),
             settlers: settler_fates::Tally::default(),
+            mahabodhi_built: None,
         }
     }
 
@@ -201,6 +204,10 @@ impl<'a> Readings<'a> {
         }
         if let Some(journal) = &mut self.journal {
             journal.note();
+        }
+        if self.mahabodhi_built.is_none() {
+            self.mahabodhi_built = wonder_owner(game, rival_war_pace::rival_mahabodhi::WONDER)
+                .map(|builder| (game.turn, builder));
         }
         for &seat in &self.seating.majors {
             let readings = &mut self.seats[seat];
@@ -302,6 +309,12 @@ impl<'a> Readings<'a> {
         row.cities_at_game_turn_60 = self.cities_at_live_band.of(seat);
         row.techs_at_game_turn_150 = self.techs_at_live_pace.of(seat);
         [row.city_two_turn, row.city_three_turn] = readings.city_milestones;
+        // The builder, not the last holder: a wonder can drown or burn with
+        // its city, and its points stay where they went.
+        if let Some((turn, builder)) = self.mahabodhi_built {
+            row.mahabodhi_built_turn = Some(turn);
+            row.mahabodhi_temple = Some(whose(world, seat, builder));
+        }
         let statue = readings.statue;
         [
             row.statue_civic_turn,

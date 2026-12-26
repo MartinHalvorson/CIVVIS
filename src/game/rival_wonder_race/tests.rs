@@ -37,7 +37,11 @@ fn only_a_chair_with_its_own_religion_may_hold_the_mahabodhi() {
     preaches(&mut game, 2);
     assert_eq!(game.rival_to_finish_wonder(TEMPLE), Some(2));
     preaches(&mut game, 1);
-    assert_eq!(game.rival_to_finish_wonder(TEMPLE), Some(1), "the lowest seat");
+    assert_eq!(
+        game.rival_to_finish_wonder(TEMPLE),
+        Some(1),
+        "the lowest seat"
+    );
     let theology = game.rules.wonders[TEMPLE].civic.expect("it has a civic");
     game.players[2].civics.insert(theology);
     assert_eq!(
@@ -94,12 +98,19 @@ fn our_city_gives_up_the_one_it_was_building() {
         city.production = 120.0;
     }
     game.give_up_a_lost_wonder(ours);
-    assert_eq!(game.cities[&ours].queue.first(), Some(&wonder), "still open");
+    assert_eq!(
+        game.cities[&ours].queue.first(),
+        Some(&wonder),
+        "still open"
+    );
     game.rival_finishes_wonder(1, TEMPLE).expect("the chair's");
     game.give_up_a_lost_wonder(ours);
     assert_ne!(game.cities[&ours].queue.first(), Some(&wonder));
     let kept = game.cities[&ours].leftover_production;
-    assert!((kept - 60.0).abs() < 1e-9, "half the work is left over: {kept}");
+    assert!(
+        (kept - 60.0).abs() < 1e-9,
+        "half the work is left over: {kept}"
+    );
 }
 
 #[test]
@@ -112,4 +123,27 @@ fn a_chair_without_a_city_holds_nothing() {
     assert_eq!(game.rival_to_finish_wonder(TEMPLE), None);
     assert_eq!(game.rival_finishes_wonder(1, TEMPLE), None);
     assert!(!game.wonder_built(TEMPLE));
+}
+
+#[test]
+fn it_stands_on_ground_the_sea_will_not_take() {
+    let mut game = field();
+    preaches(&mut game, 1);
+    let name = crate::name!("mahabodhi_temple");
+    let (_, first, _) = game.rival_wonder_site(1, name).expect("a site");
+    assert_eq!(game.map.tiles[&first].coastal_lowland, 0, "fixture: dry");
+    // The sea will take that tile: the wonder goes to the next dry one.
+    game.map.tiles.get_mut(&first).unwrap().coastal_lowland = 1;
+    let (_, second, _) = game.rival_wonder_site(1, name).expect("another site");
+    assert_ne!(second, first);
+    assert_eq!(game.map.tiles[&second].coastal_lowland, 0);
+    // No dry ground at all: it still stands, on the first.
+    let city = game.player_city_ids(1)[0];
+    for tile in game.map.tiles.values_mut() {
+        if tile.owner_city == Some(city) {
+            tile.coastal_lowland = 1;
+        }
+    }
+    assert!(game.rival_wonder_site(1, name).is_some());
+    assert!(game.rival_finishes_wonder(1, TEMPLE).is_some());
 }

@@ -153,6 +153,8 @@ mod readings;
 mod replay;
 #[path = "gene_screen/rival_lanes.rs"]
 mod rival_lanes;
+#[path = "gene_screen/rival_mahabodhi.rs"]
+mod rival_mahabodhi;
 #[path = "gene_screen/rival_statue.rs"]
 mod rival_statue;
 use civvis::rival_war_pace::{self, rival_moods};
@@ -1613,6 +1615,32 @@ const OPENING_BAND_STANDARD_TURN: u32 = 60;
 /// `civ6_trajectory_fidelity.py` uses them and nothing else does.
 const LIVE_BAND_GAME_TURN: u32 = 60;
 /// A major's `dvp:` counters (`Game::tally_dvp`), keyed by source.
+/// The player whose city holds `wonder`, or `None` when none stands.
+fn wonder_owner(game: &Game, wonder: &str) -> Option<usize> {
+    game.cities
+        .values()
+        .find(|city| city.wonders.keys().any(|built| built.as_str() == wonder))
+        .map(|city| city.owner)
+}
+
+/// `owner` as `seat` sees it: `"ours"`, `"rival"` (another major) or `"minor"`.
+fn whose(game: &Game, seat: usize, owner: usize) -> String {
+    if owner == seat {
+        "ours"
+    } else if game.players[owner].is_minor {
+        "minor"
+    } else {
+        "rival"
+    }
+    .to_string()
+}
+
+/// Who holds `wonder` as `seat` sees it ([`whose`]), or `None` when none
+/// stands.
+fn wonder_holder(game: &Game, seat: usize, wonder: &str) -> Option<String> {
+    wonder_owner(game, wonder).map(|owner| whose(game, seat, owner))
+}
+
 fn dvp_sources(game: &Game, pid: usize) -> BTreeMap<String, i64> {
     game.players[pid]
         .counters
@@ -1875,6 +1903,12 @@ struct Row {
     /// [`rival_war_pace`]). Empty — and absent — without the flag.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     rival_friend_census: Vec<[u32; 2]>,
+    /// ⭐ `--rival-mahabodhi`: the raw turn a rival chair was given the
+    /// Mahabodhi Temple in this game ([`rival_mahabodhi`]). Absent when none
+    /// was: the draw said no, the wonder stood already, or no chair had a
+    /// religion.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rival_mahabodhi_turn: Option<u32>,
     /// ⭐ `--rival-mod`: the rivals' turns at peace with this seat by what they
     /// were to it, with the wars that opened out of each state, and every war
     /// as it opened ([`rival_moods::Census`]). Empty, and absent, without it.
@@ -2001,6 +2035,16 @@ struct Row {
     /// beat it to the Statue or it never got one built.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     statue_of_liberty: Option<String>,
+    /// ⭐ Who built the Mahabodhi Temple, in the words of
+    /// `statue_of_liberty`, and the raw turn it was first seen standing (the
+    /// same on every row of a game; absent when it never stood, or stood only
+    /// on the turn that ended the game, when the first field names its
+    /// holder). The builder keeps its two Diplomatic points if the wonder
+    /// drowns or burns. A race for two of the twenty: see `--rival-mahabodhi`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mahabodhi_temple: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mahabodhi_built_turn: Option<u32>,
     #[serde(default)]
     statue_progress: f64,
     /// Faith still in the bank at the end. A seat losing the conversion race
@@ -2934,6 +2978,12 @@ struct Header {
     /// ([`rival_statue`]), or empty for never, which every earlier file played.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     rival_statue: String,
+    /// ⭐ `--rival-mahabodhi` (2026-12-26): the share of games in which a rival
+    /// chair finishes the Mahabodhi Temple and the turns it does so on
+    /// ([`rival_mahabodhi`]), or empty for the chairs' own pace, which every
+    /// earlier file played.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    rival_mahabodhi: String,
     /// ⭐ `--rival-contests-diplomacy` (2026-12-23): the rival chairs contest the
     /// leader of the Diplomatic race as the live CIVVIS opponents do
     /// (`Game::contests_the_leader`). False, and absent, in every earlier file.
@@ -3402,6 +3452,9 @@ struct Profile {
     /// ⭐ `--rival-statue`: how often, and from which turns, the chairs may
     /// build the Statue of Liberty ([`rival_statue`]). `None` is never.
     rival_statue: Option<rival_statue::RivalStatue>,
+    /// ⭐ `--rival-mahabodhi`: how often, and on which turns, a chair finishes
+    /// the Mahabodhi Temple ([`rival_mahabodhi`]). `None` is its own pace.
+    rival_mahabodhi: Option<rival_mahabodhi::RivalMahabodhi>,
     /// ⭐ `--rival-contests-diplomacy`: see the header field.
     rival_contests_diplomacy: bool,
     /// ⭐ `--rival-apostle-attacks`: see the header field.
@@ -3638,6 +3691,7 @@ fn row_for_seat(
         project_turns: BTreeMap::new(),
         rival_war_turns: Vec::new(),
         rival_friend_census: Vec::new(),
+        rival_mahabodhi_turn: None,
         rival_moods: Vec::new(),
         rival_openings: Vec::new(),
         rival_contacts: Vec::new(),
@@ -3699,24 +3753,9 @@ fn row_for_seat(
                 .filter(|p| game.majority_religion_of(p.id) == Some(ours))
                 .count()
         }),
-        statue_of_liberty: game
-            .cities
-            .values()
-            .find(|city| {
-                city.wonders
-                    .keys()
-                    .any(|wonder| wonder.as_str() == "statue_of_liberty")
-            })
-            .map(|city| {
-                if city.owner == seat {
-                    "ours"
-                } else if game.players[city.owner].is_minor {
-                    "minor"
-                } else {
-                    "rival"
-                }
-                .to_string()
-            }),
+        statue_of_liberty: wonder_holder(game, seat, "statue_of_liberty"),
+        mahabodhi_temple: wonder_holder(game, seat, rival_war_pace::rival_mahabodhi::WONDER),
+        mahabodhi_built_turn: None,
         statue_progress: statue_progress(game, seat),
         faith: game.players[seat].faith,
         inquisition: game.players[seat]
@@ -6538,6 +6577,7 @@ fn read_rows(paths: &[String]) -> (Header, Vec<Row>) {
                                 || first.rival_mod != found.rival_mod
                                 || first.rival_lanes != found.rival_lanes
                                 || first.rival_statue != found.rival_statue
+                                || first.rival_mahabodhi != found.rival_mahabodhi
                                 || first.rival_contests_diplomacy != found.rival_contests_diplomacy
                                 || first.rival_apostle_attacks != found.rival_apostle_attacks
                                 || first.rival_no_era_boosts != found.rival_no_era_boosts
@@ -6648,6 +6688,7 @@ fn shape_of(header: &Header) -> &'static str {
         && header.rival_mod.is_empty()
         && header.rival_lanes.is_empty()
         && header.rival_statue.is_empty()
+        && header.rival_mahabodhi.is_empty()
         && !header.rival_contests_diplomacy
         && header.rival_apostle_attacks.is_none()
         && !header.rival_no_era_boosts
@@ -7665,6 +7706,12 @@ fn calibration_read(header: &Header) -> String {
             header.rival_statue
         ));
     }
+    if !header.rival_mahabodhi.is_empty() {
+        line.push_str(&format!(
+            ", a chair finishes the Mahabodhi Temple at {}",
+            header.rival_mahabodhi
+        ));
+    }
     if header.rival_contests_diplomacy {
         line.push_str(", the chairs contest the leader of the Diplomatic race");
     }
@@ -8650,6 +8697,7 @@ mod tests {
             rival_mod: String::new(),
             rival_lanes: String::new(),
             rival_statue: String::new(),
+            rival_mahabodhi: String::new(),
             rival_contests_diplomacy: false,
             rival_apostle_attacks: None,
             rival_no_era_boosts: false,
@@ -8765,6 +8813,7 @@ mod tests {
             project_turns: BTreeMap::new(),
             rival_war_turns: Vec::new(),
             rival_friend_census: Vec::new(),
+            rival_mahabodhi_turn: None,
             rival_moods: Vec::new(),
             rival_openings: Vec::new(),
             rival_contacts: Vec::new(),
@@ -8797,6 +8846,8 @@ mod tests {
             rivals_alive: 0,
             rivals_on_our_faith: 0,
             statue_of_liberty: None,
+            mahabodhi_temple: None,
+            mahabodhi_built_turn: None,
             statue_progress: 0.0,
             faith: 0.0,
             inquisition: false,

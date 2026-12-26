@@ -2,10 +2,9 @@
 //!
 //! Some wonders the simulated rivals finish far later than live ones, and the
 //! measured seat takes what they leave. The Mahabodhi Temple is two of the
-//! twenty Diplomatic points: live RHAI v5 has finished it in half of Deity
-//! games by turn 110, the chairs in one of ten by turn 130
-//! (`rival_war_pace::rival_mahabodhi`). A chair seldom can build it: it wants
-//! a religion of its own, a Temple, and Woods beside the Holy Site.
+//! twenty Diplomatic points, and `rival_war_pace::rival_mahabodhi` has the
+//! live turns and the chairs'. A chair often cannot build it: it wants a
+//! religion of its own, a Temple, and Woods beside the Holy Site.
 //!
 //! So the harness names the turn and this stands the wonder: in a city of
 //! the chair best placed for it, on a legal site when it has one, with
@@ -40,20 +39,23 @@ impl Game {
     /// Where `wonder` would stand for `pid`: the city, the tile, and whether
     /// the site is one the rules offer it today. Else ground the wonder may
     /// stand on with its prerequisites waived, else a free tile of its first
-    /// city.
+    /// city. Ground the sea will not take comes first: a wonder on a coastal
+    /// lowland drowns with it.
     fn rival_wonder_site(&self, pid: usize, wonder: Name) -> Option<(u32, Pos, bool)> {
         let spec = &self.rules.wonders[wonder];
         let cities = self.player_city_ids(pid);
-        let legal = cities.iter().find_map(|&cid| {
-            let site = self.wonder_sites_for(cid, wonder, spec, false);
-            site.first().map(|&pos| (cid, pos, true))
-        });
-        let waived = || {
-            cities.iter().find_map(|&cid| {
-                let site = self.wonder_sites_for(cid, wonder, spec, true);
-                site.first().map(|&pos| (cid, pos, false))
-            })
+        let low = |pos: &Pos| self.map.tiles[pos].coastal_lowland != 0;
+        let offered = |skip_prereqs: bool| {
+            let sites = cities.iter().flat_map(|&cid| {
+                self.wonder_sites_for(cid, wonder, spec, skip_prereqs)
+                    .into_iter()
+                    .map(move |pos| (cid, pos, !skip_prereqs))
+            });
+            // The first on high ground, else the first.
+            sites.min_by_key(|site| low(&site.1))
         };
+        let legal = offered(false);
+        let waived = || offered(true);
         let free = || {
             cities.iter().find_map(|&cid| {
                 let mut tiles: Vec<Pos> = self
@@ -77,7 +79,7 @@ impl Game {
                     })
                     .map(|(&pos, _)| pos)
                     .collect();
-                tiles.sort_by_key(|&pos| (self.wdist(pos, self.cities[&cid].pos), pos));
+                tiles.sort_by_key(|&pos| (low(&pos), self.wdist(pos, self.cities[&cid].pos), pos));
                 tiles.first().map(|&pos| (cid, pos, false))
             })
         };
