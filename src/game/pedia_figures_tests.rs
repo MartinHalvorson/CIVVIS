@@ -126,7 +126,7 @@ fn prices_and_distances_on_the_pages_are_the_engines() {
 /// A district project's page: its price and its points, first and last.
 #[test]
 fn a_district_projects_page_has_its_price_and_its_points() {
-    let (mut game, city) = game_with_city();
+    let (mut game, _) = game_with_city();
     let rules = Rules::shipped();
     let projects = rules.projects.iter();
     let paying: Vec<_> = projects

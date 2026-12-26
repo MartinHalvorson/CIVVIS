@@ -200,7 +200,7 @@ pub(super) fn projects(rules: &Rules, b: &mut Builder) {
         if id == "repair_outer_defenses" {
             say("Requires", "No attack on the city for 3 turns".to_string());
         }
-        let home = spec.district.and_then(|id| rules.districts.get(&id));
+        let home = spec.district.and_then(|id| rules.districts.get(id));
         if let Some(civ) = home.and_then(|district| district.unique_to.as_ref()) {
             say("Only for", title(civ));
         }
