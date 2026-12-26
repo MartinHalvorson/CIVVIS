@@ -779,6 +779,41 @@ site calculator and the settling scan. Not modelled: Theodora's Farms and
 Ludwig's Wonders, because a player here is a civilization and not a leader, and
 the Food that Khmer Holy Sites mirror from their Faith.
 
+## When a Mine brings a Eureka (2026-12-25)
+
+Two kinds of Eureka ask for an improvement on a resource, and the host judges them
+at different times. The engine looked every turn at what stood on what, hidden
+deposits included.
+
+| Kind | Asks for | In the live logs |
+|---|---|---|
+| `HAVE_X_IMPROVEMENTS` with `RequiresResource`: Irrigation, Masonry, the Wheel, Horseback Riding, Celestial Navigation | the improvement **built** on a resource then in sight | A Mine or Farm whose deposit was found later never brought it: nine games of nine. Two went on to build another on bare ground, which did not either. Two built one on a resource they could see, and had it by the next turn. |
+| `IMPROVE_SPECIFIC_RESOURCE`: Iron Working, Rifling, Plastics, Nanotechnology, Corporate Libertarianism | the improvement on that resource, once it is in sight | Finding Iron under a Mine brought Iron Working's Eureka at once in 12 games of 12, and Aluminum Nanotechnology's in 8 of 9. |
+
+`Player::resource_builds` counts the first kind as they go up. A board rebuilt from a
+live game has not seen that. It takes what stands on a visible resource for built
+there, one short of any Eureka the host has not given. Not measured: whether an
+improvement that comes with a captured city counts. It does not here.
+
+## A deposit nobody has found pays nothing beside it (2026-12-25)
+
+An Industrial Zone is paid for the strategic resources beside it, a Harbor for the
+sea resources, a Hansa for every resource. The host asks for each as the zone's owner
+sees it (`GameCore_XP2.dll`, arm64 `73e06c`), and leaves out `RESOURCECLASS_ARTIFACT`
+though it is in sight. The engine counted whatever lay in the ground: Coal paid an
+Industrial Zone from the day it stood, and Antiquity Sites paid a Hansa.
+
+| In the live logs | Turns read | The district's own line |
+|---|---|---|
+| An Industrial Zone beside a deposit, the turn before its technology and the turn after, nothing else beside it changed | 42 | up by 1 on 22, by 2 on 18 (a card doubles it), unchanged on 2 |
+| A Harbor when a Shipwreck comes in sight beside it | 20 | unchanged on all 20 |
+
+The same question is now asked for a Fishery's Food from sea resources, for a plot a
+settler prices, and for **Ethiopia's routes abroad**, half a Faith for each resource of
+the origin: the trait has a row each for Bonus, Luxury and Strategic resources and none
+for artifacts. Of 5,104 turns on which a city of Menelik's held one deposit he had no
+technology for, its routes left it out on 4,561.
+
 ## The Great Person roster
 
 `data/great_people.json` holds **202 of Gathering Storm's 212 individuals**
@@ -1958,7 +1993,7 @@ AI choosing a destination read the same rule.
 | --- | --- | --- |
 | Spain | 3 Gold, 2 Faith, 1 Production; three times that between continents | the same |
 | Persia | 2 Gold, 1 Culture; Nader Shah's captured cities 3 Gold and 2 Faith more | |
-| Ethiopia | | half a Faith for each resource of the origin |
+| Ethiopia | | half a Faith for each resource of the origin its owner can see, artifacts left out |
 | Portugal | | half as much again of all six |
 | Cleopatra | | 4 Gold; a foreign route to her pays her 2 Gold and its sender 2 Food |
 | Poundmaker | a Food, and a Gold for the destination, for each Camp and Pasture there | the same |
@@ -9523,8 +9558,8 @@ Factory and Power Plant).
 
 Scotland's points for happy cities have an effect type of their own, no logged game
 shows them in Pingala's city, and they stay doubled. The Dark Age card Collectivism has
-Grants' effect type with -50. CIVVIS takes it off the whole total, and no logged game
-of these 40 held it.
+Grants' effect type with -50, so it halves what each city earns and nothing the empire
+adds. No game of 300 held it.
 
 ## Units that arm no city (2026-12-25)
 
@@ -11811,3 +11846,44 @@ district (`REQUIREMENT_PLOT_HAS_ANY_DISTRICT`). A City Center and an Encampment 
 districts. The previews name Marauding on 61 attacks on cities; in the 26 of them compared
 with the engine it was the whole +7 that was missing. Urban Warfare is in no log and is
 read the same way.
+
+## Great Person bonuses add up, and a project pays a flat award (2026-12-25)
+
+**The empire's percentages are one kind of row** (`ADJUST_GREAT_PERSON_POINTS_PERCENT`):
+Classical Republic's 15, Kongo's 50 for three classes, and the 100 of the World Congress's
+Patronage resolution. The game adds them. CIVVIS added the first two and multiplied by the
+third. In 260 logged games, the class the resolution named:
+
+| Held with it | Readings | 1 + the sum | The product |
+|---|---|---|---|
+| Classical Republic | 249, in 22 games | 249, at 2.1484 | 0, at 2.2969 |
+| Kongo's 50 | 11 | 11, at 2.5 | 0, at 3 |
+
+(The game keeps 256ths: 1.15 is 1.1484.)
+
+**Nothing raises what a finished district project pays.** The award is
+`floor(base * (1 + 7 * progress))`, and CIVVIS then applied Pingala's Grants, the
+government and the resolution to it. The game's rate for a turn includes the award, so a
+one-turn jump shows it. Jumps with one project of the class running:
+
+| In force | Jumps | The bare award | The award raised |
+|---|---|---|---|
+| nothing | 416 | 390 | 6 at twice (two projects) |
+| Classical Republic | 17 | 16 | 0 |
+| Patronage, more points | 7 | 7 | 0 |
+| Pingala's Grants in that city | 18 | 15 | 2 at twice |
+
+What a player holds steps by the same amount in 128,802 of 129,899 readings. Not known: a
+project finished while Patronage stops the class. None is logged, and it still pays none.
+
+**Brazil's Carnival** (`PROJECT_CARNIVAL`, and `PROJECT_WATER_CARNIVAL` in the
+Copacabana) was missing. It costs what a district project costs, gives the city an Amenity
+while it runs, and pays 5 points, growing like the others, to Engineers, Merchants,
+Writers, Artists and Musicians. The host offered it to our Brazil on 2,255 city-turns of
+one game. The two rows are one project here, as Bread and Circuses and its Water Park row
+are. A city with a Water Park is now sent the `WATER_` name, the only one the host lists
+there.
+
+In the engine: `great_person_points_per_turn_slots` (`src/game/great_people.rs`) and
+`project_completion_gpp_awards` (`src/game/city.rs`), which the AI's price of a project
+reads too.
