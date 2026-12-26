@@ -1214,6 +1214,30 @@ pub struct CityKeepsakes {
     pub happiness_yield_pct: i16,
     /// Percent more Production toward military units.
     pub military_unit_production_pct: i16,
+    /// What its owner's Great People had already given every building of a
+    /// kind when this city came to them from somebody else. It never gets it.
+    #[serde(skip_serializing_if = "GreatPersonBuildingYields::is_none")]
+    pub missed: GreatPersonBuildingYields,
+}
+
+/// What Great People give every building of a kind in an empire: Hypatia 1
+/// Science to a Library, Newton 2 to a University, Einstein 4 to a Research
+/// Lab, Leonardo 3 Culture to a Workshop, Watt 2 Production to a Factory.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GreatPersonBuildingYields {
+    pub library_science: i16,
+    pub university_science: i16,
+    pub research_lab_science: i16,
+    pub workshop_culture: i16,
+    pub factory_production: i16,
+}
+
+impl GreatPersonBuildingYields {
+    #[inline]
+    pub fn is_none(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 fn no_luxuries(sent_home: &[Option<Name>; 2]) -> bool {
@@ -1221,7 +1245,7 @@ fn no_luxuries(sent_home: &[Option<Name>; 2]) -> bool {
 }
 
 impl CityKeepsakes {
-    fn fields(&self) -> [i16; 19] {
+    fn fields(&self) -> [i16; 24] {
         [
             self.housing,
             self.amenities,
@@ -1242,6 +1266,11 @@ impl CityKeepsakes {
             self.happiness_yield_pct,
             self.military_unit_production_pct,
             self.bank_works,
+            self.missed.library_science,
+            self.missed.university_science,
+            self.missed.research_lab_science,
+            self.missed.workshop_culture,
+            self.missed.factory_production,
         ]
     }
 
@@ -1269,6 +1298,7 @@ impl CityKeepsakes {
         *self == Self::default()
     }
 
+    /// `missed` is a city's own past, and no Great Person's gift.
     #[inline]
     pub fn add(&mut self, other: &Self) {
         self.housing += other.housing;
@@ -2364,8 +2394,13 @@ fn compile_modifier_selectors(
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct AgendaSpec {
+    /// The agenda's name in Civilization VI.
     pub name: String,
+    /// What the leader goes by here: the sentence of its `measure`.
     pub description: String,
+    /// What the leader goes by in Civilization VI, where that is something
+    /// else than `measure`. Empty where it is the same.
+    pub in_civ6: String,
     /// What the leader measures other civilizations by. Each value has an
     /// engine handler in `Game::agenda_measure`.
     pub measure: String,

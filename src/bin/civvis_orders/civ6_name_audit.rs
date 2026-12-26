@@ -69,6 +69,7 @@ fn repairing_a_district_uses_the_same_spelling_as_building_one() {
             pos,
         },
         &board,
+        0,
     )
     .expect("a district repair names a district");
 
@@ -202,7 +203,7 @@ fn every_name_the_order_channel_can_emit_exists_in_civilization_vi() {
             repair: *name,
             pos: (0, 0),
         };
-        if let Some(emitted) = civ6_live_build_name(&item, &board) {
+        if let Some(emitted) = civ6_live_build_name(&item, &board, 0) {
             check("building-repair", name.as_str(), emitted);
         }
     }
@@ -257,5 +258,40 @@ fn buying_a_district_uses_the_same_spelling_as_building_one() {
         };
         let order = translate(&buy, &mirror, &state).expect("a purchase in gold crosses");
         assert_eq!(order.verb, Some(civ6_district_type(name)));
+    }
+}
+
+/// The host lists `PROJECT_WATER_BREAD_AND_CIRCUSES` in a Water Park's city and not
+/// the Entertainment Complex's row, which it refuses there.
+#[test]
+fn a_water_park_runs_its_projects_under_the_hosts_own_rows() {
+    let (snapshot, state) = tests::local_barbarian_defense_board();
+    let mut mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    let city = *mirror.cid_of.values().next().expect("a city of ours");
+    for (district, projects) in [
+        (
+            "entertainment_complex",
+            ["PROJECT_BREAD_AND_CIRCUSES", "PROJECT_CARNIVAL"],
+        ),
+        (
+            "water_park",
+            ["PROJECT_WATER_BREAD_AND_CIRCUSES", "PROJECT_WATER_CARNIVAL"],
+        ),
+    ] {
+        let board = mirror.game.cities.get_mut(&city).expect("the city");
+        board.districts.clear();
+        board
+            .districts
+            .insert(civvis::name::Name::new(district), (3, 3));
+        for (project, sent) in ["bread_and_circuses", "carnival"].iter().zip(projects) {
+            let produce = Action::Produce {
+                city,
+                item: Item::Project {
+                    project: civvis::name::Name::new(project),
+                },
+            };
+            let order = translate(&produce, &mirror, &state).expect("a project crosses");
+            assert_eq!(order.verb.as_deref(), Some(sent), "{district}");
+        }
     }
 }

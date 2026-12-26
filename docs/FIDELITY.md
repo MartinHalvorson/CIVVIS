@@ -1267,6 +1267,38 @@ Gold, envoys) are not repeated: the host's own readings already hold them.
 James Watt (+2 Production on every Factory), used in 4 of those 65 games, and
 the Coal of Yi Sun-sin and Franz von Hipper joined them in #8788.
 
+### A city taken later gets nothing from Newton (2026-12-25)
+
+Hypatia, Newton, Einstein, Leonardo and Watt give something to every Library,
+University, Research Lab, Workshop or Factory of the player who used them. On the
+host that is not every one the player will ever have:
+
+| The city | Has the bonus | In the live logs |
+|---|---|---|
+| held when they were used, taken ones included | yes | Seville and Byblos, taken before Newton was used, were paid his 2 Science |
+| founded later | yes | 79 cities in 24 games (Hypatia and Newton) |
+| taken later | **no** | 11 cities in the Newton games, in every reading: Amphipolis' University paid 6 where the others' paid 8 |
+| lost, then taken back | **no** | Natal and Chichen Itza |
+
+The rows are `Permanent`, and the installed library applies such a modifier to a city
+once. A city that changes hands is another city to the host, with another id. Cards and
+Envoys use the same effect without `Permanent`, and a taken city does get those:
+Military Research paid Ngazargamu 2 Science on its Renaissance Walls.
+
+`CityKeepsakes::missed` holds what the new owner's people had given by the day a city
+came to them, and is taken off their sums for that city. On a live board
+`mirror::great_people_used` finds it in the log: a city whose id is not in the state row
+before the activation, and that somebody else founded or that we held then under another
+id, came too late.
+
+- 🟡 **Not modelled.** In `civvis-t12-20261222T080057Z` the Campus where Hypatia was used
+  was pillaged on turns 58 to 72. The 8 cities founded from turn 65 on never got her 1
+  Science, not even after the repair. In no other game was that district pillaged before
+  a later city was founded.
+- 🟡 **Not measured.** Whether a taken city also misses what the same kind of row gives
+  the space race (Goddard, von Braun, Kwolek), Tourism (Ibuka, Tata, Leakey), Trade
+  Routes (Rockefeller) and ships (Nimitz, Themistocles). Here it gets those.
+
 ### ⚠ The recruitment choosers, and the belief-chooser shape
 
 The trap `beliefs.json` hit — an AI chooser that enumerated exactly what
@@ -2851,6 +2883,26 @@ tile changed. The improvement lost the row's yield and got it back each time. In
 them the tile was logged without it before the district was logged as pillaged. These were
 Farms and Mines beside a Seowon or Observatory, Mahaviharas, Pairidaezas, Missions and a
 Golf Course; the other rows rest on the library alone.
+
+## Closed: a pillaged building still helps its specialists (2026-12-25)
+
+A Research Lab adds 1 Science to every Campus specialist (`Building_CitizenYieldChanges`),
+and so do Power Plants, Stock Exchanges, Broadcast Centers and the worship buildings in
+their own districts. CIVVIS took that away while the building was pillaged. The host does
+not. Its ledger has a line for worked tiles, specialists included, and in 400 games such a
+building was pillaged or repaired 82 times while the same citizens worked the same tiles:
+
+| Building | Line unchanged | Line changed |
+|---|---:|---:|
+| Worship buildings (Mosque, Gurdwara, Synagogue) | 39 | 0 |
+| Research Lab | 19 | 0 |
+| Stock Exchange | 13 | 0 |
+| Coal and Oil Power Plants | 9 | 0 |
+| Broadcast Center | 2 | 0 |
+
+The building's own specialist slot does go. In 300 games, districts with a pillaged
+building held no more specialists than the others leave room for in 8,194 readings of
+8,201.
 
 ## Closed: who buys soldiers with Faith (2026-12-24)
 
@@ -9590,8 +9642,8 @@ Factory and Power Plant).
 
 Scotland's points for happy cities have an effect type of their own, no logged game
 shows them in Pingala's city, and they stay doubled. The Dark Age card Collectivism has
-Grants' effect type with -50. CIVVIS takes it off the whole total, and no logged game
-of these 40 held it.
+Grants' effect type with -50, so it halves what each city earns and nothing the empire
+adds. No game of 300 held it.
 
 ## Units that arm no city (2026-12-25)
 
@@ -11878,3 +11930,44 @@ district (`REQUIREMENT_PLOT_HAS_ANY_DISTRICT`). A City Center and an Encampment 
 districts. The previews name Marauding on 61 attacks on cities; in the 26 of them compared
 with the engine it was the whole +7 that was missing. Urban Warfare is in no log and is
 read the same way.
+
+## Great Person bonuses add up, and a project pays a flat award (2026-12-25)
+
+**The empire's percentages are one kind of row** (`ADJUST_GREAT_PERSON_POINTS_PERCENT`):
+Classical Republic's 15, Kongo's 50 for three classes, and the 100 of the World Congress's
+Patronage resolution. The game adds them. CIVVIS added the first two and multiplied by the
+third. In 260 logged games, the class the resolution named:
+
+| Held with it | Readings | 1 + the sum | The product |
+|---|---|---|---|
+| Classical Republic | 249, in 22 games | 249, at 2.1484 | 0, at 2.2969 |
+| Kongo's 50 | 11 | 11, at 2.5 | 0, at 3 |
+
+(The game keeps 256ths: 1.15 is 1.1484.)
+
+**Nothing raises what a finished district project pays.** The award is
+`floor(base * (1 + 7 * progress))`, and CIVVIS then applied Pingala's Grants, the
+government and the resolution to it. The game's rate for a turn includes the award, so a
+one-turn jump shows it. Jumps with one project of the class running:
+
+| In force | Jumps | The bare award | The award raised |
+|---|---|---|---|
+| nothing | 416 | 390 | 6 at twice (two projects) |
+| Classical Republic | 17 | 16 | 0 |
+| Patronage, more points | 7 | 7 | 0 |
+| Pingala's Grants in that city | 18 | 15 | 2 at twice |
+
+What a player holds steps by the same amount in 128,802 of 129,899 readings. Not known: a
+project finished while Patronage stops the class. None is logged, and it still pays none.
+
+**Brazil's Carnival** (`PROJECT_CARNIVAL`, and `PROJECT_WATER_CARNIVAL` in the
+Copacabana) was missing. It costs what a district project costs, gives the city an Amenity
+while it runs, and pays 5 points, growing like the others, to Engineers, Merchants,
+Writers, Artists and Musicians. The host offered it to our Brazil on 2,255 city-turns of
+one game. The two rows are one project here, as Bread and Circuses and its Water Park row
+are. A city with a Water Park is now sent the `WATER_` name, the only one the host lists
+there.
+
+In the engine: `great_person_points_per_turn_slots` (`src/game/great_people.rs`) and
+`project_completion_gpp_awards` (`src/game/city.rs`), which the AI's price of a project
+reads too.

@@ -622,6 +622,21 @@ class RecordTest(unittest.TestCase):
         self.assertTrue(ai_bonuses.readback([dict(seat=1, level=4, status="carried"), second],
                                             config)["took"])
 
+    def test_a_different_reload_request_reports_the_saved_level_and_its_own_grants(self):
+        for saved, requested in ((4, -3), (-1, 4), (0, 1)):
+            config = play.build_config(game("--civvis-difficulty", str(requested + 4)))
+            reports = [dict(seat=0, status="kept", saved=saved, requested=requested)]
+            if saved == 4:
+                reports.extend([dict(seat=0, status="warriors", added=1, pending=0),
+                                dict(seat=0, status="city_units", city=2, settlers=1, builders=1)])
+            result = ai_bonuses.readback(reports, config)
+            self.assertFalse(result["took"])
+            self.assertEqual(result["given"], {"0": saved})
+            self.assertEqual(result["asked"], {"0": requested})
+            self.assertEqual(len(result["problems"]), 1)
+            self.assertIn(f"kept Lv {saved + 4}", result["problems"][0])
+            self.assertIn(f"requested Lv {requested + 4}", result["problems"][0])
+
     def test_equal_difficulty_still_checks_the_saved_lineup(self):
         flags = ("--players", "3", "--rival-mods", "civvis-ai-fix", "--ai-fix-difficulty", "8")
         for lineup in ("mixed", "split"):
