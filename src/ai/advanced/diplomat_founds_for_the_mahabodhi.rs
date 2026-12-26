@@ -43,6 +43,15 @@
 //! (40 of 54 in the first set, 17 of 32 without); a seat that misses that
 //! session is mostly conquered on turns 160 to 200.
 //!
+//! **After the rivals' wars were refit** (#10630, the same day): on the first
+//! 96 maps the Diplomatic seat won 51 without the rule and 59 with (21 gained,
+//! 13 lost, z 1.4), and a Science seat that carries the tag won 57 where it
+//! won 38 without (24 gained, 5 lost, z 3.8). The refit lifted every seat
+//! without the rule, so the numbers above and below are the older rivals'.
+//! The founding is not free: with the rule the Diplomatic seat holds 3.75
+//! cities at turn 60 against 4.52, makes 71 production at turn 100 against
+//! 88, and is alive at turn 100 in 85 games against 92.
+//!
 //! **The race for the Temple** (2026-12-26, read from the real board, never
 //! from a seat's view). On the first 96 maps the seat built it first in 59
 //! games, at a median turn 79, and a rival in 32, at a median turn 109. With
