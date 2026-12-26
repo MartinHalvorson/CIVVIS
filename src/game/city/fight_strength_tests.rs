@@ -157,7 +157,7 @@ fn a_city_strikes_from_behind_what_is_left_of_its_walls() {
     let (whole, defense) = game.city_unit_strike_strengths(city, raider).unwrap();
     assert_eq!(whole, 40.0);
     let home = game.cities.get_mut(&city).unwrap();
-    home.buildings.insert(crate::name!("walls"));
+    home.buildings.push(crate::name!("walls"));
     home.hp = 90;
     let walls = game.city_max_wall_hp(&game.cities[&city]);
     assert_eq!(walls, 100);

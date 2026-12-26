@@ -160,8 +160,8 @@ fn only_a_strategic_connection_replaces_an_improvement() {
 }
 
 /// Measured on the host: a clearing pays its shipped base, times the game
-/// speed, times `1 + 9 × the share of all technologies and civics done`,
-/// rounded down. The world era is not part of it.
+/// speed, times `1 + 9 × the share of the farther advanced tree done`, rounded
+/// down. The world era is not part of it.
 #[test]
 fn a_clearing_pays_by_progress_and_game_speed_not_by_world_era() {
     let (mut game, _, site, _) = fixture();
@@ -173,7 +173,7 @@ fn a_clearing_pays_by_progress_and_game_speed_not_by_world_era() {
             .sum()
     };
     let speed = game.game_speed.scale(1.0);
-    let all = (game.rules.techs.len() + game.rules.civics.len()) as f64;
+    let all = game.rules.techs.len() as f64;
 
     game.players[0].techs.clear();
     game.players[0].civics.clear();
