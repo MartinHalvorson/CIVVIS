@@ -190,7 +190,7 @@ impl AdvancedAi {
     }
 
     /// Whether a Harbor at `harbor` leaves the Statue of Liberty a site: a free
-    /// coast tile of `city`'s, not a reef, within three tiles of the centre, beside land
+    /// coast tile of `city`'s, no reef or ice, within three tiles of the centre, beside land
     /// and beside the Harbor (`wonder_sites`' rule for a water, coast wonder
     /// with `adjacent_district: harbor`). Live Immortal
     /// civvis-20261030T173341Z held Harbors in Corinth (24 Production) and
@@ -203,6 +203,7 @@ impl AdvancedAi {
                 && g.wdist(pos, city.pos) <= 3
                 && g.map.tiles.get(&pos).is_some_and(|tile| {
                     tile.terrain == "coast"
+                        && g.rules.is_passable(tile)
                         && !g.plot_is_never_cleared(city.owner, tile)
                         && !tile.flooded
                         && tile.district.is_none()
