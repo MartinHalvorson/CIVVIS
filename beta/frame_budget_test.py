@@ -2763,11 +2763,12 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const reportedTurn = st => st.turn, victoryVerdict = t => t;\n"
             "const escapeAttr = s => { escapeCalls++; return String(s); };\n"
             "const hudFoldButton = () => folded ? '<f1>' : '<f0>';\n"
-            "const drawPlayerHud = () => {};\n"
+            "let paints = 0; const drawPlayerHud = () => paints++;\n"
             "let state = { server_instance: 's', turn: 80, victory_type: 'Science', map: { script: 'continents' },\n"
             "  players: [{id: 0, civ: 'Rome', ai_username: 'Alpha'}, {id: 1, civ: 'Greece'}] };\n"
             + arena_src + "\n"
             "recordSimulationResult(state, 'g1', [0]);\n"
+            "const extraPaints = paints;\n"
             "const h1 = simulationStatsSection(), e1 = escapeCalls;\n"
             "const h2 = simulationStatsSection(), e2 = escapeCalls;\n"
             "rememberSimStatsView('strategies');\n"
@@ -2775,8 +2776,9 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const h4 = simulationStatsSection(), e4 = escapeCalls;\n"
             "folded = true;\n"
             "const h5 = simulationStatsSection(), e5 = escapeCalls;\n"
-            "console.log(JSON.stringify({ same12: h1 === h2, e1, e2, diff23: h2 !== h3, same34: h3 === h4, e3, e4, diff45: h4 !== h5, e5 }));\n"
+            "console.log(JSON.stringify({ extraPaints, same12: h1 === h2, e1, e2, diff23: h2 !== h3, same34: h3 === h4, e3, e4, diff45: h4 !== h5, e5 }));\n"
         )
+        self.assertEqual(arena_out["extraPaints"], 0, "render paints the updated standings after a result")
         self.assertTrue(arena_out["same12"])
         self.assertGreater(arena_out["e1"], 0)
         self.assertEqual(arena_out["e1"], arena_out["e2"])
