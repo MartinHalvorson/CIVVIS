@@ -188,3 +188,42 @@ fn a_built_temple_ends_the_loan() {
     ai.diplomat_founds_first(&g, 0);
     assert_eq!(ai.victory_target, Some(VictoryTarget::Diplomacy));
 }
+
+/// The seat decides on its own view of the board. A Temple in a city it has
+/// never seen is not on that map; the view carries it as a wonder nobody may
+/// start, and the loan ends on that.
+#[test]
+fn a_temple_in_a_city_never_seen_ends_the_loan() {
+    let mut g = board();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    ai.enable_diplomat_founds_for_the_mahabodhi();
+    ai.diplomat_founds_first(&g.player_decision_view(0), 0);
+    assert_eq!(ai.victory_target, Some(VictoryTarget::Religion));
+
+    g.turn = 70;
+    let far = g
+        .units
+        .values()
+        .find(|unit| unit.owner == 3)
+        .map(|unit| unit.pos)
+        .unwrap();
+    let cid = g.found_city_for(3, far, None);
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .wonders
+        .insert(crate::name!("mahabodhi_temple"), far);
+    assert!(g.wonder_built(MAHABODHI_TEMPLE));
+
+    let view = g.player_decision_view(0);
+    assert!(
+        view.cities.get(&cid).is_none(),
+        "the seat has not seen the city"
+    );
+    assert!(
+        !view.wonder_built(MAHABODHI_TEMPLE),
+        "nor the wonder on its map"
+    );
+    ai.diplomat_founds_first(&view, 0);
+    assert_eq!(ai.victory_target, Some(VictoryTarget::Diplomacy));
+}

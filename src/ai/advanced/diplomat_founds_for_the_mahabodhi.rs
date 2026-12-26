@@ -16,7 +16,8 @@
 //! all of these hold:
 //!
 //! - a religion can still be ours (`AdvancedAi::religion_race_lost` is false);
-//! - nobody has built the Mahabodhi Temple;
+//! - nobody has built the Mahabodhi Temple, in a city the seat can see or
+//!   in one it cannot (`AdvancedAi::mahabodhi_settled`);
 //! - the turn is at most [`LOAN_LAST_TURN`].
 //!
 //! When one fails it takes Diplomacy, for good. The test reads only the
@@ -42,15 +43,15 @@
 //! (40 of 54 in the first set, 17 of 32 without); a seat that misses that
 //! session is mostly conquered on turns 160 to 200.
 //!
-//! **Those games had no race for the Temple** (2026-12-26). The simulated
-//! rivals of that day left it unbuilt past turn 130 in about nine games of
-//! ten. Live, of 35 games in which it was offered to our seat, we built it in
-//! 12 and the offer was withdrawn in 20, on turns 62 to 116. With a rival
-//! taking it in 80% of games on a turn drawn evenly from 62 to 116, on the
-//! first 96 maps: 35 won without the rule, 46 with (22 gained, 11 lost, z
-//! 1.9), and the wonder in 34 games where the unraced run had 59. The builds
-//! lost are the ones that finish after turn 80. Read any figure above as
-//! about twice what a raced field gives.
+//! **Those games had too little of a race for the Temple** (2026-12-26). The
+//! seat finished 59 of the 67 Temples it started (88%). Live, of 35 games in
+//! which it was offered to our seat, we built it in 12 (34%) and the offer
+//! was withdrawn in 20, on turns 62 to 116. With one more rival taking it in
+//! 80% of games on a turn drawn evenly from 62 to 116, the seat finishes 34
+//! of 55 (62%), and on the first 96 maps 35 won without the rule, 46 with (22
+//! gained, 11 lost, z 1.9). The builds lost are the ones that finish after
+//! turn 80. Read any figure above as at least twice what the live race
+//! leaves.
 //!
 //! **Live** (86 finished six-player Deity games with the Diplomatic victory
 //! on, 2026-12-08..26): a seat that built a Diplomatic-point wonder won 17 of
@@ -87,7 +88,19 @@ impl AdvancedAi {
         Self::founding_lobby(g)
             && g.turn <= LOAN_LAST_TURN
             && !Self::religion_race_lost(g, pid)
-            && !g.wonder_built(MAHABODHI_TEMPLE)
+            && !Self::mahabodhi_settled(g)
+    }
+
+    /// Whether anybody holds the Mahabodhi Temple, as far as this seat is
+    /// told. A seat decides on its own view of the board, and a wonder in a
+    /// city it has never seen is not on that map. The game tells every player
+    /// when a wonder is finished, unmet builders included, and the view and
+    /// the live bridge carry that as a wonder nobody may start
+    /// (`Game::host_unavailable_wonders`).
+    fn mahabodhi_settled(g: &Game) -> bool {
+        g.wonder_built(MAHABODHI_TEMPLE)
+            || g.host_unavailable_wonders
+                .contains(&crate::name!("mahabodhi_temple"))
     }
 
     /// See the module. Runs once a turn, before the turn reads its target and
@@ -110,7 +123,7 @@ impl AdvancedAi {
                        "Playing for Diplomacy from here";
                        "diplomat-founds-for-the-mahabodhi: turn {}, religion ours={}, {} of {} founded, Mahabodhi Temple built={}",
                        g.turn, g.players[pid].religion.is_some(), g.religions_founded(),
-                       g.max_religions(), g.wonder_built(MAHABODHI_TEMPLE));
+                       g.max_religions(), Self::mahabodhi_settled(g));
                 self.retarget(VictoryTarget::Diplomacy);
             }
             return;
