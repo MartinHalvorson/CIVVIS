@@ -69,6 +69,34 @@ fn a_settler_out_of_moves_does_not_kill_the_city_site_forever() {
     assert!(refused.contains(&crate::hex::offset_to_axial(5, 8)));
 }
 
+/// The second FOUND_CITY of a turn comes to the plot of the city the first one
+/// founded. That refusal does not condemn the plot: a city razed there leaves
+/// ground a Settler may take. A refusal of another turn or plot still counts.
+#[test]
+fn a_repeated_found_does_not_condemn_the_plot_of_the_new_city() {
+    let p = events(
+        "foundtwice",
+        &[
+            r#"{"kind": "found", "turn": 51, "unit": 7, "x": 53, "y": 21}"#,
+            r#"{"kind": "found_refused", "turn": 51, "unit": 7, "x": 53, "y": 21, "moves": 1}"#,
+            r#"{"kind": "found_refused", "turn": 52, "unit": 8, "x": 50, "y": 20, "moves": 1}"#,
+        ],
+    );
+    let site = crate::hex::offset_to_axial(53, 21);
+    let refused = refused_sites_of_kind_through(&p, "found_refused", None);
+    assert!(!refused.contains(&site));
+    assert!(refused.contains(&crate::hex::offset_to_axial(50, 20)));
+
+    let later = events(
+        "foundthenrefused",
+        &[
+            r#"{"kind": "found", "turn": 51, "unit": 7, "x": 53, "y": 21}"#,
+            r#"{"kind": "found_refused", "turn": 80, "unit": 9, "x": 53, "y": 21, "moves": 1}"#,
+        ],
+    );
+    assert!(refused_sites_of_kind_through(&later, "found_refused", None).contains(&site));
+}
+
 /// ⚠ EACH CASE NEEDS ITS OWN FILE. `events` builds a path from the name and
 /// the process id, so four tests passing the same name share one events.jsonl
 /// and overwrite each other under `cargo test`'s parallelism. Mine did: the
