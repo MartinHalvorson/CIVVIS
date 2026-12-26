@@ -74,7 +74,7 @@ impl Game {
             .units
             .get_interned(kind)
             .and_then(|spec| spec.obsolete_tech)
-            .is_some_and(|tech| self.has_tech(pid, tech))
+            .is_some_and(|tech| self.players[pid].techs.contains(&tech))
         {
             return true;
         }
@@ -351,9 +351,8 @@ impl Game {
                 return Ok((target, gold, resources));
             }
         }
-        if self.is_embarked(unit) {
-            return Err("embarked");
-        }
+        // Land units upgrade at sea too: 268 of the 2,903 upgrades in 110 logged
+        // games were of embarked units.
         if self.noncombat_action_blocked_by_zoc(uid) {
             return Err("zone of control");
         }
@@ -415,6 +414,18 @@ impl Game {
         }
     }
 
+    /// The Combat Strength that upgrading `unit` into `target` lends its
+    /// owner's cities: the new unit's own with a Corps' or Army's bonus, or, for
+    /// a land unit upgraded at sea, its era's embarked strength with that bonus.
+    pub fn strength_an_upgrade_lends(&self, unit: &Unit, target: Name) -> f64 {
+        let own = if self.is_embarked(unit) {
+            self.embarked_strength_of(unit.owner)
+        } else {
+            self.rules.units[target].strength
+        };
+        own + self.unit_formation_bonus(unit)
+    }
+
     pub(super) fn do_upgrade_unit(&mut self, pid: usize, uid: u32) -> Result<(), String> {
         let unit = self.own_unit(pid, uid)?;
         if unit.acted || unit.moves_left <= 0.0 {
@@ -426,6 +437,7 @@ impl Game {
         let class = self.rules.units[&target].promotion_class.clone();
         let charges = self.rules.units[&target].charges;
         let resource = self.rules.units[&target].requires_resource;
+        let promoted = self.kind_starts_promoted(&target);
         self.players[pid].gold -= gold;
         if let Some(resource) = resource {
             if resources > 0.0 {
@@ -454,6 +466,9 @@ impl Game {
         // Promotions survive within the same promotion class; a successor with
         // its own charge budget starts that budget full.
         unit.promotions = keep.into_iter().collect();
+        if promoted {
+            unit.xp = unit.xp.max(Self::promotion_threshold(unit.level));
+        }
         if charges > 0 {
             unit.charges = charges;
         }
@@ -463,12 +478,15 @@ impl Game {
         unit.attacks_left = 0;
         unit.fortified = false;
         unit.fortify_turns = 0;
+        self.share_beliefs_with_new_unit(uid);
+        self.shelter_units_at(pos);
         // A Corps or Army that upgrades counts with its bonus: 10 or 17 more on
         // every city's Strength. Joining units, or training a Fleet, does not
         // (14 logged games, 2026-12-24).
         let formation = self.unit_formation_bonus(&self.units[&uid]);
+        let strength = self.strength_an_upgrade_lends(&self.units[&uid], target);
         let target_spec = &self.rules.units[&target];
-        self.players[pid].arm_cities(target_spec, formation);
+        self.players[pid].arm_cities(target_spec, strength, formation);
         self.note(
             pid,
             "War",

@@ -123,6 +123,8 @@ class CiScopeTests(unittest.TestCase):
             for name, data in {
                 "docs/a.md": "", "docs/b.json": "", "docs/c.md": "", "docs/d.md": "", "docs/unread.md": "",
                 "tools/e.lua": "", "tools/sub/f.json": "", "TOP.md": "", "web/app.js": "", "data/units.json": "",
+                ".github/workflows/release.yml": "",
+                "tests/asset.rs": 'const Y: &str = include_str!("../.github/workflows/release.yml");\n',
                 "build.rs": 'fn main() { println!("cargo:rerun-if-changed=docs/d.md"); let _ = "docs/d.md"; }\n',
                 "src/lib.rs": 'const A: &str = include_str!("../docs/a.md");\nconst T: &str = include_str!("../TOP.md");\n'
                               'const W: &str = include_str!("../web/app.js");\n',
@@ -137,6 +139,7 @@ class CiScopeTests(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(data, encoding="utf-8")
             self.assertEqual(read_by_rust(root), {
+                ".github/workflows/release.yml": ["tests/asset.rs"],
                 "TOP.md": ["src/lib.rs"], "docs/a.md": ["src/lib.rs"], "docs/b.json": ["src/deep/inner/tests.rs"],
                 "docs/d.md": ["build.rs"], "tools/e.lua": ["src/bin/tool.rs"],
                 "tools/sub/f.json": ["tests/integration/one.rs"]})
@@ -162,14 +165,33 @@ class CiScopeTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertTrue(ci_scope.requires_rust_gate([path]))
 
+    def test_only_the_named_release_and_queue_workflows_take_the_fast_lane(self):
+        folder = REPO / ".github/workflows"
+        fast = {
+            "hotseat-bundle.yml", "release.yml", "release-auto-daily.yml",
+            "to-test-auto-30.yml", "to-prod-auto-6h.yml", "to-prod-manual-only.yml",
+            "pr-triage-timer.yml",
+        }
+        # Exercise the whole directory, including the merge gate itself.
+        actual = {p.name for p in folder.iterdir() if ci_scope.is_fast_path(p.relative_to(REPO).as_posix())}
+        self.assertEqual(actual, fast)
+        for name in fast:
+            path = ".github/workflows/" + name
+            with self.subTest(path=path):
+                self.assertFalse(ci_scope.requires_rust_gate([path, "tools/test_ci_checkouts.py"]))
+                for other in ("src/lib.rs", "Cargo.lock", "tools/civ6_control/vocab.json",
+                              ".github/actions/rust-gate-scope/action.yml", ".github/workflows/tests.yml",
+                              path + ".bak", path + "\n" + path, path.replace("/", "\\"),
+                              path.replace("/workflows/", "/workflows/other/../")):
+                    self.assertTrue(ci_scope.requires_rust_gate([path, other]), other)
+
     def test_an_experiments_own_workflow_does_not_start_the_rust_suite(self):
         self.assertFalse(ci_scope.requires_rust_gate([".github/workflows/exp-one-rust-job.yml"]))
         self.assertFalse(ci_scope.requires_rust_gate([
             ".github/workflows/exp-inner-loop.yml", "docs/VERSION_CONTROL.md", "tools/ci_gate.py"]))
 
     def test_nothing_else_under_github_is_excused_by_a_name(self):
-        """One file name is excused. Whatever else the pull request changes
-        decides for itself, and a name that only looks like it is not it."""
+        """An experiment has one filename pattern. Check near misses and mixed diffs."""
         self.assertTrue(ci_scope.requires_rust_gate([
             ".github/workflows/exp-inner-loop.yml", "src/ai/advanced.rs"]))
         self.assertTrue(ci_scope.requires_rust_gate([
@@ -257,12 +279,13 @@ class CiScopeTests(unittest.TestCase):
                 ("build.rs", 'let a = "docs/built.md";\n'),
                 ("src/deep/one.rs", 'include_str!("../../docs/in.md")\n    /// docs/doc-comment.md\n// docs/comment.md\n'),
                 ("crates/x/src/lib.rs", 'open("tools/crate.json")\n'),
-                ("tests/it.rs", 'read("tools/test.lua")\n'),
+                ("tests/it.rs", 'read("tools/test.lua")\nread(".github/workflows/release.yml")\n'),
                 ("tools/not_rust.py", 'open("docs/python.md")\n'),
             ):
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
                 (root / name).write_text(text, encoding="utf-8")
-            named = ["docs/built.md", "docs/in.md", "tools/crate.json", "tools/test.lua"]
+            named = ["docs/built.md", "docs/in.md", "tools/crate.json", "tools/test.lua",
+                     ".github/workflows/release.yml"]
             free = ["docs/doc-comment.md", "docs/comment.md", "docs/python.md", "docs/other.md"]
             self.assertEqual(ci_scope.named_in_rust([*free, *named], root), named)
 

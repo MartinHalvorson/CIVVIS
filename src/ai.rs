@@ -427,6 +427,7 @@ mod campus_sites;
 /// charted walk reaches. See `ai/charted_fog_goal.rs`.
 mod charted_fog_goal;
 
+mod commanders;
 mod commercial_hub;
 mod deck_queue;
 #[cfg(test)]
@@ -2571,7 +2572,7 @@ pub struct BasicAi {
     explore_last: RefCell<HashMap<u32, ExploreProgress>>,
     /// Per unit: exploration goals proved unreachable, with the turn each
     /// expires. See `explore_dead_targets`.
-    explore_dead: RefCell<HashMap<u32, HashMap<Pos, u32>>>,
+    explore_dead: RefCell<HashMap<u32, crate::fast_map::FastMap<Pos, u32>>>,
     /// Per natural-wonder tile an explorer has been sent at, how the sweep of
     /// its pocket is going. Keyed by ground, so a rebuilt board keeps it.
     wonder_ring_watch: RefCell<HashMap<Pos, WonderRingWatch>>,
@@ -4380,6 +4381,7 @@ impl BasicAi {
         self.units(g, pid);
         self.resolve_city_dispositions(g, pid, false, false);
         if g.winner.is_none() && g.current == pid {
+            g.fortify_idle_soldiers(pid);
             let _ = g.apply(pid, &Action::EndTurn);
         }
     }
@@ -6379,6 +6381,7 @@ impl BasicAi {
         want_ranged: Option<bool>,
     ) -> Option<String> {
         let mut best: Option<(f64, String)> = None;
+        let can_train = g.can_train(pid, cid);
         for (name, spec) in &g.rules.units {
             if spec.class != "military" || spec.domain.as_deref() == Some("sea") {
                 continue;
@@ -6391,7 +6394,7 @@ impl BasicAi {
             if !matches_role {
                 continue;
             }
-            if !g.can_produce(pid, cid, &Item::Unit { unit: *name }) {
+            if !can_train(*name) {
                 continue;
             }
             let mut power = spec.strength.max(spec.ranged_attack_strength());
@@ -6455,6 +6458,7 @@ impl BasicAi {
         let mut land = 0.0_f64;
         let mut sea = 0.0_f64;
         for cid in city_ids {
+            let can_train = g.can_train(pid, *cid);
             for (name, spec) in &g.rules.units {
                 if spec.class != "military" {
                     continue;
@@ -6466,7 +6470,7 @@ impl BasicAi {
                 if power <= if naval { sea } else { land } {
                     continue;
                 }
-                if !g.can_produce(pid, *cid, &Item::Unit { unit: *name }) {
+                if !can_train(*name) {
                     continue;
                 }
                 if naval {
@@ -6766,6 +6770,7 @@ impl BasicAi {
                     "builder" => self.builder_step(g, pid, uid),
                     "military_engineer" => self.military_engineer_step(g, pid, uid),
                     "naturalist" => self.naturalist_step(g, pid, uid),
+                    "great_general" | "great_admiral" => self.commander_step(g, pid, uid),
                     "archaeologist" => self.archaeologist_step(g, pid, uid),
                     "trader" => self.trader_step(g, pid, uid),
                     "missionary" => self.missionary_step(g, pid, uid),
@@ -7734,6 +7739,16 @@ impl BasicAi {
     }
 
     pub(crate) fn rock_band_step(&self, g: &mut Game, pid: usize, uid: u32) -> bool {
+        self.rock_band_step_with_reachable(g, pid, uid, self.band_plays_what_it_can_reach)
+    }
+
+    pub(crate) fn rock_band_step_with_reachable(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        reachable_fallback: bool,
+    ) -> bool {
         let Some(here) = g.units.get(&uid).map(|unit| unit.pos) else {
             return false;
         };
@@ -7758,7 +7773,7 @@ impl BasicAi {
             // higher-level stage is on the tour.
             can_perform_here = Self::rock_band_may_play_here(g, pid, uid, here, &tour.stages);
         }
-        let acted = if self.band_plays_what_it_can_reach {
+        let acted = if reachable_fallback {
             self.rock_band_reachable_step(g, pid, uid, here, can_perform_here, &tour.stages)
         } else {
             self.rock_band_tour_step(g, pid, uid, here, can_perform_here, &tour.stages)

@@ -611,6 +611,266 @@ def format_health(report: dict) -> str:
     return "\n".join(lines)
 
 
+#: Default self-play hold file inspected read-only for inline health reporting.
+DEFAULT_HOLD_FILE = Path.home() / ".civvis-self-play-reserved.json"
+
+
+def _format_age(seconds: float | None) -> str:
+    """Compact human-readable duration such as `45s`, `12m`, `3.4h`, `2.1d`."""
+    if seconds is None or not math.isfinite(seconds) or seconds < 0:
+        return "unknown"
+    if seconds < 90:
+        return f"{int(round(seconds))}s"
+    if seconds < 5400:
+        return f"{seconds / 60.0:.0f}m"
+    if seconds < 48 * 3600:
+        return f"{seconds / 3600.0:.1f}h"
+    return f"{seconds / 86400.0:.1f}d"
+
+
+def _inspect_scoreboard_status(
+    scoreboard_path: Path | None = None,
+    *,
+    max_age_s: float | None = None,
+    now: float | None = None,
+) -> dict:
+    """Read-only scoreboard snapshot freshness summary for inline status output."""
+    import scoreboard_scheduler  # noqa: PLC0415
+
+    resolved = (
+        scoreboard_scheduler.DEFAULT_SCOREBOARD
+        if scoreboard_path is None
+        else Path(scoreboard_path).expanduser()
+    )
+    limit = (
+        float(scoreboard_scheduler.DEFAULT_MAX_SCOREBOARD_AGE_S)
+        if max_age_s is None
+        else float(max_age_s)
+    )
+    if not resolved.exists():
+        return {
+            "path": str(resolved),
+            "status": "missing",
+            "fresh": False,
+            "age_s": None,
+            "age_human": "missing",
+            "max_age_s": limit,
+            "embedded_utc": None,
+            "reasons": [f"scoreboard snapshot missing ({resolved})"],
+        }
+    try:
+        data = json.loads(resolved.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("scoreboard snapshot root is not a JSON object")
+        info = scoreboard_scheduler.inspect_scoreboard_freshness(
+            str(resolved), data, max_age_s=limit, now=now
+        )
+    except (OSError, ValueError) as error:
+        return {
+            "path": str(resolved),
+            "status": "unreadable",
+            "fresh": False,
+            "age_s": None,
+            "age_human": "unreadable",
+            "max_age_s": limit,
+            "embedded_utc": None,
+            "reasons": [f"scoreboard snapshot unreadable: {error}"],
+        }
+    age_s = info.get("age_s")
+    is_fresh = bool(info.get("fresh"))
+    return {
+        "path": str(resolved),
+        "status": "fresh" if is_fresh else "stale",
+        "fresh": is_fresh,
+        "age_s": age_s,
+        "age_human": _format_age(age_s),
+        "max_age_s": limit,
+        "embedded_utc": info.get("embedded_utc"),
+        "reasons": list(info.get("reasons") or ()),
+    }
+
+
+def _inspect_hold_reason(hold_path: Path | None, *, now: float | None = None) -> str | None:
+    """Read-only check for an active self-play / cooldown hold file."""
+    if hold_path is None:
+        return None
+    resolved = Path(hold_path).expanduser()
+    if not resolved.is_file():
+        return None
+    try:
+        payload = json.loads(resolved.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    now_epoch = dt.datetime.now(dt.timezone.utc).timestamp() if now is None else float(now)
+    expires = payload.get("expires_epoch")
+    if isinstance(expires, (int, float)) and not isinstance(expires, bool):
+        remaining = float(expires) - now_epoch
+        if remaining <= 0:
+            return None
+        owner = str(payload.get("owner") or payload.get("reason") or "hold")
+        return f"active hold ({owner}, {_format_age(remaining)} left)"
+    expires_utc = payload.get("expires_utc")
+    if isinstance(expires_utc, str) and expires_utc.strip():
+        try:
+            iso = expires_utc.strip()
+            if iso.endswith(("Z", "z")):
+                iso = iso[:-1] + "+00:00"
+            parsed = dt.datetime.fromisoformat(iso)
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=dt.timezone.utc)
+            remaining = parsed.timestamp() - now_epoch
+            if remaining <= 0:
+                return None
+            owner = str(payload.get("owner") or payload.get("reason") or "hold")
+            return f"active hold ({owner}, {_format_age(remaining)} left)"
+        except ValueError:
+            return None
+    return None
+
+
+def inline_health_summary(
+    *,
+    slot_path: Path | None = None,
+    local_force_path: Path | None = None,
+    repo_force_path: Path | None = None,
+    menu_path: Path | None = None,
+    scoreboard_path: Path | None = None,
+    hold_path: Path | None = None,
+    repo: Path = REPO,
+    environ=None,
+    cache: Path | None = None,
+    ref: str | None = None,
+    window: int = HEALTH_WINDOW,
+    since: str | None = None,
+    candidate_limit: int = 5,
+    max_scoreboard_age_s: float | None = None,
+    now: float | None = None,
+    live_arm=None,
+    rules: dict[str, tuple[str, ...]] | None = None,
+) -> dict:
+    """Compact read-only health snapshot for inline rendering in `live_status.py`."""
+    env_map = os.environ if environ is None else environ
+    report = health(
+        slot_path=slot_path,
+        local_force_path=local_force_path,
+        repo_force_path=repo_force_path,
+        menu_path=menu_path,
+        repo=repo,
+        environ=env_map,
+        cache=cache,
+        ref=ref,
+        window=window,
+        since=since,
+        candidate_limit=candidate_limit,
+        live_arm=live_arm,
+        rules=rules,
+    )
+    resolved_sb = scoreboard_path
+    if resolved_sb is None and env_map.get("CIVVIS_SCOREBOARD_LIVE_FILE"):
+        resolved_sb = Path(env_map["CIVVIS_SCOREBOARD_LIVE_FILE"])
+    sb = _inspect_scoreboard_status(resolved_sb, max_age_s=max_scoreboard_age_s, now=now)
+    resolved_hold = hold_path
+    if resolved_hold is None and env_map.get("CIVVIS_SELF_PLAY_RESERVED_FILE"):
+        resolved_hold = Path(env_map["CIVVIS_SELF_PLAY_RESERVED_FILE"])
+    hold_reason = _inspect_hold_reason(resolved_hold, now=now)
+
+    slot = report["slot"]
+    queue = report["queue"]
+    rules_map = menu(MENU if menu_path is None else Path(menu_path)) if rules is None else rules
+    _, forced_tags, _ = host_slot(
+        env_map,
+        slot_path=slot_path,
+        local_force_path=local_force_path,
+        repo_force_path=repo_force_path,
+    )
+    withheld_tags = split(env_map.get("CIVVIS_WITHOUT", ""))
+    queued_backlog = [
+        tag for tag in rules_map
+        if tag not in slot["dealt"]
+        and deal([tag], with_=forced_tags, without=withheld_tags, rules=rules_map, live_arm=live_arm)[0] == [tag]
+    ]
+    next_wave_orthogonal, _ = deal(
+        queued_backlog,
+        with_=forced_tags,
+        without=withheld_tags,
+        rules=rules_map,
+        live_arm=live_arm,
+    )
+
+    blocks: list[str] = []
+    if slot["trouble"]:
+        blocks.append(slot["trouble"])
+    for tag, reason in slot["idle"].items():
+        blocks.append(f"{tag}: {reason}")
+    if sb["status"] == "stale":
+        blocks.append(f"scoreboard stale ({sb['age_human']} > {_format_age(sb['max_age_s'])})")
+    elif sb["status"] == "unreadable":
+        blocks.append(sb["reasons"][0])
+    if hold_reason:
+        blocks.append(hold_reason)
+
+    return {
+        "status": report["status"],
+        "occupancy": f"{slot['active_count']}/{slot['capacity']}",
+        "active_count": slot["active_count"],
+        "capacity": slot["capacity"],
+        "open_slots": slot["open_slots"],
+        "dealt": list(slot["dealt"]),
+        "idle": dict(slot["idle"]),
+        "trouble": slot["trouble"],
+        "queued_orthogonal_count": len(queue["menu_refill_plan"]),
+        "queued_eligible_count": queue["remaining_eligible_count"],
+        "queued_backlog_count": len(queued_backlog),
+        "ready_candidates": [item["tag"] for item in queue["menu_refill_plan"]],
+        "next_wave_candidates": next_wave_orthogonal,
+        "top_ranking_candidates": [c["tag"] for c in report["ranking_candidates"][:3]],
+        "scoreboard": sb,
+        "cooldown_or_hold": hold_reason,
+        "blocks": blocks,
+    }
+
+
+def format_inline_health(summary: dict) -> list[str]:
+    """Concise 1-2 line operator summary for inline display in `live_status.py`."""
+    status = str(summary.get("status") or "unknown").upper()
+    occ = summary.get("occupancy") or f"{summary.get('active_count', 0)}/{summary.get('capacity', MAX_RULES)}"
+    open_slots = int(summary.get("open_slots", 0))
+    queued_orth = int(summary.get("queued_orthogonal_count", 0))
+    queued_elig = int(summary.get("queued_eligible_count", 0))
+    queued_backlog = int(summary.get("queued_backlog_count", queued_elig))
+    ready = list(summary.get("ready_candidates") or ())
+    next_wave = list(summary.get("next_wave_candidates") or ())
+    ranking = list(summary.get("top_ranking_candidates") or ())
+    sb = summary.get("scoreboard") or {}
+    sb_status = sb.get("status") or "missing"
+    if sb_status == "fresh":
+        sb_text = f"scoreboard fresh ({sb.get('age_human', '?')} old)"
+    elif sb_status == "stale":
+        sb_text = f"scoreboard STALE ({sb.get('age_human', '?')} > {_format_age(sb.get('max_age_s'))})"
+    else:
+        sb_text = f"scoreboard {sb_status}"
+
+    parts = [f"live screen health: {status} {occ} slots ({open_slots} open)"]
+    if open_slots > 0:
+        parts.append(f"{queued_orth} queued orthogonal ({queued_elig} eligible)")
+        if ready:
+            parts.append("ready: " + ", ".join(ready[:MAX_RULES]))
+        elif ranking:
+            parts.append("top ranking: " + ", ".join(ranking[:3]))
+    else:
+        parts.append(f"{len(next_wave)} queued orthogonal next-wave ({queued_backlog} menu backlog)")
+        if next_wave:
+            parts.append("next: " + ", ".join(next_wave[:MAX_RULES]))
+    parts.append(sb_text)
+    lines = ["; ".join(parts)]
+    blocks = list(summary.get("blocks") or ())
+    if blocks:
+        lines.append("  block/cooldown: " + "; ".join(blocks))
+    return lines
+
+
 def plan_refill(
     *,
     slot_path: Path | None = None,

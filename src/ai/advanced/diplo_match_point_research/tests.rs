@@ -197,7 +197,7 @@ fn the_civic_point_comes_before_the_government_ladder() {
         "synthetic_technocracy",
     ];
     {
-        let rules = std::sync::Arc::make_mut(&mut g.rules);
+        let rules = g.edit_rules();
         rules
             .civics
             .get_mut("global_warming_mitigation")
@@ -276,7 +276,7 @@ fn held_statue_finisher_points_count_toward_diplomatic_match_point() {
         .into_iter()
         .find(|item| matches!(item, Item::Wonder { wonder, .. } if *wonder == "mahabodhi_temple"))
         .expect("fixture: the Mahabodhi Temple is producible");
-    Arc::make_mut(&mut g.rules)
+    g.edit_rules()
         .wonders
         .get_mut("mahabodhi_temple")
         .unwrap()

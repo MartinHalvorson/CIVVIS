@@ -1845,8 +1845,10 @@ Three limits:
   rivals stay the leader's friends. So a third civilization without the bonuses
   must be there. With three of each at a table of six our seats won 11 of 80 games
   and 8 without it, and the rivals' Culture wins fell from 24 to 16.
-- **Not in duels**, where nobody else is there. Not played.
-- **Not on level terms.** 64 four-player seat records at Prince, none different.
+- **Not in duels**, where nobody else is there. Against a King rival assigned
+  Culture the war won 67 of 250 duels and 39 were won without it, but against one
+  whose plan was drawn 76 of 195 and 100 of 200.
+- **Not in a close race on level terms**; the next part has the one that runs away.
 
 Against a King rival on another plan it costs no games. Against Diplomacy our
 seats hold about 0.8 fewer cities. Games won by us; the old rule here, and at
@@ -1862,6 +1864,127 @@ Immortal above, was played on a build 13 commits older:
 
 What is left at King is Science: that rival wins about 60% of the games around
 turn 150, twelve turns before our Diplomatic Victory.
+
+### A rival that runs away with the Culture race is fought, whoever it is (2026-12-26)
+
+A person has no bonuses, however strong they play, so nothing above ever answered
+one. Now a rival is answered in the same way when it **runs away**: it leads the
+Culture race, has at least three visitors and a tenth of what it needs, and has at
+least 4% more technologies and civics than anybody else. War still comes at a
+quarter. Three or more civilizations, no teams, no live board.
+
+The test is one default player with King's bonuses, on the plan it picks itself,
+against default players without them who cannot see that it has them. Games it
+won, the same maps, every victory open, 250 turns:
+
+| Players | Games | Before | Now | With an 8% lead asked for |
+|---|---:|---:|---:|---:|
+| 4 | 100 | 86 | **64** | 67 |
+| 6 | 100 | 88 | **58** | 65 |
+
+It wins fewer games by Culture: 62 before and 35 now with four players, 68 and 32
+with six. The three others are at war with it by about turn 100, and it wins some
+15 turns later.
+
+**Why technologies and civics.** The first version answered any Culture race twice
+as far along as the others'. It held the strong player as well (68 of 100 with
+four players), but it also answered the ordinary leader among equals: the
+tournament's own six-player games grew 6 turns longer and 11% dearer. A strong
+player leads in science too, and an ordinary Culture leader trails. At turn 100 a
+lead of 8% held for 69% to 82% of the strong players and for 6% of the players
+that won tournament games by Culture.
+
+What it costs among equals, at Prince:
+
+- The tournament's games, 184 on the same maps, end at turn 168 and not 164, and
+  take 7% more CPU time (5% with the 8% lead).
+- With four players, every victory open and one seat that never answers, that seat
+  won 46 of 177 games with the rule at the table and 57 of 200 without.
+
+Free seats that vote against a leader's World Leader award were tried beside it and
+did nothing: the strong player won 70 and 78 of 100 with six and twenty votes, and
+68 without.
+
+### With three players a seat that plays for Science fights the Culture leader (2026-12-26)
+
+Among equals Culture is won some 15 turns before Science, and that is what beats a
+Science seat most often: with three players at King 126 of the 228 games one
+MoonshotMaxxer lost. So while a seat plays for Science it answers whoever leads the
+Culture race, the ordinary leader too, in the way of the section above: no new pact
+from a tenth of the race on and three visitors, war at a quarter, no siege. Three
+civilizations, no teams, no live board.
+
+One assigned Science seat in every game, with the rule and without it on the same maps
+(`ba68ab4ad`, random civilizations, half the games with Diplomacy closed). Games it won:
+
+| Table | Maps | Before | Now | Maps only one way won | z |
+|---|---:|---:|---:|---:|---:|
+| King, 3 players | 300 | 72 | **96** | 35 to 11 | +3.5 |
+| Prince, 3 players | 300 | 54 | **66** | 16 to 4 | +2.7 |
+| Prince, 4 players | 300 | 74 | 76 | 7 to 5 | +0.6 |
+| King, 4 players | 300 | 89 | 98 | 24 to 15 | +1.4 |
+
+At King it lost 101 games to a Culture win and not 126, and all 96 wins are by Science. At Prince a Science seat that trails leaves for Culture on turn 75, so the rule
+has less to do there: 218 of the 300 games were the same turn for turn.
+
+ProdMaxxer is on Science too for most of a game, and gains as much. One in every game with
+three players at King, 300 maps: **79** won with the rule and 62 without (23 to 6, z +3.2),
+and 110 lost to a Culture win where 138 were.
+
+**Why not with more.** With four players the gain is too small to tell from chance. The
+tournament's own games (six players at Prince, random genomes, 200 on the same maps) with the rule for every seat on Science and for none: 3.2% more CPU
+time a game (standard error 0.9%) and an end 1.7 turns later, most of it from games that
+went another way. Assigned Science seats won 25 of 169 with it and 26 without, ProdMaxxer
+43 of 138 and 36, assigned Culture 22 of 133 and 26. Five players were not played.
+
+### The leader of the World Congress outbids, and a table stops only a runaway one (2026-12-26)
+
+The seat that plays for Diplomacy is what most often beats a strong player to the
+win, and it was giving games away. It meets the Congress of turn 142 with 13 to 17
+of its 20 points. World Leader pays three (two and one for having predicted it) or
+costs two. From 14 points on the leader expected five more votes against it than it
+saw, gave the vote up and voted against itself, with 800 to 2,000 Favor in hand.
+Each of its rivals had cast one vote. That was 9 of 26 such votes, and mostly meant
+20 more turns.
+
+Two rules now, in `diplomat-budgets-the-congress` and in the veto of
+`diplomacy/match_point.rs`:
+
+- **The leader bids what it can spare.** Where the session can finish its race that
+  is everything the other resolutions do not need; before that, enough to win the
+  vote and half its Favor at most. A losing bid is refunded in full. It does this
+  before it stops a rival that is behind.
+- **Among three or more civilizations a seat votes against a leader about to win
+  only when that leader runs away**: it has more bonuses than we have, or 4% more
+  technologies and civics than anybody else. Then it spends all the Favor that takes.
+  Since #10459 every seat stopped every such leader with six votes, which stopped
+  the table's own Diplomacy seat as often as the strong player.
+
+Duels, team games and seats that play as live ones keep the veto as it was.
+
+The test is one default player with King's bonuses, on the plan it picks itself,
+against default players without them who cannot see that it has them. The strong
+player bids for World Leader in every column, as a person would. Games it won, the
+same maps, every victory open:
+
+| Players | Games | Before | The leader bids | And only a runaway is stopped |
+|---|---:|---:|---:|---:|
+| 3 | 120 | 89 | 88 | **87** |
+| 4 | 120 | 77 | 76 | **63** |
+| 6 | 84 | 53 | 51 | **38** |
+
+Among equals the change costs nothing. On 49 of the tournament's own maps (six
+players at Prince, Diplomacy open in one of three) games end at turn 167 and not
+168 and take 2% less CPU time.
+
+With three players nothing moves: the strong player outbids two rivals that spend
+all they have.
+
+What else was tried against a strong player and did nothing, four players, the same
+maps: every seat refusing it every pact from turn 1 (44 and 43 of 81 games), every
+seat at war with it from turn 60 or from turn 100 (38 and 40 against 39 of 75), and
+the others voting as one bloc on every resolution (62 and 63 of 113). It wins
+another way instead.
 
 ### So a duel opens on Diplomacy (2026-12-24)
 

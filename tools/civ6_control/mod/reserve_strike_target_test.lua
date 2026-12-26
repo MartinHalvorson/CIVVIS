@@ -17,7 +17,7 @@ rawset(cfg, "StrikePreview", false)
 rawset(cfg, "CivvisDecides", true)
 rawset(cfg, "ReplanFrames", 2)
 rawset(cfg, "OrderQueueGraceTicks", 4)
-local defender, districtType, visible
+local defender, districtType, visible, detected
 local targetX, targetY, targetId = 20, 18, 786433
 local originalPlot = Map.GetPlot
 Map.GetPlot = function(x, y)
@@ -27,7 +27,8 @@ Map.GetPlot = function(x, y)
     return originalPlot(x, y)
 end
 MapLayers = { ANY = 0 }
-PlayersVisibility[PID] = { IsVisible = function() return visible end, IsRevealed = function() return true end }
+PlayersVisibility[PID] = { IsVisible = function() return visible end, IsRevealed = function() return true end,
+    IsUnitVisible = function() return detected end }
 Units = { GetUnitsInPlotLayerID = function(x, y, layer)
     if x ~= targetX or y ~= targetY or layer ~= MapLayers.ANY then return {} end
     return defender
@@ -36,6 +37,7 @@ GameInfo.Units = GameInfo.Units
 GameInfo.Units.UNIT_SWORDSMAN = { UnitType = "UNIT_SWORDSMAN", Combat = 35, Domain = "DOMAIN_LAND" }
 local function nativeDefender(id)
     return {
+        GetX = function() return targetX end, GetY = function() return targetY end,
         GetOwner = function() return 63 end,
         GetUnitType = function() return "UNIT_SWORDSMAN" end,
         GetID = function() return id end,
@@ -49,7 +51,7 @@ local reserve = actors[#actors]
 local function scenario()
     reset(); CivvisFrames.reset()
     rawset(cfg, "Hotseat", false); rawset(cfg, "OrderQueue", true)
-    defender, districtType, visible = { nativeDefender(targetId) }, -1, true
+    defender, districtType, visible, detected = { nativeDefender(targetId) }, -1, true, true
     local rows = {}
     for i, id in ipairs(actors) do
         host.units[id] = { id = id, kind = i == 1 and "UNIT_ARCHER" or "UNIT_WARRIOR",
@@ -119,6 +121,9 @@ check("ambiguous stack does not reserve", #host.ops, 5)
 rows = scenario(); visible = false
 applyOrders(player, PID, 7, rows)
 check("fogged plot is not read as a resolved target", #host.ops, 5)
+rows = scenario(); detected = false
+applyOrders(player, PID, 7, rows)
+check("undetected defender does not trigger a reserve", #host.ops, 5)
 rows = scenario(); cfg.Hotseat = true
 applyOrders(player, PID, 7, rows)
 check("hotseat packet is unchanged", #host.ops, 5)

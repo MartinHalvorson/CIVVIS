@@ -56,6 +56,14 @@ mod city_power;
 mod climate_history;
 pub use climate_history::note_rivals_since;
 mod dedication_history;
+#[cfg(any(target_arch = "wasm32", test))]
+mod embedded_history;
+#[cfg(any(target_arch = "wasm32", test))]
+mod embedded_search;
+#[cfg(target_arch = "wasm32")]
+pub use embedded_history::{
+    compact_embedded_history, embedded_cached_state, embedded_ledger_state,
+};
 mod era_history;
 pub use era_history::EraClock;
 mod great_people;
@@ -66,6 +74,9 @@ mod great_people_used;
 mod host_deaths;
 mod laser_power;
 mod native_builder_denials;
+mod native_city_rules;
+use native_city_rules::NativeCityRules;
+mod plot_index;
 mod previewed_cards;
 pub use great_people_used::UsedGreatPeople;
 pub use native_builder_denials::BuilderWorkVerb;
@@ -448,7 +459,7 @@ pub struct Snapshot {
     pub turn: u32,
     pub width: i32,
     pub height: i32,
-    revealed: BTreeMap<(i32, i32), Plot>,
+    revealed: plot_index::PlotIndex,
     /// The turn and frame each plot's record was written. `revealed` accumulates and
     /// never forgets, so a plot last exported forty turns ago still sits in it
     /// looking exactly like one exported this turn — fine for terrain, which
@@ -798,6 +809,15 @@ fn state_line_can_match_turn(line: &str, turn: Option<u32>) -> bool {
         .is_none_or(|found| found == want)
 }
 
+/// A cached lexical hint is valid only for the current journal and range.
+fn cached_turn_hint(raw: &str, range: (usize, usize), want: u32) -> Option<bool> {
+    EVENTS_READ.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let read = slot.as_mut().filter(|r| r.is_current_text(raw))?;
+        Some(read.possible_turn(range, &[want.to_string()]))
+    })
+}
+
 /// Reject an old state's lexical turn hints before the unchanged exact
 /// classifier/header parser. Hints belong only to the raw log currently held
 /// by EventsRead; a retained older buffer uses the original path.
@@ -805,12 +825,7 @@ fn state_line_can_match_turn_in_log(raw: &str, range: (usize, usize), turn: Opti
     let Some(want) = turn else {
         return true;
     };
-    let possible = EVENTS_READ.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        let read = slot.as_mut().filter(|r| r.is_current_text(raw))?;
-        Some(read.possible_turn(range, &[want.to_string()]))
-    });
-    if possible == Some(false) {
+    if cached_turn_hint(raw, range, want) == Some(false) {
         return false;
     }
     state_line_can_match_turn(&raw[range.0..range.1], turn)
@@ -957,6 +972,10 @@ struct EventsRead {
     /// Per needle: the byte ranges of the lines that contain it, and how far
     /// into `text` they were looked for. Kept while the log only grows.
     hits: std::collections::HashMap<String, NeedleHits>,
+    #[cfg(any(target_arch = "wasm32", test))]
+    recent: embedded_search::Recent,
+    #[cfg(any(target_arch = "wasm32", test))]
+    history: embedded_history::History,
     /// Lexical digit offsets, keyed by the enclosing event's line range.
     /// Prefix offsets survive append-only growth; a full read discards them.
     turn_hints: std::collections::HashMap<(usize, usize), Vec<(usize, usize)>>,
@@ -1021,7 +1040,54 @@ pub fn read_events(path: &std::path::Path) -> std::io::Result<std::rc::Rc<String
     result
 }
 
+/// Feed one incremental board export to the standalone decision engine.
+/// All readers see the same prefix until the host submits another frame.
+#[cfg(any(target_arch = "wasm32", test))]
+pub fn append_embedded_events(path: &std::path::Path, lines: &str, reset: bool) {
+    EVENTS_READ.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if reset || slot.as_ref().is_none_or(|read| read.path != path) {
+            SNAPSHOT_PREFIX.with(|prefix| *prefix.borrow_mut() = None);
+            let generation = EVENTS_GENERATION.with(|counter| {
+                counter.set(counter.get() + 1);
+                counter.get()
+            });
+            *slot = Some(EventsRead {
+                path: path.to_owned(),
+                text: Default::default(),
+                generation,
+                hits: Default::default(),
+                recent: Default::default(),
+                history: Default::default(),
+                turn_hints: Default::default(),
+                combat_hints: Default::default(),
+                requested_state: None,
+            });
+        }
+        let read = slot.as_mut().unwrap();
+        let text = std::rc::Rc::make_mut(&mut read.text);
+        let from = text.len();
+        text.push_str(lines);
+        if !lines.is_empty() && !lines.ends_with('\n') {
+            text.push('\n');
+        }
+        if text.len() > from {
+            read.recent.append(text, from);
+        }
+    });
+}
+
 fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc<String>> {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(text) = EVENTS_READ.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .filter(|read| read.path == path)
+            .map(|read| read.text.clone())
+    }) {
+        return Ok(text);
+    }
+
     use std::io::{Read, Seek, SeekFrom};
     const TAIL: u64 = 4096;
     let len = std::fs::metadata(path)?.len();
@@ -1104,6 +1170,10 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
             text: text.clone(),
             generation,
             hits: Default::default(),
+            #[cfg(any(target_arch = "wasm32", test))]
+            recent: Default::default(),
+            #[cfg(any(target_arch = "wasm32", test))]
+            history: Default::default(),
             turn_hints: Default::default(),
             combat_hints: Default::default(),
             requested_state: None,
@@ -1166,12 +1236,12 @@ fn line_ranges_containing_rc(raw: &str, needle: &str) -> std::rc::Rc<Vec<(usize,
                     lines: std::rc::Rc::new(Vec::new()),
                 });
             if found.scanned < raw.len() {
-                found.scanned = line_hits(
-                    raw,
-                    found.scanned,
-                    needle,
-                    std::rc::Rc::make_mut(&mut found.lines),
-                );
+                let lines = std::rc::Rc::make_mut(&mut found.lines);
+                #[cfg(target_arch = "wasm32")]
+                let scanned = read.recent.hits(raw, found.scanned, needle, lines);
+                #[cfg(not(target_arch = "wasm32"))]
+                let scanned = line_hits(raw, found.scanned, needle, lines);
+                found.scanned = scanned;
             }
             Some(found.lines.clone())
         })
@@ -1600,10 +1670,25 @@ fn requested_state(raw: &str, turn: u32) -> Option<((usize, usize), StateSnapsho
         .iter()
         .rev()
         .copied()
-        .filter(|&range| state_line_can_match_turn_in_log(raw, range, Some(turn)))
+        .filter(|&range| {
+            // The Workshop decodes the whole board immediately below and
+            // checks its required top-level turn. Keep the lexical rejection
+            // (including escaped or nested keys), but avoid walking the entire
+            // board twice just to deserialize that same turn as a header.
+            #[cfg(any(test, all(target_arch = "wasm32", feature = "embedded-orders")))]
+            if let Some(possible) = cached_turn_hint(raw, range, turn) {
+                return possible;
+            }
+            state_line_can_match_turn_in_log(raw, range, Some(turn))
+        })
         .find_map(|(start, end)| {
             let state = state_from_json(&raw[start..end]).ok()?;
-            (state.turn == turn).then_some(((start, end), state))
+            if state.turn != turn {
+                return None;
+            }
+            #[cfg(target_arch = "wasm32")]
+            embedded_history::remember(raw, (start, end), &state);
+            Some(((start, end), state))
         })
 }
 
@@ -1717,6 +1802,7 @@ struct NativeBaseKey {
     height: i32,
     seed: u64,
     city_states: usize,
+    city_rules: NativeCityRules,
 }
 
 thread_local! {
@@ -1730,6 +1816,7 @@ thread_local! {
 /// as in the live games up to 2026-12-24.
 const FIRST_LIVE_ID: u32 = 50;
 
+#[cfg(test)]
 pub(crate) fn native_base_game(
     players: usize,
     width: i32,
@@ -1737,12 +1824,31 @@ pub(crate) fn native_base_game(
     seed: u64,
     city_states: usize,
 ) -> crate::game::Game {
+    native_base_game_with_rules(
+        players,
+        width,
+        height,
+        seed,
+        city_states,
+        NativeCityRules::Current,
+    )
+}
+
+fn native_base_game_with_rules(
+    players: usize,
+    width: i32,
+    height: i32,
+    seed: u64,
+    city_states: usize,
+    city_rules: NativeCityRules,
+) -> crate::game::Game {
     let key = NativeBaseKey {
         players: players.max(2),
         width: width.max(1),
         height: height.max(1),
         seed,
         city_states,
+        city_rules,
     };
     NATIVE_BASE_GAME.with(|cached| {
         let mut cached = cached.borrow_mut();
@@ -1751,6 +1857,7 @@ pub(crate) fn native_base_game(
                 return game.clone_for_native_rebuild();
             }
         }
+        #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
         let mut game = crate::game::Game::new(
             key.players,
             key.width,
@@ -1759,7 +1866,18 @@ pub(crate) fn native_base_game(
             500,
             key.city_states,
         );
-        Arc::make_mut(&mut game.rules).enable_unknown_terrain();
+        #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+        let mut game = crate::game::Game::empty_mirror(crate::game::GameOptions::new(
+            key.players,
+            key.width,
+            key.height,
+            key.seed,
+            500,
+            key.city_states,
+        ));
+        let rules = game.edit_rules();
+        rules.enable_unknown_terrain();
+        key.city_rules.apply(rules);
         // This board plans and never plays. Every decision starts from this one
         // clone, so whatever the stream holds here is rolled again each time.
         // Up to 2026-12-24 that was what map making had left over: over ten
@@ -1811,9 +1929,35 @@ fn rebuild_game_with_city_states(
     seed: u64,
     city_states: usize,
 ) -> crate::game::Game {
-    let mut game = native_base_game(players, snapshot.width, snapshot.height, seed, city_states);
+    rebuild_game_with_rules(
+        snapshot,
+        players,
+        seed,
+        city_states,
+        NativeCityRules::Current,
+    )
+}
 
+fn rebuild_game_with_rules(
+    snapshot: &Snapshot,
+    players: usize,
+    seed: u64,
+    city_states: usize,
+    city_rules: NativeCityRules,
+) -> crate::game::Game {
+    let mut game = native_base_game_with_rules(
+        players,
+        snapshot.width,
+        snapshot.height,
+        seed,
+        city_states,
+        city_rules,
+    );
+
+    #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
     apply_terrain(&mut game, snapshot);
+    #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+    board::apply_blank_terrain(&mut game, snapshot);
     game
 }
 
@@ -2665,6 +2809,9 @@ pub struct Seat {
     pub leader: String,
     #[serde(default)]
     pub difficulty: String,
+    /// The actual ruleset reported by the seat. Older logs may omit it.
+    #[serde(default)]
+    pub ruleset: Option<String>,
     /// A computer player's seat in a person's game (`tools/civ6_solo.py`): the host pays
     /// it the difficulty's bonuses. Every other seat we play is a person's.
     #[serde(default)]
@@ -3692,6 +3839,14 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
 }
 
 pub fn state_from_json(line: &str) -> serde_json::Result<StateSnapshot> {
+    // Deployed orders use the same typed state but do not display the
+    // companion's schema-gap diagnostics. Decode directly on the common path.
+    // Retain the normal decoder for old recordings with duplicate keys.
+    #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+    if let Ok(state) = serde_json::from_str::<StateSnapshot>(line) {
+        return Ok(state);
+    }
+
     let value: serde_json::Value = serde_json::from_str(line)?;
     let schema_gaps = state_schema_gaps(&value);
     let mut state: StateSnapshot = serde_json::from_value(value)?;
@@ -4316,6 +4471,9 @@ fn civvis_unit_name_unqualified(civ6: &str) -> Option<String> {
 /// spellings.  Construction and persistent sync must share this exact lookup;
 /// otherwise a unique unit visible at startup vanishes on the next state update.
 fn resolved_civvis_unit_name(rules: &crate::rules::Rules, civ6: &str) -> Option<String> {
+    if is_great_person(civ6) {
+        return None;
+    }
     let direct = civvis_unit_name(civ6);
     if rules.units.contains_key(&direct) {
         return Some(direct);
@@ -4375,9 +4533,9 @@ const GREAT_PERSON_PREFIX: &str = "great";
 ///
 /// ★★★★ **CIVVIS MODELS GREAT PEOPLE AS NAMED INDIVIDUALS, NOT AS UNITS.**
 /// `data/great_people.json` holds 29 of them (`hypatia`, `isaac_newton`, …) while
-/// `data/units.json` has 83 entries and none of `general`, `prophet`, `merchant`,
+/// `data/units.json` had 83 entries and none of `general`, `prophet`, `merchant`,
 /// `scientist`, `engineer`, `admiral`, `artist`, `writer` or `musician`. So every
-/// `UNIT_GREAT_*` standing on the board fails the ruleset lookup — 13 sightings of
+/// `UNIT_GREAT_*` standing on the board failed the ruleset lookup — 13 sightings of
 /// `UNIT_GREAT_GENERAL` in run `civvis-20260731T114437Z`, beside 162 genuinely
 /// untranslatable `UNIT_AZTEC_EAGLE_WARRIOR`.
 ///
@@ -4394,6 +4552,11 @@ const GREAT_PERSON_PREFIX: &str = "great";
 /// being counted as a bridge defect on the live run `civvis-20260731T172058Z` —
 /// `unmapped: UNIT_COMANDANTE_GENERAL`, which reads as "add a vocabulary entry" when
 /// there is no entry to add. See [`GREAT_PERSON_UNIQUES`].
+///
+/// Since 2026-12-26 a simulated game has Great Generals and Admirals as units of its
+/// own. The host's stay off a live board all the same: it says what they do to the
+/// units beside them (`mirror/great_commanders.rs`), and the orders of a live seat
+/// move them.
 fn is_great_person(civ6: &str) -> bool {
     if GREAT_PERSON_UNIQUES.contains(&civ6) {
         return true;
@@ -8195,7 +8358,7 @@ pub fn rebuild_from_state(
     max_turns: u32,
     frontier_depth: u32,
 ) -> Reconstruction {
-    let mut game = rebuild_game_with_city_states(
+    let mut game = rebuild_game_with_rules(
         snapshot,
         players.max(2),
         seed,
@@ -8206,9 +8369,11 @@ pub fn rebuild_from_state(
                 .filter(|minor| minor.is_city_state())
                 .count(),
         ),
+        NativeCityRules::for_seat(&state.seat),
     );
     // Keep the generated minor player slots, but none of their generated cities
     // or territory describes the Firaxis world being mirrored.
+    #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
     game.clear_mirror_cities();
 
     // ⚠ ONE ORDERED STEP LIST, WALKED BY BOTH PASSES. Everything this function
@@ -8667,7 +8832,8 @@ pub fn rebuild_from_state(
         if foreign_spy_is_hidden(owner, &name) {
             return None;
         }
-        if !game.rules.units.contains_key(&name) {
+        let great_person = is_great_person(&u.kind);
+        if !great_person && !game.rules.units.contains_key(&name) {
             // ★★★★ WHAT IT REPLACES, rather than nothing at all.
             //
             // A rival's unique unit is untranslatable and was therefore DISCARDED.
@@ -8713,11 +8879,11 @@ pub fn rebuild_from_state(
                 }
             }
         }
-        if !game.rules.units.contains_key(&name) {
-            // A Great Person is not a unit CIVVIS failed to name, it is a unit CIVVIS
-            // does not model — see `is_great_person`. Reported apart so the
-            // translation count stays a translation count.
-            if is_great_person(&u.kind) {
+        if great_person || !game.rules.units.contains_key(&name) {
+            // A Great Person is not a unit CIVVIS failed to name, it is one the host
+            // keeps — see `is_great_person`. Reported apart so the translation count
+            // stays a translation count.
+            if great_person {
                 dropped.push(format!("{}@{},{}:great_person", u.kind, u.x, u.y));
                 // ★★★★ NOT ON THE BOARD, BUT ON THE GROUND. The plot it stands on
                 // is occupied in the host's civilian layer, and a board that shows
@@ -10826,6 +10992,8 @@ mod foreign_district_parent_tests;
 #[cfg(test)]
 mod defending_district_observation_tests;
 
+#[cfg(test)]
+mod grown_tiles_tests;
 #[cfg(test)]
 mod improvement_owner_tests;
 

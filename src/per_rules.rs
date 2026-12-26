@@ -63,9 +63,12 @@ mod tests {
                 Rc::new(built.get())
             })
         };
-        let seats: Vec<Arc<Rules>> = (0..8)
-            .map(|_| Arc::new((*Rules::shared()).clone()))
-            .collect();
+        let copy = |rules: &Arc<Rules>| {
+            let mut own = rules.clone();
+            Rules::edit(&mut own);
+            own
+        };
+        let seats: Vec<Arc<Rules>> = (0..8).map(|_| copy(&Rules::shared())).collect();
         let first: Vec<i32> = seats.iter().map(|rules| *get(rules)).collect();
         assert_eq!(first, (1..=8).collect::<Vec<_>>());
         for _ in 0..3 {
@@ -73,19 +76,19 @@ mod tests {
             assert_eq!(again, first, "the seats take turns and none is rebuilt");
         }
 
-        // Rules edited in place are other rules, whoever held them.
+        // Changed rules are other rules, whoever held them.
         let mut edited = seats[0].clone();
-        Arc::make_mut(&mut edited).enable_unknown_terrain();
+        Rules::edit(&mut edited).enable_unknown_terrain();
         assert_eq!(*get(&edited), 9);
         assert_eq!(*get(&seats[0]), 1);
         let mut alone = edited;
-        Arc::make_mut(&mut alone).enable_unknown_terrain();
+        Rules::edit(&mut alone).enable_unknown_terrain();
         assert_eq!(*get(&alone), 10);
 
         drop(seats);
-        get(&Arc::new((*alone).clone()));
+        get(&copy(&alone));
         assert_eq!(store.kept.borrow().len(), 2, "one alive and the new one");
-        let many: Vec<_> = (0..ROOM + 3).map(|_| Arc::new((*alone).clone())).collect();
+        let many: Vec<_> = (0..ROOM + 3).map(|_| copy(&alone)).collect();
         many.iter().for_each(|rules| drop(get(rules)));
         assert_eq!(store.kept.borrow().len(), ROOM);
     }

@@ -155,6 +155,7 @@ impl PolicyRulesTable {
 mod bastions;
 mod deck;
 mod governor_placement;
+mod legacy_seat;
 mod measured;
 #[path = "native_duel_limes.rs"]
 mod native_duel_limes;
@@ -656,7 +657,7 @@ impl AdvancedAi {
         // yields would otherwise be recomputed a logarithmic number of times.
         let _memo = g.query_memo();
         let victor_vision =
-            (governor == "victor" && self.victory_planning && g.at_war_with_a_major(pid))
+            (governor == "victor" && self.plays_planning_rules() && g.at_war_with_a_major(pid))
                 .then(|| g.player_vision_frame(pid));
         let gov_promos = g.players[pid]
             .governor_roster
@@ -720,7 +721,7 @@ impl AdvancedAi {
                             let hostiles = victor_vision.as_ref().map_or(0, |vision| {
                                 Self::victor_city_hostiles(g, pid, city_id, vision)
                             });
-                            let attacked = if self.victory_planning
+                            let attacked = if self.plays_planning_rules()
                                 && city.last_attacked > 0
                                 && g.turn.saturating_sub(city.last_attacked) <= 4
                             {

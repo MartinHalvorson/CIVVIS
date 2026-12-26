@@ -10,7 +10,8 @@
 -- all the same, and going back to one it has had costs three turns of Anarchy. Then
 -- it is free to take the next modern one. A rival that lives by war keeps its own
 -- choices. A list of earlier goals cost our test rivals 13% of their Culture.
--- Before Ideology there is only one exception, for a founder under pressure.
+-- Make targeted exceptions when the empire already has the districts
+-- that can use a specialist's next civic.
 --
 -- This is the choice a player makes on the civics screen: only a civic the chooser
 -- offers this rival now (`CanProgress`), and nothing is given. That question exists
@@ -55,10 +56,43 @@ local function civicTree()
     end
 end
 
-local function civicOrder(id, culture, space, lastPoint, theology)
+local function specialistCivic(player, choice)
+    if choice.support == "GUARD" or choice.lastPoint then return end
+    local function missing(key)
+        if not enacted(player, key) then return GameInfo.Civics[key] end
+    end
+    if choice.job == "TOUR" and enacted(player, "CIVIC_HUMANISM") then
+        return missing("CIVIC_CULTURAL_HERITAGE") or missing("CIVIC_ENVIRONMENTALISM")
+            or missing("CIVIC_SOCIAL_MEDIA")
+    end
+    local districts = read(player, "GetDistricts")
+    if not (districts and districts.Members) then return end
+    if choice.mode == "holy" and choice.job == "TEMPLE" and enacted(player, "CIVIC_FEUDALISM") then
+        for _, district in districts:Members() do
+            local row = GameInfo.Districts[district:GetType()]
+            if row and districtFields[row.DistrictType] == "sites" and read(district, "IsComplete", true)
+                and not read(district, "IsPillaged", false) then return missing("CIVIC_THEOLOGY") end
+        end
+    end
+    if choice.lane == "swing" and not enacted(player, "CIVIC_CIVIL_ENGINEERING")
+        and GameInfo.Buildings.BUILDING_STATUE_LIBERTY
+        and not Game:GetProperty("CivvisRivalsLiberty1") and (enacted(player, "CIVIC_DIVINE_RIGHT")
+        or enacted(player, "CIVIC_EXPLORATION") or enacted(player, "CIVIC_REFORMED_CHURCH")) then
+        local ports = {DISTRICT_HARBOR = true}
+        for row in GameInfo.DistrictReplaces() do
+            if row.ReplacesDistrictType == "DISTRICT_HARBOR" then ports[row.CivUniqueDistrictType] = true end
+        end
+        for _, district in districts:Members() do
+            local row = GameInfo.Districts[district:GetType()]
+            if row and ports[row.DistrictType] then return missing("CIVIC_CIVIL_ENGINEERING") end
+        end
+    end
+end
+
+local function civicOrder(id, culture, space, lastPoint, priority)
     local now = culture:GetProgressingCivic()
     -- Finish what is a turn away. Never guess how much work is left.
-    if theology and now and now >= 0 and read(culture, "GetTurnsLeftOnCurrentCivic", 0) <= 1 then return nil end
+    if priority and now and now >= 0 and read(culture, "GetTurnsLeftOnCurrentCivic", 0) <= 1 then return nil end
     -- CIVIC_MITIGATION_GRANT_DIPLOVP gives one point on completion.
     local point = lastPoint and GameInfo.Civics.CIVIC_GLOBAL_WARMING_MITIGATION
     if point and not culture:HasCivic(point.Index) then
@@ -67,7 +101,7 @@ local function civicOrder(id, culture, space, lastPoint, theology)
     end
     civicTree()
     local current = now and now >= 0 and GameInfo.Civics[now]
-    local goal, wanted = theology or governmentGoal(culture, space), {}
+    local goal, wanted = priority or governmentGoal(culture, space), {}
     local function need(name)
         local info = GameInfo.Civics[name]
         if not info or wanted[info.Index] then return end
@@ -101,13 +135,16 @@ local function directCivics(player, choice)
         and ideology and GameInfo.CivicPrereqs and GameInfo.Governments) then return end
     local lane = choice and choice.lane
     if not lane or lane == "siege" then return end
-    local theology
+    local priority
     if not culture:HasCivic(ideology.Index) then
-        if not choice.needsTheology then return end
-        local feudalism = GameInfo.Civics.CIVIC_FEUDALISM
-        theology = GameInfo.Civics.CIVIC_THEOLOGY
-        if not (feudalism and culture:HasCivic(feudalism.Index) and theology and not culture:HasCivic(theology.Index)) then return end
+        if choice.needsTheology and enacted(player, "CIVIC_FEUDALISM") and not enacted(player, "CIVIC_THEOLOGY") then
+            priority = GameInfo.Civics.CIVIC_THEOLOGY
+        end
+        priority = priority or specialistCivic(player, choice)
+        if not priority then return end
+    elseif enacted(player, "CIVIC_CLASS_STRUGGLE") or enacted(player, "CIVIC_SUFFRAGE") then
+        priority = specialistCivic(player, choice)
     end
-    local order = civicOrder(player:GetID(), culture, lane == "moonshot", choice.lastPoint, theology)
+    local order = civicOrder(player:GetID(), culture, lane == "moonshot", choice.lastPoint, priority)
     if order then culture:SetProgressingCivic(order) end
 end

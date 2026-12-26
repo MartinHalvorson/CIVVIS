@@ -261,6 +261,34 @@ HELD_UNLESS_RED_ON_MAIN = {
     "published-build": "cargo-test",
 }
 
+#: Checks only some pull requests get, which hold those that do: each job that
+#: starts one, mapped to the check that is its verdict. A workflow with a
+#: `paths:` filter cannot be in `REQUIRED_CHECKS`, where an absent check reads
+#: as one still to come. A job that calls another workflow has a check for
+#: each job of it (`site-rehearsal / gate`, then `site-rehearsal / publish`),
+#: and the last appears only once the first is done: so any of them says that
+#: the last one is owed.
+#:
+#: `site-rehearsal` is the publish of civvis.ai with nothing sent. As advice
+#: it would have been read by nobody: the two merges it is there for
+#: (2026-12-26, no publish for an hour and a half) went in by `ship`, which
+#: reads what binds. It starts within seconds of a push and `cargo-test` takes
+#: minutes, so it is on the list long before `ship` could merge without it.
+HELD_WHERE_STARTED = {
+    "site-rehearsal": "site-rehearsal / publish",
+    # The targeted planner and release PRs must pass the real native,
+    # WebAssembly, packaged Lua and browser replay. Other PRs never start it.
+    "wasm-qualify": "wasm-qualify",
+}
+
+
+def checks_held_to(rows: Sequence[Dict[str, Any]]) -> Tuple[str, ...]:
+    """The checks this pull request has to pass: the required ones, and those
+    of `HELD_WHERE_STARTED` that were started for it."""
+    names = {str(row.get("name") or row.get("context") or "").split(" / ")[0] for row in rows}
+    return (*REQUIRED_CHECKS, *(check for job, check in HELD_WHERE_STARTED.items() if job in names))
+
+
 #: Every other check a pull request gets, with the reason it is NOT required.
 #: `test_civvis_collab.py` discovers the checks the workflows actually produce
 #: and fails when one is in neither place — so a new gate is a deliberate
@@ -278,12 +306,10 @@ ADVISORY_CHECKS = {
         "red on a merged pull request in three days (#7398, a change to "
         "documents) was the package install, not the Lua. Promote it when "
         "there is evidence it can be red for what a change did.",
-    "wasm-qualify":
-        "A manual build of an explicitly requested snapshot, which may be "
-        "historical or broken independently of the workflow revision. Its PR "
-        "self-test runs only when its workflow file changes, so it cannot be "
-        "required on every PR. Source CI remains required; workflow edits "
-        "must record a successful qualification self-test before shipping.",
+    "workshop-planner":
+        "Only a manual Hot Seat draft or publication runs this job. Its "
+        "success is a prerequisite for hotseat-release. Pull requests skip "
+        "it and run wasm-qualify for changes to the planner boundary.",
     "hotseat-bundle":
         "Builds and runs the hotseat companion download on macOS and Windows "
         "runners (docs/CIV6_HOTSEAT_RELEASE.md). It runs only when the "
@@ -300,6 +326,11 @@ ADVISORY_CHECKS = {
         "after the merge, because a moved order is no fault. On a pull request "
         "it runs only when the check itself changes; record that run before "
         "shipping.",
+    "cloudflare-usage":
+        "Reads how many of the day's free Worker requests Cloudflare has "
+        "counted (tools/cloudflare_usage.py). On a pull request it runs only "
+        "when the tool or its workflow changes, touches no issue and is green "
+        "whatever the count: a reading, with nothing in it to pass.",
     "wasm-paired-cost":
         "A manual full-game comparison of pinned qualified engine artifacts, "
         "which can intentionally include an unsuccessful experiment. Its PR "
@@ -380,6 +411,7 @@ FIELD_LABELS = {
     "task": "Task",
     "paths": "Claimed paths",
     "coordinated": "Coordinated with",
+    "readme": "Owner's README request",
 }
 PLACEHOLDERS = {"", "todo", "tbd", "fill me", "n/a"}
 
@@ -1224,7 +1256,17 @@ def validate_pr(
         )
     for key, label in FIELD_LABELS.items():
         value = claims.get(key, "").strip().lower()
-        if value in PLACEHOLDERS:
+        if key == "readme":
+            # The launcher's generic "operator request" covers no README edits.
+            if "README.md" in files and (
+                not has_ownership_heading or value in PLACEHOLDERS | {"none", "operator request"}
+            ):
+                errors.append(
+                    "Leave the root README.md unchanged unless the owner explicitly requested "
+                    "this edit. Record the specific request under '## Ownership claim' on a "
+                    f"'- {label}:' line."
+                )
+        elif value in PLACEHOLDERS:
             errors.append(f"PR body field '{label}' must be filled")
 
     if branch_match:
@@ -1709,6 +1751,31 @@ def missing_live_game_citation(
     return [LIVE_GAME_CITATION_NOTICE.format(why=why)]
 
 
+#: What is said of a pull request from a copy of the repository that is not
+#: ours, where one of ours would be checked or shipped.
+FROM_OUTSIDE = (
+    "this pull request comes from outside the project, which takes no code from outside now "
+    "(CONTRIBUTING.md). It is the owner's to decide: no agent ships it, runs it or copies from it "
+    "(AGENTS.md, \"What comes from outside\")"
+)
+
+
+def from_outside(pr: Dict[str, Any]) -> bool:
+    """Whether a pull request's branch is in somebody else's copy of the
+    repository, by either of GitHub's two ways to say so.
+
+    The two ends are compared with each other and not with `REPOSITORY`, so
+    that a renamed repository does not make strangers of us all. A copy that
+    was deleted since reads as no repository at all, and is still not ours.
+    """
+    if "isCrossRepository" in pr:
+        return bool(pr["isCrossRepository"])
+    head, base = pr.get("head") or {}, pr.get("base") or {}
+    if "repo" not in head or not base.get("repo"):
+        return False
+    return (head["repo"] or {}).get("full_name") != base["repo"].get("full_name")
+
+
 #: What two pull requests are compared on: for each other one that shares a
 #: path with this one, the lines it rewrites, and the numbers it coordinates with.
 OtherEdits = Tuple[Dict[int, Dict[str, Optional[List[Tuple[int, int]]]]], Dict[int, Set[int]]]
@@ -1717,11 +1784,15 @@ OtherEdits = Tuple[Dict[int, Dict[str, Optional[List[Tuple[int, int]]]]], Dict[i
 def edits_of_other_prs(
     repository: str, number: int, files: Sequence[str], token: str
 ) -> OtherEdits:
-    """The open pull requests that share a path with `number`'s `files`."""
+    """The open pull requests of ours that share a path with `number`'s `files`.
+
+    One from outside is not waited for: anybody can open one, and it would
+    refuse every change to the lines it names for as long as it stays open.
+    """
     others = [
         other
         for other in github_pages(f"/repos/{repository}/pulls?state=open", token)
-        if int(other["number"]) != number
+        if int(other["number"]) != number and not from_outside(other)
     ]
     other_rows = other_pr_file_rows(
         repository,
@@ -1757,6 +1828,9 @@ def check_pr_action(event_path: Path, token: str, repository: str) -> int:
         return 0
 
     current = dict(event["pull_request"])
+    if from_outside(current):
+        print(f"::error::{FROM_OUTSIDE}")
+        return 1
     current["headRefName"] = current.get("head", {}).get("ref", "")
     current["isDraft"] = current.get("draft", False)
     number = int(current["number"])
@@ -1966,10 +2040,11 @@ def gh_pr_file_ranges(
 def required_check_state(
     rows: Sequence[Dict[str, Any]],
     *,
-    required: Iterable[str] = REQUIRED_CHECKS,
+    required: Optional[Iterable[str]] = None,
     minimum_started: Optional[Dict[str, str]] = None,
 ) -> Tuple[str, List[str]]:
-    """Summarize the newest check run for every required workflow.
+    """Summarize the newest check run for every required workflow
+    (`checks_held_to`, unless the caller names them).
 
     GitHub can retain several runs with the same name on one PR head after a
     body edit or draft/ready transition. Only the newest eligible run is the
@@ -1981,7 +2056,7 @@ def required_check_state(
     failed: List[str] = []
     retryable: List[str] = []
     thresholds = minimum_started or {}
-    for name in required:
+    for name in checks_held_to(rows) if required is None else required:
         candidates = [
             row
             for row in rows
@@ -2332,6 +2407,8 @@ def ship_pr_errors(pr: Dict[str, Any], branch: str) -> List[str]:
         errors.append("the current branch PR is not open")
     if str(pr.get("headRefName") or "") != branch:
         errors.append("the current branch does not own the discovered PR")
+    if from_outside(pr):
+        errors.append(FROM_OUTSIDE)
     body = str(pr.get("body") or "")
     # Same gate as the required check, from the same function: `ship` used to
     # spell it separately and inherited the same hole — no Validation section
@@ -2549,7 +2626,7 @@ def current_pr(repo: Path) -> Dict[str, Any]:
                 "--json",
                 "number,url,state,isDraft,body,headRefName,headRefOid,baseRefOid,"
                 "mergeCommit,mergeStateStatus,mergedAt,statusCheckRollup,title,"
-                "autoMergeRequest",
+                "autoMergeRequest,isCrossRepository",
             ),
             cwd=repo,
         )

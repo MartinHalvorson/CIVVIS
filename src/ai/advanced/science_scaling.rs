@@ -388,7 +388,7 @@ mod tests {
         // percentages happen to be on this map.
         game.cities.get_mut(&city).unwrap().pop = 15;
         let card_payment = |game: &mut Game, rating: f64| -> f64 {
-            std::sync::Arc::make_mut(&mut game.rules)
+            game.edit_rules()
                 .policies
                 .get_mut("rationalism")
                 .unwrap()
@@ -400,7 +400,7 @@ mod tests {
             with_card - game.city_yields(city).science
         };
         let credit = |game: &mut Game, rating: f64| -> f64 {
-            std::sync::Arc::make_mut(&mut game.rules)
+            game.edit_rules()
                 .policies
                 .get_mut("rationalism")
                 .unwrap()

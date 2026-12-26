@@ -440,6 +440,7 @@
       "incoming_foreign_route_science": 1,
       "incoming_foreign_route_gold": 1,
       "incoming_route_city_science": 2,
+      "domestic_route_city_science": 2,
       "domestic_route_city_faith": 1
     }
   },

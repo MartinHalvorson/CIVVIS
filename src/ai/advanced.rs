@@ -1695,6 +1695,9 @@ struct SettlementInputs {
     granary: Option<Option<bool>>,
     mohenjo_daro: bool,
     can_annex: bool,
+    /// The hidden resources the seat can see: a district pays for one beside
+    /// it from the turn its technology is known, with no tile written.
+    deposits: u64,
     coastal: bool,
     coastal_resources: bool,
     fresh_water: bool,
@@ -2111,6 +2114,9 @@ struct SettlementAtlas {
     /// one immutable board can reuse its validation until the next restart.
     revision: u64,
     values: TileScoreMap,
+    /// The part of each value that a city's growth there makes up. Fewer
+    /// things change it, so it outlives the value it was part of.
+    growth: TileScoreMap,
     /// The ground the values were derived on, and every city as
     /// `(id, position, owner)`, as they stood at the last restart.
     ground: Option<SettlementGround>,
@@ -2272,6 +2278,20 @@ pub struct AdvancedAi {
     /// Optional single-turn counterfactual war intervention `(turn, override)`
     /// used by `decision_corpus` rollouts; `None` in ordinary play.
     forced_war_decision: Option<(u32, crate::ai::decision_ranker::WarDecisionOverride)>,
+    /// Optional schema-validated fog-honest turns 1–60 early production queue
+    /// ranker (`ai/decision_ranker.rs`). `None` by default so production play
+    /// is unchanged (`0.0%` overhead).
+    early_prod_ranker: Option<Arc<crate::ai::decision_ranker::EarlyProdRanker>>,
+    /// Runtime counters `(decisions_evaluated, overrides_applied)` when
+    /// `early_prod_ranker` is attached.
+    early_prod_ranker_stats: std::cell::Cell<(u64, u64)>,
+    /// Cached per-turn early-prod decisions `((turn, city_id) -> chosen_override)`
+    /// so multi-frame observed turns never double-count or flip mid-turn.
+    early_prod_turn_decisions: RefCell<BTreeMap<(u32, u32), Option<Item>>>,
+    /// Optional counterfactual production pin `(city_id, start_turn, item)`
+    /// used by `decision_corpus collect --domain early-prod-queue`; `None` in
+    /// ordinary play.
+    forced_early_prod: Option<(u32, u32, Item)>,
     /// Static settlement values are shared across every site search in one
     /// acting turn. `RefCell` keeps read-only callers ergonomic while the
     /// authoritative controller remains single-threaded; worker clones own
@@ -4746,6 +4766,9 @@ pub struct AdvancedAi {
     /// partner was a declared friend then. Written only while
     /// `alliance_remembers_the_refusal` is on.
     alliance_ask_turns: BTreeMap<usize, (u32, bool)>,
+    /// The live orders binary holds back the alliances of a lane that does not send
+    /// them. See [`Self::hold_lane_alliances`]. False on a native board.
+    alliances_held_by_lane: bool,
     /// `anvil-spares-the-one-blow`: the Anvil never leaves the City Center
     /// empty while it has a land soldier, and never posts one off the city
     /// where one blow at the top of its roll removes it. See
@@ -4802,6 +4825,12 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `diplomat-founds-for-the-mahabodhi`: see
+    /// `advanced/diplomat_founds_for_the_mahabodhi.rs`. Off by default.
+    diplomat_founds_for_the_mahabodhi: bool,
+    /// Whether that rule holds the Religion target for a seat assigned
+    /// Diplomacy.
+    diplomat_founding: bool,
     /// The rival of the war `advanced/culture_leader_war.rs` opened.
     culture_leader_war: Option<usize>,
     /// The appointment turn of the air surge under way when this seat's conquest
@@ -7577,6 +7606,12 @@ pub struct AdvancedAi {
     /// `gene_screen --rival-mod rhai-5-live`: and on World Leader each chair
     /// votes by itself, as RHAI v5 does. `false` everywhere else.
     rival_votes_as_rhai_five: bool,
+    /// `gene_screen --rival-mod rhai-5-live`: this chair's rules are the list
+    /// it was matched to live RHAI v5 with (`rhai_live_chairs.txt`), frozen.
+    /// A rule switched on for every victory-planning seat is not on that list
+    /// and stays off here ([`Self::plays_planning_rules`]). `false` everywhere
+    /// else.
+    rival_rules_frozen: bool,
     /// `gene_screen --rivals firaxis-faithful`: this chair enters the Great
     /// Prophet race on every lane, as the live Deity field does. `false`
     /// everywhere but a calibrated rival chair, which no gene and no measured
@@ -8016,6 +8051,14 @@ pub struct AdvancedAi {
     /// `religion-founder-heads-for-the-ocean`: see
     /// `advanced/religion_founder_heads_for_the_ocean.rs`. Off by default.
     religion_founder_heads_for_the_ocean: bool,
+    /// `republican-legacy-claims-its-seat`: Republican Legacy takes the seat
+    /// of any card worth less to the empire. See
+    /// `advanced/policies/legacy_seat.rs`. Off by default.
+    republican_legacy_claims_its_seat: bool,
+    /// `racer-spies-steal-while-they-wait`: a Spy waiting in a space racer's
+    /// city for its Spaceport steals from it at good odds instead of planting
+    /// a Listening Post. See `advanced/racer_spies_steal.rs`. Off by default.
+    racer_spies_steal_while_they_wait: bool,
     // ---- append: s-s ------------------------------------------------
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
@@ -8861,6 +8904,12 @@ pub struct AdvancedAi {
     /// on one city, and the charges to spare widen the majorities already won.
     /// See `advanced/spare_charges_hold_the_majority.rs`. Off by default.
     spare_charges_hold_the_majority: bool,
+    /// `settler-founds-close-to-home`: a Settler three Online turns out goes
+    /// straight to the best known site near our cities. See
+    /// `advanced/settler_founds_close_to_home.rs`. Off by default.
+    settler_founds_close_to_home: bool,
+    /// The site each Settler holds under `settler-founds-close-to-home`.
+    settler_home_sites: BTreeMap<u32, Pos>,
     // ---- append: t-z ------------------------------------------------
     /// A Builder prices a unique improvement at what its plot will pay
     /// (`Game::unique_improvement_clauses`). On in every current controller and
@@ -9680,6 +9729,7 @@ mod statue_outranks_the_lost_race;
 
 /// `racer-keeps-the-spies`: see `advanced/racer_keeps_the_spies.rs`.
 mod racer_keeps_the_spies;
+mod racer_spies_steal;
 mod wing_capital_spotting;
 
 /// Journal only: an urgent racer whose Conquest counter cannot be executed.
@@ -9826,6 +9876,9 @@ mod diplo_wonder_leans_on_production;
 /// `diplo-wonder-takes-skyscrapers`: see
 /// `advanced/diplo_wonder_takes_skyscrapers.rs`.
 mod diplo_wonder_takes_skyscrapers;
+/// `diplomat-founds-for-the-mahabodhi`: see
+/// `advanced/diplomat_founds_for_the_mahabodhi.rs`.
+mod diplomat_founds_for_the_mahabodhi;
 /// `spies-mass-on-the-leading-racer`; see
 /// `advanced/spies_mass_on_the_leading_racer.rs`.
 mod spies_mass_on_the_leading_racer;
@@ -10780,6 +10833,8 @@ mod early_archers;
 /// the declaration, the vision guard on the march, and the continuation while
 /// the war pays. One opt-in gene; see `advanced/early_conquest.rs`.
 mod early_conquest;
+/// Optional runtime and counterfactual hook for `EarlyProdRanker`.
+mod early_prod_ranker_hook;
 /// `edge-unit-takes-the-soft-city`: see
 /// `advanced/edge_unit_takes_the_soft_city.rs`.
 mod edge_unit_takes_the_soft_city;
@@ -10811,6 +10866,10 @@ pub(super) mod rapid_city_expansion;
 /// The exhaustion fallback takes seen ground before the fog. One opt-in
 /// gene; see `advanced/settler_fallback_takes_seen_ground.rs`.
 mod settler_fallback_takes_seen_ground;
+/// `settler-founds-close-to-home`: a Settler three Online turns out goes
+/// straight to the best known site near our cities. One opt-in gene; see
+/// `advanced/settler_founds_close_to_home.rs`.
+mod settler_founds_close_to_home;
 /// A Settler is sent only to a site it can keep, and every change of its
 /// destination is journalled. One opt-in gene; see
 /// `advanced/settler_keeps_its_named_site.rs`.
@@ -11267,6 +11326,32 @@ impl AdvancedAi {
         self.forced_war_decision = decision;
     }
 
+    /// Attach or clear an optional schema-validated fog-honest turns 1–60 early
+    /// production queue ranker (`ai::decision_ranker::EarlyProdRanker`). Resets
+    /// the decision/override diagnostic counters.
+    pub fn set_early_prod_ranker(
+        &mut self,
+        ranker: Option<Arc<crate::ai::decision_ranker::EarlyProdRanker>>,
+    ) {
+        self.early_prod_ranker = ranker;
+        self.early_prod_ranker_stats.set((0, 0));
+        self.early_prod_turn_decisions.borrow_mut().clear();
+    }
+
+    /// Diagnostic `(decisions_evaluated, overrides_applied)` recorded while an
+    /// [`crate::ai::decision_ranker::EarlyProdRanker`] is attached.
+    pub fn early_prod_ranker_stats(&self) -> (u64, u64) {
+        self.early_prod_ranker_stats.get()
+    }
+
+    /// Pin one city's production (`(city_id, start_turn, item)`) until
+    /// completion for matched counterfactual rollouts (`decision_corpus`).
+    /// `None` restores ordinary production planning.
+    pub fn set_forced_early_prod(&mut self, forced: Option<(u32, u32, Item)>) {
+        self.forced_early_prod = forced;
+        self.early_prod_turn_decisions.borrow_mut().clear();
+    }
+
     /// The durable objective/threat/retreat state for one individual unit.
     /// This is the Advanced controller's observer-facing view of the shared
     /// BasicAI unit ledger, including memory carried across mirror rebuilds.
@@ -11331,6 +11416,7 @@ impl AdvancedAi {
         self.settler_walk_plans.clear();
         self.stalled_settler_locks.clear();
         self.overdue_settler_sites.clear();
+        self.settler_home_sites.clear();
         self.founding_raider_holds.clear();
         self.spy_orders_until.clear();
         self.spy_order_turns.clear();
@@ -11543,6 +11629,10 @@ impl AdvancedAi {
             .iter()
             .filter_map(|(uid, held)| map.get(uid).map(|new| (*new, *held)))
             .collect();
+        self.settler_home_sites = std::mem::take(&mut self.settler_home_sites)
+            .into_iter()
+            .filter_map(|(uid, site)| map.get(&uid).map(|new| (*new, site)))
+            .collect();
         self.founding_raider_holds = std::mem::take(&mut self.founding_raider_holds)
             .into_iter()
             .filter_map(|(uid, held)| map.get(&uid).map(|new| (*new, held)))
@@ -11665,6 +11755,8 @@ impl AdvancedAi {
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
             culture_leader_war: None,
+            diplomat_founds_for_the_mahabodhi: false,
+            diplomat_founding: false,
             culture_and_religion_build_the_statue: false,
             culture_and_religion_race_the_congress: false,
             duel_capital_calls_the_garrisons: false,
@@ -11697,6 +11789,8 @@ impl AdvancedAi {
             queue_claim_turns: BTreeMap::new(),
             religious_veto_defence_2: false,
             religion_founder_heads_for_the_ocean: false,
+            republican_legacy_claims_its_seat: false,
+            racer_spies_steal_while_they_wait: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
@@ -12025,6 +12119,29 @@ impl AdvancedAi {
         self.rival_votes_as_rhai_five = true;
     }
 
+    /// `gene_screen --rival-mod rhai-5-live`: keep this chair to its frozen
+    /// rule list; see [`Self::plays_planning_rules`].
+    pub fn set_rival_rules_frozen(&mut self) {
+        self.rival_rules_frozen = true;
+    }
+
+    /// Whether this seat plays the rules that are on for every
+    /// victory-planning seat whatever their own switches say. A rule added
+    /// for our seats asks this, never `victory_planning` itself.
+    ///
+    /// ⚠ The five chairs of a `rhai-5-live` field are victory-planning seats
+    /// too (`AdvancedAi::new()`), on a rule list frozen on 2026-12-22 so that
+    /// "live RHAI stays as it is when our defaults move". A rule keyed on
+    /// `victory_planning` went around that list: by 2026-12-26 the chairs
+    /// played 45 such additions from about thirty changes, so a test of any
+    /// of them compared all six seats with the rule against all six without
+    /// it. 600 maps on each of two shapes showed no gain in our wins from 22
+    /// of them together (-0.7 points, standard error 1.5) and rivals winning
+    /// two turns sooner.
+    pub fn plays_planning_rules(&self) -> bool {
+        self.victory_planning && !self.rival_rules_frozen
+    }
+
     /// `gene_screen --seat-pace`: hold this measured seat's city horizon to
     /// the live seat's own curve; see `advanced/rival_pace.rs`.
     pub fn set_seat_city_pace(&mut self) {
@@ -12038,6 +12155,9 @@ impl AdvancedAi {
     /// `advanced/congress_leaves_for_culture.rs`,
     /// `advanced/culture_leaves_for_congress.rs`), and one assigned Domination
     /// leaves only at the live clock (`advanced/stalled_conquest_takes_science.rs`).
+    /// It also opens an unassigned seat as a live one and leaves out the wars on a
+    /// stronger founder or Culture leader, which no live seat has
+    /// (`AdvancedAi::plays_as_a_live_seat`).
     pub fn set_keeps_its_assignment(&mut self) {
         self.keeps_its_assignment = true;
     }
@@ -15116,6 +15236,9 @@ impl AdvancedAi {
     }
 
     fn strategic_government(&self, g: &mut Game, pid: usize, strategy: GrandStrategy) {
+        if !g.government_is_free_to_change(pid) {
+            return;
+        }
         let objective = self.decision_objective(strategy);
         let unlocked = |government: &str| {
             g.rules.governments.get(government).is_some_and(|spec| {
@@ -15384,7 +15507,7 @@ impl AdvancedAi {
         // rules list from `rules.great_people`; so does this now. Iteration
         // order does not matter here — the winner is chosen by `max_by` with
         // an explicit `(kind, currency)` tie-break below.
-        for kind in g.rules.great_people_by_kind.keys() {
+        for kind in g.great_person_classes() {
             let kind = kind.as_str();
             let Some((_, person)) = g.current_great_person(kind) else {
                 continue;

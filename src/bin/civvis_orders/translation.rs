@@ -118,6 +118,7 @@ pub(crate) fn translate_with_pos(
             bridge.aim(*unit, "TELEPORT_TO_CITY", bridge.city_pos(*city)?)
         }
         Action::PerformConcert { unit } => bridge.act(*unit, "TOURISM_BOMB"),
+        Action::RetireGreatPerson { unit } => bridge.act(*unit, "ACTIVATE_GREAT_PERSON"),
         Action::UpgradeUnit { unit } => bridge.act(*unit, "UPGRADE"),
         Action::DisbandUnit { unit } => bridge.act(*unit, "DELETE"),
         // A Spy's id is its unit's (`seat_live_spies`).

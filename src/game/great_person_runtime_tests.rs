@@ -182,6 +182,7 @@ fn recruit_current_military_person(game: &mut Game, kind: &str) -> String {
     game.players[0].gpp.insert(kind.to_string(), cost);
     game.claim_great_person(0, kind, None).unwrap();
     assert_eq!(game.players[0].great_people.last(), Some(&expected));
+    super::great_commanders::field::tests::retire_wherever_they_can(game, 0, &expected);
     expected
 }
 
@@ -780,6 +781,10 @@ fn named_merchants_annex_tiles_and_apply_exact_trade_and_oil_effects() {
         ends: game.turn + 30,
     });
     game.players[0].techs.insert(crate::name!("refining"));
+    // A route finds what the far city's owner can see.
+    for tech in ["bronze_working", "animal_husbandry"] {
+        game.players[1].techs.insert(Name::new(tech));
+    }
     // The Renaissance and Industrial Merchants the roster had no entry for.
     // `gold` pays once per charge, as Crassus' 60 x 3 shows above, and these
     // two carry one charge each.
@@ -805,10 +810,11 @@ fn named_merchants_annex_tiles_and_apply_exact_trade_and_oil_effects() {
         game.trade_route_yields(0, foreign_city).gold - game.route_yields(foreign_city, false).gold,
         4.0
     );
+    // Improved or not, a source in reach counts.
     game.map.tiles.get_mut(&resource_tiles[0]).unwrap().pillaged = true;
     assert_eq!(
         game.trade_route_yields(0, foreign_city).gold - game.route_yields(foreign_city, false).gold,
-        2.0
+        4.0
     );
     game.map.tiles.get_mut(&resource_tiles[0]).unwrap().pillaged = false;
     assert_eq!(game.strategic_resource_rate(0, "oil"), 3.0);
@@ -866,8 +872,10 @@ fn named_generals_promote_or_form_exactly_one_land_unit() {
         recruit_current_military_person(&mut game, "general"),
         "napoleon_bonaparte"
     );
-    assert_eq!(game.units[&target].formation, 2);
-    assert_eq!(game.units[&untouched].formation, 0);
+    // He wants a unit that is no Corps yet (`STANDARD_MILITARY_FORMATION`).
+    assert_eq!(game.units[&target].formation, 1);
+    let armies = game.units.values().filter(|unit| unit.formation == 2);
+    assert_eq!(armies.count(), 1);
 }
 
 #[test]
@@ -971,7 +979,10 @@ fn named_admirals_apply_exact_unit_trade_building_and_flanking_effects() {
         recruit_current_military_person(&mut game, "admiral"),
         "santa_cruz"
     );
-    assert_eq!(game.units[&formation_ship].formation, 2);
+    // An Armada of a single ship, and not of the Fleet.
+    assert_eq!(game.units[&formation_ship].formation, 1);
+    let armadas = game.units.values().filter(|unit| unit.formation == 2);
+    assert_eq!(armadas.count(), 1);
 
     let target = game
         .map
@@ -1224,6 +1235,9 @@ fn every_effect_key_in_the_roster_is_read_by_the_engine() {
         "naval_unit_formation",
         "naval_unit_promotion_level",
         "oil_per_turn",
+        "promoted_unit_xp_pct",
+        "city_state_route_faith",
+        "reveals_oil",
         "relics",
         "research_labs_science",
         "rocketry_boost",
@@ -1567,9 +1581,9 @@ fn the_opening_offer_of_every_class_is_pinned() {
     }
 }
 
-/// The class lists built at load name, at every step, the person the walk
-/// over the whole ruleset names: for every class, retiring its people one at
-/// a time in the order offered, and with a ruleset that has no lists at all.
+/// The class lists name, at every step, the person the walk over the whole
+/// ruleset names: for every class, retiring its people one at a time in the
+/// order offered, and after the rules were edited.
 #[test]
 fn great_people_listed_by_kind_offer_who_the_walk_offers() {
     let (mut game, _, _) = scientist_game(7);
@@ -1591,7 +1605,6 @@ fn great_people_listed_by_kind_offer_who_the_walk_offers() {
         .map(|spec| spec.kind.clone())
         .collect();
     assert!(kinds.len() >= 9, "{kinds:?}");
-    assert!(!game.rules.great_people_by_kind.is_empty());
     let mut offered = 0;
     for kind in kinds.iter().map(String::as_str).chain(["no_such_class"]) {
         loop {
@@ -1606,9 +1619,8 @@ fn great_people_listed_by_kind_offer_who_the_walk_offers() {
     }
     assert_eq!(offered, game.rules.great_people.len());
 
-    // A ruleset edited after load no longer matches its lists, and walks:
-    // trimmed, added to, and with one person swapped for another (the
-    // totals agree, a listed person is gone).
+    // Edited rules list the people they have: trimmed, added to, and with one
+    // person swapped for another.
     game.retired_great_people.clear();
     game.great_person_offer_costs.clear();
     let loaded = game.rules.clone();
@@ -1616,7 +1628,7 @@ fn great_people_listed_by_kind_offer_who_the_walk_offers() {
     let scientist = first(&game, "scientist");
     let removed = scientist.clone();
     let swapped = scientist.clone();
-    type Edit = Box<dyn Fn(&mut crate::rules::Rules)>;
+    type Edit = Box<dyn Fn(&mut crate::rules::RuleSheet)>;
     let edits: Vec<Edit> = vec![
         Box::new(move |rules| rules.great_people.retain(|id, _| id != removed.as_str())),
         Box::new(|rules| {
@@ -1638,24 +1650,13 @@ fn great_people_listed_by_kind_offer_who_the_walk_offers() {
     ];
     for (index, edit) in edits.iter().enumerate() {
         game.rules = loaded.clone();
-        edit(std::sync::Arc::make_mut(&mut game.rules));
+        edit(game.edit_rules());
         for kind in &kinds {
             let asked = game
                 .current_great_person(kind)
                 .map(|(id, _)| id.to_string());
             assert_eq!(asked, walk(&game, kind), "edit {index}, {kind}");
         }
-    }
-
-    // A ruleset put together without the loader carries no lists, and walks.
-    game.rules = loaded;
-    std::sync::Arc::make_mut(&mut game.rules).great_people_by_kind = Default::default();
-    for kind in &kinds {
-        let walked = game
-            .current_great_person(kind)
-            .map(|(id, _)| id.to_string());
-        assert_eq!(walked, walk(&game, kind), "{kind}");
-        assert!(walked.is_some(), "{kind}");
     }
 }
 

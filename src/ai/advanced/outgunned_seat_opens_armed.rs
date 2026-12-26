@@ -37,7 +37,10 @@
 //! quotes at most two turns and the Archer would take at least as long.
 //!
 //! Nothing here runs at lower difficulties: it was not measured there, and the
-//! Republic's Housing and Amenities earned their place at Emperor.
+//! Republic's Housing and Amenities earned their place at Emperor. Until
+//! 2026-12-26 it did run at King, Emperor and Immortal in `gene_screen`'s
+//! `--rival-mod rhai-5-live` games: the screen adds RHAI's 3 to the rung's own
+//! strength, and the rule read the sum.
 
 use super::AdvancedAi;
 use crate::game::{Action, Game, Item};
@@ -60,10 +63,12 @@ pub(crate) const ARCHER_MAX_BUILD_STANDARD: u32 = 15;
 
 impl AdvancedAi {
     /// Whether the gene is on and a living major rival fights with at least
-    /// [`OUTGUNNED_BY`] more strength from the difficulty than we do.
+    /// [`OUTGUNNED_BY`] more strength from the difficulty than we do. What a test
+    /// table adds for a rival's mod does not count: live, the difficulty is all we read.
     fn outgunned_by_the_difficulty(&self, g: &Game, pid: usize) -> bool {
         self.outgunned_seat_opens_armed && {
-            let ours = g.handicap_combat_strength(pid);
+            let added = g.difficulty_spec().ai_strength_not_the_rungs;
+            let ours = g.handicap_combat_strength(pid) + added;
             g.players.iter().any(|rival| {
                 rival.id != pid
                     && rival.alive

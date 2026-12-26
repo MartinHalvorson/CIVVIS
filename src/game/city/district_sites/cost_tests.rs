@@ -79,7 +79,8 @@ fn both_specialty_rates_cut_the_base_before_scaling() {
     // Nine of 77 techs, 11% progress. 54 -> 32 -> 63 -> 31.
     assert_eq!(g.game_progress_ratio(0), 0.11);
     assert_eq!(g.item_cost_for_city(0, cid, &holy), 31.0);
-    assert_eq!(g.district_cost_for_placement(0, "holy_site", true), 107.0);
+    // Gold and Faith pay for the same 63 (before the speed) as Production.
+    assert_eq!(g.district_cost_for_placement(0, "holy_site"), 63.0);
 }
 
 #[test]

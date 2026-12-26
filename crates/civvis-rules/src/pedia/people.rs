@@ -114,7 +114,7 @@ const GOVERNOR_WORDS: &[(&str, &str)] = &[
     ),
     (
         "incoming_foreign_trade_gold",
-        "+{} Gold from each foreign Trade Route to the city",
+        "+{} Gold from each foreign Trade Route that passes through the city or ends there",
     ),
     (
         "incoming_trade_food",
@@ -334,23 +334,196 @@ const ENVOY_KINDS: &[EnvoyKind] = &[
     },
 ];
 
-/// The Suzerain bonuses whose own row leaves a reader guessing.
+/// Every Suzerain bonus in a sentence that says whose cities and units it is for.
+/// The row's own `effect` is the game's shorter text.
 const SUZERAIN_WORDS: &[(&str, &str)] = &[
     (
+        "Akkad",
+        "Your melee and anti-cavalry units do full damage to city walls.",
+    ),
+    (
+        "Anshan",
+        "+2 Science from each of your Great Works of Writing, and +1 Science from each of your Relics and Artifacts.",
+    ),
+    (
+        "Antananarivo",
+        "+2% Culture in all your cities for each Great Person you have ever earned, up to +30%.",
+    ),
+    (
+        "Armagh",
+        "Your Builders can build Monasteries: +2 Faith, +1 Faith for every 2 districts beside it, and +1 Housing (1 more with Colonialism). A religious unit of yours that rests on one heals 15 HP more. No two can be side by side.",
+    ),
+    (
+        "Auckland",
+        "+1 Production on each of your Coast and Lake tiles, and 1 more from the Industrial era on.",
+    ),
+    (
+        "Ayutthaya",
+        "Each building you finish pays Culture equal to 10% of its cost.",
+    ),
+    (
+        "Bandar Brunei",
+        "+1 Gold on your Trade Routes for each foreign city with a Trading Post of yours that they pass through or end in.",
+    ),
+    (
         "Bologna",
-        "Each district with a building earns +1 Great Person point of its type. A Theater Square earns one for each of Great Writer, Great Artist and Great Musician.",
+        "Each of your districts with a building earns +1 Great Person point of its type. A Theater Square earns one for each of Great Writer, Great Artist and Great Musician.",
+    ),
+    (
+        "Brussels",
+        "+15% Production toward wonders in your cities.",
+    ),
+    (
+        "Buenos Aires",
+        "Your Bonus resources count as Luxuries: each kind gives +1 Amenity.",
+    ),
+    (
+        "Caguana",
+        "Your Builders can build Bateys: +1 Culture, and +1 more for each Bonus resource and Entertainment Complex beside it (+2 with Exploration). Tourism from its Culture once you have Flight. No two can be side by side.",
+    ),
+    (
+        "Cahokia",
+        "Your Builders can build Cahokia Mounds: +3 Gold and +1 Housing (1 more with Cultural Heritage). The first in a city gives +1 Amenity, and so does the second with Natural History. With Feudalism, +1 Food for every 2 districts beside it, and with Replaceable Parts for each. No two can be side by side.",
+    ),
+    (
+        "Cardiff",
+        "Your cities get +2 Power for each building in their Harbor.",
     ),
     (
         "Chinguetti",
         "Your Trade Routes earn +1 Faith for each follower of your religion in the city they start from. If you have founded none, the city's main religion counts.",
     ),
     (
+        "Fez",
+        "The first time a religious unit of yours converts a city to the religion you founded, you earn 20 Science for each Citizen in it (at Standard speed).",
+    ),
+    (
+        "Geneva",
+        "+15% Science in your cities while you are not at war with any civilization.",
+    ),
+    (
+        "Granada",
+        "Your Builders can build Alcázares: +2 Culture, and Science equal to half the tile's Appeal. A unit on it gets +4 Combat Strength when attacked, and is fortified at once. Tourism from its Culture once you have Flight. No two can be side by side.",
+    ),
+    (
+        "Hattusa",
+        "You get 2 a turn of each Strategic resource that you can see on the map and have not improved.",
+    ),
+    (
+        "Hong Kong",
+        "+20% Production toward projects in your cities.",
+    ),
+    (
+        "Hunza",
+        "+1 Gold on each of your Trade Routes for every 5 tiles it travels.",
+    ),
+    (
+        "Jerusalem",
+        "Your cities with a Holy Site spread their religion as a Holy City does: with 4 times the pressure on cities within 10 tiles.",
+    ),
+    (
+        "Johannesburg",
+        "Your cities get +1 Production for each kind of resource they have improved, or +2 once you have Industrialization.",
+    ),
+    (
+        "Kabul",
+        "Your units earn double experience in battles they start.",
+    ),
+    (
+        "Kandy",
+        "You get a Relic for each natural wonder you discover, and your Relics give 50% more Faith.",
+    ),
+    (
+        "Kumasi",
+        "Your Trade Routes to any city-state earn +2 Culture and +1 Gold for each specialty district in the city they start from.",
+    ),
+    (
+        "La Venta",
+        "Your Builders can build Colossal Heads: +2 Faith, and +1 more for every 2 Rainforest and every 2 Woods tiles beside it (for each one with Humanism). Tourism from its Faith once you have Flight. Never on Snow.",
+    ),
+    (
         "Lahore",
         "Your cities can buy the Nihang with Faith: a unit with promotions of its own, and stronger once you have a Barracks, an Armory and a Military Academy.",
     ),
     (
+        "Mexico City",
+        "What your Industrial Zones, Entertainment Complexes and Water Parks give to cities around them reaches 3 tiles farther.",
+    ),
+    (
+        "Mitla",
+        "Your cities with a Campus grow 15% faster.",
+    ),
+    (
+        "Mogadishu",
+        "Your Traders cannot be plundered on water.",
+    ),
+    (
+        "Mohenjo-Daro",
+        "Your cities have the Housing of a city beside a river, wherever they stand.",
+    ),
+    (
+        "Muscat",
+        "+1 Amenity in your cities with a Commercial Hub.",
+    ),
+    (
+        "Nalanda",
+        "Your Builders can build Mahaviharas: +2 Science, +1 Housing, +1 Faith for each Holy Site and +1 Science for each Campus beside it (+2 with Scientific Theory). Your first one teaches you a random technology. Only on flat land, and no two side by side.",
+    ),
+    (
+        "Nan Madol",
+        "+2 Culture from each of your districts on or beside a Coast or Lake tile.",
+    ),
+    (
+        "Nazca",
+        "Your Builders can build Nazca Lines on flat Desert. They help the tiles beside them: +1 Faith (2 with a resource) and +1 Appeal. With Civil Service, Desert there also gets +1 Food, and with Mass Production flat tiles get +1 Production. Nobody can work the Lines themselves.",
+    ),
+    (
+        "Ngazargamu",
+        "In each of your cities, land combat and support units cost 20% less Gold to buy for each building in its Encampment.",
+    ),
+    (
+        "Preslav",
+        "+2 Loyalty a turn in each of your cities for each building in its Encampment.",
+    ),
+    (
+        "Rapa Nui",
+        "Your Builders can build Moai on flat or hilly Plains and Grassland, and on Volcanic Soil, never beside Woods or Rainforest: +1 Culture, +1 for every 2 Moai beside it, +2 on or beside Volcanic Soil, and +1 beside the Coast or a Lake. Later they bring more Culture, and Tourism.",
+    ),
+    (
+        "Samarkand",
+        "Your Builders can build Trading Domes: +2 Gold, and +1 for each Luxury resource beside it. Each one adds +1 Gold to the Trade Routes from its city to other civilizations and city-states. No two can be side by side.",
+    ),
+    (
+        "Singapore",
+        "Your cities get +2 Production for each foreign civilization they have a Trade Route to.",
+    ),
+    (
+        "Taruga",
+        "+5% Science in each of your cities for each kind of Strategic resource it has improved.",
+    ),
+    (
+        "Valletta",
+        "You can buy City Center and Encampment buildings with Faith. Ancient, Medieval and Renaissance Walls then cost less, but only Faith can buy them.",
+    ),
+    (
+        "Vatican City",
+        "When a Great Person of yours is used, every city within 10 tiles of your largest city gets 400 pressure for the religion you founded. If you founded none, that city's main religion counts.",
+    ),
+    (
+        "Venice",
+        "Your Trade Routes to other civilizations' cities earn +1 Gold for each Luxury resource there.",
+    ),
+    (
         "Vilnius",
         "Your Theater Squares earn 50% more from adjacency for each level of your highest Alliance.",
+    ),
+    (
+        "Wolin",
+        "Each unit your land units kill earns Great General points, and each one your ships kill Great Admiral points: 25% of its Combat Strength (at Standard speed).",
+    ),
+    (
+        "Yerevan",
+        "Your Apostles can take any of their promotions, not just one of a few dealt at random.",
     ),
     (
         "Zanzibar",
@@ -460,6 +633,13 @@ pub(super) fn beliefs(rules: &Rules, b: &mut Builder) {
             if group == "pantheon" {
                 facts.push(("Cost".to_string(), format!("{PANTHEON_FAITH} Faith")));
             }
+            // The founder alone buys the monks and claims the land.
+            let founders = spec.effects.contains_key("warrior_monk_purchase");
+            let helps = if founders {
+                belief_kind("founder")[1]
+            } else {
+                helps
+            };
             facts.push(("Helps".to_string(), helps.to_string()));
             facts.push(("Chosen".to_string(), chosen.to_string()));
             let house = |belief: &Option<Name>| belief.as_ref() == Some(id);

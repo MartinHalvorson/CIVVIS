@@ -273,26 +273,16 @@ fn alternate_water_resources_connect_and_repair_without_builder_charges() {
         .resources
         .contains(&crate::name!("oil")));
     assert_eq!(game.connected_resource_count(0, "oil"), 1);
-    assert_eq!(
-        game.connected_resource_census(0).get(&Name::new("oil")),
-        Some(&1)
-    );
-    assert_eq!(
-        game.city_connected_strategic_resources(&game.cities[&city]),
-        1
-    );
+    assert_eq!(game.connected_resources(0).of(crate::name!("oil")), 1);
+    let on_routes = game.route_resources(&game.cities[&city], "strategic");
+    assert_eq!(on_routes, 1.0);
     assert_eq!(game.strategic_resource_rate(0, "oil"), 3.0);
 
     game.map.tiles.get_mut(&position).unwrap().pillaged = true;
     assert_eq!(game.connected_resource_count(0, "oil"), 0);
-    assert_eq!(
-        game.connected_resource_census(0).get(&Name::new("oil")),
-        None
-    );
-    assert_eq!(
-        game.city_connected_strategic_resources(&game.cities[&city]),
-        0
-    );
+    assert_eq!(game.connected_resources(0).of(crate::name!("oil")), 0);
+    let on_routes = game.route_resources(&game.cities[&city], "strategic");
+    assert_eq!(on_routes, 1.0, "pillaged or not");
     assert_eq!(game.strategic_resource_rate(0, "oil"), 0.0);
 
     let builder = game.spawn_test_unit("builder", 0, position);
@@ -301,10 +291,7 @@ fn alternate_water_resources_connect_and_repair_without_builder_charges() {
         .unwrap();
     assert_eq!(game.units[&builder].charges, charges);
     assert_eq!(game.connected_resource_count(0, "oil"), 1);
-    assert_eq!(
-        game.connected_resource_census(0).get(&Name::new("oil")),
-        Some(&1)
-    );
+    assert_eq!(game.connected_resources(0).of(crate::name!("oil")), 1);
     assert_eq!(game.strategic_resource_rate(0, "oil"), 3.0);
 
     set_resource_tile(&mut game, position, "amber", "fishing_boats", false);
@@ -312,10 +299,7 @@ fn alternate_water_resources_connect_and_repair_without_builder_charges() {
         .resources
         .contains(&crate::name!("amber")));
     assert_eq!(game.connected_resource_count(0, "amber"), 1);
-    assert_eq!(
-        game.connected_resource_census(0).get(&Name::new("amber")),
-        Some(&1)
-    );
+    assert_eq!(game.connected_resources(0).of(crate::name!("amber")), 1);
     assert_eq!(game.empire_luxuries(0), 1);
 
     game.map.tiles.get_mut(&position).unwrap().pillaged = true;
@@ -326,10 +310,7 @@ fn alternate_water_resources_connect_and_repair_without_builder_charges() {
         .unwrap();
     assert_eq!(game.units[&builder].charges, charges);
     assert_eq!(game.connected_resource_count(0, "amber"), 1);
-    assert_eq!(
-        game.connected_resource_census(0).get(&Name::new("amber")),
-        Some(&1)
-    );
+    assert_eq!(game.connected_resources(0).of(crate::name!("amber")), 1);
     assert_eq!(game.empire_luxuries(0), 1);
 }
 
@@ -434,36 +415,34 @@ fn shared_resource_connection_contract_preserves_defaults_and_rejects_mismatches
 
     set_resource_tile(&mut game, position, "amber", "mine", false);
     assert_eq!(game.connected_resource_count(0, "amber"), 1);
-    assert_eq!(
-        game.connected_resource_census(0).get(&Name::new("amber")),
-        Some(&1)
-    );
+    assert_eq!(game.connected_resources(0).of(crate::name!("amber")), 1);
     set_resource_tile(&mut game, position, "amber", "farm", false);
     assert_eq!(game.connected_resource_count(0, "amber"), 0);
-    assert_eq!(
-        game.connected_resource_census(0).get(&Name::new("amber")),
-        None
-    );
+    assert_eq!(game.connected_resources(0).of(crate::name!("amber")), 0);
 
-    // The Grand Bazaar's per-city Luxury effect follows the same live
-    // connection, including alternate improvements and pillage state.
+    // The Grand Bazaar counts a Luxury under an improvement of any sort, and
+    // not a pillaged one.
     install_test_district(&mut game, city, "commercial_hub");
     game.cities
         .get_mut(&city)
         .unwrap()
         .buildings
         .extend([crate::name!("market"), crate::name!("grand_bazaar")]);
-    let mismatched = game.city_local_amenities_uncached(&game.cities[&city]);
+    let amenities = |game: &Game| game.city_local_amenities_uncached(&game.cities[&city]);
+    let counted = amenities(&game);
     set_resource_tile(&mut game, position, "amber", "fishing_boats", false);
-    assert_eq!(
-        game.city_local_amenities_uncached(&game.cities[&city]),
-        mismatched + 1
-    );
+    assert_eq!(amenities(&game), counted);
     game.map.tiles.get_mut(&position).unwrap().pillaged = true;
+    assert_eq!(amenities(&game), counted - 1);
+    let center = game.cities[&city].pos;
+    let under_center = game.map.tiles[&center].resource;
+    game.map.tiles.get_mut(&center).unwrap().resource = Some(crate::name!("silk"));
     assert_eq!(
-        game.city_local_amenities_uncached(&game.cities[&city]),
-        mismatched
+        amenities(&game),
+        counted - 1,
+        "no improvement in the center"
     );
+    game.map.tiles.get_mut(&center).unwrap().resource = under_center;
 
     // The same building's strategic accumulation recognizes the water
     // Oil source, rather than silently paying only land Oil Wells.
@@ -475,6 +454,50 @@ fn shared_resource_connection_contract_preserves_defaults_and_rejects_mismatches
     assert_eq!(game.strategic_resource_rate(0, "oil"), 5.0);
     game.players[0].government = Some("corporate_libertarianism".to_string());
     assert_eq!(game.strategic_resource_rate(0, "oil"), 6.0);
+}
+
+/// `EXTRA_ACCUMULATION_FOR_STRATEGIC_DIVERSITY`. A logged Ottoman city with two
+/// Pastures on Horses and two Mines on Niter brought 4 more of each a turn once
+/// its Grand Bazaar stood.
+#[test]
+fn a_grand_bazaar_adds_the_kinds_its_city_has_improved_to_every_source() {
+    let mut game = strategic_game();
+    let city = game.player_city_ids(0)[0];
+    install_test_district(&mut game, city, "commercial_hub");
+    let land: Vec<Pos> = game.cities[&city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .filter(|at| *at != game.cities[&city].pos && game.map.tiles[at].district.is_none())
+        .collect();
+    for at in &land {
+        let tile = game.map.tiles.get_mut(at).unwrap();
+        (tile.resource, tile.improvement) = (None, None);
+    }
+    assert!(land.len() >= 4);
+    let sources = [
+        ("horses", "pasture"),
+        ("horses", "pasture"),
+        ("niter", "mine"),
+        ("niter", "mine"),
+    ];
+    for (at, (resource, improvement)) in land.iter().zip(sources) {
+        set_resource_tile(&mut game, *at, resource, improvement, false);
+    }
+    let rates = |game: &Game| ["horses", "niter"].map(|kind| game.strategic_resource_rate(0, kind));
+    assert_eq!(rates(&game), [4.0, 4.0]);
+    let buildings = &mut game.cities.get_mut(&city).unwrap().buildings;
+    buildings.extend([crate::name!("market"), crate::name!("grand_bazaar")]);
+    assert_eq!(rates(&game), [8.0, 8.0]);
+    // Asked for together, they are the same.
+    let kinds = [crate::name!("horses"), crate::name!("niter")];
+    let batch = game.modeled_strategic_resource_rates_batch(0, &kinds);
+    assert_eq!(batch, [(kinds[0], 8.0), (kinds[1], 8.0)]);
+    // One kind alone, and only one source of it.
+    for at in &land[1..4] {
+        game.map.tiles.get_mut(at).unwrap().pillaged = true;
+    }
+    assert_eq!(rates(&game), [3.0, 0.0]);
 }
 
 #[test]

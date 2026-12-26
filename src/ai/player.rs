@@ -429,6 +429,7 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
             break;
         }
         ai.finish_tournament_ballots(game, pid);
+        game.fortify_idle_soldiers(pid);
         if game.apply(pid, &Action::EndTurn).is_ok() {
             break;
         }

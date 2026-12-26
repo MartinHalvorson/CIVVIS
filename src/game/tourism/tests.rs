@@ -200,6 +200,86 @@ fn an_improvement_pays_within_three_tiles_of_its_city() {
     }
 }
 
+/// `Improvement_Tourism` gives the Open-Air Museum's row no `PrereqTech`: in
+/// 175 of 179 live cases before Flight, Tourism rose by the new museum's
+/// Culture or more. That is 2 for each kind of ground the empire's cities
+/// stand on, whatever land the museum's own city holds.
+#[test]
+fn an_open_air_museum_pays_its_culture_before_flight_and_once() {
+    let (mut game, city) = capital();
+    let site = beach(&mut game, city, 2);
+    let centre = game.cities[&city].pos;
+    game.map.tiles.get_mut(&centre).unwrap().terrain = crate::name!("plains");
+    game.map.tiles.get_mut(&site).unwrap().improvement = Some(crate::name!("open_air_museum"));
+    assert_eq!(game.tourism_per_turn(0), 2.0);
+
+    let far = (game.map.tiles.keys().copied())
+        .find(|at| {
+            game.cities
+                .values()
+                .all(|city| game.wdist(city.pos, *at) > 8)
+        })
+        .unwrap();
+    let ground = game.map.tiles.get_mut(&far).unwrap();
+    ground.terrain = crate::name!("tundra");
+    ground.hills = true;
+    ground.feature = None;
+    game.found_city_for(0, far, None);
+    assert_eq!(game.tourism_per_turn(0), 4.0);
+
+    game.players[0].techs.insert(crate::name!("flight"));
+    assert_eq!(game.tourism_per_turn(0), 4.0, "Flight adds nothing to it");
+    game.map.tiles.get_mut(&site).unwrap().pillaged = true;
+    assert_eq!(game.tourism_per_turn(0), 0.0);
+}
+
+#[test]
+fn a_seasteads_reefs_draw_once() {
+    let (mut game, city) = capital();
+    let site = beach(&mut game, city, 2);
+    let tile = game.map.tiles.get_mut(&site).unwrap();
+    tile.terrain = crate::name!("coast");
+    tile.improvement = Some(crate::name!("seastead"));
+    for reef in game.nbrs(site).into_iter().take(2) {
+        game.map.tiles.get_mut(&reef).unwrap().feature = Some(crate::name!("reef"));
+    }
+    for knows_flight in [false, true] {
+        if knows_flight {
+            game.players[0].techs.insert(crate::name!("flight"));
+        }
+        assert_eq!(game.tourism_per_turn(0), 2.0, "Flight: {knows_flight}");
+    }
+}
+
+/// Greece's Tourism went from 0 to 4 with Flight at t110 of
+/// `civvis-20261223T045429Z`: four Pastures, God of the Open Sky.
+#[test]
+fn flight_draws_visitors_to_a_pasture_that_has_culture() {
+    let (mut game, city) = capital();
+    let site = beach(&mut game, city, 2);
+    let tile = game.map.tiles.get_mut(&site).unwrap();
+    tile.resource = Some(crate::name!("cattle"));
+    tile.improvement = Some(crate::name!("pasture"));
+    game.players[0].pantheon = Some("god_of_the_open_sky".into());
+    assert_eq!(game.tourism_per_turn(0), 0.0);
+    game.players[0].techs.insert(crate::name!("flight"));
+    assert_eq!(game.tourism_per_turn(0), 1.0);
+    game.players[0].pantheon = None;
+    assert_eq!(game.tourism_per_turn(0), 0.0);
+}
+
+#[test]
+fn every_improvement_that_draws_by_its_culture_is_one_of_ours() {
+    let rules = crate::rules::Rules::shared();
+    let named = crate::rules::CULTURE_DRAWS_AFTER_FLIGHT.iter();
+    for improvement in named.chain(&crate::rules::CULTURE_DRAWS_AT_ONCE) {
+        assert!(
+            rules.improvements.contains_key(*improvement),
+            "{improvement}"
+        );
+    }
+}
+
 /// In the live games a Seaside Resort's pillage cost 1 Tourism in 6 of 14 cases
 /// and 2 or 3 in another 3, not the 4 or more it was built on.
 #[test]

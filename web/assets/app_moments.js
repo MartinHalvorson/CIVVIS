@@ -144,7 +144,9 @@ const MOMENT_KINDS = [
    name: match => match[2], category: "Cities", place: true},
   {kicker: "City founded", test: /^(.+) founded (.+)$/, sound: "city",
    name: match => match[2], category: "Cities", place: true},
-  {kicker: "City captured", test: /^(.+) (?:captured|took over) (.+) from (.+)$/, sound: "war",
+  {kicker: "City captured", test: /^(.+) (?:captured|took over) (?:the city-state )?(.+?)(?: from .+)?$/, sound: "war",
+   name: match => match[2], category: "War", place: true, big: true},
+  {kicker: "City lost", test: /^(.+) lost (.+) to the Free Cities$/, sound: "war",
    name: match => match[2], category: "War", place: true, big: true},
   {kicker: "Great person", test: /^(.+) recruited (.+)$/, sound: "person",
    name: match => match[2], category: "People", place: true},
@@ -153,6 +155,31 @@ const MOMENT_KINDS = [
   {kicker: "Civic completed", test: /^(.+?) completed (?:the )?(.+) civic$/, sound: "civic",
    name: match => match[2], category: "Culture", unlocks: "civics"},
 ];
+// What a technology or civic unlocks for the civilization on screen. As in
+// Civilization VI, another people's unique units and buildings are not among
+// it, nor is anything our own unique ones take the place of.
+function treeUnlocks(spec) {
+  const civ = state?.players?.[state.player ?? state.view_player]?.civ;
+  const tables = ["units", "buildings", "districts", "improvements"];
+  const rule = entry => RULES[`${entry.kind}s`]?.[entry.id];
+  const replaced = new Set(!civ ? [] : tables.flatMap(table => Object.values(RULES[table] || {}))
+    .filter(row => row.unique_to === civ && row.replaces).map(row => row.replaces));
+  return (spec?.unlocks || []).filter(entry =>
+    !civ || !rule(entry) || (rule(entry).unique_to ? rule(entry).unique_to === civ : !replaced.has(entry.id)));
+}
+// Who or what stands on a tile an order is aimed at. A row and a column of the
+// map tell a player nothing.
+function targetWords(pos) {
+  const at = thing => thing.pos[0] === pos[0] && thing.pos[1] === pos[1];
+  const city = (state.cities || []).find(at), unit = city ? null : (state.units || []).find(u => at(u) && u.owner !== 0);
+  if (city) return city.name;
+  const tile = unit ? null : TMAP.get(key(pos));
+  return unit ? `${(state.players[unit.owner] || {}).civ || ""} ${titleCase(unit.type)}`.trim()
+    : titleCase(tile?.wonder || tile?.district || tile?.improvement || tile?.terrain || "tile");
+}
+// The turns a technology or civic takes from here, with its Eureka or
+// Inspiration and any earlier work on it already paid.
+const studyBanked = (tree, name) => Number(state.me?.banked_study?.[tree]?.[name]) || 0;
 let momentUnlocksRules = null, momentUnlocksIndex = null;
 function momentUnlocks(table, name) {
   if (momentUnlocksRules !== RULES) {
@@ -167,7 +194,7 @@ function momentUnlocks(table, name) {
     momentUnlocksIndex.set(table, byName);
   }
   const spec = byName.get(name.toLowerCase());
-  const list = (spec?.unlocks || []).map(entry => titleCase(entry.id)).slice(0, 4);
+  const list = treeUnlocks(spec).map(entry => titleCase(entry.id)).slice(0, 4);
   return list.length ? `Unlocks ${list.join(", ")}` : "";
 }
 function momentFrom(event) {
@@ -227,8 +254,8 @@ function boostMoments() {
   if (!before) return [];
   return [...held].filter(id => !before.has(id)).map(id => {
     const [kind, name] = id.split(":");
-    return {rank: 4, kicker: kind === "tech" ? "Eureka!" : "Inspiration!",
-      sound: kind === "tech" ? "research" : "civic", big: false, name, pos: null,
+    return {rank: 4, kicker: kind === "tech" ? "Eureka!" : "Inspiration!", pos: null,
+      sound: kind === "tech" ? "research" : "civic", big: false, name: studyName(`${kind}s`, name),
       note: kind === "tech" ? "A head start on this research" : "A head start on this civic"};
   });
 }
@@ -244,7 +271,7 @@ function showNextMoment() {
   card.type = "button";
   card.className = `moment${moment.big ? " moment-big" : ""}`;
   card.innerHTML = `<span class="moment-kicker">${escapeAttr(moment.kicker)}</span>` +
-    `<b class="moment-name">${escapeAttr(titleCase(moment.name))}</b>` +
+    `<b class="moment-name">${escapeAttr(moment.name)}</b>` +
     (moment.note ? `<span class="moment-note">${escapeAttr(moment.note)}</span>` : "");
   const leave = () => {
     if (!card.isConnected) return;
@@ -695,7 +722,7 @@ const congressTarget = target => state.players[target] ? state.players[target].c
 // What a side of a resolution does (`congress_words` of /rules).
 function congressWords(resolution, side, target) {
   const sides = (RULES.congress_words || {})[resolution];
-  return sides ? sides[side === "B" ? 1 : 0].replaceAll("{}", congressTarget(target))
+  return sides ? sides[side === "B" ? 1 : 0].replaceAll("{}", congressTarget(target)).replace(/\b([Aa]) (?=[AEIO])/g, "$1n ")
     : `Option ${side}: ${congressTarget(target)}`;
 }
 // The ballot: a resolution each, with its target and how many votes to cast.
@@ -802,4 +829,37 @@ function cityStateGains(player, mine) {
     const has = /^\d/.test(label) ? mine >= parseInt(label, 10) : player.suzerain === 0;
     return `<div class="cs-gain${has ? " has" : ""}"><b>${has ? "✓ " : ""}${label}:</b> ${escapeAttr(words)}</div>`;
   }).join("");
+}
+
+// The Civilopedia's list follows the page that is open: a link from a unit or a
+// tile opened its page and left the list at the first of 1,400 names.
+function pediaListTo(list) {
+  const on = list.querySelector("button.on");
+  if (!on) { list.scrollTop = 0; return; }
+  // Places in the layout: on screen the opening panel is drawn at 99% for a
+  // moment, and 1% of this list is a panel's height.
+  const at = on.offsetTop - list.offsetTop, high = list.clientHeight;
+  if (at < list.scrollTop || at + on.offsetHeight > list.scrollTop + high) list.scrollTop = at - high / 3;
+}
+
+// The Civilopedia's search: the pages a word names (`named`), those that only
+// say it in their lines (`mentioned`), and the one to open. Accents do not
+// count, so "Schrodinger" finds Schrödinger.
+const pediaPlain = text => String(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  .toLowerCase().replace(/æ/g, "ae");
+function pediaFind(query) {
+  const entries = PEDIA || [], needle = pediaPlain(query || "").trim();
+  if (!needle) return {named: entries, mentioned: [], best: entries[0]};
+  const named = [], mentioned = [];
+  let best = null, bestRank = 9;
+  for (const entry of entries) {
+    const name = pediaPlain(entry.name);
+    const rank = name === needle ? 0 : name.startsWith(needle) ? 1 : name.includes(needle) ? 2
+      : pediaPlain(titleCase(entry.category) + "\n" + entry.summary).includes(needle) ? 3
+      : entry.facts.some(([, value]) => pediaPlain(value).includes(needle)) ? 4 : 9;
+    if (rank === 9) continue;
+    (rank === 4 ? mentioned : named).push(entry);
+    if (rank < bestRank) { best = entry; bestRank = rank; }
+  }
+  return {named, mentioned, best};
 }

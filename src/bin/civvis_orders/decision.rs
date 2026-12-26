@@ -1,6 +1,6 @@
 //! One reply to the host: the plan of a turn, and every order that comes of it.
 //!
-//! [`decide`] lists the stages. Their order is the contract: a filter sees what the
+//! [`play_turn`] lists the stages. Their order is the contract: a filter sees what the
 //! stages before it left, the host carries the orders out in the order they are
 //! sent, and what is written down as sent is what really went.
 
@@ -20,6 +20,9 @@ use super::*;
 /// experimental gene from growing the already busy turn-decider signature.
 #[derive(Clone, Copy)]
 pub(super) struct DecisionArm<'a> {
+    /// A named roster already carries its complete genome. Reapplying
+    /// the live ledger here can erase a row's own switches on every turn.
+    pub(super) roster_plan: bool,
     pub(super) war_from_plan: bool,
     pub(super) forced_on: &'a [&'a str],
     pub(super) withheld: &'a [String],
@@ -47,13 +50,40 @@ pub(super) fn decide(
     arm: DecisionArm<'_>,
     memory: &mut DecisionMemory,
 ) -> String {
+    play_turn(mirror_state, ai, snapshot, state, arm, memory).reply()
+}
+
+/// The in-game dispatcher needs only the ordered actions. Avoid allocating,
+/// serializing and parsing a diagnostic trace just to recover those actions.
+#[cfg(target_arch = "wasm32")]
+pub(super) fn order_rows(
+    mirror_state: &mut LiveMirror,
+    ai: &mut AdvancedAi,
+    snapshot: &Snapshot,
+    state: &StateSnapshot,
+    arm: DecisionArm<'_>,
+    memory: &mut DecisionMemory,
+) -> Vec<Order> {
+    play_turn(mirror_state, ai, snapshot, state, arm, memory).orders
+}
+
+fn play_turn<'a>(
+    mirror_state: &'a mut LiveMirror,
+    ai: &'a mut AdvancedAi,
+    snapshot: &'a Snapshot,
+    state: &'a StateSnapshot,
+    arm: DecisionArm<'_>,
+    memory: &'a mut DecisionMemory,
+) -> Turn<'a> {
     // Every live-bridge adapter and repair, in one place, so that the headless
     // measurement arms play the controller the bridge deploys. The names were
     // checked before the first board was read; a registry that has drifted since must
     // not turn a treatment arm into the deployment arm in the middle of a game.
-    if let Err(why) = configure_live_bridge(ai, arm.forced_on, arm.withheld) {
-        eprintln!("civvis-orders: {why}");
-        std::process::exit(2);
+    if !arm.roster_plan {
+        if let Err(why) = configure_live_bridge(ai, arm.forced_on, arm.withheld) {
+            eprintln!("civvis-orders: {why}");
+            std::process::exit(2);
+        }
     }
     ai.observe_native_duel_aluminum_offer(state);
     ai.observe_native_embrasure(state);
@@ -95,7 +125,7 @@ pub(super) fn decide(
     turn.reserve_envoys(reclaim);
     turn.note_the_board(&peace_waits, work.skipped);
     turn.close();
-    turn.reply()
+    turn
 }
 
 /// A turn on its way to the host.
@@ -209,6 +239,7 @@ impl<'a> Turn<'a> {
         // of sight of it. See `Game::rival_unit_sight`.
         planned.mark_observed_by(0);
         let friend_gift = set_the_gift_aside(ai, mirror, state, &mut planned);
+        ai.hold_lane_alliances(!state.seat.computer);
         ai.native_plan_for_space_people(&mut planned, state);
         if let Some((deadline, late)) = &late_pads {
             ai.native_plan_skips_late_first_pads(&mut planned, *deadline, late);
@@ -537,7 +568,7 @@ impl Turn<'_> {
     /// in the batch. Returns whether the army's upgrade material was asked for.
     fn bargain(&mut self, plan: Option<&PlanReport>) -> bool {
         let facts = plan_facts(plan);
-        self.hold_alliances(facts);
+        self.hold_alliances();
         let (mirror, state) = (self.mirror, self.state);
         let ai = &*self.ai;
         let (orders, notes) = (&mut self.orders, &mut self.notes);
@@ -569,7 +600,7 @@ impl Turn<'_> {
         material
     }
 
-    fn hold_alliances(&mut self, facts: Option<(&str, Option<&str>)>) {
+    fn hold_alliances(&mut self) {
         // `military-alliance-shield-2`: the host player and the type its ask went to.
         let ask = self.ai.military_alliance_shield_ask();
         let shield = ask.and_then(|(partner, kind)| {
@@ -581,8 +612,8 @@ impl Turn<'_> {
         let held = if self.state.seat.computer {
             0
         } else {
-            let allies = self.ai.seat_allies_armed();
-            drop_off_lane_alliances(facts, allies, shield, &mut self.orders)
+            let crosses = self.ai.lane_alliances_cross(&self.mirror.game);
+            drop_off_lane_alliances(crosses, shield, &mut self.orders)
         };
         self.note("alliance_hold:off_lane", held);
     }

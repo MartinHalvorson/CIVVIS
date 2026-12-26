@@ -337,9 +337,10 @@ impl<'a> UnitReadback<'a> {
         let overkill = by_land
             && matches!(refusal.as_deref(), None | Some("host_refused_strike"))
             && sibling_killed_target_at(evidence, turn, before, after, id, pos);
-        // The host logs no fight of a computer player's seat that a person cannot see.
-        let unseen = harmed && unseen_fights::could_have_landed(evidence, turn, id, verb, pos);
-        if overkill || (refusal.is_none() && (unsaid || unseen)) {
+        if overkill
+            || (refusal.is_none()
+                && (unsaid || unseen_fights::could_have_landed(self.all, id, harmed)))
+        {
             return Verdict::Unverifiable;
         }
         let unproven = by_land && harmed;

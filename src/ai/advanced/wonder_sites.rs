@@ -71,7 +71,7 @@
 //!    rule; a pocket that is still giving up tiles is swept exactly as
 //!    before.
 
-use std::collections::HashSet;
+use crate::fast_map::FastSet;
 
 use super::settlement_value::SettlementRulesTable;
 use super::settling::{board_wonder_proximity, BoardWonderProximity};
@@ -462,7 +462,7 @@ impl BasicAi {
         pid: usize,
         uid: u32,
         dry_only: bool,
-        dead: &HashSet<Pos>,
+        dead: &FastSet<Pos>,
         threats: &[Pos],
         reserved: &[Pos],
     ) -> Option<Pos> {
@@ -578,7 +578,7 @@ impl BasicAi {
         pid: usize,
         uid: u32,
         dry_only: bool,
-        dead: &HashSet<Pos>,
+        dead: &FastSet<Pos>,
         threats: &[Pos],
         reserved: &[Pos],
     ) -> Option<Pos> {

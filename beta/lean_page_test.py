@@ -66,7 +66,8 @@ def function(script: str, name: str) -> str:
 
 
 def node(script: str):
-    out = subprocess.run([NODE, "-e", script], check=True, capture_output=True, text=True, encoding="utf-8").stdout
+    # The city nameplate probe exceeds the Windows command line limit.
+    out = subprocess.run([NODE, "-"], input=script, check=True, capture_output=True, text=True, encoding="utf-8").stdout
     return json.loads(out)
 
 

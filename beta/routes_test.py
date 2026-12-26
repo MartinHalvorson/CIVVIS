@@ -41,11 +41,32 @@ class Routes(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertFalse(runs_the_worker(path))
 
+    def test_what_every_site_is_asked_for_does_not_run_the_worker(self):
+        # A crawler reads robots.txt before each visit and the page list after
+        # it; a phone asks for an icon when a page is shared or kept; a scanner
+        # asks for another kind of server's files. The two the site has are
+        # plain files, and the rest have no file: Pages answers 404 by itself.
+        for path in ("/robots.txt", "/sitemap.xml", "/favicon.ico", "/apple-touch-icon.png",
+                     "/apple-touch-icon-precomposed.png", "/apple-touch-icon-120x120.png", "/ads.txt",
+                     "/app-ads.txt", "/security.txt", "/humans.txt", "/login.asp", "/a/b/default.aspx",
+                     "/index.jsp", "/cgi-bin/luci", "/a/test.cgi", "/config.env", "/backup.sql", "/site.bak"):
+            with self.subTest(path=path):
+                self.assertFalse(runs_the_worker(path))
+
+    def test_the_test_lanes_own_list_stays_with_the_worker(self):
+        # Everything under /test is sent `noindex` by the Worker.
+        for path in ("/test/robots.txt", "/test/sitemap.xml"):
+            with self.subTest(path=path):
+                self.assertTrue(runs_the_worker(path))
+
     def test_what_only_the_worker_can_answer_runs_it(self):
         self.assertIn("debugger", SIMULATOR)
         pages = [f"/{name}{slash}" for name in ADDRESSES for slash in ("", "/")]
         files = ["/", "/index.html", "/civvis.wasm", "/shim.js", "/worker.js", "/assets/app.js", "/report",
-                 "/assets/openings/7.json.gz", "/charts/civ-analytics/tables.json", "/charts/"]
+                 "/assets/openings/7.json.gz", "/charts/civ-analytics/tables.json", "/charts/",
+                 "/assets/engine-halves/438acc9783e3b2f2.wasm", "/assets/engine-deltas/21834a7c3e0eebf5.bin.gz",
+                 "/assets/engine-deltas/index.json", "/assets/civ6-unit-flags.webp", "/versions.json",
+                 "/home/assets/watch-civ.jpg"]
         for path in [*pages, *files, *(f"/{name}" for name in SIMULATOR)]:
             for address in (path, f"/test{path}"):
                 with self.subTest(address=address):

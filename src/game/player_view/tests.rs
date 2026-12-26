@@ -111,7 +111,7 @@ fn decision_views_share_one_ruleset_until_the_ruleset_changes() {
 
     // An in-place edit must not reach a view through the shared copy.
     let before = Arc::as_ptr(&game.rules);
-    Arc::make_mut(&mut game.rules);
+    game.edit_rules();
     assert_ne!(
         Arc::as_ptr(&game.rules),
         before,

@@ -122,7 +122,15 @@ impl Shop<'_, '_> {
                     && (unit != crate::name!("inquisitor")
                         || buyer.player.counters.get("inquisition").copied() > Some(0))
             }
-            FaithOnly::WarriorMonk => buyer.has_warrior_monks() && has_its_building(),
+            FaithOnly::WarriorMonk => {
+                let in_this_city = || {
+                    // `BBG_PLAYER_ALLOW_MONKS_IN_CITY`: the league gives the unit to every
+                    // city of the religion instead of to its founder.
+                    let effect = crate::name!("warrior_monks_in_city");
+                    game.city_religion_belief_effect(self.city, effect) > 0.0
+                };
+                (buyer.has_warrior_monks() || in_this_city()) && has_its_building()
+            }
             FaithOnly::Traveller => true,
         }
     }
@@ -229,7 +237,8 @@ impl Shop<'_, '_> {
         })
     }
 
-    /// The purchase of `unit`, where the city sells it and its owner has the price.
+    /// The purchase of `unit`, where the city sells it, its owner has the price and the
+    /// resource it takes, and there is room for it.
     /// `keep` shares the price with whoever asks next under the same [`QueryMemo`].
     pub(in crate::game::actions) fn unit_purchase(
         &self,
@@ -241,11 +250,15 @@ impl Shop<'_, '_> {
         let price = || self.unit_price(unit, formation, currency);
         let price = if keep {
             let key = (self.buyer.pid, self.cid, unit, formation, currency);
-            remembered(&self.buyer.game.query_memo.purchase_price, key, price)
+            self.buyer.game.memo.purchase_price.remembered(key, price)
         } else {
             price()
         };
-        self.is_affordable(price?, currency).then(|| Action::Buy {
+        let game = self.buyer.game;
+        let sold = self.is_affordable(price?, currency)
+            && game.has_purchase_resource(self.cid, unit, formation)
+            && game.has_room_for_purchase(self.cid, unit);
+        sold.then(|| Action::Buy {
             city: self.cid,
             unit,
             formation,

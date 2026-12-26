@@ -187,6 +187,7 @@ impl BuildSpeed<'_> {
         if unit == "settler" {
             self.add_cards(crate::name!("settler_production_pct"));
             self.add_buildings_here(crate::name!("settler_production_pct"));
+            self.add(game.pantheon_effect(pid, crate::name!("settler_production_pct")));
         }
         if is_naval {
             // The naval cards' rows name three classes, not the Carrier's.
@@ -300,8 +301,8 @@ impl BuildSpeed<'_> {
         if is_wall && self.player.is_city_state() {
             self.add(200.0);
         }
-        if game.congress_effect_active("urban_development_treaty", "A", family.as_str()) {
-            self.add(100.0);
+        if let Some(side) = game.congress_side("urban_development_treaty", family.as_str()) {
+            self.add(side.district_building_production_pct);
         }
         if is_wall {
             self.add_cards(crate::name!("wall_production_pct"));

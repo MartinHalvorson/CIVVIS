@@ -73,13 +73,6 @@ impl Game {
         Some(row)
     }
 
-    /// Whether the city's civilization has Amenities of its own, which the
-    /// luxury split has to know to tell one board from another.
-    #[inline]
-    pub(super) fn has_leader_amenities(&self, pid: usize) -> bool {
-        self.leader_comfort(pid).is_some()
-    }
-
     /// Put `city`'s Housing right for its civilization and leader, once the
     /// rules every city shares have been added up.
     #[inline]
@@ -110,7 +103,9 @@ impl Game {
                     .filter(|&at| self.map.get(at).is_some_and(Tile::has_river));
                 sources.districts += 2.0 * on_a_river.count() as f64;
             }
-            Some(LeaderComfort::Australia) if self.city_water(city).1 => {
+            Some(LeaderComfort::Australia)
+                if city.keepsakes.sea_came_late == 0 && self.city_water(city).1 =>
+            {
                 sources.water += 3.0;
             }
             _ => {}

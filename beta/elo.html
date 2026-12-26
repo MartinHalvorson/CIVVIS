@@ -1169,13 +1169,13 @@
         tbody.append(tr);
       }
       document.getElementById("elo-over-time-note").textContent =
-        "An agent\u2019s line steps at each published fit of the simulator\u2019s " + BOARD_NAME[board] + " rating tables (" + count(view.fits)
-        + " so far with the Diplomatic victory " + side + ") and holds until the next. "
-        + afresh.map((fit) => "The fit of " + day(new Date(fit.t).toISOString()) + " is from new games only; the one before it pooled " + count(fit.runs) + (fit.runs === 1 ? " older run" : " older runs")
-          + ". The step there is every change since those runs. ").join("")
-        + "A Firaxis level\u2019s line is a point a day, each fitted over the benchmark games of the "
-        + (firaxis ? firaxis.days : 30) + " days before it, drawn when they number at least three; the levels are rated from "
-        + (firaxis ? count(firaxis.all_games) : "the") + " benchmark games in all, each read at our agent\u2019s self-play rating of its day. A fit that moves our ratings does not move theirs, so the two halves share no scale. A game against an AI mod is not one of them. Hover a name in the key to pick its line out, or click to pin it.";
+        "An agent\u2019s line moves each time we publish new ratings from the simulator\u2019s " + BOARD_NAME[board] + " games (" + count(view.fits)
+        + " so far with the Diplomatic victory " + side + ") and is flat in between. "
+        + afresh.map((fit) => "The ratings of " + day(new Date(fit.t).toISOString()) + " are from new games only; those before also counted the games of " + count(fit.runs) + (fit.runs === 1 ? " older run" : " older runs")
+          + ". So the step there shows every change to the agents since. ").join("")
+        + "A Firaxis level\u2019s line has a point for each day, from the benchmark games of the "
+        + (firaxis ? firaxis.days : 30) + " days before it when there are at least three: "
+        + (firaxis ? count(firaxis.all_games) : "the") + " games in all, each set against our agent\u2019s self-play rating of its day. New ratings for our agents do not move the Firaxis lines, so the heights of the two halves cannot be compared. Games against AI mods are not counted. Hover a name in the key to pick its line out, or click to pin it.";
     };
     const drawn6p = SIDES.filter((side) => VIEWS_6P[side] && linesOf(VIEWS_6P[side]).length);
     const drawn4p = SIDES.filter((side) => VIEWS[side] && linesOf(VIEWS[side]).length);

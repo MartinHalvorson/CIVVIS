@@ -7,9 +7,10 @@ function CivvisSoloLive()
 	local set = CivvisControlConfig or {};
 	if set.RequireHarness ~= true then return true; end
 	-- Leave a new playbook to the mod when an older app would play Mixed.
-	if not set.SoloRoster and GameConfiguration then
+	if GameConfiguration and (not set.SoloRoster or not set.SoloNamed) then
 		local mode = GameConfiguration.GetValue("CIVVIS_LINEUP");
-		if mode == "forward" or mode == "foundry" then return false; end
+		if not set.SoloNamed and mode == "site" then return false; end
+		if not set.SoloRoster and (mode == "forward" or mode == "foundry") then return false; end
 	end
 	local beat = CivvisSoloBeat;
 	local told, now = pcall(function() return tonumber(Automation.GetTime()); end);

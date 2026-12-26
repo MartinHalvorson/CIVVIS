@@ -16,9 +16,41 @@
 //! and `pub(crate)` methods are unchanged; the code is otherwise unchanged.
 
 use super::*;
+use crate::effect_map::EffectRows;
 use crate::rules::{
     BUILDING_YIELD_EFFECT_PREFIX, GRANT_ABILITY_EFFECT_PREFIX, UNIT_PURCHASE_EFFECT_PREFIX,
 };
+use std::cell::Cell;
+
+/// What a player's cards and attachments add of `N` effects
+/// ([`Game::card_effects`]): added up at once where only the cards can add to
+/// them, and asked for one at a time where an attachment may too, or where a
+/// trace writes down which are read.
+pub(in crate::game) struct CardEffects<'a, const N: usize> {
+    game: &'a Game,
+    pid: usize,
+    effects: &'a [Name; N],
+    known: [Cell<Option<f64>>; N],
+}
+
+impl<const N: usize> CardEffects<'_, N> {
+    /// The effect that stands `at` this place in its table.
+    #[inline]
+    pub(in crate::game) fn at(&self, at: usize) -> f64 {
+        self.known[at].get().unwrap_or_else(|| {
+            let worth = self.game.policy_effect(self.pid, self.effects[at]);
+            self.known[at].set(Some(worth));
+            worth
+        })
+    }
+
+    /// `effect`, one of its table's.
+    #[inline]
+    pub(in crate::game) fn of(&self, effect: Name) -> f64 {
+        let at = self.effects.iter().position(|named| *named == effect);
+        self.at(at.expect("an effect of the table"))
+    }
+}
 
 impl Game {
     pub fn gov_effects(&self, pid: usize) -> crate::rules::GovEffects {
@@ -159,6 +191,9 @@ impl Game {
             unit_tag: None,
             unit_promotion_class: None,
             unit_domain: None,
+            unit_abilities: None,
+            plot_adjacent_feature: None,
+            plot_is_hills: None,
         }
     }
 
@@ -213,7 +248,7 @@ impl Game {
             unit_promotion_class: spec
                 .map(|s| s.promotion_class.as_str())
                 .filter(|s| !s.is_empty()),
-            unit_domain: spec.and_then(|s| s.domain.as_deref()),
+            unit_domain: spec.map(|s| s.domain.as_deref().unwrap_or("land")),
             ..self.modifier_context(unit.owner)
         }
     }
@@ -257,7 +292,7 @@ impl Game {
         if !self.uses_civ6_content(pid) {
             return false;
         }
-        self.rules.civs.get(player.civ.as_str()).is_some_and(|civ| {
+        self.player_civ_spec(pid).is_some_and(|civ| {
             civ.contextual_modifiers.iter().any(|name| {
                 self.rules.modifiers.get(name).is_some_and(|spec| {
                     spec.collection == ModifierCollection::PlayerUnits
@@ -344,6 +379,14 @@ impl Game {
     }
 
     #[inline]
+    pub(super) fn unit_ignores_rivers_from_modifiers(&self, unit: &Unit) -> bool {
+        if !self.player_has_unit_effect_modifiers(unit.owner, "ignore_rivers") {
+            return false;
+        }
+        self.unit_modifier_effect(unit, "ignore_rivers") > 0.0
+    }
+
+    #[inline]
     pub(super) fn unit_ignores_terrain_from_modifiers(&self, unit: &Unit) -> bool {
         if !self.player_has_unit_effect_modifiers(unit.owner, "ignore_terrain_cost") {
             return false;
@@ -353,8 +396,9 @@ impl Game {
 
     #[inline]
     pub(super) fn unit_hills_move_cost_from_modifiers(&self, unit: &Unit) -> f64 {
-        if unit.climbs_hills_freely() {
-            return 1.0;
+        let wonder = self.wonder_hills_move_cost(unit);
+        if wonder > 0.0 {
+            return wonder;
         }
         if !self.player_has_unit_effect_modifiers(unit.owner, "hills_move_cost") {
             return 0.0;
@@ -602,9 +646,35 @@ impl Game {
             let Some((&named, ())) = self.rules.effect_index.policies.get_key_value(effect) else {
                 return 0.0;
             };
-            return self.player_policy_effect_sum(pid, named);
+            return self.card_total(pid, named).unwrap_or(0.0);
         }
         self.policy_effect_slow(pid, effect, no_attachments, tracing)
+    }
+
+    /// What `pid`'s cards and attachments add of each effect of `rows`, which
+    /// holds what every card is worth: each is [`Self::policy_effect`].
+    #[inline]
+    pub(in crate::game) fn card_effects<'a, const N: usize>(
+        &'a self,
+        pid: usize,
+        rows: &'a EffectRows<N>,
+    ) -> CardEffects<'a, N> {
+        let player = &self.players[pid];
+        let only_cards =
+            player.attached_modifiers.is_empty() && !self.query_memo.policy_reads_on.get();
+        let known = if !only_cards {
+            [const { Cell::new(None) }; N]
+        } else if player.anarchy_turns > 0 {
+            [const { Cell::new(Some(0.0)) }; N]
+        } else {
+            (rows.sum(&player.policies)).map(|worth| Cell::new(Some(worth)))
+        };
+        CardEffects {
+            game: self,
+            pid,
+            effects: rows.effects(),
+            known,
+        }
     }
 
     #[inline(never)]
@@ -646,7 +716,7 @@ impl Game {
             return attached; // the cards come out; external modifiers remain
         }
         if let Some((_, named)) = indexed {
-            return attached + self.player_policy_effect_sum(pid, named);
+            return attached + self.card_total(pid, named).unwrap_or(0.0);
         }
         attached
             + self.players[pid]
@@ -802,7 +872,7 @@ impl Game {
             let Some((&named, ())) = self.rules.effect_index.policies.get_key_value(effect) else {
                 return 0.0;
             };
-            if !self.player_policy_may_have_effect(pid, named) {
+            if self.card_total(pid, named).is_none() {
                 return 0.0;
             }
             return 0.0 + self.policy_effect_for_unit_cards(player, Some(named), effect, unit);
@@ -842,7 +912,7 @@ impl Game {
         }
         let named = indexed.map(|(_, named)| named);
         if let Some(named) = named {
-            if !self.player_policy_may_have_effect(pid, named) {
+            if self.card_total(pid, named).is_none() {
                 return attached;
             }
         }

@@ -2461,7 +2461,7 @@ fn papal_primacy_adds_religious_pressure_when_an_envoy_is_sent() {
 /// +2 Housing, and Lady of the Reeds from +1 Production to +2.
 ///
 /// ★ Desert Folklore, Dance of the Aurora and Sacred Path are one predicate
-/// over three rows of `PANTHEON_HOLY_SITE_ADJACENCY`, so this asks all three
+/// over three rows of `PANTHEON_ROWS`, so this asks all three
 /// the same question. Both shipped rows of the first two are covered: the
 /// terrain pays whether or not the plot is hills, because Civilization VI
 /// spells `TERRAIN_DESERT` and `TERRAIN_DESERT_HILLS` separately and CIVVIS
@@ -2708,17 +2708,17 @@ fn river_goddess_pays_a_holy_site_that_stands_on_a_river() {
         game.map.tiles.get_mut(&holy_site).unwrap().river_edges =
             [river, false, false, false, false, false];
 
-        let bare_amenity = game.district_amenity("holy_site", holy_site);
-        let bare_housing = game.district_housing("holy_site", holy_site);
+        let bare_amenity = game.district_amenity(crate::name!("holy_site"), holy_site);
+        let bare_housing = game.district_housing(crate::name!("holy_site"), holy_site);
         let city_housing_before = game.city_housing(&game.cities[&city]);
         game.players[0].pantheon = Some("river_goddess".to_string());
         assert_eq!(
-            game.district_amenity("holy_site", holy_site) - bare_amenity,
+            game.district_amenity(crate::name!("holy_site"), holy_site) - bare_amenity,
             amenities,
             "river={river}"
         );
         assert_eq!(
-            game.district_housing("holy_site", holy_site) - bare_housing,
+            game.district_housing(crate::name!("holy_site"), holy_site) - bare_housing,
             housing,
             "river={river}"
         );

@@ -125,6 +125,20 @@ impl Shop<'_, '_> {
         ) {
             discount += 50.0;
         }
+        // `BBG_PURCHASE_CHEAPER_BUILDING_*`, the league's Jesuit Education.
+        if matches!(
+            building.as_str(),
+            "library"
+                | "university"
+                | "research_lab"
+                | "amphitheater"
+                | "art_museum"
+                | "archaeological_museum"
+                | "broadcast_center"
+        ) {
+            let effect = crate::name!("science_culture_building_discount_pct");
+            discount += game.city_religion_belief_effect(self.city, effect);
+        }
         // A Flood Barrier grows dearer to build with every tile it guards, and
         // is sold at the price of one.
         let basis = if spec.effects.contains_key("cost_per_coastal_lowland") {

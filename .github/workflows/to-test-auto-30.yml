@@ -88,13 +88,21 @@ on:
         type: boolean
         default: false
         required: false
+      # A pull request that changes what publishes the site: both lanes are
+      # built and checked as here, and nothing is sent (site-rehearsal.yml).
+      rehearsal:
+        type: boolean
+        default: false
+        required: false
 
 permissions:
   contents: read
 
+# A rehearsal has a line of its own, or it would take the place of the one
+# publish or promotion that can wait here. A push to it ends the one before.
 concurrency:
-  group: to-test-auto-30
-  cancel-in-progress: false
+  group: ${{ inputs.rehearsal && format('site-rehearsal-of-{0}', github.ref) || 'to-test-auto-30' }}
+  cancel-in-progress: ${{ inputs.rehearsal || false }}
 
 jobs:
   # The half-hourly schedule earns its keep here: seconds of API calls decide
@@ -462,7 +470,7 @@ jobs:
           [ "$(ls engines/kept | sort)" = "$had" ] || echo "built=true" >> "$GITHUB_OUTPUT"
 
       - name: Keep the engine the stable lane built
-        if: steps.stable.outputs.built == 'true'
+        if: steps.stable.outputs.built == 'true' && !inputs.rehearsal
         uses: actions/cache/save@v4
         with:
           path: engines/kept
@@ -497,7 +505,7 @@ jobs:
           [ "$(ls engines/kept | sort)" = "$had" ] || echo "built=true" >> "$GITHUB_OUTPUT"
 
       - name: Keep the engine the test lane built
-        if: steps.test.outputs.built == 'true'
+        if: steps.test.outputs.built == 'true' && !inputs.rehearsal
         uses: actions/cache/save@v4
         with:
           path: engines/kept

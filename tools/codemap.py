@@ -10,7 +10,7 @@ open PR, and it would be stale whenever anybody forgot to refresh it.
 Usage::
 
     python3 tools/codemap.py settle site    # modules, tools and docs matching every word
-    python3 tools/codemap.py --gene anvil   # one gene: flag, reads, armed live or not
+    python3 tools/codemap.py --gene anvil   # one gene: flag, reads, armed live or not, worth in self-play and at Deity
     python3 tools/codemap.py --turn         # the order one AI seat plays a turn
     python3 tools/codemap.py --check        # every shipping Rust module says what it is for
 
@@ -27,7 +27,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
 
-REPO = Path(__file__).resolve().parent.parent
+TOOLS = Path(__file__).resolve().parent
+REPO = TOOLS.parent
 
 GENES = "src/ai/advanced/genes.rs"
 #: The turn: `TURN_FN` calls its phases, functions of the same file, and they
@@ -39,6 +40,13 @@ LIVE_GENES = "deploy/live-force-on.txt"
 #: top of `LIVE_GENES` (`tools/lane_force.py`).
 LANE_GENES = "deploy/lane-force-on"
 LEDGER = "docs/gene_ledger.json"
+#: What each batch of self-play measured of every gene.
+REPORTS = "docs/gene_screens"
+#: What each rule of a live Diplomatic seat was worth at Deity against RHAI.
+DEITY = "docs/gene_screens/studies/2026-12-26-deity-live-list.json"
+#: The least z that says something of one rule there: 599 were read together,
+#: and chance alone puts one past 3 in 80% of such studies, past 4 in 4%.
+DEITY_Z_BAR = 4.0
 
 _TEST_MODULE = re.compile(
     r"#\[cfg\(test\)\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([a-z]+\))?\s+)?mod\s+(\w+)\s*;"
@@ -296,6 +304,46 @@ def lanes_arming(tag: str, repo: Path = REPO) -> list[str]:
             if tag in lane_force.read(lane, directory)]
 
 
+def self_play(tag: str, repo: Path = REPO) -> str:
+    """What `tag` was worth in the newest batches of self-play, over the games
+    the evidence rule reads (`tools/evidence_floor.py`). Only the reports this
+    checkout holds are read; `tools/checkout_reports.py` brings the others."""
+    if str(TOOLS) not in sys.path:
+        sys.path.insert(0, str(TOOLS))
+    import evidence_floor as floor
+
+    folder = repo / REPORTS
+    dated = [(found.group(1), path) for path in folder.glob("*.json") if (found := floor.BATCH_START.search(path.name))]
+    if not dated:
+        return "not known here (no batch report in this checkout: python3 tools/checkout_reports.py)"
+    newest = json.loads(max(dated)[1].read_text(encoding="utf-8"))
+    window = floor.window_of(floor.published_reports(folder, newest))
+    found = floor.readings(window, "win_delta_pp", "win_se_pp").get(tag)
+    games = f"{sum(int(report['games']) for report in window):,} games"
+    if found is None:
+        return f"not dealt in the newest {games}"
+    effect, error = found
+    z = effect / error
+    verdict = "helps" if z >= floor.Z_BAR else "hurts" if z <= -floor.Z_BAR else "no effect shown"
+    return f"{verdict}: {effect:+.2f} points of a seat's win rate with it on (z {z:+.1f}), newest {games}"
+
+
+def at_deity(tag: str, repo: Path = REPO) -> str:
+    """What `tag` was worth to a live Diplomatic seat at Deity against RHAI
+    (docs/DEITY_GENE_SCREEN.md, "What each live rule is worth at Deity")."""
+    path = repo / DEITY
+    if not path.exists():
+        return f"not known here (this checkout has no {DEITY})"
+    study = json.loads(path.read_text(encoding="utf-8"))
+    row = study["rules"].get(tag)
+    if row is None:
+        return "not measured: not on the live Diplomatic list that day, or only a real game acts on it"
+    points, error, z = row
+    verdict = "helps" if z >= DEITY_Z_BAR else "hurts" if z <= -DEITY_Z_BAR else "no effect shown"
+    return (f"{verdict}: {points:+.1f} ± {error:.1f} points of win rate with it on (z {z:+.1f}, "
+            f"{DEITY_Z_BAR:.0f} needed), {study['games']:,} simulated games of {study['played']}")
+
+
 def print_gene(tag: str, repo: Path = REPO) -> int:
     rows = gene_rows(repo)
     if tag not in rows:
@@ -320,6 +368,8 @@ def print_gene(tag: str, repo: Path = REPO) -> int:
     print(f"armed for a lane ({LANE_GENES}/): "
           + (", ".join(f"{lane} ({LANE_GENES}/{lane}.txt)" for lane in lanes) if lanes else "no"))
     print(f"ledger default: {'on' if default_on else 'off' if default_on is not None else 'not ranked'}")
+    print(f"self-play: {self_play(tag, repo)}")
+    print(f"Deity against RHAI: {at_deity(tag, repo)}")
     module = repo / "src/ai/advanced" / f"{flag}.rs"
     if module.exists():
         text = module.read_text(encoding="utf-8", errors="replace")

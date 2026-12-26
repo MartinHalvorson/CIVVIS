@@ -5856,7 +5856,6 @@ impl Game {
             .unwrap_or_else(|| {
                 let has_sphere = self.map.sphere().is_some();
                 let cur_city_slots = self.city_by_pos.slots();
-                let can_cache_board = Arc::strong_count(&self.rules) > 1;
                 enum BoardZonesLookup {
                     Exact(Arc<Vec<u8>>, Arc<Vec<u32>>),
                     HaveFlags(Arc<Vec<u8>>),
@@ -5871,7 +5870,7 @@ impl Game {
                     DeltaFlags(Arc<Vec<u8>>, u64),
                     Miss,
                 }
-                let tls_lookup = if can_cache_board {
+                let tls_lookup = {
                     let city_slots = cur_city_slots.as_slice();
                     let tiles = self.map.tiles.values().as_slice();
                     let tile_len = tiles.len();
@@ -6027,8 +6026,6 @@ impl Game {
                         }
                         BoardZonesLookup::Miss
                     })
-                } else {
-                    BoardZonesLookup::Miss
                 };
                 let (traversable, zones) = match tls_lookup {
                     BoardZonesLookup::Exact(trav, zones) => (trav, zones),
@@ -6176,57 +6173,55 @@ impl Game {
                                 (trav, zones, flags, Vec::new())
                             }
                         };
-                        if can_cache_board {
-                            BOARD_ZONES_CACHE.with(|cell| {
-                                let mut cache = cell.borrow_mut();
-                                let pos = cache.iter().position(|b| {
-                                    b.matches_rules(&self.rules)
-                                        && b.grid.matches(&self.map.tiles)
-                                        && b.width == self.map.width
-                                        && b.height == self.map.height
-                                        && b.topology == self.map.topology
-                                        && b.has_sphere == has_sphere
-                                        && Arc::ptr_eq(&b.city_slots, cur_city_slots)
-                                });
-                                let board = if let Some(idx) = pos {
-                                    if idx > 0 {
-                                        cache[..=idx].rotate_right(1);
-                                    }
-                                    &mut cache[0]
-                                } else {
-                                    if cache.len() >= BOARD_ZONES_CACHE_CAP {
-                                        cache.pop();
-                                    }
-                                    cache.insert(
-                                        0,
-                                        BoardZonesCache {
-                                            rules: Arc::downgrade(&self.rules),
-                                            grid: self.map.tiles.weak_token(),
-                                            width: self.map.width,
-                                            height: self.map.height,
-                                            topology: self.map.topology,
-                                            has_sphere,
-                                            city_slots: Arc::clone(cur_city_slots),
-                                            tile_trav_bits,
-                                            entries: Vec::new(),
-                                        },
-                                    );
-                                    &mut cache[0]
-                                };
-                                if !board.entries.iter().any(|(c, _, _)| *c == class) {
-                                    board.entries.push((
-                                        class,
-                                        Arc::clone(&traversable),
-                                        Arc::clone(&zones),
-                                    ));
-                                }
-                                for (ec, et, ez) in extra_entries {
-                                    if !board.entries.iter().any(|(c, _, _)| *c == ec) {
-                                        board.entries.push((ec, et, ez));
-                                    }
-                                }
+                        BOARD_ZONES_CACHE.with(|cell| {
+                            let mut cache = cell.borrow_mut();
+                            let pos = cache.iter().position(|b| {
+                                b.matches_rules(&self.rules)
+                                    && b.grid.matches(&self.map.tiles)
+                                    && b.width == self.map.width
+                                    && b.height == self.map.height
+                                    && b.topology == self.map.topology
+                                    && b.has_sphere == has_sphere
+                                    && Arc::ptr_eq(&b.city_slots, cur_city_slots)
                             });
-                        }
+                            let board = if let Some(idx) = pos {
+                                if idx > 0 {
+                                    cache[..=idx].rotate_right(1);
+                                }
+                                &mut cache[0]
+                            } else {
+                                if cache.len() >= BOARD_ZONES_CACHE_CAP {
+                                    cache.pop();
+                                }
+                                cache.insert(
+                                    0,
+                                    BoardZonesCache {
+                                        rules: Arc::downgrade(&self.rules),
+                                        grid: self.map.tiles.weak_token(),
+                                        width: self.map.width,
+                                        height: self.map.height,
+                                        topology: self.map.topology,
+                                        has_sphere,
+                                        city_slots: Arc::clone(cur_city_slots),
+                                        tile_trav_bits,
+                                        entries: Vec::new(),
+                                    },
+                                );
+                                &mut cache[0]
+                            };
+                            if !board.entries.iter().any(|(c, _, _)| *c == class) {
+                                board.entries.push((
+                                    class,
+                                    Arc::clone(&traversable),
+                                    Arc::clone(&zones),
+                                ));
+                            }
+                            for (ec, et, ez) in extra_entries {
+                                if !board.entries.iter().any(|(c, _, _)| *c == ec) {
+                                    board.entries.push((ec, et, ez));
+                                }
+                            }
+                        });
                         (traversable, zones)
                     }
                 };
@@ -7284,11 +7279,9 @@ impl Game {
             } else {
                 let key = (u.owner, access_class);
                 let cached = self
-                    .query_memo
+                    .memo
                     .unit_territory_access
-                    .borrow()
-                    .as_ref()
-                    .and_then(|memo| memo.get(&key))
+                    .peek(&key)
                     .map(|access| pack_denied(access.as_slice()));
                 cached.unwrap_or_else(|| {
                     let access = self.unit_territory_access(u);

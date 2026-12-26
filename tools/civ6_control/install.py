@@ -992,7 +992,8 @@ def without_unseated_row_bonuses(config: dict) -> dict:
     return config
 
 
-AI_FIX_LINEUPS = ("mixed", "strong", "jack", "holy", "tourist", "moonshot", "swing", "siege", "forward", "foundry")
+AI_FIX_DEFAULT = "site"
+AI_FIX_LINEUPS = ("mixed", "strong", AI_FIX_DEFAULT, "jack", "holy", "tourist", "moonshot", "swing", "siege", "forward", "foundry")
 
 
 def _bench_database(target: Path, section: str, action_id: str, order: int, sql: str) -> None:
@@ -1012,7 +1013,7 @@ def _bench_database(target: Path, section: str, action_id: str, order: int, sql:
 
 
 def _bench_votes(target: Path, config: dict) -> None:
-    """Keep a subscription's leader-wide vote off original Firaxis opponents."""
+    """Keep what a subscription tells every leader off original Firaxis opponents."""
     seats = config.get("AiFixSeats")
     if not isinstance(seats, str):
         return  # No controller seat mask. The Workshop mod follows Choose AI.
@@ -1020,7 +1021,7 @@ def _bench_votes(target: Path, config: dict) -> None:
     # CivvisVotes.sql attaches to TRAIT_LEADER_MAJOR_CIV before the Lua seat
     # mask can act. Only --rival-mods assigns every opponent to one build.
     # Even in a five-seat autoplay test the engine still plays seat zero.
-    published, trial = "CIVVIS_LEADER_VOTES", "CIVTRY_LEADER_VOTES"
+    published, trial = "CIVVIS_LEADER_*", "CIVTRY_LEADER_*"
     blocked = (published, trial)
     if seats and not config.get("FiraxisSelfPlay"):
         testing = config.get("AiFixTrial")
@@ -1030,8 +1031,8 @@ def _bench_votes(target: Path, config: dict) -> None:
 
     # Run after the two possible builds (order 900). Name only our own lists,
     # children first, whether or not this database enforces cascading deletes.
-    names = ", ".join(f"'{name}'" for name in blocked)
-    sql = "".join(f"DELETE FROM {table} WHERE ListType IN ({names});\n"
+    names = " OR ".join(f"ListType GLOB '{name}'" for name in blocked)
+    sql = "".join(f"DELETE FROM {table} WHERE {names};\n"
                   for table in ("AiFavoredItems", "AiLists", "AiListTypes"))
     _bench_database(target, "InGameActions", "CivvisBenchVotes", 1000, sql)
 
@@ -1041,8 +1042,8 @@ def _bench_lineup(target: Path, config: dict) -> None:
     if not config.get("FiraxisSelfPlay") or not config.get("AiFixSeats"):
         return
     mode = (config.get("GameValues") or {}).get("CIVVIS_LINEUP")
-    if mode is None or mode == "mixed":
-        return  # Exercise the subscriber default in the ordinary comparison.
+    if mode is None:
+        return  # Explicit comparisons also need to work against an older default.
     if mode not in AI_FIX_LINEUPS:
         raise ValueError(f"unknown CIVVIS AI lineup {mode!r}")
 

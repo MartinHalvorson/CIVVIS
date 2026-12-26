@@ -1405,7 +1405,7 @@ class SelfPlayRules(unittest.TestCase):
         record = {"turns": 250, "victories": research_page.VICTORIES, "levels": {}, "self_play_rules": rules,
                   "self_play": {"name": "CIVVIS self-play", "windows": {"7": {"games": 100, "from": "2026-12-20", "to": "2026-12-20", "victories": {
                       v: {"games": 100 if v == "science" else 0, "won": 0, "turns": [0] * 199 + [100] if v == "science" else []} for v in research_page.VICTORIES}}}}}
-        cause = " Since Dec 15, the dashed line, every seat moves its World Congress votes to the winning side. Played without it, 33% of the same games do."
+        cause = " Since Dec 15, the dashed line, every player moves its World Congress votes to the winning side. Played without it, 33% of the same games do."
         dev = browser(self)
         with tempfile.TemporaryDirectory() as scratch:
             page = pathlib.Path(scratch) / "index.html"
@@ -1431,8 +1431,8 @@ class SelfPlayRules(unittest.TestCase):
         with tempfile.TemporaryDirectory() as scratch:
             page = pathlib.Path(scratch) / "index.html"
             for days, told, count in (
-                    (held, " Between the dashed lines, Dec 15\u201324, every seat moved its World Congress votes to the winning side, and 90% ended in a Diplomatic victory; 30% do now.", 2),
-                    (held[2:], " Until Dec 25, the dashed line, every seat moved its World Congress votes to the winning side, and 90% ended in a Diplomatic victory; 30% do now.", 1),
+                    (held, " Between the dashed lines, Dec 15\u201324, every player moved its World Congress votes to the winning side, and 90% ended in a Diplomatic victory; 30% do now.", 2),
+                    (held[2:], " Until Dec 25, the dashed line, every player moved its World Congress votes to the winning side, and 90% ended in a Diplomatic victory; 30% do now.", 1),
                     (held[3:], "", 0)):
                 page.write_text(research_page.fill(PAGE, {**record, "self_play_rules": [["none", days], ["diplomatic", [day("2026-12-26", 100, 0)]]],
                                                           "congress_votes": {"since": "2026-12-15", "until": "2026-12-25", "between": [180, 200],
@@ -1465,7 +1465,7 @@ class SelfPlayRules(unittest.TestCase):
                 const box = document.querySelector("#res-rules > div"), lines = box.querySelectorAll(".res-since"), columns = box.querySelectorAll("rect[fill=transparent]"),
                     last = columns[columns.length - 1].getBoundingClientRect(), line = lines[lines.length - 1].getBoundingClientRect();
                 return [lines.length, ((line.left + line.right) / 2 - last.left) / last.width]; })()])"""))
-        self.assertEqual(says, "With every victory allowed, 67% now end in a Science victory. Between the dashed lines, Dec 15\u201324, every seat moved its World Congress votes "
+        self.assertEqual(says, "With every victory allowed, 67% now end in a Science victory. Between the dashed lines, Dec 15\u201324, every player moved its World Congress votes "
                                "to the winning side, and 89% ended in a Diplomatic victory; 33% do now. With Diplomatic off, 90% end in Science.")
         self.assertEqual(across[0], 2)
         self.assertAlmostEqual(across[1], 0.5, delta=0.06)
@@ -1514,7 +1514,7 @@ class SelfPlayRules(unittest.TestCase):
                   "self_play": {"name": "CIVVIS self-play", "windows": {"7": {"games": 100, "from": "2026-12-20", "to": "2026-12-24", "victories": {
                       v: {"games": 100 if v == "science" else 0, "won": 0, "turns": [0] * 199 + [100] if v == "science" else []} for v in research_page.VICTORIES}}}}}
         opens = "With every victory allowed, 90% now end in a Diplomatic victory."
-        cause = " A seat with no victory to play for now opens on Culture, not Science."
+        cause = " A player with no victory of its own to aim for now tries for Culture first, not Science."
         both = " With Diplomatic off, Culture wins 40% since Dec 23, up from 20%; with Religious off too, 55%, up from 15%." + cause
         # A set where Culture did not move is told as any other, unmarked.
         one = " With Diplomatic and Religious off, Culture wins 55% since Dec 23, up from 15%." + cause + " With Diplomatic off, 50% end in Science."
@@ -2633,7 +2633,7 @@ class Page(unittest.TestCase):
         # `tournament_games` counts one: every finished game that CIVVIS did
         # not win.
         self.assertIn('Finished benchmark games from the <a href="../tournaments/">Tournaments</a> page', block)
-        self.assertIn("2P Pangaea counts only Online Pangaea duels whose board reports Domination and Score as the only victories.", block)
+        self.assertIn("2P Pangaea counts only duels on Pangaea at Online speed that allowed no victory but Domination and Score.", block)
         self.assertIn("A win is a CIVVIS victory; a loss is a rival&#8217;s victory, our elimination, or a game conceded early.", block)
         self.assertIn("A day is 24 hours, counted back from the newest tournament game.", block)
         self.assertEqual(home_rankings.OUTCOMES, ["win", "defeat", "rival_victory", "abandoned", "unfinished"])

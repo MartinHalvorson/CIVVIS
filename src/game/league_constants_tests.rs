@@ -236,9 +236,5 @@ fn a_league_game_has_no_disaster_but_a_wonders_eruption() {
     let parameters = &game.rules.parameters;
     assert_eq!(parameters.meteor_showers_per_game, [0; 5]);
     assert_eq!(parameters.reactor_accidents_per_game[0], 0.0);
-    for turn in 1..=game.max_turns {
-        game.turn = turn;
-        game.process_meteors();
-    }
-    assert_eq!(game.meteor_strikes, 0);
+    assert_eq!(game.disaster_rate("meteor_shower"), 0.0);
 }

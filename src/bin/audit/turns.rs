@@ -203,6 +203,9 @@ pub(super) fn audit_player_turn(
             && !g.is_at_war(pid, other)
             && g.players[other].alive
     };
+    // The next player's upkeep closed this call. It touches that player's own
+    // units, and Gran Colombia's Ribas, retired there, those of its enemies.
+    let upkeep_could = |owner: usize| owner == next || g.is_at_war(next, owner);
 
     for (id, was) in &before.units {
         // Theological combat is legal at peace.
@@ -226,14 +229,15 @@ pub(super) fn audit_player_turn(
                     );
                 }
             }
-            Some(unit) if unit.hp < was.hp && !world_ran && was.owner != next => found.violation(
-                "a unit was hurt at peace",
-                format!(
-                    "t{turn} {civ}: {} {id} of {victim} went from {} to {} HP",
-                    was.kind, was.hp, unit.hp
+            Some(unit) if unit.hp < was.hp && !world_ran && !upkeep_could(was.owner) => found
+                .violation(
+                    "a unit was hurt at peace",
+                    format!(
+                        "t{turn} {civ}: {} {id} of {victim} went from {} to {} HP",
+                        was.kind, was.hp, unit.hp
+                    ),
                 ),
-            ),
-            None if !world_ran && was.owner != next => found.violation(
+            None if !world_ran && !upkeep_could(was.owner) => found.violation(
                 "a unit was lost at peace",
                 format!(
                     "t{turn} {civ}: {} {id} of {victim} at {:?}",
@@ -875,6 +879,22 @@ mod tests {
         // Player 1 up next: its own upkeep has run and may explain the loss.
         g.current = 1;
         assert!(violations(&g, &before).is_empty());
+    }
+
+    #[test]
+    fn a_wound_may_come_from_the_next_players_war() {
+        for at_war in [false, true] {
+            let mut g = Game::new_with(GameOptions::new(3, 24, 16, 6_106, 250, 0));
+            let theirs = g.player_unit_ids(2)[0];
+            if at_war {
+                g.at_war.insert((1, 2));
+            }
+            let before = Before::read(&g, 0);
+            g.current = 1;
+            g.units.get_mut(&theirs).unwrap().hp -= 30;
+            let found = violations(&g, &before);
+            assert_eq!(found.is_empty(), at_war, "{found:?}");
+        }
     }
 
     #[test]

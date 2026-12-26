@@ -162,7 +162,7 @@ function p10HappinessCity(player) {
 function p10HappinessRow(key, player) {
   const value = averageStat(player.p10_amenity_surplus), city = p10HappinessCity(player);
   return [key, "P10 HAP", value, value === null ? "10th percentile happiness: not shown to this view"
-    : `10th percentile happiness: ${value > 0 ? "+" : ""}${value} amenities over need · ${city?.name || "a city"} stands there`];
+    : `10th percentile happiness: ${value > 0 ? "+" : ""}${value} Amenities over need, in ${city?.name || "one of its cities"}`];
 }
 function p10HappinessCell(player, value, label, isLeader) {
   const city = p10HappinessCity(player), civ = escapeAttr(player.civ);
@@ -268,20 +268,21 @@ addEventListener("scroll", hideHudExplain, true);
 // top. then player (civ) victory type"): the turn and the live time the game
 // took, parted by a bar that stands on the card's centre line ("lets use |
 // instead of dot on the turn and time line and have the | centered"); under
-// them how it was won, by which civilization and, after a small "played by",
-// by whom (operator, 2026-12-24: "victory type - Civ (small text: played by)
-// Player"). A table that names no players says the civilization alone, and a
-// game this page did not time whole says its turn alone, with no bar.
+// them which civilization won, how and, after a small "played by", by whom
+// (operator, 2026-12-26: "swap win screen order to civ - victory type (rather
+// than the reverse)"). A table that names no players stops at how, and a game
+// this page did not time whole says its turn alone, with no bar.
 function watchedResultHeadline(st, winnerIds, verdict) {
-  const who = winnerIds.map(id => st.players[id]).filter(Boolean).map(player => {
-    const named = player.player_username || player.ai_username;
-    return escapeAttr(player.civ) + (named ? ` <small>played by</small> ${escapeAttr(seatPlayerName(player))}` : "");
-  }).join(" + ");
+  const won = winnerIds.map(id => st.players[id]).filter(Boolean);
+  const civs = won.map(player => escapeAttr(player.civ)).join(" + ");
+  const by = won.filter(player => player.player_username || player.ai_username)
+    .map(player => escapeAttr(seatPlayerName(player))).join(" + ");
   const took = liveClockResult(), turn = `Turn ${reportedTurn(st)}`;
   const when = took ? `<span>${turn}</span> <span class="winner-bar" aria-hidden="true">|</span> <span>${took}</span>` : turn;
   return `<strong class="winner-title"><span class="winner-turn">${when}</span> ` +
-    `<span class="winner-kind">${escapeAttr(verdict.replace(/ victory$/, ""))} -</span> ` +
-    `<span class="winner-who">${who}</span></strong>`;
+    `<span class="winner-who">${civs} -</span> ` +
+    `<span class="winner-kind">${escapeAttr(verdict.replace(/ victory$/, ""))}</span>` +
+    `${by ? ` <span class="winner-by"><small>played by</small> ${by}</span>` : ""}</strong>`;
 }
 
 // The line under it, over the table: the count to what happens next. Its words
@@ -466,8 +467,8 @@ function finalStandingsMarkup(st, winnerIds) {
   const winners = new Set(winnerIds);
   const tile = (leads, text) => leads ? `<b class="category-leader">${text}</b>` : `<b>${text}</b>`;
   const head = `<th scope="col" class="final-civ">Civ</th><th scope="col" class="final-player">Level-Player-Version</th>` +
-    (rated ? `<th scope="col" class="elo" title="The published Elo rating each player sat down with. A game watched here changes no rating.">Elo</th>` : ``) +
-    `<th scope="col" class="final-closest" title="The victory each civilization stood closest to, and the turns its planner put on it. The winner's is the victory it won, at 0 turns.">Closest victory</th>` +
+    (rated ? `<th scope="col" class="elo" title="Each player's published Elo rating when this game began. A game watched here changes no rating.">Elo</th>` : ``) +
+    `<th scope="col" class="final-closest" title="The victory each civilization was closest to, and how many turns away its AI judged it. The winner's is the victory it won, at 0 turns.">Closest victory</th>` +
     FINAL_STANDINGS_STATS.map(([kind, label]) =>
       `<th scope="col" title="${escapeAttr(PLAYER_HUD_HEAD_EXPLAIN[kind] || label)}">${label}</th>`).join("");
   const rows = majors.map((player, index) => {
@@ -619,7 +620,7 @@ function drawPhoneBar() {
   const mark = document.getElementById("phone-leader-mark"), colour = leader ? pcol(leader.id) : "transparent";
   if (mark.dataset.colour !== colour) { mark.dataset.colour = colour; mark.style.background = colour; }
   const pause = document.getElementById("phone-pause"), says = specPaused ? "Resume simulation" : "Pause simulation";
-  setTextIfChanged(pause, specPaused ? "▶" : "⏸");
+  setTextIfChanged(pause, specPaused ? "▶" : "⏸\uFE0E");
   if (pause.getAttribute("aria-label") !== says) pause.setAttribute("aria-label", says);
   if (pause.hidden === SPEC) pause.hidden = !SPEC;
 }

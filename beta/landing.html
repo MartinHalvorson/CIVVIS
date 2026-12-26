@@ -1701,7 +1701,7 @@
       </div>
       <label class="report-field">
         <span>Title</span>
-        <input id="report-title" maxlength="140" required placeholder="One line: what should exist, or what happened?">
+        <input id="report-title" maxlength="140" required placeholder="One line: your idea, or what happened">
       </label>
       <label class="report-field">
         <span>Details</span>
@@ -1825,9 +1825,12 @@
       say("");
       dialog.showModal();
     });
-    // Every other page's button is a link to this form by its name.
+    // Every other page's button is a link to this form by its name. A link
+    // for problems only (the app's "Report a problem") says so in its query,
+    // `?kind=issue#report`, and finds the form on "Report an issue".
     const byName = () => {
       if (location.hash !== "#report" || dialog.open || typeof dialog.showModal !== "function") return;
+      if (new URLSearchParams(location.search).get("kind") === "issue") form.querySelector('[data-kind="issue"]').click();
       say("");
       dialog.showModal();
     };

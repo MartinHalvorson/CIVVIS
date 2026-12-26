@@ -27,18 +27,9 @@ fn a_projection_with_the_same_id_neither_primes_nor_reads_the_stored_city() {
     assert!(improved.buildings > original.buildings);
     let _scope = game.query_memo();
     assert_eq!(game.city_housing_sources(&projection), improved);
-    assert!(game
-        .query_memo
-        .housing
-        .borrow()
-        .as_ref()
-        .unwrap()
-        .is_empty());
+    assert!(game.memo.housing.entries().unwrap().is_empty());
     assert_eq!(game.city_housing_sources(city), original);
-    assert_eq!(
-        game.query_memo.housing.borrow().as_ref().unwrap()[&id],
-        original
-    );
+    assert_eq!(game.memo.housing.entries().unwrap()[&id], original);
     assert_eq!(game.city_housing(&projection), improved.total() + 3.0);
     assert_eq!(game.city_housing(city), original.total() + 3.0);
 }
@@ -53,7 +44,7 @@ fn housing_expires_at_the_outermost_query_and_is_local_to_each_board() {
             let _nested = game.query_memo();
             assert_eq!(game.city_housing(&game.cities[&id]), before);
         }
-        assert_eq!(game.query_memo.housing.borrow().as_ref().unwrap().len(), 1);
+        assert_eq!(game.memo.housing.entries().unwrap().len(), 1);
         let mut branch = game.clone();
         branch
             .cities
@@ -65,7 +56,7 @@ fn housing_expires_at_the_outermost_query_and_is_local_to_each_board() {
         assert!(branch.city_housing(&branch.cities[&id]) > before);
         assert_eq!(game.city_housing(&game.cities[&id]), before);
     }
-    assert!(game.query_memo.housing.borrow().is_none());
+    assert!(!game.memo.housing.is_open());
     game.cities
         .get_mut(&id)
         .unwrap()

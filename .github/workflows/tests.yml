@@ -888,7 +888,10 @@ jobs:
         run: |
           set -o pipefail
           compiled=0
-          cargo check --workspace --profile ci --locked --all-targets --message-format short \
+          # Without colour: the toolchain's action asks cargo for it, the codes
+          # stand between the place and the word `warning`, and this step then
+          # said "no rustc warnings" under one (2026-12-26, #10375's run).
+          cargo check --workspace --profile ci --locked --all-targets --message-format short --color never \
             2>&1 | tee "$RUNNER_TEMP/check.txt" || compiled=$?
           if grep -E '^(src|crates)/[^:]*:[0-9]+:[0-9]+: warning:' "$RUNNER_TEMP/check.txt"; then
             echo
@@ -1028,6 +1031,15 @@ jobs:
       # version would have called that commit green.
       - name: Install Lua 5.1 with a resilient Ubuntu mirror
         run: bash .github/scripts/install-apt-packages.sh lua5.1
+      # Tooling runners may not have Lua. Here the actual interpreter is
+      # required, so translated control flow and memory cannot silently skip.
+      - name: Compare the Workshop planner runtime with WebAssembly
+        run: |
+          set -eu
+          lua5.1 -v
+          node --version
+          python3 -m unittest discover -s tools -p 'test_*planner*.py'
+          python3 -m unittest discover -s tools -p 'test_workshop_strategy_coverage.py'
       - name: Compile every mod script under the game's Lua version
         run: |
           set -eu

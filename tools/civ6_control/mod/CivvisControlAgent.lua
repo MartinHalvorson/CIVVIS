@@ -738,36 +738,103 @@ do
 end
 
 local encode;
-encode = function(v, memo)
-	local t = type(v);
-	if v == nil then
-		return "null";
-	elseif t == "boolean" then
-		return v and "true" or "false";
-	elseif t == "number" then
-		if v == math.floor(v) and v == v and v ~= math.huge and v ~= -math.huge then
-			return string.format("%d", v);
+do
+	-- A table can reuse the last row's field order only if every key
+	-- matches and the count is identical. Cache string-keyed rows only.
+	local function fields(v, n, cache, memo)
+		local keys = cache and cache[n];
+		if keys then
+			-- Compare the actual fields. Looking up missing values on v
+			-- can run a metatable's fallback and accept the wrong names.
+			local names = keys.names;
+			for k in pairs(v) do
+				if not names[k] then keys = nil; break; end
+			end
+			if keys then
+				if not keys.prefix then
+					keys.prefix = {};
+					for i = 1, n do keys.prefix[i] = (i == 1 and "{" or ",") .. wireQuote(keys[i], memo) .. ":"; end
+				end
+				return keys;
+			end
 		end
-		return string.format("%.6g", v);
-	elseif t == "string" then
-		return wireQuote(v, memo);
-	elseif t == "table" then
-		local n = 0;
-		for _ in pairs(v) do n = n + 1; end
-		local parts = {};
-		if #v == n then
-			for i = 1, #v do parts[#parts + 1] = encode(v[i], memo); end
-			return "[" .. table.concat(parts, ",") .. "]";
+		keys = {};
+		for k in pairs(v) do
+			if type(k) ~= "string" then cache = nil; k = tostring(k); end
+			keys[#keys + 1] = k;
 		end
-		local keys = {};
-		for k in pairs(v) do keys[#keys + 1] = tostring(k); end
 		table.sort(keys);
-		for _, k in ipairs(keys) do
-			parts[#parts + 1] = wireQuote(k, memo) .. ':' .. encode(v[k], memo);
+		if cache then
+			local names = {};
+			for i = 1, n do names[keys[i]] = true; end
+			keys.names = names;
+			cache[n] = keys;
 		end
-		return "{" .. table.concat(parts, ",") .. "}";
+		return keys;
 	end
-	return '"<' .. t .. '>"';
+	-- Write each token into a single buffer instead of joining a new
+	-- string at every nested table. Flush before the buffer can grow
+	-- with the whole map. Each recursive call returns its last index.
+	local function append(v, memo, cache, out, at)
+		if at > 4096 then
+			local chunks = out.chunks or {};
+			chunks[#chunks + 1] = table.concat(out, "", 1, at - 1);
+			out.chunks = chunks;
+			at = 1;
+		end
+		local known = memo and memo[v];
+		if known then out[at] = known; return at; end
+		local t = type(v);
+		if v == nil then
+			out[at] = "null";
+		elseif t == "boolean" then
+			out[at] = v and "true" or "false";
+		elseif t == "number" then
+			if v == math.floor(v) and v == v and v ~= math.huge and v ~= -math.huge then
+				out[at] = string.format("%d", v);
+				if memo then memo[v] = out[at]; end
+			else
+				out[at] = string.format("%.6g", v);
+			end
+		elseif t == "string" then
+			out[at] = wireQuote(v, memo);
+		elseif t == "table" then
+			local n = 0;
+			for _ in pairs(v) do n = n + 1; end
+			if n == 0 then
+				out[at] = "[]";
+			elseif #v == n then
+				for i = 1, n do
+					out[at] = i == 1 and "[" or ",";
+					at = append(v[i], memo, cache, out, at + 1) + 1;
+				end
+				out[at] = "]";
+			else
+				local keys = fields(v, n, cache, memo);
+				local prefix = keys.prefix;
+				for i = 1, n do
+					local k = keys[i];
+					out[at] = prefix and prefix[i] or (i == 1 and "{" or ",") .. wireQuote(k, memo) .. ":";
+					at = append(v[k], memo, cache, out, at + 1) + 1;
+				end
+				out[at] = "}";
+			end
+		else
+			out[at] = '"<' .. t .. '>"';
+		end
+		return at;
+	end
+	encode = function(v, memo)
+		local out = {};
+		-- Lua distinguishes string, number and boolean keys. These
+		-- repeated values share the same event lifetime as quoted names.
+		if memo then memo[true], memo[false], memo[0], memo[1] = "true", "false", "0", "1"; end
+		local n = append(v, memo, memo and {}, out, 1);
+		local tail = table.concat(out, "", 1, n);
+		if not out.chunks then return tail; end
+		out.chunks[#out.chunks + 1] = tail;
+		return table.concat(out.chunks);
+	end
 end
 CivvisK.wireEncode = encode;
 
@@ -807,6 +874,15 @@ local function emit(kind, payload)
 	-- for a line that was already on disk. Terminating it here fixes every reader
 	-- rather than relying on some later event to flush the earlier one.
 	local memo = (kind == "state" or kind == "tiles") and {} or nil;
+	-- Hand the very same observations and receipts straight to the planner.
+	-- No board, especially a rival's fogged view, belongs in the user's log.
+	if cfg.SoloEmbedded == true then
+		-- pendingCount also includes watches. Only pushes represent real
+		-- queued requests. Keep the counter out of the worker's journal.
+		local queued = kind == "orders" and CivvisQueue.stats.queued or nil;
+		CivvisSolo.channel.emit(kind, payload, encode(payload, memo), queued);
+		return;
+	end
 	local line = CivvisK.PREFIX .. encode(payload, memo);
 	pcall(function() print(line); end);
 	pcall(function() Automation.Log(line .. "\n"); end);
@@ -1625,6 +1701,16 @@ local function survey()
 				ids[#ids + 1] = try(function() return Players[id]:GetTeam(); end, -1);
 			end
 			return ids;
+		end)() or nil,
+		-- Hotseat difficulty is per player (`GetHandicapTypeID`, the staging room's
+		-- column); `difficulty` below is the game's one value and cannot say it.
+		player_difficulties = tonumber(cfg.HotseatPlayers) ~= nil and (function()
+			local rows = {};
+			for id = 0, tonumber(cfg.HotseatPlayers) - 1 do
+				rows[#rows + 1] = typeName(GameInfo.Difficulties,
+					try(function() return PlayerConfigurations[id]:GetHandicapTypeID(); end)) or "?";
+			end
+			return rows;
 		end)() or nil,
 		local_player = pid,
 		is_human = player and try(function() return player:IsHuman(); end, false) or false,
@@ -8540,7 +8626,7 @@ end;
 CivvisUnitVisible = function(pid, unit)
 	return try(function()
 		local visibility = PlayersVisibility[pid];
-		return visibility:IsVisible(unit:GetX(), unit:GetY())
+		return visibility:IsVisible(unit:GetX(), unit:GetY()) == true
 			and visibility:IsUnitVisible(unit);
 	end, false) == true;
 end;
@@ -13404,11 +13490,15 @@ end
 -- Refining not among them, and the export still carried seven RESOURCE_OIL
 -- plots — `civ6_mirror_check` flagged every one ("raw resource leak(s) hidden
 -- by CIVVIS"), while the shipped database and data/resources.json agree oil
--- reveals with TECH_REFINING. So on this build the engine call answers true
--- for a resource the seat has not unlocked. The database's own PrereqTech /
--- PrereqCivic columns are checked HERE as well, which cannot be wrong about
--- reveal rules regardless of what the engine call means by "visible" — and
--- the engine call is kept, because it also hides game-mode-disabled rows.
+-- reveals with TECH_REFINING. The database's own PrereqTech / PrereqCivic
+-- columns are checked HERE as well, and the engine call is kept, because it
+-- also hides game-mode-disabled rows.
+--
+-- Oil is the exception: James Young, a Great Scientist, shows it to his owner
+-- without Refining (`GREATPERSON_REVEAL_OIL`), and the game's own map draws it
+-- from then on. He is the only one who shows a resource early, and the engine
+-- call is the only place that knows, so for Oil it decides alone. The board
+-- still hides an Oil plot from a seat that has neither him nor Refining.
 local function visibleResourceName(player, plot)
 	local index = try(function() return plot:GetResourceType(); end, -1);
 	if index == nil or index < 0 then return nil; end
@@ -13419,7 +13509,7 @@ local function visibleResourceName(player, plot)
 			or not resources:IsResourceVisible(row.Hash) then
 			return nil;
 		end
-		if row.PrereqTech ~= nil then
+		if row.PrereqTech ~= nil and row.ResourceType ~= "RESOURCE_OIL" then
 			local tech = GameInfo.Technologies[row.PrereqTech];
 			local techs = player:GetTechs();
 			if tech == nil or techs == nil or not techs:HasTech(tech.Index) then
@@ -13467,6 +13557,8 @@ function CivvisTiles.researchChanges(player, pid, full)
 			local tech = row.PrereqTech and GameInfo.Technologies and GameInfo.Technologies[row.PrereqTech];
 			local civic = row.PrereqCivic and GameInfo.Civics and GameInfo.Civics[row.PrereqCivic];
 			if (row.PrereqTech and not tech) or (row.PrereqCivic and not civic) then return; end
+			-- `visibleResourceName` says why Oil waits for no technology.
+			if resource and resource.ResourceType == "RESOURCE_OIL" then tech = nil; end
 			pending[#pending + 1] = {
 				tech = tech and tech.Index, civic = civic and civic.Index,
 				resource = resource, improvement = improvement,
@@ -14600,6 +14692,22 @@ local function attachOrders()
 	return ordersAttached;
 end
 
+-- A save loaded in the same companion session can ask for a turn and
+-- frame already answered. Wait until the relay has cleared that game.
+-- Both the app setting and the UI script are new. Older apps omit it.
+function CivvisHarness.currentLoad()
+	if cfg.SoloSeat ~= true or cfg.SoloLoadCheck ~= true then return true; end
+	local id = ExposedMembers.CivvisSoloLoad;
+	if type(id) ~= "string" or #id ~= 32 then return false; end
+	if CivvisHarness.loadId == id then return true; end
+	local ok, rows = pcall(function()
+		return DB.Query("SELECT load_id FROM civvis.solo_load WHERE run = '" .. sqlSafe(cfg.HarnessRun) .. "'");
+	end);
+	if not ok or type(rows) ~= "table" or type(rows[1]) ~= "table" or rows[1].load_id ~= id then return false; end
+	CivvisHarness.loadId = id;
+	return true;
+end
+
 -- Has the brain finished writing this turn? `ready` is written last, so a
 -- partially written turn is never actuated.
 -- `frame` selects a mid-turn combat frame's answer (CivvisFrames); 0 or nil
@@ -14608,7 +14716,8 @@ end
 -- 0, instead of a query naming a column the table lacks and failing inside
 -- the pcall forever.
 local function ordersReady(turn, frame)
-	if not attachOrders() then return nil; end
+	if cfg.SoloEmbedded == true then return CivvisSolo.channel.ready(turn, frame or 0); end
+	if not attachOrders() or not CivvisHarness.currentLoad() then return nil; end
 	frame = frame or 0;
 	local count = nil;
 	CivvisK.guard(function()
@@ -14623,6 +14732,8 @@ local function ordersReady(turn, frame)
 end
 
 local function fetchOrders(turn, frame)
+	if cfg.SoloEmbedded == true then return CivvisSolo.channel.rows(turn, frame or 0); end
+	if not CivvisHarness.currentLoad() then return {}; end
 	frame = frame or 0;
 	local out = {};
 	CivvisK.guard(function()
@@ -14645,6 +14756,8 @@ end
 -- A unit told to walk somewhere it already stands is refused harmlessly and
 -- counted; a wrong doctrine is not.
 local function newestAnsweredTurn(turn)
+	if cfg.SoloEmbedded == true then return nil; end
+	if not CivvisHarness.currentLoad() then return nil; end
 	local best = nil;
 	CivvisK.guard(function()
 		local rows = DB.Query(string.format(
@@ -16408,6 +16521,13 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 		CivvisTrade.pollPeace();
 		return;
 	end
+	-- The deal view also submits INSPECT (Expansion2 DiplomacyDealView.lua:
+	-- 153-156). On Mac t62 both inspections arrived after PROPOSED went
+	-- out. We refused the second as a counter and closed before the
+	-- rival's actual answer. Neither inspection answers a peace proposal.
+	if session.kind == "peace" and session.action == "PROPOSED"
+			and kVariants.RespondingToDealAction ~= nil
+			and kVariants.RespondingToDealAction == DealProposalAction.INSPECT then return; end
 	if trade.acceptPeaceCounter(pid, other, session, turn, kVariants) then return; end
 	-- ★★ A REFUSED ALLIANCE IS FOLLOWED BY THE RIVAL'S COUNTER. Live King
 	-- 2026-11-01: every Culture seat froze on the turn a rival refused our
@@ -16509,33 +16629,41 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 	emit("deal_session", { turn = turn, target = other, kind = session.kind, phase = "answered",
 		session = session.sessionID or -1, deal_action = tostring(dealAction) });
 	if session.kind == "peace" then
-		-- The rival's ACCEPTED is its verdict.  Match the shipped
-		-- `DiplomacyDealView.OnProposeOrAcceptDeal` guard: it sends ACCEPTED
-		-- only when both working deals are equal, otherwise it sends ADJUSTED
-		-- and waits for the rival to reconcile the package.
 		local accepted = dealAction == DealProposalAction.ACCEPTED;
+		-- DiplomacyActionView.lua:2559-2562 leaves the deal screen on
+		-- acceptance of our proposal. The engine enacts that treaty itself,
+		-- sometimes before this statement, sometimes on the next frame.
+		-- On Mac t66 it took 33 Gold and our ACCEPTED paid another 33.
+		local rivalSigned = accepted and session.action == "PROPOSED"
+			and ((kVariants.RespondingToDealAction ~= nil
+				and kVariants.RespondingToDealAction == DealProposalAction.PROPOSED)
+				or trade.peaceAtWar(pid, other) == false);
 		local dealEqual = nil;
 		local equalityChecked = false;
 		local submitted = false;
 		local submittedAction = nil;
-		if accepted then
+		if accepted and not rivalSigned then
+			-- For an outstanding package retain OnProposeOrAcceptDeal's
+			-- equality guard and reconcile a difference with ADJUSTED.
 			equalityChecked = pcall(function()
 				dealEqual = DealManager.AreWorkingDealsEqual(pid, other);
 			end) and type(dealEqual) == "boolean";
 			if equalityChecked then
 				submittedAction = dealEqual and "ACCEPTED" or "ADJUSTED";
-				if dealEqual then
-					-- Arm ownership before the send so synchronous callbacks see it.
-					session.peace_pending = { turn = turn };
-					CivvisK.guard(function()
-						LuaEvents.CivvisDealSession(other, true, cfg.DealSessionHoldSeconds or 4);
-					end);
-				end
-				submitted = pcall(function()
-					DealManager.SendWorkingDeal(DealProposalAction[submittedAction], pid, other);
-				end);
-				if not submitted then session.peace_pending = nil; end
 			end
+		end
+		if rivalSigned or submittedAction == "ACCEPTED" then
+			-- Arm ownership before any send so synchronous callbacks see it.
+			session.peace_pending = { turn = turn };
+			CivvisK.guard(function()
+				LuaEvents.CivvisDealSession(other, true, cfg.DealSessionHoldSeconds or 4);
+			end);
+		end
+		if submittedAction then
+			submitted = pcall(function()
+				DealManager.SendWorkingDeal(DealProposalAction[submittedAction], pid, other);
+			end);
+			if not submitted then session.peace_pending = nil; end
 		end
 		local cityAsked = CivvisK.peaceCityAsked and CivvisK.peaceCityAsked[other];
 		-- An ADJUSTED answer is the rival's own package (`counterTerms`).
@@ -16546,12 +16674,12 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 			city_asked_turn = cityAsked and cityAsked.turn or nil,
 			we_give = terms.we_give, we_get = terms.we_get, terms_items = terms.terms_items,
 			terms_equal = terms.terms_equal, terms_pending = terms.terms_pending,
-			deal_equal = dealEqual, equality_checked = equalityChecked,
+			deal_equal = dealEqual, equality_checked = equalityChecked, rival_signed = rivalSigned or nil,
 			submitted = submitted, submitted_action = submittedAction,
 			-- This is deliberately false until `pollPeace` observes the host
 			-- diplomacy state; a pcall only proves that Lua accepted the request.
 			enacted = false, deal_action = tostring(dealAction) });
-		if accepted and equalityChecked and dealEqual and submitted then
+		if rivalSigned or (submittedAction == "ACCEPTED" and submitted) then
 			-- A synchronous host confirmation may already have released it.
 			if trade.sessions[other] ~= session then return; end
 			CivvisTrade.pollPeace();
@@ -16576,8 +16704,21 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 			-- or the bounded closer ends the wait; closing under the following
 			-- statement bypasses the shared counter handler above. This does
 			-- not enable peace sessions in the operator's trade-only mode.
-			local counterHold = tonumber(cfg.PeaceCounterHoldSeconds)
-				or CivvisTrade.COUNTER_HOLD_SECONDS;
+			local counterHold = tonumber(cfg.PeaceCounterHoldSeconds);
+			-- Ignoring the previews leaves real refusals on screen. A
+			-- displayed refusal with no pending deal can still get a
+			-- counter. In 108 Deity games all 194 counter_answered closes
+			-- came within 0.78 s. Keep the full wait on the deal screen.
+			if not counterHold and cfg.CivvisDecides == true and cfg.Hotseat ~= true
+					and session.refusal_dialogue and dealAction == DealProposalAction.REJECTED
+					and kVariants.Initiator == pid and kVariants.RespondingToDealAction == DealProposalAction.PROPOSED
+					and try(function()
+						return DiplomacyManager.GetKeyName(kVariants.StatementSubType) == "AI_REFUSE_DEAL"
+							and DealManager.HasPendingDeal(pid, other) == false;
+					end, false) then
+				counterHold = 1.5;
+			end
+			counterHold = counterHold or CivvisTrade.COUNTER_HOLD_SECONDS;
 			if counterHold > 0 then
 				session.counter_wait = { turn = turn, refusal = dealAction };
 				CivvisTrade.restartReplyWindow(session);
@@ -17576,12 +17717,12 @@ CivvisHotseatPeaceHold = function(pid, subject)
 		local out = {};
 		pcall(function()
 			for _, unit in Players[owner]:GetUnits():Members() do
-				local row = GameInfo.Units[unit:GetType()];
-				local x, y = unit:GetX(), unit:GetY();
-				if row ~= nil and row.Domain == "DOMAIN_LAND"
-						and ((unit:GetCombat() or 0) > 0 or (unit:GetRangedCombat() or 0) > 0)
-						and (not visibleOnly or seen(x, y)) then
-					out[#out + 1] = { x, y };
+				if not visibleOnly or CivvisUnitVisible(pid, unit) then
+					local row = GameInfo.Units[unit:GetType()];
+					if row ~= nil and row.Domain == "DOMAIN_LAND"
+							and ((unit:GetCombat() or 0) > 0 or (unit:GetRangedCombat() or 0) > 0) then
+						out[#out + 1] = { unit:GetX(), unit:GetY() };
+					end
 				end
 			end
 		end);
@@ -18916,8 +19057,9 @@ CivvisLedger.expectCondemn = function(player, pid, unit, turn)
 				local atWar = diplomacy:IsAtWarWith(otherId) == true;
 				if atWar or bannedReligions ~= nil then
 					for _, target in Players[otherId]:GetUnits():Members() do
-						local info = GameInfo.Units[target:GetUnitType()];
-						if target:GetX() == x and target:GetY() == y and info ~= nil
+						local info = target:GetX() == x and target:GetY() == y and CivvisUnitVisible(pid, target)
+							and GameInfo.Units[target:GetUnitType()];
+						if info
 								and (tonumber(info.ReligiousStrength) or 0) > 0
 								and (atWar or targetBanned(target)) then
 							local key = tostring(otherId) .. ":" .. tostring(target:GetID());
@@ -20523,9 +20665,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 						CivvisK.guard(function()
 							for _, unit in other:GetUnits():Members() do
 								CivvisK.guard(function()
-									local ux, uy = unit:GetX(), unit:GetY();
-									if visibility:IsVisible(ux, uy) then
-										local distance = plotDistance(cx, cy, ux, uy);
+									if CivvisUnitVisible(cityPid, unit) then
+										local distance = plotDistance(cx, cy, unit:GetX(), unit:GetY());
 										if distance >= 0 and (nearestEnemy == nil
 											or distance < nearestEnemy) then
 											nearestEnemy = distance;
@@ -28371,7 +28512,7 @@ CivvisQueue.condemnWarPending = function(player, pid, row, turn)
 				local atWar = diplomacy:IsAtWarWith(otherId);
 				if atWar == true or CivvisQueue.warRequests[otherId] == turn then
 					for _, target in Players[otherId]:GetUnits():Members() do
-						if target:GetX() == x and target:GetY() == y then
+						if target:GetX() == x and target:GetY() == y and CivvisUnitVisible(pid, target) then
 							local info = GameInfo.Units[target:GetUnitType()];
 							if info ~= nil and (tonumber(info.ReligiousStrength) or 0) > 0 then
 								if atWar == true then return nil; end
@@ -28436,6 +28577,7 @@ CivvisQueue.strikeWarPending = function(player, pid, row, turn)
 	end
 	return try(function()
 		local diplomacy = player:GetDiplomacy();
+		if PlayersVisibility[pid]:IsVisible(x, y) ~= true then return nil; end
 		local plot = Map.GetPlot(x, y);
 		local owner = plot ~= nil and plot:GetOwner() or -1;
 		for target, requestTurn in pairs(CivvisQueue.warRequests) do
@@ -28444,7 +28586,7 @@ CivvisQueue.strikeWarPending = function(player, pid, row, turn)
 				-- A religious unit neither bars the plot nor is what a
 				-- strike is aimed at: a move onto its plot is legal at peace.
 				for _, other in Players[target]:GetUnits():Members() do
-					if other:GetX() == x and other:GetY() == y then
+					if other:GetX() == x and other:GetY() == y and CivvisUnitVisible(pid, other) then
 						local info = GameInfo.Units[other:GetUnitType()];
 						if info == nil or (tonumber(info.ReligiousStrength) or 0) <= 0 then
 							return target;
@@ -28869,7 +29011,8 @@ CivvisQueue.mobileStrikeTarget = function(player, pid, x, y)
 		local target = { x = x, y = y };
 		for _, unit in ipairs(units) do
 			local owner = unit:GetOwner();
-			if owner ~= pid and (Players[owner]:IsBarbarian() or diplomacy:IsAtWarWith(owner) == true) then
+			if owner ~= pid and CivvisUnitVisible(pid, unit)
+					and (Players[owner]:IsBarbarian() or diplomacy:IsAtWarWith(owner) == true) then
 				local kind = GameInfo.Units[unit:GetUnitType()];
 				if kind == nil or (kind.Domain ~= "DOMAIN_LAND") or target.id ~= nil then return nil; end
 				local id = unit:GetID();
@@ -30819,8 +30962,10 @@ CivvisBoard.noteMoveAttempt = function(subject, turn, fromX, fromY, wantX, wantY
 	};
 end;
 
--- Every plot a combat unit of a player we are at war with stands on, the
--- Barbarian seat included, keyed "x,y".
+-- A foreign roster includes units under fog and on visible plots where we
+-- cannot detect them. Use the acting seat's sight for movement, captures,
+-- attack reservations and peace decisions, just as on its published board.
+-- WorldInput.lua:1041 checks both the plot and the individual unit.
 CivvisBoard.hostilePlots = function(pid)
 	local plots = {};
 	local me = try(function() return Players[pid]; end, nil);
@@ -30836,6 +30981,7 @@ CivvisBoard.hostilePlots = function(pid)
 							and try(function() return diplomacy:IsAtWarWith(otherId); end, false) == true));
 				if hostile then
 					eachUnit(other, function(unit)
+						if not CivvisUnitVisible(pid, unit) then return; end
 						if not CivvisBoard.isCombatEscort(unit) then return; end
 						local x = tonumber(try(function() return unit:GetX(); end, nil));
 						local y = tonumber(try(function() return unit:GetY(); end, nil));
@@ -31751,9 +31897,6 @@ end;
 CivvisBoard.holdVisibleScoutCaptureLegs = function(pid, turn, rows)
 	local player = try(function() return Players[pid]; end, nil);
 	if player == nil then return; end
-	local visible = function(x, y)
-		return try(function() return PlayersVisibility[pid]:IsVisible(x, y); end, false) == true;
-	end
 	local scouts = {};
 	CivvisK.guard(function()
 		for _, otherId in ipairs(PlayerManager.GetAliveIDs() or {}) do
@@ -31763,10 +31906,11 @@ CivvisBoard.holdVisibleScoutCaptureLegs = function(pid, turn, rows)
 					and try(function() return other:IsBarbarian(); end, false) == true;
 				if barbarian then
 					eachUnit(other, function(unit)
+						if not CivvisUnitVisible(pid, unit) then return; end
 						if unitTypeName(unit) ~= "UNIT_SCOUT" then return; end
 						local x = tonumber(try(function() return unit:GetX(); end, nil));
 						local y = tonumber(try(function() return unit:GetY(); end, nil));
-						if x ~= nil and y ~= nil and visible(x, y) then
+						if x ~= nil and y ~= nil then
 							scouts[#scouts + 1] = {
 								id = tonumber(try(function() return unit:GetID(); end, nil)), x = x, y = y,
 							};
@@ -31961,11 +32105,12 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 					and try(function() return other:IsBarbarian(); end, false) == true;
 				if barbarian then
 					eachUnit(other, function(unit)
+						if not CivvisUnitVisible(pid, unit) then return; end
 						local name = unitTypeName(unit);
 						if not CivvisBoard.isCombatEscort(unit) then return; end
 						local x = tonumber(try(function() return unit:GetX(); end, nil));
 						local y = tonumber(try(function() return unit:GetY(); end, nil));
-						if x ~= nil and y ~= nil and visible(x, y) then
+						if x ~= nil and y ~= nil then
 							local raider = {
 								id = tonumber(try(function() return unit:GetID(); end, nil)),
 								unit = unit,
@@ -32371,13 +32516,14 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 					and try(function() return other:IsBarbarian(); end, false) == true;
 				if barbarian then
 					eachUnit(other, function(unit)
+						if not CivvisUnitVisible(pid, unit) then return; end
 						local name = unitTypeName(unit);
 						-- Barb scouts have a measured two-plot civilian-capture
 						-- floor; other combat units use the host path below.
 						if name ~= "UNIT_SCOUT" and not CivvisBoard.isCombatEscort(unit) then return; end
 						local x = tonumber(try(function() return unit:GetX(); end, nil));
 						local y = tonumber(try(function() return unit:GetY(); end, nil));
-						if x ~= nil and y ~= nil and visible(x, y) then
+						if x ~= nil and y ~= nil then
 							threats[#threats + 1] = {
 								id = tonumber(try(function() return unit:GetID(); end, nil)),
 								unit = unit, name = name, x = x, y = y,
@@ -33271,6 +33417,10 @@ end;
 -- orders settle. Two repair frames per turn bound a persistent refusal without
 -- handing the production decision to the harness.
 CivvisFrames.repairProduction = function(player, pid, turn)
+	-- The Single Player adapter deliberately hides the person's
+	-- HasSentTurnComplete. Check our own handoff before opening a
+	-- second repair while the first production request is settling.
+	if cfg.SoloEmbedded == true and CivvisSolo.channel.closing(turn) then return false; end
 	if not cfg.CivvisDecides or (CivvisFrames.productionRepairs or 0) >= 2 then return false; end
 	if CivvisQueue.parkingClosedTurn == turn and CivvisQueue.congressHandoffTurn ~= turn then return false; end
 	-- A forced end can already be settling when an empty queue is noticed.
@@ -34991,6 +35141,11 @@ local function settleTurn(player, pid, turn, playFallback)
 			return false;
 		end
 	end
+
+	-- The in-process engine resumes on UI frames. A burst of core
+	-- events cannot count down its time limit. The Mark context owns
+	-- the watchdog and releases the seat on failure or timeout.
+	if cfg.SoloEmbedded == true then return false; end
 
 	-- A combat frame has its own short budget and no fallback: past it the
 	-- frame is abandoned by name and the turn ends as it always did. The

@@ -9,7 +9,7 @@ use crate::ai::advanced::tests::{strategic_wonder_fixture, wonder_plan};
 /// landed on either side: our space race trails.
 fn race_board() -> (Game, u32, Item, Item) {
     let (mut game, city) = strategic_wonder_fixture(6_451, "mahabodhi_temple");
-    std::sync::Arc::make_mut(&mut game.rules)
+    game.edit_rules()
         .wonders
         .get_mut("mahabodhi_temple")
         .unwrap()

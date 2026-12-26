@@ -889,6 +889,7 @@ use civvis::mirror::{
 
 fn default_decision_arm() -> DecisionArm<'static> {
     DecisionArm {
+        roster_plan: false,
         war_from_plan: false,
         forced_on: &[],
         withheld: &[],
@@ -3165,6 +3166,7 @@ fn dialogue_never_declares_war_rides_every_bridge_reply_only_when_selected() {
             &snapshot,
             &state,
             DecisionArm {
+                roster_plan: false,
                 war_from_plan: false,
                 forced_on: &[],
                 withheld: &withheld,
@@ -9878,6 +9880,7 @@ fn held_envoys_are_spent_by_the_plan_and_cross_as_envoy_orders() {
         &snapshot,
         &capped_state,
         DecisionArm {
+            roster_plan: false,
             war_from_plan: false,
             forced_on: &[],
             withheld: &withheld,

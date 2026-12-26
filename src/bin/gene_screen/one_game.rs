@@ -302,9 +302,10 @@ impl<'a> Table<'a> {
         if self.rhai_live {
             // The measured seats are off the handicap, so the rung's bonus is the
             // chairs' alone.
-            let rules = std::sync::Arc::make_mut(&mut world.rules);
+            let rules = world.edit_rules();
             if let Some(rung) = rules.difficulties.get_mut(self.difficulty.as_str()) {
                 rung.ai_combat_strength += RHAI_LIVE_EDGE;
+                rung.ai_strength_not_the_rungs += RHAI_LIVE_EDGE;
             }
         }
         if profile.rival_no_era_boosts {
@@ -352,6 +353,9 @@ impl<'a> Table<'a> {
             let genome = rhai_live_genome(genes);
             let mut rhai = rival_seat_on(genes, &genome, seed, offset, profile.rival_pace);
             rhai.set_rival_votes_as_rhai_five();
+            // Frozen means the rules of every planning seat too, not only the
+            // list: see `AdvancedAi::plays_planning_rules`.
+            rhai.set_rival_rules_frozen();
             rhai
         } else if profile.faithful {
             faithful_rival_seat(genes, seed, offset, profile.rival_pace)
@@ -639,6 +643,30 @@ mod tests {
             .expect("a thread")
             .join()
             .expect("the game");
+    }
+
+    /// ⭐ FROZEN MEANS THE PLANNING SEATS' RULES TOO. A `rhai-5-live` chair
+    /// plays its frozen list and no rule switched on for every
+    /// victory-planning seat; the measured seat, and a chair that follows our
+    /// defaults by design, play them.
+    #[test]
+    fn a_rhai_live_chair_takes_no_rule_from_victory_planning() {
+        let genes = gene_table();
+        let chair_of = |rival_mod: Option<&str>| {
+            let profile = Profile {
+                rival_mod: rival_mod.map(str::to_string),
+                ..Profile::deity_field()
+            };
+            let table = Table::new(&profile, &genes, 0, 7, &[], None);
+            let index = (0..profile.players)
+                .find(|&index| table.rival_chair(index).is_some())
+                .expect("a rival chair");
+            table.seat(index, &mut Vec::new())
+        };
+        assert!(!chair_of(Some(RHAI_LIVE)).plays_planning_rules());
+        assert!(!chair_of(Some(RHAI_MOODS)).plays_planning_rules());
+        assert!(chair_of(None).plays_planning_rules());
+        assert!(seat_with_genome(&genes, &faithful_genome(&genes)).plays_planning_rules());
     }
 
     /// `--seat-cheat-level` pays the measured seat what a Deity rival is paid

@@ -319,6 +319,11 @@
       "verified": true,
       "note": "Verified row by row. Chaplain's +20 adjacent heal matches. Auxiliary Ships, Supply Fleet and Supercarrier do not let a ship heal as if it were home: each pays 5 in enemy territory and 10 in neutral. CIVVIS modelled all three as a boolean 'heal anywhere' worth the full 20, which roughly doubled naval sustain in neutral water and quadrupled it in enemy water."
     },
+    "ADJUST_UNIT_IGNORE_RIVERS": {
+      "status": "implemented",
+      "verified": true,
+      "note": "Verified row by row across both shipped Gathering Storm rows (install XML and DebugGameplay.sqlite identical): both import directly into data/modifiers.json and execute in river-crossing movement and combat. AMPHIBIOUS_BONUS_IGNORE_RIVERS wires onto data/promotions.json (amphibious, read by MovementTables::promo_ignore_rivers and melee river-attack waivers), and MOD_IGNORE_CROSSING_RIVERS_COST wires onto data/units.json (helicopter via innate ABILITY_IGNORE_CROSSING_RIVERS_COST on CLASS_HELICOPTER, replacing the hardcoded ignores_river_movement_cost flag; its inactive religious twin ABILITY_RELIGIOUS_IGNORE_TERRAIN_COST also executes through Missionary Zeal's religious_flat_movement)."
+    },
     "ADJUST_UNIT_IGNORE_SHORES": {
       "status": "implemented",
       "verified": true,
@@ -327,7 +332,7 @@
     "ADJUST_UNIT_IGNORE_TERRAIN_COST": {
       "status": "implemented",
       "verified": true,
-      "note": "Verified row by row across all 8 shipped Gathering Storm rows (install XML and DebugGameplay.sqlite identical): 6 rows import directly into data/modifiers.json covering promotions (ALPINE_IGNORE_HILLS_MOVEMENT_PENALTY on alpine, RANGER_IGNORE_FOREST_MOVEMENT_PENALTY on ranger) and innate unit abilities (ETHIOPIAN_OROMO_CAVALRY_IGNORE_HILLS_MOVEMENT_PENALTY on oromo_cavalry, KHEVSURETI_IGNORE_HILLS on khevsureti, NAGAO_FOREST_MOVEMENT on kongo_shield_bearer, and MOD_IGNORE_TERRAIN_COST Type=ALL on helicopter, whose inactive religious twin ABILITY_RELIGIOUS_IGNORE_TERRAIN_COST also executes through Missionary Zeal's religious_flat_movement). The remaining 2 rows (ALPINE_TRAINING_IGNORE_HILLS and ALTITUDE_TRAINING_IGNORE_HILLS) belong to inactive Natural Wonder proximity abilities granted by Matterhorn and Mount Everest GameModifiers via PLOT_ADJACENT_FEATURE_TYPE_MATCHES -- a plot-adjacency trigger outside ModifierRequirement rather than an effect-family gap."
+      "note": "Verified row by row across all 8 shipped Gathering Storm rows (install XML and DebugGameplay.sqlite identical): all 8 now import directly into data/modifiers.json covering promotions (ALPINE_IGNORE_HILLS_MOVEMENT_PENALTY on alpine, RANGER_IGNORE_FOREST_MOVEMENT_PENALTY on ranger), innate unit abilities (ETHIOPIAN_OROMO_CAVALRY_IGNORE_HILLS_MOVEMENT_PENALTY on oromo_cavalry, KHEVSURETI_IGNORE_HILLS on khevsureti, NAGAO_FOREST_MOVEMENT on kongo_shield_bearer, and MOD_IGNORE_TERRAIN_COST Type=ALL on helicopter, whose inactive religious twin ABILITY_RELIGIOUS_IGNORE_TERRAIN_COST also executes through Missionary Zeal's religious_flat_movement), and the two Natural Wonder proximity abilities (ALPINE_TRAINING_IGNORE_HILLS on matterhorn and ALTITUDE_TRAINING_IGNORE_HILLS on mount_everest via GameModifiers + PLOT_ADJACENT_FEATURE_TYPE_MATCHES + unit_ability requirements)."
     },
     "ADJUST_UNIT_MAINTENANCE_DISCOUNT": {
       "status": "implemented",
@@ -348,6 +353,11 @@
       "status": "implemented",
       "verified": true,
       "note": "Raid and Total War multiply pillage yields by 2 -- the shipped Amount is a multiplier, not a percentage. CIVVIS read it as +50%."
+    },
+    "ADJUST_UNIT_POST_COMBAT_YIELD": {
+      "status": "implemented",
+      "verified": true,
+      "note": "Verified row by row across all 11 shipped Gathering Storm rows (7 in DebugGameplay.sqlite cache plus 4 Leader Pass / nested rows in install XML, every shared row identical). Six modelled-owner rows import directly into data/modifiers.json without double-counting: BOARDING_GOLD_FROM_NAVAL_VICTORY (100% Gold vs DOMAIN_SEA on promotions.json boarding), NIHANG_FAITH_FOR_VICTORIES (50% Faith on promotions.json trehsool_mukh), MANDEKALU_POST_COMBAT_GOLD (100% Gold on units.json mandekalu_cavalry), ROUGH_RIDER_POST_COMBAT_CULTURE (50% Culture on home continent on units.json rough_rider), NATIVECONQUEST_ADJUSTPOSTCOMBATYIELD (50% Gold vs earlier-era units on policies.json native_conquest), and TRAIT_LEADER_FAITH_KILLS (50% Faith on civs.json Georgia/Tamar, preserving BBG's 100% ability override). The remaining 5 rows also execute in combat resolution: GOD_OF_WAR_FAITH_KILLS_MODIFIER (50% Faith within 8 tiles of any Holy Site via pantheon_effect), UNIQUE_LEADER_CULTURE_KILLS (Gorgo's 50% Culture via pay_leader_for_a_kill), and HARALD_LEVIED_UNITS_{CULTURE,FAITH,SCIENCE} (Varangian Harald's 50% levied-kill yields via pay_varangian_kill)."
     },
     "ADJUST_UNIT_PRODUCTION": {
       "status": "implemented",
@@ -451,7 +461,7 @@
     "GRANT_ABILITY": {
       "status": "implemented",
       "verified": true,
-      "note": "Verified row by row against the cache: 139 rows, the second-largest effect. Every owner whose content CIVVIS models remains checked through its real consumer: training XP buildings, governments and policies, Ordu movement/XP, Inquisition and Religious Orders. The fixed owner-list limitation is removed: a named modifier can now grant any ability identity, nested attachments compile it into the numeric effect graph, and has_ability resolves active runtime, policy, tree, civilization, building, wonder and religion sources. Unrepresented unique units, leaders, game modes and the nonexistent walking Great General unit remain content/model boundaries rather than an effect-family gap."
+      "note": "Verified row by row against the cache: 139 rows, the second-largest effect. Every owner whose content CIVVIS models remains checked through its real consumer: training XP buildings, governments and policies, Ordu movement/XP, Inquisition and Religious Orders. The fixed owner-list limitation is removed: a named modifier can now grant any ability identity, nested attachments compile it into the numeric effect graph, and has_ability resolves active runtime, policy, tree, civilization, building, wonder and religion sources. GameModifiers Natural Wonder proximity grants (MATTERHORN_ADJACENT_UNITS_GRANT_ABILITY -> alpine_training, EVEREST_ADJACENT_UNITS_GRANT_ABILITY -> altitude_training, GIANTS_CAUSEWAY_GRANT_UNIT_ABILITY -> spear_of_fionn) now import directly into data/modifiers.json via PLOT_ADJACENT_FEATURE_TYPE_MATCHES + COLLECTION_ALL_UNITS and wire onto data/features.json contextual_modifiers, evaluated persistently in visit_wonders. Unrepresented unique units, leaders, game modes and the nonexistent walking Great General unit remain content/model boundaries rather than an effect-family gap."
     },
     "GRANT_AIR_SLOTS": {
       "status": "implemented",

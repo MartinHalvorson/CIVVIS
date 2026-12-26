@@ -249,6 +249,14 @@ fn war_on_a_close_ally_of_old_calls_on_everyone() {
     at_peace.active_emergencies.clear();
     let paid = |game: &Game| game.whole_route_yields(&route).production;
     assert_eq!(paid(&game), paid(&at_peace) + 2.0);
+    // The city it goes to gets as much.
+    let received = |game: &Game| {
+        let mut with = game.clone();
+        with.routes.push(route.clone());
+        let production = |game: &Game| game.city_yields(route.dest).production;
+        production(&with) - production(game)
+    };
+    assert!(received(&game) > received(&at_peace) + 1.5);
 
     // Taken: the betrayer fights the members who fought at -3 from now on.
     let mut taken = game.clone();

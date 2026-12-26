@@ -114,6 +114,15 @@ local function each(list) return function() local i = 0 return function() i = i 
 local function turn(now, has, options)
     options = options or {}
     local h = world(options.mode or "moonshot")
+    if options.deal then h.properties.CivvisRivalsSite1 = options.deal end
+    if options.harbor then
+        h.info.Districts[4] = {DistrictType = "DISTRICT_HARBOR"}
+        h.p.districts = {{GetType = constant(4)}}
+        h.properties.CivvisRivalsLiberty1 = options.built
+    elseif options.tour then
+        h.info.Districts[4] = {DistrictType = "DISTRICT_THEATER"}
+        h.p.districts = {{GetType = constant(4)}, {GetType = constant(4)}}
+    end
     if options.faith then
         local seat = options.seat or 1
         local rival = h.players[seat]
@@ -235,6 +244,9 @@ do
     seeks(ready, "MYSTICISM", {mode = "split", seat = 1, turns = 2})
     takes(nil, ready, "MYSTICISM", {mode = "mixed", faith = true})
     seeks(ready, "MYSTICISM", {mode = "holy"})
+    -- The site drew HolyRoller for this seat. Follow the same civic
+    -- route as an explicit HolyRoller game, even without a known threat.
+    seeks(ready, "MYSTICISM", {mode = "site", deal = "1=holy", unmet = 3})
     seeks(ready, "MYSTICISM", nil, "MYSTICISM")
     seeks(known("FEUDALISM", "MYSTICISM"), "DRAMA_POETRY")
     seeks(known("FEUDALISM", "DRAMA_POETRY", "MYSTICISM"), "THEOLOGY")
@@ -251,7 +263,21 @@ do
     end
 end
 
--- Without such a threat the game's own order stands up to Ideology.
+-- Give a specialist the civic that unlocks the next move.
+do
+    local ready = known("MERCANTILISM", "DIVINE_RIGHT")
+    takes("COLONIALISM", ready, "CIVIL_ENGINEERING", {mode="swing", harbor=true})
+    takes("COLONIALISM", ready, "COLONIALISM", {mode="swing", harbor=true, built=true})
+    takes("COLONIALISM", ready, "COLONIALISM", {mode="swing", harbor=true, turns=1})
+    takes("COLONIALISM", ready, "COLONIALISM", {mode="swing"})
+    takes("COLONIALISM", known("MERCANTILISM"), "COLONIALISM", {mode="swing", harbor=true})
+    takes("CIVIL_ENGINEERING", ready, "COLONIALISM", {mode="tourist", tour=true})
+    takes("CIVIL_ENGINEERING", known("CONSERVATION"), "CULTURAL_HERITAGE", {mode="tourist", tour=true})
+    takes("MEDIEVAL_FAIRES", known("FEUDALISM", "DRAMA_POETRY"), "MYSTICISM",
+        {mode="holy", faith=true, unmet=3})
+end
+
+-- Without those conditions the game's own order stands up to Ideology.
 for _, mode in ipairs({"moonshot", "tourist", "holy", "swing", "siege"}) do
     takes("MYSTICISM", known("FOREIGN_TRADE"), "MYSTICISM", {mode = mode})
     takes("OPERA_BALLET", known("THE_ENLIGHTENMENT"), "OPERA_BALLET", {mode = mode})

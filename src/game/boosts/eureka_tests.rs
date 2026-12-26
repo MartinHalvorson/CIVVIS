@@ -307,3 +307,26 @@ fn two_fishing_boats_on_resources_bring_celestial_navigation() {
     build(&mut game, "fishing_boats", land[1]);
     assert!(game.players[0].boosted_techs.contains(&navigation));
 }
+
+/// Live: twenty-two first Classical and Industrial Wonders brought Buttress and Flight
+/// their Eurekas on the turn they were finished. The rows' 2 and 5 count eras from 1.
+#[test]
+fn a_classical_wonder_helps_buttress_and_an_industrial_one_flight() {
+    let (mut game, ground) = homestead();
+    let city = game.player_city_ids(0)[0];
+    let helped = |game: &Game, tech: &str| {
+        let boost = game.rules.techs[tech].boost.clone().unwrap();
+        game.boost_met(0, &boost)
+    };
+    let mut raise = |wonder: &str| {
+        let there = game.cities.get_mut(&city).unwrap();
+        there.wonders.clear();
+        there.wonders.insert(Name::new(wonder), ground[0]);
+        game.board_written();
+        (helped(&game, "buttress"), helped(&game, "flight"))
+    };
+    assert_eq!(raise("pyramids"), (false, false), "Ancient");
+    assert_eq!(raise("colosseum"), (true, false), "Classical");
+    assert_eq!(raise("forbidden_city"), (true, false), "Renaissance");
+    assert_eq!(raise("big_ben"), (true, true), "Industrial");
+}

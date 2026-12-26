@@ -1,6 +1,6 @@
 //! Fog-honest decision rankers and bounded-horizon payoff evaluators.
 //!
-//! Covers two strictly fog-honest decision domains:
+//! Covers three strictly fog-honest decision domains:
 //!
 //! 1. **City-site selection (`CitySiteRanker`)**: extracts 26 fog-honest
 //!    features (`FEATURE_COUNT`) for any legal settleable plot using explored
@@ -16,22 +16,27 @@
 //!    for staying at peace vs declaring war on each legal major rival target,
 //!    scored via pool-size-calibrated listwise softmax margin gating
 //!    (`"civvis-war-decision-ranker-v2"`).
+//! 3. **Early production queue (`EarlyProdRanker`, turns 1–60)**: extracts 32
+//!    fog-honest city, empire, defensive, and strategic-bucket interaction
+//!    features (`EARLY_PROD_FEATURE_COUNT`) across Settler, Military, Walls,
+//!    District, Building, and Civilian candidates, scored via pool-size-calibrated
+//!    listwise softmax margin gating (`"civvis-early-prod-ranker-v2"`).
 //!
 //! Artifacts are produced by `tools/train_decision_ranker.py`. Malformed,
 //! non-finite, or feature-mismatched artifacts fail closed, and weak margins
 //! abstain in favor of the scripted `AdvancedAi` heuristic.
 //!
-//! Production `AdvancedAi` leaves both rankers unset (`None`) unless empirically
+//! Production `AdvancedAi` leaves all rankers unset (`None`) unless empirically
 //! promoted on unseen Deity seeds; offline evaluation and counterfactual corpus
-//! collection attach them explicitly through `AdvancedAi::set_city_site_ranker`
-//! and `AdvancedAi::set_war_decision_ranker`.
+//! collection attach them explicitly through `AdvancedAi::set_city_site_ranker`,
+//! `AdvancedAi::set_war_decision_ranker`, and `AdvancedAi::set_early_prod_ranker`.
 
 use std::fs;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::game::{effective_strength, Game};
+use crate::game::{effective_strength, Game, Item};
 use crate::Pos;
 
 /// Legacy v1 JSON schema (pairwise max-sibling probability gating).
@@ -45,6 +50,12 @@ pub const CITY_SITE_RANKER_SCHEMA: &str = CITY_SITE_RANKER_SCHEMA_V2;
 
 /// Canonical war go/no-go & target-choice ranker schema shared with `tools/train_decision_ranker.py`.
 pub const WAR_DECISION_RANKER_SCHEMA: &str = "civvis-war-decision-ranker-v2";
+
+/// Canonical early production queue ranker schema shared with `tools/train_decision_ranker.py`.
+pub const EARLY_PROD_RANKER_SCHEMA: &str = "civvis-early-prod-ranker-v2";
+
+/// Inclusive upper raw turn bound for the early production queue domain (`1..=60`).
+pub const EARLY_PROD_MAX_TURN: u32 = 60;
 
 /// Stack-allocated pool limit for allocation-free softmax ranking on the hot path.
 const STACK_POOL_CAP: usize = 64;
@@ -1619,6 +1630,647 @@ pub fn extract_war_target_features(
     )
 }
 
+/// Number of fog-honest features per candidate production item in the turns
+/// 1–60 early production queue domain.
+pub const EARLY_PROD_FEATURE_COUNT: usize = 32;
+
+/// Canonical feature names in exact vector order for [`EarlyProdRanker`].
+/// Every loaded artifact must match this list verbatim.
+pub const EARLY_PROD_FEATURE_NAMES: [&str; EARLY_PROD_FEATURE_COUNT] = [
+    "is_scripted_choice",
+    "scripted_rank_inv",
+    "bucket_settler",
+    "bucket_military",
+    "bucket_walls",
+    "bucket_district",
+    "bucket_building",
+    "bucket_civilian",
+    "is_ranged_military",
+    "is_campus_or_holy_site",
+    "is_encampment",
+    "is_builder",
+    "is_scout",
+    "is_trader",
+    "turns_to_complete",
+    "item_cost_norm",
+    "ix_walls_x_threat",
+    "ix_walls_x_frontier",
+    "ix_military_x_threat",
+    "ix_military_x_power_gap",
+    "ix_military_x_early",
+    "ix_settler_x_safe_early",
+    "ix_settler_x_pop",
+    "ix_settler_x_capital",
+    "ix_settler_x_threat",
+    "ix_district_x_peace",
+    "ix_district_x_infra",
+    "ix_building_x_capital",
+    "ix_building_x_infra",
+    "ix_builder_x_tile_pressure",
+    "ix_scout_x_early",
+    "ix_turns_x_threat",
+];
+
+/// High-leverage strategic bucket for an early-game (turns 1–60) city
+/// production candidate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum EarlyProdBucket {
+    Settler,
+    Military,
+    Walls,
+    District,
+    Building,
+    Civilian,
+    Other,
+}
+
+impl EarlyProdBucket {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Settler => "settler",
+            Self::Military => "military",
+            Self::Walls => "walls",
+            Self::District => "district",
+            Self::Building => "building",
+            Self::Civilian => "civilian",
+            Self::Other => "other",
+        }
+    }
+}
+
+/// Classify any legal production [`Item`] into its strategic early-game bucket.
+pub fn classify_early_prod_bucket(g: &Game, item: &Item) -> EarlyProdBucket {
+    match item {
+        Item::Unit { unit } => {
+            if *unit == "settler" {
+                EarlyProdBucket::Settler
+            } else if *unit == "builder" || *unit == "trader" {
+                EarlyProdBucket::Civilian
+            } else if let Some(spec) = g.rules.units.get(*unit) {
+                if spec.promotion_class == "recon" {
+                    EarlyProdBucket::Civilian
+                } else if spec.class == "military" {
+                    EarlyProdBucket::Military
+                } else {
+                    EarlyProdBucket::Other
+                }
+            } else {
+                EarlyProdBucket::Other
+            }
+        }
+        Item::Building { building } => {
+            if g.rules.is_wall(*building) {
+                EarlyProdBucket::Walls
+            } else {
+                EarlyProdBucket::Building
+            }
+        }
+        Item::District { .. } => EarlyProdBucket::District,
+        _ => EarlyProdBucket::Other,
+    }
+}
+
+/// Extracted fog-honest features for one early production queue candidate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EarlyProdFeatures {
+    pub values: [f64; EARLY_PROD_FEATURE_COUNT],
+}
+
+impl EarlyProdFeatures {
+    #[inline]
+    pub fn as_slice(&self) -> &[f64] {
+        &self.values
+    }
+}
+
+/// Precomputed city & empire fog-honest context shared across all candidate
+/// items evaluated for a single city production decision.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EarlyProdContext {
+    pub turn_norm: f64,
+    pub own_cities_norm: f64,
+    pub is_capital: f64,
+    pub city_pop_norm: f64,
+    pub visible_enemy_near_city: f64,
+    pub visible_enemy_near_empire: f64,
+    pub nearest_foreign_city_prox: f64,
+    pub active_major_wars: f64,
+    pub ln_military_power_ratio: f64,
+    pub city_has_walls: f64,
+    pub city_infra_density: f64,
+    pub worker_tile_pressure: f64,
+}
+
+/// Strictly fog-honest public HUD military strength reader.
+///
+/// For `viewer`, returns own military power. For met rivals, reads ONLY the
+/// frozen public Civ VI HUD ribbon figure (`observed_military_power`) when
+/// available, never live hidden rival treasuries (`players[other].gold`) or
+/// unseen units. When called on an unprojected board without
+/// `observed_military_power`, counts only units visible to `viewer`.
+fn public_hud_military_power(
+    g: &Game,
+    viewer: usize,
+    other: usize,
+    is_visible: &impl Fn(Pos) -> bool,
+) -> f64 {
+    if other == viewer {
+        return g.military_power(viewer).max(0.0);
+    }
+    if !g.has_met(viewer, other) {
+        return 0.0;
+    }
+    if let Some(&hud) = g.observed_military_power.get(&other) {
+        return hud.max(0.0);
+    }
+    let mut visible_sum = 0.0;
+    for unit in g.units.values() {
+        if unit.owner != other {
+            continue;
+        }
+        if !is_visible(unit.pos) || !g.unit_visible_to(unit.id, viewer) {
+            continue;
+        }
+        let spec = &g.rules.units[unit.kind];
+        if spec.class != "military" {
+            continue;
+        }
+        visible_sum += effective_strength(g.unit_strength(unit, false), unit.hp).max(1.0);
+    }
+    visible_sum
+}
+
+impl EarlyProdContext {
+    /// Extract the strictly fog-honest city and empire defensive/economic
+    /// context for city `cid` of player `pid`.
+    ///
+    /// Fog-honesty guarantees:
+    /// - Never reads unexplored tiles (`!explored.contains(&p)` or
+    ///   `terrain == "unknown"`).
+    /// - Rival units are read ONLY when `is_visible(u.pos)` AND
+    ///   `g.unit_visible_to(u.id, pid)`.
+    /// - Foreign cities are read ONLY when `explored.contains(&city.pos)`
+    ///   (position only; never live hidden walls, pop, or queues).
+    /// - Rival military strength reads ONLY `observed_military_power` (public
+    ///   HUD ribbon for met rivals) and never live hidden rival treasuries.
+    /// - Resource bonuses on own unimproved tiles check `resource_visible_to`.
+    pub fn extract_with_visibility(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        is_visible: impl Fn(Pos) -> bool,
+    ) -> Self {
+        let player = &g.players[pid];
+        let explored = &player.explored;
+        let city = &g.cities[&cid];
+        let city_pos = city.pos;
+
+        let mut own_city_positions: Vec<Pos> = Vec::new();
+        let mut nearest_foreign_dist = i32::MAX;
+        for c in g.cities.values() {
+            if c.owner == pid {
+                own_city_positions.push(c.pos);
+            } else if explored.contains(&c.pos)
+                && g.players
+                    .get(c.owner)
+                    .is_some_and(|pl| pl.alive && pl.is_major())
+            {
+                let d = g.wdist(city_pos, c.pos);
+                if d < nearest_foreign_dist {
+                    nearest_foreign_dist = d;
+                }
+            }
+        }
+
+        let mut enemy_near_city = 0.0_f64;
+        let mut enemy_near_empire = 0.0_f64;
+        let mut own_builders = 0usize;
+        for unit in g.units.values() {
+            if unit.owner == pid {
+                if unit.kind == "builder" {
+                    own_builders += 1;
+                }
+                continue;
+            }
+            if !is_visible(unit.pos) || !g.unit_visible_to(unit.id, pid) {
+                continue;
+            }
+            let spec = &g.rules.units[unit.kind];
+            if spec.class != "military" {
+                continue;
+            }
+            let weight = if g.is_at_war(pid, unit.owner) || g.players[unit.owner].is_barbarian {
+                1.0
+            } else if g.players[unit.owner].is_major() && !g.same_team(pid, unit.owner) {
+                0.35
+            } else {
+                0.0
+            };
+            if weight <= 0.0 {
+                continue;
+            }
+            let eff = effective_strength(g.unit_strength(unit, false), unit.hp).max(1.0);
+            let d_city = g.wdist_capped(unit.pos, city_pos, 7);
+            if d_city <= 5 {
+                let prox = (6 - d_city) as f64 / 5.0;
+                enemy_near_city += weight * eff * prox;
+            }
+            let mut min_emp_dist = d_city;
+            for &op in &own_city_positions {
+                let d = g.wdist_capped(unit.pos, op, 7);
+                if d < min_emp_dist {
+                    min_emp_dist = d;
+                }
+            }
+            if min_emp_dist <= 6 {
+                let prox = (7 - min_emp_dist) as f64 / 6.0;
+                enemy_near_empire += weight * eff * prox;
+            }
+        }
+
+        let mut active_wars = 0usize;
+        let mut max_met_rival_power = 0.0_f64;
+        for other in &g.players {
+            if other.id == pid || !other.alive || !other.is_major() {
+                continue;
+            }
+            if g.is_at_war(pid, other.id) {
+                active_wars += 1;
+            }
+            if g.has_met(pid, other.id) {
+                let p = public_hud_military_power(g, pid, other.id, &is_visible);
+                if p > max_met_rival_power {
+                    max_met_rival_power = p;
+                }
+            }
+        }
+        let own_power = public_hud_military_power(g, pid, pid, &is_visible);
+        let ln_military_power_ratio = if max_met_rival_power > 0.0 {
+            libm::log((own_power + 10.0) / (max_met_rival_power + 10.0)).clamp(-2.5, 2.5)
+        } else {
+            0.0
+        };
+
+        // Unimproved workable owned land tiles in this city's ring 1..=3.
+        let mountain_name = crate::name!("mountain");
+        let mut unimproved_score = 0.0_f64;
+        g.map.for_each_disk(city_pos, 3, |p| {
+            if p == city_pos || !explored.contains(&p) {
+                return;
+            }
+            let Some(tile) = g.map.get(p) else {
+                return;
+            };
+            if tile.terrain.as_str() == "unknown" || tile.owner_city != Some(cid) {
+                return;
+            }
+            if g.rules.is_water(tile)
+                || !g.rules.is_passable(tile)
+                || tile.terrain == mountain_name
+                || g.tile_is_natural_wonder(tile)
+                || tile.improvement.is_some()
+                || city.districts.iter().any(|(_, dp)| *dp == p)
+            {
+                return;
+            }
+            unimproved_score += 1.0;
+            if let Some(res) = tile.resource {
+                if g.resource_visible_to(pid, res) {
+                    unimproved_score += 0.5;
+                }
+            }
+        });
+        let worker_tile_pressure = (unimproved_score
+            / ((city.pop.max(1) as f64 + 1.0) * (1.0 + own_builders as f64)))
+            .clamp(0.0, 2.0);
+
+        Self {
+            turn_norm: (g.turn as f64 / EARLY_PROD_MAX_TURN as f64).clamp(0.0, 1.5),
+            own_cities_norm: (own_city_positions.len() as f64 / 6.0).clamp(0.0, 2.0),
+            is_capital: if city.is_capital { 1.0 } else { 0.0 },
+            city_pop_norm: (city.pop.max(1) as f64 / 8.0).clamp(0.0, 2.0),
+            visible_enemy_near_city: (enemy_near_city / 100.0).clamp(0.0, 2.5),
+            visible_enemy_near_empire: (enemy_near_empire / 150.0).clamp(0.0, 2.5),
+            nearest_foreign_city_prox: if nearest_foreign_dist == i32::MAX {
+                0.0
+            } else {
+                (1.0 - nearest_foreign_dist as f64 / 16.0).clamp(0.0, 1.0)
+            },
+            active_major_wars: (active_wars as f64 / 3.0).clamp(0.0, 1.5),
+            ln_military_power_ratio,
+            city_has_walls: if g.city_max_wall_hp(city) > 0 {
+                1.0
+            } else {
+                0.0
+            },
+            city_infra_density: ((city.districts.len() + city.buildings.len()) as f64 / 6.0)
+                .clamp(0.0, 2.0),
+            worker_tile_pressure,
+        }
+    }
+}
+
+/// Extract all 32 strictly fog-honest features for one production candidate
+/// `item` in city `cid` given precomputed [`EarlyProdContext`].
+pub fn extract_early_prod_features_with_context(
+    g: &Game,
+    pid: usize,
+    cid: u32,
+    item: &Item,
+    ctx: &EarlyProdContext,
+    is_scripted_choice: bool,
+    scripted_rank: usize,
+) -> EarlyProdFeatures {
+    let bucket = classify_early_prod_bucket(g, item);
+    let bucket_settler = if bucket == EarlyProdBucket::Settler {
+        1.0
+    } else {
+        0.0
+    };
+    let bucket_military = if bucket == EarlyProdBucket::Military {
+        1.0
+    } else {
+        0.0
+    };
+    let bucket_walls = if bucket == EarlyProdBucket::Walls {
+        1.0
+    } else {
+        0.0
+    };
+    let bucket_district = if bucket == EarlyProdBucket::District {
+        1.0
+    } else {
+        0.0
+    };
+    let bucket_building = if bucket == EarlyProdBucket::Building {
+        1.0
+    } else {
+        0.0
+    };
+    let bucket_civilian = if bucket == EarlyProdBucket::Civilian {
+        1.0
+    } else {
+        0.0
+    };
+
+    let (is_ranged_military, is_builder, is_scout, is_trader) = match item {
+        Item::Unit { unit } => {
+            let spec = g.rules.units.get(*unit);
+            let ranged = spec.is_some_and(|s| s.class == "military" && s.ranged_strength > 0.0);
+            let scout = spec.is_some_and(|s| s.promotion_class == "recon");
+            (
+                if ranged { 1.0 } else { 0.0 },
+                if *unit == "builder" { 1.0 } else { 0.0 },
+                if scout { 1.0 } else { 0.0 },
+                if *unit == "trader" { 1.0 } else { 0.0 },
+            )
+        }
+        _ => (0.0, 0.0, 0.0, 0.0),
+    };
+
+    let (is_campus_or_holy_site, is_encampment) = match item {
+        Item::District { district, .. } => {
+            let fam = g.district_family(*district);
+            (
+                if fam == "campus" || fam == "holy_site" {
+                    1.0
+                } else {
+                    0.0
+                },
+                if fam == "encampment" { 1.0 } else { 0.0 },
+            )
+        }
+        _ => (0.0, 0.0),
+    };
+
+    let remaining_cost = g.item_remaining_cost_for_city(pid, cid, item).max(0.0);
+    let city_prod = g.city_production_for_item(cid, item).max(1.0);
+    let turns_to_complete = ((remaining_cost / city_prod) / 15.0).clamp(0.0, 2.0);
+    let item_cost_norm = (remaining_cost / 120.0).clamp(0.0, 2.5);
+
+    let war_pressure = ctx.active_major_wars.min(1.0);
+    let threat_local =
+        (ctx.visible_enemy_near_city + 0.75 * war_pressure + 0.5 * ctx.nearest_foreign_city_prox)
+            .clamp(0.0, 2.5);
+    let threat_empire = (ctx.visible_enemy_near_empire
+        + 0.75 * war_pressure
+        + 0.5 * (-ctx.ln_military_power_ratio).max(0.0))
+    .clamp(0.0, 2.5);
+    let peace_safe = ((1.0 - war_pressure)
+        * (1.0 - (ctx.visible_enemy_near_empire / 1.5).clamp(0.0, 1.0)))
+    .clamp(0.0, 1.0);
+    let low_infra = (1.0 - (ctx.city_infra_density / 1.5).clamp(0.0, 1.0)).clamp(0.0, 1.0);
+
+    let ix_walls_x_threat = bucket_walls * threat_local * (1.0 - ctx.city_has_walls);
+    let ix_walls_x_frontier =
+        bucket_walls * ctx.nearest_foreign_city_prox * (1.0 - ctx.city_has_walls);
+    let ix_military_x_threat = bucket_military * threat_empire;
+    let ix_military_x_power_gap = bucket_military * (-ctx.ln_military_power_ratio).clamp(-1.5, 2.0);
+    let ix_military_x_early = bucket_military * (1.0 - ctx.turn_norm.min(1.0));
+    let ix_settler_x_safe_early =
+        bucket_settler * peace_safe * (1.0 - ctx.own_cities_norm.min(1.0));
+    let ix_settler_x_pop = bucket_settler * ctx.city_pop_norm;
+    let ix_settler_x_capital = bucket_settler * ctx.is_capital;
+    let ix_settler_x_threat = bucket_settler * threat_empire;
+    let ix_district_x_peace = bucket_district * peace_safe * ctx.turn_norm.min(1.0);
+    let ix_district_x_infra = bucket_district * low_infra;
+    let ix_building_x_capital = bucket_building * ctx.is_capital * low_infra;
+    let ix_building_x_infra = bucket_building * low_infra;
+    let ix_builder_x_tile_pressure = is_builder * ctx.worker_tile_pressure * peace_safe;
+    let ix_scout_x_early =
+        is_scout * (1.0 - ctx.turn_norm.min(1.0)) * (1.0 - 0.5 * ctx.nearest_foreign_city_prox);
+    let ix_turns_x_threat = turns_to_complete * threat_local;
+
+    EarlyProdFeatures {
+        values: [
+            if is_scripted_choice { 1.0 } else { 0.0 },
+            1.0 / (1.0 + scripted_rank as f64),
+            bucket_settler,
+            bucket_military,
+            bucket_walls,
+            bucket_district,
+            bucket_building,
+            bucket_civilian,
+            is_ranged_military,
+            is_campus_or_holy_site,
+            is_encampment,
+            is_builder,
+            is_scout,
+            is_trader,
+            turns_to_complete,
+            item_cost_norm,
+            ix_walls_x_threat,
+            ix_walls_x_frontier,
+            ix_military_x_threat,
+            ix_military_x_power_gap,
+            ix_military_x_early,
+            ix_settler_x_safe_early,
+            ix_settler_x_pop,
+            ix_settler_x_capital,
+            ix_settler_x_threat,
+            ix_district_x_peace,
+            ix_district_x_infra,
+            ix_building_x_capital,
+            ix_building_x_infra,
+            ix_builder_x_tile_pressure,
+            ix_scout_x_early,
+            ix_turns_x_threat,
+        ],
+    }
+}
+
+/// Convenience wrapper computing visibility and context once for a single
+/// production candidate `item` in city `cid`.
+pub fn extract_early_prod_features(
+    g: &Game,
+    pid: usize,
+    cid: u32,
+    item: &Item,
+    is_scripted_choice: bool,
+    scripted_rank: usize,
+) -> EarlyProdFeatures {
+    let vis = g.player_visibility(pid);
+    let ctx = EarlyProdContext::extract_with_visibility(g, pid, cid, |pos| vis.contains(&pos));
+    extract_early_prod_features_with_context(
+        g,
+        pid,
+        cid,
+        item,
+        &ctx,
+        is_scripted_choice,
+        scripted_rank,
+    )
+}
+
+/// Schema-validated, listwise softmax-margin linear ranker over
+/// [`EarlyProdFeatures`] (turns 1–60 early production queue domain).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct EarlyProdRanker {
+    pub schema: String,
+    pub feature_names: Vec<String>,
+    pub feature_means: Vec<f64>,
+    pub feature_stds: Vec<f64>,
+    pub weights: Vec<f64>,
+    #[serde(default)]
+    pub bias: f64,
+    pub temperature: f64,
+    /// Listwise softmax probability margin threshold `P_softmax(best) - P_softmax(expert)`
+    /// strictly in `(0.0, 1.0)`.
+    pub min_margin: f64,
+}
+
+impl EarlyProdRanker {
+    /// Validate every schema, dimension, feature-name, and finiteness invariant.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.schema != EARLY_PROD_RANKER_SCHEMA {
+            return Err(format!(
+                "unsupported early-prod ranker schema {:?}; expected {:?}",
+                self.schema, EARLY_PROD_RANKER_SCHEMA
+            ));
+        }
+        if self.feature_names.len() != EARLY_PROD_FEATURE_COUNT
+            || self.feature_means.len() != EARLY_PROD_FEATURE_COUNT
+            || self.feature_stds.len() != EARLY_PROD_FEATURE_COUNT
+            || self.weights.len() != EARLY_PROD_FEATURE_COUNT
+        {
+            return Err(format!(
+                "early-prod ranker feature dimensions must all equal {EARLY_PROD_FEATURE_COUNT}"
+            ));
+        }
+        for (idx, expected) in EARLY_PROD_FEATURE_NAMES.iter().enumerate() {
+            if self.feature_names[idx] != *expected {
+                return Err(format!(
+                    "early-prod feature name mismatch at index {idx}: got {:?}, expected {:?}",
+                    self.feature_names[idx], expected
+                ));
+            }
+        }
+        if !self.feature_means.iter().all(|v| v.is_finite()) {
+            return Err("non-finite early-prod feature mean".into());
+        }
+        if !self.feature_stds.iter().all(|v| v.is_finite() && *v > 0.0) {
+            return Err("early-prod feature stds must be strictly positive and finite".into());
+        }
+        if !self.weights.iter().all(|v| v.is_finite()) || !self.bias.is_finite() {
+            return Err("non-finite early-prod weight or bias".into());
+        }
+        if !self.temperature.is_finite() || self.temperature <= 0.0 {
+            return Err("early-prod temperature must be strictly positive and finite".into());
+        }
+        if !self.min_margin.is_finite() || self.min_margin <= 0.0 || self.min_margin >= 1.0 {
+            return Err("early-prod min_margin must be finite and strictly in (0.0, 1.0)".into());
+        }
+        Ok(())
+    }
+
+    /// Parse and validate a JSON early-prod ranker artifact.
+    pub fn from_json(raw: &str) -> Result<Self, String> {
+        let parsed: Self = serde_json::from_str(raw)
+            .map_err(|err| format!("invalid early-prod ranker JSON: {err}"))?;
+        parsed.validate()?;
+        Ok(parsed)
+    }
+
+    /// Load and validate a JSON early-prod ranker artifact from disk.
+    pub fn load_path(path: &Path) -> Result<Self, String> {
+        let raw = fs::read_to_string(path)
+            .map_err(|err| format!("failed to read {}: {err}", path.display()))?;
+        Self::from_json(&raw)
+    }
+
+    /// Deterministic, allocation-free linear score for one production candidate.
+    #[inline]
+    pub fn score_features(&self, features: &[f64; EARLY_PROD_FEATURE_COUNT]) -> Option<f64> {
+        let mut acc = self.bias;
+        for (i, &x) in features.iter().enumerate() {
+            if !x.is_finite() {
+                return None;
+            }
+            let z = (x - self.feature_means[i]) / self.feature_stds[i];
+            acc += self.weights[i] * z;
+        }
+        acc.is_finite().then_some(acc)
+    }
+
+    /// Rank candidate production items against `expert_index` using full-pool
+    /// stack-allocated listwise softmax margin gating (`libm::exp`).
+    pub fn rank_candidates(
+        &self,
+        candidates: &[EarlyProdFeatures],
+        expert_index: usize,
+    ) -> Option<RankDecision> {
+        if candidates.is_empty() || expert_index >= candidates.len() {
+            return None;
+        }
+        if candidates.len() <= STACK_POOL_CAP {
+            let mut scores = [0.0; STACK_POOL_CAP];
+            let n = candidates.len();
+            for i in 0..n {
+                scores[i] = self.score_features(&candidates[i].values)?;
+            }
+            rank_scores(
+                &scores[..n],
+                expert_index,
+                self.temperature,
+                Some(self.min_margin),
+                0.5,
+            )
+        } else {
+            let mut scores = Vec::with_capacity(candidates.len());
+            for c in candidates {
+                scores.push(self.score_features(&c.values)?);
+            }
+            rank_scores(
+                &scores,
+                expert_index,
+                self.temperature,
+                Some(self.min_margin),
+                0.5,
+            )
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2291,6 +2943,201 @@ mod tests {
         assert_eq!(
             baseline.values, after.values,
             "live fogged city walls/pop or hidden units leaked into war features"
+        );
+    }
+
+    fn sample_early_prod_ranker(
+        weight_walls_threat: f64,
+        weight_mil_threat: f64,
+        min_margin: f64,
+    ) -> EarlyProdRanker {
+        let mut weights = vec![0.0; EARLY_PROD_FEATURE_COUNT];
+        weights[16] = weight_walls_threat; // ix_walls_x_threat
+        weights[18] = weight_mil_threat; // ix_military_x_threat
+        EarlyProdRanker {
+            schema: EARLY_PROD_RANKER_SCHEMA.to_string(),
+            feature_names: EARLY_PROD_FEATURE_NAMES
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+            feature_means: vec![0.0; EARLY_PROD_FEATURE_COUNT],
+            feature_stds: vec![1.0; EARLY_PROD_FEATURE_COUNT],
+            weights,
+            bias: 0.0,
+            temperature: 1.0,
+            min_margin,
+        }
+    }
+
+    #[test]
+    fn early_prod_ranker_validates_fails_closed_and_matches_softmax_margin() {
+        let ranker = sample_early_prod_ranker(2.0, 1.2, 0.25);
+        assert!(ranker.validate().is_ok());
+
+        let mut bad_schema = ranker.clone();
+        bad_schema.schema = "bad-early-prod-schema".into();
+        assert!(bad_schema.validate().is_err());
+
+        let mut bad_name = ranker.clone();
+        bad_name.feature_names[16] = "drifted_feature".into();
+        assert!(bad_name.validate().is_err());
+
+        let mut nan_weight = ranker.clone();
+        nan_weight.weights[0] = f64::NAN;
+        assert!(nan_weight.validate().is_err());
+
+        let mut bad_margin = ranker.clone();
+        bad_margin.min_margin = 0.0;
+        assert!(bad_margin.validate().is_err());
+
+        let json = serde_json::to_string(&ranker).expect("serialize");
+        let parsed = EarlyProdRanker::from_json(&json).expect("round-trip");
+        assert_eq!(parsed, ranker);
+
+        // Expert = greedy Settler (score 0.0); Walls under threat (score 2.0);
+        // Military under threat (score 0.6).
+        let expert = EarlyProdFeatures {
+            values: [0.0; EARLY_PROD_FEATURE_COUNT],
+        };
+        let mut walls = expert;
+        walls.values[4] = 1.0;
+        walls.values[16] = 1.0;
+        let mut military = expert;
+        military.values[3] = 1.0;
+        military.values[18] = 0.5;
+
+        let d = ranker
+            .rank_candidates(&[expert, walls, military], 0)
+            .expect("valid decision");
+        assert_eq!(d.best_index, 1);
+        assert_eq!(d.override_index, Some(1));
+        assert!(d.softmax_margin >= 0.25);
+
+        // High threshold abstains cleanly to scripted choice.
+        let mut strict = ranker.clone();
+        strict.min_margin = 0.90;
+        let d_strict = strict
+            .rank_candidates(&[expert, walls, military], 0)
+            .expect("strict abstention");
+        assert_eq!(d_strict.override_index, None);
+
+        // Non-finite features fail closed.
+        let mut bad_cand = walls;
+        bad_cand.values[16] = f64::INFINITY;
+        assert!(ranker.rank_candidates(&[expert, bad_cand], 0).is_none());
+    }
+
+    #[test]
+    fn early_prod_feature_extractor_is_strictly_fog_honest() {
+        let mut g = Game::new(4, 36, 22, 137, 120, 2);
+        // Found cities for seats 0, 1, 2.
+        for pid in [0usize, 1, 2] {
+            g.current = pid;
+            let settler = g
+                .player_unit_ids(pid)
+                .into_iter()
+                .find(|uid| g.units[uid].kind.as_str() == "settler")
+                .expect("starting settler");
+            g.apply(pid, &crate::game::Action::FoundCity { unit: settler })
+                .expect("found capital");
+        }
+        g.current = 0;
+        g.turn = 25;
+        g.players[0].met.insert(1);
+        g.players[1].met.insert(0);
+
+        let p0_city = g.player_city_ids(0)[0];
+        let view_before = g.player_decision_view(0);
+        let vis = view_before.player_visibility(0);
+        let explored = view_before.players[0].explored.clone();
+
+        let probe_items = [
+            Item::Unit {
+                unit: name!("settler"),
+            },
+            Item::Unit {
+                unit: name!("warrior"),
+            },
+            Item::Unit {
+                unit: name!("slinger"),
+            },
+            Item::Building {
+                building: name!("walls"),
+            },
+            Item::Building {
+                building: name!("monument"),
+            },
+            Item::Unit {
+                unit: name!("builder"),
+            },
+            Item::Unit {
+                unit: name!("scout"),
+            },
+        ];
+
+        let baseline: Vec<EarlyProdFeatures> = probe_items
+            .iter()
+            .enumerate()
+            .map(|(rank, item)| {
+                extract_early_prod_features(&view_before, 0, p0_city, item, rank == 0, rank)
+            })
+            .collect();
+        for f in &baseline {
+            assert!(f.values.iter().all(|v| v.is_finite()));
+        }
+
+        // Mutate:
+        // (1) Hidden/unexplored rival tiles (terrain, hills, resources)
+        // (2) Hidden/fogged rival cities & walls (both met seat 1 and unmet seat 2)
+        // (3) Hidden rival units outside visibility
+        // (4) Hidden rival treasuries (both met seat 1 and unmet seat 2)
+        let mut mutated = view_before.clone();
+        let hidden_tiles: Vec<Pos> = mutated
+            .map
+            .tiles
+            .keys()
+            .copied()
+            .filter(|pos| !explored.contains(pos) && !vis.contains(pos))
+            .take(12)
+            .collect();
+        assert!(!hidden_tiles.is_empty(), "map must have unexplored tiles");
+        for pos in &hidden_tiles {
+            if let Some(tile) = mutated.map.tiles.get_mut(pos) {
+                tile.hills = !tile.hills;
+                tile.resource = Some(name!("iron"));
+            }
+        }
+        // Mutate any hidden/unexplored rival cities & walls, and inject a hidden
+        // rival city on an unexplored tile.
+        for city in mutated.cities.values_mut() {
+            if city.owner != 0 && !vis.contains(&city.pos) {
+                city.pop = 22;
+                city.wall_hp = 300;
+                city.buildings.push(name!("walls"));
+            }
+        }
+        // Mutate hidden rival units outside visibility.
+        for unit in mutated.units.values_mut() {
+            if unit.owner != 0 && !vis.contains(&unit.pos) {
+                unit.hp = 13;
+                unit.pos = hidden_tiles[0];
+            }
+        }
+        // Mutate hidden rival treasuries massively for both met & unmet rivals!
+        mutated.players[1].gold = 99_999.0;
+        mutated.players[2].gold = 88_888.0;
+        mutated.players[3].gold = 77_777.0;
+
+        let after: Vec<EarlyProdFeatures> = probe_items
+            .iter()
+            .enumerate()
+            .map(|(rank, item)| {
+                extract_early_prod_features(&mutated, 0, p0_city, item, rank == 0, rank)
+            })
+            .collect();
+        assert_eq!(
+            baseline, after,
+            "hidden rival tiles, cities/walls, units, or treasuries leaked into early-prod features"
         );
     }
 }

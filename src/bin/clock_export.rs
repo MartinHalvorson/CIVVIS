@@ -35,14 +35,59 @@
 //!   city-states, barbarians at Deity), every seat an independent draw of the
 //!   screenable genes around the deployment genome and a target from the
 //!   screen's mix, and the screen's cycle of victory masks.
+//! - `roster`: a Single Player study. On a flat map each major plays the
+//!   specified strategy without difficulty bonuses. Barbarians use the chosen
+//!   difficulty. Give `--roster FILE` with one table per seed, in seat order.
+//!   The two seats of `--players 2 --start-seed 42 --games 1` could play
+//!   `{"agents":{"a":"jack@science","b":"jack@culture"},"tables":{"42":["a","b"]}}`.
+//!   Names accept the same switches as `strategies::build_named`. The same
+//!   file works across runner slices via `tools/hosted_games.py play --program
+//!   clock_export`. Keep it alongside the results, which name the seat keys.
 use civvis::ai::player::{parse_targets, target_for, TRAINING_TARGETS};
 use civvis::ai::{AdvancedAi, Ai, BasicAi};
 use civvis::game::{Action, Game, GameOptions, VictoryConditions};
 use civvis::rng::Rng;
 use civvis::setup::{GameSpeed, MapPoles, MapScript, MapSize, MapTopology};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::sync::Mutex;
+
+/// Never derive the lineup from a worker's local index. A hosted run can
+/// start a different worker at any seed, even halfway through a rotation.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Roster {
+    agents: BTreeMap<String, String>,
+    tables: BTreeMap<u64, Vec<String>>,
+}
+
+impl Roster {
+    fn check(&self, first: u64, games: usize, players: usize) -> Result<(), String> {
+        for (label, name) in &self.agents {
+            let (ai, _) = civvis::strategies::build_named(name)?;
+            if !ai.uses_player_observation() {
+                return Err(format!("{label} does not use player observation"));
+            }
+        }
+        for index in 0..games {
+            let seed = first.checked_add(index as u64).ok_or("seed overflow")?;
+            let seats = self
+                .tables
+                .get(&seed)
+                .ok_or_else(|| format!("missing table for seed {seed}"))?;
+            if seats.len() != players {
+                return Err(format!("seed {seed} needs {players} seats"));
+            }
+            for label in seats {
+                if !self.agents.contains_key(label) {
+                    return Err(format!("unknown seat key {label:?} on seed {seed}"));
+                }
+            }
+        }
+        Ok(())
+    }
+}
 
 fn option(args: &[String], flag: &str, default: &str) -> String {
     args.iter()
@@ -115,6 +160,7 @@ fn main() {
         "--start-seed",
         "--every",
         "--field",
+        "--roster",
         "--speed",
         "--difficulty",
         "--players",
@@ -163,9 +209,27 @@ fn main() {
     let teams: usize = number(&args, "--teams", "0");
     let time_clocks = option(&args, "--time-clocks", "no") == "yes";
     assert!(games > 0 && jobs > 0 && every > 0 && players >= 2);
-    assert!(matches!(field.as_str(), "site" | "screen"), "unknown field");
     assert!(
-        field == "site"
+        matches!(field.as_str(), "site" | "screen" | "roster"),
+        "unknown field"
+    );
+    let roster_path = option(&args, "--roster", "");
+    assert_eq!(
+        field == "roster",
+        !roster_path.is_empty(),
+        "use --field roster and --roster FILE together"
+    );
+    let roster = (field == "roster").then(|| {
+        let roster: Roster =
+            serde_json::from_slice(&std::fs::read(roster_path).expect("read --roster"))
+                .expect("parse --roster");
+        roster
+            .check(first_seed, games, players)
+            .expect("check --roster");
+        roster
+    });
+    assert!(
+        field != "screen"
             || (map == MapScript::Continents
                 && victories.is_none()
                 && map_size.is_none()
@@ -181,12 +245,15 @@ fn main() {
     civvis::parallel::map(games, jobs, |index| {
         let seed = first_seed.checked_add(index as u64).expect("seed overflow");
         let started = std::time::Instant::now();
-        let site = field == "site";
-        let (mut game, mut ais): (Game, Vec<Box<dyn Ai + Send>>) = if site {
+        let (mut game, mut ais): (Game, Vec<Box<dyn Ai + Send>>) = if field != "screen" {
             let size = map_size.unwrap_or_else(|| MapSize::for_players(players));
-            let topology = MapTopology::Planet;
+            let topology = if roster.is_some() {
+                MapTopology::Flat
+            } else {
+                MapTopology::Planet
+            };
             let (width, height) = size.dimensions(topology);
-            let options = GameOptions::new(
+            let mut options = GameOptions::new(
                 players,
                 width,
                 height,
@@ -198,6 +265,10 @@ fn main() {
                 },
                 size.default_city_states,
             );
+            if roster.is_some() {
+                options.handicap_exempt = (0..players).collect();
+                options.barbarian_difficulty.clone_from(&difficulty);
+            }
             let game = Game::new_with(GameOptions {
                 start_era,
                 mercy_rule: (mercy_rule > 0.0).then_some(mercy_rule),
@@ -220,7 +291,7 @@ fn main() {
                 .players
                 .iter()
                 .map(|p| -> Box<dyn Ai + Send> {
-                    if !p.is_major() {
+                    if !p.is_major() || roster.is_some() {
                         Box::new(BasicAi::new())
                     } else {
                         let mut ai = AdvancedAi::new();
@@ -235,13 +306,24 @@ fn main() {
                 .filter(|p| p.is_major())
                 .map(|p| p.id)
                 .collect();
-            let table = civvis::strategies::table(seats.len(), game.seed);
-            for (seat, row) in seats.into_iter().zip(table) {
-                ais[seat] = row.build();
+            if let Some(plan) = &roster {
+                let labels = &plan.tables[&seed];
+                assert_eq!(seats.len(), labels.len());
+                for (seat, label) in seats.into_iter().zip(labels) {
+                    assert!(game.is_handicap_exempt(seat) && game.ai_handicap_spec(seat).is_none());
+                    ais[seat] = civvis::strategies::build_named(&plan.agents[label])
+                        .expect("checked strategy")
+                        .0;
+                }
+            } else {
+                let table = civvis::strategies::table(seats.len(), game.seed);
+                for (seat, row) in seats.into_iter().zip(table) {
+                    ais[seat] = row.build();
+                }
             }
             (game, ais)
         } else {
-            let mut game = Game::new_with(GameOptions {
+            let game = Game::new_with(GameOptions {
                 map_script: MapScript::Continents,
                 difficulty: difficulty.clone(),
                 barbarian_difficulty: "deity".to_string(),
@@ -372,7 +454,7 @@ fn main() {
             }
         }
         let victories = game.effective_victory_conditions();
-        let row = json!({
+        let mut row = json!({
             "schema": "civvis-clock-v2", "field": field, "seed": seed,
             "reading_names": AdvancedAi::victory_clock_reading_names(),
             "players": majors.len(), "majors": majors,
@@ -403,6 +485,11 @@ fn main() {
             "alive": majors.iter().map(|&pid| game.players[pid].alive).collect::<Vec<_>>(),
             "pulse": pulse, "samples": samples,
         });
+        if let Some(plan) = &roster {
+            row["roster"] = json!(plan.tables[&seed]);
+            row["handicap_exempt"] = json!(majors);
+            row["barbarian_difficulty"] = json!(game.barbarian_difficulty);
+        }
         let mut writer = output.lock().expect("stdout lock");
         serde_json::to_writer(&mut *writer, &row).expect("write game");
         writeln!(writer).expect("write newline");
@@ -430,4 +517,38 @@ fn main() {
             );
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Roster;
+
+    fn deal() -> Roster {
+        serde_json::from_str(
+            r#"{
+                "agents":{"a":"jack@science","b":"jack@culture"},
+                "tables":{"42":["a","b"],"43":["b","a"]}
+            }"#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_runner_can_start_inside_the_schedule() {
+        let plan = deal();
+        plan.check(42, 2, 2).unwrap();
+        plan.check(43, 1, 2).unwrap();
+        assert_eq!(plan.tables[&43], ["b", "a"]);
+        assert!(plan.check(43, 2, 2).is_err());
+        assert!(plan.check(42, 1, 3).is_err());
+    }
+
+    #[test]
+    fn no_fallback_for_an_unknown_seat_or_misspelled_strategy() {
+        let mut plan = deal();
+        plan.tables.get_mut(&43).unwrap()[0] = "other".to_string();
+        assert!(plan.check(42, 2, 2).is_err());
+        plan.agents.insert("other".into(), "unknown-player".into());
+        assert!(plan.check(42, 2, 2).is_err());
+    }
 }

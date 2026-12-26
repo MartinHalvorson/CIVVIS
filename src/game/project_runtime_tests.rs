@@ -66,6 +66,27 @@ fn stock_district_projects_scale_cost_and_completion_points_with_tree_progress()
     assert_eq!(completion.players[0].gpp["scientist"] - before, 10.0);
 }
 
+/// The game's menu has 114 for a district project at 58% of the leading tree on Online
+/// speed, 12.5 times 9.12. At no step of the tree does a fraction of a percent go missing.
+#[test]
+fn a_district_project_costs_the_whole_number_at_every_percent() {
+    let mut game = Game::new_full(1, 24, 16, 774_252, 120, 0, false);
+    let project = Item::Project {
+        project: crate::name!("campus_research_grants"),
+    };
+    let technologies: Vec<_> = game.rules.techs.keys().cloned().collect();
+    for (known, technology) in technologies.iter().enumerate() {
+        let percent = 100 * known / technologies.len();
+        assert_eq!(game.game_progress_percent(0), percent as f64);
+        let cost = game.item_cost_for(0, &project);
+        assert_eq!(cost, (25 * (100 + 14 * percent) / 100) as f64, "{percent}%");
+        for (class, points) in game.project_completion_gpp_awards(0, "campus_research_grants") {
+            assert_eq!(points, (10 * (100 + 7 * percent) / 100) as f64, "{class}");
+        }
+        game.players[0].techs.insert(*technology);
+    }
+}
+
 /// A finished project pays one whole number: 16 of 17 logged awards under
 /// Classical Republic, all 7 under the Patronage resolution and 15 of 18 in a
 /// city with Pingala's Grants were the bare award.
@@ -161,9 +182,11 @@ fn district_projects_convert_live_production_and_stop_when_the_district_is_pilla
     game.cities.get_mut(&city).unwrap().production = 0.0;
     game.map.tiles.get_mut(&positions[0]).unwrap().pillaged = true;
     assert!(!game.can_produce(0, city, &project));
-    let stalled = game.process_city(0, city);
-    assert_eq!(game.cities[&city].production, 0.0);
-    assert_eq!(stalled.science, game.city_yields(city).science);
+    // The order goes, and the city keeps the turn for its next one.
+    let stopped = game.process_city(0, city);
+    assert!(game.cities[&city].queue.is_empty());
+    assert!((game.cities[&city].production - stopped.production).abs() < 1e-9);
+    assert_eq!(stopped.science, game.city_yields(city).science);
 }
 
 #[test]

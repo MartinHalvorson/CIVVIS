@@ -347,22 +347,7 @@ impl BasicAi {
 
     #[inline]
     pub(super) fn city_pos_is_coastal(g: &Game, pos: Pos) -> bool {
-        if let Some(idx) = g.map.tiles.index_of(pos) {
-            let tiles = g.map.tiles.values().as_slice();
-            let fallback;
-            let nbrs = match g.map.cached_neighbor_indices() {
-                Some(adj) => adj[idx].as_slice(),
-                None => {
-                    fallback = g.map.neighbor_indices(idx);
-                    fallback.as_slice()
-                }
-            };
-            nbrs.iter().any(|&nb| g.rules.is_water(&tiles[nb as usize]))
-        } else {
-            g.nbrs(pos)
-                .into_iter()
-                .any(|p| g.map.get(p).is_some_and(|tile| g.rules.is_water(tile)))
-        }
+        g.plot_borders(pos, |tile| g.is_open_water(tile))
     }
 
     pub(crate) fn city_is_coastal(g: &Game, cid: u32) -> bool {
@@ -373,7 +358,7 @@ impl BasicAi {
 
     /// ★★★★★ WHETHER A HULL BUILT HERE HAS ANYWHERE TO SAIL.
     ///
-    /// `city_is_coastal` asks only whether some adjacent tile is water, and a
+    /// `city_is_coastal` asks only whether a ship may enter some adjacent tile, and a
     /// **lake is water**. Firaxis lets a lakeside city build a Galley and the
     /// Galley then spends the whole game on the lake — a real trap in the real
     /// game, faithfully reproduced, and the AI walked into it every time.
@@ -399,33 +384,14 @@ impl BasicAi {
         let Some(city) = g.cities.get(&cid) else {
             return false;
         };
-        let coast = crate::name!("coast");
-        let ocean = crate::name!("ocean");
-        let is_open_tile =
-            |tile: &crate::world::Tile| tile.terrain == coast || tile.terrain == ocean;
-        let adjacent_open = if let Some(idx) = g.map.tiles.index_of(city.pos) {
-            let tiles = g.map.tiles.values().as_slice();
-            let fallback;
-            let nbrs = match g.map.cached_neighbor_indices() {
-                Some(adj) => adj[idx].as_slice(),
-                None => {
-                    fallback = g.map.neighbor_indices(idx);
-                    fallback.as_slice()
-                }
-            };
-            nbrs.iter().any(|&nb| is_open_tile(&tiles[nb as usize]))
-        } else {
-            g.nbrs(city.pos)
-                .into_iter()
-                .any(|pos| g.map.get(pos).is_some_and(is_open_tile))
-        };
-        if adjacent_open {
+        if g.plot_borders(city.pos, |tile| g.is_open_sea(tile)) {
             return true;
         }
         // An inland city can launch through its completed Harbor.
         let harbor = crate::name!("harbor");
         city.districts.iter().any(|(district, pos)| {
-            g.district_family(*district) == harbor && g.map.get(*pos).is_some_and(is_open_tile)
+            g.district_family(*district) == harbor
+                && g.map.get(*pos).is_some_and(|tile| g.is_open_sea(tile))
         })
     }
 

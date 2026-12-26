@@ -26,7 +26,7 @@ fn board() -> (Game, u32) {
     g.players[0].boosted_civics.clear();
     // Keep the two real tier-two choices and the current government, so the
     // test can name the whole candidate set while retaining real civic paths.
-    Arc::make_mut(&mut g.rules).governments.retain(|name, _| {
+    g.edit_rules().governments.retain(|name, _| {
         matches!(
             name,
             "chiefdom" | "classical_republic" | "monarchy" | "merchant_republic"
@@ -108,6 +108,7 @@ fn the_research_entry_point_reaches_the_government_that_is_then_adopted() {
     ai.advanced_research(&mut g, 0, &plan);
     assert_eq!(g.players[0].civic.as_deref(), Some("exploration"));
     g.players[0].civics.insert(crate::name!("exploration"));
+    g.open_government(0);
     ai.strategic_government(&mut g, 0, GrandStrategy::Science);
     assert_eq!(
         g.players[0].government.as_deref(),
@@ -121,7 +122,7 @@ fn extra_slots_are_priced_per_unit_of_remaining_culture() {
     grant_ancestors(&mut g, "divine_right");
     grant_ancestors(&mut g, "exploration");
     assert_eq!(goal(&candidate(), &g), Some("divine_right"));
-    Arc::make_mut(&mut g.rules)
+    g.edit_rules()
         .governments
         .get_mut("monarchy")
         .unwrap()

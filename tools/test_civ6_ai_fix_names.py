@@ -41,6 +41,18 @@ class EngineNames(unittest.TestCase):
             with patch.dict(names.WITHOUT, IsStagingRoom="nobody waits"):
                 self.assertEqual(self.planted(names.GAMEPLAY, looked, IsStagingRoom="a"), [])
 
+    def test_a_question_only_the_interface_can_answer_is_found(self) -> None:
+        # The words are all in the engine, and read() hides that the game script's city has no such function.
+        for line in ('local first = read(Players[1]:GetCities():GetCapitalCity(), "IsOriginalCapital", false)',
+                     "local points = Players[1]:GetStats():GetMilitaryStrength()"):
+            found = self.planted(names.GAMEPLAY, line)
+            self.assertEqual(len(found), 1, line)
+            self.assertIn("which only the interface has", found[0])
+            self.assertEqual(self.planted(names.INTERFACE, line), [])
+        absent = json.loads(names.INTERFACE_ONLY.read_text())
+        self.assertGreater(len(absent), 500)
+        self.assertTrue({"CanProgress", "GetGoldYield", "HasTech", "MoveUnit", "GetNumPolicySlots"} & set(absent) == {"CanProgress"})
+
     def test_a_call_only_one_ruleset_has_is_found(self) -> None:
         found = self.planted(names.GAMEPLAY, "local favor = Players[1]:GetFavor()")
         self.assertEqual(len(found), 1)
@@ -84,6 +96,8 @@ class EngineNames(unittest.TestCase):
             self.skipTest("Civ VI for macOS is not installed here")
         found = names.recorded(self.files)
         self.assertEqual({name: self.record.get(name) for name in found}, found)
+        if (env.assets_dir() / names.SYMBOLS).is_file():
+            self.assertEqual(json.loads(names.INTERFACE_ONLY.read_text()), names.interface_only())
 
 
 if __name__ == "__main__":

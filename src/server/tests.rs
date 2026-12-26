@@ -2423,6 +2423,10 @@ fn viewer_marks_the_selected_revision_and_its_compact_ages_under_the_minimap() {
         "#buildmark {\n    /* The build tag holds the lower-right corner of the screen, under the\n       World minimap"
     ));
     assert!(EMBEDDED_INDEX.contains("position: fixed; z-index: 16;\n    right:"));
+    // It never lies on the map controls, which reach its corner in a narrow window.
+    assert!(EMBEDDED_INDEX
+        .contains("@media (max-width: 880px) { #buildmark-details { display: none; } }"));
+    assert!(EMBEDDED_INDEX.contains("@media (max-width: 720px) { #buildmark { display: none; } }"));
     // Lower right of the screen, under the minimap (operator, 2026-12-03:
     // "build tag stuff to lower right of screen, below minimap now"). The tag
     // publishes its height, and the minimap's default place and the
@@ -4124,7 +4128,7 @@ fn browser_keeps_ai_strategy_and_its_decision_factors_together() {
     assert!(EMBEDDED_INDEX.contains("function strategyShiftOrigins(player)"));
     assert!(EMBEDDED_INDEX.contains("const match = /^Grand strategy:\\s*(.+)$/.exec("));
     assert!(EMBEDDED_INDEX.contains("strategyShiftFrom"));
-    assert!(EMBEDDED_INDEX.contains("Shift from ${reasonEscape(thought.strategyShiftFrom)}"));
+    assert!(EMBEDDED_INDEX.contains("Shift from ${from}</span>"));
     assert!(EMBEDDED_INDEX.contains("saved[\"ai-reasoning\"]"));
     assert!(EMBEDDED_INDEX.contains("<option value=\"all\">All topics</option>"));
     // Depth is a floor, not an equality — a decision read without the plan
@@ -4327,10 +4331,10 @@ fn browser_lets_an_observer_narrow_the_two_chronicles() {
     assert!(EMBEDDED_INDEX.contains("\"War\", [event.player, event.former]"));
     assert!(EMBEDDED_INDEX.contains("\"War\", [event.aggressor, event.defender]"));
     // An engine entry is attributed by the id the engine sends, not by
-    // whichever seat the frame happened to be observed from: the
-    // spectator's feed rotates through the seats between frames, so the
-    // combined log's entries come from all of them.
-    assert!(EMBEDDED_INDEX.contains("event.category, [event.player ?? eventViewPlayer(next)]"));
+    // whichever seat the frame happened to be observed from: the whole
+    // world's feed holds every seat's. A war names its other side too.
+    assert!(EMBEDDED_INDEX
+        .contains("event.category, [event.player ?? eventViewPlayer(next), ...about]"));
     // A dossier or chronicle choice is answered on the frame it is made
     // on, and survives the tab being closed.
     assert!(EMBEDDED_INDEX
@@ -4601,7 +4605,7 @@ fn the_reasoning_written_as_text_is_the_same_document() {
 /// What a browser's frame leaves out of its units and cities. The pages are held
 /// to this list by the site's own `unsent_fields_test.py`, which runs for a change
 /// to a page as well.
-const UNSENT: [&str; 27] = [
+const UNSENT: [&str; 28] = [
     "air_patrol_pos",
     "album_sales",
     "attacks_left",
@@ -4625,6 +4629,7 @@ const UNSENT: [&str; 27] = [
     "production_cost",
     "reactor_accident_risk",
     "reactor_age",
+    "shared_beliefs",
     "started_turn_in_zoc",
     "wonder_lore",
     "xp_bonus_pct",
@@ -6950,6 +6955,19 @@ fn the_gene_program_route_reports_the_ledger_and_vouches_for_armed_tags() {
             gene["tag"]
         );
     }
+    // What a visitor is told a gene does is the sentence written for one, not
+    // the first line of its code's comment ("Opt-in gene `x`; see `Self::x`").
+    let words: Value = serde_json::from_str(include_str!("../../beta/rule_words.json")).unwrap();
+    let listed = crate::routes::gene_switches("jack").unwrap();
+    let mut said = 0;
+    for gene in listed["genes"].as_array().unwrap() {
+        let sentence = &words["words"][gene["tag"].as_str().unwrap()];
+        if gene["rank"].is_u64() && sentence.is_string() {
+            assert_eq!(&gene["description"], sentence, "{gene}");
+            said += 1;
+        }
+    }
+    assert!(said > 500, "only {said} genes are described in words");
     // Every deployed treatment reads as on, and an armed tag is on nowhere
     // else: armed means the ledger itself still holds it out of deployment.
     let on_tags: Vec<&str> = genes
@@ -7318,8 +7336,12 @@ fn browser_keeps_the_resizable_command_deck_anchored_and_the_player_hud_clear() 
     assert!(EMBEDDED_INDEX.contains("area.style.setProperty(\"--player-hud-left\", `${inset}px`);"));
     assert!(EMBEDDED_INDEX.contains("left: max(var(--panel-edge), var(--player-hud-left, 0px));"));
     assert!(EMBEDDED_INDEX.contains(
-        "area.classList.toggle(\"player-hud-compact\", width <= PLAYER_HUD_COMPACT_WIDTH);"
+        "area.classList.toggle(\"player-hud-compact\", width <= PLAYER_HUD_COMPACT_WIDTH || window.innerWidth <= 1100);"
     ));
+    // The stylesheet's own word for the same arrangement, by the window.
+    assert!(EMBEDDED_INDEX.contains("@media (max-width: 1100px) {\n    /* Seven identity columns"));
+    // A 1280-wide window leaves the map 1050, and has the tracker beside it.
+    assert!(EMBEDDED_INDEX.contains("const PLAYER_HUD_COMPACT_WIDTH = 1040;"));
     assert!(EMBEDDED_INDEX.contains("#maparea.player-hud-compact #playerhud"));
     assert!(EMBEDDED_INDEX.contains("avoidsSidebar:true}"));
     assert!(EMBEDDED_INDEX.contains("function hudWidgetMinX(config, margin = hudWidgetMargin())"));
@@ -7762,7 +7784,9 @@ fn browser_key_bindings_match_the_requested_set() {
     assert_eq!(legend.matches("<kbd>").count(), 48);
     assert_eq!(EMBEDDED_INDEX.matches("<kbd>").count(), 48);
     assert!(legend.contains("<span><kbd>Shift</kbd><kbd>A</kbd>Add a map tack</span>"));
-    assert!(legend.contains("<span><kbd>Enter</kbd><kbd>1</kbd>End turn · next blocker</span>"));
+    assert!(legend.contains(
+        "<span><kbd>Enter</kbd><kbd>1</kbd>End turn, or go to what still needs you</span>"
+    ));
     assert!(legend.contains("<span><kbd>Shift</kbd><kbd>Enter</kbd>End turn anyway</span>"));
     assert!(EMBEDDED_INDEX.contains(
         "return myCities().slice().sort((left, right) => Number(left.id) - Number(right.id));"
@@ -12006,7 +12030,7 @@ fn the_civ6_endpoints_answer_on_any_host() {
     for piece in [
         "id=\"livepause\" hidden",
         "await fetchJSON(\"/live-pause\", {}, 3000)",
-        "button.textContent = asked ? \"▶ Resume game\" : \"⏸ Pause game\";",
+        "button.textContent = asked ? \"▶ Resume game\" : \"⏸\\uFE0E Pause game\";",
         "document.getElementById(\"livepause-button\").onclick = toggleLivePause;",
         "<button id=\"livenewgame-button\" type=\"button\">↻ New game</button>",
         "postLiveControl(\"/live-new-game\", {confirm: true}, 20000)",
@@ -12039,7 +12063,7 @@ fn no_has_selector_is_anchored_on_the_body_or_the_map_area() {
         );
     }
     for piece in [
-        "#livepause:has(~ #empire.open, ~ #diplomacy.open, ~ #cityscreen.open, ~ #pedia.open, ~ #tree.open, ~ #trade.open) {\n    z-index: 14;",
+        "#livepause:has(~ #empire.open, ~ #diplomacy.open, ~ #cityscreen.open, ~ #pedia.open, ~ #tree.open, ~ #trade.open, ~ #winner.visible) {\n    z-index: 14;",
         ":where(body.overlay-players-hidden) #victoryhud, #victoryhud:where(:has(~ #playerhud.standings-collapsed)) {",
     ] {
         assert!(

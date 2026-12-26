@@ -84,8 +84,8 @@ MAP_SIZE_PLAYERS = {
 #: (`Base/Assets/UI/FrontEnd/Multiplayer/StagingRoom.lua:127`, `MAX_EVER_PLAYERS`).
 MAX_QUICK_PLAYERS = 12
 #: The table as the player reads it (the CIVVIS window's `QUICK_NOTE` too).
-QUICK_TABLE_WORDS = ("6 players on a Small Continents map at Online speed, every row at "
-                     "Deity, no game modes")
+QUICK_TABLE_WORDS = ("6 players on a Small Continents map at Online speed, Deity "
+                     "difficulty, no game modes")
 
 
 def read_agent_cheat_levels(text: str) -> list[int]:
@@ -113,6 +113,11 @@ def _game_options(ap: argparse.ArgumentParser) -> None:
                          "(default %(default)s). The jack seats get random leaders.")
     ap.add_argument("--difficulty", default="DIFFICULTY_PRINCE", choices=play.LADDER,
                     help="every seat's difficulty (default %(default)s)")
+    ap.add_argument("--rival-difficulty", default=None, choices=play.LADDER,
+                    help="the Difficulty of the rows Civ VI's own AI plays, when it is not "
+                         "--difficulty: Prince CIVVIS seats against Emperor rivals. Each row is "
+                         "read back in the staging room and again from the running game. "
+                         "New scripted games only.")
     ap.add_argument("--agent-cheat-level", type=read_agent_cheat_levels, metavar="0–6[,0–6…]",
                     help="AI bonuses independent of --difficulty (0 Prince/no bonus, "
                          "1 King, 2 Emperor, 3 Immortal, 4 Deity, 5 Lv 9, 6 Lv 10: the two "

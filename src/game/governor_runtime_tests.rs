@@ -1262,7 +1262,7 @@ fn rationalism_pays_in_halves_not_a_flat_double() {
     let half = with_card - without;
     assert!(half > 0.0, "15 Population earns one half of the card");
 
-    std::sync::Arc::make_mut(&mut game.rules)
+    game.edit_rules()
         .policies
         .get_mut("rationalism")
         .unwrap()

@@ -67,7 +67,13 @@ pub(super) fn note_rivals(raw: &str, start: usize, state: &mut StateSnapshot) {
         .iter()
         .rev()
         .filter(|(at, _)| *at < start)
-        .filter_map(|&(at, end)| serde_json::from_str::<Board>(&raw[at..end]).ok())
+        .filter_map(|&(at, end)| {
+            #[cfg(any(test, all(target_arch = "wasm32", feature = "embedded-orders")))]
+            if !super::embedded_history::could_precede(raw, (at, end), state.turn) {
+                return None;
+            }
+            serde_json::from_str::<Board>(&raw[at..end]).ok()
+        })
         .find(|board| board.kind == "state" && board.turn < state.turn);
     if let Some((turn, climate)) = before.and_then(|board| Some((board.turn, board.climate?))) {
         note_rivals_since(state, turn, &climate);

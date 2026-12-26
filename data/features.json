@@ -278,6 +278,10 @@
     "natural_wonder": true,
     "impassable": true,
     "sight_through": 2,
+    "contextual_modifiers": [
+      "altitude_training_ignore_hills",
+      "everest_adjacent_units_grant_ability"
+    ],
     "placement": {
       "terrain": [
         "mountain"
@@ -446,6 +450,10 @@
     },
     "natural_wonder": true,
     "impassable": true,
+    "contextual_modifiers": [
+      "giants_causeway_grant_unit_ability",
+      "spear_of_fionn_adjust_combat_strength"
+    ],
     "placement": {
       "terrain": [
         "grassland",
@@ -492,6 +500,11 @@
     "natural_wonder": true,
     "impassable": true,
     "sight_through": 2,
+    "contextual_modifiers": [
+      "alpine_training_combat_hills",
+      "alpine_training_ignore_hills",
+      "matterhorn_adjacent_units_grant_ability"
+    ],
     "placement": {
       "terrain": [
         "mountain"

@@ -61,11 +61,22 @@ impl Game {
     /// for planners and for the divergence instrument
     /// (`live_divergence::combat_pairs`) so that nothing outside the crate
     /// re-derives a melee exchange from two bare strengths.
+    /// `ADJUST_UNIT_IGNORE_RIVERS`: waives the +5 river-crossing defence bonus
+    /// granted to a melee defender across a river edge (Amphibious promotion or
+    /// any runtime `ignore_rivers` modifier).
+    #[inline]
+    fn unit_ignores_river_combat_penalty(&self, unit: &Unit) -> bool {
+        self.promotion_effect(unit, crate::name!("amphibious")) > 0.0
+            || self.promotion_effect(unit, crate::name!("ignore_rivers")) > 0.0
+            || self.unit_ignores_rivers_from_modifiers(unit)
+    }
+
     pub fn melee_exchange_strengths(&self, uid: u32, did: u32) -> Option<(f64, f64)> {
         let attacker = self.units.get(&uid)?;
         let defender = self.units.get(&did)?;
         let target = defender.pos;
         let unamphibious = self.promotion_effect(attacker, crate::name!("amphibious")) == 0.0;
+        let ignores_river = self.unit_ignores_river_combat_penalty(attacker);
         let mut att_base = self.unit_unembarked_strength(attacker)
             + self.matchup_bonus(uid, defender, true)
             + self.flanking_bonus(uid, target)
@@ -84,7 +95,7 @@ impl Game {
             + self.support_bonus(defender)
             + self.ability_struck_in_melee(defender)
             + self.vs_bonus(defender, attacker.owner);
-        if self.crosses_river(attacker.pos, target) && unamphibious {
+        if self.crosses_river(attacker.pos, target) && !ignores_river {
             def_base += 5.0;
         }
         Some((attack, effective_strength(def_base, defender.hp)))
@@ -221,15 +232,53 @@ impl Game {
     /// units, and the shooter's own ability, less an enemy's beside it.
     pub(in crate::game) fn siege_trait_bonus(&self, unit: &Unit) -> f64 {
         self.gdr_siege_bonus(unit)
-            + if self.rules.units[unit.kind].promotion_class == "siege"
-                && self.owns_civ_unique(unit.owner, "Ottomans")
-            {
-                self.rules.abilities.great_turkish_bombard_strength
-            } else {
-                0.0
-            }
+            + self.turkish_bombard_strength(unit)
             + self.ability_against_district(unit)
             - self.enemy_beside_penalty(unit)
+    }
+
+    fn turkish_bombard_strength(&self, unit: &Unit) -> f64 {
+        if self.rules.units[unit.kind].promotion_class == "siege"
+            && self.owns_civ_unique(unit.owner, "Ottomans")
+        {
+            self.rules.abilities.great_turkish_bombard_strength
+        } else {
+            0.0
+        }
+    }
+
+    /// What `unit` is struck at by the shot of a city of `owner`'s, or of an
+    /// Encampment. It has all that asks only whose the enemy is, and all that
+    /// asks only for `OPPONENT_IS_DISTRICT`, which is no matter of who shoots
+    /// (`docs/FIDELITY.md`, "What a unit brings under a city's fire").
+    pub(in crate::game) fn strength_under_city_fire(
+        &self,
+        unit: &Unit,
+        owner: usize,
+        from_the_center: bool,
+    ) -> f64 {
+        self.struck_afloat(unit).unwrap_or_else(|| {
+            let base = self.unit_strength(unit, true)
+                + self.ranged_defense_bonus(unit, from_the_center)
+                + self.vs_bonus(unit, owner)
+                + self.matchup_bonus_against_player(unit.owner, owner)
+                + self.gdr_siege_bonus(unit)
+                + self.turkish_bombard_strength(unit)
+                + self.ability_facing_district(unit)
+                + self.shells_strength(unit)
+                - self.enemy_beside_penalty(unit);
+            effective_strength(base, unit.hp) + self.tile_defense_bonus(unit.pos)
+        })
+    }
+
+    /// `SHELLS_BONUS_VS_DISTRICTS`. The other promotions with this effect are
+    /// for attacks (`PLAYER_IS_ATTACKER_REQUIREMENTS`).
+    fn shells_strength(&self, unit: &Unit) -> f64 {
+        if !unit.promotions.is_empty() && self.rules.units[unit.kind].promotion_class == "siege" {
+            self.promotion_effect(unit, crate::name!("ranged_vs_district"))
+        } else {
+            0.0
+        }
     }
 
     /// The 17 a land unit's Ranged Strength loses against a city or an
@@ -434,7 +483,10 @@ impl Game {
 
     /// The share of a melee blow that reaches a wall, a city's or an
     /// Encampment's: 15%, or all of it beside a Battering Ram, for Basil's
-    /// cavalry at a city of its own faith and for Akkad's Suzerain.
+    /// cavalry at a city of its own faith and for Akkad's Suzerain. The game
+    /// compares the religion Basil founded with the one the city follows
+    /// (`GameCore_XP2.dll` 0xad4ed4), so before Basil has one a city without any
+    /// counts too.
     pub(in crate::game) fn melee_wall_damage(
         &self,
         pid: usize,
@@ -445,12 +497,7 @@ impl Game {
         let basil_cavalry = || {
             self.byzantium_uses_basil_kit(pid)
                 && spec.cavalry
-                && self.players[pid]
-                    .religion
-                    .as_deref()
-                    .is_some_and(|religion| {
-                        self.city_religion(&self.cities[&cid]) == Some(religion)
-                    })
+                && self.players[pid].religion.as_deref() == self.city_religion(&self.cities[&cid])
         };
         let akkad = || {
             self.grants_city_state_unique_bonus(pid, "Akkad")
@@ -566,6 +613,19 @@ impl Game {
         }
         self.ability_kill_yields(attacker, defeated.pos, strength);
         self.pay_leader_for_a_kill(attacker.owner, strength);
+        // Runtime contextual `player_units` attachments carrying
+        // `ADJUST_UNIT_POST_COMBAT_YIELD` keys (separate from static unit,
+        // promotion, policy, and leader trait sources so nothing double-counts).
+        let runtime_gold = self.unit_modifier_effect(attacker, "gold_on_kill_strength_pct");
+        if runtime_gold > 0.0 {
+            self.players[attacker.owner].gold +=
+                self.one_time_yield(strength * runtime_gold / 100.0);
+        }
+        let runtime_faith = self.unit_modifier_effect(attacker, "faith_on_kill_strength_pct");
+        if runtime_faith > 0.0 {
+            self.players[attacker.owner].faith +=
+                self.one_time_yield(strength * runtime_faith / 100.0);
+        }
     }
 
     /// The Combat Strength `ADJUST_POST_COMBAT_YIELD` takes its percentage of:
@@ -632,6 +692,8 @@ impl Game {
         if !self.flanking_support_unlocked(owner) {
             return 0.0;
         }
+        // Every percentage goes into one number on the unit (`cb4930`), so a
+        // promotion's, a Great Person's and a leader's add up.
         let multiplier =
             self.percent_multiplier(&self.units[&uid], crate::name!("flanking_multiplier"));
         // Horatio Nelson's ships and Georgy Zhukov's land units.
@@ -640,8 +702,8 @@ impl Game {
             Some("air") => 0.0,
             _ => self.great_person_bonus(owner, "great_person:land_flanking_bonus_pct"),
         };
-        let person_multiplier = 1.0 + taught / 100.0;
-        2.0 * additional as f64 * multiplier * person_multiplier
+        let more = (taught + self.leader_company_pct(owner)) / 100.0;
+        2.0 * additional as f64 * (multiplier + more)
     }
 
     pub(in crate::game) fn support_bonus(&self, defender: &Unit) -> f64 {
@@ -657,7 +719,8 @@ impl Game {
                 u.owner == defender.owner && self.rules.units[u.kind].class == "military"
             })
             .count();
-        let multiplier = self.percent_multiplier(defender, crate::name!("support_multiplier"));
+        let multiplier = self.percent_multiplier(defender, crate::name!("support_multiplier"))
+            + self.leader_company_pct(defender.owner) / 100.0;
         2.0 * adjacent as f64 * multiplier
     }
 
@@ -720,7 +783,7 @@ impl Game {
         }
         let mut defense = self.defending_district_strength(cid, target);
         if self.crosses_river(attacker.pos, target)
-            && self.promotion_effect(&attacker, crate::name!("amphibious")) == 0.0
+            && !self.unit_ignores_river_combat_penalty(&attacker)
         {
             defense += 5.0;
         }
@@ -748,6 +811,7 @@ impl Game {
         }
         if self.defending_district_state(cid, target).unwrap().hp <= 0 {
             self.award_initiated_combat_xp(uid, 10.0);
+            self.tally_kill_with(pid, attacker.kind.as_str());
             self.pillage_encampment(uid, cid, target);
         } else {
             self.award_initiated_combat_xp(uid, 3.0);
@@ -1103,6 +1167,7 @@ impl Game {
                         self.cities.get_mut(&cid).unwrap().hp = 1;
                     } else {
                         self.award_initiated_combat_xp(uid, 10.0);
+                        self.tally_kill_with(pid, attacker.kind.as_str());
                         self.capture_city(cid, pid);
                         self.apply_capture_formation_upgrade(pid, uid);
                         self.enter_tile(uid, target);
@@ -1372,6 +1437,24 @@ impl Game {
         Ok(())
     }
 
+    /// The Movement `unit` pays to pillage, before what it has at most is asked.
+    /// Firaxis GlobalParameters.xml: PILLAGE_MOVEMENT_COST (3) and
+    /// PILLAGE_ADVANCED_MOVEMENT_COST (1), the second with Depredation or as a
+    /// Malón Raider.
+    pub(crate) fn pillage_price(&self, unit: &Unit) -> f64 {
+        let cheaply = crate::name!("pillage_cost");
+        let of_its_kind = self.rules.units[unit.kind].effects.get_name(cheaply);
+        if of_its_kind.unwrap_or(0.0) > 0.0 || self.promotion_effect(unit, cheaply) > 0.0 {
+            1.0
+        } else {
+            3.0
+        }
+    }
+
+    /// What a pillage takes from `unit` now. The game asks for the full price
+    /// before the action: "3 Movement Points, or all your movement (if you have
+    /// Movement Points of less than 3)" (Civilopedia_Concepts_Text.xml). So a
+    /// Warrior pillages at 2 of 2, and Rocket Artillery at 2.5 of 3 is refused.
     fn ground_pillage_cost(&self, unit: &Unit) -> Option<f64> {
         let spec = &self.rules.units[unit.kind];
         if spec.class != "military"
@@ -1381,18 +1464,7 @@ impl Game {
         {
             return None;
         }
-        // Firaxis GlobalParameters.xml: PILLAGE_MOVEMENT_COST (3) and
-        // PILLAGE_ADVANCED_MOVEMENT_COST (1, with Depredation). The game
-        // requires the full cost before the action: "3 Movement Points,
-        // or all your movement (if you have Movement Points of less than 3)"
-        // (Civilopedia_Concepts_Text.xml). So a Warrior pillages at 2 of 2,
-        // and Rocket Artillery at 2.5 of 3 is refused.
-        let cost: f64 = if self.promotion_effect(unit, crate::name!("pillage_cost")) > 0.0 {
-            1.0
-        } else {
-            3.0
-        };
-        let due = cost.min(self.unit_max_moves(unit.id));
+        let due = self.pillage_price(unit).min(self.unit_max_moves(unit.id));
         if unit.moves_left + 1e-9 >= due {
             return Some(due.min(unit.moves_left));
         }
@@ -2267,13 +2339,7 @@ impl Game {
     pub(crate) fn city_unit_strike_strengths(&self, cid: u32, uid: u32) -> Option<(f64, f64)> {
         let city = self.cities.get(&cid)?;
         let d = self.units.get(&uid)?;
-        let def = self.struck_afloat(d).unwrap_or_else(|| {
-            effective_strength(
-                self.unit_strength(d, true) + self.ranged_defense_bonus(d, true)
-                    - self.enemy_beside_penalty(d),
-                d.hp,
-            ) + self.tile_defense_bonus(d.pos)
-        });
+        let def = self.strength_under_city_fire(d, city.owner, true);
         let emergency_bonus = self.players[city.owner]
             .counters
             .get(&format!("emergency_city_strike_vs:{}", d.owner))
@@ -2414,12 +2480,13 @@ impl Game {
         let attacker = self.units.get(&uid)?;
         let city = self.cities.get(&cid)?;
         let unamphibious = self.promotion_effect(attacker, crate::name!("amphibious")) == 0.0;
+        let ignores_river = self.unit_ignores_river_combat_penalty(attacker);
         let mut attack = self.melee_strength_against_district(attacker, city.owner, city.pos);
         if self.is_embarked(attacker) && unamphibious {
             attack -= 10.0;
         }
         let defense = self.city_strength(cid)
-            + if self.crosses_river(attacker.pos, city.pos) && unamphibious {
+            + if self.crosses_river(attacker.pos, city.pos) && !ignores_river {
                 5.0
             } else {
                 0.0

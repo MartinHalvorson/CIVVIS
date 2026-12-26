@@ -14,9 +14,16 @@
 -- live for the whole chunk. A new top-level `local`, or a table constructor
 -- with many items at top level, spends that headroom.
 --
--- Run: lua5.1 tools/civ6_control/mod/register_budget_test.lua
+-- The two scripts of the AI fix are joined from many files and are read as built.
+-- CivvisReport.lua grew from 91 registers in beta 7 to 111 within a day, and stood at 196
+-- in version 11. Several agents edit these files at once, and two branches that each fit
+-- can be too much together, so the AI fix keeps ten registers free. A task of its own goes
+-- into a block (`local name do ... end`), as in Cities.lua.
+--
+-- Run from the repository root: lua5.1 tools/civ6_control/mod/register_budget_test.lua
 local here = arg[0]:match("(.*)/[^/]*$") or "."
 local REGISTER_CAP = 200
+local LOWER_CAPS = { ["CivvisRivals.lua"] = 190, ["CivvisReport.lua"] = 190 }
 local SCRIPTS = {
 	"CivvisControlAgent.lua", "CivvisControlAutoClose.lua", "CivvisControlHeartbeat.lua",
 	"CivvisControlMapView.lua", "CivvisControlSetup.lua",
@@ -74,22 +81,40 @@ local function prototypes(bytes)
 	return out
 end
 
-local failures = 0
+local texts, order = {}, {}
 for _, name in ipairs(SCRIPTS) do
 	local handle = assert(io.open(here .. "/" .. name, "rb"))
-	local text = installed(handle:read("*a"))
+	order[#order + 1], texts[name] = name, installed(handle:read("*a"))
 	handle:close()
+end
+for _, name in ipairs({ "CivvisRivals.lua", "CivvisReport.lua" }) do
+	order[#order + 1] = name
+	if built then -- Python's embedded Lua has no popen
+		texts[name] = built[name]
+	else
+		local handle = assert(io.popen("PYTHONPATH=tools python3 -B -c 'from civ6_control.rivals import files; print(files()[\""
+			.. name .. "\"])'"))
+		texts[name] = handle:read("*a")
+		handle:close()
+	end
+	assert(#texts[name] > 500, "empty AI fix build: " .. name)
+end
+
+local failures = 0
+for _, name in ipairs(order) do
+	local text = texts[name]
 	local chunk = assert(loadstring(text, name))
 	local protos = prototypes(string.dump(chunk))
 	local worst, main = protos[1], protos[1].maxstack
 	for _, p in ipairs(protos) do if p.maxstack > worst.maxstack then worst = p end end
-	if worst.maxstack >= REGISTER_CAP then
+	local cap = LOWER_CAPS[name] or REGISTER_CAP
+	if worst.maxstack >= cap then
 		failures = failures + 1
 		print(string.format("FAIL %s: a function at installed line %d needs %d registers (cap %d)",
-			name, worst.line, worst.maxstack, REGISTER_CAP))
+			name, worst.line, worst.maxstack, cap))
 	else
 		print(string.format("ok   %s: main chunk %d, worst function %d registers of %d",
-			name, main, worst.maxstack, REGISTER_CAP))
+			name, main, worst.maxstack, cap))
 	end
 end
 

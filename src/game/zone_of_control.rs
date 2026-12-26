@@ -471,7 +471,7 @@ impl Game {
             & ZOC_U_RELIGIOUS)
             != 0;
         let war_mask = self
-            .query_memo
+            .memo
             .war_mask_last
             .get()
             .and_then(|(cached, mask)| (cached == unit.owner).then_some(mask));

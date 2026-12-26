@@ -156,6 +156,8 @@ mod rival_lanes;
 #[path = "gene_screen/rival_statue.rs"]
 mod rival_statue;
 use civvis::rival_war_pace::{self, rival_moods};
+#[path = "gene_screen/room.rs"]
+mod room;
 #[path = "gene_screen/seat_fit.rs"]
 mod seat_fit;
 #[path = "gene_screen/sha256.rs"]
@@ -218,6 +220,11 @@ static ASSIGNED_LANES_STAY: std::sync::OnceLock<()> = std::sync::OnceLock::new()
 /// friends for a single turn; native ones befriend each other all game, and a
 /// friend can declare no war.
 static MEASURED_PACTS_OFF: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
+/// `--barbarian-difficulty RUNG` (2026-12-26): the Barbarians' own rung, for a
+/// probe that stands for a table below Deity. Without the flag it is
+/// [`SCREEN_BARBARIAN_DIFFICULTY`]. See [`barbarian_rung`].
+static BARBARIAN_RUNG: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 /// The seats whose World Congress ballots move onto the side the other cast
 /// votes carry, as the live host moves ours: the measured seats of a table
@@ -334,8 +341,21 @@ const SCREEN_MAP: MapScript = MapScript::Continents;
 // Operator tournament policy, 2026-09-10; normal games retain their own default.
 const SCREEN_BARBARIAN_DIFFICULTY: &str = "deity";
 
-fn tournament_options(mut options: GameOptions) -> GameOptions {
-    options.barbarian_difficulty = SCREEN_BARBARIAN_DIFFICULTY.to_string();
+/// The rung this process's Barbarians play. At Deity's, by turn 151 of a Prince
+/// table a measured seat had lost 3.97 Builders to them, and at Prince's 2.70
+/// (80 maps); 30 filmed Prince seats lost 0.83 in a whole game.
+fn barbarian_rung() -> &'static str {
+    BARBARIAN_RUNG
+        .get()
+        .map_or(SCREEN_BARBARIAN_DIFFICULTY, String::as_str)
+}
+
+fn tournament_options(options: GameOptions) -> GameOptions {
+    with_barbarians(options, barbarian_rung())
+}
+
+fn with_barbarians(mut options: GameOptions, rung: &str) -> GameOptions {
+    options.barbarian_difficulty = rung.to_string();
     options
 }
 
@@ -1256,7 +1276,7 @@ fn rival_mod_bundles(name: &str) -> Option<&'static [&'static str]> {
 /// 40% of its cost to lifetime Culture, so the chairs hold two to three times
 /// the live rivals' home tourists, and no Culture victory gets past them.
 fn without_era_boosts(world: &mut Game, difficulty: &str) {
-    let rules = std::sync::Arc::make_mut(&mut world.rules);
+    let rules = world.edit_rules();
     if let Some(rung) = rules.difficulties.get_mut(difficulty) {
         rung.ai_era_boosts = 0;
     }
@@ -6621,6 +6641,11 @@ fn shape_of(header: &Header) -> &'static str {
         && !header.rival_contests_diplomacy
         && header.rival_apostle_attacks.is_none()
         && !header.rival_no_era_boosts
+        // Files from before the field was written are Deity's or unrecorded.
+        && matches!(
+            header.barbarian_difficulty.as_str(),
+            "" | SCREEN_BARBARIAN_DIFFICULTY
+        )
         && header.seat_cheat_level.is_none()
         && header.native_competitions
             == (header.player_contract == civvis::ai::player::CONTRACT)
@@ -10684,6 +10709,28 @@ mod tests {
         assert!(clock.values().all(|turn| (1..=250).contains(turn)));
     }
 
+    /// `--barbarian-difficulty` changes the Barbarians and nothing else, and a
+    /// batch played with it is a probe, never the standard screen.
+    #[test]
+    fn a_named_barbarian_rung_is_played_and_makes_the_batch_a_probe() {
+        let options = GameOptions::new(2, 12, 10, 42, 5, 0);
+        let seats = options.difficulty.clone();
+        let game = Game::new_with(with_barbarians(options, "prince"));
+        assert_eq!(game.barbarian_difficulty, "prince");
+        assert_eq!(game.difficulty, seats);
+        assert_eq!(barbarian_rung(), SCREEN_BARBARIAN_DIFFICULTY);
+
+        let mut header = screen_header(&["a"]);
+        for (rung, shape) in [
+            ("", "standard"),
+            ("deity", "standard"),
+            ("prince", "legacy"),
+        ] {
+            header.barbarian_difficulty = rung.into();
+            assert_eq!(shape_of(&header), shape, "{rung}");
+        }
+    }
+
     #[test]
     fn barbarian_provenance_round_trips_without_relabeling_old_results() {
         let mut header = screen_header(&["a"]);
@@ -10943,7 +10990,7 @@ mod tests {
         let mut world = Game::new_full(2, 24, 16, 77_000_001, 250, 0, false);
         // The shipped rungs grant none since 2026-12-23; a mod's may.
         for rung in ["immortal", "deity"] {
-            let rules = std::sync::Arc::make_mut(&mut world.rules);
+            let rules = world.edit_rules();
             let spec = rules.difficulties.get_mut(rung).unwrap();
             assert_eq!(spec.ai_era_boosts, 0, "{rung} ships none");
             spec.ai_era_boosts = 4;

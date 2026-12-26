@@ -184,20 +184,10 @@ impl<'a> Buyer<'a> {
     fn mercenary_factor(&self, currency: Currency) -> f64 {
         self.mercenary_factors.get_or_init(|| {
             Currency::ALL.map(|currency| {
-                let voted = |outcome: &str| {
-                    self.game.congress_effect_active(
-                        "mercenary_companies",
-                        outcome,
-                        currency.name(),
-                    )
-                };
-                if voted("A") {
-                    2.0
-                } else if voted("B") {
-                    0.5
-                } else {
-                    1.0
-                }
+                let side = self
+                    .game
+                    .congress_side("mercenary_companies", currency.name());
+                1.0 + side.map_or(0.0, |side| side.soldier_cost_pct) / 100.0
             })
         })[currency as usize]
     }

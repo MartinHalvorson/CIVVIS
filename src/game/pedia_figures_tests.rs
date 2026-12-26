@@ -189,3 +189,75 @@ fn a_strategic_resources_page_has_its_income() {
         );
     }
 }
+
+/// "To districts beside it" on the page of every terrain and feature is what
+/// two such tiles earn the district between them.
+#[test]
+fn a_tiles_page_has_what_it_earns_the_districts_beside_it() {
+    let rules = Rules::shipped();
+    let (mut game, city) = game_with_city();
+    game.players[0].techs = rules.techs.keys().copied().collect();
+    let center = game.cities[&city].pos;
+    // Bare land all round, well away from the city.
+    let places = game.map.tiles.keys().copied();
+    let site = places
+        .filter(|place| {
+            game.wdist(*place, center) > 5 && game.map.neighbors(*place).into_iter().count() == 6
+        })
+        .min()
+        .unwrap();
+    let ring: Vec<Pos> = game.map.neighbors(site).into_iter().collect();
+    for place in ring.iter().chain([&site]) {
+        let tile = game.map.tiles.get_mut(place).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+    }
+    let mut checked = 0;
+    let grounds = rules.terrains.keys().map(|id| ("terrains", *id));
+    let covers = rules.features.keys().map(|id| ("features", *id));
+    for (category, id) in grounds.chain(covers) {
+        let page = format!("{category}/{id}");
+        if id == "impact_zone" {
+            continue;
+        }
+        let said = lines(&rules, &page, "To districts beside it").concat();
+        let mut with = game.clone();
+        for place in &ring[..2] {
+            let tile = with.map.tiles.get_mut(place).unwrap();
+            match category {
+                "terrains" => tile.terrain = id,
+                _ => tile.feature = Some(id),
+            }
+        }
+        for district in [
+            "campus",
+            "holy_site",
+            "commercial_hub",
+            "theater_square",
+            "harbor",
+        ] {
+            let paid = with
+                .district_adjacency(Name::new(district), site, None)
+                .total()
+                - game
+                    .district_adjacency(Name::new(district), site, None)
+                    .total();
+            let name = crate::pedia::title(district);
+            let line = said.split("; ").find(|line| line.starts_with(&name));
+            let two = line.map_or(0.0, |line| {
+                let each = if line.ends_with("for every 2") {
+                    1.0
+                } else {
+                    2.0
+                };
+                figure(line) * each
+            });
+            assert_eq!(paid, two, "{page} beside a {district}: {said}");
+            checked += usize::from(line.is_some());
+        }
+    }
+    assert!(checked > 40, "{checked}");
+}

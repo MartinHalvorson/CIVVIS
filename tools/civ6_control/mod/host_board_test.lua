@@ -289,6 +289,7 @@ end })
 PlayerManager = { GetAliveIDs = function() return { PID, 63 } end, GetAliveMajorIDs = function() return { PID } end }
 PlayersVisibility = setmetatable({}, { __index = function()
 	return { IsVisible = function(_, x, y) return not host.hidden[x .. ":" .. y] end,
+		IsUnitVisible = function(_, unit) return unit:GetID() ~= host.undetected end,
 		IsRevealed = function() return true end }
 end })
 Game = { GetLocalPlayer = function() return PID end, GetCurrentGameTurn = function() return 7 end }
@@ -330,6 +331,7 @@ end
 local function has(line, needle) return line ~= nil and line:find(needle, 1, true) ~= nil end
 local function row(subject, verb, x, y) return { kind = "unit", subject = subject, verb = verb, x = x, y = y } end
 local function reset()
+	host.undetected = nil
 	host.units, host.cities, host.barbarians, host.hidden, host.ops, host.cmds, host.paths,
 		host.queued, host.blocked, LOG = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
 	host.pathReads, host.abilityReads = {}, {}
@@ -662,6 +664,24 @@ host.paths["32:" .. plotIndex(1, 2)] = {
 	plots = { plotIndex(1, 1), plotIndex(1, 2) }, turns = { 0, 1 } }
 applyOrders(player, PID, 7, { row(32, "MOVE_TO", 1, 2) })
 check("invisible scout: setter still moves", ops(32), "UNITOPERATION_MOVE_TO@1,2")
+
+-- The movement fallback consults the same sight as the Settler hold.
+-- An enemy on visible ground still requires individual detection.
+reset()
+host.units[32] = { id = 32, kind = "UNIT_SETTLER", x = 1, y = 1, moves = 2 }
+host.barbarians[92] = { id = 92, kind = "UNIT_SCOUT", x = 2, y = 3, moves = 0 }
+host.barbarians[93] = { id = 93, kind = "UNIT_WARRIOR", x = 5, y = 3, moves = 2 }
+host.hidden["5:3"] = true
+host.undetected = 92
+host.paths["32:" .. plotIndex(1, 2)] = {
+	plots = { plotIndex(1, 1), plotIndex(1, 2) }, turns = { 0, 1 } }
+applyOrders(player, PID, 7, { row(32, "MOVE_TO", 1, 2) })
+check("undetected scout leaves the Settler mobile", ops(32), "UNITOPERATION_MOVE_TO@1,2")
+check("hidden warrior does not steer a fallback", board.hostilePlots(PID)["5,3"], nil)
+host.hidden["5:3"], host.undetected = nil, 93
+check("undetected warrior on visible ground does not steer a fallback", board.hostilePlots(PID)["5,3"], nil)
+host.undetected = nil
+check("detected warrior steers a fallback", board.hostilePlots(PID)["5,3"], true)
 
 -- The turn-18 shelter plan in civvis-20260928T032649Z was internally sound:
 -- the three-move Settler had a one-point step onto an adjacent chosen city

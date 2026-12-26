@@ -340,6 +340,30 @@ fn a_refused_partner_waits_out_the_cool_down() {
     assert_eq!(proposals_from(&g, 0)[0].0, first, "the cool-down expired");
 }
 
+/// With `alliance-remembers-the-refusal` its note decides: a partner that took the
+/// friendship the first ask could only win is asked for the alliance five turns
+/// later, not ten, and one that refused waits thirty.
+#[test]
+fn the_refusal_note_replaces_the_cool_down() {
+    let mut g = board();
+    let mut ai = ally_ai();
+    ai.enable_alliance_remembers_the_refusal();
+    let science = plan(GrandStrategy::Science, g.turn);
+    ai.propose_strategic_alliance(&mut g, 0, &science, None);
+    let first = proposals_from(&g, 0)[0].0;
+    answer_all(&mut g, 0, false);
+    let barred = |ai: &AdvancedAi, g: &Game| {
+        ai.research_alliance_barred(g, 0, first) || ai.alliance_refusal_barred(g, 0, first)
+    };
+    g.turn += ALLY_RETRY_TURNS;
+    assert!(barred(&ai, &g), "a refusal waits thirty turns");
+    g.turn -= ALLY_RETRY_TURNS - 5;
+    assert!(barred(&ai, &g));
+    g.players[0].friends_until.insert(first, 128);
+    g.players[first].friends_until.insert(0, 128);
+    assert!(!barred(&ai, &g), "the new friend is asked after five");
+}
+
 /// A culture threat is barred, and the stock desk's denied partner stays
 /// denied under the gene.
 #[test]

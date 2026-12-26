@@ -1,5 +1,32 @@
 use super::*;
 
+#[test]
+fn reading_only_the_requested_seats_matches_the_whole_spectator_document() {
+    let mut game = Game::new_full(3, 22, 16, 81_005, 120, 1, false);
+    // Several cities, an unmet rival, a seat with no cities and a city-state.
+    for (owner, start) in [(0, 0), (1, 1), (0, 2)] {
+        let settler = game
+            .player_unit_ids(start)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.found_city_for(owner, game.units[&settler].pos, None);
+        game.remove_unit(settler);
+    }
+    game.players[0].met.clear();
+    game.players[0].bankruptcy_amenity_penalty = 2;
+    for pid in [0, 1] {
+        let mut rows = SpectatorRows::new(&game, pid);
+        let full = observation_spectator(&game, pid);
+        let players = full["players"].as_array().unwrap();
+        for (seat, player) in players.iter().enumerate().rev() {
+            assert_eq!(rows.get(seat), Some(player), "seat {seat} from {pid}");
+        }
+        assert_eq!(rows.get(0), Some(&players[0]));
+        assert_eq!(rows.get(players.len()), None);
+    }
+}
+
 /// The largest arrays of the document are built once and moved in. Named
 /// inside `json!` they are serialized a second time, element by element, which
 /// was an eighth of the worker's time on a spectated turn.
@@ -1621,9 +1648,8 @@ fn the_spectator_feed_trades_per_item_research_for_era_firsts() {
 
 /// Every entry says whose it is.
 ///
-/// The omniscient feed rotates through the seats, so the combined log a
-/// spectator reads is fed from all of them and "the civilization being
-/// observed" is a different answer on the next frame. Without this the
+/// The omniscient feed holds every seat's news, so "the civilization being
+/// observed" is no answer to whose an entry is. Without this the
 /// browser's event log can show an entry it cannot attribute, and its civ
 /// filter hides an entry that plainly names the civilization in its text.
 #[test]
@@ -1638,6 +1664,61 @@ fn an_event_on_the_wire_names_the_civilization_it_belongs_to() {
             .expect("the war note");
         assert_eq!(mine["player"], 1);
     }
+}
+
+/// A Eureka pays part of a technology before it is studied. The page counts the
+/// turns left from this, and used to count them from the whole price.
+#[test]
+fn a_boost_waiting_on_a_study_is_told_to_its_owner() {
+    let mut game = Game::new(2, 18, 12, 7, 25, 0);
+    let (sailing, laws) = (Name::new("sailing"), Name::new("craftsmanship"));
+    game.players[0].boosted_techs.insert(sailing);
+    game.players[0].banked_eurekas.insert(sailing, 20.0);
+    game.players[0].banked_inspirations.insert(laws, 7.5);
+    let told = |game: &Game| observation(game, 0)["me"]["banked_study"].clone();
+    assert_eq!(
+        told(&game),
+        json!({"techs": {"sailing": 20.0}, "civics": {"craftsmanship": 7.5}})
+    );
+    // Under study its progress says it, and a known one owes nothing.
+    game.players[0].research = Some("sailing".into());
+    game.players[0].civics.insert(laws);
+    assert_eq!(told(&game), json!({"techs": {}, "civics": {}}));
+}
+
+/// Watching the whole world is told of every civilization, whoever is to move
+/// when the picture is drawn, and of a war once though both sides note it. The
+/// feed used to be the seat to move's alone, which at a turn's end is always
+/// the same one.
+#[test]
+fn the_whole_worlds_feed_is_every_civilizations_news() {
+    let mut game = Game::new(3, 18, 12, 7, 25, 0);
+    let names: Vec<String> = (0..3).map(|seat| game.players[seat].civ.clone()).collect();
+    for seat in 0..3 {
+        game.note(seat, "Cities", format!("completed wonder {seat}"), None);
+    }
+    let war = format!("{} declared war on {}", names[0], names[1]);
+    game.note(0, "War", war.clone(), None);
+    game.note(1, "War", war.clone(), None);
+
+    let told = |observed: &Value| -> Vec<String> {
+        observed["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|event| event["text"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let everything = vec![
+        format!("{} completed wonder 0", names[0]),
+        format!("{} completed wonder 1", names[1]),
+        format!("{} completed wonder 2", names[2]),
+        war.clone(),
+    ];
+    for to_move in 0..3 {
+        assert_eq!(told(&observation_spectator(&game, to_move)), everything);
+    }
+    assert_eq!(told(&observation(&game, 1)), [everything[1].clone(), war]);
 }
 
 /// The browser draws movement tails straight off this field, so the wire
@@ -2002,7 +2083,7 @@ fn victory_metrics_carry_researched_trees_and_every_capital() {
 
 /// The Domination meter is a civilization's cities out of every city on the
 /// map. The spectator counts all of them. A seat counts the empires it has
-/// met, and where a host reports an empire's size that figure stands in for
+/// met and says how many it has not, and where a host reports an empire's size that figure stands in for
 /// the cities the seat's own board cannot see.
 #[test]
 fn domination_metric_counts_cities_against_every_city_on_the_map() {
@@ -2037,6 +2118,7 @@ fn domination_metric_counts_cities_against_every_city_on_the_map() {
             domination(&everything, pid)["city_total"],
             json!(on_the_map)
         );
+        assert_eq!(domination(&everything, pid)["unmet"], json!(0));
         assert_eq!(domination(&everything, pid)["target"], json!(3));
         assert_eq!(religious(&everything, pid)["city_total"], json!(on_the_map));
     }
@@ -2048,6 +2130,14 @@ fn domination_metric_counts_cities_against_every_city_on_the_map() {
         json!(2),
         "an empire the seat has not met is on no ledger"
     );
+    // The two other civilizations and the city-state.
+    let others = game
+        .players
+        .iter()
+        .filter(|player| player.id != 0 && (player.is_major() || player.is_city_state()));
+    let others = others.count();
+    assert!(others >= 2);
+    assert_eq!(domination(&alone, 0)["unmet"], json!(others));
     assert_eq!(
         religious(&alone, 0)["city_total"],
         Value::Null,
@@ -2058,6 +2148,7 @@ fn domination_metric_counts_cities_against_every_city_on_the_map() {
     let met = observation(&game, 0);
     assert_eq!(domination(&met, 1)["cities"], json!(1));
     assert_eq!(domination(&met, 0)["city_total"], json!(3));
+    assert_eq!(domination(&met, 0)["unmet"], json!(others - 1));
 
     std::sync::Arc::make_mut(&mut game.observed_public_empire_stats).insert(
         1,
@@ -2081,6 +2172,7 @@ fn domination_metric_counts_cities_against_every_city_on_the_map() {
         json!(on_the_map + 3),
         "the world denominator includes the host's additional cities"
     );
+    assert_eq!(domination(&reported, 0)["unmet"], json!(0));
 }
 
 /// The score race ends on the turn limit rather than at a threshold, so

@@ -206,6 +206,10 @@ impl AdvancedAi {
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
+        /// At Deity a seat assigned Diplomacy plays the Religion opening until
+        /// the Mahabodhi Temple is settled. See
+        /// `advanced/diplomat_founds_for_the_mahabodhi.rs`.
+        diplomat_founds_for_the_mahabodhi => enable_diplomat_founds_for_the_mahabodhi, disable_diplomat_founds_for_the_mahabodhi;
         /// Opt-in gene `diplomat-budgets-the-congress`; see
         /// `advanced/diplomat_budgets_the_congress.rs`.
         diplomat_budgets_the_congress => enable_diplomat_budgets_the_congress, disable_diplomat_budgets_the_congress;
@@ -892,6 +896,12 @@ impl AdvancedAi {
         /// Cartography first. See
         /// `advanced/religion_founder_heads_for_the_ocean.rs`.
         religion_founder_heads_for_the_ocean => enable_religion_founder_heads_for_the_ocean, disable_religion_founder_heads_for_the_ocean;
+        /// Republican Legacy takes the seat of any card worth less to the
+        /// empire. See `advanced/policies/legacy_seat.rs`.
+        republican_legacy_claims_its_seat => enable_republican_legacy_claims_its_seat, disable_republican_legacy_claims_its_seat;
+        /// A Spy waiting in a space racer's city steals from it at good odds.
+        /// See `advanced/racer_spies_steal.rs`.
+        racer_spies_steal_while_they_wait => enable_racer_spies_steal_while_they_wait, disable_racer_spies_steal_while_they_wait;
         // ---- append: s-s --------------------------------------------
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.
@@ -1097,6 +1107,10 @@ impl AdvancedAi {
         /// `spare-charges-hold-the-majority`: see
         /// `advanced/spare_charges_hold_the_majority.rs`.
         spare_charges_hold_the_majority => enable_spare_charges_hold_the_majority, disable_spare_charges_hold_the_majority;
+        /// A Settler three Online turns out goes straight to the best known
+        /// site near our cities. See
+        /// `advanced/settler_founds_close_to_home.rs`.
+        settler_founds_close_to_home => enable_settler_founds_close_to_home, disable_settler_founds_close_to_home;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.

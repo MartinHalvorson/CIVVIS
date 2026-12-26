@@ -42,10 +42,7 @@ fn silt(game: &Game, bank: &[Pos]) -> (f64, f64) {
 
 /// Make every flood leave both yields on every floodplain.
 fn certain_silt(game: &mut Game) {
-    let spec = std::sync::Arc::make_mut(&mut game.rules)
-        .disasters
-        .get_mut("river_flood")
-        .unwrap();
+    let spec = game.edit_rules().disasters.get_mut("river_flood").unwrap();
     for chances in spec.fertility_by_feature.values_mut() {
         chances.food = vec![1.0; 3];
         chances.production = vec![1.0; 3];

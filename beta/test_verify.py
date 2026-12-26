@@ -17,6 +17,7 @@ import unittest
 import urllib.request
 from unittest import mock
 
+import cache_bust
 import verify
 
 
@@ -558,6 +559,57 @@ class LaneTests(unittest.TestCase):
         self.assertTrue(lane.holds_picture(a) and lane.holds_picture(b, "home/"))
         for asked in (b, a[:-1] + "x", "assets/a.webp", a.replace("a.webp", "gone.webp")):
             self.assertFalse(lane.holds_picture(asked), asked)
+
+    def test_home_prefetches_the_lanes_engine_but_still_needs_its_own_photographs(self):
+        def version(name, data):
+            return name + "?v=" + hashlib.sha256(data.encode()).hexdigest()
+
+        files = {"assets/a.webp": "atlas", "home/assets/b.webp": "photo"}
+        photo = version("assets/b.webp", "photo")
+        files["home/index.html"] = f'<img src="{photo}">'
+        parts = {}
+        for part in ("first", "second"):
+            data = "\0asm" + part
+            name = f"assets/engine-halves/{hashlib.sha256(data.encode()).hexdigest()[:16]}.wasm"
+            files[name] = data
+            parts[part] = version(name, data)
+        parts["bytes"] = [9, 10]
+        shim = files["shim.js"] = f"const ENGINE_HALVES = {json.dumps(parts)};"
+        lane = self.lane(page=f'"{version("assets/a.webp", "atlas")}"', shim=shim, pages=["home"], files=files)
+        self.assertEqual(cache_bust.prefetch_engine(lane.folder, "a" * 64), 1)
+        verify.check_engine_halves(lane)
+        verify.check_pictures(lane)
+
+        home = lane.folder / "home/index.html"
+        published = home.read_text(encoding="utf-8")
+        first = "../" + parts["first"]
+        self.assertIn(first, published)
+        for wrong in ("../" + parts["second"], parts["first"], "../" + first, "/test/" + first, "missing.wasm"):
+            with self.subTest(address=wrong):
+                home.write_text(published.replace(first, wrong), encoding="utf-8")
+                self.assertIn("engine", self.refused(verify.check_pictures, lane)[0])
+        home.write_text(published.replace("const parts = [", "const parts = [invalid,"), encoding="utf-8")
+        self.assertIn("unreadable engine parts", self.refused(verify.check_pictures, lane)[0])
+        # A previously built lane adds the prefix while the script runs.
+        old = published.replace('"../assets/', '"assets/').replace('new URL(part,', 'new URL("../" + part,')
+        home.write_text(old, encoding="utf-8")
+        verify.check_pictures(lane)
+        home.write_text(old.replace(parts["first"], parts["second"]), encoding="utf-8")
+        self.assertIn("engine", self.refused(verify.check_pictures, lane)[0])
+        for broken in ("assets/b.webp", version("assets/b.webp", "stale"), parts["first"]):
+            home.write_text(published.replace(photo, broken), encoding="utf-8")
+            self.assertIn("photograph", self.refused(verify.check_pictures, lane)[0])
+
+    def test_home_can_prefetch_a_whole_engine_from_a_lane_without_parts(self):
+        atlas = f'"assets/a.webp?v={hashlib.sha256(b"a").hexdigest()}"'
+        for shim in ("", "const ENGINE_HALVES = null;"):
+            with self.subTest(shim=shim):
+                lane = self.lane(page=atlas, shim=shim, pages=["home"], files={
+                    "assets/a.webp": "a", "home/index.html": "<body></body>", "shim.js": shim,
+                })
+                self.assertEqual(cache_bust.prefetch_engine(lane.folder, "a" * 64), 1)
+                verify.check_engine_halves(lane)
+                verify.check_pictures(lane)
 
     def test_a_table_the_shim_does_not_state_once_is_refused(self):
         self.assertEqual(self.lane(shim="const T = {a: 1};").shim_table("T", "no table"), {"a": 1})
