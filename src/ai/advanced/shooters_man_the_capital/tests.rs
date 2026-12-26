@@ -264,8 +264,12 @@ fn a_party_at_peace_is_watched_from_two_soldiers() {
 }
 
 #[test]
-fn an_engine_at_peace_calls_every_shooter() {
-    for engine in ["catapult", "battering_ram", "siege_tower"] {
+fn an_engine_at_peace_is_watched_and_a_gun_calls_every_shooter() {
+    for (engine, wanted) in [
+        ("catapult", usize::MAX),
+        ("battering_ram", MAN_GUARD_MIN),
+        ("siege_tower", MAN_GUARD_MIN),
+    ] {
         let (mut g, home) = watch_board();
         let ai = gene_on();
         let far = spawn_east(&mut g, engine, 1, home, 9);
@@ -281,9 +285,58 @@ fn an_engine_at_peace_calls_every_shooter() {
             .unwrap_or_else(|| panic!("{engine} eight tiles out is watched"));
         assert!(!reading.war);
         assert_eq!((reading.engines, reading.soldiers), (1, 0));
-        assert_eq!(reading.wanted, usize::MAX, "an engine calls everyone");
+        assert_eq!(
+            reading.wanted, wanted,
+            "{engine}: only a gun calls everyone"
+        );
         assert!(reading.guns.is_empty(), "no target at peace");
     }
+}
+
+/// `rhai5-ffa-20261226T121245Z`, turns 90-96: a Siege Tower seven tiles from
+/// a walled capital, its riders seven and eight tiles out.
+#[test]
+fn a_tower_calls_its_party_and_one_more_and_leaves_the_rest_to_the_war() {
+    let (mut g, home) = watch_board();
+    war(&mut g, 0, 1);
+    let ai = gene_on();
+    let west_side = west(home, &g, 6);
+    let east_side = east(home, &g, 6);
+    for distance in [1, 2, 3, 4, 5, 6] {
+        spawn_ring(&mut g, "archer", 0, home, distance, east_side, 6);
+    }
+    spawn_east(&mut g, "siege_tower", 1, home, 7);
+    let alone = ai
+        .shooters_man_reading(&g, 0)
+        .expect("the tower is watched");
+    assert_eq!((alone.engines, alone.soldiers), (1, 0));
+    assert_eq!(alone.wanted, MAN_GUARD_MIN, "a tower alone takes nothing");
+    assert_eq!(ai.shooters_man_called(&g, 0, &alone).len(), MAN_GUARD_MIN);
+    // Its riders count from as far out as the tower does.
+    spawn_east(&mut g, "horseman", 1, home, 8);
+    spawn_ring(&mut g, "horseman", 1, home, 7, west_side, 9);
+    spawn_ring(&mut g, "horseman", 1, home, 8, west_side, 9);
+    let party = ai.shooters_man_reading(&g, 0).expect("the tower's party");
+    assert_eq!((party.engines, party.soldiers), (1, 0));
+    assert_eq!(party.wanted, 4, "three riders and one more");
+    assert_eq!(ai.shooters_man_called(&g, 0, &party).len(), 4);
+    // A siege gun beside them calls everyone.
+    spawn_east(&mut g, "catapult", 1, home, 6);
+    let gun = ai.shooters_man_reading(&g, 0).expect("the gun");
+    assert_eq!(gun.wanted, usize::MAX);
+    assert_eq!(ai.shooters_man_called(&g, 0, &gun).len(), 6);
+}
+
+/// Riders seven and eight tiles out with no engine near them are still no
+/// party.
+#[test]
+fn soldiers_beyond_the_party_range_open_no_watch_without_an_engine() {
+    let (mut g, home) = watch_board();
+    war(&mut g, 0, 1);
+    let ai = gene_on();
+    spawn_east(&mut g, "horseman", 1, home, 7);
+    spawn_east(&mut g, "horseman", 1, home, 8);
+    assert_eq!(ai.shooters_man_reading(&g, 0), None);
 }
 
 #[test]
