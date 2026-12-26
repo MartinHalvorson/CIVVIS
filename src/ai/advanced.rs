@@ -9370,17 +9370,6 @@ const GOVERNMENT_LADDER_BEHIND_WINDOW: f64 = 0.75;
 /// missing copy and independent of the lane, unlike `wartime_infrastructure_debt`
 /// which pays the same shape only while the empire is fighting.
 const RESEARCH_BUILDING_DEBT: f64 = 240.0;
-/// The Science printed by the first rung of the Campus chain — the Library's
-/// **2** — which `research_tier_premium` prices the later rungs against. A
-/// constant rather than a scan of the ruleset because `production_value` runs
-/// per candidate per city per turn and `docs/` measures this loop work-bound;
-/// `research_tier_premium_is_priced_against_the_shipped_library` pins it to
-/// `Rules::embedded()` so a ruleset change cannot leave it stale.
-/// The Campus adjacency `city_yields` gates half of
-/// `campus_building_science_pct` on, matching Gathering Storm's
-/// REQUIREMENT_CITY_HAS_HIGH_ADJACENCY_DISTRICT Amount=4 and pinned to the
-/// engine by a test. See `campus_adjacency_threshold`.
-const CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD: f64 = 4.0;
 /// A Theater Square standing without the building that pays for it.
 const CULTURE_BUILDING_DEBT: f64 = 190.0;
 /// What the land grab pays, raw, for a building that gives every newly
@@ -14628,7 +14617,7 @@ impl AdvancedAi {
                 raw.add(source.yields);
             }
         }
-        if raw.science < CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD {
+        if raw.science < g.rules.abilities.requires_campus_has_high_adjacency {
             return 0.0;
         }
         self.campus_chain_science * self.campus_multiplier_half / 100.0
@@ -23184,13 +23173,10 @@ impl AdvancedAi {
             let candidates: Vec<Action> = g
                 .legal_city_disposition_actions(pid)
                 .into_iter()
-                .filter(|action| {
-                    matches!(
-                        action,
-                        Action::KeepCity { .. }
-                            | Action::RazeCity { .. }
-                            | Action::LiberateCity { .. }
-                    )
+                .filter(|action| match action {
+                    Action::KeepCity { .. } | Action::RazeCity { .. } => true,
+                    Action::LiberateCity { city } => g.league_allows_liberation(pid, *city),
+                    _ => false,
                 })
                 .collect();
             if candidates.is_empty() {
@@ -23444,6 +23430,9 @@ impl AdvancedAi {
     /// projected revolt is imminent; eliminating the defender or completing
     /// Domination remains decisive enough to take immediately.
     fn should_defer_city_capture(g: &Game, pid: usize, city_id: u32) -> bool {
+        if g.league_city_state_kept(pid) && g.players[g.cities[&city_id].owner].is_city_state() {
+            return true;
+        }
         if Self::native_revolt_retaking_would_not_hold(g, pid, city_id) {
             return true;
         }

@@ -264,7 +264,7 @@ impl Game {
                 .chain(self.nbrs(unit.pos))
                 .any(|position| {
                     self.map.get(position).is_some_and(|tile| {
-                        tile.district
+                        tile.working_district()
                             .is_some_and(|district| self.district_is_family(district, holy_site))
                             && tile
                                 .owner_city
@@ -1026,7 +1026,7 @@ impl Game {
         let capital = self
             .player_city_ids(pid)
             .into_iter()
-            .find(|city| self.city_capital_flag(&self.cities[city]))
+            .find(|city| self.city_has_palace(&self.cities[city]))
             .or_else(|| self.player_city_ids(pid).into_iter().min());
         if let Some(city) = capital {
             for (effect, unit) in [("free_builder", "builder"), ("free_settler", "settler")] {
@@ -1232,8 +1232,13 @@ impl Game {
         let base = self.rules.units[unit.kind].religious_spread;
         let mut pressure = (base - f64::from(damage)).max(0.0);
         if foreign {
-            pressure *=
-                1.0 + self.promotion_effect(unit, crate::name!("foreign_spread_pct")) / 100.0;
+            // Religious Orders adds to the promotion in the league's rules.
+            let more = self.promotion_effect(unit, crate::name!("foreign_spread_pct"))
+                + self.policy_effect(
+                    unit.owner,
+                    crate::name!("religious_unit_foreign_spread_pct"),
+                );
+            pressure *= 1.0 + more / 100.0;
         }
         let eviction: f64 = match unit.kind.as_str() {
             "apostle" => 0.25,

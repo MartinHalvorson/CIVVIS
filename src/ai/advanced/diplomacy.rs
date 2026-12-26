@@ -18,6 +18,7 @@ mod closing_ballot;
 mod home_front_truce;
 mod host_world_leader;
 mod match_point;
+mod team_front;
 #[cfg(test)]
 mod tournament_ballots;
 
@@ -236,6 +237,7 @@ impl AdvancedAi {
         if (deal.friendship || deal.alliance.is_some())
             && (self.faith_war_v2_bars_pact(g, pid, partner)
                 || self.campaign_bars_pact(g, pid, partner)
+                || self.only_opposing_team(g, pid, partner)
                 || self.conquest_bars_pacts(g, pid))
         {
             return -1_000.0;
@@ -719,6 +721,7 @@ impl AdvancedAi {
                     // `alliance-remembers-the-refusal`: nor a partner asked
                     // within thirty turns that did not ally. Never off.
                     && !self.alliance_refusal_barred(g, pid, other.id)
+                    && !self.only_opposing_team(g, pid, other.id)
                     // `faith-war-at-match-point-2`: nor a founder whose faith
                     // threatens our religious veto. Never off.
                     && !self.faith_war_v2_bars_pact(g, pid, other.id)
@@ -1838,6 +1841,7 @@ impl AdvancedAi {
                             // See `advanced/landing_siege_keeps_the_war.rs`.
                             || (deal.peace
                                 && self.landing_siege_keeps_the_war(g, pid, deal.from))
+                            || self.team_siege_keeps_the_war(g, pid, deal.from)
                         );
                     // `edge-unit-rushes-from-the-capital`: the rush takes no
                     // friendship from the owner of its target (any major
@@ -2143,6 +2147,7 @@ impl AdvancedAi {
                     || score_take_peace
                     || home_front_truce.is_some()
                     || stalled_surge.is_some())
+                && !self.team_siege_keeps_the_war(g, pid, *other)
             {
                 // `peace-waits-for-the-host-minimum`: no offer to a war
                 // declared on us before the host signs any; the bridge's

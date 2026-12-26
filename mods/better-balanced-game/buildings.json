@@ -42,6 +42,11 @@
       "religious_art": null
     }
   },
+  "chancery": {
+    "effects": {
+      "spy_capture_or_kill_science_per_level": 200
+    }
+  },
   "coal_power_plant": {
     "cost": 330
   },
@@ -58,6 +63,11 @@
   },
   "factory": {
     "cost": 290
+  },
+  "film_studio": {
+    "effects": {
+      "modern_civ_tourism_pct": 30
+    }
   },
   "flood_barrier": {
     "cost": 120,
@@ -128,6 +138,11 @@
   "palgum": {
     "housing": 0
   },
+  "prasat": {
+    "effects": {
+      "culture_per_population": 0.3
+    }
+  },
   "queens_bibliotheque": {
     "great_work_slots": {
       "any": 6,
@@ -150,6 +165,9 @@
     "amenity": 1
   },
   "shopping_mall": {
+    "effects": {
+      "tourism": 10
+    },
     "yields": {
       "gold": 10
     }
@@ -184,6 +202,9 @@
   },
   "tsikhe": {
     "cost": 100,
+    "effects": {
+      "siege_support_immunity": null
+    },
     "great_person_points": {
       "prophet": 1
     },

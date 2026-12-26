@@ -123,6 +123,7 @@ local function newPlayer(id, seat)
     local techs, culture, stats, treasury, diplomacy = {}, {}, {}, {}, {}
     me.GetID, me.GetTeam, me.IsHuman = constant(id), constant(id), constant(seat == nil)
     me.IsMajor, me.IsAlive, me.WasEverAlive = constant(true), constant(true), constant(true)
+    me.IsTurnActive = function() return playing == id end
     me.GetTechs, me.GetCulture, me.GetStats = constant(techs), constant(culture), constant(stats)
     me.GetTreasury, me.GetDiplomacy = constant(treasury), constant(diplomacy)
     me.GetCities, me.GetUnits = constant(group(me.cities)), constant(group(me.units))
@@ -493,6 +494,7 @@ end
 
 local shared = {}
 local events = {}
+local uiEvents = {}
 -- What GAME_MODE holds: the game's hashes of SINGLEPLAYER, HOTSEAT and INTERNET. Only the
 -- interface has `IsHotseat`. The game script stopped on that call, and no Hot Seat rival
 -- of versions up to 8 had a strategy.
@@ -625,10 +627,12 @@ local game = setmetatable({
 -- Loading a saved game starts the scripts afresh. Only properties are kept.
 local function start(scripts)
     for name in pairs(shared) do shared[name] = nil end
+    uiEvents.PlayerTurnActivated = event()
     for _, name in ipairs({"CivvisRivalsActive", "PlayerTurnStartComplete", "BuildingConstructed"}) do events[name] = event() end
     for _, name in ipairs({"CivvisRivals", not options.blind and "CivvisReport" or nil}) do
         local context = setmetatable({}, {__index = game})
         if name == "CivvisReport" then
+            context.Events = uiEvents
             context.GameConfiguration = setmetatable({IsHotseat = constant(options.table == "hotseat")},
                 {__index = game.GameConfiguration})
             context.Locale = {Lookup = function(key) return (assert(key:match("^LOC_(.+)_NAME$"), "no such text: " .. key)) end}
@@ -707,6 +711,7 @@ for current = 1, options.turns do
         end
         assessing = nil
         events.PlayerTurnStartComplete(i)
+        uiEvents.PlayerTurnActivated(i)
         playing = nil
         if leftAlone(i) then
             count("quiet")

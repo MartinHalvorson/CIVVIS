@@ -1,0 +1,75 @@
+{
+  "enhancer": {
+    "defender_of_the_faith": {
+      "effects": {
+        "friendly_city_combat_strength": 3
+      },
+      "note": "+3 Combat Strength near friendly cities following this religion"
+    },
+    "holy_order": {
+      "effects": {
+        "religious_unit_faith_discount_pct": 25
+      },
+      "note": "Missionary and Apostle purchases cost 25% less"
+    },
+    "just_war": {
+      "effects": {
+        "foreign_city_combat_strength": 5
+      },
+      "note": "+5 Combat Strength near foreign cities following this religion"
+    }
+  },
+  "follower": {
+    "divine_inspiration": {
+      "effects": {
+        "wonder_faith": 6
+      },
+      "note": "Wonders provide +6 Faith"
+    },
+    "feed_the_world": {
+      "effects": {
+        "shrine_food": 2,
+        "shrine_housing": 1,
+        "temple_food": 4,
+        "temple_housing": 1
+      },
+      "note": "Shrines provide +2 Food and Temples +4, and each +1 Housing"
+    }
+  },
+  "founder": {
+    "lay_ministry": {
+      "effects": {
+        "culture_per_theater_square": 2,
+        "faith_per_holy_site": 2
+      },
+      "note": "+2 Faith for each Holy Site and +2 Culture for each Theater Square in cities following this religion"
+    },
+    "stewardship": {
+      "effects": {
+        "gold_per_commercial_hub": 2,
+        "science_per_campus": 2
+      },
+      "note": "+2 Science per Campus and +2 Gold per Commercial Hub in cities following this religion"
+    }
+  },
+  "pantheon": {
+    "city_patron_goddess": {
+      "effects": {
+        "first_district_production_pct": 40
+      },
+      "note": "+40% Production toward districts in cities with no specialty district"
+    },
+    "god_of_the_forge": {
+      "effects": {
+        "early_military_production_pct": 30
+      },
+      "note": "+30% production toward ancient/classical military units"
+    },
+    "monument_to_the_gods": {
+      "effects": {
+        "ancient_classical_wonder_production_pct": 20
+      },
+      "note": "+20% Production toward wonders"
+    }
+  }
+}

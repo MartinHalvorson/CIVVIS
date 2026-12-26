@@ -1,0 +1,35 @@
+{
+  "amani": {
+    "promotions": {
+      "emissary": {
+        "effects": {
+          "foreign_city_loyalty": null
+        }
+      }
+    }
+  },
+  "ibrahim": {
+    "effects": {
+      "military_unit_production_pct": 25
+    }
+  },
+  "magnus": {
+    "effects": {
+      "harvest_pct": 40
+    }
+  },
+  "reyna": {
+    "effects": {
+      "incoming_foreign_trade_gold": 4
+    }
+  },
+  "victor": {
+    "promotions": {
+      "garrison_commander": {
+        "effects": {
+          "city_unit_defense": 3
+        }
+      }
+    }
+  }
+}

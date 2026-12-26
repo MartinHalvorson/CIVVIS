@@ -420,6 +420,10 @@ use city_names::city_names;
 #[cfg(test)]
 mod city_name_tests;
 #[cfg(test)]
+mod league_abilities_tests;
+#[cfg(test)]
+mod league_cards_tests;
+#[cfg(test)]
 mod league_constants_tests;
 
 #[cfg(test)]
@@ -657,6 +661,9 @@ pub(crate) use emergencies::{emergency_is_a_war, emergency_is_aid};
 /// What a nuclear detonation does to one tile of ground. See
 /// `game/nuclear_blast.rs`.
 mod nuclear_blast;
+/// Where a civilization's Palace is, and where it goes when its Capital falls.
+/// See `game/palace.rs`.
+mod palace;
 pub use black_swan::{BlackSwan, BlackSwanKind};
 /// Embarkation: embarked units and their strength. See
 /// `game/embarkation.rs`.
@@ -860,6 +867,9 @@ mod natural_wonder_permanence_tests;
 
 #[cfg(test)]
 mod national_park_tests;
+
+#[cfg(test)]
+mod pillaged_neighbour_tests;
 
 #[cfg(test)]
 mod belief_runtime_tests;
@@ -6575,8 +6585,7 @@ mod city_roster {
         city_owners: std::cell::Cell<Option<u64>>,
         /// Per-owner ascending city-id lists, cleared alongside `invalidate()`.
         ids_by_owner: std::cell::RefCell<Option<Arc<Vec<Vec<u32>>>>>,
-        /// Per-owner Palace city id (the owner's original capital if still
-        /// held, else their lowest owned city id), cleared alongside
+        /// Per-owner Palace city id (see `palace_city_id`), cleared alongside
         /// `invalidate()`.
         palace_by_owner: std::cell::RefCell<Option<Arc<Vec<Option<u32>>>>>,
         /// Dense `cid -> owner` lookup (`u16::MAX` when absent) cached until
@@ -6680,31 +6689,27 @@ mod city_roster {
             }
         }
 
-        /// The Palace city id for `pid` (original capital if held by `pid`,
-        /// else lowest owned city id), cached until the city roster mutates.
+        /// The city with `pid`'s Palace, cached until the city roster mutates:
+        /// the one it was moved to ([`City::palace`]), else the original
+        /// capital, else the oldest city. Never one it was not moved to.
         #[inline]
         pub(super) fn palace_city_id(&self, pid: usize) -> Option<u32> {
             if let Some(cached) = self.palace_by_owner.borrow().as_ref() {
                 return cached.get(pid).copied().flatten();
             }
-            let mut entries: Vec<Option<(bool, u32)>> = Vec::new();
+            let mut entries: Vec<Option<(u8, u32)>> = Vec::new();
             for city in self.map.values() {
                 if city.owner >= entries.len() {
                     entries.resize(city.owner + 1, None);
                 }
-                let is_orig_cap = city.original_owner == city.owner && city.is_capital;
-                match entries[city.owner] {
-                    Some((true, _)) => {}
-                    Some((false, cur)) => {
-                        if is_orig_cap {
-                            entries[city.owner] = Some((true, city.id));
-                        } else if city.id < cur {
-                            entries[city.owner] = Some((false, city.id));
-                        }
-                    }
-                    None => {
-                        entries[city.owner] = Some((is_orig_cap, city.id));
-                    }
+                let claim = match city.palace {
+                    Some(true) => 3,
+                    Some(false) => continue,
+                    None => 1 + u8::from(city.original_owner == city.owner && city.is_capital),
+                };
+                let best = &mut entries[city.owner];
+                if best.is_none_or(|(held, id)| claim > held || (claim == held && city.id < id)) {
+                    *best = Some((claim, city.id));
                 }
             }
             let built: Arc<Vec<Option<u32>>> =
@@ -7775,6 +7780,11 @@ pub struct City {
     /// conversion clock reads short. `None` on a native board.
     #[serde(default)]
     pub religion_next_seen: Option<String>,
+    /// Whether its owner's Palace was moved here, or passed it by, once a city
+    /// changed hands. `None` while nothing has moved it: then the original
+    /// capital has it. Ask `Game::city_has_palace`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub palace: Option<bool>,
     /// The civilization from which this city was taken in war. Unlike
     /// `captured_from`, this survives the mandatory keep decision: it stands
     /// until the former owner is eliminated or the city is ceded/returned.
@@ -7830,6 +7840,9 @@ pub struct RememberedCity {
     pub pop: i32,
     pub hp: i32,
     pub is_capital: bool,
+    /// [`City::palace`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub palace: Option<bool>,
     pub original_owner: usize,
     pub captured_from: Option<usize>,
     pub occupied_from: Option<usize>,
@@ -9688,6 +9701,10 @@ pub struct Player {
     /// budget is negative: one per complete 10 Gold of deficit.
     #[serde(default)]
     pub bankruptcy_amenity_penalty: i64,
+    /// The continent this civilization calls home since it moved its Capital
+    /// (Phoenicia). Ask `Game::home_continent`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_home_continent: Option<usize>,
     /// Promotions this empire's Apostles, Spies and Rock Bands have taken. The
     /// ones not taken yet are offered first ([`Game::deal_promotions`]).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
@@ -10088,6 +10105,7 @@ impl Player {
             gold: 0.0,
             gold_per_turn: 0.0,
             bankruptcy_amenity_penalty: 0,
+            new_home_continent: None,
             promotions_taken: BTreeSet::new(),
             citizen_food_bias: 0.0,
             city_directives: BTreeMap::new(),
@@ -11767,8 +11785,9 @@ pub struct HostMirror {
     /// host reads their selections off `GetReview`; a native game resolves
     /// the session itself, so the self-play harness names the seats our
     /// strategies play and [`Game::join_the_cast`] does the same move at
-    /// resolution. Empty everywhere else: nothing changes. Not carried in a
-    /// save.
+    /// resolution. The control mod calls no Special Session and votes on no
+    /// hostile Emergency, so these seats do neither. Empty everywhere else:
+    /// nothing changes. Not carried in a save.
     pub congress_host_joiners: BTreeSet<usize>,
     /// Seats that sign no friendship and no alliance with each other, as the
     /// CIVVIS seats of a filmed Hot Seat table never do (`gene_screen
@@ -12894,7 +12913,7 @@ impl Game {
         self.city_by_pos.remove(&self.map.tiles, city.pos);
         for tile in self.map.tiles.values_mut() {
             if tile.owner_city == Some(cid) {
-                tile.owner_city = None;
+                tile.change_hands(None);
             }
         }
         for position in infrastructure {
@@ -15243,7 +15262,12 @@ impl Game {
                 let key = format!("fez_first_conversion:{cid}");
                 if self.players[pid].counters.insert(key, 1).is_none() {
                     let population = self.cities[&cid].pop as f64;
-                    self.players[pid].research_overflow += self.game_speed.scale(20.0 * population);
+                    let science = self
+                        .rules
+                        .abilities
+                        .minor_civ_fez_initiation_science_population
+                        * population;
+                    self.players[pid].research_overflow += self.game_speed.scale(science);
                 }
             }
         }
@@ -15810,7 +15834,11 @@ impl Game {
                     }
                 }
                 if spec.domain.as_deref() == Some("sea") {
-                    bonus += self.policy_effect_for_unit(pid, "naval_production_pct", unit) / 100.0;
+                    // The naval cards' rows name three classes, not the Carrier's.
+                    if spec.promotion_class != "naval_carrier" {
+                        bonus +=
+                            self.policy_effect_for_unit(pid, "naval_production_pct", unit) / 100.0;
+                    }
                     if spec.promotion_class == "naval_raider" {
                         bonus += self
                             .policy_effect(pid, crate::name!("naval_raider_production_pct"))
@@ -15864,6 +15892,17 @@ impl Game {
                 ) {
                     bonus +=
                         self.policy_effect_for_unit(pid, "infantry_production_pct", unit) / 100.0;
+                }
+                match spec.promotion_class.as_str() {
+                    "recon" => {
+                        bonus +=
+                            self.policy_effect_for_unit(pid, "recon_production_pct", unit) / 100.0;
+                    }
+                    "siege" => {
+                        bonus +=
+                            self.policy_effect_for_unit(pid, "siege_production_pct", unit) / 100.0;
+                    }
+                    _ => {}
                 }
                 if spec.promotion_class == "anti_cavalry" {
                     bonus += self
@@ -15945,6 +15984,9 @@ impl Game {
                 if matches!(district.as_str(), "encampment" | "harbor") {
                     bonus += self.policy_effect(pid, crate::name!("military_port_production_pct"))
                         / 100.0;
+                } else if district == "aerodrome" {
+                    bonus +=
+                        self.policy_effect(pid, crate::name!("aerodrome_production_pct")) / 100.0;
                 }
             }
             Some(Item::District { district, pos }) => {
@@ -15972,6 +16014,9 @@ impl Game {
                 if matches!(family.as_str(), "encampment" | "harbor") {
                     bonus += self.policy_effect(pid, crate::name!("military_port_production_pct"))
                         / 100.0;
+                } else if family == "aerodrome" {
+                    bonus +=
+                        self.policy_effect(pid, crate::name!("aerodrome_production_pct")) / 100.0;
                 }
                 let civ_pct = match family.as_str() {
                     "dam" => self.civ_effect(pid, crate::name!("dam_district_production_pct")),
@@ -16014,13 +16059,13 @@ impl Game {
                         bonus += self
                             .policy_effect(pid, crate::name!("classical_wonder_production_pct"))
                             / 100.0;
-                        // Monument to the Gods rides the same window:
-                        // MONUMENT_TO_THE_GODS_ANCIENTCLASSICALWONDER_MODIFIER is
-                        // `MODIFIER_PLAYER_CITIES_ADJUST_WONDER_ERA_PRODUCTION`,
-                        // Amount 15, StartEra ANCIENT, EndEra CLASSICAL, IsWonder 1
-                        // — the identical StartEra/EndEra pair the policy cards
-                        // above already reduce to `era <= 1`. Not in
-                        // `Expansion2_RemoveData.xml`.
+                    }
+                    // Monument to the Gods rides the same window:
+                    // MONUMENT_TO_THE_GODS_ANCIENTCLASSICALWONDER_MODIFIER is
+                    // `MODIFIER_PLAYER_CITIES_ADJUST_WONDER_ERA_PRODUCTION`,
+                    // Amount 15, StartEra ANCIENT, EndEra CLASSICAL, IsWonder 1.
+                    // Not in `Expansion2_RemoveData.xml`.
+                    if era as f64 <= self.rules.abilities.monument_to_the_gods_end_era {
                         bonus += self.pantheon_effect(
                             pid,
                             crate::name!("ancient_classical_wonder_production_pct"),
@@ -16080,6 +16125,13 @@ impl Game {
                 ) {
                     bonus += self
                         .policy_effect(pid, crate::name!("nuclear_project_production_pct"))
+                        / 100.0;
+                }
+                if matches!(
+                    project.as_str(),
+                    "build_nuclear_device" | "build_thermonuclear_device"
+                ) {
+                    bonus += self.policy_effect(pid, crate::name!("nuclear_device_production_pct"))
                         / 100.0;
                 }
                 // Automated Workforce: ADJUST_ALL_PROJECTS_PRODUCTION.
@@ -18066,6 +18118,7 @@ impl Game {
             .collect();
         let era_name = ERA_NAMES.get(era).copied().unwrap_or("a new");
         for pid in majors.clone() {
+            let era_name = pretty(era_name);
             self.note(pid, "General", format!("entered the {era_name} era"), None);
             self.a_comandante_joins(pid);
         }
