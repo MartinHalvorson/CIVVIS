@@ -3179,6 +3179,7 @@ impl Game {
             if removes {
                 t.feature = None;
             }
+            self.note_built_on_resource(pid, Name::new(imp), at);
         }
         let mu = self.units.get_mut(&uid).unwrap();
         mu.charges -= 1;

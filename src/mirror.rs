@@ -3906,6 +3906,8 @@ fn apply_host_research(
         .map(|name| crate::name::Name::new(&name))
         .filter(|name| !player.civics.contains(name))
         .collect();
+    game.recall_resource_builds(0);
+    let player = &mut game.players[0];
     // GetCulturalProgress includes the Inspiration. Keep only outstanding
     // amounts for this seat and snapshot, even when refreshing an old save.
     player.banked_inspirations.clear();
