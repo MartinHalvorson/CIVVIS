@@ -214,7 +214,7 @@ ENGINE_PREFETCH = """<script data-engine-prefetch>
   const line = navigator.connection;
   if (line && (line.saveData || /2g|3g/.test(line.effectiveType || ""))) return;
   const url = new URL("%(up)scivvis.wasm?v=%(version)s", location.href).href;
-  const parts = %(parts)s.map((part) => new URL("%(up)s" + part, location.href).href);
+  const parts = %(parts)s.map((part) => new URL(part, location.href).href);
   const kept = (key) => { try { return localStorage.getItem(key); } catch (_) { return null; } };
   const keep = (key, value) => { try { localStorage.setItem(key, value); } catch (_) {} };
   let held = null;
@@ -264,7 +264,7 @@ def prefetch_engine(lane: pathlib.Path, wasm_version: str) -> int:
     The engine's address is the lane root's, as many directories up as the
     page is deep. Returns how many pages carry it."""
     carried = 0
-    parts = json.dumps(engine_parts(lane))
+    parts = engine_parts(lane)
     for page_path in sorted(lane.glob("*/**/index.html")):
         relative = page_path.relative_to(lane)
         if relative.parts[0] == "assets":
@@ -273,7 +273,10 @@ def prefetch_engine(lane: pathlib.Path, wasm_version: str) -> int:
         if "data-engine-prefetch" in text:
             continue
         up = "../" * (len(relative.parts) - 1)
-        snippet = ENGINE_PREFETCH % {"up": up, "version": wasm_version, "parts": parts}
+        # Write complete relative URLs like the whole engine's. A bare
+        # "assets/..." on the home page names a file in home/assets.
+        addresses = json.dumps([up + part for part in parts])
+        snippet = ENGINE_PREFETCH % {"up": up, "version": wasm_version, "parts": addresses}
         end = text.rfind("</body>")
         text = text[:end] + snippet + text[end:] if end != -1 else text + snippet
         page_path.write_text(text, encoding="utf-8")

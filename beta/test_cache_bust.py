@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import hashlib
 import pathlib
 import shutil
 import subprocess
@@ -79,6 +80,43 @@ class CacheBustTests(unittest.TestCase):
             page = (lane / "index.html").read_text(encoding="utf-8")
             rewritten_version = content_version(lane / "assets" / "app.js")
             self.assertIn(f'src="assets/app.js?v={rewritten_version}"', page)
+
+    def test_home_photographs_and_prefetched_engine_parts_resolve_in_different_folders(self) -> None:
+        import verify
+
+        with tempfile.TemporaryDirectory() as directory:
+            lane = self.make_lane(pathlib.Path(directory))
+            picture = lane / "home/assets/city.webp"
+            picture.parent.mkdir(parents=True)
+            picture.write_bytes(b"city")
+            (lane / "home/index.html").write_text('<img src="assets/city.webp">', encoding="utf-8")
+            chart = lane / "charts/elo-rankings/index.html"
+            chart.parent.mkdir(parents=True)
+            chart.write_text("<body></body>", encoding="utf-8")
+            (lane / "assets/engine-halves").mkdir()
+            parts = {}
+            sizes = []
+            for name in ("first", "second"):
+                module = b"\0asm\1\0\0\0" + name.encode()
+                digest = hashlib.sha256(module).hexdigest()
+                path = f"assets/engine-halves/{digest[:16]}.wasm"
+                (lane / path).write_bytes(module)
+                parts[name] = f"{path}?v={digest}"
+                sizes.append(len(module))
+            table = json.dumps({**parts, "bytes": sizes})
+            (lane / "shim.js").write_text(SHIM + f"const ENGINE_HALVES = {table};", encoding="utf-8")
+
+            version_lane(lane)
+            built = verify.Lane("", lane, {}, ["home"], (lane / "index.html").read_text(encoding="utf-8"),
+                                (lane / "shim.js").read_text(encoding="utf-8"))
+            verify.check_engine_halves(built)
+            verify.check_pictures(built)
+            for part in parts.values():
+                self.assertIn(f'"../{part}"', built.read("home/index.html"))
+                self.assertIn(f'"../../{part}"', built.read("charts/elo-rankings/index.html"))
+            picture.write_bytes(b"changed")
+            with self.assertRaisesRegex(verify.Refused, "mismatched photograph"):
+                verify.check_pictures(built)
 
     def test_versions_every_build_dependency_by_its_content(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
