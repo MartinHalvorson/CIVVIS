@@ -14,13 +14,14 @@ use crate::small_list::SmallList;
 use std::cell::{Cell, RefCell};
 use std::sync::{Arc, OnceLock, Weak};
 
+use super::city::placed_districts::Seat;
 use super::key_mix::KeyMix;
 use super::modifiers::CardEffects;
 use super::*;
 use crate::shared_sort::SharedSort;
 
 pub(super) mod tables;
-use tables::{amenity_rule_tables, AmenityRuleTables, FeatureAmenities, ResourceClass, Seat};
+use tables::{amenity_rule_tables, AmenityRuleTables, FeatureAmenities, ResourceClass};
 
 #[cfg(test)]
 mod tests;

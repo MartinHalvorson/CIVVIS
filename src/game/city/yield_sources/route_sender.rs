@@ -1,8 +1,9 @@
 //! What a Trade Route pays the city that sends it.
 
 use super::*;
+use crate::game::modifiers::CardEffects;
 use crate::game::trade_routes::TradingPostRouteCtx;
-use std::cell::{Cell, OnceCell};
+use std::cell::OnceCell;
 
 /// What a policy card can add to a route its player sends. Each is one effect in
 /// `data/policies.json`.
@@ -115,7 +116,7 @@ struct RouteSender<'a> {
     owner: usize,
     /// The city-states whose own bonus the owner has, as `CS_BONUS_*`.
     suzerain_of: u16,
-    cards: [Cell<Option<f64>>; RouteCard::COUNT],
+    cards: CardEffects<'a, { RouteCard::COUNT }>,
     posts: OnceCell<TradingPostRouteCtx>,
     government: OnceCell<crate::rules::GovEffects>,
     everywhere: OnceCell<Yields>,
@@ -159,45 +160,19 @@ impl Game {
             _ => Yields::default(),
         }
     }
-
-    /// What the player's cards add to a route, read off a table by [`RouteCard`]. `None` when
-    /// something else may add to them, or when the reads are being written down.
-    fn route_card_sums(&self, pid: usize) -> Option<[f64; RouteCard::COUNT]> {
-        let player = &self.players[pid];
-        if !player.attached_modifiers.is_empty() || self.query_memo.policy_reads_on.get() {
-            return None;
-        }
-        let mut sums = [0.0; RouteCard::COUNT];
-        let table = BuildingYieldTable::get(&self.rules);
-        if player.anarchy_turns == 0 && table.policy_trade_bloom != 0 {
-            for row in player
-                .policies
-                .iter()
-                .filter_map(|&card| table.policy_trade_row(card))
-            {
-                for (sum, adds) in sums.iter_mut().zip(row) {
-                    *sum += adds;
-                }
-            }
-        }
-        Some(sums)
-    }
 }
 
 impl<'a> RouteSender<'a> {
     fn new(game: &'a Game, city: &'a City, cs_mask: Option<u16>) -> Self {
         let owner = city.owner;
         let wanted = CS_BONUS_CHINGUETTI | CS_BONUS_HUNZA | CS_BONUS_KUMASI | CS_BONUS_VENICE;
-        let cards = match game.route_card_sums(owner) {
-            Some(sums) => sums.map(|sum| Cell::new(Some(sum))),
-            None => [const { Cell::new(None) }; RouteCard::COUNT],
-        };
+        let route_cards = &BuildingYieldTables::get(&game.rules).route_cards;
         Self {
             game,
             city,
             owner,
             suzerain_of: cs_mask.unwrap_or_else(|| game.city_yield_cs_bonus_mask(owner, wanted)),
-            cards,
+            cards: game.card_effects(owner, route_cards),
             posts: OnceCell::new(),
             government: OnceCell::new(),
             everywhere: OnceCell::new(),
@@ -248,12 +223,7 @@ impl<'a> RouteSender<'a> {
     }
 
     fn card(&self, card: RouteCard) -> f64 {
-        let known = &self.cards[card as usize];
-        known.get().unwrap_or_else(|| {
-            let adds = self.game.policy_effect(self.owner, card.effect());
-            known.set(Some(adds));
-            adds
-        })
+        self.cards.at(card as usize)
     }
 
     fn government(&self) -> &crate::rules::GovEffects {
