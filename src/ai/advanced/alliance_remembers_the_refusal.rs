@@ -37,8 +37,26 @@
 //! native board bundles the friendship into the alliance deal, so there an
 //! accepted ask is an alliance (no bar) and a refused one leaves no
 //! friendship (full bar), exactly as before.
+//!
+//! ★ AN ACCEPTED ASK IS NOT A REFUSAL ONCE THE ALLIANCE ENDS (2026-12-26). The
+//! bar lifted while the partner was allied and came back when the twenty-turn
+//! Online alliance lapsed, for the rest of the thirty turns. Filmed Game 11
+//! (rhai5-ffa-20261226T121245Z): Vietnam said yes on t90, the alliance ended on
+//! t111, and it was not asked again until t120. So the asks of a standing ally
+//! are forgotten ([`AdvancedAi::alliance_asks_answered`]).
+//!
+//! ★ NOR IS AN ASK THE BRIDGE HELD BACK. The live orders binary sends the lane's
+//! own alliances only for some lanes ([`AdvancedAi::lane_alliances_cross`]); on
+//! the others the ask was dropped and still remembered, which also barred the
+//! Military shield. In the same game the Religion seat's ask of t100 never left,
+//! and its shield could not ask Vietnam, a friend since t97, until t132.
+//!
+//! ★ A COLD RIVAL IS NOT ASKED. The host befriends only a rival it reads as
+//! Friendly, so the agent refuses an ask of a colder one
+//! (`alliance_friendship_not_friendly`), and the batch holds its deals back beside
+//! it. In 21 filmed seats, half of the asks went to such a rival.
 
-use super::AdvancedAi;
+use super::{AdvancedAi, VictoryTarget};
 use crate::game::Game;
 
 /// Turns a partner that did not ally is left unasked.
@@ -53,13 +71,22 @@ pub(super) const ALLIANCE_FRIENDSHIP_STEP_TURNS: u32 = 5;
 
 impl AdvancedAi {
     /// `alliance-remembers-the-refusal`: whether `partner` was asked within
-    /// [`ALLIANCE_REFUSAL_TURNS`] and is not allied with us. Never off.
+    /// [`ALLIANCE_REFUSAL_TURNS`] and is not allied with us, or is colder than the
+    /// host lets us ask. Never off.
     /// A partner that was not a declared friend when asked and is one now
     /// took the friendship step: barred only for
     /// [`ALLIANCE_FRIENDSHIP_STEP_TURNS`].
     pub(super) fn alliance_refusal_barred(&self, g: &Game, pid: usize, partner: usize) -> bool {
         if !self.alliance_remembers_the_refusal || g.alliance_with(pid, partner).is_some() {
             return false;
+        }
+        // Absent on a native board, where any rival answers the ask itself.
+        if g.players[partner]
+            .observed_diplomatic_state
+            .get(&pid)
+            .is_some_and(|state| !matches!(state.as_str(), "FRIENDLY" | "DECLARED_FRIEND"))
+        {
+            return true;
         }
         let Some(&(asked, friend_when_asked)) = self.alliance_ask_turns.get(&partner) else {
             return false;
@@ -70,6 +97,41 @@ impl AdvancedAi {
             ALLIANCE_REFUSAL_TURNS
         };
         g.turn < asked.saturating_add(bar)
+    }
+
+    /// Forget what was asked of every partner that is an ally now: it said yes, and
+    /// is asked again once the alliance ends. Nothing is remembered off the genes.
+    pub(super) fn alliance_asks_answered(&mut self, g: &Game, pid: usize) {
+        self.alliance_ask_turns
+            .retain(|partner, _| g.alliance_with(pid, *partner).is_none());
+        self.military_alliance_shield_asks
+            .retain(|(partner, _), _| g.alliance_with(pid, *partner).is_none());
+    }
+
+    /// Whether the live orders binary sends the alliances this seat's lane asks for.
+    /// An alliance forbids a war on the ally, which the Domination campaign does not
+    /// price. The Culture and Science lanes send theirs under their seat genes, and
+    /// a seat with no victory assigned asks as it does on a native board.
+    pub fn lane_alliances_cross(&self, g: &Game) -> bool {
+        match self.active_victory_target(g) {
+            None | Some(VictoryTarget::Diplomacy) => true,
+            Some(VictoryTarget::Culture) => self.culture_seat_allies,
+            Some(VictoryTarget::Science) => self.science_seat_allies,
+            Some(VictoryTarget::Religion | VictoryTarget::Domination | VictoryTarget::Score) => {
+                false
+            }
+        }
+    }
+
+    /// The live orders binary holds back the alliances of a lane that does not send
+    /// them ([`Self::lane_alliances_cross`]), so the desks do not ask for them.
+    pub fn hold_lane_alliances(&mut self, held: bool) {
+        self.lane_alliances_held = held;
+    }
+
+    /// Whether an alliance this seat's lane asks for reaches its partner.
+    pub(super) fn lane_alliances_reach(&self, g: &Game) -> bool {
+        !self.lane_alliances_held || self.lane_alliances_cross(g)
     }
 
     /// `alliance-remembers-the-refusal`: an alliance was just asked of
@@ -179,6 +241,99 @@ mod tests {
         );
         g.turn = 142;
         assert!(!ai.alliance_refusal_barred(&g, 0, 1));
+    }
+
+    fn ally(g: &mut Game, partner: usize, ends: u32) {
+        let alliance = AllianceState {
+            kind: "research".to_string(),
+            points: 0.0,
+            level: 1,
+            ends,
+        };
+        g.players[0].alliances.insert(partner, alliance.clone());
+        g.players[partner].alliances.insert(0, alliance);
+    }
+
+    /// Filmed Game 11: Vietnam allied on the t90 ask and the alliance ended on t111.
+    /// It is asked again that turn, by either desk; a rival that refused is not.
+    #[test]
+    fn an_ally_is_asked_again_as_soon_as_the_alliance_ends() {
+        let mut g = game();
+        let mut ai = AdvancedAi::new();
+        ai.enable_alliance_remembers_the_refusal();
+        g.turn = 90;
+        ai.alliance_note_asked(&g, 0, 1);
+        ai.alliance_note_asked(&g, 0, 2);
+        for partner in [1, 2] {
+            ai.military_alliance_shield_asks
+                .insert((partner, "military"), (90, true));
+        }
+        g.turn = 91;
+        ally(&mut g, 1, 111);
+        ai.alliance_asks_answered(&g, 0);
+        g.turn = 111;
+        g.players[0].alliances.clear();
+        g.players[1].alliances.clear();
+        ai.alliance_asks_answered(&g, 0);
+        assert!(!ai.alliance_refusal_barred(&g, 0, 1), "it said yes");
+        assert!(ai.alliance_refusal_barred(&g, 0, 2), "it said no");
+        assert_eq!(
+            ai.military_alliance_shield_asks.keys().collect::<Vec<_>>(),
+            [&(2, "military")]
+        );
+    }
+
+    /// The host lets us befriend, and so ally, only a rival it reads as Friendly.
+    #[test]
+    fn a_rival_colder_than_friendly_is_not_asked() {
+        let mut g = game();
+        let mut ai = AdvancedAi::new();
+        for (state, cold) in [
+            (None, false),
+            (Some("UNFRIENDLY"), true),
+            (Some("NEUTRAL"), true),
+            (Some("FRIENDLY"), false),
+            (Some("DECLARED_FRIEND"), false),
+        ] {
+            let seen = state.map(|state| (0, state.to_string()));
+            g.players[1].observed_diplomatic_state = seen.into_iter().collect();
+            ai.alliance_remembers_the_refusal = true;
+            assert_eq!(ai.alliance_refusal_barred(&g, 0, 1), cold, "{state:?}");
+            ai.alliance_remembers_the_refusal = false;
+            assert!(!ai.alliance_refusal_barred(&g, 0, 1));
+        }
+    }
+
+    /// The live bridge sends no alliance for a Religion or a Domination seat, so
+    /// there the lane's desks do not ask. A native board has no such bridge.
+    #[test]
+    fn a_lane_whose_alliances_are_held_back_does_not_ask() {
+        let g = game();
+        let reach = |target: Option<VictoryTarget>, held: bool, arm: fn(&mut AdvancedAi)| {
+            let mut ai = target.map_or_else(AdvancedAi::new, AdvancedAi::targeting);
+            arm(&mut ai);
+            ai.hold_lane_alliances(held);
+            ai.lane_alliances_reach(&g)
+        };
+        let bare = |ai: &mut AdvancedAi| {
+            ai.disable_culture_seat_allies();
+            ai.disable_science_seat_allies();
+        };
+        for target in [
+            VictoryTarget::Religion,
+            VictoryTarget::Domination,
+            VictoryTarget::Culture,
+            VictoryTarget::Science,
+        ] {
+            assert!(!reach(Some(target), true, bare), "{target:?}");
+            assert!(reach(Some(target), false, bare), "{target:?} native");
+        }
+        assert!(reach(None, true, bare));
+        assert!(reach(Some(VictoryTarget::Diplomacy), true, bare));
+        assert!(reach(Some(VictoryTarget::Culture), true, |ai| ai
+            .enable_culture_seat_allies()));
+        assert!(reach(Some(VictoryTarget::Science), true, |ai| ai
+            .enable_science_seat_allies()));
     }
 
     #[test]

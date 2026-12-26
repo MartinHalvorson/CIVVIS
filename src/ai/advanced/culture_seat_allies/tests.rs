@@ -200,18 +200,18 @@ fn science_seat_allies_is_opt_in() {
 
 #[test]
 fn only_a_science_seat_is_armed_by_the_science_gene() {
-    assert!(!science_stock().seat_allies_armed());
-    assert!(science_allies().seat_allies_armed());
+    assert!(!science_stock().seat_allies_on());
+    assert!(science_allies().seat_allies_on());
     let mut culture = stock();
     culture.enable_science_seat_allies();
     assert!(
-        !culture.seat_allies_armed(),
+        !culture.seat_allies_on(),
         "the science gene does not open a Culture seat"
     );
     let mut science = science_stock();
     science.enable_culture_seat_allies();
     assert!(
-        !science.seat_allies_armed(),
+        !science.seat_allies_on(),
         "nor the culture gene a Science seat"
     );
 }
