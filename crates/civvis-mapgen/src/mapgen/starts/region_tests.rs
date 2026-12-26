@@ -315,3 +315,127 @@ fn rolled_majors_stand_on_the_best_ground_about_as_often_as_recorded_ones() {
         "{best} of {starts}"
     );
 }
+
+/// What the recorded games are compared with in `docs/FIDELITY.md`, "How the land
+/// is dealt among the starts". Run with `--ignored --nocapture`.
+#[test]
+#[ignore = "a census, not a check"]
+fn start_census() {
+    let rules = Rules::embedded();
+    let at = |values: &mut Vec<i32>, percent: usize| {
+        values.sort_unstable();
+        let last = values.len().max(1) - 1;
+        values.get(last.min(values.len() * percent / 100)).copied()
+    };
+    for (index, script, worlds) in [
+        (2, MapScript::Continents, 120),
+        (0, MapScript::Pangaea, 120),
+        (2, MapScript::Pangaea, 24),
+        (2, MapScript::SmallContinents, 24),
+        (2, MapScript::Islands, 24),
+        (2, MapScript::InlandSea, 24),
+        (2, MapScript::Lakes, 24),
+        (2, MapScript::SevenSeas, 24),
+        (2, MapScript::WaterWorld, 24),
+    ] {
+        let size = &crate::setup::CIV6_MAP_SIZES[index];
+        let (seats, states) = (size.default_players, size.default_city_states);
+        let (mut rivals, mut courted, mut apart, mut from_major) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let (mut hills, mut feature, mut dry, mut walled, mut poor) = (0, 0, 0, 0, 0);
+        let (mut passed, mut best, mut nobodys, mut uneven) = (0, 0, 0, 0);
+        for seed in 0..worlds {
+            let (wm, spawns) = generate_with_script(
+                &rules,
+                size.width,
+                size.height,
+                seats,
+                states,
+                size.natural_wonders,
+                size.continents,
+                script,
+                MapTopology::Flat,
+                MapPoles::default(),
+                &mut Rng::new(63_000 + seed),
+            );
+            let position = StartPosition::Standard;
+            let rows = Rows::of(None);
+            let tests = SiteTests::new(&rules, &wm, rows, script, position, seats, states);
+            let (majors, minors) = spawns.split_at(seats);
+            let nearest = |site: Pos, group: &[Pos]| {
+                let others = group.iter().filter(|other| **other != site);
+                others.map(|other| wm.distance(site, *other)).min()
+            };
+            rivals.extend(majors.iter().filter_map(|site| nearest(*site, majors)));
+            courted.extend(majors.iter().filter_map(|site| nearest(*site, minors)));
+            apart.extend(minors.iter().filter_map(|site| nearest(*site, minors)));
+            from_major.extend(minors.iter().filter_map(|site| nearest(*site, majors)));
+            let mut owned = vec![0; seats];
+            for minor in minors {
+                let owner = (0..seats).min_by_key(|at| wm.distance(*minor, majors[*at]));
+                owned[owner.unwrap()] += 1;
+            }
+            nobodys += owned.iter().filter(|held| **held == 0).count();
+            let ceiling = states.div_ceil(seats) + 1;
+            uneven += i32::from(
+                owned
+                    .iter()
+                    .any(|held| *held < states / seats || *held > ceiling),
+            );
+            let worth = |site: Pos| plot_fertility(&rules, &wm, 0, site);
+            for start in majors {
+                let tile = &wm.tiles[start];
+                hills += i32::from(tile.hills);
+                feature += i32::from(tile.feature.is_some());
+                dry += i32::from(!tests.has_water(*start));
+                let beside = wm.neighbors(*start);
+                let blocked = beside
+                    .iter()
+                    .filter(|plot| wm.get(**plot).is_some_and(|tile| !rules.is_passable(tile)));
+                walled += i32::from(blocked.count() > 1);
+                poor += i32::from(!wm.disk(*start, 2).into_iter().any(|plot| {
+                    wm.get(plot)
+                        .and_then(|tile| tile.resource)
+                        .is_some_and(|resource| rules.resources[resource].class == "luxury")
+                }));
+                if tests.major(*start) != MAJOR_TESTS {
+                    continue;
+                }
+                passed += 1;
+                best += i32::from(!wm.disk(*start, 3).into_iter().any(|site| {
+                    wm.get(site).is_some_and(|plot| {
+                        rules.is_passable(plot)
+                            && !rules.is_water(plot)
+                            && plot.continent == tile.continent
+                            && tests.major(site) == MAJOR_TESTS
+                            && worth(site) > worth(*start)
+                    })
+                }));
+            }
+        }
+        let all = seats * worlds as usize;
+        let within =
+            |values: &[i32], most: i32| values.iter().filter(|distance| **distance <= most).count();
+        println!("== {script:?} {} x{worlds}: {all} majors", size.id);
+        println!("  pass {passed}, best ground {best}; hills {hills}, feature {feature}, dry {dry}, walled {walled}, no luxury {poor}");
+        println!(
+            "  states 5 or less apart {} of {}, 6 or less from a major {} of {}",
+            within(&apart, 5),
+            apart.len(),
+            within(&from_major, 6),
+            from_major.len()
+        );
+        println!("  nobody's neighbour {nobodys} of {all}, uneven worlds {uneven}");
+        for (name, values) in [
+            ("rival", &mut rivals),
+            ("nearest state", &mut courted),
+            ("states apart", &mut apart),
+            ("state to major", &mut from_major),
+        ] {
+            println!(
+                "  {name}: {:?}",
+                [0, 10, 50, 90, 100].map(|percent| at(values, percent))
+            );
+        }
+    }
+}

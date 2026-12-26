@@ -33,7 +33,8 @@ fn a_start_at_sea_is_the_middle_of_the_open_water_farthest_from_everyone() {
     let wm = sea(|column, row| !lagoon(column, row, 4, 8, 9) && !lagoon(column, row, 30, 8, 7));
     // In the first, three plots from the shore every way: the middle 3 by 3.
     // In the second, the middle alone.
-    for (start, site) in [(at(2, 20), at(33, 11)), (at(36, 4), at(7, 13))] {
+    // The way round the edge of the map counts.
+    for (start, site) in [(at(2, 20), at(33, 11)), (at(36, 4), at(9, 13))] {
         assert_eq!(at_sea::place(&wm, rows, false, &[start], 1), [site]);
     }
     // A second seat keeps from the first as well.

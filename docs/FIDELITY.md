@@ -2895,18 +2895,17 @@ World here, which the game does not have.
 
 | Major starts | Live | CIVVIS before | CIVVIS now |
 |---|---:|---:|---:|
-| no fresh water and no coast | 0 of 982 | 8% | 0 of 432 |
-| 2 or more impassable neighbors | 0 | 4% | 0 |
-| no luxury within 2 | 2% | 31% | 0 |
-| on Hills | 55% | 21% | 46% |
-| on Woods, Rainforest, Marsh or another feature | 63% | 0 | 56% |
+| no fresh water and no coast | 0 of 982 | 8% | 0 of 720 |
+| 2 or more impassable neighbors | 0 | 4% | 1 |
+| no luxury within 2 | 2% | 31% | 1 |
+| on Hills | 55% | 21% | 47% |
+| on Woods, Rainforest, Marsh or another feature | 63% | 0 | 70% |
 
-CIVVIS's six stock scripts at Small, 12 worlds each. In a later count, 24 worlds
-each, 858 of 864 starts pass every test; two have no luxury in reach, and one of
-those no water either. The nearest rival Capital is 11 to 17 tiles away for four in
-five on Continents, with a median of 12; 71 recorded six-player games give 11
-to 18 and 13. 🟡 Why fewer stand on Hills than in the
-recorded games is not settled.
+CIVVIS now is 120 worlds of Continents at Small; before it was six stock scripts, 12
+worlds each. Of those 720 starts 717 pass every test, and so do 860 of 864 on
+Pangaea, Small Continents, Inland Sea, Lakes, Seven Seas and Water World, 24 worlds
+each. Island Plates has 138 of 144. 🟡 Why fewer stand on Hills than in the recorded
+games, and more on a feature, is not settled.
 
 **Production is topped up and Food is not.** A major that passed every test, and
 whose six neighbours pay less than 5 Production between them or 2 at best, is
@@ -2966,10 +2965,25 @@ halves that zone again for each start it asks after: 3 plots about the first, 1
 about the second, none from the third on. They take the plot that is worth most
 in itself. On a water map they may stand 6 plots from a civilization, not 7.
 
-STARTTABLE
+| Continents, Small, six civilizations and nine city-states | Live | CIVVIS |
+|---|---:|---:|
+| Worlds | 228 | 120 |
+| No better ground within three | 52% | 55% |
+| Nearest rival Capital: 10%, median, 90% | 11, 13, 18 | 11, 13, 18 |
+| Nearest city-state: median, 90%, most | 8, 10, 19 | 7, 10, 19 |
+| City-states 5 plots or less from another | 2.7% of 1,538 | 2.1% of 1,080 |
+| City-states 6 plots or less from a civilization | 5.2% of 1,543 | 0.5% of 1,080 |
+| Civilizations that are the nearest to no city-state | 16% of 504 | 16% of 720 |
 
 The best-ground row asks whether any plot within three that passes the same tests
-is worth more. By chance it would be 15%.
+is worth more. By chance it would be 15%. The distances live are between Capitals,
+and between starts here; a Settler that walks before it founds is the likely cause
+of the 5.2%. The live rows about the nearest city-state are from the 84 games with
+all fifteen seen. CIVVIS used to promise every civilization its share of the
+city-states, which the game does not.
+
+🟡 On Island Plates, Small Continents and Water World about a quarter of the
+city-states stand at the 6 plots that a water map allows.
 
 🟡 A site under four plots from another start is never taken, as no city could be
 founded there; the game takes one where a part has nothing better. 🟡 More than 24
