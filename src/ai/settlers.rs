@@ -1037,7 +1037,13 @@ impl BasicAi {
         // cities, never more than the seats still short. See `land_grab`
         // and `AdvancedAi::settler_in_flight_allowed`, which opens the
         // same width for the strategic governor.
-        let pipeline = self.settler_pipeline_width(g, n_cities, settlers);
+        let mut pipeline = self.settler_pipeline_width(g, n_cities, settlers);
+        // SCRATCH `CIVVIS_WIDE`: the same extra Settlers as in `AdvancedAi::settler_pipeline_width`.
+        if let Some((more, until)) = crate::scratch::wide() {
+            if g.turn < until && g.handicap_exempt.contains(&pid) && room {
+                pipeline += more;
+            }
+        }
         // ★★★★ A PARKED SETTLER HOLDS THE PIPELINE, IT DOES NOT OPEN IT.
         // `stranded-settler-discount` above subtracts a Settler idle
         // twelve turns so its replacement may start — and the replacement
