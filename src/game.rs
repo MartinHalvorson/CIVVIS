@@ -3292,11 +3292,11 @@ enum ActionReach {
     /// Anything can.
     Board,
     /// Only the acting unit was written, or nothing was: nothing kept is
-    /// dropped. See the ordinary-move and refused-card notes in `Game::apply`.
+    /// dropped. See `actions/reach.rs`.
     UnitOnly,
     /// Only one of the acting seat's own cities was written, and only what
     /// it builds: that city's kept answers are dropped and its seat's luxury
-    /// split, nothing else. See the `Produce` note in `Game::apply`.
+    /// split, nothing else.
     OwnCity(u32),
 }
 
@@ -8059,6 +8059,24 @@ pub struct AllianceState {
     pub points: f64,
     pub level: i32,
     pub ends: u32,
+}
+
+impl AllianceState {
+    /// What the alliance adds to a Trade Route between the two, for the city
+    /// that sends it and for the city it goes to alike. The rows give the
+    /// second half as much, but `GameCore_XP2.dll` adds up both ends from the
+    /// sender's rows (`b74394`), and so do the logged cities.
+    pub(crate) fn route_yields(&self) -> Yields {
+        let mut yields = Yields::default();
+        match self.kind.as_str() {
+            "research" => yields.science = 2.0,
+            "cultural" => yields.culture = 2.0,
+            "economic" => yields.gold = 4.0,
+            "religious" => yields.faith = 2.0,
+            _ => {}
+        }
+        yields
+    }
 }
 
 /// A bilateral diplomatic presence sent by its owner to one other leader.
@@ -15422,17 +15440,7 @@ impl Game {
 
     fn do_launch_inquisition(&mut self, pid: usize, uid: u32) -> Result<(), String> {
         let apostle = self.own_unit(pid, uid)?;
-        if apostle.kind != "apostle"
-            || apostle.moves_left <= 0.0
-            || apostle.religion != self.players[pid].religion
-            || apostle.charges < self.inquisition_launch_charges(pid)
-            || self.players[pid]
-                .counters
-                .get("inquisition")
-                .copied()
-                .unwrap_or(0)
-                > 0
-        {
+        if !self.may_launch_an_inquisition(&apostle) {
             return Err("cannot launch an inquisition".into());
         }
         if !self.is_an_inquisition_seat(pid, apostle.pos) {
@@ -18149,7 +18157,7 @@ impl Game {
 
     /// Consult the installed [`ActionGate`] (if any) without keeping a second
     /// mutable borrow across `self`. Kept cold so the common `None` fast path
-    /// in `apply_unbracketed` stays a single branch.
+    /// in `Game::may_take` stays a single branch.
     #[cold]
     #[inline(never)]
     pub fn check_host_gate(&mut self, pid: usize, action: &Action) -> Option<&'static str> {

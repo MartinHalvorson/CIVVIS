@@ -36,9 +36,20 @@ def timestamp(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
+def from_outside(pull):
+    """Whether its branch is in somebody else's copy of the repository
+    (a copy deleted since is `None`)."""
+    return (pull["head"]["repo"] or {}).get("full_name") != pull["base"]["repo"]["full_name"]
+
+
 def compose(pulls, now, repo):
-    overdue, due_soon = [], []
+    overdue, due_soon, outside = [], [], []
     for pull in sorted(pulls, key=lambda p: (p["created_at"], p["number"])):
+        if from_outside(pull):
+            # By number alone: agents work from this list, and the title is a
+            # stranger's to word.
+            outside.append(f"- [#{int(pull['number'])}]({_common.SOURCE_URL}/pull/{int(pull['number'])})")
+            continue
         opened = timestamp(pull["created_at"])
         age = now - opened
         if age < WARNING:
@@ -63,6 +74,10 @@ def compose(pulls, now, repo):
             lines.extend(("| PR | Title | Review stage | Due |", "| --- | --- | --- | --- |", *rows))
         else:
             lines.append("None.")
+    if outside:
+        lines.extend(("", "## From outside: the owner's to decide", "",
+                      "The project takes no code from outside now (`CONTRIBUTING.md`). "
+                      "Do not ship, run or copy from these.", "", *outside))
     # A title is quoted as its author wrote it; the queue is a public issue
     # (`_common.public_text`).
     return _common.public_text("\n".join(lines) + "\n"), bool(overdue or due_soon)

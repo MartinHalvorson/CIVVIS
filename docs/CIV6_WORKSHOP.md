@@ -258,7 +258,7 @@ Alongside native AI priorities, CIVVIS can issue specific orders for its
 computer opponents. It can put a Library or University ahead of other
 construction, choose an available district site or use a faster city for
 a space project. A founder can pursue Theology and build a Temple so it
-can buy Apostles. Civ VI handles unit movement and combat.
+can buy Apostles. It also leads some units (see below).
 
 A rival can choose an unlocked government when the switch would cause
 no anarchy. While a switch is pending it leaves policy cards alone.
@@ -365,12 +365,15 @@ protect a Spaceport. A rival can order repairs to a pillaged
 Spaceport when the city can finish the program more than three turns
 sooner than the other available sites, or when it has no alternative.
 
-Idle cities can build Holy Sites from the second city during a Prophet
-race. After the opening, their specialty can put a Theater Square, an
-Industrial Zone, a Diplomatic Quarter, an Encampment or an Aerodrome
-ahead of a Campus. The game must offer a legal site. A conqueror keeps
-military training ahead of a school even at peace. SwingVote can start
-a Statue bid while leading with at most twelve points left to earn.
+A specialist you picked builds for its own plan first. Its idle cities
+can build Holy Sites from the second city during a Prophet race. After
+the opening, their specialty can put a Theater Square, an Industrial
+Zone, a Diplomatic Quarter, an Encampment or an Aerodrome ahead of a
+Campus. The game must offer a legal site. A conqueror keeps military
+training ahead of a school even at peace. With Mixed and Strongest only
+the culture plan puts its own district ahead of a Campus, because a win
+of nearly any kind waits for Science. SwingVote can start a Statue bid
+while leading with at most twelve points left to earn.
 
 After the opening, a land unit on visible, unclaimed fresh water four to six tiles
 from home can trigger an expansion bid. The planner compares the expected
@@ -379,6 +382,56 @@ Saved player properties hold commitment, defense memory and recent decisions.
 Civ VI asks which lists to apply through the same `Call Lua Function` condition used by
 `DLC/PolandScenario/Data/PolandScenario_AI.xml:13` and
 `DLC/PolandScenario/Scripts/PolandScenario.lua:599-607`.
+
+### Units the mod leads
+
+From version 11 the mod also leads some of a rival's units. They walk tile
+by tile, with the moves they have and at the price of the land, and only
+over land the rival has seen. All fighting stays with Civ VI.
+
+- **Builders** go to the tile that is worth most: a luxury the rival lacks,
+  then a tile its citizens already work. They keep away from enemies.
+- **Settlers** choose good free land with fresh water near home, go there
+  without delay and found the city. When someone is faster or stands in the
+  way they look for another place. A rival with no land left trains no more
+  of them.
+- **A soldier** goes along with the Settlers of a rival that is behind in
+  Science, as nearly all are on Prince and few on Deity. Its Settlers and
+  Builders in danger go to safety.
+
+### Cities and trade
+
+A city stays with what it was told until it is done. Civ VI would often give
+it other work the turn after. A district that was put aside half done is
+finished first. A city with nothing better to do works for the boost of a
+technology that comes next, if it can be there in time. The space race has
+the last word of the turn: Civ VI used to call a launch city away for a
+soldier, sometimes for ten turns. One city puts its Factory where it serves
+most of the others. The rival that leads in Science builds the Great Library
+and Oxford University. Theater Squares are built only on the way to a
+Culture victory. The site of the next district is laid out as soon as the
+city has the people for it, because its price is settled on that turn and
+only grows later.
+
+### Research, cards and envoys
+
+A rival that is behind in Science picks its first technologies by its land:
+Animal Husbandry for pastures, Mining for hills, Writing for the first
+Campus. With three forests it also goes for Construction and its Lumber
+Mills early. It chooses its pantheon by its land as soon as it has the
+Faith. At the start of an era it picks the dedication that suits its plan.
+Rivals swap spare luxuries with each other. A person is never sent such an
+offer.
+
+### War and peace
+
+With enough soldiers and no strong neighbor it puts its Production into
+cities instead of a larger army. On the defensive it raises soldiers without
+giving up everything else.
+
+Every order is one a player could give in the same position, at the same
+price: a rival pays for what it buys, moves no further than its units can,
+and does not see through the fog.
 
 ## Building and checking the item
 

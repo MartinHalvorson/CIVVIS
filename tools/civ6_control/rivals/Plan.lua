@@ -146,6 +146,9 @@ local function choose(s, old)
             opening = culture and "tourist" or "moonshot"
         else
             opening = (s.mode == "mixed" or s.mode == "split" or s.mode == "strong") and draft(s, elo) or s.mode
+            -- Between two players a religion needs only the other one's cities. In our Deity test duels it won five games of
+            -- eight, the first on turn 58 (Online), and the simulator's ratings do not know that.
+            if s.duel and opening ~= s.mode and available(s, "holy") then opening = "holy" end
         end
     end
     -- Remember the identity separately from its current target. Keep
@@ -294,11 +297,13 @@ local function response(s, lane, job, guardUntil, screen)
     if s.coast > 0 and s.coast * 2 >= s.cities and s.atWar and s.navy < 2 then return "FLEET" end
     if s.cities == 0 then return nil end
     -- early_settler_floor.rs and culture_core_ends_expansion.rs. A walker
-    -- counts toward the target. Leave a paid first Campus and a Prophet race
-    -- alone. Civ VI still evaluates sites and decides where to send the unit.
-    local reserved = (lane == "moonshot" and s.cities >= 2 and s.campuses == 0)
+    -- counts toward the target. Leave a first Campus that is being built and a
+    -- Prophet race alone. Civ VI still evaluates sites and decides where to send
+    -- the unit. Before that Campus is placed there is nothing to wait for: a rival
+    -- has two cities long before it can write.
+    local reserved = (lane == "moonshot" and s.cities >= 2 and s.campusStarted)
         or job == "FOUND" or (lane == "siege" and s.troops < 3)
-    local ready = not reserved and canTravel(s) and s.canSettle and not s.queuedSettler
+    local ready = not reserved and canTravel(s) and s.canSettle and not s.queuedSettler and s.places ~= 0
     local another = ready and wantsCity(s, lane) and s.walkers <= 1
     if another and s.age < 90 then return "EXPAND" end
     if ready and lane ~= "tourist" and canRepay(s, lane) then return "EXPAND" end
@@ -371,11 +376,16 @@ local function plan(s, old)
     -- A settling party that starts while the only city has one citizen never asks
     -- for its Settler: Civ VI waits 11 turns, gives it up and starts another. So
     -- the second party waits for the second citizen and gets the first Settler.
-    local settling = support ~= "GUARD" and canTravel(s) and (s.walkers > 0 or s.queuedSettler
+    local settling = support ~= "GUARD" and canTravel(s) and s.places ~= 0 and (s.walkers > 0 or s.queuedSettler
         or ((s.cities > 1 or s.canSettle) and wantsCity(s, lane)))
     local rival, now = leader(s)
+    -- With no enemy near, a soldier for every city is enough, unless a neighbor is much stronger.
+    local calm = lane ~= "siege" and support ~= "GUARD" and support ~= "SCREEN" and support ~= "FLEET" and not screen
+        and s.troops >= math.max(3, s.cities) and s.neighbour ~= nil and 4 * s.strength >= 3 * s.neighbour
     return {
+        calm = calm,
         fears = rival, urgent = now, attacks = now and attacks(s, rival, support) and rival or nil,
+        full = s.places == 0,
         -- A separate offensive must never divert a counter-war or a home defence.
         campaign = lane == "siege" and not now and not s.launched and not s.atWar
             and not s.bankrupt and not s.attacked and s.nearby == 0 and support ~= "GUARD"

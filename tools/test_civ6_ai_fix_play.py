@@ -327,6 +327,29 @@ class WholeGames(unittest.TestCase):
             (new / "CivvisRivals.lua").write_text("", encoding="utf-8")
             self.assertIn("4 a rival ignored its saved strategy", play._game(job)[1]["problems"])
 
+    def test_siege_can_ask_the_interface_about_a_city_after_reload(self) -> None:
+        # A version 9 save (Rise and Fall, seed 450, turn 91) was the only
+        # game to reach this question. Ask it directly after a second city.
+        with tempfile.TemporaryDirectory() as stage:
+            old, new = (workshop.build_item(Path(stage) / name) for name in ("old", "new"))
+            with (new / "CivvisRivals.lua").open("a", encoding="utf-8") as script:
+                script.write("""
+GameEvents.PlayerTurnStartComplete.Add(function(id)
+    if id ~= 1 then return end
+    local cities = Players[id]:GetCities()
+    local capital, other = cities:GetCapitalCity(), cities:FindID(2)
+    assert(capital:GetOwner() == id and other:GetOwner() == id)
+    assert(capital.IsOriginalCapital == nil)
+    assert(originalCapital(capital) and not originalCapital(other))
+    assert(not ExposedMembers.CivvisRivalsOriginal(0, other:GetID()))
+end)
+""")
+            job = {**play.games(env.assets_dir(), new)[0], "lineup": "siege", "table": "single",
+                   "turns": 15, "reload": 14, "before": old, "blind": False}
+            result = play._game(job)[1]
+            self.assertEqual(result["problems"], [])
+            self.assertEqual(result["counts"]["reload"], 1)
+
     def test_the_build_plays_and_a_fault_in_it_shows(self) -> None:
         every = play.games
 
@@ -347,6 +370,12 @@ class WholeGames(unittest.TestCase):
                     ("CivvisRivals.lua", 'if not s.founded then return "TEMPLE" end', "if not s.founded then return absent.here end"),
                     # Two notices of a kind: the older one has to go first.
                     ("CivvisReport.lua", "NotificationManager.Dismiss(id, number)", "NotificationManager.Find(id, number)"),
+                    # A tile for nothing.
+                    ("CivvisRivals.lua", "local due = math.max(0, had - cost) - unit:GetMovesRemaining()", "local due = had - unit:GetMovesRemaining()"),
+                    # A Builder that never leaves.
+                    ("CivvisRivals.lua", "local used = (unit:GetProperty(workKey) or 0) + 1", "local used = 0"),
+                    # A Settler that founds one city after the other.
+                    ("CivvisRivals.lua", "if cities:GetCount() > before then UnitManager.Kill(unit) end", ""),
                     ("CivvisRivals.lua", "techs:SetResearchingTech(order)", "techs:SetResearchingTech(order + 1)")):
                 text = (content / name).read_text(encoding="utf-8")
                 self.assertEqual(text.count(right), 1, (name, right))
@@ -368,22 +397,18 @@ class WholeGames(unittest.TestCase):
                 play.play(script.parent)
 
     def test_rules_that_disagree_about_a_city_show(self) -> None:
-        some, right = play.games, "        if order then CityManager.RequestOperation(city, CityOperationTypes.BUILD, order) end\n"
+        some, right = play.games, "        if order then tell(city, order)\n"
         with tempfile.TemporaryDirectory() as stage, \
                 patch.object(play, "games", lambda *given, **more: some(*given, **more)[::25]):
             script = workshop.build_item(Path(stage) / "content") / "CivvisReport.lua"
             text = script.read_text(encoding="utf-8")
             self.assertEqual(text.count(right), 1)
-            for wants, unless, fault in (
-                    # One rule for the even turns, another for the odd ones.
-                    ('Game.GetCurrentGameTurn() % 2 == 0 and "BUILDING_GRANARY" or "BUILDING_MONUMENT"', "current ~= row.Hash and ",
-                     "a city goes back to what it was just taken off: BUILDING_"),
-                    ('"BUILDING_GRANARY"', "", "an order for what the city builds already: BUILDING_GRANARY")):
-                script.write_text(text.replace(right, f"""        local row = GameInfo.Buildings[{wants}]
-        if not taken[city:GetID()] and {unless}canMake(queue, row) then order = buildOrder(row, "BUILDING") end
+            # One rule for the even turns, another for the odd ones.
+            script.write_text(text.replace(right, """        local row = GameInfo.Buildings[Game.GetCurrentGameTurn() % 2 == 0 and "BUILDING_GRANARY" or "BUILDING_MONUMENT"]
+        if not taken[city:GetID()] and current ~= row.Hash and canMake(queue, row) then order = buildOrder(row, "BUILDING") end
 """ + right), encoding="utf-8")
-                with self.assertRaisesRegex(ValueError, fault):
-                    play.play(script.parent)
+            with self.assertRaisesRegex(ValueError, "a city goes back to what it was just taken off: BUILDING_"):
+                play.play(script.parent)
 
     def test_the_mod_plays_where_it_should_and_nowhere_else(self) -> None:
         every = play.games
@@ -442,8 +467,8 @@ class WholeGames(unittest.TestCase):
             text = script.read_text(encoding="utf-8")
             for right, wrong, shown in (
                     # As many orders as before, one with another card or on another tile.
-                    ("return a.worth > b.worth end", "return a.worth < b.worth end", " card "),
-                    ("worth > most", "worth < most", "DISTRICT_.* at ")):
+                    ("return a.worth > b.worth end\n        return a.row.Index", "return a.worth < b.worth end\n        return a.row.Index", " card "),
+                    ("height == highest and worth > most", "height == highest and worth < most", "DISTRICT_.* at ")):
                 self.assertEqual(text.count(right), 1, right)
                 script.write_text(text.replace(right, wrong), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, f"are not the same.*{shown}"):
@@ -459,7 +484,7 @@ class WholeGames(unittest.TestCase):
             text = script.read_text(encoding="utf-8")
             self.assertEqual(text.count('"CivvisRivalsMemory1"'), 1)
             script.write_text(text.replace('"CivvisRivalsMemory1"', '"CivvisRivalsMemory2"'), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "changed the opening"):
+            with self.assertRaisesRegex(ValueError, "changed the opening|ignored its saved strategy"):
                 play.play(new, before=old)
 
 

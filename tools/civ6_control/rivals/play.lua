@@ -3,7 +3,8 @@
 -- they order must be allowed, or it is a problem. The pace is invented: an order is
 -- done on the next turn, or in every other game after what it costs. In every third game the
 -- rival's own AI takes a city back the turn after an order, as in Civ VI. Wars, sieges, launches,
--- religions and debts come and go by seed.
+-- religions and debts come and go by seed. The land lies still: hills, woods, resources, mountains, a sea in the east. Units
+-- walk on it a tile at a time, Builders improve it, Settlers found cities where the game would let them.
 local tables, options = ...
 local problems, counts, turn = {}, {}, 0
 local said = {}
@@ -110,18 +111,174 @@ local function group(list)
             for _, member in ipairs(list) do if member.id == id then return member end end
         end}
 end
-local function newUnit(name, x, y)
-    local row = tables.Units.names[name]
-    return {GetType = constant(row.Index), GetUnitType = constant(row.Index), GetBuildCharges = constant(3),
-        GetX = constant(x), GetY = constant(y), GetID = constant(x), GetOwner = constant(0)}
+local players = {}
+-- Hexagons: six directions, and the distance that goes with them.
+local SIDES = {[0] = {0, -1}, {1, 0}, {1, 1}, {0, 1}, {-1, 0}, {-1, -1}}
+local function far(x1, y1, x2, y2)
+    local dx, dy = x1 - x2, y1 - y2
+    if dx < 0 then dx, dy = -dx, -dy end
+    if dy < 0 then return dx - dy end
+    return dx > dy and dx or dy
+end
+local function named(kind, name) return tables[kind] and tables[kind].names[name] or nil end
+
+-- The land: {terrain, feature, resource}. A ruleset that lacks a name has bare ground there.
+local GROUND = {{"PLAINS"}, {"GRASS"}, {"PLAINS_HILLS"}, {"GRASS_HILLS", "FOREST"}, {"PLAINS", "FOREST"}, {"GRASS", "MARSH"},
+    {"PLAINS", "JUNGLE"}, {"PLAINS", nil, "WHEAT"}, {"GRASS_HILLS", nil, "SHEEP"}, {"PLAINS", nil, "WINE"}, {"PLAINS_HILLS", nil, "IRON"},
+    {"DESERT"}, {"TUNDRA"}, {"PLAINS", nil, "HORSES"}, {"GRASS_HILLS", nil, "STONE"}, {"GRASS_MOUNTAIN"}, {"PLAINS_HILLS", "JUNGLE"},
+    {"GRASS", "FOREST", "SILK"}, {"PLAINS"}, {"GRASS"}}
+local SEA = {{"COAST"}, {"COAST", nil, "FISH"}, {"COAST", "REEF"}, {"COAST"}, {"COAST"}}
+local WIDE, HIGH, SHORE = 100, 45, 52
+local land, Plot = {}, {}
+local function plotAt(x, y)
+    if x < 0 or x >= WIDE or y < 0 or y >= HIGH then return nil end
+    local index = WIDE * y + x
+    if not land[index] then
+        local sea = x >= SHORE
+        local kinds = sea and SEA or GROUND
+        local kind = kinds[(x * 7919 + y * 104729 + options.seed * 1299709) % 1000003 % #kinds + 1]
+        land[index] = setmetatable({x = x, y = y, index = index, sea = sea, owner = -1, terrain = named("Terrains", "TERRAIN_" .. kind[1]),
+            feature = kind[2] and named("Features", "FEATURE_" .. kind[2]), resource = kind[3] and named("Resources", "RESOURCE_" .. kind[3])},
+            {__index = Plot})
+    end
+    return land[index]
+end
+local function indexOf(what) return function(plot) return plot[what] and plot[what].Index or -1 end end
+Plot.GetTerrainType, Plot.GetFeatureType, Plot.GetResourceType = indexOf("terrain"), indexOf("feature"), indexOf("resource")
+Plot.GetImprovementType, Plot.GetDistrictType = indexOf("improvement"), indexOf("district")
+function Plot:GetX() return self.x end
+function Plot:GetY() return self.y end
+function Plot:GetIndex() return self.index end
+function Plot:GetOwner() return self.owner end
+function Plot:IsWater() return self.sea end
+function Plot:IsCoastalLand() return not self.sea and (self.x == SHORE - 1 or self.x % 2 == 0) end
+function Plot:IsImpassable() return self.terrain.TerrainType:find("_MOUNTAIN") ~= nil end
+function Plot:IsHills() return self.terrain.Hills == true end
+function Plot:IsCity() return self.city ~= nil end
+Plot.IsFreshWater, Plot.IsRoutePillaged, Plot.GetRouteType = constant(true), constant(false), constant(-1)
+-- Two tiles in three have a citizen on them.
+function Plot:GetWorkerCount() return (self.x + self.y) % 3 > 0 and 1 or 0 end
+function Plot:IsRiverCrossingToPlot(to) return (self.index + to.index) % 7 == 0 end
+function Plot:GetMovementCost() return 1 + (self:IsHills() and 1 or 0) + (self.feature and not self.sea and 1 or 0) end
+function Plot:GetYield(index) return byIndex("Yields", index, "GetYield").YieldType == "YIELD_FOOD" and 2 or (self.index + index) % 3 == 0 and 1 or 0 end
+function Plot:GetAdjacencyYield(_, _, district, yield)
+    byIndex("Districts", district, "GetAdjacencyYield")
+    byIndex("Yields", yield, "GetAdjacencyYield")
+    return (7 * self.x + self.y) % 5
+end
+function Plot:CanHaveDistrict(index, id)
+    byIndex("Districts", index, "CanHaveDistrict")
+    return (self.owner == -1 or self.owner == id) and not self.district and not self.sea and not self:IsImpassable()
 end
 
-local players = {}
+-- Units. One that is gone stays in its people's list, on no tile, until the turn is over.
+local Unit, serial = {}, 0
+local function newUnit(id, name, x, y)
+    local kind = tables.Units.names[name]
+    serial = serial + 1
+    return setmetatable({id = serial, owner = id, kind = kind, x = x, y = y, moves = kind.BaseMoves or 2, left = kind.BaseMoves or 2, born = turn, kept = {}}, {__index = Unit})
+end
+function Unit:GetID() return self.id end
+function Unit:GetOwner() return self.owner end
+function Unit:GetType() return self.kind.Index end
+Unit.GetUnitType = Unit.GetType
+function Unit:GetX() return self.x end
+function Unit:GetY() return self.y end
+function Unit:GetMaxMoves() return self.kind.BaseMoves or 2 end
+function Unit:GetMovesRemaining() return self.moves end
+function Unit:ChangeMovesRemaining(by)
+    self.moves = self.moves + by
+    assert(self.moves >= 0 and self.moves <= self.left, "a unit with moves it cannot have")
+end
+function Unit:GetBuildCharges() return self.kind.BuildCharges or 0 end
+function Unit:GetSpreadCharges() return self.kind.SpreadCharges or 0 end
+function Unit:GetReligionType() return players[self.owner].religion or -1 end
+function Unit:GetDamage() return self.id % 9 == 0 and 60 or 0 end
+Unit.HasMovedIntoZOC = constant(false)
+function Unit:GetProperty(key) if self.kept[key] ~= nil then return self.kept[key] end end
+function Unit:SetProperty(key, value)
+    assert(playing == self.owner and (type(value) == "string" or type(value) == "number"), "a unit's property of the wrong kind: " .. key)
+    self.kept[key] = value
+end
+local wild, envoys = {}, {[9] = {}, [10] = {}}
+local function standing(plot)
+    local found = {}
+    for id = 0, 2 do
+        for _, unit in ipairs(players[id] and players[id].units or {}) do
+            if unit.x == plot.x and unit.y == plot.y then found[#found+1] = unit end
+        end
+    end
+    for _, unit in ipairs(wild) do if unit.x == plot.x and unit.y == plot.y then found[#found+1] = unit end end
+    return found
+end
+-- Straight ahead, or not at all: nobody walks over a mountain, a Warrior does not swim and a ship stays at sea.
+local function way(unit, goal)
+    local plots, turns, spent, x, y = {}, {}, 0, unit.x, unit.y
+    plots[1], turns[1] = WIDE * y + x, 0
+    while x ~= goal.x or y ~= goal.y do
+        local right, up = goal.x > x and 1 or goal.x < x and -1 or 0, goal.y > y and 1 or goal.y < y and -1 or 0
+        if right * up < 0 then up = 0 end
+        x, y = x + right, y + up
+        local plot = plotAt(x, y)
+        if plot:IsImpassable() or plot.sea ~= (unit.kind.Domain == "DOMAIN_SEA") then return nil end
+        spent = spent + plot:GetMovementCost()
+        plots[#plots+1], turns[#turns+1] = plot.index, math.ceil(spent / unit:GetMaxMoves())
+    end
+    return {plots = plots, turns = turns}
+end
+local function ownUnit(unit, what)
+    assert(unit and unit.x >= 0, what .. " a unit that is gone")
+    assert(playing == unit.owner, what .. " somebody else's unit")
+end
+-- One tile at a time, and the unit has no moves left whatever that tile costs. Where a unit of its own kind stands it stays.
+local function moveUnit(unit, x, y)
+    ownUnit(unit, "moves")
+    local plot = plotAt(x, y)
+    assert(plot and far(unit.x, unit.y, x, y) == 1, "a step longer than a tile")
+    assert(unit.moves > 0, "a unit without moves moves")
+    assert(not plot:IsImpassable() and plot.sea == (unit.kind.Domain == "DOMAIN_SEA"), "a step where it cannot go")
+    unit.moves = 0
+    for _, other in ipairs(standing(plot)) do
+        if other.owner ~= unit.owner or other.kind.FormationClass == unit.kind.FormationClass then return end
+    end
+    unit.x, unit.y, unit.left = x, y, math.max(0, unit.left - plot:GetMovementCost())
+    players[unit.owner]:look(unit)
+    count("walk", unit.kind.UnitType .. " to " .. plot.index)
+end
+local function kill(unit)
+    ownUnit(unit, "kills")
+    unit.x, unit.y, unit.moves = -9999, -9999, 0
+end
+local function fits(me, plot, kind)
+    if not kind or kind.TraitType and not me.traits[kind.TraitType] or not me.reached(kind) or plot.owner ~= me.id or plot.district or plot.city
+        or plot.improvement == kind then return false end
+    local ground = {Resources = plot.resource and me:sees(plot.resource) and plot.resource, Features = plot.feature, Terrains = plot.terrain}
+    for _, what in ipairs({"Resources", "Features", "Terrains"}) do
+        local on = ground[what]
+        if on then
+            local key = what:sub(1, -2) .. "Type"
+            for entry in tables["Improvement_Valid" .. what]() do
+                if entry.ImprovementType == kind.ImprovementType and entry[key] == on[key] and me.reached(entry) then return true end
+            end
+            return false
+        end
+    end
+end
+local function built(unit)
+    local me, plot, list = players[unit.owner], plotAt(unit.x, unit.y), {}
+    for entry in tables.Improvement_ValidBuildUnits() do
+        local kind = entry.UnitType == unit.kind.UnitType and tables.Improvements.names[entry.ImprovementType]
+        if kind and plot and fits(me, plot, kind) then list[#list+1] = kind.Hash end
+    end
+    return list
+end
+
 -- The religion that spreads: the person's among the rivals, a rival's among the person's cities.
 local function spreading(id) return id == 0 and players[1].religion or now.faith end
 local function newPlayer(id, seat)
     local me = {id = id, traits = seat and seat.traits or {}, kept = {}, techs = {}, civics = {}, tech = -1, civic = -1,
-        government = 0, governed = {[0] = true}, cards = {}, projects = {}, cities = {}, units = {}}
+        government = 0, governed = {[0] = true}, cards = {}, projects = {}, cities = {}, units = {}, seen = {},
+        spent = 0, faithSpent = 0, pantheon = -1, tokens = 0, goods = {}}
     local techs, culture, stats, treasury, diplomacy = {}, {}, {}, {}, {}
     me.GetID, me.GetTeam, me.IsHuman = constant(id), constant(id), constant(seat == nil)
     me.IsMajor, me.IsAlive, me.WasEverAlive = constant(true), constant(true), constant(true)
@@ -131,10 +288,46 @@ local function newPlayer(id, seat)
     me.GetCities, me.GetUnits = constant(group(me.cities)), constant(group(me.units))
     me.GetCities().GetCapitalCity = function() return me.cities[1] end
     me.GetEra = function() return math.min(7, math.floor(turn / 15)) end
-    me.GetFavor = constant(30)
-    me.GetInfluence = constant({GetTokensToGive = constant(0)})
-    me.GetTrade = constant({GetOutgoingRouteCapacity = constant(1), GetNumOutgoingRoutes = constant(1)})
+    me.GetFavor, me.IsBarbarian = constant(30), constant(false)
+    -- What a unit or a city has seen stays known.
+    function me:look(who, reach)
+        for dx = -(reach or 2), reach or 2 do
+            for dy = -(reach or 2), reach or 2 do
+                local plot = plotAt(who.x + dx, who.y + dy)
+                if plot and far(0, 0, dx, dy) <= (reach or 2) then self.seen[plot.index] = true end
+            end
+        end
+    end
+    function me:sees(resource) return not resource.PrereqTech or self.techs[tables.Technologies.names[resource.PrereqTech].Index] == true end
+    -- Three luxuries, one of them twice or three times: enough to swap.
+    local luxuries = {}
+    for one in tables.Resources() do if one.ResourceClassType == "RESOURCECLASS_LUXURY" then luxuries[#luxuries+1] = one.Index end end
+    for i = 1, 3 do me.goods[luxuries[(options.seed * 5 + id * 7 + i * 3) % #luxuries + 1]] = i end
+    me.GetResources = constant({
+        IsResourceVisible = function(_, hash) return me:sees(byHash("Resources", hash, "IsResourceVisible")) end,
+        GetResourceAmount = function(_, index) byIndex("Resources", index, "GetResourceAmount") return me.goods[index] or 0 end})
+    me.GetDiplomaticAI = constant({GetDiplomaticStateIndex = function(_, other)
+        assert(players[other] and other ~= id, "an opinion of nobody")
+        return named("DiplomaticStates", now.war[other] and "DIPLO_STATE_WAR" or "DIPLO_STATE_NEUTRAL").Index
+    end})
+    me.GetInfluence = constant({GetTokensToGive = function() return me.tokens end, CanGiveInfluence = constant(true),
+        GiveFreeTokenToPlayer = function(_, minor)
+            assert(playing == id and me.tokens > 0 and envoys[minor], "an envoy it does not have, or for nobody")
+            envoys[minor][id] = (envoys[minor][id] or 0) + 1
+            me.owes = (me.owes or 0) + 1
+        end,
+        ChangeTokensToGive = function(_, by)
+            assert(by == -1 and me.owes == 1, "an envoy that was not sent")
+            me.owes, me.tokens = nil, me.tokens - 1
+            count("envoy")
+        end})
+    -- Its only trade route stands empty for half of the time.
+    me.GetTrade = constant({GetOutgoingRouteCapacity = constant(1),
+        GetNumOutgoingRoutes = function() return turn % 30 < 15 and 1 or 0 end})
     me.GetReligion = constant({GetFaithYield = constant(5),
+        GetFaithBalance = function() return 2 * turn - me.faithSpent end,
+        GetPantheon = function() return me.pantheon end,
+        CanCreatePantheon = function() return me.pantheon < 0 and turn > 4 end,
         GetReligionTypeCreated = function() return seat and me.religion or not seat and now.faith or -1 end,
         GetReligionInMajorityOfCities = function() return now.follows[id] and spreading(id) or me.religion or -1 end})
     function me:GetDistricts()
@@ -186,7 +379,15 @@ local function newPlayer(id, seat)
     function techs:IsTechRevealed(index)
         return byIndex("Technologies", index, "IsTechRevealed").EraType ~= "ERA_FUTURE" or (index + options.seed) % 3 > 0
     end
-    techs.GetScienceYield = constant(50)
+    -- One rival in three is behind: its Settlers walk with soldiers, and it looks at its first technologies one by one.
+    techs.GetScienceYield = constant((options.seed + id) % 3 == 0 and 3 or 50)
+    -- A boost counts as progress, as in the game.
+    local function boosted(index) return (index * 7 + options.seed + turn / 20) % 5 < 1 end
+    function techs:HasBoostBeenTriggered(index) byIndex("Technologies", index, "HasBoostBeenTriggered") return boosted(index) end
+    function techs:GetResearchCost(index) return byIndex("Technologies", index, "GetResearchCost").Cost end
+    function techs:GetResearchProgress(index) return boosted(index) and math.floor(0.375 * self:GetResearchCost(index)) or 0 end
+    function culture:HasBoostBeenTriggered(index) byIndex("Civics", index, "HasBoostBeenTriggered") return boosted(index) end
+    function culture:GetCultureCost(index) return byIndex("Civics", index, "GetCultureCost").Cost end
 
     function culture:HasCivic(index) byIndex("Civics", index, "HasCivic") return me.civics[index] == true end
     function culture:CanProgress(index) return open("Civics", me.civics, civicNeeds, "CivicType", index, "CanProgress") end
@@ -286,7 +487,12 @@ local function newPlayer(id, seat)
     end
     stats.GetDiplomaticVictoryPoints, stats.GetTourism = function() return now.points[id] end, constant(100)
     stats.GetMilitaryStrength = function() return seat and 100 or now.strength end
-    treasury.GetGoldBalance = function() return now.poor and 5 or 300 end
+    treasury.GetGoldBalance = function() return (now.poor and 5 or 300) - me.spent end
+    function treasury:ChangeGoldBalance(by)
+        assert(playing == id and by < 0 and self:GetGoldBalance() + by >= 0 and by == me.bought, "Gold for nothing, or more than it has")
+        me.spent, me.bought = me.spent - by, nil
+        count("land")
+    end
     treasury.GetGoldYield, treasury.GetTotalMaintenance = treasury.GetGoldBalance, constant(20)
     treasury.GetUnitMaintenance = constant(10)
     diplomacy.HasMet, diplomacy.CanDeclareWarOn, diplomacy.GetSpyCapacity = constant(true), constant(true), constant(1)
@@ -299,6 +505,26 @@ local function newPlayer(id, seat)
         assert(players[other] and other ~= id and not now.war[other] and type(kind) == "number", "a war it cannot declare")
         now.war[other] = true
         count("war", other .. " by " .. kind)
+    end
+    -- Cities where the game would let its own units found them.
+    local cities = me.GetCities()
+    function cities:IsValidFoundLocation(x, y)
+        local plot = plotAt(x, y)
+        if not plot or plot.sea or plot:IsImpassable() or plot.owner ~= -1 and plot.owner ~= id or plot.district then return false end
+        for other = 0, 2 do
+            for _, city in ipairs(players[other] and players[other].cities or {}) do
+                if far(x, y, city.x, city.y) <= 3 then return false end
+            end
+        end
+        return true
+    end
+    function cities:Create(x, y)
+        local founder
+        for _, unit in ipairs(me.units) do if unit.x == x and unit.y == y and unit.kind.FoundCity and unit.moves > 0 then founder = unit end end
+        assert(playing == id and founder and self:IsValidFoundLocation(x, y), "a city without a Settler, or where none can be")
+        me.founder = founder
+        me.newCity(x, y)
+        count("found", x .. " " .. y)
     end
     for _, object in ipairs({me, culture, techs, stats, treasury, diplomacy}) do
         for name in pairs(options.lacks) do object[name] = nil end
@@ -313,10 +539,55 @@ local operation = {BUILD = 1, PARAM_BUILDING_TYPE = "building", PARAM_DISTRICT_T
 local ordered = {building = "Buildings", district = "Districts", project = "Projects", unit = "Units"}
 local FORMATION = 7
 
-local function newCity(me)
-    local id = #me.cities + 1
-    local city = {id = id, districts = {}, buildings = {}, making = 0, left = 0, people = 1}
-    city.GetID, city.GetX, city.GetY = constant(id), constant(10 + 5 * id), constant(10 * me.id + 10)
+local function newCity(me, x, y)
+    -- Without a place of its own it is the next one of its people's row.
+    local id, own = #me.cities + 1, x == nil
+    x, y = x or 10 + 5 * id, y or 10 * me.id + 10
+    while own and #me.cities > 0 and not me.GetCities():IsValidFoundLocation(x, y) do
+        x = x + 1
+        if x >= SHORE then return end
+    end
+    local city = {id = id, x = x, y = y, districts = {}, buildings = {}, making = 0, left = 0, people = 1}
+    city.GetID, city.GetX, city.GetY, city.GetOwner = constant(id), constant(x), constant(y), constant(me.id)
+    local centre = plotAt(x, y)
+    if centre:IsImpassable() or centre.sea then centre.terrain, centre.sea = named("Terrains", "TERRAIN_PLAINS"), false end
+    centre.city, centre.feature, centre.improvement = city, nil, nil
+    for dx = -2, 2 do
+        for dy = -2, 2 do
+            local plot = plotAt(x + dx, y + dy)
+            if plot and plot.owner == -1 and far(0, 0, dx, dy) <= 2 then plot.owner = me.id end
+        end
+    end
+    me:look(city, 4)
+    -- Its own free tiles, the nearest first.
+    local function free(most)
+        local list = {}
+        for ring = 1, 3 do
+            for dx = -ring, ring do
+                for dy = -ring, ring do
+                    local plot = far(0, 0, dx, dy) == ring and plotAt(x + dx, y + dy)
+                    if plot and #list < most and plot.owner == me.id and not plot.district and not plot.city and not plot.sea
+                        and not plot:IsImpassable() then list[#list+1] = plot.index end
+                end
+            end
+        end
+        return list
+    end
+    city.free = free
+    local function tiles(owner)
+        local list = {}
+        for dx = -3, 3 do
+            for dy = -3, 3 do
+                local plot = far(0, 0, dx, dy) <= 3 and plotAt(x + dx, y + dy)
+                if plot and plot.owner == owner then list[#list+1] = plot.index end
+            end
+        end
+        return list
+    end
+    city.tiles, city.sale = function() return tiles(me.id) end, function() return tiles(-1) end
+    city.GetGold = constant({GetPlotPurchaseCost = function(_, index) assert(plotAt(index % WIDE, math.floor(index / WIDE)), "the price of no tile") return 40 end})
+    city.GetGrowth = constant({GetHousing = function() return 3 + (id + options.seed) % 6 end, GetAmenities = constant(1),
+        GetAmenitiesNeeded = function() return math.floor(city.people / 2) end, GetFoodSurplus = function() return 4 - id % 6 end})
     local function has(list, name)
         for own in pairs(list) do if own == name or replaces[own] == name then return true end end
         return false
@@ -333,6 +604,9 @@ local function newCity(me)
             GetX = constant(x), GetY = constant(y),
             GetAdjacencyYield = function(_, yield) byIndex("Yields", yield, "GetAdjacencyYield") return 3 end}
         city.districts[#city.districts+1] = placed[name]
+        local plot = plotAt(x, y)
+        plot.district, plot.improvement = row, nil
+        if not row.CityCenter then plot.feature = nil end
     end
     function city:places(name, x, y)
         local found = placed[name]
@@ -351,7 +625,16 @@ local function newCity(me)
     end})
     city.GetReligion = constant({GetMajorityReligion = function()
         return (now.follows[me.id] or id % 3 == 0) and spreading(me.id) or me.religion or -1
-    end, GetReligionsInCity = function() return {{Religion = spreading(me.id), Followers = city.people}} end})
+    end, GetReligionsInCity = function()
+        -- Those without a religion are a row of their own (-1), as in the game.
+        local list = {{Religion = -1, Followers = math.floor(city.people / 2), Pressure = 50 * city.people}}
+        for who, religion in pairs({me.religion or -1, spreading(me.id) or -1}) do
+            if religion >= 0 and (who == 1 or religion ~= me.religion) then
+                list[#list+1] = {Religion = religion, Followers = math.ceil(city.people / 4), Pressure = 90 * city.people}
+            end
+        end
+        return list
+    end})
     function city:GetPopulation() return self.people end
     function city:GetYield(index) byIndex("Yields", index, "GetYield") return 8 + 2 * self.people end
     -- The yield buttons of the city panel. One pressed for nothing is a mistake too.
@@ -439,11 +722,11 @@ local function newCity(me)
         elseif project then
             me.projects[project.Index] = (me.projects[project.Index] or 0) + 1
             if project.SpaceRace then count("launch") end
-        elseif unit and unit.UnitType == "UNIT_SETTLER" then
-            self.people = self.people - 1
-            newCity(me)
         elseif unit then
-            me.units[#me.units+1] = newUnit(unit.UnitType, city:GetX() + 5, city:GetY())
+            if unit.UnitType == "UNIT_SETTLER" then self.people = math.max(1, self.people - 1) end
+            local x = city.x
+            if unit.Domain == "DOMAIN_SEA" then x = SHORE end
+            me.units[#me.units+1] = newUnit(me.id, unit.UnitType, x, city.y)
         end
     end
     -- The game's own AI fills a queue the rival left empty, with whatever it may start.
@@ -457,7 +740,12 @@ local function newCity(me)
         if #all == 0 then return end
         local row = all[chance(#all) + 1]
         self.making, self.left = row.Hash, 1 + chance(5)
-        if row.DistrictType and not placed[row.DistrictType] then place(row.DistrictType, self:GetX() + 2, self:GetY()) end
+        if row.DistrictType and not placed[row.DistrictType] then
+            local spot = plotAt(self.x + 2, self.y)
+            local open = free(1)[1]
+            if spot.district and open then spot = plotAt(open % WIDE, math.floor(open / WIDE)) end
+            place(row.DistrictType, spot.x, spot.y)
+        end
     end
     me.cities[id] = city
     return city
@@ -467,24 +755,12 @@ newPlayer(0)
 newCity(players[0])
 for i, seat in ipairs(options.seats) do
     local me = newPlayer(i, seat)
+    me.newCity = function(x, y) return newCity(me, x, y) end
     newCity(me)
-    me.units[1] = newUnit("UNIT_WARRIOR", 20, 10 * i + 10)
+    for n, name in ipairs({"UNIT_WARRIOR", "UNIT_BUILDER", "UNIT_SCOUT"}) do me.units[n] = newUnit(i, name, 15, 10 * i + 10) end
 end
 local majors = {players[0], players[1], players[2]}
 
-local function newPlot(x, y)
-    return {GetX = constant(x), GetY = constant(y), GetIndex = constant(100 * y + x), IsWater = constant(false),
-        IsCoastalLand = constant(x % 2 == 0), IsImpassable = constant(false), IsFreshWater = constant(true),
-        GetOwner = constant((x + y) % 5 == 0 and -1 or math.floor(y / 10) - 1), GetWorkerCount = constant(1),
-        GetTerrainType = constant(tables.Terrains.names.TERRAIN_PLAINS.Index), GetFeatureType = constant(-1),
-        GetResourceType = constant(-1), GetDistrictType = constant(-1), GetImprovementType = constant(-1),
-        GetAdjacencyYield = function(_, _, _, district, yield)
-            byIndex("Districts", district, "GetAdjacencyYield")
-            byIndex("Yields", yield, "GetAdjacencyYield")
-            return (7 * x + y) % 5
-        end}
-end
-local function near(city, step) return 100 * city:GetY() + city:GetX() + step end
 local function event()
     local handlers = {}
     return setmetatable({Add = function(handler) handlers[#handlers+1] = handler end}, {__call = function(_, ...)
@@ -502,7 +778,47 @@ local uiEvents = {}
 -- of versions up to 8 had a strategy.
 local gameModes = {single = 3915931367, hotseat = 208129763, online = 1161765858, network = 1161765858}
 local gameProperties = {}
-local sight = {IsVisible = constant(true), IsUnitVisible = constant(true), IsRevealed = function(_, x) return x % 2 == 0 end}
+local function sightOf(id)
+    return {IsVisible = function(_, x, y) return players[id].seen[y and WIDE * y + x or x] == true end, IsUnitVisible = constant(true),
+        IsRevealed = function(_, x, y) return players[id].seen[y and WIDE * y + x or x] == true end}
+end
+-- The person has seen the land around one capital of the two.
+players[0]:look({x = 15, y = 20 + 10 * (options.seed % 2)})
+-- Two city-states, and barbarians. Nobody but them is at war with everyone.
+local kinds, minors = {}, {}
+for leader in tables.Leaders() do if (leader.InheritFrom or ""):find("^LEADER_MINOR_CIV_") then kinds[#kinds+1] = leader.LeaderType end end
+for id = 9, 10 do
+    local cities = group({{id = 1, GetID = constant(1), GetX = constant(6), GetY = constant(4 * id), GetPopulation = constant(3), GetOwner = constant(id)}})
+    minors[#minors+1] = {id = id, GetID = constant(id), IsMajor = constant(false), IsHuman = constant(false), IsAlive = constant(true),
+        IsBarbarian = constant(false), GetCities = constant(cities), GetUnits = constant(group({})), GetInfluence = constant({
+            GetSuzerain = function() return now.suzerain end, CanReceiveInfluence = constant(true),
+            GetTokensReceived = function(_, who) return envoys[id][who] or 0 end,
+            GetMostTokensReceived = function() return math.max(envoys[id][0] or 0, envoys[id][1] or 0, envoys[id][2] or 0) end})}
+end
+local barbarians = {id = 63, GetID = constant(63), IsMajor = constant(false), IsHuman = constant(false), IsAlive = constant(true),
+    IsBarbarian = constant(true), GetCities = constant(group({})), GetUnits = constant(group(wild)), GetTeam = constant(63)}
+-- What one rival puts before another. The other one takes half of it.
+local draft
+local DEAL = {OUTGOING = 1, RESOURCES = 1, GOLD = 2, PROPOSED = 1}
+local function sendDeal(action, id, other)
+    assert(action == DEAL.PROPOSED and id == playing and draft and draft.from == id and draft.to == other, "a deal nobody wrote")
+    assert(other ~= 0 and not now.war[other], "an offer to a person or an enemy")
+    for _, item in ipairs(draft.items) do
+        assert(item.amount and item.duration == 30, "half an offer")
+        if item.kind == DEAL.RESOURCES then assert((players[item.giver].goods[item.value] or 0) >= 2 and item.amount == 1, "an offer of what it needs itself")
+        else assert(item.giver == id and item.amount <= 8, "Gold it should not ask for") end
+    end
+    count("deal")
+    if chance(2) == 0 then
+        for _, item in ipairs(draft.items) do
+            if item.kind == DEAL.RESOURCES then
+                local from, to = players[item.giver].goods, players[item.giver == id and other or id].goods
+                from[item.value], to[item.value] = from[item.value] - 1, (to[item.value] or 0) + 1
+            end
+        end
+    end
+    draft = nil
+end
 -- What the person is told (Warn.lua). The game keeps one notice of a kind at a place, and two of a kind can break its panel.
 local notices, told, sent = {}, {}, 0
 local function sendNotice(id, kind, title, text, x, y)
@@ -511,7 +827,7 @@ local function sendNotice(id, kind, title, text, x, y)
     for _, words in ipairs({title, text}) do
         assert(type(words) == "string" and not words:find("LOC_") and not words:find("nil"), "words that say nothing: " .. tostring(words))
     end
-    assert((x == nil) == (y == nil) and (not x or newPlot(x, y)), "half a place")
+    assert((x == nil) == (y == nil) and (not x or plotAt(x, y)), "half a place")
     for _, notice in pairs(notices) do assert(notice.kind ~= row.NotificationType, "two notices of a kind: " .. title) end
     assert(not told[title], "told twice: " .. title)
     sent = sent + 1
@@ -519,18 +835,17 @@ local function sendNotice(id, kind, title, text, x, y)
     count("notice", title)
 end
 local game = setmetatable({
-    GameInfo = tables, ExposedMembers = shared, GameEvents = events, Players = {[0] = players[0], players[1], players[2]},
-    PlayersVisibility = {[0] = sight, sight, sight}, DirectionTypes = {NUM_DIRECTION_TYPES = 6},
+    GameInfo = tables, ExposedMembers = shared, GameEvents = events, Players = {[0] = players[0], players[1], players[2], [9] = minors[1], [10] = minors[2], [63] = barbarians},
+    PlayersVisibility = {[0] = sightOf(0), sightOf(1), sightOf(2)}, DirectionTypes = {NUM_DIRECTION_TYPES = 6},
     PlayerConfigurations = setmetatable({}, {__index = function(_, id)
-        local seat = options.seats[id] or {leader = "LEADER_QIN", civ = "CIVILIZATION_CHINA"}
+        local seat = options.seats[id] or minors[id - 8] and {leader = kinds[(options.seed + id) % #kinds + 1], civ = "CIVILIZATION_KABUL"}
+            or {leader = "LEADER_QIN", civ = "CIVILIZATION_CHINA"}
         return {GetLeaderTypeName = constant(seat.leader), GetCivilizationTypeName = constant(seat.civ),
             GetCivilizationDescription = constant(seat.civ), GetCivilizationShortDescription = constant("LOC_" .. seat.civ .. "_NAME"),
             GetLeaderName = constant(seat.leader)}
     end}),
     PlayerManager = {GetAliveMajors = constant(majors), GetWasEverAliveMajors = constant(majors),
-        GetAliveMinors = function()
-            return {{GetID = constant(9), GetInfluence = constant({GetSuzerain = constant(now.suzerain)})}}
-        end},
+        GetAliveMinors = constant(minors), GetAlive = constant({players[0], players[1], players[2], minors[1], minors[2], barbarians})},
     GameConfiguration = {IsAnyMultiplayer = constant(options.table ~= "single"), GetStartTurn = constant(1),
         GetGameSpeedType = constant(tables.GameSpeeds.names[options.speed].Hash), GetRuleSet = constant(options.ruleset),
         GetValue = function(key)
@@ -553,7 +868,18 @@ local game = setmetatable({
                 if players[id].religion then all[#all+1] = {Religion = players[id].religion, Founder = id} end
             end
             return all
-        end, GetName = function(_, index) return byIndex("Religions", index, "GetName").ReligionType end}),
+        end, GetName = function(_, index) return byIndex("Religions", index, "GetName").ReligionType end,
+        IsInSomePantheon = function(_, index)
+            byIndex("Beliefs", index, "IsInSomePantheon")
+            return players[1].pantheon == index or players[2].pantheon == index
+        end,
+        FoundPantheon = function(_, id, index)
+            local me, belief = players[id], byIndex("Beliefs", index, "FoundPantheon")
+            assert(playing == id and me:GetReligion():CanCreatePantheon() and me:GetReligion():GetFaithBalance() >= 0
+                and belief.BeliefClassType == "BELIEF_CLASS_PANTHEON", "a pantheon it cannot found")
+            me.pantheon, me.faithSpent = index, me.faithSpent + math.floor(25 * tables.GameSpeeds.names[options.speed].CostMultiplier / 100)
+            count("pantheon", belief.BeliefType)
+        end}),
         GetGreatPeople = constant({CanRecruitPerson = constant(false), GetTimeline = function()
             local people = {}
             for row in tables.GreatPersonIndividuals() do people[#people+1] = {Individual = row.Index, Claimant = -1} end
@@ -566,19 +892,91 @@ local game = setmetatable({
             end
             return nodes
         end})},
-    Map = {GetPlot = newPlot, GetPlotByIndex = function(i) return newPlot(i % 100, math.floor(i / 100)) end,
-        GetMapSize = constant(tables.Maps.names.MAPSIZE_SMALL.Hash), GetGridSize = constant(74),
-        GetAdjacentPlot = function(x, y, direction) return newPlot(x + 1 + direction % 3, y) end,
-        GetPlotDistance = function(x1, y1, x2, y2) return math.max(math.abs(x1 - x2), math.abs(y1 - y2)) end,
-        GetCityPlots = constant({GetPurchasedPlots = function(_, city) return {near(city, 1), near(city, 2)} end})},
-    -- The only computer unit a rival ever sees nearby: a Warrior of the human player.
-    Units = {GetUnitsInPlot = function()
-        return now.near and chance(4) == 0 and {newUnit("UNIT_WARRIOR", 1, 1)} or {}
-    end},
+    Map = {GetPlot = plotAt, GetPlotByIndex = function(i) return plotAt(i % WIDE, math.floor(i / WIDE)) end, GetPlotCount = constant(WIDE * HIGH),
+        GetMapSize = constant(tables.Maps.names.MAPSIZE_SMALL.Hash), GetGridSize = constant(74), GetPlotDistance = far,
+        GetAdjacentPlot = function(x, y, direction) return plotAt(x + SIDES[direction][1], y + SIDES[direction][2]) end,
+        GetPlotXYWithRangeCheck = function(x, y, dx, dy, range)
+            if dx - dy > range or dy - dx > range then return nil end
+            return far(0, 0, dx, dy) <= range and plotAt(x + dx, y + dy) or nil
+        end,
+        GetCityPlots = constant({GetPurchasedPlots = function(_, city) return city.tiles() end})},
+    Units = {GetUnitsInPlot = standing, GetUnitsInPlotLayerID = function(x, y) return standing(assert(plotAt(x, y), "units on no tile")) end},
+    UnitManager = {MoveUnit = moveUnit, Kill = kill,
+        PlaceUnit = function(unit, x, y)
+            ownUnit(unit, "places")
+            local plot = plotAt(x, y)
+            assert(plot and #standing(plot) == 0 and not plot:IsImpassable() and far(unit.x, unit.y, x, y) <= unit:GetMaxMoves(), "a place it cannot reach")
+            unit.left = unit.left - far(unit.x, unit.y, x, y)
+            unit.x, unit.y = x, y
+            players[unit.owner]:look(unit)
+        end,
+        FinishMoves = function(unit) ownUnit(unit, "stops") unit.moves = 0 end,
+        GetMoveToPathEx = function(unit, index) return way(unit, plotAt(index % WIDE, math.floor(index / WIDE))) end,
+        GetReachableMovement = function(unit)
+            local list = {}
+            for dx = -unit.moves, unit.moves do
+                for dy = -unit.moves, unit.moves do
+                    local plot = far(0, 0, dx, dy) <= unit.moves and plotAt(unit.x + dx, unit.y + dy)
+                    local route = plot and way(unit, plot)
+                    if route and route.turns[#route.turns] <= 1 then list[#list+1] = plot.index end
+                end
+            end
+            return list
+        end,
+        CanStartOperation = function(unit, kind, target, ask, results)
+            assert(kind == "improve" and target == nil and ask.x == unit.x and ask.y == unit.y, "a unit asked to work elsewhere")
+            local list = unit.kind.UnitType == "UNIT_BUILDER" and built(unit) or {}
+            if results then return #list > 0, {improvements = list, best = list[1]} end
+            for _, hash in ipairs(list) do if hash == ask.improvement then return true end end
+            return false
+        end},
+    UnitOperationTypes = {BUILD_IMPROVEMENT = "improve", PARAM_X = "x", PARAM_Y = "y", PARAM_IMPROVEMENT_TYPE = "improvement"},
+    UnitOperationResults = {IMPROVEMENTS = "improvements", BEST_IMPROVEMENT = "best"}, MapLayers = {ANY = -1},
+    ImprovementBuilder = {
+        CanHaveImprovement = function(plot, index, team) return fits(players[team], plot, byIndex("Improvements", index, "CanHaveImprovement")) == true end,
+        SetImprovementType = function(plot, index, id)
+            local kind = byIndex("Improvements", index, "SetImprovementType")
+            assert(playing == id and fits(players[id], plot, kind), "an improvement that cannot be there: " .. kind.ImprovementType)
+            local worker
+            for _, unit in ipairs(standing(plot)) do if unit.owner == id and unit.kind.UnitType == "UNIT_BUILDER" then worker = unit end end
+            assert(worker and worker.moves > 0 and (worker.done or 0) < worker:GetBuildCharges(), "an improvement without a Builder")
+            worker.done = (worker.done or 0) + 1
+            plot.improvement = kind
+            count("improve", kind.ImprovementType .. " " .. plot.index)
+        end},
+    WorldBuilder = {CityManager = constant({SetPlotOwner = function(_, x, y, id, number)
+        local plot, city = plotAt(x, y), players[id].cities[number]
+        assert(playing == id and plot.owner == -1 and city and far(x, y, city.x, city.y) <= 3 and players[id]:GetTreasury():GetGoldBalance() >= 40, "land it cannot buy")
+        plot.owner, players[id].bought = id, -40
+    end})},
+    DealDirection = DEAL, DealItemTypes = DEAL, DealProposalAction = DEAL,
+    DealManager = {SendWorkingDeal = sendDeal,
+        ClearWorkingDeal = function(_, id, other) draft = {from = id, to = other, items = {}} end,
+        GetWorkingDeal = function(_, id, other)
+            assert(draft and draft.from == id and draft.to == other, "a deal of somebody else")
+            return {IsValid = function() return #draft.items == 2 end, AddItemOfType = function(_, kind, giver)
+                local item = {kind = kind, giver = giver}
+                function item:SetValueType(value) self.value = byIndex("Resources", value, "SetValueType").Index end
+                function item:SetAmount(value) self.amount = value end
+                function item:SetDuration(value) self.duration = value end
+                draft.items[#draft.items+1] = item
+                return item
+            end}
+        end,
+        GetPossibleDealItems = function(from, to, kind)
+            assert(players[from] and players[to] and from ~= to and kind == DEAL.RESOURCES, "goods of nobody")
+            local list = {}
+            for index, amount in pairs(players[from].goods) do list[#list+1] = {ForType = index, MaxAmount = amount, IsValid = amount > 0} end
+            return list
+        end},
     CityManager = {
         GetOperationTargets = function(city, kind)
             assert(kind == operation.BUILD, "targets of another operation")
-            return {plots = {near(city, 1), near(city, 3)}}
+            return {plots = city.free(4)}
+        end,
+        GetCommandTargets = function(city, kind, ask)
+            assert(kind == "purchase" and ask.plot == 1, "a command of another kind")
+            return {plots = city.sale()}
         end,
         RequestOperation = function(city, kind, order)
             local row, unit
@@ -586,14 +984,26 @@ local game = setmetatable({
                 if order[key] then row, unit = byHash(info, order[key], "RequestOperation"), key == "unit" end
             end
             assert(kind == operation.BUILD and row and order.mode == "replace" and order.place == 0, "a malformed order")
-            assert(city.asked ~= turn, "two orders for one city in a turn")
+            -- The site of a district may be laid out ahead of its time: the city then goes back to its work in the same turn.
+            local laid = city.laid
+            city.laid = nil
+            if laid and laid.turn == turn and not order.x then
+                count("site")
+                city.making, city.given, city.left, city.dropped = laid.making, laid.given, laid.left, laid.dropped
+            else assert(city.asked ~= turn or order.x and not laid, "two orders for one city in a turn") end
+            if order.x and order.district then
+                local dropped = {}
+                for hash in pairs(city.dropped or {}) do dropped[hash] = true end
+                city.laid = {turn = turn, making = city.making, given = city.given, left = city.left, dropped = dropped}
+            end
             if order.district then city:places(row.DistrictType, order.x, order.y) end
             if city.making == city.given and city.given ~= 0 then
                 -- Two rules that disagree send a city back and forth.
                 local name = row.BuildingType or row.DistrictType or row.ProjectType or row.UnitType
-                if row.Hash == city.making then problem("an order for what the city builds already: " .. name) end
-                if city.dropped[row.Hash] then problem("a city goes back to what it was just taken off: " .. name) end
-                city.dropped[city.making] = true
+                if row.Hash ~= city.making then
+                    if city.dropped[row.Hash] then problem("a city goes back to what it was just taken off: " .. name) end
+                    city.dropped[city.making] = true
+                end
             else city.dropped = {} end
             city.given = row.Hash
             assert(city:GetBuildQueue():CanProduce(unit and {UnitType = row.Hash, MilitaryFormationType = FORMATION}
@@ -601,8 +1011,11 @@ local game = setmetatable({
             city.making, city.asked, city.left = row.Hash, turn, 0
             count("build", table.concat({row.BuildingType or row.DistrictType or row.ProjectType or row.UnitType,
                 "in city", city.id, "at", tostring(order.x), tostring(order.y)}, " "))
+            if unit and (row.PromotionClass == "PROMOTION_CLASS_SIEGE" or row.UnitType == "UNIT_BATTERING_RAM"
+                or row.UnitType == "UNIT_SIEGE_TOWER") then count("siege", row.UnitType) end
         end},
-    CityOperationTypes = operation, CityOperationResults = {PLOTS = "plots"}, CityCommandResults = {FAILURE_REASONS = "why"},
+    CityOperationTypes = operation, CityOperationResults = {PLOTS = "plots"}, CityCommandResults = {FAILURE_REASONS = "why", PLOTS = "plots"},
+    CityCommandTypes = {PURCHASE = "purchase", PARAM_PLOT_PURCHASE = "plot"},
     MilitaryFormationTypes = {STANDARD_MILITARY_FORMATION = FORMATION, STANDARD_FORMATION = FORMATION},
     DefenseTypes = {DISTRICT_GARRISON = 0, DISTRICT_OUTER = 1},
     YieldTypes = setmetatable({}, {__index = function(_, name)
@@ -628,15 +1041,24 @@ local game = setmetatable({
         problem("said: " .. table.concat(words, " "))
     end,
 }, {__index = _G})
+-- City IDs repeat across players. Only the interface can ask whether a
+-- city is an original capital. No city changes hands in these games.
+local function interfaceCity(owner, id)
+    local player = players[owner]
+    local city = player and player:GetCities():FindID(id)
+    if city then return {IsOriginalCapital = constant(city == player.cities[1])} end
+end
+
 -- Loading a saved game starts the scripts afresh. Only properties are kept.
 local function start(scripts)
     for name in pairs(shared) do shared[name] = nil end
     uiEvents.PlayerTurnActivated = event()
-    for _, name in ipairs({"CivvisRivalsActive", "PlayerTurnStartComplete", "BuildingConstructed"}) do events[name] = event() end
+    for _, name in ipairs({"CivvisRivalsActive", "CivvisElsewhere", "PlayerTurnStartComplete", "BuildingConstructed"}) do events[name] = event() end
     for _, name in ipairs({"CivvisRivals", not options.blind and "CivvisReport" or nil}) do
         local context = setmetatable({}, {__index = game})
         if name == "CivvisReport" then
             context.Events = uiEvents
+            context.CityManager = setmetatable({GetCity = interfaceCity}, {__index = game.CityManager})
             context.GameConfiguration = setmetatable({IsHotseat = constant(options.table == "hotseat")},
                 {__index = game.GameConfiguration})
             context.Locale = {Lookup = function(key) return (assert(key:match("^LOC_(.+)_NAME$"), "no such text: " .. key)) end}
@@ -670,7 +1092,18 @@ local function cheapest(kind, may)
 end
 for current = 1, options.turns do
     turn = current
-    if turn % 7 == 0 then change() end
+    if turn % 7 == 0 then
+        change()
+        -- A Warrior of the person or of the barbarians beside one of a rival's cities, or nobody.
+        players[0].units[1], wild[1] = nil, nil
+        local seat = players[chance(2) + 1]
+        local city = seat and seat.cities[chance(#seat.cities) + 1]
+        if now.near and city then
+            local stranger = chance(2) == 0
+            local one = newUnit(stranger and 63 or 0, "UNIT_WARRIOR", city.x + 1 + chance(3), city.y + chance(3))
+            if stranger then wild[1] = one else players[0].units[1] = one end
+        end
+    end
     local opened = {}
     if turn == options.reload then
         for i = 1, #options.seats do opened[i] = players[i].memory end
@@ -702,7 +1135,17 @@ for current = 1, options.turns do
             if city.making ~= 0 and city:works() then city:finish() end
         end
         if turn % 12 == 0 and #me.cities < 6 then newCity(me) end
-        if turn == 20 and i == 1 and options.seed % 2 == 0 then me.religion = tables.Religions.names.RELIGION_BUDDHISM.Index end
+        if i == 1 and options.seed % 2 == 0 and (turn == 14 or turn == 20) then
+            -- A Great Prophet comes some turns before the religion he founds.
+            if turn == 14 then me.prophet = newUnit(i, "UNIT_GREAT_PROPHET", 15, 20) me.units[#me.units+1] = me.prophet
+            else
+                for n = #me.units, 1, -1 do if me.units[n] == me.prophet then table.remove(me.units, n) end end
+                me.religion = tables.Religions.names.RELIGION_BUDDHISM.Index
+            end
+        end
+        for _, unit in ipairs(me.units) do unit.moves = unit:GetMaxMoves() unit.left = unit.moves end
+        if turn % 9 == 0 then me.tokens = me.tokens + 1 end
+        if turn % 40 == 0 then me.spent = 0 end
         playing = i
         local wants
         -- A silent controller can leave the old property untouched. Look
@@ -714,9 +1157,27 @@ for current = 1, options.turns do
             wants = active or wants
         end
         assessing = nil
+        -- Civ VI asks this one for its own plan of a religious win.
+        if events.CivvisElsewhere(i) then record("strategy", "elsewhere") end
         events.PlayerTurnStartComplete(i)
         uiEvents.PlayerTurnActivated(i)
         playing = nil
+        for n = #me.units, 1, -1 do
+            local unit = me.units[n]
+            -- A Settler that nobody led for ten turns founds its city as Civ VI's AI would.
+            if unit.kind.UnitType == "UNIT_SETTLER" and unit.x >= 0 and turn - unit.born >= 10 then
+                newCity(me)
+                unit.x = -9999
+            end
+            if unit.x < 0 then table.remove(me.units, n) end
+        end
+        for _, unit in ipairs(me.units) do
+            if unit.done and unit.done >= unit:GetBuildCharges() then problem("a Builder without charges that goes on") end
+        end
+        if me.founder and me.founder.x >= 0 then problem("a Settler that founded a city and goes on") end
+        me.founder = nil
+        if me.owes then problem("an envoy sent for nothing") end
+        if me.bought then problem("land for nothing") end
         if leftAlone(i) then
             count("quiet")
             if wants or next(me.kept) then problem("a rival of the original AI got a strategy") end
