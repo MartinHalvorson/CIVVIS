@@ -98,7 +98,7 @@ def own_ai() -> dict[str, str]:
         "CivvisRivals.lua": game,
         "CivvisReport.xml": source("CivvisReport.xml"),
         "CivvisReport.lua": pace + "".join(source(name + ".lua") for name in (
-            "Observe", "Governments", "Crew", "Settle", "Cards", "Cities", "Swaps", "Warn", "CivvisReport")),
+            "Observe", "Governments", "Governors", "Crew", "Settle", "Cards", "Cities", "Swaps", "Warn", "CivvisReport")),
     }
     payload["CivvisReport.lua"] += "\n" + source("PlayerElo.lua")
     # Which build a game played, read back from inside it by the strength test.

@@ -15,15 +15,15 @@ local function list(rows)
 end
 local function named(key, names)
     local out = {}
-    for i, row in ipairs(names) do row.Index, row.Hash = i - 1, -7 * i; out[i - 1], out[row[key]] = row, row end
+    for i, row in ipairs(names) do row.Index, row.Hash = i, -7 * i; out[i], out[row[key]] = row, row end
     return out
 end
 local ECO, MIL, DIP, WILD = 1, 2, 3, 4
+local action = {TRAIN = 0, CONSTRUCT = 1, ZONE = 2, PROJECT = 3}
 local slotNames = {"SLOT_ECONOMIC", "SLOT_MILITARY", "SLOT_DIPLOMATIC", "SLOT_WILDCARD"}
 local policies = {}
 for _, name in ipairs({"NATURAL_PHILOSOPHY", "FIVE_YEAR_PLAN", "RATIONALISM", "AESTHETICS", "GRAND_OPERA", "URBAN_PLANNING",
-    "CIVIL_PRESTIGE", "LIBERALISM", "ISOLATIONISM", "LIMES", "DIPLOMATIC_LEAGUE", "COLONIZATION",
-    "INSULAE", "MEDINA_QUARTER", "NEW_DEAL", "SERFDOM", "PUBLIC_WORKS"}) do
+    "CIVIL_PRESTIGE", "LIBERALISM", "ISOLATIONISM", "LIMES", "DIPLOMATIC_LEAGUE", "COLONIZATION"}) do
     policies[#policies+1] = {PolicyType = "POLICY_" .. name, GovernmentSlotType =
         name == "LIMES" and "SLOT_MILITARY" or name == "DIPLOMATIC_LEAGUE" and "SLOT_DIPLOMATIC"
         or name == "ISOLATIONISM" and "SLOT_WILDCARD" or "SLOT_ECONOMIC"}
@@ -53,22 +53,16 @@ local info = {
     Building_YieldChanges = list({{BuildingType = "LIBRARY", YieldType = "YIELD_SCIENCE", YieldChange = 2},
         {BuildingType = "UNIVERSITY", YieldType = "YIELD_SCIENCE", YieldChange = 4}, {BuildingType = "UNIVERSITY", YieldType = "YIELD_GOLD", YieldChange = 90},
         {BuildingType = "AMPHITHEATER", YieldType = "YIELD_CULTURE", YieldChange = 2}, {BuildingType = "ORACLE", YieldType = "YIELD_SCIENCE", YieldChange = 90}}),
-    Yields = {YIELD_SCIENCE = {Index = 11}, YIELD_CULTURE = {Index = 12}, YIELD_PRODUCTION = {Index = 13}, YIELD_GOLD = {Index = 14}},
-    -- Civ VI's own table: what a city makes besides Food, by its amenities.
-    Happinesses = list({{MinimumAmenityScore = 5, NonFoodYieldModifier = 20}, {MinimumAmenityScore = 3, MaximumAmenityScore = 4, NonFoodYieldModifier = 10},
-        {MinimumAmenityScore = 0, MaximumAmenityScore = 2, NonFoodYieldModifier = 0}, {MinimumAmenityScore = -2, MaximumAmenityScore = -1, NonFoodYieldModifier = -10},
-        {MinimumAmenityScore = -4, MaximumAmenityScore = -3, NonFoodYieldModifier = -20}, {MinimumAmenityScore = -6, MaximumAmenityScore = -5, NonFoodYieldModifier = -30},
-        {MaximumAmenityScore = -7, NonFoodYieldModifier = -40}}),
+    Yields = {YIELD_SCIENCE = {Index = 11}, YIELD_CULTURE = {Index = 12}, YIELD_PRODUCTION = {Index = 13}},
 }
 for i, name in ipairs(slotNames) do info.GovernmentSlots[i] = {GovernmentSlotType = name} end
-for i = 0, #info.Districts do info.Districts[i].RequiresPopulation = true end
 info.Buildings[-200] = {BuildingType = "BUILDING_TSIKHE", OuterDefenseHitPoints = 200}
 info.Buildings[350] = {BuildingType = "BUILDING_WALLS", OuterDefenseHitPoints = 100, PrereqTech = "TECH_MASONRY"}
 info.Buildings.BUILDING_WALLS = info.Buildings[350]
+info.Units[10] = info.Units.UNIT_SETTLER
 local YIELD = {DISTRICT_CAMPUS = 11, DISTRICT_SEOWON = 11, DISTRICT_THEATER = 12, DISTRICT_INDUSTRIAL_ZONE = 13, DISTRICT_HARBOR = 11}
 
--- A city: {pop=, CAMPUS=neighbors' yield, ..., has={"LIBRARY"}, open=true for a district under construction, room=free
--- housing, joy=amenities more than needed, makes=of every yield}.
+-- A city: {pop=, CAMPUS=neighbors' yield, ..., has={"LIBRARY"}, open=true for a district under construction}.
 local function city(spec)
     local districts, built = {}, {}
     for name, amount in pairs(spec) do
@@ -94,8 +88,6 @@ local function city(spec)
         end
     end
     return {GetPopulation = constant(spec.pop or 5), GetDistricts = constant({Members = function() return ipairs(districts) end}),
-        GetGrowth = constant({GetHousing = constant((spec.pop or 5) + (spec.room or 9)), GetAmenities = constant(8 + (spec.joy or 0)), GetAmenitiesNeeded = constant(8)}),
-        GetYield = constant(spec.makes or 0),
         GetBuildings = constant(inventory)}
 end
 
@@ -140,14 +132,26 @@ local function choose(slots, cities, options)
         for i, spec in ipairs(cities) do
             local id = 100 + i
             cityList[i].GetDistrictID = constant(id)
-            if not spec.missing then centers[id] = {IsUnderSiege = constant(spec.siege or false)} end
+            if not spec.missing then
+                centers[id] = {IsUnderSiege = constant(spec.siege or false),
+                    GetDamage = constant(0)}
+            end
             cityList[i].GetBuildQueue = constant({GetSize = constant(spec.size or 1),
+                GetAt = spec.entry and function(_, i)
+                    assert(i == 0 and spec.current == 0, "only consult the head when its hash is zero")
+                    return spec.entry
+                end,
                 GetCurrentProductionTypeHash = constant(spec.current)})
         end
         player.GetDistricts = constant({FindID = function(_, id) return centers[id] end})
         player.GetUnits = constant({Members = function() return ipairs(t.units or {}) end})
     end
     local manager = {}
+    if options.rival then
+        player.GetID = constant(1)
+        player.GetDiplomacy = constant({IsAtWarWith = constant(false)})
+        manager.GetAliveMajors = constant({player, {GetID = constant(2)}})
+    end
     if options.holders then
         local minors = {}
         for i, owner in ipairs(options.holders) do
@@ -179,8 +183,10 @@ local function choose(slots, cities, options)
     if options.unknown then culture[options.unknown] = constant(nil) end
     if options.unreadable then culture.GetSlotPolicy = constant(10000) end
     local env = setmetatable({GameInfo = info, PlayerManager = manager, Players = {[1] = player}, Game = game,
+        CityProductionDirectives = action,
+        DefenseTypes = {DISTRICT_GARRISON = 1, DISTRICT_OUTER = 2},
         GameConfiguration = {GetRuleSet = options.ruleset and constant(options.ruleset)},
-        eligible = constant(options.eligible ~= false), unitInfo = function(unit) return unit end, landWaiting = constant(options.land or 0),
+        eligible = constant(options.eligible ~= false), unitInfo = function(unit) return unit end,
         read = function(object, method, fallback, ...)
             if object and object[method] then
                 local result = object[method](object, ...)
@@ -214,7 +220,7 @@ local function choose(slots, cities, options)
     local out = {}
     for i = 0, #slots - 1 do out[i+1] = false end
     for i, hash in pairs(asked) do
-        out[i+1] = string.sub(info.Policies[-hash / 7 - 1].PolicyType, 8)
+        out[i+1] = string.sub(info.Policies[-hash / 7].PolicyType, 8)
     end
     return out
 end
@@ -347,9 +353,7 @@ same(choose({{ECO, "CIVIL_PRESTIGE"}, {MIL, "LIMES"}}, {{CAMPUS = 3, THEATER = 9
 -- With two worth having, the wildcard slot takes the second. Isolationism, which
 -- forbids Settlers, goes before anything else.
 same(choose(usual, {{CAMPUS = 5, THEATER = 9}, {CAMPUS = 3}}), {"LIMES", "NATURAL_PHILOSOPHY", "AESTHETICS"})
-local towns = {{CAMPUS = 3, THEATER = 1, makes = 40}, {CAMPUS = 3, THEATER = 1, makes = 40}, {pop = 4}}
-same(choose({{ECO, "LIBERALISM"}, {WILD, "ISOLATIONISM"}}, towns), {"LIBERALISM", "NATURAL_PHILOSOPHY"})
-
+same(choose({{ECO, "LIBERALISM"}, {WILD, "ISOLATIONISM"}}, scholar), {"LIBERALISM", "NATURAL_PHILOSOPHY"})
 -- One Production in every city is worth it for eight of them.
 same(choose({{ECO, "CIVIL_PRESTIGE"}}, {{}, {}, {}, {}, {}, {}, {}, {}}), {"URBAN_PLANNING"})
 -- Rationalism wants a crowded city or good neighbors, and the buildings.
@@ -468,7 +472,40 @@ assert(not choose({{MIL, early}, {MIL, "LIMES"}}, quiet, deficit({known = {lateU
 local campus = {{CAMPUS = 8, current = -710}}
 local wildLimes = {{WILD, "LIMES"}}
 local surplus = {known = {"NATURAL_PHILOSOPHY"}, treasury = {gold = 103, income = 74, cost = 23}}
+-- At the start of a rival turn a one-item queue can still have no
+-- current hash. Its entry may be a wall, even with no production yet.
+do
+    for _, entry in ipairs({{Directive = action.TRAIN, UnitType = 10}, {Directive = action.PROJECT},
+        {Directive = action.ZONE}, {Directive = action.CONSTRUCT, BuildingType = 1}}) do
+        local queue = {current = 0, entry = entry}
+        same(choose(walls, {queue}, deficit()), {early})
+        same(choose(wildLimes, {queue, campus[1]}, surplus), {"NATURAL_PHILOSOPHY"})
+    end
+    for _, entry in ipairs({{Directive = action.CONSTRUCT, BuildingType = 350},
+        {Directive = action.CONSTRUCT, BuildingType = -200}, {Directive = action.CONSTRUCT, BuildingType = 9999},
+        {Directive = action.CONSTRUCT}, {Directive = 99}, {}, "?"}) do
+        local queue = {current = 0, entry = entry}
+        assert(not choose(walls, {queue}, deficit()))
+        assert(not choose(wildLimes, {queue, campus[1]}, surplus))
+    end
+end
 same(choose(wildLimes, campus, surplus), {"NATURAL_PHILOSOPHY"})
+-- Even when a large army would qualify for a discount at peace,
+-- a healthy treasury does not call for a military policy change.
+do
+    local units = {}
+    for i = 1, 9 do units[i] = {Maintenance = 3} end
+    local paid = deficit({rival = true, known = {early}, treasury = {
+        gold = 200, cost = 25, income = 30, upkeep = 20, units = units}})
+    assert(not choose(walls, quiet, paid))
+    paid.known = {early, lateUpkeep}
+    assert(not choose(wildLimes, {{current = 0, entry = {Directive = action.ZONE}}}, paid))
+    paid.known = {early, "NATURAL_PHILOSOPHY"}
+    same(choose(wildLimes, campus, paid), {"NATURAL_PHILOSOPHY"})
+    paid.treasury.gold, paid.treasury.income = 8, 20
+    same(choose(walls, quiet, paid), {early})
+    assert(not choose(walls, {{current = 0, entry = {Directive = action.CONSTRUCT, BuildingType = 350}}}, paid))
+end
 same(choose({{WILD, "LIMES"}, {ECO, "LIBERALISM"}}, {{CAMPUS = 8, current = 350}}, surplus),
     {"LIMES", "NATURAL_PHILOSOPHY"})
 for _, active in ipairs({{current = 350}, {current = -200}, {current = -710, siege = true},
@@ -490,6 +527,9 @@ do
     same(choose(republic, {quiet[1], train}, expansion({changed = true})),
         {"URBAN_PLANNING", "NATURAL_PHILOSOPHY", "DIPLOMATIC_LEAGUE", "COLONIZATION"})
     same(choose(wildLimes, {train, train}, expansion()), {"COLONIZATION"})
+    local queued = {current = 0, entry = {Directive = action.TRAIN, UnitType = 10}}
+    same(choose(wildLimes, {queued}, expansion()), {"COLONIZATION"})
+    assert(not choose(wildLimes, {queued, {current = 350}}, expansion()))
     assert(not choose(walls, {train}, expansion()))
     assert(not choose({{ECO, "COLONIZATION"}, {WILD, "LIMES"}}, {train}, expansion()))
     assert(not choose(wildLimes, quiet, expansion()))

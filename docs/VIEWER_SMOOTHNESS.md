@@ -5502,3 +5502,55 @@ Working the grid out takes 7 to 20 ms of the page's thread there. On a line fast
 cost nothing, the last two rows, the two are the same within what visits differ by. The world is in a
 third of a second sooner on a 5 Mbit/s phone and drawn only 70 ms sooner: from there on it is the
 processor that is waited for, not the line.
+
+## Stage 3 minimap look-map offload and strict `specFrame` worker-bake lifecycle (2026-12-26)
+
+Builds on `#9339`, `#9364`, and `#9472` inside the single existing `web/assets/ground_bake_worker.js`
+isolate (no second worker, no change to `web/assets/app.js`).
+
+**What changed:**
+- **Strict `specFrame` commit & `ImageBitmap` lifecycle (`web/assets/app_setup.js`):** Worker replies
+  never schedule a competing `requestAnimationFrame`; they re-enter `specFrame`'s existing two/three-picture
+  pacing via `specPending`. `workerGroundBakeCancelPending()` now also closes and drops any already-ready
+  `ImageBitmap`s in `wb.ready`, `workerGroundBakeOnMessage()` drops any superseded ready bitmaps and
+  refuses to clobber a newer `specPending` (closing arriving bitmaps immediately), and
+  `workerGroundBakeFail()` preserves any newer `specPending` while resuming main-thread minimap slicing.
+- **Stage 3 world-static minimap direction table in the existing ground worker (`buildPlanetMiniLookMap`
+  in `ground_bake_shared.js`, `buildMiniLook` in `ground_bake_worker.js`):** Unlike per-frame minimap
+  pixel fill (which `#9669` tested and rejected because camera rotation staled in-flight replies), the
+  512 × 512 octahedral direction map (`PLANET_MINI_INDEX.look`) depends only on static world topology
+  already resident in the worker after `initWorld`. When the worker is active and `PLANET_MINI_INDEX.look`
+  is not yet built (typical on slow/throttled pages where idle slicing takes 0.5–2 s), the worker builds
+  the exact `Uint16Array(262144)` off-thread right after the first ground-patch turn, transfers its
+  `ArrayBuffer` zero-copy back to the main thread (`miniLookReady`), and pauses main-thread idle slices
+  while in flight (falling back automatically to `planetMiniLookSoon` if disabled, stale, or failed).
+
+**Headless Chrome A/B (`?game=132624161&fx=lean`, 1366 × 768, macOS Metal WebGL2, 2 alternating pairs per
+arm, 8 s measurement window after warmup to turn 4–6; CPU throttling applied from page load):**
+
+| 1× full speed (mean of 2 alternating pairs) | `?worker-bake=0` | `?worker-bake=1` | delta |
+|---|---:|---:|---:|
+| `TaskDuration` (8 s window) | 2,004.2 ms (14.6 ms/turn) | 1,949.6 ms (13.95 ms/turn) | -2.7% (-4.5%/turn) |
+| `ScriptDuration` (8 s window) | 1,395.6 ms | 1,255.8 ms | -10.0% |
+| Main-thread ground `lineMs` | 199.7 ms | 19.4 ms | -90.3% |
+| Frames `>50 ms` / `>33 ms` | 0.5 / 1.0 | 0.0 / 0.0 | 0 regressions (max 16.8 ms) |
+| FPS / turns per s | 59.0 / 17.2 | 59.9 / 17.5 | +0.9 fps / +0.3 t/s |
+
+| 4× CPU throttled (mean of 2 alternating pairs) | `?worker-bake=0` | `?worker-bake=1` | delta |
+|---|---:|---:|---:|
+| `TaskDuration` (8 s window) | 7,353.7 ms (61.0 ms/turn) | 7,191.2 ms (60.5 ms/turn) | -2.2% (-0.8%/turn) |
+| `ScriptDuration` (8 s window) | 5,026.1 ms | 4,563.2 ms | -9.2% |
+| Main-thread ground `lineMs` | 714.7 ms | 62.8 ms | -91.2% |
+| Frames `>50 ms` / `>33 ms` | 0.0 / 13.5 | 0.0 / 8.5 | 0 `>50 ms` frames; -37% `>33 ms` |
+| FPS / turns per s | 54.1 / 15.1 | 56.8 / 14.9 | +2.7 fps |
+| `PLANET_MINI_INDEX.look` ready from load | 1,895.6 ms | 1,710.7 ms | -9.8% (-185 ms; worker 1/1 both pairs) |
+
+- **Parity & worker count:** Live `gl.readPixels` 64 × 64 center-crop hash matched (`1ec31dc5`, 4,096
+  non-zero bytes) across all 8 runs; Stage 3 `PLANET_MINI_INDEX.look` matched main-thread
+  `planetMiniLookMap` bit-for-bit (`0 / 262,144` diffs); CDP `Target.setAutoAttach` confirmed exactly
+  `1` `ground_bake_worker.js` isolate; `0` stale drops, `0` fallbacks, `0` page errors.
+- **Note:** At 1× on this fast host, `planetMiniLookSoon` finished on idle frames before Turn 2 arrived
+  (`miniLookDispatched: 0`); under 4× throttling from page load, Stage 3 offloaded the table on both pairs
+  (`miniLookCompleted: 1`), and as in `#9364`/`#9472` Chromium's CPU throttle does not slow the worker
+  thread itself. `beta/worker_bake_test.py` tests both `specFrame` alignment / bitmap disposal and Stage 3
+  minimap bit-for-bit parity and fallback.

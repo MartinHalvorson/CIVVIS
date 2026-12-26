@@ -29,7 +29,7 @@ local lua = set([[assert error getmetatable ipairs loadstring math next pairs pc
 local game = set([[Automation CityManager CityCommandResults CityOperationResults CityOperationTypes CityProductionDirectives
     ContextPtr Controls DB DealDirection DealItemTypes DealManager DealProposalAction DefenseTypes DirectionTypes Events ExposedMembers Game GameConfiguration GameEvents GameInfo GlobalParameters
     ImprovementBuilder InstanceManager KeyEvents Keys Locale LuaEvents Map MapLayers MilitaryFormationTypes Mouse
-    NotificationManager PlayerConfigurations PlayerManager Players PlayersVisibility TerrainManager UI UnitManager UnitOperationResults
+    NotificationManager PlayerConfigurations PlayerManager PlayerOperations Players PlayersVisibility TerrainManager UI UnitManager UnitOperationResults
     UnitOperationTypes Units WarTypes YieldTypes]])
 
 -- The names a compiled chunk reads and those it defines: the instructions GETGLOBAL (5) and SETGLOBAL (7) of Lua 5.1.
