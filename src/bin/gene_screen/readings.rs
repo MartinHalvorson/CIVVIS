@@ -139,6 +139,7 @@ pub(super) struct Readings<'a> {
     lost_and_taken_at_100: AtTurn<(usize, usize)>,
     /// What became of every seat's Settlers (`settler_fates.rs`).
     settlers: settler_fates::Tally,
+    mahabodhi: MahabodhiRace,
 }
 
 impl<'a> Readings<'a> {
@@ -181,6 +182,7 @@ impl<'a> Readings<'a> {
             techs_at_live_pace: AtTurn::new(LIVE_PACE_GAME_TURN, techs),
             lost_and_taken_at_100: AtTurn::new(100, cities_lost_and_taken),
             settlers: settler_fates::Tally::default(),
+            mahabodhi: MahabodhiRace::default(),
         }
     }
 
@@ -210,6 +212,7 @@ impl<'a> Readings<'a> {
         if let Some(journal) = &mut self.journal {
             journal.note();
         }
+        self.mahabodhi.note(game);
         for &seat in &self.seating.majors {
             let readings = &mut self.seats[seat];
             if self.profile.trace {
@@ -310,6 +313,7 @@ impl<'a> Readings<'a> {
         row.cities_at_game_turn_60 = self.cities_at_live_band.of(seat);
         row.techs_at_game_turn_150 = self.techs_at_live_pace.of(seat);
         [row.city_two_turn, row.city_three_turn] = readings.city_milestones;
+        self.mahabodhi.write_onto(row, world, seat);
         let statue = readings.statue;
         [
             row.statue_civic_turn,
@@ -405,6 +409,29 @@ fn note_aid_request(requests: &mut Vec<AidRequest>, game: &Game, seat: usize) {
         .filter(|(pid, _)| **pid != seat)
         .map(|(_, score)| *score)
         .fold(0.0, f64::max);
+}
+
+/// Who first built the Mahabodhi Temple and on which raw turn, read from the
+/// real board as each turn opens (`Row::mahabodhi_temple`).
+#[derive(Clone, Copy, Default)]
+pub(super) struct MahabodhiRace(Option<(u32, usize)>);
+
+impl MahabodhiRace {
+    pub(super) fn note(&mut self, game: &Game) {
+        if self.0.is_none() {
+            self.0 = wonder_owner(game, MAHABODHI_TEMPLE).map(|builder| (game.turn, builder));
+        }
+    }
+
+    /// Name the builder on `seat`'s row, not the last holder: a wonder can
+    /// drown or burn with its city, and its points stay where they went. A
+    /// wonder never seen standing leaves the row as the finished board has it.
+    pub(super) fn write_onto(&self, row: &mut Row, world: &Game, seat: usize) {
+        if let Some((turn, builder)) = self.0 {
+            row.mahabodhi_built_turn = Some(turn);
+            row.mahabodhi_temple = Some(whose(world, seat, builder));
+        }
+    }
 }
 
 /// Note the turns a seat founded its second and third city: the turn before the
