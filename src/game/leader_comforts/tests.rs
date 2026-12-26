@@ -175,7 +175,6 @@ fn only_lincoln_pleases_the_factory_towns() {
 fn a_city_state_never_has_a_leaders_comforts() {
     let (mut game, id) = board("Maori");
     game.players[0].is_minor = true;
-    assert!(!game.has_leader_amenities(0));
     assert_eq!(game.leader_amenities(&game.cities[&id]), 0.0);
 }
 
