@@ -34801,7 +34801,7 @@ const BOOST_PHRASES = {
   themed_buildings: n => `Have ${boostCount(n, "themed building")}`,
   total_pop: n => `Reach ${n} total population`,
   trade_routes: n => `Run ${boostCount(n, "trade route")}`,
-  wonder_era: n => `Build ${boostArticle(ERA_NAMES[n])} ${titleCase(ERA_NAMES[n])} era or later wonder`,
+  wonder_era: n => `Build ${boostArticle(ERA_NAMES[n - 1])} ${titleCase(ERA_NAMES[n - 1])} era or later wonder`,
   wonders: n => `Build ${boostCount(n, "wonder")}`,
 };
 const BOOST_FAMILIES = [
