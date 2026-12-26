@@ -5438,3 +5438,57 @@ Three things were weighed:
 - Whom it is for. On eighteen worlds the first part was not made for, sixteen wanted something of the
   second before turn 11. So only a visit that opens on one of the baked worlds starts on it.
 - What it costs to publish: 33 s of counting on a four-core runner, and packing the two parts.
+
+## The edge kept the larger copy (2026-12-25)
+
+Every script of the site, and every world a first visit is drawn from, lies in the deployment a second
+time in brotli at its slowest setting, for browsers that read it. Cloudflare keeps one answer to an
+address at each of its places and sends that to whoever asks next. So where the first to ask was
+something that reads no brotli (a crawler, a script of ours) every browser after it was sent the larger
+file, until the edge let go of it:
+
+| asked for by a browser | as it should be | after one request without brotli |
+|---|---:|---:|
+| `app.js` | 247 KB | 307 KB (the edge packs it itself) |
+| `shim.js` | 15.4 KB | 17.4 KB |
+| a first visit's world | 185 KB | 272 KB (the gzip file as it lies) |
+
+At one of its places (MSP) that evening 6 of the 21 files `/test` opens with were kept so, one of the
+eight worlds among them, and none of the front page's. The Worker now says of a file that has a brotli
+copy and is sent without it that it is its asker's alone to keep (`private`, `beta/_worker.js`). Kept
+the other way round there is no loss: from a brotli copy the edge makes what such a request can read.
+
+A measurement can do this too. Ask the live site for a file as a browser does (`Accept-Encoding: br`
+among the rest), or with a query of its own.
+
+## A first visit's world in two fifths fewer bytes (2026-12-25)
+
+The file a first visit is drawn from was 185 KB in brotli. Two things in it need not be sent:
+
+- The globe's grid, 55 KB: the corners of each cell by number, and where every corner lies. All of it
+  follows from how often the globe is divided and which corners the cells share, and that is 3.5 KB.
+  `globeGrid` in `beta/shim.js` works out the rest, to the last digit of the engine's; the bake
+  (`withSeams`, `beta/bake_openings.mjs`) runs that very function on every world and leaves a grid
+  whole unless every number comes out the same.
+- The gene program, 21 KB, which one closed panel shows. The page waited for it before its first
+  picture (`boot`, `web/assets/app.js`). It is the engine's to say now, and nothing waits for it.
+
+The file is 111 KB. First visits to `/test` through one line that every file shares, its published
+scripts with and without this change by turns (Linux runner, Chrome, the processor held to a quarter,
+and for the 10 Mbit/s laptop to half):
+
+| middle of four visits | | world's file in | world drawn | world plays |
+|---|---|---:|---:|---:|
+| phone, 1.6 Mbit/s | before | 4.16 s | 5.71 s | 18.84 s |
+| | after | 3.05 s | 5.32 s | 18.44 s |
+| phone, 5 Mbit/s | before | 1.45 s | 2.66 s | 6.55 s |
+| | after | 1.12 s | 2.59 s | 6.42 s |
+| laptop, 10 Mbit/s | before | 0.77 s | 1.40 s | 3.60 s |
+| | after | 0.60 s | 1.34 s | 3.53 s |
+| slow laptop, 60 Mbit/s | before | 0.59 s | 1.98 s | 2.00 s |
+| | after | 0.49 s | 2.00 s | 2.04 s |
+
+Working the grid out takes 7 to 20 ms of the page's thread there. On a line fast enough that the bytes
+cost nothing, the last two rows, the two are the same within what visits differ by. The world is in a
+third of a second sooner on a 5 Mbit/s phone and drawn only 70 ms sooner: from there on it is the
+processor that is waited for, not the line.
