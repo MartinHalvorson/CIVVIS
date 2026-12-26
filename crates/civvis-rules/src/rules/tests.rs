@@ -732,9 +732,10 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-25: Catherine's Court Festival and Yongle's three Lijia projects.
     // 2026-12-25, words only: the beliefs say what they pay, for what, and to whom.
     // 2026-12-26: a Seastead's Tourism is its Culture, not a second number.
+    // 2026-12-26: a Stepwell keeps its city's Food in a drought, as an Aqueduct does.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:b6ac4a96a5831e43"
+        "fnv1a64:8b1b6830852fcb66"
     );
 }
 

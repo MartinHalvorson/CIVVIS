@@ -5153,8 +5153,8 @@ fn host_plot_yields_become_tile_corrections_and_the_model_stays_readable() {
     let ledger = recon.game.city_yield_ledger(cid);
     let center_fix = recon.game.observed_tile_yield_adjustments[&center_pos];
     assert!(
-        (center_fix.food - 2.0).abs() < 1e-9,
-        "host 3 against the raw plains 1: {center_fix:?}"
+        (center_fix.food - 1.0).abs() < 1e-9,
+        "host 3 against a City Center's least, 2: {center_fix:?}"
     );
     assert!((center_fix.production - 1.0).abs() < 1e-9);
     assert!(

@@ -473,6 +473,15 @@ already trimmed, so a hit does not scan its words again.
 | Tournament | 18 pairs of 3 | -1.05% (0.12) | -0.3% |
 | civvis.ai's world (120 turns) | 8 pairs | -0.6% [-4.0, +1.1] | +0.1% |
 
+**2026-12-26: the two menu caches are gone too.** `PRODUCIBLE_FAST_CACHE` and
+`PRODUCIBLE_ITEMS_BOARD_CACHE` kept finished lists of what a city can make. The
+menu now reads rows of named fields and is worked out afresh. With that and a
+direct look-up of the unit that replaces another, a game takes 0.65% fewer
+instructions (standard error 0.05) and 1.1% fewer cycles (0.4) than on `main`:
+24 games, each played on both builds at once. The board cache had
+also served a stale menu: its key left out that a calibrated rival takes up an
+aid request once it contests the leader.
+
 ## 2026-12-16: seven speed changes that save 0.2% between them, and the count that shows it
 
 Between 2026-12-15 and 2026-12-16, 63 pull requests titled "Fast ..." or
