@@ -45,7 +45,7 @@ opening strategies.
 | **CIVVIS - Mixed AI Strategies** (default) | Computer opponents start with different specialties, taking the highest-rated eligible openings first at smaller tables. |
 | **Firaxis (original AI)** | All computer opponents keep the original AI. CIVVIS strategies and the report stay off for this game. |
 | **CIVVIS + Firaxis** | Computer opponents alternate in slot order, beginning with CIVVIS. Use at least two to face both. |
-| **Strongest** | On a full table with both victories available, four in five aim for science and one for culture. |
+| **Strongest** | With Science and Culture available, one rival in five aims for Culture and the others for Science. With the app, five computer opponents and all victories enabled, one Science rival can pursue Religion. |
 | **JackOfAllTrades** or a named specialist | Each opponent picks its own path or starts with the specialty you select. Impossible victories drop out. |
 
 ### Choosing an AI difficulty
@@ -778,7 +778,26 @@ sees what that rival can see, and saves are ordinary Single Player saves.
    while the rival's totals and map icons are hidden. The person gets control
    back as the next turn starts.
 
-**Each rival gets a goal of its own** (`share_out` in `tools/civ6_solo.py`). Asked to
+**Strongest with the app.** With five computer opponents and all five specialist
+victories open, the app gives one rival Culture, one Religion and three Science.
+The game seed sets the Culture seat. The first eligible rival after it in the
+original computer order takes Religion. If none can recruit a Great Prophet, the
+four Science players keep their goals. Reloading after an elimination keeps the
+original deal. The standalone mod still uses four Science players and one Culture
+player on this table.
+
+In 360 paired CIVVIS simulations, an equal opponent won 105 times against the
+old lineup and 68 times against the new one. In 78 pairs it won only against
+the old lineup and in 41 only against the new one. The reduction was 10.3
+percentage points (paired bootstrap 95% interval 4.4 to 16.1). Games ended a
+median two turns earlier, on turn 172. These were fresh Small Continents starts
+with Online speed, randomized civilizations, all victories and no difficulty
+bonuses. The opponent played each of the five specialties and the adaptive
+strategy on 60 maps. Cases used the same start, civilizations and opponent
+strategy in both games. The estimate measures simulator opposition. Difficulty
+against people in Civilization VI remains unmeasured.
+
+**Mixed AI Strategies** (`share_out` in `tools/civ6_solo.py`). Asked to
 choose, every engine at a Civ VI table took the others for strangers and opened on
 Diplomacy: all twelve engine rivals of our first four Deity games did, and took each
 other's votes. Now one plays for Culture, one for Religion, one for Science, one for

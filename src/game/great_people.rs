@@ -2532,7 +2532,8 @@ impl Game {
         })
     }
 
-    fn player_building_of_family(&self, pid: usize, family: Name) -> Name {
+    /// The building `pid`'s civilization puts up for `family`: its own where it has one.
+    pub(super) fn player_building_of_family(&self, pid: usize, family: Name) -> Name {
         self.rules
             .buildings
             .iter()
@@ -2543,7 +2544,7 @@ impl Game {
                         .as_deref()
                         .is_some_and(|owner| self.owns_civ_unique(pid, owner))
             })
-            .map_or(family, |(name, _)| Name::new(name))
+            .map_or(family, |(name, _)| *name)
     }
 
     pub(super) fn grant_free_building_family(&mut self, pid: usize, city_id: u32, family: &str) {
