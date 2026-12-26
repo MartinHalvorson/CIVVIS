@@ -11647,6 +11647,15 @@ What changed in between:
   a Water Mill for 65 of 80.
 - **An upgraded Corps or Army counts with its 10 or 17** in the strongest unit that sets
   every city's Strength. Joining units does not count, and neither does training a Fleet.
+- **Elite Forces is a discount of -2 for every unit that costs Gold** (2026-12-26). The
+  library goes type by type (`a5504c`): it leaves out a type of less than 1 Gold, prices
+  a Corps or an Army, takes the discount off each unit and stops at zero. So a Spy and a
+  Battering Ram pay 2 more, a Scout and a Warrior stay free, and Conscription beside it
+  leaves 1. We charged every military unit, free ones too, and no other. In 900 logged
+  games that gives the bill on 178 of 210 turns with a discount below zero, where the
+  last turn without one was priced to the Gold; our rule gave 46. The 32 others are in
+  four games, and in three of them the gap is still there when the card is gone, so it
+  is not the card's. `Game::upkeep_after` is the one place that says so.
 - **Aircraft do not count toward a city's Strength.** On 367 city-turns in 4 games an
   aircraft was stronger than every other unit. Counting it matched none of them and
   leaving it out matches 163. Nearly all the others read 4 to 10 more than ours, as an
