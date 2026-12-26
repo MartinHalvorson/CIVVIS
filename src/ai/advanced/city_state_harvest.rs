@@ -214,7 +214,8 @@ impl AdvancedAi {
         // seat (the lane of the first Lv 7 non-Diplomatic win, 025902Z) never
         // opens a city-state war: a Campus plan is where the war costs most.
         let city_states_open = g.turn >= harvest_floor(g, HARVEST_CITY_STATE_FROM_TURN)
-            && self.active_victory_target(g) != Some(VictoryTarget::Science);
+            && self.active_victory_target(g) != Some(VictoryTarget::Science)
+            && !g.league_city_state_kept(pid);
         // A Free Cities seat carries `is_barbarian` and is always at war; a
         // city of ours that rebelled into it is the cheapest city on the
         // board (live Immortal 221554Z: Okayama, population 7, flipped at

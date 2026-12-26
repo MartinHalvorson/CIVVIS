@@ -20914,7 +20914,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 	--
 	-- ⚠ Re-asking every turn would rebuild the working deal against a rival who
 	-- just said no. One ask per target per PeaceRetryTurns (default 5) turns,
-	-- or per PeaceQuietRetryTurns (2) when the seat's process paces the asks.
+	-- or per PeaceQuietRetryTurns (1) when the seat's process paces the asks.
 	if kind == "peace" then
 		local diplomacy = try(function() return player:GetDiplomacy(); end);
 		if diplomacy == nil then return false, "no_diplomacy"; end
@@ -20950,11 +20950,11 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		end
 		local asked = peaceAsked[subject];
 		-- The seat's own process paces its asks (`HostPeaceRetries` in
-		-- civvis_orders.rs: two turns, five for a city-state), so here the window
+		-- civvis_orders.rs: one turn, five for a city-state), so here the window
 		-- is only the floor under it. A hotseat keeps the full window.
 		local window = cfg.PeaceRetryTurns or 5;
 		if cfg.CivvisDecides == true and cfg.Hotseat ~= true then
-			window = math.min(window, tonumber(cfg.PeaceQuietRetryTurns) or 2);
+			window = math.min(window, tonumber(cfg.PeaceQuietRetryTurns) or 1);
 		end
 		if asked ~= nil and (turn - asked) < window then
 			return false, "peace_cooldown";
@@ -28291,6 +28291,33 @@ CivvisQueue.warPending = function(player, pid, row, turn)
 		or CivvisQueue.strikeWarPending(player, pid, row, turn);
 end;
 
+-- A Guru's patient can be on the way. In single-20261225T185725Z-p3
+-- t126 the host refused the heal, then reported the wounded Inquisitor's
+-- two steps to the adjacent plot. Only wait on an earlier accepted walk
+-- of our own. A legal heal always goes first. Never keep a unit handle.
+CivvisQueue.waitForPatient = function(pid, guru)
+	local heal = OP.UNITOPERATION_RELIGIOUS_HEAL;
+	if not guru or not heal or canOperate(guru, heal) then return false; end
+	return try(function()
+		local faith = guru:GetReligionType();
+		if type(faith) ~= "number" or faith < 0 or (guru:GetReligiousHealCharges() or 0) <= 0
+				or (guru:GetMovesRemaining() or 0) <= 0 then return false; end
+		local x, y = guru:GetX(), guru:GetY();
+		for _, id in ipairs(CivvisQueue.order) do
+			local walk = CivvisQueue.pending[id];
+			local to = walk and walk.opening_verb == "MOVE_TO" and walk.expect;
+			if to and Map.GetPlotDistance(x, y, to.x, to.y) == 1 then
+				local other = liveUnit(pid, id);
+				if other and (other:GetDamage() or 0) > 0 and other:GetReligionType() == faith
+						and Map.GetPlotDistance(x, y, other:GetX(), other:GetY()) > 1 then
+					return true;
+				end
+			end
+		end
+		return false;
+	end, false);
+end;
+
 -- Native 131233 t68 and 2026-12-20/21 live games: an awake ranged unit shared
 -- its city with a land-combat unit whose MOVE_TO was in the same batch (either
 -- earlier or later). Because UnitManager.RequestOperation(MOVE_TO) is
@@ -28405,13 +28432,16 @@ end;
 -- timed intervals. In Deity civvis-t9-20261203T032715Z t114, four accepted
 -- moves cleared their plots 0.797 s after queuing, but six callbacks fit into
 -- 0.569 s and refused all four followers. The next frame resent those moves.
--- Give an accepted move time to land inside the existing whole-column cap.
+-- In civvis-t12-20261224T191127Z t75 and t107 even a second from the
+-- first poll dropped an Archer's walk and shot. The plots cleared 0.431
+-- and 0.556 s later. Allow a further 0.75 s for a submitted departure,
+-- still inside the same absolute 18-callback cap on the entire column.
 --
 -- The host calls are the ones already made here: `UnitManager.GetMoveToPathEx`
 -- (Base/Assets/UI/WorldInput.lua:961) through `capToTurn`, and the unit and
 -- roster reads `rangedDepartureWait` makes.
 CivvisQueue.MOVE_DEPARTURE_TICKS = 6;
-CivvisQueue.MOVE_DEPARTURE_SECONDS = 1.0;
+CivvisQueue.MOVE_DEPARTURE_SECONDS = 1.75;
 -- Our units by plot, read once per batch of orders (`applyOrders` clears it):
 -- requests are asynchronous, so nobody moves while the batch is applied.
 CivvisQueue.holdersAt = function(player, x, y)
@@ -29641,6 +29671,16 @@ CivvisQueue.drain = function(player, pid, turn)
 						emit("queue_war_wait_released", { turn = turn, unit = subject,
 							waited = entry.war_wait });
 						entry.war_wait = nil;
+					end
+				end
+				-- At the ordinary grace limit, let applyOrder ask the host
+				-- one last time. A refusal still cancels the Guru's tail.
+				if ready and entry.patient_wait then
+					if entry.wait < grace and CivvisQueue.waitForPatient(pid, unit) then
+						ready = false;
+					else
+						emit("queue_guru_wait_ended", { turn = turn, unit = subject, waited = entry.wait });
+						entry.patient_wait = nil;
 					end
 				end
 				if ready and entry.departure_wait ~= nil and entry.departure_wait.move then
@@ -33464,6 +33504,14 @@ local function applyOrders(player, pid, turn, rows)
 				else
 					CivvisQueue.push(subject, row, firstRun[subject].expect);
 				end
+			elseif queueOn and isUnit and row.verb == "RELIGIOUS_HEAL"
+					and CivvisQueue.waitForPatient(pid, liveUnit(pid, subject)) then
+				ordered[index] = true;
+				CivvisQueue.push(subject, row, nil);
+				CivvisQueue.pending[subject].patient_wait = true;
+				CivvisQueue.pending[subject].paced_first = true;
+				firstRun[subject] = {};
+				emit("queue_guru_wait", { turn = turn, unit = subject });
 			elseif sentryWake ~= nil then
 				ordered[index] = true;
 				CivvisQueue.push(subject, row, nil);

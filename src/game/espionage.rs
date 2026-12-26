@@ -617,6 +617,28 @@ impl Game {
         }
     }
 
+    /// What a mission on offer would take and risk, for the page to print
+    /// beside it: its turns, and the odds it succeeds where it rolls at all.
+    pub(crate) fn spy_offer_terms(
+        &self,
+        spy_id: u32,
+        kind: &str,
+        target: Pos,
+    ) -> Option<(u32, Option<f64>)> {
+        let spy = self.spies.get(&spy_id)?;
+        let turns = self.spy_mission_duration(spy, kind)?;
+        let (_, base) = Self::spy_mission_spec(kind)?;
+        let mission = SpyMission {
+            kind: kind.to_string(),
+            city: spy.city?,
+            target,
+            started: self.turn,
+            ends: self.turn + turns,
+        };
+        let odds = (base != 0).then(|| self.spy_success_chance(spy_id, &mission));
+        Some((turns, odds))
+    }
+
     fn level_up_spy(&mut self, spy_id: u32) {
         let mut mastered = None;
         if let Some(spy) = self.spies.get_mut(&spy_id) {
@@ -649,7 +671,7 @@ impl Game {
         self.cities
             .values()
             .filter(|city| city.owner == pid)
-            .min_by_key(|city| (!self.city_capital_flag(city), city.id))
+            .min_by_key(|city| (!self.city_has_palace(city), city.id))
             .map(|city| city.id)
     }
 

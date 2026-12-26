@@ -153,6 +153,12 @@ fn is_zero(count: &u8) -> bool {
 }
 
 impl Tile {
+    /// The finished district here, unless it is pillaged: what the game means by
+    /// a district "beside" a tile. A pillaged one counts for nothing there.
+    pub fn working_district(&self) -> Option<Name> {
+        self.district.filter(|_| !self.pillaged)
+    }
+
     /// A district or a wonder is laid out here and not finished.
     #[inline]
     pub fn is_a_building_site(&self) -> bool {
@@ -695,6 +701,13 @@ impl TileMemory {
         for &(pos, turn) in updates {
             stamps.insert(pos, turn);
         }
+    }
+
+    /// Restamp remembered tiles, in map order, that look as they did.
+    pub fn mark_seen_on(&mut self, sightings: &[(Pos, u32)]) {
+        debug_assert!(sightings.windows(2).all(|pair| pair[0].0 < pair[1].0));
+        debug_assert!(sightings.iter().all(|(pos, _)| self.contains_key(pos)));
+        self.apply_sorted_stamp_updates(sightings);
     }
 
     /// The turn a tile was last seen on, or zero for one never seen.

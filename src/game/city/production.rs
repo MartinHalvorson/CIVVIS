@@ -52,6 +52,8 @@ const P_IS_LASER: u8 = 1 << 3;
 const P_HAS_REQ_PROJECTS: u8 = 1 << 4;
 /// The project has a `Project_ResourceCosts` row.
 const P_COSTS_RESOURCE: u8 = 1 << 5;
+/// Phoenicia's Move Capital, which `Game::may_move_the_palace_to` gates.
+const P_MOVES_THE_PALACE: u8 = 1 << 6;
 
 const NO_BIT: u8 = 127;
 const FALLBACK_BIT: u8 = 254;
@@ -333,6 +335,7 @@ struct ProducibleFastKey {
     spy_existing: usize,
     trader_slot: bool,
     museum_is_ready: bool,
+    palace_can_come: bool,
     unavailable_wonders_sig: u64,
     worship_houses_sig: u64,
 }
@@ -684,6 +687,9 @@ impl ProductionRuleTables {
             }
             if pname == names.lagrange_laser_station || pname == names.terrestrial_laser_station {
                 flags |= P_IS_LASER;
+            }
+            if pname == crate::name!("cothon_capital_move") {
+                flags |= P_MOVES_THE_PALACE;
             }
             if !spec.requires.is_empty() {
                 flags |= P_HAS_REQ_PROJECTS;
@@ -2497,6 +2503,7 @@ impl Game {
             &mut sig,
             u64::from(self.museum_wants_an_archaeologist(pid, cid)),
         );
+        mix(&mut sig, u64::from(self.may_move_the_palace_to(pid, city)));
 
         // Active World Congress effects and native competitions.
         if !self.active_congress_effects.is_empty() {
@@ -3180,6 +3187,7 @@ impl Game {
             spy_existing,
             trader_slot: self.kept_trader_slot(pid, cid),
             museum_is_ready: self.museum_wants_an_archaeologist(pid, cid),
+            palace_can_come: self.may_move_the_palace_to(pid, city),
             unavailable_wonders_sig,
             worship_houses_sig: self.worship_houses_sig(city),
         };

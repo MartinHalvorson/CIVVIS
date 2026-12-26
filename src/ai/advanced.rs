@@ -4802,6 +4802,8 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// The rival of the war `advanced/culture_leader_war.rs` opened.
+    culture_leader_war: Option<usize>,
     /// The appointment turn of the air surge under way when this seat's conquest
     /// was handed to another lane on the live clock. That surge may finish. See
     /// `advanced/stalled_conquest_takes_science.rs`.
@@ -9849,6 +9851,8 @@ mod culture_past_the_deterrent;
 mod culture_pingala_first;
 mod culture_work_purchase;
 
+/// A stronger rival that leads the Culture race is fought before it wins.
+mod culture_leader_war;
 /// `diplo-seat-claims-the-competition`: see
 /// `advanced/diplo_competition_claim.rs`.
 mod diplo_competition_claim;
@@ -11654,6 +11658,7 @@ impl AdvancedAi {
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
+            culture_leader_war: None,
             culture_and_religion_build_the_statue: false,
             culture_and_religion_race_the_congress: false,
             duel_capital_calls_the_garrisons: false,
@@ -19246,6 +19251,7 @@ impl AdvancedAi {
             preview.claim_encampment_seals_the_pass(&mut board, pid);
             preview.claim_prewar_encampment_seals_the_pass(&mut board, pid);
             preview.run_idle_queue_claims(&mut board, pid, &plan);
+            preview.persist_pass_sealing_encampment(&mut board, pid, &plan);
         }
         // A Religion founder's Faith infrastructure must reach the hint even
         // when the independent hint-runs-the-claims treatment is off.
@@ -22865,10 +22871,10 @@ impl AdvancedAi {
     }
 
     fn defensive_strike_value(&self, g: &Game, pid: usize, action: &Action) -> f64 {
-        let target = match action {
-            Action::CityStrike { target, .. }
-            | Action::EncampmentStrike { target, .. }
-            | Action::DistrictStrike { target, .. } => *target,
+        let (source_city, target) = match action {
+            Action::CityStrike { city, target }
+            | Action::EncampmentStrike { city, target }
+            | Action::DistrictStrike { city, target, .. } => (*city, *target),
             _ => return f64::NEG_INFINITY,
         };
         let defenders: Vec<(u32, i32, f64, f64, bool, bool, bool)> = g
@@ -22902,6 +22908,9 @@ impl AdvancedAi {
         defenders
             .into_iter()
             .map(|(unit, hp, strength, cost, siege, captures, ranged)| {
+                let hp_after = after.units.get(&unit).map(|d| d.hp);
+                let breach_bonus =
+                    self.breach_relief_strike_bonus(g, pid, source_city, unit, hp, hp_after);
                 match after.units.get(&unit) {
                     None => {
                         180.0
@@ -22913,6 +22922,7 @@ impl AdvancedAi {
                             // `siege-at-the-walls-dies-first`: zero with the
                             // gene off. See its module.
                             + self.wall_threat_premium(g, pid, unit, 0.0, true)
+                            + breach_bonus
                     }
                     Some(defender) => {
                         let dealt = (hp - defender.hp).max(0);
@@ -22930,6 +22940,7 @@ impl AdvancedAi {
                             + if captures { 8.0 } else { 0.0 }
                             + if ranged { 8.0 } else { 0.0 }
                             + self.wall_threat_premium(g, pid, unit, f64::from(dealt), false)
+                            + breach_bonus
                     }
                 }
             })
@@ -22978,8 +22989,39 @@ impl AdvancedAi {
             let Some((_, (_, _, strike))) = best.into_iter().next() else {
                 break;
             };
+            let log_breach_strike = self.journal().wants(crate::reasoning::Level::Decision)
+                && match &strike {
+                    Action::EncampmentStrike { city, target }
+                    | Action::DistrictStrike { city, target, .. } => {
+                        g.unit_ids_at(*target).iter().any(|&uid| {
+                            self.breach_relief_strike_bonus(
+                                g,
+                                pid,
+                                *city,
+                                uid,
+                                g.units[&uid].hp,
+                                None,
+                            ) > 0.0
+                        })
+                    }
+                    _ => false,
+                };
             if g.apply(pid, &strike).is_err() {
                 break;
+            }
+            if log_breach_strike {
+                if let Action::EncampmentStrike { city, target }
+                | Action::DistrictStrike { city, target, .. } = strike
+                {
+                    let city_name = g
+                        .cities
+                        .get(&city)
+                        .map(|c| c.name.clone())
+                        .unwrap_or_else(|| "the frontier".to_string());
+                    think!(self.journal(), Military, Decision,
+                        "{} defending district focus-fires breach capturer at {:?}", city_name, target;
+                        "breach-relief focus-fire: encampment/district strike targets immediate ring-1 melee capturer"; target);
+                }
             }
         }
     }
@@ -23001,8 +23043,36 @@ impl AdvancedAi {
                     .then_with(|| format!("{right:?}").cmp(&format!("{left:?}")))
             });
             let Some(action) = best else { break };
+            let log_breach_strike = self.journal().wants(crate::reasoning::Level::Decision)
+                && match &action {
+                    Action::CityStrike { city, target } => {
+                        g.unit_ids_at(*target).iter().any(|&uid| {
+                            self.breach_relief_strike_bonus(
+                                g,
+                                pid,
+                                *city,
+                                uid,
+                                g.units[&uid].hp,
+                                None,
+                            ) > 0.0
+                        })
+                    }
+                    _ => false,
+                };
             if g.apply(pid, &action).is_err() {
                 break;
+            }
+            if log_breach_strike {
+                if let Action::CityStrike { city, target } = action {
+                    let (city_name, wall_hp) = g
+                        .cities
+                        .get(&city)
+                        .map(|c| (c.name.clone(), c.wall_hp))
+                        .unwrap_or_else(|| ("the city".to_string(), 0));
+                    think!(self.journal(), Military, Decision,
+                        "{} city strike focus-fires breach capturer at {:?}", city_name, target;
+                        "breach-relief focus-fire: city strike (wall_hp={}) targets immediate ring-1 melee capturer", wall_hp; target);
+                }
             }
         }
     }
@@ -23173,13 +23243,10 @@ impl AdvancedAi {
             let candidates: Vec<Action> = g
                 .legal_city_disposition_actions(pid)
                 .into_iter()
-                .filter(|action| {
-                    matches!(
-                        action,
-                        Action::KeepCity { .. }
-                            | Action::RazeCity { .. }
-                            | Action::LiberateCity { .. }
-                    )
+                .filter(|action| match action {
+                    Action::KeepCity { .. } | Action::RazeCity { .. } => true,
+                    Action::LiberateCity { city } => g.league_allows_liberation(pid, *city),
+                    _ => false,
                 })
                 .collect();
             if candidates.is_empty() {
@@ -23382,7 +23449,9 @@ impl AdvancedAi {
                     g.cities
                         .values()
                         .find(|capital| capital.is_capital && capital.original_owner == player.id)
-                        .is_none_or(|capital| owner_after(capital) != player.id)
+                        // An undiscovered capital is not evidence a living
+                        // opponent lost it. Never waive safety on that guess.
+                        .map_or(!player.alive, |capital| owner_after(capital) != player.id)
                 });
         }
         majors.iter().all(|player| {
@@ -23433,6 +23502,9 @@ impl AdvancedAi {
     /// projected revolt is imminent; eliminating the defender or completing
     /// Domination remains decisive enough to take immediately.
     fn should_defer_city_capture(g: &Game, pid: usize, city_id: u32) -> bool {
+        if g.league_city_state_kept(pid) && g.players[g.cities[&city_id].owner].is_city_state() {
+            return true;
+        }
         if Self::native_revolt_retaking_would_not_hold(g, pid, city_id) {
             return true;
         }

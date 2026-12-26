@@ -159,7 +159,7 @@ impl Game {
             && self.led_by_default(pid, "Maya", "LEADER_LADY_SIX_SKY")
             && self.wdist(at, capital) <= SIX_SKY_TILES;
         let overseas = self.led_by_default(pid, "Spain", "LEADER_PHILIP_II")
-            && !self.same_continent(capital, at);
+            && self.on_foreign_continent(pid, at);
         if near || overseas {
             self.place_new_unit("builder", pid, at);
         }
@@ -212,9 +212,7 @@ impl Game {
     pub(super) fn is_loyal_colony(&self, pid: usize, founder: usize, at: Pos) -> bool {
         founder == pid
             && self.owns_civ_unique(pid, "Phoenicia")
-            && self
-                .home_capital(pid)
-                .is_none_or(|capital| capital.pos == at || self.same_continent(capital.pos, at))
+            && (self.home_continent(pid).is_none() || self.on_home_continent(pid, at))
             && self.nbrs(at).into_iter().any(|near| {
                 self.map
                     .get(near)

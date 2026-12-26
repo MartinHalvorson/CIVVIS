@@ -211,7 +211,7 @@ fn an_encampments_wall_takes_the_siege_cannon_whole() {
                 .insert(crate::name!("advanced_power_cells"));
         }
         game.current = 1;
-        game.do_encampment_ranged(1, robot, city, camp).unwrap();
+        game.do_encampment_ranged(robot, city, camp).unwrap();
         100 - game.cities[&city].encampment_wall_hp
     };
     let (plain, cannon) = (struck(false), struck(true));

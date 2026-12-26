@@ -125,8 +125,10 @@ import shlex
 import shutil
 import signal
 import sqlite3
+import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import io
@@ -1553,7 +1555,7 @@ def brain_command(seat_dir: Path, orders_db: Path, binary: Path, victory: str,
     if poll_s:
         command += ["--poll-seconds", f"{poll_s:g}"]
     if wake_stdin:
-        command.append("--wake-stdin")
+        command.extend(["--wake-stdin", "--exit-on-stdin-eof"])
     if prewarm:
         command.append("--prewarm")
     if not explain:
@@ -1675,6 +1677,9 @@ class Brains:
             cwd=str(HERE.parent), stdin=stdin_pipe, stdout=out,
             stderr=subprocess.STDOUT, text=True, **worker_session())
         out.close()
+        if self.wake_stdin:
+            # Wake a restarted worker even if no fresh board is on the way.
+            self.wake(seat)
         (seat_dir / "brain.pid").write_text(f"{self.procs[seat].pid}\n")
 
     def wake(self, seat: int) -> None:
@@ -5075,6 +5080,68 @@ def publish_to_workshop(config: dict, copy: Path, log: Log) -> Path:
     return copy
 
 
+def _move_journal(source: Path, destination: Path) -> None:
+    """Allow a Windows reader a moment to release a sharing or byte-range lock."""
+    for pause in (0.025, 0.075, 0.2):
+        try:
+            source.replace(destination)
+            return
+        except OSError as error:
+            if getattr(error, "winerror", None) not in (32, 33):
+                raise
+            time.sleep(pause)
+    source.replace(destination)
+
+
+def _archive_seat_journal(events: Path, archive: Path, fresh: bool | None) -> None:
+    """Keep only the new game's suffix. The relay and workers have closed the file."""
+    try:
+        info = events.stat()
+    except FileNotFoundError:
+        return
+    size = info.st_size
+    if not size or not stat.S_ISREG(info.st_mode):
+        return
+    cut = size
+    if fresh is not False:
+        # A new Single Player seat can have its fresh marker at byte zero.
+        # Hot Seat has no explicit list, so a lone initial marker is old.
+        with events.open("rb") as source:
+            for line in source:
+                if b'"loaded"' not in line:
+                    continue
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(event, dict) and event.get("kind") == "loaded":
+                    cut = source.tell() - len(line)
+        if not cut:
+            if fresh:
+                return
+            cut = size
+
+    # A late-game journal can be hundreds of MB. Stage only the new
+    # records, usually just a load marker. Close both handles before
+    # renaming on Windows and retain the complete original until then.
+    with tempfile.TemporaryDirectory(dir=events.parent) as folder:
+        staged = Path(folder) / events.name
+        with staged.open("wb") as out:
+            if cut < size:
+                with events.open("rb") as source:
+                    source.seek(cut)
+                    shutil.copyfileobj(source, out)
+        _move_journal(events, archive)
+        try:
+            _move_journal(staged, events)
+        except OSError:
+            _move_journal(archive, events)
+            raise
+        if cut < size:
+            with archive.open("r+b") as old:
+                old.truncate(cut)
+
+
 def _reset_session_storage(orders_db: Path, run_dir: Path, tag: str,
                            seats: list[int], generation: int, *, fresh_loads: set[int] | None = None) -> None:
     """Clear prior-game orders/ready rows in-place (preserving the orders.sqlite
@@ -5095,36 +5162,9 @@ def _reset_session_storage(orders_db: Path, run_dir: Path, tag: str,
     for seat in seats:
         seat_dir = run_dir / modinstall.hotseat_seat_tag(tag, seat)
         events_path = seat_dir / "events.jsonl"
-        if not events_path.is_file():
-            continue
         try:
-            lines = events_path.read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
-            if fresh_loads is not None:
-                raise
-            continue
-        if not lines:
-            continue
-        loaded_indices = [
-            idx for idx, line in enumerate(lines)
-            if '"kind":"loaded"' in line or '"kind": "loaded"' in line
-        ]
-        # A seat first added after a Firaxis game has its new marker at
-        # index zero. A removed seat can have the very same old marker.
-        last = loaded_indices[-1] if loaded_indices else len(lines)
-        fresh = seat in fresh_loads if fresh_loads is not None else last > 0
-        cut = last if fresh else len(lines)
-        if not cut:
-            continue
-        archive, keep = lines[:cut], lines[cut:]
-        try:
-            (seat_dir / f"events.session-{generation}.jsonl").write_text(
-                "\n".join(archive) + "\n", encoding="utf-8")
-        except OSError:
-            if fresh_loads is not None:
-                raise
-        try:
-            events_path.write_text(("\n".join(keep) + "\n") if keep else "", encoding="utf-8")
+            _archive_seat_journal(events_path, seat_dir / f"events.session-{generation}.jsonl",
+                                  None if fresh_loads is None else seat in fresh_loads)
         except OSError:
             if fresh_loads is not None:
                 raise

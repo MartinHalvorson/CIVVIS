@@ -170,12 +170,18 @@ can buy Apostles. Civ VI handles unit movement and combat.
 
 A rival can choose an unlocked government when the switch would cause
 no anarchy. While a switch is pending it leaves policy cards alone.
+In Single Player, a rival with a full deck chooses its cards as its
+turn opens in the interface. This keeps a free swap from undoing a choice
+the game just made in another slot. A rival can fill vacancies immediately.
 A free policy change needs a complete set of legal cards. The rival can
 weigh its districts, buildings, population and city-state bonuses. With
 paid units and at most eight turns of gold left at the current deficit,
 it can take Conscription or Levée en Masse. It can give up Limes for
-the discount when it sees no siege or wall construction. During a siege
-it keeps Bastions and can add it in a vacant military or wildcard slot.
+the discount when it sees no siege or wall construction. A wall already
+queued counts even before production starts. Between wars with major
+players, a rival with intact cities can also trade idle Limes for upkeep
+relief if its bill and the estimated saving both exceed five gold per turn.
+During a siege it keeps Bastions and can add it in a vacant military or wildcard slot.
 If a yield bonus would take the last vacancy, urgent upkeep comes first,
 then Bastions.
 
