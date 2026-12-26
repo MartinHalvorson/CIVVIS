@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 from .emit import Output
-from .lower import I32, lower, real
+from .lower import I32, LIMIT, lower, real
 from .wasm import Module
 
 HERE = Path(__file__).resolve().parent
@@ -15,25 +15,25 @@ ROOT = "CivvisPlanner"
 # Allow room for CRLF and keep below Civ VI's measured 1 MiB script limit.
 MAX_SOURCE = 900_000
 BIND = """local D=CivvisPlannerImage
-local F,J,L,M,N,P=D.F,D.J,D.L,D.M,D.N,D.P
-local W,floor=4294967296,math.floor
+local F,J,L,M,N,P,W,O=D.F,D.J,D.L,D.M,D.N,D.P,D.W,D.O
+local floor=math.floor
 """
 # Keep the most frequent immutable helpers in page locals. Each translated
 # function closes over just the ones it uses. Leave room under Lua 5.1's 60
 # upvalues for the page's existing bindings and for changes in the emitter.
-# The emitter itself uses D,F,J,L,M,N,P,W,m,p,r,x,y and s,t,v,w with a number.
-_HELPERS = """N.bxor M.load8 M.tick M.load16 M.store8 N.bor N.band N.f64 M.store16
-M.copy M.load64 N.bits64 N.mul64 M.load32 M.store64 N.mul N.shr_s M.store32
-N.extend8 N.shr_u64 M.indirect N.ctz64 N.clz N.shl64 M.fill N.f32
-N.i64_trunc_sat_f64_s N.i32_trunc_sat_f64_s N.clz64""".split()
-_ALIASES = "ABCEGHIKOQRSTUVXYZabcdefghijk"
+# The emitter itself uses D,F,J,L,M,N,O,P,W,m,n,p,r,x,y,z and q,s,t,u,v,w
+# with a number.
+_HELPERS = """N.bxor N.bor N.band N.f64 M.step M.copy M.load64 N.bits64 N.mul64
+M.load32 M.store64 N.mul N.shr_s M.store32 N.shr_u64 M.indirect N.ctz64 N.clz
+N.shl64 M.fill N.f32 M.tick N.i64_trunc_sat_f64_s N.i32_trunc_sat_f64_s M.trap""".split()
+_ALIASES = "ABCEGHIKQRSTUVXYZabcdefgh"
 _CALLS = {key + "(": alias + "(" for key, alias in zip(_HELPERS, _ALIASES, strict=True)}
-# Give the most frequent parameters and stack slots the remaining single
+# Give the registers that take up most of the text the remaining single
 # letters. Do this after lowering and spilling so the compiler can still
 # reason about register numbers. These are function locals, never upvalues.
-_REGISTERS = dict(zip("v0 v1 v2 v3 v4 v5 v6 v7 v8 s0 s1".split(), "lnoqstuvwz_", strict=True))
+_REGISTERS = dict(zip("v2 v1 v3 s0 v4 q0 v0 v10 v5 v6 s1 q2".split(), "loqstuvw_ijk", strict=True))
 _SHORT = _CALLS | _REGISTERS
-_TOKEN = re.compile(r"\b(?:[MN]\.\w+\(|(?:v[0-8]|s[01])\b)")
+_TOKEN = re.compile(r"\b(?:[MN]\.\w+\(|[qsv]\d+\b)")
 BIND += f"local {','.join(_ALIASES)}={','.join(_HELPERS)}\n"
 ESCAPES = tuple(chr(i) if 32 <= i < 127 and i not in (34, 92)
                 else f"\\{i:03d}" for i in range(256))
@@ -127,8 +127,8 @@ def render(binary: bytes) -> dict[str, str]:
     main = f"""-- Generated from the same planner used by the native decision worker.
 CivvisPlanner=nil
 local image={{module="{digest}"}}
-local F,J,L,M,N,P,X,targets,signatures={{}},{{}},{{}},{{}},{{}},{{}},{{}},{{}},{{}}
-local initial,maximum={initial},{maximum or 65536}
+local F,J,L,M,N,P,W,O,X,targets,signatures={{}},{{}},{{}},{{}},{{}},{{}},{{}},{{}},{{}},{{}},{{}}
+local initial,maximum={initial},{min(maximum or 65536, LIMIT // 65536)}
 local exports={{{exports}}}
 local function globals(m)
 {globals_}
@@ -137,7 +137,7 @@ end
 {(HERE / "Memory.lua").read_text(encoding="utf-8")}
 {(HERE / "Runtime.lua").read_text(encoding="utf-8")}
 {(HERE / "Natives.lua").read_text(encoding="utf-8")}
-CivvisPlannerImage={{F=F,J=J,L=L,M=M,N=N,P=P,X=X,targets=targets,signatures=signatures,pages=0}}
+CivvisPlannerImage={{F=F,J=J,L=L,M=M,N=N,P=P,W=W,O=O,X=X,targets=targets,signatures=signatures,pages=0}}
 {includes}
 local loaded=CivvisPlannerImage.pages
 CivvisPlannerImage=nil
