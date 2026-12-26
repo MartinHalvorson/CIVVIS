@@ -2894,6 +2894,27 @@ class ThePlayScreenSaysWhatIsSo(unittest.TestCase):
         page = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
         self.assertIn("#livetracker .lt-net .lt-worth { flex: 1 1 auto; min-width: 0; }", page)
 
+    def test_nothing_that_names_a_thing_is_cut_off(self):
+        """Read at 1280 wide: "Political Philo…", "Keyboard sho…", and deal cards shorter than their text."""
+        page = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+
+        def rule(selector):
+            at = page.index(f"  {selector} {{")
+            return page[at:page.index("}", at)]
+
+        for selector in (".research-title", ".advanced-settings-summary small"):
+            self.assertNotIn("nowrap", rule(selector), selector)
+        self.assertIn("white-space: normal",
+                      rule('#side[data-type-size="compact"] .sidebar-section[open] .section-title > :last-child'))
+        self.assertIn("grid-auto-rows: max-content", rule("#tradelist"))
+
+    def test_a_deal_says_what_its_numbers_are(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        deals = app[app.index("function drawQuickDeals()"):]
+        deals = deals[:deals.index("\n}\n")]
+        self.assertIn("gains you ${compactStat(deal.my_value)} Gold, them ${compactStat(deal.partner_value)}", deals)
+        self.assertEqual(deals.count("the best for you first"), 1)
+
     def test_the_words(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
         moments = (ASSETS / "app_moments.js").read_text(encoding="utf-8")
@@ -3040,7 +3061,7 @@ Object.assign(state.me, {government: "chiefdom", civics: ["code_of_laws"], polic
   policies: ["discipline"], available_policies: ["discipline", "survey"]});
 assert.match(empireGovernment(), /No other government is unlocked yet[^]*1 unlocked[^]*Every slot that could take one is full/);
 state.me.civics.push("political_philosophy");
-assert.match(empireGovernment(), /cannot be changed right now/);
+assert.match(empireGovernment(), /on a turn you finish a civic/);
 over = true;
 assert.match(empireGovernment(), /The game is over/);
 console.log("player screen checks passed");

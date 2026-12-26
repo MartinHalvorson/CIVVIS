@@ -177,6 +177,7 @@ fn take_turn(script: &mut BasicAi, refused_sites: &mut BTreeSet<Pos>, game: &mut
         if game.current != pid || game.winner.is_some() {
             break;
         }
+        game.fortify_idle_soldiers(pid);
         if game.apply(pid, &Action::EndTurn).is_ok() {
             break;
         }

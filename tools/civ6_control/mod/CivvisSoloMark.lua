@@ -39,10 +39,11 @@ local function standIn()
 end
 local function mark(pid, human)
 	standIn();
-	if human and not CivvisSoloLive() then return; end
+	if human and not CivvisSoloLive() then return false; end
 	if human then pcall(plans); end
 	PlayerConfigurations[pid]:SetSlotStatus(human and SlotStatus.SS_TAKEN or SlotStatus.SS_COMPUTER);
 	Network.BroadcastPlayerInfo(pid);
+	return true;
 end
 -- End Turn temporarily makes the rival local. A deal addressed to the
 -- person must still be left for that person to answer.
@@ -71,9 +72,9 @@ X.CivvisSoloMark = function(pid, human)
 	local me = person();
 	if human and (DiplomacyManager.FindOpenSessionID(pid, me) ~= nil
 			or DealManager.HasPendingDeal(pid, me) == true or DealManager.HasPendingDeal(me, pid) == true) then
-		return;
+		return false;
 	end
-	mark(pid, human);
+	return mark(pid, human);
 end
 -- The observer controls fog. The HUD, plot icons and camera instead follow
 -- the local player (TopPanel.lua:47, WorldViewIconsManager.lua:369). For
@@ -292,11 +293,14 @@ local function talking()
 	end
 	return nil;
 end
--- Mark the seat after this one, once: true when that is done just now.
+-- Reserve the next seat. A blocked mark can be retried once in finish.
 local function ready(open)
 	if open.marked ~= nil then return false; end
 	open.marked = X.CivvisSoloAfter(open.seat) or false;
-	if open.marked then X.CivvisSoloMark(open.marked, true); end
+	if open.marked then
+		local marked = X.CivvisSoloMark(open.marked, true);
+		open.retryMark = cfg.SoloEmbedded == true and marked == false;
+	end
 	return open.marked ~= false;
 end
 local function shows(view)
@@ -671,6 +675,17 @@ local function finish(open, dt)
 	elseif open.ending < 0.15 then
 		return;
 	end
+	-- A pending offer may have cleared during the handoff delay. Check
+	-- once more before the first End Turn, without answering the offer
+	-- or marking anyone after their turn could already have started.
+	if open.retryMark then
+		open.retryMark = nil;
+		if not open.presses and Players[open.seat]:IsTurnActive() and not Players[open.marked]:IsTurnActive()
+				and X.CivvisSoloAfter(open.seat) == open.marked and X.CivvisSoloMark(open.marked, true) then
+			open.ending = 0;
+			return;
+		end
+	end
 	-- Closing a session Civ VI opened for this seat ends its turn at once, so it waits
 	-- until the next seat is marked: closed before that, the seats behind it opened as
 	-- computers' (solo-20261224T082256Z t25).
@@ -764,6 +779,7 @@ ContextPtr:SetUpdate(function(dt)
 	if seat ~= open.seat then since, seat = clock(), open.seat; return; end
 	if open.close == nil and clock() - since > (tonumber(cfg.SoloTurnSeconds) or 45) then
 		X.CivvisSoloClose(open.seat, "timeout");
+		if cfg.SoloEmbedded == true then CivvisEmbedded.timeout(); end
 	end
 end);
 local function afterPerson(me)
@@ -790,12 +806,19 @@ Events.LocalPlayerTurnEnd.Add(function()
 	end
 	afterPerson(me);
 end);
+-- Both load callbacks can precede a usable local ID. Only retry here
+-- after one of them has requested a roster and found none.
+local retryRoster;
 -- Civ VI can refuse, when a trade has just opened for one, and hands the person their
 -- turn back. Still marked, that seat would answer none of their deals.
 Events.LocalPlayerTurnBegin.Add(function()
 	if X.CivvisSoloMark ~= thisMark then return; end
 	local loading = X.CivvisSoloLoading;
-	if cfg.RequireHarness == true and loading then loading.ended = nil; return; end
+	if cfg.RequireHarness == true and loading then
+		loading.ended = nil;
+		if retryRoster then retryRoster(); end
+		return;
+	end
 	local me = home();
 	if me == nil then return; end
 	local nextSeat = X.CivvisSoloAfter(me);
@@ -813,15 +836,28 @@ end);
 -- "Choose AI" (rivals/CivvisSetup.sql) says which of them CIVVIS plays, as it
 -- does for the mod's own AI (rivals/Observe.lua, `civvisSeat`).
 local function rivals()
+	-- DiplomacyDealView.lua:2969 treats -1 as no local player. Before
+	-- restoring a saved rival's mark, confirm which major is the person.
+	-- During handoff a borrowed rival can be local while the person's
+	-- taken slot still owns the view. Wait for the next load callback.
 	local me, order = Game.GetLocalPlayer(), {};
+	if type(me) ~= "number" or me < 0 then return; end
+	local observer = Game.GetLocalObserver and Game.GetLocalObserver();
+	local confirmed = false;
 	for _, player in ipairs(PlayerManager.GetWasEverAliveMajors()) do
 		local id = player:GetID();
-		if id ~= me then
+		if id == me then
+			confirmed = PlayerConfigurations[id]:GetSlotStatus() == SlotStatus.SS_TAKEN;
+		elseif id == observer and PlayerConfigurations[id]:GetSlotStatus() == SlotStatus.SS_TAKEN then
+			return;
+		else
 			order[#order + 1] = id;
-			if PlayerConfigurations[id]:GetSlotStatus() == SlotStatus.SS_TAKEN then
-				-- Cut off with its mark still on: nobody sits at this seat.
-				X.CivvisSoloMark(id, false);
-			end
+		end
+	end
+	if not confirmed then return; end
+	for _, id in ipairs(order) do
+		if PlayerConfigurations[id]:GetSlotStatus() == SlotStatus.SS_TAKEN then
+			X.CivvisSoloMark(id, false);
 		end
 	end
 	table.sort(order);
@@ -971,13 +1007,13 @@ local function start()
 	X.CivvisSoloWelcome, X.CivvisSoloWooed = nil, nil;
 	if GameConfiguration.IsAnyMultiplayer() then return; end
 	local found, list, others, lineup = rivals();
+	if not found then return "waiting for player"; end
 	-- Only reserve seats for a working controller. Without one, the
 	-- game's own AI and the mod play them until the next load.
 	if not CivvisSoloLive() then return; end
 	if cfg.SoloEmbedded == true then
-		if #list == 0 or not CivvisEmbedded.start(list) then return; end
-		X.CivvisSoloSeats, rest = found, others;
-		standIn();
+		if #list == 0 or not CivvisEmbedded.start(list, others) then return; end
+		X.CivvisSoloSeats = found;
 		return true;
 	end
 	-- Take the mod's deal, including the plans saved before a Workshop
@@ -1034,6 +1070,8 @@ local function show()
 	if playing == nil and cfg.RequireHarness ~= true then playing = true; end
 	if playing == nil then
 		local ok, found = pcall(start);
+		if ok and found == "waiting for player" then retryRoster = show; return; end
+		retryRoster = nil;
 		if ok then
 			playing = found == true;
 		else

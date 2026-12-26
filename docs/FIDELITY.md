@@ -7542,8 +7542,8 @@ first time. Only `ai::player::take_turn` does this, which is every
 `AdvancedAi` seat that plans through fog: the gene screen's, the rating
 tables' and, under Fog-honest AI, civvis.ai's. A person's cards, a scripted
 player's and a seat that plans on the whole board are as they were. The paid unlock
-(`GetCostToUnlockPolicies`) came two days later, in the section below. The host's
-rule that a government changes only on a civic's turn is not modelled.
+(`GetCostToUnlockPolicies`) came two days later, in the section below, and the
+host's rule for a change of government two days after that.
 
 Measured on 108 standard games a side, same seeds (20261135000000 on):
 
@@ -7588,6 +7588,31 @@ an unused free turn 29 went on falling, 45, 35, 25, 15.
 of the turn. No controller buys it: to them a priced deck is closed, which is what
 the seats that plan through fog did already. A mirrored live board leaves the price
 to the host.
+
+## A government changes on a civic's turn (2026-12-26)
+
+CIVVIS let a civilization change its government on any turn. The game asks more of it
+than of a card (`GovernmentScreen.lua:859`, `IsAbleToChangeGovernment`): one change a
+turn, and only without a government or on a turn that counts as a civic's
+(`CivicCompletedThisTurn`). An empty policy slot opens the deck and not the
+government.
+
+The library sets that mark in several places, and `PolicyClock::civic` follows those
+a tournament game meets:
+
+| What sets it | Where |
+|---|---|
+| A civic is completed | the Culture turn |
+| The deck is paid for (`UNLOCK_POLICIES`) | one price opens cards and government |
+| A Wonder brings a policy slot: the Alhambra, the Big Ben, the Forbidden City, the Potala Palace | when it is finished, or its city changes hands |
+| World Ideology gives or takes a Wildcard slot | when it passes and when it ends |
+
+In 60 logged games our seat changed its government 147 times, each on a turn a civic
+was completed. `Game::government_change_cost` is the rule: nothing, a price in Gold,
+or no change. The controllers wait for a turn on which it is free. A mirrored live
+board leaves it to the host. 🟡 The Wonder, the resolution and the paid change are read
+in the library alone, and one more place that sets the mark (`0x8e92ec`) is not
+identified.
 
 ## Measured divergence: the engine's next turn against the game's
 
@@ -8080,8 +8105,8 @@ No logged Kongo or Poland held a Great Work, so what a Relic, an Artifact and a
 Sculpture pay them, and the Palace's four further slots, follow the shipped rows
 alone. So do the Artist and Musician points and Poland's claims around an Encampment
 and a Fort, which the Māori's Fishing Boats and Australia's Pastures share. Whether the 50% adds to a government's percentage or multiplies it is
-not known; here it adds. Not modelled: a Polish claim that takes a rival's land and
-converts its city.
+not known; here it adds. A Polish claim that takes a rival's land and converts its
+city is in "What Poundmaker, Qin, Jadwiga and Gilgamesh were never given".
 
 ## The Cree's early Trader (2026-12-23)
 
@@ -8340,8 +8365,9 @@ already corrects each standing improvement to what the host pays, so forecasts
 stay put except in 8 city-turns, where a storm the engine rolled and the host did
 not pillages a Mine or a Lumber Mill. Such a city now loses the trait's 2 as well.
 
-Not modelled: Tundra and Snow plots at half price, and twice the strategic
-resources from them. The live seat reads both from the host.
+Tundra and Snow plots at half price, and twice the strategic resources from them,
+were added later (`game/city/last_best_west.rs`). A live seat reads the prices from
+the host.
 
 ## Ludwig's Wonders and Choral Music (2026-12-23)
 
@@ -9329,8 +9355,8 @@ as for pillaging, so Standard pays 10, 20 and 100. 🟡 It also ends the raider'
 turn, as Condemn Heretic does, which the Civilopedia says "works similarly"; the
 logs do not show the raider's movement left.
 
-**Not modelled.** Gilgamesh's `TRAIT_ADJUST_JOINTWAR_PLUNDER`, which shares it with
-an ally.
+Gilgamesh's `TRAIT_ADJUST_JOINTWAR_PLUNDER`, which shares pillage with an ally, is in
+"What Poundmaker, Qin, Jadwiga and Gilgamesh were never given".
 On a board that mirrors a live game the host moves the Traders and the order is not
 offered yet.
 
@@ -10686,8 +10712,6 @@ press on it harder than any other civilization's, her Great Works not counted.
 A city-state still becomes a Free City first. A kill by a city's or an
 Encampment's strike does not shake the city it fell in.
 
-**Not modelled:** Mvemba's use of the beliefs of his cities' religion.
-
 ## What Mvemba and the Maori never have (2026-12-24)
 
 `ExcludedDistricts` has one row and `ExcludedGreatPersonClasses` two, and CIVVIS
@@ -10706,13 +10730,62 @@ each is a Faith.
 A Kongo led by Nzinga Mbande is bound by neither, but a simulated Kongo is always
 Mvemba's.
 
-**His founder beliefs pay nothing.** The text gives him the beliefs of a religion
-that a majority of his cities follows
-(`TRAIT_GAINS_FOUNDER_BELIEF_MAJORITY_RELIGION`). In that game six of his ten
-cities followed Buddhism from t119 to the end at t131. Its founder belief was
-Pilgrimage, 2 Faith for each city that follows it: the founder's own Faith reads
-"+76 from Beliefs" for 38 cities at t119, and Mvemba's has no such line on any
-turn. So the engine pays him nothing either.
+**His founder beliefs** are in the next section.
+
+## Mvemba shares a belief if his cities were there first (2026-12-26)
+
+The text gives Mvemba "all Beliefs of any Religion that has established itself in
+a majority of his cities" (`TRAIT_GAINS_FOUNDER_BELIEF_MAJORITY_RELIGION`). These
+notes said the engine pays him nothing, from one game in which it did not. It pays
+him in others, and the difference is when his cities converted.
+
+What a belief gives the founder alone hangs on one test
+(`REQUIREMENT_PLAYER_IS_RELIGION_FOUNDER`). In the installed library Mvemba passes
+it for the religion that more than half of his cities follow (0xd00300), and the
+test listens to no event: it is asked once and the answer kept.
+
+| Asked of | When | What hangs on it |
+|---|---|---|
+| a player | the day the religion takes the belief on | the yields of Founder beliefs, Holy Order, Missionary Zeal |
+| a unit | that day, or the day the unit is made if later | Just War, Defender of the Faith |
+
+What he is paid is counted over the religion most of his cities have **now**
+(0xa2d8f8 and its five neighbours), and stops while they have none.
+
+Pilgrimage shows it best, since its Faith is a line of its own ("from Beliefs").
+These are all the logged games in which we were Mvemba and most of our cities
+followed the religion that had it, now or later:
+
+| Pilgrimage came | Games | Paid |
+|---|---|---|
+| while most of our cities followed that religion | 3 | from that turn on: 34, 24 and 32 Faith |
+| before they did | 3 | never, with up to 15 of 15 cities following later |
+
+The game these notes had read, with a rival Mvemba, is a fourth of the second kind:
+his cities turned Buddhist at t119.
+
+In one of the three (`civvis-20261103T115249Z`) Taoism's Pilgrimage paid until our
+majority was gone (t107), and again from t122, when most of our cities had become
+Protestant: 14 Faith, which is seven cities' worth.
+
+For units, one game (`civvis-20261119T173500Z`) had Defender of the Faith adopted on
+the turn our cities had converted: 21 of 21 blows struck by our soldiers from the
+land of our faithful cities carry the +5, and none of the five by an Apostle.
+
+So in CIVVIS a belief is shared on the day it is adopted
+(`game/borrowed_beliefs.rs`), and each unit keeps its own answer. A soldier trained
+after the conversion fights by Just War even if the belief is older and pays
+Mvemba nothing. An upgraded unit is asked anew, since the game makes a new one.
+
+**From the library alone:** that a unit made after the conversion has an older
+belief, and that Holy Order and Missionary Zeal stay when the majority is gone.
+
+**Not shared:** what the religion gives without that test. Religious Unity, Papal
+Primacy, Itinerant Preachers, Scripture, Monastic Isolation and Religious
+Colonization stay the founder's or the city's.
+
+**Not modelled:** a board read from a live game does not know when a belief was
+adopted, so it shares no yields with him.
 
 ## Five leaders only a live game meets (2026-12-26)
 
@@ -10877,8 +10950,9 @@ building of his religion at a tenth of its Faith
 Science, Faith and Culture, in the one additive sum with the other percentages.
 A pillaged one adds nothing. Saladin the Sultan has neither.
 
-**Not modelled:** the Sultan's doubled flanking and support, and any use the
-planner could make of these rules beyond the yields and prices it already reads.
+The Sultan's doubled flanking and support are in "Five leaders only a live game
+meets". **Not modelled:** any use the planner could make of these rules beyond the
+yields and prices it already reads.
 
 ## What five more civilizations are given
 
@@ -10900,8 +10974,8 @@ in-game text.
 A pillaged University, Factory, Holy Site or Plaza pays nothing. "Coastal" is any
 water beside the City Center, as elsewhere in the engine.
 
-**Not modelled:** Dido's move of the capital and the embarked Settlers' rules
-beyond their sight. Bolivar's Comandante Generals and Lincoln's Plantations are in
+Dido's move of the capital is in "Where the Palace goes when a Capital falls", and
+her embarked Settlers' Movement and free landing are in `game/movement.rs`. Bolivar's Comandante Generals and Lincoln's Plantations are in
 "What Kupe, Bolívar and Laurier were never given".
 
 ## The rest of eight leaders' abilities (2026-12-24)
@@ -11025,8 +11099,51 @@ rival's faith brought both (t93, t140 and t141 of three games), a founder got th
 Apostle alone (t61, t102), a seat too late for any Prophet got an Apostle of its
 city's Sikhism, and seven cities without a religion got none.
 
-The fort rows are read from the database and the in-game text; no logged game
-shows a unit on one.
+The fort rows were read from the database and the in-game text; what the logs say of
+them is in the next section.
+
+## Only a unit told to fortify digs in (2026-12-26)
+
+CIVVIS fortified every land soldier that had done nothing, 3 Defense Strength the
+first turn and 6 from the second. The game does it for an order alone: Fortify, Alert
+and Fortify Until Healed. Skipping the turn is not one. Our own soldiers that kept
+their tile from one turn to the next, in 1,500 logged games, by what they were doing
+at the last reading of the turn:
+
+| Activity, with all its Movement and no blow struck | Fortify turns before and after | Soldiers |
+|---|---|---:|
+| Turn skipped (`hold`) | 0, 0 | 5,504 |
+| No order (`awake`) | 0, 0 | 28,879 |
+| No order (`awake`) | 0, 2 | 11,477 |
+| Told to fortify (`operation`) | 1, 2 | 112,409 |
+| On alert or fortified before (`sentry`) | 2, 2 | 302,807 |
+
+The third row is orders given after that last reading: Fortify counts 1 at once and
+the next turn makes it 2, so no soldier could reach 2 by standing still. Another 614
+without an order read 1 afterwards; what they did in between is not known.
+
+Three more differences in the same count, all read in the library, whose every writer
+of a unit's fortify turns was followed:
+
+- A Fort, the Great Wall, a Pā, an Alcázar, the Alhambra and Mont St. Michel fortify a
+  unit when it steps onto the tile, and when the improvement is built under it. CIVVIS
+  gave it again at the start of every turn, so a unit that struck from a Fort had it
+  back one turn later. An attack or a move ends it, and standing there does not bring
+  it back.
+- A religious unit that attacks loses it too.
+- A unit that marches with its partner gives up its own.
+
+The logs bear out the first point. On such a tile 355 soldiers that had just walked
+there read 2, and still did a turn later. Of 66 that had fought from one, 58 read 0
+before the turn passed and 0 after it, and so did 127 that had not. 🟡 Why those 127
+stood at 0 is not known. The other two points rest on the library alone.
+
+The computer players were written while an idle soldier dug in by itself. At the end of
+its turn each now orders Fortify for the soldiers it gave nothing to do
+(`Game::fortify_idle_soldiers`), as a player does. A planner's own copy of the board and
+a mirrored live board are left alone. The August screen that found this order worth
+nothing (`docs/eval/2026-08-18-fortifying-the-idle-half-is-worth-nothing-and-so-is-founding.md`)
+compared it with a simulator that gave the same for free.
 
 ## Spy missions: one roll of three dice, and what follows it
 
