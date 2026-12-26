@@ -1,0 +1,42 @@
+name: site-rehearsal
+
+# A change to what publishes civvis.ai, tried on the whole site before it
+# merges: the publish job itself, with nothing sent.
+#
+# One script of `main` builds BOTH lanes, and the front page is a revision
+# from hours or days before. A pull request's own tests build a small site
+# with an empty engine (beta/publish_lanes_test.py), so nothing that needs a
+# real engine, or the real front page, was tried before the merge. On
+# 2026-12-26 two such changes merged within half an hour, each with every
+# check green: a world's file without what the front page's older script reads
+# (#10293, mended by #10330), and an address the publish could not find
+# (#10318, mended by #10360). No publish passed for an hour and a half, and a
+# promotion was lost. This job fails on both.
+#
+# `ship` waits for it where it was started (`HELD_WHERE_STARTED` in
+# tools/civvis_collab.py). About 26 merges a day change these files, and a
+# rehearsal takes one runner for some twelve minutes.
+#
+# It fails too while `main` itself cannot be published. Mend that first, then
+# run it again: `gh run rerun --failed <run-id>`.
+on:
+  pull_request:
+    paths:
+      - beta/*.sh
+      - beta/*.js
+      - beta/*.mjs
+      - beta/*.py
+      - "!beta/*test*"
+      - .github/scripts/publish-fetch.sh
+      - .github/workflows/to-test-auto-30.yml
+      - .github/workflows/site-rehearsal.yml
+
+permissions:
+  contents: read
+
+jobs:
+  site-rehearsal:
+    uses: ./.github/workflows/to-test-auto-30.yml
+    with:
+      deploy: false
+      rehearsal: true
