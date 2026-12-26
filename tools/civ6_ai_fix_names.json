@@ -131,6 +131,7 @@
 "GetType": "brga",
 "GetTypeName": "brg",
 "GetUnitCost": "brg",
+"GetUnitProgress": "brg",
 "GetUnitType": "brg",
 "GetUnits": "brg",
 "GetUnitsInPlot": "brg",
