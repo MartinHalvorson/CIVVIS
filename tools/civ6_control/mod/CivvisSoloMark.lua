@@ -790,12 +790,19 @@ Events.LocalPlayerTurnEnd.Add(function()
 	end
 	afterPerson(me);
 end);
+-- Both load callbacks can precede a usable local ID. Only retry here
+-- after one of them has requested a roster and found none.
+local retryRoster;
 -- Civ VI can refuse, when a trade has just opened for one, and hands the person their
 -- turn back. Still marked, that seat would answer none of their deals.
 Events.LocalPlayerTurnBegin.Add(function()
 	if X.CivvisSoloMark ~= thisMark then return; end
 	local loading = X.CivvisSoloLoading;
-	if cfg.RequireHarness == true and loading then loading.ended = nil; return; end
+	if cfg.RequireHarness == true and loading then
+		loading.ended = nil;
+		if retryRoster then retryRoster(); end
+		return;
+	end
 	local me = home();
 	if me == nil then return; end
 	local nextSeat = X.CivvisSoloAfter(me);
@@ -813,15 +820,28 @@ end);
 -- "Choose AI" (rivals/CivvisSetup.sql) says which of them CIVVIS plays, as it
 -- does for the mod's own AI (rivals/Observe.lua, `civvisSeat`).
 local function rivals()
+	-- DiplomacyDealView.lua:2969 treats -1 as no local player. Before
+	-- restoring a saved rival's mark, confirm which major is the person.
+	-- During handoff a borrowed rival can be local while the person's
+	-- taken slot still owns the view. Wait for the next load callback.
 	local me, order = Game.GetLocalPlayer(), {};
+	if type(me) ~= "number" or me < 0 then return; end
+	local observer = Game.GetLocalObserver and Game.GetLocalObserver();
+	local confirmed = false;
 	for _, player in ipairs(PlayerManager.GetWasEverAliveMajors()) do
 		local id = player:GetID();
-		if id ~= me then
+		if id == me then
+			confirmed = PlayerConfigurations[id]:GetSlotStatus() == SlotStatus.SS_TAKEN;
+		elseif id == observer and PlayerConfigurations[id]:GetSlotStatus() == SlotStatus.SS_TAKEN then
+			return;
+		else
 			order[#order + 1] = id;
-			if PlayerConfigurations[id]:GetSlotStatus() == SlotStatus.SS_TAKEN then
-				-- Cut off with its mark still on: nobody sits at this seat.
-				X.CivvisSoloMark(id, false);
-			end
+		end
+	end
+	if not confirmed then return; end
+	for _, id in ipairs(order) do
+		if PlayerConfigurations[id]:GetSlotStatus() == SlotStatus.SS_TAKEN then
+			X.CivvisSoloMark(id, false);
 		end
 	end
 	table.sort(order);
@@ -971,6 +991,7 @@ local function start()
 	X.CivvisSoloWelcome, X.CivvisSoloWooed = nil, nil;
 	if GameConfiguration.IsAnyMultiplayer() then return; end
 	local found, list, others, lineup = rivals();
+	if not found then return "waiting for player"; end
 	-- Only reserve seats for a working controller. Without one, the
 	-- game's own AI and the mod play them until the next load.
 	if not CivvisSoloLive() then return; end
@@ -1034,6 +1055,8 @@ local function show()
 	if playing == nil and cfg.RequireHarness ~= true then playing = true; end
 	if playing == nil then
 		local ok, found = pcall(start);
+		if ok and found == "waiting for player" then retryRoster = show; return; end
+		retryRoster = nil;
 		if ok then
 			playing = found == true;
 		else
