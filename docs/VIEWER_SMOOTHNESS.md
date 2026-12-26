@@ -5502,3 +5502,35 @@ Working the grid out takes 7 to 20 ms of the page's thread there. On a line fast
 cost nothing, the last two rows, the two are the same within what visits differ by. The world is in a
 third of a second sooner on a 5 Mbit/s phone and drawn only 70 ms sooner: from there on it is the
 processor that is waited for, not the line.
+
+## 2026-12-25 — The standings keep each player's row
+
+On 29 of 40 turns in game 7 a player changed rank, and on 32 of 40 in game
+8. A move used to rewrite a row with another player's colours, actions, names
+and figures. `alignPlayerHudRows` moves the cards still needed and compares
+each with its own previous markup. Cards whose rank stayed put stay in place.
+The table uses the old comparison by position when it has focus, when a city
+list is open, when only some seats are drawn, or when the seats differ.
+
+The other frequent change is a label. `hudAttributes` now reads from the end
+of the last attribute. Anything it cannot read leaves the panel to the HTML
+parser before writing anything. On 750 changes of panel markup recorded from
+game 7 the two comparisons agreed on every write and fallback. Two separate
+Node runs in opposite orders, 13 passes per process including warmup and
+checking, counted 18.45 and 18.01 billion instructions before, 14.98 and
+15.17 after. This measures the text comparison alone, with no card moves.
+
+Both changes together, on the six-player standings in Chrome with lean
+effects. Replay consecutive updates in one page, reading the masthead width
+after each patch to include layout. Each pair plays the same turns in both
+orders. A separate pass compared the labels, text, order, colours and the
+positions and sizes of the cards and figures after each turn.
+
+| page CPU | game | updates per pass | passes each | mean before | mean after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| quarter speed | 7 | 40 | 4 | 6.07 ms | 4.68 ms |
+| quarter speed | 8 | 40 | 4 | 7.35 ms | 6.28 ms |
+| full speed | 7 | 49 | 6 | 1.14 ms | 0.90 ms |
+
+These are times for updating and laying out the masthead. The engine runs
+on a separate thread.

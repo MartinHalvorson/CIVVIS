@@ -29105,7 +29105,10 @@ function drawPlayerHud() {
   }
   hudHtml = html;
   // Patch changed turn-plate and standings rows in place so unchanged rows skip HTML parsing.
-  if (typeof pendingHudParts !== "undefined") pendingHudParts = {root: hud, turnPlate, rowStrings: rawRowStrings.filter(Boolean), rows, windowed: Boolean(hudWindow)};
+  if (typeof pendingHudParts !== "undefined") pendingHudParts = {
+    root: hud, turnPlate, rowStrings: rawRowStrings.filter(Boolean), rows, windowed: Boolean(hudWindow),
+    rowSeats: hudWindow || openCityPlayer ? null : majors.map(p => p.id),
+  };
   patchHudMarkup(hud, html);
   const headingChanged = syncPlayerHudHeading(hud, headingHtml);
   const eloFloorMoved = syncPlayerHudEloFloor();

@@ -970,6 +970,31 @@ function hudPatchParse(markup) {
 function clearHudPatchTemplate() {
   if (hudPatchTemplate) hudPatchTemplate.innerHTML = "";
 }
+// A change of rank used to give each row the other player's colours, names,
+// buttons and labels. Move the cards first, then patch each against its own
+// markup. Require the same seats, each in one row, and leave focus alone.
+function alignPlayerHudRows(ribbon, prev, parts) {
+  const was = prev.rowSeats, now = parts.rowSeats;
+  if (!was || !now || was.length !== prev.rowStrings.length || now.length !== was.length ||
+      now.every((id, i) => id === was[i]) || ribbon.contains(document.activeElement)) return prev.rowStrings;
+  const bySeat = new Map(was.map((id, i) => [id, i]));
+  const cards = [], rows = [];
+  for (const id of now) {
+    const index = bySeat.get(id);
+    if (index === undefined) return prev.rowStrings;
+    bySeat.delete(id);
+    cards.push(ribbon.children[index]);
+    rows.push(prev.rowStrings[index]);
+  }
+  // Cards still at their old rank are already in order. The cards
+  // between them are put in place immediately before their successors.
+  let next = null;
+  for (let i = cards.length - 1; i >= 0; i--) {
+    if (was[i] !== now[i] && cards[i].nextSibling !== next) ribbon.insertBefore(cards[i], next);
+    next = cards[i];
+  }
+  return rows;
+}
 function patchPlayerHudFast(root, parts) {
   const prev = playerHudPartsCache.get(root);
   if (!prev || prev.rowStrings.length !== parts.rowStrings.length) return false;
@@ -988,11 +1013,12 @@ function patchPlayerHudFast(root, parts) {
   }
   if (prev.windowed !== parts.windowed) ribbon.classList.toggle("hud-windowed", parts.windowed);
   if (prev.rows !== parts.rows) setCssProp(ribbon.style, "--hud-rows", String(parts.rows));
+  const before = alignPlayerHudRows(ribbon, prev, parts);
   for (let i = 0; i < parts.rowStrings.length; i++) {
     const rowHtml = parts.rowStrings[i];
-    if (rowHtml === prev.rowStrings[i]) continue;
+    if (rowHtml === before[i]) continue;
     const live = ribbon.children[i];
-    if (live && hudWriteChanges(live, rowHtml, prev.rowStrings[i])) continue;
+    if (live && hudWriteChanges(live, rowHtml, before[i])) continue;
     const parsed = hudPatchParse(rowHtml);
     const fresh = parsed.firstElementChild;
     if (!live || !fresh || parsed.childElementCount !== 1 || fresh.nodeName !== live.nodeName) {
@@ -1030,6 +1056,7 @@ function hudParts(markup) {
   const part = () => ({tokens:[], parts:new Map(), order:[], live:null, nodes:[]});
   const root = part(), open = [];
   let at = root, depth = 0;
+  const keyed = markup.includes(' data-key="');
   const pieces = markup.split(/(<[^>]*>)/);
   for (let i = 0; i < pieces.length; i++) {
     const piece = pieces[i];
@@ -1039,8 +1066,8 @@ function hudParts(markup) {
       if (--depth === 0 && open.length) [at, depth] = open.pop();
       continue;
     }
-    const key = / data-key="([^"]*)"/.exec(piece)?.[1], ends = HUD_VOID_TAG.test(piece);
-    if (key !== undefined && i > 1) {
+    const key = keyed && i > 1 ? / data-key="([^"]*)"/.exec(piece)?.[1] : undefined, ends = HUD_VOID_TAG.test(piece);
+    if (key !== undefined) {
       if (at.parts.has(key) || ends) return null;
       const inner = part();
       at.tokens.push(HUD_PART); at.parts.set(key, inner); at.order.push(key);
@@ -1125,7 +1152,7 @@ function hudDifferences(was, now, writes, moves) {
     if (a[0] !== "<" || b[0] !== "<" || a[1] === "/" || b[1] === "/") return false;
     const name = hudTagName(b);
     if (name !== hudTagName(a) || /^(?:select|option|input|textarea)$/.test(name)) return false;
-    const had = hudAttributes(a), has = hudAttributes(b);
+    const had = hudAttributes(a, name), has = hudAttributes(b, name);
     if (!had || !has) return false;
     writes.push([node, had, has]);
   }
@@ -1138,13 +1165,18 @@ function hudDifferences(was, now, writes, moves) {
 }
 // A tag's attributes by name, or null for a tag written any other way than
 // `name="value"` and bare names: a quote left open is a `>` inside a value.
-function hudAttributes(tag) {
+// Read each attribute at the end of the previous one. A gap is a tag
+// for the browser to parse. Nothing to replace or to collect between matches.
+function hudAttributes(tag, name) {
   const named = new Map();
-  const odd = tag.slice(1 + hudTagName(tag).length, -1).replace(/\s+([^\s"'=<>\/]+)(?:="([^"]*)")?(?=\s|$)/g, (_, name, value) => {
-    if (!named.has(name)) named.set(name, value ?? "");
-    return "";
-  });
-  return odd.trim() ? null : named;
+  const attribute = /\s+([^\s"'=<>\/]+)(?:="([^"]*)")?(?=\s|>)/y;
+  attribute.lastIndex = 1 + name.length;
+  while (attribute.lastIndex < tag.length - 1) {
+    const at = attribute.lastIndex, found = attribute.exec(tag);
+    if (!found) return tag.slice(at, -1).trim() ? null : named;
+    if (!named.has(found[1])) named.set(found[1], found[2] ?? "");
+  }
+  return named;
 }
 // Bring `live` from the markup it was last given to `markup`. False, with
 // nothing written, when it is not known to hold `before` or the change is one
