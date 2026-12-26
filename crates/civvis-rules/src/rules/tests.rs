@@ -681,11 +681,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-25: Kupe opens at sea (`Leaders_XP2.OceanStart`).
     // 2026-12-25: the Combat Strength of a dozen leaders stands in
     // `data/abilities.json`, at the amounts it had in code.
+    // 2026-12-25: Stepwells house 1 more at Sanitation, Golf Courses at
+    // Globalization, and Kampungs at Mass Production, not Civil Engineering.
     // 2026-12-25: a government says in numbers what its Strength is for, what its
     // Palace pays and how little it tolerates others: amounts it had in code.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:eacd1c5d364d5701"
+        "fnv1a64:1c4a7bd208804f75"
     );
 }
 

@@ -7437,9 +7437,6 @@ impl Game {
                     }
                 }
             }
-            if route.owner != city.owner {
-                iys.gold += city.great_person_foreign_route_gold;
-            }
             iys.add(self.leader_route_gift(route.owner, city));
         }
         (
@@ -8156,7 +8153,8 @@ impl Game {
             self.city_established_governor_yield_effects(city.owner, city.id, tables, names);
         if incoming_foreign_routes > 0.0 {
             let arrival = self.leader_foreign_arrival(city.owner);
-            iys.gold += incoming_foreign_routes * arrival.gold;
+            iys.gold +=
+                incoming_foreign_routes * (arrival.gold + city.great_person_foreign_route_gold);
             iys.culture += incoming_foreign_routes * arrival.culture;
             if let Some(gov) = est_gov {
                 iys.gold += incoming_foreign_routes * gov.incoming_foreign_trade_gold;
@@ -8188,13 +8186,6 @@ impl Game {
                 || !city.districts.is_empty())
         {
             self.add_religion_belief_city_yields(city, tables, names, &mut ys);
-        }
-        if !player.alliances.is_empty() {
-            if let Some(partner) = self.alliance_partner(city.owner, "religious", 3) {
-                if let Some(religion) = self.players[partner].religion.as_deref() {
-                    ys.faith += self.religious_followers_in_city(city, religion);
-                }
-            }
         }
         if !city.districts.is_empty()
             && !player.dedications.is_empty()

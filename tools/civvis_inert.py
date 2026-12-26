@@ -61,6 +61,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import Iterator
 
 REPO = Path(__file__).resolve().parent.parent
 WAIVERS = Path(__file__).resolve().parent / "inert_waivers.json"
@@ -288,6 +289,7 @@ def _production_sources(repo: Path, root: Path) -> dict[str, str]:
 NAME_MACRO = re.compile(r'\bname!\(\s*"([^"]+)"\s*\)')
 EFFECTS_LOOKUP = re.compile(r'\beffects\s*\.\s*(?:get|contains_key)\(\s*"([a-z][a-z0-9_]*)"')
 EFFECT_ACCESSOR = re.compile(r"\b(fn\s+)?([a-z_]*effect[a-z_]*)\s*\(")
+EFFECT_KEY_TABLE = re.compile(r"\bfn\s+[a-z_]*effect[a-z_]*\s*\([^)]*\)\s*->\s*Name\s*\{")
 
 # Functions with "effect" in the name whose text argument is not an effect key.
 NOT_EFFECT_ACCESSORS = {
@@ -301,12 +303,13 @@ def _where(path: str, text: str, offset: int) -> str:
 
 def name_literals(sources: dict[str, str]) -> dict[str, list[str]]:
     """Every ``name!("x")`` in shipping code, with where it is — except an
-    effect accessor's key (``policy_effect(pid, name!("x"))``), which
+    effect's key (``policy_effect(pid, name!("x"))``), which
     [`effect_reads`] audits against its own waivers."""
     found: dict[str, list[str]] = collections.defaultdict(list)
     for path, text in sources.items():
+        tabled = {match.start() for match in _tabled_effect_keys(text)}
         for match in NAME_MACRO.finditer(text):
-            if _is_effect_argument(text, match.start()):
+            if match.start() in tabled or _is_effect_argument(text, match.start()):
                 continue
             found[match.group(1)].append(_where(path, text, match.start()))
     return found
@@ -334,6 +337,17 @@ def _is_effect_argument(text: str, offset: int) -> bool:
             depth -= 1
         index -= 1
     return False
+
+
+def _tabled_effect_keys(text: str) -> Iterator[re.Match[str]]:
+    """Every ``name!`` in a function named for an effect that returns a ``Name``:
+    a table of effect keys, which its callers look up."""
+    for table in EFFECT_KEY_TABLE.finditer(text):
+        depth, end = 1, table.end()
+        while end < len(text) and depth:
+            depth += {"{": 1, "}": -1}.get(text[end], 0)
+            end += 1
+        yield from NAME_MACRO.finditer(text, table.end(), end)
 
 
 def _first_text_argument(text: str, start: int) -> str | None:
@@ -369,9 +383,10 @@ def _first_text_argument(text: str, start: int) -> str | None:
 def effect_reads(sources: dict[str, str]) -> dict[str, list[str]]:
     """Every effect key shipping code looks up, with where.
 
-    Two shapes: ``effects.get("key")``, and a call to anything named for an
-    effect with the key as its first text argument. Discovered from the name
-    rather than listed, so a new accessor is covered the day it is written.
+    Three shapes: ``effects.get("key")``, a call to anything named for an
+    effect with the key as its first text argument, and a function named for an
+    effect that returns the key. Discovered from the name rather than listed,
+    so a new accessor is covered the day it is written.
     """
     found: dict[str, list[str]] = collections.defaultdict(list)
     for path, text in sources.items():
@@ -384,6 +399,8 @@ def effect_reads(sources: dict[str, str]) -> dict[str, list[str]]:
             key = _first_text_argument(text, match.end())
             if key and re.fullmatch(r"[a-z][a-z0-9_]*", key):
                 found[key].append(_where(path, text, match.start()))
+        for match in _tabled_effect_keys(text):
+            found[match.group(1)].append(_where(path, text, match.start()))
     return found
 
 

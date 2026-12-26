@@ -928,12 +928,13 @@ impl Game {
                 cids.iter()
                     .map(|cid| &self.cities[cid])
                     .filter(|source| !source.wonders.is_empty())
-                    .flat_map(|source| source.wonders.keys().map(move |wonder| (source, wonder)))
-                    .map(|(source, wonder)| {
+                    // Measured from the wonder's own plot, as `regional_wonders` is.
+                    .flat_map(|source| source.wonders.iter())
+                    .map(|(wonder, &at)| {
                         let spec = &self.rules.wonders[wonder];
                         if spec.regional_loyalty > 0.0
                             && spec.regional_range > 0
-                            && self.wdist_capped(source.pos, cpos, spec.regional_range)
+                            && self.wdist_capped(at, cpos, spec.regional_range)
                                 <= spec.regional_range
                         {
                             spec.regional_loyalty

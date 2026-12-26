@@ -149,8 +149,8 @@ fi
 # ordinary decisions (a call within so many instructions of the threshold)
 # are the same, and the fixed bonus covers that factor less code. A phase
 # called once stays a function of its own. `CIVVIS_WASM_INLINE_SCALE=1` is
-# LLVM's own inliner. Only the engine's own crate and only this wasm build;
-# the native binary is built as before.
+# LLVM's own inliner. Only this wasm build; the native binary is built as
+# before.
 #
 # 12, measured on one runner against 1 (2026-12-07, pull request #6790, play
 # to turn 120 in Node): the largest function 331 -> 98 KB, the largest
@@ -195,9 +195,12 @@ if [ "$inline_scale" != 1 ]; then
   done
 fi
 
-engine_build=(cargo rustc --lib
-  --target wasm32-unknown-unknown --release --crate-type cdylib
-  ${inline_args[@]+-- "${inline_args[@]}"})
+engine_build=(cargo rustc --lib --target wasm32-unknown-unknown --release --crate-type cdylib)
+# The flags go to every crate the engine is made of. After the command's `--`
+# they would reach only the last one, and since 2026-12 the engine is five
+# (docs/VIEWER_SMOOTHNESS.md, "The record covers every crate").
+engine_flags() { local IFS=$'\x1f'; printf '%s' "$*"; }
+export CARGO_ENCODED_RUSTFLAGS="$(engine_flags ${inline_args[@]+"${inline_args[@]}"})"
 
 # Which code a game runs, and how often, from two games played in an engine
 # that counts (tools/engine_profile.py). Told that, the compiler makes an
@@ -239,8 +242,8 @@ if [ -n "$engine_cache" ] && [ -n "$commit_ref" ]; then
 else
   (
     cd "$engine_tree"
-    CIVVIS_COMMIT="$commit" CIVVIS_COMMIT_TIME="$commit_time" CIVVIS_BUILT_AT="" "${engine_build[@]}" \
-      ${guide_args[@]+"${guide_args[@]}"}
+    CARGO_ENCODED_RUSTFLAGS="$(engine_flags ${inline_args[@]+"${inline_args[@]}"} ${guide_args[@]+"${guide_args[@]}"})" \
+      CIVVIS_COMMIT="$commit" CIVVIS_COMMIT_TIME="$commit_time" CIVVIS_BUILT_AT="" "${engine_build[@]}"
   )
 fi
 [ -f "$raw_wasm" ] || { echo "the wasm build produced nothing at $raw_wasm" >&2; exit 1; }
@@ -288,12 +291,18 @@ if command -v wasm-opt >/dev/null; then
   # unchanged (-0.00/-0.06/+0.03% on seeds 7/11/23), CPU fully compiled
   # -3.4% and compile time -13%, every game identical (watched, played and
   # save/load answer hashes).
+  #
+  # `--low-memory-unused` lets a constant added to an address go into the load
+  # or store itself. It holds of this module: its first 1,024 bytes are the far
+  # end of the stack, a megabyte deep. Without it Binaryen must allow for an
+  # address that wraps round to them.
+  shrink=(wasm-opt -O3 -ocimfs=0 --low-memory-unused "$raw_wasm")
   if [ -n "$symbols_out" ]; then
     # The printing pass leaves the optimized module byte-for-byte unchanged.
     # Its indexes name the final functions, after inlining and reordering.
-    wasm-opt -O3 -ocimfs=0 "$raw_wasm" --symbolmap -o "$out/civvis.wasm" > "$symbols_out/functions.map"
+    "${shrink[@]}" --symbolmap -o "$out/civvis.wasm" > "$symbols_out/functions.map"
   else
-    wasm-opt -O3 -ocimfs=0 "$raw_wasm" -o "$out/civvis.wasm"
+    "${shrink[@]}" -o "$out/civvis.wasm"
   fi
 else
   echo "==> wasm-opt is not installed; publishing the unshrunk module" >&2
@@ -1185,6 +1194,26 @@ else
   echo "   node is not installed; no baked openings (a first visit waits for the engine)"
 fi
 
+# A first visit's engine, in two parts: its world plays once the first is in,
+# seven tenths of the download, and the second is fetched behind it
+# (`engine_halves.mjs`, "worker.js", "an engine in two parts"). The functions
+# an opening uses are counted on the worlds baked above, so this comes after
+# them; it writes the parts' addresses into shim.js, so before cache_bust. The
+# engine itself is left as it is, and a visit that holds one is sent no part.
+# A failure costs only the head start: a first visit waits for all of it.
+# `CIVVIS_ENGINE_HALVES=0` leaves the step out.
+if [ "${CIVVIS_ENGINE_HALVES:-1}" != "0" ] && command -v node >/dev/null \
+    && grep -q "const ENGINE_HALVES = null;" "$out/shim.js"; then
+  echo "==> the engine in two parts, for a first visit"
+  cp "$out/shim.js" "$out/shim.js.before-halves"
+  node "$repo_root/beta/engine_halves.mjs" "$out" || {
+    echo "::warning::the engine could not be had in two parts; a first visit waits for all of it (beta/engine_halves.mjs)"
+    rm -rf "$out/assets/engine-halves"
+    cp "$out/shim.js.before-halves" "$out/shim.js"
+  }
+  rm -f "$out/shim.js.before-halves"
+fi
+
 # A returning visit's engine, as the difference from the one its browser
 # holds. `engine_delta.mjs` learns the engines the site serves and has served
 # from the site itself, writes what turns each into this lane's, and fills
@@ -1262,10 +1291,11 @@ fi
 # The baked openings are a bank a visit takes one file of, so they are left
 # out here and the largest is added to the count below; bake_openings.mjs
 # has written their brotli copies itself. The engine's differences are left
-# out too: a visit takes one in place of the engine, never beside it.
+# out too, and its two parts: a visit takes one or the other in place of the
+# engine, never beside it.
 viewer_files() {
   { find "$out/civvis.wasm" "$out/index.html" "$out/shim.js" "$out/worker.js" "$out/assets" \
-      \( -path "$out/assets/openings" -o -path "$out/assets/engine-deltas" \) -prune \
+      \( -path "$out/assets/openings" -o -path "$out/assets/engine-deltas" -o -path "$out/assets/engine-halves" \) -prune \
       -o -type f ! -name '*.br' -print 2>/dev/null || true; } | sort
 }
 page_files() {
@@ -1277,6 +1307,10 @@ page_files() {
       [ ! -f "$sidecar" ] || printf '%s\n' "$sidecar"
     done
   done
+}
+# What only the packing below needs: the engine's two parts.
+engine_part_files() {
+  [ ! -d "$out/assets/engine-halves" ] || find "$out/assets/engine-halves" -type f -name '*.wasm'
 }
 page_copies=false
 if command -v brotli >/dev/null; then
@@ -1306,7 +1340,7 @@ if command -v brotli >/dev/null; then
         pids=()
       fi
     fi
-  done < <({ viewer_files; page_files; } | sort -u | python3 -c '
+  done < <({ viewer_files; page_files; engine_part_files; } | sort -u | python3 -c '
 import os, sys
 paths = [line.rstrip("\n") for line in sys.stdin if line.strip()]
 paths.sort(key=lambda path: os.path.getsize(path) if os.path.exists(path) else 0, reverse=True)
@@ -1418,10 +1452,11 @@ fi
 wasm_bytes=$(wc -c < "$out/civvis.wasm" | tr -d ' ')
 # The engine's differences are not part of the bundle either: they are the
 # engine again, in the form a browser that holds an older one takes it, and
-# beta/engine_delta.mjs holds them to a budget of their own.
+# beta/engine_delta.mjs holds them to a budget of their own. Nor are its two
+# parts, which are the engine again in the form a first visit takes it.
 # Nor is the engine's gzip copy, for the reason its brotli copy is not.
 # --- the bundle's weight: tools/test_bundle_budget.py runs from here ---
-bundle_bytes=$(find "$out" -path "$out/assets/engine-deltas" -prune -o -type f ! -name '*.br' ! -name 'civvis.wasm.gz' -exec wc -c {} + | tail -1 | awk '{print $1}')
+bundle_bytes=$(find "$out" \( -path "$out/assets/engine-deltas" -o -path "$out/assets/engine-halves" \) -prune -o -type f ! -name '*.br' ! -name 'civvis.wasm.gz' -exec wc -c {} + | tail -1 | awk '{print $1}')
 # --- the bundle's weight: to here ---
 # The largest single file of everything that is uploaded, whatever it is:
 # the budget below is held to the bundle, and this to Cloudflare's own limit.
@@ -1496,6 +1531,9 @@ if [ -f "$out/civvis.wasm.br" ]; then
     echo "              $(printf "%'d" "$(wc -c < "$out/civvis.wasm.gz" | tr -d ' ')") bytes gzip, for what does not read brotli"
   fi
 fi
+for part in "$out"/assets/engine-halves/*.wasm.br; do
+  [ ! -f "$part" ] || echo "  a part      $(printf "%'d" "$(wc -c < "$part" | tr -d ' ')") bytes brotli, of the engine a first visit takes in two"
+done
 echo "  download    $(printf "%'d" "$download_bytes") bytes for the whole game page"
 echo "  bundle      $(printf "%'d" "$bundle_bytes") bytes on disk"
 if [ "$delta_count" -gt 0 ]; then

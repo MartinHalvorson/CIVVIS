@@ -1109,20 +1109,22 @@ pub struct DistrictForecast {
 }
 
 impl Game {
-    /// The district `pid`'s civilization actually builds for `family`: the
-    /// civ's unique replacement where one exists, otherwise the family
-    /// itself.  (The AI keeps its own copy in `ai.rs`; this is the
-    /// game-side canonical form so the calculator cannot depend on an AI.)
+    /// The district `pid`'s civilization builds for `family`: its unique
+    /// replacement where it has one, otherwise the family itself. The engine
+    /// blocks the ordinary district for a civilization with its own.
     pub fn civ_district_variant(&self, pid: usize, family: &str) -> Name {
-        let civ = self.players[pid].civ.as_str();
+        let family = Name::new(family);
         self.rules
             .districts
             .iter()
             .find(|(_, spec)| {
-                spec.replaces == Some(Name::new(family)) && spec.unique_to.as_deref() == Some(civ)
+                spec.replaces == Some(family)
+                    && spec
+                        .unique_to
+                        .as_deref()
+                        .is_some_and(|civ| self.owns_civ_unique(pid, civ))
             })
-            .map(|(name, _)| *name)
-            .unwrap_or_else(|| Name::new(family))
+            .map_or(family, |(name, _)| *name)
     }
 
     /// Every district `pid`'s civilization can ever build, uniques standing
