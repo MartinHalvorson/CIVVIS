@@ -765,7 +765,9 @@ def worth(
     scales = ability.scale
     if not isinstance(scales, tuple):
         scales = (scales,) * len(ability.modifiers)
-    for modifier, scale in zip(ability.modifiers, scales, strict=True):
+    if len(scales) != len(ability.modifiers):
+        raise ValueError(f"{len(scales)} scales for {', '.join(ability.modifiers)}")
+    for modifier, scale in zip(ability.modifiers, scales):
         if ability.requirement:
             row = tables["RequirementArguments"].get((modifier, ability.argument))
             if row is None and (modifier,) not in tables["Requirements"]:
