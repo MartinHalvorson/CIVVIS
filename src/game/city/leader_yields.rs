@@ -260,8 +260,8 @@ impl Game {
 
     /// `LUDWIG_CULTURE_TOURISM_DISTRICTS`: with Castles, a Wonder and a
     /// district each pay their Culture adjacency again as Tourism. Lists the
-    /// tiles that pay and how much.
-    pub(in crate::game) fn swan_king_tourism(&self, pid: usize) -> Vec<(Pos, f64)> {
+    /// tiles that pay, each with its city, and how much.
+    pub(in crate::game) fn swan_king_tourism(&self, pid: usize) -> Vec<(u32, Pos, f64)> {
         let row = LeaderYields::SwanKing;
         if !self.owns_civ_unique(pid, "Germany")
             || self.leader_yields(pid, row).is_none()
@@ -275,18 +275,18 @@ impl Game {
             sites.extend(
                 city.wonders
                     .values()
-                    .map(|&at| (at, self.swan_king_culture(pid, at))),
+                    .map(|&at| (id, at, self.swan_king_culture(pid, at))),
             );
             for &(district, ref positions) in &city.districts.0 {
                 for &at in positions {
                     if self.district_is_active(city, district, at) {
                         let paid = self.district_yields_for_city(city, district, at, None);
-                        sites.push((at, paid.culture));
+                        sites.push((id, at, paid.culture));
                     }
                 }
             }
         }
-        sites.retain(|&(_, tourism)| tourism > 0.0);
+        sites.retain(|&(_, _, tourism)| tourism > 0.0);
         sites
     }
 
