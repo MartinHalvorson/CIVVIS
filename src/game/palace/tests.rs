@@ -65,8 +65,8 @@ fn the_palace_goes_to_the_most_populous_city_and_stays_there() {
     game.transfer_city(as_large, 1, true);
     assert_eq!(capital(&game, 0), Some(large));
 
-    let saved = serde_json::to_string(&crate::protocol::save_value(&game).unwrap()).unwrap();
-    let loaded: Game = serde_json::from_str(&saved).unwrap();
+    let saved = crate::protocol::save_value(&game).unwrap();
+    let loaded = crate::protocol::game_from_save(saved).unwrap();
     assert_eq!(capital(&loaded, 0), Some(large));
 }
 
