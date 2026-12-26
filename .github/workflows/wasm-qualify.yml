@@ -1,5 +1,5 @@
 name: wasm-qualify
-# TEMPORARY, on this branch only: the site's game under callgrind.
+# TEMPORARY, on this branch only: two engines timed by turns.
 on:
   workflow_dispatch:
     inputs:
@@ -8,30 +8,28 @@ on:
         type: string
 permissions:
   contents: read
+  actions: read
 jobs:
-  counts:
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    env:
-      CARGO_PROFILE_RELEASE_DEBUG: "1"
-      CARGO_INCREMENTAL: 0
+  pairs:
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.source_ref }}
-          fetch-depth: 1
-      - uses: dtolnay/rust-toolchain@stable
-      - run: bash .github/scripts/install-apt-packages.sh valgrind || (sudo apt-get update -q && sudo apt-get install -y -q valgrind)
-      - run: cargo build --release --bin civvis
+      - uses: actions/setup-node@v4
+        with: {node-version: 25}
+      - run: if [ "$RUNNER_OS" = macOS ]; then brew install -q binaryen; else bash .github/scripts/install-apt-packages.sh binaryen; fi
+      - uses: actions/download-artifact@v4
+        with: {name: engine-every-thin, path: a, run-id: 51885075874, github-token: "${{ github.token }}"}
+      - uses: actions/download-artifact@v4
+        with: {name: engine-simd, path: b, run-id: 51888135683, github-token: "${{ github.token }}"}
       - run: |
-          ls -l target/release/civvis; valgrind --version
-          time ./target/release/civvis site-bench --no-documents --seed 101 --turns 100 | tail -30
-          mkdir out
-          (time valgrind --tool=callgrind --callgrind-out-file=out/s101.out ./target/release/civvis site-bench --no-documents --seed 101 --turns 100 > out/s101.txt 2> out/s101.err) &
-          (time valgrind --tool=callgrind --callgrind-out-file=out/s102.out ./target/release/civvis site-bench --no-documents --seed 102 --turns 100 > out/s102.txt 2> out/s102.err) &
-          wait; tail -3 out/*.err; gzip out/*.out; ls -l out
-      - uses: actions/upload-artifact@v4
-        with:
-          name: callgrind
-          path: out
-          retention-days: 7
+          for x in a b; do
+            wasm-opt -O3 -ocimfs=0 --low-memory-unused $x/qualification/civvis.wasm -o $x.opt.wasm
+            node tools/engine_hints.mjs $x.opt.wasm $x.wasm
+          done
+          ls -l *.wasm; node --version
+          node .github/lab/pairs.mjs a.wasm b.wasm 6
