@@ -525,23 +525,34 @@ on which tile. It reads the scripts only. `not_compared` names the other files t
 
 ### Compare the three builds before publishing
 
-Use Node.js and Lua 5.1 on the release machine. Supply the website's
+Use Node.js, Python, Git and Lua 5.1 in the release checkout. Supply the website's
 [`civvis.wasm`](https://www.civvis.ai/civvis.wasm) and the staged `content`
 directory. Use trusted local copies. The first command checks the built-in
 planner without a desktop program. The second includes `civvis_orders` from
 the companion download. Neither command launches Civ VI or logs into Steam.
 
 ```sh
-node tools/workshop_parity.mjs civvis.wasm ~/AI-fix-stage/content
-node tools/workshop_parity.mjs civvis.wasm CIVVIS.app/Contents/Resources/civvis_orders ~/AI-fix-stage/content
+node tools/workshop_parity.mjs --release civvis.wasm ~/AI-fix-stage/content
+node tools/workshop_parity.mjs --release civvis.wasm CIVVIS.app/Contents/Resources/civvis_orders ~/AI-fix-stage/content
 ```
 
 The check compares the picker with the website's named players, reads
 the enabled settings from every packaged planner and deals the same
-seeds through the website and the Workshop script. It stops on a mismatch.
-Keep the JSON with the release checksums. Matching names, settings and
-deals still leave the two game engines free to resolve orders differently.
-Check game results separately.
+seeds through the website and the Workshop script. The browser module's
+own commit identifies the original source files in the local clone.
+Compare their contents with the shared source ID in the Lua loader. A
+change to tactics, production, common rules or data can leave every
+enabled setting unchanged. A change only to the real-game adapter or the
+website's presentation can leave the shared ID unchanged.
+
+Use `--release` before publishing. It requires both source identities
+and stops on a missing revision, a different fingerprint, a missing
+strategy or a different deal. Keep the JSON with the release checksums.
+For local experiments with an unstamped browser, omit `--release`.
+A null `shared_source_match` means that the sources are unverified.
+A match identifies the common source before browser optimizations.
+It cannot establish identical outcomes in two different games. Also
+check the actual [Single Player handoffs](CIV6_PLANNER.md#isolated-game-check-on-macos).
 
 ### Publish the existing item
 

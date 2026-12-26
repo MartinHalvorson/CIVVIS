@@ -17,6 +17,7 @@ import contextlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -83,6 +84,29 @@ def read_uint(data: bytes, start: int) -> tuple[int, int]:
     raise ValueError("invalid WebAssembly section length")
 
 
+def initial_data(memory: bytes) -> list[bytes]:
+    """Encode only the populated spans of the initialized heap.
+
+    Fresh Wasm memory and an absent word in the Lua image both read as zero.
+    Each explicit zero costs four characters in the game's loading scripts.
+    Skip long runs, keeping the edges word-aligned for the Lua bulk writer.
+    """
+    heap = memory[STACK:].rstrip(b"\0")
+    segments = []
+
+    def emit(start: int, end: int) -> None:
+        if end > start:
+            segments.append(b"\x00\x41" + uint(STACK + start, True) + b"\x0b"
+                            + uint(end - start) + heap[start:end])
+
+    start = 0
+    for gap in re.finditer(rb"\x00{64,}", heap):
+        emit(start, (gap.start() + 3) & ~3)
+        start = gap.end() & ~3
+    emit(start, len(heap))
+    return segments
+
+
 def snapshot(wasm: Path, output: Path) -> None:
     """Replace the initial heap with Rust's own initialized memory.
 
@@ -94,6 +118,8 @@ def snapshot(wasm: Path, output: Path) -> None:
     mem = subprocess.check_output(["node", "-e", PRIME, str(wasm)])
     if len(mem) % PAGE or len(mem) <= STACK:
         raise ValueError("invalid initialized memory")
+    segments = initial_data(mem)
+    segment_count = uint(len(segments))
     data = wasm.read_bytes()
     result = bytearray(data[:8])
     offset = 8
@@ -113,7 +139,7 @@ def snapshot(wasm: Path, output: Path) -> None:
         if tag == 6 and body != b"\x01\x7f\x01\x41" + uint(STACK, True) + b"\x0b":
             raise ValueError("expected the stack pointer as the only global")
         if tag == 12:  # data count
-            body = b"\x01"
+            body = segment_count
         if tag == 11:  # data
             count, pos = read_uint(body, 0)
             for _ in range(count):
@@ -126,8 +152,7 @@ def snapshot(wasm: Path, output: Path) -> None:
                 pos += size
             if pos != len(body):
                 raise ValueError("invalid data section")
-            heap = mem[STACK:].rstrip(b"\0")
-            body = b"\x01\x00\x41" + uint(STACK, True) + b"\x0b" + uint(len(heap)) + heap
+            body = segment_count + b"".join(segments)
         result.extend(bytes([tag]) + uint(len(body)) + body)
     if not {5, 6, 11}.issubset(seen):
         raise ValueError("not a Rust decision module")

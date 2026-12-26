@@ -21,6 +21,7 @@ import tempfile
 import zipfile
 
 import civ6_embedded_orders as worker
+import workshop_sources
 from civ6_control import planner, rivals, solo
 
 ROOT = worker.ROOT
@@ -50,7 +51,7 @@ def source_id() -> str:
     # Hash content rather than mtimes, a git label, or selected plan names.
     # The controller and SQL are assembled from source on every release.
     files = [ROOT / name for name in worker.inputs()]
-    files.extend([Path(__file__).resolve(), *EVENTS, rivals.SOURCE / "CivvisSetup.sql",
+    files.extend([Path(__file__).resolve(), Path(workshop_sources.__file__).resolve(), *EVENTS, rivals.SOURCE / "CivvisSetup.sql",
                   ROOT / "tools/civ6_brain.py", ROOT / "tools/civ6_solo.py", ROOT / "tools/hotseat_options.py",
                   ROOT / "tools/civ6_control/solo.py", ROOT / "tools/civ6_control/mod/CivvisSoloEmbedded.lua"])
     for pattern in ("*.py", "*.lua"):
@@ -140,7 +141,9 @@ def compile_and_test(jobs: int, directory: Path) -> tuple[dict, dict]:
     names = plans(roster, (rivals.SOURCE / "CivvisSetup.sql").read_text(encoding="utf-8"), solo.planner_lanes())
     print(f"Generating {len(names)} strategies in Lua", file=sys.stderr, flush=True)
     pages = planner.render(wasm.read_bytes())
-    receipt = {"sha256": checksums(pages), "roster": roster, "replay": {}}
+    shared = workshop_sources.local()
+    pages["CivvisPlanner.lua"] += f'CivvisPlanner.shared="{shared}"\n'
+    receipt = {"sha256": checksums(pages), "roster": roster, "replay": {}, "shared_sha256": shared}
     for name, source in pages.items():
         (directory / name).write_bytes(source.encode())
     # Separate Lua processes have separate heaps. Limit parallelism even
