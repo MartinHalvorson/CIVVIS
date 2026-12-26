@@ -7920,13 +7920,24 @@ impl Game {
                 *unit,
             )
         });
-        for unit_id in units {
+        for &unit_id in &units {
             if let Some(destination) = self.peaceful_city_transfer_destination(unit_id, city_id) {
                 self.relocate(unit_id, destination);
             } else {
                 // A malformed scenario with no legal remaining base must not
                 // hand the seller's unit to the buyer.
                 self.remove_unit(unit_id);
+            }
+        }
+        // Each goes to the nearest tile that takes it, which need not be the
+        // same one for a soldier and the unit linked to it.
+        for unit_id in units {
+            let parted = self.units.get(&unit_id).is_some_and(|unit| {
+                let peer = unit.linked_to.and_then(|peer| self.units.get(&peer));
+                peer.is_some_and(|peer| peer.pos != unit.pos)
+            });
+            if parted {
+                self.unlink(unit_id);
             }
         }
     }

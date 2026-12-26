@@ -659,7 +659,7 @@ mod enkidu;
 mod follower_beliefs;
 mod research_alliance;
 pub use emergencies::EmergencyMarks;
-pub(crate) use emergencies::{emergency_is_a_war, emergency_is_aid};
+pub(crate) use emergencies::{emergency_is_a_war, emergency_is_aid, emergency_strength_loss};
 /// What a nuclear detonation does to one tile of ground. See
 /// `game/nuclear_blast.rs`.
 mod nuclear_blast;
