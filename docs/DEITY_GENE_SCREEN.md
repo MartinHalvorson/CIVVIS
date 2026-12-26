@@ -90,6 +90,7 @@ mean turn 174, spread 15). Seats on the live rules, every victory open:
 | **with the live Congress rules (#9854), the same maps** | **150** | **31%** | **turn 155** | **turn 173** | **Science 83, Diplomacy 17, Religion 2, Culture 1** |
 | `8b76fdd595` of 2026-12-26 without the live era clock and Settler pace, maps 942000000+ | 200 | 46% | turn 157 | turn 172 | Science 95, Diplomacy 11, Religion 3 |
 | **with them (#10695), the same build and maps** | **200** | **52%** | **turn 152** | **turn 169** | **Science 77, Diplomacy 15, Religion 2, Culture 1** |
+| **with the pace walking a short chair's Settlers too (#10752), the same maps** | **200** | **44%** | **turn 153** | **turn 169** | **Science 96, Diplomacy 12, Religion 3** |
 | live, Deity, 2026-12-24, Diplomatic on | 6 | 5 | turn 152 | | none |
 
 The pass marks were written before each simulated row from "pace 480, new maps" on was played:
