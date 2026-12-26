@@ -41,6 +41,9 @@ A run directory holds `events.jsonl`, or `events.jsonl.gz` as
 `tools/live_ledger.py pull` copies it: until 2026-12-26 this tool read only
 the first, so a census of the ledger's games read "0 runs".
 
+`--rows FILE...` prints the `--fates` table of simulated games, from the
+`settler_fates` column of gene-screen rows, so the two can be laid side by side.
+
 `--fates` says what became of every Settler after the founder, not only the
 captured ones ([`settler_fates`]). The 37 six-player Deity games against
 RHAI v5 that the ledger held on 2026-12-26 (played 2026-12-20..24) had 210:
@@ -643,9 +646,54 @@ def _quartiles(values: list[int]) -> str:
     return f"{at(.25)} / {at(.5)} / {at(.75)} / {at(.9)}"
 
 
-def format_fates(fates: list[dict]) -> str:
-    """The table of [`FATES`]: how many, and the turns each Settler was on the board."""
-    runs = len({fate["run"] for fate in fates})
+#: The lists of a simulated row's `settler_fates` column, and the fate each is.
+ROW_FATES = (("founded", "founded"), ("taken_by_rivals", "taken by a rival"),
+             ("taken_by_barbarians", "taken by barbarians"), ("lost", "lost"),
+             ("never_founded", "never founded"))
+
+
+def row_fates(paths: list[Path]) -> tuple[list[dict], int]:
+    """The same records from simulated games, and how many rows gave them.
+
+    A gene-screen row carries `settler_fates`: for each fate, the turns each
+    Settler of the seat was on the board (`src/bin/gene_screen/settler_fates.rs`,
+    which keeps this tool's definitions). Only the measured seat's rows are
+    read (`kind` is `game`; a rival chair's is `rival`), and a row written
+    before the column existed is skipped. A record has no unit and no end turn.
+    """
+    fates, rows = [], 0
+    for path in paths:
+        path = Path(path)
+        opener = gzip.open if path.suffix == ".gz" else open
+        with opener(path, "rt", errors="replace") as handle:
+            for line in handle:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                column = row.get("settler_fates") if isinstance(row, dict) else None
+                if not isinstance(column, dict) or row.get("kind") != "game":
+                    continue
+                rows += 1
+                run = f"{path.name}:{row.get('seed')}"
+                with_city = _int(column.get("taken_with_city"), 0)
+                for key, name in ROW_FATES:
+                    for turns in column.get(key) or []:
+                        went_with_city = key == "taken_by_rivals" and with_city > 0
+                        with_city -= went_with_city
+                        fates.append({"run": run, "fate": name, "turns": _int(turns, 0),
+                                      "with_city": went_with_city})
+    return fates, rows
+
+
+def format_fates(fates: list[dict], runs: int | None = None, of: str = "runs") -> str:
+    """The table of [`FATES`]: how many, and the turns each Settler was on the board.
+
+    `runs` is how many games were read, when some of them had no Settler to
+    list; left out, it is the number of runs the records name.
+    """
+    if runs is None:
+        runs = len({fate["run"] for fate in fates})
     total = len(fates)
     head = ["what became of it", "Settlers", "share", "turns on the board: p25 / p50 / p75 / p90"]
     lines = ["| " + " | ".join(head) + " |", "|" + "|".join("---" for _ in head) + "|"]
@@ -657,7 +705,7 @@ def format_fates(fates: list[dict]) -> str:
         share = f"{100 * len(rows) / total:.0f}%" if total else "-"
         lines.append(f"| {name} | {len(rows)} | {share} | "
                      f"{_quartiles([fate['turns'] for fate in rows])} |")
-    lines.append(f"| **total** | **{total}** | | {runs} runs |")
+    lines.append(f"| **total** | **{total}** | | {runs} {of} |")
     slow = sum(1 for fate in fates if fate["fate"] == "founded" and fate["turns"] >= 10)
     unfounded = sum(1 for fate in fates if fate["fate"] != "founded")
     waited = sum(fate["turns"] for fate in fates)
@@ -667,7 +715,8 @@ def format_fates(fates: list[dict]) -> str:
                  f"{slow} of the founders took 10 turns or more. "
                  f"Settler-turns on the board: {waited}, of which {wasted} by Settlers "
                  f"that built no city.")
-    longest = sorted((fate for fate in fates if fate["fate"] != "founded"),
+    longest = sorted((fate for fate in fates
+                      if fate["fate"] != "founded" and fate.get("end") is not None),
                      key=lambda fate: -fate["turns"])[:8]
     for fate in longest:
         lines.append(f"- {fate['run']} unit {fate['unit']}: {fate['fate']} at turn "
@@ -853,8 +902,15 @@ def main(argv: list[str] | None = None) -> int:
                         help="glob for run directories under --all (default: civvis-*)")
     parser.add_argument("--fates", action="store_true",
                         help="what became of every Settler, not only the captured ones")
+    parser.add_argument("--rows", nargs="+", metavar="FILE", type=Path,
+                        help="the --fates table of simulated games: gene-screen row files")
     args = parser.parse_args(argv)
 
+    if args.rows:
+        fates, rows = row_fates(args.rows)
+        print(json.dumps(fates, indent=1, sort_keys=True) if args.json
+              else format_fates(fates, runs=rows, of="rows"))
+        return 0
     if args.fates:
         if args.all is not None:
             fates = fates_census(args.all, args.match)

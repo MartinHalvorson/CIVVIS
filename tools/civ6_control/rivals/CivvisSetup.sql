@@ -8,6 +8,8 @@ INSERT INTO Parameters
 VALUES
   ('CivvisLineup', 'Choose AI', 'Choose CIVVIS AI fix, the original Firaxis AI, or both. Set CIVVIS bonuses in Advanced Setup.',
    'CivvisLineups', 'site', 'Game', 'CIVVIS_LINEUP', 'BasicGameOptions', 45, 0, 0, 0),
+  ('CivvisShowStrategies', 'Show CIVVIS strategies', 'Hover over a leader portrait in the top right to see the strategy of a CIVVIS opponent you have met.',
+   'bool', 0, 'Game', 'CIVVIS_SHOW_STRATEGIES', 'BasicGameOptions', 46, 0, 0, 0),
   ('CivvisOpenBook', 'CIVVIS open playbooks', 'See how rivals you have met change plans in Reports. Leave off to keep their decisions secret.',
    'bool', 0, 'Game', 'CIVVIS_OPEN_BOOK', 'GameOptions', 216, 0, 0, 0);
 
@@ -25,6 +27,8 @@ INSERT INTO ParameterDependencies
   (ParameterId, ConfigurationGroup, ConfigurationId, Operator, ConfigurationValue)
 VALUES
   ('CivvisLineup',   'Game', 'WORLD_BUILDER', 'NotEquals', 1),
+  ('CivvisShowStrategies', 'Game', 'WORLD_BUILDER', 'NotEquals', 1),
+  ('CivvisShowStrategies', 'Game', 'CIVVIS_LINEUP', 'NotEquals', 'firaxis'),
   ('CivvisNetworkLineup', 'Game', 'WORLD_BUILDER', 'NotEquals', 1),
   ('CivvisNetworkLineup', 'Game', 'RULESET', 'Exists', 'RULESET_STANDARD,RULESET_EXPANSION_1,RULESET_EXPANSION_2'),
   ('CivvisOpenBook', 'Game', 'WORLD_BUILDER', 'NotEquals', 1),
