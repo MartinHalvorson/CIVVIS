@@ -498,23 +498,23 @@ class Function:
             text = self.address(a, offset)
             if ty == I64:
                 out = self.result_slot(I64)
-                self.emit(f"{out.lo},{out.hi}=load64(m,{text})")
+                self.emit(f"{out.lo},{out.hi}=M.load64(m,{text})")
                 self.stack.append(out)
             else:
-                self.push(Value(F64, f"N.f64(load64(m,{text}))", deps=a.deps, mem=True))
+                self.push(Value(F64, f"N.f64(M.load64(m,{text}))", deps=a.deps, mem=True))
             return
         a = self.stack.pop()
         text = self.address(a, offset)
         mem = dict(deps=a.deps, mem=True)
         if what in ("load", "load32_u", "load32_s"):
-            lo = f"m[{self.index_of(text)}]" if hint >= 2 else f"load32(m,{text})"
+            lo = f"m[{self.index_of(text)}]" if hint >= 2 else f"M.load32(m,{text})"
             if ty == F32:
                 self.push(Value(F32, f"N.f32_bits({lo})", **mem))
                 return
             v = Value(I32, lo, **mem)
         else:
             size = what[4:].split("_")[0]
-            v = Value(I32, f"load{size}(m,{text})", top=255 if size == "8" else 65535, **mem)
+            v = Value(I32, f"M.load{size}(m,{text})", top=255 if size == "8" else 65535, **mem)
             if what.endswith("_s"):
                 v = Value(I32, f"N.extend{size}({v.lo})", **mem)
         if ty == I64:
@@ -554,7 +554,7 @@ class Function:
                 self.emit(f"m[{self.index_of(self.address(a, offset))}]={lo}")
                 self.emit(f"m[{self.index_of(self.address(a, offset + 4))}]={hi}")
             else:
-                self.emit(f"store64(m,{self.address(a, offset)},{lo},{hi})")
+                self.emit(f"M.store64(m,{self.address(a, offset)},{lo},{hi})")
             return
         v = self.stack.pop()
         a = self.stack.pop()
@@ -565,9 +565,9 @@ class Function:
             if hint >= 2:
                 self.emit(f"m[{self.index_of(text)}]={lo}")
             else:
-                self.emit(f"store32(m,{text},{lo})")
+                self.emit(f"M.store32(m,{text},{lo})")
         else:
-            self.emit(f"{what}(m,{text},{lo})")
+            self.emit(f"M.{what}(m,{text},{lo})")
 
     # Arithmetic
 
@@ -650,7 +650,7 @@ class Function:
                 elif k is not None and k >= S and a.top * (W - k) < EXACT:
                     wide(f"{a.lo}*-{W - k}", -a.top * (W - k), 0, min(32, a.zeros + b.zeros))
                 else:
-                    done(f"mul({a.lo},{b.lo})")
+                    done(f"N.mul({a.lo},{b.lo})")
                 return
         if op == "shl":
             if k is not None:
@@ -728,7 +728,7 @@ class Function:
                 one, other = (a, b) if a.top <= 1 else (b, a)
                 done(f"({other.lo}%2*{one.lo})", top=1)
                 return
-            done(f"band({a.lo},{b.lo})", top=min(a.top, b.top), zeros=max(a.zeros, b.zeros))
+            done(f"N.band({a.lo},{b.lo})", top=min(a.top, b.top), zeros=max(a.zeros, b.zeros))
             return
         if op == "or":
             if k == 0:
@@ -762,7 +762,7 @@ class Function:
                     deps, mem = a.deps, a.mem
                     done(f"({a.lo}-{a.lo}%{1 << hi}+{k}" + (f"+{a.lo}%{1 << lo})" if lo else ")"), top=most)
                 return
-            done(f"bor({a.lo},{b.lo})", top=(1 << max(a.top, b.top).bit_length()) - 1, zeros=min(a.zeros, b.zeros))
+            done(f"N.bor({a.lo},{b.lo})", top=(1 << max(a.top, b.top).bit_length()) - 1, zeros=min(a.zeros, b.zeros))
             return
         if op == "xor":
             if k == 0:
@@ -791,7 +791,7 @@ class Function:
                 deps, mem = a.deps, a.mem
                 done(f"({a.lo}%{2 * k}>={k} and {a.lo}-{k} or {a.lo}+{k})", top=(1 << max(a.top, k).bit_length()) - 1)
                 return
-            done(f"bxor({a.lo},{b.lo})", top=(1 << max(a.top, b.top).bit_length()) - 1, zeros=min(a.zeros, b.zeros))
+            done(f"N.bxor({a.lo},{b.lo})", top=(1 << max(a.top, b.top).bit_length()) - 1, zeros=min(a.zeros, b.zeros))
             return
         if op in ("rotl", "rotr"):
             if k is not None:
@@ -998,7 +998,7 @@ class Function:
         # Everything else goes through a helper with two results.
         del self.stack[-2:]
         out = self.result_slot(I64)
-        fn = "mul64" if op == "mul" else f"N.{op}64"
+        fn = f"N.{op}64"
         self.emit(f"{out.lo},{out.hi}={fn}({a.lo},{a.hi},{b.lo},{b.hi})")
         self.stack.append(out)
 
@@ -1233,7 +1233,7 @@ class Function:
                     args = ",".join(self.norm(v).lo for v in self.stack[-3:])
                     del self.stack[-3:]
                     self.settle()
-                    self.emit(f"copy(m,{args})" if op == 0xfc0a else f"M.fill(m,{args})")
+                    self.emit(f"M.copy(m,{args})" if op == 0xfc0a else f"M.fill(m,{args})")
             else:
                 raise ValueError(f"unsupported opcode {op:#x} at byte {r.pos}")
         if self.here:

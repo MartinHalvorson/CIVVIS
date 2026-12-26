@@ -183,7 +183,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<SpacePersonCall> {
-        let ext_projects = self.victory_planning;
+        let ext_projects = self.plays_planning_rules();
         let lane_ok = self.raced_target() == Some(VictoryTarget::Science)
             || (ext_projects
                 && g.victory_conditions.science

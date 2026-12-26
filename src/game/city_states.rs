@@ -814,59 +814,9 @@ impl Game {
         if !self.can_send_envoy(pid, minor) {
             return Err("invalid city-state".into());
         }
-        // Diplomatic League reacts to the first envoy actually sent; Amani's
-        // virtual Envoys do not consume that one-time trigger.
         let existing = self.raw_envoys_at(pid, minor);
-        let first_bonus = if existing == 0 {
-            self.policy_effect(pid, crate::name!("first_envoy_bonus")) as i64
-        } else {
-            0
-        };
-        let different_government_bonus = self
-            .suzerain_of_uncached(minor)
-            .filter(|leader| *leader != pid)
-            .filter(|leader| self.players[*leader].government != self.players[pid].government)
-            .map(|_| {
-                self.policy_effect(pid, crate::name!("different_government_envoy_bonus")) as i64
-            })
-            .unwrap_or(0);
-        // Tamar: `ADJUST_DUPLICATE_INFLUENCE_TOKEN_WHEN_SAME_RELIGION` 1. An
-        // Envoy counts double at a city-state that follows the religion of more
-        // than half of Tamar's cities, whoever founded it: all 29 logged Envoys
-        // where it did, 12 of them with that religion not Tamar's own, and none
-        // of the 26 where it did not.
-        let same_religion_bonus = self
-            .majority_religion_of(pid)
-            .filter(|religion| {
-                self.player_city_ids(minor)
-                    .first()
-                    .is_some_and(|city| self.city_religion(&self.cities[city]) == Some(*religion))
-            })
-            .map(|_| self.civ_effect(pid, crate::name!("same_religion_envoy_bonus")) as i64)
-            .unwrap_or(0);
-        let amount = 1 + first_bonus + different_government_bonus + same_religion_bonus;
-        let papal_religion = self.players[pid].religion.clone();
-        let papal_pressure = papal_religion
-            .as_deref()
-            .map(|religion| {
-                self.religion_belief_effect(religion, crate::name!("envoy_religious_pressure"))
-            })
-            .unwrap_or(0.0);
         self.players[pid].envoys_free -= 1;
-        self.land_envoys(pid, minor, amount);
-        if papal_pressure > 0.0 {
-            if let Some(city) = self.player_city_ids(minor).first().copied() {
-                if let Some(religion) = papal_religion {
-                    *self
-                        .cities
-                        .get_mut(&city)
-                        .unwrap()
-                        .pressure
-                        .entry(religion)
-                        .or_insert(0.0) += papal_pressure;
-                }
-            }
-        }
+        self.envoy_arrives(pid, minor);
         // Actual final-patch behavior is narrower than the Civilopedia's
         // summary: the first manually sent Envoy and sends that merely tie the
         // lead do not grow borders. Policy, quest, Governor, and other free
@@ -886,6 +836,84 @@ impl Game {
             }
         }
         Ok(())
+    }
+
+    /// One Envoy reaches `minor`. All of them take the same way, whatever brought
+    /// them: sent by hand, or earned by a quest, a first meeting, a levy or a
+    /// belief (`GameCore_XP2.dll` 0x9a7b48). Of the logged quests done with
+    /// Diplomatic League in, those that brought the first Envoy brought two.
+    pub(super) fn envoy_arrives(&mut self, pid: usize, minor: usize) {
+        // Amani's Envoys are not ones that were sent, so they do not make the
+        // next one the second.
+        let first = if self.raw_envoys_at(pid, minor) == 0 {
+            self.policy_effect(pid, crate::name!("first_envoy_bonus")) as i64
+        } else {
+            0
+        };
+        let different_government = self
+            .suzerain_of_uncached(minor)
+            .filter(|leader| *leader != pid)
+            .filter(|leader| self.players[*leader].government != self.players[pid].government)
+            .map(|_| {
+                self.policy_effect(pid, crate::name!("different_government_envoy_bonus")) as i64
+            })
+            .unwrap_or(0);
+        // Tamar: `ADJUST_DUPLICATE_INFLUENCE_TOKEN_WHEN_SAME_RELIGION` 1. An
+        // Envoy counts double at a city-state that follows the religion of more
+        // than half of Tamar's cities, whoever founded it: all 29 logged Envoys
+        // where it did, 12 of them with that religion not Tamar's own, and none
+        // of the 26 where it did not.
+        let same_religion = self
+            .majority_religion_of(pid)
+            .filter(|religion| {
+                self.player_city_ids(minor)
+                    .first()
+                    .is_some_and(|city| self.city_religion(&self.cities[city]) == Some(*religion))
+            })
+            .map(|_| self.civ_effect(pid, crate::name!("same_religion_envoy_bonus")) as i64)
+            .unwrap_or(0);
+        let amount = 1 + first + different_government + same_religion;
+        self.land_envoys(pid, minor, amount);
+        self.papal_primacy_presses(pid, minor, amount);
+    }
+
+    /// `pid` has `count` Envoys in `minor` from now on, by another way than one
+    /// arriving: a war, a scandal, a liberation or a Great Merchant.
+    pub(super) fn set_envoys(&mut self, pid: usize, minor: usize, count: i64) {
+        if self.raw_envoys_at(pid, minor) == count {
+            return;
+        }
+        let envoys = &mut self.players[pid].envoys;
+        match envoys.iter_mut().find(|(held, _)| *held == minor) {
+            Some((_, held)) => *held = count,
+            None => envoys.push((minor, count)),
+        }
+        envoys.retain(|(_, held)| *held > 0);
+        self.papal_primacy_presses(pid, minor, 1);
+    }
+
+    /// Papal Primacy: 200 Pressure for the religion `pid` founded on the
+    /// city-state, each time the number of its Envoys there changes
+    /// (`GameCore_XP2.dll` 0x9a9774). Each extra Envoy a card or Tamar adds is a
+    /// change of its own, and so is losing them.
+    fn papal_primacy_presses(&mut self, pid: usize, minor: usize, changes: i64) {
+        let Some(religion) = self.players[pid].religion.clone() else {
+            return;
+        };
+        let pressure =
+            self.religion_belief_effect(&religion, crate::name!("envoy_religious_pressure"));
+        if pressure <= 0.0 {
+            return;
+        }
+        if let Some(city) = self.player_city_ids(minor).first().copied() {
+            *self
+                .cities
+                .get_mut(&city)
+                .unwrap()
+                .pressure
+                .entry(religion)
+                .or_insert(0.0) += pressure * changes as f64;
+        }
     }
 
     /// Put `amount` of `pid`'s Envoys in `minor`, sent or earned by a quest,

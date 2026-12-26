@@ -50,4 +50,64 @@ end
 
 example.a = "next board";
 assert(encode(example, {}) == '{"a":"next board","z":[1,-2,true,false,"Civ"]}');
+
+-- Preserve the original encoding contract, including the numeric-key
+-- fallback for a sparse table and the array spelling of an empty table.
+local function original(v)
+	local t = type(v);
+	if v == nil then return "null"; end
+	if t == "boolean" then return v and "true" or "false"; end
+	if t == "number" then
+		if v == math.floor(v) and v == v and v ~= math.huge and v ~= -math.huge then
+			return string.format("%d", v);
+		end
+		return string.format("%.6g", v);
+	end
+	if t == "string" then return previousQuote(v); end
+	if t ~= "table" then return '"<' .. t .. '>"'; end
+	local keys, parts = {}, {};
+	for k in pairs(v) do keys[#keys + 1] = tostring(k); end
+	if #keys == #v then
+		for i = 1, #v do parts[i] = original(v[i]); end
+		return "[" .. table.concat(parts, ",") .. "]";
+	end
+	table.sort(keys);
+	for i, k in ipairs(keys) do parts[i] = previousQuote(k) .. ":" .. original(v[k]); end
+	return "{" .. table.concat(parts, ",") .. "}";
+end
+local function same(v)
+	local expected = original(v);
+	assert(encode(v) == expected);
+	assert(encode(v, {}) == expected);
+end
+
+-- Same-width rows with different names, missing keys supplied by a
+-- metatable, repeated false values and colliding key spellings.
+same({
+	{x=0, y=1}, {y=-1, x=false}, {y=true, x="true"},
+	setmetatable({x=1, z=3}, {__index={y=9}}),
+	{[0]=2, ["0"]="zero"}, {["0"]=false, first="1"},
+	{first=0, ["0"]="0"}, {true, "true", false, "false"},
+	{0, 1, 0/0, -0.0, 1.25, -3.4e-7, -math.huge, math.huge, -1234567},
+	{["\n"]=true, ['"']=false}, {['"']=true, ["\n"]=false},
+});
+
+-- Cross each side of an output buffer boundary, then cross many with
+-- arrays of nested records. A short final chunk must have no stale tail.
+local values = {};
+for i = 1, 2047 do values[i] = i; end
+for i = 2048, 2050 do
+	values[i] = 0;
+	same(values);
+end
+local board = { kind="state", cities={}, units={}, tiles={} };
+for i = 1, 1200 do
+	local row = {x=i, y=i%7, t="TERRAIN_GRASS", improved=false, resources={0, 1, -1}};
+	if i % 11 == 0 then row.t=nil; row.feature="FEATURE_FOREST"; end
+	if i % 7 == 0 then row.owned=true; end
+	board.tiles[i] = row;
+end
+same(board);
+board.tiles[1200].resources = {a=1, b=2};
+same(board);
 print("native wire encoding tests passed");

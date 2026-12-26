@@ -347,7 +347,7 @@ impl AdvancedAi {
         if self.active_victory_target(g) == Some(VictoryTarget::Domination) {
             return self.domination_upgrade_policy(g, pid);
         }
-        if !self.victory_planning || !g.players[pid].is_major() {
+        if !self.plays_planning_rules() || !g.players[pid].is_major() {
             return None;
         }
         let available = g.available_policies(pid);

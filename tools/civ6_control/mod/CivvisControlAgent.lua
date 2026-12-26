@@ -738,36 +738,103 @@ do
 end
 
 local encode;
-encode = function(v, memo)
-	local t = type(v);
-	if v == nil then
-		return "null";
-	elseif t == "boolean" then
-		return v and "true" or "false";
-	elseif t == "number" then
-		if v == math.floor(v) and v == v and v ~= math.huge and v ~= -math.huge then
-			return string.format("%d", v);
+do
+	-- A table can reuse the last row's field order only if every key
+	-- matches and the count is identical. Cache string-keyed rows only.
+	local function fields(v, n, cache, memo)
+		local keys = cache and cache[n];
+		if keys then
+			-- Compare the actual fields. Looking up missing values on v
+			-- can run a metatable's fallback and accept the wrong names.
+			local names = keys.names;
+			for k in pairs(v) do
+				if not names[k] then keys = nil; break; end
+			end
+			if keys then
+				if not keys.prefix then
+					keys.prefix = {};
+					for i = 1, n do keys.prefix[i] = (i == 1 and "{" or ",") .. wireQuote(keys[i], memo) .. ":"; end
+				end
+				return keys;
+			end
 		end
-		return string.format("%.6g", v);
-	elseif t == "string" then
-		return wireQuote(v, memo);
-	elseif t == "table" then
-		local n = 0;
-		for _ in pairs(v) do n = n + 1; end
-		local parts = {};
-		if #v == n then
-			for i = 1, #v do parts[#parts + 1] = encode(v[i], memo); end
-			return "[" .. table.concat(parts, ",") .. "]";
+		keys = {};
+		for k in pairs(v) do
+			if type(k) ~= "string" then cache = nil; k = tostring(k); end
+			keys[#keys + 1] = k;
 		end
-		local keys = {};
-		for k in pairs(v) do keys[#keys + 1] = tostring(k); end
 		table.sort(keys);
-		for _, k in ipairs(keys) do
-			parts[#parts + 1] = wireQuote(k, memo) .. ':' .. encode(v[k], memo);
+		if cache then
+			local names = {};
+			for i = 1, n do names[keys[i]] = true; end
+			keys.names = names;
+			cache[n] = keys;
 		end
-		return "{" .. table.concat(parts, ",") .. "}";
+		return keys;
 	end
-	return '"<' .. t .. '>"';
+	-- Write each token into a single buffer instead of joining a new
+	-- string at every nested table. Flush before the buffer can grow
+	-- with the whole map. Each recursive call returns its last index.
+	local function append(v, memo, cache, out, at)
+		if at > 4096 then
+			local chunks = out.chunks or {};
+			chunks[#chunks + 1] = table.concat(out, "", 1, at - 1);
+			out.chunks = chunks;
+			at = 1;
+		end
+		local known = memo and memo[v];
+		if known then out[at] = known; return at; end
+		local t = type(v);
+		if v == nil then
+			out[at] = "null";
+		elseif t == "boolean" then
+			out[at] = v and "true" or "false";
+		elseif t == "number" then
+			if v == math.floor(v) and v == v and v ~= math.huge and v ~= -math.huge then
+				out[at] = string.format("%d", v);
+				if memo then memo[v] = out[at]; end
+			else
+				out[at] = string.format("%.6g", v);
+			end
+		elseif t == "string" then
+			out[at] = wireQuote(v, memo);
+		elseif t == "table" then
+			local n = 0;
+			for _ in pairs(v) do n = n + 1; end
+			if n == 0 then
+				out[at] = "[]";
+			elseif #v == n then
+				for i = 1, n do
+					out[at] = i == 1 and "[" or ",";
+					at = append(v[i], memo, cache, out, at + 1) + 1;
+				end
+				out[at] = "]";
+			else
+				local keys = fields(v, n, cache, memo);
+				local prefix = keys.prefix;
+				for i = 1, n do
+					local k = keys[i];
+					out[at] = prefix and prefix[i] or (i == 1 and "{" or ",") .. wireQuote(k, memo) .. ":";
+					at = append(v[k], memo, cache, out, at + 1) + 1;
+				end
+				out[at] = "}";
+			end
+		else
+			out[at] = '"<' .. t .. '>"';
+		end
+		return at;
+	end
+	encode = function(v, memo)
+		local out = {};
+		-- Lua distinguishes string, number and boolean keys. These
+		-- repeated values share the same event lifetime as quoted names.
+		if memo then memo[true], memo[false], memo[0], memo[1] = "true", "false", "0", "1"; end
+		local n = append(v, memo, memo and {}, out, 1);
+		local tail = table.concat(out, "", 1, n);
+		if not out.chunks then return tail; end
+		out.chunks[#out.chunks + 1] = tail;
+		return table.concat(out.chunks);
+	end
 end
 CivvisK.wireEncode = encode;
 

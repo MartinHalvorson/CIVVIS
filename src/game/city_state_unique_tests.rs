@@ -19,13 +19,13 @@ pub(super) fn game_with_capitals(players: usize, seed: u64) -> (Game, Vec<u32>) 
     (game, cities)
 }
 
-fn add_city_state(game: &mut Game, name: &str) -> usize {
+pub(super) fn add_city_state(game: &mut Game, name: &str) -> usize {
     let id = game.players.len();
     game.players.push(Player::new(id, name, true));
     id
 }
 
-fn make_suzerain(game: &mut Game, leader: usize, minor: usize) {
+pub(super) fn make_suzerain(game: &mut Game, leader: usize, minor: usize) {
     match game.players[leader]
         .envoys
         .iter_mut()
@@ -79,7 +79,7 @@ pub(super) fn install_district(game: &mut Game, city_id: u32, district: &str) ->
     position
 }
 
-fn assert_close(actual: f64, expected: f64) {
+pub(super) fn assert_close(actual: f64, expected: f64) {
     assert!(
         (actual - expected).abs() < 1e-9,
         "expected {expected}, got {actual}"
@@ -2763,7 +2763,7 @@ fn ayutthaya_pays_a_tenth_of_the_price_as_it_is_asked() {
 }
 
 /// Two more cities for `player`, near `home`.
-fn two_cities_near(game: &mut Game, player: usize, home: Pos) -> Vec<u32> {
+pub(super) fn two_cities_near(game: &mut Game, player: usize, home: Pos) -> Vec<u32> {
     let mut near = Vec::new();
     for _ in 0..2 {
         let site = game
@@ -2786,7 +2786,7 @@ fn two_cities_near(game: &mut Game, player: usize, home: Pos) -> Vec<u32> {
 }
 
 /// `citizens` of `city`, all of them of `religion`.
-fn convert_whole(game: &mut Game, city: u32, religion: &str, citizens: i32) {
+pub(super) fn convert_whole(game: &mut Game, city: u32, religion: &str, citizens: i32) {
     let city = game.cities.get_mut(&city).unwrap();
     city.pressure = BTreeMap::from([(religion.to_string(), 1_000.0)]);
     city.pop = citizens;

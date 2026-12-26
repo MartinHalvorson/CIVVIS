@@ -17,10 +17,19 @@ MAX_SOURCE = 900_000
 BIND = """local D=CivvisPlannerImage
 local F,J,L,M,N,P=D.F,D.J,D.L,D.M,D.N,D.P
 local W,floor=4294967296,math.floor
-local load8,load16,load32,load64=M.load8,M.load16,M.load32,M.load64
-local store8,store16,store32,store64=M.store8,M.store16,M.store32,M.store64
-local copy,band,bor,bxor,mul,mul64=M.copy,N.band,N.bor,N.bxor,N.mul,N.mul64
 """
+# Keep the most frequent immutable helpers in page locals. Each translated
+# function closes over just the ones it uses. Leave room under Lua 5.1's 60
+# upvalues for the page's existing bindings and for changes in the emitter.
+# The emitter itself uses D,F,J,L,M,N,P,W,m,p,r,x,y and s,t,v,w with a number.
+_HELPERS = """N.bxor M.load8 M.tick M.load16 M.store8 N.bor N.band N.f64 M.store16
+M.copy M.load64 N.bits64 N.mul64 M.load32 M.store64 N.mul N.shr_s M.store32
+N.extend8 N.shr_u64 M.indirect N.ctz64 N.clz N.shl64 M.fill N.f32
+N.i64_trunc_sat_f64_s N.i32_trunc_sat_f64_s N.clz64""".split()
+_ALIASES = "ABCEGHIKOQRSTUVXYZabcdefghijk"
+_CALLS = {key + "(": alias + "(" for key, alias in zip(_HELPERS, _ALIASES, strict=True)}
+_CALL = re.compile(r"\b[MN]\.\w+\(")
+BIND += f"local {','.join(_ALIASES)}={','.join(_HELPERS)}\n"
 ESCAPES = tuple(chr(i) if 32 <= i < 127 and i not in (34, 92)
                 else f"\\{i:03d}" for i in range(256))
 
@@ -59,7 +68,10 @@ def _chunks(m: Module):
             yield f"F[{i}]=D.X.{own[i]}\n"
             continue
         try:
-            yield from Output(lower(m, i)).chunks()
+            # Only rewrite emitted code. The initialized heap can contain
+            # arbitrary strings, including exact copies of helper calls.
+            for chunk in Output(lower(m, i)).chunks():
+                yield _CALL.sub(lambda match: _CALLS.get(match[0], match[0]), chunk)
         except Exception as exc:
             raise ValueError(f"planner function {i} failed to compile: {exc}") from exc
 

@@ -20,7 +20,7 @@ pub(super) type HousedGreatWorks = BTreeMap<u32, BTreeMap<String, usize>>;
 
 impl AdvancedAi {
     pub(super) fn governor_payoff_placement_on(&self) -> bool {
-        self.victory_planning && !self.base.minor && !self.base.barb
+        self.plays_planning_rules() && !self.base.minor && !self.base.barb
     }
 
     pub(super) fn city_curator_great_works(

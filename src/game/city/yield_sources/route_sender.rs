@@ -254,8 +254,7 @@ impl<'a> RouteSender<'a> {
         if self.suzerain_of & CS_BONUS_CHINGUETTI != 0 {
             // The religion founded, or else the one of most of the empire's cities
             // (`GameCore_XP2.dll` 0xa4e9c4), whatever this city itself follows.
-            let founded = game.players[self.owner].religion.as_deref();
-            if let Some(religion) = founded.or_else(|| game.majority_religion_of(self.owner)) {
+            if let Some(religion) = game.religion_or_majority_of(self.owner) {
                 adds.faith += game.religious_followers_in_city(city, religion);
             }
         }

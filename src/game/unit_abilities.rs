@@ -98,6 +98,11 @@ impl Game {
         UnitPowerTable::get(&self.rules).ability_of(u.kind)
     }
 
+    /// Whether a city that falls beside `u` takes its new owner's religion.
+    pub(super) fn converts_a_fallen_city(&self, u: &Unit) -> bool {
+        self.ability_of(u) == Some(UnitAbility::Conquistador)
+    }
+
     /// What `u` has whatever it fights, and wherever. It joins its own strength,
     /// melee and ranged, so an embarked unit defends without it, as it does
     /// without Oligarchy's.
