@@ -2589,6 +2589,7 @@ def project_governments(database: Database) -> dict[str, dict]:
             "influence_per_turn": number(row.get("InfluencePointsPerTurn")),
             "influence_threshold": number(row.get("InfluencePointsThreshold")),
             "envoys_per_threshold": number(row.get("InfluenceTokensPerThreshold")),
+            "tourism_intolerance": -number(row.get("OtherGovernmentIntolerance")),
         }
         if row.get("PrereqCivic"):
             entry["civic"] = slug(row["PrereqCivic"], "CIVIC_")
@@ -3362,6 +3363,7 @@ def ours_governments() -> dict[str, dict]:
             "influence_per_turn": entry.get("influence_per_turn", 0),
             "influence_threshold": entry.get("influence_threshold", 0),
             "envoys_per_threshold": entry.get("envoys_per_threshold", 0),
+            "tourism_intolerance": entry.get("tourism_intolerance", 0),
         }
         if entry.get("civic"):
             row["civic"] = entry["civic"]
