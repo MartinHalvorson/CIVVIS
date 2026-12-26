@@ -103,7 +103,7 @@ const WORDS: &[(&str, &str)] = &[
      "+{} Gold on each Trade Route from this city to another civilization for every Luxury there"),
     // Resources and Power.
     ("iron_per_turn", "+{} Iron a turn"),
-    ("strategic_resource_accumulation", "+{} a turn of each Strategic resource this city has improved"),
+    ("strategic_resource_accumulation", "Every source of a Strategic resource in this city gives {} more a turn for each different kind the city has improved"),
     ("strategic_stockpile", "Room to store {} more of each Strategic resource (at Standard speed)"),
     ("product_slots", "{} slots for Products, in the Monopolies and Corporations mode"),
     ("coal_per_power", "1 Coal makes {power_generated} Power for cities within {regional_range} tiles that need it"),

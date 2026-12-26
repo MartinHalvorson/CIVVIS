@@ -212,6 +212,30 @@ fn three_improved_stone_pay_ethiopia_nine_faith() {
     assert_eq!(flat(&g, LeaderYields::Ethiopia, capital).faith, 10.0);
     g.map.tiles.get_mut(&ring[0]).unwrap().pillaged = true;
     assert_eq!(flat(&g, LeaderYields::Ethiopia, capital).faith, 5.0);
+    // An improvement of any sort will do, on a resource its owner can see.
+    improve(&mut g, 5, "marble", Some("fort"));
+    assert_eq!(flat(&g, LeaderYields::Ethiopia, capital).faith, 6.0);
+    improve(&mut g, 5, "uranium", Some("fort"));
+    assert_eq!(flat(&g, LeaderYields::Ethiopia, capital).faith, 5.0);
+    // The city owns land it cannot work, and that does not count.
+    for (tiles_away, faith) in [(3, 6.0), (4, 5.0)] {
+        let at = g.wdisk(center, 4).into_iter().find(|at| {
+            let owner = g.map.tiles[at].owner_city;
+            g.wdist(center, *at) == tiles_away && owner.is_none_or(|owner| owner == capital)
+        });
+        let mut far = g.clone();
+        let tile = far.map.tiles.get_mut(&at.unwrap()).unwrap();
+        tile.owner_city = Some(capital);
+        tile.district = None;
+        tile.resource = Some(crate::name!("marble"));
+        tile.improvement = Some(crate::name!("quarry"));
+        let owned = &mut far.cities.get_mut(&capital).unwrap().owned_tiles;
+        if !owned.contains(&at.unwrap()) {
+            owned.push(at.unwrap());
+        }
+        let paid = flat(&far, LeaderYields::Ethiopia, capital).faith;
+        assert_eq!(paid, faith, "{tiles_away} tiles away");
+    }
 }
 
 #[test]
