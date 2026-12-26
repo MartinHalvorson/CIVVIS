@@ -81,6 +81,10 @@ pub struct CombatLedger {
     /// See the module header and [`EdgeLedger`].
     #[serde(default, skip_serializing_if = "EdgeLedger::is_empty")]
     pub edge: EdgeLedger,
+    /// What majors' blows did to this player's City Centers. See
+    /// `game/city_blow_ledger.rs`.
+    #[serde(default, skip_serializing_if = "CityBlowLedger::is_empty")]
+    pub cities: CityBlowLedger,
 }
 
 impl CombatLedger {
@@ -393,6 +397,7 @@ mod tests {
         (0..g.players.len())
             .map(|pid| CombatLedger {
                 edge: EdgeLedger::default(),
+                cities: CityBlowLedger::default(),
                 ..g.combat_ledger(pid)
             })
             .collect()

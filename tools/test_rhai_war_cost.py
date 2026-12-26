@@ -24,10 +24,13 @@ def _summary(**changes) -> dict:
     return body
 
 
-def _state(turn: int, *, cities=((10, 10),), at_war=(), military=100) -> dict:
-    """Our cities by plot (their ids count from 1) and two major rivals, players 1 and 2."""
+def _state(turn: int, *, cities=((10, 10),), at_war=(), military=100, damage=None) -> dict:
+    """Our cities by plot (their ids count from 1) and two major rivals, players 1 and 2.
+    `damage` is what each city is short of full health, where the frame says."""
     return {"kind": "state", "turn": turn, "military": military,
-            "cities": [{"id": i + 1, "x": x, "y": y} for i, (x, y) in enumerate(cities)],
+            "cities": [{"id": i + 1, "x": x, "y": y}
+                       | ({} if damage is None else {"damage": damage[i]})
+                       for i, (x, y) in enumerate(cities)],
             "rivals": [{"player": player, "at_war": player in at_war, "military": 400}
                        for player in (1, 2)]}
 
@@ -163,6 +166,30 @@ class LiveGames(unittest.TestCase):
         self.assertEqual([(s["start"], s["blows"], s["taken"]) for s in laid],
                          [(30, 3, False), (40, 2, True), (50, 1, False)])
 
+    def test_mending_reads_the_first_frame_of_each_turn_and_the_blows_between(self):
+        root = self._root()
+        events = _peace(1, 39, damage=(0,))
+        events += [
+            _state(40, damage=(0,)), _blow(40, health=(200, 150)),   # struck after the frame
+            _state(41, damage=(30,)),                                # 50 short, 20 regained
+            _state(41, damage=(999,)),                               # a later frame of the turn
+            _blow(41, health=(170, 130), by=63),                     # a barbarian's blow counts
+            _state(42, damage=(70,)),                                # 70 short, none regained
+            _state(43, damage=(50,)),                                # 70 short, 20 regained
+            _state(45, damage=(10,)),                                # turn 44 is missing
+            _state(46, damage=(0,)),                                 # 10 short, all regained
+            _state(47, damage=(0,)),                                 # whole: no turn to mend
+        ]
+        _write(root, "civvis-t1-20261220T010101Z", _summary(), events)
+        self.assertEqual(cost.games(root)[0]["mending"],
+                         [(41, True), (42, False), (43, True), (46, True)])
+
+    def test_a_frame_without_the_damage_reading_is_no_turn_to_mend(self):
+        root = self._root()
+        _write(root, "civvis-t1-20261220T010101Z", _summary(),
+               _peace(1, 45) + [_blow(30)])
+        self.assertEqual(cost.games(root)[0]["mending"], [])
+
 
 class SimulatedRows(unittest.TestCase):
     def _row(self, **changes) -> dict:
@@ -206,11 +233,34 @@ class SimulatedRows(unittest.TestCase):
                 self._row(chair_tactics={})]
         report = cost.simulated_report(rows)
         self.assertEqual(report["blows"][60], {"games": 2, "blows": 4.0, "ships": 1.0,
-                                               "cities_lost": None})
+                                               "strikes": 4.0, "cities_lost": None})
         self.assertEqual(report["blows"][100], {"games": 2, "blows": 20.0, "ships": 2.0,
-                                                "cities_lost": 2})
+                                                "strikes": 20.0, "cities_lost": 2})
         self.assertEqual(report["war"]["wars"], 3)
         self.assertEqual(report["war"]["fewer_10"], (3, 3))
+        self.assertNotIn("one", report)
+
+    def test_the_city_ledger_gives_every_table_a_simulated_side(self):
+        ledger = {"open": [[3, 150], [1, 40], [9, 9]],
+                  "walled": [[2, 30, 44], [4, 60, 80], [9, 9, 9]],
+                  "sieges": [2, 1, 9], "struck_turns": [3, 2, 9], "cities_lost": [1, 0, 9],
+                  "mending": [[10, 4], [6, 0], [9, 9]]}
+        rows = [self._row(city_blows=ledger), self._row(city_blows=ledger), self._row()]
+        report = cost.simulated_report(rows)
+        self.assertEqual(report["ledgers"], 2)
+        # The ledger's blows and cities lost, over the rows that hold it; the ships' share
+        # stays the chairs' own count.
+        self.assertEqual(report["blows"][60], {"games": 2, "blows": 10, "ships": 3.0,
+                                               "strikes": 12.0, "cities_lost": 2})
+        self.assertEqual(report["blows"][100]["blows"], 20)
+        self.assertEqual(report["blows"][100]["cities_lost"], 2)
+        self.assertEqual(report["one"][(1, 60, False)],
+                         {"blows": 6, "health": 50.0, "walls": None})
+        self.assertEqual(report["one"][(61, 100, True)],
+                         {"blows": 8, "health": 15.0, "walls": 20.0})
+        self.assertEqual(report["siege"][(1, 60)],
+                         {"sieges": 4, "band_blows": 10, "struck_turns": 6, "cities_lost": 2})
+        self.assertEqual(report["mend"], {(1, 60): (8, 20), (61, 100): (0, 12)})
 
 
 class Report(unittest.TestCase):
@@ -239,11 +289,48 @@ class Report(unittest.TestCase):
             self.assertIn("through turn  60: live   4.0 blows, 1.00 cities lost,   4.0 blows a "
                           "city lost, ships  25%", text)
             self.assertIn("chairs  20.0 blows, 1.00 cities lost,  20.0 blows a city lost", text)
-            self.assertIn("walls standing:    1 blows,  20.0 health and 20.0 of the walls", text)
-            self.assertIn("the city taken in 1 of   1 = 100%", text)
+            self.assertIn("One blow on a city centre (live: no row here holds the city ledger",
+                          text)
+            self.assertIn("walls standing: live     1 blows,  20.0 health and 20.0 of the walls",
+                          text)
+            self.assertIn("begun turns   1- 60: live 1.0 a game, 4.0 blows a siege, 1.00 a turn "
+                          "struck, cities lost over sieges 1 of   1 = 100%", text)
+            self.assertIn("siege by siege: 4.0 blows each, the city taken in 1 of   1 = 100%",
+                          text)
+            self.assertNotIn("| chairs     ", text)
             body = json.loads(out.read_text())
             self.assertEqual(body["live"]["war"]["lost_10"], [1, 1])
             self.assertEqual(body["chairs"]["blows"]["100"]["cities_lost"], 1)
+
+    def test_the_report_sets_the_city_ledger_beside_the_live_blows(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            events = _peace(1, 39, damage=(0,))
+            events += [_state(40, at_war=(1,), damage=(0,)), _blow(40),
+                       _state(41, at_war=(1,), damage=(50,)), _blow(41),
+                       _state(42, at_war=(1,), damage=(80,))]
+            events += [_state(turn, at_war=(1,), damage=(0,)) for turn in range(43, 101)]
+            _write(root, "civvis-t1-20261220T010101Z", _summary(), events)
+            row = SimulatedRows()._row(city_blows={
+                "open": [[4, 100], [0, 0], [0, 0]], "walled": [[0, 0, 0]] * 3,
+                "sieges": [2, 0, 0], "struck_turns": [2, 0, 0], "cities_lost": [1, 0, 0],
+                "mending": [[8, 2], [0, 0], [0, 0]]})
+            rows = root / "rows.jsonl"
+            rows.write_text(json.dumps(row) + "\n")
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                cost.report(root, [rows])
+            text = buffer.getvalue()
+            self.assertIn("through turn  60: live   2.0 blows, 0.00 cities lost,   2.0 blows a "
+                          "city lost, ships   0% | chairs   4.0 blows", text)
+            self.assertIn("no walls standing: live     2 blows,  50.0 health a blow | chairs     "
+                          "4 blows,  25.0 health a blow", text)
+            self.assertIn("begun turns   1- 60: live 1.0 a game, 2.0 blows a siege, 1.00 a turn "
+                          "struck, cities lost over sieges 0 of   1 =   0% | chairs 2.0 a game, "
+                          "2.0 blows a siege, 2.00 a turn struck, cities lost over sieges "
+                          "1 of   2 =  50%", text)
+            # Turn 41 regained none of its 50; turns 42 and 43 regained some.
+            self.assertIn("turns   1- 60: live 1 of   3 =  33% | chairs 2 of   8 =  25%", text)
 
     def test_no_games_says_to_pull(self):
         with tempfile.TemporaryDirectory() as name:
