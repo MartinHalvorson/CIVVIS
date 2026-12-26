@@ -358,6 +358,54 @@ class HotseatLogDemuxTest(unittest.TestCase):
             self.assertEqual([r["kind"] for r in p1_rows], ["tiles", "state", "orders"])
             self.assertTrue(all(r[watch.RELAY_STAMP] == "2026-12-15T02:00:00.500Z" for r in p1_rows))
 
+    def test_a_refused_pump_loses_and_repeats_nothing(self) -> None:
+        """Windows short of memory: a write stops halfway, then a read does."""
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        log, told = root / "Automation.log", []
+        log.touch()
+        demux = watch.HotseatLogDemux({"p1": root / "p1", "p2": root / "p2"}, log_path=log,
+                                      on_wake=lambda tag: told.append(tag),
+                                      on_event=lambda tag, event: told.append(event["kind"]))
+        self.addCleanup(demux.close)
+
+        def played(tag: str) -> list[tuple]:
+            rows = (root / tag / "events.jsonl").read_text().splitlines()
+            return [(row["kind"], row["turn"]) for row in map(json.loads, rows)]
+
+        def play(turn: int) -> None:
+            with log.open("a", encoding="utf-8") as handle:
+                handle.write("".join(line({"kind": kind, "run": tag, "turn": turn})
+                                     for tag in ("p1", "p2") for kind in ("turn", "state")))
+
+        class Refused:
+            """Takes ten bytes of the second seat's lines, then no more."""
+            closed = False
+
+            def write(self, data: bytes) -> int:
+                if self.closed:
+                    raise OSError(1450, "Insufficient system resources")
+                self.closed = True
+                with (root / "p2" / "events.jsonl").open("ab") as events:
+                    return events.write(data[:10])
+
+        real, refused = demux._writer, Refused()
+        play(1)
+        with patch.object(demux, "_writer", lambda tag: real(tag) if tag == "p1" else refused):
+            with self.assertRaises(OSError):
+                demux.pump()
+        self.assertEqual(told, [], "nobody is told of a board that is not there")
+        demux.pump()
+        self.assertEqual(played("p1"), [("turn", 1), ("state", 1)])
+        self.assertEqual(played("p2"), [("turn", 1), ("state", 1)])
+        self.assertEqual(sorted(told), ["p1", "p2", "turn", "turn"])
+        play(2)
+        with patch.object(watch, "receipt_stamp", side_effect=MemoryError):
+            with self.assertRaises(MemoryError):
+                demux.pump()
+        self.assertEqual(demux.pump(), 4)
+        for tag in ("p1", "p2"):
+            self.assertEqual(played(tag), [("turn", 1), ("state", 1), ("turn", 2), ("state", 2)])
+
     def test_the_real_bridge_relays_through_it(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

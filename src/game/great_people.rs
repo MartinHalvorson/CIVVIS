@@ -2169,7 +2169,6 @@ impl Game {
             .cities
             .values()
             .filter(|city| self.wdist(source_pos, city.pos) <= 10)
-            .filter(|city| !self.city_ignores_foreign_religion(city, &religion))
             .map(|city| city.id)
             .collect();
         for cid in targets {

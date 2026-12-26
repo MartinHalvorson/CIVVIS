@@ -1,4 +1,4 @@
-//! The one city-state is a lifetime allowance per player, spent on Keep.
+//! League planners respect the lifetime city-state allowance and air targeting rules.
 
 use super::*;
 
@@ -238,4 +238,81 @@ fn liberation_needs_a_living_founder_and_an_opposing_holder() {
     assert!(!g.league_allows_liberation(0, city));
     g.turn_structure = TurnStructure::Sequential;
     assert!(g.league_allows_liberation(0, city));
+}
+
+fn air_battle(support: &str) -> (Game, u32, Pos) {
+    let (mut g, _, _) = table();
+    g.current = 0;
+    g.at_war.insert((0, 2));
+    let base = g.cities[&g.player_city_ids(0)[0]].pos;
+    let target = g
+        .nbrs(base)
+        .into_iter()
+        .find(|p| g.units_at(*p).is_empty() && g.city_at(*p).is_none())
+        .unwrap();
+    let tile = g.map.tiles.get_mut(&target).unwrap();
+    tile.terrain = crate::name!("grassland");
+    tile.hills = false;
+    tile.feature = None;
+    g.spawn_test_unit("modern_armor", 2, target);
+    g.spawn_test_unit(support, 2, target);
+    let jet = g.spawn_test_unit("jet_fighter", 0, base);
+    (g, jet, target)
+}
+
+#[test]
+fn a_league_aircraft_can_attack_the_escort_but_cannot_single_out_anti_air() {
+    for support in ["anti_air_gun", "mobile_sam"] {
+        let (mut g, unit, target) = air_battle(support);
+        let priority = Action::PriorityTarget { unit, target };
+        let direct = Action::AirStrike { unit, target };
+        let mut planner = g.player_decision_view(0);
+        planner.set_planning_role(PlanningRole::Seat);
+        for legal in [
+            planner.legal_actions(0),
+            planner.legal_unit_strike_actions(0),
+            planner.legal_doctrine_actions(0, unit),
+        ] {
+            assert!(legal.contains(&direct), "{support}");
+            assert!(!legal.contains(&priority), "{support}");
+        }
+        assert!(!planner
+            .legal_unit_combat_actions(0, unit)
+            .contains(&priority));
+        assert!(planner.apply(0, &priority).is_err());
+        planner.apply(0, &direct).unwrap();
+        // The simulator can still replay a human order on this board.
+        assert!(g.legal_actions(0).contains(&priority));
+        g.apply(0, &priority).unwrap();
+    }
+}
+
+#[test]
+fn a_medic_ground_spec_ops_and_other_formats_retain_priority_target() {
+    for case in ["medic", "spec_ops", "standard", "sequential", "no team"] {
+        let (mut g, mut unit, target) = air_battle(if case == "medic" {
+            "medic"
+        } else {
+            "mobile_sam"
+        });
+        match case {
+            "spec_ops" => {
+                let base = g.units[&unit].pos;
+                unit = g.spawn_test_unit("spec_ops", 0, base);
+            }
+            "standard" => g.base_ruleset = BaseRuleset::Civ6,
+            "sequential" => g.turn_structure = TurnStructure::Sequential,
+            "no team" => g.players[0].team = None,
+            _ => {}
+        }
+        let priority = Action::PriorityTarget { unit, target };
+        g.set_planning_role(PlanningRole::Seat);
+        assert!(g.legal_actions(0).contains(&priority), "{case}");
+        assert!(g.legal_unit_strike_actions(0).contains(&priority), "{case}");
+        assert!(
+            g.legal_unit_combat_actions(0, unit).contains(&priority),
+            "{case}"
+        );
+        g.apply(0, &priority).unwrap();
+    }
 }
