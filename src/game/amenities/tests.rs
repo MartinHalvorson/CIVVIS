@@ -415,3 +415,19 @@ fn huey_teocalli_counts_the_lake_it_stands_on() {
         assert_eq!(paid(&game), before + 1, "Lake {beside}");
     }
 }
+
+/// A luxury's Civilopedia page has the number of cities it serves.
+#[test]
+fn a_luxurys_page_has_the_number_of_cities_it_serves() {
+    let game = Game::new_full(1, 24, 16, 774_255, 120, 0, false);
+    let luxuries = game.rules.resources.iter();
+    let mut luxuries = luxuries.filter(|(_, spec)| spec.class == "luxury");
+    let pages = crate::pedia::entries(&game.rules);
+    assert!(luxuries.all(|(&id, _)| {
+        let served = game.cities_served(AmenityNames::get(), id, false);
+        let said = format!("+1 Amenity in {served} of your cities");
+        let key = format!("resources/{id}");
+        let page = pages.iter().find(|page| page.key == key).unwrap();
+        page.facts.iter().any(|(_, words)| words.starts_with(&said))
+    }));
+}
