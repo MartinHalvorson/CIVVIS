@@ -1,6 +1,6 @@
 //! Connect resources for a Domination army and a sustainable Bomber wing before surplus shopping.
 
-use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
+use super::{AdvancedAi, GrandStrategy, StrategicPlan};
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
 use crate::shared_sort::SharedSort;
@@ -13,7 +13,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> bool {
-        if self.active_victory_target(g) != Some(VictoryTarget::Domination)
+        if !self.surge_plays_domination(g)
             || plan.threatened_city.is_some()
             || self.threatened_city(g, pid).is_some()
         {

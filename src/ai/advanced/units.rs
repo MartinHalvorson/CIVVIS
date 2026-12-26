@@ -15,6 +15,7 @@
 use super::last_orders::OrderStep;
 use super::*;
 
+mod capital_column;
 mod military_turn;
 mod native_frontier_prewar;
 mod native_holdout_missionary;
@@ -78,9 +79,12 @@ impl AdvancedAi {
         // wonder when a route from there is worth more. The live bridge asks
         // `native_wonder_trade_origin` instead. `None` with the gene off. See
         // `advanced/statue_city_starts_the_routes.rs`.
-        if let Some(city) =
-            origin.and_then(|from| self.trader_transfers_to_the_wonder(g, pid, uid, from, strategy))
-        {
+        if let Some(city) = origin.and_then(|from| {
+            self.trader_transfers_to_the_wonder(g, pid, uid, from, strategy)
+                .or_else(|| {
+                    self.trader_transfers_to_spaceport_or_wonder(g, pid, uid, from, strategy)
+                })
+        }) {
             if g.apply(pid, &Action::TransferTrader { unit: uid, city })
                 .is_ok()
             {
@@ -1571,6 +1575,11 @@ impl AdvancedAi {
         // take, before the planner's positions plan. Nothing with the version
         // off. See `advanced/defend_force_holds_the_city.rs`.
         self.preview_hold_members(g, pid);
+        // Give the existing attack solvers the common objective first.
+        // No civilian task or empire-wide commitment is rewritten.
+        let empire_plan = plan;
+        let column = self.capital_column(g, pid, plan);
+        let plan = column.as_ref().map_or(plan, |force| &force.orders);
         // Last turn's approach earned a real capture. Check the new frame
         // before the kill plan or a rotation spends the finishing blow.
         let (early_taker, volley_taker) =
@@ -1656,6 +1665,16 @@ impl AdvancedAi {
         // A keeper must also skip the later tactical claims and unit loop:
         // even a melee attack can empty the centre if it kills its target.
         air_assault_units.extend(breached_keepers);
+        if let Some(force) = &column {
+            let advance = self.owned_pass(g, OrderStep::Reinforcement, |ai, g| {
+                ai.advance_column(g, pid, force, &air_assault_units)
+            });
+            air_assault_units.extend(advance);
+            let rebase = self.owned_pass(g, OrderStep::Air, |ai, g| {
+                ai.rebase_column(g, pid, force, &air_assault_units)
+            });
+            air_assault_units.extend(rebase);
+        }
         for (uid, moves, attacks) in held_readiness {
             if let Some(unit) = g.units.get_mut(&uid) {
                 unit.moves_left = moves;
@@ -1701,6 +1720,9 @@ impl AdvancedAi {
             });
             air_assault_units.extend(taker);
         }
+        // A local assault should not change the orders of the raiders,
+        // the home guard, or the rest of the army and civilians.
+        let plan = empire_plan;
         // `air-surge-2` raiders: spare surge cavalry pillage behind the wing.
         // Nothing is read outside a Domination surge at war. See
         // `advanced/air_surge/raids.rs`.

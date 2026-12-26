@@ -254,7 +254,7 @@ impl Game {
                     if tile.resource != Some(resource) {
                         continue;
                     }
-                    any_improvement |= tile.improvement.is_some() || pos == c.pos;
+                    any_improvement |= tile.improvement.is_some() && !tile.pillaged;
                     if tile.pillaged {
                         continue;
                     }
@@ -379,8 +379,9 @@ impl Game {
         } else {
             0.0
         };
-        // `PLAYER_HAS_NO_IMPROVED_*`: a source under a district leaves the
-        // bonus standing; a farm on the resource or a pillaged pasture ends it.
+        // `PLAYER_HAS_NO_IMPROVED_*`: any improvement that is not pillaged ends
+        // the bonus, a farm on the resource too. A source under a district or a
+        // City Center has none.
         let hattusa = if !any_improvement
             && can_have_cs_bonus
             && (!player.alliances.is_empty()
@@ -560,7 +561,7 @@ impl Game {
                     if slot_idx == usize::MAX {
                         continue;
                     }
-                    any_improvement[slot_idx] |= tile.improvement.is_some() || pos == c.pos;
+                    any_improvement[slot_idx] |= tile.improvement.is_some() && !tile.pillaged;
                     if tile.pillaged {
                         continue;
                     }

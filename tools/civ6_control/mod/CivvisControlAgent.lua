@@ -20914,7 +20914,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 	--
 	-- ⚠ Re-asking every turn would rebuild the working deal against a rival who
 	-- just said no. One ask per target per PeaceRetryTurns (default 5) turns,
-	-- or per PeaceQuietRetryTurns (2) when the seat's process paces the asks.
+	-- or per PeaceQuietRetryTurns (1) when the seat's process paces the asks.
 	if kind == "peace" then
 		local diplomacy = try(function() return player:GetDiplomacy(); end);
 		if diplomacy == nil then return false, "no_diplomacy"; end
@@ -20950,11 +20950,11 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		end
 		local asked = peaceAsked[subject];
 		-- The seat's own process paces its asks (`HostPeaceRetries` in
-		-- civvis_orders.rs: two turns, five for a city-state), so here the window
+		-- civvis_orders.rs: one turn, five for a city-state), so here the window
 		-- is only the floor under it. A hotseat keeps the full window.
 		local window = cfg.PeaceRetryTurns or 5;
 		if cfg.CivvisDecides == true and cfg.Hotseat ~= true then
-			window = math.min(window, tonumber(cfg.PeaceQuietRetryTurns) or 2);
+			window = math.min(window, tonumber(cfg.PeaceQuietRetryTurns) or 1);
 		end
 		if asked ~= nil and (turn - asked) < window then
 			return false, "peace_cooldown";
@@ -28405,13 +28405,16 @@ end;
 -- timed intervals. In Deity civvis-t9-20261203T032715Z t114, four accepted
 -- moves cleared their plots 0.797 s after queuing, but six callbacks fit into
 -- 0.569 s and refused all four followers. The next frame resent those moves.
--- Give an accepted move time to land inside the existing whole-column cap.
+-- In civvis-t12-20261224T191127Z t75 and t107 even a second from the
+-- first poll dropped an Archer's walk and shot. The plots cleared 0.431
+-- and 0.556 s later. Allow a further 0.75 s for a submitted departure,
+-- still inside the same absolute 18-callback cap on the entire column.
 --
 -- The host calls are the ones already made here: `UnitManager.GetMoveToPathEx`
 -- (Base/Assets/UI/WorldInput.lua:961) through `capToTurn`, and the unit and
 -- roster reads `rangedDepartureWait` makes.
 CivvisQueue.MOVE_DEPARTURE_TICKS = 6;
-CivvisQueue.MOVE_DEPARTURE_SECONDS = 1.0;
+CivvisQueue.MOVE_DEPARTURE_SECONDS = 1.75;
 -- Our units by plot, read once per batch of orders (`applyOrders` clears it):
 -- requests are asynchronous, so nobody moves while the batch is applied.
 CivvisQueue.holdersAt = function(player, x, y)

@@ -4937,10 +4937,10 @@ fn a_positive_tie_pays_both_leaders_and_still_spends_the_lockout() {
     for player in &game.players {
         let winner = player.id < 2;
         assert_eq!(player.dvp, dvp[player.id] + i64::from(winner));
-        assert_eq!(
-            player.diplomatic_favor,
-            favor[player.id] + if winner { 50.0 } else { 0.0 }
-        );
+        // The second of two leaders is in the bottom band, whose prize at the
+        // World's Fair has no Favor.
+        let paid = if player.id == 0 { 50.0 } else { 0.0 };
+        assert_eq!(player.diplomatic_favor, favor[player.id] + paid);
     }
     assert!(
         game.competition_lockout_until["EMERGENCY_WORLDS_FAIR"] > game.turn,
@@ -4999,8 +4999,8 @@ fn competition_tiers_count_only_positive_scores_and_split_lower_ties_by_player_i
             [0, 0, 0, 0, 0, 2],
             [50, 100, 50, 0, 0, 100],
         ),
-        // More tied leaders than places in either lower tier.
-        ([6, 6, 6, 6, 6, 6], [2; 6], [100; 6]),
+        // Every leader has first place. Their Favor goes by place.
+        ([6, 6, 6, 6, 6, 6], [2; 6], [100, 100, 50, 50, 0, 0]),
         (
             [4, 7, 6, 5, 0, 0],
             [0, 2, 0, 0, 0, 0],

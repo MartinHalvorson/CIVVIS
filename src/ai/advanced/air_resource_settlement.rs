@@ -1,6 +1,6 @@
 //! Consider a defended resource colony for the committed bomber wing.
 
-use super::{AdvancedAi, VictoryTarget, CITY_STATE_SETTLEMENT_BUFFER};
+use super::{AdvancedAi, CITY_STATE_SETTLEMENT_BUFFER};
 use crate::game::Game;
 use crate::Pos;
 use std::collections::BTreeSet;
@@ -17,9 +17,7 @@ impl AdvancedAi {
         pid: usize,
         excluded: &BTreeSet<Pos>,
     ) -> BTreeSet<Pos> {
-        if !self.air_surge_enabled()
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
-        {
+        if !self.air_surge_enabled() || !self.surge_plays_domination(g) {
             return BTreeSet::new();
         }
         let Some(resource) = self.air_resource_shortfall(g, pid) else {
@@ -113,7 +111,7 @@ impl AdvancedAi {
     pub(super) fn air_resource_colony_refused(&self, g: &Game, pid: usize, site: Pos) -> bool {
         if !self.settlement_safety
             || !self.air_surge_enabled()
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || !self.surge_plays_domination(g)
             || !Self::air_surge_bomber(g, pid).is_some_and(|bomber| {
                 g.rules.units[bomber]
                     .requires_resource

@@ -43,6 +43,11 @@ pub struct EmergencyMarks {
     /// The members of the Betrayal Emergencies it held out against.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub(super) withstood: BTreeSet<usize>,
+    /// On a live board, what the host's running Emergencies against it take off
+    /// its units against each member's units. `active_emergencies` is empty
+    /// there: it would claim a city and scores the host does not name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) host_strength: BTreeMap<usize, i64>,
     /// Loyalty pressure each Citizen of its cities lost to failed Nuclear
     /// Emergencies.
     #[serde(default, skip_serializing_if = "is_unset_loss")]
@@ -86,6 +91,16 @@ impl Emergency {
     /// `EMERGENCY_TRIGGER_TAKE_CITY`).
     pub(crate) fn arms_its_members(&self) -> bool {
         self.is_a_war() && self.kind != "city_state"
+    }
+}
+
+/// Combat Strength a running Emergency takes off its target's units, attacking
+/// and defending (`*_EMERGENCY_MEMBER_COMBAT_STRENGTH_ATTACK` and `_DEFEND`).
+pub(crate) fn emergency_strength_loss(kind: &str) -> i64 {
+    match kind {
+        "betrayal" => 3,
+        "military" | "nuclear" => 2,
+        _ => 0,
     }
 }
 
@@ -303,6 +318,9 @@ impl Game {
     /// and until then a request waits. A seat in [`Game::congress_host_joiners`]
     /// calls none, as the live one.
     pub fn requests_open_to(&self, pid: usize) -> Vec<&EmergencyProposal> {
+        if self.league_skips_special_session(pid) {
+            return Vec::new();
+        }
         let blocked = self.last_special_session > 0
             && self.turn + 1 < self.last_special_session + SPECIAL_SESSION_SPACING;
         if blocked
@@ -353,6 +371,9 @@ impl Game {
         proposal: &EmergencyProposal,
         choice: &str,
     ) -> bool {
+        if self.league_skips_special_session(pid) {
+            return false;
+        }
         let choice = Self::congress_choice_parts(choice);
         let (support, oppose) = (choice == ("A", "support"), choice == ("B", "oppose"));
         if !emergency_is_aid(&proposal.kind) && self.congress_host_joiners.contains(&pid) {
@@ -476,7 +497,6 @@ impl Game {
             .values()
             .filter(|city| self.wdist(city.pos, center) <= PRESSURE_BURST_RANGE)
             .filter(|city| !self.observed_city_religion_markers.contains(&city.id))
-            .filter(|city| !self.city_ignores_foreign_religion(city, religion))
             .map(|city| city.id)
             .collect();
         for cid in reached {
@@ -489,25 +509,22 @@ impl Game {
     /// units fight `opponent`'s units with. Every row of the running ones and
     /// the Nuclear reward ask for `REQUIRES_COMBAT_UNIT_VS_UNIT`.
     pub(super) fn emergency_strength_against_units(&self, owner: usize, opponent: usize) -> f64 {
-        let mut lost = 0.0;
+        let mut lost = 0;
         for emergency in &self.active_emergencies {
             if emergency.ends > self.turn
                 && emergency.target == owner
-                && emergency.arms_its_members()
                 && emergency.members.contains(&opponent)
             {
-                lost += if emergency.kind == "betrayal" {
-                    3.0
-                } else {
-                    2.0
-                };
+                lost += emergency_strength_loss(&emergency.kind);
             }
         }
-        let past = &self.players[owner].emergency_marks.nuclear_strength;
-        if !past.is_empty() {
-            lost += past.get(&opponent).copied().unwrap_or(0) as f64;
+        let marks = &self.players[owner].emergency_marks;
+        for held in [&marks.nuclear_strength, &marks.host_strength] {
+            if !held.is_empty() {
+                lost += held.get(&opponent).copied().unwrap_or(0);
+            }
         }
-        -lost
+        -(lost as f64)
     }
 
     /// The Betrayal reward has no such requirement, so it counts in an attack
