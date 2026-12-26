@@ -21,6 +21,8 @@ fn a_unit_is_for_sale_only_with_the_resource_in_stock() {
     for id in game.player_unit_ids(0) {
         game.remove_unit(id);
     }
+    // Rome has the Legion in its place.
+    game.players[0].civ = "Egypt".to_string();
     let swordsman = crate::name!("swordsman");
     let iron = game.rules.units[swordsman].requires_resource.unwrap();
     game.players[0].techs.insert(crate::name!("iron_working"));
