@@ -3,11 +3,11 @@
 pub mod decision_ranker;
 pub mod finishing;
 pub mod player;
+use crate::game::pathfinding::route_lengths::RouteLengths;
 use crate::game::{
     effective_strength, expected_damage, Action, ActionFamilies, Game, Item, PolicyReadSet,
     TraversalClass,
 };
-use crate::game::pathfinding::route_lengths::RouteLengths;
 use crate::name::{AsName, Name};
 use crate::name_set::NameSet;
 use crate::parallel::WorkPool;
@@ -155,6 +155,13 @@ const BAND_REFUSAL_BAR_TURNS: u32 = 8;
 const BAND_TOUR_TRIES: usize = 6;
 /// The longest trip, in turns at full movement, the career-priced tours take.
 const ROCK_BAND_TOUR_MAX_TURNS: f64 = 15.0;
+
+/// The stages abroad a Rock Band could play, best first, and the walk that
+/// measured how far each is.
+pub(crate) struct BandTour {
+    stages: Vec<Pos>,
+    lengths: RouteLengths,
+}
 /// How long a written-off exploration goal stays retired. See
 /// `BasicAi::explore_dead_targets`.
 const EXPLORE_DEAD_TARGET_TURNS: u32 = 40;
@@ -7730,24 +7737,31 @@ impl BasicAi {
         let Some(here) = g.units.get(&uid).map(|unit| unit.pos) else {
             return false;
         };
+        let mut tour = self.rock_band_tour(g, pid, uid);
         // `band-plays-the-stage-at-hand`: a long trip gives way to a stage
         // this turn can reach. See `advanced/band_plays_the_stage_at_hand.rs`.
         if self.band_plays_the_stage_at_hand {
-            if let Some(acted) = self.rock_band_stage_at_hand(g, pid, uid, here) {
+            let mut ordered = false;
+            let at_hand = self.rock_band_stage_at_hand(g, pid, uid, here, &tour, &mut ordered);
+            if let Some(acted) = at_hand {
                 return acted;
+            }
+            // Until something is ordered the board is the one the tour was
+            // drawn up on.
+            if ordered {
+                tour = self.rock_band_tour(g, pid, uid);
             }
         }
         let mut can_perform_here = g.rock_concert_tourism(pid, uid).is_some();
         if can_perform_here && self.band_plays_at_level_three {
             // `band-plays-at-level-three`: no lower-level show while a
             // higher-level stage is on the tour.
-            let ranked = self.rock_band_ranked_venues(g, pid, uid);
-            can_perform_here = Self::rock_band_may_play_here(g, pid, uid, here, &ranked);
+            can_perform_here = Self::rock_band_may_play_here(g, pid, uid, here, &tour.stages);
         }
         let acted = if self.band_plays_what_it_can_reach {
-            self.rock_band_reachable_step(g, pid, uid, here, can_perform_here)
+            self.rock_band_reachable_step(g, pid, uid, here, can_perform_here, &tour.stages)
         } else {
-            self.rock_band_tour_step(g, pid, uid, here, can_perform_here)
+            self.rock_band_tour_step(g, pid, uid, here, can_perform_here, &tour.stages)
         };
         // `bands-wait-at-the-door`: nothing to play or walk to, so wait where
         // the land is most likely to open.
@@ -7762,13 +7776,14 @@ impl BasicAi {
         uid: u32,
         here: Pos,
         can_perform_here: bool,
+        stages: &[Pos],
     ) -> bool {
         // Passing through a legal venue must not abandon the better tour the
         // same scorer selected on the approach. Native 111731Z's Album Cover
         // Art band stopped at a Theater with a legal matching Wonder one hex
         // away. Rank the current venue at zero travel alongside the others.
-        let tour = self.rock_band_ranked_venues(g, pid, uid).first().copied();
-        if let Some(target) = tour.filter(|target| *target != here) {
+        let best = stages.first().copied();
+        if let Some(target) = best.filter(|target| *target != here) {
             if let Some(next) = g.route_step(uid, target, 0) {
                 if self.path_move(g, pid, uid, next) {
                     return true;
@@ -7782,8 +7797,7 @@ impl BasicAi {
     /// Every venue this band could tour to, best first, by whichever scorer
     /// the seat plays (`bands-draw-from-the-bar`, `band-plays-its-stage`, or
     /// the stock tour).
-    fn rock_band_ranked_venues(&self, g: &Game, pid: usize, uid: u32) -> Vec<Pos> {
-        // One walk from the band measures every stage abroad.
+    pub(crate) fn rock_band_tour(&self, g: &Game, pid: usize, uid: u32) -> BandTour {
         let lengths = g.route_lengths(uid);
         let ranked = self.rock_band_scored_venues(g, pid, uid, &lengths);
         let ranked = if self.band_plays_at_level_three {
@@ -7791,7 +7805,15 @@ impl BasicAi {
         } else {
             ranked
         };
-        Self::rock_band_enemy_land_last(g, pid, uid, ranked)
+        BandTour {
+            stages: Self::rock_band_enemy_land_last(g, pid, uid, ranked),
+            lengths,
+        }
+    }
+
+    #[cfg(test)]
+    fn rock_band_ranked_venues(&self, g: &Game, pid: usize, uid: u32) -> Vec<Pos> {
+        self.rock_band_tour(g, pid, uid).stages
     }
 
     fn rock_band_scored_venues(
@@ -7828,6 +7850,7 @@ impl BasicAi {
         uid: u32,
         here: Pos,
         can_perform_here: bool,
+        stages: &[Pos],
     ) -> bool {
         let key = Self::band_memory_key(g, uid);
         self.judge_band_trip(g, key, here);
@@ -7839,7 +7862,7 @@ impl BasicAi {
             .map(|(civ, _)| civ.clone())
             .collect();
         let mut tries = 0;
-        for target in self.rock_band_ranked_venues(g, pid, uid) {
+        for &target in stages {
             if target == here {
                 break;
             }
@@ -7936,12 +7959,7 @@ impl BasicAi {
             .copied()
     }
 
-    fn rock_band_tour_ranking(
-        g: &Game,
-        pid: usize,
-        uid: u32,
-        lengths: &RouteLengths,
-    ) -> Vec<Pos> {
+    fn rock_band_tour_ranking(g: &Game, pid: usize, uid: u32, lengths: &RouteLengths) -> Vec<Pos> {
         let moves = g.unit_max_moves(uid).max(1.0);
         // Every legal Rock Band venue belongs to a foreign major city and
         // carries a wonder, district, improvement, or natural-wonder feature.
