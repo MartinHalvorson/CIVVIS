@@ -302,15 +302,20 @@ impl Game {
             .owner_city
             .and_then(|city| self.cities.get(&city))
             .filter(|city| city.owner == pid);
-        let bonuses = city.map(|city| (city, self.city_tile_bonuses(city, None)));
-        self.tile_yields_with(
-            worked_yield_tables(&self.rules),
-            pid,
-            pos,
-            None,
-            tile,
-            bonuses.as_ref().map(|(city, bonuses)| (*city, bonuses)),
-        )
+        let pays = |bonuses: Option<(&City, &CityTileBonuses)>| {
+            let tables = worked_yield_tables(&self.rules);
+            self.tile_yields_with(tables, pid, pos, None, tile, bonuses)
+        };
+        let Some(city) = city else {
+            return pays(None);
+        };
+        // A policy trace works them out every time, to note what they read.
+        let kept = &self.memo.tile_bonuses;
+        if !kept.is_open() || self.query_memo.policy_reads_on.get() {
+            return pays(Some((city, &self.city_tile_bonuses(city, None))));
+        }
+        let bonuses = kept.remembered(city.id, || Arc::new(self.city_tile_bonuses(city, None)));
+        pays(Some((city, &bonuses)))
     }
 
     /// [`Self::player_tile_yields`] for a caller that has the city's bonuses at hand.
@@ -716,7 +721,7 @@ impl Game {
             }
         }
         if let Some(land) = bonuses.leader_land {
-            yields.add(Self::leader_ground_yields(land, tile));
+            yields.add(self.leader_ground_yields(land, pos, tile));
         }
         if bonuses.great_mountains {
             self.add_great_mountains_plot(pos, tile, yields);

@@ -841,6 +841,11 @@ impl Game {
         if first {
             self.better_roads_for_a_new_era(pid, technology, node);
             self.note_era_first_tree_node(pid, technology, node);
+            if technology {
+                self.pay_sejong_for_an_era(pid, node);
+            } else if node == "defensive_tactics" {
+                self.defensive_tactics_bring_a_spy(pid);
+            }
             if let Some(&grant) = effects.get("urban_defenses").filter(|&&grant| grant > 0.0) {
                 let total = self.tree_effect(pid, "urban_defenses");
                 // The node is already recorded. Only grant the new capacity

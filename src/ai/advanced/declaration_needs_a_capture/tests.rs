@@ -320,6 +320,43 @@ fn a_breaker_in_the_corps_opens_a_walled_city() {
     );
 }
 
+/// The search stops at the first corps that reads well enough. A siege gun it
+/// left out still stands in reach, so the war does not wait for one.
+#[test]
+fn a_breaker_in_reach_counts_when_the_corps_did_not_need_it() {
+    let read = |guns: usize| {
+        let (mut g, cid) = front(100, 20.0);
+        army(&mut g, &["machine_gun"; 6], 2);
+        army(&mut g, &["modern_at"; 4], 2);
+        army(&mut g, &vec!["trebuchet"; guns], 4);
+        let ai = seat(true);
+        (
+            ai.capture_verdict(&g, 0, 1),
+            ai.declaration_lacks_a_capture(&g, 0, 1),
+            cid,
+        )
+    };
+    let (without, held, cid) = read(0);
+    match without {
+        CaptureVerdict::Hold(Some(reading)) => {
+            assert_eq!(reading.city, cid);
+            assert!(reading.chance >= DECLARE_P, "{reading:?}");
+            assert_eq!(reading.short_of, Some(ShortOf::Breaker));
+        }
+        other => panic!("walls and no breaker in reach: {other:?}"),
+    }
+    assert!(held);
+    let (with, held, cid) = read(3);
+    match with {
+        CaptureVerdict::Go(reading) => {
+            assert_eq!(reading.city, cid);
+            assert!(!reading.needs_breaker, "{reading:?}");
+        }
+        other => panic!("three Trebuchets in reach: {other:?}"),
+    }
+    assert!(!held);
+}
+
 #[test]
 fn a_war_already_running_and_the_faith_opening_are_not_gated() {
     let (mut g, _) = front(0, 20.0);

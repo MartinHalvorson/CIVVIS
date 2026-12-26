@@ -1880,7 +1880,21 @@ impl Game {
                 wonder,
                 pos: position,
             });
-        for parked in district.into_iter().chain(wonder) {
+        // So is the work set aside on a building of a district that is gone: six
+        // orders a flood had stopped came back at nothing in the logs.
+        let shelved = self.rules.buildings.iter().filter_map(|(name, spec)| {
+            let building = Item::Building { building: *name };
+            let key = Self::item_progress_key(&building);
+            (city.production_progress.contains_key(&key)
+                && (spec.district).is_some_and(|home| !self.city_has_district_family(city, home)))
+            .then_some(building)
+        });
+        let shelved: Vec<Item> = if city.production_progress.is_empty() {
+            Vec::new()
+        } else {
+            shelved.collect()
+        };
+        for parked in district.into_iter().chain(wonder).chain(shelved) {
             if !drowned.contains(&parked) {
                 drowned.push(parked);
             }

@@ -656,6 +656,8 @@ impl Game {
         if !self.flanking_support_unlocked(owner) {
             return 0.0;
         }
+        // Every percentage goes into one number on the unit (`cb4930`), so a
+        // promotion's, a Great Person's and a leader's add up.
         let multiplier =
             self.percent_multiplier(&self.units[&uid], crate::name!("flanking_multiplier"));
         // Horatio Nelson's ships and Georgy Zhukov's land units.
@@ -664,8 +666,8 @@ impl Game {
             Some("air") => 0.0,
             _ => self.great_person_bonus(owner, "great_person:land_flanking_bonus_pct"),
         };
-        let person_multiplier = 1.0 + taught / 100.0;
-        2.0 * additional as f64 * multiplier * person_multiplier
+        let more = (taught + self.leader_company_pct(owner)) / 100.0;
+        2.0 * additional as f64 * (multiplier + more)
     }
 
     pub(in crate::game) fn support_bonus(&self, defender: &Unit) -> f64 {
@@ -681,7 +683,8 @@ impl Game {
                 u.owner == defender.owner && self.rules.units[u.kind].class == "military"
             })
             .count();
-        let multiplier = self.percent_multiplier(defender, crate::name!("support_multiplier"));
+        let multiplier = self.percent_multiplier(defender, crate::name!("support_multiplier"))
+            + self.leader_company_pct(defender.owner) / 100.0;
         2.0 * adjacent as f64 * multiplier
     }
 

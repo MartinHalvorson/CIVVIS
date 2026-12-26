@@ -64,7 +64,7 @@ mod wonder_ground;
 /// The two longest sources of a city's yields: its buildings and its trade
 /// routes. See `game/city/yield_sources.rs`.
 mod yield_sources;
-use tile_yields::CityTileBonuses;
+pub(in crate::game) use tile_yields::CityTileBonuses;
 use tile_yields::{BuildingTileYields, PantheonTileYields, WonderTileYields};
 
 #[cfg(test)]
@@ -3995,7 +3995,7 @@ impl Game {
             memo.auditing_rival_yields.set(true);
             let fresh = {
                 let _memo = self.query_memo();
-                self.empire_luxury_names_uncached(pid)
+                self.amenity_kinds_uncached(pid)
             };
             memo.auditing_rival_yields.set(false);
             assert!(

@@ -1,0 +1,280 @@
+//! A player's own city mostly pays the same in the player's view as on the
+//! board. Where it must, the view takes the board's yields instead of working
+//! them out again.
+//!
+//! `CIVVIS_PUBLIC_RATE_AUDIT=1` checks each yield against a fresh one.
+
+use super::*;
+
+/// The board's answers for `pid`'s own cities. It opens only where nothing that
+/// reaches a whole empire sets the view apart from the board.
+pub(super) struct OwnCityBridge<'a> {
+    board: &'a Game,
+    pid: usize,
+    /// The board's split of the luxuries' Amenities between the cities.
+    luxuries: BTreeMap<u32, i64>,
+    /// The two may count the Trading Posts on a route differently.
+    walks_posts: bool,
+    /// Where the Temple of Artemis stands and how far it reaches, if only the
+    /// board or only the view knows of it.
+    unshared_temple: Option<(Pos, i32)>,
+    /// A bit for each tile already found to be the same on both.
+    same_tiles: RefCell<Vec<u64>>,
+}
+
+impl<'a> OwnCityBridge<'a> {
+    pub(super) fn open(
+        board: &'a Game,
+        view: &Game,
+        pid: usize,
+        hidden_unit_at_home: bool,
+        walks_posts: bool,
+        luxuries: Option<&BTreeMap<u32, i64>>,
+    ) -> Option<Self> {
+        if hidden_unit_at_home || board.game_mode("monopolies") {
+            return None;
+        }
+        // What an alliance pays a city comes with a Trade Route, and each city
+        // is asked about those. Only the Economic one's third level reaches
+        // further: it shares what the ally earns as a Suzerain.
+        if board.alliance_partner(pid, "economic", 3).is_some() {
+            return None;
+        }
+        for minor in board.players.iter().filter(|m| m.is_city_state()) {
+            let (led, seen_led) = (board.suzerain_of(minor.id), view.suzerain_of(minor.id));
+            if (led == Some(pid) || seen_led == Some(pid))
+                && (led != seen_led || minor.alive != view.players[minor.id].alive)
+            {
+                return None;
+            }
+            let envoys = board.envoys_at(pid, minor.id);
+            if envoys != view.envoys_at(pid, minor.id)
+                || (envoys > 0 && board.is_at_war(pid, minor.id) != view.is_at_war(pid, minor.id))
+            {
+                return None;
+            }
+        }
+        let unshared_temple = match (
+            board.cities.temple_of_artemis(),
+            view.cities.temple_of_artemis(),
+        ) {
+            (known, seen) if known == seen => None,
+            (Some(temple), None) | (None, Some(temple)) => {
+                let wonder = board.rules.wonders.get("temple_artemis");
+                let range = wonder.and_then(|w| w.effects.get("improvement_amenity_range"));
+                Some((temple, range.map_or(0, |range| *range as i32)))
+            }
+            _ => return None,
+        };
+        Some(Self {
+            board,
+            pid,
+            luxuries: luxuries
+                .cloned()
+                .unwrap_or_else(|| board.luxury_split_in_memo(pid)),
+            walks_posts,
+            unshared_temple,
+            same_tiles: RefCell::new(vec![0; board.map.tiles.len().div_ceil(64)]),
+        })
+    }
+
+    /// Fills in each unknown yield that must be the board's. What the board kept
+    /// of such a city goes to the view with it.
+    pub(super) fn take_the_boards_answers(
+        &self,
+        view: &Game,
+        cities: &[u32],
+        observed: &[crate::rules::Yields],
+        view_luxuries: &BTreeMap<u32, i64>,
+        mut board_kept: Option<&mut KeptDerivations>,
+        known: &mut [Option<crate::rules::Yields>],
+    ) {
+        let share = |split: &BTreeMap<u32, i64>, cid| split.get(&cid).copied().unwrap_or(0);
+        for ((&cid, &yields), known) in cities.iter().zip(observed).zip(known) {
+            if known.is_some()
+                || share(&self.luxuries, cid) != share(view_luxuries, cid)
+                || !self.pays_the_same(view, cid)
+            {
+                continue;
+            }
+            *known = Some(yields);
+            if let Some(held) = view.kept_derivations_for(self.pid) {
+                let mut held = held.borrow_mut();
+                if let Some(board_kept) = board_kept.as_deref_mut() {
+                    board_kept.hand_city_over(cid, &mut held);
+                } else if let Some(kept) = self.board.kept_derivations_for(self.pid) {
+                    kept.borrow().copy_city_to(cid, &mut held);
+                }
+                held.yields.insert(cid, yields);
+                (held.luxuries.entry(self.pid)).or_insert_with(|| view_luxuries.clone());
+            }
+        }
+    }
+
+    /// Whether the view has the same Trade Routes and the same land for `cid`.
+    fn pays_the_same(&self, view: &Game, cid: u32) -> bool {
+        let (board, pid) = (self.board, self.pid);
+        let city = &board.cities[&cid];
+        let foreign_route = board.routes.iter().any(|route| {
+            (route.dest == cid && route.owner != pid)
+                || (route.origin == cid
+                    && (self.walks_posts || view.cities.owner_of(route.dest) != Some(pid)))
+        });
+        // Reyna is paid for the routes that only cross her city, and the view
+        // leaves out those the player does not see.
+        if foreign_route || board.foreign_routes_through(city) != view.foreign_routes_through(city)
+        {
+            return false;
+        }
+        let tiles = board.map.tiles.values().as_slice();
+        let seen = view.map.tiles.values().as_slice();
+        let Some(beside) = board.map.cached_neighbor_indices() else {
+            return false;
+        };
+        if tiles.len() != seen.len() {
+            return false;
+        }
+        let mut same_tiles = self.same_tiles.borrow_mut();
+        let mut same = |index: usize| {
+            let (word, bit) = (index / 64, 1 << (index % 64));
+            if same_tiles[word] & bit == 0 {
+                if !self.shows(&tiles[index], &seen[index]) {
+                    return false;
+                }
+                same_tiles[word] |= bit;
+            }
+            true
+        };
+        // What the player built on others' land pays the Capital, and the view
+        // may remember it as it was.
+        let mut same_abroad = || {
+            let mut built = board.players[pid].improved_abroad.iter();
+            built.all(|at| board.map.tiles.index_of(*at).is_some_and(&mut same))
+        };
+        if board.city_has_palace(city) && !same_abroad() {
+            return false;
+        }
+        let mut same_land = |at: &Pos| {
+            board.map.tiles.index_of(*at).is_some_and(|index| {
+                same(index)
+                    && beside[index].as_slice().iter().all(|&n| same(n as usize))
+                    && !self.reached_by_an_unshared_temple(*at, &tiles[index])
+            })
+        };
+        city.owned_tiles.iter().all(&mut same_land)
+            && (city.districts.0.iter()).all(|(_, at)| at.iter().all(&mut same_land))
+            && city.wonders.values().all(&mut same_land)
+    }
+
+    /// Whether `seen` is `tile` as its city's owner sees it. A resource the
+    /// owner has not discovered is left out, and pays no city of the owner's.
+    fn shows(&self, tile: &crate::world::Tile, seen: &crate::world::Tile) -> bool {
+        if tile.same_contents(seen) {
+            return true;
+        }
+        let undiscovered = (tile.resource)
+            .is_some_and(|resource| !self.board.resource_visible_to(self.pid, resource));
+        if !undiscovered {
+            return false;
+        }
+        let mut shown = *tile;
+        shown.resource = None;
+        shown.same_contents(seen)
+    }
+
+    /// Whether the Temple may pay this plot's improvement on one board only.
+    fn reached_by_an_unshared_temple(&self, at: Pos, tile: &crate::world::Tile) -> bool {
+        self.unshared_temple.is_some_and(|(temple, range)| {
+            tile.improvement.is_some() && self.board.wdist(at, temple) <= range
+        })
+    }
+}
+
+impl KeptDerivations {
+    /// Copies what is kept about one city to `to`.
+    fn copy_city_to(&self, cid: u32, to: &mut Self) {
+        fn copy<T: Clone>(from: &BTreeMap<u32, T>, to: &mut BTreeMap<u32, T>, cid: u32) {
+            if let Some(kept) = from.get(&cid) {
+                to.insert(cid, kept.clone());
+            }
+        }
+        copy(&self.plans, &mut to.plans, cid);
+        copy(&self.housing, &mut to.housing, cid);
+        copy(&self.local_amenities, &mut to.local_amenities, cid);
+        copy(&self.district_yields, &mut to.district_yields, cid);
+    }
+
+    /// Moves what is kept about one city to `to`.
+    fn hand_city_over(&mut self, cid: u32, to: &mut Self) {
+        fn hand<T>(from: &mut BTreeMap<u32, T>, to: &mut BTreeMap<u32, T>, cid: u32) {
+            if let Some(kept) = from.remove(&cid) {
+                to.insert(cid, kept);
+            }
+        }
+        hand(&mut self.yields, &mut to.yields, cid);
+        hand(&mut self.plans, &mut to.plans, cid);
+        hand(&mut self.housing, &mut to.housing, cid);
+        hand(&mut self.local_amenities, &mut to.local_amenities, cid);
+        hand(&mut self.district_yields, &mut to.district_yields, cid);
+    }
+}
+
+impl Game {
+    /// `pid`'s split of the luxuries' Amenities, kept for the query's length.
+    pub(super) fn luxury_split_in_memo(&self, pid: usize) -> BTreeMap<u32, i64> {
+        let split = || self.luxury_amenity_allocations_uncached(pid);
+        self.memo.lux_alloc.remembered(pid, split)
+    }
+
+    /// With the audit on, each of `pid`'s own yields in `view`, and all that is
+    /// kept beside them, must be what a fresh copy of the view works out.
+    pub(super) fn audit_own_yields(
+        &self,
+        view: &Game,
+        pid: usize,
+        own: &[(u32, crate::rules::Yields)],
+        kept: bool,
+    ) {
+        if !public_rate_audit_enabled() {
+            return;
+        }
+        let mut check = view.clone();
+        if kept {
+            check.keep_rival_yields(true);
+            check.keep_own_yields(true);
+        }
+        let _memo = check.query_memo();
+        for &(cid, yields) in own {
+            let fresh = check.city_yields(cid);
+            assert_eq!(
+                yields, fresh,
+                "CIVVIS_PUBLIC_RATE_AUDIT: turn {}, player {pid}, its own city {cid}",
+                self.turn
+            );
+        }
+        if !kept {
+            return;
+        }
+        let split = check.luxury_amenity_allocations_uncached(pid);
+        let (held, fresh) = (
+            view.query_memo.own_yields.borrow(),
+            check.query_memo.own_yields.borrow(),
+        );
+        assert!(held.luxuries.get(&pid).is_none_or(|held| *held == split));
+        for (cid, plan) in &held.plans {
+            assert_eq!(Some(plan), fresh.plans.get(cid));
+        }
+        for (cid, housing) in &held.housing {
+            assert_eq!(Some(housing), fresh.housing.get(cid));
+        }
+        for (cid, amenities) in &held.local_amenities {
+            assert_eq!(Some(amenities), fresh.local_amenities.get(cid));
+        }
+        for (cid, districts) in &held.district_yields {
+            assert_eq!(Some(districts), fresh.district_yields.get(cid));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

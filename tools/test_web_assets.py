@@ -2769,6 +2769,28 @@ eq(closestVictoryTitle(rome), "Won: Science victory on turn 187", "the winner wi
 state = {turn:300, winner:0, winners:[0], finished:true, victory_type:"last_civ_standing"};
 eq(playerClosestVictory({id:0, victory_eta:[["last_civ_standing", 0]]}), {victory:"last civ standing", turns:0}, "words, not a key");
 eq(playerClosestVictory({id:0}), null, "no road, no reading");
+// A player is sent their own estimate and nobody else's, and is told so.
+let SPEC = false;
+state = {turn:81, player:0, winner:null, winners:[], finished:false};
+eq(closestVictoryTitle({id:3}), "Closest victory: shown for your own civilization only", "a rival's, while playing");
+eq(closestVictoryTitle({id:0}), "Closest victory unavailable", "our own, where the server sends none");
+SPEC = true;
+eq(closestVictoryTitle({id:3}), "Closest victory unavailable", "a watched game");
+// What a rank and a leader are read against, and a capital behind the fog.
+const seat = (id, civ, met = true, rest = {}) => ({id, civ, met, alive:true, ...rest});
+SPEC = false;
+state = {player:0, players:[seat(0, "Australia"), seat(1, "Portugal", false), seat(2, "Khmer"), seat(3, "Mitla", false, {is_minor:true})]};
+eq(amongMet(), " among the 2 civilizations met so far", "one is unmet");
+eq(noCapitalTitle(state.players[2]), "You have not found Khmer's capital yet", "behind the fog");
+eq(noCapitalTitle(state.players[0]), "Australia has no capital to view", "our own, before it is founded");
+state.players[2].met = false;
+eq(amongMet(), ", no other civilization met yet", "alone so far");
+state.players[1].met = state.players[2].met = true;
+eq(amongMet(), "", "a city-state unmet changes no rank");
+SPEC = true; state.view_player = 0;
+eq(noCapitalTitle(state.players[2]), "Australia has not found Khmer's capital yet", "watching as one");
+state.view_player = null;
+eq(noCapitalTitle(state.players[2]), "Khmer has no capital to view", "the whole map in view");
 console.log("closest victory checks passed");
 """
 
@@ -2790,7 +2812,9 @@ class TheWinnersClosestVictoryIsTheOneItWon(unittest.TestCase):
                   .replace("__GAME__", function("gameFinished") + function("reportedTurn"))
                   .replace("__VERDICT__", title_case + "\n" + function("victoryVerdict"))
                   .replace("__BLOCK__", function("playerClosestVictory") +
-                           function("closestVictoryTurnsLabel") + function("closestVictoryTitle")))
+                           function("closestVictoryTurnsLabel") + function("closestVictoryTitle") +
+                           "const civPossessive = civ => civ + (civ.endsWith('s') ? \"'\" : \"'s\");\n" +
+                           function("metPlayer") + function("amongMet") + function("noCapitalTitle")))
         done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr.strip())
         self.assertIn("closest victory checks passed", done.stdout)
@@ -3067,6 +3091,15 @@ turn = 2;
 eq(victoryCityShare({cities:1, city_total:15}), "7%", "a whole percent");
 eq(victoryCityShare({city_total:15}), "0%", "a civilization that holds no city");
 eq(victoryCityShare({cities:15, city_total:15}), "100%", "every city on the map");
+// A seat that has not met everyone knows of too few cities: each it has not met
+// counts as one, and the share is the most it can be. It once read 100%.
+const alone = {capitals:1, target:6, cities:2, city_total:2, unmet:14, progress:16.7};
+eq(victoryCityShare(alone), "\u226413%", "two cities known, fourteen more at the least");
+eq(victoryMeterFill("domination", alone), 12.5, "and the meter with it");
+eq(victoryDescription("domination", alone),
+   "2 of at least 16 cities on the map (one counted for each of the 14 not met yet) · " +
+   "1 of 6 original capitals controlled, their own counted", "and the hover");
+eq(victoryCityShare({...metric, unmet:0}), "25%", "everyone met");
 eq(victoryCityShare({capitals:3, target:6, progress:50}), "", "an older frame has no share to print");
 eq(victoryTrackerStats("domination", {capitals:3, target:6, progress:50}), "3/6", "nor a column for it");
 // Religion prints the spread of the faith, not the ownership of cities or

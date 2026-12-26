@@ -3993,3 +3993,29 @@ The engine before this change measures **15,666 decisions /
 `0x5c2f_74e3_522f_c2ac`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v147 (2026-12-26) — nothing new on a pillaged building
+
+A new building, Wonder or unit waits until the building it needs is repaired, and a Wonder
+needs a neighbouring district that is not pillaged. An order whose district or building is
+pillaged leaves the queue and keeps the Production paid into it; the city goes on with its
+next order. The rule is in `FIDELITY.md`, "Nothing new on a pillaged building".
+
+The engine before this change measures **15,544 decisions /
+`0x5c2f_74e3_522f_c2ac`**. The corrected engine measures **15,529 decisions /
+`0xff15_2078_3ebb_6ba0`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v148 (2026-12-26) — a tile that came free does not raise the price of the next
+
+A Wonder's two tiles, a Lavra's, an Envoy's and a liberated city's no longer count among the
+tiles a city's Culture has taken, so the next one costs less. A Lavra's tile goes to the
+largest city with a Lavra that still has land to take. The rule is in `FIDELITY.md`, "What a
+city's next tile costs in Culture".
+
+The engine before this change measures **15,529 decisions /
+`0xff15_2078_3ebb_6ba0`**. The corrected engine measures **15,490 decisions /
+`0xaa19_bd17_b73d_d714`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
