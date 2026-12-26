@@ -406,6 +406,7 @@ FIELD_LABELS = {
     "task": "Task",
     "paths": "Claimed paths",
     "coordinated": "Coordinated with",
+    "readme": "Owner's README request",
 }
 PLACEHOLDERS = {"", "todo", "tbd", "fill me", "n/a"}
 
@@ -1250,7 +1251,17 @@ def validate_pr(
         )
     for key, label in FIELD_LABELS.items():
         value = claims.get(key, "").strip().lower()
-        if value in PLACEHOLDERS:
+        if key == "readme":
+            # The launcher's generic "operator request" covers no README edits.
+            if "README.md" in files and (
+                not has_ownership_heading or value in PLACEHOLDERS | {"none", "operator request"}
+            ):
+                errors.append(
+                    "Leave the root README.md unchanged unless the owner explicitly requested "
+                    "this edit. Record the specific request under '## Ownership claim' on a "
+                    f"'- {label}:' line."
+                )
+        elif value in PLACEHOLDERS:
             errors.append(f"PR body field '{label}' must be filled")
 
     if branch_match:

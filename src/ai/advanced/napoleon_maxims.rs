@@ -434,10 +434,16 @@ impl AdvancedAi {
         Some(true)
     }
 
+    /// Whether `napoleon-cool-head` is active for this controller: either
+    /// explicitly opted in or active on planning seats (`plays_planning_rules`).
+    pub(super) fn napoleon_cool_head_active(&self) -> bool {
+        self.napoleon_cool_head || self.plays_planning_rules()
+    }
+
     /// LXXIII `napoleon-cool-head`: reads this turn's threatened city once,
     /// through the cool head. Nothing with the gene off.
     pub(crate) fn napoleon_read_the_threat(&mut self, g: &Game, pid: usize) {
-        if !self.napoleon_cool_head {
+        if !self.napoleon_cool_head_active() {
             return;
         }
         if self.napoleon_cool_head_state.turn == g.turn && g.turn != 0 {
@@ -476,7 +482,7 @@ impl AdvancedAi {
     /// The threatened city the turn plans around: the cool head's reading when
     /// `napoleon-cool-head` read it this turn, else the raw one.
     pub(crate) fn planned_threatened_city(&self, g: &Game, pid: usize) -> Option<u32> {
-        if self.napoleon_cool_head && self.napoleon_cool_head_state.turn == g.turn {
+        if self.napoleon_cool_head_active() && self.napoleon_cool_head_state.turn == g.turn {
             return self
                 .napoleon_cool_head_state
                 .held
