@@ -27,10 +27,12 @@
 //! [`AdvancedAi::lone_settler_raid`]. It answers with a rival and its
 //! Settler when all of this holds:
 //!
-//! - the stock raid's own test of the prize ([`AdvancedAi::raid_prizes_against`]):
-//!   in our sight, no foreign soldier on its tile or beside it, not in a
-//!   city, no Settler of our own walking, a site to found, a city of ours
-//!   within [`super::RAID_SETTLER_HOME_RADIUS`] tiles;
+//! - the stock raid's test of a Settler ([`AdvancedAi::raid_prizes_against`])
+//!   less one line: in our sight, no foreign soldier on its tile or beside
+//!   it, not in a city, a site of ours to found, a city of ours within
+//!   [`super::RAID_SETTLER_HOME_RADIUS`] tiles. The stock test also asks
+//!   that no Settler of our own is walking; this one does not, because the
+//!   seat handed a second Settler on turn 20 founded with both;
 //! - no soldier of that rival in our sight within [`LONE_SETTLER_CLEAR_TILES`]
 //!   tiles of the Settler: the escort that is two steps behind retakes it;
 //! - a soldier of ours stands on a tile from which it takes the Settler this
@@ -42,15 +44,17 @@
 //! The declaration, the walk onto the prize, the bounded war and the peace
 //! offer are the raid's own (`opportunistic_war.rs`).
 //!
-//! ## What it does not settle
+//! ## How the screen answers it
 //!
-//! `gene_screen`'s calibrated rivals take their war footing only for wars
-//! they open (`src/rival_war_pace.rs`), so a simulated raid is answered more
-//! weakly than a live one. The screen of this gene is read with that said.
+//! `gene_screen`'s calibrated rivals used to take their war footing only for
+//! wars they opened, so a simulated raid was answered from the rival's drawn
+//! lane. `PacedSeat::answer_the_seats_wars` (`src/rival_war_pace.rs`) puts a
+//! chair our seat declares on on the same footing.
 
-use super::{RaidOpportunity, RaidPrize, RAID_MIN_TURN};
+use super::{RaidOpportunity, RaidPrize, RAID_MIN_TURN, RAID_SETTLER_HOME_RADIUS, SETTLER_PRIZE};
 use crate::ai::advanced::AdvancedAi;
 use crate::game::{Action, ActionFamilies, Game};
+use crate::Pos;
 
 /// No soldier of the raided rival in our sight this close to the Settler.
 pub(crate) const LONE_SETTLER_CLEAR_TILES: i32 = 3;
@@ -83,7 +87,18 @@ impl AdvancedAi {
         if strikers.is_empty() {
             return None;
         }
+        // A Settler is a prize when there is land of ours to put it on. One of
+        // our own on the road does not unmake it: a seat handed a second
+        // Settler on turn 20 founded with both (#10664).
+        if !self.base.has_practical_settle_site(g, pid) {
+            return None;
+        }
         let visible = self.battlefront_visibility(g, pid);
+        let homes: Vec<Pos> = g
+            .player_city_ids(pid)
+            .into_iter()
+            .map(|cid| g.cities[&cid].pos)
+            .collect();
         let mut best: Option<RaidOpportunity> = None;
         for action in g.legal_actions_within(pid, ActionFamilies::DIPLOMACY) {
             let Action::DeclareWar { player: target } = action else {
@@ -97,20 +112,7 @@ impl AdvancedAi {
             {
                 continue;
             }
-            let mut prizes: Vec<RaidPrize> = self
-                .raid_prizes_against(g, pid, target, &strikers)
-                .into_iter()
-                .filter(|prize| matches!(prize, RaidPrize::Settler { .. }))
-                .filter(|prize| {
-                    !g.units.values().any(|unit| {
-                        unit.owner == target
-                            && g.rules.units[unit.kind].class == "military"
-                            && g.wdist(unit.pos, prize.pos()) <= LONE_SETTLER_CLEAR_TILES
-                            && g.sees(&visible, unit.pos)
-                            && self.battlefront_unit_visible(g, pid, unit.id)
-                    })
-                })
-                .collect();
+            let mut prizes = self.lone_settlers_of(g, pid, target, &visible, &homes);
             if prizes.is_empty() {
                 continue;
             }
@@ -142,6 +144,57 @@ impl AdvancedAi {
             }
         }
         best
+    }
+
+    /// The Settlers of `target` this rule may take: in our sight, outside a
+    /// city, within [`RAID_SETTLER_HOME_RADIUS`] of a city of ours, with no
+    /// other player's soldier on or beside them (the stock test) and none of
+    /// `target`'s in our sight within [`LONE_SETTLER_CLEAR_TILES`].
+    fn lone_settlers_of(
+        &self,
+        g: &Game,
+        pid: usize,
+        target: usize,
+        visible: &crate::world::TileBits,
+        homes: &[Pos],
+    ) -> Vec<RaidPrize> {
+        let soldier = |uid: &u32| {
+            let unit = &g.units[uid];
+            unit.owner != pid
+                && !g.players[unit.owner].is_barbarian
+                && g.rules.units[unit.kind].class == "military"
+        };
+        g.units
+            .values()
+            .filter(|unit| unit.owner == target && unit.kind.as_str() == "settler")
+            .filter(|unit| {
+                g.sees(visible, unit.pos)
+                    && self.battlefront_unit_visible(g, pid, unit.id)
+                    && g.city_at(unit.pos).is_none()
+                    && homes
+                        .iter()
+                        .any(|home| g.wdist(*home, unit.pos) <= RAID_SETTLER_HOME_RADIUS)
+            })
+            .filter(|unit| {
+                !g.wdisk(unit.pos, 1)
+                    .into_iter()
+                    .flat_map(|position| g.unit_ids_at(position))
+                    .any(soldier)
+            })
+            .filter(|unit| {
+                !g.units.values().any(|other| {
+                    other.owner == target
+                        && g.rules.units[other.kind].class == "military"
+                        && g.wdist(other.pos, unit.pos) <= LONE_SETTLER_CLEAR_TILES
+                        && g.sees(visible, other.pos)
+                        && self.battlefront_unit_visible(g, pid, other.id)
+                })
+            })
+            .map(|unit| RaidPrize::Settler {
+                pos: unit.pos,
+                value: SETTLER_PRIZE,
+            })
+            .collect()
     }
 
     /// The declaration of a lone-Settler raid: a casus belli that is already

@@ -157,6 +157,20 @@ fn a_lone_settler_beside_our_soldier_opens_the_raid() {
     );
 }
 
+/// A Settler of our own on the road shuts the stock raid's Settler prize; it
+/// does not shut this one.
+#[test]
+fn a_settler_of_our_own_on_the_road_does_not_unmake_the_prize() {
+    let (mut game, warrior, _) = lone_settler(1);
+    let beside = game
+        .nbrs(game.units[&warrior].pos)
+        .into_iter()
+        .find(|position| open(&game, *position))
+        .expect("an open tile beside the Warrior");
+    game.spawn_test_unit("settler", 0, beside);
+    assert!(science_seat().lone_settler_raid(&game, 0).is_some());
+}
+
 /// Two tiles of open plains are one turn's walk for a Warrior; four are not.
 #[test]
 fn the_settler_must_be_taken_on_the_turn_of_the_declaration() {
