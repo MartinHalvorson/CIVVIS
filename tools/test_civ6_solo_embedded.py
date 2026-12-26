@@ -1,5 +1,8 @@
 """Check the generated Single Player contexts together, without a settings database."""
+import contextlib
+import io
 from pathlib import Path
+import tempfile
 import sys
 import unittest
 from unittest.mock import patch
@@ -29,6 +32,43 @@ class EmbeddedController(unittest.TestCase):
         for name, script in self.files.items():
             if name.endswith(".lua"):
                 self.assertLessEqual(len(script.encode()), install.LUA_SIZE_KNOWN_GOOD, name)
+
+    def test_dispatch_defaults_match_named_companion_seats(self):
+        # A named worker only receives the deployment genome. The host-side
+        # switches still come from the companion's live settings. Compare
+        # the effective dispatch keys independently of the worker input.
+        import civ6_solo as app
+        import genes
+
+        deployed = genes.deployment_genome()
+        live = app.hotseat.force_tags(app.hotseat.LIVE_FORCE_FILE.read_text(encoding="utf-8"))
+
+        def forced(_binary, tags, _directory):
+            add = [key for key in tags if key not in deployed]
+            return {"with": add, "forced": add, "dropped": [], "note": ""}
+
+        def shipped(_binary, requested, _run):
+            return sorted(deployed.intersection(requested)), []
+
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()), \
+             patch.object(app.hotseat, "live_treatments", return_value=(live, "test")), \
+             patch.object(app.hotseat, "armed_treatments", side_effect=forced), \
+             patch.object(app.hotseat, "lane_genome", return_value={}), \
+             patch.object(app.play.lane_force, "shipped", side_effect=shipped), \
+             patch.object(app, "supports_roster", return_value=True):
+            root = Path(folder)
+            (root / "runtime").mkdir()
+            (root / "decider").touch()
+            settings, _, _ = app.seat_settings(
+                app.parser().parse_args(["--person"]), "embedded", root / "db",
+                root / "decider", root / "runtime", lambda _: None)
+            desktop = solo.seat_sets(app.persons_own(settings), {})
+        base = solo._embedded_settings()
+        transport = {"OrdersDb", "RequireHarness", "SoloDiag", "SoloEmbedded", "SoloLoadCheck"}
+        for seat in solo.SEATS:
+            embedded = install.solo_seat_config(base, seat, {})
+            for key in (desktop[seat].keys() | embedded.keys()) - transport:
+                self.assertEqual(embedded.get(key), desktop[seat].get(key), key)
 
     def test_build_ignores_local_deployment_overrides(self):
         with patch.dict("os.environ", {"CIVVIS_WITH": "test-only", "CIVVIS_WITHOUT": "test-only"}):
@@ -112,6 +152,76 @@ class EmbeddedController(unittest.TestCase):
             assert(row.kind == "unit" and row.verb == "MOVE_TO" and row.subject == 8)
         """)
 
+
+    @unittest.skipIf(LuaRuntime is None, "requires Lua 5.1 via lupa")
+    def test_confirmed_app_assignments_on_verified_packages(self):
+        # Supply the settings and a fresh heartbeat directly. Load the
+        # generated UI contexts just as in a supported Single Player game.
+        lua = LuaRuntime()
+        with patch.object(solo.workshop, "loader", return_value=""):
+            lua.globals().ordinary = lua.table_from(solo.payload())
+            lua.globals().verified = lua.table_from(solo.payload(embedded=True))
+        lua.execute(r"""
+            local function check(files, mode, name, expected, options)
+                options = options or {}
+                local X, activated, bodies = {}, nil, 0
+                local function quiet() end
+                local events = setmetatable({
+                    PlayerTurnActivated={Add=function(f) activated=f end}
+                }, {__index=function() return {Add=quiet} end})
+                local function context(script)
+                    local config = {
+                        RequireHarness=true, HarnessRun="live", OrdersDb="test", RunTag="live-p1",
+                        SoloSeat=true, Hotseat=true, HotseatSeat=1, SoloRoster=true,
+                        SoloNamed=not options.old, VictoryLane=options.lane or "civvis"
+                    }
+                    local env = {
+                        ExposedMembers=X, ContextPtr={SetUpdate=quiet, SetHide=quiet},
+                        CivvisControlConfig=config, Events=events, LuaEvents=events, UI={}, Game={},
+                        CivvisStatic={attach=function() return true end},
+                        DB={Query=function() return {{age=1}} end},
+                        GameConfiguration={
+                            IsAnyMultiplayer=function() return false end,
+                            GetValue=function() return mode end
+                        },
+                        PlayerConfigurations={[1]={IsParticipant=function() return true end,
+                            GetCivilizationLevelTypeID=function() return 3 end}},
+                        CivilizationLevelTypes={CIVILIZATION_LEVEL_FULL_CIV=3},
+                        include=function(body)
+                            assert(body=="CivvisSoloBody",body)
+                            bodies=bodies+1
+                        end
+                    }
+                    setmetatable(env, {__index=_G})
+                    setfenv(assert(loadstring(files[script..".lua"],script)), env)()
+                    return env
+                end
+                local a = context("CivvisSoloAgent1")
+                local m = context("CivvisSoloMark")
+                assert(not m.CivvisEmbedded and not X.CivvisSoloPlanner and bodies==1)
+                X.CivvisSoloOpen = {seat=1,turn=5,person=0}
+                X.CivvisRivalsAgent = function(id) assert(id==1) return name end
+                X.CivvisSoloPlans = options.saved
+                activated(1)
+                assert(a.CivvisControlConfig.VictoryLane == expected, mode.."/"..name)
+            end
+            for name, goal in pairs({
+                jack="civvis",forward="civvis",foundry="production",moonshot="science",
+                tourist="culture",siege="domination",holy="religious",swing="diplomatic"
+            }) do
+                check(verified,name,name,goal)
+                check(verified,"site",name,goal)
+                check(ordinary,name,name,"civvis")
+            end
+            for _, mode in ipairs({"mixed","split","strong"}) do
+                check(verified,mode,"holy","civvis") -- no app confirmation
+                check(verified,mode,"holy","science",{saved={[1]="moonshot"}})
+                check(verified,mode,"holy","civvis",{saved={[2]="moonshot"}})
+                check(verified,mode,"holy","civvis",{saved={[1]="moonshot"},old=true})
+            end
+            check(verified,"holy","jack","civvis") -- excluded founder
+            check(verified,"holy","holy","science",{lane="science"}) -- manual override
+        """)
 
 if __name__ == "__main__":
     unittest.main()

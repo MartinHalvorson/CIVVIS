@@ -183,6 +183,7 @@ if ContextPtr.SetShutdown then
 		endView();
 		if X.CivvisSoloMark == thisMark then
 			if cfg.SoloEmbedded == true then CivvisEmbedded.shutdown(); end
+			X.CivvisRivalsEngine, X.CivvisRivalsAppLane = nil, nil;
 			X.CivvisHandicapReports, X.CivvisHandicapRelayed = nil, nil;
 		end
 	end);
@@ -1005,6 +1006,7 @@ local function show()
 			playing = found == true;
 		else
 			X.CivvisSoloSeats, X.CivvisAiFixRest, rest = {}, nil, nil;
+			if cfg.SoloEmbedded == true then X.CivvisRivalsEngine = "unavailable"; end
 			pcall(function() Automation.Log("CIVVIS_SOLO start failed: " .. tostring(found) .. "\n"); Automation.Log("CIVVIS_SOLO .\n"); end);
 		end
 	end

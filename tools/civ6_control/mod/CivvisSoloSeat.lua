@@ -375,6 +375,10 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	end });
 	CivvisSolo.shipped.Events.PlayerTurnActivated.Add(function(pid)
 		if pid ~= CivvisSolo.seat or not CivvisSolo.reserved() then return; end
+		if CivvisSolo.readNamedLane then
+			local ok, lane = pcall(ExposedMembers.CivvisRivalsAppLane, pid);
+			if ok and lane then CivvisControlConfig.VictoryLane = lane; end
+		end
 		CivvisSolo.played = true;
 		pcall(CivvisSolo.court);
 		for _, f in ipairs(CivvisSolo.begin) do pcall(f); end
