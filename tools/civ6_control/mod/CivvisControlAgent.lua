@@ -29167,9 +29167,13 @@ end;
 -- can run from a half-read swap, and a refused swap leaves stock dispatch.
 CivvisQueue.reciprocalFirsts = function(rows)
 	if cfg.CivvisDecides ~= true or cfg.Hotseat == true or cfg.CapMovesToReach == false
-			or cfg.Difficulty ~= "DIFFICULTY_DEITY" or cfg.MapScript ~= "Pangaea.lua"
-			or cfg.MapSize ~= "MAPSIZE_DUEL" or cfg.GameSpeed ~= "GAMESPEED_ONLINE"
-			or type(cfg.RunTag) ~= "string" or not cfg.RunTag:match("^civvis%-t9%-") then return nil; end
+			or cfg.Difficulty ~= "DIFFICULTY_DEITY" or cfg.GameSpeed ~= "GAMESPEED_ONLINE"
+			or type(cfg.RunTag) ~= "string" then return nil; end
+	local duel = cfg.MapScript == "Pangaea.lua" and cfg.MapSize == "MAPSIZE_DUEL"
+			and cfg.RunTag:match("^civvis%-t9%-");
+	local relief = cfg.MapScript == "Continents.lua" and cfg.MapSize == "MAPSIZE_SMALL"
+			and cfg.RunTag:match("^civvis%-");
+	if not duel and not relief then return nil; end
 	local first = {};
 	for index, row in ipairs(rows) do
 		if row.kind == "unit" then
@@ -29212,9 +29216,14 @@ CivvisQueue.tryReciprocal = function(player, pid, rows, first, index, subject, t
 		if tonumber(peer.x) ~= ax or tonumber(peer.y) ~= ay or b:GetX() ~= x or b:GetY() ~= y
 				or Map.GetPlotDistance(ax, ay, x, y) ~= 1
 				or q.reciprocalHolder(player, ax, ay) ~= subject then return nil; end
-		-- Keep the exact native benchmark. A tagged setup can still have
-		-- different actual rules; unknown host reads do not arm this repair.
-		if #PlayerManager.GetAliveMajorIDs() ~= 2
+		-- Six-player Deity: the 23 HP Chariot on t67 (civvis-20261223T170821Z)
+		-- and the 26 HP Courser on t93 (civvis-20261224T012700Z) each
+		-- tried to withdraw through a full-strength replacement. Both
+		-- walks failed. Only exchange a wounded front unit for a fit one.
+		local majors = #PlayerManager.GetAliveMajorIDs();
+		if cfg.MapSize == "MAPSIZE_SMALL" then
+			if majors ~= 6 or a:GetDamage() < 50 or b:GetDamage() >= 50 then return nil; end
+		elseif majors ~= 2
 				or Game.IsVictoryEnabled("VICTORY_CONQUEST") ~= true
 				or Game.IsVictoryEnabled("VICTORY_SCORE") ~= true
 				or Game.IsVictoryEnabled("VICTORY_TECHNOLOGY") ~= false
