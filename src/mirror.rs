@@ -3364,6 +3364,7 @@ const RIVAL_KEYS: &[&str] = &[
     "our_grievances_against_them",
     "grievances_against_us",
     "grievance_change_per_turn",
+    "alliance_offers",
     "alliance_type",
     "alliance_level",
     "alliance_turns_left",
@@ -8208,6 +8209,7 @@ fn step_host_envoys(ctx: &mut HostStepCtx<'_>) {
 /// And whom the control mod gave AI bonuses: see [`apply_cheat_levels`].
 fn step_rival_wars(ctx: &mut HostStepCtx<'_>) {
     apply_rival_wars(ctx.game, ctx.state, ctx.seat_of_host);
+    apply_host_alliances(ctx.game, ctx.state, ctx.seat_of_host);
     apply_person_rivals(ctx.game, ctx.state, ctx.seat_of_host);
     apply_fellow_seats(ctx.game, ctx.state, ctx.seat_of_host);
     apply_cheat_levels(ctx.game, ctx.state, ctx.seat_of_host);
@@ -10949,6 +10951,9 @@ mod transient_refusal_tests;
 
 #[cfg(test)]
 mod host_fact_tests;
+
+#[cfg(test)]
+mod host_alliance_tests;
 
 #[cfg(test)]
 mod garrison_fortify_quote_tests;
