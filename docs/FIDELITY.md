@@ -6701,6 +6701,26 @@ The code is `Tile::still_walked` and `Tile::change_hands`.
 🟡 On a live board every sunk tile is taken for one that has not changed hands,
 because the host does not say.
 
+### A coast that comes late (2026-12-26)
+
+When the sea takes a tile beside a City Center that had no water next to it, the city has
+the 3 Housing of a coast instead of 2 from the next turn. What was handed out to it
+before the sea came does not follow: the game asks whether a city is on the coast once,
+when it gives the bonus. CIVVIS asked every turn.
+
+| Bonus | It was there first | It came after the sea |
+|---|---|---|
+| Australia, 3 Housing | none in 2 cities: Perth for 43 turns, Goulburn for its last 7 | all 3, in Geelong, Bibrax and Toowoomba |
+| A Lighthouse, 2 more Housing than its 1 | none in 3 cities: Pella, Muscat, Nagara Jayasri | 3 in all, in the three cities that built nothing else meanwhile; at least 3 in five more |
+| Gitarja, 2 Faith from the City Center | the same question as the Lighthouse's; in no logged game | |
+
+A city that changes hands is asked again, and so is a new Lighthouse. The city keeps the
+answers in `CityKeepsakes::sea_came_late`, `water_came_late` and `lighthouse_came_first`.
+
+🟡 Whether a captured city is asked again is not in the logs. Neither are Nan Madol's
+districts and Gitarja's Entertainment Complexes, which CIVVIS still asks every turn. A live
+board does not know which came first; there the host's own Housing corrects the sum.
+
 **The Power each city has (2026-12-22).** Per own city, `power = {free,
 temporary, required, fully_powered, fully_powered_by_active_project}`. The
 engine burns fuel in its own turn (`Game::process_power` fills
@@ -7879,6 +7899,25 @@ Korea's Farms and Mines beside a Seowon follow the shipped rows. No Korean game 
 among these; `korea-mines-beside-the-seowon` records that the live host pays them.
 
 Builders price the same rows, except Korea's, which that gene already prices.
+
+### Catherine's Magnificences (2026-12-26)
+
+The second Catherine de Medici has 2 Culture on an improved luxury beside a Theater Square
+or a Château (`MAGNIFICENCES_CULTURE_LUXURY_ADJACENT_TO_THEATER_SQUARE_OR_CHATEAU`). CIVVIS
+paid nothing. In the shipped file the row of the Amount has a space after its modifier's
+name, so it was not certain that the game pays it. It does, in all nine logged games of
+hers:
+
+| An improved luxury of hers | Readings | Culture |
+|---|---:|---|
+| beside neither | 58 | what the luxury pays: 0, or 1 on Amber, Coffee, Jade, Marble and Silk |
+| beside one or more | 41 | 2 more, never 4; a Château of another city of hers counts |
+
+One more reading, of Coffee, was taken three turns before the Château beside it; the next
+one has the 2. The library asks for a district that is complete, for a neighbour that is
+not pillaged and for the improvement that works the luxury, and does not ask who owns the
+neighbour. She plays only where the leader was observed: `data/civs.json` has the Black
+Queen for France.
 
 ## The Maori's woods (2026-12-23)
 

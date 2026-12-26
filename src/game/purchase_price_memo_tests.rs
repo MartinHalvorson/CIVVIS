@@ -69,10 +69,9 @@ fn a_warm_purchase_price_memo_matches_a_cold_derivation_under_one_guard() {
         "three rich cities must offer at least one purchase"
     );
     assert!(
-        game.query_memo
+        game.memo
             .purchase_price
-            .borrow()
-            .as_ref()
+            .entries()
             .is_some_and(|quotes| !quotes.is_empty()),
         "an enclosing QueryMemo must still retain quotes for a second purchase-menu pass"
     );
@@ -160,14 +159,11 @@ fn unit_purchase_cost_for_formation_never_caches_outside_a_query_memo_guard() {
     // cities `several_cities` founds directly with no units on them.
     let cid = game.player_city_ids(0)[1];
 
-    assert!(
-        game.query_memo.purchase_price.borrow().is_none(),
-        "no guard is open yet"
-    );
+    assert!(!game.memo.purchase_price.is_open(), "no guard is open yet");
     let before = game.unit_purchase_cost_for_formation(0, cid, "warrior", 0, "gold");
     assert!(before.is_some(), "an empty city center can price a warrior");
     assert!(
-        game.query_memo.purchase_price.borrow().is_none(),
+        !game.memo.purchase_price.is_open(),
         "a bare call outside any QueryMemo guard must never arm the memo"
     );
 

@@ -2545,14 +2545,14 @@ impl Game {
     }
 
     pub(crate) fn can_house_great_works(&self, pid: usize, kind: &str, additional: usize) -> bool {
-        if self.query_memo.gw_housing.borrow().is_none() {
+        if !self.memo.gw_housing.is_open() {
             return self.can_house_great_works_fast(pid, kind, additional);
         }
-        crate::game::remembered(
-            &self.query_memo.gw_housing,
-            (pid, kind.to_string(), additional),
-            || self.can_house_great_works_fast(pid, kind, additional),
-        )
+        self.memo
+            .gw_housing
+            .remembered((pid, kind.to_string(), additional), || {
+                self.can_house_great_works_fast(pid, kind, additional)
+            })
     }
 
     /// Great People are recruited and retired immediately in this rules

@@ -1309,6 +1309,7 @@ impl Game {
             vision_frames: self.vision_frames.clone(),
             routing: self.routing.clone(),
             route_scratch: self.route_scratch.clone(),
+            memo: QueryTables::default(),
             query_memo: self.query_memo.clone(),
             view_rules: self.view_rules.clone(),
             attack_reach_cache: self.attack_reach_cache.clone(),
@@ -2670,20 +2671,11 @@ impl Game {
                 );
             }
         }
-        if let Some(map) = self.query_memo.yields.borrow_mut().as_mut() {
-            for &(cid, y) in &city_yields {
-                map.insert(cid, y);
-            }
-        }
+        let tables = &self.memo;
+        tables.yields.keep_all(city_yields.iter().copied());
         self.credit_kept_yield_reuses(pid, city_yields.iter().map(|&(cid, _)| cid));
-        if let Some(map) = self.query_memo.amenities.borrow_mut().as_mut() {
-            for &(cid, am) in &local_amenities {
-                map.insert(cid, am);
-            }
-        }
-        if let Some(map) = self.query_memo.lux_alloc.borrow_mut().as_mut() {
-            map.insert(pid, lux_alloc);
-        }
+        tables.amenities.keep_all(local_amenities.iter().copied());
+        tables.lux_alloc.keep(pid, lux_alloc);
         true
     }
 
@@ -2716,9 +2708,10 @@ impl Game {
         if !has_matching_entry {
             return None;
         }
-        let lux_alloc = crate::game::remembered(&self.query_memo.lux_alloc, pid, || {
-            self.luxury_amenity_allocations_uncached(pid)
-        });
+        let lux_alloc = self
+            .memo
+            .lux_alloc
+            .remembered(pid, || self.luxury_amenity_allocations_uncached(pid));
         let unchanged = {
             let cache = self.query_memo.public_city_rates.borrow();
             cache
@@ -2751,38 +2744,22 @@ impl Game {
                 })
         };
         if let Some((unchanged_yields, unchanged_amenities)) = unchanged {
-            if let Some(map) = self.query_memo.yields.borrow_mut().as_mut() {
-                for &(cid, y) in &unchanged_yields {
-                    map.insert(cid, y);
-                }
-            }
-            if !unchanged_amenities.is_empty() {
-                if let Some(map) = self.query_memo.amenities.borrow_mut().as_mut() {
-                    for &(cid, am) in &unchanged_amenities {
-                        map.insert(cid, am);
-                    }
-                }
-            }
+            let tables = &self.memo;
+            tables.yields.keep_all(unchanged_yields.iter().copied());
+            tables.amenities.keep_all(unchanged_amenities);
             self.credit_kept_yield_reuses(pid, unchanged_yields.iter().map(|&(cid, _)| cid));
         }
         Some(lux_alloc)
     }
 
     fn capture_memo_amenities(&self, owner: usize, cids: &[u32]) -> Option<CachedAmenitySnapshot> {
-        let lux_alloc = self
-            .query_memo
-            .lux_alloc
-            .borrow()
-            .as_ref()
-            .and_then(|m| m.get(&owner).cloned())?;
-        let am_borrow = self.query_memo.amenities.borrow();
-        let am_map = am_borrow.as_ref()?;
-        let mut locals = Vec::with_capacity(cids.len());
-        for &cid in cids {
-            let &val = am_map.get(&cid)?;
-            locals.push((cid, val));
-        }
-        Some((locals, lux_alloc))
+        let lux_alloc = self.memo.lux_alloc.get(&owner)?;
+        let amenities = &self.memo.amenities;
+        let locals: Option<Vec<_>> = cids
+            .iter()
+            .map(|cid| Some((*cid, amenities.get(cid)?)))
+            .collect();
+        Some((locals?, lux_alloc))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2894,9 +2871,10 @@ impl Game {
                     })
             };
             if has_match {
-                let lux_alloc = crate::game::remembered(&self.query_memo.lux_alloc, other, || {
-                    self.luxury_amenity_allocations_uncached(other)
-                });
+                let lux_alloc = self
+                    .memo
+                    .lux_alloc
+                    .remembered(other, || self.luxury_amenity_allocations_uncached(other));
                 let slots = {
                     let cache = self.query_memo.public_city_rates.borrow();
                     cache
@@ -2934,13 +2912,7 @@ impl Game {
                         })
                 };
                 if let Some((slots, kept_am)) = slots {
-                    if !kept_am.is_empty() {
-                        if let Some(map) = self.query_memo.amenities.borrow_mut().as_mut() {
-                            for &(cid, am) in &kept_am {
-                                map.insert(cid, am);
-                            }
-                        }
-                    }
+                    self.memo.amenities.keep_all(kept_am);
                     self.credit_kept_yield_reuses(
                         other,
                         slots.iter().filter_map(|&(cid, _, _, y)| y.map(|_| cid)),
@@ -3022,12 +2994,7 @@ impl Game {
         }
         (science, culture) = self.with_empire_percent(other, science, culture);
         let amenities = self.capture_memo_amenities(other, &cids);
-        let lux_from_memo = self
-            .query_memo
-            .lux_alloc
-            .borrow()
-            .as_ref()
-            .and_then(|m| m.get(&other).cloned());
+        let lux_from_memo = self.memo.lux_alloc.get(&other);
         let lux_ref = amenities
             .as_ref()
             .map(|(_, l)| l)
@@ -5376,9 +5343,10 @@ impl Game {
                 });
             let (own, view_lux_opt): OwnModeledWithLux = if has_partial {
                 let _memo = view.query_memo();
-                let view_lux = crate::game::remembered(&view.query_memo.lux_alloc, pid, || {
-                    view.luxury_amenity_allocations_uncached(pid)
-                });
+                let view_lux = view
+                    .memo
+                    .lux_alloc
+                    .remembered(pid, || view.luxury_amenity_allocations_uncached(pid));
                 let shared_stamp = own_stamps.unwrap().0;
                 let partial = {
                     let cache = self.query_memo.public_city_rates.borrow();
@@ -5426,14 +5394,9 @@ impl Game {
                             // the split it was derived beside.
                             kept.luxury_names.clear();
                             had_lux_seeded = true;
-                            {
-                                let am_borrow = view.query_memo.amenities.borrow();
-                                if let Some(am_map) = am_borrow.as_ref() {
-                                    for &(cid, _) in &sigs {
-                                        if let Some(&am) = am_map.get(&cid) {
-                                            kept.local_amenities.insert(cid, am);
-                                        }
-                                    }
+                            for &(cid, _) in &sigs {
+                                if let Some(am) = view.memo.amenities.get(&cid) {
+                                    kept.local_amenities.insert(cid, am);
                                 }
                             }
                             view.query_memo
@@ -5450,9 +5413,9 @@ impl Game {
                         );
                     let self_lux_ref = can_bridge_emp.then(|| {
                         self_lux_for_bridge.cloned().unwrap_or_else(|| {
-                            crate::game::remembered(&self.query_memo.lux_alloc, pid, || {
-                                self.luxury_amenity_allocations_uncached(pid)
-                            })
+                            self.memo
+                                .lux_alloc
+                                .remembered(pid, || self.luxury_amenity_allocations_uncached(pid))
                         })
                     });
                     let mut bridged_any_partial = false;
@@ -5557,13 +5520,14 @@ impl Game {
                 let can_bridge_emp =
                     self.can_bridge_own_yields_to_view(view, pid, any_hidden_unit_on_own_tile);
                 let (view_lux_opt_pre, self_lux_pre) = if can_bridge_emp {
-                    let vl = crate::game::remembered(&view.query_memo.lux_alloc, pid, || {
-                        view.luxury_amenity_allocations_uncached(pid)
-                    });
+                    let vl = view
+                        .memo
+                        .lux_alloc
+                        .remembered(pid, || view.luxury_amenity_allocations_uncached(pid));
                     let sl = self_lux_for_bridge.cloned().unwrap_or_else(|| {
-                        crate::game::remembered(&self.query_memo.lux_alloc, pid, || {
-                            self.luxury_amenity_allocations_uncached(pid)
-                        })
+                        self.memo
+                            .lux_alloc
+                            .remembered(pid, || self.luxury_amenity_allocations_uncached(pid))
                     });
                     (Some(vl), Some(sl))
                 } else {
@@ -5673,13 +5637,7 @@ impl Game {
                         assert_eq!(got.district_yields, exp.district_yields);
                     }
                 }
-                let lux = view_lux_opt_pre.or_else(|| {
-                    view.query_memo
-                        .lux_alloc
-                        .borrow()
-                        .as_ref()
-                        .and_then(|m| m.get(&pid).cloned())
-                });
+                let lux = view_lux_opt_pre.or_else(|| view.memo.lux_alloc.get(&pid));
                 (own, lux)
             };
             if let Some((shared_stamp, full_stamp)) = own_stamps {

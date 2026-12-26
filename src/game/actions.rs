@@ -3482,7 +3482,7 @@ impl Game {
         let currency = Currency::named(currency)?;
         let (&unit, _) = self.rules.units.get_key_value(unit)?;
         let key = (pid, cid, unit, formation, currency);
-        remembered(&self.query_memo.purchase_price, key, || {
+        self.memo.purchase_price.remembered(key, || {
             self.players.get(pid)?;
             Shop::of(&Buyer::of(self, pid), cid)?.unit_price(unit, formation, currency)
         })

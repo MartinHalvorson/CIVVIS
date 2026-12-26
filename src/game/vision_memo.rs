@@ -1204,30 +1204,11 @@ impl Game {
     /// constructing an input stamp.  Keep that poll one-per-minor for the
     /// duration of the frame lookup, without requiring a mutable `Game`.
     fn with_suzerain_read_memo<R>(&self, pass: impl FnOnce() -> R) -> R {
-        thread_local! {
-            static SUZERAIN_READ_MEMO_SPARE: std::cell::RefCell<
-                Option<crate::fast_map::FastMap<usize, Option<usize>>>,
-            > = const { std::cell::RefCell::new(None) };
-        }
-        let installed = self.query_memo.suzerain.borrow().is_none();
-        if installed {
-            let mut map = SUZERAIN_READ_MEMO_SPARE
-                .with(|cell| cell.borrow_mut().take())
-                .unwrap_or_default();
-            map.clear();
-            *self.query_memo.suzerain.borrow_mut() = Some(map);
-        }
+        let suzerains = &self.memo.suzerain;
+        let opened = suzerains.open();
         let result = pass();
-        if installed {
-            if let Some(mut map) = self.query_memo.suzerain.borrow_mut().take() {
-                map.clear();
-                SUZERAIN_READ_MEMO_SPARE.with(|cell| {
-                    let mut slot = cell.borrow_mut();
-                    if slot.as_ref().is_none_or(|s| map.capacity() > s.capacity()) {
-                        *slot = Some(map);
-                    }
-                });
-            }
+        if opened {
+            suzerains.shut();
         }
         result
     }

@@ -240,6 +240,7 @@ impl GameOptions {
             vision_frames: VisionFrameCache::default(),
             routing: std::cell::RefCell::new(RoutingCache::default()),
             route_scratch: std::cell::RefCell::new(RouteScratch::default()),
+            memo: QueryTables::default(),
             query_memo: QueryCache::default(),
             view_rules: Default::default(),
             attack_reach_cache: Arc::new(std::sync::Mutex::new(AttackReachCache::default())),

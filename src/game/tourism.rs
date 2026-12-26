@@ -757,9 +757,9 @@ impl Game {
     }
 
     pub fn domestic_tourists(&self, pid: usize) -> i64 {
-        crate::game::remembered(&self.query_memo.domestic_tourists, pid, || {
-            self.domestic_tourists_uncached(pid)
-        })
+        self.memo
+            .domestic_tourists
+            .remembered(pid, || self.domestic_tourists_uncached(pid))
     }
 
     fn domestic_tourists_uncached(&self, pid: usize) -> i64 {
@@ -1292,9 +1292,9 @@ impl Game {
     }
 
     pub(super) fn great_work_slots(&self, pid: usize) -> Vec<(u32, String)> {
-        crate::game::remembered(&self.query_memo.gw_slots, pid, || {
-            self.great_work_slots_arc(pid).as_ref().clone()
-        })
+        self.memo
+            .gw_slots
+            .remembered(pid, || self.great_work_slots_arc(pid).as_ref().clone())
     }
 
     fn great_work_slots_cached(&self, pid: usize) -> (Arc<Vec<(u32, String)>>, [usize; 7]) {
@@ -1381,12 +1381,8 @@ impl Game {
     /// Borrow a player's memoized Great Work slots without cloning the `Vec` or
     /// its `String` slot kinds on every query.
     fn with_great_work_slots<R>(&self, pid: usize, f: impl FnOnce(&[(u32, String)]) -> R) -> R {
-        if let Ok(guard) = self.query_memo.gw_slots.try_borrow() {
-            if let Some(map) = guard.as_ref() {
-                if let Some(slots) = map.get(&pid) {
-                    return f(slots);
-                }
-            }
+        if let Some(slots) = self.memo.gw_slots.peek(&pid) {
+            return f(&slots);
         }
         let slots = self.great_work_slots_arc(pid);
         f(&slots)
@@ -1471,20 +1467,11 @@ impl Game {
         // take every kind but artifacts (`GreatWork_ValidSubTypes`).
         // Multipliers choose which slot gets a work, never total capacity.
         let [s_relic, s_music, s_art, s_artifact, s_writing, s_any, s_religious] =
-            if let Ok(guard) = self.query_memo.gw_slots.try_borrow() {
-                if let Some(slots) = guard.as_ref().and_then(|map| map.get(&pid)) {
-                    if slots.is_empty() {
-                        return false;
-                    }
-                    count_gw_slot_pools(slots)
-                } else {
-                    drop(guard);
-                    let (slots, slot_counts) = self.great_work_slots_cached(pid);
-                    if slots.is_empty() {
-                        return false;
-                    }
-                    slot_counts
+            if let Some(slots) = self.memo.gw_slots.peek(&pid) {
+                if slots.is_empty() {
+                    return false;
                 }
+                count_gw_slot_pools(&slots)
             } else {
                 let (slots, slot_counts) = self.great_work_slots_cached(pid);
                 if slots.is_empty() {
@@ -1924,7 +1911,7 @@ impl Game {
     /// Share the ordered allocation within a query instead of copying it for
     /// each city. An escaped snapshot stays immutable after the query ends.
     pub(crate) fn housed_great_works(&self, pid: usize) -> Arc<GreatWorksByCity> {
-        crate::game::remembered(&self.query_memo.housed_works, pid, || {
+        self.memo.housed_works.remembered(pid, || {
             let player = &self.players[pid];
             if !(pid == 0 && self.observed_great_work_housing.is_some()) {
                 let (counts, named_total) = Self::standard_great_work_counts(player);
@@ -2119,9 +2106,9 @@ impl Game {
 
     /// Each of `pid`'s cities' Tourism a turn.
     pub(super) fn city_tourism(&self, pid: usize) -> Arc<[CityTourism]> {
-        crate::game::remembered(&self.query_memo.tourism, pid, || {
-            self.city_tourism_with_sources(pid, None)
-        })
+        self.memo
+            .tourism
+            .remembered(pid, || self.city_tourism_with_sources(pid, None))
     }
 
     /// Current modeled Tourism at every map tile. Values sum to
@@ -2135,9 +2122,7 @@ impl Game {
         // totals: a frame document draws every major's Tourism lens and then
         // asks each major's `tourism_per_turn`, which swept the same empire
         // again.
-        if let Some(memo) = self.query_memo.tourism.borrow_mut().as_mut() {
-            crate::game::MemoMap::keep(memo, pid, cities);
-        }
+        self.memo.tourism.keep(pid, cities);
         sources
     }
 
@@ -2245,7 +2230,7 @@ impl Game {
     /// [`Self::great_works_as_hung`] moves them. The host's own housing of our
     /// works on a live board stands as it is.
     pub(super) fn housed_great_work_pieces(&self, pid: usize) -> Arc<GreatWorkPiecesByCity> {
-        crate::game::remembered(&self.query_memo.housed_pieces, pid, || {
+        self.memo.housed_pieces.remembered(pid, || {
             let player = &self.players[pid];
             if !(pid == 0 && self.observed_great_work_housing.is_some()) {
                 let (_, named_total) = Self::standard_great_work_counts(player);
