@@ -150,7 +150,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
-| `diplomat-founds-for-the-mahabodhi` | off (unmeasured) | At Deity a seat assigned Diplomacy plays the Religion opening until the Mahabodhi Temple is settled. | 1 \| 1 |
+| `diplomat-founds-for-the-mahabodhi` | off (unmeasured) | At Deity, where Diplomacy settles the lobby, a seat plays the Religion opening until the Mahabodhi Temple is settled, then Diplomacy. | 1 \| 1 |
 | `racer-spies-steal-while-they-wait` | off (unmeasured) | A Spy waiting in a space racer's city steals from it at good odds. | 1 \| 1 |
 | `republican-legacy-claims-its-seat` | off (unmeasured) | Republican Legacy takes the seat of any card worth less to the empire. | 1 \| 1 |
 

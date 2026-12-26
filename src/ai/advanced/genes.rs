@@ -3700,7 +3700,8 @@ pub const GENES: &[Gene] = &[
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
     // Diplomatic lane founded no religion in 16. 192 paired simulated games:
-    // 72 won without, 105 with. Opt-in; see
+    // 72 won without, 105 with. A seat of another lane that carries the tag
+    // founds too, and then plays Diplomacy. Opt-in; see
     // `advanced/diplomat_founds_for_the_mahabodhi.rs`.
     Gene { tag: "diplomat-founds-for-the-mahabodhi", field: "diplomat_founds_for_the_mahabodhi", kind: Kind::OptIn, enable: AdvancedAi::enable_diplomat_founds_for_the_mahabodhi, disable: AdvancedAi::disable_diplomat_founds_for_the_mahabodhi },
     // `diplomat-budgets-the-congress`: evaluates `world_leader` first for

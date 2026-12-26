@@ -4828,9 +4828,11 @@ pub struct AdvancedAi {
     /// `diplomat-founds-for-the-mahabodhi`: see
     /// `advanced/diplomat_founds_for_the_mahabodhi.rs`. Off by default.
     diplomat_founds_for_the_mahabodhi: bool,
-    /// Whether that rule holds the Religion target for a seat assigned
-    /// Diplomacy.
+    /// Whether that rule holds the Religion target for the seat.
     diplomat_founding: bool,
+    /// Whether that rule has given the seat Diplomacy, after which it leaves
+    /// the seat's lane alone.
+    diplomacy_taken: bool,
     /// The rival of the war `advanced/culture_leader_war.rs` opened.
     culture_leader_war: Option<usize>,
     /// The appointment turn of the air surge under way when this seat's conquest
@@ -11757,6 +11759,7 @@ impl AdvancedAi {
             culture_leader_war: None,
             diplomat_founds_for_the_mahabodhi: false,
             diplomat_founding: false,
+            diplomacy_taken: false,
             culture_and_religion_build_the_statue: false,
             culture_and_religion_race_the_congress: false,
             duel_capital_calls_the_garrisons: false,
@@ -20249,6 +20252,7 @@ impl AdvancedAi {
                 let from_idx = s.queue[cursor];
                 cursor += 1;
                 let next_distance = s.dist[from_idx] + 1;
+                let from_tile = &tiles[from_idx];
                 for &nb_u32 in g.map.neighbor_indices(from_idx).as_slice() {
                     let nb_idx = nb_u32 as usize;
                     if s.seen_gen[nb_idx] == cur_gen {
@@ -20264,7 +20268,7 @@ impl AdvancedAi {
                     } else {
                         true
                     };
-                    if !traversable {
+                    if !traversable || g.cliff_stands_between(from_tile, tile) {
                         continue;
                     }
                     if let Some(owner) = tile
@@ -20290,7 +20294,7 @@ impl AdvancedAi {
     }
 
     /// Static future-route distances for a land Settler leaving `origin`.
-    /// Occupancy is deliberately ignored — units move — while terrain,
+    /// Occupancy is deliberately ignored — units move — while terrain, cliffs,
     /// embarkation, Ocean access, city centers, wars and borders are facts the
     /// eventual walker cannot wish away.
     fn future_settler_routes(&self, g: &Game, pid: usize, origin: Pos) -> BTreeMap<Pos, usize> {

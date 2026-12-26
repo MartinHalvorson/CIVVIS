@@ -2,11 +2,11 @@
 
 use super::*;
 
-/// The long route checks its first edge, but a later edge can cross a
-/// cliff. Replanning on the next hill can then send the Builder right
-/// back. For a nearby job on the live board, check the crossing and look
-/// for a visible walk to that same job. The usual safety checks still
-/// decide whether to take the first step.
+/// The road round a cliff first leads away from the job, and the ordinary
+/// step prefers a tile that lies nearer to it, from where the road leads
+/// right back. For a nearby job on the live board, once the Builder has
+/// turned back, make the road's own next step the aim. The usual safety
+/// checks still decide whether to take it.
 pub(super) fn detour(
     ai: &AdvancedAi,
     g: &Game,
@@ -18,7 +18,7 @@ pub(super) fn detour(
     // A recent reversal can belong to a different trip. Stay within a
     // city's workable diameter of the job, even on the way to the beach.
     const NEAR: i32 = 2 * crate::game::CITY_WORK_RANGE;
-    const LIMIT: i32 = 2 * NEAR;
+    const LIMIT: usize = 2 * NEAR as usize;
     if pid != crate::game::MIRRORED_SEAT
         || g.host_observed.is_empty()
         || first == job
@@ -54,37 +54,13 @@ pub(super) fn detour(
     {
         return Some(first);
     }
-    let route = g.route_preview(uid, job)?;
-    if !route.windows(2).any(|edge| {
-        let (a, b) = (edge[0].0, edge[1].0);
-        g.map.has_cliff_edge(a, b) && !g.can_pass(uid, a, b)
-    }) {
-        return None;
-    }
-    let mut seen = BTreeSet::from([start]);
-    let mut queue = VecDeque::from([(start, start, 0)]);
-    while let Some((at, step, walked)) = queue.pop_front() {
-        for next in g.nbrs(at) {
-            let left = g.wdist(next, job);
-            if seen.contains(&next)
-                || !g.host_observed.contains(&next)
-                || left > NEAR
-                || walked + 1 + left > LIMIT
-                || !g.can_pass(uid, at, next)
-                || !g.can_stop(uid, next)
-                || (at == start && !g.can_move(uid, next))
-            {
-                continue;
-            }
-            let via = if at == start { next } else { step };
-            if next == job {
-                return Some(via);
-            }
-            seen.insert(next);
-            queue.push_back((next, via, walked + 1));
-        }
-    }
-    None
+    let road = g.route_preview(uid, job)?;
+    let known = |&(at, _): &(Pos, u32)| g.host_observed.contains(&at);
+    (road.len() <= LIMIT
+        && road.iter().all(known)
+        && g.wdist(first, job) >= g.wdist(start, job)
+        && g.can_move(uid, first))
+    .then_some(first)
 }
 
 #[cfg(test)]
