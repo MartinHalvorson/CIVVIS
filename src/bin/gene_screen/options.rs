@@ -102,6 +102,9 @@ pub(super) fn set_process_switches(args: &[String]) {
         let numbers: Vec<i32> = args[at + 1].split(',').map(|n| n.parse().unwrap()).collect();
         let _ = civvis::ai::FAR_REFUGE.set(numbers.try_into().unwrap());
     }
+    if present(args, "--far-scout") {
+        let _ = civvis::ai::FAR_SCOUT.set(number(args, "--far-scout", 1) as i32);
+    }
     // See `ASSIGNED_LANES_STAY`.
     if present(args, "--assigned-lanes-stay") {
         let _ = ASSIGNED_LANES_STAY.set(());

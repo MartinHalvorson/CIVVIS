@@ -2254,6 +2254,9 @@ struct Row {
     /// Experiment only: home, rival, same land, charted of the gift.
     #[serde(default)]
     gift: [i64; 4],
+    /// Experiment only: the charted way to far free ground at turns 60, 80, 100 and 120 (-1: none), and our ships then.
+    #[serde(default)]
+    shore: [i64; 8],
     #[serde(default)]
     settlers_captured: i64,
     /// Settlers this seat lost to a barbarian capture: the live ladder's
@@ -3727,6 +3730,7 @@ fn row_for_seat(
         campaign_pillages: counter("campaign:pillaged"),
         siege_wall_promotions: counter("siege-promotions:walls"),
         gift: ["gift:home", "gift:rival", "gift:same-land", "gift:charted"].map(|key| counter(key)),
+        shore: ["shore:60", "shore:80", "shore:100", "shore:120", "ships:60", "ships:80", "ships:100", "ships:120"].map(|key| counter(key)),
         refuge: ["refuge:turn", "refuge:home", "refuge:rival"].map(|key| counter(key)),
         settlers_captured: counter("captured:settler"),
         builders_captured: counter("captured:builder"),
@@ -8827,6 +8831,7 @@ mod tests {
             siege_wall_promotions: 0,
             refuge: [0; 3],
             gift: [0; 4],
+            shore: [0; 8],
             settlers_captured: 0,
             builders_captured: 0,
             settlers_lost_to_barbarians: None,

@@ -412,7 +412,7 @@ const RAILROAD_RESOURCE_RESERVE: f64 = 4.0;
 type PlotPurchaseCandidate = (f64, std::cmp::Reverse<(u32, Pos)>, Action);
 
 mod advanced;
-pub use advanced::far_refuge::FAR_REFUGE;
+pub use advanced::far_refuge::{FAR_REFUGE, FAR_SCOUT};
 /// Enemy attack envelopes: where the enemy can strike next turn. See
 /// `ai/attack_envelopes.rs`.
 mod attack_envelopes;
@@ -2560,6 +2560,8 @@ pub struct BasicAi {
     /// Civilization VI bridge); a native engine moves what it accepts, so
     /// native constructors and the frozen anchor keep the plain goal.
     pub(crate) explore_dead_targets: bool,
+    /// Experiment only: our ships look for a shore that is not ours. See `far_refuge`.
+    pub(crate) shore_search: bool,
     /// Inside `settle-sooner`: a land explorer's fog goal must border ground
     /// a charted walk reaches, nearer and outward first. See
     /// `ai/charted_fog_goal.rs`. Set through `AdvancedAi::enable_settle_sooner`.
@@ -4220,6 +4222,7 @@ impl BasicAi {
             envelope_cache_across_own_moves: false,
             last_path_step_from: RefCell::new(HashMap::new()),
             explore_dead_targets: false,
+            shore_search: false,
             charted_fog_goal: false,
             explore_last: RefCell::new(HashMap::new()),
             explore_dead: RefCell::new(HashMap::new()),

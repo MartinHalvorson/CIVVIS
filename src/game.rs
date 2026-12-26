@@ -12481,7 +12481,58 @@ impl Game {
     /// Experiment only (`gene_screen --gift-far-city T`): on turn T a measured
     /// seat gets one free city, as far from every rival major as free ground
     /// within 25 tiles of its own cities goes.
+    /// Experiment only (`CROSSING=1`): what an overseas colony of this seat could reach now.
+    fn note_crossings(&mut self, pid: usize) {
+        if crate::ai::FAR_REFUGE.get().is_none() || !self.is_handicap_exempt(pid) || !self.players[pid].alive {
+            return;
+        }
+        let ours: Vec<(Pos, usize)> = self.player_city_ids(pid).iter().map(|c| (self.cities[c].pos, self.cities[c].original_owner)).collect();
+        let least = |from: &[Pos], at: Pos| from.iter().map(|&p| self.wdist(p, at)).min().unwrap_or(99);
+        let majors: Vec<Pos> = self.cities.values().filter(|c| c.owner != pid && !self.players[c.owner].is_minor).map(|c| c.pos).collect();
+        let mut facts: Vec<(String, i64)> = Vec::new();
+        if self.turn >= 45 && !self.players[pid].counters.contains_key("refuge:turn") {
+            let far = ours.iter().find(|(at, founder)| {
+                let others: Vec<Pos> = ours.iter().map(|(other, _)| *other).filter(|other| other != at).collect();
+                *founder == pid && !others.is_empty() && least(&others, *at) >= 11
+            });
+            if let Some((at, _)) = far {
+                let others: Vec<Pos> = ours.iter().map(|(other, _)| *other).filter(|other| other != at).collect();
+                facts.push(("refuge:turn".into(), i64::from(self.turn)));
+                facts.push(("refuge:home".into(), i64::from(least(&others, *at))));
+                facts.push(("refuge:rival".into(), i64::from(least(&majors, *at))));
+            }
+        }
+        if [60, 80, 100, 120].contains(&self.turn) && !ours.is_empty() {
+            let homes: Vec<Pos> = ours.iter().map(|(at, _)| *at).collect();
+            let every: Vec<Pos> = self.cities.values().map(|c| c.pos).collect();
+            let ocean = self.players[pid].techs.contains(&Name::new("cartography"));
+            let mut dist: std::collections::BTreeMap<Pos, i64> = homes.iter().map(|&p| (p, 0)).collect();
+            let mut queue: std::collections::VecDeque<Pos> = homes.iter().copied().collect();
+            while let Some(at) = queue.pop_front() {
+                let d = dist[&at] + 1;
+                for next in self.nbrs(at) {
+                    let Some(t) = self.map.get(next) else { continue };
+                    let deep = self.rules.is_water(t) && t.terrain == "ocean" && !ocean;
+                    if deep || dist.contains_key(&next) || !self.rules.is_passable(t) || self.city_at(next).is_some() || !self.players[pid].explored.contains(&next) {
+                        continue;
+                    }
+                    dist.insert(next, d);
+                    queue.push_back(next);
+                }
+            }
+            let near = dist.iter().filter(|(at, _)| {
+                self.map.get(**at).is_some_and(|t| t.owner_city.is_none() && self.terrain_allows_founding(t)) && least(&homes, **at) >= 11 && least(&majors, **at) >= 8 && least(&every, **at) >= 4
+            });
+            facts.push((format!("shore:{}", self.turn), near.map(|(_, d)| *d).min().unwrap_or(-1)));
+            facts.push((format!("ships:{}", self.turn), self.units.values().filter(|u| u.owner == pid && self.rules.units[u.kind].domain.as_deref() == Some("sea")).count() as i64));
+        }
+        for (key, value) in facts {
+            self.players[pid].counters.insert(key, value);
+        }
+    }
+
     pub(crate) fn gift_far_city(&mut self, pid: usize) {
+        self.note_crossings(pid);
         if MAP_GIFT.get() == Some(&self.turn) && self.is_handicap_exempt(pid) {
             self.show_the_world(pid);
         }
