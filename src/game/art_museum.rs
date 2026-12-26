@@ -16,6 +16,7 @@
 //! where the kind has 2, and the four writers' works pay 4 Culture as well.
 
 use super::automatic_themes::{printed_yields, AutomaticThemes};
+use super::tourism::printed_work_tourism;
 use super::*;
 
 /// The types of an artist's three works, from `GreatWorks`.
@@ -198,13 +199,24 @@ fn repeated_artist_pays(hall: Name) -> (f64, f64) {
     }
 }
 
-/// What one work of art pays where it hangs, a theme's doubling included.
+/// What one work of art pays where it hangs.
 struct ShownArt<'a> {
     piece: &'a GreatWorkPiece,
+    /// A theme's doubling included.
     culture: f64,
-    /// In points of the 2 that a work of art has.
-    tourism: f64,
+    /// The Tourism printed on it, before any percentage.
+    printed: f64,
+    /// Whether a theme adds the printed Tourism once more.
+    doubled: bool,
     themed: bool,
+}
+
+impl ShownArt<'_> {
+    /// Its Tourism where the empire and the city make `rate` of a printed
+    /// point. A theme's 100% is one more of the percentages added up.
+    fn tourism(&self, rate: f64) -> f64 {
+        self.printed * (rate + if self.doubled { 1.0 } else { 0.0 })
+    }
 }
 
 /// What a city's works pay beyond the flat rate of each one's kind.
@@ -475,7 +487,8 @@ impl Game {
             .map(|(_, piece)| ShownArt {
                 piece,
                 culture: 6.0,
-                tourism: if piece.doubles_tourism { 8.0 } else { 4.0 },
+                printed: if piece.doubles_tourism { 4.0 } else { 2.0 },
+                doubled: true,
                 themed: false,
             })
             .collect();
@@ -492,7 +505,8 @@ impl Game {
                 shown.push(ShownArt {
                     piece,
                     culture: times * culture,
-                    tourism: times * tourism,
+                    printed: tourism,
+                    doubled: themed,
                     themed,
                 });
             }
@@ -508,6 +522,27 @@ impl Game {
         cid: u32,
         pieces: &[GreatWorkPiece],
     ) -> GreatWorkExtras {
+        self.great_work_extras_in(pid, cid, pieces, 0.0)
+    }
+
+    /// `great_work_extras` where the city's Governor adds `local_pct` to the
+    /// Tourism of a work.
+    pub(super) fn great_work_extras_in(
+        &self,
+        pid: usize,
+        cid: u32,
+        pieces: &[GreatWorkPiece],
+        local_pct: f64,
+    ) -> GreatWorkExtras {
+        // A theme's 100% is of the printed Tourism, like every other percentage
+        // on a Great Work, and a resolution that ends the kind's ends this too.
+        let theme = |kind: &str| {
+            if self.great_work_tourism(pid, kind) > 0.0 {
+                printed_work_tourism(kind)
+            } else {
+                0.0
+            }
+        };
         let city = &self.cities[&cid];
         let themes = self.automatic_themes(city, pieces);
         let mut extras = GreatWorkExtras {
@@ -523,23 +558,26 @@ impl Game {
             extras.culture += culture;
             extras.faith += faith;
             let printed = if piece.doubles_tourism { 2.0 } else { 1.0 };
-            extras.tourism += printed * self.great_work_tourism(pid, &piece.kind);
+            extras.tourism += printed * theme(&piece.kind);
         }
         for piece in pieces
             .iter()
             .filter(|piece| piece.doubles_tourism && !is_art(piece))
         {
-            extras.tourism += self.great_work_tourism(pid, &piece.kind);
+            let local = if piece.kind == "artifact" {
+                0.0
+            } else {
+                local_pct
+            };
+            extras.tourism += self.great_work_tourism_with(pid, &piece.kind, local);
             extras.culture += 2.0;
         }
         let art = self.art_on_show(city, pieces, &themes);
         if !art.is_empty() {
-            // One point of a work of art's printed 2 Tourism, after the
-            // policies and resolutions that scale it.
-            let point = self.great_work_tourism(pid, "art") / 2.0;
+            let flat = self.great_work_tourism_with(pid, "art", local_pct);
             for work in &art {
                 extras.culture += work.culture - 3.0;
-                extras.tourism += (work.tourism - 2.0) * point;
+                extras.tourism += work.tourism(flat / 2.0) - flat;
             }
             extras.themed += usize::from(art.iter().any(|work| work.themed));
         }
@@ -552,7 +590,7 @@ impl Game {
             if trio(&artifacts, |a, b| a.era == b.era).is_some() {
                 extras.themed += 1;
                 extras.culture += 9.0;
-                extras.tourism += 3.0 * self.great_work_tourism(pid, "artifact");
+                extras.tourism += 3.0 * theme("artifact");
             }
         }
         extras
@@ -575,8 +613,8 @@ impl Game {
         }) else {
             return 0.0;
         };
-        // Outcome A doubles the type's Tourism and B ends it.
-        let sign = if law.outcome == "A" { 1.0 } else { -1.0 };
+        // Outcome A adds 100% to the type's Tourism and B ends it.
+        let adds = law.outcome == "A";
         let named = |piece: &GreatWorkPiece| {
             is_art(piece)
                 && piece.object.as_deref().map_or_else(
@@ -587,16 +625,19 @@ impl Game {
         if !pieces.iter().any(named) {
             return 0.0;
         }
-        let flat = self.great_work_tourism(pid, "art");
-        let point = flat / 2.0;
+        let rate = self.great_work_tourism_with(pid, "art", flat_pct) / 2.0;
         let city = &self.cities[&cid];
-        let tourism: f64 = self
-            .art_on_show(city, pieces, &self.automatic_themes(city, pieces))
+        self.art_on_show(city, pieces, &self.automatic_themes(city, pieces))
             .iter()
             .filter(|work| named(work.piece))
-            .map(|work| work.tourism * point + flat * flat_pct / 100.0)
-            .sum();
-        sign * tourism
+            .map(|work| {
+                if adds {
+                    work.printed
+                } else {
+                    -work.tourism(rate)
+                }
+            })
+            .sum()
     }
 }
 
