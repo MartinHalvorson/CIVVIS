@@ -938,6 +938,23 @@ class TestMultiBlockAndButterflyBias(unittest.TestCase):
             self.assertIn("confirmed-hurts (2/2)", md)
             self.assertIn("**sign-flip**", md)
 
+    def test_a_pooled_lean_is_not_a_confirmation(self) -> None:
+        """Blocks of one sign confirm only a pooled `helps` or `hurts`."""
+        status = lambda signal, **kw: dgs.block_confirmation_status(
+            zero_blocks=kw.get("zero", 0),
+            num_blocks=2,
+            sign_flip=kw.get("flip", False),
+            sign_consistent=kw.get("consistent", True),
+            pooled_signal=signal,
+        )
+        self.assertEqual(status("helps"), "confirmed-helps")
+        self.assertEqual(status("hurts"), "confirmed-hurts")
+        for lean in ("leans-helps", "leans-hurts", "flat"):
+            self.assertEqual(status(lean), "consistent-weak", lean)
+        self.assertEqual(status("helps", flip=True, consistent=False), "sign-flip")
+        self.assertEqual(status("helps", zero=2), "inert")
+        self.assertEqual(status("helps", zero=1, consistent=False), "partial-inert")
+
     def test_overlapping_block_seeds_raises_value_error(self) -> None:
         profile = dgs.PROFILES["rhai-5-live"]
         with tempfile.TemporaryDirectory() as tmp:
