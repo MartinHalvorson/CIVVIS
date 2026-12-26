@@ -500,7 +500,7 @@ fn no_run_left_out_would_have_won() {
                 ((1 + next(6)) as f64, job)
             })
             .collect();
-        let mut walks = vec![vec![0.0; 12]; 12];
+        let mut walks = [[0.0; 12]; 12];
         for a in 0..12 {
             for b in 0..a {
                 walks[a][b] = (1 + next(7)) as f64;

@@ -205,7 +205,7 @@ fn land_followed_through_its_writes_is_the_land_there_is() {
     };
     for map in [WorldMap::globe(6), WorldMap::new(24, 18)] {
         game.map = map;
-        let mut boards = vec![game.clone(), game.clone(), game.clone()];
+        let mut boards = [game.clone(), game.clone(), game.clone()];
         let mut followed = 0;
         for _ in 0..300 {
             let at = next(3);
