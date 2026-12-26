@@ -671,12 +671,7 @@ pub(super) fn apply_observed_host_metrics(
     // These fields participate in the model itself, so settle them before
     // measuring the host-to-model city correction.
     apply_observed_city_facts(game, state);
-    apply_observed_city_economy(game, state, snapshot, unmapped);
-
-    let mut derived = crate::rules::Yields::default();
-    for cid in game.player_city_ids(0) {
-        derived.add(game.city_yields(cid));
-    }
+    let mut derived = apply_observed_city_economy(game, state, snapshot, unmapped);
     // The empire collects founder-belief income and the Faith for unused
     // Great Person points beside its cities, and every reader of the per-turn
     // figure adds them (`player_yield_extras`), so the residual measured here
