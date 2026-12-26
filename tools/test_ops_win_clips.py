@@ -971,7 +971,10 @@ class TheRecorderItself(unittest.TestCase):
 
 
     def test_a_recorder_whose_keeper_is_killed_ends_itself_and_keeps_its_film(self):
-        keeper = subprocess.Popen(["/bin/sh", "-c", "sleep 30"])
+        # Kill the sleeper itself. A shell can leave sleep running with
+        # the test runner's output pipe open for the rest of the 30 seconds.
+        keeper = subprocess.Popen(["sleep", "30"])
+        self.addCleanup(keeper.wait, timeout=5)
         self.addCleanup(lambda: keeper.poll() is None and keeper.kill())
         with mock.patch.object(win_clips, "SCREENCAPTURE", str(self.recorder)), \
                 mock.patch.object(win_clips, "GUARD_NAP_S", 1):
