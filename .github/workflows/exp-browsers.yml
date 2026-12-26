@@ -1,17 +1,17 @@
-name: exp-visit
+name: exp-browsers
 
 # An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
-# runner"): first visits over a slow line, the engine whole and in two parts, by a local address
+# runner"): the engine in two parts in Firefox and WebKit
 
 on:
   pull_request:
-    paths: ['.github/workflows/exp-visit.yml']
+    paths: ['.github/workflows/exp-browsers.yml']
 
 permissions:
   contents: read
 
 concurrency:
-  group: exp-visit-${{ github.ref }}
+  group: exp-browsers-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -26,13 +26,11 @@ jobs:
         shell: bash
         env:
           PYTHONUTF8: '1'
-          ROUNDS: '3'
-          AGAIN: '1'
+          Q: '5'
           BRANCH: 'agent/win-arm-4gb/claude-weak-laptop/engine-in-two-halves-20261226T024550Z-77c1'
-          JOBS: 'phone:,laptop:,slowphone:,phone:doctor-strange'
         run: |
           cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
-          """Linux runner. First visits over one shared slow line to the live /test files, with the page script and engine thread of a branch: the engine whole, and in its two parts, by turns."""
+          """Linux runner, Firefox and WebKit. First visits over one shared slow line to the live /test files, with the page script and engine thread of a branch: the engine whole, and in its two parts, by turns."""
           import collections, http.server, json, os, pathlib, re, shutil, statistics, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request, hashlib
           BRANCH = os.environ["BRANCH"]; HOST = "www.civvis.ai"; SITE = "https://" + HOST
           def sh(line, **k): return subprocess.run(line, shell=True, capture_output=True, text=True, **k)
@@ -50,6 +48,7 @@ jobs:
           (lane / "shim.js").write_text(shim); made = sh("node --max-old-space-size=6000 beta/engine_halves.mjs lane"); print(made.stdout, made.stderr[-900:], flush=True)
           parted = (lane / "shim.js").read_text(); assert parted != shim, "no parts"; over = {arm: {"/test/shim.js": ("text/javascript; charset=utf-8", pack(text.encode()))} for arm, text in (("whole", shim), ("parts", parted))}
           for f in (lane / "assets/engine-halves").glob("*.wasm"): over["parts"]["/test/assets/engine-halves/" + f.name] = ("application/wasm", pack(f.read_bytes())); print(f"  part {f.name}: {f.stat().st_size / 1e6:.2f} MB, packed {len(over['parts']['/test/assets/engine-halves/' + f.name][1]) / 1e3:.0f} KB", flush=True)
+          over["whole"]["/test/worker.js"] = over["parts"]["/test/worker.js"] = ("text/javascript; charset=utf-8", pack(worker.encode())); over["whole"]["/test/blank.html"] = over["parts"]["/test/blank.html"] = ("text/html", pack(b"<!doctype html><title>x</title><p>x"))
           KINDS = {"slowphone": dict(cpu=4, down=1.6e6, ms=.15, w=412, h=823, mobile=True, wait=44), "phone": dict(cpu=4, down=5e6, ms=.08, w=412, h=823, mobile=True, wait=18), "laptop": dict(cpu=2, down=1e7, ms=.05, w=1366, h=720, mobile=False, wait=12)}
           kept, lock, line, rate, sent, arm = {}, threading.Lock(), threading.Lock(), [1e9, 0.0], [], ["whole"]
           def published(status, kind, coded, body):
@@ -72,7 +71,7 @@ jobs:
                               try: r = get(SITE + self.path, "br, gzip"); kept[self.path] = published(r.status, r.headers.get("Content-Type", ""), r.headers.get("Content-Encoding"), r.read())
                               except urllib.error.HTTPError as e: kept[self.path] = e.code, "text/plain", None, b""
                       status, kind, coded, body = kept[self.path]
-                  began = time.time(); time.sleep(rate[1])
+                  began = time.time(); time.sleep(rate[1] + (5 if "slow" in self.path else 0))
                   try:
                       self.send_response(status); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body)))
                       if coded: self.send_header("Content-Encoding", coded)
@@ -87,44 +86,50 @@ jobs:
               daemon_threads = True; request_queue_size = 128
               def handle_error(self, *_): pass
           site = Server(("127.0.0.1", 0), Site); threading.Thread(target=site.serve_forever, daemon=True).start(); port = site.server_address[1]; base = f"http://127.0.0.1:{port}"
-          WATCH = """(() => { if (top !== window) return; const m = window.__m = {}, now = () => Math.round(performance.now()), at = (k, yes) => { if (yes && !m[k]) m[k] = now(); };
-            new PerformanceObserver(l => l.getEntries().forEach(e => { if (e.name === 'first-contentful-paint') m.first = Math.round(e.startTime); })).observe({type: 'paint', buffered: true});
-            const step = () => { const told = window.__civvisBeta; at('drawn', document.documentElement?.classList.contains('seat-known')); at('engine', told?.ready); at('rest', told?.rest?.held); if (told?.restWanted) at('wanted', true); if (told?.error) m.error = told.error; for (const n of [2, 5, 10, 20]) at('turn ' + n, (told?.lastTurn || 0) >= n); m.last = told?.lastTurn; m.baked = told?.opening?.baked; m.differed = told?.opening?.differed; setTimeout(step, 20); }; step(); })()"""
-          rows = collections.defaultdict(list); BIN = headless.find_chrome()
-          def visit(kind, page_, which, again=False, prof=None):
-              k = KINDS[kind]; arm[0] = which; keep = prof is not None; prof = prof or tempfile.mkdtemp(prefix="exp-"); dp = headless.free_port()
-              run = subprocess.Popen([BIN, "--headless=new", "--no-sandbox", f"--remote-debugging-port={dp}", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", "--disable-component-update", f"--window-size={k['w']},{k['h']}", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-              try:
-                  for _ in range(60):
-                      try: tab = next(t for t in json.loads(urllib.request.urlopen(f"http://127.0.0.1:{dp}/json/list", timeout=5).read()) if t["type"] == "page"); break
-                      except (OSError, StopIteration): time.sleep(.3)
-                  dev = headless.Devtools(tab["webSocketDebuggerUrl"]); dev.call("Page.enable"); dev.call("Emulation.setDeviceMetricsOverride", {"width": k["w"], "height": k["h"], "deviceScaleFactor": 1, "mobile": k["mobile"]})
-                  dev.call("Emulation.setCPUThrottlingRate", {"rate": k["cpu"]}); dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": WATCH}); sent.clear(); start = time.time(); went = dev.call("Page.navigate", {"url": base + "/test/" + page_ + os.environ.get("QUERY", "")}); m = {}
-                  if went and went.get("errorText"): print("  navigation:", went, flush=True)
-                  while time.time() - start < k["wait"]:
-                      time.sleep(1); m = dev.evaluate("window.__m || {}")
-                      if m.get("rest" if which == "parts" else "engine") and (m.get("turn 20") or time.time() - start > k["wait"] - 4): break
-                  m["files"] = [(n, s // 1000, round(a - start, 1), round(b - start, 1)) for n, s, a, b in list(sent) if s > 200000]; m["store"] = dev.evaluate("location.origin === 'null' ? [location.href, document.body?.innerText.slice(0, 200)] : [localStorage.getItem('civvis-engine-seen'), localStorage.getItem('civvis-engine-parts')].map(v => v && v.slice(0, 60))")
-                  if again: time.sleep(1.5); dev.call("Browser.close", wait=False) if again else None; time.sleep(1.5)
-                  return m, prof
-              finally:
-                  run.terminate(); time.sleep(.5); run.kill(); sh(f"pkill -9 -f remote-debugging-port={dp}")
-                  if not again: shutil.rmtree(prof, ignore_errors=True)
-          KEYS = ("first", "drawn", "engine", "turn 2", "turn 5", "turn 10", "turn 20", "rest", "wanted"); JOBS = [tuple(j.split(":")) for j in os.environ["JOBS"].split(",")]
-          for page_ in dict.fromkeys(p for _, p in JOBS): visit("laptop", page_, "whole"); visit("laptop", page_, "parts")
-          for round_ in range(int(os.environ.get("ROUNDS", "3"))):
-              for kind, page_ in JOBS:
-                  rate[:] = [KINDS[kind]["down"], KINDS[kind]["ms"]]
-                  for which in (("whole", "parts") if round_ % 2 == 0 else ("parts", "whole")):
-                      m, _ = visit(kind, page_, which); rows[kind, page_, which].append(m)
-                      print(f"  {kind} /{page_} {which}: " + ", ".join(f"{q} {m[q]}" for q in KEYS if m.get(q)) + f", baked {m.get('baked')}, last turn {m.get('last')}{' ERROR ' + m['error'] if m.get('error') else ''} | " + ", ".join(f"{n} {s} KB {a}-{b}" for n, s, a, b in m["files"] if "wasm" in n), m["store"] if round_ == 0 else "", flush=True)
-                  rate[:] = [1e9, 0]
-          for (kind, page_, which), r in sorted(rows.items()): print(f"== {kind} /{page_} {which} ({len(r)}): " + ", ".join(f"{q} {statistics.median(v):.0f} ({min(v)}-{max(v)})" for q in KEYS if (v := [x[q] for x in r if x.get(q)])), flush=True)
-          if os.environ.get("AGAIN"):
-              for which in ("whole", "parts"):
-                  _, prof = visit("phone", "", which, again=True); rate[:] = [KINDS["phone"]["down"], KINDS["phone"]["ms"]]
-                  for n in range(3): m, _ = visit("phone", "", which, again=True, prof=prof); print(f"== visit {n + 2} of one browser, {which}: " + ", ".join(f"{q} {m[q]}" for q in KEYS if m.get(q)) + f", baked {m.get('baked')} | " + ", ".join(f"{x[0]} {x[1]} KB" for x in m["files"] if "wasm" in x[0]), m["store"], flush=True)
-                  rate[:] = [1e9, 0]; shutil.rmtree(prof, ignore_errors=True)
+          TABLE = json.loads(re.search(r"const ENGINE_HALVES = (\{.*?\});", parted).group(1)); SEED = int(next(iter(bank["seeds"])))
+          r = sh("pip install -q playwright && python -m playwright install --with-deps firefox webkit chromium"); print("browsers", r.returncode, r.stderr[-300:], flush=True)
+          from playwright.sync_api import sync_playwright
+          PLAY = """async ({wasmUrl, halves, seed, made, turns}) => {
+            const thread = new Worker('/test/worker.js'), waits = new Map(), told = []; let id = 0, digest = new Uint8Array(32), n = 0; const began = performance.now();
+            thread.onmessage = ({data}) => { if (data.loading) { told.push(data.loading); return; } waits.get(data.id)(data); };
+            thread.onerror = (e) => { told.push({broke: String(e.message)}); };
+            if (halves) thread.postMessage({engineHalves: halves});
+            const ask = async (method, path, body) => {
+              const k = ++id, got = await new Promise((done) => { waits.set(k, done); thread.postMessage({id: k, method, path, body: body ? JSON.stringify(body) : '', wasmUrl, seed}); });
+              if (!got.ok) throw new Error(path + ': ' + got.error);
+              const bytes = got.answer instanceof Uint8Array ? got.answer : new Uint8Array(got.answer);
+              if (path !== '/machine-metrics') { const both = new Uint8Array(32 + bytes.length); both.set(digest); both.set(bytes, 32); digest = new Uint8Array(await crypto.subtle.digest('SHA-256', both)); n += bytes.length; }
+              return JSON.parse(new TextDecoder().decode(bytes)); };
+            try {
+              await ask('GET', '/runtime'); const first = Math.round(performance.now() - began);
+              if (made) await ask('POST', '/new', {...made, state: false});
+              await ask('POST', '/pace', {ms: 0, between_game_countdown_ms: 5000, state: false});
+              let state = await ask('GET', '/state?painted=&viewer=h&think=0&planet=1');
+              await ask('GET', '/rules'); await ask('POST', '/spectator-status', {paused: false});
+              while (!state.finished && state.turn < turns) state = await ask('GET', `/state?have=${state.seed}:${state.turn}:0:${state.frame_sequence}&think=0&sight=tiles`);
+              return {turn: state.turn, digest: [...digest].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 16), kb: Math.round(n / 1000), first, ms: Math.round(performance.now() - began), wanted: told.some((t) => t.wanted), held: told.some((t) => t.behind && t.held), whole: told.some((t) => t.whole), broke: told.find((t) => t.broke || t.failed)};
+            } catch (error) { return {error: String(error), told: told.slice(-3)}; } finally { thread.terminate(); } }"""
+          full = lambda part, more="": f"{base}/test/{TABLE[part]}{more}"
+          CASES = [("a baked world, whole", None, None), ("a baked world, parts", dict(first=full("first"), second=full("second"), bytes=TABLE["bytes"], held=False), None)]
+          other = dict(seed=7, num_players=6, num_city_states=9, width=74, height=46, map_script="continents", map_topology="planet", game_speed="online", max_turns=250, spectate=True, paused=False, force=True)
+          CASES += [("another world, whole", None, other), ("another world, parts, the second 5 s late", dict(first=full("first"), second=full("second", "&slow=1"), bytes=TABLE["bytes"], held=False), other), ("another world, the second part gone", dict(first=full("first"), second=f"{base}/test/assets/engine-halves/0000000000000000.wasm?v=0", bytes=TABLE["bytes"], held=False), other)]
+          with sync_playwright() as p:
+              for name in ("chromium", "firefox", "webkit"):
+                  browser = getattr(p, name).launch(); print("==", name, browser.version, flush=True)
+                  try:
+                      tab = browser.new_page(); tab.goto(base + "/test/blank.html"); seen = {}
+                      for what, halves, made in CASES:
+                          try: got = tab.evaluate(PLAY, dict(wasmUrl=f"{base}/test/{wasm.group(0)}", halves=halves, seed=SEED if made is None else 7, made=made, turns=40))
+                          except Exception as e: got = {"error": str(e)[:300]}
+                          kind = what.split(",")[0]; seen.setdefault(kind, got.get("digest")); print(f"  {name}, {what}: {'SAME' if got.get('digest') and got['digest'] == seen[kind] else 'OTHER'} {got}", flush=True)
+                      tab.close()
+                      for which in ("whole", "parts"):
+                          arm[0] = which; context = browser.new_context(viewport={"width": 1366, "height": 720}); tab = context.new_page(); errors = []; tab.on("pageerror", lambda e: errors.append(str(e)[:200])); tab.goto(base + "/test/", wait_until="commit"); began = time.time(); m = {}
+                          while time.time() - began < 60:
+                              time.sleep(1); m = tab.evaluate("(() => { const b = window.__civvisBeta || {}; return {ready: b.ready, turn: b.lastTurn, baked: b.opening?.baked, rest: b.rest, wanted: b.restWanted, error: b.error, kept: localStorage.getItem('civvis-engine-parts')?.length, seen: localStorage.getItem('civvis-engine-seen')?.length}; })()")
+                              if (m.get("turn") or 0) >= 25 and (which == "whole" or (m.get("rest") or {}).get("held")): break
+                          print(f"  {name}, the page, {which}: {time.time() - began:.0f} s, {m}, page errors {errors[:3]}", flush=True); context.close()
+                  finally: browser.close()
           EOF_PY
           python "$RUNNER_TEMP/exp.py" 
       - uses: actions/upload-artifact@v4
