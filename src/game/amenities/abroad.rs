@@ -7,6 +7,9 @@
 //! counts such Mounds together with its own, up to the usual one or two, goes
 //! on counting them when another player becomes the Suzerain, and stops when
 //! one is pillaged (docs/FIDELITY.md, "A Mound on a city-state's land").
+//!
+//! The Housing an improvement gains later, a Kampung's at Mass Production, goes
+//! the same way ("Every leader replayed" there).
 
 use super::*;
 
@@ -27,22 +30,26 @@ impl Game {
         }
     }
 
+    /// The plots of others' land on which something `pid` built stands unpillaged.
+    pub(in crate::game) fn works_abroad(&self, pid: usize) -> impl Iterator<Item = &Tile> + '_ {
+        let abroad = self.players[pid].improved_abroad.iter();
+        abroad.filter_map(move |&at| {
+            let tile = self.map.get(at)?;
+            let own = tile
+                .owner_city
+                .and_then(|city| self.cities.get(&city))
+                .is_some_and(|city| city.owner == pid);
+            let stands = !own && !tile.pillaged && tile.improvement_owner == Some(pid);
+            stands.then_some(tile)
+        })
+    }
+
     /// The Mounds and the Ski Resorts `pid` has standing on others' land, whose
     /// Amenities its Capital has.
     pub(in crate::game) fn amenity_works_abroad(&self, pid: usize) -> (usize, usize) {
         let names = AmenityNames::get();
         let mut works = (0, 0);
-        for &at in &self.players[pid].improved_abroad {
-            let Some(tile) = self.map.get(at) else {
-                continue;
-            };
-            let own = tile
-                .owner_city
-                .and_then(|city| self.cities.get(&city))
-                .is_some_and(|city| city.owner == pid);
-            if own || tile.pillaged || tile.improvement_owner != Some(pid) {
-                continue;
-            }
+        for tile in self.works_abroad(pid) {
             if tile.improvement == Some(names.mound) {
                 works.0 += 1;
             } else if tile.improvement == Some(names.ski_resort) {
@@ -52,9 +59,9 @@ impl Game {
         works
     }
 
-    /// Whether the Amenity of `tile`'s improvement goes to its builder's Capital
-    /// and not to the city that has the plot.
-    pub(super) fn pays_its_builder_abroad(&self, tile: &Tile) -> bool {
+    /// Whether the Amenity of `tile`'s improvement, or the Housing it gained later,
+    /// goes to its builder's Capital and not to the city that has the plot.
+    pub(in crate::game) fn pays_its_builder_abroad(&self, tile: &Tile) -> bool {
         let owner = tile
             .owner_city
             .and_then(|city| self.cities.get(&city))

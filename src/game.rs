@@ -427,6 +427,8 @@ mod league_abilities_tests;
 mod league_cards_tests;
 #[cfg(test)]
 mod league_constants_tests;
+#[cfg(test)]
+mod orders_on_offer_tests;
 
 #[cfg(test)]
 mod seating_tests;
@@ -755,6 +757,7 @@ use player_facts::PlayerFacts;
 /// What a city's religion presses on its neighbours each turn. See
 /// `game/passive_pressure.rs`.
 mod passive_pressure;
+mod pillaged_buildings;
 /// What a saved game holds, and loading one. See `game/save.rs`.
 mod save;
 use save::GameSer;
@@ -9271,8 +9274,8 @@ pub struct Player {
     pub empty_roster_places: Vec<u16>,
     /// The plots of other players' land this player's Builders have improved,
     /// which a Suzerain may do in its city-state. The Amenity of a Mound or a
-    /// Ski Resort there goes to the builder's Capital
-    /// (`Game::amenities_built_abroad`). A plot stays listed; whether it still
+    /// Ski Resort there goes to the builder's Capital, and so does the Housing
+    /// an improvement gained later (`Game::works_abroad`). A plot stays listed; whether it still
     /// counts is asked of the plot.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub improved_abroad: Vec<Pos>,
@@ -11533,10 +11536,6 @@ pub struct HostMirror {
     /// the full simulation, and reading it the same way would hand every AI player
     /// perfect vision of the entire world.
     pub host_observed: Arc<BTreeSet<Pos>>,
-    /// The host's own seats play RHAI v5, by the mod id the game reported at
-    /// launch (`mirror::Seat::rival_mods`). False on every board that is not a
-    /// reconstruction. Not carried in a save: the run's seat event has it.
-    pub rivals_play_rhai_5: bool,
     /// Civ VI pays computer players Prince yields and combat XP even when
     /// the mirrored seat has yet to meet a human. Self-play leaves this off.
     pub(crate) host_prince_bonuses: bool,

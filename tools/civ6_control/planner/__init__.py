@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+from itertools import pairwise
 import re
 import subprocess
 from pathlib import Path
@@ -35,8 +36,19 @@ _REGISTERS = dict(zip("v2 v1 v3 s0 v4 q0 v0 v10 v5 v6 s1 q2".split(), "loqstuvw_
 _SHORT = _CALLS | _REGISTERS
 _TOKEN = re.compile(r"\b(?:[MN]\.\w+\(|[qsv]\d+\b)")
 BIND += f"local {','.join(_ALIASES)}={','.join(_HELPERS)}\n"
-ESCAPES = tuple(chr(i) if 32 <= i < 127 and i not in (34, 92)
-                else f"\\{i:03d}" for i in range(256))
+
+# Lua reads up to three decimal digits after a backslash. Only pad a numeric
+# escape when the next byte is a literal digit. The lexer restores the image,
+# so creating a seat still needs no decoder.
+_TEXT = {i: chr(i) for i in range(32, 127)}
+_TEXT.update({7: r"\a", 8: r"\b", 9: r"\t", 10: r"\n", 11: r"\v", 12: r"\f", 13: r"\r", 34: r'\"', 92: r"\\"})
+_ESCAPES = tuple(_TEXT.get(i, f"\\{i}") for i in range(256))
+_BEFORE_DIGIT = tuple(_TEXT.get(i, f"\\{i:03d}") for i in range(256))
+
+
+def _literal(data: bytes) -> str:
+    return "".join((_BEFORE_DIGIT if 48 <= following <= 57 else _ESCAPES)[b]
+                   for b, following in pairwise(data + b"\0"))
 
 
 # Functions with a hand-written form in Natives.lua, by the end of the symbol
@@ -68,7 +80,7 @@ def _chunks(m: Module):
     own = natives(m)
     for pos, data in m.data:
         for i in range(0, len(data), 8192):
-            s = "".join(ESCAPES[b] for b in data[i:i+8192])
+            s = _literal(data[i:i+8192])
             yield f'M.init({pos+i},"{s}")\n'
     for i, j in m.table.items():
         yield f"D.targets[{i}]={j}\nD.signatures[{i}]={m.type_ids[m.signatures[j]]}\n"

@@ -2522,6 +2522,9 @@
   #livepause:has(~ #empire.open, ~ #diplomacy.open, ~ #cityscreen.open, ~ #pedia.open, ~ #tree.open, ~ #trade.open, ~ #winner.visible) {
     z-index: 14;
   }
+  /* A selected unit's panel is as wide as its orders. On a laptop the research
+     box lay over its last ones and its ✕, so the box goes under it meanwhile. */
+  #ubar[style*="block"] ~ #livepause { z-index: 6; }
   .livepause-buttons {
     display: flex; flex-direction: row; align-items: stretch; gap: 4px;
     padding: 4px; border-radius: 12px; white-space: nowrap;
@@ -6807,6 +6810,9 @@
     margin: -3px 0 8px; color: var(--muted); font-size: var(--type-label);
     font-weight: 750; letter-spacing: .05em; text-transform: uppercase;
   }
+  /* No wider than the panel is without it, so the rail at its side stays clear. */
+  .ubar-deed { width: fit-content; max-width: 328px; margin: -3px auto 8px; font-size: 12.5px; line-height: 1.45; }
+  body.civ6-frame .ubar-deed { margin-left: 0; }
   .ubar-next {
     flex: none; width: 26px; height: 26px; padding: 0; margin: 0 0 0 auto;
     display: grid; place-items: center; border-radius: 8px; font-size: 13px;
@@ -7796,7 +7802,7 @@
         <a class="home-link" id="playlink" href="debugger" target="_top">AI Debugger</a>
         <a class="home-link" id="homelink" href="/home" target="_top">Home</a>
         <div class="home-folder" id="otherfolder">
-          <a class="home-link" id="otherlink" href="/charts/general" target="_top" title="Charts read off the CIVVIS AI agents' games, and the thought exercises played on the simulator.">Other</a>
+          <a class="home-link" id="otherlink" href="/charts/general" target="_top" title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>
           <div class="home-menu">
             <a class="home-link" href="/charts/general" target="_top">General</a>
             <a class="home-link" href="/charts/elo-rankings" target="_top">ELO Rankings</a>

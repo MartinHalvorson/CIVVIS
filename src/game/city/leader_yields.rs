@@ -132,7 +132,7 @@ impl Game {
                 ys.faith += 2.0;
             }
             LeaderYields::SwanKing => {
-                for &wonder in city.wonders.values() {
+                for wonder in self.swan_king_wonders(city) {
                     ys.culture += self.swan_king_culture(city.owner, wonder);
                 }
             }
@@ -276,6 +276,18 @@ impl Game {
         percent / 100.0 * faith.max(0.0)
     }
 
+    /// The Wonders Ludwig is paid for in `city`: "even if not finished", so the
+    /// ones it has begun as well, whether it goes on with them or not. The Canals
+    /// the Panama Canal lays out are no Wonders.
+    fn swan_king_wonders<'a>(&'a self, city: &'a City) -> impl Iterator<Item = Pos> + 'a {
+        let begun = city.owned_tiles.iter().copied().filter(|&at| {
+            let tile = self.map.get(at);
+            let wonder = tile.and_then(|tile| tile.wonder_foundation);
+            wonder.is_some_and(|wonder| self.rules.wonders.contains_key(wonder))
+        });
+        city.wonders.values().copied().chain(begun)
+    }
+
     /// The Culture Ludwig is paid for the Wonder at `at`. A City Center beside
     /// it counts as a district, as it does for every other adjacency, and so does
     /// a pillaged district: the row is one of `adjacency/leaders.rs`'s kind.
@@ -299,9 +311,8 @@ impl Game {
         for id in self.player_city_ids(pid) {
             let city = &self.cities[&id];
             sites.extend(
-                city.wonders
-                    .values()
-                    .map(|&at| (id, at, self.swan_king_culture(pid, at))),
+                self.swan_king_wonders(city)
+                    .map(|at| (id, at, self.swan_king_culture(pid, at))),
             );
             for &(district, ref positions) in &city.districts.0 {
                 for &at in positions {

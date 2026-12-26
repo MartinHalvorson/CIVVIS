@@ -689,16 +689,7 @@ impl HostMoveRefusals {
                 continue;
             }
             if let (Some(unit), Some(verb)) = (order.subject, order.verb.as_deref()) {
-                if matches!(
-                    verb,
-                    "MOVE_TO"
-                        | "CAPTURE"
-                        | "SWAP"
-                        | "ATTACK"
-                        | "RANGE_ATTACK"
-                        | "AIR_ATTACK"
-                        | "PILLAGE"
-                ) {
+                if spends_unit_action(verb) || matches!(verb, "MOVE_TO" | "CAPTURE" | "SWAP") {
                     self.same_turn_moved_units
                         .entry(unit)
                         .or_insert(state.frame);

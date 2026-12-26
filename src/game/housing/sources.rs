@@ -1,7 +1,9 @@
 //! Where a city's Housing comes from: one function for each source.
 
 use super::*;
-use crate::game::amenities::tables::{amenity_rule_tables, AmenityRuleTables, LATER_HOUSING};
+use crate::game::amenities::tables::{
+    amenity_rule_tables, AmenityRuleTables, ImprovementHousing, LATER_HOUSING,
+};
 use crate::game::city::placed_districts::{PlacedDistricts, Seat};
 use crate::rules::GovEffects;
 use std::cell::OnceCell;
@@ -95,24 +97,42 @@ impl<'g> CityHousing<'g> {
         housing
     }
 
-    /// Those within three tiles, which is as far as its citizens work.
+    /// An improvement's own Housing counts within three tiles, as far as the
+    /// citizens work. What it gains later is a modifier of the city that has the
+    /// plot, at any distance, and of the builder's Capital if the plot is not the
+    /// builder's.
     fn in_improvements(&self) -> f64 {
         let (game, city) = (self.game, self.city);
         let known = OnceCell::new();
+        let later = |row: &ImprovementHousing| -> f64 {
+            let known = known.get_or_init(|| self.later_housing_known());
+            let later = row.later.iter().zip(known).filter(|(_, known)| **known);
+            later.map(|(more, _)| more).sum()
+        };
+        let row_of = |tile: &Tile| {
+            let improvement = tile.improvement.filter(|_| !tile.pillaged)?;
+            self.tables.improvement_housing.get_interned(improvement)
+        };
         let mut housing = 0.0;
         for &at in &city.owned_tiles {
-            let tile = game.map.get(at).filter(|tile| !tile.pillaged);
-            let improvement = tile.and_then(|tile| tile.improvement);
-            let row = improvement.and_then(|it| self.tables.improvement_housing.get_interned(it));
-            let Some(row) = row.filter(|_| game.wdist_capped(city.pos, at, 3) <= 3) else {
+            let Some((tile, row)) = game
+                .map
+                .get(at)
+                .and_then(|tile| Some((tile, row_of(tile)?)))
+            else {
                 continue;
             };
-            housing += row.base;
-            if row.has_later {
-                let known = known.get_or_init(|| self.later_housing_known());
-                let later = row.later.iter().zip(known).filter(|(_, known)| **known);
-                housing += later.map(|(more, _)| more).sum::<f64>();
+            if game.wdist_capped(city.pos, at, 3) <= 3 {
+                housing += row.base;
             }
+            if row.has_later && !game.pays_its_builder_abroad(tile) {
+                housing += later(row);
+            }
+        }
+        let abroad = !game.players[city.owner].improved_abroad.is_empty();
+        if abroad && game.city_has_palace(city) {
+            let rows = game.works_abroad(city.owner).filter_map(row_of);
+            housing += rows.filter(|row| row.has_later).map(later).sum::<f64>();
         }
         housing
     }

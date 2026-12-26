@@ -122,6 +122,11 @@ What it does not get right:
   What is left is income: 5.4 Favor a turn at turn 111, live 6.8, mostly fewer
   city-states and a Diplomatic Quarter in half the games where all six live ones
   had it. Do not pool Diplomatic wins from before and after.
+- **The Mahabodhi Temple is raced as it is live** (2026-12-26). A rival has
+  finished it by turn 110 in 47% of 200 games and by turn 120 in 61%, live 51% and
+  63% of 14 offers, and our seat wins 17 of 40 races where it founded a religion,
+  live 6 of 13. No flag is needed. `python3 tools/mahabodhi_race.py --rows FILE`
+  checks a batch; [`docs/CHEAT_SCALE.md`](CHEAT_SCALE.md) has the table.
 - **One set of 150 maps can be off by a lot.** On maps 936000000 to 149 main of
   2026-12-25 04:00 won 39 where that of 01:30 had won 57 (32 only with the older, 14
   only with the newer, z 2.7). On the next 150 maps both won 35%, with our seat alive

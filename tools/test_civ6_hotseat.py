@@ -2260,14 +2260,17 @@ class UnattendedTableTest(unittest.TestCase):
         self.assertTrue(hotseat.settings_from_config(config)["free_for_all"])
         self.assertFalse(hotseat.settings_from_config(normal)["free_for_all"])
 
-    def test_only_a_table_against_rhai_v5_forecasts_its_congress_votes(self) -> None:
+    def test_rival_mod_does_not_select_a_congress_forecast(self) -> None:
         root = Path("/tmp/run")
-        for mods, on in (([], False), (["rhai"], False), (["rhai-5"], True)):
-            args = game_args(players=6, civvis_seats=3, leader=None, rival_mods=mods)
-            config = hotseat.hotseat_config(args, root, root / "o.sqlite")
-            self.assertEqual("HotseatForecastBallot" in config, on, mods)
-            self.assertEqual(install.hotseat_seat_config(config, 1).get("HotseatForecastBallot"),
-                             True if on else None, mods)
+        for mods in ([], ["rhai"], ["rhai-5"], ["rhai-5-fair"]):
+            with self.subTest(mods=mods):
+                args = game_args(players=6, civvis_seats=3, leader=None, rival_mods=mods,
+                                 free_for_all=True)
+                config = hotseat.hotseat_config(args, root, root / "o.sqlite")
+                self.assertNotIn("HotseatForecastBallot", config)
+                for i in range(3):
+                    seat = install.hotseat_seat_config(config, i)
+                    self.assertNotIn("HotseatForecastBallot", seat)
 
     def test_free_for_all_checks_the_loaded_rules_and_native_teams(self) -> None:
         for enabled, teams, ok in [(True, [0, 1, 2, 3], True), (None, [0, 1, 2, 3], False),
@@ -4895,6 +4898,171 @@ class WindowsPathAndLogParityTest(unittest.TestCase):
             self.assertEqual(len(blocks), 1)
             self.assertEqual(blocks[0]["mode"], "HOTSEAT")
             self.assertTrue(blocks[0]["civvis"])
+
+
+class FlexibleStagingRoom(StagingRoom):
+    """StagingRoom whose lists read as the live ones do, AI, Closed, Human
+    (seatorder-20261226T1928, `setup/slot-11-open.png`): a row set to AI then
+    reads "Computer", and no list ever offers that word. Row 0 may become AI
+    only when at least one other row is already Human
+    (`g_hotseatNumHumanPlayers >= 1`)."""
+
+    def __init__(self, kinds: list[str], **kw):
+        super().__init__(kinds, **kw)
+        self.row_changes: list[tuple[int, str]] = []
+
+    def read(self, _run_dir, name: str, _fallback=None):
+        bounds, rows = super().read(_run_dir, name, _fallback)
+        if self.open_list is not None:
+            base = self.type_y(self.open_list)
+            rows = [*rows, *ocr(("AI", 508, base + 23))]
+        return bounds, rows
+
+    def click(self, _log, point) -> None:
+        if self.open_list is not None:
+            x, y = point
+            base, index = self.type_y(self.open_list), self.open_list
+            if abs(y - (base + 23)) <= 8:
+                self.clicks.append((x, y))
+                self.open_list = None
+                other_humans = sum(1 for i, kind in enumerate(self.kinds)
+                                   if i != index and kind in ("host", "player"))
+                if other_humans == 0:
+                    raise AssertionError("switched the last Human row to Computer")
+                self.kinds[index] = "computer"
+                self.row_changes.append((index, "computer"))
+                return
+            if abs(y - (base + 69)) <= 8:
+                self.row_changes.append((index, "player"))
+        super().click(_log, point)
+
+
+class CivvisSlotsAndRandomizeSeatsTest(unittest.TestCase):
+    PRINCE = "DIFFICULTY_PRINCE"
+    EMPEROR = "DIFFICULTY_EMPEROR"
+
+    def parse(self, *argv: str) -> argparse.Namespace:
+        with patch.object(hotseat, "run", return_value=0) as run, \
+                patch.object(hotseat, "refuse_a_second_harness"):
+            code = hotseat.main(list(argv))
+            self.assertEqual(code, 0)
+            return run.call_args.args[0]
+
+    def test_civvis_slots_maps_agents_lanes_difficulties_and_resume_in_slot_order(self) -> None:
+        args = self.parse(
+            "--free-for-all", "--players", "6", "--civvis-seats", "3",
+            "--civvis-slots", "4,0,3", "--agents", "holy,tourist,moonshot",
+            "--difficulty", self.PRINCE, "--rival-difficulty", self.EMPEROR,
+            "--tag", "hs-slots",
+        )
+        self.assertEqual(args.civvis_slots, [4, 0, 3])
+        self.assertEqual(hotseat.firaxis_rows(args), [1, 2, 5])
+        self.assertEqual(
+            hotseat.row_difficulties(args),
+            [self.PRINCE if i in (4, 0, 3) else self.EMPEROR for i in range(6)],
+        )
+        config = hotseat.hotseat_config(args, Path("/tmp/hs"), Path("/tmp/hs/o.sqlite"))
+        self.assertEqual(config["HotseatSeats"], [0, 3, 4])
+        self.assertEqual(config["HotseatCivvisSlots"], [4, 0, 3])
+        self.assertEqual(config["HotseatSeatAgents"], {"4": "holy", "0": "tourist", "3": "moonshot"})
+        self.assertEqual(config["HotseatSeatLanes"], {"4": "religious", "0": "culture", "3": "science"})
+        self.assertEqual(
+            config["HotseatNames"],
+            {"4": "CIVVIS HolyRoller", "0": "CIVVIS TouristTrap", "3": "CIVVIS MoonshotMaven"},
+        )
+        # Every seat with a player of ours has its log relayed. Live
+        # (seatorder-20261226T1933) seats 3 and 4 were not, and got no order.
+        table_run = hotseat.ScriptedTable.__new__(hotseat.ScriptedTable)
+        table_run.args, table_run.config, table_run.run_dir = args, config, Path("/tmp/hs")
+        with patch.object(hotseat.watch, "EventLogBridge", side_effect=lambda _dir, tag: tag):
+            table_run.open_bridges()
+        self.assertEqual(sorted(table_run.bridges), ["hs-slots", "hs-slots-p0", "hs-slots-p3", "hs-slots-p4"])
+        table = hotseat.table_settings(args, {"started": "2026-12-26T00:00:00Z"})
+        self.assertEqual(table["civvis_slots"], [4, 0, 3])
+        self.assertIn("civvis_slots", hotseat.SAVE_OWN)
+        rebuilt = hotseat.settings_from_config(config)
+        self.assertEqual(rebuilt["civvis_slots"], [4, 0, 3])
+        self.assertEqual(rebuilt["agents"], ["holy", "tourist", "moonshot"])
+
+        attached = game_args(players=2, name=None)
+        hotseat.follow_installed_game(attached, config)
+        self.assertEqual(attached.civvis_slots, [4, 0, 3])
+        self.assertEqual(attached.agents, ["holy", "tourist", "moonshot"])
+
+    def test_row_zero_can_become_computer_after_other_human_rows_are_seated(self) -> None:
+        want = hotseat.wanted_slots(6, [1, 3, 5])
+        self.assertEqual(want, ["computer", "player", "computer", "player", "computer", "player"])
+        for host_unread in (False, True):
+            with self.subTest(host_unread=host_unread):
+                room = FlexibleStagingRoom(["host"] + ["computer"] * 5, host_unread=host_unread)
+                said: list[str] = []
+                with patch.object(hotseat, "read_screen", side_effect=room.read), \
+                        patch.object(hotseat, "click", side_effect=room.click), \
+                        patch.object(hotseat.time, "sleep"), \
+                        patch.object(hotseat.play, "ensure_game_frontmost", return_value=True), \
+                        patch.object(hotseat.play, "park_setup_pointer"), \
+                        patch.object(hotseat.play.macos_input, "press_key"):
+                    done = hotseat.seat_the_players(
+                        Path("/tmp/r"), room.BOUNDS, 6, said.append, humans=[1, 3, 5],
+                    )
+                self.assertTrue(done, said)
+                self.assertEqual(room.kinds, want)
+                self.assertEqual(
+                    room.row_changes,
+                    [(1, "player"), (3, "player"), (5, "player"), (0, "computer")],
+                )
+                self.assertIn("staging room: 3 hotseat seats and 3 Firaxis AI, verified", said[-1])
+
+    def test_monitor_verifies_seats_when_row_zero_is_computer(self) -> None:
+        args = self.parse(
+            "--free-for-all", "--players", "6", "--civvis-seats", "3",
+            "--civvis-slots", "1,3,5", "--agents", "holy,tourist,moonshot",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            lines: list[str] = []
+            monitor = hotseat.Monitor(Path(tmp), "hs", [1, 3, 5], args, lines.append)
+            for seat in (1, 3, 5):
+                monitor.note_turn(seat, 1)
+            self.assertFalse(monitor.seats_checked)
+            monitor.note_turn(1, 2)
+            self.assertTrue(monitor.seats_checked)
+            self.assertEqual(monitor.take_unseated(), [])
+            self.assertTrue(any("seats verified" in line for line in lines), lines)
+            monitor.close()
+
+    def test_seat_fixes_handles_row_zero_computer(self) -> None:
+        want = hotseat.wanted_slots(6, [1, 3, 5])
+        fixes = hotseat.seat_fixes(["host", "computer", "computer", "player", "computer", "computer"], want)
+        self.assertIn("row 1 (Host): open its list and choose Computer", fixes)
+        self.assertIn("row 2 (Computer): open its list and choose Human", fixes)
+        self.assertIn("row 6 (Computer): open its list and choose Human", fixes)
+        blank = hotseat.seat_fixes(None, want)
+        self.assertIn("rows 2, 4, 6: open each row's list and choose Human", blank)
+        self.assertIn("rows 1, 3, 5: choose Computer", blank)
+
+    def test_randomize_seats_and_validation(self) -> None:
+        args = self.parse(
+            "--players", "6", "--civvis-seats", "3", "--randomize-seats",
+            "--agents", "holy,tourist,moonshot",
+        )
+        self.assertEqual(len(args.civvis_slots), 3)
+        self.assertEqual(len(set(args.civvis_slots)), 3)
+        self.assertTrue(all(0 <= s < 6 for s in args.civvis_slots))
+        for bad in (
+            ["--players", "6", "--civvis-slots", "0,1,2"],
+            ["--players", "6", "--randomize-seats"],
+            ["--players", "6", "--civvis-seats", "3", "--civvis-slots", "0,1,2", "--randomize-seats"],
+            ["--players", "6", "--civvis-seats", "3", "--civvis-slots", "0,1"],
+            ["--players", "6", "--civvis-seats", "3", "--civvis-slots", "0,1,1"],
+            ["--players", "6", "--civvis-seats", "3", "--civvis-slots", "0,1,6"],
+            ["--players", "6", "--civvis-seats", "3", "--civvis-slots", "a,b,c"],
+        ):
+            with self.subTest(bad=bad), patch.object(hotseat, "run") as run, \
+                    patch.object(hotseat, "refuse_a_second_harness"), \
+                    patch("sys.stderr", new_callable=io.StringIO):
+                code = hotseat.main(bad)
+                self.assertNotEqual(code, 0)
+                run.assert_not_called()
 
 
 if __name__ == "__main__":

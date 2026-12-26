@@ -859,6 +859,15 @@ fn kenzo_tange_pays_adjacency_in_tourism() {
     retire(&mut game, "kenzo_tange");
     let gained = game.tourism_per_turn(0) - before;
     assert!((gained - expected).abs() < 1e-6, "{gained} of {expected}");
+
+    // His second charge in the same city: Aduatuca drew 14 more, and 14 again.
+    let city = game.cities.get_mut(&city).unwrap();
+    city.keepsakes.adjacency_tourism += 1;
+    game.board_written();
+    let twice = 2.0 * beside(&game, "campus").science.trunc()
+        + beside(&game, "commercial_hub").gold.trunc();
+    let gained = game.tourism_per_turn(0) - before;
+    assert!((gained - twice).abs() < 1e-6, "{gained} of {twice}");
 }
 
 #[test]
