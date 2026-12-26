@@ -283,32 +283,15 @@ impl AdvancedAi {
     /// expires. Never interrupts Archery / essential opening military,
     /// Masonry's prerequisite (`mining`), or a tech finishing within two turns.
     pub(crate) fn post_peace_masonry_research_switch(&self, g: &Game, pid: usize) -> Option<Name> {
-        self.post_peace_masonry_research(g, pid)?;
-        if self.capital_archers_research_goal(g, pid).is_some()
-            || self.opening_archery_goal(g, pid).is_some()
-        {
-            return None;
-        }
-        self.masonry_step_over_the_tech_under_way(g, pid)
-    }
-
-    /// Mining, or Masonry once Mining is known, where it may replace the
-    /// technology under way, which keeps the work put into it. `None` while
-    /// that technology leads to Masonry or to Archery, or has at most
-    /// [`POST_PEACE_KEEP_TURNS`] turns left, and where the live host has not
-    /// confirmed the switch. `frontier_walls_research_switch` reads it too.
-    pub(super) fn masonry_step_over_the_tech_under_way(
-        &self,
-        g: &Game,
-        pid: usize,
-    ) -> Option<Name> {
-        let masonry = crate::name!("masonry");
+        let masonry = self.post_peace_masonry_research(g, pid)?;
         let current = g.players[pid].research.as_deref()?;
         if current == masonry.as_str()
             || self.tech_leads_to(g, current, masonry.as_str())
             || current == "archery"
             || (current == "animal_husbandry"
                 && !g.players[pid].techs.contains(&crate::name!("archery")))
+            || self.capital_archers_research_goal(g, pid).is_some()
+            || self.opening_archery_goal(g, pid).is_some()
         {
             return None;
         }

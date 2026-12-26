@@ -24,6 +24,16 @@
 //! slow heal stand. A walk spends the turn's heal, so the comparison already
 //! charges for it; once friendly ground is in reach the ordinary ranking
 //! picks it and the unit stops walking. Off, nothing changes.
+//!
+//! **A soldier afloat goes home too.** An embarked land unit used to be left
+//! out, and open water heals it nothing, so the rotation had it "hold position
+//! to heal" for as long as no safe tile in reach healed. In the filmed game
+//! `rhai5-ffa-20261224T133025Z` a Cuirassier waited at 45 hp from turn 161 to
+//! 199; in `rhai5-ffa-20261226T121245Z` three soldiers waited beside their own
+//! coast while one raider held a Settler. Over 57 filmed free-for-all seats 17
+//! had such a wait of three turns or more, 373 soldier-turns in all. Where
+//! nothing in reach heals it, such a unit now takes the safe tile nearest its
+//! best city, by water or by land. One that can heal in reach still does.
 
 use super::battle_planner::RETURN_HP;
 use super::*;
@@ -55,8 +65,9 @@ impl AdvancedAi {
     /// Where a wounded land unit should step to reach faster healing, given
     /// `safe`, the zero-danger tiles in reach as `(-heal rate, distance,
     /// tile)` sorted best first. `None` with the gene off, for a ship or a
-    /// plane, when nothing in reach is safe, or when no own city's heal pays
-    /// for the walk. See the module.
+    /// plane, when nothing in reach is safe, when a unit afloat has a tile in
+    /// reach that heals it, or when no own city's heal pays for the walk. See
+    /// the module.
     pub(super) fn wounded_walks_home(
         &self,
         g: &Game,
@@ -70,7 +81,7 @@ impl AdvancedAi {
         let unit = g.units.get(&uid)?;
         let spec = &g.rules.units[unit.kind];
         let afloat = g.map.get(unit.pos).is_some_and(|t| g.rules.is_water(t));
-        if matches!(spec.domain.as_deref(), Some("sea") | Some("air")) || afloat {
+        if matches!(spec.domain.as_deref(), Some("sea") | Some("air")) {
             return None;
         }
         let deficit = RETURN_HP - unit.hp;
@@ -78,6 +89,9 @@ impl AdvancedAi {
             return None;
         }
         let here_rate = -safe.first()?.0;
+        if afloat && here_rate > 0 {
+            return None;
+        }
         let stay = turns_to_heal(deficit, here_rate);
         let moves = g.unit_max_moves(uid).max(1.0);
         let (_cost, city, home_rate, walk_turns) = g
@@ -101,7 +115,7 @@ impl AdvancedAi {
             .filter(|&&(_, _, tile)| {
                 g.map
                     .get(tile)
-                    .is_some_and(|t| g.rules.is_passable(t) && !g.rules.is_water(t))
+                    .is_some_and(|t| g.rules.is_passable(t) && (afloat || !g.rules.is_water(t)))
                     && g.wdist(tile, city) < now
             })
             .min_by_key(|&&(neg_rate, dist, tile)| (g.wdist(tile, city), neg_rate, dist, tile))
