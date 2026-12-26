@@ -5647,8 +5647,9 @@ impl Game {
     fn add_ongoing_project_yields(&self, city: &City, project: Name, ys: &mut Yields) {
         if let Some(spec) = self.rules.projects.get(project) {
             if self.project_has_active_district(city, spec) {
+                let work = self.project_work_this_turn(city, project, ys.production);
                 for (kind, percent) in &spec.ongoing_yields {
-                    let amount = ys.production * percent / 100.0;
+                    let amount = work * percent / 100.0;
                     match kind.as_str() {
                         "science" => ys.science += amount,
                         "culture" => ys.culture += amount,
