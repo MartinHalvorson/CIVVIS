@@ -3303,11 +3303,11 @@ enum ActionReach {
     /// Anything can.
     Board,
     /// Only the acting unit was written, or nothing was: nothing kept is
-    /// dropped. See the ordinary-move and refused-card notes in `Game::apply`.
+    /// dropped. See `actions/reach.rs`.
     UnitOnly,
     /// Only one of the acting seat's own cities was written, and only what
     /// it builds: that city's kept answers are dropped and its seat's luxury
-    /// split, nothing else. See the `Produce` note in `Game::apply`.
+    /// split, nothing else.
     OwnCity(u32),
 }
 
@@ -18157,7 +18157,7 @@ impl Game {
 
     /// Consult the installed [`ActionGate`] (if any) without keeping a second
     /// mutable borrow across `self`. Kept cold so the common `None` fast path
-    /// in `apply_unbracketed` stays a single branch.
+    /// in `Game::may_take` stays a single branch.
     #[cold]
     #[inline(never)]
     pub fn check_host_gate(&mut self, pid: usize, action: &Action) -> Option<&'static str> {
