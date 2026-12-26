@@ -1071,3 +1071,30 @@ fn twilight_valor_arms_the_attacker_and_not_the_defender() {
         assert_eq!(gained, [attack, 0.0, 0.0, attack], "{kind}");
     }
 }
+
+/// A unit whose strength is worked out here says so on its Civilopedia page,
+/// and one its civilization's other leaders do not train names its leader.
+#[test]
+fn the_civilopedia_says_what_every_unit_fights_with() {
+    let rules = Rules::shipped();
+    let pages = crate::pedia::entries(&rules);
+    let facts = |unit: &str, label: &str| -> Vec<String> {
+        let key = format!("units/{unit}");
+        let page = pages.iter().find(|page| page.key == key).unwrap();
+        let known = page.facts.iter().filter(|(known, _)| known == label);
+        known.map(|(_, words)| words.clone()).collect()
+    };
+    for unit in rules.units.keys() {
+        if UnitAbility::of_kind(unit).is_some() {
+            let said = facts(unit, "Effect");
+            let strength = |words: &String| {
+                words.starts_with(['+', '-']) && words.contains(" Combat Strength ")
+            };
+            assert!(said.iter().any(strength), "{unit}: {said:?}");
+        }
+        let mut led = crate::game::LEADER_UNITS.iter();
+        let led = led.any(|row| row.unit == unit.as_str());
+        let owner = facts(unit, "Unique to").concat();
+        assert_eq!(owner.contains("In Civ 6, only under "), led, "{unit}");
+    }
+}
