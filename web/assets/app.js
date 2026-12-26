@@ -2938,13 +2938,13 @@ function playerHudColumnHead(column, _at, shown) {
       `title="Global view · see everyone with full map visibility" ` +
       `aria-label="Global view: see everyone with full map visibility">Global</button></span>`;
   }
-  const [label, title, extra] = PLAYER_HUD_HEAD_LABELS[column.key];
+  let [label, title, extra] = PLAYER_HUD_HEAD_LABELS[column.key];
   const classes = column.block === "stats"
     ? `hud-head-cell hud-head-stat ${column.key}`
     : `hud-head-cell hud-head-identity${extra ? ` ${extra}` : ""}`;
   // "Now" is read against "Start": with that column away, it names what it counts.
-  const alone = column.key === "win" && !shown.some(other => other.key === "win_start");
-  return playerHudSortHead(column.key, alone ? "WIN %" : label, title, classes, attrs);
+  if (column.key === "win" && !shown.some(other => other.key === "win_start")) label = "WIN %";
+  return playerHudSortHead(column.key, label, title, classes, attrs);
 }
 
 // A wide masthead lets the identity block ask for more than the sum of its own

@@ -1895,7 +1895,7 @@ fn masthead_columns_keep_their_floors_and_gutters() {
     );
     assert!(EMBEDDED_INDEX.contains("win:[\"NOW\", \"Current win odds\", \"numeric\"],"));
     // A table with no room for START has nothing for NOW to be read against.
-    assert!(EMBEDDED_INDEX.contains("alone ? \"WIN %\" : label"));
+    assert!(EMBEDDED_INDEX.contains("label = \"WIN %\";"));
     assert!(EMBEDDED_INDEX.contains(
         "elo_delta:[\"Δ\", \"Elo its position is worth against the rivals still in the game\", \"numeric\"],"
     ));
