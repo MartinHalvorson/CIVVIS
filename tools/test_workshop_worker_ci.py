@@ -3,11 +3,14 @@ from pathlib import Path
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import civvis_collab as collab  # noqa: E402
 CHECK = Path(".github/scripts/workshop-worker-ci.sh")
 FLOWS = ROOT / ".github/workflows"
 
@@ -17,9 +20,11 @@ class WorkshopCertification(unittest.TestCase):
         site = (FLOWS / "wasm-qualify.yml").read_text()
         paths = site.partition("  pull_request:")[2].partition("  workflow_dispatch:")[0]
         for path in ("src/strategies.rs", "src/bin/civvis_orders/embedded.rs", str(CHECK),
-                     "tools/civ6_control/planner/**", "tools/workshop_planner.py"):
+                     "tools/civ6_control/planner/**", "tools/workshop_planner.py",
+                     "tools/workshop_sources.py", "tools/test_workshop_sources.py"):
             self.assertIn("      - " + path + "\n", paths)
         self.assertNotIn("src/**", paths)
+        self.assertIn("test_workshop_*.py", (ROOT / CHECK).read_text())
         self.assertIn("if: github.event_name == 'pull_request' || inputs.source_ref == ''", site)
         self.assertIn('if [[ "$QUAL_SOURCE_SHA" != "$(git rev-parse HEAD)" ]]', site)
         self.assertIn(f'bash {CHECK} "$site"', site)
@@ -29,6 +34,17 @@ class WorkshopCertification(unittest.TestCase):
         self.assertIn(f"bash {CHECK} --build-browser", replay)
         self.assertNotIn("contents: write", replay)
         self.assertIn("needs: [hotseat-bundle, workshop-planner]", publish)
+
+    def test_an_unrelated_pr_does_not_wait_for_a_replay(self):
+        def row(name, conclusion="SUCCESS"):
+            return {"name": name, "status": "COMPLETED", "conclusion": conclusion}
+
+        ordinary = [row(name) for name in collab.REQUIRED_CHECKS]
+        ordinary.append(row("workshop-planner", "SKIPPED"))
+        self.assertEqual(collab.required_check_state(ordinary), ("success", []))
+        self.assertEqual(collab.required_check_state(ordinary + [row("wasm-qualify")]), ("success", []))
+        self.assertEqual(collab.required_check_state(ordinary + [row("wasm-qualify", "FAILURE")]),
+                         ("failed", ["wasm-qualify"]))
 
     def exercise(self, site, fail=""):
         # Run the actual CI script under a temporary checkout. Only the tools

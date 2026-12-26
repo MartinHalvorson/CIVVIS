@@ -26,6 +26,8 @@ on:
       - tools/civ6_control/rivals/CivvisSetup.sql
       - tools/workshop_planner.py
       - tools/workshop_parity.mjs
+      - tools/workshop_sources.py
+      - tools/test_workshop_sources.py
       - tools/test_workshop_worker_ci.py
       - tools/test_workshop_planner*.py
       - tools/test_workshop_parity.py

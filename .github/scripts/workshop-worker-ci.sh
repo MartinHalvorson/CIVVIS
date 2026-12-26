@@ -15,8 +15,7 @@ trap 'rm -rf "$scratch"' EXIT
 CARGO_PROFILE_RELEASE_OPT_LEVEL=0 CARGO_PROFILE_RELEASE_LTO=off \
 CARGO_PROFILE_RELEASE_CODEGEN_UNITS=128 \
   python3 -u tools/workshop_planner.py --jobs "$jobs" --refresh > "$scratch/planner.json"
-python3 -m unittest discover -s tools -p 'test_workshop_planner*.py'
-python3 -m unittest discover -s tools -p 'test_workshop_parity.py'
+python3 -m unittest discover -s tools -p 'test_workshop_*.py'
 
 # Package the exact certified pages and exercise the release verifier, which
 # checks that no controller, policy or generated page changed in staging.
