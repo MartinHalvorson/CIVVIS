@@ -83,6 +83,26 @@ fn below_deity_the_government_is_unchanged() {
     }
 }
 
+/// `gene_screen --rival-mod rhai-5-live` gives its rivals 3 more strength at every rung.
+#[test]
+fn strength_a_test_table_adds_is_not_the_difficultys() {
+    let armed = |difficulty: &str| {
+        let (mut g, ai, _) = opening(difficulty, true);
+        let rung = g
+            .edit_rules()
+            .difficulties
+            .get_mut(difficulty)
+            .expect("a shipped rung");
+        rung.ai_combat_strength += 3.0;
+        rung.ai_strength_not_the_rungs += 3.0;
+        assert!(g.handicap_combat_strength(1) >= OUTGUNNED_BY);
+        ai.outgunned_by_the_difficulty(&g, 0)
+    };
+    assert!(!armed("king"));
+    assert!(!armed("immortal"));
+    assert!(armed("deity"));
+}
+
 #[test]
 fn a_republic_already_running_is_kept() {
     assert_eq!(
