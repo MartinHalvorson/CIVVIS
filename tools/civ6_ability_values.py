@@ -273,23 +273,146 @@ GOVERNMENTS: dict[str, Ability] = {
 # Only whether the modifier is there: it has no amount.
 THERE = "(attached)"
 
-KEYED: dict[str, Ability] = {
-    **GOVERNMENTS,
-    # Beliefs.
+# What Lady of the Reeds and Marshes asks of a plot, in the game and in the league.
+DESERT_REEDS = ("FEATURE_FLOODPLAINS", "FEATURE_MARSH", "FEATURE_OASIS")
+WETLANDS = (
+    "FEATURE_FOUNTAIN_OF_YOUTH", "FEATURE_MARSH", "FEATURE_OASIS", "FEATURE_PANTANAL",
+    "FEATURE_UBSUNUR_HOLLOW", "FEATURE_UBSUNUR_HOLLOW",
+)
+
+# What holds in every city of a belief's religion or pantheon, the belief hands to
+# the cities: the condition on the one that hands it out is ``CITY_FOLLOWS_*``.
+BELIEFS: dict[str, Ability] = {
+    # Pantheons.
     "beliefs/pantheon/city_patron_goddess/effects/first_district_production_pct":
         by("CITY_PATRON_GODDESS_DISTRICT_PRODUCTION_MODIFIER"),
+    "beliefs/pantheon/dance_of_the_aurora/effects/holy_site_tundra_faith":
+        by("DANCE_OF_THE_AURORA_FAITHTUNDRAADJACENCY"),
+    "beliefs/pantheon/dance_of_the_aurora/effects/holy_site_tundra_hills_faith":
+        by("DANCE_OF_THE_AURORA_FAITHTUNDRAHILLSADJACENCY"),
+    # The Scientist's row asks for a Library, or in the league for the Campus.
+    "beliefs/pantheon/divine_spark/effects/campus_gpp":
+        by("DIVINE_SPARK_SCIENTIST_MODIFIER", asks=("DISTRICT_CAMPUS",)),
+    "beliefs/pantheon/divine_spark/effects/library_gpp":
+        by("DIVINE_SPARK_SCIENTIST_MODIFIER", asks=("BUILDING_LIBRARY",)),
+    "beliefs/pantheon/divine_spark/effects/workshop_gpp":
+        by("BBG_DIVINE_SPARK_ENGINEER_MODIFIER"),
+    "beliefs/pantheon/earth_goddess/effects/breathtaking_appeal_faith":
+        by("EARTH_GODDESS_APPEAL_FAITH_MODIFIER", asks=("4",)),
+    "beliefs/pantheon/earth_goddess/effects/charming_appeal_faith":
+        by("EARTH_GODDESS_APPEAL_FAITH_MODIFIER", asks=("2", "DISTRICT_CITY_CENTER")),
+    "beliefs/pantheon/fertility_rites/effects/dry_city_housing":
+        by("BBG_FERTILITY_HOUSING_MODIFIER"),
+    "beliefs/pantheon/fertility_rites/effects/free_builder":
+        by("FERTILITY_RITES_BUILDER_MODIFIER"),
+    "beliefs/pantheon/fertility_rites/effects/growth_pct": by("FERTILITY_RITES_GROWTH"),
+    "beliefs/pantheon/fertility_rites/effects/staple_resource_food":
+        by("FERTILITY_RITES_TAG_FOOD_MODIFIER"),
+    "beliefs/pantheon/god_of_craftsmen/effects/strategic_resource_accumulation":
+        by("BBG_GODS_OF_CRAFTSMEN_RESOURCES_MODIFIER"),
+    "beliefs/pantheon/god_of_healing/effects/fishing_boats_culture":
+        by("OPEN_SEA_FISHINGBOATS_CULTURE_MODIFIER"),
+    "beliefs/pantheon/god_of_healing/effects/holy_site_heal":
+        by("GOD_OF_HEALING_UNIT_HEALING_MODIFIER"),
     "beliefs/pantheon/god_of_the_forge/effects/early_military_production_pct":
         by("GOD_OF_THE_FORGE_UNIT_ANCIENT_CLASSICAL_PRODUCTION_MODIFIER"),
+    "beliefs/pantheon/god_of_war/effects/faith_on_kill_near_holy_site_pct":
+        by("GOD_OF_WAR_FAITH_KILLS_MODIFIER", argument="PercentDefeatedStrength"),
+    "beliefs/pantheon/god_of_war/effects/war_building_gpp":
+        by(*(
+            f"BBG_WAR_AND_PLUNDER_{building}_MODIFIER"
+            for building in (
+                "BARRACKS_STABLE", "LIGHTHOUSE", "MARKET", "MILITARY_ACADEMY", "SEAPORT",
+                "STOCK_EXCHANGE",
+            )
+        )),
+    "beliefs/pantheon/goddess_of_fire/effects/beside_volcano_faith":
+        by("BBG_FIRE_GODDESS_NEXT_VOLCANO_MODIFIER"),
+    "beliefs/pantheon/goddess_of_fire/effects/geothermal_faith":
+        by("BBG_FIRE_GODDESS_GEOTHERMAL_MODIFIER"),
+    "beliefs/pantheon/goddess_of_fire/effects/volcanic_geothermal_faith":
+        by(
+            "GODDESS_OF_FIRE_FEATURES_FAITH_MODIFIER",
+            asks=("FEATURE_GEOTHERMAL_FISSURE", "FEATURE_VOLCANIC_SOIL"),
+        ),
+    "beliefs/pantheon/goddess_of_fire/effects/volcanic_soil_faith":
+        by("GODDESS_OF_FIRE_FEATURES_FAITH_MODIFIER", asks=("FEATURE_VOLCANIC_SOIL",)),
+    "beliefs/pantheon/goddess_of_the_hunt/effects/camp_gold":
+        by("BBG_GODDESS_OF_THE_HUNT_CAMP_GOLD_MODIFIER"),
+    "beliefs/pantheon/goddess_of_the_hunt/effects/camp_production":
+        by("GODDESS_OF_THE_HUNT_CAMP_PRODUCTION_MODIFIER"),
+    "beliefs/pantheon/initiation_rites/effects/camp_cleared_faith":
+        by("INITIATION_RITES_FAITH_DISPERSAL_MODIFIER"),
+    "beliefs/pantheon/initiation_rites/effects/camp_cleared_heal":
+        by("INITIATION_RITES_HEALING_DISPERSAL_MODIFIER"),
+    "beliefs/pantheon/initiation_rites/effects/free_warrior":
+        by("BBG_INITIATION_RITES_FREE_WARRIOR_MODIFIER"),
+    "beliefs/pantheon/initiation_rites/effects/unit_production_faith_pct":
+        by("BBG_INITIATION_RITES_FAITH_YIELD_MODIFIER", argument="UnitProductionPercent"),
+    "beliefs/pantheon/lady_of_the_reeds_and_marshes/effects/improved_floodplains_production":
+        by(*(
+            f"BBG_REEDS_MARSHES_{place}_FLOODPLAINS{land}_MODIFIER"
+            for place in ("CITYCENTER", "IMPROVED")
+            for land in ("", "_GRASS", "_PLAINS")
+        )),
+    "beliefs/pantheon/lady_of_the_reeds_and_marshes/effects/reeds_production":
+        by("LADY_OF_THE_REEDS_PRODUCTION2_MODIFIER", asks=DESERT_REEDS),
+    "beliefs/pantheon/lady_of_the_reeds_and_marshes/effects/wetland_production":
+        by("LADY_OF_THE_REEDS_PRODUCTION2_MODIFIER", asks=WETLANDS),
     "beliefs/pantheon/monument_to_the_gods/effects/ancient_classical_wonder_production_pct":
         by("MONUMENT_TO_THE_GODS_ANCIENTCLASSICALWONDER_MODIFIER"),
+    "beliefs/pantheon/religious_idols/effects/resource_mine_faith":
+        by("RELIGIOUS_IDOLS_BONUS_MINE_FAITH_MODIFIER", "RELIGIOUS_IDOLS_LUXURY_MINE_FAITH_MODIFIER"),
+    "beliefs/pantheon/religious_idols/effects/resource_mine_gold":
+        by(
+            "RELIGIOUS_IDOLS_BONUS_MINE_GOLD_MODIFIER_BBG",
+            "RELIGIOUS_IDOLS_LUXURY_MINE_GOLD_MODIFIER_BBG",
+        ),
+    "beliefs/pantheon/religious_settlements/effects/border_growth_pct":
+        by("RELIGIOUS_SETTLEMENTS_CULTUREBORDER"),
+    "beliefs/pantheon/religious_settlements/effects/free_settler":
+        by("RELIGIOUS_SETTLEMENTS_SETTLER_MODIFIER"),
+    "beliefs/pantheon/religious_settlements/effects/new_city_tiles":
+        by("BBG_RELIGIOUS_SETTLEMENT_TILE_GRAB_MODIFIER"),
+    "beliefs/pantheon/religious_settlements/effects/settler_production_pct":
+        by("BBG_RELIGIOUS_SETTLEMENT_SETTLER_PROD_MODIFIER"),
+    "beliefs/pantheon/river_goddess/effects/river_holy_site_amenities":
+        by("RIVER_GODDESS_HOLY_SITE_AMENITIES_MODIFIER"),
+    "beliefs/pantheon/river_goddess/effects/river_holy_site_faith":
+        by("BBG_RIVER_GODDESS_HOLY_SITE_FAITH_MODIFIER"),
+    "beliefs/pantheon/river_goddess/effects/river_holy_site_housing":
+        by("RIVER_GODDESS_HOLY_SITE_HOUSING_MODIFIER"),
+    "beliefs/pantheon/sacred_path/effects/holy_site_forest_faith":
+        by("BBG_SACRED_PATH_WOODS_FAITH_ADJACENCY"),
+    "beliefs/pantheon/sacred_path/effects/holy_site_marsh_faith":
+        by("BBG_SACRED_PATH_MARSHES_FAITH_ADJACENCY"),
+    "beliefs/pantheon/stone_circles/effects/quarry_faith":
+        by("STONE_CIRCLES_QUARRY_FAITH_MODIFIER"),
+    "beliefs/pantheon/stone_circles/effects/quarry_production":
+        by("STONE_CIRCLES_QUARRY_PROD_MODIFIER_BBG"),
+    # Founder beliefs.
+    "beliefs/founder/cross_cultural_dialogue/effects/foreign_followers_per_science":
+        by("CROSS_CULTURAL_DIALOGUE_SCIENCE_FOREIGN_FOLLOWER_MODIFIER", argument="PerXItems"),
+    "beliefs/founder/cross_cultural_dialogue/effects/science_per_followers":
+        by("CROSS_CULTURAL_DIALOGUE_SCIENCE_FOLLOWER_MODIFIER", scale=0.25),
     "beliefs/founder/lay_ministry/effects/culture_per_theater_square":
         by("LAY_MINISTRY_CULTURE_DISTRICTS_MODIFIER"),
     "beliefs/founder/lay_ministry/effects/faith_per_holy_site":
         by("LAY_MINISTRY_FAITH_DISTRICTS_MODIFIER"),
+    "beliefs/founder/pilgrimage/effects/faith_per_city_at_theology":
+        by("BBG_PILGRIMAGE_FAITH_CITY_THEOLOGY_MODIFIER"),
     "beliefs/founder/stewardship/effects/gold_per_commercial_hub":
         by("STEWARDSHIP_GOLD_DISTRICTS_MODIFIER"),
     "beliefs/founder/stewardship/effects/science_per_campus":
         by("STEWARDSHIP_SCIENCE_DISTRICTS_MODIFIER"),
+    "beliefs/founder/tithe/effects/gold_per_city": by("TITHE_GOLD_CITY_MODIFIER"),
+    "beliefs/founder/tithe/effects/gold_per_city_at_theology":
+        by("BBG_TITHE_GOLD_CITY_THEOLOGY_MODIFIER"),
+    "beliefs/founder/world_church/effects/culture_per_followers":
+        by("WORLD_CHURCH_CULTURE_FOLLOWER_MODIFIER", scale=0.25),
+    "beliefs/founder/world_church/effects/foreign_followers_per_culture":
+        by("WORLD_CHURCH_CULTURE_FOREIGN_FOLLOWER_MODIFIER", argument="PerXItems"),
+    # Follower beliefs.
     "beliefs/follower/divine_inspiration/effects/wonder_faith":
         by("DIVINE_INSPIRATION_WONDER_FAITH_MODIFIER"),
     "beliefs/follower/feed_the_world/effects/shrine_food":
@@ -300,12 +423,57 @@ KEYED: dict[str, Ability] = {
         by("FEED_THE_WORLD_TEMPLE_FOOD3_MODIFIER"),
     "beliefs/follower/feed_the_world/effects/temple_housing":
         by("FEED_THE_WORLD_TEMPLE_HOUSING_MODIFIER"),
+    "beliefs/follower/jesuit_education/effects/science_culture_building_discount_pct":
+        by(*(
+            f"BBG_PURCHASE_CHEAPER_BUILDING_{building}"
+            for building in (
+                "AMPHITHEATER", "BROADCAST_CENTER", "LIBRARY", "MUSEUM_ART", "MUSEUM_ARTIFACT",
+                "RESEARCH_LAB", "UNIVERSITY",
+            )
+        )),
+    "beliefs/follower/religious_community/effects/shrine_gold":
+        by("BBG_RELIGIOUS_COMMUNITY_SHRINE_GOLD_MODIFIER"),
+    "beliefs/follower/religious_community/effects/temple_gold":
+        by("BBG_RELIGIOUS_COMMUNITY_TEMPLE_GOLD_MODIFIER"),
+    "beliefs/follower/religious_community/effects/trade_gold_per_holy_building":
+        by(*(
+            f"RELIGIOUS_COMMUNITY_{building}_TRADING_MODIFIER"
+            for building in ("HOLY_SITE", "SHRINE", "TEMPLE", "TIER3")
+        )),
+    "beliefs/follower/warrior_monks/effects/warrior_monk_purchase":
+        by("ALLOW_WARRIOR_MONKS", argument=THERE, unasked=True),
+    "beliefs/follower/warrior_monks/effects/warrior_monks_in_city":
+        by("BBG_PLAYER_ALLOW_MONKS_IN_CITY", argument=THERE),
+    "beliefs/follower/work_ethic/effects/holy_site_production_from_adjacency":
+        by("WORK_ETHIC_ADJACENCY_PRODUCTION_2", argument=THERE),
+    "beliefs/follower/work_ethic/effects/shrine_production":
+        by("WORK_ETHIC_SHRINE_PRODUCTION_MODIFIER"),
+    "beliefs/follower/work_ethic/effects/temple_production":
+        by("WORK_ETHIC_TEMPLE_PRODUCTION_MODIFIER"),
+    # The one that hands it out asks for the districts.
+    "beliefs/follower/zen_meditation/effects/amenity_one_specialty":
+        by("ZEN_MEDITATION_AMENITY", argument=THERE, asks=("1",)),
+    "beliefs/follower/zen_meditation/effects/amenity_two_specialty":
+        by("ZEN_MEDITATION_AMENITY", argument=THERE, asks=("2",)),
+    # Enhancer beliefs.
     "beliefs/enhancer/defender_of_the_faith/effects/friendly_city_combat_strength":
-        by("DEFENDER_OF_FAITH_COMBAT_BONUS_MODIFIER"),
+        by("DEFENDER_OF_FAITH_COMBAT_BONUS_MODIFIER", unasked=True),
+    "beliefs/enhancer/defender_of_the_faith/effects/friendly_city_defense_strength":
+        by("DEFENDER_OF_FAITH_COMBAT_BONUS_MODIFIER", whom=ATTACKING),
+    # The units beside a Holy Site of the religion, or in the league those of its founder.
+    "beliefs/enhancer/holy_waters/effects/holy_waters_heal":
+        by("HOLY_WATERS_HEALING_MODIFIER", asks=("0",)),
+    "beliefs/enhancer/holy_waters/effects/holy_waters_unit_heal":
+        by("HOLY_WATERS_HEALING_MODIFIER", given_by="HOLY_WATERS_HEALING", unasked=True),
     "beliefs/enhancer/holy_order/effects/religious_unit_faith_discount_pct":
         by("HOLY_ORDER_APOSTLE_DISCOUNT_MODIFIER", "HOLY_ORDER_MISSIONARY_DISCOUNT_MODIFIER"),
     "beliefs/enhancer/just_war/effects/foreign_city_combat_strength":
         by("JUST_WAR_COMBAT_BONUS_MODIFIER"),
+}
+
+KEYED: dict[str, Ability] = {
+    **GOVERNMENTS,
+    **BELIEFS,
     # Policy cards and governments.
     "policies/bastions/effects/city_defense": by("BASTIONS_OUTERDEFENSE"),
     "policies/bastions/effects/city_ranged": by("BASTIONS_RANGEDSTRIKE"),
@@ -684,17 +852,26 @@ def value_of(text: str, eras: list[str]):
 WHOLE = {
     "policies": ("PolicyModifiers", "POLICY_"),
     "governments": ("GovernmentModifiers", "GOVERNMENT_"),
+    "beliefs": ("BeliefModifiers", "BELIEF_"),
 }
+# The files that sort their entries into classes, and the names of ours that are
+# not the game's.
+IN_CLASSES = frozenset(("beliefs",))
+GAME_NAMES = {"defender_of_the_faith": "defender_of_faith"}
 
 
 def card_of(path: str) -> tuple[str, str] | None:
-    """The policy card or government a number of ours belongs to, by the game's
-    table and name."""
-    name, _, rest = path.partition("/")
+    """The policy card, government or belief a number of ours belongs to, by the
+    game's table and name."""
+    name, *rest = path.split("/")
     if name not in WHOLE:
         return None
-    table, prefix = WHOLE[name]
-    return table, prefix + rest.partition("/")[0].upper()
+    return whole_entry(name, rest[1 if name in IN_CLASSES else 0])
+
+
+def whole_entry(file: str, entry: str) -> tuple[str, str]:
+    table, prefix = WHOLE[file]
+    return table, prefix + GAME_NAMES.get(entry, entry).upper()
 
 
 def asked(tables: dict, modifier: str) -> tuple[str, ...]:
@@ -985,6 +1162,8 @@ GOVERNMENT_PARTS_NOT_CARRIED = {
 }
 # Gorgo's Strength from the government she has: only a host's board has her.
 FOR_GORGO = "BBG_GIVE_MODIFIER_GORGO_GOVERNMENT_"
+# What a belief gives to Mvemba a Nzinga alone, who cannot found a religion.
+FOR_KONGO = "BBG_KONGO_"
 # One row for each promotion, which is ``promotion_combat_strength``.
 FOR_PROMOTIONS = "BBG_OLIGARCHY_PROMOTION_"
 # The same number for another set of cities, which is
@@ -996,8 +1175,8 @@ FOR_COLONIES = frozenset((
 
 
 def card_parts_left_out(before: dict, after: dict, load) -> set[tuple[str, str]]:
-    """What another ruleset changes about the cards and the governments and no
-    number of ours says."""
+    """What another ruleset changes about the cards, the governments and the
+    beliefs and no number of ours says."""
     pairs = abilities(load)
     own = {(name, pair.argument) for pair in pairs.values() for name in pair.modifiers}
     said: dict[tuple, set[str]] = {}
@@ -1008,13 +1187,16 @@ def card_parts_left_out(before: dict, after: dict, load) -> set[tuple[str, str]]
             said.setdefault(card, set()).update(pair.modifiers if pair.tagged else ())
 
     # Our modifiers.json has it, and its attachment is the entry's.
-    for file, (table, prefix) in WHOLE.items():
-        for name, entry in load(file).items():
-            attached = {modifier.upper() for modifier in entry.get("modifiers", ())}
-            said.setdefault((table, prefix + name.upper()), set()).update(attached)
+    for file in WHOLE:
+        entries = load(file)
+        for group in entries.values() if file in IN_CLASSES else (entries,):
+            for name, entry in group.items():
+                attached = {modifier.upper() for modifier in entry.get("modifiers", ())}
+                said.setdefault(whole_entry(file, name), set()).update(attached)
 
-    def held(tables: dict) -> dict[tuple, set[str]]:
-        cards: dict[tuple, set[str]] = {}
+    def held(tables: dict) -> dict[tuple, dict[str, list[tuple[str, str]]]]:
+        """What each card brings, and the rows that hand each of them out."""
+        cards: dict[tuple, dict[str, list[tuple[str, str]]]] = {}
         given = {
             key[0]: row["Value"]
             for key, row in tables["ModifierArguments"].items() if key[1] == "ModifierId"
@@ -1023,19 +1205,31 @@ def card_parts_left_out(before: dict, after: dict, load) -> set[tuple[str, str]]
             for row in tables[table].values():
                 name = row["ModifierId"]
                 card = table, row[TABLES[table][0]]
-                cards.setdefault(card, set()).add(given.get(name, name))
+                brought = cards.setdefault(card, {}).setdefault(given.get(name, name), [])
+                if name in given:
+                    brought.append((repr(circumstances(tables, name, own)), name))
         return cards
 
     was, now = held(before), held(after)
     left = set()
     for card in sorted(was.keys() | now.keys()):
-        for modifier in sorted(was.get(card, set()) | now.get(card, set())):
+        for modifier in sorted(was.get(card, {}).keys() | now.get(card, {}).keys()):
             kind = {
                 tables["Modifiers"].get((modifier,), {}).get("ModifierType")
                 for tables in (before, after)
             }
-            if modifier.startswith((FOR_GORGO, FOR_PROMOTIONS)):
+            if modifier.startswith((FOR_GORGO, FOR_PROMOTIONS, FOR_KONGO)):
                 continue
+            # Handed out under other conditions, whatever it is.
+            before_it, after_it = (
+                sorted(cards.get(card, {}).get(modifier, ())) for cards in (was, now)
+            )
+            if before_it and after_it and [how for how, _ in before_it] != [
+                how for how, _ in after_it
+            ]:
+                left.update(
+                    (card[1], name) for _, name in after_it if name not in said.get(card, set())
+                )
             if modifier in said.get(card, set()) | FOR_COLONIES or UNIT_PRODUCTION in kind:
                 continue
             both = card in was and card in now and modifier in was[card] and modifier in now[card]

@@ -106,7 +106,7 @@ fn an_embarked_maori_settler_founds_under_the_live_settler_genes() {
 /// alone). Returns the game, the Settler and its start.
 fn maori_in_the_fog(seed: u64) -> (Game, u32, Pos) {
     let (mut g, settler) = maori_at_sea(seed);
-    std::sync::Arc::make_mut(&mut g.rules).enable_unknown_terrain();
+    g.edit_rules().enable_unknown_terrain();
     let start = g.units[&settler].pos;
     let positions: Vec<Pos> = g.map.tiles.keys().copied().collect();
     for pos in positions {
@@ -394,7 +394,7 @@ fn fast1_turn_1() -> (Game, u32, u32) {
     }
     g.barb_camps.clear();
     g.barb_naval_camps.clear();
-    std::sync::Arc::make_mut(&mut g.rules).enable_unknown_terrain();
+    g.edit_rules().enable_unknown_terrain();
     let revealed = offset_rows(&FAST1_REVEALED);
     assert_eq!(revealed.len(), 37);
     let positions: Vec<Pos> = g.map.tiles.keys().copied().collect();

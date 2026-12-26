@@ -15426,7 +15426,7 @@ impl AdvancedAi {
         // rules list from `rules.great_people`; so does this now. Iteration
         // order does not matter here — the winner is chosen by `max_by` with
         // an explicit `(kind, currency)` tie-break below.
-        for kind in g.rules.great_people_by_kind.keys() {
+        for kind in g.great_person_classes() {
             let kind = kind.as_str();
             let Some((_, person)) = g.current_great_person(kind) else {
                 continue;

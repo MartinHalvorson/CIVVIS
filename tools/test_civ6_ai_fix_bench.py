@@ -247,6 +247,7 @@ class Playing(unittest.TestCase):
                         db.executescript("""
                             CREATE TABLE Parameters(ParameterId PRIMARY KEY, Name, Description, Domain,
                                 DefaultValue, ConfigurationGroup, ConfigurationId, GroupId, SortIndex,
+                                SupportsSinglePlayer DEFAULT 1, SupportsHotSeat DEFAULT 1,
                                 SupportsLANMultiplayer, SupportsInternetMultiplayer, SupportsPlayByCloud,
                                 Visible DEFAULT 1);
                             CREATE TABLE DomainValues(Domain, Value, Name, Description, SortIndex);
@@ -266,6 +267,7 @@ class Playing(unittest.TestCase):
                             SELECT p.DefaultValue, p.Visible FROM Parameters p
                             JOIN DomainValues v ON v.Domain = p.Domain AND v.Value = p.DefaultValue
                             WHERE p.ConfigurationGroup = 'Game' AND p.ConfigurationId = 'CIVVIS_LINEUP'
+                              AND p.SupportsSinglePlayer
                         """).fetchall()
                         want = [(mode, int(published))] if published or mode != "mixed" else []
                         self.assertEqual(rows, want)
