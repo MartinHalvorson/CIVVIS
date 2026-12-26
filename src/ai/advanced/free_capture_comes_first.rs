@@ -3,14 +3,14 @@
 //! when no enemy soldier is near.
 //!
 //! **Why.** Walking onto an enemy civilian that no soldier stands on takes
-//! it: no fight, no damage, and the unit is ours. The seat lets most of them
-//! go. In 43 live six-player Deity games against RHAI v5 (2026-12-16 to
-//! 12-24, the ledger's state frames, which list the rival units in sight) a
-//! soldier of ours in the field with half its health or more stood next to
-//! an enemy Builder or Settler that was alone on its tile and more than two
-//! tiles from a city of its owner, while we were at war with that owner, on
-//! 46 unit-turns in 19 games. It took 4. In the same games rivals took 76 of
-//! our Builders and 32 of our Settlers.
+//! it: no fight, no damage, and the unit is ours. In 43 live six-player
+//! Deity games against RHAI v5 (2026-12-16 to 12-24, the first state frame
+//! of each turn, which is the board the decider reads) an enemy Builder
+//! stood alone on its tile next to a soldier of ours that could move, at war
+//! with its owner, with no enemy soldier in sight within two tiles and more
+//! than two tiles from a city of its owner, 23 times. We took 9. Four of the
+//! other 14 stood beside a ship of ours, which cannot walk onto land, so the
+//! seat left about ten Builders in 43 games.
 //!
 //! The capture was always in the soldier's turn, but late in it
 //! (`units/military_turn.rs`): a unit the battle planner has claimed, one
