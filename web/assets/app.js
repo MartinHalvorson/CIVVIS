@@ -940,6 +940,21 @@ function majorPlayers() {
 function metPlayer(player) {
   return !player || player.met !== false;
 }
+// Whom a rank or a "leader" is read against. A seat ranks the civilizations it
+// has met, and until that is all of them the hover says so.
+function amongMet() {
+  const rivals = (state?.players || []).filter(p => p && p.alive !== false &&
+    !p.is_minor && !p.is_barbarian && !p.is_free_city);
+  const met = rivals.filter(metPlayer).length;
+  return met === rivals.length ? "" : met > 1 ? ` among the ${met} civilizations met so far` : ", no other civilization met yet";
+}
+// A row's link to a capital the map does not show. Behind a seat's fog the
+// capital stands all the same: nobody has found it yet.
+function noCapitalTitle(player) {
+  const viewer = SPEC ? state.view_player : state.player;
+  if (!Number.isInteger(viewer) || viewer === player.id) return `${player.civ} has no capital to view`;
+  return `${SPEC ? `${state.players[viewer]?.civ} has` : "You have"} not found ${civPossessive(player.civ)} capital yet`;
+}
 
 // Every seat's key, by player id.
 function seatKeysById(majors) {
@@ -2688,7 +2703,9 @@ function closestVictoryTitle(player) {
   // with the victory it won, at 0 turns.
   if (gameFinished() && (state.winners || [state.winner]).includes(player.id))
     return `Won: ${victoryVerdict(state.victory_type, state.victory_label)} on turn ${reportedTurn()}`;
-  if (!Array.isArray(player.victory_eta)) return "Closest victory unavailable";
+  if (!Array.isArray(player.victory_eta))
+    return SPEC || player.id === state?.player ? "Closest victory unavailable"
+      : "Closest victory: shown for your own civilization only";
   const etas = player.victory_eta.filter(([victory, turns]) =>
     victory && turns !== null && Number.isFinite(Number(turns)));
   if (!etas.length) return "No victory the planner can put a clock on yet";
@@ -28329,7 +28346,7 @@ function rankVictoryTracksBySoonest(tracks, contenders) {
 function playerHudOverview() {
   const contenders = state.players
     .filter(p => p.alive && !p.is_minor && !p.is_barbarian && metPlayer(p));
-  const capitals = capitalIndex();
+  const capitals = capitalIndex(), known = amongMet();
   const focusId = SPEC ? state.view_player : state.player;
   const focusPlayer = Number.isInteger(focusId)
     ? contenders.find(player => player.id === focusId)
@@ -28369,9 +28386,9 @@ function playerHudOverview() {
         const capital = empireCapitalFrom(capitals, player.id);
         const empireTitle = capital
           ? `View ${civPossessive(player.civ)} empire from its capital, ${capital.name}`
-          : `${player.civ} has no capital to view`;
+          : noCapitalTitle(player);
         return `<div class="victory-entry${isFocus ? " focus-player" : ""}" data-key="${player.id}" data-victory-focus="${isFocus}" ` +
-          `style="--civ:${pcol(player.id)}" title="${focusLabel}#${index + 1} ${player.civ}: ${victoryDescription(track.id, metric)}">` +
+          `style="--civ:${pcol(player.id)}" title="${focusLabel}#${index + 1} ${player.civ}: ${victoryDescription(track.id, metric)}${known && ` ·${known.replace(",", "")}`}">` +
           `<div class="victory-line"><span class="victory-civ-dot"></span>` +
           `<button type="button" class="victory-civ" data-hud-action="capital" data-hud-civ="${player.id}" ` +
           `title="${escapeAttr(empireTitle)}" aria-label="${escapeAttr(empireTitle)}"${capital ? "" : " disabled"}>` +
@@ -28832,6 +28849,7 @@ function drawPlayerHud() {
       applyHudWidgetMetrics("players", metrics);
   }
   const capitals = capitalIndex();
+  const known = amongMet();
   // Each column's highest value, Elo rightward (`playerHudColumnHighs`).
   const highestByStat = playerHudColumnHighs(scoreRankedMajors, p => [...statsByPlayer.get(p.id).map(([kind, , value]) => [kind, Number(value) || 0]),
     ...PLAYER_HUD_LEADER_FACTS.map(key => [key, playerHudSortValue(p, key, statsByPlayer.get(p.id), rankById)])]);
@@ -28862,7 +28880,7 @@ function drawPlayerHud() {
       const capitalHolder = capitalTaken
         ? state.players.find(other => other.id === capital.owner) : null;
       const empireTitle = !capital
-        ? `${p.civ} has no capital to view`
+        ? noCapitalTitle(p)
         : capitalTaken
         ? `View ${p.civ}'s first capital, ${capital.name}` +
           (capitalHolder ? ` — now held by ${capitalHolder.civ}` : " — now in other hands")
@@ -28958,7 +28976,7 @@ function drawPlayerHud() {
             return `<button class="lock-toggle" data-hud-col="lock" data-hud-action="lock" data-hud-civ="${p.id}" aria-pressed="${locked}" ` +
               `title="${lockTitle}" aria-label="${lockTitle}">${locked ? "🔒" : "○"}</button>`;
           case "rank":
-            return `<span class="diplomacy-rank" data-hud-col="rank" title="Score rank ${rank}">#${rank}</span>`;
+            return `<span class="diplomacy-rank" data-hud-col="rank" title="Score rank ${rank}${known}">#${rank}</span>`;
           // A civilization with no capital leaves this button disabled, and a
           // disabled control answers no hover — so the cell that carries the
           // agenda mark says the stance in words too, rather than resting on a
@@ -29042,7 +29060,7 @@ function drawPlayerHud() {
           const lost = lostItsCapital(capitals, p.id); // app_standings.js
           return `<button class="ribbon-stat cities hud-city-toggle${isLeader ? " category-leader" : ""}" data-hud-col="cities" ` +
             `data-hud-action="cities" data-hud-civ="${p.id}" aria-expanded="${open}" ` +
-            `title="${label}${lost ? " · ✕ Lost its capital" : ""}${isLeader ? " · Category leader" : ""} · ${open ? "Hide" : "List"} the cities of ${escapeAttr(p.civ)}" ` +
+            `title="${label}${lost ? " · ✕ Lost its capital" : ""}${isLeader ? ` · Category leader${known}` : ""} · ${open ? "Hide" : "List"} the cities of ${escapeAttr(p.civ)}" ` +
             `aria-label="${label}${lost ? "; lost its capital" : ""}; ${open ? "hide" : "list"} the cities of ${escapeAttr(p.civ)}">` +
             `<b>${ribbonStat(value)}</b>` + (lost ? `<span class="lost-capital-marker" aria-hidden="true">✕</span></button>`
               : `<span class="hud-city-caret" aria-hidden="true">${open ? "▾" : "▸"}</span></button>`);
@@ -29055,7 +29073,7 @@ function drawPlayerHud() {
         // with the watch action the old full-width stats button carried.
         return `<button class="ribbon-stat ${kind}${isLeader ? " category-leader" : ""}" data-hud-col="${kind}" ` +
           `data-hud-action="watch" data-hud-civ="${p.id}" ` +
-          `title="${label}${marker ? " · * Founded a religion" : ""}${isLeader ? " · Category leader" : ""} · Watch ${escapeAttr(p.civ)}" ` +
+          `title="${label}${marker ? " · * Founded a religion" : ""}${isLeader ? ` · Category leader${known}` : ""} · Watch ${escapeAttr(p.civ)}" ` +
           `aria-label="${label}; watch ${escapeAttr(p.civ)}">` +
           `<b>${kind === "score" ? ribbonScore(value)
             : PLAYER_HUD_AVERAGES.has(kind) ? ribbonAverage(kind, value) : kind === "units" && value === null ? "—" : ribbonStat(value)}</b>${markerHtml}</button>`;
@@ -33570,8 +33588,12 @@ function drawReasoning() {
   const {thoughts, hasMore, player} = reasonFilteredThoughts();
   const civ = player === null ? null : (state?.players || [])[player];
   const newest = thoughts.length ? thoughts[0] : null;
+  // Only a watched game keeps them (`journal`, src/server.rs), so a player
+  // was told "none yet" for as long as the game lasted.
+  const unrecorded = Boolean(state) && !state.spectate && !reasoningLog.thoughts.length;
   if (context) {
-    const nextCtx = civ ? `Logged by ${civ.civ}'s agent as it decides. Gold entries mark grand-strategy assessments.`
+    const nextCtx = unrecorded ? "What the AI weighed as it made each decision."
+      : civ ? `Logged by ${civ.civ}'s agent as it decides. Gold entries mark grand-strategy assessments.`
       : "Choose a civilization to inspect its plan and decision factors.";
     if (context.textContent !== nextCtx) context.textContent = nextCtx;
   }
@@ -33594,11 +33616,11 @@ function drawReasoning() {
   if (el._sig === signature) return;
   el._sig = signature;
   if (!thoughts.length) {
-    el.innerHTML = `<div class="empty-state">${reasoningAwaited && !reasoningLog.thoughts.length ? "Reading the decision factors…" : civ
+    el.innerHTML = `<div class="empty-state">${unrecorded
+      ? "Not recorded in a game you play. Watch a game where the AI plays every civilization to read them."
+      : reasoningAwaited && !reasoningLog.thoughts.length ? "Reading the decision factors…" : civ
       ? `No decision factors recorded for ${reasonEscape(civ.civ)} yet.`
-      : (state?.spectate
-        ? "No civilization has published a strategy yet."
-        : "Decision factors are recorded for spectated games.")}</div>`;
+      : "No civilization has published a strategy yet."}</div>`;
     return;
   }
   const keepViewport = el.scrollTop > 1;
