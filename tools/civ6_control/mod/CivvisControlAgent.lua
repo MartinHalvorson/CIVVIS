@@ -39761,6 +39761,7 @@ end
 
 function Initialize()
 	emit("loaded", { version = 2, play = cfg.Play ~= false,
+		deal_sessions = cfg.DealSessions,
 		strategic_quote_proposals = 4,
 		strategic_cash_ceiling_bid = cfg.StrategicCashCeilingBid == true,
 		luxury_quote_proposals = cfg.LuxuryQuoteProposals == true,
