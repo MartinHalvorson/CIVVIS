@@ -206,8 +206,8 @@ impl AdvancedAi {
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
-        /// A seat assigned Diplomacy plays the Religion opening until the
-        /// Mahabodhi Temple is settled. See
+        /// At Deity a seat assigned Diplomacy plays the Religion opening until
+        /// the Mahabodhi Temple is settled. See
         /// `advanced/diplomat_founds_for_the_mahabodhi.rs`.
         diplomat_founds_for_the_mahabodhi => enable_diplomat_founds_for_the_mahabodhi, disable_diplomat_founds_for_the_mahabodhi;
         /// Opt-in gene `diplomat-budgets-the-congress`; see

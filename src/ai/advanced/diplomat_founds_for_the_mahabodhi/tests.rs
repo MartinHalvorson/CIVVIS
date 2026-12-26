@@ -11,6 +11,7 @@ fn diplomat_founds_for_the_mahabodhi_is_opt_in() {
 
 fn board() -> Game {
     let mut g = Game::new_full(6, 60, 40, 936_811, 650, 0, false);
+    g.difficulty = "deity".into();
     g.turn = 1;
     g
 }
@@ -93,8 +94,17 @@ fn other_seats_and_lobbies_keep_their_lane() {
         );
     }
 
+    // Below Deity nothing is measured.
+    let mut immortal = board();
+    immortal.difficulty = "immortal".into();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    ai.enable_diplomat_founds_for_the_mahabodhi();
+    ai.diplomat_founds_first(&immortal, 0);
+    assert_eq!(ai.victory_target, Some(VictoryTarget::Diplomacy));
+
     // A duel is not settled by Diplomacy.
     let mut duel = Game::new_full(2, 60, 40, 936_811, 650, 0, false);
+    duel.difficulty = "deity".into();
     duel.turn = 1;
     let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
     ai.enable_diplomat_founds_for_the_mahabodhi();

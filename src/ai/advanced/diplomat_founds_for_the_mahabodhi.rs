@@ -9,7 +9,7 @@
 //! (`AdvancedAi::diplomat_needs_a_religion`): the race admits only the best
 //! contenders, and a Deity rival is always further along.
 //!
-//! **What it does.** In a lobby Diplomacy settles
+//! **What it does.** At Deity, in a lobby Diplomacy settles
 //! (`BasicAi::diplomacy_settles_the_game`) with the Religious victory open,
 //! the seat takes the Religion target on its first turn and keeps it while
 //! all of these hold:
@@ -37,8 +37,12 @@
 //! in none of its 16 games; the Religious lane in 13 of 14, at a median turn
 //! 29.
 //!
-//! Off, on any other target, or in a lobby without both victories, nothing
-//! changes.
+//! Deity only, because only Deity is measured: the lane file that arms the
+//! rule also reaches the Hot Seat table's Diplomatic seat, which shares its
+//! table with two more of our seats, one of them often the Religion seat.
+//!
+//! Off, below Deity, on any other target, or in a lobby without both
+//! victories, nothing changes.
 
 use super::diplo_wonder_claim::MAHABODHI_TEMPLE;
 use super::*;
@@ -52,7 +56,8 @@ impl AdvancedAi {
     /// Whether a seat assigned Diplomacy should hold the Religion target
     /// this turn. See the module.
     fn founding_still_pays(g: &Game, pid: usize) -> bool {
-        BasicAi::diplomacy_settles_the_game(g)
+        g.difficulty == "deity"
+            && BasicAi::diplomacy_settles_the_game(g)
             && g.victory_conditions.religious
             && g.turn <= LOAN_LAST_TURN
             && !Self::religion_race_lost(g, pid)
