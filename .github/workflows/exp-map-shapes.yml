@@ -1,7 +1,7 @@
 name: exp-map-shapes
 
 # An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
-# runner"): one shared slow line, with and without the unexplored ground's drawings
+# runner"): the opening card against the page under it
 
 on:
   pull_request:
@@ -26,17 +26,18 @@ jobs:
         shell: bash
         env:
           PYTHONUTF8: '1'
-          REFUSE: 'hidden-map-monsters'
-          JOBS: 'phone:moneyball,phone:edge-of-tomorrow,laptop:moneyball'
-          ROUNDS: '2'
+          PAGES: 'moneyball,edge-of-tomorrow,debugger,doctor-strange,at-worlds-end,three-fronts,'
+          KIND: 'laptop,phone'
+          ROUNDS: '1'
         run: |
           cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
-          """First visits to pages through one shared slow line (every connection takes its share), a file let through or refused by turns: when the engine is there, and the first figure or turn after it."""
-          import collections, http.server, json, os, shutil, statistics, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+          """The opening card against what is under it: when the world is handed over, when the card goes, when the page has drawn its world, by turns with the page as published and with a patch in shim.js; pictures around the moment (artifact)."""
+          import base64, collections, ctypes, http.server, json, os, pathlib, shutil, statistics, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
           sys.path.insert(0, os.environ.get("BETA", "beta")); import headless
-          EDGE = next(p for p in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p)); SITE = "https://www.civvis.ai"
-          KINDS = {"phone": dict(cpu=4, down=1.6e6, ms=.15, w=412, h=823, mobile=True, wait=34), "laptop": dict(cpu=2, down=5e6, ms=.05, w=1366, h=720, mobile=False, wait=15)}
-          kept, lock, line, rate, sent = {}, threading.Lock(), threading.Lock(), [1e9, 0.0], []
+          EDGE = next(p for p in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p)); SITE = "https://www.civvis.ai"; out = pathlib.Path("out"); out.mkdir(exist_ok=True)
+          KINDS = {"phone": dict(cpu=4, down=1.6e6, ms=.15, w=412, h=823, mobile=True, wait=16), "laptop": dict(cpu=2, down=10e6, ms=.04, w=1366, h=720, mobile=False, wait=9), "slow laptop": dict(cpu=4, down=10e6, ms=.04, w=1366, h=720, mobile=False, wait=11)}
+          PATCH = [tuple(p) for p in json.loads(pathlib.Path(os.environ["PATCH"]).read_text(encoding="utf-8"))] if os.environ.get("PATCH") else []
+          kept, lock, line, rate, arm = {}, threading.Lock(), threading.Lock(), [1e9, 0.0], ["now"]
           class Site(http.server.BaseHTTPRequestHandler):
               protocol_version = "HTTP/1.1"
               def log_message(self, *_): pass
@@ -44,49 +45,65 @@ jobs:
               def do_GET(self):
                   with lock:
                       if self.path not in kept:
-                          try: r = urllib.request.urlopen(urllib.request.Request(SITE + self.path, headers={"User-Agent": "Mozilla/5.0", "Accept-Encoding": "br, gzip"}), timeout=90); kept[self.path] = r.status, r.headers.get("Content-Type", ""), r.headers.get("Content-Encoding"), r.read()
+                          try:
+                              r = urllib.request.urlopen(urllib.request.Request(SITE + self.path, headers={"User-Agent": "Mozilla/5.0", "Accept-Encoding": "identity" if "shim" in self.path else "br, gzip"}), timeout=90); kept[self.path] = r.status, r.headers.get("Content-Type", ""), r.headers.get("Content-Encoding"), r.read()
                           except urllib.error.HTTPError as e: kept[self.path] = e.code, "text/plain", None, b""
-                  status, kind, coded, body = kept[self.path]; began = time.time(); time.sleep(rate[1])
+                  status, kind, coded, body = kept[self.path]; time.sleep(rate[1])
+                  if "shim" in self.path and arm[0] == "patched":
+                      text = body.decode("utf-8")
+                      for old, new in PATCH:
+                          if text.count(old) != 1: print("  ! patch does not fit:", text.count(old), old[:70], flush=True)
+                          text = text.replace(old, new)
+                      body = text.encode("utf-8")
+                  size = len(body) // (3 if "shim" in self.path else 1)
                   try:
                       self.send_response(status); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body)))
                       if coded: self.send_header("Content-Encoding", coded)
-                      self.send_header("Cache-Control", "public, max-age=31536000, immutable" if "v=" in self.path else "no-cache"); self.end_headers()
+                      self.send_header("Cache-Control", "no-store"); self.end_headers()
                       for i in range(0, len(body), 4096):
                           piece = body[i:i + 4096]
-                          with line: time.sleep(max(0, len(piece) * 8 / rate[0] - .0002))
+                          with line: time.sleep(max(0, len(piece) * 8 * size / max(1, len(body)) / rate[0] - .0002))
                           self.wfile.write(piece)
-                      sent.append((self.path.split("?")[0].split("/")[-1], len(body), began, time.time()))
                   except OSError: pass
           class Server(http.server.ThreadingHTTPServer):
               daemon_threads = True
               def handle_error(self, *_): pass
-          # Windows sleeps in steps of about 15 ms unless asked for finer ones.
-          import ctypes; ctypes.windll.winmm.timeBeginPeriod(1)
-          site = Server(("127.0.0.1", 0), Site); threading.Thread(target=site.serve_forever, daemon=True).start(); base = f"http://127.0.0.1:{site.server_address[1]}"
-          WATCH = """(() => { if (top !== window) return; const m = window.__m = {}, now = () => Math.round(performance.now()); const step = () => { const page = document.documentElement?.classList; if (!m.drawn && page?.contains('seat-known')) m.drawn = now(); if (window.CIVVIS_ENGINE_LOADING === true) m.waiting = 1; else if (m.waiting && !m.engine) m.engine = now();
-            if (!m.figure) { const cell = [...document.querySelectorAll('#mb-table tbody td')].find((c, i) => c.cellIndex > 1 && /\\d/.test(c.textContent)); if (cell) m.figure = now(); } try { if (!m.turn2 && state?.turn >= 2) m.turn2 = now(); } catch {} setTimeout(step, 30); }; step(); })()"""
+          ctypes.windll.winmm.timeBeginPeriod(1); site = Server(("127.0.0.1", 0), Site); threading.Thread(target=site.serve_forever, daemon=True).start(); base = f"http://127.0.0.1:{site.server_address[1]}"
+          WATCH = """(() => { if (top !== window) return; const m = window.__m = {cls: 0, shown: 0}, now = () => Math.round(performance.now()), at = (k, yes) => { if (yes && !m[k]) m[k] = now(); };
+            new PerformanceObserver(l => l.getEntries().forEach(e => { if (e.name === 'first-contentful-paint') m.first = Math.round(e.startTime); })).observe({type: 'paint', buffered: true});
+            new PerformanceObserver(l => l.getEntries().forEach(e => { if (!e.hadRecentInput) { m.cls += e.value; if (m.gone && e.startTime > m.gone) m.shown += e.value; } })).observe({type: 'layout-shift', buffered: true});
+            const step = () => { const page = document.documentElement?.classList, card = document.getElementById('civvis-beta-loading'); at('card', card); at('gone', m.card && (!card || card.classList.contains('gone'))); at('away', m.card && !card); at('drawn', page?.contains('seat-known')); at('handed', window.CIVVIS_REPORT?.opening?.baked); at('settled', page?.contains('stage-settled')); at('board', document.querySelector('#moneyball:not([hidden])')); at('note', document.querySelector('[class*=engine-note]')); at('engine', window.CIVVIS_REPORT?.ready); (window.requestAnimationFrame)(step); }; step(); })()"""
           rows = collections.defaultdict(list)
-          def visit(kind, page_, refuse, seconds):
-              k = KINDS[kind]; prof = tempfile.mkdtemp(prefix="exp-"); run = subprocess.Popen([EDGE, "--headless=new", "--remote-debugging-port=9471", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", f"--window-size={k['w']},{k['h']}", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+          def visit(kind, page_, how, keep):
+              k = KINDS[kind]; arm[0] = how; prof = tempfile.mkdtemp(prefix="exp-"); run = subprocess.Popen([EDGE, "--headless=new", "--remote-debugging-port=9471", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", f"--window-size={k['w']},{k['h']}", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
               try:
                   for _ in range(60):
                       try: page = next(t for t in json.loads(urllib.request.urlopen("http://127.0.0.1:9471/json/list", timeout=5).read()) if t["type"] == "page"); break
                       except (OSError, StopIteration): time.sleep(.3)
-                  dev = headless.Devtools(page["webSocketDebuggerUrl"]); dev.call("Page.enable"); dev.call("Network.enable"); dev.call("Emulation.setDeviceMetricsOverride", {"width": k["w"], "height": k["h"], "deviceScaleFactor": 1, "mobile": k["mobile"]})
-                  if refuse: dev.call("Network.setBlockedURLs", {"urls": [f"*{refuse}*"]})
-                  dev.call("Emulation.setCPUThrottlingRate", {"rate": k["cpu"]}); dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": WATCH}); sent.clear(); start = time.time(); dev.call("Page.navigate", {"url": base + "/test" + page_}); time.sleep(max(0, seconds - (time.time() - start)))
-                  m = dev.evaluate("window.__m || {}"); m["files"] = [(n, s // 1024, round(a - start, 1), round(b - start, 1)) for n, s, a, b in sent if s > 60000]; return m
+                  dev = headless.Devtools(page["webSocketDebuggerUrl"]); dev.call("Page.enable"); dev.call("Emulation.setDeviceMetricsOverride", {"width": k["w"], "height": k["h"], "deviceScaleFactor": 1, "mobile": k["mobile"]})
+                  if k["mobile"]: dev.call("Emulation.setTouchEmulationEnabled", {"enabled": True})
+                  dev.call("Emulation.setCPUThrottlingRate", {"rate": k["cpu"]}); dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": WATCH}); start = time.time(); dev.call("Page.navigate", {"url": base + "/test" + page_}); n = 0
+                  while time.time() - start < k["wait"]:
+                      if keep:
+                          try:
+                              t = dev.evaluate("Math.round(performance.now())"); got = dev.call("Page.captureScreenshot", {"format": "jpeg", "quality": 40})["data"]; (out / f"{kind}{page_.replace('/', '_').replace('?', '_')}_{how}_{t:05d}.jpg".replace(" ", "-")).write_bytes(base64.b64decode(got)); n += 1
+                          except RuntimeError: pass
+                      time.sleep(.08 if keep else .5)
+                  return dev.evaluate("window.__m || {}")
               finally: subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], capture_output=True); time.sleep(.6); shutil.rmtree(prof, ignore_errors=True)
-          FILE = os.environ["REFUSE"]; JOBS = [(j.split(":")[0], "/" + j.split(":")[1]) for j in os.environ["JOBS"].split(",")]
-          for page_ in {p for _, p in JOBS}: visit("laptop", page_, "", 9)
+          PAGES = ["/" + p for p in os.environ["PAGES"].split(",")]; ARMS = ["now", "patched"] if PATCH else ["now"]
+          for page_ in PAGES: rate[:] = [1e9, 0]; visit("laptop", page_, "now", False)
+          KEYS = ("first", "card", "handed", "gone", "away", "drawn", "settled", "board", "engine", "note")
           for round_ in range(int(os.environ.get("ROUNDS", "2"))):
-              for kind, page_ in JOBS:
+              for kind in os.environ.get("KIND", "laptop,phone").split(","):
                   rate[:] = [KINDS[kind]["down"], KINDS[kind]["ms"]]
-                  for refuse in (("", FILE) if round_ % 2 == 0 else (FILE, "")):
-                      m = visit(kind, page_, refuse, KINDS[kind]["wait"]); rows[kind, page_, bool(refuse)].append(m)
-                      print(f"  {kind} {page_} {'without' if refuse else 'with   '}: drawn {m.get('drawn')}, engine {m.get('engine')}, figure {m.get('figure')}, turn 2 {m.get('turn2')} | " + ", ".join(f"{n} {s} KB {a}-{b}" for n, s, a, b in m["files"]), flush=True)
-                  rate[:] = [1e9, 0]
-          for (kind, page_, refused), r in sorted(rows.items()): print(f"== {kind} {page_} {'without' if refused else 'with   '}: " + ", ".join(f"{k} {statistics.median(v):.0f}" for k in ("drawn", "engine", "figure", "turn2") if (v := [x[k] for x in r if x.get(k)])))
+                  for page_ in PAGES:
+                      for how in (ARMS if round_ % 2 == 0 else ARMS[::-1]):
+                          m = visit(kind, page_, how, round_ == int(os.environ.get("PICTURES", "0"))); rows[kind, page_, how].append(m)
+                          print(f"  {kind} {page_} {how:8}: " + ", ".join(f"{q} {m.get(q)}" for q in KEYS if m.get(q)) + f", moved {m.get('cls', 0):.3f}, of it in sight {m.get('shown', 0):.3f}", flush=True)
+          for (kind, page_, how), r in sorted(rows.items()):
+              gap = [x["drawn"] - x["gone"] for x in r if x.get("drawn") and x.get("gone")]
+              print(f"== {kind} {page_} {how:8}: " + ", ".join(f"{q} {statistics.median(v):.0f}" for q in KEYS if (v := [x[q] for x in r if x.get(q)])) + f"; an undrawn page in sight {statistics.median(gap) if gap else '-'} ms; moved in sight {statistics.median(x.get('shown', 0) for x in r):.3f}", flush=True)
           EOF_PY
           python "$(cygpath -m "$RUNNER_TEMP")/exp.py" 
       - uses: actions/upload-artifact@v4
