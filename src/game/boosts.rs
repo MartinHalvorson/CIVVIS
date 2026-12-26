@@ -382,7 +382,6 @@ impl BoostTurnCache {
         self.has_museum = false;
         let art_museum = crate::name!("art_museum");
         let arch_museum = crate::name!("archaeological_museum");
-        let by_table = super::BuildingYieldTable::get(&g.rules);
         let mut specialty = SmallList::<Name, 16>::new(crate::name!(""));
         g.cities.with_ids_for_owner(pid, |cids| {
             self.city_count = cids.len() as i64;
@@ -395,7 +394,7 @@ impl BoostTurnCache {
                 self.total_pop += pop;
                 self.district_count += c.districts.len() as i64;
                 for &d in c.districts.keys() {
-                    let fam = by_table.district_family_of(d);
+                    let fam = g.rules.district_family_of(d);
                     bump_name_count(&mut self.district_family_counts, fam);
                     if !specialty.contains(&fam)
                         && g.rules
