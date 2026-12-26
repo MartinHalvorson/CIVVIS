@@ -58,7 +58,7 @@ const WORDS: &[(&str, &str)] = &[
     ("governor_city_housing", "+{} Housing in each city with a Governor"),
     ("governor_city_amenity", "+{} Amenit{ies} in each city with a Governor"),
     ("no_governor_loyalty", "{} Loyalty a turn in each city without a Governor"),
-    ("improvement_amenity_range", "+1 Amenity from each Camp, Pasture and Plantation within {} tiles"),
+    ("improvement_amenity_range", "+1 Amenity from each Camp, Pasture and Plantation within {} tiles, for the city that owns it"),
     ("adjacent_lake_amenity", "+{} Amenit{ies} for each Lake tile beside it"),
     ("city_luxury_amenity", "+{} Amenit{ies} for each Luxury this city has improved"),
     ("powered_amenity", "+{} Amenit{ies} while the city has the Power it needs"),

@@ -5422,7 +5422,7 @@ resolved. The largest:
 | Movement was max-based, the game's is additive | `move_cost = terrain + hills + feature`: Woods on Hills is 3 MP, not 2. Feature data now stores the database's `MovementChange` |
 | Floodplains carried vanilla values | Desert floodplains 3→2 Food; grassland/plains floodplains add no yields at all; all three impose −2 defense like Marsh |
 | Reef defense was on the wrong feature | The bonus Reef grants +3, Great Barrier Reef grants nothing |
-| Pamukkale modeled as tile culture | Its real effect: +1 Amenity to the owning city, +1 more while its plot is adjacent to an Entertainment Complex |
+| Pamukkale modeled as tile culture | Its real effect: +1 Amenity to the owning city, +1 more while the City Center is beside an Entertainment Complex ("Whose Amenity the Temple of Artemis and Pamukkale give") |
 | 32 resources missing | Every Gathering Storm luxury and bonus resource now exists with exact class, yields, placement and improvement — including the manufactured four (Toys, Jeans, Perfume, Cosmetics) no tile improvement works |
 | Wrong valid-placement lists | Wheat is plains-only (plus floodplains), Stone grassland-only, Sheep spawn on grassland too, Uranium anywhere including snow; camps/mines/quarries/plantations/fishing boats accept their full resource sets |
 | Oil Wells unlocked two eras early | Steel → Refining, as shipped |
@@ -11307,6 +11307,47 @@ same 24 games after it: never, and 46 fronts opened a game where there had been
 Not ported: teammates may also renew an alliance before it ends
 (`DIPLOACTION_RENEW_ALLIANCE`, `RequiresAllianceSoonToEnd`). How soon is in the
 game's code and not in its data, so here they sign again once it has run out.
+
+## Whose Amenity the Temple of Artemis and Pamukkale give (2026-12-25)
+
+**Temple of Artemis.** The rows (`TEMPLE_ARTEMIS_CAMP_AMENITY` and its Pasture
+and Plantation twins) sit on the improvement and pay a `SINGLE_CITY`: the one that
+owns the Camp. All they ask is a working Temple within 4 tiles of the
+improvement, whoever built it. The engine paid the Temple's own city for every
+Camp of the empire in reach. In 300 logged games:
+
+| City-turns | Amenities from improvements equal the city's own Camps, Pastures and Plantations in reach |
+|---|---|
+| the Temple's own city | 8,162 of 8,168 |
+| another city of the same player, one or more in reach | 8,037 of 8,117 |
+| a city of ours, a rival's Temple in reach | 1,300 of 1,304 |
+| our own Temple still being built | none paid, 603 of 603 |
+
+An improvement or a Temple that is pillaged pays nothing ("Closed: what a
+pillaged district is still worth"). A player's view of the board counts a
+rival's Temple only once it has seen it.
+
+**Pamukkale.** `PAMUKKALE_AMENITY` asks whether the city has the feature, so its two
+tiles pay 1 between them and not 1 each. The second Amenity
+(`PAMUKKALE_AMENITY_ENTERTAINMENT_COMPLEX`) reads as if the wonder had to be
+beside an Entertainment Complex, and the text says so. But the subject of the row
+is the city, and the library looks around the subject's plot, the City Center.
+Seven cities had the wonder in 330 logged games:
+
+| Entertainment Complex | Cities | Amenities |
+|---|---|---|
+| none beside the wonder or the City Center | all seven | 1 on all 1,581 readings, with one tile or both |
+| another city's, beside the wonder and 3 tiles from the City Center | Anashan | 1 on all 183 readings |
+| its own, beside the City Center and 2 tiles from the wonder | Con Cuông | 2 on 154 of 156 readings, from the turn it was finished |
+| the same one, pillaged | Con Cuông | 1 on 151 of 168 readings |
+
+So the City Center rests on one city, and that the wonder's own tile does not
+count on another. The readings that differ came just after the district was
+pillaged or repaired: the host was some turns late to notice, and the engine is not.
+
+**India on a live board.** A board rebuilt from a live game keeps the pressure of a
+city's majority religion alone, so India's Amenity for each religion followed
+counted one. It now reads the rows of the city's banner.
 
 ## A Winged Hussar pushes a pair back as one (2026-12-25)
 
