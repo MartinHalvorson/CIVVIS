@@ -1166,7 +1166,7 @@ pub(crate) const DOMINATION_HANDOVER_CITIES: usize = 4;
 /// `domination-specializes-earlier`: the share of the game clock (percent)
 /// after which an assigned Domination lane leaves its development half. 40%
 /// is turn 100 of the ladder's 250; the shared clock is halfway (turn 125).
-pub(crate) const DOMINATION_SPECIALIZATION_PERCENT: u32 = 28;
+pub(crate) const DOMINATION_SPECIALIZATION_PERCENT: u32 = 40;
 /// `domination-specializes-earlier` acts only up to this rung's `order`
 /// (King = 4). At Emperor the same clock measured −1.06 pp (z −2.33) and
 /// three more eliminations over 32 paired games: the stronger rivals punish
