@@ -327,3 +327,64 @@ fn an_owned_tile_is_described_again_only_when_its_city_brings_something_else() {
     game.board_written();
     assert!(known(&game) >= tiles - 4);
 }
+
+/// Everything a player can learn, one after another, on land that has all a
+/// tile's pay asks its owner's knowledge for.
+#[test]
+fn what_an_owner_learns_changes_no_tile_that_keeps_its_mark() {
+    let mut game = world();
+    let home = open_land(&game, &[]);
+    game.place_city(1, home, None);
+    // Each beside the City Center has its partner behind it, and what the two
+    // bring each other hangs on research.
+    let plots = game.nbrs(home);
+    let laid = [
+        ("grassland", "farm", None, "farm"),
+        ("plains", "plantation", Some("silk"), "hacienda"),
+        ("grassland", "pasture", Some("cattle"), "outback_station"),
+        ("desert", "camp", Some("deer"), "nazca_line"),
+        ("tundra", "mine", Some("uranium"), "lumber_mill"),
+        ("plains", "quarry", Some("stone"), "oil_well"),
+    ];
+    let city = game.city_at(home).unwrap();
+    for (plot, (terrain, improvement, resource, partner)) in plots.iter().zip(laid) {
+        let behind = (game.nbrs(*plot).into_iter())
+            .find(|pos| game.wdist(*pos, home) == 2)
+            .unwrap();
+        for (pos, improvement) in [(*plot, improvement), (behind, partner)] {
+            let tile = game.map.tiles.get_mut(&pos).unwrap();
+            tile.owner_city = Some(city);
+            tile.terrain = Name::new(terrain);
+            (tile.hills, tile.feature) = (false, None);
+            tile.improvement = Some(Name::new(improvement));
+            tile.resource = resource.map(Name::new);
+        }
+    }
+    let rules = Arc::clone(&game.rules);
+    let learned = (rules.techs.keys().map(|name| (true, *name)))
+        .chain(rules.civics.keys().map(|name| (false, *name)));
+    let mut held = frame(&game, None);
+    let (mut told, mut kept_all) = (0, 0);
+    for (is_tech, name) in learned {
+        let player = &mut game.players[1];
+        let known = if is_tech {
+            &mut player.techs
+        } else {
+            &mut player.civics
+        };
+        if !known.insert(name) {
+            continue;
+        }
+        game.board_written();
+        let kept = frame(&game, Some(held.clone()));
+        LAST.take();
+        assert!(kept == frame(&game, None), "a mark is stale after {name}");
+        told += usize::from(kept != held);
+        kept_all += usize::from(kept == held);
+        held = kept;
+    }
+    assert!(
+        told > 15 && kept_all > 60,
+        "{told} told, {kept_all} did not"
+    );
+}

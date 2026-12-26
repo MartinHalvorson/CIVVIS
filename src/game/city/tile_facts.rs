@@ -17,7 +17,7 @@ use super::*;
 pub(crate) struct TileFacts {
     owner: usize,
     name: String,
-    /// The technologies and civics the owner has.
+    /// The technologies and civics the owner has that tell of land.
     knowledge: u64,
     appeal: CityAppeal,
     bonuses: Arc<CityTileBonuses>,
@@ -36,7 +36,7 @@ impl Game {
         TileFacts {
             owner: city.owner,
             name: city.name.clone(),
-            knowledge: self.knowledge_key(city.owner),
+            knowledge: self.land_knowledge_key(city.owner),
             appeal: self.city_appeal(city),
             bonuses: self.kept_tile_bonuses(city),
         }

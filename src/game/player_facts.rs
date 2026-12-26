@@ -8,7 +8,7 @@
 
 use super::key_mix::KeyMix;
 use super::{leader_roster, Game, Name, NameSet, Player};
-use crate::rules::{BeliefSpec, CivSpec, GovSpec, Rules};
+use crate::rules::{BeliefSpec, CivSpec, GovSpec, Rules, TechSpec};
 use crate::specmap::{SpecKey, SpecMap};
 use std::sync::Arc;
 
@@ -101,6 +101,8 @@ struct Learning {
     progress: f64,
     /// [`Game::knowledge_key`].
     key: u64,
+    /// [`Game::land_knowledge_key`].
+    land_key: u64,
 }
 
 impl Learning {
@@ -117,18 +119,43 @@ impl Learning {
         let part = |known: usize, all: usize| known as f64 / all.max(1) as f64;
         let progress = part(tech_eras.clone().count(), rules.techs.len())
             .max(part(civic_eras.clone().count(), rules.civics.len()));
+        let key_of = |counts: &dyn Fn(Name, &SpecMap<TechSpec>) -> bool| {
+            let trees = [(techs, &rules.techs), (civics, &rules.civics)];
+            trees.into_iter().fold(0, |key, (known, tree)| {
+                let known = known.iter().filter(|name| counts(**name, tree));
+                let key = (key ^ known.clone().count() as u64).key_mix();
+                let ids = known.map(|name| u64::from(name.id()));
+                ids.fold(key, |key, id| (key ^ id).key_mix())
+            })
+        };
         Self {
             techs: techs.clone(),
             civics: civics.clone(),
             era: tech_eras.chain(civic_eras).max().unwrap_or(0),
             progress: (100.0 * progress).floor(),
-            key: [techs, civics].into_iter().fold(0, |key, known| {
-                let key = (key ^ known.len() as u64).key_mix();
-                let ids = known.iter().map(|name| u64::from(name.id()));
-                ids.fold(key, |key, id| (key ^ id).key_mix())
-            }),
+            key: key_of(&|_, _| true),
+            land_key: key_of(&|name, tree| tells_of_land(rules, name, tree)),
         }
     }
+}
+
+/// Technologies and civics that the pay of a plot beside a unique improvement
+/// asks for by name (`game/city/tile_yields.rs`). Those that only the improvement
+/// itself asks for are not among them.
+const ASKED_FOR_BY_NAME: [&str; 4] = [
+    "steam_power",
+    "mass_production",
+    "rapid_deployment",
+    "civil_service",
+];
+
+/// Whether knowing `name`, of `tree`, can change what a tile pays or shows: it
+/// has an effect of its own, reveals a resource, or is asked for by name.
+fn tells_of_land(rules: &Rules, name: Name, tree: &SpecMap<TechSpec>) -> bool {
+    (tree.get_interned(name)).is_none_or(|spec| !spec.effects.is_empty())
+        || ASKED_FOR_BY_NAME.contains(&name.as_str())
+        || (rules.resources.values())
+            .any(|spec| spec.tech == Some(name) || spec.civic == Some(name))
 }
 
 /// What a player's cards pay together, effect by effect.
@@ -294,6 +321,14 @@ impl Game {
     #[inline]
     pub(super) fn knowledge_key(&self, pid: usize) -> u64 {
         self.player_facts(pid, |facts| facts.learning.key)
+            .unwrap_or(0)
+    }
+
+    /// [`Self::knowledge_key`] of those alone that can change what a tile pays
+    /// or shows. Two in three cannot.
+    #[inline]
+    pub(super) fn land_knowledge_key(&self, pid: usize) -> u64 {
+        self.player_facts(pid, |facts| facts.learning.land_key)
             .unwrap_or(0)
     }
 
