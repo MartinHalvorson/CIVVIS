@@ -8011,6 +8011,9 @@ pub struct AdvancedAi {
     /// `production-first`: this turn's Builder jobs and the turn they were
     /// read on, dropped when one is done.
     production_first_jobs: Option<(u32, Vec<production_first::Job>)>,
+    /// `religion-founder-heads-for-the-ocean`: see
+    /// `advanced/religion_founder_heads_for_the_ocean.rs`. Off by default.
+    religion_founder_heads_for_the_ocean: bool,
     // ---- append: s-s ------------------------------------------------
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
@@ -11685,6 +11688,7 @@ impl AdvancedAi {
             pillaged_districts_repair_first: false,
             queue_claim_turns: BTreeMap::new(),
             religious_veto_defence_2: false,
+            religion_founder_heads_for_the_ocean: false,
             // ---- append: s-s ----------------------------------------
             science_seat_builds_the_statue: false,
             science_seat_races_the_congress: false,
@@ -24089,6 +24093,9 @@ mod adopted_faith_balance;
 
 mod air_campaign;
 
+/// `religion-founder-heads-for-the-ocean`: see
+/// `advanced/religion_founder_heads_for_the_ocean.rs`.
+mod religion_founder_heads_for_the_ocean;
 mod religion_prophet_queue;
 /// `religion-seat-charts-the-rivals`: see
 /// `advanced/religion_seat_charts_the_rivals.rs`.

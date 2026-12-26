@@ -4994,6 +4994,11 @@ pub const GENES: &[Gene] = &[
     // by payback, workshops first in research, until turn 120, then Science.
     // See `advanced/production_first.rs`.
     Gene { tag: "production-first", field: "production_first", kind: Kind::OptIn, enable: AdvancedAi::enable_production_first, disable: AdvancedAi::disable_production_first },
+    // The filmed Religion seats of 2026-12-24 and 25 learned Cartography on turns
+    // 94 to 100 and met their last rivals after it. 350 paired simulated tables:
+    // more of the rivals' cities converted by turn 120 and games 3.7 turns
+    // shorter. Opt-in; see `advanced/religion_founder_heads_for_the_ocean.rs`.
+    Gene { tag: "religion-founder-heads-for-the-ocean", field: "religion_founder_heads_for_the_ocean", kind: Kind::OptIn, enable: AdvancedAi::enable_religion_founder_heads_for_the_ocean, disable: AdvancedAi::disable_religion_founder_heads_for_the_ocean },
     // ---- append: s-s ------------------------------------------------
     // Live six-player games of 2026-12-12..24: Science seats gave their first
     // three titles to Magnus in 20 of 22 games. Opt-in; see
