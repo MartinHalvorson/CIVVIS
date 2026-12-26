@@ -267,10 +267,10 @@ impl AdvancedAi {
         if foreign as f64 >= target {
             return Some(0.0);
         }
-        let growth = ((foreign as f64 / first_foreign as f64).ln()
-            - (bar.max(1) as f64 / first_bar.max(1) as f64).ln())
+        let growth = (crate::math::ln(foreign as f64 / first_foreign as f64)
+            - crate::math::ln(bar.max(1) as f64 / first_bar.max(1) as f64))
             / f64::from(span);
-        (growth > 0.0).then(|| (target / foreign as f64).ln() / growth)
+        (growth > 0.0).then(|| crate::math::ln(target / foreign as f64) / growth)
     }
 
     /// The culture clock a Domination army answers when `rival`'s race is
