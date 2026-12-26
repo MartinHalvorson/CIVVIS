@@ -335,7 +335,6 @@ impl GameOptions {
             forest_at_start: 0,
             deforestation_points: 0,
             deforestation_turns: 0,
-            meteor_strikes: 0,
             disaster_intensity: self.disaster_intensity,
             disaster_frequency: DEFAULT_DISASTER_FREQUENCY,
             game_modes: self.game_modes.clone().into(),

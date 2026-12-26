@@ -69,13 +69,6 @@ impl BuildingTileYields {
         self.breathtaking_adjacent.add(other.breathtaking_adjacent);
         self.charming_adjacent.add(other.charming_adjacent);
     }
-
-    /// Whether one pays by the Appeal of the tiles beside its Preserve. A building of a district
-    /// that is pillaged is not among these, so the Preserve then works.
-    fn pays_by_appeal(&self) -> bool {
-        let nothing = Yields::default();
-        self.breathtaking_adjacent != nothing || self.charming_adjacent != nothing
-    }
 }
 
 /// What a Wonder adds to the tiles of the city it stands in.
@@ -260,7 +253,6 @@ pub(in crate::game) struct CityTileBonuses {
     auckland_production: f64,
     governor: Option<GovernorTileYields>,
     buildings: Option<BuildingTileYields>,
-    pays_by_appeal: bool,
     wonders: Option<WonderTileYields>,
     /// What Wonders anywhere in the empire add to its marshes and lakes.
     empire_marsh: Yields,
@@ -279,7 +271,9 @@ struct Beside {
     partners: usize,
     sea_resources: usize,
     fresh_water: bool,
-    preserve: bool,
+    /// What the buildings of the Preserves beside it pay a Breathtaking tile and a Charming one.
+    breathtaking: Yields,
+    charming: Yields,
 }
 
 /// What of [`Beside`] can pay a tile. The Nazca Lines pay any.
@@ -330,7 +324,15 @@ impl Game {
         city: Option<(&City, &CityTileBonuses)>,
     ) -> Yields {
         if self.tile_pays_nothing(tile) {
-            return Yields::default();
+            // A City Center has its least all the same.
+            return match city {
+                Some((city, _)) if city.pos == pos => Yields {
+                    food: CITY_CENTER_FOOD,
+                    production: CITY_CENTER_PRODUCTION,
+                    ..Yields::default()
+                },
+                _ => Yields::default(),
+            };
         }
         // A citizen in Xi’an worked the same Plains for 1/1 on turns 7–8
         // and 2/2 on turn 9 when Animal Husbandry revealed Horses. Project
@@ -366,11 +368,13 @@ impl Game {
         let bonuses = city.map(|(_, bonuses)| bonuses);
         let wanted = self.wanted_beside(pid, tile, kind, bonuses);
         let mut beside = Beside::default();
+        let city_center = city.is_some_and(|(city, _)| city.pos == pos);
         let mut yields = self.paying_tile_yields_with_tables(
             tables,
             pos,
             tile_index,
             tile,
+            city_center,
             wanted.any(),
             bonuses.map(|bonuses| &*bonuses.neighbors),
             |neighbor| self.count_beside(tables, pid, tile, neighbor, &wanted, &mut beside),
@@ -390,6 +394,9 @@ impl Game {
         }
         if let Some((city, bonuses)) = city {
             self.add_city_bonuses(tables, city, bonuses, pos, tile, &beside, &mut yields);
+        }
+        if tile.drought {
+            self.apply_drought_food_penalty(tile, &mut yields);
         }
         yields
     }
@@ -430,7 +437,7 @@ impl Game {
                 && bonuses
                     .and_then(|bonuses| bonuses.buildings.as_ref())
                     .is_some_and(watered),
-            preserve: bonuses.is_some_and(|bonuses| bonuses.pays_by_appeal)
+            preserve: bonuses.is_some_and(|bonuses| bonuses.neighbors.has_any_preserve())
                 && parks::is_unimproved(tile)
                 && tile.district.is_none()
                 && tile.wonder.is_none(),
@@ -469,10 +476,15 @@ impl Game {
         if wanted.fresh_water && !beside.fresh_water {
             beside.fresh_water = self.rules.is_fresh_water_source(neighbor);
         }
-        if wanted.preserve && !beside.preserve && neighbor.owner_city == tile.owner_city {
-            beside.preserve = neighbor
-                .working_district()
-                .is_some_and(|district| self.district_is_family(district, names.preserve));
+        // Every Preserve of the empire's beside the tile pays it, whichever of its cities the
+        // tile belongs to: the game asks who owns the plot and which city has the Grove.
+        if wanted.preserve && !neighbor.pillaged && self.is_a_preserve(neighbor, names) {
+            let city = neighbor.owner_city.and_then(|city| self.cities.get(&city));
+            let city = city.filter(|city| city.owner == pid);
+            if let Some(row) = city.and_then(|city| self.building_tile_yields(tables, city)) {
+                beside.breathtaking.add(row.breathtaking_adjacent);
+                beside.charming.add(row.charming_adjacent);
+            }
         }
     }
 
@@ -655,7 +667,14 @@ impl Game {
             }
         }
         if let Some(buildings) = &bonuses.buildings {
-            self.add_building_tile_yields(tables, buildings, pos, tile, beside, yields);
+            self.add_building_tile_yields(tables, buildings, tile, beside, yields);
+        }
+        if beside.breathtaking != Yields::default() || beside.charming != Yields::default() {
+            match self.tile_appeal(pos) {
+                4.. => yields.add(beside.breathtaking),
+                2..=3 => yields.add(beside.charming),
+                _ => {}
+            }
         }
         if tile.feature == Some(crate::name!("marsh")) {
             yields.add(bonuses.empire_marsh);
@@ -686,7 +705,7 @@ impl Game {
             }
         }
         if bonuses.mother_russia {
-            Self::add_mother_russia_plot(city, pos, tile, yields);
+            Self::add_mother_russia_plot(tile, yields);
         }
         if let Some(improvement) = improvement {
             if bonuses.last_best_west {
@@ -733,7 +752,6 @@ impl Game {
         &self,
         tables: &WorkedYieldTables,
         buildings: &BuildingTileYields,
-        pos: Pos,
         tile: &crate::world::Tile,
         beside: &Beside,
         yields: &mut Yields,
@@ -769,13 +787,6 @@ impl Game {
         }
         if tile.feature.is_some() && tables.is_passable(tile) {
             yields.add(buildings.passable_feature);
-        }
-        if beside.preserve {
-            match self.tile_appeal(pos) {
-                4.. => yields.add(buildings.breathtaking_adjacent),
-                2..=3 => yields.add(buildings.charming_adjacent),
-                _ => {}
-            }
         }
     }
 
@@ -818,7 +829,6 @@ impl Game {
             auckland_production,
             governor,
             buildings,
-            pays_by_appeal: buildings.is_some_and(|buildings| buildings.pays_by_appeal()),
             wonders,
             empire_marsh: Yields {
                 science: empire(crate::name!("empire_marsh_science")),
@@ -957,3 +967,6 @@ fn without_pillaged_improvement(
         std::borrow::Cow::Borrowed(tile)
     }
 }
+
+#[cfg(test)]
+mod tests;

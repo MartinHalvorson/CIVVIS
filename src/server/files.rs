@@ -20,31 +20,69 @@ use super::{
     EMBEDDED_INDEX_HTML,
 };
 
+use std::borrow::Cow;
+
+enum Contents {
+    Plain(&'static [u8]),
+    #[cfg(all(feature = "packed-viewer", not(target_arch = "wasm32")))]
+    Packed(&'static [u8], usize),
+}
+
+impl Contents {
+    fn bytes(&self) -> Cow<'static, [u8]> {
+        match *self {
+            Self::Plain(bytes) => Cow::Borrowed(bytes),
+            #[cfg(all(feature = "packed-viewer", not(target_arch = "wasm32")))]
+            Self::Packed(bytes, len) => Cow::Owned(
+                miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(bytes, len)
+                    .expect("viewer file verified at build time"),
+            ),
+        }
+    }
+}
+
+// Only the length of the original string goes into a packed build. Use the
+// same address to find build.rs's copy and to answer the browser.
+macro_rules! text {
+    ($path:literal, $source:ident) => {{
+        #[cfg(all(feature = "packed-viewer", not(target_arch = "wasm32")))]
+        let file = Contents::Packed(
+            include_bytes!(concat!(env!("OUT_DIR"), "/viewer", $path)),
+            $source.len(),
+        );
+        #[cfg(not(all(feature = "packed-viewer", not(target_arch = "wasm32"))))]
+        let file = Contents::Plain($source.as_bytes());
+        ($path, file)
+    }};
+}
+
+const INDEX: (&str, Contents) = text!("/index.html", EMBEDDED_INDEX_HTML);
+
 /// Every file the page asks for: its address, and the copy in this build.
 #[rustfmt::skip] // One file a line, however long its name.
-const FILES: &[(&str, &[u8])] = &[
-    ("/assets/app_palette.js", EMBEDDED_APP_PALETTE_JS.as_bytes()),
-    ("/assets/app_arena.js", EMBEDDED_APP_ARENA_JS.as_bytes()),
-    ("/assets/app_launches.js", EMBEDDED_APP_LAUNCHES_JS.as_bytes()),
-    ("/assets/app_clock.js", EMBEDDED_APP_CLOCK_JS.as_bytes()),
-    ("/assets/app_standings.js", EMBEDDED_APP_STANDINGS_JS.as_bytes()),
-    ("/assets/app_camera.js", EMBEDDED_APP_CAMERA_JS.as_bytes()),
-    ("/assets/app_solid.js", EMBEDDED_APP_SOLID_JS.as_bytes()),
-    ("/assets/app_mobius.js", EMBEDDED_APP_MOBIUS_JS.as_bytes()),
-    ("/assets/app.js", EMBEDDED_APP_JS.as_bytes()),
-    ("/assets/app_setup.js", EMBEDDED_APP_SETUP_JS.as_bytes()),
-    ("/assets/app_debugger.js", EMBEDDED_APP_DEBUGGER_JS.as_bytes()),
-    ("/assets/app_moments.js", EMBEDDED_APP_MOMENTS_JS.as_bytes()),
-    ("/assets/app_frontdoor.js", EMBEDDED_APP_FRONTDOOR_JS.as_bytes()),
-    ("/assets/ground_bake_shared.js", EMBEDDED_GROUND_BAKE_SHARED_JS.as_bytes()),
-    ("/assets/ground_bake_worker.js", EMBEDDED_GROUND_BAKE_WORKER_JS.as_bytes()),
-    ("/assets/feature-atlas.png", EMBEDDED_FEATURE_ATLAS),
-    ("/assets/environment-feature-atlas.png", EMBEDDED_ENVIRONMENT_FEATURE_ATLAS),
-    ("/assets/hidden-map-monsters.png", EMBEDDED_HIDDEN_MAP_MONSTERS),
-    ("/assets/civ6-unit-flags.png", EMBEDDED_CIV6_UNIT_FLAGS),
-    ("/assets/civ6-yield-icons.png", EMBEDDED_CIV6_YIELD_ICONS),
-    ("/assets/civ6-unit-flag-plates.png", EMBEDDED_CIV6_UNIT_FLAG_PLATES),
-    ("/assets/civ6-city-banner-shields.png", EMBEDDED_CIV6_CITY_BANNER_SHIELDS),
+const FILES: &[(&str, Contents)] = &[
+    text!("/assets/app_palette.js", EMBEDDED_APP_PALETTE_JS),
+    text!("/assets/app_arena.js", EMBEDDED_APP_ARENA_JS),
+    text!("/assets/app_launches.js", EMBEDDED_APP_LAUNCHES_JS),
+    text!("/assets/app_clock.js", EMBEDDED_APP_CLOCK_JS),
+    text!("/assets/app_standings.js", EMBEDDED_APP_STANDINGS_JS),
+    text!("/assets/app_camera.js", EMBEDDED_APP_CAMERA_JS),
+    text!("/assets/app_solid.js", EMBEDDED_APP_SOLID_JS),
+    text!("/assets/app_mobius.js", EMBEDDED_APP_MOBIUS_JS),
+    text!("/assets/app.js", EMBEDDED_APP_JS),
+    text!("/assets/app_setup.js", EMBEDDED_APP_SETUP_JS),
+    text!("/assets/app_debugger.js", EMBEDDED_APP_DEBUGGER_JS),
+    text!("/assets/app_moments.js", EMBEDDED_APP_MOMENTS_JS),
+    text!("/assets/app_frontdoor.js", EMBEDDED_APP_FRONTDOOR_JS),
+    text!("/assets/ground_bake_shared.js", EMBEDDED_GROUND_BAKE_SHARED_JS),
+    text!("/assets/ground_bake_worker.js", EMBEDDED_GROUND_BAKE_WORKER_JS),
+    ("/assets/feature-atlas.png", Contents::Plain(EMBEDDED_FEATURE_ATLAS)),
+    ("/assets/environment-feature-atlas.png", Contents::Plain(EMBEDDED_ENVIRONMENT_FEATURE_ATLAS)),
+    ("/assets/hidden-map-monsters.png", Contents::Plain(EMBEDDED_HIDDEN_MAP_MONSTERS)),
+    ("/assets/civ6-unit-flags.png", Contents::Plain(EMBEDDED_CIV6_UNIT_FLAGS)),
+    ("/assets/civ6-yield-icons.png", Contents::Plain(EMBEDDED_CIV6_YIELD_ICONS)),
+    ("/assets/civ6-unit-flag-plates.png", Contents::Plain(EMBEDDED_CIV6_UNIT_FLAG_PLATES)),
+    ("/assets/civ6-city-banner-shields.png", Contents::Plain(EMBEDDED_CIV6_CITY_BANNER_SHIELDS)),
 ];
 
 fn is_script(path: &str) -> bool {
@@ -61,7 +99,8 @@ pub(super) fn file(path: &str) -> Option<(&'static str, Vec<u8>)> {
     } else {
         "image/png"
     };
-    let bytes = std::fs::read(format!("web{path}")).unwrap_or_else(|_| carried.to_vec());
+    let bytes =
+        std::fs::read(format!("web{path}")).unwrap_or_else(|_| carried.bytes().into_owned());
     Some((kind, bytes))
 }
 
@@ -69,7 +108,10 @@ pub(super) fn file(path: &str) -> Option<(&'static str, Vec<u8>)> {
 pub(super) fn index_html() -> Vec<u8> {
     match std::fs::read_to_string("web/index.html") {
         Ok(page) => index_with_app_instance(&page, process_identity()),
-        Err(_) => index_with_app_instance(EMBEDDED_INDEX_HTML, process_identity()),
+        Err(_) => index_with_app_instance(
+            std::str::from_utf8(&INDEX.1.bytes()).expect("index.html is UTF-8"),
+            process_identity(),
+        ),
     }
 }
 
@@ -93,4 +135,18 @@ pub(super) fn index_with_app_instance(page: &str, instance: u32) -> Vec<u8> {
         }
     }
     page.into_bytes()
+}
+
+#[test]
+fn every_embedded_file_matches_its_source_even_without_a_checkout() {
+    let web = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("web");
+    for (path, carried) in std::iter::once(&INDEX).chain(FILES) {
+        // Read the embedded fallback directly. file() would find the checkout.
+        let source = std::fs::read(web.join(&path[1..])).unwrap();
+        assert!(carried.bytes().as_ref() == source, "mismatch at {path}");
+        #[cfg(all(feature = "packed-viewer", not(target_arch = "wasm32")))]
+        if is_script(path) || *path == "/index.html" {
+            assert!(matches!(carried, Contents::Packed(_, _)), "{path}");
+        }
+    }
 }
