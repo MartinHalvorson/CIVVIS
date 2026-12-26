@@ -318,6 +318,9 @@ impl Game {
     /// and until then a request waits. A seat in [`Game::congress_host_joiners`]
     /// calls none, as the live one.
     pub fn requests_open_to(&self, pid: usize) -> Vec<&EmergencyProposal> {
+        if self.league_skips_special_session(pid) {
+            return Vec::new();
+        }
         let blocked = self.last_special_session > 0
             && self.turn + 1 < self.last_special_session + SPECIAL_SESSION_SPACING;
         if blocked
@@ -368,6 +371,9 @@ impl Game {
         proposal: &EmergencyProposal,
         choice: &str,
     ) -> bool {
+        if self.league_skips_special_session(pid) {
+            return false;
+        }
         let choice = Self::congress_choice_parts(choice);
         let (support, oppose) = (choice == ("A", "support"), choice == ("B", "oppose"));
         if !emergency_is_aid(&proposal.kind) && self.congress_host_joiners.contains(&pid) {

@@ -7676,6 +7676,17 @@ impl Game {
         offer: &DealItems,
         request: &DealItems,
     ) -> Result<(f64, f64), String> {
+        // Recheck even a stored price. A fogged planning board may have
+        // received that quote before the planner chose its payment terms.
+        if self.league_trade_limits(from)
+            && [offer, request].iter().any(|side| {
+                side.gold_per_turn > 0.0
+                    || !side.cities.is_empty()
+                    || (self.turn < 20 && side.great_works.contains_key("relic"))
+            })
+        {
+            return Err("trade outside league team terms".into());
+        }
         if let Some(quoted) = self.quoted_trade_utilities(from, to, offer, request) {
             // The view cannot check the rival's side of the exchange; the
             // board that quoted it has.
@@ -8163,7 +8174,10 @@ impl Game {
     /// buyer's whole spendable treasury and this empire's whole uncommitted
     /// income. Execute one, then ask again.
     pub fn war_eve_deals(&self, viewer: usize, target: usize) -> Vec<QuickDeal> {
+        // These sales deliberately count on a declaration cancelling the
+        // goods and future payments. Use the ordinary market in league play.
         if viewer >= self.players.len()
+            || self.league_trade_limits(viewer)
             || target >= self.players.len()
             || viewer == target
             || !self.players[viewer].alive

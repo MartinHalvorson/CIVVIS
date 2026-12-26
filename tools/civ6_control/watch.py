@@ -18,6 +18,7 @@ from __future__ import annotations
 import codecs
 from collections import Counter
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 import re
@@ -52,11 +53,25 @@ def _encoded_event(event: dict) -> str:
     return json.dumps(event, sort_keys=True, separators=(",", ":"))
 
 
-def _identity(event: dict) -> str:
-    """The record as the game wrote it: its encoding without the relay's stamp."""
+def _identity(event: dict) -> bytes:
+    """Count copies by a fixed-size digest without retaining entire boards."""
     if RELAY_STAMP in event:
         event = {key: value for key, value in event.items() if key != RELAY_STAMP}
-    return _encoded_event(event)
+    return hashlib.sha256(_encoded_event(event).encode("ascii")).digest()
+
+
+def _saved_copies(path: Path, tag: str) -> Counter[bytes]:
+    """A restarted relay meets its predecessor's stamped copies in the log."""
+    copies: Counter[bytes] = Counter()
+    with path.open(encoding="utf-8", errors="replace") as events:
+        for line in events:
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(event, dict) and event.get("run") == tag:
+                copies[_identity(event)] += 1
+    return copies
 
 
 def receipt_stamp(now: datetime | None = None) -> str:
@@ -126,20 +141,80 @@ class LogFollower:
         return found
 
 
-class LogTail:
+# Automation.log can contain several completed games when we attach. Keep
+# one block and the incomplete line, even when catching up in one pump.
+_READ_BYTES = 512 * 1024
+
+
+class _LogReader:
+    """Read through the size observed at the start of a pump, once."""
+
+    def __init__(self, path: Path | None):
+        self.path = path or (env.logs_dir() / "Automation.log")
+        self.offset = 0
+        self.partial = ""
+        self._decoder = codecs.getincrementaldecoder("utf-8")("replace")
+        self.delivered: str | None = None
+        self._draining = False
+
+    def _blocks(self, *, quiet_open=False):
+        # One stat per pump even on Windows, where each stat opens the file.
+        try:
+            status = self.path.stat()
+        except OSError:
+            if self._draining:
+                raise
+            return
+        if not stat.S_ISREG(status.st_mode):
+            return
+        end = status.st_size
+        if end < self.offset:  # The game restarted and truncated the log.
+            self.offset = 0
+            self.partial = ""
+            self._decoder.reset()
+            self.delivered = None
+        while self.offset < end:
+            try:
+                with self.path.open("rb") as handle:
+                    handle.seek(self.offset)
+                    raw = handle.read(min(_READ_BYTES, end - self.offset))
+            except OSError:
+                if quiet_open and not self._draining:
+                    return
+                raise
+            if not raw:
+                if self._draining:
+                    raise OSError("Automation.log shortened during a relay")
+                return
+            # A refused read, including another refusal on retry, must not
+            # let SoloRelay seat a game halfway through the backlog.
+            last = self.offset + len(raw) == end
+            if not last:
+                self._draining = True
+            yield raw, last
+        self._draining = False
+
+    def _lines(self, raw: bytes, last: bool) -> tuple[list[str], str]:
+        self.offset += len(raw)
+        text = self.partial + self._decoder.decode(raw, final=False)
+        lines = text.split("\n")
+        self.partial = lines.pop()
+        if self.delivered is not None and lines:
+            held, self.delivered = self.delivered, None
+            if lines[0].rstrip("\r") == held:
+                del lines[0]  # already relayed before its newline
+        # Only the end of the log may release an unterminated record.
+        return lines, self.partial.rstrip("\r") if last else ""
+
+
+class LogTail(_LogReader):
     """Yields decoded CIVVISJSON events from Automation.log as they appear.
 
     `needle`: lines without it are not decoded (see `EventLogBridge`)."""
 
     def __init__(self, path: Path | None = None, *, needle: str | None = None):
-        self.path = path or (env.logs_dir() / "Automation.log")
+        super().__init__(path)
         self.needle = needle
-        self.offset = 0
-        self.partial = ""
-        self._decoder = codecs.getincrementaldecoder("utf-8")("replace")
-        # The unterminated tail already relayed whole, so the newline that
-        # completes it later does not relay it twice. See `poll`.
-        self.delivered: str | None = None
         # ★ A RESTART IN PLACE SHARES THE LOG. Civilization VI keeps writing
         # the same Automation.log when a game is restarted inside it
         # (`civ6_control.restart_handoff`), so the run before this one is in
@@ -168,41 +243,17 @@ class LogTail:
         return event if isinstance(event, dict) else None
 
     def poll(self) -> list[dict]:
-        # One stat answers "is it a file" and "how big": the relay polls this
-        # every 10-20 ms per bridge, six bridges in a hotseat game, and on
-        # Windows each stat opens the file. Two of them were half its idle cost.
-        try:
-            status = self.path.stat()
-        except OSError:
-            return []
-        if not stat.S_ISREG(status.st_mode):
-            return []
-        size = status.st_size
-        if size < self.offset:
-            # The game restarted and truncated the log. Anything before this is
-            # a previous run's; start again rather than read from a stale
-            # offset, which would skip the whole of the new run.
-            self.offset = 0
-            self.partial = ""
-            self._decoder.reset()
-            self.delivered = None
-        if size == self.offset:
-            return []
-        with self.path.open("rb") as handle:
-            handle.seek(self.offset)
-            raw = handle.read()
-            self.offset += len(raw)
-        chunk = self._decoder.decode(raw, final=False)
-        text = self.partial + chunk
-        lines = text.split("\n")
-        self.partial = lines.pop()  # keep any half-written trailing line
+        return [event for batch in self.batches() for event in batch]
+
+    def batches(self):
+        for raw, last in self._blocks():
+            yield self._events(raw, last)
+
+    def _events(self, raw: bytes, last: bool) -> list[dict]:
+        lines, partial_clean = self._lines(raw, last)
         events = []
         for raw_line in lines:
             line = raw_line.rstrip("\r")
-            if self.delivered is not None:
-                held, self.delivered = self.delivered, None
-                if line == held:
-                    continue  # relayed whole while it waited for this newline
             event = self._read(line)
             if event is not None and self._ours(event):
                 events.append(event)
@@ -220,7 +271,6 @@ class LogTail:
         # record after it 73% of the time), so it never reaches this file as a
         # partial. What releases a board is the agent logging a record right
         # behind it: see `CivvisExportClock.report` in CivvisControlAgent.lua.
-        partial_clean = self.partial.rstrip("\r")
         if partial_clean and partial_clean != self.delivered \
                 and partial_clean.rstrip().endswith("}"):
             event = self._read(partial_clean)
@@ -269,54 +319,35 @@ class EventLogBridge:
         self.tail = LogTail(log_path, needle=run_needle(self.tag))
         #: Wall clock for `RELAY_STAMP` (UTC `datetime`); tests pass their own.
         self.clock = clock or (lambda: datetime.now(timezone.utc))
-        self._already_written: Counter[str] = Counter()
-        #: How many of those are still to meet. At none, `pump` skips the
-        #: identity: a second encoding of every record, for a lookup that
-        #: could only miss. It cost more than the decode (0.31 ms against
-        #: 0.23 ms for a 10 KB board, measured as above).
-        self._unmatched = 0
         self.run_dir.mkdir(parents=True, exist_ok=True)
         self.events_path.touch(exist_ok=True)
-        self._read_existing()
-
-    def _read_existing(self) -> None:
-        """Count completed current-run lines so a restarted bridge is lossless.
-
-        A line is counted as the game wrote it (`_identity`): a restarted bridge
-        meets its predecessor's stamped copies and must not copy them again."""
-        for line in self.events_path.read_text(encoding="utf-8", errors="replace").splitlines():
-            try:
-                event = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(event, dict) and event.get("run") == self.tag:
-                self._already_written[_identity(event)] += 1
-                self._unmatched += 1
+        self._already_written = _saved_copies(self.events_path, self.tag)
 
     def pump(self) -> int:
-        """Append newly seen events and return how many were copied.
-
-        Each copy carries `RELAY_STAMP`: one stamp per pump, the moment this
-        read found the records (they reached the relay together)."""
-        lines: list[str] = []
+        """Append newly seen events, with one receipt stamp per pump."""
         stamp = None
-        for event in self.tail.poll():
-            if event.get("run") != self.tag:
-                continue
-            if self._unmatched:
-                identity = _identity(event)
-                if self._already_written[identity]:
-                    self._already_written[identity] -= 1
-                    self._unmatched -= 1
+        copied = 0
+        for batch in self.tail.batches():
+            lines: list[str] = []
+            for event in batch:
+                if event.get("run") != self.tag:
                     continue
-            if stamp is None:
-                stamp = receipt_stamp(self.clock())
-            lines.append(_encoded_event({**event, RELAY_STAMP: stamp}))
-        if not lines:
-            return 0
-        with self.events_path.open("a", encoding="utf-8", newline="\n", buffering=1) as output:
-            output.write("\n".join(lines) + "\n")
-        return len(lines)
+                # Avoid a second encoding once we have met every old record.
+                if self._already_written:
+                    identity = _identity(event)
+                    if self._already_written[identity]:
+                        self._already_written[identity] -= 1
+                        if not self._already_written[identity]:
+                            del self._already_written[identity]
+                        continue
+                if stamp is None:
+                    stamp = receipt_stamp(self.clock())
+                lines.append(_encoded_event({**event, RELAY_STAMP: stamp}))
+            if lines:
+                with self.events_path.open("a", encoding="utf-8", newline="\n", buffering=1) as output:
+                    output.write("\n".join(lines) + "\n")
+                copied += len(lines)
+        return copied
 
     def follow(self, timeout_s: float, *, poll_s: float = 0.5,
                on_write=None) -> int:
@@ -332,7 +363,7 @@ class EventLogBridge:
         return copied
 
 
-class HotseatLogDemux:
+class HotseatLogDemux(_LogReader):
     """Single-tail demultiplexer for a Hot Seat run's Automation.log.
 
     Replaces N independent `EventLogBridge`s (each stat'ing, opening, seeking,
@@ -343,7 +374,7 @@ class HotseatLogDemux:
 
     def __init__(self, targets: dict[str, Path], *, log_path: Path | None = None,
                  clock=None, on_wake=None, on_event=None, on_move=None):
-        self.path = log_path or (env.logs_dir() / "Automation.log")
+        super().__init__(log_path)
         #: Until the first record of this run; a caller's own path stays put.
         self.follower = LogFollower(self.path) if log_path is None else None
         self.on_move = on_move
@@ -354,17 +385,13 @@ class HotseatLogDemux:
         #: its sleep cadence up to this interval, dropping right back to `read_s`
         #: the instant the human ends their turn.
         self.idle_read_s: float | None = None
-        self.offset = 0
-        self.partial = ""
-        self._decoder = codecs.getincrementaldecoder("utf-8")("replace")
-        self.delivered: str | None = None
         self.targets: dict[str, Path] = {}
         self._handles: dict[str, object] = {}
         #: Read and not yet written, and who is told once it is (`_deliver`).
         self._unsent: dict[str, bytes] = {}
         self._wakes: set[str] = set()
         self._news: list[tuple[str, dict]] = []
-        self._already_written: dict[str, Counter[str]] = {}
+        self._already_written: dict[str, Counter[bytes]] = {}
         self._unmatched: dict[str, int] = {}
         for tag, run_dir in targets.items():
             self.add_target(tag, run_dir)
@@ -375,21 +402,11 @@ class HotseatLogDemux:
         events_path = run_dir / "events.jsonl"
         events_path.touch(exist_ok=True)
         self.targets[tag] = events_path
-        counter: Counter[str] = Counter()
-        unmatched = 0
         try:
-            for line in events_path.read_text(encoding="utf-8", errors="replace").splitlines():
-                try:
-                    event = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if isinstance(event, dict) and event.get("run") == tag:
-                    counter[_identity(event)] += 1
-                    unmatched += 1
+            self._already_written[tag] = _saved_copies(events_path, tag)
         except OSError:
-            pass
-        self._already_written[tag] = counter
-        self._unmatched[tag] = unmatched
+            self._already_written[tag] = Counter()
+        self._unmatched[tag] = sum(self._already_written[tag].values())
 
     def close(self) -> None:
         for handle in list(self._handles.values()):
@@ -447,74 +464,51 @@ class HotseatLogDemux:
         call while memory is short (WinError 1450, 2026-12-25), so a pump that
         raises loses nothing: the next one first writes what this one could not,
         or reads again what this one had not finished reading."""
-        self._deliver()
+        self._deliver(last=False)
         if self.follower is not None:
             self._follow()
-        before = self.offset, self.partial, self.delivered, self._decoder.getstate()
-        try:
-            copied = self._read()
-        except BaseException:
-            self.offset, self.partial, self.delivered = before[:3]
-            self._decoder.setstate(before[3])
-            raise
-        self._deliver()
-        return copied
+        total = 0
+        stamp = None
+        for raw, last in self._blocks(quiet_open=True):
+            before = self.offset, self.partial, self.delivered, self._decoder.getstate()
+            try:
+                copied, stamp = self._read(raw, last, stamp)
+            except BaseException:
+                self.offset, self.partial, self.delivered = before[:3]
+                self._decoder.setstate(before[3])
+                raise
+            self._deliver(last=last)
+            total += copied
+        if self._wakes:
+            self._deliver(last=True)
+        return total
 
-    def _deliver(self) -> None:
-        """Write what was read, and only then tell who waits for it."""
+    def _deliver(self, *, last: bool) -> None:
+        """Write each block before its callbacks. Wake once after the whole pump."""
         for tag in list(self._unsent):
             writer = self._writer(tag)
             while self._unsent[tag]:
-                self._unsent[tag] = self._unsent[tag][writer.write(self._unsent[tag]):]
+                written = writer.write(self._unsent[tag])
+                if not written:
+                    raise OSError("event journal write made no progress")
+                self._unsent[tag] = self._unsent[tag][written:]
             del self._unsent[tag]
-        wakes, self._wakes = self._wakes, set()
+        if last:
+            wakes, self._wakes = self._wakes, set()
+            for tag in wakes:
+                try:
+                    self.on_wake(tag)
+                except Exception:
+                    pass
         news, self._news = self._news, []
-        for tag in wakes:
-            try:
-                self.on_wake(tag)
-            except Exception:
-                pass
         for tag, event in news:
             try:
                 self.on_event(tag, event)
             except Exception:
                 pass
 
-    def _read(self) -> int:
-        try:
-            status = self.path.stat()
-        except OSError:
-            return 0
-        if not stat.S_ISREG(status.st_mode):
-            return 0
-        size = status.st_size
-        if size < self.offset:
-            self.offset = 0
-            self.partial = ""
-            self._decoder.reset()
-            self.delivered = None
-        if size == self.offset:
-            return 0
-        try:
-            with self.path.open("rb") as handle:
-                handle.seek(self.offset)
-                raw = handle.read()
-                self.offset += len(raw)
-        except OSError:
-            return 0
-        chunk = self._decoder.decode(raw, final=False)
-        text = self.partial + chunk
-        lines = text.split("\n")
-        self.partial = lines.pop()
-        candidates: list[str] = []
-        for raw_line in lines:
-            line = raw_line.rstrip("\r")
-            if self.delivered is not None:
-                held, self.delivered = self.delivered, None
-                if line == held:
-                    continue
-            candidates.append(line)
-        partial_clean = self.partial.rstrip("\r")
+    def _read(self, block: bytes, last: bool, stamp: str | None) -> tuple[int, str | None]:
+        lines, partial_clean = self._lines(block, last)
         if partial_clean and partial_clean != self.delivered \
                 and partial_clean.rstrip().endswith("}"):
             # Verify the partial tail is complete JSON before relaying it early.
@@ -523,31 +517,33 @@ class HotseatLogDemux:
                 tail_raw = partial_clean[idx + len(PREFIX):].strip()
                 try:
                     if isinstance(json.loads(tail_raw), dict):
-                        candidates.append(partial_clean)
+                        lines.append(partial_clean)
                         self.delivered = partial_clean
                 except json.JSONDecodeError:
                     pass
-        if not candidates:
-            return 0
-        stamp = None
+        if not lines:
+            return 0, stamp
+        matched: dict[str, Counter[bytes]] = {}
+        remaining = self._unmatched.copy()
         per_tag: dict[str, list[str]] = {}
         wake_tags: set[str] = set()
         dispatched: list[tuple[str, dict]] = []
-        for line in candidates:
-            tag, raw, decoded = self._extract_raw(line)
+        for line in lines:
+            tag, raw, decoded = self._extract_raw(line.rstrip("\r"))
             if tag is None or raw is None:
                 continue
             self.follower = None  # heard: this is the game's log
-            if self._unmatched.get(tag, 0):
+            if remaining[tag]:
                 if decoded is None:
                     try:
                         decoded = json.loads(raw)
                     except json.JSONDecodeError:
                         continue
                 identity = _identity(decoded)
-                if self._already_written[tag][identity]:
-                    self._already_written[tag][identity] -= 1
-                    self._unmatched[tag] -= 1
+                seen = matched.setdefault(tag, Counter())
+                if seen[identity] < self._already_written[tag][identity]:
+                    seen[identity] += 1
+                    remaining[tag] -= 1
                     continue
             if stamp is None:
                 stamp = receipt_stamp(self.clock())
@@ -580,11 +576,22 @@ class HotseatLogDemux:
                     decoded_stamped = dict(decoded)
                     decoded_stamped[RELAY_STAMP] = stamp
                     dispatched.append((tag, decoded_stamped))
-        # All of the batch or, if this is refused, none of it.
-        self._unsent, self._wakes, self._news = {
-            tag: ("\n".join(out_lines) + "\n").encode("utf-8", "replace")
-            for tag, out_lines in per_tag.items()}, wake_tags, dispatched
-        return sum(map(len, per_tag.values()))
+        # Do not consume copies until the whole block has encoded. A retry
+        # after an allocation failure must still recognize those old boards.
+        unsent = {tag: ("\n".join(out_lines) + "\n").encode("utf-8", "replace")
+                  for tag, out_lines in per_tag.items()}
+        result = sum(map(len, per_tag.values())), stamp
+        wakes = self._wakes | wake_tags
+        for tag, copies in matched.items():
+            existing = self._already_written[tag]
+            for identity, count in copies.items():
+                if existing[identity] == count:
+                    del existing[identity]
+                else:
+                    existing[identity] -= count
+        self._unmatched = remaining
+        self._unsent, self._wakes, self._news = unsent, wakes, dispatched
+        return result
 
 
 def relay_for(bridges, seconds: float, read_s: float = RELAY_READ_S, *,
