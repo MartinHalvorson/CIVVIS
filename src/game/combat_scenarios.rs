@@ -331,6 +331,7 @@ fn formation_upgrade_applies_policy_and_resource_costs() {
 #[test]
 fn a_unit_upgrades_at_sea_and_lends_its_cities_only_its_embarked_strength() {
     let (mut game, center, _) = controlled_game(41_003);
+    game.players[0].civ = "Greece".to_string();
     let (city, home) = found_controlled_home(&mut game, center);
     let shore = game.cities[&city]
         .owned_tiles
