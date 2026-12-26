@@ -12,6 +12,7 @@ use super::*;
 struct SeatStamp {
     rules_ptr: usize,
     known: bool,
+    falls_are_public: bool,
     seat_epoch: u64,
     met_minors_hash: u64,
     cities_gen: u64,
@@ -168,6 +169,7 @@ impl<'a> RivalReader<'a> {
         let stamp = SeatStamp {
             rules_ptr: self.rules_ptr,
             known,
+            falls_are_public: self.game.plays_to_the_last_civ(),
             seat_epoch: self.game.players.seat_epoch(other).unwrap_or(0),
             met_minors_hash: if governs || (known && !source.envoys.is_empty()) {
                 self.met_minors_hash
@@ -190,6 +192,7 @@ impl<'a> RivalReader<'a> {
             let same_stranger = !known
                 && !kept.stamp.known
                 && kept.stamp.rules_ptr == stamp.rules_ptr
+                && kept.player.alive == self.shown_alive(source, known)
                 && kept.player.is_minor == source.is_minor
                 && kept.player.is_barbarian == source.is_barbarian
                 && kept.player.is_free_city == source.is_free_city
@@ -213,6 +216,15 @@ impl<'a> RivalReader<'a> {
         player
     }
 
+    /// Whether this player takes the seat of `source` to be still in the game. One
+    /// it never met counts as alive, except in a world played to its last
+    /// civilization: there every fall is public. Otherwise the last one left
+    /// waits for good for a rival it never met, and leaves the cities of the
+    /// city-states alone (seed 7520, 2026-12-26).
+    fn shown_alive(&self, source: &Player, known: bool) -> bool {
+        source.alive || !known && !self.game.plays_to_the_last_civ()
+    }
+
     #[cold]
     #[inline(never)]
     fn fresh_seat(&self, other: usize, known: bool) -> Player {
@@ -232,6 +244,7 @@ impl<'a> RivalReader<'a> {
         shown.is_minor = source.is_minor;
         shown.is_barbarian = source.is_barbarian;
         shown.is_free_city = source.is_free_city;
+        shown.alive = self.shown_alive(source, known);
         // The religion overview is global. Preserve its public founding
         // and belief pool while an unmet founder's civilization stays
         // anonymous, as LiveMirror::apply_player_religion does.
@@ -241,7 +254,6 @@ impl<'a> RivalReader<'a> {
             return;
         }
         copy_if_changed(&mut shown.civ, &source.civ);
-        shown.alive = source.alive;
         shown.team = source.team;
         copy_if_changed(&mut shown.government, &source.government);
         shown.borders_enforced = Some(game.enforces_borders(other));

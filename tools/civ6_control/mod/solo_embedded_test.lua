@@ -287,6 +287,36 @@ do
     assert(h.ticks-first < first and h.live())
 end
 
+-- A round is a long wait when all seats together think for long. The count
+-- covers every look at one turn and starts again with the next.
+do
+    local h = game()
+    local one, two = h.agent(1), h.agent(2)
+    assert(h.scheduler.start({1,2}))
+    local port = one.CivvisSolo.channel
+    local function look(turn, frame, work)
+        if frame == 0 then h.open(1,turn) end
+        h.response, h.work = turn.."\t"..frame.."\t0\n", work
+        one.send("state", {turn=turn,frame=frame})
+        repeat h.frame() until one.CivvisOrdersReady(turn,frame)
+        return port.costly(turn)
+    end
+    assert(not look(4,0,30000) and not look(4,1,7500) and look(4,2,1))
+    assert(not two.CivvisSolo.channel.costly(4) and not port.costly(5))
+    assert(look(5,0,37501) and not port.costly(4))
+    assert(not look(6,0,37500) and h.live())
+end
+do
+    local h = game()
+    local only = h.agent(1)
+    assert(h.scheduler.start({1}))
+    h.open(1,4)
+    h.response, h.work = "4\t0\t0\n", 75000
+    only.send("state", {turn=4})
+    repeat h.frame() until only.CivvisOrdersReady(4)
+    assert(not only.CivvisSolo.channel.costly(4) and h.live())
+end
+
 -- Refuse malformed, stale, failed and timed-out decisions as a whole.
 -- The original human-slot handoff still gets to complete this turn.
 for _, failure in ipairs({"error", "timeout", "wrong seat", "duplicate", "stale", "bad row", "truncated", "late"}) do
