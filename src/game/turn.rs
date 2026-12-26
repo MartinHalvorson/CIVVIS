@@ -946,7 +946,65 @@ impl Game {
         }
     }
 
+    /// SCRATCH: the gifts a measured seat gets in this game.
+    fn scratch_gifts_of(&self, pid: usize) -> [bool; 10] {
+        if self.planning_role != PlanningRole::Off || !self.handicap_exempt.contains(&pid) {
+            return [false; 10];
+        }
+        crate::scratch::gifts(self.seed)
+    }
+
+    /// SCRATCH: +3 Housing and +2 Amenities in every city, and one worked tile
+    /// a city and turn improved for nothing from turn 15.
+    fn scratch_growth_gifts(&mut self, pid: usize) {
+        let gifts = self.scratch_gifts_of(pid);
+        if !(gifts[0] || gifts[1] || gifts[2]) {
+            return;
+        }
+        for cid in self.player_city_ids(pid) {
+            if gifts[0] && !self.observed_city_housing_adjustments.contains_key(&cid) {
+                Arc::make_mut(&mut self.observed_city_housing_adjustments).insert(cid, 3.0);
+                crate::scratch::given(self.seed, 0, 1.0);
+                self.cities.get_mut(&cid);
+            }
+            if gifts[1] && !self.observed_city_amenity_adjustments.contains_key(&cid) {
+                Arc::make_mut(&mut self.observed_city_amenity_adjustments).insert(cid, 2);
+                crate::scratch::given(self.seed, 1, 1.0);
+                self.cities.get_mut(&cid);
+            }
+            if gifts[2] && self.turn >= 15 {
+                let worked = self.city_citizen_plan(cid).worked_tiles;
+                let job = worked.into_iter().find_map(|pos| {
+                    let tile = self.map.tiles.get(&pos)?;
+                    if tile.improvement.is_some() || tile.district.is_some() || tile.wonder.is_some() {
+                        return None;
+                    }
+                    let open = self.valid_builder_improvements(pid, pos);
+                    open.into_iter()
+                        .filter(|&name| {
+                            tile.feature.is_none() || !self.rules.improvements[name].removes_feature
+                        })
+                        .min_by_key(|name| {
+                            ["mine", "lumber_mill", "farm"]
+                                .iter()
+                                .position(|&usual| *name == usual)
+                                .map_or(0, |at| at + 1)
+                        })
+                        .map(|name| (pos, name))
+                });
+                if let Some((pos, name)) = job {
+                    let tile = self.map.tiles.get_mut(&pos).unwrap();
+                    tile.improvement = Some(name);
+                    tile.improvement_owner = Some(pid);
+                    tile.pillaged = false;
+                    crate::scratch::given(self.seed, 2, 1.0);
+                }
+            }
+        }
+    }
+
     pub(super) fn begin_turn(&mut self, pid: usize) {
+        self.scratch_growth_gifts(pid);
         self.scratch_settler(pid);
         self.scratch_victor(pid);
         self.scratch_camp(pid);
@@ -1457,7 +1515,38 @@ impl Game {
                 head.is_some(),
             )
         };
+        let gifts = self.scratch_gifts_of(pid);
+        let surplus = if gifts[3] && surplus > 0.0 {
+            crate::scratch::given(self.seed, 3, surplus * 0.25);
+            surplus * 1.25
+        } else {
+            surplus
+        };
         let base_produced = ys.production;
+        // The production gifts: half of the base again on one kind of build,
+        // and a fifth on all of them.
+        let mut lifted = 0.0;
+        if gifts[9] {
+            crate::scratch::given(self.seed, 9, base_produced * 0.2);
+            lifted += 0.2;
+        }
+        let kind = match self.cities[&cid].queue.first() {
+            Some(Item::Unit { unit }) if *unit == "settler" => Some(4),
+            Some(Item::Unit { unit }) => {
+                (self.rules.units[*unit].class == "military").then_some(5)
+            }
+            Some(Item::District { .. }) => Some(6),
+            Some(Item::Building { building }) => {
+                let walls = self.rules.buildings[*building].outer_defense > 0;
+                Some(if walls { 8 } else { 7 })
+            }
+            _ => None,
+        };
+        if let Some(kind) = kind.filter(|&kind| gifts[kind]) {
+            crate::scratch::given(self.seed, kind, base_produced * 0.5);
+            lifted += 0.5;
+        }
+        let production_multiplier = production_multiplier + lifted;
         if !pay_settler_first {
             self.bank_city_food(cid, surplus);
         }

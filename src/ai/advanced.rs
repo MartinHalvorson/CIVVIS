@@ -23813,6 +23813,60 @@ impl Ai for AdvancedAi {
 }
 
 impl AdvancedAi {
+    /// SCRATCH: `CIVVIS_CREW=k:turns:most`: while the worked tiles that need a Builder
+    /// run `k` ahead of the charges, the city that finishes one soonest (within
+    /// `turns`) trains it, whatever it was building but a Settler or a build
+    /// done in two turns. At most `most` Builders a city. Our seat only.
+    pub(super) fn scratch_crew(&self, g: &mut Game, pid: usize) {
+        static CREW: std::sync::OnceLock<Option<(i64, f64, usize)>> = std::sync::OnceLock::new();
+        let set = CREW.get_or_init(|| {
+            let word = std::env::var("CIVVIS_CREW").ok()?;
+            let mut bits = word.split(':');
+            Some((
+                bits.next()?.parse().ok()?,
+                bits.next()?.parse().ok()?,
+                bits.next()?.parse().ok()?,
+            ))
+        });
+        if !g.handicap_exempt.contains(&pid) || g.turn < 12 {
+            return;
+        }
+        let Some((ahead, most_turns, a_city)) = *set else { return };
+        let builder = Item::Unit { unit: crate::name!("builder") };
+        let cities = g.player_city_ids(pid);
+        for _ in 0..2 {
+            let open = BasicAi::unimproved_worked_tiles(g, pid) as i64;
+            let cover = i64::from(BasicAi::builder_charge_cover(g, pid));
+            if open - cover < ahead || self.counts(g, pid).builders >= a_city * cities.len() {
+                return;
+            }
+            let best = cities
+                .iter()
+                .copied()
+                .filter(|cid| {
+                    let city = &g.cities[cid];
+                    let quiet = self.plan.as_ref().and_then(|p| p.threatened_city) != Some(*cid)
+                        && !(city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4);
+                    let free = match city.queue.first() {
+                        None => true,
+                        Some(Item::Unit { unit }) if *unit == "settler" || *unit == "builder" => false,
+                        Some(item) => {
+                            let left = g.item_cost_for_city(pid, *cid, item) - city.production;
+                            left / g.city_yields(*cid).production.max(0.1) > 2.0
+                        }
+                    };
+                    quiet && free && g.can_produce(pid, *cid, &builder)
+                })
+                .map(|cid| (BasicAi::unit_build_turns(g, pid, cid, "builder"), cid))
+                .filter(|(turns, _)| *turns <= most_turns)
+                .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            let Some((_, city)) = best else { return };
+            if g.apply(pid, &Action::Produce { city, item: builder.clone() }).is_err() {
+                return;
+            }
+        }
+    }
+
     /// Save the executed movement history before planning a disposable frame.
     pub(crate) fn observed_movement_memory(&self) -> ObservedMovementMemory {
         ObservedMovementMemory {
