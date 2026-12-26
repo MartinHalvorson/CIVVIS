@@ -940,6 +940,14 @@ impl<'a> Menu<'a> {
         if flags & P_MOVES_THE_PALACE != 0 && !game.may_move_the_palace_to(pid, self.city) {
             return false;
         }
+        if flags & P_OF_ONE_LEADER != 0
+            && !game.rules.projects[name]
+                .leader
+                .as_deref()
+                .is_some_and(|leader| game.runs_the_projects_of(pid, leader))
+        {
+            return false;
+        }
         if flags & P_IS_LASER != 0
             && game.tree_effect(pid, self.names.laser_station_projects) <= 0.0
         {

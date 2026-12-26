@@ -1423,6 +1423,10 @@ pub struct ProjectSpec {
     pub civic: Option<Name>,
     #[serde(default)]
     pub district: Option<Name>,
+    /// The leader whose trait opens the project (`UnlocksFromEffect`), as the
+    /// game names them: "LEADER_YONGLE". Nobody else is offered it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leader: Option<String>,
     #[serde(default)]
     pub alternate_districts: Vec<Name>,
     #[serde(default)]

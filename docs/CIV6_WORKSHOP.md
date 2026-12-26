@@ -13,34 +13,34 @@ CIVVIS app runs beside the game.
 ## Playing
 
 The [CIVVIS AI fix public beta](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
-installs through Steam. These instructions cover **version 10**. Check your
+installs through Steam. These instructions cover **version 12**. Check your
 version in **Additional Content → Mods**. Version 9 has the original Prince
 bonuses and limits the picker to local Ancient starts. The standalone mod
 supports Standard Rules, Rise and Fall and Gathering Storm.
 
 1. Close Civ VI and choose **Subscribe** on the Workshop page. Let Steam finish the download.
 2. Launch Civ VI and open **Single Player → Create Game**.
-3. Leave **Choose AI** on **CIVVIS - Mixed AI Strategies**, choose your
+3. Leave **Choose AI** on **CIVVIS - civvis.ai lineup**, choose your
    difficulty and start. Leave opponents set to **Computer**.
 
 In Gathering Storm, look for **Choose AI** below **Game Modes** on
 the regular Create Game screen or above difficulty in Advanced Setup.
 If it is missing, check **Additional Content → Mods** and make sure
-CIVVIS AI fix is enabled. For all five specialties, try Gathering Storm
-with five computer opponents and all victories enabled. If a leader
+CIVVIS AI fix is enabled. For all five specialties, choose **Mixed AI Strategies**
+in Gathering Storm with five computer opponents and all victories enabled. If a leader
 cannot recruit a Great Prophet, an eligible opponent can take the
-religion opening instead. Play Now also uses the default mix.
+religion opening instead.
 
 The [full CIVVIS engine](#the-full-engine-in-single-player) can play
 these opponents when the free CIVVIS app is open beside Gathering Storm.
-Without the app the mod chooses goals and directs research, civics,
-policies and production. Civ VI executes movement and combat.
-Version 10 adds two choices in **Choose AI**. Start a new game to
-change your lineup.
+With the app, the default lineup and named strategies use the site's
+Rust planners. Without it, Civ VI runs the mod's Lua playbooks and
+handles combat. Start a new game to change your lineup.
 
 | Choose AI | What happens |
 | --- | --- |
-| **CIVVIS - Mixed AI Strategies** (default) | Computer opponents start with different specialties, taking the highest-rated eligible openings first at smaller tables. |
+| **CIVVIS - civvis.ai lineup** (local default) | Draw from the site's published ranking. Keep each rival's strategy on reload and when switching between the app and standalone play. |
+| **CIVVIS - Mixed AI Strategies** | Computer opponents start with different specialties, taking the highest-rated eligible openings first at smaller tables. |
 | **Firaxis (original AI)** | All computer opponents keep the original AI. CIVVIS strategies and the report stay off for this game. |
 | **CIVVIS + Firaxis** | Computer opponents alternate in slot order, beginning with CIVVIS. Use at least two to face both. |
 | **Strongest** | With Science and Culture available, one rival in five aims for Culture and the others for Science. With the app, five computer opponents and all victories enabled, one Science rival can pursue Religion. |
@@ -193,7 +193,26 @@ each person sees their own figures. Switching players hides the report.
 
 ## What opponents do
 
-Version 10 adds **ForwardSettle** and **ProdMaxxer** to the six
+**CIVVIS - civvis.ai lineup** uses the ranking packaged with this
+version. For one opponent you face the highest-rated available plan.
+For two through seven, all but one place go to the highest-rated distinct
+plans. One goes to a randomly selected remaining rated plan. The mod then
+shuffles the assignments with the game seed, leaving Civ VI's random
+numbers alone. On larger maps the rotation starts over. Disabled victories
+remove their specialists. A rival who cannot recruit a Prophet can swap
+with an eligible rival.
+
+JackOfAllTrades and ForwardSettle share one place because they use the
+same planner. On a normal six-player start, an adaptive player in the last
+computer slot opens for Diplomacy, one in the preceding slot can compete
+for a Prophet, and earlier slots favor Culture. Table size, later starts,
+short clocks and disabled victories can change that opening.
+
+The save keeps the draw by slot. A returning civilization gets the same
+strategy even if a Workshop update changes the ratings. **Mixed AI
+Strategies** and earlier saves with their own assignments keep those choices.
+
+Version 10 added **ForwardSettle** and **ProdMaxxer** to the six
 names in the original version 9 picker. The three comparison players
 ByTheBook, OldGuard and TrainingWheels stay out of the picker.
 
@@ -422,7 +441,7 @@ preserves the subscription and public visibility. The command only stages
 files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 11. Opponents finish what they build, lead their Builders and Settlers, trade luxuries and reach space sooner. You are told when one comes close to winning."
+python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 12. New local games use the civvis.ai lineup. Saves keep the draw. The latest companion runs the same named planners in Gathering Storm Single Player. Mixed remains available."
 python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
@@ -503,7 +522,7 @@ on which tile. It reads the scripts only. `not_compared` names the other files t
    description while signed out.
 2. Subscribe with no local copy or desktop controller.
    Enable AI logging for this maintainer check. Start Civ VI, create one
-   new match with the default mix, play through a computer turn and open the report.
+   new match with the default civvis.ai lineup, play through a computer turn and open the report.
 3. Before reloading or starting a second match, run
    `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
    from the revision that built the item. For version 9 (build
@@ -657,9 +676,10 @@ python3 tools/civ6_ai_fix_screen.py report
 (2026-12-22). In the 146 with stock opponents and every victory enabled:
 science 105 (median turn 185), score 18, culture 17 (173), diplomacy 3, religion
 3, conquest none. Mixed gives one opponent in five to science and ranks the
-paths by CIVVIS strategies in the simulator. The record shows what an unsteered
-AI wins with, not that steering it helps, so Mixed stays the default until the
-strength test says otherwise.
+paths by CIVVIS strategies in the simulator. These games tell us which
+victories Firaxis opponents reached. They do not measure the effect of
+steering those opponents. Version 12 defaults to the civvis.ai lineup
+to match the site's draw. The change makes no claim about win rate.
 
 ### Mixed opponents against the original AI
 
@@ -893,18 +913,24 @@ sees what that rival can see, and saves are ordinary Single Player saves.
    while the rival's totals and map icons are hidden. The person gets control
    back as the next turn starts.
 
-**The roster with the app.** For a named opponent, Single Player uses
+**The roster with the app.** On the civvis.ai lineup, the Workshop item
+tells the app which strategy each original opponent drew. If the list is
+incomplete or the app cannot read it, the mod plays all opponents. For
+each of those strategies, or one selected by name, Single Player uses
 the [civvis.ai planner](../src/strategies.rs) with that name. The same
 constructor sets its victory, industrial opening, expansion rule, voting,
 fog of war and other deployment settings. If a victory is disabled or a
 leader cannot found a religion, a rival assigned that race plays
-JackOfAllTrades. The live game still supplies the board, enforces its
-rules and carries out orders. Equal plans do not imply equal win rates.
+JackOfAllTrades. Civ VI still supplies the board, enforces its rules
+and carries out orders. The controller handles delays in Settler
+movement and Governor appointments. Equal plans do not imply equal
+win rates.
 
-The worker records the name and its deployment settings in its startup
-genome. A binary that cannot confirm the named planner stays on the
-earlier victory-based interface. An app too old for the expansion and
-production plans leaves those two lineups to the mod. Mixed, Strongest
+The worker writes its name and deployment settings to the seat's
+`planner.log` when starting in quiet mode. Check for the source
+`strategies::planner_named` and the requested ID. A binary that cannot
+confirm this interface leaves the civvis.ai lineup to the mod. Earlier
+choices retain their fallback for older binaries. Mixed, Strongest
 and split tables retain the live engine's additional settings for each
 victory. The standalone scripts work without the app.
 
