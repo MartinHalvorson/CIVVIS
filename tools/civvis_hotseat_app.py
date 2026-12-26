@@ -9,8 +9,8 @@
                                       control mod, the game process, this bundle
     civvis-hotseat selfcheck          prove the bundle with no game running: install the
                                       mod into a scratch tree, relay a recorded board through
-                                      a scratch Automation.log, and have a real decision
-                                      worker answer it into SQLite
+                                      a scratch Automation.log, and have all the Workshop
+                                      strategies answer it into SQLite
     civvis-hotseat single-player      play the computer rivals of the ordinary Single Player
                                       games you start in Civ VI (tools/civ6_solo.py)
     civvis-hotseat with-civ [on|off]  on a Mac: do that by itself whenever Civ VI starts
@@ -51,6 +51,7 @@ import sys
 import tempfile
 import time
 import traceback
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -992,10 +993,90 @@ def _check_manual_lobby(state: dict, root: Path, orders_bin: str | None) -> str:
             harness.kill()
 
 
+def _workshop_targets() -> dict[str, str]:
+    import hotseat_options  # noqa: PLC0415
+
+    # ProdMaxxer chooses its race later. Neither expansion nor industry
+    # preassigns a victory, and both must keep their own deployment ID.
+    return {**hotseat_options.AGENT_LANES, "forward": "civvis", "foundry": "civvis"}
+
+
+def _workshop_loaded(db: sqlite3.Connection, run: str, load_id: str) -> bool:
+    """Version 9 starts without a load table. The new game's acknowledgement
+    must come after the old answers have been cleared."""
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='solo_load'").fetchone():
+        return False
+    if db.execute("SELECT load_id FROM solo_load WHERE run=?", (run,)).fetchone() != (load_id,):
+        return False
+    _need(not db.execute("SELECT 1 FROM ready").fetchone(), "answers survived the Workshop reload")
+    return True
+
+
+def _load_workshop(state: dict, run_dir: Path, targets: dict[str, str], timeout_s: float) -> dict[str, str]:
+    from civ6_control import solo  # noqa: PLC0415
+
+    env, modinstall = state["env"], state["modinstall"]
+    # Load the current Workshop lineup after a version 9 Mixed game.
+    # Use the same seats and turn again. Wait for the game's load
+    # acknowledgement so a previous answer cannot pass this check.
+    _need(len(targets) <= len(solo.SEATS), "not enough seats to exercise the Workshop roster")
+    deal = dict(zip(solo.SEATS, targets))
+    names = {modinstall.hotseat_seat_tag(run_dir.name, seat): name for seat, name in deal.items()}
+    load_id = os.urandom(16).hex().upper()
+    with (env.logs_dir() / "Automation.log").open("a", encoding="utf-8", newline="\n") as log:
+        for tag in names:
+            log.write("CIVVISJSON " + json.dumps({"ctx": "agent", "kind": "loaded", "run": tag}) + "\n")
+        log.write("CIVVISJSON " + json.dumps({
+            "ctx": "solo", "kind": "solo_game", "run": run_dir.name, "turn": 1,
+            "seats": list(deal), "lineup": "site", "person": 0, "max_turns": 500,
+            "load_id": load_id, "site_agents": deal}) + "\n")
+        log.flush()
+        deadline = time.monotonic() + timeout_s
+        while True:
+            with closing(sqlite3.connect(run_dir / "orders.sqlite", timeout=10)) as db:
+                if _workshop_loaded(db, run_dir.name, load_id):
+                    break
+            _need(time.monotonic() < deadline, "no acknowledgement for the Workshop game")
+            time.sleep(0.3)
+        for tag in names:
+            for event in state["events"]:
+                if event.get("kind") != "loaded":
+                    log.write("CIVVISJSON " + json.dumps(dict(event, run=tag), sort_keys=True) + "\n")
+    return names
+
+
+def _check_planner(folder: Path, name: str, victory: str, orders: list[tuple]) -> str:
+    """Read the worker's own record. An older engine can ignore a new flag
+    and return perfectly legal orders from a different strategy."""
+    import hashlib  # noqa: PLC0415
+    import civ6_solo  # noqa: PLC0415
+
+    path = folder / "planner.log"
+    _need(path.is_file(), f"{name} has no planner record in {folder.name}")
+    records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()
+               if line.startswith("{")]
+    genomes = [r for r in records if r.get("kind") == "genome"]
+    _need(len(genomes) == 1, f"{name} wrote {len(genomes)} planner records")
+    row = genomes[0]
+    _need(row.get("source") == "strategies::planner_named" and row.get("strategy") == name
+          and row.get("victory") == victory and row.get("forced") == [],
+          f"expected {name} ({victory}) in {folder.name}, got {row.get('source')} "
+          f"{row.get('strategy')} ({row.get('victory')}), forced {row.get('forced')}")
+    tags = sorted(row["treatments"] + row["production_on"])
+    _need(len(tags) == len(set(tags)) and set(civ6_solo.ROSTER_GENES).issubset(tags),
+          f"{name} has duplicate settings or lacks the shared deployment settings")
+    # Same digest as tools/workshop_parity.mjs, so the three platform
+    # logs can be compared with the deployed website without a game.
+    digest = hashlib.sha256(("\n".join(tags) + "\n").encode()).hexdigest()
+    moves = hashlib.sha256(json.dumps(orders, separators=(",", ":")).encode()).hexdigest()
+    return (f"Workshop {name} ({victory}): {len(orders)} orders, {len(tags)} settings, sha256 {digest}, "
+            f"orders sha256 {moves}")
+
+
 def _check_single_player(state: dict, root: Path, orders_bin: str | None, timeout_s: float) -> str:
     """The window's Play for a Single Player game, with no game: its program puts the
     rivals' mod in the scratch Mods folder, hears that a game was loaded, starts an
-    engine for each rival, answers a rival's recorded board, and ends when told to."""
+    engine for each rival, then loads a second game with every Workshop planner."""
     import civvis_play_app as window  # noqa: PLC0415
     from civ6_control import solo  # noqa: PLC0415
 
@@ -1019,10 +1100,27 @@ def _check_single_player(state: dict, root: Path, orders_bin: str | None, timeou
                              + " | ".join((session.own_output() + session.snapshot.log_tail)[-6:]))
             time.sleep(0.3)
 
-    def orders(run_dir: Path, tag: str) -> int | None:
-        with sqlite3.connect(str(run_dir / "orders.sqlite"), timeout=10) as db:
-            row = db.execute("SELECT count FROM ready WHERE run = ?", (tag,)).fetchone()
-        return row[0] if row else None
+    def answer(tags: list[str]) -> dict[str, list[tuple]]:
+        board = state["events"][-1]
+        frame = board["turn"], board.get("frame", 0)
+        deadline = time.monotonic() + timeout_s
+        with closing(sqlite3.connect(run_dir / "orders.sqlite", timeout=10)) as db:
+            while True:
+                ready = dict(db.execute("SELECT run, count FROM ready WHERE turn=? AND frame=?", frame))
+                missing = [tag for tag in tags if tag not in ready]
+                if not missing:
+                    break
+                if time.monotonic() > deadline:
+                    raise Failed(f"no orders for {missing}: " + _tail(run_dir / missing[0]))
+                time.sleep(0.3)
+            replies = {}
+            for tag in tags:
+                replies[tag] = db.execute("SELECT kind, subject, verb, x, y FROM orders "
+                                          "WHERE run=? AND turn=? AND frame=? ORDER BY seq",
+                                          (tag, *frame)).fetchall()
+                actual = len(replies[tag])
+                _need(actual == ready[tag] and actual > 0, f"{tag} reported {ready[tag]} orders and wrote {actual}")
+            return replies
 
     seats = [2, 5]
     try:
@@ -1052,22 +1150,23 @@ def _check_single_player(state: dict, root: Path, orders_bin: str | None, timeou
             rival = modinstall.hotseat_seat_tag(run_dir.name, seats[0])
             for event in state["events"]:
                 log.write("CIVVISJSON " + json.dumps(dict(event, run=rival), sort_keys=True) + "\n")
-        started, count = time.monotonic(), None
-        while count is None:
-            _need(time.monotonic() - started < timeout_s, "no orders for the rival's board: "
-                  + _tail(run_dir / rival))
-            time.sleep(0.3)
-            count = orders(run_dir, rival)
-        _need(bool(count), "the rival's engine answered with no orders")
+        count = len(answer([rival])[rival])
+
+        targets = _workshop_targets()
+        names = _load_workshop(state, run_dir, targets, timeout_s)
+        replies = answer(list(names))
         session.stop()
         until("stopped", 120)
         _need(hotseat.read_current() is None, "the program left its record behind")
-        with sqlite3.connect(str(run_dir / "orders.sqlite"), timeout=10) as db:
+        with closing(sqlite3.connect(run_dir / "orders.sqlite", timeout=10)) as db:
             beats = db.execute("SELECT count(*) FROM harness").fetchone()[0]
         _need(beats == 0, "its beat is still there, so the game would wait for it")
         _need(solo.remove() and not folder.exists() and not solo.remove(), f"could not remove {folder}")
+        for tag, name in names.items():
+            print(_check_planner(run_dir / tag, name, targets[name], replies[tag]), flush=True)
         return (f"{' -> '.join(seen)}; {len(expected)} mod files in {folder.name}, "
                 f"{len(seats)} rivals' engines, {count} orders for a recorded board, "
+                f"then {len(names)} Workshop planners on reload, "
                 "nothing left running, and the mod removed again")
     finally:
         child = session.reader.child
