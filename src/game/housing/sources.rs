@@ -1,8 +1,8 @@
 //! Where a city's Housing comes from: one function for each source.
 
-use super::super::amenities::tables::{amenity_rule_tables, AmenityRuleTables, LATER_HOUSING};
-use super::super::city::placed_districts::{PlacedDistricts, Seat};
 use super::*;
+use crate::game::amenities::tables::{amenity_rule_tables, AmenityRuleTables, LATER_HOUSING};
+use crate::game::city::placed_districts::{PlacedDistricts, Seat};
 use crate::rules::GovEffects;
 use std::cell::OnceCell;
 
