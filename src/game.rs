@@ -628,11 +628,11 @@ mod leader_spoils;
 /// What Cyrus, Chandragupta, Robert the Bruce and Curtin gain for the ten turns
 /// after a war begins. See `game/leader_wars.rs`.
 mod leader_wars;
+/// Rivals' policy cards a live host has shown. See `game/previewed_cards.rs`.
+mod previewed_cards;
 /// What a project turns into yields, Catherine's Court Festival and Yongle's
 /// Lijia. See `game/project_work.rs`.
 mod project_work;
-/// Rivals' policy cards a live host has shown. See `game/previewed_cards.rs`.
-mod previewed_cards;
 pub use combat_forecast::CombatForecast;
 pub use previewed_cards::PreviewedCard;
 /// Combat ledger: units each player killed and lost in combat, civilians it
