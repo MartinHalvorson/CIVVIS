@@ -287,6 +287,7 @@ const heldByDefault = Object.fromEntries([
   "civvis.wasm", "shim.js", "worker.js", "assets/app.js", "assets/app_setup.js", "assets/engine-halves/0123456789abcdef.wasm",
   "assets/feature-atlas.webp", "home/assets/civvis-sim.webp", "assets/openings/123.json.gz",
   "assets/openings/0123456789ab-77.json.gz",
+  "assets/engine-deltas/abc.bin.gz", "assets/civ6-unit-flags.webp",
 ].map((name) => [name, "__HELD__"]));
 const sayingWhatItHolds = (chosen, held, count) => {
   const lists = held === undefined ? { "": heldByDefault, "/test": heldByDefault } : held;
