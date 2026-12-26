@@ -6,6 +6,8 @@
 use super::*;
 use crate::ai::advanced::GrandStrategy;
 
+mod blocked_approach;
+
 /// Limit the expensive movement forecasts to a small number of choices.
 const BODIES: usize = 4;
 const LANDINGS: usize = 5;
@@ -182,6 +184,11 @@ impl AdvancedAi {
                     target);
             }
             return Some(uid);
+        }
+        if claimed.is_none() && ready.is_empty() && self.air_surge_2 {
+            // No open approach can finish now. A defender, not the walls,
+            // may be the one thing keeping the next turn out of reach.
+            return self.clear_capital_approach(g, pid, plan, cid, &bodies);
         }
         claimed?;
         // The assault can use a wounded taker only for a verified capture.
@@ -441,7 +448,7 @@ mod tests {
 
     const TARGET: Pos = (20, 10);
 
-    fn setup(distance: i32) -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
+    pub(super) fn setup(distance: i32) -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
         let mut g = Game::new_full(2, 40, 24, 377305, 500, 0, false);
         for uid in g.units.keys().copied().collect::<Vec<_>>() {
             g.remove_unit(uid);
@@ -470,7 +477,7 @@ mod tests {
         (g, ai, plan, uid, cid)
     }
 
-    fn fresh(g: &mut Game, uid: u32) {
+    pub(super) fn fresh(g: &mut Game, uid: u32) {
         let moves = g.unit_max_moves(uid);
         let u = g.units.get_mut(&uid).unwrap();
         u.moves_left = moves;
