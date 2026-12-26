@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -12,7 +13,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_env as env  # noqa: E402
 from civ6_control import workshop  # noqa: E402
-from civ6_control.rivals import play  # noqa: E402
+from civ6_control.rivals import play, verify  # noqa: E402
 
 SCHEMA = """
 CREATE TABLE Eras (EraType TEXT PRIMARY KEY, Hidden BOOLEAN DEFAULT 0);
@@ -93,7 +94,7 @@ class RulesOfARuleset(unittest.TestCase):
         self.assertEqual([{**job, "before": None} for job in upgrade], current)
         self.assertEqual({job["lineup"] for job in upgrade if job["before"]}, {"mixed", "holy"})
         for job in upgrade:
-            valid = job["reload"] and job["lineup"] in ("mixed", "holy")
+            valid = job["table"] != "network" and job["reload"] and job["lineup"] in ("mixed", "holy")
             self.assertEqual(job["before"], old if valid else None)
         self.write("CivvisSetup.sql", "INSERT INTO DomainValues VALUES('Other', 'mixed');", old)
         with self.assertRaisesRegex(ValueError, "CIVVIS_LINEUP"):
@@ -180,6 +181,142 @@ def _installed() -> bool:
 
 @unittest.skipUnless(_installed(), "needs Civilization VI and lupa")
 class WholeGames(unittest.TestCase):
+    def _setup_menu(self):
+        """Civ VI's setup script reading the staged picker with a host and guest."""
+        from lupa.lua51 import LuaRuntime
+
+        base = env.assets_dir() / "Base/Assets"
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.row_factory = sqlite3.Row
+        db.executescript((base / "Configuration/Data/Schema/SetupParameters.sql").read_text(encoding="utf-8-sig"))
+        with tempfile.TemporaryDirectory() as stage:
+            content = workshop.build_item(Path(stage) / "content")
+            db.executescript((content / "CivvisSetup.sql").read_text(encoding="utf-8"))
+        # Let Civ VI discover and refresh the real menu rows. Register just
+        # the three setup queries this picker needs, with no DLC parameters.
+        db.executescript("""
+            INSERT INTO Queries VALUES ('Parameters', 'SELECT * FROM Parameters'),
+                ('ParameterDependencies', 'SELECT * FROM ParameterDependencies'),
+                ('DomainValues', 'SELECT * FROM DomainValues');
+            INSERT INTO ParameterQueries(ParameterQueryId, QueryId) VALUES ('Parameters', 'Parameters');
+            INSERT INTO ParameterDependencyQueries(QueryId) VALUES ('ParameterDependencies');
+            INSERT INTO DomainValueQueries(QueryId) VALUES ('DomainValues');
+        """)
+        lua = LuaRuntime()
+        g = lua.globals()
+        g.query = lambda sql, *_: lua.table_from([dict(row) for row in db.execute(sql)], recursive=True)
+        # The game compares a numeric start era but a string ruleset.
+        numbers = {era: i for i, era in enumerate([*verify.START_ERAS, "ERA_FUTURE"], 1)}
+        g.numbers = lua.table_from(numbers)
+        lua.execute((base / "UI/Scripts/SetupParameters.lua").read_text(encoding="utf-8-sig"))
+        front = (base / "UI/FrontEnd/GameSetupLogic.lua").read_text(encoding="utf-8-sig")
+        lua.execute(front[front.index("function GetRelevantParameters("):
+                          front.index("function GameParameters_UI_DefaultCreateParameterDriver")])
+        lua.execute("""
+            DB = {ConfigurationQuery=query, ConfigurationChanges=function() return 1 end,
+                  MakeHash=function(s) return numbers[s] or -1 end}
+            local function mode(value) return function() return lobby == value end end
+            local function host() return not guest end
+            GameStateTypes = {GAMESTATE_PREGAME=0}
+            GameConfiguration = {
+                GetValue=function(k) return settings[k] end, SetValue=function(k,v) settings[k]=v end,
+                GetGameState=function() return 0 end, IsMatchMaking=function() return false end,
+                IsAnyMultiplayer=function() return lobby ~= "single" end, IsHotseat=mode("hotseat"),
+                IsLANMultiplayer=mode("lan"), IsInternetMultiplayer=mode("internet"), IsPlayByCloud=mode("cloud")}
+            Network = {IsInSession=function() return connected end, IsNetSessionHost=host, IsGameHost=host,
+                       GetLocalPlayerID=function() return 0 end}
+            Modding = {UpdateParameter=function() end}
+            Locale = {Lookup=function(s) return s end}
+            function refresh()
+                menu:Refresh()
+                menu:Refresh()  -- the default lineup can make the bonus picker appear
+                return menu.Parameters
+            end
+            function create()
+                menu=SetupParameters.new()
+                menu.Parameter_GetRelevant=GetRelevantParameters
+                menu:Initialize()
+                return refresh()
+            end
+            function choose(key,value)
+                local p=assert(menu.Parameters[key], key)
+                assert(p.Enabled and p.Visible, key)
+                for _,v in ipairs(p.Values) do
+                    if v.Value==value then menu:SetParameterValue(p,v) return refresh() end
+                end
+                error("missing choice "..value)
+            end
+        """)
+        return lua, numbers
+
+    def test_picker_visibility_with_the_games_own_parameter_filters(self) -> None:
+        lua, numbers = self._setup_menu()
+        g = lua.globals()
+        values = ("ai1", "ai2", "ai3", "fair4", "ai4", "ai5", "ai6", "ai7", "ai8", "lv9", "lv10")
+        for lobby in ("single", "hotseat", "lan", "internet", "cloud"):
+            g.lobby = lobby
+            local = lobby in ("single", "hotseat")
+            which = "CivvisLineup" if local else "CivvisNetworkLineup"
+            for rules in play.RULESETS:
+                for era in numbers:
+                    g.guest, g.connected = False, False
+                    g.settings = lua.table_from({"WORLD_BUILDER": False, "GAME_START_ERA": numbers[era], "RULESET": rules})
+                    params = g.create()
+                    self.assertEqual(g.settings.CIVVIS_LINEUP, "mixed" if local else "firaxis")
+                    self.assertEqual(bool(params.CivvisBonuses), local and era in verify.START_ERAS)
+                    g.connected = not local
+                    for choice in ("mixed", "split"):
+                        params = g.choose(which, choice)
+                        self.assertEqual(g.settings.CIVVIS_LINEUP, choice)
+                        expected = {which, "CivvisOpenBook"} if local else {which}
+                        if era in verify.START_ERAS:
+                            expected.add("CivvisBonuses")
+                        self.assertEqual(set(params), expected, (lobby, rules, era, choice))
+                        if params.CivvisBonuses:
+                            self.assertEqual(g.settings.CIVVIS_BONUSES, "difficulty")
+                            for value in values:
+                                selected = g.choose("CivvisBonuses", value)
+                                self.assertEqual(g.settings.CIVVIS_BONUSES, value)
+                                self.assertEqual(selected.CivvisBonuses.Value.Value, value)
+                            self.assertEqual(g.settings.GAME_START_ERA, numbers[era])
+                            self.assertEqual(g.settings.RULESET, rules)
+                            if not local:
+                                g.guest = True
+                                locked = g.refresh()
+                                self.assertFalse(locked[which].Enabled or locked.CivvisBonuses.Enabled)
+                                g.guest = False
+                                g.refresh()
+                        # Switching back must also clear the value that loads the database override.
+                        self.assertEqual(set(g.choose(which, "firaxis")), {which})
+                        self.assertIsNone(g.settings.CIVVIS_BONUSES)
+                    g.settings.WORLD_BUILDER = True
+                    self.assertFalse(list(g.refresh()))
+
+    def test_exact_openings_use_the_built_files_and_leave_the_default_alone(self) -> None:
+        from lupa.lua51 import LuaError
+
+        with tempfile.TemporaryDirectory() as stage:
+            content = workshop.build_item(Path(stage) / "content")
+            ruleset = "RULESET_EXPANSION_2"
+            source = play.rules(env.assets_dir(), ruleset, content, modes=tuple(play.MODES))
+            self.addCleanup(source.db.close)
+            self.assertEqual(play._openings(source, content, ruleset), 8 * 3 * 9)
+            lua = content / "CivvisBonuses.lua"
+            text = lua.read_text(encoding="utf-8")
+            lua.write_text(text.replace('HandicapFairPrince = picked == "fair4"', 'HandicapFairPrince = false'),
+                           encoding="utf-8")
+            with self.assertRaises(LuaError):
+                play._openings(source, content, ruleset)
+            lua.write_text(text, encoding="utf-8")
+            sql = content / "CivvisOpening.sql"
+            sql.write_text(sql.read_text(encoding="utf-8").replace("UNIT_RANGER", "UNIT_SCOUT"), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "exact opening did not load"):
+                play._openings(source, content, ruleset)
+            self.assertEqual(source.db.execute(
+                "SELECT count(*) FROM MajorStartingUnits WHERE Era='ERA_ANCIENT' AND AiOnly=1").fetchone()[0], 3)
+            self.assertIsNone(source.db.execute("SELECT 1 FROM Modifiers WHERE ModifierId GLOB 'CIVVIS_HANDICAP_*'").fetchone())
+
     def test_a_dead_controller_cannot_pass_on_the_saved_choice_alone(self) -> None:
         with tempfile.TemporaryDirectory() as stage:
             old, new = (workshop.build_item(Path(stage) / name) for name in ("old", "new"))
@@ -191,9 +328,15 @@ class WholeGames(unittest.TestCase):
             self.assertIn("4 a rival ignored its saved strategy", play._game(job)[1]["problems"])
 
     def test_the_build_plays_and_a_fault_in_it_shows(self) -> None:
-        some = play.games
-        with tempfile.TemporaryDirectory() as stage, \
-                patch.object(play, "games", lambda *given, **more: some(*given, **more)[::25]):
+        every = play.games
+
+        def some(*given, **more):
+            # Seed 14 has a Prophet before founding. The regular sample can
+            # miss that short window when the list of lineups changes.
+            jobs = every(*given, **more)
+            return [job for i, job in enumerate(jobs) if i % 25 == 0 or job["seed"] == 14]
+
+        with tempfile.TemporaryDirectory() as stage, patch.object(play, "games", some):
             content = workshop.build_item(Path(stage) / "content")
             self.assertGreater(play.play(content)["orders"]["build"], 1000)
             for name, right, wrong in (
@@ -206,9 +349,9 @@ class WholeGames(unittest.TestCase):
                     ("CivvisReport.lua", "NotificationManager.Dismiss(id, number)", "NotificationManager.Find(id, number)"),
                     ("CivvisRivals.lua", "techs:SetResearchingTech(order)", "techs:SetResearchingTech(order + 1)")):
                 text = (content / name).read_text(encoding="utf-8")
-                self.assertEqual(text.count(right), 1)
+                self.assertEqual(text.count(right), 1, (name, right))
                 (content / name).write_text(text.replace(right, wrong), encoding="utf-8")
-                with self.assertRaisesRegex(ValueError, "faults in"):
+                with self.assertRaisesRegex(ValueError, "faults in", msg=right):
                     play.play(content)
                 (content / name).write_text(text, encoding="utf-8")
 
@@ -247,23 +390,24 @@ class WholeGames(unittest.TestCase):
 
         def some(*given, **more):
             jobs = every(*given, **more)
-            return jobs[::50] + jobs[-33:]
+            return jobs[::50] + [j for j in jobs if j["table"] in ("online", "network") or j["lineup"] == "firaxis"]
 
         with tempfile.TemporaryDirectory() as stage, patch.object(play, "games", some):
             content = workshop.build_item(Path(stage) / "content")
             self.assertGreater(play.play(content)["orders"]["quiet"], 1000)
             for right, wrong, fault in (
-                    (' and lineup ~= "firaxis"\n', "\n", "original AI got an order.*, firaxis,"),
+                    ('lineup ~= "firaxis" and (localGame', '(localGame', "original AI got an order.*, firaxis,"),
                     ("local localGame = isLocalGame()\n", "local localGame = true\n", "original AI got a strategy"),
+                    ("(localGame or networkLineup())", "localGame", "CIVVIS rival got no strategy"),
                     ("local localGame = isLocalGame()\n", "local localGame = not GameConfiguration.IsAnyMultiplayer()\n",
                      "CIVVIS rival got no strategy"),
                     # The game script has no such function. Hot Seat rivals of version 8 played without a strategy.
                     ('return GameConfiguration.GetValue("GAME_MODE") == 208129763\n', "return GameConfiguration.IsHotseat()\n",
                      "the game stopped: .*IsHotseat"),
-                    ("    return assigned[id] == true\n", "    return true\n", "original AI got an order.*, split,")):
+                    ("    return assigned ~= nil and assigned[id] == true\n", "    return true\n", "original AI got an order.*, split,")):
                 kept = {name: (content / name).read_text(encoding="utf-8") for name in ("CivvisRivals.lua", "CivvisReport.lua")}
                 for name, text in kept.items():
-                    self.assertEqual(text.count(right), 1)
+                    self.assertEqual(text.count(right), 1, (name, right))
                     (content / name).write_text(text.replace(right, wrong), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, fault):
                     play.play(content)
@@ -299,7 +443,7 @@ class WholeGames(unittest.TestCase):
             for right, wrong, shown in (
                     # As many orders as before, one with another card or on another tile.
                     ("return a.worth > b.worth end", "return a.worth < b.worth end", " card "),
-                    ("(worth > most or", "(worth < most or", "DISTRICT_.* at ")):
+                    ("worth > most", "worth < most", "DISTRICT_.* at ")):
                 self.assertEqual(text.count(right), 1, right)
                 script.write_text(text.replace(right, wrong), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, f"are not the same.*{shown}"):

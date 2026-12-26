@@ -179,6 +179,7 @@ pub(crate) struct MovementTables {
     promo_hills_move_cost: Vec<f64>,
     promo_amphibious: Vec<f64>,
     promo_ignore_shores: Vec<f64>,
+    promo_ignore_rivers: Vec<f64>,
     promo_move_after_attack: Vec<f64>,
     promo_scale_cliffs: Vec<f64>,
     /// `effects["adjacent_movement"]` for `spec.class == "support"` units, indexed by `Name::id()`.
@@ -364,7 +365,9 @@ impl MovementTables {
             {
                 flags |= u16::from(MOV_U_IGNORES_TERRAIN);
             }
-            if spec.ignores_river_movement_cost {
+            if spec.ignores_river_movement_cost
+                || spec.effects.get("ignore_rivers").copied().unwrap_or(0.0) > 0.0
+            {
                 flags |= u16::from(MOV_U_IGNORES_RIVER);
             }
             if !matches!(domain, Some("sea" | "air")) && name != names.giant_death_robot {
@@ -437,6 +440,7 @@ impl MovementTables {
         let mut promo_hills_move_cost = Vec::new();
         let mut promo_amphibious = Vec::new();
         let mut promo_ignore_shores = Vec::new();
+        let mut promo_ignore_rivers = Vec::new();
         let mut promo_move_after_attack = Vec::new();
         let mut promo_scale_cliffs = Vec::new();
         for (&name, spec) in &rules.promotions {
@@ -447,6 +451,7 @@ impl MovementTables {
                 promo_hills_move_cost.resize(id + 1, 0.0);
                 promo_amphibious.resize(id + 1, 0.0);
                 promo_ignore_shores.resize(id + 1, 0.0);
+                promo_ignore_rivers.resize(id + 1, 0.0);
                 promo_move_after_attack.resize(id + 1, 0.0);
                 promo_scale_cliffs.resize(id + 1, 0.0);
             }
@@ -462,6 +467,7 @@ impl MovementTables {
                     spec.effects.get("hills_move_cost").copied().unwrap_or(0.0);
                 promo_amphibious[id] = spec.effects.get_name(names.amphibious).unwrap_or(0.0);
                 promo_ignore_shores[id] = spec.effects.get("ignore_shores").copied().unwrap_or(0.0);
+                promo_ignore_rivers[id] = spec.effects.get("ignore_rivers").copied().unwrap_or(0.0);
                 promo_move_after_attack[id] = spec
                     .effects
                     .get_name(names.move_after_attack)
@@ -599,6 +605,7 @@ impl MovementTables {
             promo_hills_move_cost,
             promo_amphibious,
             promo_ignore_shores,
+            promo_ignore_rivers,
             promo_move_after_attack,
             promo_scale_cliffs,
             unit_support_adj_movement,
@@ -1187,6 +1194,7 @@ struct MovementNames {
     war_cart: Name,
     maryannu_chariot_archer: Name,
     viking_longship: Name,
+    voi_chien: Name,
     berserker: Name,
     settler: Name,
     marsh: Name,
@@ -1231,6 +1239,7 @@ fn movement_names() -> &'static MovementNames {
         war_cart: Name::new("war_cart"),
         maryannu_chariot_archer: Name::new("maryannu_chariot_archer"),
         viking_longship: Name::new("viking_longship"),
+        voi_chien: Name::new("voi_chien"),
         berserker: Name::new("berserker"),
         settler: Name::new("settler"),
         marsh: Name::new("marsh"),
@@ -1330,8 +1339,9 @@ struct AllowanceConditions {
 enum FavoredGround {
     /// `ABILITY_TRIEU_FEATURES`: Vietnam's land units in Woods, Rainforest and
     /// Marsh, 2 on its own land and 1 off it. In 11 live games 2,239 of 2,284
-    /// units had the 2, and 482 of 483 the 1; the rest were mostly aircraft.
-    Trieu,
+    /// units had the 2, and 482 of 483 the 1; the rest were mostly aircraft. In
+    /// the league only a Voi Chien has the 1, and a Giant Death Robot the 2 as well.
+    Trieu { abroad: u8 },
     /// `LONGSHIP_FASTER_COAST`: 1 on the coast (110 of 110 live, and none of 30
     /// on Ocean or in a city).
     Longship,
@@ -1649,7 +1659,9 @@ impl Game {
                 && self.own_religion_effect(unit.owner, names.religious_flat_movement) > 0.0,
             ignores_terrain_movement_cost: (uflags & MOV_U_IGNORES_TERRAIN) != 0
                 || self.unit_ignores_terrain_from_modifiers(unit),
-            ignores_river_movement_cost: (uflags & MOV_U_IGNORES_RIVER) != 0,
+            ignores_river_movement_cost: (uflags & MOV_U_IGNORES_RIVER) != 0
+                || MovementTables::promo_sum(&tables.promo_ignore_rivers, &unit.promotions) > 0.0
+                || self.unit_ignores_rivers_from_modifiers(unit),
             woods_move_cost: tables.unit_woods_move_cost(unit.kind)
                 + MovementTables::promo_sum(&tables.promo_woods_move_cost, &unit.promotions)
                 + self.unit_woods_move_cost_from_modifiers(unit),
@@ -1925,6 +1937,9 @@ impl Game {
                 || self.is_phoenician_settler(unit),
             naval_movement_wonder: self
                 .eval_movement_wonder_effect(unit.owner, &tables.naval_move_wonders),
+            naval_government: self.government_sum(unit.owner, |effects| effects.naval_movement),
+            embarked_government: self
+                .government_sum(unit.owner, |effects| effects.embarked_movement),
             raider_card: if (tables.unit_flags_u16(unit.kind) & MOV_U16_NAVAL_RAIDER) != 0 {
                 self.policy_effect(unit.owner, crate::name!("naval_raider_movement"))
             } else {
@@ -2485,15 +2500,27 @@ impl Game {
 
     #[inline]
     fn favored_ground(&self, u: &Unit, tables: &MovementTables) -> Option<FavoredGround> {
+        let names = movement_names();
         // Read for every unit's allowance, so the civilization's initial goes
         // before the look at its leader.
         if self.players[u.owner].civ.starts_with('V')
-            && (tables.unit_flags(u.kind) & MOV_U_EMBARKS) != 0
+            && ((tables.unit_flags(u.kind) & MOV_U_EMBARKS) != 0
+                || (u.kind == names.giant_death_robot
+                    && self.rules.abilities.trieu_features_robot > 0.0))
             && self.leader_combat(u.owner) == Some(LeaderCombat::Trieu)
         {
-            return Some(FavoredGround::Trieu);
+            let abilities = &self.rules.abilities;
+            let abroad = if u.kind == names.voi_chien {
+                abilities
+                    .trieu_unfriendly_movement
+                    .max(abilities.voi_chien_unfriendly_movement)
+            } else {
+                abilities.trieu_unfriendly_movement
+            };
+            return Some(FavoredGround::Trieu {
+                abroad: abroad as u8,
+            });
         }
-        let names = movement_names();
         if u.kind == names.viking_longship {
             Some(FavoredGround::Longship)
         } else if u.kind == names.berserker {
@@ -2507,13 +2534,13 @@ impl Game {
         let names = movement_names();
         let landowner = || tile.owner_city.and_then(|city| self.cities.owner_of(city));
         match ground {
-            FavoredGround::Trieu => {
+            FavoredGround::Trieu { abroad } => {
                 let wooded = tile.feature.is_some_and(|feature| {
                     feature == names.forest || feature == names.jungle || feature == names.marsh
                 });
                 match (wooded, landowner() == Some(owner)) {
                     (false, _) => 0,
-                    (true, false) => 1,
+                    (true, false) => abroad,
                     (true, true) => 2,
                 }
             }
@@ -2608,12 +2635,12 @@ impl Game {
         if (uflags & MOV_U_SEA) != 0 || embarked {
             let naval = self.naval_move_terms(u);
             if embarked {
-                moves += naval.embarked_movement_tree;
+                moves += naval.embarked_movement_tree + naval.embarked_government;
                 if naval.embarks_faster {
                     moves += 2.0;
                 }
             } else {
-                moves += naval.naval_movement_tree;
+                moves += naval.naval_movement_tree + naval.naval_government;
             }
             moves += naval.naval_movement_wonder;
             moves += naval.exploration_age;
@@ -3212,7 +3239,10 @@ impl Game {
             let amph = *amphibious.get_or_insert_with(|| {
                 MovementTables::promo_sum(&tables.promo_amphibious, &unit.promotions)
             });
-            if amph <= 0.0 {
+            if amph <= 0.0
+                && MovementTables::promo_sum(&tables.promo_ignore_rivers, &unit.promotions) <= 0.0
+                && !self.unit_ignores_rivers_from_modifiers(unit)
+            {
                 cost += RIVER_CROSSING_COST;
             }
         }

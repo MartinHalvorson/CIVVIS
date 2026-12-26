@@ -3,7 +3,7 @@
     "effects": {
       "recon_production_pct": 50
     },
-    "note": "+50% Production toward early melee, anti-cavalry, ranged, and Recon units."
+    "note": "+50% Production toward Ancient and Classical melee, anti-cavalry, ranged and recon units."
   },
   "arms_race": {
     "civic": "nuclear_program",
@@ -17,7 +17,7 @@
     "effects": {
       "city_ranged": null
     },
-    "note": "+6 City Defense."
+    "note": "+6 Defense Strength for your cities."
   },
   "battlefield_medicine": {
     "civic": "military_training",
@@ -39,7 +39,7 @@
       "domestic_trade_production": 4,
       "trade_gold": 4
     },
-    "note": "Domestic routes gain +4 Food and +4 Production, and all Trade Routes +4 Gold.",
+    "note": "+4 Food and +4 Production from each Trade Route between your own cities, and +4 Gold from all Trade Routes.",
     "only_under": null
   },
   "colonial_offices": {
@@ -55,7 +55,8 @@
   "communications_office": {
     "effects": {
       "governor_loyalty": 2
-    }
+    },
+    "note": "+2 Loyalty a turn in each city with a Governor."
   },
   "craftsmen": {
     "effects": {
@@ -70,7 +71,7 @@
       "home_war_weariness_reduction_pct": null,
       "support_production_pct": 50
     },
-    "note": "+50% late support-unit Production.",
+    "note": "+50% Production toward support units of the Modern era and later.",
     "only_under": null,
     "slot": "military"
   },
@@ -109,7 +110,7 @@
     "effects": {
       "recon_production_pct": 50
     },
-    "note": "+50% Production toward pre-Industrial melee, anti-cavalry, ranged, and Recon units.",
+    "note": "+50% Production toward melee, anti-cavalry, ranged and recon units up to the Renaissance era.",
     "unit_era_gaps": null
   },
   "finest_hour": null,
@@ -124,7 +125,7 @@
     "effects": {
       "strategic_unit_cost_discount_pct": 50
     },
-    "note": "50% Gold and resource discount on unit upgrades, and 50% fewer resources to train units.",
+    "note": "Upgrading a unit costs 50% less Gold and 50% fewer Strategic resources, and training one costs 50% fewer of them too.",
     "replaces": [
       "military_standardization",
       "retinues"
@@ -134,25 +135,90 @@
     "effects": {
       "commercial_building_gold_pct": 200
     },
-    "note": "Paid in two halves: +100% Gold from Commercial Hub buildings in a city of 13 Population, and +100% where the Commercial Hub earns 4 Gold from its own adjacency. The effect value is the sum; city_yields splits it (src/game/city/yield_sources.rs)."
+    "note": "+100% Gold from Commercial Hub buildings in a city of 13 Population or more, and another +100% where the Commercial Hub earns 4 Gold or more from its own adjacency."
+  },
+  "gov_autocracy": {
+    "legacy_effects": {
+      "capital_yields": {
+        "culture": null,
+        "faith": null,
+        "food": null,
+        "gold": null,
+        "production": null,
+        "science": null
+      },
+      "government_district_yields": {
+        "culture": 1,
+        "faith": 1,
+        "food": 1,
+        "gold": 1,
+        "production": 1,
+        "science": 1
+      },
+      "monument_yields": {
+        "food": 1,
+        "production": 1
+      }
+    },
+    "note": "+1 to every yield for a Government Plaza, a Diplomatic Quarter and each building in them, and +1 Food and +1 Production from a Monument in a city with a specialty district: from Autocracy, kept under another government."
   },
   "gov_communism": {
     "legacy_effects": {
       "governor_production_per_pop": 1
     },
-    "note": "Communist Legacy gives +1 Production per citizen in cities with a Governor, after leaving Communism."
+    "note": "+1 Production for each Citizen in cities with a Governor: from Communism, kept under another government."
+  },
+  "gov_democracy": {
+    "legacy_effects": {
+      "alliance_points": null,
+      "allied_suzerain_trade_food": 5,
+      "allied_suzerain_trade_gold": 4,
+      "allied_suzerain_trade_production": 2
+    },
+    "note": "+5 Food, +2 Production and +4 Gold for both cities from each Trade Route to an ally or to a city-state you are Suzerain of: from Democracy, kept under another government."
+  },
+  "gov_fascism": {
+    "legacy_effects": {
+      "attack_combat_strength": null,
+      "away_combat_strength": 5,
+      "strength_reaches_robots": 1,
+      "war_weariness_reduction_pct": null
+    },
+    "note": "+5 Combat Strength outside your own territory: from Fascism, kept under another government."
+  },
+  "gov_merchant_republic": {
+    "legacy_effects": {
+      "embarked_movement": 1,
+      "naval_movement": 1
+    },
+    "note": "+10% Gold in cities with a Governor, and +1 Movement for ships and embarked units: from Merchant Republic, kept under another government."
+  },
+  "gov_monarchy": {
+    "legacy_effects": {
+      "renaissance_walls_culture": 2,
+      "walled_city_diplomatic_favor": null
+    },
+    "note": "+1 Housing for each level of Walls, and +2 Culture from Renaissance Walls: from Monarchy, kept under another government."
+  },
+  "gov_oligarchy": {
+    "legacy_effects": {
+      "melee_combat_strength": null,
+      "promotion_combat_strength": 1,
+      "unit_xp_pct": 40
+    },
+    "note": "+1 Combat Strength for each promotion a unit has, and +40% combat experience: from Oligarchy, kept under another government."
   },
   "grand_opera": {
     "effects": {
       "theater_building_culture_pct": 200
     },
-    "note": "Paid in two halves: +100% Culture from Theater Square buildings in a city of 13 Population, and +100% where the Theater Square earns 3 Culture from its own adjacency. The effect value is the sum; city_yields splits it (src/game/city/yield_sources.rs)."
+    "note": "+100% Culture from Theater Square buildings in a city of 13 Population or more, and another +100% where the Theater Square earns 3 Culture or more from its own adjacency."
   },
   "grande_armee": {
     "effects": {
       "recon_production_pct": 50
     },
-    "note": "+50% Production toward melee, anti-cavalry, ranged, and Recon units through the Industrial era.",
+    "note": "+50% Production toward melee, anti-cavalry, ranged and recon units up to the Industrial era.",
     "unit_era_gaps": null,
     "unit_eras": [
       0,
@@ -167,7 +233,7 @@
       "gold_per_envoy": 1,
       "open_city_state_borders": null
     },
-    "note": "+4 Influence per turn, and +1 Gold from each Envoy at city-states.",
+    "note": "+4 Influence points a turn, and +1 Gold for each Envoy you have at a city-state.",
     "replaces": [
       "charismatic_leader",
       "merchant_confederation",
@@ -179,7 +245,7 @@
     "effects": {
       "siege_production_pct": 50
     },
-    "note": "+50% Production toward siege units through the Renaissance era.",
+    "note": "+50% Production toward siege units up to the Renaissance era.",
     "replaces": "siege",
     "slot": "military",
     "unit_eras": [
@@ -239,14 +305,14 @@
     "effects": {
       "wall_production_pct": 50
     },
-    "note": "+50% Production toward defensive buildings."
+    "note": "+50% Production toward Walls of every level."
   },
   "martial_law": {
     "effects": {
       "garrison_loyalty": 10,
       "war_weariness_reduction_pct": -50
     },
-    "note": "50% more war weariness and +10 garrison Loyalty."
+    "note": "+10 Loyalty a turn in each city with a military unit in its City Center or Encampment, but 50% more war weariness."
   },
   "master_artisans": {
     "civic": "civil_engineering",
@@ -279,7 +345,7 @@
     "effects": {
       "recon_production_pct": 50
     },
-    "note": "+50% Production toward melee, anti-cavalry, ranged, and Recon units of every era.",
+    "note": "+50% Production toward melee, anti-cavalry, ranged and recon units of every era.",
     "replaces": "modern_drill"
   },
   "military_research": {
@@ -296,7 +362,7 @@
     "effects": {
       "upgrade_gold_discount_pct": 45
     },
-    "note": "45% Gold discount on unit upgrades.",
+    "note": "Upgrading a unit costs 45% less Gold.",
     "replaces": "professional_army",
     "slot": "military"
   },
@@ -306,7 +372,7 @@
       "infantry_production_pct": 50,
       "recon_production_pct": 50
     },
-    "note": "+50% Production toward melee, anti-cavalry, ranged, and Recon units through the Modern era.",
+    "note": "+50% Production toward melee, anti-cavalry, ranged and recon units up to the Modern era.",
     "replaces": "grande_armee",
     "slot": "military",
     "unit_eras": [
@@ -330,7 +396,7 @@
     "effects": {
       "naval_production_pct": 100
     },
-    "note": "+100% Production toward naval units through the Medieval era, except Carriers.",
+    "note": "+100% Production toward naval units up to the Medieval era.",
     "replaces": "maritime_industries",
     "slot": "military",
     "unit_eras": [
@@ -354,7 +420,7 @@
       "conquered_city_production_pct": 20,
       "governor_loyalty": 4
     },
-    "note": "Governors provide +4 Loyalty to their city, and conquered cities have +20% Production."
+    "note": "+4 Loyalty a turn in each city with a Governor, and +20% Production in cities you conquered."
   },
   "press_gangs": {
     "replaces": [
@@ -366,7 +432,7 @@
     "effects": {
       "upgrade_gold_discount_pct": 40
     },
-    "note": "40% Gold discount on unit upgrades."
+    "note": "Upgrading a unit costs 40% less Gold."
   },
   "prosperity_pact": {
     "civic": "suffrage",
@@ -389,13 +455,13 @@
     "note": "Trade Routes to city-states earn +2 Gold, Science, Culture, and Faith, and +1 Food and Production."
   },
   "rationalism": {
-    "note": "Paid in two halves: +50% Science from Campus buildings in a city of 13 Population, and +50% where the Campus earns 3 Science from its own adjacency. The effect value is the sum; city_yields splits it (src/game/city/yield_sources.rs)."
+    "note": "+50% Science from Campus buildings in a city of 13 Population or more, and another +50% where the Campus earns 3 Science or more from its own adjacency."
   },
   "religious_orders": {
     "effects": {
       "religious_unit_foreign_spread_pct": 50
     },
-    "note": "+5 theological Combat Strength for religious units, and they spread 50% more in cities of other civilizations."
+    "note": "+5 Religious Strength for your religious units, and they spread 50% more in cities of other civilizations."
   },
   "resource_management": {
     "effects": {
@@ -408,7 +474,7 @@
     "effects": {
       "strategic_unit_cost_discount_pct": 50
     },
-    "note": "50% resource discount on unit upgrades, and 50% fewer resources to train units."
+    "note": "Upgrading a unit costs 50% fewer Strategic resources, and so does training one."
   },
   "revelation": {
     "requires_great_person": null
@@ -418,7 +484,7 @@
     "effects": {
       "siege_production_pct": 50
     },
-    "note": "+50% Production toward siege units through the Medieval era.",
+    "note": "+50% Production toward siege units up to the Medieval era.",
     "slot": "military",
     "unit_eras": [
       0,
@@ -430,14 +496,14 @@
     "effects": {
       "holy_site_building_faith_pct": 200
     },
-    "note": "Paid in two halves: +100% Faith from Holy Site buildings in a city of 13 Population, and +100% where the Holy Site earns 3 Faith from its own adjacency. The effect value is the sum; city_yields splits it (src/game/city/yield_sources.rs)."
+    "note": "+100% Faith from Holy Site buildings in a city of 13 Population or more, and another +100% where the Holy Site earns 3 Faith or more from its own adjacency."
   },
   "sovereign_state": {
     "civic": "civil_service",
     "effects": {
       "open_city_state_borders": 1
     },
-    "note": "Open borders with every city-state.",
+    "note": "Your units can enter the territory of every city-state.",
     "slot": "diplomatic"
   },
   "sports_media": {
@@ -445,7 +511,7 @@
       "city_amenities": 1,
       "stadium_amenity": null
     },
-    "note": "+100% Theater adjacency and +1 Amenity in every city."
+    "note": "+100% Theater Square adjacency bonuses, and +1 Amenity in every city."
   },
   "strategic_air_force": {
     "note": "+50% Production toward fighters from the Modern era, and bombers and Carriers from the Atomic era.",

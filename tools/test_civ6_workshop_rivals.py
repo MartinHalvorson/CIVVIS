@@ -124,7 +124,7 @@ class RivalsBuild(unittest.TestCase):
     SETUP_TABLES = """
                 CREATE TABLE Parameters(
                     ParameterId PRIMARY KEY, Name, Description, Domain, DefaultValue,
-                    ConfigurationGroup, ConfigurationId UNIQUE, GroupId, SortIndex,
+                    ConfigurationGroup, ConfigurationId, GroupId, SortIndex,
                     SupportsSinglePlayer DEFAULT 1, SupportsHotSeat DEFAULT 1,
                     SupportsLANMultiplayer DEFAULT 1, SupportsInternetMultiplayer DEFAULT 1,
                     SupportsPlayByCloud DEFAULT 1, Visible DEFAULT 1, ReadOnly DEFAULT 0);
@@ -159,11 +159,24 @@ class RivalsBuild(unittest.TestCase):
             """)
             self.assertEqual(choice[:4], ("CivvisLineup", "Choose AI", "CivvisLineups", "mixed"))
             self.assertLess(choice[4], 50)
+            for flag in ("SupportsLANMultiplayer", "SupportsInternetMultiplayer", "SupportsPlayByCloud"):
+                self.assertEqual(list(db.execute(f"""
+                    SELECT ConfigurationId, GroupId, DefaultValue FROM Parameters
+                    WHERE ConfigurationId LIKE 'CIVVIS_%' AND {flag} ORDER BY SortIndex
+                """)), [("CIVVIS_LINEUP", "GameOptions", "firaxis"), ("CIVVIS_BONUSES", "GameOptions", "difficulty")])
             modes = list(db.execute("SELECT Value, Name FROM DomainValues WHERE Domain=? ORDER BY SortIndex",
                                     (choice[2],)))
             self.assertEqual(modes[:3], [("mixed", "CIVVIS - Mixed AI Strategies"),
                                         ("firaxis", "Firaxis (original AI)"), ("split", "CIVVIS + Firaxis")])
-            self.assertEqual({k for k, _ in modes[3:]}, {"strong", "jack", *rivals.SPECIALISTS})
+            # Check the picker against the source roster, including rows
+            # without a victory contract and any future deployment agents.
+            source = (rivals.DATA.parent / "src/strategies.rs").read_text(encoding="utf-8")
+            rows = re.findall(r"PlayerStrategy \{([^{}]*)\}", source)
+            deployed = dict(re.search(r'id: "(\w+)",\s+handle: "(\w+)"', row).groups()
+                            for row in rows if "chassis: Chassis::Deployment" in row)
+            self.assertTrue(deployed)
+            self.assertEqual(dict(modes[3:]), {"strong": "Strongest", **deployed})
+            self.assertEqual(set(install.AI_FIX_LINEUPS), {"mixed", "strong", *deployed})
             # A leader's votes hold for every computer player: only for all-CIVVIS games.
             votes, = [a for a in mod.findall("./InGameActions/UpdateDatabase") if a.findtext("File") == "CivvisVotes.sql"]
             rule, picked, opening = mod.findall("./ActionCriteria/Criteria")
@@ -184,11 +197,14 @@ class RivalsBuild(unittest.TestCase):
                               if a.get("criteria") == picked.get("id")}, {"CivvisBonuses.sql", "CivvisBonuses.lua"})
             level, = db.execute("""SELECT Domain, DefaultValue FROM Parameters WHERE ConfigurationId='CIVVIS_BONUSES'
                 AND SupportsSinglePlayer AND SupportsHotSeat
-                AND NOT (SupportsLANMultiplayer OR SupportsInternetMultiplayer OR SupportsPlayByCloud)""")
+                AND SupportsLANMultiplayer AND SupportsInternetMultiplayer AND SupportsPlayByCloud""")
             offered = dict(db.execute("SELECT Value, Name FROM DomainValues WHERE Domain=? ORDER BY SortIndex", level[:1]))
             self.assertEqual((level[1], list(offered)), ("difficulty", ["difficulty", *rivals.BONUS_LEVELS]))
-            self.assertEqual(list(offered.values())[1:], list(ai_bonuses.PICKER_NAMES))
-            self.assertIn(("CivvisBonuses", "Game", "GAME_START_ERA", "Equals", "ERA_ANCIENT"),
+            self.assertEqual(offered.pop("ai4"), "Prince with Firaxis bonuses")
+            names = list(ai_bonuses.PICKER_NAMES)
+            names[3] = "Lv 4 (Prince) - No bonuses"
+            self.assertEqual(list(offered.values())[1:], names)
+            self.assertIn(("CivvisBonuses", "Game", "GAME_START_ERA", "NotEquals", "ERA_FUTURE"),
                           list(db.execute("SELECT * FROM ParameterDependencies")))
             self.assertIn(("CivvisBonuses", "Game", "CIVVIS_LINEUP", "NotEquals", "firaxis"),
                           list(db.execute("SELECT * FROM ParameterDependencies")))
@@ -231,6 +247,8 @@ class RivalsBuild(unittest.TestCase):
                 # The exact opening has already detached the stock major AI effects.
                 db.execute("DELETE FROM TraitModifiers")
                 db.execute("INSERT INTO GlobalParameters VALUES ('CIVVIS_EXACT_OPENING','1')")
+                db.executemany("INSERT INTO GlobalParameters VALUES (?,?)",
+                               [("CIVVIS_OPENING_" + era, units[0]) for era, units in verify.START_ERAS.items()])
                 self.assertTrue(check(db, payload)["bonus_exact_opening"])
                 key = "CIVVIS_HANDICAP_RAISE_4_TO_6_HIGH_DIFFICULTY_SCIENCE_SCALING"
                 for damage, message in (
@@ -245,6 +263,8 @@ class RivalsBuild(unittest.TestCase):
                     ("INSERT INTO TraitModifiers VALUES ('TRAIT_LEADER_MAJOR_CIV', "
                      "'HIGH_DIFFICULTY_SCIENCE_SCALING')", "stock AI effects"),
                     ("INSERT INTO MajorStartingUnits VALUES (1,'ERA_ANCIENT')", "stock AI starting units"),
+                    ("INSERT INTO MajorStartingUnits VALUES (1,'ERA_ATOMIC')", "stock AI starting units"),
+                    ("DELETE FROM GlobalParameters WHERE Name='CIVVIS_OPENING_ERA_MODERN'", "ERA_MODERN"),
                 ):
                     with self.subTest(damage=damage):
                         db.execute("SAVEPOINT mutation")
@@ -254,9 +274,10 @@ class RivalsBuild(unittest.TestCase):
                         db.execute("ROLLBACK TO mutation")
                         db.execute("RELEASE mutation")
 
-    def test_exact_opening_moves_only_complete_stock_ancient_packages(self):
+    def test_exact_opening_moves_only_complete_stock_packages(self):
         script = rivals.files()["CivvisOpening.sql"]
-        for scenario in ("standard", "expansion", "custom_start", "custom_effect", "custom_tile", "extra_ai"):
+        for scenario in ("standard", "expansion", "custom_start", "custom_effect", "custom_tile", "extra_ai",
+                         "wrong_unit", "missing_era"):
             with self.subTest(scenario=scenario), closing(sqlite3.connect(":memory:")) as db:
                 db.executescript("""
                     CREATE TABLE MajorStartingUnits(Unit, Era, District, Quantity, NotStartTile, OnDistrictCreated,
@@ -266,13 +287,25 @@ class RivalsBuild(unittest.TestCase):
                     CREATE TABLE GlobalParameters(Name PRIMARY KEY, Value);
                     INSERT INTO MajorStartingUnits VALUES
                         ('UNIT_WARRIOR','ERA_ANCIENT','DISTRICT_CITY_CENTER',1,1,0,0,NULL,0),
-                        ('UNIT_WARRIOR','ERA_CLASSICAL','DISTRICT_CITY_CENTER',1,1,0,1,'DIFFICULTY_KING',1),
+                        ('UNIT_SETTLER','ERA_FUTURE','DISTRICT_CITY_CENTER',1,0,1,1,'DIFFICULTY_EMPEROR',0.5),
                         ('UNIT_WARRIOR','ERA_ANCIENT','DISTRICT_CITY_CENTER',1,1,0,1,'DIFFICULTY_KING',1),
                         ('UNIT_SETTLER','ERA_ANCIENT','DISTRICT_CITY_CENTER',1,0,1,1,'DIFFICULTY_EMPEROR',0.5),
                         ('UNIT_BUILDER','ERA_ANCIENT','DISTRICT_CITY_CENTER',1,0,1,1,'DIFFICULTY_KING',0.5);
                     INSERT INTO TraitModifiers VALUES ('TRAIT_LEADER_MAJOR_CIV','LOW_DIFFICULTY_COMBAT_SCALING'),
                         ('TRAIT_LEADER_MINOR_CIV','HIGH_DIFFICULTY_COMBAT_SCALING');
                 """)
+                openings = {era: units[-1 if scenario == "expansion" else 0]
+                            for era, units in verify.START_ERAS.items()}
+                for era, unit in openings.items():
+                    if era != "ERA_ANCIENT":
+                        db.execute("""INSERT INTO MajorStartingUnits
+                            SELECT CASE WHEN Unit='UNIT_WARRIOR' THEN ? ELSE Unit END, ?, District, Quantity,
+                                   NotStartTile, OnDistrictCreated, AiOnly, MinDifficulty, DifficultyDelta
+                            FROM MajorStartingUnits WHERE Era='ERA_ANCIENT' AND AiOnly=1""", (unit, era))
+                if scenario == "wrong_unit":
+                    db.execute("UPDATE MajorStartingUnits SET Unit='UNIT_SCOUT' WHERE Unit='UNIT_RANGER'")
+                if scenario == "missing_era":
+                    db.execute("DELETE FROM MajorStartingUnits WHERE Era='ERA_INFORMATION'")
                 names = [f"{key}_SCALING" for key in ("SCIENCE", "CULTURE", "FAITH", "GOLD", "PRODUCTION",
                                                       "UNIT_XP", "COMBAT")]
                 if scenario == "standard":
@@ -293,8 +326,9 @@ class RivalsBuild(unittest.TestCase):
                     db.execute("INSERT INTO Modifiers VALUES (?)", ("CIVVIS_HANDICAP_0_" + stock,))
                 db.executescript(script)
                 active = scenario in ("standard", "expansion")
-                self.assertEqual(list(db.execute("SELECT Name FROM GlobalParameters")),
-                                 [("CIVVIS_EXACT_OPENING",)] if active else [])
+                expected = {"CIVVIS_OPENING_" + era: unit for era, unit in openings.items()}
+                expected["CIVVIS_EXACT_OPENING"] = "1"
+                self.assertEqual(dict(db.execute("SELECT Name, Value FROM GlobalParameters")), expected if active else {})
                 self.assertEqual(list(db.execute("SELECT * FROM MajorStartingUnits")),
                                  starts[:2] if active else starts)
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM TraitModifiers").fetchone(),
@@ -768,9 +802,10 @@ class RivalsBuild(unittest.TestCase):
         shared = {name for payload in (published,) for text in payload.values()
                   for found in quoted.findall(text) for name in found if name} & {
                   name for text in trial.values() for found in quoted.findall(text) for name in found if name}
-        # Both reports read the same saved difficulty and outstanding units.
+        # Both reports read the same saved difficulties (including the
+        # Firaxis half of a split table) and outstanding units.
         self.assertEqual(shared, {"CIVVIS_LINEUP", "CIVVIS_OPEN_BOOK", "CivvisHandicapLevel",
-                                  "CivvisHandicapDifficulty", "CivvisHandicapOpeningWarriors",
+                                  "CivvisHandicapDifficulty", "CivvisHandicapStockLevel", "CivvisHandicapOpeningWarriors",
                                   "CivvisHandicapWaitingCities"})
         self.assertEqual(published["CivvisRivals.lua"].split("\n", 1)[0], trial["CivvisTrialRivals.lua"].split("\n", 1)[0],
                          "one build, one stamp")

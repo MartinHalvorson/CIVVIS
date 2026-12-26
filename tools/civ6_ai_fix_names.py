@@ -46,6 +46,8 @@ WITHOUT = {
     "GetCoastalLowlandType": "no tile floods, so no city needs a Flood Barrier",
     "IsProtected": "no tile floods, so no city needs a Flood Barrier",
     "GetDiplomaticVictoryPoints": "nobody has points: there is no Diplomatic Victory",
+    "GetEmergencyManager": "no competition deadline is inferred from a missing tracker",
+    "GetEmergencyInfoTable": "without the tracker the rival keeps its existing project choices",
     "GetFavor": "nobody has Diplomatic Favor",
     "GetScienceVictoryPoints": "no expedition is under way: Mars ends the Science Victory",
     "GetScienceVictoryPointsPerTurn": "no expedition is under way: Mars ends the Science Victory",
@@ -57,6 +59,19 @@ WITHOUT = {
     "IsFullyPowered": "no power project is ordered",
     "IsFullyPoweredByActiveProject": "no power project is renewed",
     "IsHotseat": "the gameplay script reads the setting GAME_MODE instead",
+    "GetGovernors": "there are no Governors in the standard rules, so Governor steering is a no-op",
+    "GetGovernorPoints": "there are no Governors in the standard rules",
+    "GetGovernorPointsSpent": "there are no Governors in the standard rules",
+    "CanAppoint": "there are no Governors in the standard rules",
+    "CanAppointGovernor": "checked optionally when present; CanEverAppointGovernor and CanAppoint guard appointment",
+    "CanEverAppointGovernor": "there are no Governors in the standard rules",
+    "HasGovernor": "there are no Governors in the standard rules",
+    "GetGovernor": "there are no Governors in the standard rules",
+    "CanEarnPromotion": "there are no Governors in the standard rules",
+    "CanAssignGovernor": "there are no Governors in the standard rules",
+    "GetAssignedCity": "there are no Governors in the standard rules",
+    "GetAssignedGovernor": "there are no Governors in the standard rules",
+    "GetNeutralizedTurns": "there are no Governors in the standard rules",
 }
 #: Came to Civ VI together: a script that has looked for the second may call the first.
 TOGETHER = {"GetCoastalLowlandType": "IsProtected"}

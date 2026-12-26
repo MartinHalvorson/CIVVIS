@@ -32,7 +32,8 @@ class FakeSteam:
         self.text, self.copy = "the old page", None
         self.answer = SimpleNamespace(item=up.ITEM, agreement=False)
         self.row = {"owner": 7, "visibility": 0, "banned": False, "title": rivals.NAME.encode(),
-                    "item": up.ITEM, "app": up.APP, "updated": 1}
+                    "item": up.ITEM, "app": up.APP, "updated": 1,
+                    "preview": 2 ** 64 - 1, "preview_bytes": 0}
 
     def details(self):
         return SimpleNamespace(**self.row, description=self.text.replace("\n", "\r\n").encode(),
@@ -46,12 +47,17 @@ class FakeSteam:
         self.live, self.text = up.contents(content), description
         return self.answer
 
+    def cover(self, picture):
+        self.sent.append(picture)
+        self.row["preview"] = 99
+        return self.answer
+
     def download(self) -> None:
         self.downloads += 1
 
     def until(self, done, seconds, message) -> None:
         for name, body in self.live.items():
-            (self.copy / name).write_text(body, encoding="utf-8")
+            (self.copy / name).write_bytes(body.encode("utf-8"))
         up.require(done(), message)
 
 
@@ -70,7 +76,8 @@ class UploadTest(unittest.TestCase):
         self.stage, self.copy = self.tmp / "stage", self.tmp / "copy"
         self.copy.mkdir()
         for name, body in self.old.items():
-            (self.copy / name).write_text(body, encoding="utf-8")
+            # The staged build and Steam agree byte for byte, also on Windows.
+            (self.copy / name).write_bytes(body.encode("utf-8"))
         self.package(f"Version {self.number}. Better.")
         self.steam = FakeSteam(dict(self.old))
         self.steam.copy = self.copy
@@ -96,7 +103,7 @@ class UploadTest(unittest.TestCase):
         self.assertEqual((kept["replaces"], kept["version"]), (rivals.build_id(self.old), self.number))
         self.assertIn("finished", kept)
 
-        (self.copy / rivals.MANIFEST).write_text(self.old[rivals.MANIFEST])
+        (self.copy / rivals.MANIFEST).write_bytes(self.old[rivals.MANIFEST].encode("utf-8"))
         self.steam.live = dict(self.old)
         self.refused("sent already", up.upload, self.steam, new, live_copy=self.copy)
         self.assertEqual(len(self.steam.sent), 1)
@@ -131,10 +138,10 @@ class UploadTest(unittest.TestCase):
         new = self.candidate()
         self.steam.live["extra"] = "changed on Steam since"
         self.refused("not the live one", up.upload, self.steam, new, live_copy=self.copy)
-        (self.copy / rivals.MANIFEST).write_text(self.build[rivals.MANIFEST])
+        (self.copy / rivals.MANIFEST).write_bytes(self.build[rivals.MANIFEST].encode("utf-8"))
         self.refused("is not newer", up.upload, self.steam, new, live_copy=self.copy)
-        (self.stage / "content" / rivals.MANIFEST).write_text(self.build[rivals.MANIFEST] + "\n")
-        (self.copy / rivals.MANIFEST).write_text(self.old[rivals.MANIFEST])
+        (self.stage / "content" / rivals.MANIFEST).write_bytes((self.build[rivals.MANIFEST] + "\n").encode("utf-8"))
+        (self.copy / rivals.MANIFEST).write_bytes(self.old[rivals.MANIFEST].encode("utf-8"))
         self.steam.live = dict(self.old)
         self.refused("changed on the way", up.upload, self.steam, new, live_copy=self.copy)
         self.assertEqual(self.steam.sent, [])
@@ -173,6 +180,36 @@ class UploadTest(unittest.TestCase):
                 raise ValueError
         self.assertEqual(seen, [str(up.APP), "closed", "released"])
         self.assertEqual(os.getcwd(), here)
+
+    def test_a_page_without_a_picture_gets_ours_and_nothing_else_changes(self) -> None:
+        self.assertFalse(up.check(self.steam, self.candidate())["live"]["picture"])
+        with mock.patch.object(self.steam, "until", lambda done, seconds, message: up.require(done(), message)):
+            self.assertTrue(up.cover(self.steam)["uploaded"])
+        self.assertEqual(self.steam.sent, [up.COVER.resolve()])
+        self.assertEqual((self.steam.live, self.steam.text), (self.old, "the old page"))
+        self.assertTrue(up.check(self.steam, self.candidate())["live"]["picture"])
+
+    def test_a_picture_that_is_there_stays(self) -> None:
+        self.steam.row["preview"] = 5
+        self.assertFalse(up.cover(self.steam)["uploaded"])
+        self.steam.row.update(preview=0, preview_bytes=900)
+        self.assertFalse(up.cover(self.steam)["uploaded"])
+        self.assertEqual(self.steam.sent, [])
+
+    def test_only_a_picture_steam_takes_goes_to_our_own_item(self) -> None:
+        large = self.tmp / "large.jpg"
+        large.write_bytes(b"x" * up.COVER_BYTES)
+        for picture in (large, self.tmp / "none.jpg"):
+            self.refused("less than 1 MiB", up.cover, self.steam, picture)
+        self.steam.row["owner"] = 8
+        self.refused("does not own", up.cover, self.steam)
+        self.assertEqual(self.steam.sent, [])
+
+    def test_the_cover_command_takes_no_build(self) -> None:
+        for words, args in (("takes no build", ["cover", str(self.stage)]), ("needs OUT", ["check"])):
+            with contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):
+                up.main(args)
+            self.assertIn(words, said.getvalue())
 
     def test_an_upload_must_name_the_tested_build(self) -> None:
         with contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):

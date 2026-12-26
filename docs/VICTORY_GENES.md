@@ -1074,7 +1074,23 @@ with fewer than three rivals on their faith, and 1 in 100 of those won. At Princ
 and below, with three or more civilizations, no teams and Culture open, an
 assigned seat now leaves on the same reading, always for Culture.
 
-Each seat drew the rule at random (wins of seats, Prince, Religion open):
+**Since 2026-12-25, among four or more, it leaves only once it can no longer found a
+religion.** The table below is too favourable: where one table held two such seats, one
+could leave and the other could not. The tournament switches `adaptive-early-victory` on and off
+at random, and for a seat assigned Religion that gene decides only this. Three
+batches at Prince with six players and Religion open, wins of seats:
+
+| The seat | May not leave | May leave | z |
+|---|---:|---:|---:|
+| Founded a religion (70 in 100 left when they could) | **746 of 3648** | 2045 of 10868 | -2.2 |
+| Founded none | 11 of 118 | **76 of 397** | +2.3 |
+
+So a seat with a religion now plays a contested race out. Over the games where no
+other seat was assigned Religion, the old rule won 74 of 231 with four players
+against 76 of 240 for staying. With three it won 63 of 120 against 50 of 107, so
+there it still applies.
+
+Each seat drew the old rule at random (wins of seats, Prince, Religion open):
 
 | Table | Stays | May leave |
 |---|---:|---:|
@@ -1612,6 +1628,34 @@ not taken, because it leaves no strategy that plays Diplomacy there.
 With Religion open, at larger tables, in teams and on a live Civilization VI board
 nothing changes.
 
+### A Culture seat that trails leaves a duel for Diplomacy (2026-12-25)
+
+At Prince, with every victory open, a rival's Diplomacy victory is what beats an
+assigned Culture seat in most duels. Such a seat now leaves for Diplomacy from turn 75
+to turn 125 of an Online game, on the first turn it does not make more culture than
+the rival (`culture_leaves_for_congress.rs`). Ahead, it plays for Culture to the end.
+
+Duels on Pangaea at Prince, every victory open, wins of assigned Culture seats against
+other strategies. Each seat drew one of the three at random:
+
+| Culture a turn at turn 75 | Stays | Leaves unless it makes more | Leaves at turn 75 | z, second against first |
+|---|---:|---:|---:|---:|
+| No more than the rival | 24 of 111 | **45 of 98** | 46 of 108 | +3.7 |
+| More than the rival | 97 of 229 | 89 of 197 | 108 of 231 | +0.6 |
+| All duels | 123 of 345 | 135 of 303 | 156 of 344 | +2.3 |
+
+The gain is in the duels where the seat is behind, which are the ones the rule changes
+at turn 75. It held on the first maps (22 of 47 against 13 of 57) and again on new ones (23 of 51 against 10 of 46). Over all
+duels it is smaller and, by itself, not proven.
+
+A seat plans on what it can see, and a rival's unseen cities are missing from a plain
+sum over its cities. The first trial made that mistake and never saw itself behind.
+What they make is in `observed_yield_adjustments`, which has to be added.
+
+With Religion or Diplomacy closed, above Prince, at larger tables, in teams and on a
+live Civilization VI board an assigned Culture seat keeps playing for Culture. Only
+these duels were measured.
+
 ### The same rules, counted against other strategies only (2026-12-25)
 
 **The tables of duels and of three civilizations above make most of these rules look
@@ -1640,12 +1684,18 @@ on `142e49ddb`. Counted the same way:
 
 | Assigned | 4 players, old | 4 players, rule | 6 players, old | 6 players, rule |
 |---|---:|---:|---:|---:|
-| Domination | 6 of 116 | **29 of 79** | 6 of 116 | **25 of 122** |
-| Science | 8 of 79 | **30 of 106** | 24 of 144 | 16 of 108 |
-| Religion | 30 of 96 | 32 of 115 | 32 of 116 | 26 of 124 |
+| Domination | 15 of 229 | **61 of 208** | 7 of 142 | **28 of 142** |
+| Science | 25 of 218 | **59 of 237** | 24 of 161 | 20 of 132 |
+| Religion | 76 of 240 | 74 of 231 | 35 of 133 | 29 of 143 |
 
-Science with six players and Religion show no gain there. Those rules are being
-played again with fewer seats dealt the same victory.
+With three players it was 42 of 103 against 13 of 101 for Domination, 20 of 101
+against 15 of 116 for Science (before the three-player rule above) and 63 of 120
+against 50 of 107 for Religion.
+
+With four players or more Religion shows no gain, so that rule was narrowed: see "An
+assigned Religion seat may leave too". Science with six players shows none in these few games. In the tournament,
+where the gene behind the rule is switched at random, it is worth 1.6 points in 100
+there (z +3.1), so that rule stays.
 
 ### A duel is not lost to a Missionary (2026-12-24)
 

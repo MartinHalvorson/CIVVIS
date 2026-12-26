@@ -127,17 +127,7 @@ impl Game {
     }
 
     pub(in crate::game) fn government_tier(&self, pid: usize) -> Option<u8> {
-        Self::tier_of_government(self.players.get(pid)?.government.as_deref()?)
-    }
-
-    fn tier_of_government(government: &str) -> Option<u8> {
-        match government {
-            "autocracy" | "oligarchy" | "classical_republic" => Some(1),
-            "monarchy" | "merchant_republic" | "theocracy" => Some(2),
-            "communism" | "democracy" | "fascism" => Some(3),
-            "corporate_libertarianism" | "digital_democracy" | "synthetic_technocracy" => Some(4),
-            _ => None,
-        }
+        crate::rules::government_tier(self.players.get(pid)?.government.as_deref()?)
     }
 
     /// The highest government tier `pid` has held, now or before; 0 for none.
@@ -145,7 +135,7 @@ impl Game {
         let past = &self.players[pid].past_governments;
         self.government_tier(pid)
             .into_iter()
-            .chain(past.iter().filter_map(|g| Self::tier_of_government(g)))
+            .chain(past.iter().filter_map(|g| crate::rules::government_tier(g)))
             .max()
             .unwrap_or(0)
     }
@@ -1392,8 +1382,7 @@ impl Game {
                 continue;
             };
             let partnership_bonus = |member: usize| {
-                if self.players[member].government.as_deref() == Some("democracy")
-                    || self.has_policy(member, "gov_democracy")
+                if self.government_sum(member, |effects| effects.alliance_points) > 0.0
                     || self.has_policy(member, "wisselbanken")
                 {
                     0.25

@@ -175,6 +175,8 @@ end
 local function turnGS(now, has, options)
     options = options or {}
     local h = world(options.mode or "moonshot")
+    if options.coast then h:addCity() end
+    if options.allMet then for id = 0, 5 do h.p.met[id] = true end end
     h.env.GlobalParameters.DIPLOMATIC_VICTORY_POINTS_REQUIRED = options.goal
     if type(options.off) == "string" then
         h.off[options.off] = true
@@ -437,6 +439,12 @@ end
 -- so traceLane steps cleanly past the cheap opening floor (120).
 local ancientOpening = closure({ID.SAILING, ID.WRITING, ID.ARCHERY, ID.MASONRY, ID.BRONZE_WORKING, ID.THE_WHEEL})
 
+do
+    local industry = indexMap(traceLane("foundry", ancientOpening))
+    assert(industry.CONSTRUCTION < industry.APPRENTICESHIP and industry.APPRENTICESHIP < industry.EDUCATION
+        and industry.EDUCATION < industry.INDUSTRIALIZATION and not industry.ROCKETRY)
+end
+
 -- 2a. Moonshot (Science): Shipbuilding -> Education -> Machinery -> Chemistry -> Rocketry -> Satellites -> Nanotechnology.
 local moonOrder, moonT, moonSpent = traceLane("moonshot", ancientOpening)
 local moonIdx = indexMap(moonOrder)
@@ -667,6 +675,13 @@ assert(turnGS(ID.POTTERY, {[ID.ASTROLOGY] = true}, {mode = "holy"}).orders == 0,
 -- Once founded (job == TEMPLE / SPREAD), cheap Ancient techs are NOT overridden for Astrology.
 assert(turnGS(ID.POTTERY, {}, {mode = "holy", founded = true}).orders == 0,
     "founded holy rival leaves cheap Pottery alone")
+-- After Shipbuilding, reach unseen rivals before another university.
+for _, lane in ipairs({"swing", "holy"}) do
+    local ready = closure({ID.BUTTRESS, ID.ASTROLOGY})
+    assert(turnGS(ID.EDUCATION, ready, {mode=lane, founded=true, coast=true}).now == ID.CARTOGRAPHY)
+    assert(turnGS(ID.EDUCATION, ready, {mode=lane, founded=true, coast=true, allMet=true}).now == ID.EDUCATION)
+    assert(turnGS(ID.EDUCATION, ready, {mode=lane, founded=true}).now == ID.EDUCATION)
+end
 -- Full holy progression after Astrology:
 local holyStart = closure({ID.ASTROLOGY, ID.SAILING, ID.WRITING, ID.ARCHERY, ID.MASONRY, ID.BRONZE_WORKING, ID.THE_WHEEL})
 local holyOrder, holyT, holySpent = traceLane("holy", holyStart, {founded = true})

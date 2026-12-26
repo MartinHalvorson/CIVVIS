@@ -654,6 +654,14 @@ checkout; the last three are not behind a platform check):
   `CivilizationVI_DX12.exe`), checks the runs folder for SQLite `ATTACH`
   apostrophes (allowing spaces like `C:\Temp\civvis runs`), and reports runtime
   signing state with platform first-run guidance.
+- **A player called O'Neil could not start a game** (found 2026-12-25 by running
+  the self-check with such a home folder). Civ VI drops an apostrophe from the
+  path it attaches, and the runs folder is in the player's home, so the app
+  stopped and asked for an environment variable. The app now keeps such a
+  player's games in `%ProgramData%\CIVVIS-ONeil` (on a Mac
+  `/Users/Shared/CIVVIS-ONeil`). Spaces, umlauts and Chinese characters in the
+  name need nothing: the same self-check passes with them. What Civ VI itself
+  does with such a path has not been tried in a game.
 - **Every decision worker died on its first board** (measured: the first
   Windows run of the bundle job). `civ6_decision_trace.py` checks that the
   decider binary did not change while it hashed it by comparing `os.stat` of
@@ -1191,7 +1199,8 @@ decider and all.
 Everything verifiable without signing secrets or a Windows Civilization VI PC
 is automated in `tools/package_hotseat.py` (`--signing-preflight` and
 `--verify-signature`), `tools/hotseat_release_gate.py` (`check-secrets`,
-`audit-release`, `windows-checklist`, and `gate`), and
+`check-drift`, `check-workflow`, `audit-release`, `windows-checklist`, and
+`gate`), and
 `.github/workflows/hotseat-bundle.yml` (per-Mach-O signature + hardened-runtime
 + notarization verification on macOS, post-sign `Get-AuthenticodeSignature`
 `Status == Valid` verification across `CIVVIS.exe`, `civvis-hotseat.exe`, and
@@ -1223,23 +1232,32 @@ release drift, `2` = invocation or environment error):
 #    (also emits exact non-sensitive `gh secret set` commands for any missing secrets):
 python3 tools/hotseat_release_gate.py check-secrets --local-preflight
 
-# 2. Audit the published `hotseat` GitHub Release read-only:
+# 2. Check whether the published `hotseat` release has drifted behind `main` on
+#    Hot Seat / desktop companion paths (reports unshipped commits & diverged branch SHAs):
+python3 tools/hotseat_release_gate.py check-drift --head origin/main
+
+# 3. Verify `.github/workflows/hotseat-bundle.yml` secret names, archive asset names,
+#    permissions, `--prerelease --latest=false` guards, and PR trigger paths match 1-to-1:
+python3 tools/hotseat_release_gate.py check-workflow
+
+# 4. Audit the published `hotseat` GitHub Release read-only:
 #    verifies isPrerelease=true, never "latest", SHA256SUMS.txt coverage & digests
 #    (including windows-arm64 when present), commit lag vs main, critical Hot Seat
 #    fixes (#9048, #9307, #9331), release-note signing status, and (optionally)
 #    downloads & verifies every Mach-O signature inside the macOS zip:
 python3 tools/hotseat_release_gate.py audit-release --verify-macos-signature
 
-# 3. Export the executable 8-item Windows x86-64 Civ VI verification checklist
+# 5. Export the executable 8-item Windows x86-64 Civ VI verification checklist
 #    and blank machine-readable JSON receipt template:
 python3 tools/hotseat_release_gate.py windows-checklist --format markdown
 python3 tools/hotseat_release_gate.py windows-checklist --format receipt --out windows-receipt.json
 
-# 4. Validate a filled-in Windows receipt (exits 0 only when all 8 proofs pass):
+# 6. Validate a filled-in Windows receipt (exits 0 only when all 8 proofs pass):
 python3 tools/hotseat_release_gate.py windows-checklist --validate-receipt windows-receipt.json
 
-# 5. Run all three checks together as one public-release gate:
-python3 tools/hotseat_release_gate.py gate --verify-macos-signature --windows-receipt windows-receipt.json --json
+# 7. Run all checks together as one public-release gate (separating local code &
+#    workflow readiness from external operator prerequisites):
+python3 tools/hotseat_release_gate.py gate --local-preflight --verify-macos-signature --windows-receipt windows-receipt.json --json
 ```
 
 #### Operator signing & publish runbook

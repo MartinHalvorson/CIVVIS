@@ -242,6 +242,23 @@ fn menelik_turns_a_hills_citys_finished_faith_into_science_and_culture() {
     );
     let on_hills = g.city_yields(capital);
     assert!(on_hills.faith > 0.0);
+    // The league pays 10%, and on a resource he can see as well.
+    let mut league = g.clone();
+    let abilities = &mut league.edit_rules().abilities;
+    abilities.trait_faith_into_science_hills = 10.0;
+    abilities.trait_faith_into_science_resource = 10.0;
+    for (hills, resource, share) in [
+        (true, None, 2.0),
+        (false, Some("wheat"), 2.0),
+        (false, Some("uranium"), 0.0),
+        (false, None, 0.0),
+    ] {
+        let tile = league.map.tiles.get_mut(&center).unwrap();
+        tile.hills = hills;
+        tile.resource = resource.map(crate::name::Name::new);
+        let paid = league.faith_to_science_and_culture(row, &league.cities[&capital], 20.0);
+        assert_eq!(paid, share, "{resource:?}");
+    }
     assert!(on_hills.science > flat_ground.science && on_hills.culture > flat_ground.culture);
 }
 

@@ -66,6 +66,8 @@ mod great_people_used;
 mod host_deaths;
 mod laser_power;
 mod native_builder_denials;
+mod native_city_rules;
+use native_city_rules::NativeCityRules;
 mod previewed_cards;
 pub use great_people_used::UsedGreatPeople;
 pub use native_builder_denials::BuilderWorkVerb;
@@ -1717,6 +1719,7 @@ struct NativeBaseKey {
     height: i32,
     seed: u64,
     city_states: usize,
+    city_rules: NativeCityRules,
 }
 
 thread_local! {
@@ -1730,6 +1733,7 @@ thread_local! {
 /// as in the live games up to 2026-12-24.
 const FIRST_LIVE_ID: u32 = 50;
 
+#[cfg(test)]
 pub(crate) fn native_base_game(
     players: usize,
     width: i32,
@@ -1737,12 +1741,31 @@ pub(crate) fn native_base_game(
     seed: u64,
     city_states: usize,
 ) -> crate::game::Game {
+    native_base_game_with_rules(
+        players,
+        width,
+        height,
+        seed,
+        city_states,
+        NativeCityRules::Current,
+    )
+}
+
+fn native_base_game_with_rules(
+    players: usize,
+    width: i32,
+    height: i32,
+    seed: u64,
+    city_states: usize,
+    city_rules: NativeCityRules,
+) -> crate::game::Game {
     let key = NativeBaseKey {
         players: players.max(2),
         width: width.max(1),
         height: height.max(1),
         seed,
         city_states,
+        city_rules,
     };
     NATIVE_BASE_GAME.with(|cached| {
         let mut cached = cached.borrow_mut();
@@ -1759,7 +1782,9 @@ pub(crate) fn native_base_game(
             500,
             key.city_states,
         );
-        Arc::make_mut(&mut game.rules).enable_unknown_terrain();
+        let rules = game.edit_rules();
+        rules.enable_unknown_terrain();
+        key.city_rules.apply(rules);
         // This board plans and never plays. Every decision starts from this one
         // clone, so whatever the stream holds here is rolled again each time.
         // Up to 2026-12-24 that was what map making had left over: over ten
@@ -1811,7 +1836,30 @@ fn rebuild_game_with_city_states(
     seed: u64,
     city_states: usize,
 ) -> crate::game::Game {
-    let mut game = native_base_game(players, snapshot.width, snapshot.height, seed, city_states);
+    rebuild_game_with_rules(
+        snapshot,
+        players,
+        seed,
+        city_states,
+        NativeCityRules::Current,
+    )
+}
+
+fn rebuild_game_with_rules(
+    snapshot: &Snapshot,
+    players: usize,
+    seed: u64,
+    city_states: usize,
+    city_rules: NativeCityRules,
+) -> crate::game::Game {
+    let mut game = native_base_game_with_rules(
+        players,
+        snapshot.width,
+        snapshot.height,
+        seed,
+        city_states,
+        city_rules,
+    );
 
     apply_terrain(&mut game, snapshot);
     game
@@ -2665,6 +2713,9 @@ pub struct Seat {
     pub leader: String,
     #[serde(default)]
     pub difficulty: String,
+    /// The actual ruleset reported by the seat. Older logs may omit it.
+    #[serde(default)]
+    pub ruleset: Option<String>,
     /// A computer player's seat in a person's game (`tools/civ6_solo.py`): the host pays
     /// it the difficulty's bonuses. Every other seat we play is a person's.
     #[serde(default)]
@@ -3339,7 +3390,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "faith", "faith_per_turn",
         "faith_sources", "science",
         "culture", "public_stats", "score", "dvp", "favor", "congress_dvp",
-        "spy_capacity",
+        "spy_capacity", "spies_travelling", "spies_captured",
         // Consumed since the stockpile import (`seat.strategic_resources`) and
         // absent here until 2026-08-26, so every live state record filed a
         // `schema:state.strategic_resources` gap that was not one.
@@ -3906,6 +3957,8 @@ fn apply_host_research(
         .map(|name| crate::name::Name::new(&name))
         .filter(|name| !player.civics.contains(name))
         .collect();
+    game.recall_resource_builds(0);
+    let player = &mut game.players[0];
     // GetCulturalProgress includes the Inspiration. Keep only outstanding
     // amounts for this seat and snapshot, even when refreshing an old save.
     player.banked_inspirations.clear();
@@ -5341,8 +5394,15 @@ fn blocked_production_from(
 
 /// Keep the production block and the AI's count of remaining Spy slots in
 /// agreement, including for leaders who earn a slot outside the civic tree.
-fn block_live_spy_production(game: &mut crate::game::Game, capacity: Option<i64>) {
+///
+/// The host takes a Spy off the map while it travels and while a rival holds it, and
+/// either keeps its slot (`docs/FIDELITY.md`, "Spies the unit list leaves out"). One on
+/// its way is still ours to post; a captured one is a slot less.
+fn block_live_spy_production(game: &mut crate::game::Game, state: &StateSnapshot) {
     use crate::game::MIRRORED_SEAT;
+    let captured = state.spies_captured.unwrap_or(0).max(0);
+    let travelling = state.spies_travelling.filter(|&count| count > 0);
+    let capacity = state.spy_capacity.filter(|&limit| limit >= 0);
     // Each rebuild and sync replaces blocked_production with the host's
     // current refusals before seating the Spies. Only add a capacity block.
     // Removing a block here would undo an actual refusal in that city.
@@ -5350,8 +5410,10 @@ fn block_live_spy_production(game: &mut crate::game::Game, capacity: Option<i64>
         .spies
         .values()
         .filter(|spy| spy.owner == MIRRORED_SEAT && spy.captured_by.is_none())
-        .count() as i64;
-    game.observed_spy_capacity = capacity.filter(|&limit| limit >= 0);
+        .count() as i64
+        + travelling.unwrap_or(0);
+    game.observed_spies_travelling = travelling;
+    game.observed_spy_capacity = capacity.map(|limit| (limit - captured).max(0));
     if game.observed_spy_capacity.is_some_and(|limit| held < limit) {
         return;
     }
@@ -6536,7 +6598,7 @@ fn civvis_production_item(
     }
     // Firaxis's repeatable district grants use implementation names while
     // CIVVIS keeps their player-facing names. The outbound bridge already
-    // translates these seven aliases; mirror the same vocabulary inbound so a
+    // translates these aliases; mirror the same vocabulary inbound so a
     // city actively running one never appears idle and gets its queue replaced.
     let project_alias = match civ6.to_ascii_uppercase().as_str() {
         "PROJECT_ENHANCE_DISTRICT_CAMPUS" => Some("campus_research_grants"),
@@ -6546,6 +6608,9 @@ fn civvis_production_item(
         "PROJECT_ENHANCE_DISTRICT_ENCAMPMENT" => Some("encampment_training"),
         "PROJECT_ENHANCE_DISTRICT_INDUSTRIAL_ZONE" => Some("industrial_zone_logistics"),
         "PROJECT_ENHANCE_DISTRICT_THEATER" => Some("theater_square_festival"),
+        // A Water Park runs these under rows of its own.
+        "PROJECT_WATER_BREAD_AND_CIRCUSES" => Some("bread_and_circuses"),
+        "PROJECT_WATER_CARNIVAL" => Some("carnival"),
         // The three space-race rows `civvis_orders` spells the other way; the
         // fourth, `PROJECT_TERRESTRIAL_LASER`, reaches its CIVVIS name through
         // the unique-prefix rule in `civvis_node_name`.
@@ -8181,7 +8246,7 @@ pub fn rebuild_from_state(
     max_turns: u32,
     frontier_depth: u32,
 ) -> Reconstruction {
-    let mut game = rebuild_game_with_city_states(
+    let mut game = rebuild_game_with_rules(
         snapshot,
         players.max(2),
         seed,
@@ -8192,6 +8257,7 @@ pub fn rebuild_from_state(
                 .filter(|minor| minor.is_city_state())
                 .count(),
         ),
+        NativeCityRules::for_seat(&state.seat),
     );
     // Keep the generated minor player slots, but none of their generated cities
     // or territory describes the Firaxis world being mirrored.
@@ -9092,7 +9158,7 @@ pub fn rebuild_from_state(
     game.host_plot_purchases = std::sync::Arc::new(menus.plot_purchases);
     game.replace_host_menus(menus.buildable, menus.purchasable, menus.district_plots);
     seat_live_spies(&mut game, state);
-    block_live_spy_production(&mut game, state.spy_capacity);
+    block_live_spy_production(&mut game, state);
     let blocked_purchases =
         blocked_production_from(&state.refused_purchases, &city_ids, &game.rules);
     if std::env::var("CIVVIS_DEBUG_PURCHASE_BLOCK").is_ok() {
@@ -10347,7 +10413,7 @@ impl LiveMirror {
         // no plan of ours worth preserving.
         if skip_rivals {
             seat_live_spies(&mut self.game, state);
-            block_live_spy_production(&mut self.game, state.spy_capacity);
+            block_live_spy_production(&mut self.game, state);
             apply_governor_state(&mut self.game, state, &mut self.unmapped);
             apply_great_person_points(&mut self.game, state, &mut self.unmapped);
             apply_strategic_stockpiles(&mut self.game, state, &mut self.unmapped);
@@ -10741,7 +10807,7 @@ impl LiveMirror {
         // The posting can name a newly observed foreign city. Resolve it
         // after the same whole-board reconstruction as the district itself.
         seat_live_spies(&mut self.game, state);
-        block_live_spy_production(&mut self.game, state.spy_capacity);
+        block_live_spy_production(&mut self.game, state);
     }
 }
 

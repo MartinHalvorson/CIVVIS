@@ -1,0 +1,306 @@
+//! A city is founded: the City Center and the land it opens with, what its owner's rules give
+//! it, and the news of it.
+//!
+//! The Loyalty forecast stands the same city on a copy of the board, without the news.
+
+use super::*;
+
+impl City {
+    /// A City Center and one Citizen: nothing built, and no land yet.
+    pub(in crate::game) fn new(id: u32, owner: usize, pos: Pos) -> City {
+        City {
+            id,
+            name: String::new(),
+            owner,
+            pos,
+            pop: 1,
+            food: 0.0,
+            production: 0.0,
+            production_progress: Default::default(),
+            leftover_production: 0.0,
+            strategic_resource_commitments: Default::default(),
+            border_culture: 0.0,
+            border_tiles_grown: 0,
+            hp: 200,
+            buildings: Vec::new(),
+            products: Vec::new(),
+            building_eras: Default::default(),
+            pillaged_buildings: Default::default(),
+            ruined: Default::default(),
+            atheist_pressure: starting_atheist_pressure(),
+            districts: Default::default(),
+            wonders: Default::default(),
+            owned_tiles: Vec::new(),
+            queue: Vec::new(),
+            original_owner: owner,
+            is_capital: false,
+            struck: false,
+            extra_strikes_used: 0,
+            wall_hp: 0,
+            encampment_hp: 0,
+            encampment_wall_hp: 0,
+            encampment_struck: false,
+            encampment_extra_strikes_used: 0,
+            encampment_last_attacked: 0,
+            encampment_pillaged: false,
+            center_pillaged: false,
+            defending_districts: Vec::new(),
+            last_attacked: 0,
+            pressure: Default::default(),
+            loyalty: 100.0,
+            free_city_pressure: Default::default(),
+            captured_from: None,
+            religion_next_seen: None,
+            palace: None,
+            occupied_from: None,
+            occupation_grievance: None,
+            won_in_war: false,
+            held_before: None,
+            freed_by: None,
+            asks_to_join: false,
+            refused_by: Default::default(),
+            reactor_age: 0,
+            great_person_foreign_route_gold: 0.0,
+            keepsakes: Default::default(),
+        }
+    }
+}
+
+impl Game {
+    pub(crate) fn found_city_for(&mut self, pid: usize, pos: Pos, name: Option<String>) -> u32 {
+        let (cid, for_the_crown) = self.raise_city(pid, pos, name);
+        self.recount_districts_at_a_founding(pid);
+        if for_the_crown {
+            self.grant_strongest(pid, pos, |class| class == "melee");
+        }
+        cid
+    }
+
+    /// Place a city for `pid` at `pos`.
+    ///
+    /// Public so a mirrored game can be given the empire it is mirroring.
+    /// `mirror::rebuild_game` rebuilds the MAP; without the cities, every score
+    /// that reads spacing or owned territory is evaluated against an empty world —
+    /// which made CIVVIS's settle ranking recommend plots two tiles from the real
+    /// capital, illegal at Civilization VI's own `CITY_MIN_RANGE` of 3.
+    ///
+    /// The city already stands, so nothing that comes with founding one comes
+    /// again: a board rebuilt every turn gave Victoria's first city on each
+    /// continent a new soldier every turn, and the seat could count on a garrison
+    /// that was not there.
+    pub fn place_city(&mut self, pid: usize, pos: Pos, name: Option<String>) -> u32 {
+        self.raise_city(pid, pos, name).0
+    }
+
+    /// A new city of `pid`'s at `pos`, and whether it is Victoria's first on
+    /// its continent ([`Game::settle_for_pax_britannica`]).
+    fn raise_city(&mut self, pid: usize, pos: Pos, name: Option<String>) -> (u32, bool) {
+        let name = name.unwrap_or_else(|| self.next_city_name(pid));
+        let is_minor = self.players[pid].is_minor;
+        let cid = self.stand_city(pid, pos);
+        self.cities.get_mut(&cid).unwrap().name = name.clone();
+        self.claim_opening_tiles(cid);
+        let opening = self.cities[&cid].owned_tiles.clone();
+        self.take_sites_inside(cid, &opening);
+        if self.cities[&cid].is_capital {
+            if let Some(continent) = self.map.tiles[&pos].continent {
+                self.players[pid]
+                    .counters
+                    .insert(format!("discovered_continent:{continent}"), 1);
+                self.first_historic_moment(pid, &format!("continent:{continent}"), None, None);
+            }
+            self.phoenicia_knows_writing(pid);
+        }
+        self.reveal(pid, pos, 3);
+        self.note(pid, "Cities", format!("founded {name}"), Some(pos));
+        if !is_minor {
+            self.note_city_founding_moments(pid, pos);
+        }
+        (cid, !is_minor && self.settle_for_pax_britannica(pid, pos))
+    }
+
+    fn next_city_name(&self, pid: usize) -> String {
+        let civ = &self.players[pid].civ;
+        let founded = self
+            .cities
+            .values()
+            .filter(|city| city.original_owner == pid)
+            .count();
+        match city_names(civ).get(founded) {
+            Some(name) => name.to_string(),
+            None => format!("{civ} {}", founded + 1),
+        }
+    }
+
+    /// The city `pid` has at `pos` once it is founded, and the land it opens with. It has no
+    /// name, and nobody hears of it.
+    pub(in crate::game) fn stand_city(&mut self, pid: usize, pos: Pos) -> u32 {
+        let is_major = !self.players[pid].is_minor;
+        let cid = self.next_id;
+        self.next_id += 1;
+        let mut city = City::new(cid, pid, pos);
+        city.is_capital = is_major
+            && !self
+                .cities
+                .values()
+                .any(|other| other.original_owner == pid && other.is_capital);
+        city.palace = self.palace_passes_by_a_new_city(pid).then_some(false);
+        // It receives any Urban Defenses already unlocked.
+        city.wall_hp = self.city_max_wall_hp(&city);
+        if is_major
+            && self.dedication_active(pid, "hic_sunt_dracones")
+            && self.on_foreign_continent(pid, pos)
+        {
+            city.pop = 3;
+        }
+        if let Some(religion) = self.players[pid].religion.clone() {
+            if self.religion_belief_effect(&religion, crate::name!("new_city_religion")) > 0.0 {
+                city.pressure.insert(religion, 1000.0);
+            }
+        }
+        if is_major && self.founds_with_a_monument(pid) {
+            city.buildings.push(crate::name!("monument"));
+            city.building_eras
+                .insert(crate::name!("monument"), self.world_era);
+        }
+        Self::prepare_city_center(self.map.tiles.get_mut(&pos).unwrap());
+        city.owned_tiles = self.claim_opening_land(cid, pos);
+        self.city_by_pos.insert(&self.map.tiles, pos, cid);
+        self.cities.insert(cid, city);
+        cid
+    }
+
+    /// The new city `cid` takes its center, which another city of its owner's may have, and
+    /// the land around it that nobody has.
+    ///
+    /// A city-state included: `CivilizationLevels.StartingTilesForCity` is 6
+    /// for a full civilization and 5 for a city-state — calibrated by
+    /// Russia's `MODIFIER_PLAYER_ADJUST_CITY_TILES` Amount 5, which reads
+    /// as "+5 tiles beyond the ring", so 6 is the ring and the shipped
+    /// minor really does open one tile short. CIVVIS diverges here on
+    /// purpose: a deliberately neutral hole inside a city's own first ring
+    /// is unreadable on the map, and which of the six it should be is not
+    /// in the database anyway. The rule that keeps a city-state small is
+    /// the annexation gate, not this one tile — a minor still never takes
+    /// ground with its own Culture or Gold and grows only on Envoys.
+    fn claim_opening_land(&mut self, cid: u32, center: Pos) -> Vec<Pos> {
+        let before = self.map.tiles[&center].owner_city;
+        if let Some(before) = before.filter(|city| self.cities.contains_key(city)) {
+            self.lose_tile(before, center);
+        }
+        let mut land = vec![center];
+        land.extend(self.nbrs(center));
+        land.retain(|position| {
+            let Some(tile) = self.map.tiles.get_mut(position) else {
+                return false;
+            };
+            let free = *position == center || tile.owner_city.is_none();
+            if free {
+                tile.change_hands(Some(cid));
+            }
+            free
+        });
+        land
+    }
+
+    /// The City Center replaces improvements and clears removable features
+    /// (GameplayDB.Features.Removable). Floodplains, fissures, volcanic soil,
+    /// hills and resources stay. Site forecasts use the same rule on a copy.
+    pub(crate) fn prepare_city_center(tile: &mut Tile) {
+        if matches!(tile.feature.as_deref(), Some("forest" | "jungle" | "marsh")) {
+            tile.feature = None;
+        }
+        tile.improvement = None;
+        tile.improvement_owner = None;
+    }
+
+    pub(in crate::game) fn note_city_founding_moments(&mut self, pid: usize, pos: Pos) {
+        let Some(tile) = self.map.get(pos) else {
+            return;
+        };
+        let terrain = tile.terrain;
+        if terrain.starts_with("desert") {
+            self.add_historic_moment(pid, "MOMENT_CITY_BUILT_ON_DESERT");
+        } else if terrain.starts_with("snow") {
+            self.add_historic_moment(pid, "MOMENT_CITY_BUILT_ON_SNOW");
+        } else if terrain.starts_with("tundra") {
+            self.add_historic_moment(pid, "MOMENT_CITY_BUILT_ON_TUNDRA");
+        }
+        let (floodable_river, volcano, natural_wonders) = {
+            // The ball itself rather than a filter over the world: on a
+            // 57,762-tile globe that filter ran a path search per tile, about
+            // ten seconds for every city founded.
+            let nearby: Vec<&crate::world::Tile> = self
+                .map
+                .disk(pos, 2)
+                .into_iter()
+                .filter_map(|near| self.map.tiles.get(&near))
+                .collect();
+            (
+                nearby.iter().any(|near| {
+                    near.has_river()
+                        && matches!(
+                            near.feature.as_deref(),
+                            Some("floodplains" | "grassland_floodplains" | "plains_floodplains")
+                        )
+                }),
+                nearby.iter().any(|near| self.rules.is_volcano(near)),
+                nearby
+                    .iter()
+                    .filter(|near| self.tile_is_natural_wonder(near))
+                    .filter_map(|near| near.feature)
+                    .collect::<BTreeSet<Name>>(),
+            )
+        };
+        // The logged games pay these for the first city beside such a river,
+        // such a volcano and each Natural Wonder, and for none after it.
+        if floodable_river {
+            let first = "MOMENT_CITY_BUILT_NEAR_FLOODABLE_RIVER";
+            self.first_historic_moment(pid, "city_near_floodable_river", Some(first), None);
+        }
+        if volcano {
+            let first = "MOMENT_CITY_BUILT_NEAR_VOLCANO";
+            self.first_historic_moment(pid, "city_near_volcano", Some(first), None);
+        }
+        for wonder in natural_wonders {
+            let first = "MOMENT_CITY_BUILT_NEAR_NATURAL_WONDER";
+            self.first_historic_moment(pid, &format!("city_near:{wonder}"), Some(first), None);
+        }
+        if self.cities.values().any(|other| {
+            other.owner != pid
+                && self.players[other.owner].is_major()
+                && self.wdist(other.pos, pos) <= 5
+        }) {
+            self.add_historic_moment(pid, "MOMENT_CITY_BUILT_NEAR_OTHER_CIV_CITY");
+        }
+        if self.on_foreign_continent(pid, pos) {
+            if let Some(continent) = self.map.tiles[&pos].continent {
+                self.first_historic_moment(
+                    pid,
+                    &format!("settlement_on_continent:{continent}"),
+                    Some("MOMENT_CITY_BUILT_NEW_CONTINENT"),
+                    None,
+                );
+            }
+        }
+        let city_count = self.player_city_ids(pid).len();
+        let largest_other = self
+            .players
+            .iter()
+            .filter(|player| player.id != pid && player.alive && player.is_major())
+            .map(|player| self.player_city_ids(player.id).len())
+            .max()
+            .unwrap_or(0);
+        if city_count >= largest_other.saturating_add(3) {
+            self.first_historic_moment(
+                pid,
+                "largest_civilization_by_three_cities",
+                Some("MOMENT_CITY_BUILT_BECAME_LARGEST_CIV_BY_MARGIN"),
+                None,
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

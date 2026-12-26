@@ -2571,7 +2571,7 @@ pub struct BasicAi {
     explore_last: RefCell<HashMap<u32, ExploreProgress>>,
     /// Per unit: exploration goals proved unreachable, with the turn each
     /// expires. See `explore_dead_targets`.
-    explore_dead: RefCell<HashMap<u32, HashMap<Pos, u32>>>,
+    explore_dead: RefCell<HashMap<u32, crate::fast_map::FastMap<Pos, u32>>>,
     /// Per natural-wonder tile an explorer has been sent at, how the sweep of
     /// its pocket is going. Keyed by ground, so a rebuilt board keeps it.
     wonder_ring_watch: RefCell<HashMap<Pos, WonderRingWatch>>,
@@ -6379,6 +6379,7 @@ impl BasicAi {
         want_ranged: Option<bool>,
     ) -> Option<String> {
         let mut best: Option<(f64, String)> = None;
+        let can_train = g.can_train(pid, cid);
         for (name, spec) in &g.rules.units {
             if spec.class != "military" || spec.domain.as_deref() == Some("sea") {
                 continue;
@@ -6391,7 +6392,7 @@ impl BasicAi {
             if !matches_role {
                 continue;
             }
-            if !g.can_produce(pid, cid, &Item::Unit { unit: *name }) {
+            if !can_train(*name) {
                 continue;
             }
             let mut power = spec.strength.max(spec.ranged_attack_strength());
@@ -6455,6 +6456,7 @@ impl BasicAi {
         let mut land = 0.0_f64;
         let mut sea = 0.0_f64;
         for cid in city_ids {
+            let can_train = g.can_train(pid, *cid);
             for (name, spec) in &g.rules.units {
                 if spec.class != "military" {
                     continue;
@@ -6466,7 +6468,7 @@ impl BasicAi {
                 if power <= if naval { sea } else { land } {
                     continue;
                 }
-                if !g.can_produce(pid, *cid, &Item::Unit { unit: *name }) {
+                if !can_train(*name) {
                     continue;
                 }
                 if naval {
@@ -8123,23 +8125,9 @@ impl BasicAi {
             .collect()
     }
 
-    /// The district a civilization builds in place of `family`: its unique
-    /// replacement where it has one, otherwise the stock district. The engine
-    /// blocks the base district for civilizations with a replacement, exactly
-    /// as it does for unique units.
+    /// See [`Game::civ_district_variant`].
     pub(crate) fn civ_district(g: &Game, pid: usize, family: &str) -> Name {
-        let civ = g.players[pid].civ.as_str();
-        // Interned once: this took the registry lock for every district in
-        // the ruleset.
-        let family = Name::new(family);
-        g.rules
-            .districts
-            .iter()
-            .find(|(_, spec)| {
-                spec.replaces == Some(family) && spec.unique_to.as_deref() == Some(civ)
-            })
-            .map(|(name, _)| *name)
-            .unwrap_or(family)
+        g.civ_district_variant(pid, family)
     }
 
     /// The building this city should start in place of `family`: the stock

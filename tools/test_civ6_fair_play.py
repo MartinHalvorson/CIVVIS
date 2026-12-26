@@ -102,7 +102,11 @@ class FairPlay(unittest.TestCase):
         # allies see test_rivals_become_friends_only_as_a_person_could.
         self.assertEqual(sorted(set(CHANGES.findall(turns))),
                          ["PlayerManager.SetLocalObserverTo", "PlayerManager.SetLocalPlayerAndObserver", "UnitManager.FinishMoves",
-                          "diplomacy:SetHasAllied", "diplomacy:SetHasDeclaredFriendship"])
+                          "diplomacy:SetHasAllied", "diplomacy:SetHasDeclaredFriendship", "player:SetProperty"])
+        # Only the rival's saved AI fix plan may be written. No bonuses,
+        # resources, visibility or game rules belong in the handoff.
+        self.assertEqual(re.findall(r"player:SetProperty\(([^)]*)\)", turns),
+                         ['"CivvisRivalsMemory1", plan .. "|" .. plan .. "|0|0"'])
         self.assertEqual(re.findall(r"PlayerManager\.SetLocalObserverTo\(([^)]*)\)", turns), ["open.person"])
 
     def test_a_rival_declares_only_a_war_the_game_allows(self):

@@ -31,8 +31,10 @@ pub(crate) struct BeliefEffectTable {
     /// `[gold_per_city, gold_per_followers, gold_per_commercial_hub,
     ///   culture_per_followers, culture_per_foreign_followers, culture_per_theater_square,
     ///   science_per_followers, science_per_campus,
-    ///   faith_per_city, faith_per_foreign_city, faith_per_holy_site, yield_per_wonder_city]`.
-    founder_rows: Vec<Option<[f64; 12]>>,
+    ///   faith_per_city, faith_per_foreign_city, faith_per_holy_site, yield_per_wonder_city,
+    ///   gold_per_city_at_theology, faith_per_city_at_theology,
+    ///   foreign_followers_per_culture, foreign_followers_per_science]`.
+    founder_rows: Vec<Option<[f64; 16]>>,
     /// Whether this belief contributes any science or culture via founder yields.
     founder_has_sci_cul: Vec<bool>,
 }
@@ -47,7 +49,7 @@ impl BeliefEffectTable {
     fn build(rules: &crate::rules::Rules) -> Self {
         let mut by_id: Vec<BeliefSlot> = Vec::new();
         let mut effects_flat: Vec<(Name, f64)> = Vec::new();
-        let mut founder_rows: Vec<Option<[f64; 12]>> = Vec::new();
+        let mut founder_rows: Vec<Option<[f64; 16]>> = Vec::new();
         let mut founder_has_sci_cul: Vec<bool> = Vec::new();
         let empty = BeliefSlot {
             cat: Self::NONE_CAT,
@@ -129,6 +131,22 @@ impl BeliefEffectTable {
                                 .get("yield_per_wonder_city")
                                 .copied()
                                 .unwrap_or(0.0),
+                            spec.effects
+                                .get("gold_per_city_at_theology")
+                                .copied()
+                                .unwrap_or(0.0),
+                            spec.effects
+                                .get("faith_per_city_at_theology")
+                                .copied()
+                                .unwrap_or(0.0),
+                            spec.effects
+                                .get("foreign_followers_per_culture")
+                                .copied()
+                                .unwrap_or(0.0),
+                            spec.effects
+                                .get("foreign_followers_per_science")
+                                .copied()
+                                .unwrap_or(0.0),
                         ];
                         if row.iter().any(|&v| v != 0.0) {
                             founder_rows[id] = Some(row);
@@ -137,7 +155,9 @@ impl BeliefEffectTable {
                                 || row[5] != 0.0
                                 || row[6] != 0.0
                                 || row[7] != 0.0
-                                || row[11] != 0.0;
+                                || row[11] != 0.0
+                                || row[14] != 0.0
+                                || row[15] != 0.0;
                         }
                     }
                 }
@@ -692,6 +712,25 @@ impl Game {
         paid
     }
 
+    /// `ALLIANCE_YIELDS_FROM_FOLLOWING_ALLY_RELIGION`: at Level 3 of a Religious
+    /// Alliance, 1 Faith for each citizen of `pid`'s cities who follows the
+    /// religion the ally founded. The library pays it to the player
+    /// (`LOC_PLAYER_YIELD_FAITH_FROM_ALLIANCES`, 0x925d04), so no percentage of a
+    /// city touches it.
+    pub(super) fn faith_from_an_allys_religion(&self, pid: usize) -> f64 {
+        if self.players[pid].alliances.is_empty() {
+            return 0.0;
+        }
+        self.alliance_partner(pid, "religious", 3)
+            .and_then(|partner| self.players[partner].religion.as_deref())
+            .map_or(0.0, |religion| {
+                self.player_city_ids(pid)
+                    .iter()
+                    .map(|city| self.religious_followers_in_city(&self.cities[city], religion))
+                    .sum()
+            })
+    }
+
     fn beliefs_pay_founder(&self, pid: usize) -> Yields {
         let Some(religion) = self.players[pid].religion.as_deref() else {
             return Yields::default();
@@ -707,7 +746,7 @@ impl Game {
             .rules
             .belief_effect_table
             .get_or_init(|| BeliefEffectTable::build(&self.rules));
-        let mut coeffs = [0.0f64; 12];
+        let mut coeffs = [0.0f64; 16];
         let mut any_coeff = false;
         for &belief in beliefs {
             if let Some(Some(row)) = table.founder_rows.get(belief.id() as usize) {
@@ -720,15 +759,28 @@ impl Game {
         if !any_coeff {
             return Yields::default();
         }
-        let [gold_per_city, gold_per_followers, gold_per_commercial_hub, culture_per_followers, culture_per_foreign_followers, culture_per_theater_square, science_per_followers, science_per_campus, faith_per_city, faith_per_foreign_city, faith_per_holy_site, yield_per_wonder_city] =
+        let [gold_per_city, gold_per_followers, gold_per_commercial_hub, culture_per_followers, culture_per_foreign_followers, culture_per_theater_square, science_per_followers, science_per_campus, faith_per_city, faith_per_foreign_city, faith_per_holy_site, yield_per_wonder_city, gold_per_city_at_theology, faith_per_city_at_theology, foreign_followers_per_culture, foreign_followers_per_science] =
             coeffs;
+        // `BBG_UTILS_PLAYER_HAS_CIVIC_THEOLOGY_REQSET`, two rows of the league's.
+        let theology = (gold_per_city_at_theology != 0.0 || faith_per_city_at_theology != 0.0)
+            && self.players[pid].civics.contains(&crate::name!("theology"));
+        let (gold_per_city, faith_per_city) = if theology {
+            (
+                gold_per_city + gold_per_city_at_theology,
+                faith_per_city + faith_per_city_at_theology,
+            )
+        } else {
+            (gold_per_city, faith_per_city)
+        };
 
         let need_following = gold_per_city != 0.0 || faith_per_city != 0.0;
         let need_foreign_following = faith_per_foreign_city != 0.0;
         let need_all_followers = gold_per_followers != 0.0
             || culture_per_followers != 0.0
             || science_per_followers != 0.0;
-        let need_foreign_followers = culture_per_foreign_followers != 0.0;
+        let need_foreign_followers = culture_per_foreign_followers != 0.0
+            || foreign_followers_per_culture != 0.0
+            || foreign_followers_per_science != 0.0;
         let need_holy_sites = faith_per_holy_site != 0.0;
         let need_theater_squares = culture_per_theater_square != 0.0;
         let need_wonder_cities = yield_per_wonder_city != 0.0;
@@ -826,6 +878,14 @@ impl Game {
             }
         }
         let sacred_places = yield_per_wonder_city * wonder_cities;
+        // `PerXItems`: one for each full group.
+        let groups = |size: f64| {
+            if size > 0.0 {
+                (foreign_followers / size).floor()
+            } else {
+                0.0
+            }
+        };
         Yields {
             // ⚠ Every arm here has a belief that sets it, and that is
             // checked: `tools/civvis_inert.py` fails when this function prices
@@ -846,9 +906,11 @@ impl Game {
                 + sacred_places,
             culture: (culture_per_followers * followers).floor()
                 + (culture_per_foreign_followers * foreign_followers).floor()
+                + groups(foreign_followers_per_culture)
                 + culture_per_theater_square * theater_squares
                 + sacred_places,
             science: (science_per_followers * followers).floor()
+                + groups(foreign_followers_per_science)
                 + science_per_campus * campuses
                 + sacred_places,
             faith: faith_per_city * following
@@ -856,6 +918,26 @@ impl Game {
                 + faith_per_holy_site * holy_sites
                 + sacred_places,
             ..Yields::default()
+        }
+    }
+
+    /// The league's Defender of the Faith, which asks as well that the unit is the
+    /// one attacked. The rest of the test is `religious_combat_belief_bonus`'s.
+    pub(super) fn belief_defense_strength(&self, unit: &Unit) -> f64 {
+        let tables = super::embarkation::embark_unit_tables(&self.rules);
+        if !tables.belief_defends || tables.is_religious_combat_exempt(unit.kind) {
+            return 0.0;
+        }
+        let Some(religion) = self.players[unit.owner].religion.as_deref() else {
+            return 0.0;
+        };
+        let at_home = self.city_with_land(unit.pos).is_some_and(|city| {
+            city.owner == unit.owner && self.city_religion(city) == Some(religion)
+        });
+        if at_home {
+            self.religion_belief_effect(religion, crate::name!("friendly_city_defense_strength"))
+        } else {
+            0.0
         }
     }
 
@@ -990,9 +1072,14 @@ impl Game {
             .find(|city| self.city_has_palace(&self.cities[city]))
             .or_else(|| self.player_city_ids(pid).into_iter().min());
         if let Some(city) = capital {
-            for (effect, unit) in [("free_builder", "builder"), ("free_settler", "settler")] {
+            for (effect, unit) in [
+                ("free_builder", "builder"),
+                ("free_settler", "settler"),
+                ("free_warrior", "warrior"),
+            ] {
                 if self.pantheon_effect(pid, effect) > 0.0 {
-                    self.place_new_unit(unit, pid, self.cities[&city].pos);
+                    let unit = self.player_unit_replacement(pid, Name::new(unit));
+                    self.place_new_unit(&unit, pid, self.cities[&city].pos);
                 }
             }
         }

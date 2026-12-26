@@ -2272,6 +2272,20 @@ pub struct AdvancedAi {
     /// Optional single-turn counterfactual war intervention `(turn, override)`
     /// used by `decision_corpus` rollouts; `None` in ordinary play.
     forced_war_decision: Option<(u32, crate::ai::decision_ranker::WarDecisionOverride)>,
+    /// Optional schema-validated fog-honest turns 1–60 early production queue
+    /// ranker (`ai/decision_ranker.rs`). `None` by default so production play
+    /// is unchanged (`0.0%` overhead).
+    early_prod_ranker: Option<Arc<crate::ai::decision_ranker::EarlyProdRanker>>,
+    /// Runtime counters `(decisions_evaluated, overrides_applied)` when
+    /// `early_prod_ranker` is attached.
+    early_prod_ranker_stats: std::cell::Cell<(u64, u64)>,
+    /// Cached per-turn early-prod decisions `((turn, city_id) -> chosen_override)`
+    /// so multi-frame observed turns never double-count or flip mid-turn.
+    early_prod_turn_decisions: RefCell<BTreeMap<(u32, u32), Option<Item>>>,
+    /// Optional counterfactual production pin `(city_id, start_turn, item)`
+    /// used by `decision_corpus collect --domain early-prod-queue`; `None` in
+    /// ordinary play.
+    forced_early_prod: Option<(u32, u32, Item)>,
     /// Static settlement values are shared across every site search in one
     /// acting turn. `RefCell` keeps read-only callers ergonomic while the
     /// authoritative controller remains single-threaded; worker clones own
@@ -9856,6 +9870,9 @@ mod culture_work_purchase;
 
 /// A stronger rival that leads the Culture race is fought before it wins.
 mod culture_leader_war;
+/// A Culture seat behind in a duel leaves it for the World Congress: see
+/// `advanced/culture_leaves_for_congress.rs`.
+mod culture_leaves_for_congress;
 /// `diplo-seat-claims-the-competition`: see
 /// `advanced/diplo_competition_claim.rs`.
 mod diplo_competition_claim;
@@ -10777,6 +10794,8 @@ mod early_archers;
 /// the declaration, the vision guard on the march, and the continuation while
 /// the war pays. One opt-in gene; see `advanced/early_conquest.rs`.
 mod early_conquest;
+/// Optional runtime and counterfactual hook for `EarlyProdRanker`.
+mod early_prod_ranker_hook;
 /// `edge-unit-takes-the-soft-city`: see
 /// `advanced/edge_unit_takes_the_soft_city.rs`.
 mod edge_unit_takes_the_soft_city;
@@ -11262,6 +11281,32 @@ impl AdvancedAi {
         decision: Option<(u32, crate::ai::decision_ranker::WarDecisionOverride)>,
     ) {
         self.forced_war_decision = decision;
+    }
+
+    /// Attach or clear an optional schema-validated fog-honest turns 1–60 early
+    /// production queue ranker (`ai::decision_ranker::EarlyProdRanker`). Resets
+    /// the decision/override diagnostic counters.
+    pub fn set_early_prod_ranker(
+        &mut self,
+        ranker: Option<Arc<crate::ai::decision_ranker::EarlyProdRanker>>,
+    ) {
+        self.early_prod_ranker = ranker;
+        self.early_prod_ranker_stats.set((0, 0));
+        self.early_prod_turn_decisions.borrow_mut().clear();
+    }
+
+    /// Diagnostic `(decisions_evaluated, overrides_applied)` recorded while an
+    /// [`crate::ai::decision_ranker::EarlyProdRanker`] is attached.
+    pub fn early_prod_ranker_stats(&self) -> (u64, u64) {
+        self.early_prod_ranker_stats.get()
+    }
+
+    /// Pin one city's production (`(city_id, start_turn, item)`) until
+    /// completion for matched counterfactual rollouts (`decision_corpus`).
+    /// `None` restores ordinary production planning.
+    pub fn set_forced_early_prod(&mut self, forced: Option<(u32, u32, Item)>) {
+        self.forced_early_prod = forced;
+        self.early_prod_turn_decisions.borrow_mut().clear();
     }
 
     /// The durable objective/threat/retreat state for one individual unit.
@@ -12028,11 +12073,12 @@ impl AdvancedAi {
         self.seat_city_pace = true;
     }
 
-    /// `gene_screen --assigned-lanes-stay`: a seat assigned Religion, Science or
-    /// Diplomacy never leaves it for a race that looks better, which a live board
-    /// already rules out (`advanced/adaptive_early_victory.rs`,
+    /// `gene_screen --assigned-lanes-stay`: a seat assigned Religion, Science,
+    /// Culture or Diplomacy never leaves it for a race that looks better, which a
+    /// live board already rules out (`advanced/adaptive_early_victory.rs`,
     /// `advanced/science_leaves_for_culture.rs`,
-    /// `advanced/congress_leaves_for_culture.rs`), and one assigned Domination
+    /// `advanced/congress_leaves_for_culture.rs`,
+    /// `advanced/culture_leaves_for_congress.rs`), and one assigned Domination
     /// leaves only at the live clock (`advanced/stalled_conquest_takes_science.rs`).
     pub fn set_keeps_its_assignment(&mut self) {
         self.keeps_its_assignment = true;
@@ -15380,7 +15426,7 @@ impl AdvancedAi {
         // rules list from `rules.great_people`; so does this now. Iteration
         // order does not matter here — the winner is chosen by `max_by` with
         // an explicit `(kind, currency)` tie-break below.
-        for kind in g.rules.great_people_by_kind.keys() {
+        for kind in g.great_person_classes() {
             let kind = kind.as_str();
             let Some((_, person)) = g.current_great_person(kind) else {
                 continue;

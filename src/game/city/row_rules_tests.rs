@@ -150,9 +150,21 @@ fn the_colosseum_steadies_cities_near_its_own_plot() {
     let near = hex::offset_to_axial(12, 10);
     let far = hex::offset_to_axial(9, 10);
     let without = loyalty(&mut game, None);
-    // Its Amenities reach the town from the same plots.
+    // Its Amenities reach the town from the same plots, so the two are told
+    // apart by a board where only the Loyalty is left.
     assert!(loyalty(&mut game, Some(near)) >= without + 2.0);
     assert_eq!(loyalty(&mut game, Some(far)), without);
+    let rules = game.edit_rules();
+    rules.wonders.get_mut("colosseum").unwrap().amenity = 0.0;
+    let without = loyalty(&mut game, None);
+    for (site, more) in [(near, 2.0), (far, 0.0)] {
+        assert_eq!(loyalty(&mut game, Some(site)), without + more);
+        // The turn asks through the empire's own sums, a page asks the city.
+        let sums = game.loyalty_empire_ctx(0);
+        let town = &game.cities[&town];
+        let by_turn = game.city_loyalty_per_turn_with_ctx(town, Some(&sums));
+        assert_eq!(by_turn, without + more);
+    }
 }
 
 /// The Capital's Citizens press for one more, and the Capital is where the

@@ -1,17 +1,122 @@
 {
+  "autocracy": {
+    "effects": {
+      "capital_yields": {
+        "culture": null,
+        "faith": null,
+        "food": null,
+        "gold": null,
+        "production": null,
+        "science": null
+      },
+      "government_district_yields": {
+        "culture": 1,
+        "faith": 1,
+        "food": 1,
+        "gold": 1,
+        "production": 1,
+        "science": 1
+      },
+      "monument_yields": {
+        "food": 1,
+        "production": 1
+      }
+    },
+    "note": "+1 to every yield for a Government Plaza, a Diplomatic Quarter and each building in them. A Monument pays +1 Food and +1 Production in a city with a specialty district. +10% Production toward wonders."
+  },
   "communism": {
     "effects": {
-      "governor_production_per_pop": 1
+      "campus_science_pct": 10,
+      "governor_production_per_pop": 1,
+      "science_pct": null
     },
+    "note": "+1 Production for each Citizen in cities with a Governor. +10% Science in cities with a Campus. 30% less Tourism to and from other governments.",
     "slots": {
       "military": 2,
       "wildcard": 2
-    }
+    },
+    "tourism_intolerance": 30
+  },
+  "corporate_libertarianism": {
+    "effects": {
+      "armed_city_unit_production_pct": 50,
+      "combat_strength": 5,
+      "commercial_encampment_production_pct": null,
+      "commercial_hub_gold_pct": 25,
+      "fuel_per_turn": 5,
+      "science_pct": null,
+      "strength_reaches_carriers": 1,
+      "strength_reaches_robots": 1
+    },
+    "note": "+5 Combat Strength for every unit. +25% Gold in a city with a Commercial Hub, and +50% Production toward military units in one with a Harbor, an Encampment or an Aerodrome. +5 Oil, Aluminum and Uranium a turn, and 1 more of each Strategic resource from every improvement on one. 40% less Tourism to and from other governments.",
+    "tourism_intolerance": 40
+  },
+  "democracy": {
+    "effects": {
+      "alliance_points": null,
+      "allied_suzerain_trade_food": 5,
+      "allied_suzerain_trade_gold": 4,
+      "allied_suzerain_trade_production": 2,
+      "euphoric_yield_pct": 4
+    },
+    "note": "+5 Food, +2 Production and +4 Gold for both cities from Trade Routes to an ally's city or to a city-state you are Suzerain of. Gold buys at 15% less. A city with 8 Amenities to spare makes 4% more Gold, Culture and Faith.",
+    "tourism_intolerance": 0
+  },
+  "digital_democracy": {
+    "effects": {
+      "combat_strength": null,
+      "incoming_tourism_pct": -50,
+      "tourism_per_district": 2
+    },
+    "note": "+2 Amenities in every city, +2 Culture from each specialty district and +2 Tourism from each district. The Tourism of others is worth 50% less here.",
+    "tourism_intolerance": 0
+  },
+  "fascism": {
+    "effects": {
+      "attack_combat_strength": null,
+      "combat_strength": 5,
+      "strength_reaches_robots": 1,
+      "war_weariness_reduction_pct": null
+    },
+    "note": "+5 Combat Strength for every unit, and +50% Production toward units. 30% less Tourism to and from other governments.",
+    "tourism_intolerance": 30
   },
   "merchant_republic": {
+    "effects": {
+      "embarked_movement": 1,
+      "naval_movement": 1
+    },
+    "note": "+10% Gold in cities with a Governor. Ships and embarked units have +1 Movement. +15% Production toward districts.",
     "slots": {
       "diplomatic": 1,
       "wildcard": 2
     }
+  },
+  "monarchy": {
+    "effects": {
+      "renaissance_walls_culture": 2,
+      "walled_city_diplomatic_favor": null
+    },
+    "note": "+1 Housing for each level of Walls, and +2 Culture from Renaissance Walls. +50% Influence points."
+  },
+  "oligarchy": {
+    "effects": {
+      "civilian_home_start_movement": 1,
+      "melee_combat_strength": null,
+      "promotion_combat_strength": 1,
+      "unit_xp_pct": 40
+    },
+    "note": "+1 Combat Strength for each promotion a unit has. +40% combat experience. Civilian and support units have +1 Movement if they start their turn in friendly territory."
+  },
+  "synthetic_technocracy": {
+    "effects": {
+      "power_per_city": 10,
+      "project_production_pct": null,
+      "space_project_production_pct": 50,
+      "works_production_pct": 100
+    },
+    "modifiers": null,
+    "note": "+10 Power in every city, +50% Production toward the projects of the space race, and +100% toward the Campus, Harbor, Industrial Zone and Spaceport and their buildings. 40% less Tourism to and from other governments.",
+    "tourism_intolerance": 40
   }
 }

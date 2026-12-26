@@ -892,8 +892,8 @@ impl Game {
     ///   (`RANDOM_EVENT_FIRST_TIME_OCCURRENCE_BOOST`);
     /// * for the whole map otherwise, in proportion to its tiles;
     /// * wider with each degree of warming, by [`DisasterSpec::warming`];
-    /// * a whole number of the wheel's marks, ten to an occurrence, rounded
-    ///   down before the warming and again after it.
+    /// * a whole number of the wheel's marks, ten to an occurrence, and what
+    ///   the warming adds or takes is a whole number too.
     ///
     /// With no number fitted, those slices name 114 of the 120 disasters in
     /// three recorded games from the roll alone, and none on 145 turns that
@@ -922,8 +922,11 @@ impl Game {
                     // keeps 25.999… from losing one.
                     let cut = |tenths: f64| (tenths + 1e-9).floor();
                     let cool = cut(10.0 * occurrences * count);
-                    let per_game = cut(cool * (1.0 + spec.warming(severity) * degrees)) / 10.0;
-                    if per_game > 0.0 {
+                    let warming = cool * spec.warming(severity) * degrees;
+                    let per_game = (cool + cut(warming.abs()).copysign(warming)) / 10.0;
+                    // In a world cooled far enough a slice is less than
+                    // nothing. The host keeps it, so it gives room back.
+                    if per_game != 0.0 {
                         wheel.push(DisasterSlice {
                             class: *class,
                             severity,
@@ -1401,13 +1404,15 @@ impl Game {
         } else {
             (southern, northern)
         };
-        let ways = [straight, leaning, straight, leaning, other];
-        let ways = if belt < 5.0 { &ways[..2] } else { &ways[..] };
+        let to = |heading| self.map.compass_step(position, heading);
+        let own = [to(straight), to(leaning)];
         // A storm at the edge of the map takes one of the ways still open.
-        ways.iter()
-            .copied()
-            .filter_map(|heading| self.map.compass_step(position, heading))
-            .collect()
+        if belt < 5.0 {
+            own.into_iter().flatten().collect()
+        } else {
+            let all = [own[0], own[1], own[0], own[1], to(other)];
+            all.into_iter().flatten().collect()
+        }
     }
 
     /// What a step onto this tile takes from a storm's Movement.
@@ -1466,10 +1471,15 @@ impl Game {
         // when every leg into it is known.
         let mut ahead = BTreeMap::from([((0, storm.pos), 0)]);
         let mut legs: Vec<Leg> = Vec::new();
+        // The storm can come to one place with more or less Movement left.
+        let mut blows: BTreeMap<Pos, Vec<Pos>> = BTreeMap::new();
         while let Some(((spent, at), from)) = ahead.pop_first() {
-            let mut winds = self.winds(at);
+            let winds = blows.entry(at).or_insert_with(|| {
+                let mut winds = self.winds(at);
+                winds.sort_unstable();
+                winds
+            });
             let share = 1.0 / winds.len() as f64;
-            winds.sort_unstable();
             for ways in winds.chunk_by(|a, b| a == b) {
                 let next = ways[0];
                 let fresh = places.len();
@@ -1685,6 +1695,9 @@ impl Game {
     /// 750,000 here.
     pub(crate) const CO2_PER_POINT: f64 = 1_000.0;
 
+    /// The world's CO2. Carbon Recapture may take it below zero, and a world
+    /// cooler than it began has fewer disasters: the host's total read -9,677
+    /// in a logged game and its chance of a storm -3%.
     pub fn global_co2_emissions(&self) -> f64 {
         // A mirrored board carries the host's world total; its rivals'
         // emissions never cross, so the sum below would be ours alone.
@@ -1693,14 +1706,13 @@ impl Game {
             .as_ref()
             .and_then(|climate| climate.co2_total)
         {
-            return total.max(0.0);
+            return total;
         }
         let emitted = self
             .players
             .iter()
             .map(|player| player.co2_emissions)
-            .sum::<f64>()
-            .max(0.0);
+            .sum::<f64>();
         emitted * (1.0 + self.co2_surcharge_pct() / 100.0)
     }
 
@@ -1970,7 +1982,11 @@ impl Game {
     pub(super) fn process_climate(&mut self) {
         let points = self.climate_points();
         let target_phase = if points >= 2 { points - 1 } else { 0 }.min(7);
-        while self.climate_phase < target_phase {
+        // The host strikes with one event a turn and a rise of the sea is one:
+        // a world two points warmer in a turn has two rises on two turns. In
+        // `civvis-t12-20261214T210129Z` the level went from 4 to 6 on turn 163
+        // and the 3 m land flooded on turn 164.
+        if self.climate_phase < target_phase {
             self.climate_phase += 1;
             self.apply_climate_phase(self.climate_phase);
         }

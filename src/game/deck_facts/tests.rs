@@ -73,7 +73,7 @@ fn a_legacy_card_is_found_the_moment_it_is_slotted() {
     assert_eq!(kept(&game), with);
 
     // Another ruleset may leave no such cards.
-    let rules = Arc::make_mut(&mut game.rules);
+    let rules = game.edit_rules();
     rules.policies.get_mut(card).unwrap().legacy_effects = None;
     assert!(!game.deck_fact(0).holds_legacy);
     assert_eq!(kept(&game), without);

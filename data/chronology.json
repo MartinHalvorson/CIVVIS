@@ -7,9 +7,11 @@
     "A source is one of: `pr` (a pull request number), `commit` (a commit on main, for the first days, before pull requests), `ledger` (a game's tag on the ledger branch, under `runs/`), `data` (a file in this repository), `video` (a YouTube address) or `release` (a release tag). `says` is what the link reads as; without one the page words it from the kind.",
     "Dates are UTC days: a game's is the day its result was recorded (`utc` on its line of `results.jsonl`), a pull request's or commit's the day it reached main. A milestone that sums a stretch of days is dated on the stretch's last day.",
     "`beta/chronology_page_test.py` holds every milestone to this shape and checks the ones that restate a file in this repository against that file (`docs/civ6_ladder.json`, `data/performance/*.json`, `data/tournaments.json`). A figure read off the ledger branch says so in `checked` and names the day it was read: the ledger is not in this tree, so no test here can read it again.",
+    "Where the ledger's figures were read, for whoever reads them again: the ledger figures (first wins, weekly Deity records, game counts) were read off `results.jsonl` on the ledger branch as it stood at 2026-11-28T06:43:27Z, counting a game once by its best run as `tools/live_status.py` does; those of the milestones after 2026-12-10 were read off `results.jsonl`, `hotseat_testing.jsonl` and `benchmarks/self_play_hours.jsonl` at 2026-12-22T19:05:00Z. The commit count is `git rev-list --count main` at 6daa2053 the same day.",
+    "Write for a visitor who knows Civilization VI and nothing of this project: days as `Nov 5` (`11-05` is 11 May to half of them), and no word of ours that the sentence does not explain (ledger, headless, build, lane).",
     "To add a milestone, add a line here in date order. The page needs no other change."
   ],
-  "checked": "The ledger figures (first wins, weekly Deity records, game counts) were read off `results.jsonl` on the ledger branch as it stood at 2026-11-28T06:43:27Z, counting a game once by its best run as `tools/live_status.py` does; those of the milestones after 2026-12-10 were read off `results.jsonl`, `hotseat_testing.jsonl` and `benchmarks/self_play_hours.jsonl` at 2026-12-22T19:05:00Z. The commit count is `git rev-list --count main` at 6daa2053 the same day.",
+  "checked": "First wins, weekly Deity records and game counts were read from those records on Nov 28, 2026, each game counted once. The milestones after Dec 10 were read on Dec 22.",
   "categories": [
     {
       "key": "capability",
@@ -38,14 +40,14 @@
       "label": "Highest level beaten in Civilization VI",
       "was": "Lv 1 Settler",
       "now": "Lv 8 Deity",
-      "span": "81 days: 2026-08-16 to 11-05"
+      "span": "81 days: Aug 16 to Nov 5"
     },
     {
       "category": "capability",
       "label": "Lv 8 Deity games won, every victory allowed",
       "was": "0.7%",
       "now": "27%",
-      "span": "The first 766, to 2026-11-15: 5 won, then 84 of 312 in the 30 days to 12-16",
+      "span": "5 of the first 766, to Nov 15, then 84 of 312 in the 30 days to Dec 16",
       "live": "deity"
     },
     {
@@ -53,7 +55,7 @@
       "label": "A self-play game, the median",
       "was": "630 s",
       "now": "93 s",
-      "span": "Games of 2026-10-09 to 10-15, then of 11-21 to 11-22",
+      "span": "Games of Oct 9 to Oct 15, then of Nov 21 to Nov 22",
       "live": "self_play"
     },
     {
@@ -61,7 +63,7 @@
       "label": "Fastest whole game on video",
       "was": "52 s",
       "now": "under 6 s",
-      "span": "2026-11-11, then 11-21"
+      "span": "Nov 11, then Nov 21"
     }
   ],
   "milestones": [
@@ -71,28 +73,28 @@
       "major": true,
       "label": "Project starts",
       "title": "The project starts",
-      "detail": "The first commit is civ65 v0.1, a headless engine in the style of Civilization VI. It is renamed CIVVIS the same day.",
+      "detail": "The first version, civ65 v0.1, plays by rules in the style of Civilization VI, with nothing drawn on screen yet. It is renamed CIVVIS the same day.",
       "sources": [{"kind": "commit", "ref": "67c2dd97c21bda34b03a28aa98d530a5669cd4f7"}, {"kind": "commit", "ref": "73e42fc5efd38429102567b39bfaf1a697f59876"}]
     },
     {
       "date": "2026-07-21",
       "category": "performance",
       "title": "A Rust core on day one",
-      "detail": "The engine begins in Python, gets a Rust core at v0.3 and is pure Rust at v0.6, all on the first day.",
+      "detail": "The simulator begins in Python, gets a core in Rust, a faster language, at v0.3 and is all Rust at v0.6, on the first day.",
       "sources": [{"kind": "commit", "ref": "78f953617a6aaa41530e98da3bc1144b8550923e"}, {"kind": "commit", "ref": "1490dbc607663cbd591063d122c2359c4e806cae"}]
     },
     {
       "date": "2026-07-22",
       "category": "features",
       "title": "Watch a game in the browser",
-      "detail": "Spectator mode: every seat is played by the AI and the game is drawn in a browser page the engine serves.",
+      "detail": "Spectator mode: the AI plays every seat, and the game is drawn on a page in your browser.",
       "sources": [{"kind": "commit", "ref": "624df9ad07d45ef5260f61390a015703f87bcff7"}]
     },
     {
       "date": "2026-07-22",
       "category": "capability",
-      "title": "Strategies are rated, bred and gated",
-      "detail": "Within two days the AI strategies have an Elo rating from games against each other, a genetic loop that evolves their weights, and a statistical gate a new champion has to pass.",
+      "title": "Strategies are rated, bred and tested",
+      "detail": "Within two days the AI strategies have Elo ratings from games against each other, a loop that breeds new versions of them, and a statistical test that a new champion has to pass.",
       "sources": [{"kind": "commit", "ref": "2dcbaf1985105b029c43fc64217320bdbf13767e"}, {"kind": "commit", "ref": "f224d55207d59e1dca035a856a3effa17318ce01"}, {"kind": "commit", "ref": "f3a4dae1fc453b4ccefbf187387460d369960115"}]
     },
     {
@@ -106,7 +108,7 @@
       "date": "2026-07-25",
       "category": "other",
       "title": "Public, and built by a fleet of AI agents",
-      "detail": "The repository is public by this day, and a collaboration policy checked on every pull request keeps many AI coding agents working on one trunk.",
+      "detail": "The code is public by this day. Many AI coding agents work on it at once, and every change is checked against rules they all follow.",
       "sources": [{"kind": "pr", "ref": 224}, {"kind": "pr", "ref": 125}]
     },
     {
@@ -115,14 +117,14 @@
       "major": true,
       "label": "Plays the real Civ VI",
       "title": "CIVVIS takes a seat in the real Civilization VI",
-      "detail": "Computer control lands: a mod and a harness let the agent play a seat of Firaxis's own game. The first run on the ledger lasts 23 turns.",
+      "detail": "A mod, and a program beside the game, let CIVVIS play a seat in Firaxis's own Civilization VI. The first game on record lasts 23 turns.",
       "sources": [{"kind": "pr", "ref": 541}, {"kind": "ledger", "ref": "lad-7"}]
     },
     {
       "date": "2026-07-30",
       "category": "performance",
       "title": "One game across many cores, the same game",
-      "detail": "A deterministic executor runs a game's AI phases in parallel without changing the game that gets played.",
+      "detail": "The AI's work in one game is shared between the processor's cores, and the game comes out exactly the same.",
       "sources": [{"kind": "pr", "ref": 654}, {"kind": "pr", "ref": 657}]
     },
     {
@@ -131,49 +133,49 @@
       "major": true,
       "label": "civvis.ai live",
       "title": "civvis.ai goes live",
-      "detail": "The site publishes the browser build of the simulator and the downloads.",
+      "detail": "The site has the simulator to play in the browser, and the downloads.",
       "sources": [{"kind": "pr", "ref": 829}]
     },
     {
       "date": "2026-08-03",
       "category": "features",
       "title": "v0.6.0, the first release",
-      "detail": "The engine as one self-contained program for Windows, macOS and Linux, to download and run offline. v0.6.1 follows on 2026-08-07.",
+      "detail": "The simulator as one program for Windows, macOS and Linux, to download and run offline. v0.6.1 follows on Aug 7.",
       "sources": [{"kind": "release", "ref": "v0.6.0"}, {"kind": "release", "ref": "v0.6.1"}]
     },
     {
       "date": "2026-08-04",
       "category": "features",
-      "title": "Two lanes: a promoted site and a test site",
-      "detail": "civvis.ai serves a build that was promoted on purpose, while a second lane follows main as it changes.",
+      "title": "Two sites: the main one and a test site",
+      "detail": "civvis.ai shows a version that was chosen on purpose, while a test site follows the changes as they are made.",
       "sources": [{"kind": "pr", "ref": 1104}]
     },
     {
       "date": "2026-08-05",
       "category": "performance",
-      "title": "The same seed makes the same world on every build",
-      "detail": "Globe geometry goes through one maths library, so map generation is bit-identical across builds.",
+      "title": "The same seed makes the same world everywhere",
+      "detail": "A seed is the number a map is made from. The same one now gives exactly the same map in the downloaded program and in the browser.",
       "sources": [{"kind": "pr", "ref": 1254}]
     },
     {
       "date": "2026-08-16",
       "category": "capability",
       "title": "First win against Civilization VI's own AI",
-      "detail": "At Lv 1 Settler, in a game played the full 250 turns: the first win on the ledger, 18 days after the first run.",
+      "detail": "At Lv 1 Settler, in a game played the full 250 turns: the first win on record, 18 days after the first game.",
       "sources": [{"kind": "ledger", "ref": "civvis-20260816T054344Z"}, {"kind": "data", "ref": "docs/civ6_ladder.json"}]
     },
     {
       "date": "2026-08-19",
       "category": "capability",
       "title": "The gene screen",
-      "detail": "A change to how the AI plays ships as a gene that can be switched on or off, and one batch of games with random genomes prices every gene at once. Six days later the screen publishes its first 5,000-game batch.",
+      "detail": "A change to how the AI plays becomes a gene: a rule that can be switched on or off. Games with a random mix of genes then show what each one is worth, all in one batch. The first batch of 5,000 games is published six days later.",
       "sources": [{"kind": "pr", "ref": 2099}, {"kind": "pr", "ref": 2478}]
     },
     {
       "date": "2026-08-23",
       "category": "capability",
       "title": "Up the ladder to Lv 4 Prince in a week",
-      "detail": "First wins at Lv 2 Chieftain (08-18), Lv 3 Warlord (08-22) and Lv 4 Prince (08-23), each over the full 250 turns.",
+      "detail": "First wins at Lv 2 Chieftain (Aug 18), Lv 3 Warlord (Aug 22) and Lv 4 Prince (Aug 23), each over the full 250 turns.",
       "sources": [
         {"kind": "ledger", "ref": "civvis-20260818T175125Z"},
         {"kind": "ledger", "ref": "civvis-20260822T020434Z-cont-timeout1"},
@@ -199,21 +201,21 @@
       "date": "2026-10-05",
       "category": "capability",
       "title": "The 1,000th game against Civilization VI",
-      "detail": "Counting finished games on the ledger since the first on 2026-07-31. The 5,000th follows on 2026-11-20.",
+      "detail": "Counting the finished games on record since the first, on Jul 31. The 5,000th follows on Nov 20.",
       "sources": [{"kind": "ledger", "ref": "civvis-20261005T204728Z"}, {"kind": "ledger", "ref": "civvis-20261120T101840Z"}]
     },
     {
       "date": "2026-10-15",
       "category": "performance",
       "title": "The baseline: ten minutes a self-play game",
-      "detail": "In a batch of 3,480 six-player games played from 10-09 to 10-15, the median game takes 630 s, 2.9 s a turn.",
+      "detail": "In a batch of 3,480 six-player games played from Oct 9 to Oct 15, the median game takes 630 s, 2.9 s a turn.",
       "sources": [{"kind": "data", "ref": "data/performance/self_play_times.json"}]
     },
     {
       "date": "2026-10-30",
       "category": "capability",
       "title": "First win at Lv 7 Immortal",
-      "detail": "Greece, a Diplomatic victory on turn 194 on a four-player Pangaea. The first on six-player Continents follows on 11-03: Korea, Science, turn 198.",
+      "detail": "Greece, a Diplomatic victory on turn 194 on a four-player Pangaea. The first on six-player Continents follows on Nov 3: Korea, Science, turn 198.",
       "sources": [{"kind": "ledger", "ref": "civvis-20261030T204643Z"}, {"kind": "ledger", "ref": "civvis-20261103T025902Z"}]
     },
     {
@@ -239,7 +241,7 @@
       "date": "2026-11-16",
       "category": "capability",
       "title": "Deity beaten four ways",
-      "detail": "After Science: a Diplomatic victory (11-06, turn 172), a Religious one (11-10, turn 175) and a Culture one (11-16, turn 179).",
+      "detail": "After Science: a Diplomatic victory (Nov 6, turn 172), a Religious one (Nov 10, turn 175) and a Culture one (Nov 16, turn 179).",
       "sources": [
         {"kind": "ledger", "ref": "civvis-20261106T180143Z"},
         {"kind": "ledger", "ref": "civvis-20261110T113856Z"},
@@ -250,21 +252,21 @@
       "date": "2026-11-17",
       "category": "features",
       "title": "First hot seat game against a person",
-      "detail": "CIVVIS's flagship agent plays three seats of a real Civilization VI Hot Seat game against the project owner.",
+      "detail": "CIVVIS's main agent plays three seats of a real Civilization VI Hot Seat game against the project owner.",
       "sources": [{"kind": "pr", "ref": 5426}]
     },
     {
       "date": "2026-11-18",
       "category": "performance",
       "title": "A self-play game in under two and a half minutes",
-      "detail": "In a batch of 3,862 games played from 11-15 to 11-18 the median game takes 139 s, 0.66 s a turn: 4.5 times faster than October's, after dozens of changes that each play the same games in less time.",
+      "detail": "In a batch of 3,862 games played from Nov 15 to Nov 18 the median game takes 139 s, 0.66 s a turn: 4.5 times faster than October's, after dozens of changes that each play the same games in less time.",
       "sources": [{"kind": "data", "ref": "data/performance/self_play_times.json"}]
     },
     {
       "date": "2026-11-19",
       "category": "features",
       "title": "The AI Debugger",
-      "detail": "A timeline to step back along, jump on and set breakpoints on, then a screen split into two simulators.",
+      "detail": "Step back and forth through a game, jump to another turn, or have it stop at a moment you choose. A screen split into two simulators comes the same day.",
       "sources": [{"kind": "pr", "ref": 5498}, {"kind": "pr", "ref": 5506}]
     },
     {
@@ -278,7 +280,7 @@
       "date": "2026-11-21",
       "category": "performance",
       "title": "A whole game in under 6 seconds",
-      "detail": "Four players on a Tennis Ball map at Online speed, start to victory, on video. The record was 9 seconds on 11-17.",
+      "detail": "Four players on a Tennis Ball map at Online speed, start to victory, on video. The record was 9 seconds on Nov 17.",
       "sources": [
         {"kind": "video", "ref": "https://www.youtube.com/watch?v=iHlUWPIqr5g", "says": "the game in under 6 seconds"},
         {"kind": "data", "ref": "data/performance/fastest_game_videos.json"}
@@ -288,8 +290,8 @@
       "date": "2026-11-22",
       "category": "capability",
       "title": "Deity wins stop being rare",
-      "detail": "With every victory allowed, six players on Continents: 5 wins in the first 766 Deity games, to 11-15, or 0.7%. In the week of 11-16, 42 in 240, or 18%.",
-      "sources": [{"kind": "ledger", "ref": "results.jsonl", "says": "the ledger's results"}]
+      "detail": "With every victory allowed, six players on Continents: 5 wins in the first 766 Deity games, to Nov 15, or 0.7%. In the week of Nov 16, 42 in 240, or 18%.",
+      "sources": [{"kind": "ledger", "ref": "results.jsonl", "says": "our game records"}]
     },
     {
       "date": "2026-11-22",
@@ -302,14 +304,14 @@
       "date": "2026-11-22",
       "category": "performance",
       "title": "Games per minute: 18 on one machine",
-      "detail": "A new benchmark counts the self-play games finished in a minute with a worker on every core: 18.3 on an 18-core M5 Max. In the newest batch of games, played from 11-21 to 11-22, the median game takes 93 s.",
+      "detail": "A new benchmark counts the self-play games one machine finishes in a minute, with a game on every core: 18.3 on an 18-core M5 Max. In the newest batch of games, played from Nov 21 to Nov 22, the median game takes 93 s.",
       "sources": [{"kind": "pr", "ref": 5654}, {"kind": "data", "ref": "data/performance/games_per_minute.json"}, {"kind": "data", "ref": "data/performance/self_play_times.json"}]
     },
     {
       "date": "2026-11-22",
       "category": "features",
-      "title": "Charts/",
-      "detail": "Win Analytics and CIVVIS Performance open a Charts/ section on the site. AI Interpretability, ELO Rankings, Civ Analytics and AI Insights (now Unreviewed Gen AI Charts) join it within three days.",
+      "title": "The first charts",
+      "detail": "Win Analytics and CIVVIS Performance open a section of charts on the site. AI Interpretability, ELO Rankings, Civ Analytics and AI Insights (now Unreviewed Gen AI Charts) join it within three days.",
       "sources": [{"kind": "pr", "ref": 5650}, {"kind": "pr", "ref": 5664}, {"kind": "pr", "ref": 5736}, {"kind": "pr", "ref": 5805}]
     },
     {
@@ -329,8 +331,8 @@
     {
       "date": "2026-11-24",
       "category": "capability",
-      "title": "Fog-honest by default",
-      "detail": "The AI seats on the site decide from what a player in their seat could see, and nothing behind the fog.",
+      "title": "The AI stops seeing through the fog",
+      "detail": "The AI players on the site decide from what a player in their seat could see. They do not look behind the fog of war.",
       "sources": [{"kind": "pr", "ref": 5729}]
     },
     {
@@ -351,7 +353,7 @@
       "date": "2026-11-27",
       "category": "performance",
       "title": "What the browser costs: 1.7 times",
-      "detail": "One game played both ways, same seed, same 130 turns: 17.0 s on the native program and 29.5 s on the site's WebAssembly build.",
+      "detail": "One game played both ways, with the same seed and the same 130 turns: 17.0 s in the downloaded program and 29.5 s in the browser.",
       "sources": [{"kind": "data", "ref": "docs/SPEEDUP_TIMELINE.md"}]
     },
     {
@@ -360,7 +362,7 @@
       "major": true,
       "label": "Playable in Civ VI",
       "title": "Playable in your own Civilization VI",
-      "detail": "Hot seat becomes something to hand to a player: a cover hides CIVVIS's turns, you set the game up yourself, and the mod does nothing without its program running. Setup steps reach the README the next day.",
+      "detail": "Anyone can play CIVVIS in Hot Seat: a cover hides CIVVIS's turns, you set the game up yourself, and the mod does nothing unless its program is running. The setup steps are published the next day.",
       "sources": [{"kind": "pr", "ref": 5943}, {"kind": "pr", "ref": 5944}, {"kind": "pr", "ref": 5997}]
     },
     {
@@ -374,7 +376,7 @@
       "date": "2026-11-27",
       "category": "other",
       "title": "MIT licence",
-      "detail": "CIVVIS's own code goes under the MIT licence, with notices for the work of others it carries and a statement that it is a fan project. It was GPL from 2026-08-02 until the licence was taken off for review on 11-25.",
+      "detail": "CIVVIS's own code goes under the MIT licence, with notices for the work of others it carries and a statement that it is a fan project. It was GPL from Aug 2 until the licence was taken off for review on Nov 25.",
       "sources": [{"kind": "pr", "ref": 5933}, {"kind": "pr", "ref": 899}, {"kind": "pr", "ref": 5830}]
     },
     {
@@ -388,21 +390,21 @@
       "date": "2026-11-28",
       "category": "capability",
       "title": "Deity at even odds",
-      "detail": "Since 11-22: 59 wins in 340 Deity games, 17%, where an even seat among six would take 16.7%. Lv 4 Prince stands at 41 of 41. Tournament 7, a hundred Deity games with the Diplomatic victory off, ends 21 to 79.",
+      "detail": "Since Nov 22: 59 wins in 340 Deity games, 17%, where six equal players would each win 16.7%. Lv 4 Prince stands at 41 of 41. Tournament 7, a hundred Deity games with the Diplomatic victory off, ends 21 to 79.",
       "sources": [{"kind": "pr", "ref": 5997}, {"kind": "data", "ref": "data/tournaments.json"}]
     },
     {
       "date": "2026-11-28",
       "category": "other",
       "title": "Pull request 6,000",
-      "detail": "130 days in, main holds 6,290 commits. Pull request 2,000 merged on 08-18 and 4,000 on 10-09.",
+      "detail": "A pull request is one proposed change to the code. 130 days in, 6,290 changes have been saved to it. Pull request 2,000 went in on Aug 18 and 4,000 on Oct 9.",
       "sources": [{"kind": "pr", "ref": 6000}, {"kind": "pr", "ref": 2000}, {"kind": "pr", "ref": 4000}]
     },
     {
       "date": "2026-12-10",
       "category": "performance",
       "title": "31 games a minute: 45,000 a day",
-      "detail": "The headless benchmark's first runs: 31.0 games a minute on one machine, 9,300 times the pace of a person playing a five-hour game by hand. The fastest single game, a two-player duel, takes 0.74 s from launch to victory.",
+      "detail": "The first runs of a benchmark that draws nothing on screen: 31.0 games a minute on one machine, 9,300 times the pace of a person playing a five-hour game by hand. The fastest single game, a two-player duel, takes 0.74 s from launch to victory.",
       "sources": [{"kind": "pr", "ref": 6899}, {"kind": "data", "ref": "data/performance/games_per_minute.json"}, {"kind": "data", "ref": "data/performance/headless_benchmark.json"}]
     },
     {
@@ -423,14 +425,14 @@
       "date": "2026-12-16",
       "category": "capability",
       "title": "More than one Deity game in four",
-      "detail": "In the 30 days to 12-16, 84 of 312 Deity games with every victory allowed are won, or 27%. An even seat among six would take 16.7%.",
-      "sources": [{"kind": "ledger", "ref": "results.jsonl", "says": "the ledger's results"}]
+      "detail": "In the 30 days to Dec 16, 84 of 312 Deity games with every victory allowed are won, or 27%. Six equal players would each win 16.7%.",
+      "sources": [{"kind": "ledger", "ref": "results.jsonl", "says": "our game records"}]
     },
     {
       "date": "2026-12-17",
       "category": "capability",
       "title": "Three CIVVIS agents beat three of the RHAI mod",
-      "detail": "Hot Seat at Prince, three against three: after a loss in the first match, the second is won by a Science victory on turn 212. By 12-22 CIVVIS leads the series 13 to 4.",
+      "detail": "Hot Seat at Prince, three against three: after a loss in the first match, the second is won by a Science victory on turn 212. By Dec 22 CIVVIS leads the series 13 to 4.",
       "sources": [{"kind": "ledger", "ref": "rhai5-match-20261217T051110Z"}, {"kind": "ledger", "ref": "hotseat_testing.jsonl", "says": "every match"}]
     },
     {
@@ -439,7 +441,7 @@
       "major": true,
       "label": "A million games",
       "title": "One million self-play games",
-      "detail": "The self-play tournaments pass a million games, about two in three of them played in the five days to 12-18.",
+      "detail": "The self-play tournaments pass a million games, about two in three of them played in the five days to Dec 18.",
       "sources": [{"kind": "data", "ref": "beta/general_page.py", "says": "how General counts them"}]
     },
     {
@@ -453,7 +455,7 @@
       "date": "2026-12-20",
       "category": "features",
       "title": "On the Steam Workshop",
-      "detail": "Anyone can play CIVVIS's strategies in Civilization VI itself: a public beta, installed through Steam, for single-player games. First called CIVVIS Rivals, it is CIVVIS AI fix from 12-22.",
+      "detail": "Anyone can play CIVVIS's strategies in Civilization VI itself: a public beta, installed through Steam, for single-player games. First called CIVVIS Rivals, it has been CIVVIS AI fix since Dec 22.",
       "sources": [{"kind": "pr", "ref": 8347}, {"kind": "data", "ref": "docs/CIV6_WORKSHOP.md", "says": "how to install it"}]
     },
     {

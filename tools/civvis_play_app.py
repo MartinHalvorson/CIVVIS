@@ -1096,8 +1096,9 @@ RESUME_LOBBY_STEPS = (
 #: A Single Player game, from the main menu.
 SINGLE_STEPS = (
     "Open Single Player. Choose Create Game or Load Game. Saves keep their original bonuses.",
-    "With CIVVIS AI fix, pick your rivals under Choose AI. For a new Ancient Era game, "
-    "open Advanced Setup → CIVVIS bonuses. Keep Match game difficulty or pick a level.",
+    "With CIVVIS AI fix, pick your rivals under Choose AI. In Advanced Setup → CIVVIS bonuses, "
+    "keep Match game difficulty or pick a level. Version 10 adds Lv 4 with no bonuses "
+    "and supports starts in the Ancient Era and later eras.",
     "Press Start Game. To join a game already in progress, save it and load it again.",
 )
 
@@ -1419,9 +1420,16 @@ def single_screen(snapshot: Snapshot, want: Want, stop: tuple[str, str]) -> View
                         secondary=stop, tone="warn")
         rivals = "your computer rival" if len(seats) == 1 else f"your {len(seats)} computer rivals"
         levels = now.get("levels") or {}
-        selected = _bonus_name(now.get("requested"))
+
+        def name(level):
+            label = _bonus_name(level)
+            if label and level == 4 and now.get("requested") == 4:
+                label += " with no bonuses" if now.get("fair_prince") else " with Firaxis bonuses"
+            return label
+
+        selected = name(now.get("requested"))
         # Older saves can have different levels. Only living rivals count.
-        reported = {_bonus_name(levels.get(str(seat))) for seat in seats}
+        reported = {name(levels.get(str(seat))) for seat in seats}
         known = reported - {""}
         detail = ""
         if len(known) > 1:
@@ -1432,18 +1440,19 @@ def single_screen(snapshot: Snapshot, want: Want, stop: tuple[str, str]) -> View
             detail = f"The game could not verify {selected or 'the selected bonuses'} for every rival."
         if detail:
             return View("single_playing", "Check CIVVIS bonuses",
-                        f"Turn {turn}. {detail} To change bonuses, start a new Ancient Era game "
+                        f"Turn {turn}. {detail} To change bonuses, start a new game "
                         "with the standard starting rules.", secondary=stop, tone="warn")
-        confirmed = ""
-        if "" not in reported:
-            confirmed = f" CIVVIS bonuses confirmed at {next(iter(known))}."
-        elif selected:
-            confirmed = f" Checking {selected} as each rival takes a turn."
         if now.get("pending_units"):
             return View("single_playing", "Waiting for room for bonus units",
-                        f"Turn {turn}. CIVVIS plays {rivals}.{confirmed} The game will retry "
+                        f"Turn {turn}. CIVVIS plays {rivals}. The game will retry "
                         "each turn until there is space.",
                         secondary=stop, tone="warn")
+        confirmed = ""
+        if "" not in reported:
+            # Older Workshop saves report the level even when a unit is still waiting.
+            confirmed = f" CIVVIS bonus level confirmed at {next(iter(known))}."
+        elif selected:
+            confirmed = f" Checking {selected} as each rival takes a turn."
         return View("single_playing", "CIVVIS is playing your rivals",
                     f"Turn {turn}. CIVVIS plays {rivals}.{confirmed} Keep this window open. "
                     "Save, load or start another game as usual.",

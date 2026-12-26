@@ -71,7 +71,9 @@ local function game(refuse, set, X0)
 					if action:find("FRIEND") then return not friends end
 					return true
 				end,
-				DeclareWarOn = function(_, to, war, all) g.war = id .. ">" .. to .. " " .. war .. " " .. tostring(all) end,
+				DeclareWarOn = function(_, to, war, all)
+					if not g.ignoreWar then g.war = id .. ">" .. to .. " " .. war .. " " .. tostring(all) end
+				end,
 				IsAtWarWith = function(_, to) return g.war ~= nil and g.war:find(id .. ">" .. to, 1, true) == 1 end,
 				HasMet = function() return true end,
 				-- The interface has no `HasDeclaredFriendship` (single-20261225T033350Z t65).
@@ -937,6 +939,22 @@ assert(g.war == "1>0 surprise true" and #g.talks == 0)
 theirs(g); assert(g.talks[1] == "1>0 DECLARE_SURPRISE_WAR")
 -- Between rivals: war with its reason, never one the game forbids, and no session for
 -- what has no effect.
+do
+	local function declare(kind, ignored, target)
+		local h = game(0, person); fire(h.hooks.loaded); h.toFirst(); h.frame(0.01)
+		h.ignoreWar = ignored
+		h.agent.DiplomacyManager.RequestSession(1, target or 2, kind)
+		assert(h.X.CivvisSoloOpen.surprises == nil, "the attacker receives nothing")
+		h.agent.UI.RequestAction("end"); h.frame(0.01); h.frame(0.2); h.close(1); h.open(2)
+		assert(h.X.CivvisSoloOpen.seat == 2)
+		return h.X.CivvisSoloOpen.surprises
+	end
+	local surprised = declare("DECLARE_SURPRISE_WAR")
+	assert(surprised and surprised[1] == true, "the next seat hears a declared surprise")
+	assert(declare("DECLARE_GOLDEN_AGE_WAR") == nil, "another casus belli")
+	assert(declare("DECLARE_SURPRISE_WAR", true) == nil, "the game did not make war")
+	assert(declare("DECLARE_SURPRISE_WAR", false, 4) == nil, "another seat's business")
+end
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 ask = g.agent.DiplomacyManager.RequestSession
 ask(1, 4, "DECLARE_WAR_OF_RETRIBUTION"); assert(g.war == "1>4 retribution true")
@@ -1053,6 +1071,33 @@ fire(g.hooks.fought, 2, 70, 4, 5); fire(g.hooks.fought, 1, 70, 4, 5)
 for _ = 1, 5 do g.frame(0.02) end
 assert(done == 9 and killed == "7:3,4" and g.agent.CivvisFrames.wakeHeld == true)
 
+-- A mixed save keeps its current goal in both directions across the app boundary.
+do
+	local h = game(0, { age = 1, lineup = "mixed", bonuses = "fair4" })
+	local saved = "holy|moonshot|34|0"
+	h.shared.Players[1].GetProperty = function(_, k) if k == "CivvisRivalsMemory1" then return saved end end
+	h.shared.Players[1].SetProperty = function(_, k, v) if k == "CivvisRivalsMemory1" then saved = v end end
+	h.shared.CivvisControlConfig.SoloRoster = true
+	h.shared.CivvisControlConfig.SoloLoadCheck = true
+	local loadID = string.rep("B", 32)
+	local original, alias = h.shared.DB.Query
+	h.shared.DB.Query = function(sql)
+		if sql == "SELECT hex(randomblob(16)) AS load_id" then return {{load_id=loadID}} end
+		if sql:find("^ATTACH") and sql:find("civvisplans") then alias = true; return {} end
+		if alias then
+			if sql == "PRAGMA database_list" then return {{name="main"},{name="civvisplans",file="/o.sqlite"}} end
+			if sql:find("^DETACH") then alias = nil; return {} end
+			if sql:find("civvisplans.solo_plans") and sql:find(loadID, 1, true) then return {{seat=1, plan="swing"}} end
+		end
+		return original(sql)
+	end
+	fire(h.hooks.loaded)
+	assert(table.concat(h.log):find('"saved_plans":{"1":"moonshot"}', 1, true))
+	assert(table.concat(h.log):find('"requested_difficulty":4,"fair_prince":true,', 1, true))
+	h.open(0); h.close(0); h.open(1)
+	assert(saved == "swing|swing|0|0" and not alias, saved)
+end
+
 -- A game a person set up: every computer player of "Choose AI" is CIVVIS's while its
 -- program runs, and the mod's own AI stands down for them.
 g = game(0, { age = 1, lineup = "mixed" }); g.slot[4] = 3
@@ -1118,6 +1163,11 @@ do
 	fire(h.hooks.loaded)
 	assert(h.hidden == false and h.X.CivvisSoloSeats[1], "the next look finds them")
 end
+g = game(0, { age = 1, lineup = "split", bonuses = "fair4" }); fire(g.hooks.loaded)
+assert(table.concat(g.log):find('"requested_difficulty":4,"fair_prince":true,', 1, true))
+g = game(0, { age = 1, lineup = "split", bonuses = "ai4" }); fire(g.hooks.loaded)
+assert(table.concat(g.log):find('"requested_difficulty":4,', 1, true))
+assert(not table.concat(g.log):find("fair_prince"))
 g = game(0, { age = 1, lineup = "split", bonuses = "ai1" }); fire(g.hooks.loaded)
 assert(table.concat(g.log):find('"requested_difficulty":1,', 1, true))
 assert(g.X.CivvisSoloSeats[1] and not g.X.CivvisSoloSeats[2] and g.X.CivvisSoloSeats[3] and g.X.CivvisAiFixRest == ",2,4,")
@@ -1198,6 +1248,99 @@ g = game(0, set); fire(g.hooks.loaded); g.toFirst()
 g = game(0, set, g.X); fire(g.hooks.loaded); g.frame(0.1); g.close(0)
 assert(g.X.CivvisSoloOpen == nil and g.slot[1] == 3)
 
+-- An instant End Turn can beat both load callbacks. When the roster arrives, the
+-- same handoff is still possible until the game starts another turn.
+do
+	local function early(opts, old)
+		local h = game(0, opts or { age = 1, lineup = "split", bonuses = "ai8" }, old)
+		h.open(0)
+		return h
+	end
+	for _, lineup in ipairs({ "mixed", "split" }) do
+		local reports = { { seat = 1, status = "carried" } }
+		local h = early({ age = 1, lineup = lineup, bonuses = "ai8" },
+			{ CivvisSoloSeats = { [1] = true }, CivvisAiFixRest = ",", CivvisHandicapReports = reports })
+		h.close(0)
+		assert(h.slot[1] == 1 and h.told == nil, "no marking from the last game's roster")
+		fire(h.hooks.over)
+		fire(h.hooks.loaded)
+		assert(h.hidden == false and h.slot[1] == 3 and h.told == 1, "reserve seat 1 before its turn starts")
+		h.open(1)
+		local first = h.X.CivvisSoloOpen
+		assert(first and first.seat == 1 and h.agent.Game.GetLocalPlayer() == 1)
+		fire(h.hooks.loaded)
+		assert(h.X.CivvisSoloOpen == first and h.X.CivvisHandicapReports == reports)
+		local _, games = table.concat(h.log):gsub('"kind":"solo_game"', "")
+		assert(games == 1 and table.concat(h.log):find('"requested_difficulty":8', 1, true))
+	end
+	local h = early()
+	h.close(0); fire(h.hooks.begin); fire(h.hooks.loaded)
+	assert(h.slot[1] == 1, "the game returned the turn to the person")
+	h.close(0); h.open(1); assert(h.X.CivvisSoloOpen.seat == 1)
+	h = early()
+	h.close(0); h.open(1); fire(h.hooks.loaded)
+	assert(h.slot[1] == 1 and not h.X.CivvisSoloOpen, "a turn under way cannot be reserved")
+	h = early()
+	h.open(1); fire(h.hooks.over); fire(h.hooks.loaded)
+	assert(h.slot[1] == 1, "the core already started that rival before the end notification")
+	h = early()
+	h.close(0)
+	local roster = h.shared.PlayerManager.GetWasEverAliveMajors
+	h.shared.PlayerManager.GetWasEverAliveMajors = function() error("not ready") end
+	fire(h.hooks.loaded)
+	assert(h.hidden ~= false and h.slot[1] == 1, "wait for a successful load")
+	h.shared.PlayerManager.GetWasEverAliveMajors = roster
+	fire(h.hooks.loaded)
+	assert(h.hidden == false and h.slot[1] == 3, "the next load still has time to reserve it")
+	h = early()
+	h.defeated[1] = true
+	h.close(0); fire(h.hooks.loaded)
+	assert(h.slot[2] == 1 and h.slot[3] == 1, "do not bypass a living Firaxis seat")
+	h.open(2); assert(h.slot[3] == 3)
+	for _, opts in ipairs({ { age = 1, lineup = "firaxis" }, { age = 30, lineup = "mixed" },
+			{ age = 1, lineup = "mixed", online = true } }) do
+		h = early(opts)
+		h.close(0); fire(h.hooks.loaded)
+		assert(h.slot[1] == 1 and h.told == nil)
+	end
+	h = early()
+	h.close(0)
+	local nextGame = game(0, { age = 1, lineup = "mixed" }, h.X)
+	fire(h.hooks.over); fire(h.hooks.loaded); fire(nextGame.hooks.loaded)
+	assert(nextGame.slot[1] == 1 and h.slot[1] == 1, "a delayed event belongs to its old game")
+	h = early()
+	h.localPlayer = -1
+	h.close(0)
+	h.localPlayer = 0
+	fire(h.hooks.loaded)
+	assert(h.slot[1] == 1, "no person identified when the turn ended")
+end
+
+-- A companion that knows the load protocol waits for this map's answer.
+-- The game seed, turn, seat and companion tag can all repeat across loads.
+do
+	local h = game(0, { age = 1, lineup = "mixed", bonuses = "ai8" })
+	h.shared.CivvisControlConfig.SoloLoadCheck = true
+	local query, calls, id = h.shared.DB.Query, 0, nil
+	h.shared.DB.Query = function(sql)
+		if sql ~= "SELECT hex(randomblob(16)) AS load_id" then return query(sql) end
+		calls = calls + 1
+		return { { load_id = id } }
+	end
+	fire(h.hooks.loaded)
+	assert(h.hidden ~= false and not h.X.CivvisSoloLoad and not h.X.CivvisSoloSeats[1])
+	local failed = calls -- the mock delivers both load callbacks together
+	id = string.rep("A7", 16)
+	fire(h.hooks.loaded); fire(h.hooks.loaded)
+	assert(calls == failed + 1 and h.X.CivvisSoloLoad == id)
+	assert(table.concat(h.log):find('"load_id":"' .. id .. '"', 1, true))
+	h.toFirst(); assert(h.X.CivvisSoloOpen.seat == 1)
+	local old = game(0, { age = 1, lineup = "mixed" }, h.X)
+	fire(old.hooks.loaded)
+	assert(not old.X.CivvisSoloLoad and not table.concat(old.log):find("load_id"))
+	old.toFirst(); assert(old.X.CivvisSoloOpen.seat == 1)
+end
+
 -- A reload can keep ExposedMembers alive even when the next game uses
 -- the default difficulty and no bonus script runs. Leave reports for
 -- both scripts available until the old game has actually closed.
@@ -1269,6 +1412,11 @@ local function heartbeat(age, missing, windows)
 		end },
 	}, { __index = _G })
 	run("CivvisSoloLive.lua", env)
+	for _, mode in ipairs({"foundry", "forward"}) do
+		env.GameConfiguration = {GetValue = function() return mode end}
+		assert(not env.CivvisSoloLive() and #seen == 0, "old app must leave the roster to AI fix")
+	end
+	env.CivvisControlConfig.SoloRoster = true
 	local active = env.CivvisSoloLive()
 	assert(next(open) == nil, "the ping left an orders database attached")
 	local count = #seen
