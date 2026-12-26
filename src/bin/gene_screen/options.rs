@@ -94,6 +94,9 @@ pub(super) fn set_process_switches(args: &[String]) {
     if present(args, "--gift-map") {
         let _ = civvis::game::MAP_GIFT.set(number(args, "--gift-map", 45) as u32);
     }
+    if present(args, "--gift-contact-who") {
+        let _ = civvis::game::CONTACT_GIFT_WHO.set(number(args, "--gift-contact-who", 1) as u32);
+    }
     if present(args, "--gift-contact") {
         let _ = civvis::game::CONTACT_GIFT.set(number(args, "--gift-contact", 45) as u32);
     }

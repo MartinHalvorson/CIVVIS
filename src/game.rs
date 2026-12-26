@@ -1543,6 +1543,8 @@ pub static FAR_CITY_GIFT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
 pub static MAP_GIFT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
 /// Experiment only: the turn on which the measured seat meets everybody, with no map.
 pub static CONTACT_GIFT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+/// Experiment only: 1, only the rivals; 2, only the city-states.
+pub static CONTACT_GIFT_WHO: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
 /// The gift stands on charted ground of our own land within 10 tiles of our cities.
 pub static FAR_CITY_NEAR: std::sync::OnceLock<()> = std::sync::OnceLock::new();
 
@@ -13140,7 +13142,7 @@ impl Game {
         if CONTACT_GIFT.get() == Some(&self.turn) && self.is_handicap_exempt(pid) && self.players[pid].alive {
             for other in 0..self.players.len() {
                 let there = &self.players[other];
-                if other != pid && there.alive && !there.is_barbarian && !there.is_free_city && !self.has_met(pid, other) {
+                if other != pid && there.alive && CONTACT_GIFT_WHO.get().is_none_or(|&who| there.is_minor == (who == 2)) && !there.is_barbarian && !there.is_free_city && !self.has_met(pid, other) {
                     self.record_contact_in_sight(pid, other);
                 }
             }
