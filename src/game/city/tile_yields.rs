@@ -69,7 +69,9 @@ impl BuildingTileYields {
         self.charming_adjacent.add(other.charming_adjacent);
     }
 
-    fn asks_for_a_preserve(&self) -> bool {
+    /// Whether one pays by the Appeal of the tiles beside its Preserve. A building of a district
+    /// that is pillaged is not among these, so the Preserve then works.
+    fn pays_by_appeal(&self) -> bool {
         let nothing = Yields::default();
         self.breathtaking_adjacent != nothing || self.charming_adjacent != nothing
     }
@@ -237,7 +239,7 @@ pub(in crate::game) struct CityTileBonuses {
     auckland_production: f64,
     governor: Option<GovernorTileYields>,
     buildings: Option<BuildingTileYields>,
-    has_active_preserve: bool,
+    pays_by_appeal: bool,
     wonders: Option<WonderTileYields>,
     /// What Wonders anywhere in the empire add to its marshes and lakes.
     empire_marsh: Yields,
@@ -407,7 +409,7 @@ impl Game {
                 && bonuses
                     .and_then(|bonuses| bonuses.buildings.as_ref())
                     .is_some_and(watered),
-            preserve: bonuses.is_some_and(|bonuses| bonuses.has_active_preserve)
+            preserve: bonuses.is_some_and(|bonuses| bonuses.pays_by_appeal)
                 && parks::is_unimproved(tile)
                 && tile.district.is_none()
                 && tile.wonder.is_none(),
@@ -768,9 +770,6 @@ impl Game {
             }
         });
         let buildings = self.building_tile_yields(tables, city);
-        let has_active_preserve = !city.districts.is_empty()
-            && buildings.is_some_and(|buildings| buildings.asks_for_a_preserve())
-            && self.city_has_active_district_family(city, names.preserve);
         let mut wonders: Option<WonderTileYields> = None;
         for (wonder, _) in city.working_wonders() {
             if let Some(row) = tables.wonder_tile_yields(*wonder) {
@@ -784,7 +783,7 @@ impl Game {
             auckland_production,
             governor,
             buildings,
-            has_active_preserve,
+            pays_by_appeal: buildings.is_some_and(|buildings| buildings.pays_by_appeal()),
             wonders,
             empire_marsh: Yields {
                 science: empire(crate::name!("empire_marsh_science")),
