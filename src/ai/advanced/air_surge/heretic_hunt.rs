@@ -32,6 +32,9 @@ const HUNTER_HOME_REACH: i32 = 6;
 const HUNTER_MIN_HP: i32 = 30;
 /// How much of its health a hunter may be left exposed to after condemning.
 const HUNTER_DANGER_SHARE: f64 = 0.5;
+/// A soldier this close to the enemy city its group is sent to is on that
+/// siege, and is not sent after a spreader it cannot condemn this turn.
+const SIEGE_REACH: i32 = 8;
 
 impl AdvancedAi {
     /// Whether the heretic hunt runs for this seat: a Domination seat under
@@ -186,6 +189,11 @@ impl AdvancedAi {
                 {
                     continue;
                 }
+                // A land unit that follows a spreader to sea condemns nobody.
+                if g.map.get(at).is_none_or(|tile| g.rules.is_water(tile)) {
+                    continue;
+                }
+                let match_point = self.faith_war_v2_reading(g, pid, owner).is_some();
                 let mut pursuers: Vec<(i32, i32, u32)> = g
                     .player_unit_ids(pid)
                     .into_iter()
@@ -203,6 +211,8 @@ impl AdvancedAi {
                             && !g.is_embarked(unit)
                             && near_home(g, &homes, unit.pos, hunter_reach)
                             && g.wdist(unit.pos, at) <= hunter_reach
+                            && !spec.siege
+                            && (match_point || !self.is_on_a_siege(g, pid, *uid))
                     })
                     .map(|uid| {
                         let unit = &g.units[&uid];
@@ -279,6 +289,22 @@ impl AdvancedAi {
             }
         }
         hunters
+    }
+
+    /// Whether this soldier's group is sent to an enemy city within
+    /// [`SIEGE_REACH`] of it. In the replay of the filmed game
+    /// `rhai5-ffa-20261226T121245Z`, turns 125-140, the chase after China's
+    /// Apostles moved 32 of seat 2's soldiers, Bombards among them, while it
+    /// was at war with Macedon.
+    fn is_on_a_siege(&self, g: &Game, pid: usize, uid: u32) -> bool {
+        self.force_groups.iter().any(|group| {
+            group.units.contains(&uid)
+                && g.wdist(g.units[&uid].pos, group.objective) <= SIEGE_REACH
+                && g.city_at(group.objective).is_some_and(|city| {
+                    let owner = g.cities[&city].owner;
+                    owner != pid && g.is_at_war(pid, owner)
+                })
+        })
     }
 
     /// The walk onto the spreader's tile and the condemnation, simulated

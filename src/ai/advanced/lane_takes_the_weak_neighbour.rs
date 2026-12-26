@@ -42,10 +42,11 @@
 //! that neighbour alone, the seat turns to Domination against the nearest one.
 //! The shipped war machinery does the rest: the staging march, the capture
 //! forecast before a declaration, the siege. It goes back to its lane when the
-//! war ends, when another major is at war with it, when the neighbour's army
-//! has caught up, when its own space race can start, or after
-//! [`WEAK_NEIGHBOUR_PATIENCE`] without a war or another city, and then rests
-//! for [`WEAK_NEIGHBOUR_REST`]. Off, nothing changes.
+//! war ends, when another major is at war with it (its own strike on a rival's
+//! spreaders aside), when the neighbour's army has caught up, when its own
+//! space race can start, or after [`WEAK_NEIGHBOUR_PATIENCE`] without a war or
+//! another city, and then rests for [`WEAK_NEIGHBOUR_REST`]. Off, nothing
+//! changes.
 //!
 //! Before the war the neighbour's losses do not renew that patience: they are
 //! another civilization's captures. In the filmed game
@@ -53,6 +54,16 @@
 //! 115. Rio de Janeiro fell to Japan on turn 121 and Salvador revolted by 132,
 //! each loss began the count again, and the seat came home on turn 152 without
 //! a war.
+//!
+//! ## A strike on another rival's spreaders does not end it
+//!
+//! A war the seat opened only to condemn spreaders has no front
+//! ([`AdvancedAi::no_front_rivals`]) until a city of ours is falling. In the
+//! filmed game `rhai5-ffa-20261226T121245Z` seat 2 (India) turned on Macedon
+//! on turn 115 and took Alexandria by the Latmus on 122. On 125 it struck
+//! China, condemned 6 of its spreaders, and read its own war as another
+//! civilization's. The campaign ended there, 1,025 power against Macedon's
+//! 289; no city of India's fell in the war with China, which ran to the end.
 //!
 //! ## A Science seat with Rocketry stays
 //!
@@ -123,6 +134,15 @@ impl AdvancedAi {
             .iter()
             .filter(move |p| p.id != pid && p.alive && p.is_major() && g.is_at_war(pid, p.id))
             .map(|p| p.id)
+    }
+
+    /// Whether a major other than `rival` is at war with us. Our own strike on
+    /// a rival's spreaders is not that, unless a city of ours is falling.
+    fn another_front(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        let no_front = self.no_front_rivals(g, pid);
+        Self::majors_at_war_with(g, pid)
+            .filter(|&other| other != rival)
+            .any(|other| !no_front.contains(&other) || Self::our_cities_falling(g, pid))
     }
 
     /// The nearest city of `rival` to one of ours, in tiles.
@@ -210,7 +230,7 @@ impl AdvancedAi {
         if campaign.at_war && !at_war {
             return Some("the war is over");
         }
-        if Self::majors_at_war_with(g, pid).any(|other| other != rival) {
+        if self.another_front(g, pid, rival) {
             return Some("another civilization is at war with us");
         }
         if Self::own_race_is_on(g, pid, campaign.lane) {

@@ -1,4 +1,4 @@
-use super::*;
+use super::super::super::*;
 
 fn fixture() -> (Game, AdvancedAi) {
     let mut g = Game::new_full(2, 40, 24, 936302, 650, 0, false);
@@ -82,4 +82,51 @@ fn no_hunt_at_peace_far_from_home_out_of_reach_or_off_the_lane() {
         assert!(hunters.is_empty(), "{case}");
         assert!(g.units.contains_key(&target), "{case}");
     }
+}
+
+/// Game `rhai5-ffa-20261226T121245Z` turn 133: a Bombard waded from
+/// Apostle to Apostle and condemned none, because a land unit at sea cannot.
+#[test]
+fn a_soldier_steps_only_where_the_condemnation_follows() {
+    for (sea, moves, condemned) in [(false, 2.0, true), (true, 5.0, false), (false, 1.0, false)] {
+        let (mut g, mut ai) = fixture();
+        g.players[0].techs.insert(crate::name!("shipbuilding"));
+        let (start, at) = ((10, 13), (11, 13));
+        if sea {
+            g.map.tiles.get_mut(&at).unwrap().terrain = crate::name!("coast");
+        }
+        let apostle = spreader(&mut g, "apostle", at);
+        let gun = g.spawn_test_unit("bombard", 0, start);
+        g.units.get_mut(&gun).unwrap().moves_left = moves;
+        assert!(g.can_move(gun, at), "the step itself is open");
+        assert_eq!(ai.condemn_step(&mut g, 0, gun), condemned);
+        assert_eq!(g.units.contains_key(&apostle), !condemned);
+        assert_eq!(g.units[&gun].pos, if condemned { at } else { start });
+    }
+}
+
+/// Turns 125-140 of the same game: the chase after China's Apostles moved 32
+/// of our soldiers while we were at war with Macedon.
+#[test]
+fn a_soldier_is_on_a_siege_when_its_group_is_sent_to_a_near_enemy_city() {
+    let (mut g, mut ai) = fixture();
+    let near = g.spawn_test_unit("musketman", 0, (20, 12));
+    let far = g.spawn_test_unit("musketman", 0, (12, 12));
+    let mut group = ForceGroup {
+        id: near,
+        domain: ForceDomain::Land,
+        units: vec![near, far],
+        anchor: (20, 12),
+        objective: (26, 12),
+        focus_target: None,
+        posture: ForcePosture::Advance,
+        readiness: 1.0,
+        local_strength_ratio: 3.0,
+    };
+    ai.force_groups = vec![group.clone()];
+    assert!(ai.is_on_a_siege(&g, 0, near));
+    assert!(!ai.is_on_a_siege(&g, 0, far));
+    group.objective = (22, 12);
+    ai.force_groups = vec![group];
+    assert!(!ai.is_on_a_siege(&g, 0, near), "no city stands there");
 }
