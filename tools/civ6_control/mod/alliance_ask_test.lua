@@ -248,6 +248,36 @@ local function alliance(p, subject, verb)
 	return applyOrder(p, 7, { kind = "alliance", subject = tostring(subject), verb = verb or "ALLIANCE_RESEARCH" }, TURN)
 end
 
+-- Solo can be planning for 7 while the person at 0 is still local.
+do
+	local localPlayer = Game.GetLocalPlayer
+	Game.GetLocalPlayer = function() return 0 end
+	local declared = "DIPLO_STATE_DECLARED_FRIEND"
+	local actor, calls = {}, 0
+	function actor:IsDiplomaticActionValid(action, target, reasons)
+		calls = calls + 1
+		if self ~= actor or target ~= 3 or reasons ~= true then return false end
+		if action == "DIPLOACTION_ALLIANCE_RESEARCH" then return false, {FailureReasons = {"taken"}} end
+		if action == "DIPLOACTION_ALLIANCE_CULTURAL" then error("unavailable") end
+		if action == "DIPLOACTION_ALLIANCE_RELIGIOUS" then return nil end
+		return true
+	end
+	GameInfo.DiplomaticActions = { DIPLOACTION_ALLIANCE = {} }
+	check("no typed alliances in Standard Rules", #CivvisK.allianceOffers(actor, 3, declared), 0)
+	for _, kind in ipairs({"RESEARCH", "CULTURAL", "RELIGIOUS", "MILITARY", "ECONOMIC"}) do
+		GameInfo.DiplomaticActions["DIPLOACTION_ALLIANCE_" .. kind] = {}
+	end
+	check("friendly is not declared", #CivvisK.allianceOffers(actor, 3, "DIPLO_STATE_FRIENDLY"), 0)
+	check("no unavailable action queried", calls, 0)
+	check("only this actor's exact options", table.concat(CivvisK.allianceOffers(actor, 3, declared), ","),
+		"ALLIANCE_MILITARY,ALLIANCE_ECONOMIC")
+	check("five separate typed checks", calls, 5)
+	check("a missing API grants nothing", #CivvisK.allianceOffers({}, 3, declared), 0)
+	actor.IsDiplomaticActionValid = function() return nil end
+	check("no permission carried from the previous frame", #CivvisK.allianceOffers(actor, 3, declared), 0)
+	Game.GetLocalPlayer = localPlayer
+end
+
 -- ── Not yet declared friends: the friendship goes first ──
 TURN = 100
 local friendly, friendlyPlayer = fixture({ stateIndex = 0 })
@@ -408,6 +438,10 @@ local _, coldPlayer = fixture({ stateIndex = 2 })
 check("an unfriendly rival is not asked", select(2, alliance(coldPlayer, 4)), "alliance_friendship_not_friendly")
 local _, closedPlayer = fixture({ stateIndex = 1, invalid = { DIPLOACTION_ALLIANCE_RESEARCH = true } })
 check("an alliance the host does not offer is not asked", select(2, alliance(closedPlayer, 5)), "alliance_not_offered")
+local stale = closedPlayer:GetDiplomacy()
+stale.IsDiplomaticActionValid = nil
+closedPlayer.GetDiplomacy = function() return stale end
+check("an unreadable check at dispatch cancels the ask", select(2, alliance(closedPlayer, 5)), "alliance_not_offered")
 -- A culture racer at half the bar is neither befriended nor allied: the
 -- counter's war on its tourism sources must stay open.
 PlayerManager = { GetAliveMajorIDs = function() return { 7, 3, 4, 5 } end }

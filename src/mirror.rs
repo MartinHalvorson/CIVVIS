@@ -2809,6 +2809,11 @@ pub struct Seat {
     pub leader: String,
     #[serde(default)]
     pub difficulty: String,
+    /// Each player's own difficulty, by the host's player id. A Hot Seat table
+    /// can have us at Prince and its computer players at Emperor; `difficulty`
+    /// is the game's one value and says Prince. Empty outside Hot Seat.
+    #[serde(default)]
+    pub player_difficulties: Vec<String>,
     /// The actual ruleset reported by the seat. Older logs may omit it.
     #[serde(default)]
     pub ruleset: Option<String>,
@@ -3350,6 +3355,7 @@ const RIVAL_KEYS: &[&str] = &[
     "our_grievances_against_them",
     "grievances_against_us",
     "grievance_change_per_turn",
+    "alliance_offers",
     "alliance_type",
     "alliance_level",
     "alliance_turns_left",
@@ -4471,6 +4477,9 @@ fn civvis_unit_name_unqualified(civ6: &str) -> Option<String> {
 /// spellings.  Construction and persistent sync must share this exact lookup;
 /// otherwise a unique unit visible at startup vanishes on the next state update.
 fn resolved_civvis_unit_name(rules: &crate::rules::Rules, civ6: &str) -> Option<String> {
+    if is_great_person(civ6) {
+        return None;
+    }
     let direct = civvis_unit_name(civ6);
     if rules.units.contains_key(&direct) {
         return Some(direct);
@@ -4530,9 +4539,9 @@ const GREAT_PERSON_PREFIX: &str = "great";
 ///
 /// ★★★★ **CIVVIS MODELS GREAT PEOPLE AS NAMED INDIVIDUALS, NOT AS UNITS.**
 /// `data/great_people.json` holds 29 of them (`hypatia`, `isaac_newton`, …) while
-/// `data/units.json` has 83 entries and none of `general`, `prophet`, `merchant`,
+/// `data/units.json` had 83 entries and none of `general`, `prophet`, `merchant`,
 /// `scientist`, `engineer`, `admiral`, `artist`, `writer` or `musician`. So every
-/// `UNIT_GREAT_*` standing on the board fails the ruleset lookup — 13 sightings of
+/// `UNIT_GREAT_*` standing on the board failed the ruleset lookup — 13 sightings of
 /// `UNIT_GREAT_GENERAL` in run `civvis-20260731T114437Z`, beside 162 genuinely
 /// untranslatable `UNIT_AZTEC_EAGLE_WARRIOR`.
 ///
@@ -4549,6 +4558,11 @@ const GREAT_PERSON_PREFIX: &str = "great";
 /// being counted as a bridge defect on the live run `civvis-20260731T172058Z` —
 /// `unmapped: UNIT_COMANDANTE_GENERAL`, which reads as "add a vocabulary entry" when
 /// there is no entry to add. See [`GREAT_PERSON_UNIQUES`].
+///
+/// Since 2026-12-26 a simulated game has Great Generals and Admirals as units of its
+/// own. The host's stay off a live board all the same: it says what they do to the
+/// units beside them (`mirror/great_commanders.rs`), and the orders of a live seat
+/// move them.
 fn is_great_person(civ6: &str) -> bool {
     if GREAT_PERSON_UNIQUES.contains(&civ6) {
         return true;
@@ -7835,7 +7849,14 @@ fn step_seat_victories(ctx: &mut HostStepCtx<'_>) {
 }
 
 fn step_difficulty(ctx: &mut HostStepCtx<'_>) {
-    if let Some(difficulty) = civvis_difficulty(&ctx.state.seat.difficulty)
+    // Where the players' own levels differ, the board plays the hardest: what the
+    // rivals are paid is what our rules and forecasts answer. A player below it is
+    // set apart ([`apply_player_difficulties`]).
+    let hardest = rivals::player_levels(ctx.game, ctx.state)
+        .and_then(|levels| levels.into_iter().max_by_key(|&(_, order)| order))
+        .map(|(difficulty, _)| difficulty);
+    if let Some(difficulty) = hardest
+        .or_else(|| civvis_difficulty(&ctx.state.seat.difficulty))
         .filter(|difficulty| ctx.game.rules.difficulties.contains_key(difficulty))
     {
         ctx.game.difficulty = difficulty;
@@ -8185,9 +8206,11 @@ fn step_host_envoys(ctx: &mut HostStepCtx<'_>) {
 /// And whom the control mod gave AI bonuses: see [`apply_cheat_levels`].
 fn step_rival_wars(ctx: &mut HostStepCtx<'_>) {
     apply_rival_wars(ctx.game, ctx.state, ctx.seat_of_host);
+    apply_host_alliances(ctx.game, ctx.state, ctx.seat_of_host);
     apply_person_rivals(ctx.game, ctx.state, ctx.seat_of_host);
     apply_fellow_seats(ctx.game, ctx.state, ctx.seat_of_host);
     apply_cheat_levels(ctx.game, ctx.state, ctx.seat_of_host);
+    apply_player_difficulties(ctx.game, ctx.state, ctx.seat_of_host);
 }
 
 fn step_host_war_types(ctx: &mut HostStepCtx<'_>) {
@@ -8824,7 +8847,8 @@ pub fn rebuild_from_state(
         if foreign_spy_is_hidden(owner, &name) {
             return None;
         }
-        if !game.rules.units.contains_key(&name) {
+        let great_person = is_great_person(&u.kind);
+        if !great_person && !game.rules.units.contains_key(&name) {
             // ★★★★ WHAT IT REPLACES, rather than nothing at all.
             //
             // A rival's unique unit is untranslatable and was therefore DISCARDED.
@@ -8870,11 +8894,11 @@ pub fn rebuild_from_state(
                 }
             }
         }
-        if !game.rules.units.contains_key(&name) {
-            // A Great Person is not a unit CIVVIS failed to name, it is a unit CIVVIS
-            // does not model — see `is_great_person`. Reported apart so the
-            // translation count stays a translation count.
-            if is_great_person(&u.kind) {
+        if great_person || !game.rules.units.contains_key(&name) {
+            // A Great Person is not a unit CIVVIS failed to name, it is one the host
+            // keeps — see `is_great_person`. Reported apart so the translation count
+            // stays a translation count.
+            if great_person {
                 dropped.push(format!("{}@{},{}:great_person", u.kind, u.x, u.y));
                 // ★★★★ NOT ON THE BOARD, BUT ON THE GROUND. The plot it stands on
                 // is occupied in the host's civilian layer, and a board that shows
@@ -10924,6 +10948,9 @@ mod transient_refusal_tests;
 
 #[cfg(test)]
 mod host_fact_tests;
+
+#[cfg(test)]
+mod host_alliance_tests;
 
 #[cfg(test)]
 mod garrison_fortify_quote_tests;

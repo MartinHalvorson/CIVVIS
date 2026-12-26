@@ -1016,6 +1016,9 @@ local function start()
 		X.CivvisSoloSeats = found;
 		return true;
 	end
+	-- An older app may need a Split deal announced as a Site roster.
+	-- Keep the selection made by rivals() before that translation.
+	local inviteSplit = lineup == "split" and cfg.SoloSplitInvite == true;
 	-- Take the mod's deal, including the plans saved before a Workshop
 	-- update. A partial read must leave *all* rivals with the mod.
 	local agents;
@@ -1053,6 +1056,20 @@ local function start()
 			error("could not identify this Single Player load");
 		end
 		X.CivvisSoloLoad = id;
+	end
+	if inviteSplit and #list > 0 then
+		-- Only these agents need the large body. Invite them before
+		-- announcing this load, so the app hears their loaded events.
+		-- No seat is reserved until all selected agents acknowledge.
+		local wanted = {};
+		for _, id in ipairs(list) do wanted[id] = true; end
+		X.CivvisSoloSplitWanted = wanted;
+		local ok = pcall(function() LuaEvents.CivvisSoloPlannerReady(); end);
+		X.CivvisSoloSplitWanted = nil;
+		if not ok or next(wanted) then
+			X.CivvisRivalsEngine = "missing seat";
+			return;
+		end
 	end
 	X.CivvisSoloSeats, rest = found, others;
 	standIn();

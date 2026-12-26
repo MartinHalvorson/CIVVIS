@@ -781,6 +781,11 @@ impl Game {
         peace: bool,
         alliance: Option<&str>,
     ) -> Result<(), String> {
+        // The host sends a typed Alliance alone (DiplomacyActionView_Expansion1.lua:
+        // 140-217). Remove the model's bundled passage request on that path.
+        // A separate Open Borders proposal still needs its own permission.
+        let open_borders =
+            open_borders && !(alliance.is_some() && self.host_alliances(pid, other).is_some());
         if other == pid
             || other >= self.players.len()
             || !self.players[other].alive

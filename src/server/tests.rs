@@ -2543,7 +2543,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         // tournaments under charts/").
         "        <div class=\"home-folder\" id=\"otherfolder\">\n",
         "          <a class=\"home-link\" id=\"otherlink\" href=\"/charts/general\" target=\"_top\" ",
-        "title=\"Charts read off the CIVVIS AI agents' games, and the thought exercises played on the simulator.\">Other</a>\n",
+        "title=\"Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.\">Other</a>\n",
         "          <div class=\"home-menu\">\n",
         "            <a class=\"home-link\" href=\"/charts/general\" target=\"_top\">General</a>\n",
         "            <a class=\"home-link\" href=\"/charts/elo-rankings\" target=\"_top\">ELO Rankings</a>\n",
@@ -9000,7 +9000,9 @@ fn a_hill_under_a_built_tile_is_lifted_and_enlarged_in_the_lower_quarter() {
 
     // `drawStrategicHillIcon`'s own numbers: two stroked mounds sitting on
     // the line through the hex's lower outside corners.
-    let (hill_width, hill_height) = (1.2, 2.6 * 1.4 * 2.0);
+    // A quadratic with both ends at zero reaches half its control height.
+    assert!(EMBEDDED_INDEX.contains("M-16 0Q-9 -13 -1 -3M-3 0Q6 -14 15 0"));
+    let hill_height = 14.0 / 2.0;
     let unseated_base = half / 2.0;
     let base = unseated_base + drop;
     let top = base - hill_height * scale;
@@ -9025,8 +9027,7 @@ fn a_hill_under_a_built_tile_is_lifted_and_enlarged_in_the_lower_quarter() {
     // base, so the mound has to have shrunk enough to still fit between the
     // lower edges — the flat map clips to the hex and would cut it square.
     let stroke = 2.4 * scale / 2.0;
-    let reach =
-        ((7.0 + 6.5) * hill_width * scale + stroke).max((6.0 + 6.5) * hill_width * scale + stroke);
+    let reach = 16.0 * scale + stroke;
     let hex_half_width_at_base = hex
         * (std::f64::consts::PI / 6.0).cos()
         * (1.0 - (base - unseated_base) / (half - unseated_base));
@@ -9152,131 +9153,63 @@ fn browser_pins_every_district_to_its_civ_vi_color_and_keys_harbors_in_gold() {
         .contains("cx.strokeStyle = districtOutlineColor(district); cx.lineWidth = 2 * scale;"));
 }
 
-/// A finished, undamaged building stands the middle 70% of its district
-/// token, with 15% clear above and below. It used to be a stub on the
-/// lower half — under a third of the token — which read as a progress meter
-/// printed on a counter rather than as a building standing on the ground.
-///
-/// The span is arithmetic across three constants, so it is recomputed here
-/// rather than eyeballed: a bar that grows past the token's rim collides
-/// with the outline, and one that drifts off centre stops being "the
-/// middle" of anything.
+/// District colour survives at a distance. At play zoom each function has a
+/// recognizable symbol, even on an empty site or one with a full row below it.
 #[test]
-fn a_finished_district_building_stands_the_middle_seventy_percent_of_its_token() {
-    // Read from the same geometry the renderer uses, and pinned as the
-    // expressions rather than as numbers so the relationship between them
-    // cannot be quietly replaced by three independent literals.
-    assert!(EMBEDDED_INDEX.contains("const S = 36, SQ3 = Math.sqrt(3);"));
-    assert!(EMBEDDED_INDEX.contains("const DISTRICT_TOKEN_HALF = S * 0.48;"));
-    assert!(EMBEDDED_INDEX.contains("const DISTRICT_BAR_SPAN = 0.70;"));
-    assert!(EMBEDDED_INDEX
-        .contains("const DISTRICT_BAR_HEIGHT = DISTRICT_TOKEN_HALF * 2 * DISTRICT_BAR_SPAN;"));
-    assert!(EMBEDDED_INDEX.contains("const DISTRICT_BAR_BASELINE = DISTRICT_BAR_HEIGHT / 2;"));
-    assert!(EMBEDDED_INDEX.contains("const DISTRICT_BAR_SEAT_SPACING = 8.4;"));
-    assert!(EMBEDDED_INDEX.contains(
-        "const DISTRICT_BAR_SEATS = [-DISTRICT_BAR_SEAT_SPACING, 0, DISTRICT_BAR_SEAT_SPACING];"
-    ));
-    assert!(EMBEDDED_INDEX.contains("const DISTRICT_BAR_WIDTH = 4.6;"));
-
-    let half: f64 = 36.0 * 0.48; // the token's half-height, 17.28
-    let span: f64 = 0.70;
-    let height = half * 2.0 * span;
-    let baseline = height / 2.0;
-    let (top, bottom) = (baseline - height, baseline);
-
-    // The middle 70%: 15% of the token clear at each end, and the same
-    // clearance at both, which is what makes it the middle.
-    let clear_above = top + half;
-    let clear_below = half - bottom;
-    assert!(
-        (clear_above - clear_below).abs() < 1e-9,
-        "the bar is off centre: {clear_above:.2} clear above, {clear_below:.2} below"
-    );
-    assert!(
-        (height / (half * 2.0) - span).abs() < 1e-9,
-        "a finished bar stands {:.1}% of the token, not {:.0}%",
-        100.0 * height / (half * 2.0),
-        100.0 * span
-    );
-    assert!(
-        (clear_above / (half * 2.0) - 0.15).abs() < 1e-9,
-        "the top margin is {:.1}% rather than 15%",
-        100.0 * clear_above / (half * 2.0)
-    );
-    // It has to have actually grown. The stub it replaces was 11 tall.
-    assert!(
-        height > 11.0 * 2.0,
-        "the bar is {height:.2}, barely taller than the old stub"
-    );
-
-    // And it has to stay inside the counter it stands on, clear of both the
-    // 1.6px outline and the corner rounding, which begins at `half * .16`
-    // in from each corner.
-    let seat_spacing = 8.4;
-    let reach = seat_spacing + 4.6 / 2.0;
-    let radius = half * 0.16;
-    assert!(
-        bottom < half - 1.6 && -top < half - 1.6,
-        "the bar crosses the token's outline"
-    );
-    assert!(
-        reach < half - radius && bottom < half - radius,
-        "the bar's corner at ({reach:.2}, {bottom:.2}) is inside the token's rounding"
-    );
-
-    // A pillaged building falls to a third. That was 3.67px — a difference
-    // nobody could see — and the whole point of the fall is that it reads
-    // as damage, so the taller bar has to make the stub legible too.
-    assert!(
-        height / 3.0 > 8.0,
-        "a pillaged stub is only {:.2} tall",
-        height / 3.0
-    );
-
-    // The two glyph families that can hold a building — the Dam and the
-    // Preserve — draw straight through the band the bars now occupy, in the
-    // same ink. At a third of the token the bars passed under a glyph; at
-    // 70% a centre bar splits the Preserve's fir in two. So a
-    // glyph keeps the middle lane and the bars fill the outer seats first.
-    //
-    // The Preserve's fir, drawn about `gy = y - 7`: crown at gy - 9.6,
-    // trunk foot at gy + 8.9.
-    let (glyph_top, glyph_bottom) = (-7.0 - 9.6, -7.0 + 8.9);
-    assert!(
-        glyph_bottom > top && glyph_top < bottom,
-        "the glyph ({glyph_top:.2}..{glyph_bottom:.2}) no longer meets the bars \
-             ({top:.2}..{bottom:.2}); the seat order below is dead weight"
-    );
-    assert!(
-        EMBEDDED_INDEX.contains(
-            "const DISTRICT_BAR_SEATS_BESIDE_GLYPH = [\n  -DISTRICT_BAR_SEAT_SPACING, DISTRICT_BAR_SEAT_SPACING, 0\n];"
-        ),
-        "the bars no longer step aside for a glyph"
-    );
-    assert!(EMBEDDED_INDEX.contains("function districtDrawsGlyph(district)"));
-    assert!(EMBEDDED_INDEX
-        .contains("function drawDistrictBars(x, y, buildings, ink, besideGlyph = false)"));
-    assert!(
-        EMBEDDED_INDEX
-            .contains("drawDistrictBars(x, y, buildings, ink, districtDrawsGlyph(t.district));"),
-        "the bars are not told whether a glyph holds the middle"
-    );
-    // The centre seat comes last in that order, so it is only reached by a
-    // third building — which no glyph family has. Every glyph district's
-    // buildings therefore stand clear of it.
-    let beside = [-seat_spacing, seat_spacing, 0.0];
-    assert_eq!(
-        beside[2], 0.0,
-        "the glyph's own lane must be the last seat filled"
-    );
-    for seats in [1usize, 2] {
-        assert!(
-            beside[..seats]
-                .iter()
-                .all(|seat: &f64| seat.abs() > 4.6 / 2.0),
-            "a building would stand in the glyph's lane at {seats} buildings"
-        );
+fn district_landmarks_keep_the_building_row_clear() {
+    let symbols = EMBEDDED_INDEX
+        .split_once("const DISTRICT_SYMBOL = {")
+        .unwrap()
+        .1
+        .split_once("\n};")
+        .unwrap()
+        .0;
+    let mut paths = std::collections::BTreeSet::new();
+    for role in [
+        "campus",
+        "faith",
+        "war",
+        "trade",
+        "harbor",
+        "culture",
+        "industry",
+        "fun",
+        "water_park",
+        "homes",
+        "water",
+        "dam",
+        "canal",
+        "preserve",
+        "air",
+        "spaceport",
+        "civic",
+        "diplomatic_quarter",
+    ] {
+        let path = symbols
+            .split_once(&format!("\n  {role}: \""))
+            .unwrap_or_else(|| panic!("missing symbol for {role}"))
+            .1
+            .split_once('"')
+            .unwrap()
+            .0;
+        assert!(path.starts_with('M') && paths.insert(path), "{role}");
     }
+    assert!(EMBEDDED_INDEX.contains("district === \"copacabana\" ? \"water_park\""));
+    assert!(EMBEDDED_INDEX.contains("DISTRICT_SYMBOL[districtIconFamily(district)]"));
+    assert!(EMBEDDED_INDEX.contains("cx.fill(mapSymbolPath(symbol), \"evenodd\");"));
+    assert!(EMBEDDED_INDEX.contains("if (buildings.length) cx.translate(0, -4);"));
+    assert!(EMBEDDED_INDEX.contains("const count = Math.min(buildings.length, 3);"));
+    assert!(EMBEDDED_INDEX.contains("const left = (i - (count - 1) / 2) * 9 - 3;"));
+    assert!(EMBEDDED_INDEX.contains("cx.fillRect(left, 8, 6, 5);"));
+    assert!(EMBEDDED_INDEX.contains("if (buildings[i].pillaged)"));
+    assert!(EMBEDDED_INDEX.contains("cx.strokeRect(left, 8, 6, 5);"));
+    assert_eq!(
+        EMBEDDED_INDEX
+            .matches("if (t.district) drawDistrict(t,")
+            .count(),
+        2,
+        "both flat and globe maps draw district landmarks"
+    );
 }
 
 /// A selected unit's movement is drawn as the engine's own affordances:

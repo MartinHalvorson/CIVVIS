@@ -21,6 +21,7 @@ from .wasm import MEMORY, NUMERIC, Module, Reader
 I32, I64, F32, F64 = 127, 126, 125, 124
 W, S = 2**32, 2**31
 EXACT = 2**53
+LIMIT = 2**30        # the largest memory a seat gets
 NONE = frozenset()
 NAME = re.compile(r"\b[vwst]\d+\b")
 
@@ -38,10 +39,11 @@ def real(value: float) -> str:
 
 class Value:
     """One operand. `lo` is its text, `hi` the high word's for an i64."""
-    __slots__ = ("ty", "lo", "hi", "deps", "mem", "top", "zeros", "cond", "wide", "htop", "sp", "split")
+    __slots__ = ("ty", "lo", "hi", "deps", "mem", "top", "zeros", "cond", "wide", "htop", "sp", "split",
+                 "low", "base", "when")
 
     def __init__(self, ty, lo, hi=None, *, deps=None, mem=False, top=W - 1, zeros=0, cond=None, wide=None,
-                 htop=W - 1, sp=False, split=False):
+                 htop=W - 1, sp=False, split=False, low=0, base=None, when=None):
         self.ty, self.lo, self.hi = ty, lo, hi
         if deps is None:
             deps = frozenset(NAME.findall(lo + (" " + hi if hi else "")))
@@ -54,6 +56,9 @@ class Value:
         self.htop = int(hi) if hi and hi.isdigit() else htop    # largest high word
         self.sp = sp          # the stack pointer, or a fixed distance from it
         self.split = split    # two words that need not lie in one aligned pair
+        self.low = low        # least value of an i32
+        self.base = base      # (local, distance), for that local plus a constant
+        self.when = when      # what a condition says of locals: if it holds, if not
 
     @property
     def const(self):
@@ -62,15 +67,55 @@ class Value:
 
 def word(n: int) -> Value:
     n %= W
-    return Value(I32, str(n), deps=NONE, top=n, zeros=(n & -n).bit_length() - 1 if n else 32)
+    return Value(I32, str(n), deps=NONE, top=n, low=n, zeros=(n & -n).bit_length() - 1 if n else 32)
 
 
 def simple(text: str) -> bool:
     return text.isdigit() or text.isidentifier()
 
 
-def flag(cond: str, deps=None, mem=False) -> Value:
-    return Value(I32, f"({cond} and 1 or 0)", deps=deps, mem=mem, top=1, cond=cond)
+def flag(cond: str, deps=None, mem=False, when=None) -> Value:
+    return Value(I32, f"({cond} and 1 or 0)", deps=deps, mem=mem, top=1, cond=cond, when=when)
+
+
+def learn(name: str, a: Value, b: Value):
+    """What an unsigned comparison says of the locals in it, as (local, least,
+    most): if it holds, and if it does not."""
+    def of(v, low, top):
+        return ((v.base[0], low, top),) if v.base and not v.base[1] else ()
+
+    def less(x, y):
+        return of(x, 0, y.top - 1) + of(y, x.low + 1, W - 1)
+
+    def most(x, y):
+        return of(x, 0, y.top) + of(y, x.low, W - 1)
+
+    if name in ("eq", "ne"):
+        same = of(a, b.low, b.top) + of(b, a.low, a.top)
+        other = of(a, max(1, 1 << min(a.zeros, 31)), W - 1) if b.const == 0 else ()
+        return (same, other) if name == "eq" else (other, same)
+    if name in ("gt", "le"):
+        a, b = b, a
+    return (less(a, b), most(b, a)) if name in ("lt", "gt") else (most(b, a), less(a, b))
+
+
+def within_facts(v: Value, facts) -> tuple[int, int]:
+    """The least and most a value can be where these facts hold."""
+    low, top = v.low, v.top
+    for i, a, b in facts:
+        if v.base == (i, 0) and max(low, a) <= min(top, b):
+            low, top = max(low, a), min(top, b)
+    return low, top
+
+
+def refine(known: dict, facts=()) -> dict:
+    """A copy of what is known of the locals, with some more facts."""
+    known = dict(known)
+    for i, low, top in facts:
+        a, b, zeros = known.get(i, (0, W - 1, 0))
+        if max(a, low) <= min(b, top):      # else this way is never taken
+            known[i] = max(a, low), min(b, top), zeros
+    return known
 
 
 # a>b and a<b of the same two operands, as the difference of the two flags
@@ -79,6 +124,29 @@ THREE = re.compile(r"((?:[^<>|=~]|\|)+)>([^<>|=~]+)\|\1<\2")
 INVERSE = {"==": "~=", "~=": "==", "<": ">=", ">=": "<", ">": "<=", "<=": ">"}
 COMPARE = {"eq": "==", "ne": "~=", "lt": "<", "gt": ">", "le": "<=", "ge": ">="}
 ATOMIC = re.compile(r"[\w.%()/*+-]+(==|~=|<=|>=|<|>)[\w.%()/*+-]+")
+
+
+# The word-at-a-time byte search in Rust's slice routines and iterators.
+# Only match registers so a shorter evaluation cannot skip a load or a trap.
+def _word_mask(name: str) -> str:
+    return rf"N\.bor\(\(\(16843008-(?P<{name}>[vstw]\d+)\)%{W}\),(?P={name})\)"
+
+
+_ONE = re.compile(rf"N\.band\({_word_mask('x')},2155905152\)")
+_TWO = re.compile(rf"N\.band\(N\.band\({_word_mask('x')},{_word_mask('y')}\),2155905152\)")
+
+
+def zero_byte_test(expr: str) -> str | None:
+    """True when one or both words contain a zero byte."""
+    match = _ONE.fullmatch(expr) or _TWO.fullmatch(expr)
+    if not match:
+        return None
+    # (0x01010100 - x) | x has all four high bits set iff no byte is
+    # zero. Each nonzero byte borrows into the next, so up to the first
+    # zero we test (-byte) | byte. The mask for two words is their AND.
+    tests = [f"({x}%256==0 or {x}%65536<256 or {x}%16777216<65536 or {x}<16777216)"
+             for x in match.groups()]
+    return tests[0] if len(tests) == 1 else f"({tests[0]} or {tests[1]})"
 
 
 def negate(cond: str) -> str:
@@ -118,6 +186,12 @@ def runs(mask: int) -> list[tuple[int, int]]:
     return out
 
 
+def size_of(name: str) -> int:
+    """The bytes a memory instruction reads or writes."""
+    m = re.search(r"(?:load|store)(\d+)", name)
+    return int(m[1]) // 8 if m else int(name[1:3]) // 8
+
+
 @dataclass(eq=False, slots=True)
 class Block:
     lines: list[str] = field(default_factory=list)
@@ -128,6 +202,7 @@ class Block:
     switch: bool = False
     count: int = 0
     loop: bool = False
+    depth: int = 0       # how many loops it stands in
     index: int = -1
 
 
@@ -141,6 +216,9 @@ class Label:
     other: Block | None = None
     reachable: bool = False
     types: tuple = ()
+    known: dict | None = None        # what holds on every way to its end
+    skipped: dict | None = None      # the same for the other branch of an if
+    start: int = 0                   # where a loop begins in the code
 
 
 @dataclass(slots=True)
@@ -158,15 +236,20 @@ def lower(module: Module, index: int) -> Function:
     fn = Function(module, index)
     for _ in range(2):
         facts = fn.seen
-        fn = Function(module, index, facts)
+        fn = Function(module, index, facts, fn.written)
         if fn.seen == facts:
             break
     return fn
 
 
 class Function:
-    def __init__(self, module: Module, index: int, facts: list[Fact] | None = None):
+    def __init__(self, module: Module, index: int, facts: list[Fact] | None = None, loops: dict | None = None):
         self.facts = facts
+        self.loops = loops or {}         # the locals each loop writes, by its place
+        self.written: dict[int, set[int]] = {}
+        # What memory accesses, comparisons and assignments up to here say of
+        # an i32 local's present value: least, most, low bits that are zero.
+        self.known: dict[int, tuple[int, int, int]] = {}
         self.module = module
         self.index = index
         params, results = module.types[module.signatures[index]]
@@ -201,9 +284,35 @@ class Function:
                 v.top, v.htop = fact.top, fact.htop
             return v
         v = Value(self.types[i], f"v{i}", deps=frozenset((f"v{i}",)))
-        if fact and v.ty == I32:
-            v.top, v.zeros, v.sp = fact.top, fact.zeros, fact.sp and fact.set
+        if v.ty == I32:
+            v.base = i, 0
+            if fact:
+                v.top, v.zeros, v.sp = fact.top, fact.zeros, fact.sp and fact.set
+            low, top, zeros = self.known.get(i, (0, W - 1, 0))
+            v.top, v.zeros = min(v.top, top), max(v.zeros, zeros)
+            v.low = min(low, v.top)
         return v
+
+    def proved(self, a: Value, offset: int, size: int, hint: int) -> None:
+        """An access that did not trap says where the local it went through
+        points: inside the memory, and at a word if the access was one."""
+        if a.base is None:
+            return
+        i, n = a.base
+        low, top, zeros = self.known.get(i, (0, W - 1, 0))
+        if -S <= n <= 0:
+            low, top = max(low, -n), max(0, min(top, LIMIT - offset - size - n))
+        if hint >= 2 and (n + offset) % 4 == 0:
+            zeros = max(zeros, 2)
+        self.known[i] = min(low, top), top, zeros
+
+    def meet(self, label: Label, known: dict) -> None:
+        """One more way to the end of a label: only what holds on all stays."""
+        if label.known is None:
+            label.known = known
+            return
+        label.known = {i: (min(a, d), max(b, e), min(c, f)) for i, (a, b, c) in label.known.items()
+                       if i in known for d, e, f in (known[i],)}
 
     def slot(self, i: int, ty: int) -> Value:
         lo = f"s{i}"
@@ -219,6 +328,7 @@ class Function:
 
     def start(self, block: Block, types) -> None:
         self.here = block
+        block.depth = sum(label.op == 3 for label in self.labels)
         block.index = len(self.blocks)
         self.blocks.append(block)
         self.stack = [self.slot(i, ty) for i, ty in enumerate(types)]
@@ -233,9 +343,9 @@ class Function:
     def norm(self, v: Value) -> Value:
         """The value itself, for one still waiting for its %W."""
         if v.wide:
-            v.lo = f"({v.lo}%W)"
+            v.lo = f"({v.lo}%{W})"
             v.wide = None
-            v.top = W - 1
+            v.low, v.top = 0, W - 1
         return v
 
     def assign(self, lo: str, hi: str | None, v: Value) -> None:
@@ -269,7 +379,7 @@ class Function:
             return
         self.clear(i)
         self.assign(slot.lo, slot.hi, v)
-        slot.top, slot.zeros, slot.htop, slot.sp = v.top, v.zeros, v.htop, v.sp
+        slot.top, slot.low, slot.zeros, slot.htop, slot.sp = v.top, v.low, v.zeros, v.htop, v.sp
         self.stack[i] = slot
 
     def sync(self) -> None:
@@ -303,17 +413,18 @@ class Function:
 
     # Control
 
-    def edge(self, depth: int) -> Block:
+    def edge(self, depth: int, facts=()) -> Block:
         target = self.labels[-1-depth]
         if target.op == 3:
             return target.head
         target.reachable = True
+        self.meet(target, refine(self.known, facts))
         if target.result and target.height + 1 != len(self.stack):
             a, b = self.slot(target.height, target.result), self.stack[-1]
             lines = [f"{a.lo}={b.lo}"]
             if a.hi:
                 lines.append(f"{a.hi}={b.hi}")
-            move = Block(lines, [target.end])
+            move = Block(lines, [target.end], depth=self.here.depth)
             move.index = len(self.blocks)
             self.blocks.append(move)
             return move
@@ -323,6 +434,15 @@ class Function:
         if v.cond:
             return v.cond
         return self.norm(v).lo + "~=0"
+
+    @staticmethod
+    def says(v: Value):
+        """What it says of locals that a value is not zero, and that it is."""
+        if v.when:
+            return v.when
+        if v.cond is None and v.base and not v.base[1]:
+            return learn("ne", v, word(0))
+        return (), ()
 
     def condition(self) -> Value:
         """The operand on top, read only after the ones below went to their slots.
@@ -342,17 +462,21 @@ class Function:
             depths = [r.leb()]
         if self.here is None:
             return
+        yes = no = ()
         if op in (13, 14):
             c = self.condition()
             self.here.condition = c.lo if op == 14 else self.test(c)
+            if op == 13:
+                yes, no = self.says(c)
         self.sync()
-        self.here.targets = [self.edge(d) for d in depths]
+        self.here.targets = [self.edge(d, yes) for d in depths]
         self.here.switch = op == 14
         if op == 13:
             types = [v.ty for v in self.stack]
             after = Block()
             self.here.targets.append(after)
             self.start(after, types)
+            self.known = refine(self.known, no)
         else:
             self.here = None
 
@@ -361,8 +485,11 @@ class Function:
         if ty not in (64, 124, 125, 126, 127):
             raise ValueError(f"unsupported block type {ty:#x}")
         condition = ""
+        yes = no = ()
         if self.here and op == 4:
-            condition = self.test(self.condition())
+            c = self.condition()
+            condition = self.test(c)
+            yes, no = self.says(c)
         label = Label(op, len(self.stack), 0 if ty == 64 else ty, Block())
         self.labels.append(label)
         if self.here is None:
@@ -376,11 +503,17 @@ class Function:
             label.head = Block(loop=True)
             self.here.targets = [label.head]
             self.start(label.head, label.types)
+            # The loop may come back with another value in what it writes.
+            label.start = self.r.pos
+            self.written[label.start] = set()
+            written = self.loops.get(label.start)
+            self.known = {} if written is None else {i: k for i, k in self.known.items() if i not in written}
         elif op == 4:
             self.here.condition = condition
-            yes, label.other = Block(), Block()
-            self.here.targets = [yes, label.other]
-            self.start(yes, label.types)
+            then, label.other = Block(), Block()
+            self.here.targets = [then, label.other]
+            self.start(then, label.types)
+            self.known, label.skipped = refine(self.known, yes), refine(self.known, no)
 
     def close(self, op: int) -> None:
         label = self.labels[-1]
@@ -390,20 +523,25 @@ class Function:
             self.sync()
             label.reachable = True
             self.here.targets = [label.end]
+            self.meet(label, self.known)
         self.here = None
         if op == 5:
             if label.other is not None:
                 self.start(label.other, label.types)
+                self.known = label.skipped
                 label.other = None
             return
         self.labels.pop()
         if label.other is not None:
             label.other.targets = [label.end]
+            label.other.depth = sum(other.op == 3 for other in self.labels)
             label.other.index = len(self.blocks)
             self.blocks.append(label.other)
             label.reachable = True
+            self.meet(label, label.skipped)
         if label.reachable:
             self.start(label.end, label.types + ((label.result,) if label.result else ()))
+            self.known = dict(label.known)
 
     def invoke(self, indirect: bool) -> None:
         r = self.r
@@ -448,7 +586,7 @@ class Function:
         v = self.stack[len(self.stack) - k]
         if v.wide and v.wide[1] - v.wide[0] < W and abs(v.wide[0]) <= 65536:
             v.wide = None
-            v.top = W - 1
+            v.low, v.top = 0, W - 1
         return self.norm(v)
 
     def address(self, v: Value, offset: int) -> str:
@@ -461,6 +599,8 @@ class Function:
     def index_of(address: str) -> str:
         if address.isdigit() and int(address) % 4 == 0:
             return str(int(address) // 4)
+        if address[0] == "(" and closing(address, 0) == len(address) - 1:
+            return f"{address}/4"
         return f"({address})/4" if not simple(address) else f"{address}/4"
 
     def memory(self, op: int) -> None:
@@ -477,7 +617,7 @@ class Function:
     def load(self, name: str, hint: int, offset: int) -> None:
         ty = {"i32": I32, "i64": I64, "f32": F32, "f64": F64}[name[:3]]
         what = name[4:]
-        self.pointer(1)
+        self.proved(self.pointer(1), offset, size_of(name), hint)
         if what == "load" and ty in (I64, F64):
             if hint >= 2:
                 a = self.atom(1)
@@ -508,10 +648,16 @@ class Function:
                 return
             v = Value(I32, lo, **mem)
         else:
-            size = what[4:].split("_")[0]
-            v = Value(I32, f"M.load{size}(m,{text})", top=255 if size == "8" else 65535, **mem)
+            bits = int(what[4:].split("_")[0])
+            if bits == 8 or hint:
+                v = self.narrow(a, offset, bits)
+            else:
+                v = Value(I32, f"M.load16(m,{text})", top=65535, **mem)
             if what.endswith("_s"):
-                v = Value(I32, f"N.extend{size}({v.lo})", **mem)
+                self.stack.append(v)
+                v = self.atom(1)
+                self.stack.pop()
+                v = self.extended(v, bits)
         if ty == I64:
             signed = what.endswith("_s")
             if signed:
@@ -520,14 +666,87 @@ class Function:
                 self.stack.pop()
                 v = Value(I64, v.lo, f"({v.lo}>={S} and {W-1} or 0)", deps=v.deps)
             else:
-                v = Value(I64, v.lo, "0", deps=v.deps, mem=True)
+                v = Value(I64, v.lo, "0", deps=v.deps, mem=v.mem, top=v.top)
         self.push(v)
+
+    @staticmethod
+    def extended(v: Value, bits: int) -> Value:
+        """The sign of a byte or half word in a register, spread to all 32 bits."""
+        half = 1 << (bits - 1)
+        if v.top < half:
+            return v
+        return Value(I32, f"({v.lo}>={half} and {v.lo}+{W - 2 * half} or {v.lo})", deps=v.deps, mem=v.mem)
+
+    @staticmethod
+    def within(a: Value, offset: int) -> int | None:
+        """Which byte of its word an address means, when that is known."""
+        if a.const is not None:
+            return (a.const + offset) % 4
+        return offset % 4 if a.zeros >= 2 else None
+
+    def narrow(self, a: Value, offset: int, bits: int) -> Value:
+        """A byte, or a half word in one piece, taken out of its word."""
+        size = 1 << bits
+        t = self.within(a, offset)
+        if t is not None:
+            w = f"m[{self.index_of(self.address(a, offset - t))}]"
+            if t == 0:
+                return Value(I32, f"({w}%{size})", deps=a.deps, mem=True, top=size - 1)
+            low = 1 << 8 * t
+            self.temps = True
+            out = self.result_slot(I32)
+            self.emit(f"y={w}")
+            self.emit(f"{out.lo}=({'y' if low * size == W else f'y%{low * size}'}-y%{low})/{low}")
+        else:
+            self.temps = True
+            out = self.result_slot(I32)
+            q = self.address(a, offset)
+            if not simple(q):
+                self.emit(f"x={q}")
+                q = "x"
+            self.emit(f"z={q}%4")
+            self.emit(f"y=m[({q}-z)/4]")
+            self.emit("z=W[z]")
+            self.emit(f"{out.lo}=(y-y%z)/z%{size}")
+        out.top = size - 1
+        return out
+
+    def store_narrow(self, a: Value, offset: int, bits: int, v: Value) -> None:
+        """Puts a byte, or a half word in one piece, into its word."""
+        size = 1 << bits
+        value = v.lo if not v.wide and v.top < size else f"{v.lo}%{size}"
+        t = self.within(a, offset)
+        self.temps = True
+        if t is not None:
+            i = self.index_of(self.address(a, offset - t))
+            if not i.isdigit():
+                self.emit(f"z={i}")
+                i = "z"
+            low, high = 1 << 8 * t, (1 << 8 * t) * size
+            more = "" if value == "0" else f"+{value}" if t == 0 else f"+{value}*{low}"
+            if high == W:
+                self.emit(f"m[{i}]=m[{i}]%{low}{more}")
+                return
+            self.emit(f"y=m[{i}]")
+            self.emit(f"m[{i}]=y-y%{high}{more}" + (f"+y%{low}" if t else ""))
+            return
+        q = self.address(a, offset)
+        if not simple(q):
+            self.emit(f"x={q}")
+            q = "x"
+        self.emit(f"z={q}%4")
+        self.emit(f"x=({q}-z)/4")
+        self.emit("z=W[z]")
+        self.emit("y=m[x]")
+        self.emit(f"m[x]=y-y%(z*{size})" + ("" if value == "0" else f"+{value}*z") + "+y%z")
 
     def store(self, name: str, hint: int, offset: int) -> None:
         ty = {"i32": I32, "i64": I64, "f32": F32, "f64": F64}[name[:3]]
         what = name[4:]
-        self.norm(self.stack[-1])
-        self.pointer(2)
+        narrow = what == "store8" or what == "store16" and hint
+        if not narrow:
+            self.norm(self.stack[-1])
+        self.proved(self.pointer(2), offset, size_of(name), hint)
         if what == "store" and ty in (I64, F64):
             if self.stack[-1].mem and (hint < 3 or self.stack[-1].split):
                 self.spill(len(self.stack) - 1)     # the words could overlap
@@ -554,6 +773,9 @@ class Function:
         v = self.stack.pop()
         a = self.stack.pop()
         self.settle()
+        if narrow:
+            self.store_narrow(a, offset, int(what[5:]), v)
+            return
         text = self.address(a, offset)
         lo = f"N.bits32({v.lo})" if ty == F32 else v.lo
         if what in ("store", "store32"):
@@ -588,20 +810,25 @@ class Function:
 
         def wide(text, least, most, zeros=0):
             if least >= 0 and most < W:
-                done(f"({text})", top=most, zeros=zeros)
+                done(f"({text})", low=least, top=most, zeros=zeros, base=base)
             elif least > -EXACT and most < EXACT:
-                done(f"({text})", wide=(least, most), zeros=zeros)
+                done(f"({text})", wide=(least, most), zeros=zeros, base=base)
             else:
                 raise AssertionError("range")
 
         def span(v):
-            return v.wide or (0, v.top)
+            return v.wide or (v.low, v.top)
 
+        base = None
+        if op in ("add", "sub") and k is not None and a.base:
+            n = (k if k < S else k - W) * (1 if op == "add" else -1)
+            base = a.base[0], a.base[1] + n
         if op in ("add", "sub") and a.sp and k is not None and (k + 4096) % W <= 8192:
             # Within a frame of the compiler's own stack, which it never leaves.
             n = (k if k < S else k - W) * (1 if op == "add" else -1)
             zeros = min(a.zeros, b.zeros)
-            done(f"({a.lo}{'+' if n > 0 else '-'}{abs(n)})" if n else a.lo, top=self.module.stack, zeros=zeros, sp=True)
+            done(f"({a.lo}{'+' if n > 0 else '-'}{abs(n)})" if n else a.lo, top=self.module.stack, zeros=zeros, sp=True,
+                 base=base)
             return
         if op == "sub" and a.cond and b.cond:
             m = THREE.fullmatch(a.cond + "|" + b.cond)
@@ -644,8 +871,15 @@ class Function:
                     wide(f"{a.lo}*{b.lo}", 0, a.top * b.top, min(32, a.zeros + b.zeros))
                 elif k is not None and k >= S and a.top * (W - k) < EXACT:
                     wide(f"{a.lo}*-{W - k}", -a.top * (W - k), 0, min(32, a.zeros + b.zeros))
+                elif k is not None:
+                    # In two parts, each of them exact.
+                    a = self.atom(2)
+                    deps, mem = a.deps, a.mem
+                    done(f"(({a.lo}*{k >> 16}%65536*65536+{a.lo}*{k % 65536})%{W})")
                 else:
-                    done(f"N.mul({a.lo},{b.lo})")
+                    a, b = self.atom(2), self.atom(1)
+                    deps, mem = a.deps | b.deps, a.mem or b.mem
+                    done(f"({a.lo}*{b.lo}<{EXACT} and {a.lo}*{b.lo}%{W} or N.mul({a.lo},{b.lo}))")
                 return
         if op == "shl":
             if k is not None:
@@ -655,7 +889,7 @@ class Function:
                 else:
                     done(f"({a.lo}%{1 << (32 - k)}*{1 << k})", zeros=k, top=W - (1 << k))
             else:
-                done(f"({a.lo}*P[{b.lo}%32]%W)")
+                done(f"({a.lo}*P[{b.lo}%32]%{W})")
             return
         if op == "shr_u":
             if k is not None:
@@ -715,7 +949,7 @@ class Function:
                 if a.cond and b.cond:
                     cond = f"({a.cond}) and ({b.cond})"
                     del self.stack[-2:]
-                    self.push(flag(cond, deps, mem))
+                    self.push(flag(cond, deps, mem, (self.says(a)[0] + self.says(b)[0], ())))
                 else:
                     done(f"({a.lo}*{b.lo})", top=1)
                 return
@@ -736,7 +970,7 @@ class Function:
             if a.top <= 1 and b.top <= 1:
                 cond = f"(({self.test(a)}) or ({self.test(b)}))"
                 del self.stack[-2:]
-                self.push(flag(cond, deps, mem))
+                self.push(flag(cond, deps, mem, ((), self.says(a)[1] + self.says(b)[1])))
                 return
             if k == W - 1:
                 del self.stack[-2:]
@@ -767,13 +1001,13 @@ class Function:
                 done(f"({W-1}-{a.lo})")
                 return
             if k == S:
-                done(f"(({a.lo}+{S})%W)")
+                done(f"(({a.lo}+{S})%{W})")
                 return
             if a.top <= 1 and k == 1:
                 if a.cond:
                     cond = negate(a.cond)
                     del self.stack[-2:]
-                    self.push(flag(cond, deps, mem))
+                    self.push(flag(cond, deps, mem, self.says(a)[::-1]))
                 else:
                     done(f"(1-{a.lo})", top=1)
                 return
@@ -817,15 +1051,26 @@ class Function:
         # Comparisons
         name, _, sign = op.partition("_")
         sym = COMPARE[name]
+        when = None
         if name in ("eq", "ne") and k == 0 and a.cond:
             cond = a.cond if name == "ne" else negate(a.cond)
+            when = self.says(a) if name == "ne" else self.says(a)[::-1]
+        elif name in ("eq", "ne") and k == 0x80808080 and (test := zero_byte_test(a.lo)):
+            cond = test if name == "ne" else negate(test)
         elif sign != "s" or (a.top < S and b.top < S):
             cond = f"{a.lo}{sym}{b.lo}"
+            when = learn(name, a, b)
         elif k is not None:
             n = k if k < S else k - W
             if name in ("le", "gt"):            # a <= n  is  a < n+1
                 n += 1
                 name = "lt" if name == "le" else "ge"
+            if a.base and not a.base[1] and n < S:
+                i = a.base[0]
+                less, more = ((), ((i, n, S - 1),)) if n > 0 else (((i, S, (n - 1) % W),), ())
+                if n == 0:
+                    more = (i, 0, S - 1),
+                when = (less, more) if name == "lt" else (more, less)
             if n > S - 1:
                 cond = "1==1" if name == "lt" else "1==0"
             elif n == 0:
@@ -840,9 +1085,19 @@ class Function:
                     cond = (f"({a.lo}>={S} and {a.lo}<{n + W})" if name == "lt" else
                             f"({a.lo}<{S} or {a.lo}>={n + W})")
         else:
-            cond = f"({a.lo}+{S})%W{sym}({b.lo}+{S})%W"
+            cond = f"({a.lo}+{S})%{W}{sym}({b.lo}+{S})%{W}"
         del self.stack[-2:]
-        self.push(flag(cond, deps, mem))
+        self.push(flag(cond, deps, mem, when))
+
+    def sign(self, bits: int) -> None:
+        """i32.extend8_s and extend16_s of the operand on top."""
+        a = self.stack.pop()
+        if a.top >= 1 << bits:
+            a = Value(I32, f"({a.lo}%{1 << bits})", deps=a.deps, mem=a.mem, top=(1 << bits) - 1)
+        self.stack.append(a)
+        a = self.atom(1)
+        self.stack.pop()
+        self.push(self.extended(a, bits))
 
     def unary32(self, op: str) -> None:
         a = self.norm(self.stack[-1])
@@ -852,12 +1107,10 @@ class Function:
                 return
             cond = negate(a.cond) if a.cond else f"{a.lo}==0"
             self.stack.pop()
-            self.push(flag(cond, a.deps, a.mem))
+            self.push(flag(cond, a.deps, a.mem, self.says(a)[::-1]))
             return
         if op in ("extend8_s", "extend16_s"):
-            size = 256 if op == "extend8_s" else 65536
-            self.stack.pop()
-            self.push(Value(I32, f"N.extend{op[6:-2]}({a.lo}%{size})", deps=a.deps, mem=a.mem))
+            self.sign(8 if op == "extend8_s" else 16)
             return
         self.stack.pop()
         self.push(Value(I32, f"N.{op}({a.lo})", deps=a.deps, mem=a.mem, top=32))
@@ -911,7 +1164,7 @@ class Function:
                     del self.stack[-2:]
                     self.push(flag(cond, deps))
                     return
-                flip = lambda t: str((int(t) + S) % W) if t.isdigit() else f"({t}+{S})%W"
+                flip = lambda t: str((int(t) + S) % W) if t.isdigit() else f"({t}+{S})%{W}"
                 sh, th = flip(ah), flip(bh)
             else:
                 sh, th = ah, bh
@@ -978,16 +1231,16 @@ class Function:
             if a.hi == b.hi == "0" and name == "add":
                 self.temps = True
                 self.emit(f"x={a.lo}+{b.lo}")
-                self.emit(f"{out.lo}=x%W")
-                self.emit(f"{out.hi}=(x-{out.lo})/W")
+                self.emit(f"{out.lo}=x%{W}")
+                self.emit(f"{out.hi}=(x-{out.lo})/{W}")
             else:
                 sym = "+" if name == "add" else "-"
                 self.temps = True
                 self.emit(f"x={a.lo}{sym}{b.lo}")
                 # The high words are read before either slot is written.
                 self.emit(f"y={a.hi}{sym}{b.hi}" if b.hi != "0" else f"y={a.hi}")
-                self.emit(f"{out.lo}=x%W")
-                self.emit(f"{out.hi}=(y+(x-{out.lo})/W)%W")
+                self.emit(f"{out.lo}=x%{W}")
+                self.emit(f"{out.hi}=(y+(x-{out.lo})/{W})%{W}")
             self.stack.append(out)
             return
         # Everything else goes through a helper with two results.
@@ -1025,8 +1278,8 @@ class Function:
             elif op in ("extend_i32_s", "extend32_s", "extend8_s", "extend16_s"):
                 if op in ("extend8_s", "extend16_s"):
                     a = self.stack.pop()
-                    self.push(Value(I32, f"N.extend{op[6:-2]}({a.lo}%{256 if op == 'extend8_s' else 65536})",
-                                    deps=a.deps, mem=a.mem))
+                    self.stack.append(Value(I32, a.lo, deps=a.deps, mem=a.mem, top=a.top))
+                    self.sign(8 if op == "extend8_s" else 16)
                 a = self.atom(1)
                 self.stack.pop()
                 hi = "0" if a.ty == I32 and a.top < S else f"({a.lo}>={S} and {W-1} or 0)"
@@ -1078,7 +1331,7 @@ class Function:
             if op == "reinterpret_i64":
                 text = f"N.f64({a.lo},{a.hi})"
             elif kind == F64 and op == "convert_i64_u":
-                text = a.lo if a.hi == "0" else f"({a.hi}*W+{a.lo})"
+                text = a.lo if a.hi == "0" else f"({a.hi}*{W}+{a.lo})"
             else:
                 text = f"N.{ty}_{op}({a.lo},{a.hi})"
         else:
@@ -1092,7 +1345,7 @@ class Function:
             elif op in ("convert_i32_u", "demote_f64"):
                 text = f"N.f32({a.lo})"
             elif op == "convert_i32_s":
-                text = f"({a.lo}>={S} and {a.lo}-W or {a.lo})"
+                text = f"({a.lo}>={S} and {a.lo}-{W} or {a.lo})"
                 text = text if kind == F64 else f"N.f32({text})"
             elif op == "neg":
                 text = f"(-{a.lo})" if not number(a.lo) else f"N.f64_neg({a.lo})"
@@ -1116,6 +1369,11 @@ class Function:
         fact.set = True
         fact.top, fact.htop = max(fact.top, v.top), max(fact.htop, v.htop)
         fact.zeros, fact.sp = min(fact.zeros, v.zeros), fact.sp and v.sp
+        if self.types[i] == I32:
+            self.known[i] = v.low, v.top, v.zeros
+        for label in self.labels:
+            if label.op == 3:
+                self.written[label.start].add(i)
         lines = self.here.lines
         wide = self.types[i] == I64
         old = f"{v.lo},{v.hi}=" if wide else f"{v.lo}="
@@ -1160,7 +1418,7 @@ class Function:
                 op = 0xfc00 + r.leb()
             if op == 0:
                 if self.here:
-                    self.emit('error("planner trapped")')
+                    self.emit("M.trap()")
                     self.here = None
             elif op == 1:
                 continue
@@ -1245,15 +1503,20 @@ class Function:
             a, b = self.stack[-3], self.stack[-2]
         cond = self.test(c)
         deps, mem = a.deps | b.deps | c.deps, a.mem or b.mem or c.mem
+        yes, no = self.says(c)
         del self.stack[-3:]
         if a.ty == I64:
             lo = a.lo if a.lo == b.lo else f"({cond} and {a.lo} or {b.lo})"
             hi = a.hi if a.hi == b.hi else f"({cond} and {a.hi} or {b.hi})"
             self.push(Value(I64, lo, hi, deps=deps, mem=mem, top=max(a.top, b.top),
                             htop=max(a.htop, b.htop), split=mem))
+        elif a.ty == I32:
+            # Each is taken only when the condition says so.
+            (l, h), (p, q) = within_facts(a, yes), within_facts(b, no)
+            self.push(Value(I32, f"({cond} and {a.lo} or {b.lo})", deps=deps, mem=mem,
+                            low=min(l, p), top=max(h, q), zeros=min(a.zeros, b.zeros)))
         else:
-            self.push(Value(a.ty, f"({cond} and {a.lo} or {b.lo})", deps=deps, mem=mem,
-                            top=max(a.top, b.top), zeros=min(a.zeros, b.zeros) if a.ty == I32 else 0))
+            self.push(Value(a.ty, f"({cond} and {a.lo} or {b.lo})", deps=deps, mem=mem))
 
 
 NUMERIC_ARITY = {name: arity for arity, name in NUMERIC.values()}

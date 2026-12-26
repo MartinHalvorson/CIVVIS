@@ -4040,9 +4040,13 @@ fn formation_great_admirals_create_fleets_and_armadas() {
     game.named_great_person_effect(0, &duilius);
     assert_eq!(game.units[&ship].formation, 1);
 
+    // `STANDARD_MILITARY_FORMATION`: he wants a single ship too.
     let santa_cruz = game.rules.great_people["santa_cruz"].clone();
     game.named_great_person_effect(0, &santa_cruz);
-    assert_eq!(game.units[&ship].formation, 2);
+    assert_eq!(game.units[&ship].formation, 1);
+    let single = game.spawn_unit("galley", 0, center);
+    game.named_great_person_effect(0, &santa_cruz);
+    assert_eq!(game.units[&single].formation, 2);
 }
 
 #[test]
