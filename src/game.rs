@@ -420,6 +420,8 @@ use city_names::city_names;
 #[cfg(test)]
 mod city_name_tests;
 #[cfg(test)]
+mod lake_shore_tests;
+#[cfg(test)]
 mod league_abilities_tests;
 #[cfg(test)]
 mod league_cards_tests;
