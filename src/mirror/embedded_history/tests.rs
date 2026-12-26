@@ -286,3 +286,71 @@ fn deaths_and_the_highest_sea_level_are_those_of_a_full_read() {
     append_embedded_events(path, "", true);
     assert_eq!(told(&log(), 0, 5), (Vec::new(), Some(0)));
 }
+
+/// An order to use a Great Person can fail, and then they still stand on the
+/// next board. The built-in planner has to remember that after it has cut the
+/// board down to what other readers need.
+#[test]
+fn a_great_person_who_was_not_used_stays_unused_once_their_boards_are_cut_down() {
+    use crate::mirror::great_people_used::through;
+    let path = Path::new("/seat/events.jsonl");
+    let who = |name: &str| format!("GREAT_PERSON_INDIVIDUAL_{name}");
+    let order = |turn: u32, name: &str| {
+        let row = serde_json::json!({"kind":"gp", "turn":turn, "action":"activated",
+            "individual":who(name), "x":4, "y":6});
+        format!("{row}\n")
+    };
+    let board = |turn: u32, people: &[(&str, i64)]| {
+        let units: Vec<_> = people
+            .iter()
+            .map(|&(name, charges)| {
+                serde_json::json!({"id":7, "kind":"UNIT_GREAT_ENGINEER", "x":4, "y":6,
+                    "great_person":{"individual":who(name), "charges":charges}})
+            })
+            .collect();
+        let row = serde_json::json!({"kind":"state", "turn":turn, "run":"seat", "gold":88,
+            "unit_maintenance_discount":0, "units":units,
+            "cities":[{"id":65536 + turn, "name":"Kerma", "original_owner":0, "x":1, "y":1}]});
+        format!("{row}\n")
+    };
+    let (jane, isaac) = ("JANE_DREW", "ISAAC_NEWTON");
+    let turns = [
+        (String::new(), board(5, &[(jane, 1), (isaac, 1)])),
+        (
+            order(5, jane) + &order(5, isaac),
+            board(5, &[(jane, 1), (isaac, 1)]),
+        ),
+        (String::new(), board(6, &[(jane, 1)])),
+        (String::new(), board(7, &[(jane, 1)])),
+        (String::new(), board(8, &[(jane, 1)])),
+        (order(8, jane), board(8, &[(jane, 1)])),
+        (String::new(), board(9, &[])),
+        (String::new(), board(10, &[])),
+    ];
+    append_embedded_events(path, "", true);
+    let mut whole = String::new();
+    let mut used = Vec::new();
+    for (orders, state) in turns {
+        append_embedded_events(path, &(orders.clone() + &state), false);
+        whole = whole + &orders + &state;
+        let kept = log();
+        let start = kept.len() - state.len();
+        let event = serde_json::from_str(state.trim_end()).unwrap();
+        let mut short = embedded_ledger_state(&kept, start, kept.len() - 1, event).unwrap();
+        let mut long = short.clone();
+        through(path, &kept, start).record_on(&mut short);
+        // The app reads the same log, but whole and from its first row.
+        through(path, &whole, whole.len() - state.len()).record_on(&mut long);
+        assert_eq!(short.great_people_used, long.great_people_used);
+        assert_eq!(short.great_people_used_at, long.great_people_used_at);
+        assert_eq!(short.great_people_missed, long.great_people_missed);
+        used.push(short.great_people_used.len());
+        let turn = short.turn;
+        drop(kept);
+        compact_embedded_history(turn, &mut []);
+    }
+    // Isaac Newton is gone on turn 6. Jane Drew is used at the second try.
+    assert_eq!(used, [0, 0, 1, 1, 1, 1, 2, 2]);
+    // And none of the cut boards says who stood there.
+    assert!(!log().contains("charges"));
+}

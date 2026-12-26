@@ -13,10 +13,39 @@ on:
       # release checks. Ordinary strategy work still takes the fast PR gate.
       - .github/scripts/workshop-worker-ci.sh
       - src/strategies.rs
+      # Keep each Rust path that switches implementation for the standalone
+      # worker here. test_workshop_worker_ci.py checks for new branches.
+      - crates/civvis-foundation/src/fast_map.rs
+      - crates/civvis-foundation/src/residues.rs
+      - crates/civvis-foundation/src/shared_sort.rs
+      - crates/civvis-foundation/src/specmap.rs
+      - crates/civvis-rules/src/rules.rs
+      - crates/civvis-world/src/world.rs
+      - src/ai.rs
+      - src/ai/advanced.rs
+      - src/ai/advanced/settlement_value.rs
+      - src/ai/advanced/settling.rs
+      - src/bin/civvis_orders.rs
+      - src/bin/civvis_orders/closed_ground.rs
+      - src/bin/civvis_orders/decision.rs
       - src/bin/civvis_orders/embedded.rs
+      - src/bin/civvis_orders/host_ledgers.rs
+      - src/bin/civvis_orders/host_log.rs
+      - src/bin/civvis_orders/native_aluminum_barter.rs
       - src/bin/civvis_orders/session.rs
+      - src/game.rs
+      - src/game/new_game.rs
+      - src/game/vision_memo.rs
+      - src/game/vision_memo/**
+      - src/lib.rs
+      - src/mirror.rs
+      - src/mirror/board.rs
+      - src/mirror/climate_history.rs
       - src/mirror/embedded*.rs
       - src/mirror/embedded_history/**
+      - src/obs.rs
+      - src/pools.rs
+      - src/server.rs
       - tools/civ6_embedded_orders.py
       - tools/civ6_control/planner/**
       - tools/civ6_control/solo.py
@@ -68,7 +97,8 @@ jobs:
       # of each of sixteen runs for 38 GB that a lane reads some 2 GB of.
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+          # A branch can advance while the dispatch waits for a runner.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Fetch what a lane reads
         run: bash .github/scripts/publish-fetch.sh
       - name: Resolve the requested source
@@ -76,6 +106,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+            echo "::error::The publisher checkout differs from the queued commit"
+            exit 1
+          fi
           wanted="${QUAL_SOURCE_REF:-HEAD}"
           if ! [[ "$wanted" =~ ^[[:alnum:]][[:alnum:]./_-]*$ ]]; then
             echo "::error::source_ref must be a commit, branch or tag"

@@ -985,6 +985,7 @@ struct EventsRead {
     /// What the boards and blows of a prefix of the text already said, so the
     /// next board reads only what is new.
     deaths: host_deaths::Kept,
+    people: Option<great_people_used::Kept>,
     climate: climate_history::Kept,
     /// The tile reader must validate the selected state even though it only
     /// needs its frame stamp. Hand that decoded board to the state reader
@@ -1067,6 +1068,7 @@ pub fn append_embedded_events(path: &std::path::Path, lines: &str, reset: bool) 
                 turn_hints: Default::default(),
                 combat_hints: Default::default(),
                 deaths: Default::default(),
+                people: None,
                 climate: Default::default(),
                 requested_state: None,
             });
@@ -1184,6 +1186,7 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
             turn_hints: Default::default(),
             combat_hints: Default::default(),
             deaths: Default::default(),
+            people: None,
             climate: Default::default(),
             requested_state: None,
         })

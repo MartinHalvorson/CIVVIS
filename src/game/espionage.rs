@@ -1058,11 +1058,7 @@ impl Game {
                     })
                     .cloned()
                     .collect();
-                self.cities
-                    .get_mut(&city.id)
-                    .unwrap()
-                    .pillaged_buildings
-                    .extend(buildings);
+                self.pillage_buildings(city.id, buildings);
             }
             "recruit_partisans" => self.spawn_partisans(city.id),
             "foment_unrest" => {

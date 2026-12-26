@@ -1902,6 +1902,14 @@ impl Game {
             let (mounds, resorts) = self.amenity_works_abroad(pid);
             h.usize(mounds);
             h.usize(resorts);
+            // Their Housing, by what each is.
+            for tile in self.works_abroad(pid) {
+                h.bytes(
+                    tile.improvement
+                        .map_or("", |built| built.as_str())
+                        .as_bytes(),
+                );
+            }
         }
     }
 
