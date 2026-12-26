@@ -755,6 +755,7 @@ use player_facts::PlayerFacts;
 /// What a city's religion presses on its neighbours each turn. See
 /// `game/passive_pressure.rs`.
 mod passive_pressure;
+mod pillaged_buildings;
 /// What a saved game holds, and loading one. See `game/save.rs`.
 mod save;
 use save::GameSer;

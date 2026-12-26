@@ -2031,7 +2031,7 @@ Housing or Amenities. None was modelled. The logs are 56 real games of December.
 
 | Civilization | Gives | Seen in the live logs |
 |---|---|---|
-| Maya | no Housing from fresh water or the coast (2, or 6 with an Aqueduct), 1 Housing a Farm and not 0.5, +1 Amenity for each luxury beside the City Center, improved or not and two of a kind twice (none of 5,452 logged readings with one or two unimproved ones was under their number) | yes |
+| Maya | no Housing from fresh water or the coast (2, or 6 with an Aqueduct), 1 Housing a Farm on top of anybody's 0.5 ([below](#every-leader-replayed-2026-12-26)), +1 Amenity for each luxury beside the City Center, improved or not and two of a kind twice (none of 5,452 logged readings with one or two unimproved ones was under their number) | yes |
 | Maori, Kupe | the Palace gives +3 Housing and +1 Amenity | yes |
 | Khmer, Jayavarman VII | +2 Housing from a Holy Site on a river, +1 Amenity from an Aqueduct | yes |
 | India | +1 Amenity for each religion with a follower in the city | yes |
@@ -2053,6 +2053,28 @@ split (each to the four neediest cities, one luxury at a time; six for Montezuma
 
 Still open: Housing of a city whose center is pillaged (61 of 5,509 city-turns),
 and a coast tile that gives the host's city no Housing (9).
+
+## Every leader replayed (2026-12-26)
+
+The longest logged game of each of the 74 leaders, none of them with a mod that changes
+rules, was rebuilt turn by turn and set beside the host's own city panels. What stayed
+apart for many turns was one of these:
+
+| Rule | In the logs | CIVVIS had |
+|---|---|---|
+| An upgrade asks for the difference of two **whole** Production costs at the game's speed (the installed library, `0xaf3e14`) | Horseman to Black Army (80 to 205) 125 Gold on Online in 16 of 16 quotes and 60 with Professional Army in 11 of 11; Scout to Warak'aq (30 to 165) 135 in 6 of 6. The 23,532 other quotes do not tell the two apart | 130, 65 and 140 |
+| Japan's Electronics Factory leaves its 4 Culture behind when it is pillaged, and the repair adds 4 more (`ELECTRONICSFACTORY_CULTURE` is `Permanent`) | Fukuoka 4, 8, 12, then 16 after three repairs; all 9 factories ever pillaged did as told. Pillaged before Electricity, nothing is left; while pillaged, nothing is paid | always 4 |
+| A Maya Farm is 1.5 Housing: 1 from Mayab beside the 0.5 of every Farm | 40 games: a city with two Farms has 3 Housing of them on 5,433 of 5,452 readings, with four 6 on 864 of 878, with a Farm and a Plantation 2 on 10,917 of 10,941 | 1 |
+| Ludwig's Wonders pay "even if not finished", Culture and with Castles Tourism | 40 games: 3,455 of 3,697 readings with an unfinished one fit, and none fits the finished ones alone. Tourism rose on 13 of 13 turns on which one first paid | only the finished ones |
+| Vilnius' 50% for each level of Alliance is cut to a whole number with what the cards add | 300 games: a Theater Square of 1 pays 1 at level 1 (57), and 2 with a card that doubles it (89) | 1.5 and 2.5 |
+| A river edge between land and sea is no river | 200 games: all 26 land tiles whose only river edge faces the sea read `IsRiver` false and have no fresh water. Kabasa's Commercial Hub earned nothing from one | 2 Gold, on a live board. Our own maps have no such edge |
+
+A city that changes hands starts over with its factory. 🟡 A live board cannot know how
+often a factory was pillaged before we looked, so a rebuilt Japan pays 4. It does not
+mark the ground of an unfinished Wonder either, so a rebuilt Ludwig is still paid late.
+
+A Mosque's extra spread is `Permanent` too and does not add up: 4 after one to five
+repairs. 🟡 Whether a Hangar's and an Airport's slots do is not seen.
 
 ## How far a Trade Route reaches (2026-12-24)
 
@@ -4586,11 +4608,11 @@ before and the turn after our seat gained or lost the city-state.
 | Hunza | 1 Gold for every 5 tiles of the way, the first tile counted | the line plus one in 240 of 326, more in 85 where the road bends, less in 1 | every 5 of the line between the cities |
 | Ayutthaya | a tenth of the price as asked: a Granary 3.2 on Online | 8 of 9 Granaries on quiet turns | 3.25 |
 | Vatican City | the faith you founded, or that of more than half your cities; a city that Citadel of God shields takes none | library, `0x9fb1c0` | the faith of the largest city, shielded or not |
-| Chinguetti | Faith at home and abroad for each follower of the religion you founded, or else of the one more than half your cities follow | Faith alone in 166 of the 176 that changed; whose followers from the library, `0xa4e9c4` | without a religion of your own, followers of the sending city's |
+| Chinguetti | Faith at home and abroad for each follower of the religion you founded, or else of the one more than half your cities follow | Faith alone in 166 of the 176 that changed, and as much as told in 224 of 298; whose followers from the library, `0xa4e9c4` | without a religion of your own, followers of the sending city's |
 | Bandar Brunei | 1 Gold for each foreign Trading Post on the way | 666 of 727 | the same |
 | Kumasi | 2 Culture and 1 Gold for each specialty district, city-states only | 109 of 115 to a city-state, nothing at home or to a major in 127 of 143 | the same |
 | Singapore | 2 Production for each civilization a city trades with, not each route | two civilizations by three routes 4, one by four routes 2 | the same |
-| Venice | Gold abroad only | nothing at home in 153 | the same |
+| Venice | Gold abroad only, for every luxury tile in reach of the city it goes to, improved or not | nothing at home in 153; the amount in 270 of 299 | the same |
 
 - **The levy price.** The sum of what the units cost at the game's speed, a Corps or Army
   as one unit: 1,803 of the 1,815 quotes in 120 games where we saw any of the army. In
@@ -6666,7 +6688,8 @@ Items 3, 4 and the read half of 11 below.
   ours).
 - **`ri` and `embarked` are read.** `Plot:IsRiver` sets `Tile::riverside`,
   which `Tile::has_river` — housing, fresh water, Iteru, river adjacency and
-  placement — honours when the segment's holder is unrevealed and `rv` is 0;
+  placement — honours when the segment's holder is unrevealed and `rv` is 0
+  (an edge along the sea is in `rv` and is no river, 2026-12-26);
   no crossing is invented. `Unit:IsEmbarked` is pinned to the observed
   position as `Unit::host_embarked` and wins over the "its tile is water"
   derivation while the unit stands there. `w`, `i` and `fw` stay unread on
@@ -8055,10 +8078,8 @@ The same game shows the 20% refund on Great People: 24 of 30, 48 of 60 and 96 of
 the refund is a share of the whole price there too.
 
 Australia's Campus, Commercial Hub, Holy Site and Theater Square earn 1 at Appeal
-2 and 3 at Appeal 4, and a coastal city has 3 more Housing. We have no logged
-Australian game; the amounts are the shipped rows. That an adjacency card doubles
-the Appeal line is read from the game's text, which files it with the adjacency
-lines, and is not confirmed by a host reading.
+2 and 3 at Appeal 4, and a coastal city has 3 more Housing. An adjacency card
+doubles the Appeal line too: 236 of 238 readings in 28 logged games of theirs.
 
 Not covered: the settlement scan does not count Appeal when it rates a site for
 Australia. Curtin's Production from being attacked and from liberating a city is
@@ -8381,8 +8402,8 @@ the first, second and third such Wonder stood. The trait covers every
 district's Culture adjacency, so a Theater Square's is paid as well; no logged
 Ludwig city had one.
 
-The host pays from the turn the Wonder is placed. The engine pays from the turn
-it is finished, because the board does not know an unfinished Wonder's plot.
+The host pays from the turn the Wonder is placed, and so does the engine since
+"[Every leader replayed](#every-leader-replayed-2026-12-26)".
 
 **Choral Music** pays a flat 2 Culture for a Shrine and 4 for a Temple. The
 engine paid the building's own Faith, which is 6 for the Khmer Prasat. Angkor

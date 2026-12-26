@@ -1204,6 +1204,37 @@ fn a_known_river_edge_survives_when_its_firaxis_holder_is_hidden() {
     assert!(game.map.tiles[&pos].has_river());
 }
 
+/// The host lists an edge between land and sea where a river ends, and says the
+/// plot is not on a river: Kabasa's Commercial Hub at (23, 14) of
+/// `civvis-t12-20261214T045811Z` earned no Gold from it.
+#[test]
+fn a_river_edge_along_the_sea_is_no_river() {
+    let mut hub = plot(5, 6, "TERRAIN_PLAINS_HILLS");
+    hub.rv = 8 | 1;
+    let mut sea = plot(4, 6, "TERRAIN_COAST");
+    sea.w = true;
+    sea.rv = 1;
+    let inland = plot(6, 6, "TERRAIN_GRASS");
+    let board = |plots: Vec<_>| {
+        let chunk = TilesChunk {
+            turn: 8,
+            width: 20,
+            height: 20,
+            chunk: 1,
+            plots,
+        };
+        rebuild_game(&Snapshot::from_chunks(&[chunk]), 4, 7)
+    };
+    let at = |x, y| crate::hex::offset_to_axial(x, y);
+    let game = board(vec![hub.clone(), sea.clone(), inland.clone()]);
+    assert!(!game.map.has_river_edge(at(5, 6), at(4, 6)));
+    assert!(!game.map.tiles[&at(4, 6)].has_river());
+    assert!(game.map.has_river_edge(at(5, 6), at(6, 6)));
+    hub.rv = 8;
+    let game = board(vec![hub, sea, inland]);
+    assert!(!game.map.tiles[&at(5, 6)].has_river());
+}
+
 /// ★★★★ A card the host has retired must stop being offered.
 ///
 /// `POLICY_ILKUM` was chosen and refused **105 times** on live run

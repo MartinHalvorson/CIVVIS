@@ -743,9 +743,10 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-26, words only: Kongo's note says what its cities' religion gives it.
     // 2026-12-26: Great Generals and Great Admirals are units, and `retires` says where
     // each may be used; Military Organization gives Generals their 2 Movement.
+    // 2026-12-26, words only: the Maya's note says what a Farm gives.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:2d825463475073b5"
+        "fnv1a64:2da4460bc520522d"
     );
 }
 
