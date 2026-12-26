@@ -496,13 +496,13 @@ fn after_the_only_taker_falls_the_next_archer_hits_the_gun() {
 }
 
 #[test]
-fn keep_shooting_the_gun_with_standing_walls_or_no_melee_threat() {
-    for (wall, kind) in [(45, "warrior"), (0, "archer")] {
+fn keep_shooting_the_gun_with_walls_health_or_no_melee_threat() {
+    for (hp, wall, kind) in [(20, 45, "warrior"), (20, 0, "archer"), (41, 0, "warrior")] {
         let (mut g, home) = watch_board();
         war(&mut g, 0, 1);
         let city = g.city_at(home).unwrap();
         let capital = g.cities.get_mut(&city).unwrap();
-        capital.hp = 20;
+        capital.hp = hp;
         capital.wall_hp = wall;
         spawn(&mut g, "archer", 0, home);
         let gun = spawn_east(&mut g, "catapult", 1, home, 2);

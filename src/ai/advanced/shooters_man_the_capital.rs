@@ -78,7 +78,7 @@
 //!
 //! **The orders**, before the battle is planned, nearest shooter first:
 //!
-//! 1. Fire from the current tile. At an unwalled city at half health or less,
+//! 1. Fire from the current tile. At an unwalled capital with 40 HP or less,
 //!    first stop the one or two adjacent soldiers who can take it. Otherwise
 //!    shoot the weakest siege gun in reach.
 //! 2. Otherwise, when a dry tile within [`MAN_STAND_TILES`] of the City
@@ -130,6 +130,10 @@ pub(crate) const MAN_CALL_RANGE: i32 = 12;
 /// The shortest reach that mans the capital: an Archer's. From the centre it
 /// reaches a gun shelling the centre from two tiles; a Slinger's does not.
 pub(crate) const MAN_SHOOTER_REACH: i32 = 2;
+
+/// A capturer can finish the city before the shooters get a second turn.
+/// Above this point keep suppressing the siege engines.
+const MAN_LAST_STAND_HP: i32 = 40;
 
 /// The fewest shooters a watched party calls.
 pub(crate) const MAN_GUARD_MIN: usize = 2;
@@ -482,7 +486,7 @@ impl AdvancedAi {
         };
         if let Some(cid) = g.city_at(reading.home) {
             let city = &g.cities[&cid];
-            if city.wall_hp <= 0 && city.hp <= super::siege_at_the_walls_dies_first::OPEN_CITY_HP {
+            if city.wall_hp <= 0 && city.hp <= MAN_LAST_STAND_HP {
                 let (exposed, capturers) = self.breach_relief_capturers_at(g, pid, cid);
                 if exposed {
                     if let Some(id) = capturers
