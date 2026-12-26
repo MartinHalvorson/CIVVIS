@@ -907,6 +907,9 @@ local function announce(list, lineup)
 			tostring(GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED")), table.concat(open, ","), table.concat(barred, ","));
 	end);
 	pcall(function()
+		if X.CivvisSoloLoad then
+			races = races .. ',"load_id":"' .. X.CivvisSoloLoad .. '"';
+		end
 		local ok, alive = pcall(aliveSeats, list);
 		if not ok then alive = table.concat(list, ","); end
 		Automation.Log(string.format('CIVVISJSON {"ctx":"solo","kind":"solo_game","run":"%s","turn":%d,"alive_seats":[%s],"seats":[%s],'
@@ -933,6 +936,7 @@ local function start()
 	planLoad, X.CivvisSoloPlans = nil, nil;
 	-- An earlier game may have been left in the middle of a rival's turn.
 	X.CivvisSoloSeats, X.CivvisAiFixRest, X.CivvisSoloOpen = {}, nil, nil;
+	X.CivvisSoloLoad = nil;
 	X.CivvisSoloAsks, X.CivvisSoloMail, X.CivvisSoloFights = nil, {}, nil;
 	X.CivvisSoloWelcome, X.CivvisSoloWooed = nil, nil;
 	if GameConfiguration.IsAnyMultiplayer() then return; end
@@ -941,6 +945,16 @@ local function start()
 	-- was not there when this game loaded, so no seat has one: Civ VI and the mod's
 	-- own AI play them all until the game is loaded again.
 	if not CivvisSoloLive() then return; end
+	-- Identify this load without using the game's random stream. A failed
+	-- read leaves the rivals with the game until the next load callback.
+	if cfg.SoloLoadCheck == true and #list > 0 then
+		local rows = DB.Query("SELECT hex(randomblob(16)) AS load_id");
+		local id = rows and rows[1] and rows[1].load_id;
+		if type(id) ~= "string" or #id ~= 32 or not id:match("^[0-9A-F]+$") then
+			error("could not identify this Single Player load");
+		end
+		X.CivvisSoloLoad = id;
+	end
 	X.CivvisSoloSeats, rest = found, others;
 	standIn();
 	announce(list, lineup);
