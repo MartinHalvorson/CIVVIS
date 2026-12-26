@@ -1,7 +1,7 @@
 name: exp-visit
 
 # An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
-# runner"): first visits over a slow line, the engine whole and in two parts
+# runner"): first visits over a slow line, the engine whole and in two parts, by a local address
 
 on:
   pull_request:
@@ -52,6 +52,13 @@ jobs:
           for f in (lane / "assets/engine-halves").glob("*.wasm"): over["parts"]["/test/assets/engine-halves/" + f.name] = ("application/wasm", pack(f.read_bytes())); print(f"  part {f.name}: {f.stat().st_size / 1e6:.2f} MB, packed {len(over['parts']['/test/assets/engine-halves/' + f.name][1]) / 1e3:.0f} KB", flush=True)
           KINDS = {"slowphone": dict(cpu=4, down=1.6e6, ms=.15, w=412, h=823, mobile=True, wait=44), "phone": dict(cpu=4, down=5e6, ms=.08, w=412, h=823, mobile=True, wait=18), "laptop": dict(cpu=2, down=1e7, ms=.05, w=1366, h=720, mobile=False, wait=12)}
           kept, lock, line, rate, sent, arm = {}, threading.Lock(), threading.Lock(), [1e9, 0.0], [], ["whole"]
+          def published(status, kind, coded, body):
+              """A page of the site says by its host's name that it is the site's (web/index.html); this one is told so."""
+              if "text/html" not in kind: return status, kind, coded, body
+              if coded == "br": pathlib.Path("h.br").write_bytes(body); body = subprocess.run(["brotli", "-d", "-c", "h.br"], capture_output=True, check=True).stdout
+              elif coded == "gzip": import gzip; body = gzip.decompress(body)
+              text, n = re.subn(r"/\(\^\|\\\.\)civvis\\\.ai\$[^/]*/\.test\(location\.hostname\)", "true", body.decode()); print("  page told it is the site's:", n, flush=True)
+              return status, kind, "br", pack(text.encode())
           class Site(http.server.BaseHTTPRequestHandler):
               protocol_version = "HTTP/1.1"
               def log_message(self, *_): pass
@@ -62,7 +69,7 @@ jobs:
                   else:
                       with lock:
                           if self.path not in kept:
-                              try: r = get(SITE + self.path, "br, gzip"); kept[self.path] = r.status, r.headers.get("Content-Type", ""), r.headers.get("Content-Encoding"), r.read()
+                              try: r = get(SITE + self.path, "br, gzip"); kept[self.path] = published(r.status, r.headers.get("Content-Type", ""), r.headers.get("Content-Encoding"), r.read())
                               except urllib.error.HTTPError as e: kept[self.path] = e.code, "text/plain", None, b""
                       status, kind, coded, body = kept[self.path]
                   began = time.time(); time.sleep(rate[1])
@@ -79,24 +86,25 @@ jobs:
           class Server(http.server.ThreadingHTTPServer):
               daemon_threads = True; request_queue_size = 128
               def handle_error(self, *_): pass
-          site = Server(("127.0.0.1", 0), Site); threading.Thread(target=site.serve_forever, daemon=True).start(); port = site.server_address[1]; base = f"http://{HOST}:{port}"
+          site = Server(("127.0.0.1", 0), Site); threading.Thread(target=site.serve_forever, daemon=True).start(); port = site.server_address[1]; base = f"http://127.0.0.1:{port}"
           WATCH = """(() => { if (top !== window) return; const m = window.__m = {}, now = () => Math.round(performance.now()), at = (k, yes) => { if (yes && !m[k]) m[k] = now(); };
             new PerformanceObserver(l => l.getEntries().forEach(e => { if (e.name === 'first-contentful-paint') m.first = Math.round(e.startTime); })).observe({type: 'paint', buffered: true});
             const step = () => { const told = window.__civvisBeta; at('drawn', document.documentElement?.classList.contains('seat-known')); at('engine', told?.ready); at('rest', told?.rest?.held); if (told?.restWanted) at('wanted', true); if (told?.error) m.error = told.error; for (const n of [2, 5, 10, 20]) at('turn ' + n, (told?.lastTurn || 0) >= n); m.last = told?.lastTurn; m.baked = told?.opening?.baked; m.differed = told?.opening?.differed; setTimeout(step, 20); }; step(); })()"""
           rows = collections.defaultdict(list); BIN = headless.find_chrome()
           def visit(kind, page_, which, again=False, prof=None):
               k = KINDS[kind]; arm[0] = which; keep = prof is not None; prof = prof or tempfile.mkdtemp(prefix="exp-"); dp = headless.free_port()
-              run = subprocess.Popen([BIN, "--headless=new", "--no-sandbox", f"--remote-debugging-port={dp}", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", "--disable-component-update", f"--host-resolver-rules=MAP {HOST} 127.0.0.1", f"--unsafely-treat-insecure-origin-as-secure={base}", f"--window-size={k['w']},{k['h']}", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              run = subprocess.Popen([BIN, "--headless=new", "--no-sandbox", f"--remote-debugging-port={dp}", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", "--disable-component-update", f"--window-size={k['w']},{k['h']}", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
               try:
                   for _ in range(60):
                       try: tab = next(t for t in json.loads(urllib.request.urlopen(f"http://127.0.0.1:{dp}/json/list", timeout=5).read()) if t["type"] == "page"); break
                       except (OSError, StopIteration): time.sleep(.3)
                   dev = headless.Devtools(tab["webSocketDebuggerUrl"]); dev.call("Page.enable"); dev.call("Emulation.setDeviceMetricsOverride", {"width": k["w"], "height": k["h"], "deviceScaleFactor": 1, "mobile": k["mobile"]})
-                  dev.call("Emulation.setCPUThrottlingRate", {"rate": k["cpu"]}); dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": WATCH}); sent.clear(); start = time.time(); dev.call("Page.navigate", {"url": base + "/test/" + page_ + os.environ.get("QUERY", "")}); m = {}
+                  dev.call("Emulation.setCPUThrottlingRate", {"rate": k["cpu"]}); dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": WATCH}); sent.clear(); start = time.time(); went = dev.call("Page.navigate", {"url": base + "/test/" + page_ + os.environ.get("QUERY", "")}); m = {}
+                  if went and went.get("errorText"): print("  navigation:", went, flush=True)
                   while time.time() - start < k["wait"]:
                       time.sleep(1); m = dev.evaluate("window.__m || {}")
                       if m.get("rest" if which == "parts" else "engine") and (m.get("turn 20") or time.time() - start > k["wait"] - 4): break
-                  m["files"] = [(n, s // 1000, round(a - start, 1), round(b - start, 1)) for n, s, a, b in list(sent) if s > 200000]; m["store"] = dev.evaluate("[localStorage.getItem('civvis-engine-seen'), localStorage.getItem('civvis-engine-parts')].map(v => v && v.slice(0, 60))")
+                  m["files"] = [(n, s // 1000, round(a - start, 1), round(b - start, 1)) for n, s, a, b in list(sent) if s > 200000]; m["store"] = dev.evaluate("location.origin === 'null' ? [location.href, document.body?.innerText.slice(0, 200)] : [localStorage.getItem('civvis-engine-seen'), localStorage.getItem('civvis-engine-parts')].map(v => v && v.slice(0, 60))")
                   if again: time.sleep(1.5); dev.call("Browser.close", wait=False) if again else None; time.sleep(1.5)
                   return m, prof
               finally:
