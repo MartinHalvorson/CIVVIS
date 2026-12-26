@@ -2952,7 +2952,7 @@ class SwapVerbIsWiredTest(unittest.TestCase):
         source = self._agent_source()
         expect = source.split("CivvisQueue.expectFor = function(row)", 1)[1]
         expect = expect.split("end;", 1)[0]
-        for verb in ("MOVE_TO", "SWAP", "REBASE", "PARADROP"):
+        for verb in ("MOVE_TO", "SWAP", "REBASE", "PARADROP", "MOVE_JUMP"):
             self.assertIn(f'verb == "{verb}"', expect)
 
     def test_the_branch_costs_no_main_chunk_local(self) -> None:
