@@ -937,12 +937,16 @@ impl Game {
             return None;
         }
 
-        // A kind of luxury the empire has yet to enjoy reaches every city.
+        // A new kind of luxury reaches the other cities too, and so does one
+        // that becomes Montezuma's own.
         if let Some(resource) = site_tile.resource.filter(|_| !site_tile.pillaged) {
-            let enjoyed = self.is_luxury(resource)
+            let counts = self.is_luxury(resource)
                 || self.is_bonus(resource)
                     && self.grants_city_state_unique_bonus(pid, "Buenos Aires");
-            if enjoyed && !self.amenity_kinds(pid).contains(&resource) {
+            let new_kind = || !self.amenity_kinds(pid).contains(&resource);
+            let own = self.luxuries_for_the_tlatoani(pid);
+            let newly_his = || own.is_some_and(|own| !own.contains_key(&resource));
+            if counts && (new_kind() || newly_his()) {
                 return None;
             }
         }
