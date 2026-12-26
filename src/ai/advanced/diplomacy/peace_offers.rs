@@ -397,8 +397,15 @@ impl AdvancedAi {
             PeaceReason::Outmatched { board, .. } => {
                 board.clone().unwrap_or_else(|| "outmatched".to_string())
             }
+            // Those two lanes are offered peace whether or not a siege is
+            // feasible: see `peaceful_lane` in `unchosen_war_peace_since`.
             PeaceReason::Unchosen { since } => format!(
-                "unchosen-war-takes-the-first-peace: they declared at turn {since}, no siege of ours against them is feasible and we hold {} of the {} cities we want",
+                "unchosen-war-takes-the-first-peace: they declared at turn {since}, {} and we hold {} of the {} cities we want",
+                match self.active_victory_target(g) {
+                    Some(VictoryTarget::Culture | VictoryTarget::Religion) =>
+                        "the war holds up our own victory",
+                    _ => "no siege of ours against them is feasible",
+                },
                 g.player_city_ids(pid).len(),
                 plan.desired_cities
             ),

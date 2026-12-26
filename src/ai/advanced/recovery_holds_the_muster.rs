@@ -31,6 +31,17 @@
 //! its health). A stood-down city still covers its neighbourhood against
 //! Destroy rows, as the other stand-downs do. An arena is never held.
 //! `Kind::OptIn`; with the gene off nothing is read or remembered.
+//!
+//! **A clearly stronger army keeps its siege** (2026-12-26). The games above
+//! were lost at half the enemy's power or less; the hold asked nothing about
+//! power. Over 57 filmed free-for-all seats Recovery read on 722 turns of war,
+//! and on 640 of them we were the weaker side. The other 82 fell in 30 spells,
+//! and 17 of those spells came within three turns of a siege of ours. In
+//! `rhai5-ffa-20261226T063213Z` Salvador da Bahia's Siege row stood down on
+//! turn 105 beside an army 1.6 times Brazil's. A Recovery reading at
+//! [`MUSTER_KEEPS_AT`] times the strongest major at war with us, or more, no
+//! longer notes its turn: the Defend rows still draw on the army, and the
+//! siege goes on with the rest.
 use super::siege_train::SiegeStage;
 use super::{AdvancedAi, GrandStrategy, StrategicPlan};
 use crate::game::{Action, Game, Item};
@@ -42,6 +53,10 @@ use std::sync::Arc;
 /// the next two, so a plan that flips to its lane for a turn or two between
 /// Recovery readings does not send the army back out.
 pub(crate) const HOLD_TURNS: u32 = 3;
+
+/// Our power over the strongest major at war with us from which Recovery no
+/// longer holds the muster: the margin `duel-lead-keeps-the-offensive` asks.
+const MUSTER_KEEPS_AT: f64 = super::duel_lead_keeps_the_offensive::DUEL_LEAD_POWER_RATIO;
 
 /// A falling city's health ceiling: walls gone and at most half of its 200.
 const FALLING_CITY_HP: i32 = 100;
@@ -60,7 +75,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<HeldProduction> {
-        if !self.recovery_muster_held(g, plan) {
+        if !self.recovery_muster_held(g, pid, plan) {
             return None;
         }
         let mut keys = Vec::new();
@@ -293,14 +308,32 @@ impl AdvancedAi {
     /// `recovery-holds-the-muster`: note this assessment's plan and return
     /// whether the muster is held this turn. False with the gene off and on
     /// an arena.
-    pub(super) fn recovery_muster_held(&mut self, g: &Game, plan: &StrategicPlan) -> bool {
+    pub(super) fn recovery_muster_held(
+        &mut self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> bool {
         if !self.recovery_holds_the_muster || g.is_arena() {
             return false;
         }
-        if plan.strategy == GrandStrategy::Recovery {
+        if plan.strategy == GrandStrategy::Recovery && !Self::outguns_the_war(g, pid) {
             self.recovery_muster_held_turn = Some(g.turn);
         }
         self.recovery_muster_holds(g)
+    }
+
+    /// Whether our army is [`MUSTER_KEEPS_AT`] times the strongest major's at
+    /// war with us. False in a war with no major.
+    fn outguns_the_war(g: &Game, pid: usize) -> bool {
+        g.players
+            .iter()
+            .filter(|other| {
+                other.id != pid && other.alive && other.is_major() && g.is_at_war(pid, other.id)
+            })
+            .map(|other| g.military_power(other.id))
+            .reduce(f64::max)
+            .is_some_and(|theirs| g.military_power(pid) >= MUSTER_KEEPS_AT * theirs.max(1.0))
     }
 
     /// Whether a Recovery reading within [`HOLD_TURNS`] holds the muster.
