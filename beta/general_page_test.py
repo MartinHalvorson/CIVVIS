@@ -335,6 +335,38 @@ class Counted(unittest.TestCase):
         self.assertIsNone(general_page.hotseat_time(played[1:] + others))
         self.assertIsNone(general_page.hotseat_time(None))
 
+    def test_a_firaxis_self_play_game_is_timed_by_the_harness_s_run_clock(self):
+        def game(day: int, seconds: object, **more) -> dict:
+            began = datetime.datetime(2026, 12, day, 1, 38, 28, tzinfo=datetime.timezone.utc)
+            return {"tag": "firaxis-selfplay-" + began.strftime("%Y%m%dT%H%M%SZ"), "at": began.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "ended": (began + datetime.timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ"), "players": 6,
+                    "civvis_seats": 0, "firaxis_seats": 6, "result_kind": "victory", "seconds": seconds, **more}
+
+        # The run clock, and not the span from `at` to `ended` (two hours here).
+        played = [game(17, 331.9), game(18, 600.3), game(19, 420.0), game(20, 480), game(21, 540.5)]
+        took = {"p": [331.9, 480, 600.3], "games": 5, "from": "2026-12-17", "to": "2026-12-21"}
+        self.assertEqual(general_page.firaxis_self_play_time(played), took)
+        others = [
+            # Counted, with no clock of its own.
+            game(10, None), game(11, True), game(12, 0),
+            # Not Firaxis self-play: an AI mod's game and a Hot Seat test.
+            game(13, 60.0, rival_mods=["rhai-5"]), game(14, 60.0, civvis_seats=1, firaxis_seats=5),
+            # Stopped before anybody won.
+            game(15, 60.0, result_kind="stopped"),
+            # The same game twice.
+            dict(played[0]),
+        ]
+        self.assertEqual(general_page.firaxis_self_play_time(played + others), took)
+        self.assertIsNone(general_page.firaxis_self_play_time(played[1:] + others[:-1]))
+        self.assertIsNone(general_page.firaxis_self_play_time(None))
+        # And it reaches Home's row.
+        with mock.patch.object(general_page, "times", return_value={}), \
+                mock.patch.object(general_page.home_rankings, "results", return_value=[]), \
+                mock.patch.object(general_page.self_play_page, "reports", return_value=[]), \
+                mock.patch.object(general_page, "ledger_jsonl", return_value=played):
+            data = general_page.general(pathlib.Path(), datetime.datetime(2026, 12, 26, tzinfo=datetime.timezone.utc))
+        self.assertEqual((data["firaxis_self_play"]["total"], data["firaxis_self_play"]["time"]), (5, took))
+
     def test_a_kind_with_no_measure_keeps_the_time_home_is_written_with(self):
         with mock.patch.object(general_page, "times", return_value={}), \
                 mock.patch.object(general_page.home_rankings, "results", return_value=[]), \
