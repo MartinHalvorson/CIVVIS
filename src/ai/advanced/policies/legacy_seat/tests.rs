@@ -42,6 +42,12 @@ fn science_seat(gene: bool) -> AdvancedAi {
     ai
 }
 
+fn culture_seat() -> AdvancedAi {
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.enable_republican_legacy_claims_its_seat();
+    ai
+}
+
 fn holds(g: &Game, card: &str) -> bool {
     g.players[0].policies.contains(&Name::new(card))
 }
@@ -101,4 +107,35 @@ fn one_of_the_plans_cards_must_be_worth_more_to_take_the_legacys_seat() {
     assert!(!keeps(&deck, "cryptography"));
     // Not one of the plan's: it answers a city losing its Loyalty.
     assert!(!keeps(&deck, "praetorium"));
+}
+
+#[test]
+fn a_card_that_drives_the_victory_keeps_its_seat() {
+    let takes = |ai: &AdvancedAi, g: &mut Game, objective, card| {
+        let now = ai.policy_outlook(g, 0, objective);
+        assert_eq!(now.objective, objective);
+        let mut deck = ai.wanted_cards(g, &now);
+        ai.measure_the_legacy(g, &now, &mut deck);
+        AdvancedAi::legacy_takes_the_seat(&deck, card).unwrap()
+    };
+    let (science, culture) = (science_seat(true), culture_seat());
+    // Tourism wins for Culture and for nobody else.
+    for card in [
+        "heritage_tourism",
+        "satellite_broadcasts",
+        "online_communities",
+    ] {
+        let mut g = one_amenity_short(card);
+        assert!(!takes(&culture, &mut g, GrandStrategy::Culture, card));
+        assert!(takes(&science, &mut g, GrandStrategy::Science, card));
+    }
+    // Production toward launches counts while a launch is being built.
+    let cell = "integrated_space_cell";
+    let mut g = one_amenity_short(cell);
+    assert!(takes(&science, &mut g, GrandStrategy::Science, cell));
+    let cid = g.player_city_ids(0)[0];
+    g.cities.get_mut(&cid).unwrap().queue = vec![Item::Project {
+        project: "launch_earth_satellite".into(),
+    }];
+    assert!(!takes(&science, &mut g, GrandStrategy::Science, cell));
 }

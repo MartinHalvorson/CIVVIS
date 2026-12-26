@@ -44,12 +44,21 @@ fn a_drowned_campus_takes_the_research_lab_in_progress_with_it() {
         held.production = 90.0;
         held.production_progress
             .insert(Game::item_progress_key(&monument), 7.0);
+        // A University once begun and set aside.
+        let shelved = Game::item_progress_key(&Item::Building {
+            building: crate::name!("alchemical_society"),
+        });
+        held.production_progress.insert(shelved.clone(), 40.0);
 
         game.apply_climate_phase(4);
 
         assert!(game.map.tiles[&ground[0]].submerged);
         let held = &game.cities[&city];
         assert_eq!(held.queue.contains(&lab), second_campus);
+        assert_eq!(
+            held.production_progress.contains_key(&shelved),
+            second_campus
+        );
         assert!(held.queue.contains(&monument));
         // The Monument picks up only what it had banked itself.
         assert_eq!(held.production, if second_campus { 90.0 } else { 7.0 });

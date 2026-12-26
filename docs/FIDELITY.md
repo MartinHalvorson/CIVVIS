@@ -8475,6 +8475,18 @@ charged 10.
 - **Bought tiles do not count.** 154 tiles were taken by cities that had also
   bought some. Their cost is 0.99 of the price with the bought tiles left out
   (quartiles 0.96 and 1.04) and 0.60 of the price with them counted.
+- **Free tiles do not count** (2026-12-26). The prices cities paid afterwards, in
+  tiles above or below the price that leaves the free ones out:
+
+  | Came free | Readings | Median | It would be, if they counted |
+  |---|---:|---:|---:|
+  | Russia's five opening tiles, at the first tile priced after them | 573 | -0.1 | +5 |
+  | One Wonder's two tiles | 296 | -0.2 | +2 |
+  | Two Wonders' four | 69 | -0.3 | +4 |
+  | A Lavra's tile, one Great Person used up | 179 | -0.1 | +1 |
+
+  Of the 296 only 4 were nearest +2. Ours counted a Wonder's and a Lavra's, so the
+  sixth tile of a city with one Wonder cost 69 Culture where the game asks 46.
 - **What is left over carries to the next tile**, and the price is rounded
   down: of the forms tried on the openings, that one explains the most turns.
 - **Religious Settlements** made borders 0.89 of the price over 126 tiles,
@@ -8482,7 +8494,15 @@ charged 10.
 
 `City::border_tiles_grown` counts the tiles; `game/border_price.rs` has the
 price. The live board cannot tell a bought tile from a grown one, so there every
-tile past the founding seven counts, and its prices can be too high.
+tile counts past the founding seven, Russia's five and two for each Wonder in the
+city, and its prices can still be too high.
+
+**A Lavra's tile goes to the city where the Great Person is used up**, one for each
+person, Prophets included. In 90 logged games of Russia a city with a whole Lavra
+and free land on its border took one in 261 of 282 cases, and one without free land
+in 0 of 116. Here a person acts the moment they are recruited, so ours picks the
+place: the largest city with a Lavra that has a tile to take. It used to be the
+largest of all, and the tile was lost when that city had no land left.
 
 ## Which tile a city's borders take next (2026-12-24)
 
@@ -10907,6 +10927,37 @@ What is left is mostly in the reading:
   on all the Production banked that turn, what the last item left over included,
   and shows it a turn later. Solikamsk banked 20 of Holy Site Prayers with 14
   Production and was paid 2.9, then 2.0 a turn. We pay on the 14.
+
+## Nothing new on a pillaged building (2026-12-26)
+
+The city menu of 240 logged games, wherever something was pillaged:
+
+| Rule | In the logs | Before |
+|---|---|---|
+| A building waits until the building it needs is repaired (a University on a Library, a Factory on a Workshop) | left out on 7,115 readings, listed on 1 | listed |
+| So does a Wonder (Oxford on a University, the Colosseum on an Arena) | left out on 2,161, listed on 1 | listed |
+| and a unit (a Military Engineer on an Armory, an Archaeologist on a museum) | left out on 726 of 726 | Military Engineers were listed |
+| A pillaged Military Academy trains no Corps or Army | left out on 744; the other 57 are Fleets of a whole Seaport (400 games) | trained |
+| A pillaged Seaport trains no Fleet | none on 359 of 359, against 3,757 of 3,760 when whole (300 games) | trained |
+| A Wonder needs a district beside it that is not pillaged | with every such district near the city pillaged, left out on 3,689 and listed on 60 (300 games); 🟡 the 60 may have had another player's | a pillaged one would do |
+| Projects ask for the district alone, not for the buildings | a pillaged power plant or Factory leaves its conversions on the menu (1,599 readings) | the same |
+
+The two listed all the same are one city's on the last turn of its game.
+
+**An order under way stops too.** When a pillage took the district or the building an
+order needs, the host dropped the order that turn in 349 of 350 cases in 400 games:
+297 buildings and Wonders, 40 projects and 13 units. The work paid stays with it: of
+120 orders that came back after the repair 113 had the same Production in them (a
+Factory 106 of 165, a Bank 100 of 145). Six had none: the sea had taken their Campus
+in the meantime, and work set aside on a building goes with its district. The last had
+been worked on since. Ours finished a University on a pillaged Library, and held a
+project at the head of the queue while the city's Production went nowhere. Now the
+order leaves, its work waits, and the city keeps the turn for its next build.
+
+🟡 Two of four Wonders stopped when the one district beside them that we could see
+fell. Ours stops them all, since the menu leaves such a Wonder out. 🟡 Recommission
+Reactor asks for no district in the rows and stayed listed in some pillaged
+Industrial Zones and not in others; ours still waits for the repair.
 
 ## What a finished build leaves over (2026-12-24)
 

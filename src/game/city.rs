@@ -3997,7 +3997,7 @@ impl Game {
             memo.auditing_rival_yields.set(true);
             let fresh = {
                 let _memo = self.query_memo();
-                self.empire_luxury_names_uncached(pid)
+                self.amenity_kinds_uncached(pid)
             };
             memo.auditing_rival_yields.set(false);
             assert!(

@@ -2157,12 +2157,9 @@ impl Game {
         // who they are asking, and counting it from a single holdings census
         // walks each city once for the whole round of offers rather than once
         // per resource per counterparty.
-        let viewer_holdings = self.luxury_holdings(viewer);
-        let viewer_holds: Vec<i32> = resources
-            .iter()
-            .map(|&(resource, spec)| {
-                self.resource_access_count_with_holdings(viewer, resource, spec, &viewer_holdings)
-            })
+        let viewer_holdings = self.holdings(viewer);
+        let viewer_holds: Vec<i32> = (resources.iter())
+            .map(|&(resource, _)| viewer_holdings.available(resource))
             .collect();
         const GREAT_WORK_KINDS: [&str; 6] = [
             "writing",
@@ -2189,7 +2186,7 @@ impl Game {
         let viewer_favor_sell = self.players[viewer].diplomatic_favor >= 20.0;
         let mut deals = Vec::new();
         for partner in partners {
-            let partner_holdings = self.luxury_holdings(partner);
+            let partner_holdings = self.holdings(partner);
             for (&(resource, spec), &held) in resources.iter().zip(&viewer_holds) {
                 if !self.unlocked(partner, &spec.tech, &spec.civic) {
                     continue;
@@ -2201,12 +2198,7 @@ impl Game {
                 if !can_sell && !can_buy {
                     continue;
                 }
-                let partner_holds = self.resource_access_count_with_holdings(
-                    partner,
-                    resource,
-                    spec,
-                    &partner_holdings,
-                );
+                let partner_holds = partner_holdings.available(resource);
                 if can_sell && partner_holds == 0 {
                     let mut asset = DealItems::default();
                     asset.resources.insert(resource.to_string(), quantity);

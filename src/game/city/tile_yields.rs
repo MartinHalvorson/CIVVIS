@@ -335,17 +335,10 @@ impl Game {
             .owner_city
             .and_then(|city| self.cities.get(&city))
             .filter(|city| city.owner == pid);
-        let pays = |bonuses: Option<(&City, &CityTileBonuses)>| {
-            let tables = worked_yield_tables(&self.rules);
-            self.tile_yields_with(tables, pid, pos, None, tile, bonuses)
-        };
-        match city {
-            None => pays(None),
-            Some(city) if self.memo.tile_bonuses.is_open() => {
-                pays(Some((city, &self.kept_tile_bonuses(city))))
-            }
-            Some(city) => pays(Some((city, &self.city_tile_bonuses(city, None)))),
-        }
+        let bonuses = city.map(|city| (city, self.kept_tile_bonuses(city)));
+        let bonuses = (bonuses.as_ref()).map(|(city, bonuses)| (*city, &**bonuses));
+        let tables = worked_yield_tables(&self.rules);
+        self.tile_yields_with(tables, pid, pos, None, tile, bonuses)
     }
 
     /// What `city`, one of the board's, adds to its tiles, worked out once a
