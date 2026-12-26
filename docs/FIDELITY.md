@@ -2779,7 +2779,7 @@ rows were read from the installed files on 2026-12-24.
 | Navigation School | half a Science for each Coast plot, a quarter off ships | also paid its Harbor's adjacency again, as Science |
 | Mausoleum at Halicarnassus | `TERRAIN_COAST` and `PLOT_IS_LAKE` inverted | paid on lakes too |
 | Amundsen-Scott Research Station | `REQUIREMENT_CITY_HAS_X_TERRAIN_TYPE`, five Snow plots by the row and text, asked of each city. 🟡 The game's library starts that count at one, so four are enough, and CIVVIS follows it (which plots: "What a city has about it") | counted Snow round the station and doubled every city |
-| Colosseum | 2 Loyalty within six plots of the wonder | measured from the City Center |
+| Colosseum | 2 Loyalty within six plots of the wonder | measured from the City Center (until 2026-12-25 a page or a plan that asked one city still did) |
 | Capital's Citizens | press for 1 more in the Capital, which moves with the Palace | nobody did once the first Capital fell |
 | Vietnam | `TRAIT_PLANT_MEDIEVAL_WOODS`, Medieval Faires | Conservation, like everyone |
 | Ethiopia | `TRAIT_FAITH_ARCHAEOLOGIST`, `TRAIT_FAITH_MUSEUM_ARTIFACT` | neither for sale for Faith |
@@ -9180,8 +9180,11 @@ tile, so at the tenth they weigh nothing and the two readings agree. A Governor'
 | 11 | 0 | 310 | 18 |
 
 Amani's Emissary and Toqui have the same effect type
-(`ADJUST_GOVERNOR_IDENTITY_PRESSURE`) and now reach ten as well. No reading tells for them:
-a log does not show where a rival's Governors are. Eleanor's great works have a constant of
+(`ADJUST_GOVERNOR_IDENTITY_PRESSURE`) and now reach ten as well. A log does not show where a
+rival's Governors are, but one game gives Amani away: on turn 199 of
+`civvis-t12-20261220T211408Z` Canada's Envoys in Nazca went from 9 to 18 (Puppeteer), and our
+six cities 4, 4, 8, 8, 9 and 10 tiles from it lost 2 Loyalty a turn. The five from 12 tiles
+on lost none. Eleanor's great works have a constant of
 their own, also 10 (`CITIZEN_IDENTITY_GREAT_WORK_RADIUS_CUTOFF`), and stay at 9 until a
 game shows it.
 
