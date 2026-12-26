@@ -2070,7 +2070,35 @@ impl Game {
         }
     }
 
+    /// Only the native climate advances these layers. In a mirrored game the
+    /// host already supplies the current terrain and ice on each plot.
+    fn thaw_poles(&mut self, phase: u8) {
+        let Some(index) = phase.checked_sub(1) else {
+            return;
+        };
+        let thaw = self.map.polar_thaw.clone();
+        let Some(layer) = thaw.get(usize::from(index)) else {
+            return;
+        };
+        for &pos in layer {
+            let Some(tile) = self.map.tiles.get(&pos) else {
+                continue;
+            };
+            if tile.feature == Some(crate::name!("ice")) {
+                // Keep Coast and Ocean distinct, and apply the same city
+                // housing rules as a shore opened by rising seas.
+                if self.rules.is_water(tile) {
+                    self.note_the_late_coast(pos);
+                }
+                self.map.tiles.get_mut(&pos).unwrap().feature = None;
+            } else if tile.terrain == "snow" && tile.feature.is_none() {
+                self.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("tundra");
+            }
+        }
+    }
+
     pub(super) fn apply_climate_phase(&mut self, phase: u8) {
+        self.thaw_poles(phase);
         match phase {
             2 => self.flood_lowland_band(1),
             3 => self.flood_lowland_band(2),
@@ -2110,6 +2138,8 @@ mod eruption_tests;
 #[cfg(test)]
 mod flood_fertility_tests;
 
+#[cfg(test)]
+mod ice_tests;
 #[cfg(test)]
 mod late_coast_tests;
 #[cfg(test)]

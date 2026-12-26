@@ -331,8 +331,8 @@ const IMPROVEMENTS: Words = &[
         "+{} Production while Liang governs the city and has Aquaculture",
     ),
     (
-        "liang_total_culture",
-        "{} Culture in all while Liang governs the city and has Parks and Recreation",
+        "liang_culture",
+        "+{} Culture while Liang governs the city and has Parks and Recreation",
     ),
     ("amenity", ""),
     (

@@ -2424,6 +2424,9 @@ pub struct WorldMap {
     /// touch still flood apart, so the tiles alone cannot say which is which.
     /// Empty on a board nobody generated: a mirrored game, a posed battle.
     floodplains: std::sync::Arc<Vec<Vec<Pos>>>,
+    /// The tiles to thaw at each climate phase, starting with phase one.
+    /// Permanent ice is absent. Shared by planning copies of this map.
+    pub polar_thaw: std::sync::Arc<Vec<Vec<Pos>>>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -2437,6 +2440,9 @@ struct WorldMapSer {
     /// Absent in saves written before each river flooded on its own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     floodplains: Vec<Vec<Pos>>,
+    /// Older saves have no record of the layers. Keep their ice as drawn.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    polar_thaw: Vec<Vec<Pos>>,
 }
 
 fn is_cylinder(topology: &Topology) -> bool {
@@ -2452,6 +2458,7 @@ impl From<WorldMapSer> for WorldMap {
             .map(|(solid, frequency)| crate::sphere::lattice(solid, frequency));
         let mut map = WorldMap::from_parts(tiles, s.topology, globe);
         map.floodplains = std::sync::Arc::new(s.floodplains);
+        map.polar_thaw = std::sync::Arc::new(s.polar_thaw);
         map
     }
 }
@@ -2463,6 +2470,7 @@ impl From<WorldMap> for WorldMapSer {
             height: m.height,
             topology: m.topology,
             floodplains: std::sync::Arc::unwrap_or_clone(m.floodplains),
+            polar_thaw: std::sync::Arc::unwrap_or_clone(m.polar_thaw),
             tiles: m.tiles.into_values().collect(),
         }
     }
@@ -2617,6 +2625,7 @@ impl WorldMap {
             topology,
             globe,
             floodplains: std::sync::Arc::default(),
+            polar_thaw: std::sync::Arc::default(),
         }
     }
 

@@ -744,10 +744,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-26: Great Generals and Great Admirals are units, and `retires` says where
     // each may be used; Military Organization gives Generals their 2 Movement.
     // 2026-12-26: Bolívar's Comandante Generals are units.
+    // 2026-12-26: a City Park has 3 Culture from Liang beside its own 1.
     // 2026-12-26, words only: the Maya's note says what a Farm gives.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:399f2f11f8cbd950"
+        "fnv1a64:804501be89d02491"
     );
 }
 

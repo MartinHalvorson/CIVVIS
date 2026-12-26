@@ -119,6 +119,9 @@ pub(super) fn add_ice(wm: &mut WorldMap, rows: Rows, more: f64, rng: &mut Rng) {
     }
 
     // Phase two: one layer for each rise, the last to melt laid first.
+    // Keep the actual rolls. Recomputing a percentage later could break
+    // holes in the permanent cap or strand a rim with no ice behind it.
+    let mut thaw = vec![Vec::new(); ICE_LOSS.len()];
     for phase in (0..ICE_LOSS.len()).rev() {
         let share = if phase == 0 {
             ICE_LOSS[0]
@@ -146,7 +149,25 @@ pub(super) fn add_ice(wm: &mut WorldMap, rows: Rows, more: f64, rng: &mut Rng) {
             }
             if rng.below(100) as f64 <= needed {
                 freeze(wm, pos);
+                thaw[phase].push(pos);
             }
         }
+    }
+
+    // CIVVIS land rule. A pole can be a continent (Earth's south pole),
+    // with no open water on the last row to seed a sea-ice sheet. Retreat
+    // the snow line three degrees per phase, from 60 to 81 degrees. Keep
+    // the high interior frozen. Use the actual latitude on either shape.
+    for pos in order {
+        if wm.tiles[&pos].terrain != "snow" {
+            continue;
+        }
+        let degrees = wm.polar_fraction(pos) * 90.0;
+        if (60.0..81.0).contains(&degrees) {
+            thaw[((degrees - 60.0) / 3.0) as usize].push(pos);
+        }
+    }
+    if thaw.iter().any(|layer| !layer.is_empty()) {
+        wm.polar_thaw = std::sync::Arc::new(thaw);
     }
 }
