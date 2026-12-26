@@ -741,6 +741,57 @@ fn agenda_stances_are_announced_when_they_change() {
     assert!(scythia["opinion_of_me"].as_f64().unwrap() < 0.0);
 }
 
+/// A leader nobody has met yet says nothing, and one whose disapproval ends
+/// has not "cooled": the line says which opinion is over.
+#[test]
+fn an_agenda_speaks_to_those_it_has_met_and_says_which_opinion_ended() {
+    let mut g = Game::new_with(GameOptions {
+        barbarians: false,
+        ..GameOptions::new(4, 44, 26, 32, 60, 0)
+    });
+    let views = |g: &Game| -> Vec<String> {
+        (0..4)
+            .flat_map(|pid| g.events_for(pid))
+            .filter(|event| event.text.contains("approves of"))
+            .map(|event| event.text.clone())
+            .collect()
+    };
+    let world_turn = |g: &mut Game| {
+        for pid in 0..4 {
+            g.players[pid].met.clear();
+        }
+        for _ in 0..5 {
+            let current = g.current;
+            let _ = g.apply(current, &Action::EndTurn);
+        }
+    };
+    world_turn(&mut g);
+    assert_eq!(views(&g), Vec::<String>::new(), "nobody has met anybody");
+
+    for (observer, subject) in [(0, 1), (0, 2), (1, 2), (0, 3), (1, 3), (2, 3)] {
+        g.record_contact(observer, subject);
+    }
+    // Every leader disapproved of every other, and most have no reason to.
+    for observer in 0..4 {
+        for subject in (0..4).filter(|subject| *subject != observer) {
+            g.players[observer].agenda_view.insert(subject, -1);
+        }
+    }
+    for _ in 0..5 {
+        let current = g.current;
+        let _ = g.apply(current, &Action::EndTurn);
+    }
+    let said = views(&g);
+    assert!(
+        said.iter()
+            .any(|text| text.contains(" no longer disapproves of ")),
+        "{said:?}"
+    );
+    assert!(!said
+        .iter()
+        .any(|text| text.contains(" no longer approves of ")));
+}
+
 /// The setup choices are part of the game, so they survive a save.
 #[test]
 fn difficulty_and_speed_survive_a_save_round_trip() {
