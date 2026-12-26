@@ -533,6 +533,10 @@ pub(super) const UNVERIFIABLE_ORDER_KINDS: &[(&str, &str)] = &[
 /// carries no mission state.
 pub(super) const UNVERIFIABLE_UNIT_VERBS: &[(&str, &str)] = &[
     (
+        "PLUNDER_TRADE_ROUTE",
+        "a Trader can leave the tile naturally and the board does not attribute a lost route to this unit",
+    ),
+    (
         "CONTRIBUTE_PROJECT",
         "no per-command project-production attribution; builder disappearance alone is not proof of contribution",
     ),
