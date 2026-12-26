@@ -1308,10 +1308,12 @@ impl Game {
         }
         delta += self.court_loyalty(&ctx.courts, site);
         if let Some(founded_religion) = player.religion.as_deref() {
-            if self.religion_belief_effect(founded_religion, crate::name!("new_city_religion"))
-                > 0.0
-            {
-                delta += 3.0;
+            if let Some(religion) = self.faith_of_new_cities(pid) {
+                delta += if religion == founded_religion {
+                    3.0
+                } else {
+                    -3.0
+                };
             }
         }
         if !ctx.amani_sources.is_empty() {

@@ -837,6 +837,9 @@ mod housing_source_tests;
 mod city_state_unique_tests;
 
 #[cfg(test)]
+mod whose_religion_tests;
+
+#[cfg(test)]
 mod modifier_tests;
 
 #[cfg(test)]
@@ -16897,7 +16900,7 @@ impl Game {
             }
         }
         if !self.players[victim.owner].is_barbarian && self.has_ability(pid, "taxis") {
-            if let Some(religion) = self.players[pid].religion.clone() {
+            if let Some(religion) = self.religion_or_majority_of(pid).map(str::to_string) {
                 let pressure = self.civ_effect(pid, crate::name!("unit_kill_religious_pressure"));
                 let targets: Vec<u32> = self
                     .cities
