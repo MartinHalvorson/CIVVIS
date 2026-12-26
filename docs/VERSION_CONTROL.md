@@ -1047,8 +1047,9 @@ the wait is cut off, `tools/hosted_games.py fetch` with the
   for as few as the games need, ten at most, and lets three batches go at a
   time. When its build is done a batch gets what is free beyond ten runners
   for the gate. In a busy hour that is nothing, and it gets the fewest that
-  finish within 40 minutes: one, for up to that much play. Do not start the
-  workflow (`games-manual-only.yml`) around it.
+  finish within 40 minutes: one, for up to that much play. The batches under
+  way may need ten between them; one that needs more waits, an hour at most.
+  Do not start the workflow (`games-manual-only.yml`) around it.
 - Only the games are the same: the times on the rows are the runner's, and
   runners differ by a third. A question about speed goes to one machine.
 - Play a test there, not self-play for the ledger, which has its own hosts
