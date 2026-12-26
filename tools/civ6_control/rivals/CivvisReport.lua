@@ -112,7 +112,7 @@ local reasons = {
     STAGE = "Build a cultural core before investing in tourism.",
     TOUR = "Theaters are in place. Museums and tourism technologies take priority.",
     CAMPUS = "Invest in Campuses and libraries before funding industry.",
-    INDUSTRY = "A research base is ready. Production is the next bottleneck.",
+    INDUSTRY = "Build Industrial Zones, Workshops and Factories to raise production.",
     PORT = "Rocketry is ready. Build or restore a working Spaceport.",
     RESEARCH = "The next step in the space race needs a technology. Increase science output.",
     LAUNCH = "A Spaceport is ready. Prioritize launch projects over new wonders.",
@@ -142,7 +142,8 @@ local labels = {holy="Religion", tourist="Culture", moonshot="Science", swing="D
 
 -- Loading a report or restoring old history does not prove that the active
 -- player AI is evaluating our lists. Only a true strategy callback counts.
-local lineups = {mixed="Mixed AI Strategies", split="CIVVIS + Firaxis", strong="Strongest", jack="JackOfAllTrades"}
+local lineups = {mixed="Mixed AI Strategies", split="CIVVIS + Firaxis", strong="Strongest",
+    jack="JackOfAllTrades", forward="ForwardSettle", foundry="ProdMaxxer"}
 for i, key in ipairs(lanes) do lineups[key] = books[i][1] end
 -- Only the opponents CIVVIS plays count here. A person can also be
 -- playing with AI bonuses, and a split opponent can be on another level.

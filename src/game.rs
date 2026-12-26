@@ -528,7 +528,7 @@ pub(crate) use city::{BuildingYieldTable, CITY_WORK_RANGE};
 /// The World Congress: resolutions, emergencies, votes and favor. See
 /// `game/congress.rs`.
 mod congress;
-pub use congress::CONGRESS_WORDS;
+pub use congress::congress_words;
 mod defending_district;
 mod pos_map;
 pub use defending_district::DefendingDistrict;
@@ -14306,9 +14306,10 @@ impl Game {
         let progressed = base * (1.0 + 4.0 * self.game_progress_ratio(pid));
         let speed_scaled = self.game_speed.scale(progressed);
         let rounded = (speed_scaled / 5.0 + 1e-9).floor() * 5.0;
-        let discount = self
-            .policy_effect(pid, crate::name!("tile_purchase_discount_pct"))
-            .clamp(0.0, 100.0);
+        let discount = self.policy_effect(pid, crate::name!("tile_purchase_discount_pct"));
+        let treaty = self.congress_side_on("border_control_treaty", pid);
+        let discount =
+            (discount - treaty.map_or(0.0, |side| side.tile_price_pct)).clamp(0.0, 100.0);
         rounded * (1.0 - discount / 100.0)
     }
 
