@@ -2571,7 +2571,7 @@ pub struct BasicAi {
     explore_last: RefCell<HashMap<u32, ExploreProgress>>,
     /// Per unit: exploration goals proved unreachable, with the turn each
     /// expires. See `explore_dead_targets`.
-    explore_dead: RefCell<HashMap<u32, HashMap<Pos, u32>>>,
+    explore_dead: RefCell<HashMap<u32, crate::fast_map::FastMap<Pos, u32>>>,
     /// Per natural-wonder tile an explorer has been sent at, how the sweep of
     /// its pocket is going. Keyed by ground, so a rebuilt board keeps it.
     wonder_ring_watch: RefCell<HashMap<Pos, WonderRingWatch>>,
