@@ -32,7 +32,8 @@ class FakeSteam:
         self.text, self.copy = "the old page", None
         self.answer = SimpleNamespace(item=up.ITEM, agreement=False)
         self.row = {"owner": 7, "visibility": 0, "banned": False, "title": rivals.NAME.encode(),
-                    "item": up.ITEM, "app": up.APP, "updated": 1}
+                    "item": up.ITEM, "app": up.APP, "updated": 1,
+                    "preview": 2 ** 64 - 1, "preview_bytes": 0}
 
     def details(self):
         return SimpleNamespace(**self.row, description=self.text.replace("\n", "\r\n").encode(),
@@ -44,6 +45,11 @@ class FakeSteam:
     def update(self, content, description, note):
         self.sent.append(note)
         self.live, self.text = up.contents(content), description
+        return self.answer
+
+    def cover(self, picture):
+        self.sent.append(picture)
+        self.row["preview"] = 99
         return self.answer
 
     def download(self) -> None:
@@ -173,6 +179,36 @@ class UploadTest(unittest.TestCase):
                 raise ValueError
         self.assertEqual(seen, [str(up.APP), "closed", "released"])
         self.assertEqual(os.getcwd(), here)
+
+    def test_a_page_without_a_picture_gets_ours_and_nothing_else_changes(self) -> None:
+        self.assertFalse(up.check(self.steam, self.candidate())["live"]["picture"])
+        with mock.patch.object(self.steam, "until", lambda done, seconds, message: up.require(done(), message)):
+            self.assertTrue(up.cover(self.steam)["uploaded"])
+        self.assertEqual(self.steam.sent, [up.COVER.resolve()])
+        self.assertEqual((self.steam.live, self.steam.text), (self.old, "the old page"))
+        self.assertTrue(up.check(self.steam, self.candidate())["live"]["picture"])
+
+    def test_a_picture_that_is_there_stays(self) -> None:
+        self.steam.row["preview"] = 5
+        self.assertFalse(up.cover(self.steam)["uploaded"])
+        self.steam.row.update(preview=0, preview_bytes=900)
+        self.assertFalse(up.cover(self.steam)["uploaded"])
+        self.assertEqual(self.steam.sent, [])
+
+    def test_only_a_picture_steam_takes_goes_to_our_own_item(self) -> None:
+        large = self.tmp / "large.jpg"
+        large.write_bytes(b"x" * up.COVER_BYTES)
+        for picture in (large, self.tmp / "none.jpg"):
+            self.refused("less than 1 MiB", up.cover, self.steam, picture)
+        self.steam.row["owner"] = 8
+        self.refused("does not own", up.cover, self.steam)
+        self.assertEqual(self.steam.sent, [])
+
+    def test_the_cover_command_takes_no_build(self) -> None:
+        for words, args in (("takes no build", ["cover", str(self.stage)]), ("needs OUT", ["check"])):
+            with contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):
+                up.main(args)
+            self.assertIn(words, said.getvalue())
 
     def test_an_upload_must_name_the_tested_build(self) -> None:
         with contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):

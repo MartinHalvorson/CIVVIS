@@ -1,8 +1,17 @@
 use super::*;
+use crate::setup::BaseRuleset;
 
 /// Two Romes on open grassland, nothing standing on it.
 fn board(civ: &str) -> Game {
-    let mut game = Game::new_full(2, 20, 14, 591_106, 250, 0, false);
+    board_by(BaseRuleset::Civ6, civ)
+}
+
+pub(super) fn board_by(base_ruleset: BaseRuleset, civ: &str) -> Game {
+    let mut game = Game::new_with(GameOptions {
+        base_ruleset,
+        barbarians: false,
+        ..GameOptions::new(2, 20, 14, 591_106, 250, 0)
+    });
     for id in game.units.keys().copied().collect::<Vec<_>>() {
         game.remove_unit(id);
     }
@@ -28,12 +37,12 @@ fn board(civ: &str) -> Game {
     game
 }
 
-const OURS: Pos = (4, 4);
-const THEIRS: Pos = (5, 4);
+pub(super) const OURS: Pos = (4, 4);
+pub(super) const THEIRS: Pos = (5, 4);
 
 /// What seat 0 has over a Rome in the same place, striking and struck, with a
 /// Warrior and with an Archer: `[strikes, shoots, is struck, is shot at]`.
-fn edge(game: &Game) -> [f64; 4] {
+pub(super) fn edge(game: &Game) -> [f64; 4] {
     let strengths = |mut game: Game, civ: Option<&str>| {
         if let Some(civ) = civ {
             game.players[0].civ = civ.into();
@@ -62,11 +71,11 @@ fn edge(game: &Game) -> [f64; 4] {
     std::array::from_fn(|i| with[i] - without[i])
 }
 
-fn observe(game: &mut Game, leader: &str) {
+pub(super) fn observe(game: &mut Game, leader: &str) {
     Arc::make_mut(&mut game.observed_leader_types).insert(0, leader.to_string());
 }
 
-fn set(game: &mut Game, at: Pos, change: impl FnOnce(&mut Tile)) {
+pub(super) fn set(game: &mut Game, at: Pos, change: impl FnOnce(&mut Tile)) {
     change(game.map.tiles.get_mut(&at).unwrap());
 }
 

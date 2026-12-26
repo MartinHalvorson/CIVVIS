@@ -21,8 +21,11 @@
 //!    Diplomatic victories on calibrated Immortal while rivals won 4/64.
 //!
 //! **Design.** Active when `diplomat-budgets-the-congress` is enabled,
-//! Diplomatic Victory is enabled, and the seat is racing Diplomacy
-//! (`VictoryTarget::Diplomacy` or `GrandStrategy::Diplomacy`):
+//! Diplomatic Victory is enabled, and the seat is either racing Diplomacy
+//! (`VictoryTarget::Diplomacy` or `GrandStrategy::Diplomacy`) or playing
+//! adaptively (`active_victory_target(g).is_none()`, so adaptive seats do not
+//! dump 100% of their Favor onto `res_0` while in `Science`/`Culture`/
+//! `Expansion`/`Recovery` and leave `world_leader` unfunded):
 //! 1. **Evaluate `world_leader` first** before other resolutions drain Favor:
 //!    - If a rival is at Diplomatic match point (`dvp + session_max >= 20`),
 //!      vote `B:{rival}` (spending enough votes to ensure the veto passes when
@@ -118,7 +121,10 @@ fn observed_outcome_votes(resolution: &CongressResolution, outcome: &str) -> u32
 
 impl AdvancedAi {
     /// Whether `diplomat-budgets-the-congress` manages this seat's Congress
-    /// session.
+    /// session. Covers assigned Diplomatic seats, seats currently in
+    /// `GrandStrategy::Diplomacy`, and adaptive seats
+    /// (`active_victory_target(g).is_none()`) whenever Diplomatic Victory is
+    /// enabled; assigned non-Diplomatic seats remain exact no-ops.
     pub(super) fn diplomat_budgets_congress_active(
         &self,
         g: &Game,
@@ -127,7 +133,8 @@ impl AdvancedAi {
         self.diplomat_budgets_the_congress
             && g.victory_conditions.diplomatic
             && (self.active_victory_target(g) == Some(VictoryTarget::Diplomacy)
-                || strategy == GrandStrategy::Diplomacy)
+                || strategy == GrandStrategy::Diplomacy
+                || self.active_victory_target(g).is_none())
     }
 
     /// Choose `(choice, votes)` for `world_leader` using public DVP, living

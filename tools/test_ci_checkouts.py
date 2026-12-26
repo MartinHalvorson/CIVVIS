@@ -1,4 +1,4 @@
-"""Ten jobs check out the tree without the evidence archives, and none needs them.
+"""Jobs that build and test without the evidence archives.
 
 `docs/eval` and `docs/gene_screens` are the record of finished experiments.
 On 2026-12-23 they were 1,765 MB of the tree's 1,920 MB, and grew by some
@@ -17,13 +17,13 @@ archives of `docs/eval` (`.github/actions/site-checks`).
 The risk of a job whose tree is not the repository's is a file that is there
 for everybody and missing on the runner. So this holds, on anybody's machine:
 
-* the ten leave out the same two directories, and nothing else;
+* these jobs leave out the same two directories, and nothing else;
 * every archive file the Rust sources name is one they keep, or one that is
   only cited and never opened;
 * no script those jobs run reads the archives.
 
 A job that comes to need them drops the `sparse-checkout` lines and its name
-here. A Rust test that reads one more file adds it to `KEPT` and to the ten.
+here. A Rust test that reads one more file adds it to `KEPT` and to each checkout.
 
 The Ubuntu jobs that need most of the tree start with the Git objects
 cached by `git-objects-auto-1h.yml` and fetch the rest. Both workflows need
@@ -54,6 +54,8 @@ CITED = ("docs/eval/2026-08-18-we-screen-against-a-religion-game-and-lose-a-dipl
 LEAN = {
     "tests.yml": ("cargo-test", "rust-unit-tests-second", "rust-target-tests",
                   "rust-warnings", "control-mod", "published-build"),
+    "games-manual-only.yml": ("build",),
+    "live-decisions.yml": ("live-decisions",),
     "speed.yml": ("paired-cost", "paired-cost-baseline"),
     "quality.yml": ("rust-quality",),
     "overwrite-guard.yml": ("overwrite-guard",),
@@ -111,7 +113,7 @@ def sparse_patterns(job: str):
 
 
 class LeanCheckoutTests(unittest.TestCase):
-    def test_the_ten_leave_out_the_archives_and_nothing_else(self):
+    def test_lean_jobs_leave_out_the_archives_and_nothing_else(self):
         for workflow, name, job in lean_jobs():
             with self.subTest(workflow=workflow, job=name):
                 self.assertEqual(sparse_patterns(job), PATTERNS)
@@ -209,7 +211,7 @@ sys.exit(policy.check_pr_action(event, "token", "o/r"))
 
     def test_rust_opens_no_archive_file_that_is_left_out(self):
         named = {}
-        for folder in ("src", "tests", "benches"):
+        for folder in ("src", "crates", "tests", "benches"):
             for source in sorted((ROOT / folder).rglob("*.rs")):
                 for number, line in enumerate(source.read_text(encoding="utf-8").splitlines(), 1):
                     if line.lstrip().startswith("//"):
@@ -254,8 +256,14 @@ class KeptObjectsTests(unittest.TestCase):
                 with self.subTest(workflow=path.name, job=name):
                     found.append((path.name, name))
                     steps = without_comments(job).split("    steps:\n", 1)[1]
-                    self.assertTrue(steps.startswith(BRINGS_THE_OBJECTS), steps[:600])
-                    checkout = steps[len(BRINGS_THE_OBJECTS):].split("\n      - ", 1)[0] + "\n"
+                    expected = BRINGS_THE_OBJECTS
+                    if path.name == "games-manual-only.yml":
+                        # First look for the executable. Only a miss needs source.
+                        steps = steps[steps.index("      - id: objects\n"):]
+                        miss = "        if: steps.kept.outputs.cache-hit != 'true'\n"
+                        expected = expected.replace("        with:\n", miss + "        with:\n")
+                    self.assertTrue(steps.startswith(expected), steps[:600])
+                    checkout = steps[len(expected):].split("\n      - ", 1)[0] + "\n"
                     self.assertTrue(checkout.endswith(STARTS_FROM_THEM), checkout)
                     self.assertIn("    runs-on: ubuntu-latest\n", job)
         self.assertEqual(sorted(found), sorted([*((workflow, name) for workflow, names in LEAN.items() for name in names),
