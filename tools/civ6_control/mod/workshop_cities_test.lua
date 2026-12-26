@@ -88,7 +88,7 @@ local info = {
         {UnitType = "UNIT_BOMBARD", Combat = 45, Bombard = 55, PromotionClass = "PROMOTION_CLASS_SIEGE"},
         {UnitType = "UNIT_BOMBER", Combat = 85, Bombard = 110, PromotionClass = "PROMOTION_CLASS_AIR_BOMBER"},
         {UnitType = "UNIT_GALLEY", Combat = 30, RangedCombat = 0, Bombard = 0, Domain = "DOMAIN_SEA", Cost = 65},
-        {UnitType = "UNIT_DRONE", Combat = 25}, {UnitType = "UNIT_OWN_DRONE", Combat = 25}, {UnitType = "UNIT_IRONCLAD", Combat = 60, Domain = "DOMAIN_SEA"}}),
+        {UnitType = "UNIT_DRONE", Combat = 25}, {UnitType = "UNIT_AMERICAN_P51", Combat = 25}, {UnitType = "UNIT_IRONCLAD", Combat = 60, Domain = "DOMAIN_SEA"}}),
     Technologies = rows("TechnologyType", {{TechnologyType = "TECH_MINING"}, {TechnologyType = "TECH_MACHINERY"},
         {TechnologyType = "TECH_APPRENTICESHIP"}, {TechnologyType = "TECH_ROCKETRY"}, {TechnologyType = "TECH_SCIENTIFIC_THEORY"},
         {TechnologyType = "TECH_REFINING"}, {TechnologyType = "TECH_LASERS"}, {TechnologyType = "TECH_STEEL"},
@@ -1345,7 +1345,7 @@ race({{can = {GREAT, LIBRARY}, shore = {7}, pace = 20}, {can = {GREAT, LIBRARY},
 -- Boosts a city can earn. The research tells what comes up next and in which order (Research.lua, coming).
 do
     local LASERS, STEEL, PLASTICS, ELECTRICITY = "TECH_LASERS", "TECH_STEEL", "TECH_SYNTHETIC_MATERIALS", "TECH_ELECTRICITY"
-    local DRONE, IRONCLAD, ZERO, PLANT, AIRFIELD = "UNIT_DRONE", "UNIT_IRONCLAD", "UNIT_OWN_DRONE", "BUILDING_ZOO", "DISTRICT_AERODROME"
+    local DRONE, IRONCLAD, ZERO, PLANT, AIRFIELD = "UNIT_DRONE", "UNIT_IRONCLAD", "UNIT_AMERICAN_P51", "BUILDING_ZOO", "DISTRICT_AERODROME"
     info.Improvements = {IMPROVEMENT_MINE = {Index = 91}, IMPROVEMENT_FARM = {Index = 92}}
     info.Districts[CAMPUS].RequiresPopulation = true
     info.Districts[AIRFIELD].RequiresPopulation = true
