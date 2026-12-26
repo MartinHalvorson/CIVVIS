@@ -2436,10 +2436,7 @@ impl Game {
         // civvis-t11-20261212T012206Z, turn 118). Scaling 54 first gives 74.
         let discount = self.district_underbuilt_discount_name(pid, dname);
         let base = (spec.cost * (1.0 - discount)).floor();
-        // game_progress_ratio already truncated the leading tree to a
-        // whole percent. Recover that integer before multiplying so a
-        // floating point approximation cannot drop a whole Production.
-        let percent = (100.0 * self.game_progress_ratio(pid)).round();
+        let percent = self.game_progress_percent(pid);
         (base * (100.0 + 9.0 * percent) / 100.0).floor()
     }
 

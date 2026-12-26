@@ -110,6 +110,15 @@ class ItFindsWhatDiscoveryFinds(unittest.TestCase):
         self.assertLessEqual(nested, set(names))
         self.assertEqual(len(names), len(set(names)))
 
+    def test_long_files_near_the_end_of_the_alphabet_start_early(self):
+        # The ranker used to start 306th of 315 and finish alone. The
+        # Wasm pruning and web asset tests started 312th and 313th.
+        jobs = runner.files_at_a_time(4, hosted=True)
+        order = runner.start_order(runner.test_files())
+        self.assertIn("test_train_decision_ranker.py", order[:jobs])
+        self.assertIn("test_wasm_gene_prune.py", order[:2 * jobs])
+        self.assertIn("test_web_assets.py", order[:2 * jobs])
+
     def test_the_slow_files_named_first_still_exist(self):
         names = set(runner.test_files())
         self.assertEqual([name for name in runner.START_FIRST if name not in names], [])
