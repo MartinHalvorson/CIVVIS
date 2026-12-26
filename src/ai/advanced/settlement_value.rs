@@ -1523,6 +1523,9 @@ impl AdvancedAi {
                 value -= (6 - enemy_distance) as f64 * 6.0;
             }
         }
+        // `new-cities-keep-clear-of-rivals`: zero with the gene off. See
+        // `advanced/new_cities_keep_clear_of_rivals.rs`.
+        value -= self.rival_war_line_site_penalty(g, pid, pos, other_cities);
         SiteValue {
             growth,
             whole: value,
@@ -3402,8 +3405,10 @@ const SITE_READS_GUESSES_WITHIN: i32 = 2;
 const GROWTH_READS_GROUND_WITHIN: i32 = 2;
 const GROWTH_READS_WONDERS_WITHIN: i32 = 3;
 
-/// A rival's city is held against a site nearer than six tiles.
-const SITE_READS_RIVAL_CITIES_WITHIN: i32 = 5;
+/// A rival's city is held against a site nearer than six tiles, and under
+/// `new-cities-keep-clear-of-rivals` a rival major's within seven. A value
+/// forgotten two tiles farther out than it need be is derived again the same.
+const SITE_READS_RIVAL_CITIES_WITHIN: i32 = super::new_cities_keep_clear_of_rivals::WAR_LINE_TILES;
 
 /// A site's static value, and the part of it its growth alone makes up. The
 /// atlas keeps them apart: a new city, or Gold enough for a Granary, changes

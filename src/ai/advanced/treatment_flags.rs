@@ -2626,6 +2626,9 @@ impl AdvancedAi {
         /// Opt-in gene `nusantara-settles-the-shore`; see
         /// `advanced/nusantara_settles_the_shore.rs`.
         nusantara_settles_the_shore => enable_nusantara_settles_the_shore, disable_nusantara_settles_the_shore;
+        /// Opt-in gene `new-cities-keep-clear-of-rivals`; see
+        /// `advanced/new_cities_keep_clear_of_rivals.rs`.
+        new_cities_keep_clear_of_rivals => enable_new_cities_keep_clear_of_rivals, disable_new_cities_keep_clear_of_rivals;
         /// Rank Spy producers by native turns, sparing science on ties.
         spies_price_the_science_head => enable_spies_price_the_science_head, disable_spies_price_the_science_head;
     }

@@ -3546,6 +3546,12 @@ pub const GENES: &[Gene] = &[
     // so it does not pull a city off fresh water. Indonesia only. See
     // `nusantara_settles_the_shore.rs`.
     Gene { tag: "nusantara-settles-the-shore", field: "nusantara_settles_the_shore", kind: Kind::OptIn, enable: AdvancedAi::enable_nusantara_settles_the_shore, disable: AdvancedAi::disable_nusantara_settles_the_shore },
+    // A rival declares on a seat whose city stands within seven tiles of
+    // one of its own (4.6 times the odds, 119 live wars), and the site score
+    // held a rival's city against a site only nearer than six. Under the gene
+    // a site inside the line loses 24. See
+    // `new_cities_keep_clear_of_rivals.rs`.
+    Gene { tag: "new-cities-keep-clear-of-rivals", field: "new_cities_keep_clear_of_rivals", kind: Kind::OptIn, enable: AdvancedAi::enable_new_cities_keep_clear_of_rivals, disable: AdvancedAi::disable_new_cities_keep_clear_of_rivals },
     // `advanced/spies_price_the_science_head.rs`: coordinate both Spy claims.
     Gene { tag: "spies-price-the-science-head", field: "spies_price_the_science_head", kind: Kind::OptIn, enable: AdvancedAi::enable_spies_price_the_science_head, disable: AdvancedAi::disable_spies_price_the_science_head },
     // `science-seat-builds-the-statue`: a seat aiming at Science claims a Harbor

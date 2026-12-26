@@ -6829,6 +6829,10 @@ pub struct AdvancedAi {
     /// the Coast. See `advanced/nusantara_settles_the_shore.rs`. Off by
     /// default.
     nusantara_settles_the_shore: bool,
+    /// `new-cities-keep-clear-of-rivals`: a site within seven tiles of a
+    /// rival major's city is worth less. See
+    /// `advanced/new_cities_keep_clear_of_rivals.rs`. Off by default.
+    new_cities_keep_clear_of_rivals: bool,
     /// `outmatched-war-prices-the-army`: a missing land unit gains raw value
     /// while a major at 1.5x our power is at war with us and a home city is
     /// threatened. See `advanced/outmatched_war_prices_the_army.rs`. Off by
@@ -10569,6 +10573,9 @@ mod first_campus_before_the_settler;
 mod launcher_war;
 /// `launcher-war-serves-every-lane`: see `advanced/launcher_war_every_lane.rs`.
 mod launcher_war_every_lane;
+/// `new-cities-keep-clear-of-rivals`: the site score prices the seven tiles a
+/// rival declares war over. See `advanced/new_cities_keep_clear_of_rivals.rs`.
+mod new_cities_keep_clear_of_rivals;
 /// `no-city-limit`: the empire settles every seat that pays, several
 /// Settlers at a time. See `advanced/no_city_limit.rs`.
 mod no_city_limit;
@@ -11768,6 +11775,7 @@ impl AdvancedAi {
             guards_its_faith: false,
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,
+            new_cities_keep_clear_of_rivals: false,
             outmatched_war_prices_the_army: false,
             opening_ranged_support: false,
             own_price_answers_the_deal: false,
