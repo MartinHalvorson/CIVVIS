@@ -15,6 +15,7 @@ use crate::ai::decision_ranker::{
     EarlyProdContext, EarlyProdFeatures, EARLY_PROD_MAX_TURN,
 };
 use crate::game::{Action, Game, Item};
+use crate::shared_sort::SharedSort;
 
 use super::{AdvancedAi, StrategicPlan};
 
@@ -86,7 +87,7 @@ pub(crate) fn build_early_prod_candidate_pool(
         .filter(|(item, _)| g.can_produce(pid, cid, item))
         .map(|(item, score)| (item.clone(), *score, item_stable_key(item)))
         .collect();
-    ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.2.cmp(&b.2)));
+    ranked.sort_by_shared(|a, b| b.1.total_cmp(&a.1).then_with(|| a.2.cmp(&b.2)));
 
     let scripted_score_for = |target: &Item| -> (f64, usize) {
         if let Some(pos) = ranked.iter().position(|(it, _, _)| it == target) {
