@@ -21,14 +21,19 @@ local floor=math.floor
 # Keep the most frequent immutable helpers in page locals. Each translated
 # function closes over just the ones it uses. Leave room under Lua 5.1's 60
 # upvalues for the page's existing bindings and for changes in the emitter.
-# The emitter itself uses D,F,J,L,M,N,O,P,W,m,n,p,r,x,y,z and s,t,v,w with a
-# number.
+# The emitter itself uses D,F,J,L,M,N,O,P,W,m,n,p,r,x,y,z and q,s,t,u,v,w
+# with a number.
 _HELPERS = """N.bxor N.bor N.band N.f64 M.step M.copy M.load64 N.bits64 N.mul64
 M.load32 M.store64 N.mul N.shr_s M.store32 N.shr_u64 M.indirect N.ctz64 N.clz
 N.shl64 M.fill N.f32 M.tick N.i64_trunc_sat_f64_s N.i32_trunc_sat_f64_s N.clz64""".split()
 _ALIASES = "ABCEGHIKQRSTUVXYZabcdefgh"
 _CALLS = {key + "(": alias + "(" for key, alias in zip(_HELPERS, _ALIASES, strict=True)}
-_CALL = re.compile(r"\b[MN]\.\w+\(")
+# Give the registers that take up most of the text the remaining single
+# letters. Do this after lowering and spilling so the compiler can still
+# reason about register numbers. These are function locals, never upvalues.
+_REGISTERS = dict(zip("v2 v1 v3 s0 v4 q0 v0 v10 v5 v6 s1 q2".split(), "loqstuvw_ijk", strict=True))
+_SHORT = _CALLS | _REGISTERS
+_TOKEN = re.compile(r"\b(?:[MN]\.\w+\(|[qsv]\d+\b)")
 BIND += f"local {','.join(_ALIASES)}={','.join(_HELPERS)}\n"
 ESCAPES = tuple(chr(i) if 32 <= i < 127 and i not in (34, 92)
                 else f"\\{i:03d}" for i in range(256))
@@ -55,6 +60,10 @@ def natives(m: Module) -> dict[int, str]:
     return found
 
 
+def _shorten(code: str) -> str:
+    return _TOKEN.sub(lambda match: _SHORT.get(match[0], match[0]), code)
+
+
 def _chunks(m: Module):
     own = natives(m)
     for pos, data in m.data:
@@ -79,7 +88,7 @@ def _chunks(m: Module):
             # Only rewrite emitted code. The initialized heap can contain
             # arbitrary strings, including exact copies of helper calls.
             for chunk in Output(lower(m, i)).chunks():
-                yield _CALL.sub(lambda match: _CALLS.get(match[0], match[0]), chunk)
+                yield _shorten(chunk)
         except Exception as exc:
             raise ValueError(f"planner function {i} failed to compile: {exc}") from exc
 
