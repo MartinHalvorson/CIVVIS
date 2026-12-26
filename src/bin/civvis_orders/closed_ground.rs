@@ -30,6 +30,9 @@ use super::host_refusals::ORDER_REFUSAL_COOLDOWN_TURNS;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+#[path = "closed_ground/approach.rs"]
+mod approach;
+
 /// Plots a `MOVE_TO` was refused onto as a war starter, in host offset
 /// coordinates, with every turn each was refused on. Every turn is kept, not
 /// the latest, so a replay reading a log that runs past its own turn answers
@@ -38,6 +41,8 @@ use std::path::Path;
 pub(super) struct Ledger {
     offset: u64,
     pub(super) refused: BTreeMap<(i32, i32), BTreeSet<u32>>,
+    /// First frame with a named refusal at this origin, by turn and host unit.
+    stops: BTreeMap<(u32, i64, (i32, i32)), u32>,
 }
 
 impl Ledger {
@@ -66,8 +71,17 @@ impl Ledger {
                 return;
             }
             self.offset += read as u64;
+            // Most lines are large exports. Scan each of those just once.
+            if !line.windows(8).any(|w| w == b"_refused") {
+                continue;
+            }
             if let Some((plot, turn)) = Self::refused_move(&line) {
                 self.refused.entry(plot).or_default().insert(turn);
+            } else if let Some(stop) = approach::stop(&line) {
+                self.stops
+                    .entry((stop.turn, stop.unit, stop.from))
+                    .and_modify(|first| *first = (*first).min(stop.frame))
+                    .or_insert(stop.frame);
             }
         }
     }
