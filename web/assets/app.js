@@ -32439,8 +32439,7 @@ let cityPlotsOpen = false;
 // Settler has no strength to print and a Builder has charges instead.
 function unitPlaque(u, {linked, escortName}) {
   const spec = (RULES && RULES.units && RULES.units[u.type]) || {};
-  const strength = Number(spec.strength) || 0;
-  const ranged = Number(spec.ranged_strength) || 0;
+  const strength = Number(spec.strength) || 0, ranged = Number(spec.ranged_strength) || 0;
   const moves = Math.max(u.max_moves || Number(spec.moves) || 0, u.moves_left);
   const chip = (icon, value, title) =>
     `<span class="ubar-stat" title="${escapeAttr(title)}">${icon}<b>${value}</b></span>`;
