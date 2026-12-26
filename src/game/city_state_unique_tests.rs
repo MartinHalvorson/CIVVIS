@@ -811,6 +811,39 @@ fn hattusa_stockholm_and_vilnius_use_resources_gpp_and_real_adjacency() {
             .culture,
         ordinary * 2.0,
     );
+
+    // The host pays a district whole numbers: 1 stays 1 under an Alliance of
+    // level 1 (57 of 57 logged readings), and is 2 with a card that doubles it
+    // (89 of 90), not 1.5 and 2.5. From 2 it pays 3.
+    let culture = |game: &Game| {
+        game.district_yields(crate::name!("theater_square"), theater)
+            .culture
+    };
+    let near: Vec<Pos> = game
+        .nbrs(theater)
+        .into_iter()
+        .filter(|position| *position != game.cities[&city].pos && *position != campus)
+        .collect();
+    game.players[0].alliances.clear();
+    for &position in &near {
+        let tile = game.map.tiles.get_mut(&position).unwrap();
+        (tile.wonder, tile.district) = (None, None);
+    }
+    for &position in &near {
+        game.board_written();
+        if culture(&game) == 1.0 {
+            break;
+        }
+        let tile = game.map.tiles.get_mut(&position).unwrap();
+        tile.district = Some(crate::name!("campus"));
+    }
+    assert_close(culture(&game), 1.0);
+    install_alliance(&mut game, 0, 1, "research", 1);
+    game.board_written();
+    assert_close(culture(&game), 1.0);
+    game.players[0].policies.insert(crate::name!("aesthetics"));
+    game.board_written();
+    assert_close(culture(&game), 2.0);
 }
 
 #[test]

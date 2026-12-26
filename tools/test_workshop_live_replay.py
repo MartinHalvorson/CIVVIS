@@ -119,7 +119,7 @@ Automation = {Log=io.write}
 
         def replay(n):
             return live.verify(self.log, self.content, self.home / "worker", "1=jack",
-                               dict(seats=[1], decisions=n, replans=0))
+                               dict(seats=[1], decisions=n, replans=0, lineup="site", ruleset=trial.RULESETS[0]))
 
         with patch.object(live.ComparedPlanner, "__enter__", lambda lua: lua), \
                 patch.object(live.ComparedPlanner, "__exit__", lambda *_: None), \
@@ -134,6 +134,49 @@ Automation = {Log=io.write}
             with self.assertRaisesRegex(ValueError, "unreplayed"):
                 replay(2)
 
+    def test_ranked_trial_checks_the_whole_draw_even_when_seat_counts_match(self):
+        ranked = live.rivals.site_ranks()
+        seats = list(range(1, len(ranked) + 1))
+        report = dict(lineup="site", ruleset=trial.RULESETS[0], seats=seats)
+
+        def saved(names):
+            return ",".join(f"{i}={name}" for i, name in enumerate(names, 1))
+
+        draw = saved(ranked)
+        self.assertEqual(live.expected_plans(draw, report),
+                         {i: "workshop:" + key for i, key in zip(seats, ranked, strict=True)})
+        for bad in (None, saved(ranked[:-1]), draw + ",1=jack", saved([*ranked[:-1], "unknown"]),
+                    saved([*ranked[:-1], ranked[0]])):
+            with self.subTest(draw=bad), self.assertRaises(ValueError):
+                live.expected_plans(bad, report)
+        # A smaller table can omit a strategy. A larger one can repeat the leader.
+        self.assertEqual(len(live.expected_plans(saved(ranked[:2]), dict(report, seats=[1, 2]))), 2)
+        extra = dict(report, seats=[*seats, len(ranked) + 1])
+        self.assertEqual(len(live.expected_plans(saved([*ranked, ranked[0]]), extra)), len(ranked) + 1)
+
+    def test_fixed_plan_uses_setup_even_when_the_wrong_strategy_sends_the_same_orders(self):
+        report = dict(lineup="forward", seats=[1], decisions=1, replans=0)
+        for key in live.solo.planner_lanes():
+            self.assertEqual(live.expected_plans(None, dict(report, lineup=key)), {1: "workshop:" + key})
+        with self.assertRaises(ValueError):
+            live.expected_plans("1=jack", report)
+
+        def worker(lua, native, events, plans, limit, output):
+            self.assertEqual(plans, ["workshop:forward"])
+            lua.compare(dict(HEADER, plan=plans[0]), STATE, ANSWER)
+            return {plans[0]: dict(frames=1, replans=0, by_kind={"unit": 1})}
+
+        def replay():
+            return live.verify(self.log, self.content, self.home / "worker", None, report)
+
+        with patch.object(live.ComparedPlanner, "__enter__", lambda lua: lua), \
+                patch.object(live.ComparedPlanner, "__exit__", lambda *_: None), \
+                patch.object(live.worker, "verify_worker", side_effect=worker):
+            with self.assertRaisesRegex(ValueError, "disagree"):
+                replay()
+            self.log.write_bytes(record(req=REQUEST.replace(b"workshop:jack", b"workshop:forward")))
+            self.assertEqual(replay()["strategies"], 1)
+
     def test_replay_runs_only_after_game_exit(self):
         t = trial.Trial(self.content, "MAPSIZE_DUEL", "site", trial.RULESETS[0], 2, native=self.home / "worker")
         t.draw = "1=jack"
@@ -144,7 +187,7 @@ Automation = {Log=io.write}
             check.assert_called_once()
 
     def test_reject_mixed_timing_or_missing_saved_draw_before_launch(self):
-        for extra in (["--opening", "save"], ["--lineup", "split"], ["--turns", "1"]):
+        for extra in (["--opening", "save"], ["--lineup", "split"], ["--lineup", "mixed"], ["--turns", "1"]):
             args = ["trial", str(self.content), "--compare-native", str(self.source)] + extra
             with patch.object(sys, "argv", args), patch.object(sys, "platform", "darwin"), \
                     patch.object(trial.argparse.ArgumentParser, "error", side_effect=ValueError) as error:
