@@ -278,11 +278,20 @@ impl<'g> EmpireAmenities<'g> {
                 continue;
             }
             grounds.artemis_may_pay |= row.near_artemis;
+            if row.to_owners_city && self.game.pays_its_builder_abroad(tile) {
+                continue;
+            }
             grounds.mounds += usize::from(row.mound);
             grounds.improvements += row.own;
             if row.beside_water != 0.0 && (tile.has_river() || self.beside_water(at)) {
                 grounds.improvements += row.beside_water;
             }
+        }
+        let abroad = !self.game.players[self.pid].improved_abroad.is_empty();
+        if abroad && self.game.city_has_palace(city) {
+            let (mounds, resorts) = self.game.amenity_works_abroad(self.pid);
+            grounds.mounds += mounds;
+            grounds.improvements += resorts as f64 * self.tables.ski_resort_amenity;
         }
         grounds
     }
@@ -323,15 +332,19 @@ impl<'g> EmpireAmenities<'g> {
     /// on the improvement and name `SINGLE_CITY`: the city that owns it.
     fn paid_by_artemis(&self, city: &City) -> f64 {
         let game = self.game;
-        let Some(temple) = game.cities.temple_of_artemis() else {
+        let temple = game.cities.temple_of_artemis();
+        let outlived = &game.players[self.pid].artemis_outlived;
+        if temple.is_none() && outlived.is_empty() {
             return 0.0;
+        }
+        let near = |at: Pos| {
+            temple.is_some_and(|temple| game.wdist(at, temple) <= self.tables.artemis_range)
         };
         let paid = city.owned_tiles.iter().filter(|&&at| {
             let tile = game.map.get(at).filter(|tile| !tile.pillaged);
             let improvement = tile.and_then(|tile| tile.improvement);
             let row = improvement.and_then(|it| self.tables.improvements.get_interned(it));
-            row.is_some_and(|row| row.near_artemis)
-                && game.wdist(at, temple) <= self.tables.artemis_range
+            row.is_some_and(|row| row.near_artemis) && (near(at) || outlived.contains(&at))
         });
         paid.count() as f64
     }

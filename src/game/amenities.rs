@@ -21,6 +21,7 @@ use super::*;
 use crate::shared_sort::SharedSort;
 use local::EmpireAmenities;
 
+mod abroad;
 mod local;
 pub(super) mod tables;
 use tables::{amenity_rule_tables, AmenityRuleTables, FeatureAmenities, ResourceClass};
@@ -42,6 +43,7 @@ struct AmenityNames {
     geothermal_fissure: Name,
     entertainment_complex: Name,
     mound: Name,
+    ski_resort: Name,
     city_park: Name,
     geothermal_fissure_amenity: Name,
     city_luxury_amenity: Name,
@@ -91,6 +93,7 @@ impl AmenityNames {
             geothermal_fissure: Name::new("geothermal_fissure"),
             entertainment_complex: Name::new("entertainment_complex"),
             mound: Name::new("mound"),
+            ski_resort: Name::new("ski_resort"),
             city_park: Name::new("city_park"),
             geothermal_fissure_amenity: Name::new("geothermal_fissure_amenity"),
             city_luxury_amenity: Name::new("city_luxury_amenity"),
@@ -1705,6 +1708,14 @@ impl Game {
             for promo in &gstate.promotions {
                 mix_str(&mut player_sig, promo.as_str());
             }
+        }
+        if !player.improved_abroad.is_empty() {
+            let (mounds, resorts) = self.amenity_works_abroad(pid);
+            player_sig = (player_sig ^ ((mounds as u64) << 32) ^ resorts as u64).key_mix();
+        }
+        for kept in &player.artemis_outlived {
+            player_sig =
+                (player_sig ^ ((kept.0 as u64) << 32) ^ u64::from(kept.1 as u32)).key_mix();
         }
         player_sig = (player_sig ^ (player.city_power.len() as u64)).key_mix();
         for (&pcid, &pwr) in &player.city_power {

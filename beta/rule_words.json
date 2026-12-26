@@ -871,7 +871,7 @@
   "words": {
     "acropolis-before-the-deterrent": "At peace, a Culture chaser's first quick Theater Square is built before a soldier meant to deter a neighbour.",
     "adaptive-and-diplomat-monuments": "Free to choose, or chasing Diplomacy, its cities build Monuments early. No Holy Sites once the Prophets are gone.",
-    "adaptive-early-victory": "When free to choose its victory, it commits early: to Diplomacy, or to a race for a Great Prophet it can win.",
+    "adaptive-early-victory": "When free to choose, it picks a victory at the start, and AI players split them so they do not all race for the same one.",
     "age-closer-2": "It buys a Great Person near the end of an era only if that is sure to avoid a Dark Age.",
     "air-fire-counts-on-the-city": "Damage from its bombers counts against the city itself, not only against its walls.",
     "air-surge-2": "Builds up bombers for a war while its Campuses keep it ahead in science, then does it again.",
@@ -1614,7 +1614,7 @@
     "stale-swap-reads-the-march": "An army still far from its target switches to a nearer city of the same rival.",
     "stall-rebases-on-new-walls": "When a city builds new walls during a siege, progress is measured afresh from them.",
     "stall-waits-for-the-breach": "A siege is not called off for slow progress while its guns are only just arriving.",
-    "stalled-conquest-takes-science": "Aiming for Domination, it switches to Science if it holds no rival capital by turn 120.",
+    "stalled-conquest-takes-science": "Aiming for Domination with no rival capital by turn 120, or by turn 75 at peace, it switches to Science or Culture.",
     "stalled-expansion-hands-over-the-lane": "When settling has stalled, it stops expanding and turns to its victory.",
     "stalled-peace-spares-the-counter": "It offers no peace to a rival it is fighting to stop from winning, even when the war has stalled.",
     "stalled-settler-keeps-its-safe-site": "A stalled Settler keeps the safe site it chose while that is still legal, instead of choosing again each turn.",
