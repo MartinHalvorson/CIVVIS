@@ -10,6 +10,7 @@ and hashes leave the replay. Use locally built scripts, as this runs their code.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import hashlib
 import io
 import json
@@ -84,24 +85,25 @@ def measure(content, stream, stamps, expected):
     output = io.BytesIO(run.stdout)
     load = float(output.readline())
     answers, turns = [], {}
-    ticks = orders = 0
+    ticks = 0
+    kinds = Counter()
     for i, stamp in enumerate(stamps):
         cpu, count, size = output.readline().split()
         answer = output.read(int(size))
         if len(answer) != int(size) or (expected is not None and answer != expected[i]):
             raise ValueError(f"different planner reply on turn {stamp['turn']} frame {stamp['frame']}")
-        orders += len(worker.tsv_orders(answer, stamp))
+        kinds.update(worker.order_counts(worker.tsv_orders(answer, stamp)))
         answers.append(answer)
         ticks += int(count)
         turns[stamp["turn"]] = turns.get(stamp["turn"], 0.0) + float(cpu)
-    if output.read() or not orders:
+    if output.read() or kinds.keys() <= {"turn_verified", "order_verified", "order_failed", "combat_policy"}:
         raise ValueError("unexpected output or no orders in replay")
     times = list(turns.values())
     return answers, {
         "load_cpu_s": load, "decision_cpu_s": sum(times), "replay_wall_s": wall,
         "mean_turn_cpu_s": sum(times) / len(times), "max_turn_cpu_s": max(times),
         "p95_turn_cpu_s": sorted(times)[math.ceil(0.95 * len(times)) - 1],
-        "checkpoints": ticks, "orders": orders,
+        "checkpoints": ticks, "orders": sum(kinds.values()), "by_kind": dict(sorted(kinds.items())),
     }
 
 
