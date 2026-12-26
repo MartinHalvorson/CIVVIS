@@ -32,7 +32,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  read:
+  cloudflare-usage:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -45,6 +45,43 @@ jobs:
             /tools/site_watch.py
             /tools/_common.py
             /beta/_routes.json
+      - name: PROBE the analytics schema (temporary, removed before this merges)
+        if: github.event_name == 'pull_request'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, urllib.error, urllib.request
+
+          def ask(query):
+              request = urllib.request.Request(
+                  "https://api.cloudflare.com/client/v4/graphql", data=json.dumps({"query": query}).encode(),
+                  headers={"Authorization": "Bearer " + os.environ["CLOUDFLARE_API_TOKEN"],
+                           "Content-Type": "application/json"})
+              try:
+                  return json.load(urllib.request.urlopen(request, timeout=30))
+              except urllib.error.HTTPError as error:
+                  return {"http": error.code, "body": error.read().decode()[:300]}
+
+          listed = ask("{ __schema { types { name } } }")
+          names = [row["name"] for row in ((listed.get("data") or {}).get("__schema") or {}).get("types") or []]
+          print("types:", len(names), "| errors:", str(listed.get("errors") or listed.get("http"))[:300])
+          wanted = [name for name in names if re.search(
+              r"(?i)^(Account)?(PagesFunctionsInvocations|WorkersInvocationsAdaptive)|^ZoneHttpRequestsAdaptiveGroups(Dimensions|Sum)?$",
+              name) and not re.search(r"(?i)filter|orderby|quantiles|avg|max|min|uniq", name)]
+          for name in ["account", "zone", *wanted]:
+              shown = ask('{ __type(name: "%s") { fields { name } } }' % name)
+              fields = [row["name"] for row in (((shown.get("data") or {}).get("__type") or {}).get("fields") or [])]
+              if name in ("account", "zone"):
+                  fields = [field for field in fields if re.search(r"(?i)pages|workersInvocations|httpRequestsAdaptiveGroups|settings", field)]
+              print(name, "->", ", ".join(fields)[:1500] or shown)
+          for name in names:
+              if re.search(r"(?i)(PagesFunctionsInvocations\w*|WorkersInvocationsAdaptive|ZoneHttpRequestsAdaptiveGroups)Filter_InputObject$", name):
+                  shown = ask('{ __type(name: "%s") { inputFields { name } } }' % name)
+                  fields = [row["name"] for row in (((shown.get("data") or {}).get("__type") or {}).get("inputFields") or [])]
+                  keep = [field for field in fields if re.search(r"^(date|datetime|datetimeHour|scriptName|cacheStatus|clientRequestPath)(_geq|_leq|_lt|_gt|_in|_notin|_neq)?$", field)]
+                  print(name, "filters ->", ", ".join(keep))
+          PY
       - name: Read the day's Worker requests
         env:
           GH_TOKEN: ${{ github.token }}

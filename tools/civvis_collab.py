@@ -326,6 +326,11 @@ ADVISORY_CHECKS = {
         "after the merge, because a moved order is no fault. On a pull request "
         "it runs only when the check itself changes; record that run before "
         "shipping.",
+    "cloudflare-usage":
+        "Reads how many of the day's free Worker requests Cloudflare has "
+        "counted (tools/cloudflare_usage.py). On a pull request it runs only "
+        "when the tool or its workflow changes, touches no issue and is green "
+        "whatever the count: a reading, with nothing in it to pass.",
     "wasm-paired-cost":
         "A manual full-game comparison of pinned qualified engine artifacts, "
         "which can intentionally include an unsuccessful experiment. Its PR "
