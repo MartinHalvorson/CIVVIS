@@ -64,7 +64,11 @@ class FakeSteam:
 class UploadTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.build = rivals.files()
+        pages = {"CivvisPlanner.lua": 'include("CivvisPlanner0000")', "CivvisPlanner0000.lua": "-- page"}
+        compiler = mock.patch("workshop_planner.certified", return_value=(pages, {}))
+        compiler.start()
+        cls.addClassCleanup(compiler.stop)
+        cls.build = rivals.release()
         cls.number = up.version(cls.build)
         manifest = cls.build[rivals.MANIFEST]
         cls.old = {**cls.build, rivals.MANIFEST: manifest.replace(f'version="{cls.number}"', 'version="1"', 1)}
@@ -125,6 +129,13 @@ class UploadTest(unittest.TestCase):
         page = self.stage / "workshop_item.vdf"
         page.write_text(page.read_text().replace(rivals.PUBLIC_ITEM, "12345"))
         self.refused("is not for item", self.candidate)
+
+    def test_a_rehashed_item_cannot_lose_or_change_a_planner_page(self) -> None:
+        page = self.stage / "content/CivvisPlanner0000.lua"
+        page.write_bytes(b"-- stale")
+        self.refused("tested planner", self.candidate, rivals.build_id(up.contents(page.parent)))
+        page.unlink()
+        self.refused("tested planner", self.candidate)
 
     def test_the_item_must_be_ours_and_public(self) -> None:
         new = self.candidate()

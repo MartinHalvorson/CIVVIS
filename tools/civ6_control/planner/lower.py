@@ -8,6 +8,7 @@ A branch carrying a result may also have to discard intervening operands.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 
 from .wasm import MEMORY, NUMERIC, Module, Reader
@@ -40,6 +41,20 @@ def numeric(name: str, args: list[str]) -> str:
     a = args[0]
     if op == "eqz":
         return f"({a}==0 and 1 or 0)"
+    if name in ("i32_eq", "i32_ne") and args[1] == "2155905152":
+        # The byte-search loop tests (((0x01010100 - x) | x) & 0x80808080)
+        # against 0x80808080. Starting at the low byte, 0 - b sets the
+        # high bit for 1..128, and b sets it for 128..255. Every nonzero
+        # byte borrows one from the next 0x01, so the first zero is the
+        # first failure. Match only a single register read on both sides.
+        word = re.fullmatch(r"N\.i32_and\(N\.i32_or\(\(\(16843008-([vs]\d+)\)%W\),\1\),2155905152\)", a)
+        if word:
+            x = word[1]
+            nonzero = (
+                f"({x}%256~=0 and {x}%65536>=256 and "
+                f"{x}%16777216>=65536 and {x}>=16777216)"
+            )
+            return f"({'not ' if op == 'ne' else ''}{nonzero} and 1 or 0)"
     if ty != "i64" and op.removesuffix("_u") in COMPARE:
         return f"({a}{COMPARE[op.removesuffix('_u')]}{args[1]} and 1 or 0)"
     if name == "i32_add":
@@ -261,12 +276,8 @@ class Function:
         if offset:
             address += f"+{offset}"
         if value is None:
-            read = f"M.{name}(m,{address})"
-            if name == "i32_load" and len(address) <= 24:
-                # Only aligned, in-bounds words have numeric keys in memory.
-                # A miss must take the checked path, including misalignment.
-                read = f"(m[({address})/4] or {read})"
-            self.push(read, eager=True)
+            # Keep the page lookup and the aligned path in one helper.
+            self.push(f"M.{name}(m,{address})", eager=True)
         else:
             self.flush()
             self.here.lines.append(f"M.{name}(m,{address},{value})")

@@ -1,7 +1,7 @@
 """Build the CIVVIS AI fix item. Only Civ VI data and scripts ship.
 
-It needs no app. With the CIVVIS app running beside a Single Player game, the engine-seat
-scripts it also carries (`civ6_control/solo.py`) let the full engine play the same seats."""
+The Steam build includes the verified decision planner. The benchmark and
+fallback scripts can also be assembled without compiling that planner."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ For Hot Seat, leave at least one Computer slot. In a network game, the host must
 
 Choose Firaxis (original AI) for a game without CIVVIS strategies or reports. CIVVIS + Firaxis alternates the two types of computer opponent.
 
-The default lineup draws from the site’s ranked strategies and saves the draw. The standalone mod adapts them for Civ VI. In Gathering Storm Single Player, open the current CIVVIS app to run the full planners. For different specialties, try Mixed AI Strategies. Race HolyRoller to a Prophet, beat TouristTrap to the Great Works, or keep SiegeTheDay outside your capital. MoonshotMaven builds for the space race. SwingVote pursues a diplomatic victory in Gathering Storm. For adaptive opponents, pick JackOfAllTrades or ForwardSettle. ProdMaxxer builds industry before choosing a victory.
+The default lineup draws from the site’s ranked strategies and saves the draw. In Single Player the mod plans cities, unit tactics and deals directly in Civ VI. No companion app is required. For different specialties, try Mixed AI Strategies. Race HolyRoller to a Prophet, beat TouristTrap to the Great Works, or keep SiegeTheDay outside your capital. MoonshotMaven builds for the space race. SwingVote pursues a diplomatic victory in Gathering Storm. For adaptive opponents, pick JackOfAllTrades or ForwardSettle. ProdMaxxer builds industry before choosing a victory.
 
 After a CIVVIS turn, open Reports → Global → CIVVIS AI fix. The connection indicator shows when the game has received a strategy. Compare your pace to CIVVIS tournaments and learn to counter each playbook. Advanced Setup lets you pick a style or see how opponents you have met change course.
 
@@ -174,20 +174,38 @@ BONUS_ACTIONS = """    <UpdateDatabase id="CivvisBonusesModifiers" criteria="Civ
 """
 
 
-def files() -> dict[str, str]:
-    """The exact portable payload: the item's own AI, the bonuses a player can add, and the
-    full engine's half (`civ6_control/solo.py`), asleep unless the CIVVIS app runs beside the
-    game. Then the item's own AI leaves the engine's seats alone."""
+def release() -> dict[str, str]:
+    """Only this assembly goes to subscribers. No stale or missing planner fallback at build time."""
+    from workshop_planner import certified
+    pages, _ = certified()
+    return files(pages)
+
+
+def files(pages: dict[str, str] | None = None) -> dict[str, str]:
+    """The benchmark can exercise the fallback scripts alone. Steam always supplies the pages."""
     extra = bonuses()
-    payload = {**own_ai(), **extra, **solo.payload()}
-    listed = "".join(f"    <File>{name}</File>\n" for name in extra) + solo.listed()
+    seats = solo.payload(embedded=pages is not None)
+    payload = {**own_ai(), **extra, **seats}
+    listed = "".join(f"    <File>{name}</File>\n" for name in (*extra, *seats))
+    actions = BONUS_ACTIONS + solo.actions()
+    if pages is not None:
+        if "CivvisPlanner.lua" not in pages or payload.keys() & pages.keys():
+            raise ValueError("missing or conflicting Workshop planner")
+        payload.update(pages)
+        scripts = "".join(f"      <File>{name}</File>\n" for name in sorted(pages))
+        actions += f'    <ImportFiles id="CivvisPlanner">\n{scripts}    </ImportFiles>\n'
+        listed += scripts
     payload[MANIFEST] = payload[MANIFEST].replace(
         "  </ActionCriteria>\n", bonus_criteria() + "  </ActionCriteria>\n").replace(
-        "  </InGameActions>\n", BONUS_ACTIONS + solo.actions() + "  </InGameActions>\n").replace(
+        "  </InGameActions>\n", actions + "  </InGameActions>\n").replace(
         "  </Files>\n", listed + "  </Files>\n")
     info = ET.fromstring(payload[MANIFEST])
     if info.get("id") != MOD_ID or {f.text for f in info.iter("File")} != payload.keys() - {MANIFEST}:
         raise ValueError("AI fix manifest and payload disagree")
+    if pages is not None:
+        stamp = build_id(payload)
+        body = payload["CivvisRivals.lua"].split("\n", 1)[1]
+        payload["CivvisRivals.lua"] = f'local build = "{stamp}"\n' + body
     return payload
 
 
@@ -232,10 +250,10 @@ def trial_files() -> dict[str, str]:
     return payload
 
 
-def build(target: Path) -> Path:
+def build(target: Path, *, subscriber: bool = False) -> Path:
     """Refresh just our files. Never empty an arbitrary folder or upload its contents."""
     target = Path(target)
-    payload = files()
+    payload = release() if subscriber else files()
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.is_symlink() or (target.exists() and (
             not target.is_dir() or any(p.name not in payload or not p.is_file() or p.is_symlink()

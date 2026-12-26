@@ -156,6 +156,8 @@ mod rival_lanes;
 #[path = "gene_screen/rival_statue.rs"]
 mod rival_statue;
 use civvis::rival_war_pace::{self, rival_moods};
+#[path = "gene_screen/room.rs"]
+mod room;
 #[path = "gene_screen/seat_fit.rs"]
 mod seat_fit;
 #[path = "gene_screen/sha256.rs"]

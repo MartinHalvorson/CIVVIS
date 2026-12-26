@@ -314,7 +314,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<Name> {
-        if !self.victory_planning {
+        if !self.plays_planning_rules() {
             return None;
         }
         let ours = g.military_power(pid).max(1.0);
@@ -658,7 +658,7 @@ impl AdvancedAi {
         objective: GrandStrategy,
         plan: &StrategicPlan,
     ) -> Option<&'static str> {
-        if !self.victory_planning {
+        if !self.plays_planning_rules() {
             return None;
         }
         let science_seat = objective == GrandStrategy::Science

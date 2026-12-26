@@ -585,7 +585,7 @@ impl Game {
 
     /// Science waiting on a technology that is not under study: its Eureka,
     /// and what was put into it before the player turned to another.
-    pub(super) fn banked_science(&self, pid: usize, tech: Name) -> f64 {
+    pub(crate) fn banked_science(&self, pid: usize, tech: Name) -> f64 {
         let player = &self.players[pid];
         match player.banked_eurekas.get(&tech) {
             Some(&bank) => bank,
@@ -596,7 +596,7 @@ impl Game {
     }
 
     /// Culture waiting on a civic that is not under study.
-    pub(super) fn banked_culture(&self, pid: usize, civic: Name) -> f64 {
+    pub(crate) fn banked_culture(&self, pid: usize, civic: Name) -> f64 {
         let player = &self.players[pid];
         match player.banked_inspirations.get(&civic) {
             Some(&bank) => bank,
