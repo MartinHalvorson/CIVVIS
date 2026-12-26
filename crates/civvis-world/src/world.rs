@@ -1058,6 +1058,52 @@ impl TileMemory {
         }
     }
 
+    /// Remember what `read` says of each of `places` and nothing else, all of it
+    /// seen in `turn`. The places are in order, each named once.
+    ///
+    /// A mirrored board is told its whole memory three times while it is built:
+    /// as blank land, with the terrain, and with the borders. The places are
+    /// the same every time, so the tree stays and its values are replaced.
+    pub fn replace_all(
+        &mut self,
+        places: &[Pos],
+        turn: u32,
+        mut read: impl FnMut(Pos) -> RememberedTile,
+    ) {
+        debug_assert!(places.windows(2).all(|pair| pair[0] < pair[1]));
+        let same = self.overrides.is_none()
+            && self.tiles.len() == places.len()
+            && self.tiles.keys().eq(places);
+        match std::sync::Arc::get_mut(&mut self.tiles).filter(|_| same) {
+            Some(tiles) => {
+                for (tile, &pos) in tiles.values_mut().zip(places) {
+                    *tile = read(pos);
+                }
+            }
+            None => {
+                let tiles = places.iter().map(|&pos| (pos, read(pos))).collect();
+                self.tiles = std::sync::Arc::new(tiles);
+            }
+        }
+        // Every remembered place has a stamp and no other place has one, so an
+        // equal count means the same places.
+        let stamps = std::sync::Arc::get_mut(&mut self.stamps);
+        match stamps.filter(|stamps| same && stamps.len() == places.len()) {
+            Some(stamps) => stamps.values_mut().for_each(|stamp| *stamp = turn),
+            None => {
+                let stamps = places.iter().map(|&pos| (pos, turn)).collect();
+                self.stamps = std::sync::Arc::new(stamps);
+            }
+        }
+        self.overrides = None;
+        self.overrides_new_count = 0;
+        self.stamp_overrides = None;
+        let resources = self.tiles.iter();
+        let resources = resources.filter_map(|(&pos, seen)| Some((pos, seen.tile.resource?)));
+        self.resource_positions = std::sync::Arc::new(resources.collect());
+        self.record_content_write(None);
+    }
+
     pub fn forget_all(&mut self) {
         self.overrides = None;
         self.overrides_new_count = 0;
@@ -2100,7 +2146,7 @@ impl TileGrid {
 
     pub fn into_values(self) -> std::vec::IntoIter<Tile> {
         match std::sync::Arc::try_unwrap(self.tiles) {
-            Ok(data) => data.tiles.into_iter(),
+            Ok(mut data) => std::mem::take(&mut data.tiles).into_iter(),
             Err(shared) => shared.tiles.as_slice().to_vec().into_iter(),
         }
     }
@@ -3927,6 +3973,70 @@ mod cow_overlay_tests {
         reference.redact_resources(|r| r == crate::name!("horses"));
         assert!(shared == reference);
         assert!(!shared.has_hidden_resource(|r| r == crate::name!("horses")));
+    }
+
+    #[test]
+    fn a_memory_told_again_is_the_memory_told_anew() {
+        let mut next = 11u64;
+        let mut draw = move |below: usize| {
+            next = next
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (next >> 33) as usize % below
+        };
+        let (mut told, mut anew) = (TileMemory::default(), TileMemory::default());
+        let mut places: Vec<Pos> = Vec::new();
+        let mut views = Vec::new();
+        let mut kept = 0;
+        for turn in 1..=300u32 {
+            // Mostly the same places, sometimes more, and once in a while fewer.
+            if draw(3) == 0 {
+                places.extend((0..draw(30)).map(|_| (draw(20) as i32 - 5, draw(20) as i32)));
+                places.sort_unstable();
+                places.dedup();
+            }
+            if draw(20) == 0 {
+                places.retain(|pos| pos.1 % 4 != 0);
+            }
+            let salt = draw(50) as i32;
+            let read = |pos: Pos| {
+                let kind = (pos.0 * 7 + pos.1 * 3 + salt).rem_euclid(9);
+                let resource = [
+                    Some(crate::name!("iron")),
+                    Some(crate::name!("horses")),
+                    None,
+                ];
+                let resource = resource[kind.min(2) as usize];
+                remembered_at(pos, (kind > 5).then_some(kind as usize), resource, turn)
+            };
+            let (epoch, tree) = (told.content_epoch(), std::sync::Arc::as_ptr(&told.tiles));
+            told.replace_all(&places, turn, read);
+            anew.forget_all();
+            for &pos in &places {
+                anew.remember(pos, read(pos), turn);
+            }
+            kept += usize::from(std::sync::Arc::as_ptr(&told.tiles) == tree);
+            assert!(told == anew, "turn {turn}");
+            assert!(told.keys().eq(&places) && told.len() == places.len());
+            assert_eq!(told.resource_positions, anew.resource_positions);
+            assert!(places.iter().all(|pos| told.seen_turn(pos) == turn));
+            assert!(told.content_epoch() > epoch);
+            assert_eq!(told.writes_since(epoch), None);
+            // What play does in between: looks and small writes, with views
+            // of the memory still held or not.
+            match draw(4) {
+                0 => views.push(told.clone()),
+                1 => views.clear(),
+                2 => {
+                    for memory in [&mut told, &mut anew] {
+                        memory.remember((3, 40), read((3, 40)), turn);
+                        memory.mark_seen_many([(0, 0), (3, 40)].into_iter(), turn + 1);
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert!(kept > 60, "the tree was kept {kept} times");
     }
 
     #[test]
