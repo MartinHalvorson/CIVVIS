@@ -658,7 +658,7 @@ impl Game {
         let mut total = spec.housing;
         if !spec.effects.is_empty() {
             let known = later.get_or_insert_with(|| self.later_housing_known(owner, names));
-            for ((effect, ..), known) in LATER_HOUSING.iter().zip(known) {
+            for ((effect, ..), known) in LATER_HOUSING.into_iter().zip(known) {
                 if *known {
                     total += spec.effects.get(effect).copied().unwrap_or(0.0);
                 }
