@@ -269,6 +269,7 @@ impl AdvancedAi {
         // Exact no-op while the gene is off. See
         // `advanced/endgame_army_takes_the_queue.rs`.
         self.claim_endgame_army_queues(g, pid, plan);
+        self.scratch_army(g, pid, plan);
     }
 
     /// Keep the capital's assault body or breaker through the peacetime
