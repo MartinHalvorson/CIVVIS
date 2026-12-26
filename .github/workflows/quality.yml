@@ -58,14 +58,30 @@ jobs:
             !/docs/eval/
             !/docs/gene_screens/
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
-          # Keep ancestry for the merge-parent discriminator without eagerly
-          # downloading historical native captures. Git fetches any old Rust
-          # blobs needed by the unchanged quality diff on demand.
+          # For a PR we compare GitHub's merge with its first parent.
+          # A manual run can have either parent order and needs ancestry.
           filter: blob:none
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
         env:
           GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
+      - name: Verify the test merge and look for Rust changes
+        id: changes
+        if: github.event_name == 'pull_request'
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          second="$(git rev-parse --verify HEAD^2)"
+          if [[ "$second" != "$PR_HEAD" ]]; then
+            echo "::error::Expected the pull request head as the second parent of the test merge"
+            exit 1
+          fi
+          # Only an empty diff may skip setup. The quality script still runs.
+          if git diff --quiet --no-renames HEAD^1 HEAD -- '*.rs'; then
+            echo "no_rust=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.changes.outputs.no_rust != 'true'
         with:
           components: rustfmt, clippy
       # Clippy reads the crate and generates no code, so the cores matter here
@@ -75,9 +91,9 @@ jobs:
       - uses: ./.github/actions/rustc-on-every-core
         with:
           variable: RUSTC_WRAPPER
+        if: steps.changes.outputs.no_rust != 'true'
       - name: Check changed Rust files
         env:
           CARGO_INCREMENTAL: 0
-          QUALITY_BASE: ${{ github.event.pull_request.base.sha }}
           QUALITY_HEAD: ${{ github.sha }}
         run: python3 tools/rust_quality.py

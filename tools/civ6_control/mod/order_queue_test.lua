@@ -2538,6 +2538,105 @@ do
 	applyOrders(player, PID, 57, route())
 	check("non-T9 victory setup does not get a reroute", ops(CART), "")
 
+	-- The duel detour above cannot save a column that needs
+	-- to cross the occupied plot. Here every hex including the blocker
+	-- must match the issued walk. Recheck the quote on dispatch.
+	config.MapScript, config.MapSize, config.RunTag = "Continents.lua", "MAPSIZE_SMALL", "civvis-20261223T170821Z"
+	local rivals, diplomacy = {}, player.GetDiplomacy
+	player.GetDiplomacy = function()
+		return { HasMet = function() return false end, IsAtWarWith = function() return false end }
+	end
+	for id = 1, 5 do
+		rivals[id] = rawget(Players, id)
+		Players[id] = { GetScore = function() return 0 end, GetCities = player.GetCities }
+	end
+	PlayerManager.GetAliveMajorIDs = function() return {PID, 1, 2, 3, 4, 5} end
+	local HURT, FRONT, BACK = 1835024, 393220, 1572876
+	GameInfo.Units.UNIT_HEAVY_CHARIOT = { Domain = "DOMAIN_LAND", FormationClass = "FORMATION_CLASS_LAND_COMBAT",
+		Combat = 28, RangedCombat = 0, UnitType = "UNIT_HEAVY_CHARIOT" }
+	GameInfo.Units.UNIT_ARCHER = { Domain = "DOMAIN_LAND", FormationClass = "FORMATION_CLASS_LAND_COMBAT",
+		Combat = 15, RangedCombat = 25, UnitType = "UNIT_ARCHER" }
+	GameInfo.Units.UNIT_TRADER = { Domain = "DOMAIN_LAND", FormationClass = "FORMATION_CLASS_CIVILIAN",
+		Combat = 0, RangedCombat = 0, UnitType = "UNIT_TRADER" }
+	local function withdrawal(mode)
+		reset(); LOG = {}
+		host.units[HURT] = { id = HURT, kind = "UNIT_HEAVY_CHARIOT", x = 42, y = 32, moves = 3, damage = 47 }
+		host.units[FRONT] = { id = FRONT, kind = "UNIT_ARCHER", x = 42, y = 33, moves = 2 }
+		host.units[BACK] = { id = BACK, kind = "UNIT_ARCHER", x = 43, y = 34, moves = 2 }
+		local trail = {row(HURT, "MOVE_TO", 42, 33), row(HURT, "MOVE_TO", 43, 34), row(HURT, "MOVE_TO", 42, 35)}
+		if mode == "trader" or mode == "blocked_end" then
+			host.units[12] = {id = 12, kind = mode == "trader" and "UNIT_TRADER" or "UNIT_ARCHER", x = 42, y = 35}
+		elseif mode == "healthy" then host.units[HURT].damage = 0
+		elseif mode == "embarked" then host.units[HURT].embarked = true
+		elseif mode == "refused" then host.refuse[HURT] = { UNITOPERATION_MOVE_TO = true }
+		elseif mode == "shadow" then trail[3]._civvis_escort_shadow = true
+		elseif mode == "held" then trail[2]._civvis_settler_barbarian_combat_hold = true
+		elseif mode == "other" then table.insert(trail, 2, row(FRONT, "RANGE_ATTACK", 44, 32))
+		elseif mode == "strike" then trail[4] = row(HURT, "ATTACK", 43, 35)
+		elseif mode == "departing" then trail[4] = row(FRONT, "MOVE_TO", 41, 33)
+		end
+		local reads = 0
+		UnitManager.GetMoveToPathEx = function(unit, target)
+			local from = Map.GetPlotIndex(unit:GetX(), unit:GetY())
+			if unit:GetID() == HURT and target == 3342 and mode ~= "open" then
+				return { plots = {from}, turns = {0} }
+			elseif unit:GetID() == HURT and target == 3542 then
+				reads = reads + 1
+				local changed = mode == "detour" or (mode == "revised" and reads > 1)
+				return { plots = { from, changed and 3341 or 3342, 3443, 3542 },
+					turns = { 0, 1, 1, mode == "late" and 2 or 1 } }
+			end
+			return { plots = {from, target}, turns = {0, 1} }
+		end
+		applyOrders(player, PID, 70, trail)
+	end
+	withdrawal()
+	check("t70 crosses two stationary Archers with one request", ops(HURT), MOVE)
+	check("t70 targets the planned safe end of the walk", host.units[HURT].pendingY, 35)
+	check("t70 does not mark the Archers' plots as arrivals", field(lastEvent("queue_stationary_route"), "skipped"), 2)
+	host.arrive(HURT)
+	queue.drain(player, PID, 70)
+	check("the retreat settles after native arrival", queue.pendingCount(), 0)
+	withdrawal("trader")
+	check("a civilian is on another layer at the destination", host.units[HURT].pendingY, 35)
+	for _, mode in ipairs({"blocked_end", "healthy", "held", "other", "strike", "departing",
+			"late", "detour", "revised", "embarked", "refused", "shadow"}) do
+		withdrawal(mode)
+		check("no replacement walk with " .. mode, ops(HURT), "")
+		if mode == "revised" then
+			check("a changed intermediate plot cancels the walk even when the target and turn still match",
+				(lastEvent("orders") or ""):find("move_waypoint_quote_changed", 1, true) ~= nil, true)
+		end
+	end
+	local sight = rawget(PlayersVisibility, PID)
+	PlayersVisibility[PID] = { IsVisible = function(_, x, y) return x ~= 43 or y ~= 34 end }
+	withdrawal()
+	check("a hidden second waypoint cannot be used", ops(HURT), "")
+	PlayersVisibility[PID] = sight
+	withdrawal("open")
+	check("a usable first leg still takes precedence", host.units[HURT].pendingY, 33)
+	-- Same game t77. A Horseman is behind an Archer and can stop
+	-- beside its Trader on the other side of the line.
+	reset(); LOG = {}
+	local HORSE = 2490384
+	GameInfo.Units.UNIT_HORSEMAN = { UnitType = "UNIT_HORSEMAN", Domain = "DOMAIN_LAND",
+		FormationClass = "FORMATION_CLASS_LAND_COMBAT", Combat = 36, RangedCombat = 0 }
+	host.units[HORSE] = { id = HORSE, kind = "UNIT_HORSEMAN", x = 42, y = 35, moves = 4, damage = 41 }
+	host.units[BACK] = { id = BACK, kind = "UNIT_ARCHER", x = 43, y = 36, moves = 2 }
+	host.units[1310721] = { id = 1310721, kind = "UNIT_TRADER", x = 42, y = 37, moves = 0 }
+	UnitManager.GetMoveToPathEx = function(unit, target)
+		if target == 3643 then return { plots = {3542}, turns = {0} } end
+		return { plots = {3542, 3643, target}, turns = {0, 1, 1} }
+	end
+	applyOrders(player, PID, 77, {row(HORSE, "MOVE_TO", 43, 36), row(HORSE, "MOVE_TO", 42, 37)})
+	check("t77 orders one walk to the far side", ops(HORSE), MOVE)
+	check("t77 the Trader can share the final tile", host.units[HORSE].pendingY, 37)
+	PlayerManager.GetAliveMajorIDs = function() return { PID, 1 } end
+	withdrawal()
+	check("six-player relief stays out of duels", ops(HURT), "")
+	for id = 1, 5 do Players[id] = rivals[id] end
+	player.GetDiplomacy = diplomacy
+
 	for k, prior in pairs(saved) do config[k] = prior[1] end
 	Game.IsVictoryEnabled, PlayerManager.GetAliveMajorIDs = oldVictory, oldMajors
 	GameInfo.Units, Map.GetPlotIndex, Map.GetPlotByIndex = oldUnits, oldPlotIndex, oldPlotByIndex

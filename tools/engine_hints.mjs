@@ -49,7 +49,7 @@ export const SECTION = 'metadata.code.branch_hint';
 const CUSTOM = 0, TYPES = 1, IMPORTS = 2, FUNCTIONS = 3, GLOBALS = 6, EXPORTS = 7, CODE = 10;
 const COUNTS = '__branch_counts';
 
-function leb(value) {
+export function leb(value) {
   const out = [];
   do {
     const byte = value % 128;
@@ -59,9 +59,9 @@ function leb(value) {
   return out;
 }
 
-const text = value => { const bytes = new TextEncoder().encode(value); return [...leb(bytes.length), ...bytes]; };
+export const text = value => { const bytes = new TextEncoder().encode(value); return [...leb(bytes.length), ...bytes]; };
 
-class Reader {
+export class Reader {
   constructor(bytes, at = 0) { this.bytes = bytes; this.at = at; }
   byte() { return this.bytes[this.at++]; }
   number() {
@@ -91,12 +91,14 @@ export function sections(bytes) {
   return found;
 }
 
-/// Tells `seen` where each `if` and `br_if` of one body begins.
-function branches(reader, end, seen) {
+/// Tells `seen` where each `if` and `br_if` of one body begins, and `called`
+/// which function each of its direct calls is of (beta/engine_halves.mjs).
+export function branches(reader, end, seen, called = () => {}) {
   while (reader.at < end) {
     const at = reader.at, op = reader.byte();
     if (op === 0x04 || op === 0x0d) { reader.skip(); seen(at); }                       // if, br_if
-    else if (op === 0x02 || op === 0x03 || op === 0x0c || op === 0x10 || op === 0x12   // block, loop, br, calls
+    else if (op === 0x10 || op === 0x12) called(reader.number());                      // calls
+    else if (op === 0x02 || op === 0x03 || op === 0x0c                                 // block, loop, br
       || (op >= 0x20 && op <= 0x26) || (op >= 0x3f && op <= 0x42)                      // variables, tables, memory's size, whole numbers
       || op === 0xd0 || op === 0xd2) reader.skip();
     else if (op === 0x11 || op === 0x13) reader.skip(2);                               // indirect calls
