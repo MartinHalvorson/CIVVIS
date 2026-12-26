@@ -327,6 +327,29 @@ class WholeGames(unittest.TestCase):
             (new / "CivvisRivals.lua").write_text("", encoding="utf-8")
             self.assertIn("4 a rival ignored its saved strategy", play._game(job)[1]["problems"])
 
+    def test_siege_can_ask_the_interface_about_a_city_after_reload(self) -> None:
+        # A version 9 save (Rise and Fall, seed 450, turn 91) was the only
+        # game to reach this question. Ask it directly after a second city.
+        with tempfile.TemporaryDirectory() as stage:
+            old, new = (workshop.build_item(Path(stage) / name) for name in ("old", "new"))
+            with (new / "CivvisRivals.lua").open("a", encoding="utf-8") as script:
+                script.write("""
+GameEvents.PlayerTurnStartComplete.Add(function(id)
+    if id ~= 1 then return end
+    local cities = Players[id]:GetCities()
+    local capital, other = cities:GetCapitalCity(), cities:FindID(2)
+    assert(capital:GetOwner() == id and other:GetOwner() == id)
+    assert(capital.IsOriginalCapital == nil)
+    assert(originalCapital(capital) and not originalCapital(other))
+    assert(not ExposedMembers.CivvisRivalsOriginal(0, other:GetID()))
+end)
+""")
+            job = {**play.games(env.assets_dir(), new)[0], "lineup": "siege", "table": "single",
+                   "turns": 15, "reload": 14, "before": old, "blind": False}
+            result = play._game(job)[1]
+            self.assertEqual(result["problems"], [])
+            self.assertEqual(result["counts"]["reload"], 1)
+
     def test_the_build_plays_and_a_fault_in_it_shows(self) -> None:
         every = play.games
 

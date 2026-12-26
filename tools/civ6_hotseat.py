@@ -1535,7 +1535,7 @@ def kept_genome(args: argparse.Namespace, run_dir: Path) -> None:
 def brain_command(seat_dir: Path, orders_db: Path, binary: Path, victory: str,
                   treatments: list[str] | None = None, poll_s: float | None = None,
                   *, wake_stdin: bool = False, prewarm: bool = False,
-                  explain: bool = True) -> list[str]:
+                  explain: bool = True, workshop_agent: str | None = None) -> list[str]:
     """One jack seat's decision worker: the live seat's brain, pinned binary,
     with the live genes it is armed with (`--with`, as the ladder's
     `civ6_play.civvis_brain_command` passes them).
@@ -1544,10 +1544,15 @@ def brain_command(seat_dir: Path, orders_db: Path, binary: Path, victory: str,
     hand it, so it is asked to be the worker by name (`WORKER_COMMAND`).
     """
     worker = WORKER_COMMAND if FROZEN else str(HERE / "civ6_brain.py")
+    plan = ["--industry-first"] if victory == "production" else ["--victory", victory]
+    if workshop_agent is not None:
+        if treatments:
+            raise ValueError("a named Workshop planner already has its genome")
+        plan = ["--workshop-agent", workshop_agent]
     command = [sys.executable, worker,
                "--run-dir", str(seat_dir), "--orders-db", str(orders_db),
                "--mode", "civvis", "--bin", str(binary),
-               *(["--industry-first"] if victory == "production" else ["--victory", victory]),
+               *plan,
                # One program for the whole game, and its heartbeat kept out of the
                # live lane's cache (`write_disabled_heartbeat`).
                "--github-refresh-seconds", "0",
@@ -1647,6 +1652,7 @@ class Brains:
         self.treatments = list(treatments or [])
         # Lane -> the genes a seat playing that lane adds (`lane_genome`).
         self.lane_treatments: dict[str, list[str]] = {}
+        self.workshop_agents: dict[int, str] = {}
         self.poll_s = poll_s
         self.wake_stdin = wake_stdin
         self.prewarm = prewarm
@@ -1677,7 +1683,7 @@ class Brains:
             brain_command(seat_dir, self.orders_db, self.binary, self.lane(seat),
                           seat_treatments(self.treatments, self.lane_treatments, self.lane(seat)),
                           self.poll_s, wake_stdin=self.wake_stdin, prewarm=self.prewarm,
-                          explain=self.explain),
+                          explain=self.explain, workshop_agent=self.workshop_agents.get(seat)),
             cwd=str(HERE.parent), stdin=stdin_pipe, stdout=out,
             stderr=subprocess.STDOUT, text=True, **worker_session())
         out.close()

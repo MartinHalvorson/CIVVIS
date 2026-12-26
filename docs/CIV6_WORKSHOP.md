@@ -893,15 +893,20 @@ sees what that rival can see, and saves are ordinary Single Player saves.
    while the rival's totals and map icons are hidden. The person gets control
    back as the next turn starts.
 
-**The roster with the app.** The Single Player workers use the live
-engine and its victory-specific settings. They also enable the
-[deployment roster](../src/strategies.rs) expansion rule, `no-city-limit`.
-ProdMaxxer uses the engine’s production plan to defer the victory choice.
-The app checks the engine’s reported plan and expansion rule at startup.
-If the app or engine predates those choices, the mod plays those two
-lineups itself. The app and the mod use different decision systems.
-For example, the standalone scripts leave unit movement and combat
-to Civ VI. Tournament Elo does not measure either version in Civ VI.
+**The roster with the app.** For a named opponent, Single Player uses
+the [civvis.ai planner](../src/strategies.rs) with that name. The same
+constructor sets its victory, industrial opening, expansion rule, voting,
+fog of war and other deployment settings. If a victory is disabled or a
+leader cannot found a religion, a rival assigned that race plays
+JackOfAllTrades. The live game still supplies the board, enforces its
+rules and carries out orders. Equal plans do not imply equal win rates.
+
+The worker records the name and its deployment settings in its startup
+genome. A binary that cannot confirm the named planner stays on the
+earlier victory-based interface. An app too old for the expansion and
+production plans leaves those two lineups to the mod. Mixed, Strongest
+and split tables retain the live engine's additional settings for each
+victory. The standalone scripts work without the app.
 
 **Strongest with the app.** With five computer opponents and all five specialist
 victories open, the app gives one rival Culture, one Religion and three Science.
