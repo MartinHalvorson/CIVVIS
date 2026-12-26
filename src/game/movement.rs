@@ -179,6 +179,7 @@ pub(crate) struct MovementTables {
     promo_hills_move_cost: Vec<f64>,
     promo_amphibious: Vec<f64>,
     promo_ignore_shores: Vec<f64>,
+    promo_ignore_rivers: Vec<f64>,
     promo_move_after_attack: Vec<f64>,
     promo_scale_cliffs: Vec<f64>,
     /// `effects["adjacent_movement"]` for `spec.class == "support"` units, indexed by `Name::id()`.
@@ -364,7 +365,9 @@ impl MovementTables {
             {
                 flags |= u16::from(MOV_U_IGNORES_TERRAIN);
             }
-            if spec.ignores_river_movement_cost {
+            if spec.ignores_river_movement_cost
+                || spec.effects.get("ignore_rivers").copied().unwrap_or(0.0) > 0.0
+            {
                 flags |= u16::from(MOV_U_IGNORES_RIVER);
             }
             if !matches!(domain, Some("sea" | "air")) && name != names.giant_death_robot {
@@ -437,6 +440,7 @@ impl MovementTables {
         let mut promo_hills_move_cost = Vec::new();
         let mut promo_amphibious = Vec::new();
         let mut promo_ignore_shores = Vec::new();
+        let mut promo_ignore_rivers = Vec::new();
         let mut promo_move_after_attack = Vec::new();
         let mut promo_scale_cliffs = Vec::new();
         for (&name, spec) in &rules.promotions {
@@ -447,6 +451,7 @@ impl MovementTables {
                 promo_hills_move_cost.resize(id + 1, 0.0);
                 promo_amphibious.resize(id + 1, 0.0);
                 promo_ignore_shores.resize(id + 1, 0.0);
+                promo_ignore_rivers.resize(id + 1, 0.0);
                 promo_move_after_attack.resize(id + 1, 0.0);
                 promo_scale_cliffs.resize(id + 1, 0.0);
             }
@@ -462,6 +467,7 @@ impl MovementTables {
                     spec.effects.get("hills_move_cost").copied().unwrap_or(0.0);
                 promo_amphibious[id] = spec.effects.get_name(names.amphibious).unwrap_or(0.0);
                 promo_ignore_shores[id] = spec.effects.get("ignore_shores").copied().unwrap_or(0.0);
+                promo_ignore_rivers[id] = spec.effects.get("ignore_rivers").copied().unwrap_or(0.0);
                 promo_move_after_attack[id] = spec
                     .effects
                     .get_name(names.move_after_attack)
@@ -599,6 +605,7 @@ impl MovementTables {
             promo_hills_move_cost,
             promo_amphibious,
             promo_ignore_shores,
+            promo_ignore_rivers,
             promo_move_after_attack,
             promo_scale_cliffs,
             unit_support_adj_movement,
@@ -1652,7 +1659,9 @@ impl Game {
                 && self.own_religion_effect(unit.owner, names.religious_flat_movement) > 0.0,
             ignores_terrain_movement_cost: (uflags & MOV_U_IGNORES_TERRAIN) != 0
                 || self.unit_ignores_terrain_from_modifiers(unit),
-            ignores_river_movement_cost: (uflags & MOV_U_IGNORES_RIVER) != 0,
+            ignores_river_movement_cost: (uflags & MOV_U_IGNORES_RIVER) != 0
+                || MovementTables::promo_sum(&tables.promo_ignore_rivers, &unit.promotions) > 0.0
+                || self.unit_ignores_rivers_from_modifiers(unit),
             woods_move_cost: tables.unit_woods_move_cost(unit.kind)
                 + MovementTables::promo_sum(&tables.promo_woods_move_cost, &unit.promotions)
                 + self.unit_woods_move_cost_from_modifiers(unit),
@@ -3230,7 +3239,10 @@ impl Game {
             let amph = *amphibious.get_or_insert_with(|| {
                 MovementTables::promo_sum(&tables.promo_amphibious, &unit.promotions)
             });
-            if amph <= 0.0 {
+            if amph <= 0.0
+                && MovementTables::promo_sum(&tables.promo_ignore_rivers, &unit.promotions) <= 0.0
+                && !self.unit_ignores_rivers_from_modifiers(unit)
+            {
                 cost += RIVER_CROSSING_COST;
             }
         }
