@@ -52,7 +52,6 @@ struct OwnCities {
     kept: Option<(KeptDerivations, u64)>,
     luxuries: Option<BTreeMap<u32, i64>>,
     stamps: Option<OwnerRatesStamp>,
-    sigs: Vec<(u32, u64)>,
 }
 
 /// What a player's strategic income depends on.
@@ -215,7 +214,6 @@ impl Game {
             carry_yields,
             rates.as_deref(),
             own.stamps,
-            &own.sigs,
             tiles.view_tiles_delta.as_ref(),
         );
         let readings: Vec<((f64, f64), Option<String>)> = met_others
@@ -407,7 +405,6 @@ impl Game {
             kept,
             luxuries,
             stamps,
-            sigs,
         }
     }
 

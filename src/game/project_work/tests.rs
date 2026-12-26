@@ -65,6 +65,30 @@ fn a_project_pays_for_what_the_last_build_left_over() {
     assert_eq!(more.production, idle.production);
 }
 
+/// Each view reads the city afresh once its project has less to work with,
+/// though the project at the head of the queue is still the same.
+#[test]
+fn a_view_follows_what_a_project_pays_from_turn_to_turn() {
+    let (mut g, city) = board(6);
+    crate::game::install_test_district(&mut g, city, "campus");
+    g.record_contact(0, 1);
+    let mut seen = Vec::new();
+    for left in [10.0, 0.0] {
+        let here = g.cities.get_mut(&city).unwrap();
+        here.queue = vec![project("campus_research_grants")];
+        (here.production, here.leftover_production) = (left, left);
+        let view = g.player_decision_view(1);
+        let (science, _) = g.public_science_and_culture(0);
+        let (modeled, _) = view.public_science_and_culture(0);
+        assert_eq!(
+            view.observed_yield_adjustments[&0].science,
+            science - modeled
+        );
+        seen.push(science);
+    }
+    assert!(seen[0] > seen[1]);
+}
+
 /// Live, Lisbon's Campus Research Grants at 131 Production of cost, with more
 /// than that to put in: 19.4 Science, 15% of 129 to 130.
 #[test]
