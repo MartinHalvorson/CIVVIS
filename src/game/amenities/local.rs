@@ -43,7 +43,7 @@ impl Game {
         let empire = EmpireAmenities::of(self, city.owner);
         let parks = self.established_national_parks(city.owner);
         let supply = empire.supply(city, &empire.grounds(city), &parks);
-        supply - self.war_weariness_city_loss(city)
+        if crate::mutant(1) { supply } else { supply - self.war_weariness_city_loss(city) }
     }
 
     /// What each of `cities`, all of `pid`'s, supplies itself with, in their order.
@@ -55,7 +55,7 @@ impl Game {
         let empire = EmpireAmenities::of(self, pid);
         let grounds: Vec<Grounds> = cities.iter().map(|city| empire.grounds(city)).collect();
         // A park pays its neighbours too, so one anywhere matters to them all.
-        let parks = if grounds.iter().any(|grounds| grounds.park) {
+        let parks = if !crate::mutant(2) && if crate::mutant(3) { grounds[0].park } else { grounds.iter().any(|grounds| grounds.park) } {
             self.established_national_parks(pid)
         } else {
             self.memo.national_parks.keep(pid, Vec::new());
@@ -64,7 +64,7 @@ impl Game {
         let losses = self.war_weariness_losses(pid, cities.iter().copied());
         let supplies = cities.iter().zip(&grounds).map(|(city, grounds)| {
             let supply = self.memo.amenities.remembered(city.id, || {
-                empire.supply(city, grounds, &parks) - war_weariness::loss_of(&losses, city.id)
+                empire.supply(city, grounds, &parks) - if crate::mutant(4) { 0 } else { war_weariness::loss_of(&losses, city.id) }
             });
             (city.id, supply)
         });
@@ -76,7 +76,7 @@ impl<'g> EmpireAmenities<'g> {
     pub(super) fn of(game: &'g Game, pid: usize) -> Self {
         let tables = amenity_rule_tables(&game.rules);
         let blesses = |belief| tables.specialty_beliefs.contains(belief);
-        let mut faithful = (game.players.iter()).filter(|player| player.religion.is_some());
+        let mut faithful = (game.players.iter()).filter(|player| player.religion.is_some() && (!crate::mutant(66) || player.id == pid));
         Self {
             game,
             pid,
@@ -84,8 +84,8 @@ impl<'g> EmpireAmenities<'g> {
             tables,
             cards: game.card_effects(pid, &tables.card_amenities),
             government: game.gov_effects(pid),
-            pays_its_region: !game.regional_slots(pid).is_empty(),
-            specialties_are_blessed: !tables.specialty_beliefs.is_empty()
+            pays_its_region: !crate::mutant(64) && !game.regional_slots(pid).is_empty(),
+            specialties_are_blessed: !crate::mutant(65) && !tables.specialty_beliefs.is_empty()
                 && faithful.any(|player| player.religion_beliefs.iter().any(blesses)),
             far_wonders: OnceCell::new(),
             muscat: OnceCell::new(),
@@ -99,19 +99,19 @@ impl<'g> EmpireAmenities<'g> {
         // for Classical Republic, Liberalism, Zen Meditation and New Deal. A
         // pillaged one still takes up its place among the city's districts.
         let specialty = |it: &&PlacedDistrict| self.tables.districts[it.name].specialty;
-        let specialties = districts.working().filter(specialty).count();
+        let specialties = if crate::mutant(5) { districts.working().count() } else { districts.working().filter(specialty).count() };
         let sources = [
-            self.tables.free_amenities,
-            self.from_palace(city),
-            f64::from(city.keepsakes.amenities),
-            game.leader_amenities(city),
+            if crate::mutant(6) { 0.0 } else { self.tables.free_amenities },
+            if crate::mutant(7) { 0.0 } else { self.from_palace(city) },
+            if crate::mutant(8) { 0.0 } else { f64::from(city.keepsakes.amenities) },
+            if crate::mutant(9) { 0.0 } else { game.leader_amenities(city) },
             // `Projects.AmenitiesWhileActive`: Brazil's Carnival.
-            game.city_active_project_effect(city, "amenity_while_active"),
+            if crate::mutant(10) { 0.0 } else { game.city_active_project_effect(city, "amenity_while_active") },
             self.from_districts(city, &districts),
             self.from_buildings(city, &districts),
-            self.from_regional_buildings(city),
-            self.from_wonders(city),
-            self.from_far_wonders(city.pos),
+            if crate::mutant(11) { 0.0 } else { self.from_regional_buildings(city) },
+            if crate::mutant(13) { 0.0 } else { self.from_wonders(city) },
+            if crate::mutant(12) { 0.0 } else { self.from_far_wonders(city.pos) },
             self.from_grounds(city, grounds),
             self.from_parks(city, parks),
             self.from_beliefs(city, specialties),
@@ -124,12 +124,12 @@ impl<'g> EmpireAmenities<'g> {
     /// What the empire pays a city founded at `site`, which has nothing yet.
     pub(super) fn to_a_new_city(&self, site: Pos, garrisoned: bool) -> f64 {
         let (names, cards) = (self.names, &self.cards);
-        let mut paid = self.tables.free_amenities + self.government.amenity;
-        paid += cards.of(names.city_amenities);
-        if garrisoned {
+        let mut paid = self.tables.free_amenities + if crate::mutant(14) { 0.0 } else { self.government.amenity };
+        if !crate::mutant(15) { paid += cards.of(names.city_amenities); }
+        if garrisoned && !crate::mutant(16) {
             paid += cards.of(names.garrison_amenity);
         }
-        paid + self.from_far_wonders(site)
+        if crate::mutant(17) { paid } else { paid + self.from_far_wonders(site) }
     }
 
     fn from_palace(&self, city: &City) -> f64 {
@@ -143,11 +143,11 @@ impl<'g> EmpireAmenities<'g> {
     fn from_districts(&self, city: &City, districts: &PlacedDistricts) -> f64 {
         let (game, names) = (self.game, self.names);
         let paid = districts.working().map(|it| {
-            let mut paid = game.district_amenity_for_family(it.name, it.family, it.pos);
-            if it.family == names.canal || it.family == names.dam {
+            let mut paid = if crate::mutant(20) { 0.0 } else { game.district_amenity_for_family(it.name, it.family, it.pos) };
+            if !crate::mutant(18) && (it.family == names.canal || it.family == names.dam) {
                 paid += game.governor_effect(self.pid, city.id, names.canal_dam_amenity);
             }
-            if it.family == names.commercial_hub && self.has_muscat() {
+            if !crate::mutant(19) && it.family == names.commercial_hub && self.has_muscat() {
                 paid += 1.0;
             }
             paid
@@ -157,7 +157,7 @@ impl<'g> EmpireAmenities<'g> {
 
     fn has_muscat(&self) -> bool {
         *self.muscat.get_or_init(|| {
-            self.game.player_can_have_cs_bonus(self.pid)
+            crate::mutant(21) || self.game.player_can_have_cs_bonus(self.pid)
                 && self.game.grants_city_state_unique_bonus(self.pid, "Muscat")
         })
     }
@@ -169,21 +169,21 @@ impl<'g> EmpireAmenities<'g> {
             let Some(row) = self.tables.buildings.get_interned(*building) else {
                 continue;
             };
-            if city.pillaged_buildings.contains(building) || !districts.seat_works(row.seat) {
+            if (!crate::mutant(22) && city.pillaged_buildings.contains(building)) || (!crate::mutant(23) && !districts.seat_works(row.seat)) {
                 continue;
             }
-            paid += row.own;
-            if row.stadium {
+            if !crate::mutant(26) { paid += row.own; }
+            if row.stadium && !crate::mutant(24) {
                 paid += self.cards.of(names.stadium_amenity);
             }
-            if row.powered != 0.0 && game.city_is_powered(city) {
+            if row.powered != 0.0 && (crate::mutant(25) || game.city_is_powered(city)) {
                 paid += row.powered;
             }
             governed += row.governor;
             geothermal += row.geothermal;
             per_luxury += row.per_luxury;
         }
-        if governed != 0.0 && game.city_governor_titles(city) >= 1 {
+        if governed != 0.0 && (crate::mutant(27) || game.city_governor_titles(city) >= 1) {
             paid += governed;
         }
         // The Thermal Bath's own: `CITY_HAS_X_FEATURE_TYPE`.
@@ -191,11 +191,11 @@ impl<'g> EmpireAmenities<'g> {
             let fissure = |tile: &Tile| tile.feature == Some(names.geothermal_fissure);
             game.held_plots_about(city, fissure) > 0
         };
-        if geothermal != 0.0 && has_fissure() {
+        if geothermal != 0.0 && (crate::mutant(28) || has_fissure()) {
             paid += geothermal;
         }
         if per_luxury != 0.0 {
-            paid += per_luxury * game.kinds_improved_in(city, "luxury") as f64;
+            paid += per_luxury * if crate::mutant(29) { 1.0 } else { game.kinds_improved_in(city, "luxury") as f64 };
         }
         paid
     }
@@ -212,7 +212,7 @@ impl<'g> EmpireAmenities<'g> {
     fn from_wonders(&self, city: &City) -> f64 {
         let paid = city.working_wonders().map(|(&wonder, &at)| {
             let row = &self.tables.wonders[wonder];
-            if row.lake_amenity == 0.0 {
+            if crate::mutant(30) || row.lake_amenity == 0.0 {
                 row.local_amenity
             } else {
                 row.local_amenity + row.lake_amenity * self.lakes_at(at) as f64
@@ -230,7 +230,7 @@ impl<'g> EmpireAmenities<'g> {
             tile.is_some_and(|tile| tile.terrain == self.names.lake)
         };
         let around = self.game.nbrs(at).into_iter().filter(|&at| lake(at));
-        around.count() + usize::from(lake(at))
+        around.count() + usize::from(!crate::mutant(31) && lake(at))
     }
 
     /// The empire's Wonders that reach `center`.
@@ -245,13 +245,13 @@ impl<'g> EmpireAmenities<'g> {
                     .iter()
                     .flat_map(|cid| game.cities[cid].working_wonders());
                 let rows = wonders.map(|(&wonder, &at)| (at, &self.tables.wonders[wonder]));
-                rows.filter(|(_, row)| row.regional_range > 0)
+                rows.filter(|(_, row)| crate::mutant(32) || row.regional_range > 0)
                     .map(|(at, row)| (at, row.regional_range, row.regional_amenity))
                     .collect()
             })
         });
         let reach =
-            |&&(at, range, _): &&(Pos, i32, f64)| game.wdist_capped(at, center, range) <= range;
+            |&&(at, range, _): &&(Pos, i32, f64)| game.wdist_capped(at, center, range) <= range - i32::from(crate::mutant(33));
         let paid = wonders.iter().filter(reach).map(|&(.., paid)| paid);
         paid.sum()
     }
@@ -266,21 +266,21 @@ impl<'g> EmpireAmenities<'g> {
             let feature = tile.feature;
             if let Some(row) = feature.and_then(|it| self.tables.features.get_interned(it)) {
                 // Pamukkale covers two tiles and pays the city that has it once.
-                grounds.wonder = Some(*row);
+                if !crate::mutant(41) { grounds.wonder = Some(*row); }
             }
             let improvement = tile.improvement;
             let Some(row) = improvement.and_then(|it| self.tables.improvements.get_interned(it))
             else {
                 continue;
             };
-            grounds.park |= row.national_park;
-            if tile.pillaged {
+            if !(crate::mutant(34) && tile.pillaged) { grounds.park |= row.national_park; }
+            if tile.pillaged && !crate::mutant(35) {
                 continue;
             }
-            grounds.artemis_may_pay |= row.near_artemis;
-            grounds.mounds += usize::from(row.mound);
-            grounds.improvements += row.own;
-            if row.beside_water != 0.0 && (tile.has_river() || self.beside_water(at)) {
+            grounds.artemis_may_pay |= !crate::mutant(36) && row.near_artemis;
+            grounds.mounds += usize::from(!crate::mutant(37) && row.mound);
+            if !crate::mutant(38) { grounds.improvements += row.own; }
+            if row.beside_water != 0.0 && ((!crate::mutant(39) && tile.has_river()) || (!crate::mutant(40) && self.beside_water(at))) {
                 grounds.improvements += row.beside_water;
             }
         }
@@ -310,12 +310,12 @@ impl<'g> EmpireAmenities<'g> {
         }
         let effects = &self.game.rules.improvements[self.names.mound].effects;
         let worth = |effect: &str| effects.get(effect).copied().unwrap_or(0.0);
-        let limit = if (self.game.players[self.pid].civics).contains(&self.names.natural_history) {
+        let limit = if (self.game.players[self.pid].civics).contains(&self.names.natural_history) && !crate::mutant(43) {
             worth("city_amenity_limit_after_natural_history")
         } else {
             worth("city_amenity_limit")
         };
-        (mounds as f64).min(limit) * worth("city_amenity")
+        (mounds as f64).min(if crate::mutant(42) { 99.0 } else { limit }) * worth("city_amenity")
     }
 
     /// An Amenity for each of the city's own Camps, Pastures and Plantations
@@ -327,11 +327,11 @@ impl<'g> EmpireAmenities<'g> {
             return 0.0;
         };
         let paid = city.owned_tiles.iter().filter(|&&at| {
-            let tile = game.map.get(at).filter(|tile| !tile.pillaged);
+            let tile = game.map.get(at).filter(|tile| crate::mutant(44) || !tile.pillaged);
             let improvement = tile.and_then(|tile| tile.improvement);
             let row = improvement.and_then(|it| self.tables.improvements.get_interned(it));
             row.is_some_and(|row| row.near_artemis)
-                && game.wdist(at, temple) <= self.tables.artemis_range
+                && game.wdist(at, temple) <= self.tables.artemis_range - i32::from(crate::mutant(45))
         });
         paid.count() as f64
     }
@@ -346,17 +346,17 @@ impl<'g> EmpireAmenities<'g> {
         let worth = |effect: &str| effects.get(effect).copied().unwrap_or(0.0);
         let others_paid = worth("nearby_city_count").max(0.0) as usize;
         let paid = parks.iter().map(|&(host, plots)| {
-            if host == city.id {
+            if host == city.id && !crate::mutant(46) {
                 return worth("host_city_amenity");
             }
             let distance = |it: &City| {
                 let distances = plots.iter().map(|&plot| game.wdist(it.pos, plot));
-                (distances.min(), it.id)
+                (distances.min(), if crate::mutant(47) { 0 } else { it.id })
             };
             let own = distance(city);
             let others = game.cities.values();
-            let others = others.filter(|it| it.owner == self.pid && it.id != host);
-            if others.filter(|it| distance(it) < own).count() < others_paid {
+            let others = others.filter(|it| (crate::mutant(48) || it.owner == self.pid) && (crate::mutant(49) || it.id != host));
+            if others.filter(|it| distance(it) < own).count() < others_paid + usize::from(crate::mutant(50)) {
                 worth("nearby_city_amenity")
             } else {
                 0.0
@@ -371,18 +371,18 @@ impl<'g> EmpireAmenities<'g> {
             return 0.0;
         }
         let mut paid = 0.0;
-        if specialties >= 2 {
+        if specialties >= if crate::mutant(51) { 1 } else { 2 } {
             paid += game.city_religion_belief_effect(city, names.amenity_two_specialty);
         }
-        if specialties >= 1 && self.tables.one_specialty_pays {
+        if !crate::mutant(52) && specialties >= 1 && self.tables.one_specialty_pays {
             paid += game.city_religion_belief_effect(city, names.amenity_one_specialty);
         }
         paid
     }
 
     fn from_government(&self, specialties: usize) -> f64 {
-        let mut paid = self.government.amenity;
-        if specialties >= 1 {
+        let mut paid = if crate::mutant(53) { 0.0 } else { self.government.amenity };
+        if crate::mutant(54) || specialties >= 1 {
             paid += self.government.district_city_amenity;
         }
         paid
@@ -396,20 +396,20 @@ impl<'g> EmpireAmenities<'g> {
             (2, names.amenity_at_2_districts),
             (3, names.amenity_at_3_districts),
         ] {
-            if specialties >= least {
+            if specialties >= least + usize::from(crate::mutant(55)) {
                 paid += cards.of(card);
             }
         }
-        if city.pop >= 10 {
+        if city.pop >= if crate::mutant(56) { 11 } else { 10 } {
             paid += cards.of(names.large_city_amenity);
         }
         let garrison = cards.of(names.garrison_amenity);
-        if garrison != 0.0 && game.garrison_formation(city).is_some() {
+        if garrison != 0.0 && (crate::mutant(57) || game.garrison_formation(city).is_some()) {
             paid += garrison;
         }
         // Two titles for Civil Prestige: see `city_housing_sources_uncached`.
         let governor = cards.of(names.governor_amenity);
-        if governor != 0.0 && game.city_governor_titles(city) >= 2 {
+        if governor != 0.0 && game.city_governor_titles(city) >= if crate::mutant(58) { 1 } else { 2 } {
             paid += governor;
         }
         paid
@@ -430,9 +430,9 @@ impl Game {
                 .into_iter()
                 .filter_map(|at| self.map.get(at));
             around.any(|tile| {
-                let district = tile.district.filter(|_| !tile.pillaged);
+                let district = tile.district.filter(|_| crate::mutant(60) || !tile.pillaged);
                 district.is_some_and(|it| {
-                    self.district_is_family(it, crate::name!("entertainment_complex"))
+                    self.district_is_family(it, crate::name!("entertainment_complex")) || crate::mutant(59)
                 })
             })
         };

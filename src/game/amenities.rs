@@ -22,6 +22,7 @@ use local::EmpireAmenities;
 
 mod local;
 pub(super) mod tables;
+pub(in crate::game) mod trials;
 use tables::{amenity_rule_tables, AmenityRuleTables, FeatureAmenities, ResourceClass};
 
 #[cfg(test)]
@@ -612,7 +613,7 @@ impl Game {
                 continue;
             }
             let reg = &tables.regional_buildings[slot.building];
-            let powered = reg.uses_power && self.city_is_powered(&self.cities[&slot.source]);
+            let powered = reg.uses_power && (crate::mutant(62) || self.city_is_powered(&self.cities[&slot.source]));
             let mut source_yields = if powered {
                 self.with_england_power(city.owner, reg.yields, reg.powered_yields)
             } else {
@@ -1994,7 +1995,7 @@ impl Game {
                 return Arc::new(cities.iter().map(|city| (city.id, count)).collect());
             }
         }
-        let can_board_cache = !self.query_memo.policy_reads_on.get()
+        let can_board_cache = !trials::fresh() && !self.query_memo.policy_reads_on.get()
             && self.players[pid].attached_modifiers.is_empty()
             && self.observed_city_palaces.is_empty()
             && self.map.tiles.state_id() != 0;
@@ -2467,7 +2468,7 @@ impl Game {
             0.0
         };
         let supply = palace
-            + leader_amenities
+            + if crate::mutant(63) { 0.0 } else { leader_amenities }
             + self.regional_amenity_at(site, &self.regional_slots(pid))
             + natural_wonder.map_or(0.0, |it| self.natural_wonder_amenities(site, it))
             + empire.to_a_new_city(site, garrisoned);

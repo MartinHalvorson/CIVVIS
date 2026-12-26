@@ -205,3 +205,10 @@ fn every_firaxis_improvement_type_has_a_ruleset_entry_or_named_alias() {
         );
     }
 }
+
+thread_local! { pub(crate) static BUSY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+/// Mistake `k` is on, inside the trial only: the game itself plays on as it was.
+pub(crate) fn mutant(k: u32) -> bool {
+    static K: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    BUSY.get() && *K.get_or_init(|| std::env::var("MUT").ok().and_then(|m| m.parse().ok()).unwrap_or(0)) == k
+}

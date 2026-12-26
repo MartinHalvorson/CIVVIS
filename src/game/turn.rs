@@ -795,6 +795,7 @@ impl Game {
         cid: u32,
         mut carried: Option<&mut CarriedAnswers>,
     ) -> (Yields, f64, Vec<(u32, f64)>) {
+        crate::game::amenities::trials::one(self, cid);
         let mut upkeep_updates = Vec::new();
         let pre_cities_gen = self.cities.generation();
         let pre_wc = self.map.tiles.write_chain();
