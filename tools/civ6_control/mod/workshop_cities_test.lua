@@ -82,8 +82,11 @@ local info = {
     Terrains = rows("TerrainType", {{TerrainType = "TERRAIN_PLAINS"}, {TerrainType = "TERRAIN_PLAINS_HILLS"}, {TerrainType = "TERRAIN_DESERT"}}),
     Features = rows("FeatureType", {{FeatureType = "FEATURE_FLOODPLAINS"}, {FeatureType = "FEATURE_FOREST"}}),
     Technologies = rows("TechnologyType", {{TechnologyType = "TECH_MINING"}, {TechnologyType = "TECH_MACHINERY"},
-        {TechnologyType = "TECH_APPRENTICESHIP"}, {TechnologyType = "TECH_ROCKETRY"}}),
-    Civics = rows("CivicType", {{CivicType = "CIVIC_CIVIL_ENGINEERING"}, {CivicType = "CIVIC_FEUDALISM"}}),
+        {TechnologyType = "TECH_APPRENTICESHIP"}, {TechnologyType = "TECH_ROCKETRY"}, {TechnologyType = "TECH_REFINING"}}),
+    Civics = rows("CivicType", {{CivicType = "CIVIC_CIVIL_ENGINEERING"}, {CivicType = "CIVIC_FEUDALISM"}, {CivicType = "CIVIC_CULTURAL_HERITAGE"}}),
+    Resources = rows("ResourceType", {{ResourceType = "RESOURCE_FISH"},
+        {ResourceType = "RESOURCE_OIL", PrereqTech = "TECH_REFINING"},
+        {ResourceType = "RESOURCE_SHIPWRECK", PrereqCivic = "CIVIC_CULTURAL_HERITAGE"}}),
     Eras = {ERA_MODERN = {ChronologyIndex = 6}, ERA_ATOMIC = {ChronologyIndex = 7}, ERA_INFORMATION = {ChronologyIndex = 8}},
     GreatPersonIndividuals = {},
     Yields = {YIELD_SCIENCE = {Index = 11}, YIELD_CULTURE = {Index = 12}, YIELD_PRODUCTION = {Index = 13}, YIELD_FAITH = {Index = 15}},
@@ -179,6 +182,10 @@ local function direct(cities, options)
     local player = {GetID = constant(1), GetTeam = constant(1), GetCities = constant({GetCount = constant(options.count or #cities), Members = function() return ipairs(list) end}),
         GetUnits = constant({Members = function() return ipairs(crew) end}),
         GetReligion = constant({GetReligionTypeCreated = constant(options.faith and info.Religions[options.faith].Index or -1)}),
+        GetResources = constant({IsResourceVisible = function(_, hash)
+            assert(info.Resources[hash] and info.Resources[hash].Hash == hash, "visibility needs a resource hash")
+            return not options.hidden
+        end}),
         GetTechs = constant({HasTech = function(_, index) return (options.knows or {})[info.Technologies[index].TechnologyType] == true end}),
         GetCulture = constant({HasCivic = function(_, index) return (options.knows or {})[info.Civics[index].CivicType] == true end}),
         GetStats = constant({GetNumProjectsAdvanced = function(_, index) return (options.flown or {})[info.Projects[index].ProjectType] and 1 or 0 end,
@@ -402,8 +409,22 @@ gets(bay(17), race({points = 7, coast = OPEN}), LIBRARY)
 gets(bay(17), race({knows = {CIVIC_FEUDALISM = true}, coast = OPEN}), LIBRARY)
 gets(bay(17), race({liberty = 2, coast = OPEN}), LIBRARY)
 gets(bay(17), race({coast = {}}), LIBRARY)
-for _, side in ipairs({{land = true}, {owner = 2}, {district = 3}, {feature = 0}, {resource = 5}}) do
+for _, side in ipairs({{land = true}, {owner = 2}, {district = 3}, {feature = 0}, {resource = info.Resources.RESOURCE_FISH.Index}}) do
     gets(bay(17), race({coast = {[1] = side, [2] = side, [3] = side}}), LIBRARY)
+end
+-- The underlying map shows resources before this rival can see them. Even
+-- IsResourceVisible can return true before Refining. Bare coast and hidden
+-- resources must give the very same order, including the chosen tile.
+for _, name in ipairs({"RESOURCE_OIL", "RESOURCE_SHIPWRECK"}) do
+    local row = info.Resources[name]
+    local side = {resource = row.Index}
+    local coast = {side, side, side}
+    local revealed = {CIVIC_CIVIL_ENGINEERING = true, [row.PrereqTech or row.PrereqCivic] = true}
+    gets(bay(17), race({coast = coast}), HARBOR .. " 2")
+    gets(bay(17), race({coast = coast, knows = revealed}), LIBRARY)
+    gets(bay(17), race({coast = coast, knows = revealed, hidden = true}), HARBOR .. " 2")
+    gets(bay(17), race({coast = {{}, side}}), HARBOR .. " 2")
+    gets(bay(17), race({coast = {{}, side}, knows = revealed}), HARBOR .. " 1")
 end
 crews = direct({bay(40), shore(12), bay(18, HARBOR)}, race({count = 5, coast = OPEN}))
 assert(crews[1] == LIBRARY and crews[2] == LIBRARY and not crews[3], "a Harbor under way comes first")

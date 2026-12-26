@@ -34481,6 +34481,7 @@ local function beginTurn(player, pid, turn)
 	awaiting.polls = 0;
 	awaiting.done = false;
 	awaiting.source = "pending";
+	awaiting.openingPathWait = 0;
 	awaiting.frame = 0;
 	CivvisFrames.reset();
 	CivvisFrames.cityBlowTurn, CivvisFrames.wakeCityBlow = nil, nil;
@@ -34499,6 +34500,35 @@ end
 
 -- Exposed for the offline step-turn-actions regression (see CivvisSettleTurn).
 CivvisBeginTurn = beginTurn;
+
+-- On the first board both the Settler and Warrior already read 2/2 moves.
+-- The host can still answer with just the origin for both paths before the
+-- first unit blocker arrives. In a paired Trajan start (seed 1704258969)
+-- both walked those same routes when polled after the blocker appeared.
+-- Hold the unopened batch, never repeat a request. Recheck on the normal
+-- poll clock and leave a persistent obstruction to the usual order guard.
+-- See Base/Assets/UI/ActionPanel.lua:165,1328 and WorldInput.lua:961.
+CivvisBoard.openingPathPending = function(pid, rows)
+	local held = awaiting.openingPathWait or 0;
+	if held >= CivvisBoard.MOVES_RESTORED_PATIENCE then return false; end
+	local none = try(function() return EndTurnBlockingTypes.NO_ENDTURN_BLOCKING; end, nil);
+	if none == nil or currentBlocker(pid) ~= none then return false; end
+	for _, row in ipairs(rows) do
+		if row.kind == "unit" and row.verb == "MOVE_TO" then
+			local id, x, y = tonumber(row.subject), tonumber(row.x), tonumber(row.y);
+			local unit = id and liveUnit(pid, id);
+			if unit and x and y and (tonumber(try(function() return unit:GetMovesRemaining(); end)) or 0) > 0 then
+				local cap, why = CivvisBoard.capToTurn(unit, x, y);
+				if cap == false and why == "no_path" then
+					if held == 0 then emit("opening_path_wait", { turn = 1, unit = id, x = x, y = y }); end
+					awaiting.openingPathWait = held + 1;
+					return true;
+				end
+			end
+		end
+	end
+	return false;
+end;
 
 -- Poll for CIVVIS's answer. Returns true once the turn's decisions are settled,
 -- by CIVVIS or by the fallback; the caller must not end the turn before then.
@@ -34614,6 +34644,10 @@ local function settleTurn(player, pid, turn, playFallback)
 		-- count so zero completes immediately while a partially visible batch still
 		-- cannot be actuated.
 		if #rows == ready then
+			if turn == 1 and frame == 0 and cfg.OrderQueue == true and cfg.Hotseat ~= true
+					and cfg.CapMovesToReach ~= false and CivvisBoard.openingPathPending(pid, rows) then
+				return false;
+			end
 			-- ⚠ BEFORE, not after: `applyOrders` emits the turn record, which reads
 			-- `awaiting.source`. Setting it afterwards made every CIVVIS turn report
 			-- `orders_source: pending` — the one field that proves who drove the game,

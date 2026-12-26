@@ -789,7 +789,9 @@ fn kenzo_tange_pays_adjacency_in_tourism() {
         let at = *game.cities[&city].districts.get(district).unwrap();
         game.district_adjacency(district, at, None)
     };
-    let expected = beside(&game, "campus").science + beside(&game, "commercial_hub").gold / 2.0;
+    // Each yield pays in whole numbers.
+    let expected = beside(&game, "campus").science.trunc()
+        + (beside(&game, "commercial_hub").gold / 2.0).trunc();
     assert!(expected >= 2.0, "{expected}");
     let before = game.tourism_per_turn(0);
     retire(&mut game, "kenzo_tange");
