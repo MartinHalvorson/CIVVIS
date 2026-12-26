@@ -725,7 +725,7 @@ impl ProductionRuleTables {
                 flags,
                 unique_to: spec
                     .district
-                    .and_then(|district| rules.districts.get(&district)?.unique_to.as_deref())
+                    .and_then(|district| rules.districts.get(district)?.unique_to.as_deref())
                     .map(Name::new),
                 main_district_fam: spec.district.map(district_family_of),
                 alt_district_range: (alt_start, alt_len),
