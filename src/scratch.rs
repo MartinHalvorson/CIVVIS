@@ -274,3 +274,9 @@ pub fn csbuf(rule: i32) -> i32 {
     READ.get_or_init(|| std::env::var("CIVVIS_CSBUF").ok()?.parse().ok())
         .unwrap_or(rule)
 }
+
+/// `CIVVIS_DECK=1`: our seat's measured policy cards keep their seats against the plan's names, as in a league game.
+pub fn deck(g: &crate::game::Game, pid: usize) -> bool {
+    static READ: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *READ.get_or_init(|| std::env::var("CIVVIS_DECK").is_ok()) && g.handicap_exempt.contains(&pid)
+}

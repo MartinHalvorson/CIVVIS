@@ -154,6 +154,7 @@ impl PolicyRulesTable {
 
 mod bastions;
 mod deck;
+mod measured;
 #[path = "native_duel_limes.rs"]
 mod native_duel_limes;
 mod seats;

@@ -104,6 +104,9 @@ pub(super) struct Deck {
     pub(super) limes: Option<Limes>,
     /// Income projected against the deck the turn began with.
     pub(super) army_pay: Option<ArmyPay>,
+    /// In a league game, what each seated card the plan does not name is worth, and
+    /// each of the plan's own that asks for a seat. Empty in any other.
+    pub(super) measured: BTreeMap<Name, f64>,
     /// Cards kept because the army is paid with them, and the reason to log.
     pub(super) kept_for_the_army: BTreeMap<Name, String>,
 }
@@ -160,7 +163,7 @@ impl Deck {
 }
 
 /// The cards each plan wants when nothing else is going on, first choice first.
-fn plan_cards(objective: GrandStrategy) -> &'static [&'static str] {
+pub(super) fn plan_cards(objective: GrandStrategy) -> &'static [&'static str] {
     match objective {
         GrandStrategy::Science => &[
             "integrated_space_cell",
@@ -294,6 +297,7 @@ impl AdvancedAi {
         self.retire_replaced_cards(g, pid);
         let now = self.policy_outlook(g, pid, strategy);
         let mut deck = self.wanted_cards(g, &now);
+        self.measure_the_league_deck(g, &now, &mut deck);
         self.drop_cards_that_no_longer_suit(g, &now, &deck);
         self.seat_the_wanted(g, &now, &mut deck);
     }
@@ -322,7 +326,7 @@ impl AdvancedAi {
         }
     }
 
-    fn policy_outlook(&self, g: &Game, pid: usize, strategy: GrandStrategy) -> Outlook {
+    pub(super) fn policy_outlook(&self, g: &Game, pid: usize, strategy: GrandStrategy) -> Outlook {
         let objective = self.decision_objective(strategy);
         let cities = g.player_city_ids(pid);
         let (settlers, military) = {
@@ -384,7 +388,7 @@ impl AdvancedAi {
 
     /// Everything the plan wants, in order. Most steps put a card at the front, so the
     /// later a step stands here, the stronger its claim.
-    fn wanted_cards(&self, g: &Game, now: &Outlook) -> Deck {
+    pub(super) fn wanted_cards(&self, g: &Game, now: &Outlook) -> Deck {
         let mut deck = Deck {
             cards: plan_cards(now.objective).to_vec(),
             science_core: self.active_victory_target(g) == Some(VictoryTarget::Science)
