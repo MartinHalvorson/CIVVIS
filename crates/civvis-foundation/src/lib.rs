@@ -17,6 +17,7 @@ pub mod math;
 pub mod name;
 pub mod name_set;
 pub mod reasoning;
+pub mod residues;
 pub mod rng;
 pub mod shared_sort;
 pub mod small_list;

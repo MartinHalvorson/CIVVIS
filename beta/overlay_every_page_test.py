@@ -206,7 +206,7 @@ drawPlanetVisibilityPerimeter([at(2, 84, ["i", "j", "k", "1,0", "l", "m"])], new
     def marks(self, selected: str, on: str = "true", mode: str = "null") -> dict:
         body = cut("app.js", "  const highlighted = new Map();\n  if (sel) {", "  // How far round the world a thing standing on it can be")
         return node(STATE.replace("ON", on) + HEXES + "const gpuOverlay = ON, REACH_WASH = 'wash', REACH_TILE_EDGE = 'edge', state = {legal_actions: [{unit: 1, type: 'attack', target: [3, 0]}, {unit: 2, type: 'attack', target: [4, 0]}, "
-                    "{unit: 1, type: 'move', to: [1, 0]}, {unit: 1, type: 'move', to: [4, 0]}, {unit: 1, type: 'paradrop', to: [2, 0]}, {unit: 2, type: 'paradrop', to: [1, 0]}]};".replace("ON", on) +
+                    "{unit: 1, type: 'move', to: [1, 0]}, {unit: 1, type: 'move', to: [4, 0]}, {unit: 1, type: 'paradrop', to: [2, 0]}, {unit: 2, type: 'paradrop', to: [1, 0]}, {unit: 1, type: 'jump', to: [4, 0]}]};".replace("ON", on) +
                     "let painted = 0; const cx = {fill() {}, stroke() { painted++; }}, planetPath = () => {};"
                     "const cells = [0, 1, 2, 3, 4].map(q => ({tile: {pos: [q, 0]}, ...hex(100 * q, 50)})), sel = " + selected + ", interfaceMode = " + mode + ";" +
                     "const planetMap = () => false, canonPos = pos => pos, DIRS = [[1, 0], [-1, 0]];" + function("app.js", "besideKeys") + function("app.js", "flightOrders") + function("app.js", "reachTiles") + body +
@@ -222,7 +222,7 @@ drawPlanetVisibilityPerimeter([at(2, 84, ["i", "j", "k", "1,0", "l", "m"])], new
     def test_an_armed_flight_lights_where_it_lands_and_not_where_the_unit_walks(self):
         unit = "{id: 1, pos: [0, 0], reachable: [[1, 0]]}"
         # Its own tile and what it may strike stay; a move of one tile is a walk.
-        for mode, tiles in (("null", [0, 1, 3]), ("'airlift'", [0, 3, 4]), ("'paradrop'", [0, 2, 3])):
+        for mode, tiles in (("null", [0, 1, 3]), ("'airlift'", [0, 3, 4]), ("'paradrop'", [0, 2, 3]), ("'jump'", [0, 3, 4])):
             self.assertEqual(self.marks(unit, mode=mode)["tiles"], tiles, mode)
 
     def test_with_nowhere_to_go_or_no_overlay_nothing_is_said(self):

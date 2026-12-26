@@ -1699,6 +1699,10 @@ impl AdvancedAi {
                 ai.final_war_bombing(g, pid, &air_assault_units)
             });
             air_assault_units.extend(bombing);
+            let jumping_in = self.owned_pass(g, OrderStep::FallingCity, |ai, g| {
+                ai.final_war_jump_in(g, pid, &air_assault_units)
+            });
+            air_assault_units.extend(jumping_in);
             let walking_in = self.owned_pass(g, OrderStep::FallingCity, |ai, g| {
                 ai.final_war_walk_in(g, pid, &air_assault_units)
             });
