@@ -387,7 +387,7 @@ impl Game {
             }
             self.note_project_founded_moment(pid, &project);
         }
-        for (kind, points) in self.project_completion_gpp_awards(pid, cid, &project) {
+        for (kind, points) in self.project_completion_gpp_awards(pid, &project) {
             *self.players[pid].gpp.entry(kind).or_insert(0.0) += points;
         }
         for (name, amount) in &spec.effects {
@@ -413,6 +413,7 @@ impl Game {
                 player.co2_emissions -= 1_000.0 * effect("co2_recaptured");
                 player.diplomatic_favor += effect("diplomatic_favor");
             }
+            "cothon_capital_move" => self.move_the_palace_to(cid),
             "launch_earth_satellite" => self.show_the_world(pid),
             "launch_moon_landing" => self.moon_landing_inspires(pid),
             "exoplanet_expedition" => {

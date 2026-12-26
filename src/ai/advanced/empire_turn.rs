@@ -601,14 +601,7 @@ impl AdvancedAi {
             self.advanced_envoys(g, pid, plan.strategy, denied_rival);
             self.advanced_secret_society(g, pid, plan.strategy);
         }
-        // Spend Governor Titles against the same strategic plan before the
-        // baseline ancillary pass can dilute them across empty cities.
-        // A launch exchange must precede title operations: the native bridge
-        // retains a reciprocal assignment pair only before any title operation.
-        if !self.relocate_pingala_for_launch(g, pid, plan) {
-            self.strategic_governors(g, pid, plan);
-            self.relocate_governors_for_dividends(g, pid, plan);
-        }
+        self.plan_governors(g, pid, plan);
         // Keep the mature ancillary systems: governments, policies, beliefs,
         // religions, and envoys. Research is already selected.
         // Under the live bridge's envoy cap, what the bounded pass left
@@ -691,6 +684,10 @@ impl AdvancedAi {
         // city-saving or surprise-defense purchase already owns the turn.
         if defense == DefensePurchase::None {
             self.modernize_before_the_purchase_pass(g, pid);
+            // `chokepoint-claim` + `encampment-seals-the-pass`: strictly-safe
+            // wartime ring-2/3 major pass buyout once wartime upgrades have run
+            // and before discretionary Gold spending drains the treasury.
+            self.wartime_chokepoint_pass_tile_buyout(g, pid, plan);
             // `culture-gold-buys-the-shrines`: a standing Holy Site's Shrine
             // or Temple, before the general purchase pass. Exact no-op while
             // the gene is off. See `advanced/culture_faith_sources.rs`.
@@ -1257,6 +1254,11 @@ impl AdvancedAi {
         // `paused-district-finishes`: after every ordinary writer, before the
         // declaration response and the defence handoffs below.
         self.claim_paused_district_finishes(g, pid);
+        // `encampment-seals-the-pass`: keep an already-placed pass-sealing
+        // Encampment (or one <= 3 turns from completion under threat) from
+        // being bumped by routine mid-game economy writers; emergency walls
+        // and last-gasp defenders below still retain final authority.
+        self.persist_pass_sealing_encampment(g, pid, plan);
         // A zero-investment diplomatic foundation may be called paused by
         // the mirror. Give the short first Campus the final say over that
         // one rival queue; paid work and defence still keep their own gates.

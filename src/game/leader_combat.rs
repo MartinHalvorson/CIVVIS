@@ -12,12 +12,15 @@
 //! `docs/FIDELITY.md`, "What the host's combat previews say", has what the
 //! logged games paid for each.
 
+use super::strength_reach::Reach;
 use super::*;
 
 /// A row of the table. One civilization has one at most.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum LeaderCombat {
-    /// Ba Trieu: +10 in Woods, Rainforest or Marsh at home, +5 elsewhere.
+    /// Ba Trieu: +10 in Woods, Rainforest or Marsh at home, +5 elsewhere. This and
+    /// the amounts of every leader a game not taken from a host can have are in
+    /// `data/abilities.json`; the league's rules have others.
     Trieu,
     /// Lady Six Sky: +5 within 6 tiles of the Capital.
     SixSky,
@@ -42,11 +45,13 @@ pub(super) enum LeaderCombat {
     NaderShah,
     /// Tomyris: +5 attacking a wounded unit.
     Tomyris,
+    /// Frederick Barbarossa: +7 against city-states.
+    Barbarossa,
 }
 
 const MUTAL_RANGE: i32 = 6;
-/// `TRAIT_ADJUST_ALLIANCE_ADJUST_COMBAT_STRENGTH`.
-const ENKIDU: f64 = 5.0;
+/// The Medieval Era, from which the league's Tomyris has more.
+const MEDIEVAL: usize = 2;
 
 impl LeaderCombat {
     fn of_civ(civ: &str) -> Option<Self> {
@@ -63,6 +68,7 @@ impl LeaderCombat {
             "Ottomans" => Self::Suleiman,
             "Persia" => Self::NaderShah,
             "Scythia" => Self::Tomyris,
+            "Germany" => Self::Barbarossa,
             _ => return None,
         })
     }
@@ -83,6 +89,7 @@ impl LeaderCombat {
             Self::Suleiman => ("LEADER_SULEIMAN_ALT", false),
             Self::NaderShah => ("LEADER_NADER_SHAH", false),
             Self::Tomyris => ("LEADER_TOMYRIS", true),
+            Self::Barbarossa => ("LEADER_BARBAROSSA", true),
         }
     }
 }
@@ -109,7 +116,20 @@ impl Game {
             None => 0.0,
             Some(row) => self.leader_row_unit_strength(row, u),
         };
-        row + self.leader_war_strength(u.owner) + self.emancipated_strength(u)
+        row + self.leader_war_strength(u.owner)
+            + self.emancipated_strength(u)
+            + self.gilgamesh_alliance_strength(u.owner)
+    }
+
+    /// The abilities the league's rules give every military unit, or Warrior Monks
+    /// beside the classes the game names.
+    fn league_reaches_a_monk(&self, u: &Unit) -> bool {
+        self.rules.abilities.leader_warrior_monk > 0.0
+            && self.rules.units[u.kind].promotion_class == "warrior_monk"
+    }
+
+    fn league_reaches_all(&self) -> bool {
+        self.rules.abilities.leader_all_combat_units > 0.0
     }
 
     #[cold]
@@ -117,22 +137,24 @@ impl Game {
     fn leader_row_unit_strength(&self, row: LeaderCombat, u: &Unit) -> f64 {
         match row {
             LeaderCombat::SixSky
-                if self
-                    .home_capital(u.owner)
-                    .is_some_and(|capital| self.wdist(capital.pos, u.pos) <= MUTAL_RANGE) =>
+                if (self.reaches(Reach::Mutal, u) || self.league_reaches_a_monk(u))
+                    && self
+                        .home_capital(u.owner)
+                        .is_some_and(|capital| self.wdist(capital.pos, u.pos) <= MUTAL_RANGE) =>
             {
-                5.0
+                self.rules.abilities.mutal_near_capital_combat
             }
             // `ABILITY_AMBIORIX_NEIGHBOR_COMBAT_BONUS` is for these classes.
             LeaderCombat::Ambiorix
-                if matches!(
-                    self.rules.units[u.kind].promotion_class.as_str(),
-                    "melee" | "anti_cavalry" | "ranged"
-                ) =>
+                if match self.rules.units[u.kind].promotion_class.as_str() {
+                    "melee" | "anti_cavalry" => true,
+                    "ranged" => self.rules.abilities.ambiorix_ranged > 0.0,
+                    _ => self.league_reaches_a_monk(u),
+                } =>
             {
-                2.0 * self.fighters_beside(u) as f64
+                self.rules.abilities.ambiorix_neighbor_combat * self.fighters_beside(u) as f64
             }
-            LeaderCombat::Gorgo => self.players[u.owner]
+            LeaderCombat::Gorgo if self.reaches(Reach::Trait, u) => self.players[u.owner]
                 .policies
                 .iter()
                 .filter(|policy| {
@@ -164,6 +186,7 @@ impl Game {
             + self.ability_ground_strength(u, ground)
             + self.wonder_ground_strength(u, ground)
             + self.home_ground_cards(u, ground)
+            + self.government_ground_strength(u, ground)
     }
 
     #[cold]
@@ -174,31 +197,36 @@ impl Game {
             return 0.0;
         };
         match row {
-            // `ABILITY_TRIEU_FEATURES` has every land class and no other.
+            // `ABILITY_TRIEU_FEATURES` has every land class but the robot's.
             LeaderCombat::Trieu
                 if self.rules.units[u.kind].domain.is_none()
+                    && (u.kind != "giant_death_robot"
+                        || self.rules.abilities.trieu_features_robot > 0.0)
                     && tile.feature.is_some_and(|feature| {
                         matches!(feature.as_str(), "forest" | "jungle" | "marsh")
                     }) =>
             {
                 let home = tile.owner_city.and_then(|cid| self.cities.owner_of(cid));
                 if home == Some(owner) {
-                    10.0
+                    self.rules.abilities.trieu_friendly_combat
                 } else {
-                    5.0
+                    self.rules.abilities.trieu_unfriendly_combat
                 }
             }
-            LeaderCombat::Menelik if tile.hills => 4.0,
+            LeaderCombat::Menelik if tile.hills => self.rules.abilities.menelik_hills_combat,
             // Two rows, for land units and for ships, with the one test.
             LeaderCombat::Hojo
-                if self.rules.units[u.kind].domain.as_deref() != Some("air")
+                if (self.reaches(Reach::OlderTrait, u) || self.league_reaches_a_monk(u))
+                    && self.rules.units[u.kind].domain.as_deref() != Some("air")
                     && !(ground == u.pos && self.is_embarked(u))
                     && self.on_the_coast(ground, tile) =>
             {
-                5.0
+                self.rules.abilities.hojo_tokimune_combat_bonus
             }
             LeaderCombat::RoughRider
-                if tile.continent.is_some() && tile.continent == self.home_continent(owner) =>
+                if self.reaches(Reach::OlderTrait, u)
+                    && tile.continent.is_some()
+                    && tile.continent == self.home_continent(owner) =>
             {
                 5.0
             }
@@ -232,21 +260,43 @@ impl Game {
 
     /// What `owner`'s units have of its leader's trait against anything of
     /// `opponent`'s: a unit, a city or a district.
-    pub(super) fn leader_strength_against(&self, owner: usize, opponent: usize) -> f64 {
-        self.leader_combat(owner).map_or(0.0, |row| {
-            self.leader_row_strength_against(row, owner, opponent)
+    pub(super) fn leader_strength_against(&self, u: &Unit, opponent: usize) -> f64 {
+        self.leader_combat(u.owner).map_or(0.0, |row| {
+            self.leader_row_strength_against(row, u, opponent)
         })
     }
 
     #[cold]
     #[inline(never)]
-    fn leader_row_strength_against(&self, row: LeaderCombat, owner: usize, opponent: usize) -> f64 {
+    fn leader_row_strength_against(&self, row: LeaderCombat, u: &Unit, opponent: usize) -> f64 {
+        let owner = u.owner;
         let golden = |pid: usize| matches!(self.players[pid].age.as_str(), "golden" | "heroic");
         let rival = &self.players[opponent];
         let free_city = rival.civ == "Free Cities";
         match row {
-            LeaderCombat::Philip if self.of_another_religion(owner, opponent) => 5.0,
-            LeaderCombat::Lautaro if free_city || golden(opponent) => 10.0,
+            LeaderCombat::Philip
+                if (self.reaches(Reach::OlderTrait, u) || self.league_reaches_all())
+                    && self.of_another_religion(owner, opponent) =>
+            {
+                self.rules.abilities.philip_ii_combat_bonus_other_religion
+            }
+            // His ability leaves the robot out, but the trait pays the player's
+            // units as well: 4 of 4 logged robots had it. The league has one for
+            // the Mapuche instead, which leaves the Free Cities out.
+            LeaderCombat::Lautaro if free_city || golden(opponent) => {
+                let abilities = &self.rules.abilities;
+                abilities.trait_toqui_combat_bonus_vs_golden_age_civ
+                    + if golden(opponent) {
+                        abilities.mod_ability_mapuche
+                    } else {
+                        0.0
+                    }
+            }
+            LeaderCombat::Barbarossa
+                if rival.is_city_state() && self.reaches(Reach::OlderTrait, u) =>
+            {
+                7.0
+            }
             LeaderCombat::Suleiman
                 if !golden(owner) && !golden(opponent) && !free_city && rival.is_major() =>
             {
@@ -264,7 +314,7 @@ impl Game {
     /// Inquisitor alone (40 of 40).
     pub(super) fn religious_strength_against(&self, u: &Unit, opponent: usize, ground: Pos) -> f64 {
         let leader = match self.leader_combat(u.owner) {
-            Some(LeaderCombat::Philip) => self.leader_strength_against(u.owner, opponent),
+            Some(LeaderCombat::Philip) => self.leader_strength_against(u, opponent),
             Some(row @ LeaderCombat::Trieu) => self.leader_row_ground_strength(row, u, ground),
             _ => 0.0,
         };
@@ -297,19 +347,71 @@ impl Game {
     /// What `owner`'s units have of its leader's trait against this very unit.
     pub(super) fn leader_strength_against_unit(
         &self,
-        owner: usize,
+        u: &Unit,
         opponent: &Unit,
         attacking: bool,
     ) -> f64 {
-        let own = match self.leader_combat(owner) {
+        let own = match self.leader_combat(u.owner) {
             Some(LeaderCombat::NaderShah) if attacking && opponent.hp >= 100 => 5.0,
             // The row's requirement names no side, but her text says attacking,
             // and the one logged blow a unit of hers took from a wounded one
             // had nothing.
-            Some(LeaderCombat::Tomyris) if attacking && opponent.hp < 100 => 5.0,
+            Some(LeaderCombat::Tomyris)
+                if attacking
+                    && opponent.hp < 100
+                    && (self.reaches(Reach::Trait, u) || self.league_reaches_all()) =>
+            {
+                let abilities = &self.rules.abilities;
+                let later = abilities.bbg_tomyris_bonus_vs_wounded_units_medieval_modifier;
+                if later > 0.0 && self.player_era(u.owner) >= MEDIEVAL {
+                    later
+                } else {
+                    abilities.tomyris_bonus_vs_wounded_units
+                }
+            }
+            // A city-state's units are in his other row already.
+            Some(LeaderCombat::Barbarossa)
+                if self.rules.abilities.barbarossa_combat_bonus_vs_unique_units > 0.0
+                    && !self.players[opponent.owner].is_city_state()
+                    && self.is_a_unique_unit(opponent.kind)
+                    && self.reaches(Reach::OlderTrait, u) =>
+            {
+                self.rules.abilities.barbarossa_combat_bonus_vs_unique_units
+            }
             _ => 0.0,
         };
-        own + self.enkidu_strength(owner, opponent.owner)
+        own + self.enkidu_strength(u.owner, opponent.owner)
+    }
+
+    /// `CLASS_UNIQUE_UNIT`: a civilization's own, Lahore's, and the two that only
+    /// barbarians have.
+    fn is_a_unique_unit(&self, kind: Name) -> bool {
+        self.rules.units[kind].unique_to.is_some()
+            || matches!(
+                kind.as_str(),
+                "nihang" | "barbarian_horseman" | "barbarian_horse_archer"
+            )
+    }
+
+    /// The level of Gilgamesh's strongest alliance, 0 for anybody else. The league
+    /// pays his units and his Influence for it, and has no Adventures of Enkidu.
+    pub(super) fn gilgamesh_alliance_level(&self, pid: usize) -> f64 {
+        let player = &self.players[pid];
+        if player.alliances.is_empty() || !self.led_by_gilgamesh(pid) {
+            return 0.0;
+        }
+        let running = player.alliances.values().filter(|one| one.ends > self.turn);
+        running.map(|one| one.level).max().unwrap_or(0) as f64
+    }
+
+    #[inline]
+    fn gilgamesh_alliance_strength(&self, pid: usize) -> f64 {
+        let a_level = self.rules.abilities.bbg_summer_combat_ally;
+        if a_level > 0.0 {
+            a_level * self.gilgamesh_alliance_level(pid)
+        } else {
+            0.0
+        }
     }
 
     /// Adventures of Enkidu: +5 for a unit of Gilgamesh's, or of an ally of his,
@@ -317,13 +419,22 @@ impl Game {
     /// give no more than one.
     #[inline]
     fn enkidu_strength(&self, owner: usize, foe: usize) -> f64 {
-        if self.comrades_against(owner, foe).next().is_some() {
-            ENKIDU
+        let bonus = self
+            .rules
+            .abilities
+            .trait_adjust_alliance_adjust_combat_strength;
+        if bonus > 0.0
+            && self.is_a_common_foe(owner, foe)
+            && self.comrades_against(owner, foe).next().is_some()
+        {
+            bonus
         } else {
             0.0
         }
     }
 }
 
+#[cfg(test)]
+mod league_tests;
 #[cfg(test)]
 mod tests;

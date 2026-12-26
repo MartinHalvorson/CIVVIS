@@ -92,3 +92,36 @@ fn comrades_share_what_is_pillaged() {
     assert_eq!(paid("Sumeria", &[0]), [own, 0.0]);
     assert_eq!(paid("Rome", &[0, 2]), [own, 0.0]);
 }
+
+/// `REQUIREMENT_ALLIANCE_AT_WAR_WITH_COMBAT_TARGET`: a civilization or a city-state
+/// that both allies are at war with. The Free Cities are neither.
+#[test]
+fn allies_have_no_strength_from_a_common_war_on_the_free_cities() {
+    let strength = |ours: &str, kind: &str, wars: &[usize], free: bool| {
+        let mut game = allied(ours, "Phoenicia", wars);
+        for (one, other) in [(0, 2), (2, 0)] {
+            game.players[one].alliances.get_mut(&other).unwrap().kind = kind.to_string();
+        }
+        game.players[1].is_free_city = free;
+        let ours = game.spawn_test_unit("warrior", 0, (10, 10));
+        let foe = game.spawn_test_unit("warrior", 1, (11, 10));
+        let foe = game.units[&foe].clone();
+        game.common_vs_bonus(0, 1) + game.matchup_bonus(ours, &foe, true)
+    };
+    let none = strength("Rome", "research", &[0, 2], false);
+    for (ours, kind) in [("Rome", "military"), ("Sumeria", "research")] {
+        assert_eq!(strength(ours, kind, &[0, 2], false) - none, 5.0, "{ours}");
+        assert_eq!(
+            strength(ours, kind, &[0], false) - none,
+            0.0,
+            "{ours} alone"
+        );
+        assert_eq!(
+            strength(ours, kind, &[2], false) - none,
+            0.0,
+            "the ally alone"
+        );
+        let free = strength("Rome", "research", &[0, 2], true);
+        assert_eq!(strength(ours, kind, &[0, 2], true) - free, 0.0, "{ours}");
+    }
+}

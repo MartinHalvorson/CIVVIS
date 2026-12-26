@@ -240,45 +240,6 @@ impl Game {
         Some((own, total))
     }
 
-    /// God of Healing: `GOD_OF_HEALING_UNIT_HEALING_MODIFIER`,
-    /// `MODIFIER_PLAYER_UNITS_ADJUST_HEAL_PER_TURN` with `Amount 30` and
-    /// `Type ALL`, over `PLOT_ADJACENT_INCLUDE_HOLY_SITE`
-    /// (`REQUIREMENT_PLOT_ADJACENT_DISTRICT_TYPE_MATCHES`, `DISTRICT_HOLY_SITE`,
-    /// `MinRange 0`) — so the Holy Site's own plot counts as well as the ring
-    /// around it, and every class heals, religious units included.
-    ///
-    /// ⚠ The requirement set names no owner; the shipped text does — "in YOUR
-    /// Holy Site district, or any adjacent tiles" — so a rival's Holy Site does
-    /// not heal this army. No id in this belief appears in
-    /// `Expansion2_RemoveData.xml`.
-    pub(super) fn pantheon_holy_site_heal(&self, unit: &Unit) -> i32 {
-        static NAMES: std::sync::OnceLock<(Name, Name)> = std::sync::OnceLock::new();
-        let &(holy_site_heal, holy_site) =
-            NAMES.get_or_init(|| (crate::name!("holy_site_heal"), crate::name!("holy_site")));
-        let amount = self.pantheon_effect(unit.owner, holy_site_heal);
-        if amount == 0.0 {
-            return 0;
-        }
-        let beside_a_holy_site =
-            std::iter::once(unit.pos)
-                .chain(self.nbrs(unit.pos))
-                .any(|position| {
-                    self.map.get(position).is_some_and(|tile| {
-                        tile.district
-                            .is_some_and(|district| self.district_is_family(district, holy_site))
-                            && tile
-                                .owner_city
-                                .and_then(|city_id| self.cities.get(&city_id))
-                                .is_some_and(|city| city.owner == unit.owner)
-                    })
-                });
-        if beside_a_holy_site {
-            amount.round() as i32
-        } else {
-            0
-        }
-    }
-
     pub fn religions_founded(&self) -> usize {
         self.players.iter().filter(|p| p.religion.is_some()).count()
     }
@@ -731,6 +692,25 @@ impl Game {
         paid
     }
 
+    /// `ALLIANCE_YIELDS_FROM_FOLLOWING_ALLY_RELIGION`: at Level 3 of a Religious
+    /// Alliance, 1 Faith for each citizen of `pid`'s cities who follows the
+    /// religion the ally founded. The library pays it to the player
+    /// (`LOC_PLAYER_YIELD_FAITH_FROM_ALLIANCES`, 0x925d04), so no percentage of a
+    /// city touches it.
+    pub(super) fn faith_from_an_allys_religion(&self, pid: usize) -> f64 {
+        if self.players[pid].alliances.is_empty() {
+            return 0.0;
+        }
+        self.alliance_partner(pid, "religious", 3)
+            .and_then(|partner| self.players[partner].religion.as_deref())
+            .map_or(0.0, |religion| {
+                self.player_city_ids(pid)
+                    .iter()
+                    .map(|city| self.religious_followers_in_city(&self.cities[city], religion))
+                    .sum()
+            })
+    }
+
     fn beliefs_pay_founder(&self, pid: usize) -> Yields {
         let Some(religion) = self.players[pid].religion.as_deref() else {
             return Yields::default();
@@ -1026,7 +1006,7 @@ impl Game {
         let capital = self
             .player_city_ids(pid)
             .into_iter()
-            .find(|city| self.city_capital_flag(&self.cities[city]))
+            .find(|city| self.city_has_palace(&self.cities[city]))
             .or_else(|| self.player_city_ids(pid).into_iter().min());
         if let Some(city) = capital {
             for (effect, unit) in [("free_builder", "builder"), ("free_settler", "settler")] {
@@ -1154,15 +1134,6 @@ impl Game {
         Ok(())
     }
 
-    pub(super) fn city_ignores_foreign_religion(&self, city: &City, religion: &str) -> bool {
-        self.governor_effect(
-            city.owner,
-            city.id,
-            crate::name!("ignore_foreign_religious_pressure"),
-        ) > 0.0
-            && self.players[city.owner].religion.as_deref() != Some(religion)
-    }
-
     pub(super) fn religious_combat_pressure(
         &mut self,
         winner: Option<(&str, usize)>,
@@ -1193,19 +1164,21 @@ impl Game {
             if self.observed_city_religion_markers.contains(&cid) {
                 continue;
             }
-            if self.city_ignores_foreign_religion(&self.cities[&cid], loser)
-                || winner.is_some_and(|(religion, _)| {
-                    self.city_ignores_foreign_religion(&self.cities[&cid], religion)
-                })
-            {
-                continue;
-            }
+            // Citadel of God (`SINGLE_CITY_RELIGION_IGNORE_COMBAT`) keeps the
+            // founder's faith from losing here and any other from gaining.
+            let city = &self.cities[&cid];
+            let kept = self.citadel_of_god(city)
+                && self.players[city.owner].religion.as_deref() == Some(loser);
+            let winner =
+                winner.filter(|(religion, _)| !self.city_ignores_foreign_religion(city, religion));
             let previous_religion = self.city_religion(&self.cities[&cid]).map(str::to_string);
             let city_owner = self.cities[&cid].owner;
             {
                 let city = self.cities.get_mut(&cid).unwrap();
-                let losing = city.pressure.entry(loser.to_string()).or_insert(0.0);
-                *losing = (*losing - amount * pressure_loss).max(0.0);
+                if !kept {
+                    let losing = city.pressure.entry(loser.to_string()).or_insert(0.0);
+                    *losing = (*losing - amount * pressure_loss).max(0.0);
+                }
                 if let Some((religion, _)) = winner {
                     *city.pressure.entry(religion.to_string()).or_insert(0.0) += amount;
                 }
@@ -1232,8 +1205,13 @@ impl Game {
         let base = self.rules.units[unit.kind].religious_spread;
         let mut pressure = (base - f64::from(damage)).max(0.0);
         if foreign {
-            pressure *=
-                1.0 + self.promotion_effect(unit, crate::name!("foreign_spread_pct")) / 100.0;
+            // Religious Orders adds to the promotion in the league's rules.
+            let more = self.promotion_effect(unit, crate::name!("foreign_spread_pct"))
+                + self.policy_effect(
+                    unit.owner,
+                    crate::name!("religious_unit_foreign_spread_pct"),
+                );
+            pressure *= 1.0 + more / 100.0;
         }
         let eviction: f64 = match unit.kind.as_str() {
             "apostle" => 0.25,

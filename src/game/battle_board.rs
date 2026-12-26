@@ -14,16 +14,20 @@ impl Game {
     pub(crate) fn melee_pair_bases(&self, uid: u32, did: u32) -> Option<(f64, f64)> {
         let attacker = self.units.get(&uid)?;
         let defender = self.units.get(&did)?;
+        let attack = self.unit_unembarked_strength(attacker)
+            + self.matchup_bonus(uid, defender, true)
+            + self.ground_strength(attacker, defender.pos)
+            + self.vs_bonus(attacker, defender.owner);
+        if self.is_embarked(defender) {
+            return Some((attack, self.strength_afloat(defender)));
+        }
         Some((
-            self.unit_unembarked_strength(attacker)
-                + self.matchup_bonus(uid, defender, true)
-                + self.ground_strength(attacker, defender.pos)
-                + self.vs_bonus(attacker.owner, defender.owner),
+            attack,
             self.unit_strength(defender, true)
                 - self.rules.parameters.fortification(defender.fortify_turns)
                 + self.matchup_bonus(did, attacker, false)
                 + self.ability_struck_in_melee(defender)
-                + self.vs_bonus(defender.owner, attacker.owner),
+                + self.vs_bonus(defender, attacker.owner),
         ))
     }
 
@@ -48,7 +52,7 @@ impl Game {
                     + self.promotion_effect(shooter, crate::name!("siege_vs_land"))
             }
             + self.ground_strength(shooter, defender.pos)
-            + self.vs_bonus(shooter.owner, defender.owner);
+            + self.vs_bonus(shooter, defender.owner);
         if (spec.bombard_strength > 0.0 && !defender_is_sea)
             || (spec.ranged_strength > 0.0
                 && spec.domain.as_deref() != Some("sea")
@@ -56,11 +60,14 @@ impl Game {
         {
             att -= 17.0;
         }
+        if self.is_embarked(defender) {
+            return Some((att, self.strength_afloat(defender)));
+        }
         let def = self.unit_strength(defender, true)
             - self.rules.parameters.fortification(defender.fortify_turns)
             + self.matchup_bonus(did, shooter, false)
-            + self.ranged_defense_bonus(defender, false)
-            + self.vs_bonus(defender.owner, shooter.owner);
+            + self.shot_defense_bonus(defender, shooter)
+            + self.vs_bonus(defender, shooter.owner);
         Some((att, def))
     }
 
@@ -77,7 +84,7 @@ impl Game {
             }
             + self.siege_trait_bonus(unit)
             + self.ground_strength(unit, city.pos)
-            + self.vs_bonus(unit.owner, city.owner)
+            + self.vs_bonus(unit, city.owner)
             + self.matchup_bonus_against_player(unit.owner, city.owner)
             - self.ranged_district_penalty(unit);
         Some((melee, ranged))

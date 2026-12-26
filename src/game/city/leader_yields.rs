@@ -51,7 +51,6 @@ pub(super) enum LeaderYields {
 }
 
 const MAYA_NEAR: i32 = 6;
-const FAITH_SHARE_ON_HILLS: f64 = 0.15;
 
 impl LeaderYields {
     /// The row `civ` may have. [`Game::leader_yields`] checks the leader.
@@ -136,7 +135,7 @@ impl Game {
     fn maya_capital(&self, pid: usize) -> Option<&City> {
         self.cities
             .values()
-            .find(|city| city.owner == pid && self.city_capital_flag(city))
+            .find(|city| city.owner == pid && self.city_has_palace(city))
     }
 
     /// Whether [`Game::add_leader_yield_pct`] takes from all six yields of a
@@ -234,20 +233,34 @@ impl Game {
     }
 
     /// Menelik's share of a Hills city's `faith`, which is the city's finished
-    /// figure: Harar's 8 at -10% Amenities paid 1.08, not 1.2.
+    /// figure: Harar's 8 at -10% Amenities paid 1.08, not 1.2. The league's rules
+    /// also pay it to a city that stands on a resource.
     pub(super) fn faith_to_science_and_culture(
         &self,
         row: LeaderYields,
         city: &City,
         faith: f64,
     ) -> f64 {
-        let on_hills =
-            row == LeaderYields::Ethiopia && self.map.get(city.pos).is_some_and(|tile| tile.hills);
-        if on_hills {
-            FAITH_SHARE_ON_HILLS * faith.max(0.0)
+        if row != LeaderYields::Ethiopia {
+            return 0.0;
+        }
+        let Some(tile) = self.map.get(city.pos) else {
+            return 0.0;
+        };
+        let abilities = &self.rules.abilities;
+        let on_a_resource = abilities.trait_faith_into_science_resource;
+        let percent = if tile.hills {
+            abilities.trait_faith_into_science_hills
+        } else if on_a_resource > 0.0
+            && tile
+                .resource
+                .is_some_and(|resource| self.resource_visible_to(city.owner, resource))
+        {
+            on_a_resource
         } else {
             0.0
-        }
+        };
+        percent / 100.0 * faith.max(0.0)
     }
 
     /// The Culture Ludwig is paid for the Wonder at `at`. A City Center beside
@@ -260,8 +273,8 @@ impl Game {
 
     /// `LUDWIG_CULTURE_TOURISM_DISTRICTS`: with Castles, a Wonder and a
     /// district each pay their Culture adjacency again as Tourism. Lists the
-    /// tiles that pay and how much.
-    pub(in crate::game) fn swan_king_tourism(&self, pid: usize) -> Vec<(Pos, f64)> {
+    /// tiles that pay, each with its city, and how much.
+    pub(in crate::game) fn swan_king_tourism(&self, pid: usize) -> Vec<(u32, Pos, f64)> {
         let row = LeaderYields::SwanKing;
         if !self.owns_civ_unique(pid, "Germany")
             || self.leader_yields(pid, row).is_none()
@@ -275,18 +288,18 @@ impl Game {
             sites.extend(
                 city.wonders
                     .values()
-                    .map(|&at| (at, self.swan_king_culture(pid, at))),
+                    .map(|&at| (id, at, self.swan_king_culture(pid, at))),
             );
             for &(district, ref positions) in &city.districts.0 {
                 for &at in positions {
                     if self.district_is_active(city, district, at) {
                         let paid = self.district_yields_for_city(city, district, at, None);
-                        sites.push((at, paid.culture));
+                        sites.push((id, at, paid.culture));
                     }
                 }
             }
         }
-        sites.retain(|&(_, tourism)| tourism > 0.0);
+        sites.retain(|&(_, _, tourism)| tourism > 0.0);
         sites
     }
 

@@ -8,8 +8,10 @@
 //! eight of eight logged games and Imhotep's 175 Production paid 87.5.
 
 use super::*;
-use crate::rules::{CityKeepsakes, GreatPersonGifts, GreatPersonSpec};
+use crate::rules::{CityKeepsakes, GreatPersonBuildingYields, GreatPersonGifts, GreatPersonSpec};
 
+#[cfg(test)]
+mod late_cities_tests;
 #[cfg(test)]
 pub(super) mod tests;
 
@@ -21,6 +23,22 @@ impl Game {
             return 0.0;
         }
         counters.get(counter).copied().unwrap_or(0) as f64
+    }
+
+    /// What every Library, University, Research Lab, Workshop and Factory of
+    /// this player gets from the people they have used.
+    pub(in crate::game) fn great_person_building_yields(
+        &self,
+        pid: usize,
+    ) -> GreatPersonBuildingYields {
+        let given = |counter| self.great_person_bonus(pid, counter) as i16;
+        GreatPersonBuildingYields {
+            library_science: given("great_person:library_science"),
+            university_science: given("great_person:university_science"),
+            research_lab_science: given("great_person:research_lab_science"),
+            workshop_culture: given("great_person:workshop_culture"),
+            factory_production: given("great_person:factory_production"),
+        }
     }
 
     pub(super) fn grant_great_person_gifts(&mut self, pid: usize, spec: &GreatPersonSpec) {
@@ -274,8 +292,14 @@ impl Game {
     /// not added: a board is told about everybody again on every turn. It is
     /// not told which cities we had when somebody gave to all of them, so the
     /// ones we got since have it here too.
+    ///
+    /// Zhang Qian's and Marco Polo's 2 Gold on every foreign Trade Route to
+    /// the city is one of them. He retired in Cairo on turn 71 of
+    /// `civvis-t12-20261220T220542Z`, and this board had its ledger 8 Gold
+    /// short with four routes coming in, 6 with three and 4 with two.
     pub(crate) fn set_city_keepsakes(&mut self, pid: usize, used: &[(String, Pos)]) {
         let mut kept: BTreeMap<u32, CityKeepsakes> = BTreeMap::new();
+        let mut route_gold: BTreeMap<u32, f64> = BTreeMap::new();
         let mut everywhere = CityKeepsakes::default();
         let home = self.home_capital(pid).map(|city| city.id);
         for (name, position) in used {
@@ -289,32 +313,73 @@ impl Game {
                     kept.entry(home).or_default().send_home(luxury);
                 }
             }
-            let Some(gifts) = self
-                .rules
-                .great_people
-                .get(name.as_str())
-                .and_then(|person| person.gifts.as_deref())
-            else {
+            let Some(person) = self.rules.great_people.get(name.as_str()) else {
+                continue;
+            };
+            let city = || {
+                (self.map.get(*position))
+                    .and_then(|tile| tile.owner_city)
+                    .or_else(|| self.city_at(*position))
+            };
+            if let Some(gold) = person.effects.get("destination_foreign_trade_gold") {
+                if let Some(city) = city() {
+                    *route_gold.entry(city).or_default() += *gold;
+                }
+            }
+            let Some(gifts) = person.gifts.as_deref() else {
                 continue;
             };
             everywhere.add(&gifts.every_city);
             if gifts.keeps.is_empty() {
                 continue;
             }
-            let city = self
-                .map
-                .get(*position)
-                .and_then(|tile| tile.owner_city)
-                .or_else(|| self.city_at(*position));
-            if let Some(city) = city {
+            if let Some(city) = city() {
                 kept.entry(city).or_default().add(&gifts.keeps);
             }
         }
         for city in self.player_city_ids(pid) {
             let mut keeps = kept.get(&city).copied().unwrap_or_default();
             keeps.add(&everywhere);
-            if self.cities[&city].keepsakes != keeps {
-                self.cities.get_mut(&city).unwrap().keepsakes = keeps;
+            keeps.missed = self.cities[&city].keepsakes.missed;
+            let gold = route_gold.get(&city).copied().unwrap_or_default();
+            let known = &self.cities[&city];
+            if known.keepsakes != keeps || known.great_person_foreign_route_gold != gold {
+                let city = self.cities.get_mut(&city).unwrap();
+                city.keepsakes = keeps;
+                city.great_person_foreign_route_gold = gold;
+            }
+        }
+    }
+
+    /// Tell a live board which of its cities came too late for whom. A city
+    /// that is not named missed nobody.
+    pub(crate) fn set_missed_great_people(
+        &mut self,
+        pid: usize,
+        missed: &[(Pos, BTreeSet<String>)],
+    ) {
+        for city in self.player_city_ids(pid) {
+            let names = (missed.iter())
+                .filter(|(at, _)| *at == self.cities[&city].pos)
+                .flat_map(|(_, names)| names);
+            let people: Vec<&GreatPersonSpec> = names
+                .filter_map(|name| self.rules.great_people.get(name.as_str()))
+                .collect();
+            let given = |effect: &str| -> i16 {
+                let amounts = people
+                    .iter()
+                    .filter_map(|person| person.effects.get(effect));
+                amounts.sum::<f64>().round() as i16
+            };
+            let missed = GreatPersonBuildingYields {
+                library_science: given("libraries_science"),
+                university_science: given("universities_science"),
+                research_lab_science: given("research_labs_science"),
+                workshop_culture: given("workshops_culture"),
+                factory_production: given("factories_production"),
+            };
+            if self.cities[&city].keepsakes.missed != missed {
+                self.cities.get_mut(&city).unwrap().keepsakes.missed = missed;
             }
         }
     }

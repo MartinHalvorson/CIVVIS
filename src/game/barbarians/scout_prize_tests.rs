@@ -85,3 +85,34 @@ fn a_barbarian_scout_takes_a_builder_it_walks_onto() {
     assert_eq!(game.units[&scout].pos, there);
     assert_eq!(game.units[&builder].owner, barbarian);
 }
+
+/// A naval camp's Galley went on its errands still linked to the Settler it had
+/// taken (seed 5213, t73: the two stood two tiles apart).
+#[test]
+fn a_barbarian_scout_leaves_its_charge_without_the_link() {
+    let mut game = Game::new_full(1, 26, 16, 88_110, 100, 0, true);
+    let barbarian = game.barb_pid.expect("barbarian-enabled fixture");
+    for id in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(id);
+    }
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("plains");
+        tile.feature = None;
+        tile.hills = false;
+        tile.river_edges = [false; 6];
+    }
+    let (from, to) = ((8, 8), (11, 8));
+    let scout = game.spawn_unit("scout", barbarian, from);
+    let settler = game.spawn_unit("settler", barbarian, from);
+    game.do_link_units(barbarian, scout, settler).unwrap();
+
+    // Nowhere to go: they stay a pair.
+    game.barbarian_scout_walks(scout, from, 0);
+    assert_eq!(game.units[&scout].linked_to, Some(settler));
+
+    game.barbarian_scout_walks(scout, to, 0);
+    assert_ne!(game.units[&scout].pos, from);
+    assert_eq!(game.units[&settler].pos, from);
+    assert_eq!(game.units[&scout].linked_to, None);
+    assert_eq!(game.units[&settler].linked_to, None);
+}

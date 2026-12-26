@@ -17,7 +17,8 @@ amounts paired with a number of ours in ``civ6_ability_values.py`` are written
 like any other. An ability the mod also gives other conditions or another owner
 has to be on ``STILL_DIFFERENT`` with what CIVVIS does instead, and the note
 that states the old number has to be on ``NOTES`` with the new one. The report
-counts the modifiers that are not carried.
+counts the modifiers that are not carried. A policy card is carried whole: the
+run fails on any part of one that no number of ours says.
 
 Usage::
 
@@ -93,8 +94,6 @@ STILL_DIFFERENT = {
     "beliefs/enhancer/holy_order/effects/religious_unit_faith_discount_pct":
         "the mod gives Philip II the Missionaries' half as well",
     "civs/Zulu/effects/formation_combat_strength": "the mod asks for Mobilization",
-    "policies/professional_army/effects/upgrade_gold_discount_pct":
-        "Force Modernization has a modifier of its own in the mod, for the same 50%",
     "promotions/battlecry/effects/attack_vs_melee_ranged":
         "the mod adds Recon units, Warrior Monks and Nihangs",
     "wonders/etemenanki/effects/empire_marsh_science":
@@ -126,9 +125,152 @@ NOTES = {
     "beliefs/enhancer/holy_order": "Missionary and Apostle purchases cost 25% less",
     "beliefs/enhancer/just_war":
         "+5 Combat Strength near foreign cities following this religion",
+    "policies/agoge": "+50% Production toward early melee, anti-cavalry, ranged, and Recon units.",
+    "policies/arms_race": "+25% Production toward nuclear and thermonuclear devices.",
+    "policies/battlefield_medicine":
+        "Units heal 10 more each turn in enemy and neutral territory.",
+    "policies/caravansaries":
+        "+2 Gold from all Trade Routes, and +1 Production from international ones.",
+    "policies/collectivization":
+        "Domestic routes gain +4 Food and +4 Production, and all Trade Routes +4 Gold.",
+    "policies/colonial_offices":
+        "+15% growth, +10% Production, and +3 Loyalty in cities 8 or more tiles from the Capital.",
+    "policies/colonial_taxes":
+        "+25% Gold and +10% Production in cities 8 or more tiles from the Capital.",
+    "policies/craftsmen":
+        "+50% Industrial Zone adjacency bonuses, and +2 Production in cities with an "
+        "Industrial Zone.",
+    "policies/discipline": "+10 Combat Strength against Barbarians, and +1 Sight for Recon units.",
+    "policies/drill_manuals":
+        "+2 Niter and +2 Coal each turn once they are revealed, and one more from each "
+        "improved source.",
+    "policies/empirical_method": "+100% Campus adjacency bonuses.",
+    "policies/equestrian_orders":
+        "+2 Horses and +2 Iron each turn once they are revealed, and one more from each "
+        "improved source.",
+    "policies/feudal_contract":
+        "+50% Production toward pre-Industrial melee, anti-cavalry, ranged, and Recon units.",
+    "policies/force_modernization":
+        "50% Gold and resource discount on unit upgrades, and 50% fewer resources to train units.",
+    "policies/grande_armee":
+        "+50% Production toward melee, anti-cavalry, ranged, and Recon units through the "
+        "Industrial era.",
+    "policies/gunboat_diplomacy":
+        "+4 Influence per turn, and +1 Gold from each Envoy at city-states.",
+    "policies/hard_shell_explosives":
+        "+50% Production toward siege units through the Renaissance era.",
+    "policies/insulae": "+1 Housing in cities with at least 1 specialty district.",
+    "policies/kolkhoz": "+2 Food and +2 Production for each Campus and Industrial Zone.",
+    "policies/liberalism": "+1 Amenity in cities with at least 1 specialty district.",
+    "policies/master_artisans": "+100% Industrial Zone adjacency bonuses.",
+    "policies/medina_quarter": "+1 Housing for each specialty district.",
+    "policies/military_command_center":
+        "+30% Production toward Encampments, Harbors, Aerodromes, and their buildings.",
+    "policies/military_first":
+        "+50% Production toward melee, anti-cavalry, ranged, and Recon units of every era.",
+    "policies/military_research":
+        "+1 Science from Armories, Shipyards, and Medieval Walls, and +2 from Military "
+        "Academies, Seaports, Hangars, and Renaissance Walls.",
+    "policies/military_standardization": "45% Gold discount on unit upgrades.",
+    "policies/modern_drill":
+        "+50% Production toward melee, anti-cavalry, ranged, and Recon units through the "
+        "Modern era.",
+    "policies/natural_philosophy":
+        "+50% Campus adjacency bonuses, and +1 Science in cities with a Campus.",
+    "policies/naval_guilds":
+        "+100% Production toward naval units through the Medieval era, except Carriers.",
+    "policies/naval_infrastructure":
+        "+50% Harbor adjacency bonuses, and +2 Gold in cities with a Harbor.",
+    "policies/praetorium":
+        "Governors provide +4 Loyalty to their city, and conquered cities have +20% Production.",
+    "policies/prosperity_pact": "+5 Alliance Points each turn with every ally.",
+    "policies/raj":
+        "Trade Routes to city-states earn +2 Gold, Science, Culture, and Faith, and +1 Food "
+        "and Production.",
+    "policies/religious_orders":
+        "+5 theological Combat Strength for religious units, and they spread 50% more in "
+        "cities of other civilizations.",
+    "policies/resource_management":
+        "+2 Aluminum and +2 Oil each turn once they are revealed, and one more from each "
+        "improved source. +2 Production on improved strategic resources.",
+    "policies/retinues":
+        "50% resource discount on unit upgrades, and 50% fewer resources to train units.",
+    "policies/siege": "+50% Production toward siege units through the Medieval era.",
+    "policies/sovereign_state": "Open borders with every city-state.",
+    "policies/sports_media": "+100% Theater adjacency and +1 Amenity in every city.",
+    "policies/strategic_air_force":
+        "+50% Production toward fighters from the Modern era, and bombers and Carriers from "
+        "the Atomic era.",
+    "policies/third_alternative":
+        "+2 Culture and +4 Gold from Research Labs, Military Academies, Seaports, and power "
+        "plants.",
+    "policies/town_charters":
+        "+50% Commercial Hub adjacency bonuses, and +2 Gold in cities with a Commercial Hub.",
+    "policies/trench_warfare": "+50% Production toward siege units of every era.",
+    "policies/triangular_trade":
+        "+4 Gold and +1 Faith from Trade Routes, and +1 Production from international ones.",
     "policies/bastions": "+6 City Defense.",
     "policies/defense_of_motherland": "+50% late support-unit Production.",
     "policies/free_market": HALVES.format(100, "Gold", "Commercial Hub", 4),
+    "governments/autocracy":
+        "+1 to every yield for a Government Plaza, a Diplomatic Quarter and each building in"
+        " them. A Monument pays +1 Food and +1 Production in a city with a specialty"
+        " district. +10% Production toward wonders.",
+    "governments/oligarchy":
+        "+1 Combat Strength for each promotion a unit has. +40% combat experience. Civilian"
+        " and support units have +1 Movement if they start their turn in friendly territory.",
+    "governments/monarchy":
+        "+1 Housing for each level of Walls, and +2 Culture from Renaissance Walls. +50%"
+        " Influence points.",
+    "governments/merchant_republic":
+        "+10% Gold in cities with a Governor. Ships and embarked units have +1 Movement."
+        " +15% Production toward districts.",
+    "governments/communism":
+        "+1 Production for each Citizen in cities with a Governor. +10% Science in cities"
+        " with a Campus. 30% less Tourism to and from other governments.",
+    "governments/democracy":
+        "+5 Food, +2 Production and +4 Gold for both cities from Trade Routes to an ally's"
+        " city or to a city-state you are Suzerain of. Gold buys at 15% less. A city with 8"
+        " Amenities to spare makes 4% more Gold, Culture and Faith.",
+    "governments/fascism":
+        "+5 Combat Strength for every unit, and +50% Production toward units. 30% less"
+        " Tourism to and from other governments.",
+    "governments/corporate_libertarianism":
+        "+5 Combat Strength for every unit. +25% Gold in a city with a Commercial Hub, and"
+        " +50% Production toward military units in one with a Harbor, an Encampment or an"
+        " Aerodrome. +5 Oil, Aluminum and Uranium a turn, and 1 more of each Strategic"
+        " resource from every improvement on one. 40% less Tourism to and from other"
+        " governments.",
+    "governments/digital_democracy":
+        "+2 Amenities in every city, +2 Culture from each specialty district and +2 Tourism"
+        " from each district. The Tourism of others is worth 50% less here.",
+    "governments/synthetic_technocracy":
+        "+10 Power in every city, +50% Production toward the projects of the space race, and"
+        " +100% toward the Campus, Harbor, Industrial Zone and Spaceport and their buildings."
+        " 40% less Tourism to and from other governments.",
+    "policies/gov_autocracy":
+        "Autocratic Legacy gives +1 to every yield for a Government Plaza, a Diplomatic"
+        " Quarter and each building in them, and +1 Food and +1 Production from a Monument"
+        " in a city with a specialty district, after leaving Autocracy.",
+    "policies/gov_oligarchy":
+        "Oligarchic Legacy gives a unit +1 Combat Strength for each promotion it has, and"
+        " +40% combat experience, after leaving Oligarchy.",
+    "policies/gov_monarchy":
+        "Monarchic Legacy gives +1 Housing per level of Walls and +2 Culture from"
+        " Renaissance Walls, after leaving Monarchy.",
+    "policies/gov_merchant_republic":
+        "The Merchant Republic's Legacy gives +10% Gold in cities with a Governor and +1"
+        " Movement for ships and embarked units, after leaving Merchant Republic.",
+    "policies/gov_fascism":
+        "Fascist Legacy gives +5 Combat Strength outside your own territory, after leaving"
+        " Fascism.",
+    "policies/gov_democracy":
+        "Democratic Legacy gives +5 Food, +2 Production and +4 Gold to both ends of Trade"
+        " Routes with allies and city-states we are Suzerain of, after leaving Democracy.",
+    "promotions/ambush": "+15 Combat Strength.",
+    "promotions/battlecry": "+5 Combat Strength when attacking melee and ranged units.",
+    "promotions/embolon": "+5 Combat Strength against naval units.",
+    "promotions/garrison": "+7 Combat Strength while in a district or a Fort.",
     "policies/gov_communism":
         "Communist Legacy gives +1 Production per citizen in cities with a Governor, after "
         "leaving Communism.",
@@ -155,13 +297,40 @@ NOTES = {
         "+20% production toward Industrial Zone buildings, powered buildings pay 4 more",
         "powered buildings pay 3 more",
     ),
+    "civs/Ethiopia": (
+        "Council of Ministers: +4 combat strength on Hills",
+        "Council of Ministers: a city on Hills or on a resource turns 10% of its Faith into "
+        "Science and into Culture as well",
+    ),
+    "civs/Gaul": ("cost as Culture.", "cost as Culture once he has Bronze Working."),
+    "civs/Georgia": ("Faith worth 50%", "Faith worth 100%"),
     "civs/Hungary": (
         "+2 movement and +5 combat strength and cost 75% less to upgrade, and a levy brings 2 "
         "Envoys",
         "+1 movement and cost 75% less to upgrade, and a levy brings an Envoy",
     ),
+    "civs/Japan": ("+5 combat strength on the coast", "+3 combat strength on the coast"),
     "civs/Khmer": ("+1 Amenity and a Faith a citizen", "+1 Amenity"),
+    "civs/Macedon": (
+        "when he takes a city with a World Wonder",
+        "when he takes a city with a World Wonder; a unit's kill pays Science worth 40% of the "
+        "dead unit's strength",
+    ),
+    "civs/Mapuche": (
+        "+10 combat strength against Free Cities and civilizations in a Golden Age",
+        "+3 combat strength against civilizations in a Golden Age",
+    ),
+    "civs/Mongolia": ("for light and heavy cavalry and Keshigs", "for light cavalry and Keshigs"),
     "civs/Ottomans": ("+5 combat strength against districts", "+3 combat strength against districts"),
+    "civs/Persia": (
+        "2 more Movement for 10 turns after he declares a Surprise War",
+        "+3 combat strength for units that attack",
+    ),
+    "civs/Sumeria": (
+        "levying city-state units costs half",
+        "levying city-state units costs half. Gilgamesh: +1 combat strength and +2 Influence a "
+        "turn for each level of his strongest alliance",
+    ),
 }
 
 
@@ -341,6 +510,20 @@ def drop_abilities_moved_to_others(
             del rows[key]
 
 
+def drop_modifiers_taken_away(database: fidelity.Database, ours: Ours) -> None:
+    """Take off our cards and governments what ``modifiers.json`` attaches to
+    them and the mod does not any more."""
+    for file, (table, prefix) in ability_values.WHOLE.items():
+        for name, entry in ours.file(file).items():
+            attached = entry.get("modifiers", [])
+            kept = [
+                modifier for modifier in attached
+                if (prefix + name.upper(), modifier.upper()) in database.tables[table]
+            ]
+            if kept != attached:
+                put(entry, "modifiers", kept or None)
+
+
 def drop_level_above_ecstatic(database: fidelity.Database) -> None:
     """Take out a happiness level the mod adds over the best one.
 
@@ -359,29 +542,18 @@ def drop_level_above_ecstatic(database: fidelity.Database) -> None:
         del levels[key]
 
 
-def without_unknown_cards(rows: dict, cards: set[str]) -> dict:
-    """``ObsoletePolicies`` as a ruleset without the mod's new cards would have
-    it: a card retired by a new one is retired by whatever retires that one."""
-    successors: dict[str, set[str]] = {}
-    for row in rows.values():
-        if later := row.get("ObsoletePolicy"):
-            successors.setdefault(row["PolicyType"], set()).add(later)
-
-    def known(card: str, seen: frozenset = frozenset()) -> set[str]:
-        found = set()
-        for later in successors.get(card, set()) - seen:
-            found |= {later} if later in cards else known(later, seen | {later})
-        return found
-
-    # The same row can say that a card goes with the last Great Person of a kind.
-    kept = {
-        key: {field: value for field, value in row.items() if field != "ObsoletePolicy"}
-        for key, row in rows.items() if row["PolicyType"] in cards
-    }
-    for card in sorted(successors.keys() & cards):
-        for later in sorted(known(card)):
-            kept[card, later, "retires"] = {"PolicyType": card, "ObsoletePolicy": later}
-    return kept
+def name_new_cards(database: fidelity.Database) -> None:
+    """Call the mod's own cards what the game calls a card. Three of its
+    fourteen are BBG_MODERN_DRILL and BBG_POLICY_..."""
+    for table, fields in (
+        ("Policies", ("PolicyType",)),
+        ("PolicyModifiers", ("PolicyType",)),
+        ("ObsoletePolicies", ("PolicyType", "ObsoletePolicy")),
+    ):
+        for row in database.tables[table].values():
+            for field in fields:
+                if (name := row.get(field) or "").startswith("BBG_"):
+                    row[field] = f"POLICY_{name.removeprefix('BBG_').removeprefix('POLICY_')}"
 
 
 def changes(before: dict[str, dict], after: dict[str, dict], every_row: bool = False):
@@ -467,12 +639,18 @@ class Ours:
         name, *keys, last = path.split("/")
         entry = self.file(name)
         for key in keys:
-            entry = entry[key]
+            entry = entry.setdefault(key, {})
         # An effect that is worth nothing is one the entry does not have.
         if value == 0 and name != "abilities":
             entry.pop(last, None)
         else:
             entry[last] = value
+        return True
+
+    def _unitproductioncards(self, name: str, _field: str, value) -> bool:
+        ability_values.write_unit_production(
+            self.file("policies")[name], {kind: whole(row) for kind, row in value.items()}
+        )
         return True
 
     def _happinesses(self, band: str, field: str, value) -> bool:
@@ -680,7 +858,8 @@ def rewrite_notes(ours: Ours, changed: set[str]) -> list[str]:
         entry, at = ours.file(name), name
         for key in keys[:-1]:
             entry, at = entry.get(key, {}), f"{at}/{key}"
-            if at not in NOTES and re.search(r"\d", str(entry.get("note", ""))):
+            note = str(entry.get("note", ""))
+            if at not in NOTES and (re.search(r"\d", note) or path.endswith("/new")):
                 stale.add(at)
     return sorted(stale)
 
@@ -706,11 +885,9 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     drop_rules_for_others(stock, stock_path, ours)
     drop_rules_for_others(modded, modded_path, ours)
     drop_abilities_moved_to_others(modded, stock, modded_path, ours)
-    modded.tables["ObsoletePolicies"] = without_unknown_cards(
-        modded.tables["ObsoletePolicies"],
-        {f"POLICY_{name.upper()}" for name in ours.file("policies")},
-    )
+    name_new_cards(modded)
     drop_level_above_ecstatic(modded)
+    drop_modifiers_taken_away(modded, ours)
     written: dict[str, int] = {}
     revalued: set[str] = set()
     left: dict[str, list[str]] = {}
@@ -731,7 +908,18 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
         if table in NODE_TABLES:
             continue
         if added := sorted(set(after) - set(before)):
-            new_rows[table] = added
+            if table == "Policies":
+                for entry in added:
+                    ours.file("policies")[entry] = {"effects": {}}
+                    for field, value in after[entry].items():
+                        ours.write(table, entry, field, whole(value))
+                written["new cards"] = len(added)
+                revalued |= {f"policies/{entry}/new" for entry in added}
+            elif table == "UnitProductionCards":
+                for entry in added:
+                    ours.write(table, entry, "classes", after[entry]["classes"])
+            else:
+                new_rows[table] = added
         for entry in sorted(set(before) - set(after)):
             if ours.remove(table, entry):
                 written[table] = written.get(table, 0) + 1
@@ -746,6 +934,20 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     ]
     problems += [
         f"{path} differs in its amount alone" for path in STILL_DIFFERENT.keys() - unlike.keys()
+    ]
+
+    left_out = ability_values.card_parts_left_out(
+        stock.tables, modded.tables, fidelity.load_ours
+    )
+    parts = {
+        **ability_values.CARD_PARTS_NOT_CARRIED, **ability_values.GOVERNMENT_PARTS_NOT_CARRIED,
+    }
+    problems += [
+        f"{card} {modifier}: nothing of ours says it"
+        for card, modifier in sorted(left_out) if modifier not in parts
+    ]
+    problems += [
+        f"{modifier} is carried" for modifier in parts.keys() - {name for _, name in left_out}
     ]
 
     # Read the result again the way the audit reads the shipped files.
@@ -771,6 +973,7 @@ def build(mod: Path, stock_path: Path, modded_path: Path):
     report += [f"  {table}: {count}" for table, count in written.items()]
     report += [f"not carried, {why}: {', '.join(rows)}" for why, rows in left.items()]
     report += [f"new in {table}: {', '.join(rows)}" for table, rows in new_rows.items()]
+    report += [f"left out of a card, {name}: {why}" for name, why in parts.items()]
     report += [f"carried by its amount alone, {path}: {why}" for path, why in STILL_DIFFERENT.items()]
     report.append(modifier_report(stock.tables, modded.tables))
     return files, report, problems

@@ -52,6 +52,7 @@ TABLES = {
         )
     },
     "RequirementSets": "RequirementSetId",
+    "TypeTags": ("Type", "Tag"),
 }
 
 
@@ -62,14 +63,37 @@ class Ability:
     ``scale`` turns the game's number into ours: -1 where the game takes away
     what our key calls a reduction, 100 where ours is a percentage. ``add`` sums
     the modifiers, which otherwise have to agree. ``requirement`` reads a
-    requirement's argument in place of a modifier's.
+    requirement's argument in place of a modifier's; a requirement no ruleset
+    row names is a 0. ``asks`` is what the modifier's subject has to be asked,
+    where two of our keys are one modifier under different conditions: the
+    values of the requirements' arguments, or nothing.
+
+    ``scale`` has one part for each modifier where each is worth something else:
+    1 a level is 1, 2 and 3. ``whom`` is a requirement, or what one asks for, that
+    the modifier has to have: a number for that condition alone. ``given_by`` is
+    the modifier that hands out the ability this one is part of: a ruleset can
+    take the first away and leave the second. ``owner`` is who has to have it, where
+    a ruleset gives it to somebody else. ``tagged`` is a class of unit, and
+    the names are abilities then: 1 for those that reach it.
+
+    ``unasked`` is a modifier without a condition, and ``pays`` one for this yield,
+    or with "" for none: a ruleset can turn Favor into Culture under one name.
+
+    A number of a policy card or a government counts only the modifiers it has.
     """
 
     modifiers: tuple[str, ...]
     argument: str = "Amount"
-    scale: float = 1
+    scale: float | tuple[float, ...] = 1
     add: bool = False
     requirement: bool = False
+    asks: tuple[str, ...] | None = None
+    whom: str | None = None
+    given_by: str | None = None
+    owner: str | None = None
+    tagged: str | None = None
+    unasked: bool = False
+    pays: str | None = None
 
 
 def by(*modifiers: str, **how) -> Ability:
@@ -82,10 +106,175 @@ def halves(card: str) -> Ability:
     return by(f"{rows}_POP", f"{rows}_ADJACENCY", add=True)
 
 
+YIELDS = ("food", "production", "gold", "science", "culture", "faith")
+ATTACKING = "REQUIREMENT_PLAYER_IS_ATTACKING"
+
+
+def every_yield(path: str, *modifiers: str) -> dict[str, Ability]:
+    """One modifier for six yields, which we write one by one."""
+    return {f"{path}/{name}": by(*modifiers) for name in YIELDS}
+
+
+def kept(government: str, abilities: dict[str, Ability]) -> dict[str, Ability]:
+    """What a government pays and its legacy card goes on paying."""
+    return {
+        f"{place}/{field}": ability
+        for place in (
+            f"governments/{government}/effects", f"policies/gov_{government}/legacy_effects",
+        )
+        for field, ability in abilities.items()
+    }
+
+
+def trade(*rows: str) -> Ability:
+    return by(*(f"{row}{end}" for row in rows for end in ("ALLY", "SUZERAIN")))
+
+
+GOVERNMENTS: dict[str, Ability] = {
+    **kept("autocracy", {
+        **every_yield("capital_yields", "AUTOCRACY_CAPITAL"),
+        **every_yield(
+            "government_district_yields", "AUTOCRACY_PLAZA_DISTRICT",
+            "AUTOCRACY_DIPLOMATIC_DISTRICT",
+        ),
+        "monument_yields/food": by("BBG_MONUMENT_FOOD_AUTOCRACY_1_DISTRICT"),
+        "monument_yields/production": by("BBG_MONUMENT_PRODUCTION_AUTOCRACY_1_DISTRICT"),
+    }),
+    # A row for each promotion, all but the Giant Death Robot's, gives the 1.
+    **kept("oligarchy", {
+        "promotion_combat_strength":
+            by(
+                "BBG_OLIGARCHY_BONUS_COMBAT_MODIFIER",
+                given_by="BBG_OLIGARCHY_PROMOTION_AMBUSH_GIVER",
+            ),
+    }),
+    "governments/oligarchy/effects/melee_combat_strength":
+        by("OLIGARCHY_MELEE_BUFF", given_by="OLIGARCHY_MELEE"),
+    "policies/gov_oligarchy/legacy_effects/melee_combat_strength":
+        by("OLIGARCHY_LEGACY_MELEE_BUFF", given_by="OLIGARCHY_LEGACY_MELEE"),
+    "governments/oligarchy/effects/unit_xp_pct":
+        by("OLIGARCHY_UNIT_EXPERIENCE", "BBG_OLIGARCHY_UNIT_EXPERIENCE", add=True),
+    "policies/gov_oligarchy/legacy_effects/unit_xp_pct": by("BBG_OLIGARCHY_UNIT_EXPERIENCE"),
+    "governments/oligarchy/effects/civilian_home_start_movement":
+        by("BBG_OLIGARCHY_UNIT_MOVEMENT_NON_MILITARY"),
+    **kept("monarchy", {
+        "walled_city_diplomatic_favor": by("MONARCHY_STARFORT_FAVOR", pays=""),
+        "renaissance_walls_culture": by("MONARCHY_STARFORT_FAVOR", pays="YIELD_CULTURE"),
+    }),
+    **kept("merchant_republic", {
+        "naval_movement":
+            by(
+                "BBG_MERCHANT_REPUBLIC_MOVEMENT_BUFF",
+                given_by="BBG_MERCHANT_REPUBLIC_SEA_MOVEMENT",
+            ),
+        "embarked_movement": by("BBG_MERCHANT_REPUBLIC_EMBARKED_MOVEMENT"),
+    }),
+    **kept("communism", {"governor_production_per_pop": by("COMMUNISM_PRODUCTIVE_PEOPLE")}),
+    "governments/communism/effects/science_pct": by("COMMUNISM_SCIENCE"),
+    "governments/communism/effects/campus_science_pct": by("BBG_COMMUNISM_SCIENCE_BONUS"),
+    **kept("democracy", {
+        "allied_suzerain_trade_food":
+            trade("DEMOCRACY_TRADEROUTEFOODFROM", "DEMOCRACY_TRADEROUTEFOODTO"),
+        "allied_suzerain_trade_production":
+            trade("DEMOCRACY_TRADEROUTEPRODUCTIONFROM", "DEMOCRACY_TRADEROUTEPRODUCTIONTO"),
+        "allied_suzerain_trade_gold":
+            trade("BBG_DEMOCRACY_TRADE_ROUTE_GOLD_FROM_", "BBG_DEMOCRACY_TRADE_ROUTE_GOLD_TO_"),
+        "alliance_points": by("DEMOCRACY_ALLIANCEPOINTS"),
+    }),
+    "governments/democracy/effects/euphoric_yield_pct":
+        by(
+            "BBG_DEMOCRACY_EMPIRE_EUPHORIC_CULTURE", "BBG_DEMOCRACY_EMPIRE_EUPHORIC_FAITH",
+            "BBG_DEMOCRACY_EMPIRE_EUPHORIC_GOLD",
+        ),
+    **kept("fascism", {"war_weariness_reduction_pct": by("FASCISM_WAR_WEARINESS", scale=-1)}),
+    "governments/fascism/effects/attack_combat_strength":
+        by("FASCISM_ATTACK_BUFF", given_by="FASCISM_ATTACK", whom=ATTACKING),
+    "governments/fascism/effects/combat_strength":
+        by("FASCISM_ATTACK_BUFF", given_by="FASCISM_ATTACK", unasked=True),
+    "governments/fascism/effects/strength_reaches_robots":
+        by("ABILITY_FASCISM_ATTACK_BUFF", tagged="CLASS_GIANT_DEATH_ROBOT"),
+    "policies/gov_fascism/legacy_effects/attack_combat_strength":
+        by("FASCISM_LEGACY_ATTACK_BUFF", given_by="FASCISM_LEGACY_ATTACK", whom=ATTACKING),
+    "policies/gov_fascism/legacy_effects/away_combat_strength":
+        by(
+            "FASCISM_LEGACY_ATTACK_BUFF", given_by="FASCISM_LEGACY_ATTACK",
+            whom="REQUIREMENT_UNIT_IN_OWNER_TERRITORY",
+        ),
+    "policies/gov_fascism/legacy_effects/strength_reaches_robots":
+        by("ABILITY_FASCISM_LEGACY_ATTACK_BUFF", tagged="CLASS_GIANT_DEATH_ROBOT"),
+    "governments/corporate_libertarianism/effects/commercial_encampment_production_pct":
+        by(
+            "CORPORATE_LIBERTARIANISM_COMMERCIAL_HUB_PRODUCTION",
+            "CORPORATE_LIBERTARIANISM_ENCAMPMENT_PRODUCTION",
+        ),
+    "governments/corporate_libertarianism/effects/science_pct":
+        by("CORPORATE_LIBERTARIANISM_SCIENCE_PENALTY"),
+    "governments/corporate_libertarianism/effects/combat_strength":
+        by(
+            "BBG_CORPORATE_LIBERALISM_COMBAT_STRENGTH_MODIFIER",
+            given_by="BBG_CORPORATE_LIBERALISM_COMBAT_STRENGTH_GIVER",
+        ),
+    **{
+        f"governments/corporate_libertarianism/effects/{field}":
+            by(
+                "BBG_CORPORATE_LIBERALISM_COMBAT_STRENGTH_ABILITY",
+                tagged="CLASS_ALL_COMBAT_UNITS",
+            )
+        for field in ("strength_reaches_robots", "strength_reaches_carriers")
+    },
+    "governments/corporate_libertarianism/effects/commercial_hub_gold_pct":
+        by("BBG_CORPORATE_LIBERALISM_GOLD_CHUB"),
+    "governments/corporate_libertarianism/effects/armed_city_unit_production_pct":
+        by("BBG_CORPORATE_LIBERALISM_UNIT_PRODUCTION"),
+    "governments/corporate_libertarianism/effects/fuel_per_turn":
+        by(*(
+            f"BBG_GOV_CORPORATE_LIBERALISM_{fuel}_ACCUMULATION_MODIFIER"
+            for fuel in ("ALUMINUM", "OIL", "URANIUM")
+        )),
+    "governments/digital_democracy/effects/combat_strength":
+        by("DIGITAL_DEMOCRACY_DEBUFF", given_by="DIGITAL_DEMOCRACY_COMBAT_STRENGTH_PENALTY"),
+    "governments/digital_democracy/effects/incoming_tourism_pct":
+        by("BBG_DIGITAL_DEMOCRACY_REDUCE_OPPONENT_TOURISM", argument="Modifier", scale=-1),
+    # Every district but the City Center.
+    "governments/digital_democracy/effects/tourism_per_district":
+        by(*(
+            f"BBG_DIGITAL_DEMOCRACY_TOURISM_DISTRICT_{district}_MODIFIER"
+            for district in (
+                "AERODROME", "AQUEDUCT", "CAMPUS", "CANAL", "COMMERCIAL_HUB", "DAM",
+                "DIPLOMATIC_QUARTER", "ENCAMPMENT", "ENTERTAINMENT_COMPLEX", "GOVERNMENT",
+                "HARBOR", "HOLY_SITE", "INDUSTRIAL_ZONE", "NEIGHBORHOOD", "PRESERVE",
+                "SPACEPORT", "THEATER", "WATER_ENTERTAINMENT_COMPLEX",
+            )
+        )),
+    "governments/synthetic_technocracy/effects/power_per_city":
+        by("SYNTHETIC_TECHNOCRACY_CITY_POWER"),
+    "governments/synthetic_technocracy/effects/project_production_pct":
+        by("SYNTHETIC_TECHNOCRACY_CITY_PROJECT_PRODUCTION"),
+    "governments/synthetic_technocracy/effects/space_project_production_pct":
+        by(*(
+            f"BBG_TECHNOCRACY_SYNTHETIC_PROJECT_{project}_BONUS_PROD"
+            for project in (
+                "LAUNCH_EARTH_SATELLITE", "LAUNCH_MOON_LANDING", "LAUNCH_MARS_BASE",
+                "LAUNCH_EXOPLANET_EXPEDITION", "ORBITAL_LASER", "TERRESTRIAL_LASER",
+            )
+        )),
+    # The four districts, and the ones that replace them.
+    "governments/synthetic_technocracy/effects/works_production_pct":
+        by(*(
+            f"BBG_TECHNOCRACY_SYNTHETIC_DISTRICT_{district}_BONUS_PRODUCTION_{what}"
+            for district in (
+                "CAMPUS", "OBSERVATORY", "SEOWON", "HARBOR", "COTHON", "ROYAL_NAVY_DOCKYARD",
+                "INDUSTRIAL_ZONE", "HANSA", "OPPIDUM", "SPACEPORT",
+            )
+            for what in ("DISTRICT", "BUILDING")
+        )),
+}
+
 # Only whether the modifier is there: it has no amount.
 THERE = "(attached)"
 
 KEYED: dict[str, Ability] = {
+    **GOVERNMENTS,
     # Beliefs.
     "beliefs/pantheon/city_patron_goddess/effects/first_district_production_pct":
         by("CITY_PATRON_GODDESS_DISTRICT_PRODUCTION_MODIFIER"),
@@ -131,8 +320,6 @@ KEYED: dict[str, Ability] = {
             "DEFENSEOFMOTHERLAND_MODERN_SUPPORT_PRODUCTION",
         ),
     "policies/free_market/effects/commercial_building_gold_pct": halves("FREEMARKET"),
-    "policies/gov_communism/legacy_effects/governor_production_per_pop":
-        by("COMMUNISM_PRODUCTIVE_PEOPLE"),
     "policies/grand_opera/effects/theater_building_culture_pct": halves("GRANDOPERA"),
     "policies/limes/effects/wall_production_pct":
         by(
@@ -146,8 +333,126 @@ KEYED: dict[str, Ability] = {
         by("PROFESSIONAL_ARMY_UNITUPGRADEDISCOUNT"),
     "policies/rationalism/effects/campus_building_science_pct": halves("RATIONALISM"),
     "policies/simultaneum/effects/holy_site_building_faith_pct": halves("SIMULTANEUM"),
-    "governments/communism/effects/governor_production_per_pop":
-        by("COMMUNISM_PRODUCTIVE_PEOPLE"),
+    # Cards Better Balanced Game rebuilds, and its new ones. A number the shipped
+    # rules have no modifier for is a 0 in them.
+    **{
+        f"policies/{card}/effects/{district}_adjacency_pct": by(*modifiers, add=True)
+        for card, district, modifiers in (
+            ("craftsmen", "industrial_zone", ("CRAFTSMEN_DISTRICTPRODUCTION",)),
+            ("empirical_method", "campus", ("BBG_EMPIRICAL_METHOD_SCIENCE",)),
+            ("master_artisans", "industrial_zone", ("BBG_MASTER_ARTISANS_PROD",)),
+            ("natural_philosophy", "campus", ("NATURALPHILOSOPHY_DISTRICTSCIENCE",)),
+            ("naval_infrastructure", "harbor", ("NAVALINFRASTRUCTURE_HARBORGOLD",)),
+            ("town_charters", "commercial_hub", ("TOWNCHARTERS_DISTRICTGOLD",)),
+        )
+    },
+    **{
+        f"policies/{card}/effects/city_yield_with:{what}": by(modifier)
+        for card, what, modifier in (
+            ("craftsmen", "industrial_zone:production", "BBG_CRAFTSMEN_FLAT_PROD"),
+            ("kolkhoz", "campus:food", "BBG_KOLKHOZ_FOOD_CAMPUS"),
+            ("kolkhoz", "campus:production", "BBG_KOLKHOZ_PROD_CAMPUS"),
+            ("kolkhoz", "industrial_zone:food", "BBG_KOLKHOZ_FOOD_IZ"),
+            ("kolkhoz", "industrial_zone:production", "BBG_KOLKHOZ_PROD_IZ"),
+            ("natural_philosophy", "campus:science", "BBG_NATURAL_PHILOSOPHY_FLAT_SCIENCE"),
+            ("naval_infrastructure", "harbor:gold", "BBG_NAVAL_INFRASTRUCTURE_FLAT_GOLD"),
+            ("town_charters", "commercial_hub:gold", "BBG_TOWNCHARTERS_FLAT_GOLD"),
+        )
+    },
+    **{
+        f"policies/{card}/effects/building_yield:{what}": by(modifier)
+        for card, what, modifier in (
+            ("military_research", "armory:science", "BBG_MILITARYRESEARCH_ARMORY_SCIENCE_MODIFIER"),
+            ("military_research", "hangar:science", "BBG_MILITARYRESEARCH_HANGAR_SCIENCE_MODIFIER"),
+            ("military_research", "medieval_walls:science",
+             "BBG_MILITARYRESEARCH_MEDIEVALWALLS_SCIENCE_MODIFIER"),
+            ("military_research", "shipyard:science",
+             "BBG_MILITARYRESEARCH_SHIPYARD_SCIENCE_MODIFIER"),
+            ("third_alternative", "seaport:culture",
+             "BBG_THIRDALTERNATIVE_SEAPORT_CULTURE_MODIFIER"),
+            ("third_alternative", "seaport:gold", "BBG_THIRDALTERNATIVE_SEAPORT_GOLD_MODIFIER"),
+        )
+    },
+    "policies/arms_race/effects/nuclear_device_production_pct":
+        by("BBG_ARMS_RACE_FASTER_NUKE", "BBG_ARMS_RACE_FASTER_THERMO"),
+    "policies/battlefield_medicine/effects/foreign_land_heal":
+        by("BBG_BATTLEFIELD_MEDICINE_HEAL_ENEMY", "BBG_BATTLEFIELD_MEDICINE_HEAL_NEUTRAL"),
+    "policies/caravansaries/effects/international_trade_production":
+        by("BBG_CARAVANSARIES_TRADEROUTEPRODUCTION"),
+    "policies/triangular_trade/effects/international_trade_production":
+        by("BBG_TRIANGULAR_TRADE_TRADEROUTEPRODUCTION"),
+    "policies/collectivization/effects/domestic_trade_production":
+        by("COLLECTIVIZATION_INTERNAL_TRADE_PRODUCTION"),
+    "policies/collectivization/effects/trade_gold": by("BBG_COLLECTIVIZATION_GOLD"),
+    "policies/colonial_offices/effects/foreign_continent_production_pct":
+        by("COLONIALTAXES_FOREIGNPRODUCTION"),
+    "policies/discipline/effects/barbarian_combat": by("DISCIPLINE_BARBARIANCOMBAT"),
+    "policies/discipline/effects/recon_sight": by("BBG_DISCIPLINE_RECON_VISION"),
+    "policies/equestrian_orders/effects/early_strategic_resource_income":
+        by("BBG_POLICY_GIVE_FREE_HORSE", "BBG_POLICY_GIVE_FREE_IRON"),
+    "policies/drill_manuals/effects/industrial_strategic_resource_income":
+        by("BBG_POLICY_GIVE_FREE_COAL", "BBG_POLICY_GIVE_FREE_NITER"),
+    "policies/resource_management/effects/modern_strategic_resource_income":
+        by("BBG_POLICY_GIVE_FREE_ALUMINUM", "BBG_POLICY_GIVE_FREE_OIL"),
+    "policies/resource_management/effects/improved_strategic_production":
+        by("BBG_RESOURCE_MANAGEMENT_IMPROVED_STRATEGIC_RESOURCE_PRODUCTION"),
+    "policies/military_standardization/effects/upgrade_gold_discount_pct":
+        by("BBG_UPGRADE_DISCOUNT_45"),
+    "policies/force_modernization/effects/upgrade_gold_discount_pct":
+        by("BBG_UPGRADE_DISCOUNT_50", "PROFESSIONAL_ARMY_UNITUPGRADEDISCOUNT", add=True),
+    "policies/force_modernization/effects/strategic_unit_cost_discount_pct":
+        by("PROFESSIONAL_ARMY_RESOURCE_DISCOUNT_MODIFIER_CPLMOD"),
+    "policies/retinues/effects/strategic_unit_cost_discount_pct":
+        by("PROFESSIONAL_ARMY_RESOURCE_DISCOUNT_MODIFIER_CPLMOD"),
+    "policies/gunboat_diplomacy/effects/gold_per_envoy":
+        by("MERCHANTCONFEDERATION_INFLUENCETOKENGOLD"),
+    "policies/gunboat_diplomacy/effects/open_city_state_borders":
+        by("GUNBOATDIPLOMACY_OPENBORDERS", argument=THERE),
+    "policies/sovereign_state/effects/open_city_state_borders":
+        by("GUNBOATDIPLOMACY_OPENBORDERS", argument=THERE),
+    "policies/insulae/effects/housing_at_1_district":
+        by("INSULAE_SPECIALTYHOUSING", asks=("1",)),
+    "policies/insulae/effects/housing_at_2_districts":
+        by("INSULAE_SPECIALTYHOUSING", asks=("2",)),
+    "policies/liberalism/effects/amenity_at_1_district":
+        by("LIBERALISM_SPECIALTYAMENITY", asks=("1",)),
+    "policies/liberalism/effects/amenity_at_2_districts":
+        by("LIBERALISM_SPECIALTYAMENITY", asks=("2",)),
+    "policies/medina_quarter/effects/housing_at_3_districts":
+        by("MEDINAQUARTER_SPECIALTYHOUSING"),
+    "policies/medina_quarter/effects/housing_per_specialty_district":
+        by("BBG_MEDINA_HOUSING_DISTRICT"),
+    "policies/military_command_center/effects/aerodrome_production_pct":
+        by(
+            "BBG_MILITARY_COMMAND_CENTER_AERODROME_BUILDING_PRODUCTION",
+            "BBG_MILITARY_COMMAND_CENTER_AERODROME_PRODUCTION",
+        ),
+    "policies/military_command_center/effects/military_port_production_pct":
+        by(
+            "VETERANCY_ENCAMPMENT_BUILDINGS_PRODUCTION", "VETERANCY_ENCAMPMENT_PRODUCTION",
+            "VETERANCY_HARBOR_BUILDINGS_PRODUCTION", "VETERANCY_HARBOR_PRODUCTION",
+        ),
+    "policies/praetorium/effects/governor_loyalty": by("PRAETORIUM_GOVERNORIDENTITY"),
+    "policies/praetorium/effects/conquered_city_production_pct":
+        by("BBG_PRAETORIUM_PRODUCTION_TO_CONQUERED_CITIES"),
+    # The game counts alliance points in quarters.
+    "policies/prosperity_pact/effects/alliance_points_per_turn":
+        by("BBG_PROSPERITY_PACT_ALLIANCE_POINTS", scale=0.25),
+    "policies/raj/effects/suzerain_all_yields":
+        by(*(f"RAJ_{name}PERTRIBUTARY" for name in ("CULTURE", "FAITH", "GOLD", "SCIENCE"))),
+    **{
+        f"policies/raj/effects/city_state_route_{ours}": by(f"BBG_RAJ_CITY_TRADE_ROUTE_{theirs}")
+        for ours, theirs in (
+            ("culture", "CULTURE"), ("faith", "FAITH"), ("food", "FOOD"),
+            ("production", "PROD"), ("science", "SCIENCE"),
+        )
+    },
+    "policies/religious_orders/effects/religious_unit_foreign_spread_pct":
+        by("BBG_RELIGIOUS_ORDERS_MORE_EFFECTIVE"),
+    "policies/sports_media/effects/city_amenities":
+        by("SPORTSMEDIA_STADIUMENTERTAINMENT", asks=()),
+    "policies/sports_media/effects/stadium_amenity":
+        by("SPORTSMEDIA_STADIUMENTERTAINMENT", asks=("BUILDING_STADIUM",)),
     # Governors.
     "governors/amani/promotions/emissary/effects/foreign_city_loyalty":
         by("EMISSARY_IDENTITY_PRESSURE_TO_FOREIGN_CITIES", scale=-1),
@@ -226,8 +531,77 @@ KEYED: dict[str, Ability] = {
         by("TRAIT_LAND_ARMIES_COMBAT_STRENGTH", "TRAIT_LAND_CORPS_COMBAT_STRENGTH"),
 }
 
+KILL = "PercentDefeatedStrength"
 # ``data/abilities.json`` names a modifier outright. These say more than that.
 NAMED: dict[str, Ability] = {
+    # Leaders' own Combat Strength.
+    "ambiorix_ranged": by("ABILITY_AMBIORIX_NEIGHBOR_COMBAT_BONUS", tagged="CLASS_RANGED"),
+    "barbarossa_combat_bonus_vs_unique_units":
+        by(
+            "BARBAROSSA_COMBAT_BONUS_VS_CITY_STATES",
+            whom="REQUIREMENT_OPPONENT_UNIT_TAG_MATCHES",
+        ),
+    "bbg_science_on_kills": by("BBG_SCIENCE_ON_KILLS", argument=KILL),
+    "bbg_sumer_influence_point_per_alliance_level":
+        by(
+            *(f"BBG_SUMER_INFLUENCE_POINT_PER_ALLIANCE_LEVEL_{level}" for level in (1, 2, 3)),
+            scale=(1, 1 / 2, 1 / 3),
+        ),
+    "bbg_summer_combat_ally":
+        by(
+            *(f"BBG_SUMMER_COMBAT_ALLY_{level}" for level in (1, 2, 3)),
+            scale=(1, 1 / 2, 1 / 3),
+        ),
+    "genghis_khan_heavy_cavalry":
+        by(
+            "TRAIT_CAVALRY_CAPTURE_CAVALRY", "TRAIT_COMBAT_BONUS_FOR_CAVALRY",
+            argument=THERE, whom="PROMOTION_CLASS_HEAVY_CAVALRY",
+        ),
+    "hojo_tokimune_combat_bonus":
+        by("HOJO_TOKIMUNE_COASTAL_COMBAT_BONUS", "HOJO_TOKIMUNE_SHALLOW_WATER_COMBAT_BONUS"),
+    "leader_all_combat_units":
+        by(
+            "ABILITY_PHILIP_II_COMBAT_BONUS_OTHER_RELIGION",
+            "ABILITY_TOMYRIS_BONUS_VS_WOUNDED_UNITS",
+            tagged="CLASS_ALL_COMBAT_UNITS",
+        ),
+    "leader_warrior_monk":
+        by(
+            "ABILITY_AMBIORIX_NEIGHBOR_COMBAT_BONUS",
+            "ABILITY_HOJO_TOKIMUNE_COASTAL_COMBAT_BONUS",
+            "ABILITY_MUTAL_COMBAT_STRENGTH_NEAR_CAPITAL",
+            tagged="CLASS_WARRIOR_MONK",
+        ),
+    "menelik_hills_combat": by("MENELIK_HILLS_COMBAT", given_by="TRAIT_HILLS_COMBAT"),
+    "montezuma_aircraft":
+        by("ABILITY_MONTEZUMA_COMBAT_BONUS_PER_LUXURY", tagged="CLASS_AIRCRAFT"),
+    "nihang_strength":
+        by(*(f"NIHANG_{name}_STRENGTH" for name in ("ACADEMY", "ARMORY", "BARRACKS"))),
+    "trait_adjust_jointwar_experience":
+        by("TRAIT_ADJUST_JOINTWAR_EXPERIENCE", argument="Range"),
+    "trait_adjust_jointwar_plunder":
+        by("TRAIT_ADJUST_JOINTWAR_PLUNDER", argument="Multiplier"),
+    "trait_faith_into_science_hills":
+        by("TRAIT_FAITH_INTO_CULTURE_HILLS", "TRAIT_FAITH_INTO_SCIENCE_HILLS"),
+    "trait_faith_into_science_resource":
+        by(
+            "TRAIT_FAITH_INTO_CULTURE_HILLS", "TRAIT_FAITH_INTO_SCIENCE_HILLS",
+            whom="REQUIREMENT_PLOT_RESOURCE_VISIBLE",
+        ),
+    "trait_grant_culture_unit_trained_bronze_working":
+        by("TRAIT_GRANT_CULTURE_UNIT_TRAINED", argument=THERE, whom="TECH_BRONZE_WORKING"),
+    "trait_leader_faith_kills": by("TRAIT_LEADER_FAITH_KILLS", argument=KILL),
+    "trieu_unfriendly_movement":
+        by("TRIEU_UNFRIENDLY_MOVEMENT", owner="ABILITY_TRIEU_FEATURES"),
+    "voi_chien_unfriendly_movement":
+        by("TRIEU_UNFRIENDLY_MOVEMENT", owner="ABILITY_VOI_CHIEN"),
+    "trieu_features_robot": by("ABILITY_TRIEU_FEATURES", tagged="CLASS_GIANT_DEATH_ROBOT"),
+    # The league's colonies are far away and not overseas.
+    "colony_distance_from_capital":
+        by(
+            "BBG_REQUIRES_OBJECT_8_TILES_OR_MORE_FROM_CAPITAL",
+            argument="MinDistance", requirement=True,
+        ),
     "minor_civ_ayutthaya_culture_complete_building":
         by("MINOR_CIV_AYUTTHAYA_CULTURE_COMPLETE_BUILDING", argument="BuildingProductionPercent"),
     "minor_civ_ngazargamu_armory_purchase_bonus":
@@ -306,13 +680,98 @@ def value_of(text: str, eras: list[str]):
     return amounts.pop()
 
 
-def worth(tables: dict, held: dict, ability: Ability, eras: list[str]):
+# The tables whose entries are carried whole, and what the game calls them.
+WHOLE = {
+    "policies": ("PolicyModifiers", "POLICY_"),
+    "governments": ("GovernmentModifiers", "GOVERNMENT_"),
+}
+
+
+def card_of(path: str) -> tuple[str, str] | None:
+    """The policy card or government a number of ours belongs to, by the game's
+    table and name."""
+    name, _, rest = path.partition("/")
+    if name not in WHOLE:
+        return None
+    table, prefix = WHOLE[name]
+    return table, prefix + rest.partition("/")[0].upper()
+
+
+def asked(tables: dict, modifier: str) -> tuple[str, ...]:
+    """The arguments of the requirements a modifier has for its subject."""
+    name = tables["Modifiers"].get((modifier,), {}).get("SubjectRequirementSetId")
+    wanted = {
+        row["RequirementId"]
+        for row in tables["RequirementSetRequirements"].values()
+        if name and row["RequirementSetId"] == name
+    }
+    return tuple(sorted(
+        row["Value"] for key, row in tables["RequirementArguments"].items() if key[0] in wanted
+    ))
+
+
+def has_condition(tables: dict, modifier: str, what: str) -> bool:
+    """Whether a modifier has a requirement of this type, or one that names this."""
+    row = tables["Modifiers"].get((modifier,), {})
+    sets = {row.get("OwnerRequirementSetId"), row.get("SubjectRequirementSetId")} - {None, ""}
+    wanted = {
+        row["RequirementId"]
+        for row in tables["RequirementSetRequirements"].values()
+        if row["RequirementSetId"] in sets
+    }
+    return any(
+        tables["Requirements"].get((name,), {}).get("RequirementType") == what for name in wanted
+    ) or any(
+        key[0] in wanted and row["Value"] == what
+        for key, row in tables["RequirementArguments"].items()
+    )
+
+
+def holds(tables: dict, held: dict, ability: Ability, card: tuple | None, modifier: str) -> bool:
+    """Whether somebody has the modifier, in the way the number of ours means."""
+    owners = held.get(modifier, set())
+    # The card hands the ability out, and the modifier is the ability's.
+    of_card = held.get(ability.given_by, set()) if ability.given_by else owners
+    if not owners or card and card not in of_card:
+        return False
+    if ability.unasked and any(
+        tables["Modifiers"].get((modifier,), {}).get(column)
+        for column in ("OwnerRequirementSetId", "SubjectRequirementSetId")
+    ):
+        return False
+    if ability.pays is not None:
+        paid = tables["ModifierArguments"].get((modifier, "YieldType"), {}).get("Value", "")
+        if paid != ability.pays:
+            return False
+    if ability.owner and ability.owner not in {name for _, name in owners}:
+        return False
+    if ability.given_by and not held.get(ability.given_by):
+        return False
+    if ability.whom and not has_condition(tables, modifier, ability.whom):
+        return False
+    return ability.asks is None or asked(tables, modifier) == ability.asks
+
+
+def worth(
+    tables: dict, held: dict, ability: Ability, eras: list[str], card: tuple | None = None,
+):
     """The number the database gives one ability: 0 when nobody has it."""
+    if ability.tagged:
+        reached = {(name, ability.tagged) in tables["TypeTags"] for name in ability.modifiers}
+        if len(reached) != 1:
+            raise ValueError(f"{', '.join(ability.modifiers)} differ about {ability.tagged}")
+        return int(reached.pop())
     found = []
-    for modifier in ability.modifiers:
+    scales = ability.scale
+    if not isinstance(scales, tuple):
+        scales = (scales,) * len(ability.modifiers)
+    for modifier, scale in zip(ability.modifiers, scales, strict=True):
         if ability.requirement:
             row = tables["RequirementArguments"].get((modifier, ability.argument))
-        elif not held.get(modifier):
+            if row is None and (modifier,) not in tables["Requirements"]:
+                found.append(0)
+                continue
+        elif not holds(tables, held, ability, card, modifier):
             found.append(0)
             continue
         elif ability.argument == THERE:
@@ -323,7 +782,7 @@ def worth(tables: dict, held: dict, ability: Ability, eras: list[str]):
         if row is None:
             raise KeyError(f"{modifier} has no {ability.argument}")
         value = value_of(row["Value"], eras)
-        found.append(value if isinstance(value, str) else round(value * ability.scale, 6))
+        found.append(value if isinstance(value, str) else round(value * scale, 6))
     if ability.add:
         return sum(found)
     if len(set(found)) != 1:
@@ -374,20 +833,38 @@ def circumstances(tables: dict, modifier: str, own: set) -> dict[str, object]:
     }
 
 
+# A modifier under another condition than in the game, where another number of
+# ours has the rest.
+CONDITIONS_TOLD = {
+    "TOMYRIS_BONUS_VS_WOUNDED_UNITS": "bbg_tomyris_bonus_vs_wounded_units_medieval_modifier",
+}
+
+
 def told_apart(before: dict, after: dict, load) -> dict[str, list[str]]:
     """The numbers whose modifiers two databases do not merely value differently,
     with what differs. One that nobody has any more is a 0 and is left out."""
     pairs = abilities(load)
     own = {(name, pair.argument) for pair in pairs.values() for name in pair.modifiers}
     had, held = attachments(before), attachments(after)
+    conditions = {*CONDITIONS_TOLD, *(
+        name for pair in pairs.values() if pair.whom or pair.unasked for name in pair.modifiers
+    )}
     found: dict[str, list[str]] = {}
     for path, pair in pairs.items():
+        card = card_of(path)
         for modifier in pair.modifiers:
-            if pair.requirement or not held.get(modifier):
+            if pair.requirement or pair.tagged or not holds(after, held, pair, card, modifier):
+                continue
+            # What one ruleset adds has nothing to be compared with.
+            if not holds(before, had, pair, card, modifier):
                 continue
             was, now = circumstances(before, modifier, own), circumstances(after, modifier, own)
-            unlike = [part for part in was if was[part] != now[part]]
-            if had.get(modifier) != held[modifier]:
+            unlike = [
+                part for part in was
+                if was[part] != now[part]
+                and not (modifier in conditions and part in ("for whom", "to what"))
+            ]
+            if card is None and pair.owner is None and had.get(modifier) != held[modifier]:
                 unlike.append("owner")
             if unlike:
                 found.setdefault(path, []).append(f"{modifier}: {', '.join(unlike)}")
@@ -399,10 +876,170 @@ def project_abilities(tables: dict, eras: list[str], load) -> dict[str, dict]:
         return {}
     held = attachments(tables)
     return {
-        path: {"value": worth(tables, held, ability, eras)}
+        path: {"value": worth(tables, held, ability, eras, card_of(path))}
         for path, ability in abilities(load).items()
     }
 
 
 def ours_abilities(load) -> dict[str, dict]:
     return {path: {"value": at(load, path)} for path in abilities(load)}
+
+
+# ------------------------------------------- cards that hurry units of an era
+
+# The game has a modifier for each class of unit in each era, and we have an
+# effect for each family of classes with the eras beside it.
+UNIT_PRODUCTION = "MODIFIER_PLAYER_CITIES_ADJUST_UNIT_TAG_ERA_PRODUCTION"
+PRODUCTION_CLASSES = {
+    "infantry_production_pct": ("melee", "anti_cavalry", "ranged"),
+    "recon_production_pct": ("recon",),
+    "siege_production_pct": ("siege",),
+    "cavalry_production_pct": ("light_cavalry", "heavy_cavalry"),
+    "naval_production_pct": ("naval_melee", "naval_ranged", "naval_raider"),
+    "naval_raider_production_pct": ("naval_raider",),
+    "carrier_production_pct": ("naval_carrier",),
+    "air_production_pct": ("air_fighter", "air_bomber"),
+    "support_production_pct": ("support",),
+}
+# The eras a unit can be of: the game has no row for the Future era.
+UNIT_ERAS = tuple(range(8))
+
+
+def project_unit_production(tables: dict, eras: list[str]) -> dict[str, dict]:
+    """By card and class of unit: how much faster, and in which eras."""
+    cards: dict[str, dict[str, dict[int, float]]] = {}
+    for row in tables.get("PolicyModifiers", {}).values():
+        modifier = row["ModifierId"]
+        if tables["Modifiers"].get((modifier,), {}).get("ModifierType") != UNIT_PRODUCTION:
+            continue
+        said = {
+            name: tables["ModifierArguments"][modifier, name]["Value"]
+            for name in ("Amount", "EraType", "UnitPromotionClass")
+        }
+        kind = said["UnitPromotionClass"].removeprefix("PROMOTION_CLASS_").lower()
+        at = cards.setdefault(row["PolicyType"].removeprefix("POLICY_").lower(), {})
+        at.setdefault(kind, {})[eras.index(said["EraType"])] = float(said["Amount"])
+    out = {}
+    for card, classes in cards.items():
+        out[card] = {"classes": {}}
+        for kind, amounts in sorted(classes.items()):
+            if len(set(amounts.values())) != 1:
+                raise ValueError(f"{card} hurries {kind} by different amounts")
+            out[card]["classes"][kind] = [next(iter(amounts.values())), sorted(amounts)]
+    return out
+
+
+def ours_unit_production(load) -> dict[str, dict]:
+    out = {}
+    for card, entry in load("policies").items():
+        eras = entry.get("unit_eras") or UNIT_ERAS
+        gaps = entry.get("unit_era_gaps", {})
+        classes = {
+            kind: [float(entry["effects"][effect]), [e for e in eras if e not in gaps.get(kind, ())]]
+            for effect, kinds in PRODUCTION_CLASSES.items()
+            if effect in entry.get("effects", {})
+            for kind in kinds
+        }
+        if classes:
+            out[card] = {"classes": dict(sorted(classes.items()))}
+    return out
+
+
+def write_unit_production(entry: dict, classes: dict) -> None:
+    """The same the other way round: a card's effects, eras and gaps."""
+    effects = entry.setdefault("effects", {})
+    for effect in PRODUCTION_CLASSES:
+        effects.pop(effect, None)
+    left = dict(classes)
+    for effect, kinds in PRODUCTION_CLASSES.items():
+        amounts = {left[kind][0] for kind in kinds if kind in left}
+        if len(amounts) != 1 or not all(kind in left for kind in kinds):
+            continue
+        effects[effect] = amounts.pop()
+        for kind in kinds:
+            del left[kind]
+    if left:
+        raise ValueError(f"no effect hurries {sorted(left)} alone")
+    eras = sorted({era for _, some in classes.values() for era in some})
+    gaps = {
+        kind: missing for kind, (_, some) in classes.items()
+        if (missing := [era for era in eras if era not in some])
+    }
+    for field, value in (("unit_eras", eras), ("unit_era_gaps", gaps)):
+        entry.pop(field, None)
+        if value:
+            entry[field] = value
+
+
+# ------------------------------------------------ what a card does and we do not
+
+# Parts of a card the league's rules change and CIVVIS does not have.
+CARD_PARTS_NOT_CARRIED = {
+    "POLICY_SUK_JAHAZI_PRODUCTION": "the mod names it and has no such modifier",
+    "PUBLICTRANSPORT_FARMREPLACEGOLD":
+        "Gold for a Neighborhood that replaces a Farm is not modelled",
+}
+# Rows of a government, or of its legacy card, that no number of ours is for.
+GOVERNMENT_PARTS_NOT_CARRIED = {
+    "BBG_MERCHANT_REPUBLIC_ADD_EMBARKED_ABILITY_TEXT_ONLY": "a line for the unit's panel",
+}
+# Gorgo's Strength from the government she has: only a host's board has her.
+FOR_GORGO = "BBG_GIVE_MODIFIER_GORGO_GOVERNMENT_"
+# One row for each promotion, which is ``promotion_combat_strength``.
+FOR_PROMOTIONS = "BBG_OLIGARCHY_PROMOTION_"
+# The same number for another set of cities, which is
+# ``abilities/colony_distance_from_capital``.
+FOR_COLONIES = frozenset((
+    "COLONIALOFFICES_FOREIGNGROWTH", "COLONIALOFFICES_FOREIGNIDENTITY",
+    "COLONIALTAXES_FOREIGNGOLD", "COLONIALTAXES_FOREIGNPRODUCTION",
+))
+
+
+def card_parts_left_out(before: dict, after: dict, load) -> set[tuple[str, str]]:
+    """What another ruleset changes about the cards and the governments and no
+    number of ours says."""
+    pairs = abilities(load)
+    own = {(name, pair.argument) for pair in pairs.values() for name in pair.modifiers}
+    said: dict[tuple, set[str]] = {}
+    for path, pair in pairs.items():
+        if card := card_of(path):
+            rows = (pair.given_by,) if pair.given_by else pair.modifiers
+            said.setdefault(card, set()).update(rows)
+            said.setdefault(card, set()).update(pair.modifiers if pair.tagged else ())
+
+    # Our modifiers.json has it, and its attachment is the entry's.
+    for file, (table, prefix) in WHOLE.items():
+        for name, entry in load(file).items():
+            attached = {modifier.upper() for modifier in entry.get("modifiers", ())}
+            said.setdefault((table, prefix + name.upper()), set()).update(attached)
+
+    def held(tables: dict) -> dict[tuple, set[str]]:
+        cards: dict[tuple, set[str]] = {}
+        given = {
+            key[0]: row["Value"]
+            for key, row in tables["ModifierArguments"].items() if key[1] == "ModifierId"
+        }
+        for table, _ in WHOLE.values():
+            for row in tables[table].values():
+                name = row["ModifierId"]
+                card = table, row[TABLES[table][0]]
+                cards.setdefault(card, set()).add(given.get(name, name))
+        return cards
+
+    was, now = held(before), held(after)
+    left = set()
+    for card in sorted(was.keys() | now.keys()):
+        for modifier in sorted(was.get(card, set()) | now.get(card, set())):
+            kind = {
+                tables["Modifiers"].get((modifier,), {}).get("ModifierType")
+                for tables in (before, after)
+            }
+            if modifier.startswith((FOR_GORGO, FOR_PROMOTIONS)):
+                continue
+            if modifier in said.get(card, set()) | FOR_COLONIES or UNIT_PRODUCTION in kind:
+                continue
+            both = card in was and card in now and modifier in was[card] and modifier in now[card]
+            if both and circumstances(before, modifier, own) == circumstances(after, modifier, own):
+                continue
+            left.add((card[1], modifier))
+    return left

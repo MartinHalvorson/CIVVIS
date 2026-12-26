@@ -45,8 +45,10 @@ opening strategies.
 | **CIVVIS - Mixed AI Strategies** (default) | Computer opponents start with different specialties, taking the highest-rated eligible openings first at smaller tables. |
 | **Firaxis (original AI)** | All computer opponents keep the original AI. CIVVIS strategies and the report stay off for this game. |
 | **CIVVIS + Firaxis** | Computer opponents alternate in slot order, beginning with CIVVIS. Use at least two to face both. |
-| **Strongest** | On a full table with both victories available, four in five aim for science and one for culture. |
-| **JackOfAllTrades** or a named specialist | Each opponent picks its own path or starts with the specialty you select. Impossible victories drop out. |
+| **Strongest** | With Science and Culture available, one rival in five aims for Culture and the others for Science. With the app, five computer opponents and all victories enabled, one Science rival can pursue Religion. |
+| **JackOfAllTrades** or **ForwardSettle** | Both names use the same adaptive plan, including expansion when another city can pay for itself. |
+| **ProdMaxxer** | Build industry before choosing a victory. |
+| **A named specialist** | Pursue the selected victory while it remains possible. |
 
 ### Choosing an AI difficulty
 
@@ -139,12 +141,49 @@ have met, enable **CIVVIS open playbooks** in Advanced Setup. Each page
 explains the most recent decision and lists up to three changes. This is
 off by default. A change of local player closes the panel.
 
+### Your Elo
+
+Open **Reports → Global → CIVVIS AI fix → Your Elo** in a local game.
+For an Ancient Era start, the first estimate appears on turn 20 at Online
+speed or turn 40 at Standard speed. Reopen the report as you play. It shows
+your score, Science and Culture alongside the typical Prince and Deity
+opponent at the same stage. It highlights your strongest measure relative
+to those benchmarks. You can check before meeting anyone.
+
+This is a rough estimate for **one game**. A religious rush can win with a
+small economy. A large empire can lead on score and still lose. At the end
+of a game against individual AI opponents the estimate takes account of the
+actual result, the number of opponents and their difficulties. Look for
+**Est. Elo** beside the tabs on the end screen. Hover for the breakdown.
+The estimate stays local. It adds nothing to the public leaderboard or
+your save.
+
+Team games, games with other people and games with unconfirmed difficulties
+use pace alone. Later-era starts have only a result estimate. In Hot Seat
+each person sees their own figures. Switching players hides the report.
+
 ## What opponents do
+
+The source build adds **ForwardSettle** and **ProdMaxxer** to the six
+names in the original version 9 picker. The three comparison players
+ByTheBook, OldGuard and TrainingWheels stay out of the picker.
+
+With the mod alone, a named specialist keeps its goal even when another
+plan scores higher. An expedition already in flight or an available
+Statue of Liberty worth the last four points can still take priority.
+A leader who cannot found a religion can change course. Mixed and
+Strongest still adapt to the position.
+
+ProdMaxxer favors production, Workshops, Factories and Industrial Zones.
+Its research targets Construction, Apprenticeship, Education and
+Industrialization. After 48% of the game clock it takes the first open
+race in order of Science, Culture and Diplomacy, with a balanced Score
+plan as the fallback. Shorter turn limits shorten the opening.
 
 | Playbook | Opening | Later priorities |
 | --- | --- | --- |
 | HolyRoller | Astrology, Holy Site, Great Prophet | Temples, Apostles and defending a threatened majority |
-| TouristTrap | Four-city core, theaters and writers | Museums, Flight, Computers and tourism |
+| TouristTrap | Theaters and writers | Museums, Flight, Computers and tourism |
 | MoonshotMaven | First Campus, libraries | Industry, a Spaceport, launch technologies and projects, then lasers in Gathering Storm |
 | SwingVote | Explore, earn envoys and build influence | Favor, competitions and a coastal Statue of Liberty bid in Gathering Storm |
 | SiegeTheDay | Assemble melee and ranged units | Siege support, original capitals and air power |
@@ -170,12 +209,18 @@ can buy Apostles. Civ VI handles unit movement and combat.
 
 A rival can choose an unlocked government when the switch would cause
 no anarchy. While a switch is pending it leaves policy cards alone.
+In Single Player, a rival with a full deck chooses its cards as its
+turn opens in the interface. This keeps a free swap from undoing a choice
+the game just made in another slot. A rival can fill vacancies immediately.
 A free policy change needs a complete set of legal cards. The rival can
 weigh its districts, buildings, population and city-state bonuses. With
 paid units and at most eight turns of gold left at the current deficit,
 it can take Conscription or Levée en Masse. It can give up Limes for
-the discount when it sees no siege or wall construction. During a siege
-it keeps Bastions and can add it in a vacant military or wildcard slot.
+the discount when it sees no siege or wall construction. A wall already
+queued counts even before production starts. Between wars with major
+players, a rival with intact cities can also trade idle Limes for upkeep
+relief if its bill and the estimated saving both exceed five gold per turn.
+During a siege it keeps Bastions and can add it in a vacant military or wildcard slot.
 If a yield bonus would take the last vacancy, urgent upkeep comes first,
 then Bastions.
 
@@ -269,6 +314,13 @@ protect a Spaceport. A rival can order repairs to a pillaged
 Spaceport when the city can finish the program more than three turns
 sooner than the other available sites, or when it has no alternative.
 
+Idle cities can build Holy Sites from the second city during a Prophet
+race. After the opening, their specialty can put a Theater Square, an
+Industrial Zone, a Diplomatic Quarter, an Encampment or an Aerodrome
+ahead of a Campus. The game must offer a legal site. A conqueror keeps
+military training ahead of a school even at peace. SwingVote can start
+a Statue bid while leading with at most twelve points left to earn.
+
 After the opening, a land unit on visible, unclaimed fresh water four to six tiles
 from home can trigger an expansion bid. The planner compares the expected
 return with the settler's cost and remaining turns. Civ VI chooses the site.
@@ -352,6 +404,10 @@ on which tile. It reads the scripts only. `not_compared` names the other files t
    "Version N. " and the page must say what changed in that version.
    `~/AI-fix-stage/upload-BUILD.json` records the upload. If it ends without an answer,
    run `check` before anything else: a second upload is a second update for every player.
+
+   An upload leaves the page's picture alone. `check` says whether there is one
+   (`"picture"`), and `workshop_upload.py cover` sends `rivals/preview.jpg` when there
+   is none. That makes no new version, so no player downloads anything.
    Elsewhere, `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/AI-fix-stage/workshop_item.vdf" +quit`
    does the same from the publishing account. Check the item ID, visibility and
    description while signed out.
@@ -407,6 +463,52 @@ on which tile. It reads the scripts only. `not_compared` names the other files t
 6. Test a local Hot Seat handoff. The report must close. Compare fresh games
    against the same seeds and difficulty without AI fix before claiming
    changes in win rate.
+
+### How the player estimate is calculated
+
+The [report](../tools/civ6_control/rivals/PlayerElo.lua) uses two separate
+measurements. Neither needs a connection or the desktop engine.
+
+* **Pace.** Add the logs of one plus each of score, Science per turn and
+  Culture per turn. Equal proportional changes have equal weight. Place
+  that sum on a straight line between the sums for Prince (1000) and
+  Deity (1944), limiting the extrapolation to 400–2600. Interpolate the
+  benchmarks every turn, scaling time by the game speed cost multiplier.
+  Past Online turn 180 the report labels the projection and extends the
+  trend from turns 150–180. Display the estimate to the nearest ten.
+* **Result.** Use [CIVVIS multiplayer Elo](ELO.md) strengths
+  `10^((Elo - 1000) / 400)`. The other side's strength is the sum over
+  the original opponents, including those eliminated. Use each seat's
+  applied bonus level or its ordinary difficulty, with Prince and Deity
+  as the limits of the measured scale. The Firaxis level stands in for
+  the difficulty of an AI fix or app opponent too. One virtual draw
+  against the pace estimate (1000 without a reading) keeps one win or
+  loss finite. Solve for the strength whose expected wins against pace
+  and the field add up to 1.5 after victory or 0.5 after defeat. With
+  1000 pace against five Prince opponents, a win gives 1360 and a loss
+  gives 920. Reopening the report adds no games.
+
+The calibration used ledger `2204c6eb6013987b46f81110217e31954ec43ec3`
+and the readers at `146564ed2f`. From `home_rankings.results` take
+six-player Continents games from 2026-11-24 UTC onward with at least 15
+turns, `tag == game`, a win, rival victory or defeat, Online speed and no
+reported rival mods. Pool the victory settings. Applying
+`elo_page.fit_verified` to each target's twin against five opponents in
+those 824 games gives 1000, 1386, 1662, 1866 and 1944 from Prince through
+Deity. These fixed benchmarks differ from the site's rolling categories.
+
+For the pace table take the last 30 Prince and last 30 Deity games in
+ledger order. Every ten turns from 20 to 180, use the first `state` on
+that turn and take the median of each measure across its recorded rivals
+with all three measures available. Round each median to one decimal.
+Early samples are small because the recorder saw only rivals it had met.
+
+In a separate check on the first ten games at each of King, Emperor and
+Immortal, the built report rated 1,250 rival observations. Mean absolute
+error against the difficulty rating was 237 points, compared with 279
+using score alone, weighting each game equally. This checks the AI pace
+scale. Accuracy for humans, other setups and individual victory paths is
+unknown.
 
 ### Measuring strength in the game
 
@@ -701,7 +803,36 @@ sees what that rival can see, and saves are ordinary Single Player saves.
    while the rival's totals and map icons are hidden. The person gets control
    back as the next turn starts.
 
-**Each rival gets a goal of its own** (`share_out` in `tools/civ6_solo.py`). Asked to
+**The roster with the app.** The Single Player workers use the live
+engine and its victory-specific settings. They also enable the
+[deployment roster](../src/strategies.rs) expansion rule, `no-city-limit`.
+ProdMaxxer uses the engine’s production plan to defer the victory choice.
+The app checks the engine’s reported plan and expansion rule at startup.
+If the app or engine predates those choices, the mod plays those two
+lineups itself. The app and the mod use different decision systems.
+For example, the standalone scripts leave unit movement and combat
+to Civ VI. Tournament Elo does not measure either version in Civ VI.
+
+**Strongest with the app.** With five computer opponents and all five specialist
+victories open, the app gives one rival Culture, one Religion and three Science.
+The game seed sets the Culture seat. The first eligible rival after it in the
+original computer order takes Religion. If none can recruit a Great Prophet, the
+four Science players keep their goals. Reloading after an elimination keeps the
+original deal. The standalone mod still uses four Science players and one Culture
+player on this table.
+
+In 360 paired CIVVIS simulations, an equal opponent won 105 times against the
+old lineup and 68 times against the new one. In 78 pairs it won only against
+the old lineup and in 41 only against the new one. The reduction was 10.3
+percentage points (paired bootstrap 95% interval 4.4 to 16.1). Games ended a
+median two turns earlier, on turn 172. These were fresh Small Continents starts
+with Online speed, randomized civilizations, all victories and no difficulty
+bonuses. The opponent played each of the five specialties and the adaptive
+strategy on 60 maps. Cases used the same start, civilizations and opponent
+strategy in both games. The estimate measures simulator opposition. Difficulty
+against people in Civilization VI remains unmeasured.
+
+**Mixed AI Strategies** (`share_out` in `tools/civ6_solo.py`). Asked to
 choose, every engine at a Civ VI table took the others for strangers and opened on
 Diplomacy: all twelve engine rivals of our first four Deity games did, and took each
 other's votes. Now one plays for Culture, one for Religion, one for Science, one for

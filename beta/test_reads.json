@@ -80,6 +80,9 @@
  ],
  "engine_delta_test.py": [],
  "engine_download_test.py": [],
+ "engine_halves_test.py": [
+  "tools/engine_hints.mjs"
+ ],
  "fill_cache_test.py": [
   "tools/"
  ],

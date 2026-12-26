@@ -19,6 +19,9 @@ mod competition_win_tests;
 #[cfg(test)]
 mod join_the_cast_tests;
 mod online;
+mod words;
+
+pub use words::CONGRESS_WORDS;
 
 /// The most votes [`Game::join_the_cast`] prices a Diplomatic Victory claim
 /// at: far past any bank (40 votes cost 3,120 Favor at Online).
@@ -210,7 +213,7 @@ impl Game {
         }
     }
 
-    pub(super) fn congress_vote_cost(&self, votes: u32) -> f64 {
+    pub(crate) fn congress_vote_cost(&self, votes: u32) -> f64 {
         let paid_votes = votes.saturating_sub(1) as f64;
         self.congress_paid_vote_cost_factor() * paid_votes * (paid_votes + 1.0)
     }
@@ -260,6 +263,18 @@ impl Game {
                 && effect.outcome == outcome
                 && effect.target == target
         })
+    }
+
+    /// Whether the World Congress forbids the building: option B of the Urban Development
+    /// Treaty closes one kind of district to new ones, option A of the Global Energy Treaty
+    /// one kind of power plant.
+    pub(super) fn congress_forbids_building(&self, building: Name) -> bool {
+        if self.active_congress_effects.is_empty() {
+            return false;
+        }
+        let family = self.district_family_of_building(building);
+        self.congress_effect_active("urban_development_treaty", "B", family.as_str())
+            || self.congress_effect_active("global_energy_treaty", "A", &building)
     }
 
     pub(super) fn congress_resolution(
@@ -677,6 +692,12 @@ impl Game {
                         if winning_outcome == "A" {
                             self.players[target].dvp += 2;
                             self.tally_dvp(target, "world_leader", 2);
+                            self.note(
+                                target,
+                                "Diplomacy",
+                                "gained 2 Diplomatic Victory Points from the World Congress",
+                                None,
+                            );
                             self.add_historic_moment(
                                 target,
                                 "MOMENT_PLAYER_EARNED_DIPLOMATIC_VICTORY_POINT",
@@ -686,6 +707,17 @@ impl Game {
                             self.players[target].dvp = before.saturating_sub(2);
                             let lost = before - self.players[target].dvp;
                             self.tally_dvp(target, "world_leader", -lost);
+                            if lost > 0 {
+                                self.note(
+                                    target,
+                                    "Diplomacy",
+                                    format!(
+                                        "lost {lost} Diplomatic Victory Point{} to the World Congress",
+                                        if lost == 1 { "" } else { "s" }
+                                    ),
+                                    None,
+                                );
+                            }
                         }
                     }
                 }

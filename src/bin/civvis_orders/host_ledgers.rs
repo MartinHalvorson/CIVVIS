@@ -470,6 +470,9 @@ impl BarterShortLedger {
 /// the start on a shorter (new) log. A declaration follows the last state row
 /// of the turn before the war shows on the board (131 of 131 matched wars in
 /// the 11-18/19 live games), so the war began on that row's turn plus one.
+/// Two Single Player engines have no leader screen. The defender instead
+/// reports a confirmed `solo_declaration` on its first turn at war. That
+/// row carries the turn to use, even when the attacker moved this round.
 #[derive(Default)]
 pub(super) struct DeclarationLedger {
     pub(super) offset: u64,
@@ -505,9 +508,8 @@ impl DeclarationLedger {
             self.offset += read as u64;
             if let Some(turn) = Self::state_turn(&line) {
                 self.last_state_turn = turn;
-            } else if let Some((from, to)) = Self::surprise_declaration(&line) {
-                self.declarations
-                    .push((from, to, self.last_state_turn.saturating_add(1)));
+            } else if let Some(declaration) = self.surprise_declaration(&line) {
+                self.declarations.push(declaration);
             }
         }
     }
@@ -521,30 +523,39 @@ impl DeclarationLedger {
     /// `"unit_maintenance_discount"` (the export's keys are sorted), which
     /// no other row carries.
     fn state_turn(line: &[u8]) -> Option<u32> {
-        let at = Self::find(line, b", \"unit_maintenance_discount\"")?;
-        let head = &line[..at];
+        // The Single Player relay writes compact JSON. Skip its boards here
+        // too. They can contain an entire menu of *possible* declarations.
+        let at = Self::find(line, b"\"unit_maintenance_discount\"")?;
+        let before = &line[..at];
+        let head = before
+            .strip_suffix(b", ")
+            .or_else(|| before.strip_suffix(b","))?;
         let digits = head.iter().rev().take_while(|b| b.is_ascii_digit()).count();
         let start = head.len() - digits;
-        if digits == 0 || !head[..start].ends_with(b"\"turn\": ") {
+        let key = &head[..start];
+        if digits == 0 || !(key.ends_with(b"\"turn\":") || key.ends_with(b"\"turn\": ")) {
             return None;
         }
         std::str::from_utf8(&head[start..]).ok()?.parse().ok()
     }
 
-    /// `(declarer, target)` host ids of a `DECLARE_SURPRISE_WAR` line.
-    fn surprise_declaration(line: &[u8]) -> Option<(i64, i64)> {
-        Self::find(line, b"\"diplomacy_choice\"")?;
+    /// Host ids of the declarer and target and the first defending turn.
+    fn surprise_declaration(&self, line: &[u8]) -> Option<(i64, i64, u32)> {
         Self::find(line, b"\"DECLARE_SURPRISE_WAR\"")?;
         let event: serde_json::Value = serde_json::from_slice(line).ok()?;
-        (event.get("kind")?.as_str()? == "diplomacy_choice"
-            && event.get("statement")?.as_str()? == "DECLARE_SURPRISE_WAR")
-            .then(|| {
-                Some((
-                    event.get("from_player")?.as_i64()?,
-                    event.get("to_player")?.as_i64()?,
-                ))
-            })
-            .flatten()
+        if event.get("statement")?.as_str()? != "DECLARE_SURPRISE_WAR" {
+            return None;
+        }
+        let turn = match event.get("kind")?.as_str()? {
+            "diplomacy_choice" => self.last_state_turn.saturating_add(1),
+            "solo_declaration" => u32::try_from(event.get("turn")?.as_u64()?).ok()?,
+            _ => return None,
+        };
+        Some((
+            event.get("from_player")?.as_i64()?,
+            event.get("to_player")?.as_i64()?,
+            turn,
+        ))
     }
 
     /// The declarations on the local seat that began on or before `turn`, as
@@ -568,6 +579,10 @@ impl DeclarationLedger {
             .collect()
     }
 }
+
+#[cfg(test)]
+#[path = "solo_declaration_tests.rs"]
+mod solo_declaration_tests;
 
 /// Same-turn cache of each host city's non-empty `buildable` menu.
 ///

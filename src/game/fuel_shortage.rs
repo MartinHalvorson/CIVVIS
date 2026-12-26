@@ -22,6 +22,24 @@ pub(super) fn unpaid_fuel_penalty(paid: f64, needed: f64) -> i32 {
 }
 
 impl Game {
+    /// What `u` fights with for its owner's unpaid bill, 0 or less: in every
+    /// fight, whichever of its Strengths it fights with.
+    #[inline]
+    pub(super) fn unpaid_fuel_strength(&self, u: &Unit) -> f64 {
+        let short = &self.players[u.owner].strategic_resource_shortages;
+        if short.is_empty() {
+            return 0.0;
+        }
+        let spec = &self.rules.units[u.kind];
+        let penalty = spec
+            .requires_resource
+            .filter(|_| spec.resource_maintenance > 0.0)
+            .and_then(|resource| short.get(&resource))
+            .copied()
+            .unwrap_or(0);
+        -f64::from(penalty.clamp(0, 20))
+    }
+
     /// Read a live seat's penalties off its board: a stockpile at zero means
     /// the last bill took everything there was, which is one turn's income.
     pub(crate) fn read_unpaid_fuel(&mut self, pid: usize) {

@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 
 use super::amenities::{
     amenity_rule_tables, BLDG_META_ANY_HOUSING, BLDG_META_CITY_CENTER, BLDG_META_SHRINE_FAMILY,
-    BLDG_META_TEMPLE_FAMILY, BLDG_META_WALL,
+    BLDG_META_TEMPLE_FAMILY, BLDG_META_WALL, LATER_HOUSING,
 };
 use super::*;
 
@@ -33,6 +33,7 @@ fn stored_city_matches_fields(stored: &City, city: &City) -> bool {
     stored.owner == city.owner
         && stored.pos == city.pos
         && stored.is_capital == city.is_capital
+        && stored.palace == city.palace
         && stored.encampment_pillaged == city.encampment_pillaged
         && stored.buildings == city.buildings
         && stored.pillaged_buildings == city.pillaged_buildings
@@ -52,13 +53,8 @@ struct HousingNames {
     neighborhood: Name,
     neighborhood_aqueduct_housing: Name,
     river_holy_site_housing: Name,
-    colonialism: Name,
-    cultural_heritage: Name,
-    civil_service: Name,
-    civil_engineering: Name,
-    mound: Name,
-    mekewap: Name,
-    kampung: Name,
+    /// What brings each of [`LATER_HOUSING`].
+    later: [Name; LATER_HOUSING.len()],
     shrine_housing: Name,
     temple_housing: Name,
     empire_housing: Name,
@@ -66,6 +62,7 @@ struct HousingNames {
     housing_at_2_districts: Name,
     housing_at_3_districts: Name,
     housing_at_1_district: Name,
+    housing_per_specialty_district: Name,
     governor_housing: Name,
 }
 
@@ -80,13 +77,7 @@ impl HousingNames {
             neighborhood: crate::name!("neighborhood"),
             neighborhood_aqueduct_housing: crate::name!("neighborhood_aqueduct_housing"),
             river_holy_site_housing: crate::name!("river_holy_site_housing"),
-            colonialism: crate::name!("colonialism"),
-            cultural_heritage: crate::name!("cultural_heritage"),
-            civil_service: crate::name!("civil_service"),
-            civil_engineering: crate::name!("civil_engineering"),
-            mound: crate::name!("mound"),
-            mekewap: crate::name!("mekewap"),
-            kampung: crate::name!("kampung"),
+            later: LATER_HOUSING.map(|(_, by, _)| Name::new(by)),
             shrine_housing: crate::name!("shrine_housing"),
             temple_housing: crate::name!("temple_housing"),
             empire_housing: crate::name!("empire_housing"),
@@ -94,6 +85,7 @@ impl HousingNames {
             housing_at_2_districts: crate::name!("housing_at_2_districts"),
             housing_at_3_districts: crate::name!("housing_at_3_districts"),
             housing_at_1_district: crate::name!("housing_at_1_district"),
+            housing_per_specialty_district: crate::name!("housing_per_specialty_district"),
             governor_housing: crate::name!("governor_housing"),
         })
     }
@@ -477,7 +469,10 @@ impl Game {
                 if need_housing {
                     if let Some(row) = entry_opt {
                         s.buildings += row.base;
-                        if coastal {
+                        // A Lighthouse's 2 more asks for a coast tile beside
+                        // the city, and a lake is one. The housing a city has
+                        // from its site asks for the sea.
+                        if row.coastal != 0.0 && self.city_is_coastal(city) {
                             s.buildings += row.coastal;
                         }
                         if governor_titles >= 1 {
@@ -540,6 +535,7 @@ impl Game {
                 if governor_titles >= 2 {
                     s.civics += p_sums[4];
                 }
+                s.civics += p_sums[5] * specialty_districts as f64;
             }
         } else if !player.policies.is_empty()
             || !player.attached_modifiers.is_empty()
@@ -574,7 +570,7 @@ impl Game {
         let map_width = self.map.width;
         let map_height = self.map.height;
         let mut total = 0.0;
-        let mut civic_flags: Option<(bool, bool, bool, bool)> = None;
+        let mut later = None;
         for &pos in &city.owned_tiles {
             if (pos.1 as u32) >= (map_height as u32) {
                 continue;
@@ -605,28 +601,13 @@ impl Game {
             match imp_lookup {
                 Some(Some(entry)) => {
                     total += entry.base;
-                    if entry.has_civic {
-                        let (colonialism, cultural_heritage, civil_service, civil_engineering) =
-                            *civic_flags.get_or_insert_with(|| {
-                                let bits = self.player_tech_civic_bits(owner);
-                                (
-                                    self.has_civic_with_bits(owner, bits, names.colonialism),
-                                    self.has_civic_with_bits(owner, bits, names.cultural_heritage),
-                                    self.has_civic_with_bits(owner, bits, names.civil_service),
-                                    self.has_civic_with_bits(owner, bits, names.civil_engineering),
-                                )
-                            });
-                        if colonialism {
-                            total += entry.civic[0];
-                        }
-                        if cultural_heritage {
-                            total += entry.civic[1];
-                        }
-                        if civil_service {
-                            total += entry.civic[2];
-                        }
-                        if civil_engineering {
-                            total += entry.civic[3];
+                    if entry.has_later {
+                        let known =
+                            later.get_or_insert_with(|| self.later_housing_known(owner, names));
+                        for (more, known) in entry.later.iter().zip(known) {
+                            if *known {
+                                total += more;
+                            }
                         }
                     }
                 }
@@ -636,12 +617,28 @@ impl Game {
                         owner,
                         improvement,
                         names,
-                        &mut civic_flags,
+                        &mut later,
                     );
                 }
             }
         }
         total
+    }
+
+    /// Which of [`LATER_HOUSING`]'s technologies and civics `owner` has.
+    fn later_housing_known(
+        &self,
+        owner: usize,
+        names: &HousingNames,
+    ) -> [bool; LATER_HOUSING.len()] {
+        let bits = self.player_tech_civic_bits(owner);
+        std::array::from_fn(|at| {
+            if LATER_HOUSING[at].2 {
+                self.has_tech_with_bits(owner, bits, names.later[at])
+            } else {
+                self.has_civic_with_bits(owner, bits, names.later[at])
+            }
+        })
     }
 
     #[cold]
@@ -651,7 +648,7 @@ impl Game {
         owner: usize,
         improvement: Name,
         names: &HousingNames,
-        civic_flags: &mut Option<(bool, bool, bool, bool)>,
+        later: &mut Option<[bool; LATER_HOUSING.len()]>,
     ) -> f64 {
         let spec = self
             .rules
@@ -660,43 +657,11 @@ impl Game {
             .expect("a placed improvement is in the ruleset");
         let mut total = spec.housing;
         if !spec.effects.is_empty() {
-            let (colonialism, cultural_heritage, civil_service, civil_engineering) = *civic_flags
-                .get_or_insert_with(|| {
-                    let bits = self.player_tech_civic_bits(owner);
-                    (
-                        self.has_civic_with_bits(owner, bits, names.colonialism),
-                        self.has_civic_with_bits(owner, bits, names.cultural_heritage),
-                        self.has_civic_with_bits(owner, bits, names.civil_service),
-                        self.has_civic_with_bits(owner, bits, names.civil_engineering),
-                    )
-                });
-            if colonialism {
-                total += spec
-                    .effects
-                    .get("housing_after_colonialism")
-                    .copied()
-                    .unwrap_or(0.0);
-            }
-            if improvement == names.mound && cultural_heritage {
-                total += spec
-                    .effects
-                    .get("housing_after_cultural_heritage")
-                    .copied()
-                    .unwrap_or(0.0);
-            }
-            if improvement == names.mekewap && civil_service {
-                total += spec
-                    .effects
-                    .get("housing_after_civil_service")
-                    .copied()
-                    .unwrap_or(0.0);
-            }
-            if improvement == names.kampung && civil_engineering {
-                total += spec
-                    .effects
-                    .get("housing_after_civil_engineering")
-                    .copied()
-                    .unwrap_or(0.0);
+            let known = later.get_or_insert_with(|| self.later_housing_known(owner, names));
+            for ((effect, ..), known) in LATER_HOUSING.into_iter().zip(known) {
+                if *known {
+                    total += spec.effects.get(effect).copied().unwrap_or(0.0);
+                }
             }
         }
         total
@@ -718,7 +683,7 @@ impl Game {
             self.map.sphere().is_none() && self.map.topology == crate::world::Topology::Rectangle;
         let tiles = self.map.tiles.values().as_slice();
         let mut total = 0.0;
-        let mut civic_flags: Option<(bool, bool, bool, bool)> = None;
+        let mut later = None;
         for &pos in &city.owned_tiles {
             let Some(index) = self.map.tiles.index_of(pos) else {
                 continue;
@@ -744,28 +709,13 @@ impl Game {
             match imp_lookup {
                 Some(Some(entry)) => {
                     total += entry.base;
-                    if entry.has_civic {
-                        let (colonialism, cultural_heritage, civil_service, civil_engineering) =
-                            *civic_flags.get_or_insert_with(|| {
-                                let bits = self.player_tech_civic_bits(owner);
-                                (
-                                    self.has_civic_with_bits(owner, bits, names.colonialism),
-                                    self.has_civic_with_bits(owner, bits, names.cultural_heritage),
-                                    self.has_civic_with_bits(owner, bits, names.civil_service),
-                                    self.has_civic_with_bits(owner, bits, names.civil_engineering),
-                                )
-                            });
-                        if colonialism {
-                            total += entry.civic[0];
-                        }
-                        if cultural_heritage {
-                            total += entry.civic[1];
-                        }
-                        if civil_service {
-                            total += entry.civic[2];
-                        }
-                        if civil_engineering {
-                            total += entry.civic[3];
+                    if entry.has_later {
+                        let known =
+                            later.get_or_insert_with(|| self.later_housing_known(owner, names));
+                        for (more, known) in entry.later.iter().zip(known) {
+                            if *known {
+                                total += more;
+                            }
                         }
                     }
                 }
@@ -775,7 +725,7 @@ impl Game {
                         owner,
                         improvement,
                         names,
-                        &mut civic_flags,
+                        &mut later,
                     );
                 }
             }
@@ -807,6 +757,8 @@ impl Game {
             civics += self.policy_effect(owner, names.governor_housing);
         }
         civics
+            + self.policy_effect(owner, names.housing_per_specialty_district)
+                * specialty_districts as f64
     }
 
     /// Housing left (Housing minus Population) throttles growth at the three

@@ -57,7 +57,7 @@ In Gathering Storm, look below Game Modes on the regular Create Game screen. In 
 [*][b]Firaxis (original AI)[/b] turns off CIVVIS strategies and the report for this game.
 [*][b]CIVVIS + Firaxis[/b] alternates computer opponents in slot order, starting with CIVVIS. Use at least two to face both.
 [/list]
-Choose Strongest for a focus on science and culture, JackOfAllTrades for opponents that adapt to their position, or one of these specialties for every opponent.
+Choose Strongest for a focus on science and culture. With the CIVVIS app, five computer opponents and all victories enabled, one can also race for Religion. JackOfAllTrades and ForwardSettle share an adaptive plan and expand where a new city can pay for itself. ProdMaxxer builds industry before choosing a victory. You can also give every opponent one of these specialties.
 [list]
 [*]HolyRoller races for a religion and sends Apostles.
 [*]TouristTrap develops a cultural core and pursues tourism.
@@ -68,6 +68,8 @@ Choose Strongest for a focus on science and culture, JackOfAllTrades for opponen
 
 [h2]See it working[/h2]
 After a CIVVIS opponent plays, open Reports → Global → CIVVIS AI fix. Connected means the game requested a strategy and the mod answered. With the CIVVIS app open it says CIVVIS app instead. After loading a save, play one more turn if it says Waiting.
+
+[b]Your Elo[/b] estimates your performance in this game. In an Ancient Era start, check back from turn 40 on Standard speed or turn 20 on Online speed. Compare your score, Science and Culture with recorded Prince and Deity games. In Single Player, the result and opponent difficulties also count at the end. The estimate stays on your computer.
 
 Compare your pace with simulated victories and browse the counterplay guides. For a closer look, enable CIVVIS open playbooks in Advanced Setup to see recent decisions by rivals you have met. It is off by default.
 

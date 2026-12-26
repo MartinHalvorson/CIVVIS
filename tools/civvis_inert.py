@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Report rules-data effect keys the engine never reads.
 
-CIVVIS' data files name effects; the engine consumes them by string. Nothing
+CIVVIS' data files, the game's in ``data/`` and the league's in
+``mods/better-balanced-game/``, name effects; the engine consumes them by string. Nothing
 enforces the join, so a key can sit in ``data/*.json`` doing nothing -- because
 it was mistyped, because the code that read it was refactored away, or because
 a rebase in a shared checkout dropped the consumer and left the data behind.
@@ -47,7 +48,8 @@ A key counts as consumed when the engine contains it as a string literal, or
 when a ``format!`` template could build it. The template check is deliberately
 loose in one direction: a single-segment placeholder such as ``"{prefix}food"``
 matches any key ending in ``food``, so a key that only *looks* like one of
-those will be credited. It is tight in the other -- a template must carry at
+those will be credited, and so is every key behind a prefix that some code
+strips off by its constant. It is tight in the other -- a template must carry at
 least three literal characters, so a bare ``"{}"`` credits nothing.
 """
 
@@ -59,6 +61,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import Iterator
 
 REPO = Path(__file__).resolve().parent.parent
 WAIVERS = Path(__file__).resolve().parent / "inert_waivers.json"
@@ -71,7 +74,22 @@ EFFECT_HOLDERS = ("effects", "adjacency", "adjacent_yields", "great_person_point
 SKIP_FILES = {"governments.json"}
 
 
-def effect_keys() -> dict[str, set[str]]:
+# The two folders of rules the engine ships: the game's, and the league's changes
+# to it, which `Rules::better_balanced_game` embeds. An effect only a league card
+# has is as real as one of the game's, and one nobody reads is as dead.
+SHIPPED_RULES = (REPO / "data", REPO / "mods" / "better-balanced-game")
+
+
+def rules_files(root: Path | None = None) -> list[Path]:
+    """The top-level data files of ``root``, or of every ruleset that ships."""
+    roots = (root,) if root else SHIPPED_RULES
+    return [
+        path for folder in roots for path in sorted(folder.glob("*.json"))
+        if path.name != "mod.json"
+    ]
+
+
+def effect_keys(root: Path | None = None) -> dict[str, set[str]]:
     keys: dict[str, set[str]] = collections.defaultdict(set)
 
     def walk(node, source: str) -> None:
@@ -87,10 +105,10 @@ def effect_keys() -> dict[str, set[str]]:
             for value in node:
                 walk(value, source)
 
-    for path in sorted((REPO / "data").glob("*.json")):
+    for path in rules_files(root):
         if path.name in SKIP_FILES:
             continue
-        walk(json.loads(path.read_text(encoding="utf-8")), path.name)
+        walk(json.loads(path.read_text(encoding="utf-8")), f"{path.parent.name}/{path.name}")
     return keys
 
 
@@ -166,8 +184,16 @@ def belief_yield_keys(source: str) -> set[str]:
 
 
 def format_templates(source: str) -> list[re.Pattern]:
-    patterns = []
+    constants = dict(re.findall(r'\bconst ([A-Z_]+): &str\s*=\s*"([^"]*)"', source))
+    # A key taken apart is read as surely as one put together, when what is taken
+    # off is a constant with a prefix.
+    patterns = [
+        re.compile(f"^{re.escape(constants[name])}[a-z0-9_:]+$")
+        for name in sorted(set(re.findall(r"strip_prefix\(\s*(?:\w+::)*([A-Z_]+)\s*\)", source)))
+        if len(constants.get(name, "")) >= 3
+    ]
     for template in re.findall(r'format!\(\s*"([^"]+)"', source):
+        template = re.sub(r"\{([A-Z_]+)\}", lambda at: constants.get(at[1], at[0]), template)
         literal = re.sub(r"\{[^}]*\}", "", template)
         if "{" not in template or len(literal) < 3:
             continue
@@ -213,7 +239,7 @@ def data_strings(root: Path | None = None) -> set[str]:
         elif isinstance(node, str):
             strings.add(node)
 
-    for path in sorted((root or REPO / "data").glob("*.json")):
+    for path in rules_files(root):
         walk(json.loads(path.read_text(encoding="utf-8")))
     if not strings:
         raise SystemExit("civvis_inert: the data files held no strings; the scrape broke")
@@ -263,6 +289,7 @@ def _production_sources(repo: Path, root: Path) -> dict[str, str]:
 NAME_MACRO = re.compile(r'\bname!\(\s*"([^"]+)"\s*\)')
 EFFECTS_LOOKUP = re.compile(r'\beffects\s*\.\s*(?:get|contains_key)\(\s*"([a-z][a-z0-9_]*)"')
 EFFECT_ACCESSOR = re.compile(r"\b(fn\s+)?([a-z_]*effect[a-z_]*)\s*\(")
+EFFECT_KEY_TABLE = re.compile(r"\bfn\s+[a-z_]*effect[a-z_]*\s*\([^)]*\)\s*->\s*Name\s*\{")
 
 # Functions with "effect" in the name whose text argument is not an effect key.
 NOT_EFFECT_ACCESSORS = {
@@ -276,12 +303,13 @@ def _where(path: str, text: str, offset: int) -> str:
 
 def name_literals(sources: dict[str, str]) -> dict[str, list[str]]:
     """Every ``name!("x")`` in shipping code, with where it is — except an
-    effect accessor's key (``policy_effect(pid, name!("x"))``), which
+    effect's key (``policy_effect(pid, name!("x"))``), which
     [`effect_reads`] audits against its own waivers."""
     found: dict[str, list[str]] = collections.defaultdict(list)
     for path, text in sources.items():
+        tabled = {match.start() for match in _tabled_effect_keys(text)}
         for match in NAME_MACRO.finditer(text):
-            if _is_effect_argument(text, match.start()):
+            if match.start() in tabled or _is_effect_argument(text, match.start()):
                 continue
             found[match.group(1)].append(_where(path, text, match.start()))
     return found
@@ -309,6 +337,17 @@ def _is_effect_argument(text: str, offset: int) -> bool:
             depth -= 1
         index -= 1
     return False
+
+
+def _tabled_effect_keys(text: str) -> Iterator[re.Match[str]]:
+    """Every ``name!`` in a function named for an effect that returns a ``Name``:
+    a table of effect keys, which its callers look up."""
+    for table in EFFECT_KEY_TABLE.finditer(text):
+        depth, end = 1, table.end()
+        while end < len(text) and depth:
+            depth += {"{": 1, "}": -1}.get(text[end], 0)
+            end += 1
+        yield from NAME_MACRO.finditer(text, table.end(), end)
 
 
 def _first_text_argument(text: str, start: int) -> str | None:
@@ -344,9 +383,10 @@ def _first_text_argument(text: str, start: int) -> str | None:
 def effect_reads(sources: dict[str, str]) -> dict[str, list[str]]:
     """Every effect key shipping code looks up, with where.
 
-    Two shapes: ``effects.get("key")``, and a call to anything named for an
-    effect with the key as its first text argument. Discovered from the name
-    rather than listed, so a new accessor is covered the day it is written.
+    Three shapes: ``effects.get("key")``, a call to anything named for an
+    effect with the key as its first text argument, and a function named for an
+    effect that returns the key. Discovered from the name rather than listed,
+    so a new accessor is covered the day it is written.
     """
     found: dict[str, list[str]] = collections.defaultdict(list)
     for path, text in sources.items():
@@ -359,6 +399,8 @@ def effect_reads(sources: dict[str, str]) -> dict[str, list[str]]:
             key = _first_text_argument(text, match.end())
             if key and re.fullmatch(r"[a-z][a-z0-9_]*", key):
                 found[key].append(_where(path, text, match.start()))
+        for match in _tabled_effect_keys(text):
+            found[match.group(1)].append(_where(path, text, match.start()))
     return found
 
 
@@ -429,7 +471,7 @@ def main() -> int:
         )
         return 1
 
-    duplicates = duplicate_keys()
+    duplicates = [name for root in SHIPPED_RULES for name in duplicate_keys(root)]
     print(f"{len(duplicates)} keys written twice in one JSON object")
     for duplicate in duplicates:
         print(f"  {duplicate}")

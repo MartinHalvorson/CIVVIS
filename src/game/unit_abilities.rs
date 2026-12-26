@@ -293,12 +293,6 @@ impl Game {
         }
     }
 
-    /// Whether `position` is on the continent of `pid`'s Capital.
-    pub(super) fn on_home_continent(&self, pid: usize, position: Pos) -> bool {
-        self.home_capital(pid)
-            .is_some_and(|capital| self.same_continent(capital.pos, position))
-    }
-
     /// What `u` has against this very unit.
     #[inline]
     pub(super) fn ability_matchup(&self, u: &Unit, opponent: &Unit, attacking: bool) -> f64 {
@@ -384,6 +378,7 @@ impl Game {
         };
         ability
             + self.attack_card_strength(u)
+            + self.cyrus_attack_strength(u.owner)
             + self.serasker_strength(u)
             + Self::montilla_strength(u)
     }

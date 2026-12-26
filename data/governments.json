@@ -1,5 +1,6 @@
 {
   "chiefdom": {
+    "note": "No bonus.",
     "civic": "code_of_laws",
     "influence_per_turn": 1,
     "influence_threshold": 100,
@@ -8,27 +9,31 @@
     "slots": {"military": 1, "economic": 1}
   },
   "autocracy": {
+    "note": "+1 to every yield from the Palace and from each Government Plaza and Diplomatic Quarter building. +10% Production toward wonders.",
     "civic": "political_philosophy",
     "influence_per_turn": 3,
     "influence_threshold": 100,
     "envoys_per_threshold": 1,
     "diplomatic_favor_per_turn": 1,
     "effects": {
+      "capital_yields": {"food": 1, "production": 1, "gold": 1, "science": 1, "culture": 1, "faith": 1},
       "government_building_yields": {"food": 1, "production": 1, "gold": 1, "science": 1, "culture": 1, "faith": 1},
       "wonder_production_pct": 10
     },
     "slots": {"military": 1, "economic": 1, "diplomatic": 1, "wildcard": 1}
   },
   "oligarchy": {
+    "note": "+4 Combat Strength for land melee, anti-cavalry and naval melee units. +20% combat experience.",
     "civic": "political_philosophy",
     "influence_per_turn": 3,
     "influence_threshold": 100,
     "envoys_per_threshold": 1,
     "diplomatic_favor_per_turn": 1,
-    "effects": {"combat_strength": 4},
+    "effects": {"melee_combat_strength": 4, "unit_xp_pct": 20},
     "slots": {"military": 2, "economic": 1, "wildcard": 1}
   },
   "classical_republic": {
+    "note": "+1 Amenity and +1 Housing in each city with a specialty district. +15% Great People points.",
     "civic": "political_philosophy",
     "influence_per_turn": 3,
     "influence_threshold": 100,
@@ -38,6 +43,7 @@
     "slots": {"economic": 2, "diplomatic": 1, "wildcard": 1}
   },
   "monarchy": {
+    "note": "+1 Housing for each level of Walls, and +2 Diplomatic Favor for each city with Renaissance Walls. +50% Influence points.",
     "civic": "divine_right",
     "influence_per_turn": 5,
     "influence_threshold": 150,
@@ -47,6 +53,7 @@
     "slots": {"military": 2, "economic": 1, "diplomatic": 1, "wildcard": 2}
   },
   "merchant_republic": {
+    "note": "+10% Gold in cities with a Governor. +15% Production toward districts.",
     "civic": "exploration",
     "influence_per_turn": 5,
     "influence_threshold": 150,
@@ -56,6 +63,7 @@
     "slots": {"military": 1, "economic": 2, "diplomatic": 2, "wildcard": 1}
   },
   "theocracy": {
+    "note": "+5 Religious Strength in theological combat, and +0.5 Faith for each Citizen in cities with a Governor. Faith buys at 15% less.",
     "civic": "reformed_church",
     "influence_per_turn": 5,
     "influence_threshold": 150,
@@ -65,56 +73,68 @@
     "slots": {"military": 2, "economic": 2, "diplomatic": 1, "wildcard": 1}
   },
   "communism": {
+    "note": "+0.6 Production for each Citizen in cities with a Governor. +10% Science.",
     "civic": "class_struggle",
     "influence_per_turn": 7,
     "influence_threshold": 200,
     "envoys_per_threshold": 3,
     "diplomatic_favor_per_turn": 3,
+    "tourism_intolerance": 20,
     "effects": {"governor_production_per_pop": 0.6, "science_pct": 10},
     "slots": {"military": 3, "economic": 3, "diplomatic": 1, "wildcard": 1}
   },
   "democracy": {
+    "note": "+4 Food and +4 Production from Trade Routes to an ally's city or to a city-state you are Suzerain of. Gold buys at 15% less.",
     "civic": "suffrage",
     "influence_per_turn": 7,
     "influence_threshold": 200,
     "envoys_per_threshold": 3,
     "diplomatic_favor_per_turn": 3,
-    "effects": {"allied_suzerain_trade_food": 4, "allied_suzerain_trade_production": 4, "gold_purchase_discount_pct": 15},
+    "tourism_intolerance": 20,
+    "effects": {"allied_suzerain_trade_food": 4, "allied_suzerain_trade_production": 4, "alliance_points": 1, "gold_purchase_discount_pct": 15},
     "slots": {"military": 1, "economic": 3, "diplomatic": 2, "wildcard": 2}
   },
   "fascism": {
+    "note": "+5 Combat Strength when attacking, and +50% Production toward units, but 20% more war weariness.",
     "civic": "totalitarianism",
     "influence_per_turn": 7,
     "influence_threshold": 200,
     "envoys_per_threshold": 3,
     "diplomatic_favor_per_turn": 3,
-    "effects": {"combat_strength": 5, "unit_production_pct": 50, "war_weariness_reduction_pct": -20},
+    "tourism_intolerance": 20,
+    "effects": {"attack_combat_strength": 5, "unit_production_pct": 50, "war_weariness_reduction_pct": -20},
     "slots": {"military": 4, "economic": 1, "diplomatic": 1, "wildcard": 2}
   },
   "corporate_libertarianism": {
+    "note": "+10% Production in a city for its Commercial Hub and +10% for its Encampment, and 1 more of each Strategic resource a turn from every improvement on one, but -10% Science.",
     "civic": "corporate_libertarianism",
     "influence_per_turn": 9,
     "influence_threshold": 250,
     "envoys_per_threshold": 4,
     "diplomatic_favor_per_turn": 4,
+    "tourism_intolerance": 20,
     "effects": {"commercial_encampment_production_pct": 10, "improved_strategic_resource_rate": 1, "science_pct": -10},
     "slots": {"military": 3, "economic": 1, "diplomatic": 1, "wildcard": 5}
   },
   "digital_democracy": {
+    "note": "+2 Amenities in every city and +2 Culture from each specialty district, but -3 Combat Strength for every unit.",
     "civic": "digital_democracy",
     "influence_per_turn": 9,
     "influence_threshold": 250,
     "envoys_per_threshold": 4,
     "diplomatic_favor_per_turn": 4,
+    "tourism_intolerance": 20,
     "effects": {"amenity": 2, "culture_per_district": 2, "combat_strength": -3},
     "slots": {"military": 1, "economic": 1, "diplomatic": 3, "wildcard": 5}
   },
   "synthetic_technocracy": {
+    "note": "+3 Power in every city and +30% Production toward projects, but -10% Tourism.",
     "civic": "synthetic_technocracy",
     "influence_per_turn": 9,
     "influence_threshold": 250,
     "envoys_per_threshold": 4,
     "diplomatic_favor_per_turn": 4,
+    "tourism_intolerance": 20,
     "modifiers": ["synthetic_technocracy_tourism_penalty"],
     "effects": {"power_per_city": 3, "project_production_pct": 30},
     "slots": {"military": 1, "economic": 3, "diplomatic": 1, "wildcard": 5}

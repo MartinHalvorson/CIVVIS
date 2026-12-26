@@ -2,12 +2,14 @@
   "ambush": {
     "effects": {
       "combat_all": 15
-    }
+    },
+    "note": "+15 Combat Strength."
   },
   "battlecry": {
     "effects": {
       "attack_vs_melee_ranged": 5
-    }
+    },
+    "note": "+5 Combat Strength when attacking melee and ranged units."
   },
   "cobra_strike": {
     "effects": {
@@ -18,7 +20,8 @@
   "embolon": {
     "effects": {
       "vs_naval": 5
-    }
+    },
+    "note": "+5 Combat Strength against naval units."
   },
   "exploding_palms": {
     "effects": {
@@ -29,7 +32,8 @@
   "garrison": {
     "effects": {
       "district_defense": 7
-    }
+    },
+    "note": "+7 Combat Strength while in a district or a Fort."
   },
   "line_of_battle": {
     "effects": {

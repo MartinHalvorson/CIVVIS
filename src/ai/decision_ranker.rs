@@ -2244,6 +2244,7 @@ mod tests {
                 pop: 2,
                 hp: 200,
                 is_capital: true,
+                palace: None,
                 original_owner: 1,
                 captured_from: None,
                 occupied_from: None,

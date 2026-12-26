@@ -71,7 +71,9 @@ local function game(refuse, set, X0)
 					if action:find("FRIEND") then return not friends end
 					return true
 				end,
-				DeclareWarOn = function(_, to, war, all) g.war = id .. ">" .. to .. " " .. war .. " " .. tostring(all) end,
+				DeclareWarOn = function(_, to, war, all)
+					if not g.ignoreWar then g.war = id .. ">" .. to .. " " .. war .. " " .. tostring(all) end
+				end,
 				IsAtWarWith = function(_, to) return g.war ~= nil and g.war:find(id .. ">" .. to, 1, true) == 1 end,
 				HasMet = function() return true end,
 				-- The interface has no `HasDeclaredFriendship` (single-20261225T033350Z t65).
@@ -188,7 +190,11 @@ local function game(refuse, set, X0)
 		DealDirection = { OUTGOING = "out", INCOMING = "in" }, DealItemTypes = { GOLD = "gold", FAVOR = "favor", RESOURCES = "resource" },
 		DealProposalAction = { PROPOSED = "proposed", ADJUSTED = "adjusted", CLOSED = "closed", ACCEPTED = "accepted",
 			REJECTED = "rejected", REJECTED_PERMANENT = "never", INSPECT = "inspect" },
-		collectgarbage = function(what) assert(what == "collect"); g.cleared = (g.cleared or 0) + 1 end,
+		-- `memory`: what the scripts hold, in MB. 130 of it stay in use.
+		collectgarbage = function(what)
+			if what == "count" then return (g.memory or 663) * 1024 end
+			assert(what == "collect"); g.cleared, g.memory = (g.cleared or 0) + 1, 130
+		end,
 		UnitManager = { FinishMoves = function() g.finished = g.finished + 1 end, GetUnit = function() return nil end },
 		Game = { GetCurrentGameTurn = function() return g.turn or 7 end, GetMaxGameTurns = function() return 250 end,
 			IsVictoryEnabled = function(name) assert(not g.odd); return name ~= "VICTORY_CULTURE" end, GetLocalPlayer = function() return g.localPlayer end,
@@ -307,7 +313,11 @@ assert(#g.hooks.plays == 1 and g.hooks.plays[1](1) == true and g.hooks.plays[1](
 	"only the engine's seats are let off")
 do
 	local h = game(); h.toFirst(); assert(h.cleared == nil)
-	h.close(1); h.open(2); h.close(2); h.open(3); assert(h.cleared == 1, "what the scripts threw away is cleared once a rival")
+	h.close(1); h.open(2); h.close(2); h.open(3); assert(h.cleared == 1, "what the scripts threw away is cleared after a rival")
+	h.memory = 190; h.close(3); h.open(0); h.close(0); h.open(1)
+	assert(h.cleared == 1, "60 MB can wait: a clearing reads all 190")
+	h.memory = 200; h.close(1); h.open(2)
+	assert(h.cleared == 2 and h.memory == 130, "70 MB cannot")
 end
 
 -- Civ VI refuses to end the person's turn, and gives it back to them: the seat after it
@@ -445,6 +455,34 @@ for _, quit in ipairs({ false, true }) do
 	end
 	assert(not h.cover and not details and h.alpha == 0.7 and not h.input(0, 4))
 	assert(table.concat(inputs) == "map", "the person's shortcuts work again")
+end
+
+-- The gameplay clock can open the seat before the interface can operate
+-- its units. A controller tick in between must not play or end that turn.
+do
+	local h = game()
+	h.open(0); h.close(0)
+	h.active, h.human[1] = 1, true
+	fire(h.hooks.started, 1)
+	local a, begun = h.agent, 0
+	a.Events.LocalPlayerTurnBegin.Add(function()
+		assert(a.Game.GetLocalPlayer() == 1 and a.UI.CanEndTurn())
+		begun = begun + 1
+	end)
+	assert(h.X.CivvisSoloOpen.seat == 1)
+	assert(a.Game.GetLocalPlayer() ~= 1, "the core alone cannot open the agent's turn")
+	fire(h.hooks.complete, 1)
+	fire(h.hooks.activated, 2)
+	fire(h.hooks.peek)
+	assert(a.Game.GetLocalObserver() ~= 1 and not a.UI.CanEndTurn())
+	a.UI.RequestAction("end")
+	assert(begun == 0 and h.X.CivvisSoloOpen.close == nil)
+	fire(h.hooks.activated, 1)
+	assert(begun == 1)
+	a.UI.RequestAction("end")
+	assert(h.X.CivvisSoloOpen.close == "agent")
+	h.close(1)
+	assert(a.Game.GetLocalPlayer() ~= 1 and not a.UI.CanEndTurn())
 end
 
 -- A local human can have the same number as an installed agent. Only a turn
@@ -901,6 +939,22 @@ assert(g.war == "1>0 surprise true" and #g.talks == 0)
 theirs(g); assert(g.talks[1] == "1>0 DECLARE_SURPRISE_WAR")
 -- Between rivals: war with its reason, never one the game forbids, and no session for
 -- what has no effect.
+do
+	local function declare(kind, ignored, target)
+		local h = game(0, person); fire(h.hooks.loaded); h.toFirst(); h.frame(0.01)
+		h.ignoreWar = ignored
+		h.agent.DiplomacyManager.RequestSession(1, target or 2, kind)
+		assert(h.X.CivvisSoloOpen.surprises == nil, "the attacker receives nothing")
+		h.agent.UI.RequestAction("end"); h.frame(0.01); h.frame(0.2); h.close(1); h.open(2)
+		assert(h.X.CivvisSoloOpen.seat == 2)
+		return h.X.CivvisSoloOpen.surprises
+	end
+	local surprised = declare("DECLARE_SURPRISE_WAR")
+	assert(surprised and surprised[1] == true, "the next seat hears a declared surprise")
+	assert(declare("DECLARE_GOLDEN_AGE_WAR") == nil, "another casus belli")
+	assert(declare("DECLARE_SURPRISE_WAR", true) == nil, "the game did not make war")
+	assert(declare("DECLARE_SURPRISE_WAR", false, 4) == nil, "another seat's business")
+end
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 ask = g.agent.DiplomacyManager.RequestSession
 ask(1, 4, "DECLARE_WAR_OF_RETRIBUTION"); assert(g.war == "1>4 retribution true")
@@ -1162,6 +1216,74 @@ g = game(0, set); fire(g.hooks.loaded); g.toFirst()
 g = game(0, set, g.X); fire(g.hooks.loaded); g.frame(0.1); g.close(0)
 assert(g.X.CivvisSoloOpen == nil and g.slot[1] == 3)
 
+-- An instant End Turn can beat both load callbacks. When the roster arrives, the
+-- same handoff is still possible until the game starts another turn.
+do
+	local function early(opts, old)
+		local h = game(0, opts or { age = 1, lineup = "split", bonuses = "ai8" }, old)
+		h.open(0)
+		return h
+	end
+	for _, lineup in ipairs({ "mixed", "split" }) do
+		local reports = { { seat = 1, status = "carried" } }
+		local h = early({ age = 1, lineup = lineup, bonuses = "ai8" },
+			{ CivvisSoloSeats = { [1] = true }, CivvisAiFixRest = ",", CivvisHandicapReports = reports })
+		h.close(0)
+		assert(h.slot[1] == 1 and h.told == nil, "no marking from the last game's roster")
+		fire(h.hooks.over)
+		fire(h.hooks.loaded)
+		assert(h.hidden == false and h.slot[1] == 3 and h.told == 1, "reserve seat 1 before its turn starts")
+		h.open(1)
+		local first = h.X.CivvisSoloOpen
+		assert(first and first.seat == 1 and h.agent.Game.GetLocalPlayer() == 1)
+		fire(h.hooks.loaded)
+		assert(h.X.CivvisSoloOpen == first and h.X.CivvisHandicapReports == reports)
+		local _, games = table.concat(h.log):gsub('"kind":"solo_game"', "")
+		assert(games == 1 and table.concat(h.log):find('"requested_difficulty":8', 1, true))
+	end
+	local h = early()
+	h.close(0); fire(h.hooks.begin); fire(h.hooks.loaded)
+	assert(h.slot[1] == 1, "the game returned the turn to the person")
+	h.close(0); h.open(1); assert(h.X.CivvisSoloOpen.seat == 1)
+	h = early()
+	h.close(0); h.open(1); fire(h.hooks.loaded)
+	assert(h.slot[1] == 1 and not h.X.CivvisSoloOpen, "a turn under way cannot be reserved")
+	h = early()
+	h.open(1); fire(h.hooks.over); fire(h.hooks.loaded)
+	assert(h.slot[1] == 1, "the core already started that rival before the end notification")
+	h = early()
+	h.close(0)
+	local roster = h.shared.PlayerManager.GetWasEverAliveMajors
+	h.shared.PlayerManager.GetWasEverAliveMajors = function() error("not ready") end
+	fire(h.hooks.loaded)
+	assert(h.hidden ~= false and h.slot[1] == 1, "wait for a successful load")
+	h.shared.PlayerManager.GetWasEverAliveMajors = roster
+	fire(h.hooks.loaded)
+	assert(h.hidden == false and h.slot[1] == 3, "the next load still has time to reserve it")
+	h = early()
+	h.defeated[1] = true
+	h.close(0); fire(h.hooks.loaded)
+	assert(h.slot[2] == 1 and h.slot[3] == 1, "do not bypass a living Firaxis seat")
+	h.open(2); assert(h.slot[3] == 3)
+	for _, opts in ipairs({ { age = 1, lineup = "firaxis" }, { age = 30, lineup = "mixed" },
+			{ age = 1, lineup = "mixed", online = true } }) do
+		h = early(opts)
+		h.close(0); fire(h.hooks.loaded)
+		assert(h.slot[1] == 1 and h.told == nil)
+	end
+	h = early()
+	h.close(0)
+	local nextGame = game(0, { age = 1, lineup = "mixed" }, h.X)
+	fire(h.hooks.over); fire(h.hooks.loaded); fire(nextGame.hooks.loaded)
+	assert(nextGame.slot[1] == 1 and h.slot[1] == 1, "a delayed event belongs to its old game")
+	h = early()
+	h.localPlayer = -1
+	h.close(0)
+	h.localPlayer = 0
+	fire(h.hooks.loaded)
+	assert(h.slot[1] == 1, "no person identified when the turn ended")
+end
+
 -- A reload can keep ExposedMembers alive even when the next game uses
 -- the default difficulty and no bonus script runs. Leave reports for
 -- both scripts available until the old game has actually closed.
@@ -1233,6 +1355,11 @@ local function heartbeat(age, missing, windows)
 		end },
 	}, { __index = _G })
 	run("CivvisSoloLive.lua", env)
+	for _, mode in ipairs({"foundry", "forward"}) do
+		env.GameConfiguration = {GetValue = function() return mode end}
+		assert(not env.CivvisSoloLive() and #seen == 0, "old app must leave the roster to AI fix")
+	end
+	env.CivvisControlConfig.SoloRoster = true
 	local active = env.CivvisSoloLive()
 	assert(next(open) == nil, "the ping left an orders database attached")
 	local count = #seen

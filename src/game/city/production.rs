@@ -52,6 +52,8 @@ const P_IS_LASER: u8 = 1 << 3;
 const P_HAS_REQ_PROJECTS: u8 = 1 << 4;
 /// The project has a `Project_ResourceCosts` row.
 const P_COSTS_RESOURCE: u8 = 1 << 5;
+/// Phoenicia's Move Capital, which `Game::may_move_the_palace_to` gates.
+const P_MOVES_THE_PALACE: u8 = 1 << 6;
 
 const NO_BIT: u8 = 127;
 const FALLBACK_BIT: u8 = 254;
@@ -182,6 +184,8 @@ struct ProjectMeta {
     tech_bit: u8,
     civic_bit: u8,
     flags: u8,
+    /// The civilization whose own district the project is worked in.
+    unique_to: Option<Name>,
     main_district_fam: Option<Name>,
     alt_district_range: (u16, u16),
     req_building_range: (u16, u16),
@@ -333,6 +337,7 @@ struct ProducibleFastKey {
     spy_existing: usize,
     trader_slot: bool,
     museum_is_ready: bool,
+    palace_can_come: bool,
     unavailable_wonders_sig: u64,
     worship_houses_sig: u64,
 }
@@ -685,6 +690,9 @@ impl ProductionRuleTables {
             if pname == names.lagrange_laser_station || pname == names.terrestrial_laser_station {
                 flags |= P_IS_LASER;
             }
+            if pname == crate::name!("cothon_capital_move") {
+                flags |= P_MOVES_THE_PALACE;
+            }
             if !spec.requires.is_empty() {
                 flags |= P_HAS_REQ_PROJECTS;
             }
@@ -715,6 +723,10 @@ impl ProductionRuleTables {
                 tech_bit: check_bit(tech_bit_of(rules, spec.tech)),
                 civic_bit: check_bit(civic_bit_of(rules, spec.civic)),
                 flags,
+                unique_to: spec
+                    .district
+                    .and_then(|district| rules.districts.get(district)?.unique_to.as_deref())
+                    .map(Name::new),
                 main_district_fam: spec.district.map(district_family_of),
                 alt_district_range: (alt_start, alt_len),
                 req_building_range: (req_start, req_len),
@@ -1364,16 +1376,8 @@ impl Game {
         }
         if let Item::Building { building } = item {
             let spec = &self.rules.buildings[building];
-            if !self.active_congress_effects.is_empty() {
-                let district = spec
-                    .district
-                    .map(|district| self.district_family(district))
-                    .unwrap_or(crate::name!("city_center"));
-                if self.congress_effect_active("urban_development_treaty", "B", district.as_str())
-                    || self.congress_effect_active("global_energy_treaty", "A", building)
-                {
-                    return f64::INFINITY;
-                }
+            if self.congress_forbids_building(*building) {
+                return f64::INFINITY;
             }
             let per_lowland = if spec.effects.is_empty() {
                 0.0
@@ -2080,15 +2084,8 @@ impl Game {
     ) -> bool {
         let names = ProductionNames::get();
         let building = meta.name;
-        let congress_district = meta.district_family;
         let flags = meta.flags;
-        if !self.active_congress_effects.is_empty()
-            && (self.congress_effect_active(
-                "urban_development_treaty",
-                "B",
-                congress_district.as_str(),
-            ) || self.congress_effect_active("global_energy_treaty", "A", &building))
-        {
+        if self.congress_forbids_building(building) {
             return false;
         }
         if (meta.extra_flags & BX_OUTER_DEFENSE) != 0 {
@@ -2497,6 +2494,7 @@ impl Game {
             &mut sig,
             u64::from(self.museum_wants_an_archaeologist(pid, cid)),
         );
+        mix(&mut sig, u64::from(self.may_move_the_palace_to(pid, city)));
 
         // Active World Congress effects and native competitions.
         if !self.active_congress_effects.is_empty() {
@@ -3180,6 +3178,7 @@ impl Game {
             spy_existing,
             trader_slot: self.kept_trader_slot(pid, cid),
             museum_is_ready: self.museum_wants_an_archaeologist(pid, cid),
+            palace_can_come: self.may_move_the_palace_to(pid, city),
             unavailable_wonders_sig,
             worship_houses_sig: self.worship_houses_sig(city),
         };

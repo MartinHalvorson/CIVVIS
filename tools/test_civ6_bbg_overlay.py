@@ -62,25 +62,25 @@ class WhatChanged(unittest.TestCase):
         self.assertIn(("gone", "cost", None), list(overlay.changes(before, after, True)))
         self.assertIn(("new", "cost", 2), list(overlay.changes(before, after, True)))
 
-    def test_a_card_retires_across_one_we_do_not_have(self):
-        row = lambda card, later=None, person=None: {
-            key: value for key, value in (
-                ("PolicyType", card), ("ObsoletePolicy", later),
-                ("RequiresAvailableGreatPersonClass", person),
-            ) if value
-        }
-        rows = {
-            1: row("OLD", "ADDED"), 2: row("ADDED", "LAST"),
-            3: row("FAITH", "ADDED", "PROPHET"), 4: row("ROUND", "ADDED_TOO"),
-            5: row("ADDED_TOO", "ADDED_TOO"),
-        }
-        kept = overlay.without_unknown_cards(rows, {"OLD", "LAST", "FAITH", "ROUND"})
-        pairs = {(r["PolicyType"], r.get("ObsoletePolicy")) for r in kept.values()}
+    def test_the_mods_own_cards_are_named_like_the_games(self):
+        database = overlay.fidelity.Database()
+        database.tables.update({
+            "Policies": {1: {"PolicyType": "BBG_MODERN_DRILL"}, 2: {"PolicyType": "POLICY_AGOGE"}},
+            "PolicyModifiers": {1: {"PolicyType": "BBG_POLICY_SIEGE", "ModifierId": "BBG_X"}},
+            "ObsoletePolicies": {
+                1: {"PolicyType": "POLICY_AGOGE", "ObsoletePolicy": "BBG_POLICY_SIEGE"},
+                2: {"PolicyType": "BBG_POLICY_SIEGE"},
+            },
+        })
+        overlay.name_new_cards(database)
         self.assertEqual(
-            {pair for pair in pairs if pair[1]}, {("OLD", "LAST"), ("FAITH", "LAST")}
-        )
-        self.assertIn(
-            "PROPHET", [r.get("RequiresAvailableGreatPersonClass") for r in kept.values()]
+            [list(rows.values()) for rows in database.tables.values() if rows],
+            [
+                [{"PolicyType": "POLICY_MODERN_DRILL"}, {"PolicyType": "POLICY_AGOGE"}],
+                [{"PolicyType": "POLICY_SIEGE", "ModifierId": "BBG_X"}],
+                [{"PolicyType": "POLICY_AGOGE", "ObsoletePolicy": "POLICY_SIEGE"},
+                 {"PolicyType": "POLICY_SIEGE"}],
+            ],
         )
 
 
@@ -166,6 +166,22 @@ class WhoseRuleItIs(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "which leader is Otto"):
                 find("Germany", "Otto")
         database.close()
+
+
+class ModifiersTakenAway(unittest.TestCase):
+    def test_a_government_keeps_the_modifiers_it_still_has(self):
+        name = "SYNTHETIC_TECHNOCRACY_TOURISM_PENALTY"
+        for held, left in (((), None), ((("GOVERNMENT_SYNTHETIC_TECHNOCRACY", name),), [name])):
+            ours = overlay.Ours()
+            for card in ours.file("policies").values():
+                card.pop("modifiers", None)
+            database = overlay.fidelity.Database()
+            database.tables["GovernmentModifiers"] = {key: {} for key in held}
+            database.tables["PolicyModifiers"] = {}
+            overlay.drop_modifiers_taken_away(database, ours)
+            entry = ours.file("governments")["synthetic_technocracy"]
+            have = entry.get("modifiers")
+            self.assertEqual(have and [modifier.upper() for modifier in have], left)
 
 
 class HappinessLevels(unittest.TestCase):
@@ -256,15 +272,31 @@ class WrittenOurWay(unittest.TestCase):
             },
         )
 
-    def test_a_note_does_not_keep_the_games_number(self):
+    def noted(self):
+        """Ours with the mod's own cards, which a run has before the notes."""
         ours = overlay.Ours()
+        for path in overlay.NOTES:
+            if path.startswith("policies/"):
+                ours.file("policies").setdefault(path.rpartition("/")[2], {"effects": {}})
+        return ours
+
+    def test_a_new_card_needs_words_of_its_own(self):
+        ours = self.noted()
+        ours.file("policies")["brand_new"] = {"effects": {}}
+        self.assertEqual(
+            overlay.rewrite_notes(ours, {"policies/siege/new", "policies/brand_new/new"}),
+            ["policies/brand_new"],
+        )
+
+    def test_a_note_does_not_keep_the_games_number(self):
+        ours = self.noted()
         limes = "policies/limes/effects/wall_production_pct"
         strategos = "policies/strategos/effects/great_general_points"
         self.assertEqual(overlay.rewrite_notes(ours, {limes}), [])
         self.assertIn("+50%", ours.file("policies")["limes"]["note"])
         self.assertRegex(ours.file("policies")["strategos"]["note"], r"\d")
         self.assertEqual(
-            overlay.rewrite_notes(overlay.Ours(), {limes, strategos}), ["policies/strategos"]
+            overlay.rewrite_notes(self.noted(), {limes, strategos}), ["policies/strategos"]
         )
 
     def test_a_grant_can_move_to_another_technology(self):
@@ -312,7 +344,15 @@ class TheCommittedOverlay(unittest.TestCase):
         for path in files:
             shipped = json.loads((overlay.fidelity.REPO / "data" / path.name).read_text())
             part = json.loads(path.read_text())
-            self.assertEqual(sorted(set(part) - set(shipped)), [], path.name)
+            added = set(part) - set(shipped)
+            if path.stem == "policies":
+                # The mod's own cards: whole entries, not stubs of ours.
+                self.assertEqual(len(added), 14)
+                added = {
+                    name for name in added
+                    if not {"slot", "civic", "note", "effects"} <= part[name].keys()
+                }
+            self.assertEqual(sorted(added), [], path.name)
             self.assertNotEqual(merged(shipped, part), shipped, path.name)
             again = overlay.overlay_of(shipped, merged(shipped, part))
             self.assertEqual(overlay.text(again), path.read_text(), f"{path.name} says more than it changes")

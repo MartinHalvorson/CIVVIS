@@ -1110,6 +1110,8 @@ def production_item_name(value):
                     "enhance_district_encampment": "encampment_training",
                     "enhance_district_industrial_zone": "industrial_zone_logistics",
                     "enhance_district_theater": "theater_square_festival",
+                    "water_bread_and_circuses": "bread_and_circuses",
+                    "water_carnival": "carnival",
                 }.get(name, name)
             return kind, name
     return None
