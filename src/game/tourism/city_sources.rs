@@ -24,6 +24,8 @@ pub(super) struct Attractions<'a> {
     per_campus: i64,
     per_industrial_zone: i64,
     per_games_venue: i64,
+    /// What the government pays for every district but the City Center.
+    per_district: f64,
     /// Flight's: Tourism from the Culture of improvements and districts.
     culture_draws: bool,
     walls_draw: bool,
@@ -95,6 +97,7 @@ impl<'a> Attractions<'a> {
             per_campus: gift("great_person:campus_tourism") + games_campus,
             per_industrial_zone: gift("great_person:industrial_zone_tourism"),
             per_games_venue,
+            per_district: game.government_sum(pid, |effects| effects.tourism_per_district),
             culture_draws: game.tree_effect(pid, names.improvement_culture_tourism) > 0.0,
             walls_draw: game.tree_effect(pid, names.wall_tourism) > 0.0,
             has_flight: player.techs.contains(&names.flight),
@@ -125,6 +128,7 @@ impl<'a> Attractions<'a> {
         self.wonders(city, &mut draw);
         self.products(city, &mut draw);
         self.gifted_districts(city, &mut draw);
+        self.governed_districts(city, &mut draw);
         self.district_adjacency(city, &mut draw);
         self.great_works(city, &mut draw);
         self.holy_city(city, &mut draw);
@@ -233,6 +237,17 @@ impl<'a> Attractions<'a> {
             return false;
         };
         self.game.city_has_active_building_family(city, building)
+    }
+
+    fn governed_districts(&self, city: &City, draw: &mut Draw) {
+        if self.per_district == 0.0 {
+            return;
+        }
+        for (district, &plot) in &city.districts {
+            if self.game.district_family(*district) != crate::name!("city_center") {
+                draw.add(plot, self.per_district);
+            }
+        }
     }
 
     /// Kenzo Tange's, in the city he retired in.
