@@ -1,0 +1,124 @@
+"""The public build fails closed on stale decisions, a changed roster or a bad translation."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import workshop_planner as release  # noqa: E402
+from civ6_control import rivals, solo, workshop  # noqa: E402
+
+PAGES = {"CivvisPlanner.lua": 'include("CivvisPlanner0000")\n', "CivvisPlanner0000.lua": "-- local test\n"}
+
+
+class Package(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+
+    def swap(self, key, value):
+        hook = patch.object(release, key, value)
+        self.addCleanup(hook.stop)
+        return hook.start()
+
+    def test_menu_bridge_and_deployment_must_match(self):
+        sql = "( 'CivvisLineups', 'site', 'site'),('CivvisLineups', 'one', 'One')"
+        roster = {"one": "One"}
+        lanes = {"one": "civvis"}
+        self.assertEqual(release.plans(roster, sql, lanes), ["workshop:one"])
+        for args in (({}, "", {}), (roster, sql, {}), (roster, sql + sql, lanes),
+                     (roster, sql.replace("'One'", "'Two'"), lanes), ({**roster, "two": "Two"}, sql, lanes)):
+            with self.subTest(args=args), self.assertRaisesRegex(ValueError, "rosters"):
+                release.plans(*args)
+
+    def test_changed_page_also_changes_the_build_the_game_reports(self):
+        payload = rivals.files(PAGES)
+        self.assertTrue(payload["CivvisRivals.lua"].startswith(f'local build = "{rivals.build_id(payload)}"\n'))
+        other = rivals.files({**PAGES, "CivvisPlanner0000.lua": "-- different\n"})
+        self.assertNotEqual(payload["CivvisRivals.lua"], other["CivvisRivals.lua"])
+        with self.assertRaisesRegex(ValueError, "planner"):
+            rivals.files({})
+
+    def test_missing_invalid_or_oversize_scripts_are_rejected(self):
+        for pages in ({}, {"CivvisPlanner.lua": "x"}, {**PAGES, "../file": "x"},
+                      {**PAGES, "CivvisPlanner0001.lua": "x" * (release.planner.MAX_SOURCE + 1)}):
+            with self.assertRaisesRegex(ValueError, "planner"):
+                release.checksums(pages)
+
+    def test_rebuilds_when_inputs_change_and_only_commits_completed_results(self):
+        self.swap("CACHE", self.folder / "cache.zip")
+        self.swap("ROOT", self.folder)
+        key = self.folder / "code"
+        key.write_text("one")
+        self.swap("source_id", lambda: release.fingerprint([key]))
+        sql = (rivals.SOURCE / "CivvisSetup.sql").read_text(encoding="utf-8")
+        labels = dict(release.re.findall(r"\(\s*'CivvisLineups',\s*'(\w+)',\s*'([^']+)'", sql))
+        roster = {name: labels[name] for name in solo.planner_lanes()}
+
+        def fake_build(jobs, directory):
+            scores = {}
+            for e in release.EVENTS:
+                stamps = [h for h, _ in release.worker.frames(e, 0)]
+                scores[e.name] = {name: dict(frames=len(stamps), orders=3, replans=sum(h["frame"] > 0 for h in stamps))
+                                  for name in release.plans(roster, sql, solo.planner_lanes())}
+            return PAGES, {"roster": roster, "sha256": release.checksums(PAGES), "replay": scores}
+
+        with patch.object(release, "compile_and_test", side_effect=fake_build) as build:
+            a = release.certified()
+            self.assertEqual(a, release.certified())
+            coverage = a[1]["replay"][release.EVENTS[0].name]
+            coverage[next(iter(coverage))]["frames"] -= 1
+            with self.assertRaisesRegex(ValueError, "coverage"):
+                release.validate_replay(a[1], list(coverage))
+            self.assertEqual(build.call_count, 1)
+            key.write_text("two")
+            b = release.certified()
+            self.assertNotEqual(a[1]["source"], b[1]["source"])
+            self.assertEqual(build.call_count, 2)
+            old = release.CACHE.read_bytes()
+            key.write_text("three")
+
+            def move(*args):
+                key.write_text("four")
+                return fake_build(*args)
+            build.side_effect = move
+            with self.assertRaisesRegex(ValueError, "sources changed"):
+                release.certified()
+            build.side_effect = ValueError("planner disagrees")
+            with self.assertRaisesRegex(ValueError, "planner disagrees"):
+                workshop.build_item(self.folder / "stage")
+            self.assertFalse((self.folder / "stage").exists())
+            self.assertEqual(release.CACHE.read_bytes(), old)
+
+            key.write_text("two")
+            with zipfile.ZipFile(release.CACHE, "w") as z:
+                z.writestr("receipt.json", json.dumps(b[1]))
+                for name, body in PAGES.items():
+                    z.writestr(name, body + "-- modified\n")
+            with self.assertRaisesRegex(ValueError, "cached planner"):
+                release.certified()
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "requires Lua 5.1")
+    def test_driver_compares_every_byte_and_starts_new_seats(self):
+        (self.folder / "CivvisPlanner.lua").write_text(
+            'function decide(self,req) self.i=self.i+1; return req..self.i end\n'
+            'CivvisPlanner={new=function(seat) return {i=seat,decide=decide} end}\n')
+        data = b"reset 0 0\none 4 5\na\n\tba\n\tb1two 1 2\ncc2reset 2 0\nthree 1 2\ndd3"
+        for stream, passed in ((data, True), (data[:-1] + b"4", False)):
+            proc = subprocess.run(["lua5.1", "-e", release.DRIVER], input=stream, cwd=self.folder,
+                                  capture_output=True, timeout=5)
+            self.assertEqual(proc.returncode == 0, passed, proc.stderr)
+            if not passed:
+                self.assertIn(b"three differs at byte 2", proc.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

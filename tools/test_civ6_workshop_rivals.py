@@ -28,6 +28,11 @@ except ImportError:
 
 class RivalsBuild(unittest.TestCase):
     def setUp(self):
+        # Exercise the real subscription assembly. Translation and replay have a separate suite.
+        pages = {"CivvisPlanner.lua": 'include("CivvisPlanner0000")', "CivvisPlanner0000.lua": "-- page"}
+        compiler = patch("workshop_planner.certified", return_value=(pages, {}))
+        compiler.start()
+        self.addCleanup(compiler.stop)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.stage = Path(tmp.name) / "Workshop folder"
@@ -53,8 +58,11 @@ class RivalsBuild(unittest.TestCase):
         actions = mod.findall("./FrontEndActions/*/File") + mod.findall("./InGameActions/*/File")
         contexts = {f"{Path(f.text).stem}.lua" for f in actions if f.text.endswith(".xml")}
         self.assertEqual({f.text for f in actions} | contexts, listed)
-        engine = solo.payload()
+        engine = solo.payload(embedded=True)
         self.assertLess(engine.keys(), listed)
+        self.assertIn("CivvisPlanner.lua", listed)
+        self.assertIn("CivvisPlanner0000.lua", listed)
+        self.assertIn('include("CivvisPlanner")', (self.content / "CivvisSoloMark.lua").read_text())
         for path in self.content.iterdir():
             self.assertIn(path.suffix, {".xml", ".lua", ".modinfo", ".sql"})
             text = path.read_text(encoding="utf-8")

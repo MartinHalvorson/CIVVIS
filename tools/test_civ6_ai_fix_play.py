@@ -181,6 +181,12 @@ def _installed() -> bool:
 
 @unittest.skipUnless(_installed(), "needs Civilization VI and lupa")
 class WholeGames(unittest.TestCase):
+    def setUp(self):
+        # This harness runs gameplay scripts against the installed databases, outside the UI.
+        compiler = patch("workshop_planner.certified", return_value=({"CivvisPlanner.lua": "-- UI"}, {}))
+        compiler.start()
+        self.addCleanup(compiler.stop)
+
     def _setup_menu(self):
         """Civ VI's setup script reading the staged picker with a host and guest."""
         from lupa.lua51 import LuaRuntime

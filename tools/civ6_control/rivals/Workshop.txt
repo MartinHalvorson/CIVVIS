@@ -2,7 +2,7 @@
 
 (Previously called CIVVIS Rivals. Your subscription and saves carry over.)
 
-Face computer opponents that change priorities as the game unfolds. Race a rival to the first Great Prophet, contest its Great Works, or prepare for an army while another civilization builds toward space. CIVVIS AI fix adapts strategies from CIVVIS tournaments. The mod leads their Builders, Settlers and Scouts. Civ VI fights their battles.
+Face computer opponents that change priorities as the game unfolds. Race a rival to the first Great Prophet, contest its Great Works, or prepare for an army while another civilization builds toward space. In Single Player, the same CIVVIS planners that compete on civvis.ai choose city production, research, deals, tactics and individual unit moves. The game checks and executes orders. [b]No app is needed.[/b]
 
 [b]How strong are they?[/b] We tested version 8 against the original Firaxis AI. CIVVIS won 3 of 6 games on Deity and 3 of 6 on Prince. Each game used a fresh Continents map. Both sides got the same difficulty bonuses and the human slot ran on autoplay. These small samples don’t predict how often a person will win.
 
@@ -35,29 +35,22 @@ For all five specialties, choose Mixed AI Strategies in Gathering Storm with fiv
 
 In a new LAN, Internet, cross-play or Play by Cloud game, the host changes [b]Choose AI[/b] from Firaxis to a CIVVIS lineup in game options, then sets [b]CIVVIS bonuses[/b]. Everyone needs the same version. Leave computer slots to the AI. CIVVIS sets priorities and bonuses there, and Civ VI gives the orders. The desktop engine, open playbooks and extra alerts stay off.
 
-[h2]What changed in version 12[/h2]
+[h2]What changed in version 13[/h2]
 [list]
-[*]New local games draw from the civvis.ai rankings. The strongest distinct plans take the first places. One rival can try another rated plan, then the seats are shuffled. Larger tables repeat plans. Saves keep the draw.
-[*]Open the latest CIVVIS app for Gathering Storm Single Player to run the same planners as civvis.ai for this lineup or any named strategy. Without the app, the mod adapts those plans for Civ VI.
-[*]JackOfAllTrades and ForwardSettle now choose opening goals by table size, position and available victories.
-[*]Settlers and Builders no longer walk back and forth when Civ VI refuses a tile. At sea, Settlers keep away from enemy ships.
-[*]Rivals finish a victory that is one step away before they turn to the space race. Science leaders no longer stop their Spaceport to build a wonder.
+[*]The subscription includes all eight named CIVVIS planners. In Single Player, leave Choose AI on the site lineup or pick a strategy yourself.
+[*]After a rival plays, look for [b]CIVVIS active[/b] in the CIVVIS AI fix report. The built-in planner runs on your computer. You can play offline after downloading.
+[*]Planning takes time, especially on large maps and later turns. Try a smaller map or fewer opponents for shorter waits.
 [/list]
+
+[h2]Version 12[/h2]
+New games draw from the civvis.ai rankings. The strongest distinct plans take the first places. One rival can try another rated plan, then the seats are shuffled. Larger tables repeat plans. Saves keep the draw.
 
 [h2]Also new since version 9[/h2]
 Cities finish districts and launch projects sooner. Builders improve land, Settlers look for good sites and opponents trade spare luxuries. Choose Lv 4 for no difficulty bonuses or set separate CIVVIS levels in any regular start era. Network hosts can opt in. Older Prince saves keep their bonuses.
 Keep the mod enabled when you load an existing save. Start a new game to change lineups or levels.
 
-[h2]Want tougher opponents? Add the full engine[/h2]
-The free CIVVIS app plans cities, units and deals each turn.
-[list]
-[*]Get the app for 64-bit Windows or an Apple silicon Mac (M1 or later) at civvis.ai/battle-civvis-ai-in-civ-6
-[*]Open it, choose [b]Single Player[/b] and press Play. Then start or load your game in Civ VI as usual.
-[*]On a Mac you can tick [b]Start by itself with Civ VI from now on[/b]. After that you never need to open the app again.
-[/list]
-The engine plays the opponents Choose AI gives to CIVVIS. They keep your CIVVIS bonuses setting and see only what their own civilization has seen. Close the app at any time and this mod plays on without it. Single Player with Gathering Storm only.
-
-The engine has played whole games on a Mac. On Windows it is newer: the longest game so far ran to turn 57, on one Snapdragon laptop. We have not yet tried a game on an Intel or AMD computer. Please tell us how it runs for you.
+[h2]Optional app for faster turns[/h2]
+In Gathering Storm Single Player you can also run the same strategies in the desktop app. Download it for 64-bit Windows or Apple silicon at civvis.ai/battle-civvis-ai-in-civ-6, open Single Player and press Play before you start or load the game. Only one planner controls each rival. Leave the app closed to play entirely inside Civ VI.
 
 [h2]Choose your opponents[/h2]
 [list]
@@ -65,7 +58,7 @@ The engine has played whole games on a Mac. On Windows it is newer: the longest 
 [*][b]Firaxis (original AI)[/b] turns off CIVVIS strategies and the report for this game.
 [*][b]CIVVIS + Firaxis[/b] alternates computer opponents in slot order, starting with CIVVIS. Use at least two to face both.
 [/list]
-Choose Strongest for a focus on science and culture. With the CIVVIS app, five computer opponents and all victories enabled, one can also race for Religion. JackOfAllTrades and ForwardSettle share an adaptive plan and expand where a new city can pay for itself. ProdMaxxer builds industry before choosing a victory. You can also give every opponent one of these specialties.
+Choose Strongest for a focus on science and culture. In Single Player with five computer opponents and all victories enabled, one can also race for Religion. JackOfAllTrades and ForwardSettle share an adaptive plan and expand where a new city can pay for itself. ProdMaxxer builds industry before choosing a victory. You can also give every opponent one of these specialties.
 [list]
 [*]HolyRoller races for a religion and sends Apostles.
 [*]TouristTrap develops a cultural core and pursues tourism.
@@ -75,7 +68,7 @@ Choose Strongest for a focus on science and culture. With the CIVVIS app, five c
 [/list]
 
 [h2]See it working[/h2]
-After a CIVVIS opponent plays, open Reports → Global → CIVVIS AI fix. Connected means the game requested a strategy and the mod answered. With the CIVVIS app open it says CIVVIS app instead. After loading a save, play one more turn if it says Waiting.
+After a CIVVIS opponent plays, open Reports → Global → CIVVIS AI fix. CIVVIS active means the built-in planner has sent orders. CIVVIS app means the desktop planner is running. Other modes use the mod’s strategy priorities and Civ VI moves the units. After loading a save, play one more turn if it says Waiting.
 
 [b]Your Elo[/b] estimates your performance in this game. In an Ancient Era start, check back from turn 40 on Standard speed or turn 20 on Online speed. Compare your score, Science and Culture with recorded Prince and Deity games. In Single Player, the result and opponent difficulties also count at the end. The estimate stays on your computer.
 

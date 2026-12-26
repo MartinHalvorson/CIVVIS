@@ -1,0 +1,203 @@
+"""Build the game's Lua from the native order planner and compare the three runtimes.
+
+The cache is local to this checkout. Only text pages pass to rivals.files().
+A publishing host needs Cargo with wasm32-unknown-unknown, Node and Lua 5.1.
+A subscriber needs none of them.
+"""
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stdout
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+import civ6_embedded_orders as worker
+from civ6_control import planner, rivals, solo
+
+ROOT = worker.ROOT
+CACHE = ROOT / "target/workshop-planner.zip"
+EVENTS = (worker.FIXTURE, worker.FIXTURE.with_name("live_mirror_midgame_events.jsonl"))
+MODES = {"site", "split", "strong", "mixed", "firaxis"}
+
+
+def plans(roster: dict[str, str], sql: str, lanes: dict[str, str]) -> list[str]:
+    """Detect additions as well as omissions, including a plan missing from the UI bridge."""
+    picker = [(key, label) for key, label in re.findall(
+        r"\(\s*'CivvisLineups',\s*'(\w+)',\s*'([^']+)'", sql) if key not in MODES]
+    if not roster or sorted(picker) != sorted(roster.items()) or set(lanes) != set(roster):
+        raise ValueError(f"planner rosters disagree: deployment={roster}, menu={picker}, controller={sorted(lanes)}")
+    return ["workshop:" + name for name in sorted(roster)]
+
+
+def fingerprint(paths: list[Path]) -> str:
+    digest = hashlib.sha256()
+    for file in sorted(set(paths)):
+        key = file.relative_to(ROOT).as_posix().encode()
+        digest.update(key + b"\0" + hashlib.sha256(file.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def source_id() -> str:
+    # Hash content rather than mtimes, a git label, or selected plan names.
+    # The controller and SQL are assembled from source on every release.
+    files = [ROOT / name for name in worker.inputs()]
+    files.extend([Path(__file__).resolve(), *EVENTS, rivals.SOURCE / "CivvisSetup.sql",
+                  ROOT / "tools/civ6_brain.py", ROOT / "tools/civ6_solo.py", ROOT / "tools/hotseat_options.py",
+                  ROOT / "tools/civ6_control/solo.py", ROOT / "tools/civ6_control/mod/CivvisSoloEmbedded.lua"])
+    for pattern in ("*.py", "*.lua"):
+        files.extend(planner.HERE.glob(pattern))
+    return fingerprint(files)
+
+
+# Test driver only. Read framed bytes so embedded tabs, line endings and empty
+# answers cannot be normalized by a shell or a text-mode pipe. The same Lua
+# image is shared between seats but each match gets fresh mutable state.
+DRIVER = r"""
+function include(name) dofile(name..".lua") end
+include("CivvisPlanner")
+local AI
+while true do
+    local head = io.read("*l")
+    if not head then break end
+    local tag, n, k = head:match("^(%S+) (%d+) (%d+)$")
+    if tag == "reset" then
+        AI = CivvisPlanner.new(tonumber(n))
+        collectgarbage("collect")
+    else
+        local request = assert(io.read(tonumber(n)))
+        local expected = assert(io.read(tonumber(k)))
+        local answer = AI:decide(request)
+        if answer ~= expected then
+            local i=1
+            while answer:byte(i) == expected:byte(i) do i=i+1 end
+            error(tag.." differs at byte "..i..": "..answer:sub(i,i+60).." vs "..expected:sub(i,i+60))
+        end
+    end
+end
+"""
+
+
+def replay(directory: Path, wasm: Path, events: Path, agents: list[str]) -> dict:
+    """First compare to the real native worker, then the exact Lua to the same Wasm."""
+    stats = worker.verify(wasm, worker.NATIVE, events, agents, 0, "tsv")
+    if set(stats) != set(agents) or not all(s["orders"] > 0 and s["replans"] > 0 for s in stats.values()):
+        raise ValueError(f"incomplete native replay for {events.name}")
+    with tempfile.TemporaryFile() as stream, worker.Instance(wasm) as instance:
+        def case(header, extra=b""):
+            expected = instance.ask(header, extra)
+            request = json.dumps(header, separators=(",", ":")).encode() + b"\n" + extra
+            tag = f"{header['plan']}/{header['format']}/{header['turn']}/{header['frame']}"
+            stream.write(f"{tag} {len(request)} {len(expected)}\n".encode() + request + expected)
+
+        for agent in agents:
+            instance.reset()
+            stream.write(b"reset 0 0\n")
+            case(dict(seat=0, turn=0, frame=0, plan=agent, format="genome"))
+            for stamp, data in worker.frames(events, 0):
+                case(dict(stamp, plan=agent, format="tsv"), data)
+        stream.seek(0)
+        subprocess.run(["lua5.1", "-e", DRIVER], cwd=directory, stdin=stream, check=True, timeout=3600)
+    return stats
+
+
+def checksums(pages: dict[str, str]) -> dict[str, str]:
+    if "CivvisPlanner.lua" not in pages or len(pages) < 2:
+        raise ValueError("missing planner loader or pages")
+    hashes = {}
+    for name, source in pages.items():
+        data = source.encode()
+        if (not re.fullmatch(r"CivvisPlanner(?:[0-9]{4})?\.lua", name) or not 0 < len(data) <= planner.MAX_SOURCE
+                or str(Path.home()).encode() in data):
+            raise ValueError(f"invalid planner page {name}")
+        hashes[name] = hashlib.sha256(data).hexdigest()
+    return hashes
+
+
+def compile_and_test(jobs: int, directory: Path) -> tuple[dict, dict]:
+    for name in ("cargo", "node", "lua5.1"):
+        if not shutil.which(name):
+            raise ValueError(f"Workshop build requires {name}. See docs/CIV6_PLANNER.md.")
+    wasm = directory / "orders.wasm"
+    with redirect_stdout(sys.stderr):
+        worker.build(wasm, jobs)
+    subprocess.run(["cargo", "build", "--locked", "--release", "--bin", worker.BINARY, "--jobs", str(jobs),
+                    "--target-dir", str(ROOT / "target")], cwd=ROOT, check=True)
+    with worker.Instance(wasm) as instance:
+        roster = instance.roster()
+    names = plans(roster, (rivals.SOURCE / "CivvisSetup.sql").read_text(encoding="utf-8"), solo.planner_lanes())
+    print(f"Generating {len(names)} strategies in Lua", file=sys.stderr, flush=True)
+    pages = planner.render(wasm.read_bytes())
+    receipt = {"sha256": checksums(pages), "roster": roster, "replay": {}}
+    for name, source in pages.items():
+        (directory / name).write_bytes(source.encode())
+    # Separate Lua processes have separate heaps. Limit parallelism even
+    # on large build hosts, and still test more than one match per image.
+    slots = max(1, min(jobs, 4, len(names) // 2))
+    with ThreadPoolExecutor(max_workers=slots) as pool:
+        for events in EVENTS:
+            print(f"Comparing native, Wasm and packaged Lua on {events.name}", file=sys.stderr, flush=True)
+            checks = [pool.submit(replay, directory, wasm, events, names[i::slots]) for i in range(slots)]
+            receipt["replay"][events.name] = {k: v for check in checks for k, v in check.result().items()}
+    return pages, receipt
+
+
+def validate_replay(report: dict, agents: list[str]) -> None:
+    for event in EVENTS:
+        stats = report["replay"][event.name]
+        stamps = [h for h, _ in worker.frames(event, 0)]
+        turns, replans = len(stamps), sum(h["frame"] > 0 for h in stamps)
+        if (not agents or set(stats) != set(agents) or not replans
+                or any(row["frames"] != turns or row["replans"] != replans or row["orders"] < 1
+                       for row in stats.values())):
+            raise ValueError(f"incomplete planner coverage for {event.name}")
+
+
+def certified(*, jobs: int = 2, refresh: bool = False) -> tuple[dict[str, str], dict]:
+    if jobs < 1:
+        raise ValueError("positive job count required")
+    source = source_id()
+    if not refresh and CACHE.exists():
+        with zipfile.ZipFile(CACHE) as z:
+            report = json.loads(z.read("receipt.json"))
+            if report["source"] == source:
+                pages = {name: z.read(name).decode() for name in report["sha256"]}
+                if checksums(pages) != report["sha256"]:
+                    raise ValueError("cached planner differs from tested code. Run tools/workshop_planner.py --refresh")
+                names = plans(report["roster"], (rivals.SOURCE / "CivvisSetup.sql").read_text(encoding="utf-8"),
+                              solo.planner_lanes())
+                validate_replay(report, names)
+                return pages, report
+    CACHE.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=CACHE.parent) as scratch:
+        directory = Path(scratch)
+        pages, report = compile_and_test(jobs, directory)
+        if source_id() != source:
+            raise ValueError("planner sources changed during build. Rebuild before packaging.")
+        validate_replay(report, ["workshop:" + key for key in report["roster"]])
+        report["source"] = source
+        archive = directory / "cache.zip"
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as z:
+            z.writestr("receipt.json", json.dumps(report))
+            for name, body in pages.items():
+                z.writestr(name, body)
+        os.replace(archive, CACHE)
+        return pages, report
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--jobs", type=int, default=2)
+    ap.add_argument("--refresh", action="store_true", help="rebuild and rerun even when inputs match")
+    args = ap.parse_args()
+    _, result = certified(jobs=args.jobs, refresh=args.refresh)
+    print(json.dumps(result, indent=2))
+

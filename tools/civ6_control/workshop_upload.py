@@ -70,7 +70,7 @@ def require(condition, message: str) -> None:
 # --- the build -------------------------------------------------------------
 
 def contents(folder: Path) -> dict[str, str]:
-    """{name: text} of every file in `folder`, as `rivals.files()` gives it."""
+    """{name: text} of every file in `folder`, as `rivals.release()` gives it."""
     require(folder.is_dir(), f"no build at {folder}")
     paths = sorted(folder.iterdir())
     require(all(path.is_file() and not path.is_symlink() for path in paths),
@@ -104,6 +104,8 @@ def candidate(stage: Path, build: str | None) -> dict:
     for name, words in (("change note", note), ("page", text)):
         require(len(words.encode()) <= TEXT_BYTES, f"the {name} is longer than Steam takes")
         require(str(Path.home()) not in words, f"the {name} names a folder of this computer")
+    require(text == rivals.PUBLIC_DESCRIPTION, "the page differs from this release")
+    require(files == rivals.release(), "the staged item differs from the current tested planner and mod")
     return {"stage": stage, "files": files, "build": found, "version": number, "note": note,
             "description": text, "bytes": sum(len(body.encode()) for body in files.values())}
 

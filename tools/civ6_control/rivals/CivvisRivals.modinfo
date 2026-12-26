@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<Mod id="68ba6efa-9e24-4568-8a44-08180ed9d7e2" version="12">
+<Mod id="68ba6efa-9e24-4568-8a44-08180ed9d7e2" version="13">
   <Properties>
     <Name>CIVVIS AI fix</Name>
     <Teaser>Face CIVVIS opponents that specialize, adapt or build industry first.</Teaser>
-    <Description>In Single Player, open Create Game and leave Choose AI on CIVVIS - civvis.ai lineup. Rivals draw from the site’s ranked strategies and keep their identities across saves. You can also face both CIVVIS and the original Firaxis AI, choose a victory specialist or try ProdMaxxer for an industrial opening. In Advanced Setup, set CIVVIS bonuses to Lv 4 for no bonuses or Lv 8 for Deity. Network hosts can opt in under Choose AI. Network play is experimental. No app is needed. In Gathering Storm Single Player, the optional CIVVIS app runs the site’s full planners for these rivals.</Description>
+    <Description>In Single Player, open Create Game and leave Choose AI on CIVVIS - civvis.ai lineup. Rivals draw from the site’s ranked strategies and keep their identities across saves. You can also face both CIVVIS and the original Firaxis AI, choose a victory specialist or try ProdMaxxer for an industrial opening. In Advanced Setup, set CIVVIS bonuses to Lv 4 for no bonuses or Lv 8 for Deity. Network hosts can opt in under Choose AI. Network play is experimental. Single Player includes the full CIVVIS planners for cities, deals and unit tactics. No app is needed. For faster turns in Gathering Storm, you can still use the CIVVIS app.</Description>
     <Authors>CIVVIS</Authors>
     <EnabledByDefault>1</EnabledByDefault>
     <CompatibleVersions>1.2,2.0</CompatibleVersions>

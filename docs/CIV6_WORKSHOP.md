@@ -6,15 +6,16 @@ saves carry over. Civ VI runs the strategy scripts, evaluates the priorities
 and executes the moves. The subscription contains everything those opponents
 need. The desktop Hot Seat controller is separate.
 
-From version 9 the item also carries the seats of the
-[full CIVVIS engine](#the-full-engine-in-single-player). They sleep unless the
-CIVVIS app runs beside the game.
+**Version 13** includes the [full Single Player decision code](CIV6_PLANNER.md)
+in the subscription. No background program, account with CIVVIS or separate
+engine download is needed. Check the version in **Additional Content → Mods**.
+Version 12 and earlier use the lighter strategy scripts unless the app is running.
 
 ## Playing
 
 The [CIVVIS AI fix public beta](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
-installs through Steam. These instructions cover **version 12**. Check your
-version in **Additional Content → Mods**. Version 9 has the original Prince
+installs through Steam. These instructions cover the **version 13 build**.
+Version 9 has the original Prince
 bonuses and limits the picker to local Ancient starts. The standalone mod
 supports Standard Rules, Rise and Fall and Gathering Storm.
 
@@ -31,13 +32,12 @@ in Gathering Storm with five computer opponents and all victories enabled. If a 
 cannot recruit a Great Prophet, an eligible opponent can take the
 religion opening instead.
 
-The [full CIVVIS engine](#the-full-engine-in-single-player) can play
-these opponents when the free CIVVIS app is open beside Gathering Storm.
-The current app uses the site's Rust planners for every CIVVIS lineup.
-If Steam still shows version 9, leave **Choose AI** on **CIVVIS - Mixed
-AI Strategies** to play against the site's specialists. With just the
-mod, Civ VI runs the Lua playbooks and handles combat. Start a new game
-to change your lineup.
+Use **Reports → Global → CIVVIS AI fix** after a rival plays. In version 13
+Single Player, **CIVVIS active** confirms the built-in planner answered.
+The mod plans units, cities and deals on your computer. Large empires
+can take longer to play. For faster planning in Gathering Storm, the
+[optional desktop app](#the-full-engine-in-single-player) runs the same
+deployment strategies natively. Start a new game to change your lineup.
 
 | Choose AI | What happens |
 | --- | --- |
@@ -45,7 +45,7 @@ to change your lineup.
 | **CIVVIS - Mixed AI Strategies** | Computer opponents start with different specialties, taking the highest-rated eligible openings first at smaller tables. |
 | **Firaxis (original AI)** | All computer opponents keep the original AI. CIVVIS strategies and the report stay off for this game. |
 | **CIVVIS + Firaxis** | Computer opponents alternate in slot order, beginning with CIVVIS. Use at least two to face both. |
-| **Strongest** | With Science and Culture available, one rival in five aims for Culture and the others for Science. With the app, five computer opponents and all victories enabled, one Science rival can pursue Religion. |
+| **Strongest** | With Science and Culture available, one rival in five aims for Culture and the others for Science. In Single Player with five computer opponents and all victories enabled, one Science rival can pursue Religion. |
 | **JackOfAllTrades** or **ForwardSettle** | Both names use the same adaptive plan, including expansion when another city can pay for itself. |
 | **ProdMaxxer** | Build industry before choosing a victory. |
 | **A named specialist** | Pursue the selected victory while it remains possible. |
@@ -153,6 +153,10 @@ No logs or additional downloads are needed.
 
 | If the report shows | What to do |
 | --- | --- |
+| CIVVIS ready | The planner is waiting for its first turn. |
+| CIVVIS active | The built-in planner has sent orders this session. |
+| CIVVIS app | A desktop controller was already running when the game loaded. |
+| CIVVIS stopped | Hover for details. Civ VI is giving orders with the Workshop priorities. Reload your save to retry. |
 | AI level unconfirmed | The game has no record of the chosen level. Check for a mod that changes starting units or difficulty and start a new game. |
 | Mixed AI bonuses | The save has different bonuses among the CIVVIS seats. This can happen with an older save. |
 | Units pending | A CIVVIS opponent needs room for a bonus unit. Placement retries each turn, including after a reload. |
@@ -218,7 +222,16 @@ Version 10 added **ForwardSettle** and **ProdMaxxer** to the six
 names in the original version 9 picker. The three comparison players
 ByTheBook, OldGuard and TrainingWheels stay out of the picker.
 
-With the mod alone, a named specialist keeps its goal even when another
+In Single Player the built-in engine uses the same [named planners](../src/strategies.rs)
+and tactical decisions as the current desktop build from the same revision. The
+host controls what a rival can observe and which orders are legal.
+
+### Strategy priorities and fallback behavior
+
+The following sections describe the lightweight gameplay scripts used outside
+the full planner, including multiplayer and recovery after a controller failure.
+
+With the priority scripts, a named specialist keeps its goal even when another
 plan scores higher. An expedition already in flight or an available
 Statue of Liberty worth the last four points can still take priority.
 A leader who cannot found a religion can change course. Mixed and
@@ -445,12 +458,14 @@ and does not see through the fog.
 ## Building and checking the item
 
 These commands are for maintainers. Players need only the subscription.
+Follow the [planner prerequisites and parity checks](CIV6_PLANNER.md) first.
+The build and VDF steps generate and test the planner on a cache miss.
 The live item uses an explicit ID and `--public-beta`. This combination
 preserves the subscription and public visibility. The command only stages
 files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 12. New local games use the civvis.ai lineup. Saves keep the draw. The latest companion runs the same named planners in Gathering Storm Single Player. Mixed remains available."
+python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 13. Single Player includes all eight CIVVIS planners and their unit tactics. No desktop app is required."
 python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
@@ -946,23 +961,24 @@ establish installation and activation. They do not measure win rates.
 
 ## The full engine in Single Player
 
-With the CIVVIS app open beside the game (**Single Player** in its window, or
-`python3 tools/civ6_solo.py --person` from a checkout), the Rust engine that plays our
-own games plays the computer rivals **Choose AI** gives to CIVVIS. They stay computer
-players and use the same **CIVVIS bonuses** setting as the standalone mod
-([In the Steam mod](CIV6_HOTSEAT_HANDICAP.md#in-the-steam-mod)). The engine
-sees what that rival can see, and saves are ordinary Single Player saves.
+The subscription now includes the compiled decision code. The optional
+desktop app (**Single Player** in its window, or
+`python3 tools/civ6_solo.py --person` from a checkout) runs it natively
+for Gathering Storm. Rivals stay Computer opponents with the selected
+**CIVVIS bonuses**. Each planner receives its rival's view of the board.
+Saves are ordinary Single Player saves.
 
-1. As a game loads, `CivvisSoloMark.lua` looks for a living program in the settings
-   database (`tools/civ6_control/solo.py`, `SETTINGS`). Without one nothing here does
-   anything, and the item's own AI plays as it always has. If the program stops, the
-   same happens from the next turn.
+1. As the game loads, the mod looks for a live app. If one is present,
+   it takes precedence. Otherwise, the subscription loads its own Lua
+   planner. If a controller stops mid-game, the mod's strategy priorities
+   take over. Reload the save with the app closed to start the built-in planner.
 2. Just before a rival's turn its seat is marked as a person's, so Civ VI opens the turn
    and gives no orders of its own. The mark stays until the next player's turn has begun:
    taken off sooner, Civ VI's own AI played the rival a second time, from its government
    and policy cards to its units and Governors.
-3. The rival's agent (`CivvisSoloBody.lua`, the same agent as in our own games) writes
-   what it sees to the game's log, and its engine answers with orders.
+3. The rival's agent (`CivvisSoloBody.lua`, the same agent as in our own games) sends
+   what it sees to its planner. The built-in planner receives this in memory.
+   Only the app path needs to exchange events and orders with another process.
 4. After marking the next rival, the game core finishes the current rival's moves.
    The interface waits until that rival is the local player and its orders have
    finished processing before it sends **End Turn**. The observer stays with the
@@ -998,12 +1014,12 @@ An adaptive opponent gets JackOfAllTrades. This also works with version 9,
 which sends the game seed and lineup but has no saved-goal handoff.
 Firaxis keeps its own seats.
 
-**Strongest with the app.** With five computer opponents and all five specialist
-victories open, the app gives one rival Culture, one Religion and three Science.
+**Strongest in Single Player.** With five computer opponents and all five specialist
+victories open, the full planner gives one rival Culture, one Religion and three Science.
 The game seed sets the Culture seat. The first eligible rival after it in the
 original computer order takes Religion. If none can recruit a Great Prophet, the
 four Science players keep their goals. Reloading after an elimination keeps the
-original deal. The standalone mod still uses four Science players and one Culture
+original deal. The lighter priority scripts use four Science players and one Culture
 player on this table.
 
 In 360 paired CIVVIS simulations, an equal opponent won 105 times against the
@@ -1117,8 +1133,8 @@ publishes per-seat settings to its shared SQLite file. The loader reads the
 settings at load. With no live controller it stays quiet. The helper commands
 `publish`, `where`, `sideload` and `unsideload` concern the companion alone.
 `sideload` writes the DLC directory and needs the game's install permissions.
-AI fix never needs these operations; the full engine in Single Player has a database of
-its own.
+AI fix never needs these operations. Only the optional app uses a separate
+Single Player database.
 
 The companion ID is `97b8710f-3812-446d-b95c-c4dbb8543746`. Its scripts
 cover seats 0–5 and use `workshop_loader.lua` to load each seat's rows
