@@ -52,9 +52,12 @@ const OUTVOTE_VOTES: u32 = 10;
 
 impl AdvancedAi {
     /// Whether the mod's ballot races for this seat: always on the Diplomatic
-    /// lane, and on another under its lane's rule.
-    fn races_the_congress(&self, g: &Game) -> bool {
-        match self.active_victory_target(g) {
+    /// lane, and on another under its lane's rule. The lane is the one the seat
+    /// was dealt: the mod reads `config.VictoryLane`, which stays when the
+    /// planner takes another victory (most Domination seats of the Quick table
+    /// play Science by the time World Leader is on the agenda).
+    fn races_the_congress(&self) -> bool {
+        match self.dealt_lane {
             Some(VictoryTarget::Diplomacy) => true,
             Some(VictoryTarget::Culture | VictoryTarget::Religion) => {
                 self.culture_and_religion_race_the_congress
@@ -96,7 +99,7 @@ impl AdvancedAi {
         let claim = |votes| (format!("A:{pid}"), votes);
         let against = |votes| (format!("B:{leader}"), votes);
 
-        let ballot = if self.races_the_congress(g) {
+        let ballot = if self.races_the_congress() {
             let kept = if ours + 3 >= crate::game::DIPLOMATIC_VICTORY_POINTS {
                 0.0
             } else {
@@ -190,8 +193,8 @@ mod tests {
 
     fn seat(target: Option<VictoryTarget>) -> AdvancedAi {
         let mut ai = AdvancedAi::new();
-        ai.set_keeps_its_assignment();
         ai.victory_target = target;
+        ai.set_keeps_its_assignment();
         ai
     }
 
@@ -248,6 +251,21 @@ mod tests {
             arm(&mut ai);
             assert_eq!(ballot(&ai, &g), claims, "{target:?} with its rule");
         }
+    }
+
+    #[test]
+    fn the_rule_is_that_of_the_lane_the_seat_was_dealt() {
+        let g = session(8, 300.0, 9);
+        for dealt in [Some(VictoryTarget::Domination), None] {
+            let mut ai = seat(dealt);
+            ai.enable_domination_and_adaptive_race_the_congress();
+            ai.retarget(VictoryTarget::Science);
+            assert_eq!(ballot(&ai, &g), Some(("A:0".to_string(), 10)), "{dealt:?}");
+        }
+        let mut ai = seat(Some(VictoryTarget::Domination));
+        ai.enable_science_seat_races_the_congress();
+        ai.retarget(VictoryTarget::Science);
+        assert_eq!(ballot(&ai, &g), Some(("B:4".to_string(), 3)));
     }
 
     #[test]

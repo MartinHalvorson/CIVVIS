@@ -6801,6 +6801,10 @@ pub struct AdvancedAi {
     /// assigned, as a live seat does. See
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
+    /// The victory this seat was dealt when `keeps_its_assignment` was set. A
+    /// live game's mod reads this one for its Congress ballot
+    /// (`config.VictoryLane`) even after the planner took another lane.
+    dealt_lane: Option<VictoryTarget>,
     // ---- append: l-o ------------------------------------------------
     /// `luxury-asks-twice-a-week`: the live bridge sends a second Gold round
     /// for a luxury three turns after the first. See
@@ -12184,8 +12188,11 @@ impl AdvancedAi {
     /// It also opens an unassigned seat as a live one and leaves out the wars on a
     /// stronger founder or Culture leader, which no live seat has
     /// (`AdvancedAi::plays_as_a_live_seat`).
+    ///
+    /// Call it once the seat has its victory: that one is the lane it was dealt.
     pub fn set_keeps_its_assignment(&mut self) {
         self.keeps_its_assignment = true;
+        self.dealt_lane = self.victory_target;
     }
 
     pub fn retarget(&mut self, target: VictoryTarget) {
