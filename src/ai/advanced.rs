@@ -6835,6 +6835,13 @@ pub struct AdvancedAi {
     /// `price-free-settler`: experiment lever, a Settler appears in our
     /// capital on turn 20. See `advanced/priced_levers.rs`. Off by default.
     price_free_settler: bool,
+    /// `price-free-builder`: experiment lever, a Builder appears in our
+    /// capital on turn 20. See `advanced/priced_levers.rs`. Off by default.
+    price_free_builder: bool,
+    /// `price-meets-every-rival`: experiment lever, our seat and every living
+    /// major have met on turn 30. See `advanced/priced_levers.rs`. Off by
+    /// default.
+    price_meets_every_rival: bool,
     /// `price-neighbour-loses-a-settler`: experiment lever, the nearest
     /// rival's first Settler from turn 15 is removed. See
     /// `advanced/priced_levers.rs`. Off by default.
@@ -11793,6 +11800,8 @@ impl AdvancedAi {
             // ---- append: l-o ----------------------------------------
             nusantara_settles_the_shore: false,
             price_free_settler: false,
+            price_free_builder: false,
+            price_meets_every_rival: false,
             price_neighbour_loses_a_settler: false,
             price_neighbour_founds_nothing: false,
             priced_levers: priced_levers::Pulled::default(),

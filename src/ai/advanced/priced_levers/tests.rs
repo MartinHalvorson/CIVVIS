@@ -133,3 +133,45 @@ fn the_neighbour_founds_nothing_through_turn_sixty() {
     assert_eq!(settlers(&g, 2), 1);
     assert_eq!(on.priced_levers.settlers_removed, 6);
 }
+
+/// The free Builder comes once, in the capital, on turn 20.
+#[test]
+fn the_free_builder_comes_once_on_its_turn() {
+    let mut g = board();
+    let mut on = AdvancedAi::new();
+    on.enable_price_free_builder();
+    g.turn = FREE_SETTLER_TURN - 1;
+    on.pull_the_priced_levers(&mut g, 0);
+    assert!(g.units.values().all(|unit| unit.kind != "builder"));
+    for turn in FREE_SETTLER_TURN..FREE_SETTLER_TURN + 3 {
+        g.turn = turn;
+        on.pull_the_priced_levers(&mut g, 0);
+    }
+    let builders: Vec<_> = g
+        .units
+        .values()
+        .filter(|unit| unit.kind == "builder")
+        .collect();
+    assert_eq!(builders.len(), 1);
+    assert_eq!((builders[0].owner, builders[0].pos), (0, OUR_CITY));
+}
+
+/// On turn 30 our seat and every living major have met, both ways, and the
+/// two rivals have not met each other by it.
+#[test]
+fn every_rival_is_met_on_turn_thirty() {
+    let mut g = board();
+    let mut on = AdvancedAi::new();
+    on.enable_price_meets_every_rival();
+    assert!(!g.has_met(0, 1) && !g.has_met(0, 2), "fixture: strangers");
+    let strangers = g.has_met(1, 2);
+    g.turn = MEET_TURN - 1;
+    on.pull_the_priced_levers(&mut g, 0);
+    assert!(!g.has_met(0, 1), "not before turn 30");
+    g.turn = MEET_TURN;
+    on.pull_the_priced_levers(&mut g, 0);
+    for rival in [1, 2] {
+        assert!(g.has_met(0, rival) && g.has_met(rival, 0), "rival {rival}");
+    }
+    assert_eq!(g.has_met(1, 2), strangers);
+}

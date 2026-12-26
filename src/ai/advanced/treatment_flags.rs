@@ -2638,6 +2638,12 @@ impl AdvancedAi {
         /// Experiment lever `price-neighbour-founds-nothing`; see
         /// `advanced/priced_levers.rs`.
         price_neighbour_founds_nothing => enable_price_neighbour_founds_nothing, disable_price_neighbour_founds_nothing;
+        /// Experiment lever `price-free-builder`; see
+        /// `advanced/priced_levers.rs`.
+        price_free_builder => enable_price_free_builder, disable_price_free_builder;
+        /// Experiment lever `price-meets-every-rival`; see
+        /// `advanced/priced_levers.rs`.
+        price_meets_every_rival => enable_price_meets_every_rival, disable_price_meets_every_rival;
         /// Rank Spy producers by native turns, sparing science on ties.
         spies_price_the_science_head => enable_spies_price_the_science_head, disable_spies_price_the_science_head;
     }

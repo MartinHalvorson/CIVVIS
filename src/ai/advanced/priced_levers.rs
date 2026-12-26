@@ -26,6 +26,12 @@
 //!   holds on our turns [`BLOCK_FROM_TURN`] to [`BLOCK_THROUGH_TURN`] is
 //!   removed. The most that blocking a neighbour's Settlers could do.
 //!
+//! - `price-free-builder`: a Builder appears in our capital on turn
+//!   [`FREE_SETTLER_TURN`]. What a Builder taken in an early war is worth.
+//! - `price-meets-every-rival`: on turn [`MEET_TURN`] our seat and every
+//!   living major have met. What finding every rival early is worth, with
+//!   the wars that a rival who knows us may then declare.
+//!
 //! The nearest rival is the living major whose capital is nearest ours when
 //! a lever is first pulled, and stays the same one.
 //!
@@ -43,6 +49,10 @@ use crate::game::Game;
 /// would come home about now.
 pub(super) const FREE_SETTLER_TURN: u32 = 20;
 
+/// The turn of `price-meets-every-rival`. On `main` our seat has met two
+/// rivals by turn 30 in most games and all five by turn 100 in under a third.
+pub(super) const MEET_TURN: u32 = 30;
+
 /// The first turn the neighbour's Settlers are removed. The Settlers a Deity
 /// rival starts with have founded by then.
 pub(super) const BLOCK_FROM_TURN: u32 = 15;
@@ -55,6 +65,10 @@ pub(super) const BLOCK_THROUGH_TURN: u32 = 60;
 pub(super) struct Pulled {
     /// The free Settler was given.
     settler_given: bool,
+    /// The free Builder was given.
+    builder_given: bool,
+    /// Every rival was introduced.
+    rivals_met: bool,
     /// The neighbour whose Settlers are removed, once chosen.
     neighbour: Option<usize>,
     /// How many of its Settlers were removed.
@@ -65,6 +79,8 @@ impl AdvancedAi {
     /// Pull whichever levers are on, once a turn, before the seat plans.
     pub(super) fn pull_the_priced_levers(&mut self, g: &mut Game, pid: usize) {
         if !(self.price_free_settler
+            || self.price_free_builder
+            || self.price_meets_every_rival
             || self.price_neighbour_loses_a_settler
             || self.price_neighbour_founds_nothing)
             || !g.is_handicap_exempt(pid)
@@ -80,6 +96,21 @@ impl AdvancedAi {
         {
             g.spawn_unit("settler", pid, home);
             self.priced_levers.settler_given = true;
+        }
+        if self.price_free_builder
+            && !self.priced_levers.builder_given
+            && g.turn >= FREE_SETTLER_TURN
+        {
+            g.spawn_unit("builder", pid, home);
+            self.priced_levers.builder_given = true;
+        }
+        if self.price_meets_every_rival && !self.priced_levers.rivals_met && g.turn >= MEET_TURN {
+            for other in 0..g.players.len() {
+                if other != pid && g.players[other].alive && g.players[other].is_major() {
+                    g.record_contact(pid, other);
+                }
+            }
+            self.priced_levers.rivals_met = true;
         }
         let one = self.price_neighbour_loses_a_settler && self.priced_levers.settlers_removed == 0;
         let all = self.price_neighbour_founds_nothing && g.turn <= BLOCK_THROUGH_TURN;
