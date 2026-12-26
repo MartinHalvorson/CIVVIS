@@ -743,7 +743,8 @@ pub fn snapshot_from_events_at(
     snapshot.settlement_loyalty = settlement_loyalty::read(&raw, state_start, board);
     // Avoid indexing concert callbacks until a board can use them.
     if let Some(((start, end), (board_turn, _))) = selected {
-        if raw[start..end].contains("\"UNIT_ROCK_BAND\"") {
+        let board = &raw.as_bytes()[start..end];
+        if memchr::memmem::find(board, b"\"UNIT_ROCK_BAND\"").is_some() {
             snapshot.band_concerts = band_concert_history::read(&raw, start, board_turn);
         }
     }
@@ -971,16 +972,20 @@ struct EventsRead {
     generation: u64,
     /// Per needle: the byte ranges of the lines that contain it, and how far
     /// into `text` they were looked for. Kept while the log only grows.
-    hits: std::collections::HashMap<String, NeedleHits>,
+    hits: crate::fast_map::FastMap<String, NeedleHits>,
     #[cfg(any(target_arch = "wasm32", test))]
     recent: embedded_search::Recent,
     #[cfg(any(target_arch = "wasm32", test))]
     history: embedded_history::History,
     /// Lexical digit offsets, keyed by the enclosing event's line range.
     /// Prefix offsets survive append-only growth; a full read discards them.
-    turn_hints: std::collections::HashMap<(usize, usize), Vec<(usize, usize)>>,
+    turn_hints: crate::fast_map::FastMap<(usize, usize), Vec<(usize, usize)>>,
     /// Exact combat-kind predicate per line; follows the same retained prefix.
-    combat_hints: std::collections::HashMap<(usize, usize), bool>,
+    combat_hints: crate::fast_map::FastMap<(usize, usize), bool>,
+    /// What the boards and blows of a prefix of the text already said, so the
+    /// next board reads only what is new.
+    deaths: host_deaths::Kept,
+    climate: climate_history::Kept,
     /// The tile reader must validate the selected state even though it only
     /// needs its frame stamp. Hand that decoded board to the state reader
     /// only if it independently read the same bytes and asked for the same
@@ -1061,6 +1066,8 @@ pub fn append_embedded_events(path: &std::path::Path, lines: &str, reset: bool) 
                 history: Default::default(),
                 turn_hints: Default::default(),
                 combat_hints: Default::default(),
+                deaths: Default::default(),
+                climate: Default::default(),
                 requested_state: None,
             });
         }
@@ -1176,6 +1183,8 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
             history: Default::default(),
             turn_hints: Default::default(),
             combat_hints: Default::default(),
+            deaths: Default::default(),
+            climate: Default::default(),
             requested_state: None,
         })
     });
@@ -3891,16 +3900,7 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
     // Only combat evidence visible at the selected frame belongs to it.
     // In the old dispatch, a line naming both strings was processed for a
     // death before state selection, so include the selected byte itself.
-    let mut deaths = host_deaths::HostDeaths::default();
-    for &range in line_ranges_containing_rc(&raw, "\"combat\"")
-        .iter()
-        .take_while(|&&(start, _)| start <= best_start)
-    {
-        if combat_line_may_match_in_log(&raw, range) {
-            deaths.observe(&raw[range.0..range.1]);
-        }
-    }
-    state.confirmed_unit_deaths = deaths.through(state.turn);
+    state.confirmed_unit_deaths = host_deaths::through(&raw, best_start, state.turn);
 
     // Identity rides in the `seat` event, which is emitted once at startup rather
     // than every turn, so it is collected separately and merged into whichever
@@ -4921,8 +4921,11 @@ fn host_previews_on(
     let Ok(raw) = read_events(path) else {
         return previews;
     };
-    for line in lines_containing(&raw, "\"preview\"") {
-        let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
+    // Every blow of the game was previewed. Read those of this turn only.
+    let mut lines = line_ranges_containing(&raw, "\"preview\"");
+    retain_possible_turns(&raw, &mut lines, &[turn]);
+    for (start, end) in lines {
+        let Ok(event) = serde_json::from_str::<serde_json::Value>(&raw[start..end]) else {
             continue;
         };
         if event.get("kind").and_then(|k| k.as_str()) != Some("preview") {

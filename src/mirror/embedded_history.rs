@@ -250,6 +250,9 @@ impl EventsRead {
             true
         });
         self.history.through = shifted(through, &edits);
+        // The boards keep their climate, and no blow is ever taken out.
+        self.deaths.seen = shifted(self.deaths.seen, &edits);
+        self.climate.seen = shifted(self.climate.seen, &edits);
         self.requested_state = None;
         self.turn_hints.retain(|k, _| k.0 < start);
         self.combat_hints.retain(|k, _| k.0 < start);

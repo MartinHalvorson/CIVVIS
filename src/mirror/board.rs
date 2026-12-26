@@ -117,7 +117,7 @@ fn apply_tiles(
     // unknowns, and use the actual ruleset's interned key. Keep no answers
     // across rebuilds so a different ruleset cannot inherit an old one.
     let improvement_specs = &game.rules.improvements;
-    let mut improvement_names = std::collections::HashMap::<&str, Option<Name>>::new();
+    let mut improvement_names = crate::fast_map::FastMap::<&str, Option<Name>>::default();
     let mut unknown_positions = std::collections::BTreeSet::new();
     for row in rows {
         for (x, y) in row {
@@ -594,39 +594,35 @@ pub(crate) fn apply_cliffs(game: &mut crate::game::Game, snapshot: &Snapshot, bl
 /// Idempotent.
 pub(crate) fn apply_tile_memory(game: &mut crate::game::Game, snapshot: &Snapshot) {
     let turn = snapshot.turn.max(1);
-    // Decided first, applied second: reading the map and the owning city needs `game`
-    // immutably while writing the seat's memory needs it mutably.
-    let remembered: Vec<(crate::Pos, crate::world::RememberedTile)> = snapshot
+    // The memory is in the order of axial positions, the snapshot in that of the
+    // host's columns.
+    let mut places: Vec<crate::Pos> = snapshot
         .revealed_positions()
-        .filter_map(|(x, y)| {
-            let pos = crate::hex::offset_to_axial(x, y);
-            let tile = game.map.get(pos)?;
-            // The same derivation the live branch of `obs.rs` uses, so a tile does not
-            // change owner merely by passing under fog. `apply_territory` has already
-            // written `owner_city` from Civilization VI's own `GetOwner` on the rebuild
-            // path; where it has not run, this is `None`, which is what the live branch
-            // would report for the same tile.
-            let owner = tile
-                .owner_city
-                .and_then(|city| game.cities.get(&city))
-                .map(|city| city.owner);
-            Some((
-                pos,
-                crate::world::RememberedTile {
-                    tile: tile.clone(),
-                    owner,
-                    seen_turn: turn,
-                },
-            ))
-        })
+        .map(|(x, y)| crate::hex::offset_to_axial(x, y))
+        .filter(|&pos| game.map.get(pos).is_some())
         .collect();
+    places.sort_unstable();
+    let (map, cities) = (&game.map, &game.cities);
     let Some(seat) = game.players.get_mut(0) else {
         return;
     };
-    seat.remembered_tiles.forget_all();
-    for (pos, memory) in remembered {
-        seat.remembered_tiles.remember(pos, memory, turn);
-    }
+    seat.remembered_tiles.replace_all(&places, turn, |pos| {
+        let tile = map.get(pos).expect("a place was kept only for its tile");
+        // The same derivation the live branch of `obs.rs` uses, so a tile does not
+        // change owner merely by passing under fog. `apply_territory` has already
+        // written `owner_city` from Civilization VI's own `GetOwner` on the rebuild
+        // path; where it has not run, this is `None`, which is what the live branch
+        // would report for the same tile.
+        let owner = tile
+            .owner_city
+            .and_then(|city| cities.get(&city))
+            .map(|city| city.owner);
+        crate::world::RememberedTile {
+            tile: *tile,
+            owner,
+            seen_turn: turn,
+        }
+    });
 }
 
 /// ★★★★★ THE HOST'S OWN READING OF EVERY PLOT IT EXPORTED, not only the ones a

@@ -2045,13 +2045,60 @@ fn vision_key(parts: &[u64]) -> u64 {
 
 #[inline]
 fn vision_key_iter(parts: impl IntoIterator<Item = u64>) -> u64 {
-    const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
-    let mut key = SEED;
+    let mut key = VisionKey::new();
     for part in parts {
-        key = (key ^ part).wrapping_mul(SEED);
-        key ^= key >> 29;
+        key = key.add(part);
     }
-    vision_avalanche(key)
+    key.done()
+}
+
+/// A [`vision_key`] whose parts come one at a time.
+#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
+#[derive(Clone, Copy)]
+struct VisionKey(u64);
+
+#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
+impl VisionKey {
+    const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
+
+    #[inline]
+    fn new() -> Self {
+        Self(Self::SEED)
+    }
+
+    #[inline]
+    fn add(self, part: u64) -> Self {
+        let key = (self.0 ^ part).wrapping_mul(Self::SEED);
+        Self(key ^ (key >> 29))
+    }
+
+    #[inline]
+    fn done(self) -> u64 {
+        vision_avalanche(self.0)
+    }
+}
+
+/// See `civvis_foundation::residues`.
+#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+#[derive(Clone, Copy)]
+struct VisionKey(civvis_foundation::residues::Stamp);
+
+#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+impl VisionKey {
+    #[inline]
+    fn new() -> Self {
+        Self(civvis_foundation::residues::Stamp::from(1))
+    }
+
+    #[inline]
+    fn add(self, part: u64) -> Self {
+        Self(self.0.add(part))
+    }
+
+    #[inline]
+    fn done(self) -> u64 {
+        self.0.spread()
+    }
 }
 
 /// Spread every input bit over the whole word (MurmurHash3's `fmix64`).
@@ -2064,6 +2111,7 @@ fn vision_key_iter(parts: impl IntoIterator<Item = u64>) -> u64 {
 /// the opposite way cancel about once in a million. Twelve-player Pangaea
 /// hit it on turn 160: two Cuirassiers stepped apart and the seat was
 /// handed the sight frame of where they had stood.
+#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
 #[inline]
 pub(crate) fn vision_avalanche(mut key: u64) -> u64 {
     key ^= key >> 33;
@@ -2071,6 +2119,15 @@ pub(crate) fn vision_avalanche(mut key: u64) -> u64 {
     key ^= key >> 33;
     key = key.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
     key ^ (key >> 33)
+}
+
+/// Its cubes do the same for a sum; see `civvis_foundation::residues`.
+#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+#[inline]
+pub(crate) fn vision_avalanche(key: u64) -> u64 {
+    civvis_foundation::residues::Stamp::from(0)
+        .add(key)
+        .spread()
 }
 
 /// The immutable entries of a [`VisionCache`].
@@ -5601,7 +5658,7 @@ impl From<BTreeMap<u32, Unit>> for Units {
 /// dozen of them; declaring the roster here means no other file in the crate
 /// can reach past the accessors, whatever it is a child of.
 mod city_roster {
-    use super::{vision_key, Arc, City, IdMap};
+    use super::{vision_key, Arc, City, IdMap, Pos, VisionKey};
 
     /// Every city fact the visibility derivation reads, folded once per
     /// roster state instead of once per sight ask.
@@ -5627,45 +5684,33 @@ mod city_roster {
 
         #[inline]
         fn of(city: &City) -> Self {
-            let mut geom = vision_key(&[
-                Self::CITY_GEOM_BASE,
-                city.id as u64,
-                city.pos.0 as i64 as u64,
-                city.pos.1 as i64 as u64,
-                city.encampment_pillaged as u64,
-                city.districts.len() as u64,
-                city.wonders.len() as u64,
-            ]);
+            let place = |(q, r): Pos| (u64::from(q as u32) << 32) | u64::from(r as u32);
+            let mut geom = VisionKey::new()
+                .add(Self::CITY_GEOM_BASE)
+                .add(u64::from(city.id))
+                .add(place(city.pos))
+                .add(u64::from(city.encampment_pillaged))
+                .add(city.defending_districts.len() as u64)
+                .add(city.districts.len() as u64)
+                .add(city.wonders.len() as u64);
             for state in &city.defending_districts {
-                geom = vision_key(&[
-                    geom,
-                    state.pos.0 as u64,
-                    state.pos.1 as u64,
-                    state.pillaged as u64,
-                ]);
+                geom = geom.add(place(state.pos)).add(u64::from(state.pillaged));
             }
             for (district, position) in city.districts.iter() {
-                geom = vision_key(&[
-                    geom,
-                    district.id() as u64,
-                    position.0 as i64 as u64,
-                    position.1 as i64 as u64,
-                ]);
+                geom = geom.add(u64::from(district.id())).add(place(*position));
             }
-            let mut owned = vision_key(&[
-                Self::CITY_OWNED_BASE,
-                city.id as u64,
-                city.pos.0 as i64 as u64,
-                city.pos.1 as i64 as u64,
-                city.owned_tiles.len() as u64,
-            ]);
-            for position in &city.owned_tiles {
-                owned = vision_key(&[owned, position.0 as i64 as u64, position.1 as i64 as u64]);
+            let mut owned = VisionKey::new()
+                .add(Self::CITY_OWNED_BASE)
+                .add(u64::from(city.id))
+                .add(place(city.pos))
+                .add(city.owned_tiles.len() as u64);
+            for &position in &city.owned_tiles {
+                owned = owned.add(place(position));
             }
             Self {
                 owner: city.owner,
-                geom,
-                owned,
+                geom: geom.done(),
+                owned: owned.done(),
             }
         }
     }
