@@ -416,6 +416,12 @@ impl MovementRiskFrame {
         self.envelopes.retain(visible);
     }
 
+    /// Expected damage over the next enemy turn. Exploration can accept
+    /// wounds, but a lost Scout cannot make use of the ground it discovers.
+    pub(super) fn lethal_reply(&self, g: &Game, pid: usize, uid: u32, tile: Pos) -> bool {
+        self.envelopes.damage(g, pid, uid, tile).total >= f64::from(g.units[&uid].hp)
+    }
+
     fn attack_reward(
         &self,
         g: &Game,

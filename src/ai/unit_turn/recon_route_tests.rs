@@ -65,6 +65,15 @@ fn a_route_to_fog_cannot_undo_a_scouts_survival_decision() {
 }
 
 #[test]
+fn a_healthy_scout_still_takes_the_pass_in_reach_of_one_warrior() {
+    let (mut g, scout, _, step, _) = pass();
+    g.units.get_mut(&scout).unwrap().hp = 100;
+    let ai = BasicAi::new();
+    assert!(ai.explore_step(&mut g, 0, scout));
+    assert_eq!(g.units[&scout].pos, step);
+}
+
+#[test]
 fn the_frozen_controller_keeps_its_route_through_the_pass() {
     let (mut g, scout, _, step, _) = pass();
     let mut ai = BasicAi::new();

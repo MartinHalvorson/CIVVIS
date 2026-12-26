@@ -2956,8 +2956,8 @@ impl BasicAi {
         };
         // The first search can fail because surviving on this tile beats
         // every step. The shortest path to *other* fog may propose the
-        // very step it refused. Give the new path its one hex of progress
-        // (as in risk_aware_route_step), but price the reply here too.
+        // very step it refused. Keep taking risks to discover ground.
+        // Stay only if waiting avoids a projected death this turn.
         if !self.legacy_movement
             && g.players[pid].is_major()
             && g.units[&uid].linked_to.is_none()
@@ -2968,8 +2968,7 @@ impl BasicAi {
             risk.retain_enemies(|id| {
                 g.sees(&sight, g.units[&id].pos) && g.unit_visible_to(id, pid)
             });
-            let score = |tile| risk.score(g, pid, uid, tile, self.w.mv_threat);
-            if !self.move_beats_holding(g, uid, score(next) + 3.0, score(upos)) {
+            if risk.lethal_reply(g, pid, uid, next) && !risk.lethal_reply(g, pid, uid, upos) {
                 return false;
             }
         }
