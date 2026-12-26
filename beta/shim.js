@@ -63,7 +63,7 @@
   const ENGINE_SEEN_KEY = "civvis-engine-seen";
   const ENGINE_DELTAS = null;
   // And the engine in two parts, for a browser that holds none: a world plays
-  // from the moment the first is in, a little over half of the download
+  // from the moment the first is in, seven tenths of the download
   // (`worker.js`, "an engine in two parts"; beta/engine_halves.mjs makes them
   // and writes their addresses and sizes over the `null`). A browser that has
   // both has the engine they are parts of, noted beside the other key as

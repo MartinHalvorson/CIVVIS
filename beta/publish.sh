@@ -1186,7 +1186,7 @@ else
 fi
 
 # A first visit's engine, in two parts: its world plays once the first is in,
-# little over half of the download, and the second is fetched behind it
+# seven tenths of the download, and the second is fetched behind it
 # (`engine_halves.mjs`, "worker.js", "an engine in two parts"). The functions
 # an opening uses are counted on the worlds baked above, so this comes after
 # them; it writes the parts' addresses into shim.js, so before cache_bust. The

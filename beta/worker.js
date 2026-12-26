@@ -205,7 +205,7 @@ async function downloadOnce(wasmUrl, attempt, imports, about) {
 //
 // A first visit has its world on screen in a second or two and waited for all
 // of the engine to see it move, 4.1 MB, of which a world's first turns run
-// little over half. So a build has its engine a second time in two parts
+// seven tenths. So a build has its engine a second time in two parts
 // (`beta/engine_halves.mjs`, where they are set out): the first runs by
 // itself with everything an opening is known not to use left empty, and the
 // second fills it in. The page names them before its first request

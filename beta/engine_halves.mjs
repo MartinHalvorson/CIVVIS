@@ -7,7 +7,7 @@
 // A first visit draws its world at once and then waits for the engine: 4.1 MB
 // that has to arrive to the last byte before it can run, 7 s of a phone's
 // 5 Mbit/s. Not all of it is wanted yet: the functions an opening world calls
-// in its first hundred turns are two thirds of what is downloaded.
+// in its first hundred turns are seven tenths of what is downloaded.
 //
 // So a lane carries its engine a second time, as two modules. The first is
 // the engine with every function an opening has no use for emptied out: it
