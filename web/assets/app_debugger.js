@@ -540,6 +540,10 @@ const DEBUG_BAR_STYLE = `
   /* On a split it stands between the two branches, over the turn numbers
      that are said there. */
   #debugbar.dbg-split-on .dbg-travel { z-index: 4; padding: 3px 16px; font-size: 14px; }
+  #debugbar .dbg-travel.dbg-short {
+    width: 90px; padding: 4px 5px; gap: 2px; justify-content: center; white-space: normal; text-align: center;
+    font-size: 12px; line-height: 1.15; letter-spacing: 0;
+  }
   #debugbar .dbg-travel i { font-style: normal; font-size: 10px; animation: dbg-travel-nudge 1.6s ease-in-out infinite; }
   #debugbar .dbg-travel i:first-child { --dbg-nudge: -4px; }
   #debugbar .dbg-travel i:last-child { --dbg-nudge: 4px; }
@@ -2356,7 +2360,13 @@ function debugDrawLane(key, model) {
     if (call || !lane.travel.classList.contains("dbg-travel-gone")) lane.travel.hidden = !call;
     if (call) {
       const from = at(shown ?? model.turn), centre = from <= 60 ? (from + 100) / 2 : from / 2;
-      debugPlace(lane.travel, `left:clamp(120px, ${centre.toFixed(1)}%, calc(100% - 120px))`);
+      // A phone's rail has no room for them on one line: the marker stood on
+      // them and left "Click" and "vel". There they stand on two, in the
+      // middle of the longer side.
+      const short = travel > 0 && travel < 570;
+      lane.travel.classList.toggle("dbg-short", short);
+      debugPlace(lane.travel, !short ? `left:clamp(120px, ${centre.toFixed(1)}%, calc(100% - 120px))`
+        : `left:calc(${(from / 2 + (from <= 50 ? 50 : 0)).toFixed(1)}% + ${((from <= 50 ? 22 : -3) - from * .19).toFixed(1)}px)`);
     }
   }
   if (lane.fork) {
@@ -2368,8 +2378,17 @@ function debugDrawLane(key, model) {
       if (lane.fork.textContent !== `⑂ ${branches}`) lane.fork.textContent = `⑂ ${branches}`;
     }
   }
+  // Eras a short rail stands close together lay over each other's names ("Anc
+  // Cla Me Re In"). The latest keeps its name, and each before it that clears
+  // the next name kept; a line without one still marks its turn.
+  const begun = (model.eras || []).filter(era => era.turn >= lo && era.turn <= hi), named = new Set();
+  let clear = Infinity;
+  for (const era of [...begun].sort((one, other) => other.turn - one.turn)) {
+    if (travel && along(era.turn) + debugNameWidth(debugEraName(era)) - 6 > clear) continue;
+    named.add(era); clear = along(era.turn);
+  }
   debugDrawn(lane.marks,
-    (model.eras || []).filter(era => era.turn >= lo && era.turn <= hi).map(era =>
+    begun.map(era => !named.has(era) ? `<u style="left:${at(era.turn)}%${moved(era.turn)}"></u>` :
       `<u${era.both ? ` class="dbg-both${era.still ? " dbg-still" : ""}"` : ""} style="left:${at(era.turn)}%${moved(era.turn)}"><b data-dbg-turn="${era.turn}" title="The ${escapeAttr(titleCase(String(era.name || `era ${era.era}`)))} era began on turn ${era.turn}. Click to go there">${
         escapeAttr(titleCase(String(era.name || `era ${era.era}`)))}</b></u>`).join("") +
     (model.lines

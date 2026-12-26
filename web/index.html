@@ -2502,7 +2502,7 @@
      descendant, so on the body that was the whole page restyled at each
      layout read after any HUD number changed: six 2-3 ms recalcs of ~900
      elements per rendered turn, measured on /test. */
-  #livepause:has(~ #empire.open, ~ #diplomacy.open, ~ #cityscreen.open, ~ #pedia.open, ~ #tree.open, ~ #trade.open) {
+  #livepause:has(~ #empire.open, ~ #diplomacy.open, ~ #cityscreen.open, ~ #pedia.open, ~ #tree.open, ~ #trade.open, ~ #winner.visible) {
     z-index: 14;
   }
   .livepause-buttons {
@@ -3351,8 +3351,10 @@
   @container final-standings (max-width: 300px) {
     .final-standings :is(th, td).elo { display: none; }
   }
+  /* Each figure takes its word's own width: five equal shares of a phone ran
+     two of them together, "PopulationTechnologies". */
   .reign {
-    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; width: 100%;
+    display: grid; grid-template-columns: repeat(5, auto); gap: 6px; width: 100%;
     margin-top: 14px; padding: 10px 6px; border-block: 1px solid #d7b66a33;
   }
   .reign-stat { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; }
@@ -8245,7 +8247,7 @@
              VI's own levels (docs/ELO.md). -->
         <label class="small human-setting civ6-hidden">Rival Civ AI Agent<select id="rivalstrategy" style="margin-top:4px" title="Which of our Civ AI Agents plays every rival. CIVVIS default is our standard AI, the same one for each of them"><option value="">CIVVIS default</option></select><small id="rivalstrategy-note" style="display:block;margin-top:3px;opacity:.75"></small></label>
         <details class="advanced-settings" id="game-advanced-settings" data-advanced-settings="game">
-          <summary><span class="advanced-settings-summary">Advanced Settings<small id="game-advanced-summary">Base ruleset, teams, leader pool, selection, climate, wraparound &amp; seed</small></span></summary>
+          <summary><span class="advanced-settings-summary">Advanced Settings<small id="game-advanced-summary">Rules, teams, leaders, climate, seed</small></span></summary>
           <div class="advanced-settings-body" id="game-advanced-settings-body"></div>
         </details>
         <details class="advanced-settings civ6-hidden" id="game-mod-settings" data-advanced-settings="mods">
