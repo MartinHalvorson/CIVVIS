@@ -1155,6 +1155,9 @@ impl Game {
         // directive is the channel that carries the plan down to the tile, and
         // it is additive on purpose — the local evidence keeps its full weight
         // and the plan tilts the margin.
+        if let Some(lean) = crate::scratch::lean_all(self, city.owner) {
+            weights.production += lean;
+        }
         let mut growth_ceiling = f64::INFINITY;
         if !player.city_directives.is_empty() {
             if let Some(directive) = player.city_directives.get(&cid) {

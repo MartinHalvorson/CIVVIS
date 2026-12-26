@@ -411,3 +411,74 @@ pub fn floor() -> Option<(usize, u32)> {
         Some((cities.parse().ok()?, until.parse().ok()?))
     })
 }
+
+/// SCRATCH: `CIVVIS_PRODL=1`: what our seat's Production is made of, one line of
+/// `key=value` on the turns of the live reader (`prodlive.py`).
+pub fn production_ledger(g: &crate::game::Game, pid: usize) {
+    if std::env::var_os("CIVVIS_PRODL").is_none()
+        || !g.handicap_exempt.contains(&pid)
+        || !matches!(g.turn, 30 | 40 | 50 | 60 | 70 | 80 | 90 | 100 | 110 | 130)
+    {
+        return;
+    }
+    let mut n: std::collections::BTreeMap<String, f64> = Default::default();
+    let mut add = |k: &str, v: f64| *n.entry(k.to_string()).or_default() += v;
+    for cid in g.player_city_ids(pid) {
+        let city = &g.cities[&cid];
+        let l = g.city_yield_ledger(cid);
+        add("cities", 1.0);
+        add("pop", f64::from(city.pop));
+        add("total", g.city_yields(cid).production);
+        add("center", l.center.production);
+        add("specialists", l.specialists.iter().map(|s| s.1.production).sum());
+        add("nspec", l.specialists.len() as f64);
+        add("districts", l.districts.iter().map(|d| d.2.production).sum());
+        add(
+            "buildings",
+            city.buildings
+                .iter()
+                .filter_map(|b| g.rules.buildings.get(b.as_str()))
+                .map(|b| b.yields.production)
+                .sum(),
+        );
+        for (pos, y) in &l.tiles {
+            let t = &g.map.tiles[pos];
+            add("tiles", y.production);
+            add("tilefood", y.food);
+            add("ntiles", 1.0);
+            let what = match &t.improvement {
+                Some(i) => i.to_string(),
+                None if t.wonder.is_some() || t.district.is_some() => "district".into(),
+                None => "bare".into(),
+            };
+            add(&format!("n_{what}"), 1.0);
+            add(&format!("p_{what}"), y.production);
+            if t.hills {
+                add("hills", 1.0);
+            }
+            if let Some(f) = &t.feature {
+                add(&format!("f_{f}"), 1.0);
+            }
+            if t.resource.is_some() {
+                add("resource", 1.0);
+            }
+        }
+    }
+    let line: Vec<String> = n.iter().map(|(k, v)| format!("{k}={v:.1}")).collect();
+    eprintln!("PRODL t={} {}", g.turn, line.join(" "));
+}
+
+/// SCRATCH: `CIVVIS_LEAN=x`: our seat's citizens' lean on Production.
+pub fn lean(g: &crate::game::Game, pid: usize) -> Option<f64> {
+    static LEAN: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
+    let set = *LEAN.get_or_init(|| std::env::var("CIVVIS_LEAN").ok()?.parse().ok());
+    set.filter(|_| g.handicap_exempt.contains(&pid))
+}
+
+/// SCRATCH: `CIVVIS_LEANALL=x`: added to our seat's citizens' weight of
+/// Production to turn 120, whatever the seat's goal.
+pub fn lean_all(g: &crate::game::Game, pid: usize) -> Option<f64> {
+    static LEAN: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
+    let set = *LEAN.get_or_init(|| std::env::var("CIVVIS_LEANALL").ok()?.parse().ok());
+    set.filter(|_| g.turn <= 120 && g.handicap_exempt.contains(&pid))
+}

@@ -151,7 +151,7 @@ impl AdvancedAi {
             return;
         }
         let mut lean = crate::game::CityDirective::default();
-        lean.emphasis.production = CITIZENS_LEAN;
+        lean.emphasis.production = crate::scratch::lean(g, pid).unwrap_or(CITIZENS_LEAN);
         let want: std::collections::BTreeMap<_, _> = if self.production_first_open(g) {
             g.player_city_ids(pid)
                 .into_iter()
