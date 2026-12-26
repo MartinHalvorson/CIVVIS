@@ -98,6 +98,13 @@ def orders_of(reply: dict) -> list[list[str]]:
         if not str(order.get("kind")).startswith(("order_", "turn_verified")))
 
 
+def why_it_ended(said: str) -> str:
+    """The panic and its message, or the last thing the decider said."""
+    lines = [line.strip() for line in said.splitlines() if line.strip()]
+    panics = [at for at, line in enumerate(lines) if "panicked at" in line]
+    return " ".join(lines[panics[0]:panics[0] + 2] if panics else lines[-1:])
+
+
 def replay(binary: Path, log: Path, last_turn: int = LAST_TURN) -> dict[str, Any]:
     """Decide the game in `log` frame by frame, as the live seat did."""
     lane, tag = log.name.removesuffix(".gz").split("--", 1)
@@ -134,8 +141,7 @@ def replay(binary: Path, log: Path, last_turn: int = LAST_TURN) -> dict[str, Any
                 pass
         if decider.returncode or trouble:
             said.seek(0)
-            last = [line.strip() for line in said.read().splitlines() if line.strip()][-1:]
-            trouble = "; ".join(filter(None, [trouble, f"exit {decider.returncode}", *last]))[:400]
+            trouble = "; ".join(filter(None, [trouble, f"exit {decider.returncode}", why_it_ended(said.read())]))[:400]
     return {"game": tag, "lane": lane, "trouble": trouble, "decisions": decisions}
 
 

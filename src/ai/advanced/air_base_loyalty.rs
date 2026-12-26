@@ -1,13 +1,13 @@
 //! Preserve the Bomber wing when its owned city base is about to revolt.
 
-use super::{AdvancedAi, StrategicPlan, VictoryTarget};
+use super::{AdvancedAi, StrategicPlan};
 use crate::game::{Action, City, Game};
 use crate::Pos;
 use std::collections::BTreeSet;
 
 impl AdvancedAi {
     fn air_base_loyalty_guard(&self, g: &Game) -> bool {
-        self.air_surge_enabled() && self.active_victory_target(g) == Some(VictoryTarget::Domination)
+        self.air_surge_enabled() && self.surge_plays_domination(g)
     }
 
     // A Carrier or Airstrip is not a city center/Aerodrome. Do not infer its

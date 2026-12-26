@@ -67,7 +67,7 @@
   "qu_yuan": {"name":"Qu Yuan","kind":"writer","era":1,"cost":60,"effects":{"great_work_writing":2}},
   "rumi": {"name":"Rumi","kind":"writer","era":2,"cost":120,"effects":{"great_work_writing":2}},
   "margaret_cavendish": {"name":"Margaret Cavendish","kind":"writer","era":3,"cost":240,"effects":{"great_work_writing":2}},
-  "edgar_allen_poe": {"name":"Edgar Allen Poe","kind":"writer","era":4,"cost":420,"effects":{"great_work_writing":2}},
+  "edgar_allen_poe": {"name":"Edgar Allan Poe","kind":"writer","era":4,"cost":420,"effects":{"great_work_writing":2}},
   "emily_dickinson": {"name":"Emily Dickinson","kind":"writer","era":5,"cost":660,"effects":{"great_work_writing":2}},
 
   "aryabhata": {"name":"Aryabhata","kind":"scientist","era":1,"cost":60,"effects":{"tech_boosts":3},"boost_targets":{"eras":[1,2]}},

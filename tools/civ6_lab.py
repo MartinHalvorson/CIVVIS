@@ -494,12 +494,23 @@ class Game:
 
     def play(self) -> str:
         self.prepare()
+        if BROKEN_OFF.is_set():
+            return "broken off"
         place = loading_place()
         try:
-            while (idle := idle_percent()) < ROOM and not BROKEN_OFF.is_set():
-                self.say(f"waiting: {idle:.0f}% of the processors are idle")
+            while not BROKEN_OFF.is_set():
+                idle = idle_percent()
+                # Loading slots and CPU time can take minutes. Even the idle
+                # sample takes three seconds. A person can start Civ VI in
+                # the meantime, including while the lab owns the lock.
+                if BROKEN_OFF.is_set() or gamelock.operator_halt_description():
+                    return "broken off"
+                reason = seat_taken()
+                if not reason and idle >= ROOM:
+                    return self._play(place)
+                self.say(f"waiting: {reason}" if reason else f"waiting: {idle:.0f}% of the processors are idle")
                 BROKEN_OFF.wait(8)
-            return self._play(place)
+            return "broken off"
         finally:
             place.close()
 

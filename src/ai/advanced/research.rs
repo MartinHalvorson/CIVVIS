@@ -588,7 +588,7 @@ impl AdvancedAi {
                     .filter(|src| src.source != "adjacency_bonus")
                     .map(|src| src.yields.science)
                     .sum();
-                raw_sci >= super::CAMPUS_MULTIPLIER_ADJACENCY_THRESHOLD
+                raw_sci >= g.rules.abilities.requires_campus_has_high_adjacency
             })
             .count()
     }
@@ -1451,7 +1451,7 @@ mod wartime_continuity_tests {
     #[test]
     fn science_seat_routes_optional_enlightenment_with_three_qualifying_campuses() {
         let (mut g, ranked) =
-            crate::ai::industrial_zones::tests::producer_empire("SCIENL", 81_209, 3);
+            crate::ai::industrial_zones::tests::producer_empire("SCIENL", 81_210, 3);
         g.current = 0;
         g.turn = 110;
         // Grant all prereqs of The Enlightenment and Communism so The

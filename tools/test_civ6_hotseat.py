@@ -146,6 +146,25 @@ class HotseatConfigTest(unittest.TestCase):
             self.assertEqual(popen.call_args.args[0][-2:], ["--poll-seconds", "0.01"],
                              "a started worker is given it")
 
+    def test_losing_the_companion_before_the_first_board_ends_the_worker(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            brains = hotseat.Brains(root, "hs", [1], root / "orders.sqlite", root / "unused",
+                                    "civvis", lambda *_: None, wake_stdin=True, prewarm=True)
+            # Exercise the actual launcher, pipe and worker without starting a game.
+            cmd = [sys.executable, str(hotseat.HERE / "civ6_brain.py"), "--mode", "stub",
+                   "--run-dir", str(brains.seat_dir(1)), "--orders-db", str(brains.orders_db),
+                   "--wake-stdin", "--seconds", "90"]
+            with patch.object(hotseat, "brain_command", return_value=cmd):
+                brains.start(1)
+            try:
+                worker = brains.procs[1]
+                worker.stdin.close()
+                self.assertEqual(worker.wait(timeout=15), 0)
+                self.assertEqual((brains.seat_dir(1) / "events.jsonl").read_bytes(), b"")
+            finally:
+                brains.stop()
+
     def test_an_explicit_binary_must_exist(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp) / "civvis_orders"
@@ -4575,6 +4594,72 @@ class HarnessSpeedAndReloadHardeningTest(unittest.TestCase):
                     monitor.active_human = False
                     monitor.feed_seat(2, {"kind": "wc_vote", "turn": 121, "cast": 1})
                     self.assertFalse(monitor.stalled(90.0))
+
+    def test_reload_splits_at_the_last_load_and_preserves_both_journals_in_bytes(self) -> None:
+        import civ6_brain
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = root / "orders.sqlite"
+            civ6_brain.connect(db).close()
+            seat = root / "hs-p1"
+            seat.mkdir()
+            events = seat / "events.jsonl"
+            # A Unicode line separator is part of the city's name. Only the
+            # physical record terminator ends a line, even on Windows.
+            old = b'{"kind":"loaded"}\r\n' + ('{"kind":"state","name":"A\u2028B"}\r\n' * 2048).encode()
+            new = b'{"kind": "loaded"}\r\n{"kind":"state","turn":7,"unit":{"kind":"loaded"}}\r\n'
+            events.write_bytes(old + new)
+            hotseat._reset_session_storage(db, root, "hs", [1], 2, fresh_loads={1})
+            self.assertEqual((seat / "events.session-2.jsonl").read_bytes(), old)
+            self.assertEqual(events.read_bytes(), new)
+
+    def test_refused_reload_copy_leaves_the_complete_journal_for_retry(self) -> None:
+        import civ6_brain
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = root / "orders.sqlite"
+            civ6_brain.connect(db).close()
+            seat = root / "hs-p1"
+            seat.mkdir()
+            events = seat / "events.jsonl"
+            old, new = b'{"kind":"state","turn":80}\n', b'{"kind":"loaded"}\n{"kind":"state","turn":6}\n'
+            events.write_bytes(old + new)
+            with patch.object(hotseat.shutil, "copyfileobj", side_effect=OSError("busy")):
+                with self.assertRaisesRegex(OSError, "busy"):
+                    hotseat._reset_session_storage(db, root, "hs", [1], 2, fresh_loads={1})
+            self.assertEqual(events.read_bytes(), old + new)
+            hotseat._reset_session_storage(db, root, "hs", [1], 2, fresh_loads={1})
+            self.assertEqual(events.read_bytes(), new)
+            self.assertEqual((seat / "events.session-2.jsonl").read_bytes(), old)
+
+    def test_reload_handles_a_windows_sharing_violation_at_handoff(self) -> None:
+        for persistent in (False, True):
+            with self.subTest(persistent=persistent), tempfile.TemporaryDirectory() as tmp:
+                events = Path(tmp) / "events.jsonl"
+                archive = Path(tmp) / "events.session-2.jsonl"
+                old, new = b'{"kind":"state","turn":31}\n', b'{"kind":"loaded"}\n'
+                events.write_bytes(old + new)
+                replace = Path.replace
+                refused = []
+
+                def handoff(source, destination):
+                    if destination == events and source != archive and (persistent or not refused):
+                        refused.append(source)
+                        error = PermissionError("sharing violation")
+                        error.winerror = 32
+                        raise error
+                    return replace(source, destination)
+
+                with patch.object(Path, "replace", handoff), patch.object(hotseat.time, "sleep"):
+                    if persistent:
+                        with self.assertRaises(PermissionError):
+                            hotseat._archive_seat_journal(events, archive, True)
+                        self.assertEqual(events.read_bytes(), old + new)
+                    else:
+                        hotseat._archive_seat_journal(events, archive, True)
+                        self.assertEqual(events.read_bytes(), new)
+                        self.assertEqual(archive.read_bytes(), old)
+                self.assertTrue(refused)
 
     def test_reset_session_storage_archives_old_game_and_preserves_new_loaded(self) -> None:
         import civ6_brain

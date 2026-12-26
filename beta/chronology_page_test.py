@@ -458,7 +458,8 @@ class ThePage(unittest.TestCase):
         self.assertIn("<title>Project Chronology · CIVVIS.ai</title>", PAGE)
         self.assertIn('<link rel="canonical" href="https://civvis.ai/charts/project-chronology/">', PAGE)
         nav = PAGE[PAGE.index('<nav class="site-nav"'):PAGE.index("</nav>")]
-        menu = nav[nav.index('<div class="site-menu">'):nav.index("</div>", nav.index('<div class="site-menu">'))]
+        # The charts: the thought exercises stand under them since 2026-12-25.
+        menu = nav[nav.index('<div class="site-menu">'):nav.index('<span class="site-group">')]
         names = re.findall(r'<a class="site-link sub-link" href="([^"]+)"[^>]*>([^<]+)</a>', menu)
         # The last page under Charts/ until 2026-12-11, when General was
         # put after it (operator: "Add the live charts for these over time a

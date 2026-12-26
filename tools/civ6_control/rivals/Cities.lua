@@ -62,6 +62,37 @@ local function buildOrder(row, kind)
         [CityOperationTypes.PARAM_QUEUE_DESTINATION_LOCATION] = 0}
 end
 
+-- A completed Terrestrial Laser Station adds five Power demand. Its speed
+-- bonus lasts only while this city is powered. Industrial Zone Logistics
+-- supplies all the Power while active (Expansion2_Projects.xml:59,127-133,
+-- 193-201). Keep it running if it is the only reason the lights are on.
+local function powerLasers(city, queue, current, zone)
+    local power = read(city, "GetPower")
+    if not (zone and power and GameInfo.Buildings_XP2) then return false end
+    local active = current == zone.Hash
+    local full = read(power, "IsFullyPowered")
+    local project = read(power, "IsFullyPoweredByActiveProject")
+    if not (full == false and project == false or active and full == true and project == true) then return false end
+    local required = read(power, "GetRequiredPower")
+    local free = read(power, "GetFreePower")
+    local temporary = read(power, "GetTemporaryPower")
+    if not (required and free and temporary) then return false end
+    if required < 5 or free < 0 or temporary < 0 or free + temporary >= required then return false end
+
+    -- Count even pillaged buildings against the demand. Only an extra five
+    -- beyond that upper bound is evidence for a station in this city.
+    local buildings, load, known = city:GetBuildings(), 0, false
+    for row in GameInfo.Buildings_XP2() do
+        if (row.RequiredPower or 0) > 0 then
+            local info = GameInfo.Buildings[row.BuildingType]
+            if not info then return false end
+            known = true
+            if buildings:HasBuilding(info.Index) then load = load + row.RequiredPower end
+        end
+    end
+    return known and required >= load + 5 and (active or canMake(queue, zone))
+end
+
 -- Gathering Storm's coastal warning, available on a player's own plots
 -- (SettlerWarningIconManager.lua:65-72). A higher band floods later. A dry
 -- or protected site is preferable to any of them for a Spaceport.
@@ -537,16 +568,15 @@ end
 -- eight points before that, work that can wait gives way to the project that scores,
 -- in up to half of the cities.
 local contests = {"PROJECT_SEND_AID", "PROJECT_TRAIN_ATHLETES", "PROJECT_TRAIN_ASTRONAUTS", "PROJECT_DECOMMISSION_COAL_POWER_PLANT"}
--- How many points the strongest rival it has met is short of a diplomatic win, and
--- whether that rival is ahead of this one.
+-- Points still needed for a diplomatic win, by the strongest known rival and by us.
 local function votesLeft(player, diplo)
-    if not Game.IsVictoryEnabled("VICTORY_DIPLOMATIC") then return math.huge, false end
+    if not Game.IsVictoryEnabled("VICTORY_DIPLOMATIC") then return math.huge, math.huge end
     local function points(who) return read(read(who, "GetStats"), "GetDiplomaticVictoryPoints", 0) end
     local goal, most = tonumber(GlobalParameters.DIPLOMATIC_VICTORY_POINTS_REQUIRED) or 20, 0
     for _, other in ipairs(PlayerManager.GetAliveMajors()) do
         if other:GetTeam() ~= player:GetTeam() and diplo:HasMet(other:GetID()) then most = math.max(most, points(other)) end
     end
-    return goal - most, most > points(player)
+    return goal - most, goal - points(player)
 end
 
 -- Open coast next to a tile: with a Harbor there, the Statue of Liberty has a place.
@@ -564,7 +594,7 @@ end
 -- In nine recorded games the player worked on it in six and no rival ever did. Many
 -- rivals had the civic for it in time, few had the Harbor it stands beside. So one
 -- city builds first the Harbor, then the Statue: the city that is done with it first.
-local function claimStatue(player, taken, atWar)
+local function claimStatue(player, taken, atWar, finish)
     local statue = GameInfo.Buildings.BUILDING_STATUE_LIBERTY
     local civic = statue and GameInfo.Civics[statue.PrereqCivic]
     if not civic or not player:GetCulture():HasCivic(civic.Index) then return end
@@ -580,7 +610,9 @@ local function claimStatue(player, taken, atWar)
         local queue = city:GetBuildQueue()
         local current = queue:GetCurrentProductionTypeHash()
         local under = current and GameInfo.Districts[current]
-        if current == statue.Hash or under and districtBase[under.Index] == "DISTRICT_HARBOR" then return end
+        -- For the last four points the planner already found a city that can
+        -- build the Statue. A Harbor in another city need not finish first.
+        if current == statue.Hash or (not finish and under and districtBase[under.Index] == "DISTRICT_HARBOR") then return end
         if not taken[city:GetID()] and (not current or current == 0 or canWait(current, atWar)) then
             local pace = math.max(1, read(city, "GetYield", 1, GameInfo.Yields.YIELD_PRODUCTION.Index))
             local left = read(queue, "GetBuildingCost", 0, statue.Index) - read(queue, "GetBuildingProgress", 0, statue.Index)
@@ -599,7 +631,7 @@ local function claimStatue(player, taken, atWar)
                         order[CityOperationTypes.PARAM_X], order[CityOperationTypes.PARAM_Y] = plot:GetX(), plot:GetY()
                     end
                 end
-            else
+            elseif not finish then
                 for _, choice in ipairs(cityChoices.DISTRICT_HARBOR or {}) do
                     local row = choice.row
                     local ends = (left + read(queue, "GetDistrictCost", 0, row.Index) - read(queue, "GetDistrictProgress", 0, row.Index)) / pace
@@ -685,8 +717,9 @@ local function directCities(id, lane, job, support)
     local settled = pastOpening(player)
     local site = settled and not guard and launchSite(player) or nil
     if settled and not guard and job ~= "LASER" then
-        local short, behind = votesLeft(player, diplo)
-        if behind and short <= 12 then claimStatue(player, taken, atWar) end
+        local short, own = votesLeft(player, diplo)
+        local finish = job == "STATUE" and own <= 4
+        if finish or (short < own and short <= 12) then claimStatue(player, taken, atWar, finish) end
         if short <= 8 then compete(player, taken, atWar) end
         firstTemple(player, taken, atWar)
         governmentPlaza(player, taken, ports, atWar, lane)
@@ -708,8 +741,13 @@ local function directCities(id, lane, job, support)
         if job == "LASER" then
             for _, name in ipairs(laserStations) do
                 local row = GameInfo.Projects[name]
-                if row and current == row.Hash then break end
-                if row and canMake(queue, row) then order = buildOrder(row, "PROJECT") break end
+                if row and (current == row.Hash or canMake(queue, row)) then
+                    if name == "PROJECT_TERRESTRIAL_LASER" and powerLasers(city, queue, current, zone)
+                        and (current ~= row.Hash or canMake(queue, row)) then row = zone end
+                    taken[city:GetID()] = true
+                    if current ~= row.Hash then order = buildOrder(row, "PROJECT") end
+                    break
+                end
             end
         end
         local here = city:GetID() == site

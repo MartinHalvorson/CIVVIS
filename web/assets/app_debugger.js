@@ -5993,11 +5993,12 @@ const STRANGE_STYLE = `
     display: block; color: #ffe2a0; font: 700 clamp(17px, 2.5vw, 25px)/1.2 Georgia, serif; letter-spacing: .01em;
     text-shadow: 0 1px 2px #000c; white-space: nowrap;
   }
-  /* Home, Charts/ and CIVVIS over the title (operator 2026-11-27: "make the
+  /* Home, Other and CIVVIS over the title (operator 2026-11-27: "make the
      top buttons Home, Charts/, and CIVVIS and color code them appropriately
      ... maybe make the buttons above it a bit different section"): the
      site's own colours for them, as every page's list has them (Home and
-     Charts/ blue, CIVVIS gold), in a strip of their own over a rule. They
+     Other blue, CIVVIS gold), in a strip of their own over a rule. Other was
+     named Charts/ until 2026-12-25 ("lets change charts/ to Other"). They
      were Home, CIVVIS and a gold New game (2026-11-26); the new games are
      under the title now. */
   #strange-hud .strange-title .strange-top {
@@ -9046,7 +9047,7 @@ function strangeMount() {
   hud.innerHTML = `
     <div class="strange-title strange-card">
       <nav class="strange-top" aria-label="Pages">
-        <a href="home" target="_top">Home</a><a href="charts/general/" target="_top">Charts/</a><a class="strange-civvis" href="./" target="_top">CIVVIS</a>
+        <a href="home" target="_top">Home</a><a href="charts/general/" target="_top">Other</a><a class="strange-civvis" href="./" target="_top">CIVVIS</a>
       </nav>
       <b title="One world, many timelines. Forward in time is up: the line across the window is the open turn, what was played runs down from it and each world's future is played out ahead">Doctor Strange's CIVVIS</b>
       <div class="strange-news" role="group" aria-label="New game">

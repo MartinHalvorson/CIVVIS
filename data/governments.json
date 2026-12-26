@@ -1,5 +1,6 @@
 {
   "chiefdom": {
+    "note": "No bonus.",
     "civic": "code_of_laws",
     "influence_per_turn": 1,
     "influence_threshold": 100,
@@ -8,6 +9,7 @@
     "slots": {"military": 1, "economic": 1}
   },
   "autocracy": {
+    "note": "+1 to every yield from the Palace and from each Government Plaza and Diplomatic Quarter building. +10% Production toward wonders.",
     "civic": "political_philosophy",
     "influence_per_turn": 3,
     "influence_threshold": 100,
@@ -20,6 +22,7 @@
     "slots": {"military": 1, "economic": 1, "diplomatic": 1, "wildcard": 1}
   },
   "oligarchy": {
+    "note": "+4 Combat Strength for land melee, anti-cavalry and naval melee units. +20% combat experience.",
     "civic": "political_philosophy",
     "influence_per_turn": 3,
     "influence_threshold": 100,
@@ -29,6 +32,7 @@
     "slots": {"military": 2, "economic": 1, "wildcard": 1}
   },
   "classical_republic": {
+    "note": "+1 Amenity and +1 Housing in each city with a specialty district. +15% Great People points.",
     "civic": "political_philosophy",
     "influence_per_turn": 3,
     "influence_threshold": 100,
@@ -38,6 +42,7 @@
     "slots": {"economic": 2, "diplomatic": 1, "wildcard": 1}
   },
   "monarchy": {
+    "note": "+1 Housing for each level of Walls, and +2 Diplomatic Favor for each city with Renaissance Walls. +50% Influence points.",
     "civic": "divine_right",
     "influence_per_turn": 5,
     "influence_threshold": 150,
@@ -47,6 +52,7 @@
     "slots": {"military": 2, "economic": 1, "diplomatic": 1, "wildcard": 2}
   },
   "merchant_republic": {
+    "note": "+10% Gold in cities with a Governor. +15% Production toward districts.",
     "civic": "exploration",
     "influence_per_turn": 5,
     "influence_threshold": 150,
@@ -56,6 +62,7 @@
     "slots": {"military": 1, "economic": 2, "diplomatic": 2, "wildcard": 1}
   },
   "theocracy": {
+    "note": "+5 Religious Strength in theological combat, and +0.5 Faith for each Citizen in cities with a Governor. Faith buys at 15% less.",
     "civic": "reformed_church",
     "influence_per_turn": 5,
     "influence_threshold": 150,
@@ -65,6 +72,7 @@
     "slots": {"military": 2, "economic": 2, "diplomatic": 1, "wildcard": 1}
   },
   "communism": {
+    "note": "+0.6 Production for each Citizen in cities with a Governor. +10% Science.",
     "civic": "class_struggle",
     "influence_per_turn": 7,
     "influence_threshold": 200,
@@ -74,6 +82,7 @@
     "slots": {"military": 3, "economic": 3, "diplomatic": 1, "wildcard": 1}
   },
   "democracy": {
+    "note": "+4 Food and +4 Production from Trade Routes to an ally's city or to a city-state you are Suzerain of. Gold buys at 15% less.",
     "civic": "suffrage",
     "influence_per_turn": 7,
     "influence_threshold": 200,
@@ -83,6 +92,7 @@
     "slots": {"military": 1, "economic": 3, "diplomatic": 2, "wildcard": 2}
   },
   "fascism": {
+    "note": "+5 Combat Strength when attacking, and +50% Production toward units, but 20% more war weariness.",
     "civic": "totalitarianism",
     "influence_per_turn": 7,
     "influence_threshold": 200,
@@ -92,6 +102,7 @@
     "slots": {"military": 4, "economic": 1, "diplomatic": 1, "wildcard": 2}
   },
   "corporate_libertarianism": {
+    "note": "+10% Production in a city for its Commercial Hub and +10% for its Encampment, and 1 more of each Strategic resource a turn from every improvement on one, but -10% Science.",
     "civic": "corporate_libertarianism",
     "influence_per_turn": 9,
     "influence_threshold": 250,
@@ -101,6 +112,7 @@
     "slots": {"military": 3, "economic": 1, "diplomatic": 1, "wildcard": 5}
   },
   "digital_democracy": {
+    "note": "+2 Amenities in every city and +2 Culture from each specialty district, but -3 Combat Strength for every unit.",
     "civic": "digital_democracy",
     "influence_per_turn": 9,
     "influence_threshold": 250,
@@ -110,6 +122,7 @@
     "slots": {"military": 1, "economic": 1, "diplomatic": 3, "wildcard": 5}
   },
   "synthetic_technocracy": {
+    "note": "+3 Power in every city and +30% Production toward projects, but -10% Tourism.",
     "civic": "synthetic_technocracy",
     "influence_per_turn": 9,
     "influence_threshold": 250,

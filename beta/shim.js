@@ -1352,7 +1352,7 @@
         }
         resolve(world);
         report.opening = { seed: OPENING_SEED, baked: true, ms: Math.round(performance.now()) };
-        finishLoading();
+        finishLoadingOnceDrawn();
         engineNoteSoon();
       });
     });
@@ -1993,8 +1993,35 @@
   // One that is not up yet is not raised for them.
   function finishLoadingWithThePage() {
     if (curtain.isConnected && document.readyState === "loading")
-      document.addEventListener("DOMContentLoaded", finishLoading, { once: true });
-    else finishLoading();
+      document.addEventListener("DOMContentLoaded", finishLoadingOnceDrawn, { once: true });
+    else finishLoadingOnceDrawn();
+  }
+  // And a page that has its world has still to draw it, half a second's work
+  // on a slow computer. The curtain left Moneyball for an empty map and a bare
+  // menu, which then moved down by 295 pixels as the board came (2026-12-25;
+  // docs/VIEWER_SMOOTHNESS.md, "The opening card left before the world was
+  // drawn"). So one that is up stays until the page has drawn (`seat-known`),
+  // goes with the frame that shows it, and quickly, for the world is there to
+  // be seen. It waits no longer than CURTAIN_WAITS_MS. The exhibition needs
+  // none of it: it keeps its own stage unseen until its world is in place.
+  const CURTAIN_WAITS_MS = 4000;
+  const CURTAIN_LIFTS_MS = 120;
+  let curtainWaits = false;
+  function finishLoadingOnceDrawn() {
+    const page = document.documentElement.classList;
+    if (!curtain.isConnected || report.error || page.contains("exhibition-boot")) return finishLoading();
+    if (curtainWaits) return;
+    curtainWaits = true;
+    setTimeout(finishLoading, CURTAIN_WAITS_MS);
+    const look = () => {
+      if (!page.contains("seat-known")) return;
+      watch.disconnect();
+      curtain.style.transitionDuration = `${CURTAIN_LIFTS_MS}ms`;
+      requestAnimationFrame(finishLoading);
+    };
+    const watch = new MutationObserver(look);
+    watch.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    look();
   }
   // ------------------------------------------------- the engine on its way
   //

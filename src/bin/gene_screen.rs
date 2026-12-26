@@ -12681,18 +12681,28 @@ mod tests {
     /// `play_game` reads it, settled after the last turn.
     #[test]
     fn a_short_game_records_the_exchange_and_who_ordered_the_dead() {
-        let seed = 4_242;
-        let mut world = Game::new_full(4, 32, 20, seed, 120, 2, true);
-        let mut ais: Vec<AdvancedAi> = (0..world.players.len())
-            .map(|_| AdvancedAi::new())
-            .collect();
-        civvis::ai::run_game(&mut world, &mut ais);
-        let majors: Vec<usize> = world
-            .players
-            .iter()
-            .filter(|player| player.is_major())
-            .map(|player| player.id)
-            .collect();
+        let play = |seed| {
+            let mut world = Game::new_full(4, 32, 20, seed, 120, 2, true);
+            let mut ais: Vec<AdvancedAi> = (0..world.players.len())
+                .map(|_| AdvancedAi::new())
+                .collect();
+            civvis::ai::run_game(&mut world, &mut ais);
+            let majors: Vec<usize> = world
+                .players
+                .iter()
+                .filter(|player| player.is_major())
+                .map(|player| player.id)
+                .collect();
+            (seed, world, ais, majors)
+        };
+        // The first of these games in which a civilization loses a soldier.
+        let (seed, world, mut ais, majors) = (4_242..4_248)
+            .map(play)
+            .find(|(_, world, _, majors)| {
+                let mut seats = majors.iter();
+                seats.any(|&seat| world.combat_ledger(seat).units_lost > 0)
+            })
+            .expect("a game with a fight in it");
         let mut steps: BTreeMap<String, [u32; 2]> = BTreeMap::new();
         let (mut killed, mut lost) = (0u32, 0u32);
         let mut seats = Vec::new();

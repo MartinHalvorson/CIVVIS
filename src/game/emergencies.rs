@@ -300,11 +300,18 @@ impl Game {
     /// hostile one anybody's who is asked to join. A call opens the session at
     /// the turn's end. In live games calls are blocked from the last special
     /// session's result until 15 turns later (`WC_PROPOSAL_BLOCKER_CONGRESS_LOCKOUT`),
-    /// and until then a request waits.
+    /// and until then a request waits. A seat in [`Game::congress_host_joiners`]
+    /// calls none, as the live one.
     pub fn requests_open_to(&self, pid: usize) -> Vec<&EmergencyProposal> {
+        if self.league_skips_special_session(pid) {
+            return Vec::new();
+        }
         let blocked = self.last_special_session > 0
             && self.turn + 1 < self.last_special_session + SPECIAL_SESSION_SPACING;
-        if blocked || self.players[pid].diplomatic_favor + f64::EPSILON < SPECIAL_SESSION_FAVOR {
+        if blocked
+            || self.congress_host_joiners.contains(&pid)
+            || self.players[pid].diplomatic_favor + f64::EPSILON < SPECIAL_SESSION_FAVOR
+        {
             return Vec::new();
         }
         self.pending_emergencies
@@ -341,15 +348,22 @@ impl Game {
 
     /// `VotingBlockers`: the target of a hostile request may only vote against
     /// it, the one that asks for aid only for it, and nobody votes who was not
-    /// asked or has not met the target.
+    /// asked or has not met the target. A seat in
+    /// [`Game::congress_host_joiners`] votes on aid alone, as the live one.
     pub(super) fn emergency_vote_open_to(
         &self,
         pid: usize,
         proposal: &EmergencyProposal,
         choice: &str,
     ) -> bool {
+        if self.league_skips_special_session(pid) {
+            return false;
+        }
         let choice = Self::congress_choice_parts(choice);
         let (support, oppose) = (choice == ("A", "support"), choice == ("B", "oppose"));
+        if !emergency_is_aid(&proposal.kind) && self.congress_host_joiners.contains(&pid) {
+            return false;
+        }
         if pid == proposal.target {
             return if emergency_is_aid(&proposal.kind) {
                 support
@@ -468,7 +482,6 @@ impl Game {
             .values()
             .filter(|city| self.wdist(city.pos, center) <= PRESSURE_BURST_RANGE)
             .filter(|city| !self.observed_city_religion_markers.contains(&city.id))
-            .filter(|city| !self.city_ignores_foreign_religion(city, religion))
             .map(|city| city.id)
             .collect();
         for cid in reached {
