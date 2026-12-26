@@ -36,6 +36,39 @@ def test(expr: str) -> str:
 COMPARE = {"eq": "==", "ne": "~=", "lt": "<", "gt": ">", "le": "<=", "ge": ">="}
 
 
+# The JSON reader compares eight bytes at once. Match the exact arithmetic
+# after the first local read and i64.const, independent of function indices.
+# "word" means another read of that same local. A different expression goes
+# through the regular numeric helpers.
+_ONES = 0x0101010101010101
+_ESCAPE_MASK = (
+    "i64_xor", -_ONES, "i64_add",
+    "word", -32 * _ONES, "i64_add", "i64_or",
+    "word", 92 * _ONES, "i64_xor", -_ONES, "i64_add", "i64_or",
+    "word", -1, "i64_xor", "i64_and", 128 * _ONES, "i64_and",
+)
+
+
+def escape_mask(r: Reader, word: str) -> bool:
+    """Consume only a complete match, leaving the cursor intact on a miss."""
+    if not re.fullmatch(r"v\d+", word):
+        return False
+    probe = Reader(r.data)
+    probe.pos = r.pos
+    for part in _ESCAPE_MASK:
+        op = probe.byte()
+        if part == "word":
+            if op != 32 or probe.leb() != int(word[1:]):
+                return False
+        elif isinstance(part, int):
+            if op != 0x42 or probe.constant(op) != part % (1 << 64):
+                return False
+        elif op not in NUMERIC or NUMERIC[op][1] != part:
+            return False
+    r.pos = probe.pos
+    return True
+
+
 def numeric(name: str, args: list[str]) -> str:
     ty, op = name[:3], name[4:]
     a = args[0]
@@ -350,7 +383,13 @@ class Function:
             elif 0x41 <= op <= 0x44:
                 value = r.constant(op)
                 if self.here:
-                    self.push(literal(value))
+                    if (op == 0x42 and value == 34 * _ONES and self.stack
+                            and self.here.count + len(_ESCAPE_MASK) <= 512
+                            and escape_mask(r, self.stack[-1])):
+                        self.here.count += len(_ESCAPE_MASK)
+                        self.push(f"N.escape_mask({self.stack.pop()})")
+                    else:
+                        self.push(literal(value))
             elif op in NUMERIC:
                 arity, name = NUMERIC[op]
                 if self.here:
