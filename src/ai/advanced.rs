@@ -9856,6 +9856,9 @@ mod culture_work_purchase;
 
 /// A stronger rival that leads the Culture race is fought before it wins.
 mod culture_leader_war;
+/// A Culture seat behind in a duel leaves it for the World Congress: see
+/// `advanced/culture_leaves_for_congress.rs`.
+mod culture_leaves_for_congress;
 /// `diplo-seat-claims-the-competition`: see
 /// `advanced/diplo_competition_claim.rs`.
 mod diplo_competition_claim;
@@ -12028,11 +12031,12 @@ impl AdvancedAi {
         self.seat_city_pace = true;
     }
 
-    /// `gene_screen --assigned-lanes-stay`: a seat assigned Religion, Science or
-    /// Diplomacy never leaves it for a race that looks better, which a live board
-    /// already rules out (`advanced/adaptive_early_victory.rs`,
+    /// `gene_screen --assigned-lanes-stay`: a seat assigned Religion, Science,
+    /// Culture or Diplomacy never leaves it for a race that looks better, which a
+    /// live board already rules out (`advanced/adaptive_early_victory.rs`,
     /// `advanced/science_leaves_for_culture.rs`,
-    /// `advanced/congress_leaves_for_culture.rs`), and one assigned Domination
+    /// `advanced/congress_leaves_for_culture.rs`,
+    /// `advanced/culture_leaves_for_congress.rs`), and one assigned Domination
     /// leaves only at the live clock (`advanced/stalled_conquest_takes_science.rs`).
     pub fn set_keeps_its_assignment(&mut self) {
         self.keeps_its_assignment = true;

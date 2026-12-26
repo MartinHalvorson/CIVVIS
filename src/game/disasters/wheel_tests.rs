@@ -236,6 +236,46 @@ fn a_degree_of_warming_widens_only_the_slices_that_ask_for_it() {
     }
 }
 
+/// Carbon Recapture can leave the world cooler than it began. The host's chance
+/// of a flood read 6% cold, 20% at 13.2 degrees and -8% at -13.4.
+#[test]
+fn a_world_cooler_than_it_began_has_fewer_disasters() {
+    let mut game = dry_world();
+    let bank = open_ground(&game, 1)[0];
+    become_feature(&mut game, bank, "floodplains");
+    game.map.set_floodplains(vec![vec![bank]]);
+    game.players[0].explored.insert(bank);
+    let point = game.co2_per_climate_point();
+    let at = |game: &mut Game, degrees: f64| {
+        // One empire burned, and another took more back than that.
+        game.players[0].co2_emissions = 5.0 * point;
+        game.players[1].co2_emissions = 2.0 * degrees * point - 5.0 * point;
+        ["river_flood", "drought", "volcanic_eruption"].map(|class| game.disaster_rate(class))
+    };
+    let [floods, droughts, eruptions] = at(&mut game, 0.0);
+    assert!(floods > 0.0 && droughts > 0.0);
+    let [cooler, drier, _] = at(&mut game, -2.0);
+    assert!(close(cooler, floods - marks(&[2.6, 1.9, 1.3], 0.4)));
+    assert!(drier < droughts);
+    assert_eq!(game.climate_points(), 0);
+
+    // Past five degrees a flood is less likely than never.
+    let [frozen, _, same] = at(&mut game, -10.0);
+    assert!(close(frozen, -floods));
+    assert!(close(same, eruptions));
+    let wheel = game.disaster_wheel();
+    let rim = game.wheel_rim(&wheel);
+    assert!(rim >= f64::from(game.max_turns));
+    for spin in 0..2_000 {
+        let mut roll = Rng::new(spin).f64() * rim;
+        let struck = wheel.iter().find(|slice| {
+            roll -= slice.per_game;
+            roll < 0.0
+        });
+        assert!(struck.is_none_or(|slice| slice.per_game > 0.0));
+    }
+}
+
 /// The climate screen's chances, whole percents of an Online game's 2,500
 /// marks. On Small maps live storms read 16% cold, 17% from about a quarter of a
 /// degree and 18% from about 0.9; three known rivers read 6% and never 7%, six 13% and never 14%.

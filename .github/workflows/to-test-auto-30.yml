@@ -387,7 +387,7 @@ jobs:
 
       - name: Name the compiler
         id: compiler
-        run: echo "key=$({ rustc -vV; cat Cargo.lock; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        run: echo "key=$({ rustc -vV; cat Cargo.lock tools/engine_profile.py; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       # What the compiler is told about a game: which code runs, and how often
       # (tools/engine_profile.py). The newest one this compiler made of these
       # crates, by engine-profile-auto-daily. A crate more or less gives every

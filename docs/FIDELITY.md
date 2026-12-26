@@ -2799,7 +2799,7 @@ rows were read from the installed files on 2026-12-24.
 | Navigation School | half a Science for each Coast plot, a quarter off ships | also paid its Harbor's adjacency again, as Science |
 | Mausoleum at Halicarnassus | `TERRAIN_COAST` and `PLOT_IS_LAKE` inverted | paid on lakes too |
 | Amundsen-Scott Research Station | `REQUIREMENT_CITY_HAS_X_TERRAIN_TYPE`, five Snow plots by the row and text, asked of each city. 🟡 The game's library starts that count at one, so four are enough, and CIVVIS follows it (which plots: "What a city has about it") | counted Snow round the station and doubled every city |
-| Colosseum | 2 Loyalty within six plots of the wonder | measured from the City Center |
+| Colosseum | 2 Loyalty within six plots of the wonder | measured from the City Center (until 2026-12-25 a page or a plan that asked one city still did) |
 | Capital's Citizens | press for 1 more in the Capital, which moves with the Palace | nobody did once the first Capital fell |
 | Vietnam | `TRAIT_PLANT_MEDIEVAL_WOODS`, Medieval Faires | Conservation, like everyone |
 | Ethiopia | `TRAIT_FAITH_ARCHAEOLOGIST`, `TRAIT_FAITH_MUSEUM_ARTIFACT` | neither for sale for Faith |
@@ -5002,8 +5002,8 @@ pantheons set — *one predicate rather than five* — is what decided the shape
 | God of War | Faith = 50% of a combat unit's strength, killed within 8 of a Holy Site, by game speed | `kill_rewards`, beside the identical promotion arm |
 | God of Healing | +30 healing on and beside a Holy Site that works, whoever owns it | `pantheon_holy_site_heal_at`, added to every branch of `unit_heal_rate` |
 | River Goddess | +2 Amenities **and** +2 Housing from a Holy Site on a river | `pantheon_river_holy_site`, one plot test, two callers |
-| City Patron Goddess | +25% district Production while the city has no specialty district | `item_prod_mult`, District arm |
-| Monument to the Gods | +15% Production toward Ancient/Classical wonders | `item_prod_mult`, Wonder arm — the same `era <= 1` window two policy cards already use |
+| City Patron Goddess | +25% district Production while the city has no specialty district | `BuildSpeed::add_district` |
+| Monument to the Gods | +15% Production toward Ancient/Classical wonders | `BuildSpeed::add_wonder` — the same `era <= 1` window two policy cards already use |
 | Initiation Rites | +50 Faith per camp cleared, **and the clearing unit heals 100 HP** | `clear_barbarian_camp` |
 | Lady of the Reeds and Marshes | +2 Production from Marsh, Oasis, Desert Floodplains | `player_tile_yields`, one plot predicate |
 | Goddess of Fire | +2 Faith from Geothermal Fissure and Volcanic Soil | same predicate, second row |
@@ -5441,7 +5441,7 @@ resolved. The largest:
 | Movement was max-based, the game's is additive | `move_cost = terrain + hills + feature`: Woods on Hills is 3 MP, not 2. Feature data now stores the database's `MovementChange` |
 | Floodplains carried vanilla values | Desert floodplains 3→2 Food; grassland/plains floodplains add no yields at all; all three impose −2 defense like Marsh |
 | Reef defense was on the wrong feature | The bonus Reef grants +3, Great Barrier Reef grants nothing |
-| Pamukkale modeled as tile culture | Its real effect: +1 Amenity to the owning city, +1 more while its plot is adjacent to an Entertainment Complex |
+| Pamukkale modeled as tile culture | Its real effect: +1 Amenity to the owning city, +1 more while the City Center is beside an Entertainment Complex ("Whose Amenity the Temple of Artemis and Pamukkale give") |
 | 32 resources missing | Every Gathering Storm luxury and bonus resource now exists with exact class, yields, placement and improvement — including the manufactured four (Toys, Jeans, Perfume, Cosmetics) no tile improvement works |
 | Wrong valid-placement lists | Wheat is plains-only (plus floodplains), Stone grassland-only, Sheep spawn on grassland too, Uranium anywhere including snow; camps/mines/quarries/plantations/fishing boats accept their full resource sets |
 | Oil Wells unlocked two eras early | Steel → Refining, as shipped |
@@ -7355,8 +7355,31 @@ ahead. It also put the host's CO2, which counts in points, on a board that
 counts in thousandths of one: 500 points of ours read as half a point, and the
 Carbon Recapture project's value saw a clean world.
 
-Still open: whether Carbon Recapture lowers the turn's penalty as well as the
-lifetime total. No logged game ran it.
+## A world that cools again (2026-12-25)
+
+Carbon Recapture takes from the world's CO2, and in six of 330 logged games rivals
+took it below zero. The library adds up every player's total, plus or minus,
+and nothing stops it at zero (`5717ec`). So:
+
+- **Fewer disasters.** The climate screen's chances go on down the same line. In
+  `civvis-t12-20261220T220542Z` a flood, a storm and a drought read 23%, 13% and 6%
+  at 16.2 degrees, 6%, 5% and 2% at none, and -15%, -3% and -1% at -19.4. The library
+  keeps a slice that is less than nothing (`f908dc`, `57b4d8`): the turn's roll adds
+  it back, and it can never be struck. The engine stopped the total at zero.
+- **The sea does not fall.** The level fell from 32 to -39 there, and the Flood
+  Barrier in Mecca cost 1,600 from turn 197 to 251. A simulated game had this right. A
+  board rebuilt from a live game took the sea from the turn's level, so it asked 200.
+  It now takes the highest level in the event log. It also threw away a total
+  below zero and counted our own CO2 as the world's.
+
+**One rise of the sea a turn.** The turn has one event, and a rise is one
+(`6442e8` stops at the first that is due). A world that gains two points in a
+turn has its rises on two turns; the engine had both at once. In
+`civvis-t12-20261214T210129Z` the level went from 4 to 6 on turn 163: the 1 m land
+sank that turn and the 3 m land flooded on the next.
+
+Still open: whether Carbon Recapture lowers its owner's own Favor charge for the
+turn. Only rivals have run it.
 
 ## Closed: the Appeal of Mountains, Natural Wonders and water (2026-12-24)
 
@@ -8762,6 +8785,24 @@ The shipped panel orders the repair with no plot, because the city "already has 
 building" (`BuildBuilding` in `ProductionPanel.lua`). The control mod looked for
 ground instead and would have refused its own order; it asks the city first now.
 
+## Two incomes that are the player's (2026-12-25)
+
+The library adds a civilization's Science, Culture, Gold and Faith up from its cities and
+then from a list of its own: beliefs, Envoys, tributaries, Delegations, alliances
+(`a391dc`, `8ddeb4`, `9fda90`). Two of ours were off.
+
+**Gold for each Envoy** (Merchant Confederation, a City-State Emergency's prize) counts
+every Envoy that counts in the city-state (`9a8714`): Amani's two and Puppeteer's doubling
+with those sent. CIVVIS counted those sent. In 420 logged games the card went in or out
+three times with Amani established in a city-state. Gold a turn moved by 57.0 for 57
+Envoys and by 10 for 10, her two among them both times; the third time four other Gold a
+turn moved with it.
+
+**The Faith of a Religious Alliance at Level 3**, 1 for each citizen who follows the
+religion the ally founded, is paid to the player (`925d04`). CIVVIS paid it into the city,
+where Amenities and a rival's handicap took their percentages of it. None of the 420
+games had a Religious Alliance to measure.
+
 ## An Alliance is a Defensive Pact (2026-12-24)
 
 `LOC_DIPLOACTION_ALLIANCE_DESCRIPTION`: "Allies may not go to war, automatically have
@@ -9043,6 +9084,65 @@ within two turns. Ours shrank 0 to 5 times in 1,000 turns, over two games.
 No log shows a lone citizen starving; here it stays. Only Online was measured, and
 the other speeds use their own growth costs.
 
+## Improvements that house more later (2026-12-25)
+
+Six improvements carry a row of `MODIFIER_SINGLE_CITY_ADJUST_IMPROVEMENT_HOUSING`, each for 1
+Housing more once their owner has one technology or civic. CIVVIS had three of them right.
+
+| Improvement | What brings it | CIVVIS before |
+|---|---|---|
+| Stepwell | Sanitation (`STEPWELL_HOUSING_WITHTECH`) | never |
+| Golf Course | Globalization (`GOLFCOURSE_HOUSING_WITHGLOBLIZATION`) | never |
+| Kampung | Mass Production (`KAMPUNG_HOUSING_WITHTECH`) | at Civil Engineering, which brings its Production |
+| Mound | Cultural Heritage | the same |
+| Mekewap | Civil Service | the same |
+| Monastery | Colonialism | the same |
+
+India learned Sanitation on turn 161 of `civvis-t12-20261220T200345Z`. Agra and Delhi had a
+Stepwell each, and `housing_from_improvements` went from 2 to 3 and from 4 to 5 on that turn.
+In three games of 300 Indonesia learned Mass Production with Kampungs standing, and seven
+cities of seven gained 1 for each (one of them had three). The other civics and technologies
+moved nothing. No Golf Course was there to see.
+
+## Where Appeal's steps lie for a home (2026-12-25)
+
+`AppealHousingChanges` gives the least Appeal of each step: 4, 2, -1 and -3. A tile is Average
+from -1 to 1, Uninviting at -2 and -3, and Disgusting below. CIVVIS had the lower steps one
+too high, so a Neighborhood at -1 or at -3 housed 1 too few, and a Preserve at -1 none.
+
+| Appeal | Neighborhood | Preserve | Turns in 300 games with one Neighborhood |
+|---|---|---|---|
+| 4 and more | 6 | 3 | 6 on all but 7 |
+| 2, 3 | 5 | 2 | 5 on 1,358 |
+| 0, 1 | 4 | 1 | 4 on 1,194 |
+| -1 | 4 (CIVVIS 3) | 1 (CIVVIS 0) | 4 on 389 |
+| -2 | 3 | 0 | 3 on 223 |
+| -3 | 3 (CIVVIS 2) | 0 | 3 on 192 |
+| -4 and less | 2 | 0 | 2 on 85 |
+
+Every other reading but 13 is a city with Liang's Water Works, 2 more for the
+Neighborhood and 2 for an Aqueduct, or with a Dam, 3 more.
+
+
+## What a lake counts for (2026-12-25)
+
+A lake's tiles are Coast in the game, and `Plot:IsLake` tells them apart. The library has
+two tests, and a lake passes one of them.
+
+| Test | Asks for | Who uses it |
+|---|---|---|
+| `REQUIREMENT_PLOT_ADJACENT_TO_COAST` (`d0838c`, `a8ea78`) | a neighbour whose terrain is shallow water, so a lake counts | the Lighthouse's 2 more Housing, the City Park's Amenity, the Moai, Nan Madol, Gitarja's Faith and her Entertainment Complexes, the Aquatics Center's Wonders |
+| Coastal land (`a8e338`) | a passable water neighbour in a body of water of a least size, so a lake does not | Australia's coastal Housing |
+
+CIVVIS asked for the sea in three of the first row: the Lighthouse, Gitarja's Entertainment
+Complexes and the Aquatics Center. In 240 logged games a Lighthouse finished beside a lake
+and no sea raised its city's Housing by 3 in 43 of 46 cities, and beside the sea in 272 of
+285 (other sources of Housing can change on the same turn).
+
+**Sailing's Eureka** ("Found a city on the Coast") asks for the sea. In the same games the
+first city with water beside it brought the Eureka 117 times of 117 by the sea and 2 times
+of 49 by a lake. CIVVIS gave it for a lake.
+
 ## Whom Cyber Warfare and an alliance's strength are against (2026-12-25)
 
 Both tests are compiled, and were read in the game's own library.
@@ -9229,8 +9329,11 @@ tile, so at the tenth they weigh nothing and the two readings agree. A Governor'
 | 11 | 0 | 310 | 18 |
 
 Amani's Emissary and Toqui have the same effect type
-(`ADJUST_GOVERNOR_IDENTITY_PRESSURE`) and now reach ten as well. No reading tells for them:
-a log does not show where a rival's Governors are. Eleanor's great works have a constant of
+(`ADJUST_GOVERNOR_IDENTITY_PRESSURE`) and now reach ten as well. A log does not show where a
+rival's Governors are, but one game gives Amani away: on turn 199 of
+`civvis-t12-20261220T211408Z` Canada's Envoys in Nazca went from 9 to 18 (Puppeteer), and our
+six cities 4, 4, 8, 8, 9 and 10 tiles from it lost 2 Loyalty a turn. The five from 12 tiles
+on lost none. Eleanor's great works have a constant of
 their own, also 10 (`CITIZEN_IDENTITY_GREAT_WORK_RADIUS_CUTOFF`), and stay at 9 until a
 game shows it.
 
@@ -10216,6 +10319,44 @@ With no grievances standing, the target gained them after 147 of 198 Spies lost
 in peace, against 19 of 99 in war. Escaped Spies cost none (17 of 490,
 below the 5% seen after undetected missions). The engine charged every detection, in war as well.
 
+## Spies the unit list leaves out (2026-12-25)
+
+The host takes a Spy off the map while it travels to another city, about three turns, and
+while a rival holds it. Either keeps its slot. The live board counted the Spies in the unit
+list alone, so it read those slots as free: in 40 logged games it would have trained a Spy
+on 6,401 city readings where the game offered none, and on 793 where it offered one.
+
+A captured Spy, in 162 logged games, no Spy travelling or in training:
+
+| Slots not filled by the unit list | Captured before | The game offers a Spy |
+|---|---|---|
+| 1 | none | 491 of 633 |
+| 1 | 1 | 105 of 376 |
+| 2 | none | 264 of 280 |
+| 2 | 2 | 36 of 215 |
+| 3 | none | 50 of 50 |
+| 3 | 3 or more | 8 of 138 |
+
+The offers with a Spy captured are mostly Spies that came back; the log does not say when.
+
+What it cost: with one slot free and three read as free, several cities were told to train
+a Spy on the same turn. The game took one, and 13 cities in those 40 games built nothing.
+
+The mod now sends both counts, as the game's own Espionage Overview makes them
+(`GetNthOffMapSpy`, `GetNthCapturedSpy`). A Spy on its way counts as held. A captured one is
+taken off the limit, so that a seat which wants two working Spies still trains the second.
+
+Those games replayed, 32 of them, with both counts rebuilt from their own events:
+
+| City readings of "may train a Spy" | Both | Ours alone | The game alone |
+|---|---|---|---|
+| as logged | 759 | 6,401 | 8 |
+| travelling counted | 759 | 3,735 | 8 |
+| travelling and captured counted | 502 | 1,276 | 265 |
+
+The last row's 265 are Spies the rebuilt count keeps in prison for good, as the log does
+not say when one comes home. The game's own list does.
+
 ## The card a government leaves behind (2026-12-24)
 
 `Governments.PolicyToUnlock` names a wildcard card for each government of the
@@ -11032,6 +11173,22 @@ the museum of the city that trained it: 99 of 99 Artifacts, and three more came 
 a captured museum. The engine still houses works anywhere in the empire. The rule is
 `Game::museum_wants_an_archaeologist`, for training and buying alike.
 
+## Pillage leaves Great Works alone (2026-12-25)
+
+A pillaged building stops paying its own yields. CIVVIS closed its Great Work slots too,
+so the works in it paid no Culture, Faith or Tourism until it was repaired, and a full
+museum lost its theme. The game does neither.
+
+| What was read | What it says |
+|---|---|
+| The host's own ledger of each city's yields, on the 260 city-turns in the logged games when a building holding works was pillaged or repaired and the works did not change | the line "from GreatWorks", Culture and Faith, was the same on 254; it rose on the other six, two of them for works in the Palace. A museum with all three slots full was in 99 of them, and the line was the same on 98 |
+| The library's sum of a city's Great Work Tourism (`2a23dc`, `2a2448`) and its search for a free slot (`2a1bc0`, `2a1c64`) | neither asks whether the building is pillaged |
+
+So a work in a pillaged building goes on paying, a full hall stays themed, and a new work
+can go in. The building's own Culture goes, as before. An Archaeological Museum still
+trains nobody while it is pillaged (above). For Sundiata's Market the live board goes on
+reading a pillaged one as closed, which only makes its orders more careful.
+
 **A tied score.** The expansion's three lines of the score have places in the order
 that breaks a tie: `TieBreakerPriority` is 1030 for buildings, 1020 for foreign
 cities of the player's religion and 1010 for Era Score, against 100 for civics down
@@ -11292,6 +11449,47 @@ same 24 games after it: never, and 46 fronts opened a game where there had been
 Not ported: teammates may also renew an alliance before it ends
 (`DIPLOACTION_RENEW_ALLIANCE`, `RequiresAllianceSoonToEnd`). How soon is in the
 game's code and not in its data, so here they sign again once it has run out.
+
+## Whose Amenity the Temple of Artemis and Pamukkale give (2026-12-25)
+
+**Temple of Artemis.** The rows (`TEMPLE_ARTEMIS_CAMP_AMENITY` and its Pasture
+and Plantation twins) sit on the improvement and pay a `SINGLE_CITY`: the one that
+owns the Camp. All they ask is a working Temple within 4 tiles of the
+improvement, whoever built it. The engine paid the Temple's own city for every
+Camp of the empire in reach. In 300 logged games:
+
+| City-turns | Amenities from improvements equal the city's own Camps, Pastures and Plantations in reach |
+|---|---|
+| the Temple's own city | 8,162 of 8,168 |
+| another city of the same player, one or more in reach | 8,037 of 8,117 |
+| a city of ours, a rival's Temple in reach | 1,300 of 1,304 |
+| our own Temple still being built | none paid, 603 of 603 |
+
+An improvement or a Temple that is pillaged pays nothing ("Closed: what a
+pillaged district is still worth"). A player's view of the board counts a
+rival's Temple only once it has seen it.
+
+**Pamukkale.** `PAMUKKALE_AMENITY` asks whether the city has the feature, so its two
+tiles pay 1 between them and not 1 each. The second Amenity
+(`PAMUKKALE_AMENITY_ENTERTAINMENT_COMPLEX`) reads as if the wonder had to be
+beside an Entertainment Complex, and the text says so. But the subject of the row
+is the city, and the library looks around the subject's plot, the City Center.
+Seven cities had the wonder in 330 logged games:
+
+| Entertainment Complex | Cities | Amenities |
+|---|---|---|
+| none beside the wonder or the City Center | all seven | 1 on all 1,581 readings, with one tile or both |
+| another city's, beside the wonder and 3 tiles from the City Center | Anashan | 1 on all 183 readings |
+| its own, beside the City Center and 2 tiles from the wonder | Con Cuông | 2 on 154 of 156 readings, from the turn it was finished |
+| the same one, pillaged | Con Cuông | 1 on 151 of 168 readings |
+
+So the City Center rests on one city, and that the wonder's own tile does not
+count on another. The readings that differ came just after the district was
+pillaged or repaired: the host was some turns late to notice, and the engine is not.
+
+**India on a live board.** A board rebuilt from a live game keeps the pressure of a
+city's majority religion alone, so India's Amenity for each religion followed
+counted one. It now reads the rows of the city's banner.
 
 ## A Winged Hussar pushes a pair back as one (2026-12-25)
 

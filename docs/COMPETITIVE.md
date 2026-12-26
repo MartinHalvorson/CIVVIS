@@ -201,6 +201,20 @@ it, such as who counts as a target; the tool prints them with what is left out,
 and fails on one that is not on its list. The notes that the site shows beside a
 belief, a card or a civilization state the league's number.
 
+The combat traits of fourteen leaders are carried with their conditions: who has
+them, against whom, and which classes of unit. Ba Trieu, Lady Six Sky, Hojo, Philip
+II and Ambiorix have less Strength, Menelik II none, the Mapuche 3 against a Golden
+Age instead of 10; Tomyris has 3 and from the Medieval Era 5, Barbarossa his 7
+against unique units too, Cyrus 3 for every attack instead of Movement after a
+Surprise War. Genghis Khan's are for light cavalry and Keshigs, Montezuma's not for
+aircraft. Gilgamesh has 1 Strength and 2 Influence for each level of his strongest
+alliance in place of Adventures of Enkidu, and a kill pays Alexander Science and
+Tamar twice the Faith. Other parts of these leaders are still the game's: Philip's
+cheaper Missionaries, Tamar's Faith for Envoys, Lautaro's Loyalty and Appeal, Hojo's
+Commercial Hubs and Harbors, and the Culture of Cyrus's Trade Routes. The leaders
+only a live game shows (Gorgo, Nader Shah, the other Roosevelt and Suleiman) have no
+league numbers, as no league game has them.
+
 A policy card is carried whole. The tool lists every modifier that a card gains,
 loses or has under another condition, and fails when no number of ours says it.
 What the cards needed in the engine is in effects that only they have, such as
