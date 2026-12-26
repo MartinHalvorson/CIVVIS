@@ -98,7 +98,7 @@ impl<'g> EmpireAmenities<'g> {
         // `REQUIREMENT_CITY_HAS_X_SPECIALTY_DISTRICTS` counts those that work,
         // for Classical Republic, Liberalism, Zen Meditation and New Deal. A
         // pillaged one still takes up its place among the city's districts.
-        let specialties = game.working_specialty_districts(city);
+        let specialties = districts.working_specialties();
         let sources = [
             self.tables.free_amenities,
             self.paid_by_palace(city),

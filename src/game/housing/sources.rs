@@ -44,7 +44,7 @@ impl<'g> CityHousing<'g> {
             city,
             tables,
             government: game.gov_effects(city.owner),
-            specialties: game.working_specialty_districts(city),
+            specialties: districts.working_specialties(),
             has_aqueduct: districts.seat_works(Seat::District(crate::name!("aqueduct"))),
             districts,
             titles: game.city_governor_titles(city),

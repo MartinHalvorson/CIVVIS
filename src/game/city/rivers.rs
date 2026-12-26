@@ -51,7 +51,7 @@ impl Game {
         position: Pos,
         effect: Name,
     ) -> f64 {
-        if !self.district_is_family(district, crate::name!("holy_site")) {
+        if self.district_family(district) != crate::name!("holy_site") {
             return 0.0;
         }
         let tile = self.map.get(position).filter(|tile| tile.has_river());
