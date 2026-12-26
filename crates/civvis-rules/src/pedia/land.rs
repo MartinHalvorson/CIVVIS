@@ -7,6 +7,7 @@
 use super::effects::{fill, place_words, words_for};
 use super::{any_of, number, signed, title, title_in, with_article, yields_summary};
 use crate::rules::{DistrictSpec, ImprovementSpec, Rules, Yields};
+use crate::shared_sort::SharedSort;
 use std::collections::BTreeMap;
 
 type Facts = Vec<(String, String)>;
@@ -517,7 +518,7 @@ fn adjacency_words(adjacency: &BTreeMap<String, Yields>) -> Vec<String> {
             },
         }
     }
-    each.sort_by(|a, b| b.1.total_cmp(&a.1));
+    each.sort_by_shared(|a, b| b.1.total_cmp(&a.1));
     let whole = each
         .into_iter()
         .map(|(gain, _, names)| format!("{gain} for each {} beside it", either(&names)));
@@ -859,7 +860,7 @@ fn tree_words(rules: &Rules, id: &str) -> Vec<String> {
         if kind == "production" && matches!(id, "oil_well" | "offshore_oil_rig") {
             nodes.extend(sources("oil_improvement_production"));
         }
-        nodes.sort_by_key(|(_, _, era)| *era);
+        nodes.sort_by_key_shared(|(_, _, era)| *era);
         let Some(((first, amount, _), rest)) = nodes.split_first() else {
             continue;
         };
