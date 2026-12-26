@@ -37,6 +37,7 @@
 //! take. At turn 100 the open sites are on other landmasses, and a Settler of
 //! theirs does not cross the sea.
 use crate::game::{Action, Game, Item};
+use crate::shared_sort::SharedSort;
 
 /// The mean city count of a live RHAI v5 rival at Deity, by raw turn: every
 /// rival our seat had met in 46 six-player games of 2026-12-16 to 12-24 (46
@@ -143,7 +144,7 @@ pub fn keep(g: &mut Game, pid: usize) -> bool {
         .filter(|&city| g.can_produce(pid, city, &item))
         .map(|city| (g.city_yields(city).production, city))
         .collect();
-    cities.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    cities.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
     cities.into_iter().any(|(_, city)| {
         g.apply(
             pid,

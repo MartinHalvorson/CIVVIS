@@ -41,6 +41,7 @@
 //! on time by themselves comes on time whatever the game drew.
 use crate::game::{Action, Game};
 use crate::name::Name;
+use crate::shared_sort::SharedSort;
 
 use super::roll;
 
@@ -280,7 +281,7 @@ pub fn heads_for(g: &Game, pid: usize, era: usize, ours: &[usize]) -> bool {
         .filter(|other| !ours.contains(other) && !holds(g, *other, era))
         .filter_map(|other| quickest_way(g, other, era).map(|(turns, _, _)| (turns, other)))
         .collect();
-    nearest.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    nearest.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     nearest.iter().take(lacking).any(|&(_, chair)| chair == pid)
 }
 
