@@ -111,9 +111,10 @@ fn stage_counts(
 ) -> StageCounts {
     let mut counts = StageCounts::default();
     let moves = reach.map_or(1.0, |uid| g.unit_max_moves(uid).max(1.0));
+    let lengths = reach.map(|uid| g.route_lengths(uid));
     let reachable = |pos: Pos| {
-        reach.is_none_or(|uid| {
-            g.route_distance(uid, pos, 0).is_some_and(|distance| {
+        lengths.as_ref().is_none_or(|lengths| {
+            lengths.to(g, pos).is_some_and(|distance| {
                 distance as f64 / moves <= crate::ai::ROCK_BAND_TOUR_MAX_TURNS
             })
         })

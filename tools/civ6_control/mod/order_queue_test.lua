@@ -98,7 +98,9 @@ local function unitObject(u)
 		GetMovesRemaining = function() return u.moves end,
 		GetUnitType = function() return u.kind end,
 		GetType = function() return u.kind end,
-		GetDamage = function() return 0 end,
+		GetDamage = function() return u.damage or 0 end,
+		GetReligionType = function() return u.faith end,
+		GetReligiousHealCharges = function() return u.heals end,
 		GetGreatPerson = function() return nil end,
 		GetFortifyTurns = function() return 0 end,
 		GetFormationUnitCount = function() return 1 end,
@@ -435,6 +437,72 @@ do
 	check("a landing-only wake issues no order", ops(10), "")
 	rawset(config, "CivvisDecides", prev_decides)
 	rawset(config, "Hotseat", prev_hotseat)
+end
+
+-- single-20261225T185725Z-p3 t126. Inquisitor 4718610 still had two
+-- steps to take when the host refused Guru 13500468's first order.
+do
+	local function party()
+		reset()
+		host.units[41] = { id = 41, kind = "UNIT_INQUISITOR", x = 10, y = 13, moves = 4, damage = 6, faith = 3 }
+		host.units[42] = { id = 42, kind = "UNIT_GURU", x = 13, y = 14, moves = 4, heals = 2, faith = 3 }
+		host.refuse[42] = {UNITOPERATION_RELIGIOUS_HEAL = true}
+	end
+	local function orders()
+		applyOrders(player, PID, 7, { row(41, "MOVE_TO", 12, 14), row(42, "RELIGIOUS_HEAL") })
+	end
+	party()
+	orders()
+	check("a walk and its waiting Guru", queue.pendingCount(), 2)
+	queue.drain(player, PID, 7)
+	check("a Guru does not heal an empty plot", ops(42), "")
+	host.arrive(41)
+	host.refuse[42] = nil
+	queue.drain(player, PID, 7)
+	queue.drain(player, PID, 7)
+	check("the Guru heals once when the Inquisitor arrives", ops(42), "UNITOPERATION_RELIGIOUS_HEAL")
+	check("the Guru leaves no pending work", queue.pendingCount(), 0)
+	check("the wait is recorded for this Guru", field(lastEvent("queue_guru_wait"), "unit"), 42)
+	check("the wait ended after two ticks", field(lastEvent("queue_guru_wait_ended"), "waited"), 2)
+
+	party()
+	host.refuse[42] = nil
+	orders()
+	check("a legal heal never waits", ops(42), "UNITOPERATION_RELIGIOUS_HEAL")
+	for _, case in ipairs({"healthy", "other faith", "walk refused", "no charges", "no moves",
+			"out of range", "unknown faith", "already adjacent"}) do
+		party()
+		if case == "healthy" then host.units[41].damage = 0
+		elseif case == "other faith" then host.units[41].faith = 5
+		elseif case == "walk refused" then host.refuse[41] = {UNITOPERATION_MOVE_TO = true}
+		elseif case == "no charges" then host.units[42].heals = 0
+		elseif case == "no moves" then host.units[42].moves = 0
+		elseif case == "unknown faith" then host.units[42].faith = nil
+		elseif case == "already adjacent" then host.units[41].x = 12
+		else host.units[42].x = 15 end
+		orders()
+		check("no Guru wait for " .. case, queue.pending[42], nil)
+	end
+	party()
+	applyOrders(player, PID, 7, {row(42, "RELIGIOUS_HEAL"), row(41, "MOVE_TO", 12, 14)})
+	check("a later walk is not a dependency", queue.pending[42], nil)
+	party()
+	orders()
+	host.units[41].gone = true
+	queue.drain(player, PID, 7)
+	check("a lost patient releases the waiting Guru", queue.pendingCount(), 0)
+	check("a lost patient cannot force a heal", ops(42), "")
+	party()
+	applyOrders(player, PID, 7, { row(41, "MOVE_TO", 12, 14), row(42, "RELIGIOUS_HEAL"), row(42, "MOVE_TO", 14, 14) })
+	host.arrive(41)
+	for _ = 1, 35 do queue.drain(player, PID, 7) end
+	check("an arrival cannot override the host's refusal or send the tail", ops(42), "")
+	check("a refused heal drains", queue.pendingCount(), 0)
+	party()
+	orders()
+	for _ = 1, 65 do queue.drain(player, PID, 7) end
+	check("a stuck Inquisitor cannot hold the Guru", queue.pending[42], nil)
+	check("a timeout grants no heal", ops(42), "")
 end
 
 -- 1 + 2. Walk then strike: the strike waits for the walk, then fires.
