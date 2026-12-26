@@ -2722,8 +2722,9 @@ fn watching_a_civilization_frames_its_empire() {
             "{title}"
         );
     }
-    // The heading itself has no room for that, and showed "S…" at every width.
-    assert!(EMBEDDED_INDEX.contains("${held.length}` : playerView ? view : \"\";"));
+    // The heading itself has no room for that: it showed "S…" to a spectator
+    // and "Ott…" to a player at every width.
+    assert!(EMBEDDED_INDEX.contains("${held.length}` : \"\";"));
 }
 
 #[test]
