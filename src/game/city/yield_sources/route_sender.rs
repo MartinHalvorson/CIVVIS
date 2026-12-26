@@ -94,6 +94,15 @@ impl RouteCard {
     }
 }
 
+// The table of what each card adds is filled in the order of `ALL` and read by a card's number.
+const _: () = {
+    let mut number = 0;
+    while number < RouteCard::COUNT {
+        assert!(RouteCard::ALL[number] as usize == number);
+        number += 1;
+    }
+};
+
 /// A city as the sender of Trade Routes. What does not depend on where a route goes is worked
 /// out once, for the first route that needs it.
 struct RouteSender<'a> {
