@@ -1339,6 +1339,53 @@ fn underbuilt_specialty_districts_receive_the_stock_discount() {
     );
 }
 
+/// `DISTRICT_THANH` carries the same discount as the specialty districts and counts
+/// itself against their average: Lady Triệu's cost 59 on turn 123 and 35 on 124 in
+/// civvis-t12-20261215T144144Z.
+#[test]
+fn a_thanh_is_discounted_and_stays_out_of_the_average() {
+    let mut game = Game::new_full(1, 20, 14, 5156, 100, 0, false);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    let city = game.found_city_for(0, game.units[&settler].pos, None);
+    game.players[0].civ = "Vietnam".to_string();
+    game.players[0].techs.clear();
+    game.players[0].civics.clear();
+    game.players[0]
+        .techs
+        .extend([crate::name!("bronze_working"), crate::name!("writing")]);
+    let tiles: Vec<Pos> = game.cities[&city].owned_tiles.to_vec();
+    let price = |game: &Game, base: f64| {
+        (base * (100.0 + 9.0 * game.game_progress_percent(0)) / 100.0).floor()
+    };
+    assert_eq!(
+        game.district_cost_for_placement(0, "thanh"),
+        price(&game, 27.0)
+    );
+    let build = |game: &mut Game, district: &str, pos: Pos| {
+        let districts = &mut game.cities.get_mut(&city).unwrap().districts;
+        districts.insert(Name::new(district), pos);
+    };
+    build(&mut game, "campus", tiles[1]);
+    assert_eq!(
+        game.district_cost_for_placement(0, "thanh"),
+        price(&game, 16.0)
+    );
+    build(&mut game, "thanh", tiles[2]);
+    assert_eq!(
+        game.district_cost_for_placement(0, "thanh"),
+        price(&game, 27.0)
+    );
+    assert_eq!(
+        game.district_cost_for_placement(0, "campus"),
+        price(&game, 54.0),
+        "one finished Campus is the average of the one kind that counts"
+    );
+}
+
 /// The game compares every district family at a technology, a civic and a new
 /// city, and one family alone as a district of it is placed or finished.
 /// civvis-20261224T024734Z, turns 88 to 89: a Theater finished, no technology

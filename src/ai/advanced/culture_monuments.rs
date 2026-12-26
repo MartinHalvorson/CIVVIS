@@ -194,16 +194,19 @@ impl AdvancedAi {
             .is_some_and(|(monument, _)| monument == *item)
     }
 
-    /// Version two: whether an at-war major's land or naval soldier stands
-    /// within [`MONUMENT_THREAT_RADIUS`] tiles of `pos`.
+    /// Version two: whether an at-war major's visible land or naval soldier
+    /// stands within [`MONUMENT_THREAT_RADIUS`] tiles of `pos`.
     pub(super) fn monument_city_under_arms(g: &Game, pid: usize, pos: Pos) -> bool {
+        let visible = g.player_vision_frame(pid);
         g.units.values().any(|unit| {
             unit.owner != pid
                 && g.players
                     .get(unit.owner)
                     .is_some_and(|owner| owner.is_major())
                 && g.is_at_war(pid, unit.owner)
-                && g.rules.units.get(&unit.kind).is_some_and(|spec| {
+                && g.sees(&visible, unit.pos)
+                && g.unit_visible_to(unit.id, pid)
+                && g.rules.units.get(unit.kind).is_some_and(|spec| {
                     spec.class == "military" && spec.domain.as_deref() != Some("air")
                 })
                 && g.wdist(pos, unit.pos) <= MONUMENT_THREAT_RADIUS

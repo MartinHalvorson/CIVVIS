@@ -346,7 +346,7 @@ class GameTest(unittest.TestCase):
             self.assertIn("CivvisSoloTest-p2", agent, "leave run tags alone")
             self.assertIn("ExposedMembers.CivvisControlSoloOpen", agent)
             self.assertIn("function CivvisSolo.open()", agent, "the adapter table is local to this UI context")
-            self.assertTrue(agent.endswith(install.installed_lua((install.MOD_SOURCE / "CivvisControlAgent.lua").read_text())))
+            self.assertTrue(agent.endswith(install.agent_body()))
             turns = (target / "CivvisControlSolo.lua").read_text()
             sql = (target / "CivvisControlSolo.sql").read_text()
             self.assertIn("GameEvents.CivvisControlSoloPlays.Add", turns)
