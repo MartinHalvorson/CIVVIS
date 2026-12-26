@@ -221,8 +221,14 @@ class FairPlay(unittest.TestCase):
         build = re.search(r"    pub fn build\(&self\) -> Box<dyn Ai \+ Send> \{\n(.*?)\n    \}\n", roster, re.S)
         self.assertIsNotNone(build, "PlayerStrategy::build moved")
         made = re.findall(r"Box::new\((.*?)\)\s*[,\n]", build.group(1))
-        self.assertEqual(made, ["ScriptedSeat::new(BasicAi::new())", "through_fog(AdvancedAi::legacy())", "seated(ai)"],
-                         "a roster row is built some other way; say how it reads the board")
+        self.assertEqual(made, ["ScriptedSeat::new(BasicAi::new())", "through_fog(AdvancedAi::legacy())", "ai"],
+                         "check how this roster row reads the board")
+        # The table and the Workshop both call Named::planner, which seats
+        # the agent through fog. Neither route should change it afterwards.
+        self.assertRegex(build.group(1), r"let ai = named\s*\.planner\(\)\s*\.unwrap_or_else\([^;]+\);\s*Box::new\(ai\)")
+        workshop = re.search(r"pub fn planner_named\([^\n]+\{\n(.*?)\n\}\n", roster, re.S)
+        self.assertIsNotNone(workshop, "planner_named moved")
+        self.assertIn("Ok((named.planner()?, named.written()))", workshop.group(1))
         planner = re.search(r"    fn planner\(&self\) -> Result<AdvancedAi, String> \{\n(.*?)\n    \}\n", roster, re.S)
         self.assertIsNotNone(planner, "Named::planner moved")
         self.assertIn("Ok(seated(ai))", planner.group(1))
