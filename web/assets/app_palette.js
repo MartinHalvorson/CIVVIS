@@ -1956,3 +1956,21 @@ function planetCellInradiusFromCache(cell, center, camera, scale, centerX, cente
   const inradius = Math.sqrt(least);
   return Number.isFinite(inradius) ? inradius : 0;
 }
+
+// Safari before 16 (an iPhone 6s or 7 stays on 15) and Firefox before 112 draw
+// no rounded rectangle, and each plate that asked for one stopped its frame.
+// The map's scripts load after this one, so they find it here
+// (beta/old_browsers_test.py).
+for (const kind of [self.CanvasRenderingContext2D, self.Path2D]) {
+  if (!kind || kind.prototype.roundRect) continue;
+  kind.prototype.roundRect = function (x, y, w, h, radii = 0) {
+    const [a, b = a, c = a, d = b] = [radii].flat();
+    const fit = Math.min(1, w / (a + b || 1), w / (c + d || 1), h / (a + d || 1), h / (b + c || 1));
+    this.moveTo(x + a * fit, y);
+    this.arcTo(x + w, y, x + w, y + h, b * fit);
+    this.arcTo(x + w, y + h, x, y + h, c * fit);
+    this.arcTo(x, y + h, x, y, d * fit);
+    this.arcTo(x, y, x + w, y, a * fit);
+    this.closePath();
+  };
+}
