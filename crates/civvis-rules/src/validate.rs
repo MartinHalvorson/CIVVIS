@@ -918,7 +918,7 @@ fn people(check: &mut Check) {
     // engine that reads it, or the civilization silently has no ability at
     // all — a misspelt key is indistinguishable from a fair one until someone
     // measures a whole game against the note in the ruleset.
-    const CIV_EFFECTS: [&str; 39] = [
+    const CIV_EFFECTS: [&str; 40] = [
         "city_food",
         "city_production",
         "city_gold",
@@ -956,6 +956,8 @@ fn people(check: &mut Check) {
         "levied_unit_combat_strength",
         "levied_unit_movement",
         "same_religion_envoy_bonus",
+        // Georgia's Glory of the World, Kingdom and Faith (`TRAIT_LEADER_FAITH_KILLS`).
+        "faith_on_kill_strength_pct",
         // Rome's All Roads Lead to Rome; read by `Game::trading_post_route_gold`.
         "free_trading_posts",
         "own_trading_post_route_gold",

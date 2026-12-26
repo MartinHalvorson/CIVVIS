@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for the pure-stdlib city-site and war-go-no-go decision ranker trainer."""
+"""Unit tests for the pure-stdlib city-site, early-prod-queue, and war-go-no-go ranker trainer."""
 
 from __future__ import annotations
 
@@ -7,9 +7,11 @@ import json
 import math
 from pathlib import Path
 import random
+import sys
 import tempfile
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import train_decision_ranker as tdr
 
 
@@ -159,6 +161,118 @@ def _synthetic_war_corpus(
                     "scripted_target": None,
                     "horizon": 40,
                     "feature_names": list(tdr.WAR_FEATURE_NAMES),
+                    "candidates": candidates,
+                }
+                handle.write(json.dumps(record) + "\n")
+
+
+def _synthetic_early_prod_corpus(
+    path: Path,
+    *,
+    seeds: range,
+    signal: bool = True,
+    rollout_repeats: int = 3,
+    rng_seed: int = 777,
+) -> None:
+    """Write a deterministic synthetic turns 1-60 early-prod-queue corpus."""
+    rng = random.Random(rng_seed)
+    true_w = [0.0] * tdr.EARLY_PROD_FEATURE_COUNT
+    if signal:
+        true_w[16] = 1.50   # ix_walls_x_threat strongly positive
+        true_w[18] = 1.15   # ix_military_x_threat strongly positive
+        true_w[21] = 0.90   # ix_settler_x_safe_early positive
+        true_w[24] = -1.25  # ix_settler_x_threat strongly negative
+        true_w[31] = -0.80  # ix_turns_x_threat negative
+
+    buckets = (
+        ("Unit(settler)", "settler", 2),
+        ("Unit(archer)", "military", 3),
+        ("Building(walls)", "walls", 4),
+        ("District(campus)", "district", 5),
+        ("Building(monument)", "building", 6),
+        ("Unit(builder)", "civilian", 7),
+    )
+
+    with path.open("w", encoding="utf-8") as handle:
+        for map_seed in seeds:
+            for turn in (12, 34, 52):
+                threat = rng.uniform(0.0, 2.0)
+                peace_safe = max(0.0, 1.0 - 0.5 * threat)
+                candidates = []
+                for idx, (item_name, bucket_name, b_idx) in enumerate(buckets):
+                    feats = [0.0] * tdr.EARLY_PROD_FEATURE_COUNT
+                    feats[0] = 1.0 if idx == 0 else 0.0
+                    feats[1] = 1.0 / (1.0 + idx)
+                    feats[b_idx] = 1.0
+                    turns_to_complete = rng.uniform(0.2, 1.3)
+                    feats[14] = turns_to_complete
+                    feats[15] = turns_to_complete * 0.8
+                    if bucket_name == "walls":
+                        feats[16] = threat
+                        feats[17] = min(1.0, threat * 0.6)
+                    elif bucket_name == "military":
+                        feats[8] = 1.0
+                        feats[18] = threat
+                        feats[19] = threat * 0.5
+                    elif bucket_name == "settler":
+                        feats[21] = peace_safe
+                        feats[24] = threat
+                    elif bucket_name == "district":
+                        feats[9] = 1.0
+                        feats[25] = peace_safe
+                    elif bucket_name == "building":
+                        feats[27] = 0.5
+                    elif bucket_name == "civilian":
+                        feats[11] = 1.0
+                        feats[29] = peace_safe * 0.8
+                    feats[31] = turns_to_complete * threat
+
+                    if signal:
+                        linear = sum(w * x for w, x in zip(true_w, feats))
+                        repeats = [
+                            0.55 + 0.25 * linear + rng.gauss(0.0, 0.05)
+                            for _ in range(rollout_repeats)
+                        ]
+                    else:
+                        repeats = [
+                            rng.uniform(0.0, 1.0) for _ in range(rollout_repeats)
+                        ]
+                    mean_p = sum(repeats) / len(repeats)
+                    var_p = sum((v - mean_p) ** 2 for v in repeats) / len(repeats)
+                    candidates.append(
+                        {
+                            "item": item_name,
+                            "bucket": bucket_name,
+                            "role": f"expert_{bucket_name}" if idx == 0 else bucket_name,
+                            "heuristic_score": 1.0 if idx == 0 else 0.5 / (1.0 + idx),
+                            "scripted_rank": idx,
+                            "features": feats,
+                            "survived": True,
+                            "won": False,
+                            "cities_lost_delta": 0,
+                            "score_ratio": max(0.0, mean_p),
+                            "prod_pt": 42.0,
+                            "sci_pt": 28.0,
+                            "cities_owned": 3,
+                            "end_turn": turn + 40,
+                            "payoff": mean_p,
+                            "payoff_std": math.sqrt(var_p),
+                            "payoff_spread": max(repeats) - min(repeats),
+                            "repeat_payoffs": repeats,
+                        }
+                    )
+                record = {
+                    "schema": tdr.EARLY_PROD_CORPUS_SCHEMA,
+                    "profile": "rhai-5-live",
+                    "seed": map_seed,
+                    "turn": turn,
+                    "city_id": 1,
+                    "is_capital": True,
+                    "own_cities": 2,
+                    "scripted_item": "Unit(settler)",
+                    "horizon": 40,
+                    "rollout_repeats": rollout_repeats,
+                    "feature_names": list(tdr.EARLY_PROD_FEATURE_NAMES),
                     "candidates": candidates,
                 }
                 handle.write(json.dumps(record) + "\n")
@@ -397,6 +511,100 @@ class TrainDecisionRankerTests(unittest.TestCase):
                 ]
             )
             self.assertNotEqual(rc_noise, 0)
+            self.assertFalse(refused.exists())
+
+    def test_early_prod_queue_recovers_signal_tracks_repeats_and_rejects_noise(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            train_file = root / "prod_train.jsonl"
+            val_file = root / "prod_val.jsonl"
+            out_a = root / "prod_ranker_a.json"
+            out_b = root / "prod_ranker_b.json"
+            _synthetic_early_prod_corpus(
+                train_file, seeds=range(11000, 11060), signal=True, rollout_repeats=3, rng_seed=21
+            )
+            _synthetic_early_prod_corpus(
+                val_file, seeds=range(12000, 12030), signal=True, rollout_repeats=3, rng_seed=22
+            )
+
+            argv_base = [
+                "--domain",
+                "early-prod-queue",
+                "--objective",
+                "listwise",
+                "--train-data",
+                str(train_file),
+                "--val-data",
+                str(val_file),
+                "--min-margin",
+                "0.10",
+                "--seed",
+                "7",
+            ]
+            self.assertEqual(tdr.main([*argv_base, "--out", str(out_a)]), 0)
+            self.assertEqual(tdr.main([*argv_base, "--out", str(out_b)]), 0)
+            self.assertEqual(
+                out_a.read_text(encoding="utf-8"),
+                out_b.read_text(encoding="utf-8"),
+                "early-prod-queue listwise training must be bit-for-bit deterministic",
+            )
+
+            artifact = json.loads(out_a.read_text(encoding="utf-8"))
+            self.assertEqual(artifact["schema"], tdr.EARLY_PROD_SCHEMA_V2)
+            self.assertEqual(tuple(artifact["feature_names"]), tdr.EARLY_PROD_FEATURE_NAMES)
+            self.assertEqual(len(artifact["weights"]), tdr.EARLY_PROD_FEATURE_COUNT)
+            self.assertTrue(artifact["training"]["gate_pass"])
+            self.assertEqual(artifact["training"]["corpus_stats"]["train"]["rollout_repeats"], 3)
+            self.assertGreater(
+                artifact["training"]["corpus_stats"]["train"]["mean_candidate_payoff_std"], 0.0
+            )
+            w = artifact["weights"]
+            self.assertGreater(w[16], 0.3)   # ix_walls_x_threat positive
+            self.assertGreater(w[18], 0.2)   # ix_military_x_threat positive
+            self.assertLess(w[24], -0.3)     # ix_settler_x_threat negative
+
+            # Pairwise v1 objective is disallowed on early-prod-queue.
+            rc_v1 = tdr.main(
+                [
+                    "--domain",
+                    "early-prod-queue",
+                    "--objective",
+                    "pairwise",
+                    "--train-data",
+                    str(train_file),
+                    "--val-data",
+                    str(val_file),
+                    "--out",
+                    str(root / "bad_v1.json"),
+                ]
+            )
+            self.assertNotEqual(rc_v1, 0)
+
+            # Pure noise early-prod corpus fails closed.
+            noise_tr = root / "prod_noise_tr.jsonl"
+            noise_va = root / "prod_noise_va.jsonl"
+            refused = root / "prod_refused.json"
+            _synthetic_early_prod_corpus(
+                noise_tr, seeds=range(13000, 13040), signal=False, rollout_repeats=1, rng_seed=31
+            )
+            _synthetic_early_prod_corpus(
+                noise_va, seeds=range(14000, 14020), signal=False, rollout_repeats=1, rng_seed=32
+            )
+            self.assertNotEqual(
+                tdr.main(
+                    [
+                        "--domain",
+                        "early-prod-queue",
+                        "--train-data",
+                        str(noise_tr),
+                        "--val-data",
+                        str(noise_va),
+                        "--out",
+                        str(refused),
+                    ]
+                ),
+                0,
+            )
             self.assertFalse(refused.exists())
 
     def test_refuses_to_emit_on_pure_noise_without_diagnostic_flag(self):
