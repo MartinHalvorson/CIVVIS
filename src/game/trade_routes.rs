@@ -38,7 +38,7 @@ struct TradeRouteNames {
 }
 
 #[inline]
-fn fmt_usize_stack(mut n: usize, buf: &mut [u8; 20]) -> &str {
+pub(super) fn fmt_usize_stack(mut n: usize, buf: &mut [u8; 20]) -> &str {
     let mut i = buf.len();
     loop {
         i -= 1;
@@ -371,6 +371,13 @@ impl Game {
             // Keep this absent for host parity; Sovereignty A consequently has
             // no route-yield change in the installed game either.
             yields.gold += city.great_person_foreign_route_gold;
+            // The league's Trade Policy, which may take more than there is.
+            if let Some(policy) = self.congress_side_on("trade_policy", city.owner) {
+                yields.gold += policy.guest_route_gold;
+            }
+            if let Some(policy) = self.congress_side_on("trade_policy", owner) {
+                yields.gold += policy.own_route_gold;
+            }
             // A Feitoria belongs to the foreign destination rather than the
             // route's origin. Every Portuguese international route arriving
             // at that city receives its production-and-gold contract bonus.
@@ -478,7 +485,7 @@ impl Game {
 
     /// Whether `pid` may start a route between the two cities, and if not, why.
     /// `reaches` answers whether a Trader gets from the one to the other.
-    fn validate_trade_route(
+    pub(super) fn validate_trade_route(
         &self,
         pid: usize,
         origin: u32,
@@ -505,15 +512,11 @@ impl Game {
             return Err("host rejected that trade route");
         }
         if !self.active_congress_effects.is_empty() && self.trade_ban_covers(pid, dc.owner) {
-            let mut pid_buf = [0u8; 20];
-            let mut dest_buf = [0u8; 20];
-            if self.congress_effect_active("trade_policy", "B", fmt_usize_stack(pid, &mut pid_buf))
-                || self.congress_effect_active(
-                    "trade_policy",
-                    "B",
-                    fmt_usize_stack(dc.owner, &mut dest_buf),
-                )
-            {
+            let banned = |of| {
+                let policy = self.congress_side_on("trade_policy", of);
+                policy.is_some_and(|side| side.embargo)
+            };
+            if banned(pid) || banned(dc.owner) {
                 return Err("World Congress embargoes that trade route");
             }
         }

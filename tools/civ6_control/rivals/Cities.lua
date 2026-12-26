@@ -1,7 +1,7 @@
 -- What a rival's cities build next. Civ VI's own AI holds an auction between
 -- armies, walls, wonders and everything else, and schools often lose it: at turn
 -- 100 of our Deity test games a third of its cities had no Campus and half had no
--- University. Here schools go first, and the auction decides the rest.
+-- University. Give each specialty its own priorities before the common schools.
 --
 -- An order is the one the production panel gives a player (ProductionPanel.lua:
 -- 334-420 and 2119-2135). It is only for something the game says this city can
@@ -32,12 +32,14 @@ end
 -- What to look for in a city that has nothing under way, by the rival's lane.
 local schools = {"BUILDING_LIBRARY", "BUILDING_UNIVERSITY", "DISTRICT_CAMPUS", "BUILDING_RESEARCH_LAB"}
 local cityPlans = {
+    foundry = {"BUILDING_WORKSHOP", "BUILDING_FACTORY", "DISTRICT_INDUSTRIAL_ZONE"},
+    swing = {"BUILDING_CONSULATE", "BUILDING_CHANCERY", "DISTRICT_DIPLOMATIC_QUARTER"},
+    siege = {"BUILDING_ARMORY", "BUILDING_MILITARY_ACADEMY", "BUILDING_BARRACKS", "DISTRICT_ENCAMPMENT"},
     tourist = {"BUILDING_AMPHITHEATER", "BUILDING_MUSEUM_ART", "BUILDING_MUSEUM_ARTIFACT", "DISTRICT_THEATER",
-        "BUILDING_LIBRARY", "BUILDING_UNIVERSITY", "DISTRICT_CAMPUS", "BUILDING_BROADCAST_CENTER", "BUILDING_RESEARCH_LAB",
-        "BUILDING_WORKSHOP"},
-    holy = {"BUILDING_SHRINE", "BUILDING_TEMPLE", "BUILDING_LIBRARY", "BUILDING_UNIVERSITY", "DISTRICT_CAMPUS",
-        "BUILDING_RESEARCH_LAB", "BUILDING_WORKSHOP"},
+        "BUILDING_BROADCAST_CENTER"},
+    holy = {"BUILDING_SHRINE", "BUILDING_TEMPLE", "DISTRICT_HOLY_SITE"},
 }
+local airPlan = {"BUILDING_HANGAR", "BUILDING_AIRPORT", "DISTRICT_AERODROME"}
 local otherPlan = {"BUILDING_LIBRARY", "BUILDING_UNIVERSITY", "DISTRICT_CAMPUS", "BUILDING_RESEARCH_LAB",
     "BUILDING_WORKSHOP", "BUILDING_FACTORY"}
 local neighborYield = {
@@ -177,14 +179,14 @@ local function plannedDistrict(player, city, queue, row, yield, district, idle)
     end
 end
 
-local function nextOrder(player, city, queue, plan, settled, idle)
+local function nextOrder(player, city, queue, plan, settled, idle, skip)
     local has = {}
     for _, district in city:GetDistricts():Members() do has[districtBase[district:GetType()]] = district end
     for _, name in ipairs(plan) do
         for _, choice in ipairs(cityChoices[name] or {}) do
             if choice.kind == "BUILDING" then
                 if canMake(queue, choice.row) then return buildOrder(choice.row, "BUILDING") end
-            elseif settled then
+            elseif settled and choice.row ~= skip then
                 local order = plannedDistrict(player, city, queue, choice.row, neighborYield[name], has[name], idle)
                 if order then return order end
             end
@@ -195,19 +197,19 @@ end
 -- Work that can wait for a school: walls, wonders, Encampments, city projects and,
 -- in peace, soldiers. The game keeps what a city has already put into it. The Statue
 -- of Liberty never waits: its four points can win the game.
-local function canWait(hash, atWar)
+local function canWait(hash, atWar, keepArmy)
     local row = GameInfo.Buildings[hash]
     if row and row.BuildingType == "BUILDING_STATUE_LIBERTY" then return false end
     if row then
         if row.IsWonder or (row.OuterDefenseHitPoints or 0) > 0 then return true end
-        return row.PrereqDistrict == "DISTRICT_ENCAMPMENT"
+        return not keepArmy and row.PrereqDistrict == "DISTRICT_ENCAMPMENT"
     end
     row = GameInfo.Districts[hash]
-    if row then return row.DistrictType == "DISTRICT_ENCAMPMENT" end
+    if row then return not keepArmy and row.DistrictType == "DISTRICT_ENCAMPMENT" end
     row = GameInfo.Projects[hash]
     if row then return not row.SpaceRace end
     row = GameInfo.Units[hash]
-    return row ~= nil and not atWar and (row.Combat or 0) > 0
+    return row ~= nil and not atWar and not keepArmy and (row.Combat or 0) > 0
 end
 
 -- A completed but pillaged Spaceport needs work before it can launch.
@@ -714,22 +716,65 @@ local function claimStatue(player, taken, atWar, finish)
     end
 end
 
+-- The tracker gives the player the time remaining (WorldCrisisTracker.lua:33,65).
+-- Both sorts of Aid use the same project. Keep its latest scoring opportunity.
+local scoringProjects = {
+    EMERGENCY_SEND_AID = "PROJECT_SEND_AID",
+    EMERGENCY_SEND_MILITARY_AID = "PROJECT_SEND_AID",
+    EMERGENCY_WORLD_GAMES = "PROJECT_TRAIN_ATHLETES",
+    EMERGENCY_SPACE_STATION = "PROJECT_TRAIN_ASTRONAUTS",
+    EMERGENCY_CLIMATE_ACCORDS = "PROJECT_DECOMMISSION_COAL_POWER_PLANT",
+}
+local function competitionDeadlines(id)
+    local last = {}
+    local manager = Game.GetEmergencyManager and Game.GetEmergencyManager()
+    if not (manager and GameInfo.EmergencyAlliances) then return last end
+    for _, event in ipairs(read(manager, "GetEmergencyInfoTable", {}, id)) do
+        local left = tonumber(event.TurnsLeft)
+        if event.HasBegun and left and left >= 0 then
+            local info = event.EmergencyType and GameInfo.EmergencyAlliances[event.EmergencyType]
+            local project = info and scoringProjects[info.EmergencyType]
+            if project then
+                for _, member in ipairs(event.MemberIDs or {}) do
+                    if tonumber(member) == id then last[project] = math.max(last[project] or 0, left) end
+                end
+            end
+        end
+    end
+    return last
+end
+
+-- Only completion scores. Allow one turn of leeway for faster production.
+-- Leave invested work and unknown estimates alone. The panel passes the
+-- project name to GetTurnsLeft (ProductionPanel.lua:2231).
+local function inTime(queue, project, left)
+    if not left then return true end
+    local turns = read(queue, "GetTurnsLeft", 0, project.ProjectType)
+    return type(turns) ~= "number" or turns <= left + 1 or read(queue, "GetProjectProgress", nil, project.Index) ~= 0
+end
+
 local function compete(player, taken, atWar)
     local open, room = {}, player:GetCities():GetCount() / 2
+    local last
     for _, city in player:GetCities():Members() do
         local id, queue = city:GetID(), city:GetBuildQueue()
         local current = queue:GetCurrentProductionTypeHash()
         local free = not taken[id] and (not current or current == 0 or canWait(current, atWar))
+        local option
         for _, name in ipairs(contests) do
             local row = GameInfo.Projects[name]
             if row and current == row.Hash then
                 taken[id], room = true, room - 1
+                option = nil
                 break
             end
-            if row and free and canMake(queue, row) then
-                open[#open+1] = {city = city, row = row, pace = read(city, "GetYield", 0, GameInfo.Yields.YIELD_PRODUCTION.Index)}
-                break
+            if row and free and not option and canMake(queue, row) then
+                last = last or competitionDeadlines(player:GetID())
+                if inTime(queue, row, last[name]) then option = row end
             end
+        end
+        if option then
+            open[#open+1] = {city = city, row = option, pace = read(city, "GetYield", 0, GameInfo.Yields.YIELD_PRODUCTION.Index)}
         end
     end
     table.sort(open, function(a, b) return a.pace > b.pace end)
@@ -860,7 +905,9 @@ local function directCities(id, lane, job, support)
     if settled and not guard and job ~= "LASER" then
         local short, own = votesLeft(player, diplo)
         local finish = job == "STATUE" and own <= 4
-        if finish or (short < own and short <= 12) then claimStatue(player, taken, atWar, finish) end
+        if finish or (job == "CONGRESS" and own <= 12) or (short < own and short <= 12) then
+            claimStatue(player, taken, atWar, finish)
+        end
         if short <= 8 then compete(player, taken, atWar) end
         firstTemple(player, taken, atWar)
         governmentPlaza(player, taken, ports, atWar, lane)
@@ -872,6 +919,12 @@ local function directCities(id, lane, job, support)
         science, engineer = peopleForSpace()
         science = science or job == "PORT" or job == "LAUNCH" or job == "RESEARCH"
     end
+    -- Civ VI applies these orders after the callback. Ask for a single
+    -- Diplomatic Quarter even if several cities offer it on the same turn.
+    local quarter = GameInfo.Districts.DISTRICT_DIPLOMATIC_QUARTER
+    local quarterOrdered = false
+    local specialty = lane == "siege" and job == "AIR" and airPlan or cityPlans[lane]
+    if job == "INDUSTRY" and lane == "moonshot" then specialty = cityPlans.foundry end
     -- With a soldier for every city the next one can wait too.
     local safe = (science or engineer) and soldiers(player) >= player:GetCities():GetCount()
     for _, city in player:GetCities():Members() do
@@ -894,10 +947,20 @@ local function directCities(id, lane, job, support)
         local here = city:GetID() == site
         local unit = here and current and GameInfo.Units[current]
         local others = unit and (unit.UnitType == "UNIT_BUILDER" or unit.UnitType == "UNIT_MILITARY_ENGINEER")
-        if not order and not guard and not taken[city:GetID()] and (idle or others or canWait(current, atWar)) then
+        -- A conqueror keeps its military queue even at peace. Otherwise
+        -- the very next turn could replace its new Encampment with a school.
+        if not order and not guard and not taken[city:GetID()] and (idle or others or canWait(current, atWar, lane == "siege")) then
             local port = ports[city:GetID()]
             order = port and portBarrier(port, queue)
-                or nextOrder(player, city, queue, idle and (cityPlans[lane] or otherPlan) or schools, settled, idle)
+            if not order and idle and specialty then
+                -- Start a Prophet bid as soon as the second city is in.
+                local ready = settled or job == "FOUND" and player:GetCities():GetCount() >= 2
+                order = nextOrder(player, city, queue, specialty, ready, true, quarterOrdered and quarter)
+                if order and quarter and order[CityOperationTypes.PARAM_DISTRICT_TYPE] == quarter.Hash then
+                    quarterOrdered = true
+                end
+            end
+            order = order or nextOrder(player, city, queue, idle and otherPlan or schools, settled, idle)
                 or here and nextOrder(player, city, queue, sitePlan, settled, idle)
         end
         if not order and (science or engineer) and not taken[city:GetID()] and current ~= campus.Hash and current ~= zone.Hash

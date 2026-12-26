@@ -690,9 +690,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // the leader goes by, here and in the game; four beliefs' sentences.
     // 2026-12-25: the University of Sankore's 2 Science for a route from home are
     // the sender's.
+    // 2026-12-26: `parameters.json` has the World Congress's resolutions: the eras
+    // and the amounts that stood in code.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:83f73a4fd5b526ed"
+        "fnv1a64:ed5833c02e189e71"
     );
 }
 

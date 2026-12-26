@@ -14902,7 +14902,7 @@ end
 --
 -- Bare globals, both: the main chunk sits at Lua's 200-register ceiling, and
 -- the offline regression (`deal_sale_test.lua`) reads them.
-CivvisTrade = { pending = {}, asked = {}, sessions = {}, unanswered = 0, disabled = false };
+CivvisTrade = { pending = {}, asked = {}, sessions = {}, visits = {}, unanswered = 0, disabled = false };
 
 -- A seller can decline Silk and still put a price on Amber. Keep the
 -- unanswered item behind the others for the next two six-turn shopping
@@ -15442,9 +15442,9 @@ CivvisTrade.marketTerms = function(deal, pid, other, market, quantity)
 	return { target = other, amount = offered, gold = gold, gpt = gpt, total = total };
 end;
 
-CivvisTrade.favorMarketLive = function(market)
-	return Game.GetLocalPlayer() == market.pid and Game.GetCurrentGameTurn() == market.turn
-		and Players[market.pid]:IsTurnActive() == true;
+CivvisTrade.ownsTurn = function(request)
+	return Game.GetLocalPlayer() == request.pid and Game.GetCurrentGameTurn() == request.turn
+		and Players[request.pid]:IsTurnActive() == true;
 end;
 
 CivvisTrade.favorMarketReply = function(pid, other, action, session)
@@ -15455,7 +15455,7 @@ CivvisTrade.favorMarketReply = function(pid, other, action, session)
 	local market = pending.market;
 	local terms;
 	if trade.favorMarket == market and not session.end_turn_hold_expired
-			and try(function() return trade.favorMarketLive(market); end, false)
+			and try(function() return trade.ownsTurn(market); end, false)
 			and (action == DealProposalAction.ACCEPTED or action == DealProposalAction.ADJUSTED) then
 		terms = try(function()
 			local deal = DealManager.GetWorkingDeal(DealDirection.INCOMING, pid, other);
@@ -15611,7 +15611,7 @@ CivvisTrade.favorMarketTick = function()
 	local now = try(function() return CivvisClock.now(); end, nil);
 	if market.committing or trade.disabled or type(now) ~= "number" or now >= market.until_at
 			or trade.inCongress()
-			or not try(function() return trade.favorMarketLive(market); end, false)
+			or not try(function() return trade.ownsTurn(market); end, false)
 			or next(trade.pending) ~= nil or next(trade.sessions) ~= nil then
 		trade.favorMarket = nil;
 		return;
@@ -16093,6 +16093,7 @@ end;
 -- the rival's is in flight.
 CivvisTrade.askDeferred = function()
 	local trade = CivvisTrade;
+	if trade.waitingForVisit then trade.checkVisits(true); end
 	if cfg.DealAskOnTick ~= true then return; end
 	local waiting = {};
 	for other, session in pairs(trade.sessions) do
@@ -16302,6 +16303,11 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 	-- Incoming offers can reach us without an entry in our own ask ledger.
 	if type(kVariants) == "table" and kVariants.SessionID ~= nil then
 		trade.delivered = { id = kVariants.SessionID, pid = pid, other = other, turn = turn };
+		local visit = trade.visits[other];
+		if visit and not visit.id and visit.pid == pid and visit.turn == turn and kVariants.Initiator == pid
+				and try(function() return DiplomacyManager.GetKeyName(kVariants.StatementType); end) == visit.statement then
+			visit.id = kVariants.SessionID;
+		end
 	end
 	-- The rival whose answer we are holding the turn for has spoken.
 	local hold = trade.turnHold;
@@ -16334,7 +16340,7 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 	if not session.sent then
 		local pending = trade.pending[other];
 		if pending and pending.market and (session.end_turn_hold_expired
-				or not try(function() return trade.favorMarketLive(pending.market); end, false)) then
+				or not try(function() return trade.ownsTurn(pending.market); end, false)) then
 			CivvisTrade.close(pid, other, "favor_market_opened_late");
 			return;
 		end
@@ -16483,8 +16489,15 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 				or kVariants.ResponseType == DiplomacyResponseTypes.ACKNOWLEDGE);
 	end, false);
 	if opening or session.favor_quote_answered then return; end
-	local favor = trade.pending[other];
-	if favor and favor.market then
+	local pending = trade.pending[other];
+	-- Mac Deity t30, Open Borders for 14 Gold. Two rejections answered
+	-- the screen's automatic INSPECT, then ADJUSTED answered our EQUALIZE
+	-- in the same frame (DiplomacyDealView.lua:153-165). Once waiting for
+	-- the price, another inspection neither settles nor extends that wait.
+	if pending and pending.quote_awaited and session.action == "EQUALIZE"
+			and kVariants.RespondingToDealAction ~= nil
+			and kVariants.RespondingToDealAction == DealProposalAction.INSPECT then return; end
+	if pending and pending.market then
 		if kVariants.RespondingToDealAction ~= DealProposalAction.EQUALIZE then return; end
 		session.favor_quote_answered = true;
 		trade.unanswered = 0;
@@ -16612,6 +16625,14 @@ CivvisOnDiplomacyStatement = function(fromPlayer, toPlayer, kVariants)
 end;
 
 CivvisOnDealSessionClosed = function(sessionID)
+	if sessionID ~= nil then
+		for subject, visit in pairs(CivvisTrade.visits) do
+			if visit.id == sessionID then
+				if visit.row then visit.closed = true;
+				else CivvisTrade.visits[subject] = nil; end
+			end
+		end
+	end
 	if CivvisTrade.delivered ~= nil and CivvisTrade.delivered.id == sessionID then
 		CivvisTrade.delivered = nil;
 	end
@@ -20137,6 +20158,26 @@ CivvisWmd.fromSilo = function(pid, subject, verb, x, y, turn)
 	return ok, ok and "WMD_STRIKE" or "wmd_strike_throw";
 end;
 
+-- One conversation per leader. At t82 in civvis-20261223T052403Z the
+-- friendship with 3 opened but the purchase with 3 silently expired.
+CivvisTrade.tradesOnTick = function()
+	return cfg.CivvisDecides == true and cfg.Hotseat ~= true and cfg.DealAskOnTick == true
+		and (cfg.DealSessions == true or cfg.DealSessions == "trade") and not CivvisTrade.disabled;
+end;
+
+-- Remember the visit before RequestSession, which may call back inline.
+CivvisTrade.visit = function(pid, subject, statement, turn)
+	local trade = CivvisTrade;
+	local prior = trade.visits[subject];
+	local track = trade.tradesOnTick() and (not prior or prior.turn ~= turn);
+	if track then trade.visits[subject] = { pid = pid, turn = turn, statement = statement }; end
+	local ok = CivvisK.attempt(function()
+		DiplomacyManager.RequestSession(pid, subject, statement);
+	end);
+	if track and not ok then trade.visits[subject] = nil; end
+	return ok;
+end;
+
 local function applyOrder(player, pid, row, turn, cappedApproach)
 	-- Build and submit a major-civilization peace proposal without opening a
 	-- diplomacy session.  A session displays `DiplomacyDealView`, whose only safe
@@ -21153,9 +21194,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		if asked ~= nil and (turn - asked) < (cfg.PeaceRetryTurns or 5) then
 			return false, "delegation_cooldown";
 		end
-		local ok = CivvisK.attempt(function()
-			DiplomacyManager.RequestSession(pid, subject, verb);
-		end);
+		local ok = CivvisTrade.visit(pid, subject, verb, turn);
 		if ok then peaceAsked[key] = turn; end
 		-- `friendship-asks-the-neutral` holds the friendship until this mission
 		-- is answered, so it needs one more frame. See `CivvisFrames.contact`.
@@ -21242,9 +21281,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		if asked ~= nil and (turn - asked) < (cfg.PeaceRetryTurns or 5) then
 			return false, "friendship_cooldown";
 		end
-		local ok = CivvisK.attempt(function()
-			DiplomacyManager.RequestSession(pid, subject, "DECLARE_FRIEND");
-		end);
+		local ok = CivvisTrade.visit(pid, subject, "DECLARE_FRIEND", turn);
 		if ok then peaceAsked[key] = turn; end
 		return ok, ok and (neutralAsk and "friendship_asked_neutral" or "friendship_asked") or "throw";
 	end
@@ -21397,6 +21434,16 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 	if (kind == "buy" or kind == "sell" or kind == "luxury_market" or kind == "favor_market")
 			and CivvisTrade.inCongress() then
 		return false, "trade_during_congress";
+	end
+	if kind == "buy" or kind == "sell" then
+		local visit = CivvisTrade.visits[subject];
+		if visit and visit.turn == turn and visit.pid == pid then
+			if visit.row then return false, kind .. "_pending"; end
+			-- Save only the order. Build the working deal from scratch later.
+			visit.row, visit.at = row, CivvisClock.now();
+			CivvisTrade.waitingForVisit = true;
+			return true, "trade_after_visit";
+		end
 	end
 	if kind == "luxury_market" then
 		local name, lot, others = string.match(verb, "^(RESOURCE_[%w_]+)=?(%d*);([%d,]*)$");
@@ -24752,6 +24799,45 @@ applyOrder = function(player, pid, row, turn, cappedApproach)
 	return accepted, why;
 end;
 CivvisApplyOrder = applyOrder;
+
+-- The close callback only releases the order. As for askDeferred, open
+-- the next screen from a tick outside the statement dispatch. Recheck
+-- ownership and all the original price, stock and legality gates there.
+CivvisTrade.checkVisits = function(tick)
+	local trade, waiting = CivvisTrade, false;
+	for subject, visit in pairs(trade.visits) do
+		if visit.row then
+			-- The normal opening limit, with a second bound for a stopped UI clock.
+			if tick then visit.polls = (visit.polls or 0) + 1; end
+			local live = try(function()
+				local elapsed = CivvisClock.now() - visit.at;
+				return elapsed >= 0 and elapsed < trade.holdSeconds(true) and (visit.polls or 0) < 720
+					and trade.tradesOnTick() and trade.ownsTurn(visit);
+			end, false);
+			if not live or (tick and visit.closed) then
+				trade.visits[subject] = nil;
+				local ok, why = false, "expired";
+				if live then
+					local safe;
+					safe, ok, why = pcall(applyOrder, Players[visit.pid], visit.pid, visit.row, visit.turn);
+					if not safe then
+						CivvisK.orderThrew(ok, visit.row, visit.turn, "trade_after_visit");
+						ok, why = false, "throw";
+					elseif ok and trade.sessions[subject] then
+						-- Do not give an opening another three seconds after the visit.
+						trade.sessions[subject].opened_at = visit.at;
+					end
+				end
+				emit("trade_after_visit", { turn = visit.turn, target = subject,
+					order_kind = visit.row.kind, applied = ok, reason = why });
+			else
+				waiting = true;
+			end
+		end
+	end
+	trade.waitingForVisit = waiting;
+	return waiting;
+end;
 CivvisResolveActions = resolveActions;
 CivvisOrdersReady = ordersReady;
 CivvisFetchOrders = fetchOrders;
@@ -33629,6 +33715,9 @@ local function applyOrders(player, pid, turn, rows)
 		if ok then
 			if shadow then
 				CivvisBoard.stats.escort_shadow_applied = CivvisBoard.stats.escort_shadow_applied + 1;
+			elseif why == "trade_after_visit" then
+				-- The visit owns the screen. Only a later tick can start the trade.
+				deferred = deferred + 1;
 			elseif kind == "produce_next" then
 				-- A lease is accepted by the control channel but has not yet
 				-- mutated the host. Keep it out of the host applied-rate numerator
@@ -35598,7 +35687,13 @@ end;
 -- what it already was at 8 s: a peace or alliance ask is closed and asked
 -- again next turn (see "CLOSED, NOT ASKED"), a trade ask is put late.
 CivvisTrade.OPENING_HOLD_SECONDS = 3;
+CivvisTrade.holdSeconds = function(opening)
+	local limit = tonumber(cfg.DealAnswerHoldSeconds) or 30;
+	if limit ~= limit or limit == math.huge then limit = 30; end
+	return opening and math.min(limit, CivvisTrade.OPENING_HOLD_SECONDS) or limit;
+end;
 CivvisTrade.holdsEndTurn = function(turn)
+	if CivvisTrade.waitingForVisit and CivvisTrade.checkVisits(false) then return true; end
 	-- Bridge the gap between probes without extending any session's existing
 	-- opening or reply timeout.
 	local market = CivvisTrade.favorMarket;
@@ -35618,10 +35713,8 @@ CivvisTrade.holdsEndTurn = function(turn)
 		if session.turn == turn and type(at) == "number"
 				and not session.end_turn_hold_expired then
 			local now = CivvisClock.now();
-			local limit = tonumber(cfg.DealAnswerHoldSeconds) or 30;
-			if limit ~= limit or limit == math.huge then limit = 30; end
 			local opening = session.reply_at == nil;
-			if opening then limit = math.min(limit, CivvisTrade.OPENING_HOLD_SECONDS); end
+			local limit = CivvisTrade.holdSeconds(opening);
 			if type(now) == "number" and now >= at and now - at < limit then
 				if not session.end_turn_hold_reported then
 					session.end_turn_hold_reported = true;
