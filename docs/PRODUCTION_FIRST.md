@@ -100,6 +100,20 @@ Above Prince it does this with Religion closed only. There the same four ways wo
 
 Turn 50 won more there (z +2.4 against turn 75), which is not enough to choose it by.
 
+**Measured again on 2026-12-26**, on main with the bigger World Leader bid of #10525
+(`ac1bc6720`): one ProdMaxxer a duel against the other strategies, the rule and the old
+play on the same maps. Duels it won:
+
+| Duels | Number | Science at turn 120 | Turn 75, industry stays | Maps only one way won |
+| --- | ---: | ---: | ---: | ---: |
+| Prince, every victory open | 150 | 27 | **104** | |
+| Prince, Religion closed | 150 | 7 | **73** | |
+| Prince, both | 300 | 34 | **177** | 144 to 1 (z +11.9) |
+| Emperor, Religion closed | 200 | 38 | **116** | 80 to 2 (z +8.6) |
+
+With every victory open 83 of the 104 were won by Diplomacy; with Religion closed all but
+one by Culture.
+
 With only Diplomacy closed, on a live Civilization VI board, in teams and at larger
 tables it still names Science on turn 120.
 
