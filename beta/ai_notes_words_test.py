@@ -143,10 +143,14 @@ class TheNotesInWords(unittest.TestCase):
 console.log(JSON.stringify(["Opt-in gene `raids-cut-tourism`; see `Self::raids_cut_tourism`.", "Turn on `culture-seat-theater-first-2`.",
   "`losing-war-skips-expansion`: see `advanced/losing_war_skips_expansion.rs`.",
   "Opt-in gene `free-shot-is-taken`: a shooter the ladder would hold takes it first; see `advanced/free_shot.rs`.",
-  "An Archer for every city, the frontier city first."].map(geneBlurb)));"""
+  "An Archer for every city, the frontier city first.", "Version two of the family, so version one is turned off.",
+  "Version two's voyage holds one heading.", "Version two of rapid city expansion: aim at five cities.",
+  "Ask the native market for Coal at the engine's price."].map(geneBlurb)));"""
         done = subprocess.run(["node", "-"], input=script, text=True, capture_output=True)
         self.assertEqual(json.loads(done.stdout), ["", "", "", "A shooter the ladder would hold takes it first",
-                                                   "An Archer for every city, the frontier city first"])
+                                                   "An Archer for every city, the frontier city first", "",
+                                                   "The voyage holds one heading", "Aim at five cities",
+                                                   "Ask the market for Coal at the game's price"])
 
     def test_an_assigned_victory_claims_no_progress(self):
         # 100 says there only that the victory was chosen for the agent: every

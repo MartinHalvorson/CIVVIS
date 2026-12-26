@@ -33057,8 +33057,8 @@ let GENE_PROGRAM = null;
 // The registry publishes kebab-case tags; the panel speaks words.
 // The code calls a player a seat and the victory it aims for its lane.
 function geneTitle(tag) {
-  return titleCase(String(tag).replace(/\bseat\b/g, "player").replace(/\blane\b/g, "victory_plan")
-    .replace(/\bdiplo\b/g, "diplomacy").replaceAll("-", "_")).replace(/ (\d)$/, " v$1");
+  return titleCase(String(tag).replace(/\bseat\b/g, "player").replace(/\blane\b/g, "victory plan")
+    .replace(/\bdiplo\b/g, "diplomacy").replaceAll("-", " ")).replace(/ (\d)$/, " v$1");
 }
 
 const GENE_KIND_STORY = {

@@ -209,6 +209,9 @@ function patchHudMarkup(root, markup) {
   root.scrollTop = at;
 }
 function titleCase(text) { return String(text).replace(/\b\w/g, c => c.toUpperCase()); }
+// A gene's name and what it does (`app.js`, whose wording `ai_notes_words_test.py` holds).
+function geneTitle(tag) { return titleCase(tag.replaceAll("-", " ")); }
+function geneBlurb(text) { return text || ""; }
 function boostArticle(word) { return /^[aeiou]/i.test(word) ? "an" : "a"; }
 // ---- what CIVVIS: Three Fronts reads off the viewer: a civilization's name
 // and colours, the map's tiles by place, whether a view is being changed,
@@ -2985,9 +2988,6 @@ def check_a_gene_flipped_branch(bar: Bar) -> None:
                               ["no-city-limit", "Off", "switch on"]], bar.ev(listed)
     # Each is named and described in words, not by its tag and the code it is in.
     assert bar.ev("document.querySelector('#dbg-ask [data-dbg-ask=\"flip\"] span').textContent") == "Founder Temple"
-    assert bar.ev("""[geneBlurb('Opt-in gene `a-b`; see `Self::a_b`.'), geneBlurb('Turn on `a-b`.'),
-                      geneBlurb('Version two of the family, so version one is turned off.'),
-                      geneBlurb("Version two's voyage holds one heading")]""") == ["", "", "", "The voyage holds one heading"]
     # Each row holds what it says, its words under its name and over the
     # next row, also when the list is shorter than its rows and scrolls.
     rows_hold = """(() => { const list = document.querySelector('#dbg-ask .dbg-gene-list'); list.style.maxHeight = '40px';
