@@ -6,7 +6,7 @@ if not civvisGame then
         ExposedMembers.CivvisRivalsSwaps = nil
         ExposedMembers.CivvisRivalsBeyond = nil
         ExposedMembers.CivvisRivalsCivicOpen, ExposedMembers.CivvisRivalsModern = nil, nil
-        ExposedMembers.CivvisRivalsWars = nil
+        ExposedMembers.CivvisRivalsWars, ExposedMembers.CivvisRivalsOriginal = nil, nil
         ExposedMembers.CivvisRivalsCards = nil
         ExposedMembers.CivvisRivalsCities = nil
         ExposedMembers.CivvisRivalsEarning = nil
@@ -114,6 +114,10 @@ local function wars(id, target)
 end
 if ExposedMembers then
     ExposedMembers.CivvisRivalsWars = wars
+    ExposedMembers.CivvisRivalsOriginal = function(owner, city)
+        city = CityManager.GetCity(owner, city)
+        return city ~= nil and city:IsOriginalCapital()
+    end
     ExposedMembers.CivvisRivalsObserve = function(id, religion)
         local s = observe(id, religion)
         s.places = openPlaces(Players[id], 3)

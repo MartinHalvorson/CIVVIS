@@ -1206,7 +1206,9 @@ do
     p.stats.GetMilitaryStrength=constant(200)
     victim.stats.GetMilitaryStrength=constant(100)
     env.PlayersVisibility={[1]={IsVisible=function() return light end, IsRevealed=function() return light end}}
-    local city={GetX=constant(5),GetY=constant(0),IsOriginalCapital=constant(true)}
+    -- Only the interface can tell an original capital. The game script's cities have no such function, as in Civ VI.
+    local original=true
+    local city={GetX=constant(5),GetY=constant(0),GetOwner=constant(2),GetID=constant(77)}
     victim.GetCities=constant({GetCapitalCity=constant(city), Members=function() return ipairs({city}) end})
     env.DefenseTypes.DISTRICT_OUTER=1
     env.Map.GetPlot=constant({GetArea=constant(1)})
@@ -1226,6 +1228,12 @@ do
         s.nearby=near
         return s
     end
+    env.ExposedMembers.CivvisRivalsOriginal=setfenv(assert(loadstring("return "..assert(
+        report:match("ExposedMembers%.CivvisRivalsOriginal = (function%(owner, city%).-\n    end)\n")))),
+        {CityManager={GetCity=function(owner,id)
+            assert(owner==2 and id==77)
+            return {IsOriginalCapital=function() return original end}
+        end}})()
     env.WarTypes={FORMAL_WAR=4}
     env.ExposedMembers.CivvisRivalsWars=function(id,target)
         assert(id==1 and target==2)
@@ -1242,6 +1250,8 @@ do
     end
     light=false; peace()
     light,walls=true,100; peace()
+    walls,original=0,false; peace()
+    original=true
     walls,legal=0,false; peace()
     legal,defence=true,40; peace()
     defence,near=25,1; peace()
