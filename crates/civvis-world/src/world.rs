@@ -134,6 +134,11 @@ pub struct Tile {
     /// until it changes hands (docs/FIDELITY.md, "Sunk land is still walked").
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub still_walked: bool,
+    /// Whether a Builder ever planted Woods here (`Plot:HasFeatureBeenAdded`). What
+    /// grows on such a tile is second growth: clearing it pays nothing, and Conservation
+    /// adds no Appeal to it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub second_growth: bool,
     /// Turn through which a nuclear accident's fallout makes the tile yieldless.
     #[serde(default)]
     pub fallout_until: u32,
@@ -188,12 +193,22 @@ impl Tile {
     }
 
     /// Whether every field but `pos` is the same. Nearly every pair asked about
-    /// is, so all of them are read before the first branch.
+    /// is, so on a CPU we read all of them before the first branch.
     #[inline]
     pub fn same_contents(&self, other: &Tile) -> bool {
-        let (ours, theirs) = (self.packed(), other.packed());
-        let differing = (ours.iter().zip(&theirs)).fold(0, |all, (a, b)| all | (a ^ b));
-        if differing != 0 {
+        const LUA: bool = cfg!(all(target_arch = "wasm32", feature = "embedded-orders"));
+        self.compare_contents::<LUA>(other)
+    }
+
+    #[inline]
+    fn compare_contents<const LUA: bool>(&self, other: &Tile) -> bool {
+        let matched = if LUA {
+            self.same_unpacked(other)
+        } else {
+            let (ours, theirs) = (self.packed(), other.packed());
+            (ours.iter().zip(&theirs)).fold(0, |all, (a, b)| all | (a ^ b)) == 0
+        };
+        if !matched {
             return false;
         }
         let silt = |tile: &Tile| {
@@ -204,7 +219,63 @@ impl Tile {
             ]
         };
         let (ours, theirs) = (silt(self), silt(other));
-        ours.map(f64::to_bits) == theirs.map(f64::to_bits) || ours == theirs
+        if LUA {
+            // Most boards have no silt. Avoid converting six doubles to bit pairs.
+            ours == theirs || ours.map(f64::to_bits) == theirs.map(f64::to_bits)
+        } else {
+            ours.map(f64::to_bits) == theirs.map(f64::to_bits) || ours == theirs
+        }
+    }
+
+    /// Lua has to assemble every packed word by hand and emulate both the
+    /// XOR and the OR on each half. Compare the same fields in place. The
+    /// foundation cost still compares by its bits, including the sign of zero.
+    fn same_unpacked(&self, other: &Tile) -> bool {
+        let site = |tile: &Tile| {
+            tile.district_foundation
+                .map(|site| (site.district, site.cost.to_bits()))
+        };
+        macro_rules! same {
+            ($($field:ident),+) => {{
+                let Tile {
+                    pos: _, district_foundation: _,
+                    disaster_faith: _, disaster_food: _, disaster_production: _,
+                    $($field,)+
+                } = self;
+                $(*$field == other.$field &&)+ site(self) == site(other)
+            }};
+        }
+        same!(
+            terrain,
+            assumed_traversable,
+            assumed_navigable,
+            feature,
+            hills,
+            resource,
+            improvement,
+            improvement_owner,
+            pillaged,
+            district,
+            wonder,
+            wonder_foundation,
+            owner_city,
+            river_edges,
+            riverside,
+            cliff_edges,
+            road,
+            pillaged_road,
+            continent,
+            disaster_science,
+            disaster_culture,
+            drought,
+            coastal_lowland,
+            flooded,
+            submerged,
+            still_walked,
+            second_growth,
+            fallout_until,
+            storm
+        )
     }
 
     /// Every field but `pos` and the silt, whose zeros have two spellings.
@@ -246,6 +317,7 @@ impl Tile {
             flooded,
             submerged,
             still_walked,
+            second_growth,
             fallout_until,
             storm,
         } = *self;
@@ -293,11 +365,16 @@ impl Tile {
             ]),
             u64::from(u32::from_le_bytes([
                 u8::from(still_walked),
+                u8::from(second_growth),
                 road,
                 pillaged_road,
-                disaster_science,
             ])),
-            u64::from(u16::from_le_bytes([disaster_culture, coastal_lowland])),
+            u64::from(u32::from_le_bytes([
+                disaster_science,
+                disaster_culture,
+                coastal_lowland,
+                0,
+            ])),
         ]
     }
 }
@@ -1236,6 +1313,7 @@ impl Tile {
             flooded: false,
             submerged: false,
             still_walked: false,
+            second_growth: false,
             fallout_until: 0,
             storm: None,
         }
