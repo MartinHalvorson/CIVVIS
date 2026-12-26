@@ -134,6 +134,11 @@ pub struct Tile {
     /// until it changes hands (docs/FIDELITY.md, "Sunk land is still walked").
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub still_walked: bool,
+    /// Whether a Builder ever planted Woods here (`Plot:HasFeatureBeenAdded`). What
+    /// grows on such a tile is second growth: clearing it pays nothing, and Conservation
+    /// adds no Appeal to it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub second_growth: bool,
     /// Turn through which a nuclear accident's fallout makes the tile yieldless.
     #[serde(default)]
     pub fallout_until: u32,
@@ -267,6 +272,7 @@ impl Tile {
             flooded,
             submerged,
             still_walked,
+            second_growth,
             fallout_until,
             storm
         )
@@ -311,6 +317,7 @@ impl Tile {
             flooded,
             submerged,
             still_walked,
+            second_growth,
             fallout_until,
             storm,
         } = *self;
@@ -358,11 +365,16 @@ impl Tile {
             ]),
             u64::from(u32::from_le_bytes([
                 u8::from(still_walked),
+                u8::from(second_growth),
                 road,
                 pillaged_road,
-                disaster_science,
             ])),
-            u64::from(u16::from_le_bytes([disaster_culture, coastal_lowland])),
+            u64::from(u32::from_le_bytes([
+                disaster_science,
+                disaster_culture,
+                coastal_lowland,
+                0,
+            ])),
         ]
     }
 }
@@ -1301,6 +1313,7 @@ impl Tile {
             flooded: false,
             submerged: false,
             still_walked: false,
+            second_growth: false,
             fallout_until: 0,
             storm: None,
         }
