@@ -4802,6 +4802,8 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// The rival of the war `advanced/culture_leader_war.rs` opened.
+    culture_leader_war: Option<usize>,
     /// The appointment turn of the air surge under way when this seat's conquest
     /// was handed to another lane on the live clock. That surge may finish. See
     /// `advanced/stalled_conquest_takes_science.rs`.
@@ -9852,6 +9854,8 @@ mod culture_past_the_deterrent;
 mod culture_pingala_first;
 mod culture_work_purchase;
 
+/// A stronger rival that leads the Culture race is fought before it wins.
+mod culture_leader_war;
 /// `diplo-seat-claims-the-competition`: see
 /// `advanced/diplo_competition_claim.rs`.
 mod diplo_competition_claim;
@@ -11657,6 +11661,7 @@ impl AdvancedAi {
             barbarian_research_prices_the_field: false,
             banked_settler_resumes: false,
             // ---- append: c-d ----------------------------------------
+            culture_leader_war: None,
             culture_and_religion_build_the_statue: false,
             culture_and_religion_race_the_congress: false,
             duel_capital_calls_the_garrisons: false,

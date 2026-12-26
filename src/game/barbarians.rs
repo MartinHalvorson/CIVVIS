@@ -306,7 +306,7 @@ impl Game {
             };
             self.barb_scout_homes.insert(unit, home);
             if let Some(prize) = self.barbarian_scout_prize(unit) {
-                self.relocate(unit, prize);
+                self.barbarian_scout_steps(unit, prize);
                 self.resolve_entered_units(unit, prize);
                 continue;
             }
@@ -327,6 +327,13 @@ impl Game {
         }
     }
 
+    /// One tile of a Scout's own errand. A naval camp's Galley may have a
+    /// captured Settler in its charge, whom it leaves where it was.
+    fn barbarian_scout_steps(&mut self, scout: u32, to: Pos) {
+        self.unlink(scout);
+        self.relocate(scout, to);
+    }
+
     /// A Scout walks toward `to` for its whole turn, not one tile of it: live
     /// Scouts cover two or three tiles on 39% of the turns they are watched.
     fn barbarian_scout_walks(&mut self, scout: u32, to: Pos, stop_range: i32) {
@@ -339,7 +346,7 @@ impl Game {
             if !first && (cost > left || cost <= 0.0) {
                 return;
             }
-            self.relocate(scout, step);
+            self.barbarian_scout_steps(scout, step);
             // It takes a Builder or Settler it walks onto, and stops there.
             let owner = self.units[&scout].owner;
             let here = self.unit_ids_at(step).iter();

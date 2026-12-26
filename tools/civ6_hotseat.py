@@ -1555,7 +1555,7 @@ def brain_command(seat_dir: Path, orders_db: Path, binary: Path, victory: str,
     if poll_s:
         command += ["--poll-seconds", f"{poll_s:g}"]
     if wake_stdin:
-        command.append("--wake-stdin")
+        command.extend(["--wake-stdin", "--exit-on-stdin-eof"])
     if prewarm:
         command.append("--prewarm")
     if not explain:
@@ -1678,8 +1678,7 @@ class Brains:
             stderr=subprocess.STDOUT, text=True, **worker_session())
         out.close()
         if self.wake_stdin:
-            # The worker trusts EOF only after receiving a line. Establish
-            # the pipe even for a rival still waiting for its first turn.
+            # Wake a restarted worker even if no fresh board is on the way.
             self.wake(seat)
         (seat_dir / "brain.pid").write_text(f"{self.procs[seat].pid}\n")
 
@@ -5224,6 +5223,8 @@ class HotseatRun:
         self.stop_reason = "finished"
         #: The person's decided game is on the record.
         self.recorded = False
+        #: The signal that asked this run to stop, once one has.
+        self.asked_to_stop: str | None = None
 
     # ------------------------------------------------ what each kind does itself
     def about(self) -> dict:
@@ -5256,7 +5257,10 @@ class HotseatRun:
     # -------------------------------------------------------------- the run
     def run(self) -> int:
         def on_term(signum, _frame):  # noqa: ANN001
-            raise Stop(f"signal {signum}")
+            # Kept as well as raised: raised inside code that catches every error
+            # (`civ6_env`'s list of processes, the relay's callbacks) it is gone.
+            self.asked_to_stop = f"signal {signum}"
+            raise Stop(self.asked_to_stop)
 
         signal.signal(signal.SIGTERM, on_term)
         signal.signal(signal.SIGINT, on_term)
@@ -5315,8 +5319,11 @@ class HotseatRun:
         for bridge in self.bridges:
             bridge.pump()
 
-    def look_for_stop_file(self) -> None:
-        """`--stop` sends no SIGTERM on Windows."""
+    def look_for_stop(self) -> None:
+        """A stop whose signal was caught on its way here, and Windows' own:
+        `--stop` sends no SIGTERM there."""
+        if self.asked_to_stop is not None:
+            raise Stop(self.asked_to_stop)
         if os.name == "nt" and (self.run_dir / "stop.json").is_file():
             raise Stop("stop requested")
 
@@ -5585,7 +5592,7 @@ class ManualLobby(HotseatRun):
     def one_pass(self) -> str | None:
         monitor = self.monitor
         self.beat.beat()
-        self.look_for_stop_file()
+        self.look_for_stop()
         self.pump()
         now = time.monotonic()
         self.read_modding_log(now)
@@ -6196,7 +6203,7 @@ class ScriptedTable(HotseatRun):
             self.log("the game has started: CIVVIS takes its seats")
             self.brains.start_all()
         self.keep_workers()
-        self.look_for_stop_file()
+        self.look_for_stop()
         if (over := self.over()) is not None:
             return over
         if (monitor.result is not None and not self.recorded and not monitor.unattended

@@ -5,12 +5,13 @@ const AWARD_TURN: &str = "competition:station_flight_awarded";
 const PRODUCTION: &str = "competition:station_space_race_production_pct";
 
 impl Game {
-    /// EmergencyRewards assigns the top tier to Gold and Silver.
+    /// `ISS_TOP_TIER_SPACE_RACE_PRODUCTION` and the row of the bottom tier.
     /// No repeated award was observed. Keep the strongest in that case.
-    pub(super) fn award_station_production(&mut self, pid: usize, tier: CompetitionTier) {
+    pub(super) fn award_station_production(&mut self, pid: usize, tier: Option<CompetitionTier>) {
         let amount = match tier {
-            CompetitionTier::Gold | CompetitionTier::Silver => 40,
-            CompetitionTier::Bronze => 20,
+            Some(CompetitionTier::Top) => 40,
+            Some(CompetitionTier::Bottom) => 20,
+            None => return,
         };
         let held = self.players[pid]
             .counters
@@ -145,15 +146,18 @@ mod tests {
         let mut game = contest("EMERGENCY_SPACE_STATION", [40., 40., 0.]);
         game.close_native_competition();
         assert_eq!(game.station_production_bonus(0), 0.4);
-        assert_eq!(game.station_production_bonus(1), 0.4);
+        // As good a score, but the second of two is in the bottom band.
+        assert_eq!(game.station_production_bonus(1), 0.2);
         assert_eq!(game.station_production_bonus(2), 0.0);
-        game.award_station_production(0, CompetitionTier::Bronze);
-        game.award_station_production(1, CompetitionTier::Gold);
-        game.award_station_production(2, CompetitionTier::Bronze);
+        let (top, bottom) = (CompetitionTier::Top, CompetitionTier::Bottom);
+        game.award_station_production(0, Some(bottom));
+        game.award_station_production(1, Some(top));
+        game.award_station_production(1, None);
+        game.award_station_production(2, Some(bottom));
         assert_eq!(game.station_production_bonus(0), 0.4);
         assert_eq!(game.station_production_bonus(1), 0.4);
         assert_eq!(game.station_production_bonus(2), 0.2);
-        game.award_station_production(2, CompetitionTier::Silver);
+        game.award_station_production(2, Some(top));
         assert_eq!(game.station_production_bonus(2), 0.4);
     }
 

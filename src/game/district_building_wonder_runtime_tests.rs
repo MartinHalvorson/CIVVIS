@@ -1324,8 +1324,12 @@ fn resorts_scale_with_appeal_and_ski_resorts_are_spaced_and_unpillageable() {
         (tourism_map.values().sum::<f64>() - game.tourism_per_turn(0)).abs() < 1e-9,
         "the Tourism lens ledger must reconcile to the culture-victory total"
     );
+    // Pillaged, its tile has 1 Appeal less and goes on paying the rest.
     game.map.tiles.get_mut(&resort).unwrap().pillaged = true;
-    assert_eq!(game.tourism_per_turn(0), tourism_before);
+    assert_eq!(
+        game.tourism_per_turn(0) - tourism_before,
+        (appeal - 1) as f64
+    );
 
     game.players[0]
         .civics

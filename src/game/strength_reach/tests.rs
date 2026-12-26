@@ -452,3 +452,73 @@ fn an_embarked_unit_defends_with_its_eras_strength_and_nothing_else() {
         );
     }
 }
+
+/// (`docs/FIDELITY.md`, "A wounded aircraft pays for its wounds twice")
+#[test]
+fn only_an_aircraft_pays_for_its_wounds_twice() {
+    for (kind, lost) in [("bomber", 3.0), ("fighter", 3.0), ("archer", 1.5)] {
+        let mut game = board();
+        let shooter = game.spawn_test_unit(kind, 0, OURS);
+        let foe = game.spawn_test_unit("warrior", 1, THEIRS);
+        let city = game.found_city_for(1, (15, 10), None);
+        let read = |game: &Game| {
+            let unit = game.ranged_strike_strengths(shooter, foe, THEIRS).unwrap();
+            [unit.0, game.ranged_city_strengths(shooter, city).unwrap().0]
+        };
+        let whole = read(&game);
+        game.units.get_mut(&shooter).unwrap().hp = 85;
+        let wounded = read(&game);
+        assert_eq!(
+            [whole[0] - wounded[0], whole[1] - wounded[1]],
+            [lost; 2],
+            "{kind}"
+        );
+    }
+}
+
+/// The strike itself, on a city and on a unit, is struck with that.
+#[test]
+fn a_wounded_bomber_strikes_as_it_is_forecast() {
+    let mut game = board();
+    let bomber = game.spawn_test_unit("bomber", 0, OURS);
+    game.spawn_test_unit("warrior", 0, PAST_THEIRS);
+    let foe = game.spawn_test_unit("modern_armor", 1, THEIRS);
+    let city = game.found_city_for(1, (9, 4), None);
+    game.spawn_test_unit("warrior", 0, (8, 4));
+    game.units.get_mut(&bomber).unwrap().hp = 40;
+
+    let (attack, defense) = game.ranged_strike_strengths(bomber, foe, THEIRS).unwrap();
+    let mut struck = game.clone();
+    let blow = damage(attack, defense, &game.rules.parameters, &mut struck.rng);
+    let mut struck = game.clone();
+    struck.do_air_strike(0, bomber, THEIRS).unwrap();
+    assert!((1..100).contains(&blow));
+    assert_eq!(struck.units[&foe].hp, 100 - blow);
+
+    let (attack, defense) = game.ranged_city_strengths(bomber, city).unwrap();
+    let mut struck = game.clone();
+    let blow = damage_to_city(attack, defense, &game.rules.parameters, &mut struck.rng);
+    let mut struck = game.clone();
+    struck.do_air_strike(0, bomber, (9, 4)).unwrap();
+    assert_eq!(struck.cities[&city].hp, (200 - blow).max(1));
+}
+
+/// `URBAN_RAIDER_REQUIREMENTS` and `URBAN_WARFARE_REQUIREMENTS`: the tile
+/// attacked has a district, whoever answers for it.
+#[test]
+fn marauding_and_urban_warfare_count_against_a_city_itself() {
+    for (kind, promotion, bonus) in [
+        ("knight", "marauding", 7.0),
+        ("swordsman", "urban_warfare", 10.0),
+        ("knight", "rout", 0.0),
+    ] {
+        let mut game = board();
+        let ours = game.spawn_test_unit(kind, 0, (14, 10));
+        let city = game.found_city_for(1, (15, 10), None);
+        let read = |game: &Game| game.city_melee_exchange_strengths(ours, city).unwrap().0;
+        let plain = read(&game);
+        let unit = game.units.get_mut(&ours).unwrap();
+        unit.promotions.insert(Name::new(promotion));
+        assert_eq!(read(&game) - plain, bonus, "{promotion}");
+    }
+}

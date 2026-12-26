@@ -1557,7 +1557,7 @@ fn a_peace_ask_that_never_went_out_goes_again_next_turn() {
             "{other}"
         );
     }
-    // A refusal still waits out the five turns.
+    // A refusal was this turn's ask; the next turn asks again.
     let (sent, _) = defer_host_peace_retries(vec![peace()], &at_war(90), &mut retries);
     assert_eq!(sent.len(), 1);
     retries.forget_unasked(&verdict_rows(
@@ -1567,7 +1567,8 @@ fn a_peace_ask_that_never_went_out_goes_again_next_turn() {
             verdict: failed("peace_declined"),
         }],
     ));
-    assert!(!retries.permits(2, 91));
+    assert!(!retries.permits(2, 90));
+    assert!(retries.permits(2, 91));
 }
 
 #[test]
