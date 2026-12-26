@@ -155,7 +155,7 @@ pub(crate) fn translate_with_pos(
 
         // ---- a city
         Action::Produce { city, item } => {
-            let name = civ6_live_build_name(item, &mirror_state.game)?;
+            let name = civ6_live_build_name(item, &mirror_state.game, *city)?;
             bridge.city("produce", *city, Some(name), civ6_build_pos(item))
         }
         // For a unit `x` is the formation: 0 standard, 1 Corps, 2 Army.

@@ -450,6 +450,39 @@ class AttachRunningTests(unittest.TestCase):
         self.assertTrue(received.attach_running)
         self.assertEqual(received.attach_replay_turn, 47)
 
+    def test_an_attached_save_refusal_cannot_wait_for_a_turn_that_will_never_start(self) -> None:
+        for delayed in (False, True):
+            with self.subTest(delayed=delayed), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                binary = root / "civvis_orders"
+                binary.touch()
+                harness = args(tag="saved", civvis_decides=True, orders_db=None, attach_replay_turn=25,
+                               civvis_bin=str(binary))
+                installed = dict(RunTag="saved", DealSessions=False, OrdersDb=str(root / "saved/orders.sqlite"))
+                owner, bridge = mock.Mock(), mock.Mock()
+                owner.poll.return_value = None
+                event = dict(kind="seat", run="saved", modes=[], saved_bonus_error="Reload with --civvis-difficulty 4.")
+
+                def refuse():
+                    (root / "saved/events.jsonl").write_text(json.dumps(event) + "\n")
+                    return 1
+
+                pumps = iter(([lambda: 0] if delayed else []) + [refuse])
+                bridge.pump.side_effect = lambda: next(pumps)()
+                with patch.object(civ6_play, "RUN_ROOT", root), \
+                     patch.object(civ6_play, "build_config", return_value=installed.copy()), \
+                     patch.object(civ6_play.modinstall, "installed_config", return_value=installed), \
+                     patch.object(civ6_play.modinstall, "install_dir", return_value=root), \
+                     patch.object(civ6_play.watch, "EventLogBridge", return_value=bridge), \
+                     patch.object(civ6_play, "supervised_brain_command", return_value=["fake-brain"]), \
+                     patch.object(civ6_play.subprocess, "Popen", return_value=owner) as spawn, \
+                     patch.object(civ6_play.mirror_sync, "start_relay"), \
+                     patch.object(civ6_play, "write_attached_summary") as summary:
+                    self.assertEqual(civ6_play._attach_running_game(harness), 3)
+                self.assertEqual(summary.call_args.args[-1], "wrong_game_configuration")
+                self.assertEqual(spawn.called, delayed)
+                self.assertEqual(owner.terminate.called, delayed)
+
     def test_attached_save_relays_its_mirror_and_stops_it_at_the_result(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -2610,6 +2643,59 @@ class Civ6PlayTest(unittest.TestCase):
         self.assertEqual(civ6_play.setup_drift({**event, "players": None, "city_states": "?"}, args()), [])
         self.assertEqual(civ6_play.setup_drift({**event, "players": True}, args()), [])
         self.assertEqual(civ6_play.setup_drift({"size": "MAPSIZE_UNKNOWN", "players": 99}, args()), [])
+
+    def test_reloads_check_the_human_seat_even_when_the_flag_is_omitted(self) -> None:
+        for flag, expected in (([], None), (["--civvis-difficulty", "1"], -3),
+                               (["--civvis-difficulty", "4"], 0), (["--cheat-level", "4"], 4)):
+            with self.subTest(flag=flag):
+                fresh = civ6_play.build_parser().parse_args(["--tag", "test", *flag])
+                self.assertNotIn("CheckSavedController", civ6_play.build_config(fresh))
+                fresh.load_save = "original.Civ6Save"
+                config = civ6_play.build_config(fresh)
+                self.assertTrue(config["CheckSavedController"])
+                self.assertEqual(config.get("HotseatAgentCheatLevels", {}).get("0"), expected)
+
+    def test_preinstalled_recovery_checks_the_bonus_rules_before_launch(self) -> None:
+        def config(*flags):
+            args = civ6_play.build_parser().parse_args(
+                ["--tag", "recovery", "--orders-db", "orders.db", *flags])
+            return civ6_play.build_config(args)
+
+        load = ("--load-save", "original.Civ6Save")
+        assisted = config(*load, "--civvis-difficulty", "4")
+        plain = config(*load)
+        self.assertTrue(civ6_play._preinstalled_matches(dict(assisted), assisted))
+        self.assertTrue(civ6_play._preinstalled_matches(dict(plain), plain))
+        for installed in (None, plain, config("--civvis-difficulty", "4"),
+                          config(*load, "--civvis-difficulty", "8"),
+                          dict(assisted, RunTag="other"), dict(assisted, OrdersDb="stale.db"),
+                          dict(assisted, DealSessions=True)):
+            self.assertFalse(civ6_play._preinstalled_matches(installed, assisted))
+        self.assertFalse(civ6_play._preinstalled_matches(assisted, plain))
+        self.assertFalse(civ6_play._preinstalled_matches(config(), plain))
+
+    def test_a_mismatched_save_is_refused_and_kept_off_the_ladder(self) -> None:
+        reload = args(load_save="original.Civ6Save")
+        seat = dict(difficulty=reload.difficulty, size=reload.map_size, speed=reload.speed,
+                    map=reload.map, leader=reload.leader, modes=[], ruleset=reload.ruleset)
+        self.assertEqual(civ6_play.seat_matches_requested(seat, reload), (True, True, True))
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stderr(io.StringIO()) as log:
+            root = Path(directory)
+            marker = root / civ6_play.ai_bonuses.MARK
+            civ6_play.record_saved_bonus_refusal(seat, root)
+            self.assertFalse(marker.exists())
+            seat["saved_bonus_error"] = "Reload with --civvis-difficulty 4."
+            self.assertEqual(civ6_play.seat_matches_requested(seat, reload), (False, True, True))
+            self.assertEqual(civ6_play.summary_reason({"seat": seat, "configured": False}, "stopped"),
+                             "wrong_game_configuration")
+            civ6_play.record_saved_bonus_refusal(seat, root)
+            self.assertIn("--civvis-difficulty 4", log.getvalue())
+            summary = civ6_ladder.with_diagnostic({}, root / "summary.json")
+            self.assertIn("diagnostic", summary)
+            self.assertFalse(civ6_ladder.apply({}, summary))
+            marker.write_text('{"label":"diagnostic replay"}')
+            civ6_play.record_saved_bonus_refusal(seat, root)
+            self.assertEqual(json.loads(marker.read_text()), {"label": "diagnostic replay"})
 
     def test_a_reloaded_game_may_have_lost_players(self) -> None:
         """A `--load-save` continuation reports the majors and city-states

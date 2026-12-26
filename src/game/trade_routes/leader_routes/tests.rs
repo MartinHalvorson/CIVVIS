@@ -342,7 +342,7 @@ fn a_city_is_paid_by_its_own_owners_percent_for_the_routes_that_reach_it() {
 #[test]
 fn sankore_pays_its_city_for_foreign_routes_and_the_sender_at_home() {
     let (mut g, home, second, abroad) = three_cities("Vietnam");
-    let at = *g.cities[&home].owned_tiles.iter().next().unwrap();
+    let at = g.cities[&home].owned_tiles[0];
     let sankore = crate::name!("university_of_sankore");
     g.map.tiles.get_mut(&at).unwrap().wonder = Some(sankore);
     g.cities.get_mut(&home).unwrap().wonders.insert(sankore, at);

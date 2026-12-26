@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -9,6 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import civ6_brain as brain  # noqa: E402
 import civ6_solo as solo  # noqa: E402
 
 
@@ -84,6 +87,33 @@ class ChooseAI(unittest.TestCase):
         self.assertEqual(set(self.goals("jack", seed="7").values()), {"civvis"})
         self.assertEqual(set(self.goals("jack", victory="score").values()), {"score"})
         self.assertEqual(set(self.goals("strong", victory="domination").values()), {"domination"})
+
+    def test_the_deployment_openings_reach_their_workers(self):
+        source = (Path(__file__).resolve().parents[1] / "src/strategies.rs").read_text(encoding="utf-8")
+        chassis = re.search(r"const DEPLOYMENT_CHASSIS_GENES: .*? = &\[(.*?)\];", source, re.S)
+        self.assertEqual(tuple(re.findall(r'"([^"]+)"', chassis[1])), solo.ROSTER_GENES)
+        self.assertEqual(self.goals("forward"), self.goals("jack"))
+        self.assertEqual(set(self.goals("foundry").values()), {"production"})
+        for plan in ("civvis", "science", "production"):
+            command = solo.hotseat.brain_command(Path("/game"), Path("/db"), Path("/bin"), plan,
+                                                 list(solo.ROSTER_GENES))
+            self.assertEqual(command[command.index("--with") + 1], "no-city-limit")
+            self.assertEqual("--industry-first" in command, plan == "production")
+            self.assertEqual("--victory" in command, plan != "production")
+            flags = brain.Decider(Path("/bin"), Path("/game"), plan).command()
+            self.assertEqual(flags[flags.index("--victory") + 1], "civvis" if plan == "production" else plan)
+            self.assertEqual("--industry-first" in flags, plan == "production")
+
+    def test_an_old_binary_can_accept_the_flag_and_still_play_jack(self):
+        for strategy, genes, expected in (("stock", ["no-city-limit"], False),
+                                          ("foundry", [], False), ("foundry", ["no-city-limit"], True)):
+            readback = json.dumps({"kind": "genome", "strategy": strategy, "treatments": genes})
+            with mock.patch.object(solo.subprocess, "run", return_value=mock.Mock(returncode=0, stderr=readback)) as run:
+                armed = solo.supports_roster(Path("/bin"), Path("/game"), list(solo.ROSTER_GENES))
+            self.assertEqual(armed, expected)
+            self.assertIn("--industry-first", run.call_args.args[0])
+            settings = solo.solo.seat_sets({"RunTag": "test", "SoloRoster": armed}, {})
+            self.assertTrue(all(seat["SoloRoster"] is expected for seat in settings.values()))
 
     def test_only_the_rivals_barred_from_prophets_drop_holy_roller(self):
         self.assertEqual(self.goals("holy", [1, 2, 5], no_religion=[2]),

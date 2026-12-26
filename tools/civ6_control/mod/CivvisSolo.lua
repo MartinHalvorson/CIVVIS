@@ -23,6 +23,8 @@ local X = ExposedMembers;
 -- a turn left open there, are cleared here too and not only once the interface has loaded
 -- (CivvisSoloMark.lua, `start`): this script hears the first turn whenever that begins.
 X.CivvisSoloAsks, X.CivvisSoloOpen = nil, nil;
+X.CivvisSoloSeats, X.CivvisAiFixRest = nil, nil;
+X.CivvisSoloLoading = {};
 -- Whether CIVVIS plays seat `pid`: the seats this install was given, or the ones
 -- CivvisSoloMark.lua found in a game a person set up.
 local function ours(pid)
@@ -104,6 +106,9 @@ X.CivvisSoloRelease = function(expected)
 end
 
 GameEvents.PlayerTurnStarted.Add(function(pid)
+	-- A turn that has started can no longer be handed to the engine.
+	local loading = X.CivvisSoloLoading;
+	if loading then loading.active, loading.ended = pid, nil; end
 	if ours(pid) then yields(pid, "started"); end
 	X.CivvisSoloRelease();
 	if ours(pid) and Players[pid]:IsHuman() then
