@@ -1305,6 +1305,7 @@ impl Game {
             treaty_terms: None,
             visibility_batch: self.visibility_batch.clone(),
             visibility_suppressed: self.visibility_suppressed,
+            memory_follows: false,
             // A view plans and never plays, so a blow on it lands at its mean, as
             // on the board a live decision plans on (`mirror::native_base_game`).
             rng: Rng::new(seed).with_mean_blows(),
