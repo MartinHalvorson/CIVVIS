@@ -481,6 +481,37 @@ do
         [ID.OFFWORLD_MISSION] = {ID.ROBOTICS},
     }}).now == ID.ROBOTICS, "hidden Offworld Mission: try Robotics first")
 
+    -- A visible Offworld Mission can still have a hidden prerequisite. Here
+    -- Smart Materials reveals the goal, but Seasteads has yet to reveal
+    -- Advanced Power Cells. Cybernetics is already a known, legal step.
+    local partial = {interface = true, futurePrereqs = {
+        [ID.CYBERNETICS] = {ID.NANOTECHNOLOGY},
+        [ID.SEASTEADS] = {ID.SMART_MATERIALS},
+        [ID.ADVANCED_POWER_CELLS] = {ID.SEASTEADS},
+        [ID.OFFWORLD_MISSION] = {ID.SMART_MATERIALS, ID.CYBERNETICS, ID.ADVANCED_POWER_CELLS},
+        [ID.FUTURE_TECH] = {ID.NANOTECHNOLOGY},
+    }}
+    local laser, game = turnGS(ID.STEALTH_TECHNOLOGY, flight, partial)
+    for _, expected in ipairs({ID.CYBERNETICS, ID.SEASTEADS, ID.ADVANCED_POWER_CELLS, ID.OFFWORLD_MISSION}) do
+        assert(laser.now == expected, "Offworld Mission: expected " .. NAME[expected] .. ", got " .. NAME[laser.now])
+        laser.has[expected], laser.now, game.turn = true, ID.STEALTH_TECHNOLOGY, game.turn + 1
+        game:start(1)
+    end
+    assert(laser.orders == 4, "stop after Offworld Mission")
+    partial.blocked = {[ID.CYBERNETICS] = true, [ID.SEASTEADS] = true}
+    assert(turnGS(ID.STEALTH_TECHNOLOGY, flight, partial).now == ID.ROBOTICS,
+        "when all the visible Future choices are blocked, keep the Information Era route")
+
+    local hidden = {interface = true, futurePrereqs = {
+        [ID.CYBERNETICS] = {ID.NANOTECHNOLOGY},
+        [ID.OFFWORLD_MISSION] = {ID.CYBERNETICS},
+    }}
+    assert(turnGS(ID.STEALTH_TECHNOLOGY, flight, hidden).now == ID.CYBERNETICS,
+        "after Smart Materials try an available Future technology while Offworld Mission is hidden")
+    hidden.futurePrereqs[ID.SMART_MATERIALS] = {ID.NUCLEAR_FUSION}
+    assert(turnGS(ID.STEALTH_TECHNOLOGY, ready, hidden).now == ID.NUCLEAR_FUSION,
+        "before Smart Materials keep the search through the Information Era")
+
     -- A different draw, a modded tree or a blocked choice can still need either branch.
     local shown = {interface = true, futurePrereqs = {
         [ID.SMART_MATERIALS] = {ID.NANOTECHNOLOGY, ID.STEALTH_TECHNOLOGY, ID.NUCLEAR_FUSION},
