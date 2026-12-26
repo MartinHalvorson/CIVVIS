@@ -8,11 +8,13 @@ import argparse
 import contextlib
 import io
 import json
+import os
+import signal
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -109,6 +111,40 @@ class SharedTest(RunTest):
             with patch.object(run, "set_up", side_effect=ending), patch.object(run, "close") as close:
                 self.assertEqual((run.run(), run.stop_reason), (status, reason))
             close.assert_called_once_with()
+
+    @unittest.skipIf(os.name == "nt", "Windows has no SIGTERM: the run polls for stop.json")
+    def test_a_stop_whose_signal_was_caught_on_its_way_still_ends_the_run(self) -> None:
+        """`civ6_env`'s list of processes catches every error, and while Civ VI is
+        not up each pass takes one: 7 stops in 200 landed there and were lost."""
+        self.stub(hotseat, "write_current")
+        self.stub(hotseat, "relay_for")
+        for number in (signal.SIGTERM, signal.SIGINT):
+            self.addCleanup(signal.signal, number, signal.getsignal(number))
+        run, passes = self.manual(), []
+
+        def one_pass() -> str | None:
+            run.look_for_stop()
+            passes.append(None)
+            with contextlib.suppress(Exception):
+                os.kill(os.getpid(), signal.SIGTERM)
+            return "the stop was lost" if len(passes) > 1 else None
+
+        with patch.object(run, "set_up"), patch.object(run, "close") as close, \
+                patch.object(run, "one_pass", side_effect=one_pass):
+            self.assertEqual(run.run(), 0)
+        self.assertEqual(run.stop_reason, "stopped (signal 15)")
+        self.assertEqual(self.said, ["stopping: signal 15"])
+        close.assert_called_once_with()
+
+    def test_every_pass_looks_for_a_stop(self) -> None:
+        for make in (self.scripted, self.manual):
+            with self.subTest(make=make.__name__):
+                run = make()
+                run.asked_to_stop, run.monitor = "signal 15", Mock(started=True)
+                run.beat, run.brains, run.workers_up = Mock(), Mock(), True
+                run.monitor.take_unseated.return_value = []
+                with self.assertRaisesRegex(hotseat.Stop, "signal 15"):
+                    run.one_pass()
 
     def test_a_named_person_s_game_is_recorded_when_decided_or_given_up(self) -> None:
         recorded = []

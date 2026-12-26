@@ -54,6 +54,7 @@ local citiesKey = "CivvisHandicapCities";
 local lastCityKey = "CivvisHandicapLastCity";
 local waitingKey = "CivvisHandicapWaitingCities";
 local baseKey = "CivvisHandicapBase";
+local partialKey = "CivvisHandicapPartial";
 -- A property nobody set comes back as no value at all, not nil, and `tonumber()` raises
 -- (live 2026-12-24: every city-state's city). The brackets make it one value.
 local function number(player, key) return tonumber((player:GetProperty(key))); end
@@ -100,7 +101,7 @@ end
 -- which it gives nothing: the whole of `level` is attached. Over a Firaxis row's
 -- own level only the steps from there are (0 is Prince, whose AI has one step
 -- of yields and experience already).
-local function apply(pid, player, level, base, stock)
+local function apply(pid, player, level, base, stock, partial, newGame)
 	local whole = base == nil;
 	local prefix = "CIVVIS_HANDICAP_" .. (whole and tostring(level)
 		or ("RAISE_" .. tostring(base) .. "_TO_" .. tostring(level))) .. "_";
@@ -120,14 +121,33 @@ local function apply(pid, player, level, base, stock)
 		local enabled = stock and "CIVVIS_HANDICAP_0_" .. id or prefix .. id;
 		if GameInfo.Modifiers[enabled] ~= nil then modifiers[#modifiers + 1] = prefix .. id; end
 	end
-	-- Attach first, then stamp the save property so a failed attachment never
-	-- leaves a seat marked applied without its modifiers.
-	for _, id in ipairs(modifiers) do
-		if player:AttachModifierByID(id) == false then
+	-- The game can accept the first few modifiers and refuse the next.
+	-- The turn hook retries after NewGameInitialized. Remember what the
+	-- player already has, including across two copies of this script.
+	if partial and (partial.prefix ~= prefix or partial.nextId ~= modifiers[partial.next]) then
+		reportOnce(pid, "refused", { { "level", level }, { "why", "a different bonus was partly applied" } });
+		return false;
+	end
+	for i = partial and partial.next or 1, #modifiers do
+		local id = modifiers[i];
+		local ok, result = pcall(function() return player:AttachModifierByID(id); end);
+		if not ok then
+			-- A thrown call has no receipt. It could already have applied
+			-- the effect, so do not guess on a second hook or save load.
+			player:SetProperty(partialKey, { uncertain = id });
+			error(result);
+		elseif result == false then
+			if i > 1 then
+				player:SetProperty(partialKey, { level = level, prefix = prefix, next = i, nextId = id });
+			end
+			-- Setup has one more chance on the player's opening turn.
+			-- A failure receipt is permanent in the companion and controller.
+			if newGame then return false; end
 			error("modifier refused: " .. id);
 		end
 	end
 	player:SetProperty(stock and stockKey or levelKey, level);
+	if partial then player:SetProperty(partialKey, nil); end
 	if (cfg.HandicapExact and not stock) or (single and pid == 0 and cfg.HandicapHumanDifficulty) then
 		player:SetProperty(difficultyKey, level + 4);
 	end
@@ -170,6 +190,10 @@ local function openingWarriorType(pid)
 	return unitType;
 end
 
+local function placeUnit(pid, unitType, x, y, radius)
+	return UnitManager.InitUnitValidAdjacentHex(pid, unitType, x, y, radius);
+end
+
 local function place(pid, player, opening)
 	local pending = number(player, pendingKey) or 0;
 	if pending == 0 then return; end
@@ -180,7 +204,9 @@ local function place(pid, player, opening)
 	local added = 0;
 	for _ = 1, pending do
 		local before = units:GetCount();
-		UnitManager.InitUnitValidAdjacentHex(pid, unitType, anchor:GetX(), anchor:GetY(), 3);
+		-- A placement can raise even after adding the unit. Count it
+		-- before deciding what to keep for the next turn.
+		pcall(placeUnit, pid, unitType, anchor:GetX(), anchor:GetY(), 3);
 		if units:GetCount() <= before then break; end
 		added = added + 1;
 		player:SetProperty(pendingKey, pending - added);
@@ -199,8 +225,11 @@ local function giveCivilians(pid, player, grant, x, y)
 		if left[name] == 1 and x ~= nil then
 			local before = units:GetCount();
 			for radius = 1, 3 do
-				UnitManager.InitUnitValidAdjacentHex(pid, row[1], x, y, radius);
+				-- Preserve an earlier success in this pair even if the
+				-- next call fails. Only unpaid units go into the save.
+				local ok = pcall(placeUnit, pid, row[1], x, y, radius);
 				if units:GetCount() > before then left[name] = 0; break; end
+				if not ok then break; end
 			end
 		end
 	end
@@ -380,6 +409,15 @@ local function turnStarted(pid, newGame)
 		if difficulty then saved = difficulty - 4; end
 	end
 	if saved == nil then
+		local partial = player:GetProperty(partialKey);
+		if partial and partial.uncertain then
+			reportOnce(pid, "refused", { { "level", level }, { "why", "unconfirmed modifier: " .. partial.uncertain } });
+			return;
+		end
+		if partial and partial.level ~= level then
+			reportOnce(pid, "refused", { { "level", level }, { "why", "a different bonus was partly applied" } });
+			return;
+		end
 		if not opening or cfg.HotseatAgentCheatNewGame ~= true then
 			reportOnce(pid, "refused", { { "level", level },
 				{ "why", "this save has no AI bonuses; they are only given on a new game's first turn" } });
@@ -412,7 +450,7 @@ local function turnStarted(pid, newGame)
 				return;
 			end
 		end
-		if not apply(pid, player, level, base, stock) then return; end
+		if not apply(pid, player, level, base, stock, partial, newGame) then return; end
 	elseif saved ~= level then
 		reportOnce(pid, "kept", { { "saved", tonumber(saved) or -1 }, { "requested", level } });
 		return;
