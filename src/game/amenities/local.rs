@@ -419,7 +419,7 @@ impl<'g> EmpireAmenities<'g> {
         if garrison != 0.0 && game.garrison_formation(city).is_some() {
             paid += garrison;
         }
-        // Two titles for Civil Prestige: see `city_housing_sources_uncached`.
+        // Two titles for Civil Prestige: see `housing/sources.rs`.
         let governor = cards.of(names.governor_amenity);
         if governor != 0.0 && game.city_governor_titles(city) >= 2 {
             paid += governor;
