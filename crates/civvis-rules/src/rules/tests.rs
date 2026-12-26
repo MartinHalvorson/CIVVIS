@@ -690,10 +690,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // the leader goes by, here and in the game; four beliefs' sentences.
     // 2026-12-26: `parameters.json` has the World Congress's resolutions: the eras
     // and the amounts that stood in code.
+    // 2026-12-25: words only: the 50 civilizations' notes, one line for their own
+    // ability and one for their leader's.
     // 2026-12-25, words only: the policy cards say what they pay, and to whom.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:5d97d9854a11aaf2"
+        "fnv1a64:25b13865742ace1e"
     );
 }
 

@@ -110,7 +110,7 @@ NOTES = {
     "beliefs/pantheon/city_patron_goddess":
         "+40% Production toward districts in cities with no specialty district",
     "beliefs/pantheon/god_of_the_forge":
-        "+30% production toward ancient/classical military units",
+        "+30% Production toward Ancient and Classical era military units",
     "beliefs/pantheon/monument_to_the_gods": "+20% Production toward wonders",
     "beliefs/founder/lay_ministry":
         "+2 Faith for each Holy Site and +2 Culture for each Theater Square in cities "
@@ -294,54 +294,118 @@ NOTES = {
     "promotions/cobra_strike": "+7 Combat Strength.",
     "promotions/exploding_palms": "+5 Combat Strength.",
     "promotions/line_of_battle": "+5 Ranged Strength against naval units.",
-    "civs/Australia": (
-        "twice the Production for 10 turns after another civilization declares war on him or "
-        "he liberates a city",
-        "half as much Production again for 10 turns after he liberates a city",
-    ),
-    "civs/Byzantium": ("+3 combat and religious", "+2 combat and religious"),
-    "civs/China": ("give 50% (vs 40%)", "give 45% (vs 40%)"),
-    "civs/Cree": (
-        "Pottery brings a Trader and one more Trade Route", "Pottery brings one more Trade Route"
-    ),
-    "civs/England": (
-        "+20% production toward Industrial Zone buildings, powered buildings pay 4 more",
-        "powered buildings pay 3 more",
-    ),
-    "civs/Ethiopia": (
-        "Council of Ministers: +4 combat strength on Hills",
-        "Council of Ministers: a city on Hills or on a resource turns 10% of its Faith into "
-        "Science and into Culture as well",
-    ),
-    "civs/Gaul": ("cost as Culture.", "cost as Culture once he has Bronze Working."),
-    "civs/Georgia": ("Faith worth 50%", "Faith worth 100%"),
-    "civs/Hungary": (
-        "+2 movement and +5 combat strength and cost 75% less to upgrade, and a levy brings 2 "
-        "Envoys",
-        "+1 movement and cost 75% less to upgrade, and a levy brings an Envoy",
-    ),
-    "civs/Japan": ("+5 combat strength on the coast", "+3 combat strength on the coast"),
-    "civs/Khmer": ("+1 Amenity and a Faith a citizen", "+1 Amenity"),
-    "civs/Macedon": (
-        "when he takes a city with a World Wonder",
-        "when he takes a city with a World Wonder; a unit's kill pays Science worth 40% of the "
-        "dead unit's strength",
-    ),
-    "civs/Mapuche": (
-        "+10 combat strength against Free Cities and civilizations in a Golden Age",
-        "+3 combat strength against civilizations in a Golden Age",
-    ),
-    "civs/Mongolia": ("for light and heavy cavalry and Keshigs", "for light cavalry and Keshigs"),
-    "civs/Ottomans": ("+5 combat strength against districts", "+3 combat strength against districts"),
-    "civs/Persia": (
-        "2 more Movement for 10 turns after he declares a Surprise War",
-        "+3 combat strength for units that attack",
-    ),
-    "civs/Sumeria": (
-        "levying city-state units costs half",
-        "levying city-state units costs half. Gilgamesh: +1 combat strength and +2 Influence a "
-        "turn for each level of his strongest alliance",
-    ),
+    "civs/Australia": [
+        (
+            "Twice the Production for 10 turns after another civilization declares war on "
+            "Australia, and after Australia liberates a city",
+            "Half as much Production again for 10 turns after Australia liberates a city",
+        ),
+    ],
+    "civs/Byzantium": [
+        ("+3 Combat Strength and Religious", "+2 Combat Strength and Religious"),
+    ],
+    "civs/China": [
+        ("pays 50% of", "pays 45% of"),
+    ],
+    "civs/Cree": [
+        ("Pottery brings a Trader and one more", "Pottery brings one more"),
+    ],
+    "civs/England": [
+        ("+20% Production toward Industrial Zone buildings. Military", "Military"),
+        ("pays 4 more", "pays 3 more"),
+    ],
+    "civs/Ethiopia": [
+        (
+            "+4 Combat Strength in fights over Hills. A city on Hills also makes Science and "
+            "Culture, each worth 15%",
+            "A city on Hills or on a resource also makes Science and Culture, each worth 10%",
+        ),
+    ],
+    "civs/Gaul": [
+        (
+            "as Culture. Melee, anti-cavalry and ranged units have +2",
+            "as Culture, once Gaul has Bronze Working. Melee and anti-cavalry units have +1",
+        ),
+    ],
+    "civs/Georgia": [
+        ("Faith worth 50%", "Faith worth 100%"),
+    ],
+    "civs/Germany": [
+        ("against city-states", "against city-states and against unique units"),
+    ],
+    "civs/Hungary": [
+        ("+2 Movement and +5 Combat Strength, and cost", "+1 Movement and cost"),
+        ("brings 2 Envoys", "brings an Envoy"),
+    ],
+    "civs/Japan": [
+        ("+5 Combat Strength", "+3 Combat Strength"),
+    ],
+    "civs/Khmer": [
+        ("+1 Amenity and +1 Faith for each citizen", "+1 Amenity"),
+    ],
+    "civs/Macedon": [
+        (
+            "with a World Wonder.",
+            "with a World Wonder. Killing a unit pays Science worth 40% of its Combat Strength.",
+        ),
+    ],
+    "civs/Mapuche": [
+        (
+            "+10 Combat Strength against Free Cities and civilizations",
+            "+3 Combat Strength against civilizations",
+        ),
+    ],
+    "civs/Maya": [
+        ("start with a Builder and make 10%", "make 5%"),
+        ("make 15% less", "make 10% less"),
+        ("+5 Combat Strength", "+3 Combat Strength"),
+    ],
+    "civs/Mongolia": [
+        (
+            "Light and heavy cavalry and Keshigs have +3 Combat Strength, and can",
+            "Light cavalry and Keshigs have +3 Combat Strength. They and heavy cavalry can",
+        ),
+    ],
+    "civs/Ottomans": [
+        ("+5 Combat Strength against districts", "+3 Combat Strength against districts"),
+    ],
+    "civs/Persia": [
+        (
+            "+2 Movement for 10 turns after declaring a Surprise War, which causes",
+            "+3 Combat Strength for units that attack. A Surprise War causes",
+        ),
+    ],
+    "civs/Scythia": [
+        (
+            "+5 Combat Strength when attacking a wounded unit",
+            "+3 Combat Strength when attacking a wounded unit, +5 from the Medieval Era",
+        ),
+    ],
+    "civs/Spain": [
+        ("+5 Combat Strength and Religious", "+3 Combat Strength and Religious"),
+    ],
+    "civs/Sumeria": [
+        (
+            "Against an enemy they share, Sumeria and its ally have +5 Combat Strength, both "
+            "get what either pillages, and their units learn from each other's fights within 5 "
+            "tiles.",
+            "+1 Combat Strength and +2 Influence a turn for each level of its strongest "
+            "alliance.",
+        ),
+    ],
+    "civs/Vietnam": [
+        (
+            "+10 Combat Strength on Vietnam's own land and +5 elsewhere",
+            "+4 Combat Strength on Vietnam's own land and +2 elsewhere",
+        ),
+        (
+            "+2 Movement on Vietnam's own land and +1 elsewhere",
+            "+2 Movement on Vietnam's own land; elsewhere only a Voi Chiến has more, +1",
+        ),
+    ],
+    "civs/Zulu": [
+        ("Both have 5 more", "Both have 2 more"),
+    ],
 }
 
 
@@ -862,11 +926,12 @@ def rewrite_notes(ours: Ours, changed: set[str]) -> list[str]:
         entry = ours.file(name)
         for key in keys:
             entry = entry[key]
-        if isinstance(words, tuple):
-            old, new = words
-            if entry["note"].count(old) != 1:
-                raise SystemExit(f"{path}: its note does not say {old!r} once")
-            words = entry["note"].replace(old, new)
+        if isinstance(words, list):
+            swaps, words = words, entry["note"]
+            for old, new in swaps:
+                if words.count(old) != 1:
+                    raise SystemExit(f"{path}: its note does not say {old!r} once")
+                words = words.replace(old, new)
         entry["note"] = words
     stale = set()
     for path in changed:

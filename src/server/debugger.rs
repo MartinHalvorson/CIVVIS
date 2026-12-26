@@ -301,28 +301,16 @@ fn readings(game: &Game, conditions: &[Condition]) -> Vec<Option<Value>> {
     if conditions.is_empty() {
         return Vec::new();
     }
-    let observed = crate::obs::observation_spectator(game, 0);
-    let players = observed["players"].as_array();
+    let mut players = crate::obs::SpectatorRows::new(game, 0);
     conditions
         .iter()
-        .map(|condition| {
-            players?
-                .iter()
-                .find(|player| player["id"] == json!(condition.seat))?
-                .get(&condition.key)
-                .cloned()
-        })
+        .map(|condition| players.get(condition.seat)?.get(&condition.key).cloned())
         .collect()
 }
 
-/// What the conditions read of the world a step left.
-///
-/// A step holds each condition's reading before it against the reading after
-/// it, and both are the omniscient observation of the whole table: at turn
-/// 80 to 105 of a six-seat game the two cost a step 60 to 80 ms of its 150.
-/// The reading after one step is the reading before the next whenever the
-/// world between them is the same world and the conditions are the same
-/// conditions, so it is kept and only then used.
+/// What the conditions read of the world a step left. The reading after
+/// one step is the reading before the next whenever the world between them
+/// and the conditions are the same.
 #[derive(Clone)]
 struct Read {
     /// The world it was read of. A game is its seed and its log, so a world
