@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
 """Classify a pull-request diff for CIVVIS's fast validation lane.
 
-Only documentation, repository tooling, the published site, top-level
-Markdown, and the workflow file of an experiment that is never merged are
-allowed to skip Rust compilation.  Every other path defaults to the full Rust suite.  The
-allowlist is deliberately narrow: a new kind of tracked file must pay for the
-full suite until somebody has explicitly shown that it cannot affect the Rust
-artifact.
+Documentation, repository tooling, site files and a few named workflows
+can omit Rust compilation. Every unknown path runs the full suite until
+it is shown to leave the Rust artifact unchanged.
 
 The workflow consumes the one-line output through ``GITHUB_OUTPUT``:
 
@@ -48,11 +45,24 @@ SITE_FILES_RUST_READS = frozenset(("beta/_worker.js", "beta/shim.js"))
 SITE_DATA = ("data/interpretability/", "data/performance/", "data/research/")
 SITE_DATA_FILES = frozenset(("data/chronology.json", "data/tournaments.json"))
 
+# A release or queue update can change what it checks out or uploads without
+# changing the engine. The tooling, site and mod checks still run. Keep these
+# exact paths visible to the Rust input audit in test_ci_scope.py. The gate
+# workflows themselves and new workflows still get the full suite.
+RELEASE_AND_QUEUE_WORKFLOWS = frozenset((
+    ".github/workflows/hotseat-bundle.yml",
+    ".github/workflows/pr-triage-timer.yml",
+    ".github/workflows/release-auto-daily.yml",
+    ".github/workflows/release.yml",
+    ".github/workflows/to-prod-auto-6h.yml",
+    ".github/workflows/to-prod-manual-only.yml",
+    ".github/workflows/to-test-auto-30.yml",
+))
+
 # ★ A workflow that exists to measure something on a runner, on a draft pull
 # request that is closed with its figures and never merged
 # (`docs/VERSION_CONTROL.md`, "An experiment on a runner"). Every push to one
-# started the whole Rust suite, because any path under `.github/` does:
-# 12.8 runner-hours that measured nothing, over the eleven such pull requests
+# started the whole Rust suite. That cost 12.8 runner-hours across eleven pull requests
 # of 2026-12-13, an afternoon the account's forty runners were all taken. A workflow
 # file of its own cannot change the Rust artifact or any other workflow, and
 # `tools/test_ci_scope.py` fails on a tree that holds one, so such a pull
@@ -108,7 +118,7 @@ def is_fast_path(path: str) -> bool:
 
 
 def fast_by_its_folder(path: str) -> bool:
-    """Whether ``path`` is where documentation and tooling are kept.
+    """Whether the folder or exact filename makes ``path`` a fast-lane candidate.
 
     Git itself produces normalized relative paths, but reject malformed input
     here as well: this classifier protects a merge gate and must never turn an
@@ -129,7 +139,7 @@ def fast_by_its_folder(path: str) -> bool:
     # Only as Git spells it: `data/research/../rules.json` is refused above.
     if normalized.startswith(SITE_DATA) or normalized in SITE_DATA_FILES:
         return normalized.endswith(".json")
-    if EXPERIMENT_WORKFLOW.fullmatch(normalized):
+    if path in RELEASE_AND_QUEUE_WORKFLOWS or EXPERIMENT_WORKFLOW.fullmatch(normalized):
         return True
     return "/" not in normalized and normalized.endswith(".md")
 
