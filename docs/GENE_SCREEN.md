@@ -3537,25 +3537,83 @@ Duel, only Conquest and Score on) had no screen, while the live seat stood at
 
 ```
 gene_screen --players 2 --width 44 --height 26 --city-states 3 --map pangaea \
-  --rivals firaxis-faithful --handicap rivals --rival-chairs 1 --rival-pace \
-  --rival-mod rhai-5 --rival-host-tactics --rival-war-pace 1500 \
-  --victories domination,score --target-mix domination,civvis \
-  --difficulty-rotate prince:1,king:1 --out rows.jsonl
+  --turns 250 --victories domination,score --target-mix domination \
+  --rivals firaxis-faithful --handicap rivals --rival-chairs 1 \
+  --rival-mod rhai-5-live --rival-live-yields --rival-host-tactics \
+  --rival-luxury-sales 60 --rival-peace-rate 65 --rival-war-pace 120 \
+  --difficulty king --trace --out rows.jsonl
 ```
 
-With `--deployment-genome`, 30 games a level (seeds 61000000+), against the 40
-live RHAI v5 duels that ended 2026-12-20 to 2026-12-21:
+**Corrected on 2026-12-25.** The recipe here before had neither
+`--rival-live-yields` nor the live army, and its rival made about twice what a
+real one does. Medians at Emperor, 40 games a column against the 28 live RHAI
+duels of December (these screen games had the goal `civvis`):
 
-| Level | Screen wins | Live wins | Screen: lost to Domination | Live: lost to Conquest |
-|---|---|---|---|---|
-| Deity | 0 of 30 | 0 of 16 | 25 of 30 | 13 of 16 |
-| Emperor | 0 of 30 | 0 of 7 | 25 of 30 | 6 of 7 |
-| Prince | 14 of 30 | 2 of 5 | 1 of 16 losses | 3 of 3 losses (one recorded as an elimination) |
+| Emperor | Live | Before | Now |
+|---|---:|---:|---:|
+| The rival's Science, turn 50 / 100 | 31 / 94 | 66 / 193 | 38 / 111 |
+| The rival's Production, turn 50 / 100 | 77 / 250 | 182 / 689 | 92 / 298 |
+| The rival's military strength, turn 100 | 1,070 | not read | 1,014 |
+| First war, turn | 86 | 58 | 76 |
+| Our wins | 0 of 28 | 0 of 40 | 1 of 40 |
 
-The seat never won at Emperor or above, so screen wins at Prince and King.
-⚠ At Prince the ending differs: the screen's rival mostly wins on Score, the
-live one by taking the capital, so a gene that only defends the capital reads
-weaker here than it would live.
+**The rival's army and wonders (2026-12-26).** In a two-player game
+`rhai-5-live` now keeps the army of a live duel's rival and races for wonders as
+it does (`rival_army`'s `DUEL_ARMY`, `rival_wonders`). It read its army off the
+six-player tables before, and at King it hardly built a wonder, so the seat won
+most of the games that went to the tally. King, against 15 live duels:
+
+| King | Live | Before | Now |
+|---|---:|---:|---:|
+| The rival's wonders, turn 100 / 150 / 200 | 4.3 / 9.1 / 13.8 | 0.2 / 1.5 / 4.8 | 5.0 / 10.9 / 17.2 |
+| The rival's army, turn 50 / 100 / 150 | 220 / 583 / 901 | 316 / 785 / 1,197 | 239 / 669 / 1,042 |
+| Our wins | 5 of 15 (33%) | 189 of 300 (63%) | 380 of 900 (42%) |
+
+**The seat's opening (2026-12-26).** Until this date `rhai-5-live` gave the seat
+its Deity opening at King, Emperor and Immortal too: Oligarchy first and four
+Archers (`outgunned-seat-opens-armed`), where the live seat takes the Classical
+Republic. The rule asks for a rival 4 Combat Strength above us, and it read the
+rung's own 1 to 3 together with the 3 this mod adds. Every King and Emperor
+figure in this section is from such games. Deity games were right.
+
+**Screen at King.** The seat wins 19 of 300 at Emperor (6%) and 0 of 60 at
+Deity; live it won 0 of 28 and 0 of 45. A King game costs about 6 core-seconds.
+Production decides: with a free share added to every city for the whole game,
+the seat wins at Emperor
+
+| Free Production | Wins at Emperor |
+|---|---:|
+| none | 19 of 300 (6%) |
+| +25% | 15 of 60 (25%) |
+| +50% | 35 of 60 (58%) |
+| +100% | 55 of 60 (92%) |
+
+**Read a defence at Emperor, not at King.** The rival opens every war here, 2.2
+a game at King and 2.4 at Emperor. How the capital falls is right at Emperor:
+
+| Losses by Conquest, Emperor | Live, 22 | Screen, 264 |
+|---|---:|---:|
+| No other city lost before | 23% | 17% |
+| One or two lost before | 41% | 48% |
+| Three or more lost before | 36% | 35% |
+| Cities we still hold at the end, median | 6 | 6 |
+
+Saving the capital is not yet a win. On 300 King maps our cities trained
+soldiers from turn 110 until the rival's army was at most 0.9 of ours. That cut
+those losses from 121 to 82 (z -4.8) and left the wins at 125 against 128.
+The 52 saved games stood at 65% of the rival's Score, and 6 of them were won.
+
+⚠ Still off:
+
+- At Prince the seat wins 50 of 60, live 9 of 15.
+- At King 367 of its 520 losses are conquests (71%), live 2 of 10. Do not judge
+  a rule that defends the capital at King.
+- At Emperor the rival holds 12 cities at turn 150, live 17, and its Score at
+  the turn limit is 1,198, live 1,922. So the seat wins 15 of the 32 games that
+  go to the tally, live 0 of 6.
+- Give the goal `domination`, as the live duels had. `civvis` and `science`
+  turn into Score here, and a Score seat orders 2.2 Holy Sites by turn 60,
+  where 105 live duels for Domination had 0.01.
 
 **`--trace`** writes every major's economy at turns 10–100 by tens, 125, 150,
 175, 200 and 225 onto its row as `trace` (cities, population, the five yields

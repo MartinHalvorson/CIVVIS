@@ -1,5 +1,32 @@
 use super::*;
 
+#[test]
+fn reading_only_the_requested_seats_matches_the_whole_spectator_document() {
+    let mut game = Game::new_full(3, 22, 16, 81_005, 120, 1, false);
+    // Several cities, an unmet rival, a seat with no cities and a city-state.
+    for (owner, start) in [(0, 0), (1, 1), (0, 2)] {
+        let settler = game
+            .player_unit_ids(start)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.found_city_for(owner, game.units[&settler].pos, None);
+        game.remove_unit(settler);
+    }
+    game.players[0].met.clear();
+    game.players[0].bankruptcy_amenity_penalty = 2;
+    for pid in [0, 1] {
+        let mut rows = SpectatorRows::new(&game, pid);
+        let full = observation_spectator(&game, pid);
+        let players = full["players"].as_array().unwrap();
+        for (seat, player) in players.iter().enumerate().rev() {
+            assert_eq!(rows.get(seat), Some(player), "seat {seat} from {pid}");
+        }
+        assert_eq!(rows.get(0), Some(&players[0]));
+        assert_eq!(rows.get(players.len()), None);
+    }
+}
+
 /// The largest arrays of the document are built once and moved in. Named
 /// inside `json!` they are serialized a second time, element by element, which
 /// was an eighth of the worker's time on a spectated turn.
@@ -2002,7 +2029,7 @@ fn victory_metrics_carry_researched_trees_and_every_capital() {
 
 /// The Domination meter is a civilization's cities out of every city on the
 /// map. The spectator counts all of them. A seat counts the empires it has
-/// met, and where a host reports an empire's size that figure stands in for
+/// met and says how many it has not, and where a host reports an empire's size that figure stands in for
 /// the cities the seat's own board cannot see.
 #[test]
 fn domination_metric_counts_cities_against_every_city_on_the_map() {
@@ -2037,6 +2064,7 @@ fn domination_metric_counts_cities_against_every_city_on_the_map() {
             domination(&everything, pid)["city_total"],
             json!(on_the_map)
         );
+        assert_eq!(domination(&everything, pid)["unmet"], json!(0));
         assert_eq!(domination(&everything, pid)["target"], json!(3));
         assert_eq!(religious(&everything, pid)["city_total"], json!(on_the_map));
     }
@@ -2048,6 +2076,14 @@ fn domination_metric_counts_cities_against_every_city_on_the_map() {
         json!(2),
         "an empire the seat has not met is on no ledger"
     );
+    // The two other civilizations and the city-state.
+    let others = game
+        .players
+        .iter()
+        .filter(|player| player.id != 0 && (player.is_major() || player.is_city_state()));
+    let others = others.count();
+    assert!(others >= 2);
+    assert_eq!(domination(&alone, 0)["unmet"], json!(others));
     assert_eq!(
         religious(&alone, 0)["city_total"],
         Value::Null,
@@ -2058,6 +2094,7 @@ fn domination_metric_counts_cities_against_every_city_on_the_map() {
     let met = observation(&game, 0);
     assert_eq!(domination(&met, 1)["cities"], json!(1));
     assert_eq!(domination(&met, 0)["city_total"], json!(3));
+    assert_eq!(domination(&met, 0)["unmet"], json!(others - 1));
 
     std::sync::Arc::make_mut(&mut game.observed_public_empire_stats).insert(
         1,
@@ -2081,6 +2118,7 @@ fn domination_metric_counts_cities_against_every_city_on_the_map() {
         json!(on_the_map + 3),
         "the world denominator includes the host's additional cities"
     );
+    assert_eq!(domination(&reported, 0)["unmet"], json!(0));
 }
 
 /// The score race ends on the turn limit rather than at a threshold, so

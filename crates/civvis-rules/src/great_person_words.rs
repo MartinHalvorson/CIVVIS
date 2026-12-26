@@ -68,7 +68,7 @@ fn boosts(amount: f64, targets: Option<&GreatPersonBoostTargets>) -> String {
     }
     let mut said = format!("{eureka} for {}", list(&parts));
     if targets.grant_if_boosted {
-        said.push_str(", or the technology itself where you have its Eureka");
+        said.push_str(". A technology whose Eureka you already have is completed instead");
     }
     if targets.inspirations > 0 {
         let civics = random(targets.inspirations as f64, "civic", targets.eras);
@@ -87,11 +87,11 @@ fn effect(key: &str, n: f64, spec: &GreatPersonSpec) -> Option<String> {
         "science" => once("Science"),
         "culture" => once("Culture"),
         "envoys" => count(n, "Envoy"),
-        "governor_titles" => count(n, "Governor title"),
+        "governor_titles" => count(n, "Governor Title"),
         "relics" => count(n, "Relic"),
         "trade_capacity" => count(n, "more Trade Route"),
-        "annex_tile" => "Claims a tile for your largest city".into(),
-        "plot_luxury" => "A copy of a Luxury resource for your Capital".into(),
+        "annex_tile" => "Claims 1 more tile for your largest city".into(),
+        "plot_luxury" => "A copy of a Luxury resource from the map for your Capital".into(),
         "free_trader" => "A free Trader".into(),
         "free_quadrireme" => "A free Quadrireme".into(),
         "free_library" => "A free Library".into(),
@@ -132,7 +132,8 @@ fn effect(key: &str, n: f64, spec: &GreatPersonSpec) -> Option<String> {
             format!("{amount} Production toward a wonder{twice} (at Standard speed)")
         }
         "wonder_purchase" => {
-            "Gold buys Production for the wonder you are building, 2 Gold each".into()
+            "Spends your Gold on the wonder you are building, 2 for each Production it still needs"
+                .into()
         }
         "space_race_production" => {
             format!("{amount} Production toward a space race project (at Standard speed)")
@@ -153,7 +154,9 @@ fn effect(key: &str, n: f64, spec: &GreatPersonSpec) -> Option<String> {
         "oil_per_turn" => format!("+{amount} Oil a turn"),
         "coal_per_turn" => format!("+{amount} Coal a turn"),
         "destination_foreign_trade_gold" => {
-            format!("+{amount} Gold from each foreign Trade Route to the city")
+            format!(
+                "One of your cities gets +{amount} Gold from each foreign Trade Route that comes to it, and the city that sent it gets +{amount} Gold too"
+            )
         }
         "strategic_destination_trade_gold" => format!(
             "+{amount} Gold on your Trade Routes for each Strategic resource in the city they reach"
@@ -164,37 +167,40 @@ fn effect(key: &str, n: f64, spec: &GreatPersonSpec) -> Option<String> {
             number(n / 100.0)
         ),
         "trade_partner_tourism_pct" => {
-            format!("+{amount}% Tourism toward civilizations you trade with")
+            format!("+{amount}% Tourism toward civilizations you have a Trade Route to")
         }
         "artifact_tourism_pct" => format!("+{amount}% Tourism from Artifacts"),
-        "science_per_artifact" => once("Science for each Artifact you hold"),
+        "science_per_artifact" => once("Science for each Artifact in the city of yours that holds the most"),
         "science_per_natural_wonder" => {
-            once("Science for each natural wonder tile on and around the best spot you know")
+            once("Science for each natural wonder tile on or beside one land tile, the best you have seen")
         }
         "science_per_rainforest" => {
-            once("Science for each Rainforest tile on and around the best spot you know")
+            once("Science for each Rainforest tile on or beside one land tile, the best you have seen")
         }
         "science_per_adjacent_mountain" => {
-            once("Science for each Mountain around the best spot you know")
+            once("Science for each Mountain beside one land tile, the best you have seen")
         }
         "land_unit_promotion_level" => format!("{} for a land unit", count(n, "promotion")),
         "naval_unit_promotion_level" => format!("{} for a naval unit", count(n, "promotion")),
-        "land_unit_formation" if n >= 2.0 => "Makes a land unit an Army".into(),
-        "land_unit_formation" => "Makes a land unit a Corps".into(),
-        "naval_unit_formation" if n >= 2.0 => "Makes a naval unit an Armada".into(),
-        "naval_unit_formation" => "Makes a naval unit a Fleet".into(),
-        "land_unit_heal" => format!("Land units heal {amount} more HP a turn"),
+        "land_unit_formation" if n >= 2.0 => "Turns a land unit into an Army".into(),
+        "land_unit_formation" => "Turns a land unit into a Corps".into(),
+        "naval_unit_formation" if n >= 2.0 => "Turns a naval unit into an Armada".into(),
+        "naval_unit_formation" => "Turns a naval unit into a Fleet".into(),
+        "land_unit_heal" => format!("Your wounded land units heal {amount} more HP a turn"),
         "land_flanking_bonus_pct" => format!("+{amount}% flanking bonus for land units"),
         "naval_flanking_bonus_pct" => format!("+{amount}% flanking bonus for naval units"),
         "naval_combat_strength" => format!("+{amount} Combat Strength for naval units"),
-        "naval_sight" => format!("+{amount} sight for naval units"),
+        "naval_sight" => format!("Your naval units see {} farther", count(n, "tile")),
         "naval_ocean_access" => {
             "Naval units can cross Ocean before you have the technology for it".into()
         }
-        "naval_trade_plunder_pct" => format!("+{amount}% from plundering sea Trade Routes"),
+        "naval_trade_plunder_pct" => format!("+{amount}% Gold when a naval unit of yours plunders a Trade Route"),
         "war_weariness_reduction_pct" => format!("{amount}% less war weariness"),
         "diplomatic_visibility" => {
-            format!("+{} of diplomatic visibility", count(n, "level"))
+            format!(
+                "+{} of Diplomatic Visibility with every other civilization",
+                count(n, "level")
+            )
         }
         // Said with the Production it multiplies.
         "ancient_classical_wonder_multiplier" => return None,
@@ -209,7 +215,11 @@ fn keepsakes(kept: &CityKeepsakes) -> Vec<String> {
         (kept.housing, "Housing", "Housing"),
         (kept.amenities, "Amenity", "Amenities"),
         (kept.loyalty, "Loyalty a turn", "Loyalty a turn"),
-        (kept.appeal, "Appeal", "Appeal"),
+        (
+            kept.appeal,
+            "Appeal on every tile it owns",
+            "Appeal on every tile it owns",
+        ),
         (
             kept.district_slots,
             "more district than its Population allows",
@@ -243,7 +253,7 @@ fn keepsakes(kept: &CityKeepsakes) -> Vec<String> {
     }
     let mut said = Vec::new();
     if !plain.is_empty() {
-        said.push(format!("A city gets {}", list(&plain)));
+        said.push(format!("One of your cities gets {}", list(&plain)));
     }
     for (amount, reach, yields, of) in [
         (
@@ -261,26 +271,28 @@ fn keepsakes(kept: &CityKeepsakes) -> Vec<String> {
     ] {
         if amount != 0 || reach != 0 {
             said.push(format!(
-                "A city's {of} buildings give {amount} more {yields} and reach {reach} tiles farther"
+                "In one of your cities, the {of} buildings that serve other cities too give {amount} more {yields} and reach {reach} tiles farther"
             ));
         }
     }
     if kept.holy_site_science != 0 {
-        said.push("A Holy Site's adjacency bonus pays Science as well as Faith".into());
+        said.push(
+            "One of your Holy Sites pays its adjacency bonus in Science as well as Faith".into(),
+        );
     }
     if kept.adjacency_tourism != 0 {
-        said.push("A city's district adjacency bonuses pay Tourism too".into());
+        said.push("In one of your cities, each district's adjacency bonus pays Tourism too (half as much for Gold and Faith)".into());
     }
     if kept.happiness_yield_pct != 0 {
         said.push(format!(
-            "Your cities make {}% more of every yield but Food while Happy, and {}% while Ecstatic",
+            "Your Happy cities make {}% more of every yield but Food, and your Ecstatic cities {}% more",
             kept.happiness_yield_pct,
             2 * kept.happiness_yield_pct
         ));
     }
     if kept.military_unit_production_pct != 0 {
         said.push(format!(
-            "+{}% Production toward military units in your cities",
+            "+{}% Production toward military units in the cities you have now",
             kept.military_unit_production_pct
         ));
     }
@@ -291,21 +303,25 @@ fn gifts(gifts: &GreatPersonGifts) -> Vec<String> {
     let mut said = Vec::new();
     match gifts.errand {
         Some(GreatPersonErrand::AdjacentBarbarians) => {
-            said.push("Barbarian units beside them join you".into());
+            said.push("Every Barbarian unit beside one of your land units joins you".into());
         }
         Some(GreatPersonErrand::BecomeSuzerain) => {
             said.push(
-                "Makes you Suzerain of a city-state and removes everybody else's Envoys".into(),
+                "Makes you Suzerain of a city-state and removes everybody else's Envoys there"
+                    .into(),
             );
         }
         Some(GreatPersonErrand::AbsorbCityState) => {
-            said.push("A city-state you are Suzerain of joins your empire".into());
+            said.push(format!(
+                "A city-state you are Suzerain of joins your empire, and gets {} Loyalty a turn",
+                gifts.keeps.loyalty
+            ));
         }
         Some(GreatPersonErrand::EnemyDistricts) => {
             if let Some(unit) = &gifts.unit {
                 let unit = title(unit);
                 said.push(format!(
-                    "A {unit} on each undefended district of an enemy city"
+                    "A free {unit} on each empty, undefended district of an enemy city your troops have entered"
                 ));
             }
         }
@@ -321,7 +337,7 @@ fn gifts(gifts: &GreatPersonGifts) -> Vec<String> {
             if let Some(class) = &gifts.unit_class {
                 let class = title(class).to_lowercase();
                 said.push(format!(
-                    "A free unit, the newest {class} one you can train{trained}"
+                    "A free unit{trained}, the newest {class} one you can train"
                 ));
             }
         }
@@ -330,7 +346,10 @@ fn gifts(gifts: &GreatPersonGifts) -> Vec<String> {
         let names: Vec<String> = gifts.buildings.iter().map(|name| title(name)).collect();
         said.push(format!("Free buildings in a city: {}", list(&names)));
     }
-    said.extend(keepsakes(&gifts.keeps));
+    // Raffles's city was named with his errand.
+    if !matches!(gifts.errand, Some(GreatPersonErrand::AbsorbCityState)) {
+        said.extend(keepsakes(&gifts.keeps));
+    }
     said.extend(keepsakes(&gifts.every_city));
     said
 }
@@ -345,7 +364,10 @@ pub fn great_person_words(spec: &GreatPersonSpec) -> Vec<String> {
         .collect();
     said.extend(spec.gifts.as_deref().map(gifts).unwrap_or_default());
     if spec.charges > 1 {
-        said.push(format!("{0} charges: all of it {0} times", spec.charges));
+        said.push(format!(
+            "{} charges: each one does all of this",
+            spec.charges
+        ));
     }
     said
 }
@@ -376,8 +398,26 @@ mod tests {
         );
         assert_eq!(
             says("john_a_roebling"),
-            "A city gets 2 Housing and 1 Amenity · 2 charges: all of it 2 times"
+            "One of your cities gets 2 Housing and 1 Amenity · 2 charges: each one does all of this"
         );
         assert_eq!(says("gustavus_adolphus"), "A free Bombard with a promotion");
+        assert_eq!(
+            says("stamford_raffles"),
+            "A city-state you are Suzerain of joins your empire, and gets 10 Loyalty a turn"
+        );
+        assert_eq!(
+            says("zhang_heng"),
+            "The Eurekas for Celestial Navigation, Engineering and Mathematics. \
+             A technology whose Eureka you already have is completed instead"
+        );
+        assert_eq!(
+            says("alvar_aalto"),
+            "One of your cities gets 1 Appeal on every tile it owns"
+        );
+        assert_eq!(
+            says("ibn_khaldun"),
+            "One of your cities gets 2 Housing and 1 Amenity · Your Happy cities make 2% more of \
+             every yield but Food, and your Ecstatic cities 4% more"
+        );
     }
 }

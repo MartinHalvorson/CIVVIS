@@ -49,7 +49,7 @@ impl Game {
         {
             return 0.0;
         }
-        let progress = (self.game_progress_ratio(pid) * 100.0).round() as u32;
+        let progress = self.game_progress_percent(pid) as u32;
         let grown = |amount: u32| amount + 9 * amount * progress / 100;
         let (most, drop, least) = self.game_speed.policy_unlock_gold();
         let turns = self.turn.saturating_sub(changed + 1);

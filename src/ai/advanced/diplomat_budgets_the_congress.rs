@@ -14,6 +14,7 @@
 //!    explicitly return early when `self.victory_target.is_some()`, excluding
 //!    assigned Diplomatic seats from prioritizing `world_leader` or vetoing
 //!    rival Diplomatic match points.
+//!    (Since 2026-12-26 the veto is cast with an assigned victory as well.)
 //! 3. As first mover (`seat 0`) and DVP leader, casting `A:self` with 1 vote
 //!    loses 1-to-5 against five rivals voting `B:self` (`-2 DVP`, `+0`
 //!    prediction, while all five rivals earn `+1 DVP`), causing the Diplomatic

@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<Mod id="68ba6efa-9e24-4568-8a44-08180ed9d7e2" version="9">
+<Mod id="68ba6efa-9e24-4568-8a44-08180ed9d7e2" version="12">
   <Properties>
     <Name>CIVVIS AI fix</Name>
-    <Teaser>Face five CIVVIS playbooks in a regular game of Civilization VI.</Teaser>
-    <Description>In Single Player, open Create Game and leave Choose AI on CIVVIS - Mixed AI Strategies. Pick your difficulty and start with computer opponents. You can also face both CIVVIS and the original Firaxis AI in one game. To set a separate CIVVIS difficulty, open Advanced Setup and change CIVVIS bonuses before an Ancient Era start. No app is needed. With the free CIVVIS app open, the full CIVVIS engine plays your CIVVIS opponents.</Description>
+    <Teaser>Face CIVVIS opponents that specialize, adapt or build industry first.</Teaser>
+    <Description>In Single Player, open Create Game and leave Choose AI on CIVVIS - civvis.ai lineup. Rivals draw from the site’s ranked strategies and keep their identities across saves. You can also face both CIVVIS and the original Firaxis AI, choose a victory specialist or try ProdMaxxer for an industrial opening. In Advanced Setup, set CIVVIS bonuses to Lv 4 for no bonuses or Lv 8 for Deity. Network hosts can opt in under Choose AI. Network play is experimental. No app is needed. In Gathering Storm Single Player, the optional CIVVIS app runs the site’s full planners for these rivals.</Description>
     <Authors>CIVVIS</Authors>
     <EnabledByDefault>1</EnabledByDefault>
     <CompatibleVersions>1.2,2.0</CompatibleVersions>
@@ -13,7 +13,10 @@
     <Criteria id="CivvisRivalsOpponents" any="1">
       <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_LINEUP</ConfigurationId><Value>mixed</Value></ConfigurationValueMatches>
       <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_LINEUP</ConfigurationId><Value>strong</Value></ConfigurationValueMatches>
+      <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_LINEUP</ConfigurationId><Value>site</Value></ConfigurationValueMatches>
       <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_LINEUP</ConfigurationId><Value>jack</Value></ConfigurationValueMatches>
+      <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_LINEUP</ConfigurationId><Value>forward</Value></ConfigurationValueMatches>
+      <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_LINEUP</ConfigurationId><Value>foundry</Value></ConfigurationValueMatches>
       <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_LINEUP</ConfigurationId><Value>holy</Value></ConfigurationValueMatches>
       <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_LINEUP</ConfigurationId><Value>tourist</Value></ConfigurationValueMatches>
       <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_LINEUP</ConfigurationId><Value>moonshot</Value></ConfigurationValueMatches>

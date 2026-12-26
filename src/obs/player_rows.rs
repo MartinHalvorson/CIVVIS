@@ -22,9 +22,35 @@ struct CityAverages {
     p10_happiness: Option<(u32, f64)>,
 }
 
+/// The player rows of a spectator observation, built only for the seats a
+/// debugger condition or search objective reads. Their shared counts and
+/// each row live just for this one reading of the world.
+pub(crate) struct SpectatorRows<'a> {
+    standings: Standings<'a>,
+    rows: Vec<Option<Value>>,
+}
+
+impl<'a> SpectatorRows<'a> {
+    pub(crate) fn new(g: &'a Game, pid: usize) -> Self {
+        Self {
+            // No city list has been written. city_averages reads the same
+            // three values directly for the requested civilization.
+            standings: Standings::new(g, pid, true, CityMetrics::default()),
+            rows: vec![None; g.players.len()],
+        }
+    }
+
+    pub(crate) fn get(&mut self, seat: usize) -> Option<&Value> {
+        let player = self.standings.g.players.get(seat)?;
+        Some(self.rows[seat].get_or_insert_with(|| self.standings.row(player)))
+    }
+}
+
 /// What each row is read against, worked out once for all of them.
 pub(super) struct Standings<'a> {
-    viewer: &'a Viewer<'a>,
+    g: &'a Game,
+    pid: usize,
+    omniscient: bool,
     city_metrics: CityMetrics,
     /// Each civilization's cities, by its id. So are the lists below.
     cities: Vec<Vec<&'a City>>,
@@ -42,14 +68,21 @@ pub(super) struct Standings<'a> {
     /// for a rival whose cities a mirrored board cannot all see, and an empire
     /// the seat has not met is on no ledger, this one included.
     city_total: usize,
+    /// The living civilizations and city-states this seat has not met. Each
+    /// holds a city or more that `city_total` leaves out.
+    unmet: usize,
     /// The religion count is global, even in a host's fogged view. Only
     /// pair it with the city total when that ledger covers the whole map.
     religious_city_total: Option<usize>,
 }
 
 impl<'a> Standings<'a> {
-    pub(super) fn new(viewer: &'a Viewer<'a>, city_metrics: CityMetrics) -> Self {
-        let (g, pid, omniscient) = (viewer.g, viewer.pid, viewer.omniscient);
+    pub(super) fn new(
+        g: &'a Game,
+        pid: usize,
+        omniscient: bool,
+        city_metrics: CityMetrics,
+    ) -> Self {
         let mut cities: Vec<Vec<&City>> = vec![Vec::new(); g.players.len()];
         for city in g.cities.values() {
             if let Some(owned) = cities.get_mut(city.owner) {
@@ -67,6 +100,11 @@ impl<'a> Standings<'a> {
                     .unwrap_or(cities[player.id].len())
             })
             .sum();
+        let unmet = g
+            .players
+            .iter()
+            .filter(|player| player.alive && !omniscient && !g.has_met(pid, player.id))
+            .count();
         let knows_everyone = omniscient
             || g.players
                 .iter()
@@ -84,7 +122,9 @@ impl<'a> Standings<'a> {
             }
         }
         Self {
-            viewer,
+            g,
+            pid,
+            omniscient,
             city_metrics,
             units: count_units(g),
             totals: yield_totals(g),
@@ -98,19 +138,18 @@ impl<'a> Standings<'a> {
                 .max()
                 .unwrap_or(0),
             city_total,
+            unmet,
             religious_city_total: knows_everyone.then_some(city_total),
             cities,
         }
     }
 
     pub(super) fn rows(&self) -> Vec<Value> {
-        let Viewer {
-            g, pid, omniscient, ..
-        } = *self.viewer;
-        g.players
+        self.g
+            .players
             .iter()
             .map(|o| {
-                if omniscient || g.has_met(pid, o.id) {
+                if self.omniscient || self.g.has_met(self.pid, o.id) {
                     self.row(o)
                 } else {
                     unmet_row(o)
@@ -120,8 +159,8 @@ impl<'a> Standings<'a> {
     }
 
     fn row(&self, o: &Player) -> Value {
-        let (g, pid) = (self.viewer.g, self.viewer.pid);
-        let p = self.viewer.player();
+        let (g, pid) = (self.g, self.pid);
+        let p = &g.players[pid];
         let owner_cities = &self.cities[o.id];
         let public_stats = g.observed_public_empire_stats.get(&o.id);
         // Civ VI's diplomacy ribbon keeps every major's broad empire
@@ -234,6 +273,7 @@ impl<'a> Standings<'a> {
                     self.leading_score,
                     city_count,
                     self.city_total,
+                    self.unmet,
                     self.religious_city_total,
                 ))
             } else {
@@ -319,9 +359,9 @@ impl<'a> Standings<'a> {
 
     /// See the four averages in [`Self::row`].
     fn city_averages(&self, owner: usize) -> CityAverages {
-        let g = self.viewer.g;
+        let g = self.g;
         let cities = &self.cities[owner];
-        let inside_visible = (self.viewer.omniscient || owner == self.viewer.pid)
+        let inside_visible = (self.omniscient || owner == self.pid)
             && !g.observed_public_empire_stats.contains_key(&owner);
         if !inside_visible || cities.is_empty() {
             return CityAverages::default();

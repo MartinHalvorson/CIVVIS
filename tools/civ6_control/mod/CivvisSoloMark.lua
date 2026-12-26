@@ -11,6 +11,27 @@ end
 -- the CIVVIS program is away, and those CIVVIS has no agent for while it is here.
 -- (rivals/Observe.lua, `inTest`, reads it.)
 local rest = nil;
+-- Read the actual worker assignments once per load, after the app has
+-- answered the announcement. A stale reply must not seed another game.
+local planLoad = nil;
+local function plans()
+	if not planLoad or X.CivvisSoloPlans then return; end
+	if type(CivvisStatic) ~= "table" or type(CivvisStatic.attach) ~= "function" then return; end
+	local path = string.gsub(tostring(cfg.OrdersDb or ""), "['\\]", "");
+	if not CivvisStatic.attach(path, "civvisplans") then return; end
+	local ok, rows = pcall(function()
+		return DB.Query("SELECT seat, plan FROM civvisplans.solo_plans WHERE load_key = '" .. planLoad .. "'");
+	end);
+	pcall(function() DB.Query("DETACH DATABASE civvisplans"); end);
+	if not ok or type(rows) ~= "table" or not rows[1] then return; end
+	local found = {};
+	local valid = { holy = true, tourist = true, moonshot = true, swing = true, siege = true };
+	for _, row in ipairs(rows) do
+		local seat = tonumber(row.seat);
+		if seat and valid[row.plan] then found[seat] = row.plan; end
+	end
+	X.CivvisSoloPlans = found;
+end
 local function standIn()
 	if rest == nil then return; end
 	X.CivvisAiFixRest = CivvisSoloLive() and rest or nil;
@@ -18,6 +39,7 @@ end
 local function mark(pid, human)
 	standIn();
 	if human and not CivvisSoloLive() then return; end
+	if human then pcall(plans); end
 	PlayerConfigurations[pid]:SetSlotStatus(human and SlotStatus.SS_TAKEN or SlotStatus.SS_COMPUTER);
 	Network.BroadcastPlayerInfo(pid);
 end
@@ -739,18 +761,36 @@ ContextPtr:SetUpdate(function(dt)
 		X.CivvisSoloClose(open.seat, "timeout");
 	end
 end);
--- The person has ended their turn and the next player's has not begun: the last
--- moment the next seat can be marked (measured, solo-20261224T062024Z t37).
-Events.LocalPlayerTurnEnd.Add(function()
-	local me = home();
-	if me == nil then return; end
+local function afterPerson(me)
 	-- This one's turn is the very next, with nobody's in between.
 	local nextSeat = X.CivvisSoloAfter(me);
 	if nextSeat ~= nil then mark(nextSeat, true); end
+end
+-- The person has ended their turn and the next player's has not begun: the last
+-- moment the next seat can be marked (measured, solo-20261224T062024Z t37).
+Events.LocalPlayerTurnEnd.Add(function()
+	if X.CivvisSoloMark ~= thisMark then return; end
+	local me = home();
+	if me == nil then return; end
+	local loading = X.CivvisSoloLoading;
+	if cfg.RequireHarness == true and loading then
+		-- On a fast reload the human turn can end before either load event
+		-- identifies the rivals. Wait for the current lineup and a visible
+		-- controller. PlayerTurnStarted cancels this if the core moves on.
+		if (loading.active == nil or loading.active == me) and not GameConfiguration.IsAnyMultiplayer()
+			and Players[me] and Players[me]:IsHuman() then
+			loading.ended = me;
+		end
+		return;
+	end
+	afterPerson(me);
 end);
 -- Civ VI can refuse, when a trade has just opened for one, and hands the person their
 -- turn back. Still marked, that seat would answer none of their deals.
 Events.LocalPlayerTurnBegin.Add(function()
+	if X.CivvisSoloMark ~= thisMark then return; end
+	local loading = X.CivvisSoloLoading;
+	if cfg.RequireHarness == true and loading then loading.ended = nil; return; end
 	local me = home();
 	if me == nil then return; end
 	local nextSeat = X.CivvisSoloAfter(me);
@@ -822,16 +862,30 @@ end
 -- One line for the CIVVIS program: which seats it is to play in this game, and what it
 -- needs to share the races out between them (civ6_solo.py, `share_out`). The seed names
 -- the game, so a save goes on with the goals it had. Without these the seats still play.
-local function announce(list, lineup)
-	local races = "";
+local function announce(list, lineup, agents)
+	local races = agents or "";
+	if lineup == "mixed" or lineup == "strong" or lineup == "split" then
+		pcall(function()
+			local saved = {};
+			for _, id in ipairs(list) do
+				local player = Players[id];
+				local memory = player and player.GetProperty and player:GetProperty("CivvisRivalsMemory1");
+				local lane = type(memory) == "string" and memory:match("^%a+|(%a+)|%d+|%d+$");
+				if lane then saved[#saved + 1] = string.format('"%d":"%s"', id, lane); end
+			end
+			if #saved > 0 then races = ',"saved_plans":{' .. table.concat(saved, ",") .. '}'; end
+			if cfg.SoloRoster then planLoad = X.CivvisSoloLoad; end
+		end);
+	end
 	-- In brackets: a save from before the setting has no value at all for it, not nil,
 	-- and `tostring()` of that is an error (single-20261225T164154Z t64).
 	local bonuses = tostring((GameConfiguration.GetValue("CIVVIS_BONUSES")));
 	-- Announce the request separately. Each rival reports what the game
 	-- actually gave it when it takes its turn.
-	local requested = tonumber((bonuses:match("^ai([1-8])$") or bonuses:match("^lv(%d+)$")));
+	local requested = bonuses == "fair4" and 4 or tonumber((bonuses:match("^ai([1-8])$") or bonuses:match("^lv(%d+)$")));
 	if requested and requested >= 1 and requested <= 10 then
-		races = string.format(',"requested_difficulty":%d', requested);
+		races = races .. string.format(',"requested_difficulty":%d', requested);
+		if bonuses == "fair4" then races = races .. ',"fair_prince":true'; end
 	end
 	pcall(function()
 		local open, barred = {}, {};
@@ -855,6 +909,9 @@ local function announce(list, lineup)
 			tostring(GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED")), table.concat(open, ","), table.concat(barred, ","));
 	end);
 	pcall(function()
+		if X.CivvisSoloLoad then
+			races = races .. ',"load_id":"' .. X.CivvisSoloLoad .. '"';
+		end
 		local ok, alive = pcall(aliveSeats, list);
 		if not ok then alive = table.concat(list, ","); end
 		Automation.Log(string.format('CIVVISJSON {"ctx":"solo","kind":"solo_game","run":"%s","turn":%d,"alive_seats":[%s],"seats":[%s],'
@@ -878,8 +935,10 @@ local function announce(list, lineup)
 	end);
 end
 local function start()
+	planLoad, X.CivvisSoloPlans = nil, nil;
 	-- An earlier game may have been left in the middle of a rival's turn.
 	X.CivvisSoloSeats, X.CivvisAiFixRest, X.CivvisSoloOpen = {}, nil, nil;
+	X.CivvisSoloLoad = nil;
 	X.CivvisSoloAsks, X.CivvisSoloMail, X.CivvisSoloFights = nil, {}, nil;
 	X.CivvisSoloWelcome, X.CivvisSoloWooed = nil, nil;
 	if GameConfiguration.IsAnyMultiplayer() then return; end
@@ -888,9 +947,38 @@ local function start()
 	-- was not there when this game loaded, so no seat has one: Civ VI and the mod's
 	-- own AI play them all until the game is loaded again.
 	if not CivvisSoloLive() then return; end
+	-- Take the mod's deal, including the plans saved before a Workshop
+	-- update. A partial read must leave *all* rivals with the mod.
+	local agents;
+	local deal;
+	if lineup == "site" or (not lineup and X.CivvisRivalsSite) then
+		local ok, read = pcall(X.CivvisRivalsSite);
+		if not ok then return; end
+		if type(read) == "string" then lineup, deal = "site", read; end
+	end
+	if lineup == "site" then
+		if not cfg.SoloNamed or not deal then return; end
+		local bySeat, rows = {}, {};
+		for id, name in deal:gmatch("(%d+)=(%a+)") do bySeat[tonumber(id)] = name; end
+		for i, id in ipairs(list) do
+			if not bySeat[id] then return; end
+			rows[i] = string.format('"%d":"%s"', id, bySeat[id]);
+		end
+		agents = ',"site_agents":{' .. table.concat(rows, ",") .. '}';
+	end
+	-- Identify this load without using the game's random stream. A failed
+	-- read leaves the rivals with the game until the next load callback.
+	if cfg.SoloLoadCheck == true and #list > 0 then
+		local rows = DB.Query("SELECT hex(randomblob(16)) AS load_id");
+		local id = rows and rows[1] and rows[1].load_id;
+		if type(id) ~= "string" or #id ~= 32 or not id:match("^[0-9A-F]+$") then
+			error("could not identify this Single Player load");
+		end
+		X.CivvisSoloLoad = id;
+	end
 	X.CivvisSoloSeats, rest = found, others;
 	standIn();
-	announce(list, lineup);
+	announce(list, lineup, agents);
 	return #list > 0;
 end
 -- Our own trial games name their seats beforehand; a person's game is looked at once.
@@ -900,6 +988,7 @@ end
 -- still hidden, and the first rival's turn never ended (single-20261225T164154Z t64).
 local playing = nil;
 local function show()
+	if X.CivvisSoloMark ~= thisMark then return; end
 	if playing == nil and cfg.RequireHarness ~= true then playing = true; end
 	if playing == nil then
 		local ok, found = pcall(start);
@@ -911,6 +1000,11 @@ local function show()
 		end
 	end
 	if playing then ContextPtr:SetHide(false); end
+	if playing == nil then return; end
+	local loading = X.CivvisSoloLoading;
+	X.CivvisSoloLoading = nil;
+	local ended = loading and loading.ended;
+	if playing and ended ~= nil and home() == ended then afterPerson(ended); end
 end
 Events.LoadGameViewStateDone.Add(show);
 Events.LoadScreenClose.Add(show);

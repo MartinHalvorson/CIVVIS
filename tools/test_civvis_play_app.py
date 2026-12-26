@@ -55,6 +55,72 @@ class FakeChild:
         return self.exit
 
 
+class AReportEverybodyCanRead(unittest.TestCase):
+    """The site files a report as a public issue."""
+
+    @staticmethod
+    def at(text: str) -> str:
+        """No file here spells somebody's home (`test_no_personal_information.py`)."""
+        return text.replace("HOMES", "Users")
+
+    def test_no_folder_names_a_person(self):
+        jane, neil = Path(self.at("/HOMES/jane")), Path(self.at("/HOMES/O'Neil Li"))
+        for home, said, want in (
+            (jane, "runs: /HOMES/jane/civvis-civ6-runs/hotseat", "runs: /HOMES/(you)/civvis-civ6-runs/hotseat"),
+            (jane, r"C:\HOMES\Jane\Documents", r"C:\HOMES\(you)\Documents"),
+            (jane, r'{"path": "C:\\HOMES\\Jane\\AppData"}', r'{"path": "C:\\HOMES\\(you)\\AppData"}'),
+            (jane, "/home/jane: no such folder", "/home/(you): no such folder"),
+            (jane, r"C:\HOMES\Jane\OneDrive - Contoso Ltd\Documents", r"C:\HOMES\(you)\OneDrive\Documents"),
+            (jane, "saved as Jane_2.Civ6Save by JANE", "saved as (you)_2.Civ6Save by (you)"),
+            (jane, "janet and trajane stay", "janet and trajane stay"),
+            (neil, r"D:\HOMES\O'Neil Li\Saved Games", r"D:\HOMES\(you)\Saved Games"),
+            (jane, "/HOMES/somebody else/x", "/HOMES/(you)/x"),
+            (Path(self.at("/HOMES/al")), "/HOMES/al/x: also al", "/HOMES/(you)/x: also al"),
+            (jane, "turn 12: 5 of 5 rivals", "turn 12: 5 of 5 rivals"),
+        ):
+            with self.subTest(said=said):
+                self.assertEqual(window.without_names(self.at(said), home), self.at(want))
+
+    def test_it_fits_the_form_and_keeps_the_end_of_the_log(self):
+        page = (HERE.parent / "beta" / "landing.html").read_text(encoding="utf-8")
+        takes = int(re.search(r'<textarea id="report-details" maxlength="(\d+)"', page)[1])
+        self.assertLess(window.REPORT_LIMIT, takes, "no room left to say what happened")
+        self.assertIn('location.hash !== "#report"', page)
+        self.assertTrue(window.REPORT_URL.endswith("/home/?kind=issue#report"))
+        self.assertIn('.get("kind") === "issue") form.querySelector(\'[data-kind="issue"]\').click();', page)
+        self.assertIn('data-kind="issue" aria-pressed="false">Report an issue<', page)
+        home = Path(self.at("/HOMES/jane"))
+        lines = [f"line {number} in {home}/x" for number in range(900)] + ["the fault"]
+        view = window.View(phase="failed", title="CIVVIS stopped", body=f"See {home}/x")
+        said = window.report_text("CIVVIS bundle (rev 1234)", view, window.Snapshot(), "quick", lines, home)
+        self.assertLessEqual(len(said), window.REPORT_LIMIT)
+        self.assertTrue(said.startswith("CIVVIS bundle (rev 1234)\n"))
+        self.assertIn(self.at("On screen: CIVVIS stopped See /HOMES/(you)/x"), said)
+        self.assertTrue(said.endswith("\nthe fault"))
+        self.assertRegex(said, r"\n\nLog:\nline \d+ in ")
+        self.assertNotIn("jane", said)
+        empty = window.report_text("b", None, window.Snapshot(), "quick", [], home)
+        self.assertTrue(empty.endswith("Log:\nnone yet"))
+
+    def test_the_link_copies_it_and_opens_the_form(self):
+        app_window = mock.Mock(spec=["note", "session", "bundle_line", "view", "vars", "root"])
+        app_window.session.snapshot = window.Snapshot(log_tail=["what went wrong"])
+        app_window.bundle_line, app_window.view = "CIVVIS bundle", None
+        app_window.vars = {"setup": mock.Mock(get=lambda: "quick")}
+        for broken in (False, True):
+            with self.subTest(clipboard_broken=broken), mock.patch.object(window, "open_url") as opened:
+                app_window.root.clipboard_append.reset_mock()
+                app_window.root.clipboard_clear.side_effect = RuntimeError if broken else None
+                window.App.act(app_window, "report")
+                opened.assert_called_once_with(window.REPORT_URL)
+                self.assertEqual("copied" in app_window.note, not broken)
+                self.assertEqual(app_window.root.clipboard_append.called, not broken)
+                if not broken:
+                    self.assertIn("what went wrong", app_window.root.clipboard_append.call_args.args[0])
+                    self.assertIn("Anybody can read", app_window.note)
+        self.assertIn('("Report a problem", "report")', SOURCE)
+
+
 class ScreensTest(unittest.TestCase):
     def test_every_screen_derive_can_return_has_a_sample_that_reaches_it(self):
         """Discovered from the source, so a screen added later without a
@@ -95,7 +161,7 @@ class ScreensTest(unittest.TestCase):
             self.assertIn(phrase, window.SINGLE_NOTE)
         steps = " ".join(window.SINGLE_STEPS)
         for phrase in ("Choose AI", "Ancient Era", "Advanced Setup", "CIVVIS bonuses",
-                       "Match game difficulty", "Saves keep"):
+                       "Match game difficulty", "Lv 4 with no bonuses", "Saves keep"):
             self.assertIn(phrase, steps)
 
     def test_single_player_checks_each_living_rival_against_the_chosen_level(self):
@@ -107,9 +173,15 @@ class ScreensTest(unittest.TestCase):
 
         for level, name in enumerate(window.ai_bonuses.PICKER_NAMES, 1):
             self.assertIn("Checking " + name, show({"1": level}, level).body)
-            self.assertIn("confirmed at " + name,
+            self.assertIn("bonus level confirmed at " + name,
                           show({"1": level, "3": level, "5": 2}, level).body)
         self.assertNotIn("Checking", show({}, None).body)
+        both = {"1": 4, "3": 4}
+        self.assertIn("with Firaxis bonuses", show(both, 4).body)
+        self.assertIn("with no bonuses", show(both, 4, fair_prince=True).body)
+        unverified = show(both, 4, fair_prince=True, bonus_error=True)
+        self.assertEqual(unverified.tone, "warn")
+        self.assertNotIn("confirmed", unverified.body)
         for flagged in (False, True):
             different = show({"1": 1, "3": 1}, bonus_error=flagged)
             self.assertEqual(different.tone, "warn")
@@ -1366,6 +1438,7 @@ class SessionTest(unittest.TestCase):
             self.assertEqual("Checking Lv 8 (Deity)" in self.session.view().body, not shown)
         self.session.take(self.reading(**up, single=dict(current, pending_units=["1/1"])))
         self.assertIn("retry", self.session.view().body)
+        self.assertNotIn("confirmed", self.session.view().body)
         self.session.take(self.reading(**up, single=dict(current, bonus_error=True)))
         self.assertEqual(self.session.view().tone, "warn")
         self.assertNotIn("confirmed", self.session.view().body)

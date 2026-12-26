@@ -278,8 +278,6 @@ pub(super) struct GameSer {
     deforestation_points: i32,
     #[serde(default)]
     deforestation_turns: u32,
-    #[serde(default)]
-    meteor_strikes: u32,
     #[serde(default = "default_disaster_intensity")]
     disaster_intensity: u8,
     #[serde(
@@ -299,6 +297,8 @@ pub(super) struct GameSer {
     fires: Vec<Fire>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     black_swans: Vec<BlackSwan>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    lost_wonders: BTreeSet<Name>,
     #[serde(default)]
     retired_great_people: BTreeSet<String>,
     #[serde(default)]
@@ -459,7 +459,6 @@ impl From<GameSer> for Game {
             forest_at_start: s.forest_at_start,
             deforestation_points: s.deforestation_points,
             deforestation_turns: s.deforestation_turns,
-            meteor_strikes: s.meteor_strikes,
             disaster_intensity: s.disaster_intensity,
             disaster_frequency: s.disaster_frequency,
             game_modes: s.game_modes.into(),
@@ -468,6 +467,7 @@ impl From<GameSer> for Game {
             droughts: s.droughts,
             fires: s.fires,
             black_swans: s.black_swans,
+            lost_wonders: s.lost_wonders.into(),
             retired_great_people: s.retired_great_people.into(),
             great_person_offer_costs: s.great_person_offer_costs.into(),
             pending_deals: s.pending_deals,
@@ -579,7 +579,7 @@ fn saved_rules(s: &GameSer) -> Arc<Rules> {
     if s.map.tiles.values().any(|tile| tile.terrain == "unknown") {
         // Mirror-only terrain is injected after normal ruleset loading so it
         // survives a save round trip without changing the audited fingerprint.
-        Arc::make_mut(&mut rules).enable_unknown_terrain();
+        Rules::edit(&mut rules).enable_unknown_terrain();
     }
     let majors = s.players.iter().filter(|player| player.is_major());
     let civs: Vec<String> = majors.map(|player| player.civ.clone()).collect();
@@ -587,7 +587,7 @@ fn saved_rules(s: &GameSer) -> Arc<Rules> {
         .iter()
         .any(|civ| !leader_roster::uses_civ6_mechanics(civ))
     {
-        leader_roster::install_neutral_identities(Arc::make_mut(&mut rules), &civs);
+        leader_roster::install_neutral_identities(Rules::edit(&mut rules), &civs);
     }
     rules
 }
@@ -864,7 +864,6 @@ impl From<Game> for GameSer {
             forest_at_start: g.forest_at_start,
             deforestation_points: g.deforestation_points,
             deforestation_turns: g.deforestation_turns,
-            meteor_strikes: g.meteor_strikes,
             disaster_intensity: g.disaster_intensity,
             disaster_frequency: g.disaster_frequency,
             game_modes: g.game_modes.into_inner(),
@@ -873,6 +872,7 @@ impl From<Game> for GameSer {
             droughts: g.droughts,
             fires: g.fires,
             black_swans: g.black_swans,
+            lost_wonders: g.lost_wonders.into_inner(),
             retired_great_people: g.retired_great_people.into_inner(),
             great_person_offer_costs: g.great_person_offer_costs.into_inner(),
             pending_deals: g.pending_deals,

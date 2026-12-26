@@ -780,6 +780,10 @@ fn named_merchants_annex_tiles_and_apply_exact_trade_and_oil_effects() {
         ends: game.turn + 30,
     });
     game.players[0].techs.insert(crate::name!("refining"));
+    // A route finds what the far city's owner can see.
+    for tech in ["bronze_working", "animal_husbandry"] {
+        game.players[1].techs.insert(Name::new(tech));
+    }
     // The Renaissance and Industrial Merchants the roster had no entry for.
     // `gold` pays once per charge, as Crassus' 60 x 3 shows above, and these
     // two carry one charge each.
@@ -805,10 +809,11 @@ fn named_merchants_annex_tiles_and_apply_exact_trade_and_oil_effects() {
         game.trade_route_yields(0, foreign_city).gold - game.route_yields(foreign_city, false).gold,
         4.0
     );
+    // Improved or not, a source in reach counts.
     game.map.tiles.get_mut(&resource_tiles[0]).unwrap().pillaged = true;
     assert_eq!(
         game.trade_route_yields(0, foreign_city).gold - game.route_yields(foreign_city, false).gold,
-        2.0
+        4.0
     );
     game.map.tiles.get_mut(&resource_tiles[0]).unwrap().pillaged = false;
     assert_eq!(game.strategic_resource_rate(0, "oil"), 3.0);
@@ -1567,9 +1572,9 @@ fn the_opening_offer_of_every_class_is_pinned() {
     }
 }
 
-/// The class lists built at load name, at every step, the person the walk
-/// over the whole ruleset names: for every class, retiring its people one at
-/// a time in the order offered, and with a ruleset that has no lists at all.
+/// The class lists name, at every step, the person the walk over the whole
+/// ruleset names: for every class, retiring its people one at a time in the
+/// order offered, and after the rules were edited.
 #[test]
 fn great_people_listed_by_kind_offer_who_the_walk_offers() {
     let (mut game, _, _) = scientist_game(7);
@@ -1591,7 +1596,6 @@ fn great_people_listed_by_kind_offer_who_the_walk_offers() {
         .map(|spec| spec.kind.clone())
         .collect();
     assert!(kinds.len() >= 9, "{kinds:?}");
-    assert!(!game.rules.great_people_by_kind.is_empty());
     let mut offered = 0;
     for kind in kinds.iter().map(String::as_str).chain(["no_such_class"]) {
         loop {
@@ -1606,9 +1610,8 @@ fn great_people_listed_by_kind_offer_who_the_walk_offers() {
     }
     assert_eq!(offered, game.rules.great_people.len());
 
-    // A ruleset edited after load no longer matches its lists, and walks:
-    // trimmed, added to, and with one person swapped for another (the
-    // totals agree, a listed person is gone).
+    // Edited rules list the people they have: trimmed, added to, and with one
+    // person swapped for another.
     game.retired_great_people.clear();
     game.great_person_offer_costs.clear();
     let loaded = game.rules.clone();
@@ -1616,7 +1619,7 @@ fn great_people_listed_by_kind_offer_who_the_walk_offers() {
     let scientist = first(&game, "scientist");
     let removed = scientist.clone();
     let swapped = scientist.clone();
-    type Edit = Box<dyn Fn(&mut crate::rules::Rules)>;
+    type Edit = Box<dyn Fn(&mut crate::rules::RuleSheet)>;
     let edits: Vec<Edit> = vec![
         Box::new(move |rules| rules.great_people.retain(|id, _| id != removed.as_str())),
         Box::new(|rules| {
@@ -1638,24 +1641,13 @@ fn great_people_listed_by_kind_offer_who_the_walk_offers() {
     ];
     for (index, edit) in edits.iter().enumerate() {
         game.rules = loaded.clone();
-        edit(std::sync::Arc::make_mut(&mut game.rules));
+        edit(game.edit_rules());
         for kind in &kinds {
             let asked = game
                 .current_great_person(kind)
                 .map(|(id, _)| id.to_string());
             assert_eq!(asked, walk(&game, kind), "edit {index}, {kind}");
         }
-    }
-
-    // A ruleset put together without the loader carries no lists, and walks.
-    game.rules = loaded;
-    std::sync::Arc::make_mut(&mut game.rules).great_people_by_kind = Default::default();
-    for kind in &kinds {
-        let walked = game
-            .current_great_person(kind)
-            .map(|(id, _)| id.to_string());
-        assert_eq!(walked, walk(&game, kind), "{kind}");
-        assert!(walked.is_some(), "{kind}");
     }
 }
 

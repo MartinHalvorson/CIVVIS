@@ -751,7 +751,7 @@ fn the_live_city_ceiling_reads_the_map_through_the_fog() {
 
     // Fog everything beyond six rings of the capital, the way the live
     // mirror carries only revealed terrain (plus a thin frontier).
-    std::sync::Arc::make_mut(&mut game.rules).enable_unknown_terrain();
+    game.edit_rules().enable_unknown_terrain();
     let capital = game.cities.values().find(|c| c.owner == 0).unwrap().pos;
     let mut fogged_board = game.clone();
     let far: Vec<Pos> = fogged_board
@@ -7804,7 +7804,7 @@ fn culture_production_trains_one_archaeologist_for_available_artifact_slots() {
     let mut game = Game::new(2, 24, 16, 7_100, 1_500, 0);
     // The museum needs its Theater Square, whose festival costs less than an
     // Archaeologist this early. The question here is the empty slot.
-    Arc::make_mut(&mut game.rules)
+    game.edit_rules()
         .projects
         .get_mut("theater_square_festival")
         .unwrap()
@@ -7935,7 +7935,7 @@ fn district_project_search_extends_only_concrete_great_person_races() {
         game.current_great_person("scientist").map(|(id, _)| id),
         Some("euclid")
     );
-    let award = game.project_completion_gpp_awards(0, city, "campus_research_grants")["scientist"];
+    let award = game.project_completion_gpp_awards(0, "campus_research_grants")["scientist"];
     let cost = game.gp_cost(0, "scientist");
     game.players[0]
         .gpp
@@ -8055,7 +8055,7 @@ fn opening_gpp_projects_wait_except_for_prophets_and_exceptional_scientists() {
 
     let aryabhata_cost = game.great_person_market_cost(&game.rules.great_people["aryabhata"]);
     game.name_great_person_offer("scientist", Some("aryabhata"), aryabhata_cost);
-    let award = game.project_completion_gpp_awards(0, city, "campus_research_grants")["scientist"];
+    let award = game.project_completion_gpp_awards(0, "campus_research_grants")["scientist"];
     assert_eq!(
         game.current_great_person("scientist").map(|(id, _)| id),
         Some("aryabhata"),
@@ -9406,6 +9406,8 @@ fn advanced_trade_routes_value_named_great_person_destination_gold() {
         "great_person:strategic_destination_trade_gold".to_string(),
         2,
     );
+    assert_eq!(value(&game), city_bonus, "its owner cannot see the Iron");
+    game.players[1].techs.insert(crate::name!("bronze_working"));
     assert!(value(&game) > city_bonus);
 }
 

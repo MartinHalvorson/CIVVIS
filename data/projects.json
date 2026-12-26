@@ -99,6 +99,25 @@
       "completion_loyalty": 20
     }
   },
+  "carnival": {
+    "cost": 25,
+    "district": "street_carnival",
+    "alternate_districts": [
+      "copacabana"
+    ],
+    "repeatable": true,
+    "cost_progression_max_pct": 1500,
+    "completion_gpp": {
+      "engineer": 5,
+      "merchant": 5,
+      "writer": 5,
+      "artist": 5,
+      "musician": 5
+    },
+    "effects": {
+      "amenity_while_active": 1
+    }
+  },
   "send_aid": {
     "cost": 200,
     "host_competitions": [
@@ -311,5 +330,43 @@
     "district": "cothon",
     "repeatable": true,
     "cost_progression_max_pct": 1500
+  },
+  "court_festival": {
+    "cost": 65,
+    "district": "theater_square",
+    "leader": "LEADER_CATHERINE_DE_MEDICI_ALT",
+    "repeatable": true,
+    "cost_progression_max_pct": 1500,
+    "effects": {
+      "culture_per_spare_luxury": 50,
+      "tourism_per_spare_luxury": 50
+    }
+  },
+  "lijia_faith": {
+    "cost": 1000,
+    "leader": "LEADER_YONGLE",
+    "repeatable": true,
+    "cost_progression_max_pct": 1500,
+    "ongoing_yields": {
+      "faith": 50
+    }
+  },
+  "lijia_food": {
+    "cost": 1000,
+    "leader": "LEADER_YONGLE",
+    "repeatable": true,
+    "cost_progression_max_pct": 1500,
+    "ongoing_yields": {
+      "food": 50
+    }
+  },
+  "lijia_gold": {
+    "cost": 1000,
+    "leader": "LEADER_YONGLE",
+    "repeatable": true,
+    "cost_progression_max_pct": 1500,
+    "ongoing_yields": {
+      "gold": 100
+    }
   }
 }

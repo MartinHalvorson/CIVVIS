@@ -8,7 +8,8 @@
 //! - the exponent is over the multiplier too, `10 + (6 × grown)^1.3`;
 //! - the price follows the game speed, so it is half of that at Online;
 //! - `grown` is the tiles this city's own Culture has taken. A tile bought
-//!   with Gold does not raise the price of the next one.
+//!   with Gold does not raise the price of the next one, nor does one that came
+//!   free: Russia's opening five, a finished Wonder's two, a Lavra's.
 
 use super::*;
 

@@ -89,72 +89,6 @@ struct CivMovementSpecial {
     levied_unit_movement: f64,
 }
 
-#[cfg_attr(test, allow(dead_code))]
-struct MovementTreeEffect {
-    tech_mask: u128,
-    civic_mask: u128,
-    tech_bits: Box<[(u8, f64)]>,
-    civic_bits: Box<[(u8, f64)]>,
-    all_positive: bool,
-}
-
-#[cfg_attr(test, allow(dead_code))]
-impl MovementTreeEffect {
-    fn from_rules(rules: &crate::rules::Rules, effect: Name) -> Option<Self> {
-        let sources = rules.tree_effects.get_key_value(effect)?.1;
-        if !sources.all_in_mask {
-            return None;
-        }
-        let all_positive = sources.tech_bits.iter().all(|&(_, v)| v > 0.0)
-            && sources.civic_bits.iter().all(|&(_, v)| v > 0.0);
-        Some(Self {
-            tech_mask: sources.tech_mask,
-            civic_mask: sources.civic_mask,
-            tech_bits: sources.tech_bits.clone().into_boxed_slice(),
-            civic_bits: sources.civic_bits.clone().into_boxed_slice(),
-            all_positive,
-        })
-    }
-
-    #[inline]
-    fn is_positive(&self, tb: u128, cb: u128) -> bool {
-        let tm = tb & self.tech_mask;
-        let cm = cb & self.civic_mask;
-        if tm == 0 && cm == 0 {
-            return false;
-        }
-        if self.all_positive {
-            return true;
-        }
-        self.eval(tb, cb) > 0.0
-    }
-
-    #[inline]
-    fn eval(&self, tb: u128, cb: u128) -> f64 {
-        let tm = tb & self.tech_mask;
-        let cm = cb & self.civic_mask;
-        if tm == 0 && cm == 0 {
-            return -0.0;
-        }
-        let mut total = -0.0;
-        if tm != 0 {
-            for &(bit, value) in &self.tech_bits {
-                if (tm & (1u128 << bit)) != 0 {
-                    total += value;
-                }
-            }
-        }
-        if cm != 0 {
-            for &(bit, value) in &self.civic_bits {
-                if (cm & (1u128 << bit)) != 0 {
-                    total += value;
-                }
-            }
-        }
-        total
-    }
-}
-
 /// A Trader's entry in [`MovementTables::unit_class_id`]: it shares a tile with anybody.
 const TRADER_CLASS: u8 = u8::MAX;
 
@@ -179,6 +113,7 @@ pub(crate) struct MovementTables {
     promo_hills_move_cost: Vec<f64>,
     promo_amphibious: Vec<f64>,
     promo_ignore_shores: Vec<f64>,
+    promo_ignore_rivers: Vec<f64>,
     promo_move_after_attack: Vec<f64>,
     promo_scale_cliffs: Vec<f64>,
     /// `effects["adjacent_movement"]` for `spec.class == "support"` units, indexed by `Name::id()`.
@@ -196,23 +131,12 @@ pub(crate) struct MovementTables {
     civ_mana_first_mask: u64,
     rules_grant_knarr: bool,
     rules_grant_mana: bool,
-    #[cfg_attr(test, allow(dead_code))]
-    ocean_nav_tree: Option<MovementTreeEffect>,
-    #[cfg_attr(test, allow(dead_code))]
-    naval_move_tree: Option<MovementTreeEffect>,
-    #[cfg_attr(test, allow(dead_code))]
-    embarked_move_tree: Option<MovementTreeEffect>,
-    gdr_move_tree: Option<MovementTreeEffect>,
-    builder_embark_tree: Option<MovementTreeEffect>,
-    trader_embark_tree: Option<MovementTreeEffect>,
-    land_embark_tree: Option<MovementTreeEffect>,
     naval_move_wonders: Box<[(Name, f64)]>,
     guru_adj_wonders: Box<[(Name, f64)]>,
     strictly_positive_moves_and_costs: bool,
     pub(super) min_non_road_step_cost: f64,
     pub(super) min_road_step_cost: f64,
     pub(super) golden_gate_bridge: Name,
-    shipbuilding_bit: (u128, bool),
 }
 
 impl MovementTables {
@@ -364,7 +288,9 @@ impl MovementTables {
             {
                 flags |= u16::from(MOV_U_IGNORES_TERRAIN);
             }
-            if spec.ignores_river_movement_cost {
+            if spec.ignores_river_movement_cost
+                || spec.effects.get("ignore_rivers").copied().unwrap_or(0.0) > 0.0
+            {
                 flags |= u16::from(MOV_U_IGNORES_RIVER);
             }
             if !matches!(domain, Some("sea" | "air")) && name != names.giant_death_robot {
@@ -437,6 +363,7 @@ impl MovementTables {
         let mut promo_hills_move_cost = Vec::new();
         let mut promo_amphibious = Vec::new();
         let mut promo_ignore_shores = Vec::new();
+        let mut promo_ignore_rivers = Vec::new();
         let mut promo_move_after_attack = Vec::new();
         let mut promo_scale_cliffs = Vec::new();
         for (&name, spec) in &rules.promotions {
@@ -447,6 +374,7 @@ impl MovementTables {
                 promo_hills_move_cost.resize(id + 1, 0.0);
                 promo_amphibious.resize(id + 1, 0.0);
                 promo_ignore_shores.resize(id + 1, 0.0);
+                promo_ignore_rivers.resize(id + 1, 0.0);
                 promo_move_after_attack.resize(id + 1, 0.0);
                 promo_scale_cliffs.resize(id + 1, 0.0);
             }
@@ -462,6 +390,7 @@ impl MovementTables {
                     spec.effects.get("hills_move_cost").copied().unwrap_or(0.0);
                 promo_amphibious[id] = spec.effects.get_name(names.amphibious).unwrap_or(0.0);
                 promo_ignore_shores[id] = spec.effects.get("ignore_shores").copied().unwrap_or(0.0);
+                promo_ignore_rivers[id] = spec.effects.get("ignore_rivers").copied().unwrap_or(0.0);
                 promo_move_after_attack[id] = spec
                     .effects
                     .get_name(names.move_after_attack)
@@ -518,13 +447,6 @@ impl MovementTables {
         }
         let rules_grant_knarr = rules.effect_index.grants_ability("knarr");
         let rules_grant_mana = rules.effect_index.grants_ability("mana");
-        let ocean_nav_tree = MovementTreeEffect::from_rules(rules, names.ocean_navigation);
-        let naval_move_tree = MovementTreeEffect::from_rules(rules, names.naval_movement);
-        let embarked_move_tree = MovementTreeEffect::from_rules(rules, names.embarked_movement);
-        let gdr_move_tree = MovementTreeEffect::from_rules(rules, names.gdr_movement);
-        let builder_embark_tree = MovementTreeEffect::from_rules(rules, names.builder_embark);
-        let trader_embark_tree = MovementTreeEffect::from_rules(rules, names.trader_embark);
-        let land_embark_tree = MovementTreeEffect::from_rules(rules, names.land_unit_embark);
         let mut naval_move_wonders = Vec::new();
         let mut guru_adj_wonders = Vec::new();
         for (&wonder_name, spec) in &rules.wonders {
@@ -567,11 +489,6 @@ impl MovementTables {
                 (0.0, 0.0)
             };
 
-        let shipbuilding_bit = match rules.techs.position_of(names.shipbuilding) {
-            Some(idx) if idx < 128 => (1u128 << idx, true),
-            _ => (0, false),
-        };
-
         Self {
             terrain_flags,
             terrain_move_cost,
@@ -599,6 +516,7 @@ impl MovementTables {
             promo_hills_move_cost,
             promo_amphibious,
             promo_ignore_shores,
+            promo_ignore_rivers,
             promo_move_after_attack,
             promo_scale_cliffs,
             unit_support_adj_movement,
@@ -611,20 +529,12 @@ impl MovementTables {
             civ_mana_first_mask,
             rules_grant_knarr,
             rules_grant_mana,
-            ocean_nav_tree,
-            naval_move_tree,
-            embarked_move_tree,
-            gdr_move_tree,
-            builder_embark_tree,
-            trader_embark_tree,
-            land_embark_tree,
             naval_move_wonders: naval_move_wonders.into_boxed_slice(),
             guru_adj_wonders: guru_adj_wonders.into_boxed_slice(),
             strictly_positive_moves_and_costs,
             min_non_road_step_cost,
             min_road_step_cost,
             golden_gate_bridge: names.golden_gate_bridge,
-            shipbuilding_bit,
         }
     }
 
@@ -1213,9 +1123,6 @@ struct MovementNames {
     guru_adjacent_religious_movement: Name,
     gdr_movement: Name,
     ocean_navigation: Name,
-    builder_embark: Name,
-    trader_embark: Name,
-    land_unit_embark: Name,
     move_after_attack: Name,
     archaeologist_open_borders: Name,
     block_foreign_rock_bands: Name,
@@ -1258,9 +1165,6 @@ fn movement_names() -> &'static MovementNames {
         guru_adjacent_religious_movement: Name::new("guru_adjacent_religious_movement"),
         gdr_movement: Name::new("gdr_movement"),
         ocean_navigation: Name::new("ocean_navigation"),
-        builder_embark: Name::new("builder_embark"),
-        trader_embark: Name::new("trader_embark"),
-        land_unit_embark: Name::new("land_unit_embark"),
         move_after_attack: Name::new("move_after_attack"),
         archaeologist_open_borders: Name::new("archaeologist_open_borders"),
         block_foreign_rock_bands: Name::new("block_foreign_rock_bands"),
@@ -1375,7 +1279,7 @@ impl Game {
         if (uflags & MOV_U_AIR) != 0 {
             return None;
         }
-        crate::game::remembered(&self.query_memo.traversal, unit.id, || {
+        self.memo.traversal.remembered(unit.id, || {
             Some(self.traversal_class_for(unit, (uflags & MOV_U_SEA) != 0))
         })
     }
@@ -1384,14 +1288,6 @@ impl Game {
     #[inline]
     pub(crate) fn movement_tables(&self) -> &MovementTables {
         movement_tables(&self.rules)
-    }
-
-    /// Lightweight query memo for movement/pathfinding/exploration scopes that
-    /// only read traversal, movement, territory access, suzerainty, and
-    /// tech/civic tree effects.
-    #[inline]
-    pub(crate) fn scoped_movement_query_memo(&self) -> QueryMemo<'_> {
-        self.movement_query_memo()
     }
 
     /// City id standing on `index` in `self.map.tiles`, if any.
@@ -1447,10 +1343,9 @@ impl Game {
     ///
     /// Outside a memo scope there is nothing to hold it against, so it is
     /// rebuilt per call — exactly the work the open-coded scan did, never
-    /// more. `query_memo.yields` is the discriminator for "a scope is live",
-    /// the same one `query_memo()` itself uses.
+    /// more. A movement scope does not keep it: `yields` is open in the others.
     pub(super) fn air_patrols(&self) -> AirPatrols {
-        if let Some(cached) = self.query_memo.air_patrols.borrow().as_ref() {
+        if let Some(cached) = self.memo.air_patrols.borrow().as_ref() {
             return Arc::clone(cached);
         }
         let roster = self.units.patrol_epoch();
@@ -1471,8 +1366,8 @@ impl Game {
             *self.query_memo.air_patrols_stable.borrow_mut() = Some((roster, Arc::clone(&built)));
             built
         });
-        if self.query_memo.yields.borrow().is_some() {
-            *self.query_memo.air_patrols.borrow_mut() = Some(Arc::clone(&patrols));
+        if self.memo.yields.is_open() {
+            *self.memo.air_patrols.borrow_mut() = Some(Arc::clone(&patrols));
         }
         patrols
     }
@@ -1615,36 +1510,11 @@ impl Game {
         self.player_has_ability_slow(pid, "mana")
     }
 
-    #[inline]
-    fn eval_movement_tree_effect(
-        &self,
-        pid: usize,
-        cached: Option<&MovementTreeEffect>,
-        effect: Name,
-    ) -> f64 {
-        #[cfg(not(test))]
-        if let Some(src) = cached {
-            if let Some((tb, cb)) = self.player_tech_civic_bits(pid) {
-                return src.eval(tb, cb);
-            }
-        }
-        #[cfg(test)]
-        let _ = cached;
-        self.tree_effect(pid, effect)
-    }
-
     fn step_terms_with_tables(&self, unit: &Unit, tables: &MovementTables) -> StepTerms {
-        let memo_active = {
-            let guard = self.query_memo.movement.borrow();
-            if let Some(memo) = guard.as_ref() {
-                if let Some(terms) = memo.get(&unit.id).and_then(|profile| profile.step) {
-                    return terms;
-                }
-                true
-            } else {
-                false
-            }
-        };
+        let profiles = &self.memo.movement;
+        if let Some(terms) = profiles.peek(&unit.id).and_then(|profile| profile.step) {
+            return terms;
+        }
         let names = movement_names();
         let uflags = tables.unit_flags(unit.kind);
         let terms = StepTerms {
@@ -1652,7 +1522,9 @@ impl Game {
                 && self.own_religion_effect(unit.owner, names.religious_flat_movement) > 0.0,
             ignores_terrain_movement_cost: (uflags & MOV_U_IGNORES_TERRAIN) != 0
                 || self.unit_ignores_terrain_from_modifiers(unit),
-            ignores_river_movement_cost: (uflags & MOV_U_IGNORES_RIVER) != 0,
+            ignores_river_movement_cost: (uflags & MOV_U_IGNORES_RIVER) != 0
+                || MovementTables::promo_sum(&tables.promo_ignore_rivers, &unit.promotions) > 0.0
+                || self.unit_ignores_rivers_from_modifiers(unit),
             woods_move_cost: tables.unit_woods_move_cost(unit.kind)
                 + MovementTables::promo_sum(&tables.promo_woods_move_cost, &unit.promotions)
                 + self.unit_woods_move_cost_from_modifiers(unit),
@@ -1664,10 +1536,8 @@ impl Game {
                 && (MovementTables::promo_sum(&tables.promo_ignore_shores, &unit.promotions) > 0.0
                     || self.unit_ignores_shores(unit, tables)),
         };
-        if memo_active {
-            if let Some(memo) = self.query_memo.movement.borrow_mut().as_mut() {
-                memo.entry(unit.id).or_default().step = Some(terms);
-            }
+        if let Some(mut profiles) = profiles.entries() {
+            profiles.entry(unit.id).or_default().step = Some(terms);
         }
         terms
     }
@@ -1683,17 +1553,10 @@ impl Game {
         tables: &MovementTables,
         origin_idx: Option<usize>,
     ) -> MoveTerms {
-        let memo_active = {
-            let guard = self.query_memo.movement.borrow();
-            if let Some(memo) = guard.as_ref() {
-                if let Some(terms) = memo.get(&unit.id).and_then(|profile| profile.moves) {
-                    return terms;
-                }
-                true
-            } else {
-                false
-            }
-        };
+        let profiles = &self.memo.movement;
+        if let Some(terms) = profiles.peek(&unit.id).and_then(|profile| profile.moves) {
+            return terms;
+        }
         let names = movement_names();
         let uflags = tables.unit_flags(unit.kind);
         let is_religious = (uflags & MOV_U_RELIGIOUS) != 0;
@@ -1828,10 +1691,8 @@ impl Game {
                 && self.dedication_active(unit.owner, "exodus_of_the_evangelists"),
             adjacent_movement,
         };
-        if memo_active {
-            if let Some(memo) = self.query_memo.movement.borrow_mut().as_mut() {
-                memo.entry(unit.id).or_default().moves = Some(terms);
-            }
+        if let Some(mut profiles) = profiles.entries() {
+            profiles.entry(unit.id).or_default().moves = Some(terms);
         }
         terms
     }
@@ -1873,43 +1734,12 @@ impl Game {
     /// The movement unlocks a naval or embarked unit adds. Derived only from
     /// inside that branch, so a land unit on land never pays for it.
     pub(super) fn naval_move_terms(&self, unit: &Unit) -> NavalMoveTerms {
-        let memo_active = {
-            let guard = self.query_memo.movement.borrow();
-            if let Some(memo) = guard.as_ref() {
-                if let Some(terms) = memo.get(&unit.id).and_then(|profile| profile.naval) {
-                    return terms;
-                }
-                true
-            } else {
-                false
-            }
-        };
+        let profiles = &self.memo.movement;
+        if let Some(terms) = profiles.peek(&unit.id).and_then(|profile| profile.naval) {
+            return terms;
+        }
         let names = movement_names();
         let tables = movement_tables(&self.rules);
-        #[cfg(not(test))]
-        let bits = self.player_tech_civic_bits(unit.owner);
-        #[cfg(not(test))]
-        let (naval_movement_tree, embarked_movement_tree) = match bits {
-            Some((tb, cb)) => (
-                match tables.naval_move_tree.as_ref() {
-                    Some(src) => src.eval(tb, cb),
-                    None => self.tree_effect(unit.owner, names.naval_movement),
-                },
-                match tables.embarked_move_tree.as_ref() {
-                    Some(src) => src.eval(tb, cb),
-                    None => self.tree_effect(unit.owner, names.embarked_movement),
-                },
-            ),
-            None => (
-                self.tree_effect(unit.owner, names.naval_movement),
-                self.tree_effect(unit.owner, names.embarked_movement),
-            ),
-        };
-        #[cfg(test)]
-        let (naval_movement_tree, embarked_movement_tree) = (
-            self.tree_effect(unit.owner, names.naval_movement),
-            self.tree_effect(unit.owner, names.embarked_movement),
-        );
         // `COMMEMORATION_EXPLORATION_GA_SEA_MOVEMENT` for a naval unit and
         // `..._EMBARKED_MOVEMENT` for an embarked one, 2 each: a unit is one or
         // the other, so it has the 2 once.
@@ -1921,23 +1751,24 @@ impl Game {
             0.0
         };
         let terms = NavalMoveTerms {
-            naval_movement_tree,
-            embarked_movement_tree,
+            naval_movement_tree: self.tree_effect(unit.owner, names.naval_movement),
+            embarked_movement_tree: self.tree_effect(unit.owner, names.embarked_movement),
             exploration_age,
             embarks_faster: self.player_has_mana(unit.owner, tables)
                 || self.is_phoenician_settler(unit),
             naval_movement_wonder: self
                 .eval_movement_wonder_effect(unit.owner, &tables.naval_move_wonders),
+            naval_government: self.government_sum(unit.owner, |effects| effects.naval_movement),
+            embarked_government: self
+                .government_sum(unit.owner, |effects| effects.embarked_movement),
             raider_card: if (tables.unit_flags_u16(unit.kind) & MOV_U16_NAVAL_RAIDER) != 0 {
                 self.policy_effect(unit.owner, crate::name!("naval_raider_movement"))
             } else {
                 0.0
             },
         };
-        if memo_active {
-            if let Some(memo) = self.query_memo.movement.borrow_mut().as_mut() {
-                memo.entry(unit.id).or_default().naval = Some(terms);
-            }
+        if let Some(mut profiles) = profiles.entries() {
+            profiles.entry(unit.id).or_default().naval = Some(terms);
         }
         terms
     }
@@ -1961,60 +1792,13 @@ impl Game {
         // units alike; Mana lets Māori cross Ocean from the opening turn.
         let crosses_without_research =
             unit.kind == names.giant_death_robot || self.player_has_mana(unit.owner, tables);
-        let owner_player = &self.players[unit.owner];
-        let bits = if owner_player.techs.is_empty() && owner_player.civics.is_empty() {
-            Some((0u128, 0u128))
-        } else if crosses_without_research {
-            None
-        } else {
-            self.player_tech_civic_bits(unit.owner)
-        };
         let ocean = crosses_without_research
-            || {
-                #[cfg(not(test))]
-                {
-                    match (tables.ocean_nav_tree.as_ref(), bits) {
-                        (Some(src), Some((tb, cb))) => src.is_positive(tb, cb),
-                        _ => self.tree_effect(unit.owner, names.ocean_navigation) > 0.0,
-                    }
-                }
-                #[cfg(test)]
-                {
-                    self.tree_effect(unit.owner, names.ocean_navigation) > 0.0
-                }
-            }
+            || self.tree_effect(unit.owner, names.ocean_navigation) > 0.0
             || (self.player_has_knarr(unit.owner, tables)
-                && match (bits, tables.shipbuilding_bit) {
-                    (Some((tb, _)), (mask, true)) => (tb & mask) != 0,
-                    _ => owner_player.techs.contains(&names.shipbuilding),
-                })
+                && self.players[unit.owner].techs.contains(&names.shipbuilding))
             || (sea && self.erikson_opened_the_ocean(unit.owner));
         let embark = !sea
-            && (crosses_without_research || {
-                #[cfg(not(test))]
-                {
-                    let cached = if unit.kind == names.builder {
-                        tables.builder_embark_tree.as_ref()
-                    } else if unit.kind == names.trader {
-                        tables.trader_embark_tree.as_ref()
-                    } else {
-                        tables.land_embark_tree.as_ref()
-                    };
-                    match (cached, bits) {
-                        (Some(src), Some((tb, cb))) => src.is_positive(tb, cb),
-                        _ => self.embarkation_from_research(unit.owner, &unit.kind),
-                    }
-                }
-                #[cfg(test)]
-                {
-                    let _ = (
-                        &tables.builder_embark_tree,
-                        &tables.trader_embark_tree,
-                        &tables.land_embark_tree,
-                    );
-                    self.embarkation_from_research(unit.owner, &unit.kind)
-                }
-            });
+            && (crosses_without_research || self.embarkation_from_research(unit.owner, &unit.kind));
         TraversalClass { sea, embark, ocean }
     }
 
@@ -2064,11 +1848,9 @@ impl Game {
             return self.trip_price(&self.step_terms(unit), from_tile, to_tile);
         }
         let cached_terms = self
-            .query_memo
+            .memo
             .movement
-            .borrow()
-            .as_ref()
-            .and_then(|memo| memo.get(&uid))
+            .peek(&uid)
             .and_then(|profile| profile.step);
         if let Some(terms) = cached_terms {
             let source = StepPosition {
@@ -2623,12 +2405,12 @@ impl Game {
         if (uflags & MOV_U_SEA) != 0 || embarked {
             let naval = self.naval_move_terms(u);
             if embarked {
-                moves += naval.embarked_movement_tree;
+                moves += naval.embarked_movement_tree + naval.embarked_government;
                 if naval.embarks_faster {
                     moves += 2.0;
                 }
             } else {
-                moves += naval.naval_movement_tree;
+                moves += naval.naval_movement_tree + naval.naval_government;
             }
             moves += naval.naval_movement_wonder;
             moves += naval.exploration_age;
@@ -2668,13 +2450,7 @@ impl Game {
             && self.unit_modifier_grants_promotion(u, "gdr_bonus_movement")
         {
             let names = movement_names();
-            moves += self
-                .eval_movement_tree_effect(
-                    u.owner,
-                    tables.gdr_move_tree.as_ref(),
-                    names.gdr_movement,
-                )
-                .max(3.0);
+            moves += self.tree_effect(u.owner, names.gdr_movement).max(3.0);
         }
         if (uflags16 & MOV_U16_CLEAR_START) != 0 {
             let clear_bonus = tables.unit_clear_terrain_start_movement(u.kind);
@@ -3227,7 +3003,10 @@ impl Game {
             let amph = *amphibious.get_or_insert_with(|| {
                 MovementTables::promo_sum(&tables.promo_amphibious, &unit.promotions)
             });
-            if amph <= 0.0 {
+            if amph <= 0.0
+                && MovementTables::promo_sum(&tables.promo_ignore_rivers, &unit.promotions) <= 0.0
+                && !self.unit_ignores_rivers_from_modifiers(unit)
+            {
                 cost += RIVER_CROSSING_COST;
             }
         }
@@ -3277,11 +3056,9 @@ impl Game {
         to_tile: &Tile,
     ) -> Option<f64> {
         let cached_terms = self
-            .query_memo
+            .memo
             .movement
-            .borrow()
-            .as_ref()
-            .and_then(|memo| memo.get(&unit.id))
+            .peek(&unit.id)
             .and_then(|profile| profile.step);
         let cost = if let Some(terms) = cached_terms {
             let source = StepPosition {
@@ -3740,11 +3517,9 @@ impl Game {
             } else {
                 let key = (u.owner, access_class);
                 let cached = self
-                    .query_memo
+                    .memo
                     .unit_territory_access
-                    .borrow()
-                    .as_ref()
-                    .and_then(|memo| memo.get(&key))
+                    .peek(&key)
                     .map(|access| pack_denied(access.as_slice()));
                 cached.unwrap_or_else(|| {
                     let access = self.unit_territory_access(u);

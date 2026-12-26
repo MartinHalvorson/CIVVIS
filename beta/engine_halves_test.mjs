@@ -274,7 +274,9 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
     // This engine has no worlds to play: it is asked, and has no turns to go on to.
     const world = { seed: 1, play: (ask_) => ask_("GET", "/n") };
     fs.writeFileSync(path.join(lane, "shim.js"), shim);
-    const made = await tool.publish(lane, { worlds: [world, { ...world, seed: 2 }] });
+    const cache = path.join(lane, "counts");
+    const made = await tool.publish(lane, { cache, worlds: [world, { ...world, seed: 2 }] });
+    assert.ok(!fs.existsSync(cache), "caller-supplied worlds never share a lane's counts");
     const table = JSON.parse(/const ENGINE_HALVES = (.*);$/m.exec(read("shim.js").toString("utf8"))[1]);
     assert.deepEqual(table, made.table);
     const sent = [table.first, table.second].map((address) => {
@@ -286,6 +288,32 @@ const settled = async (promise, ms = 60) => Promise.race([promise, new Promise((
     assert.deepEqual(table.bytes, sent.map((bytes) => bytes.length));
     assert.deepEqual(Buffer.from(whole(...sent)), Buffer.from(ENGINE));
     assert.deepEqual(read("civvis.wasm"), Buffer.from(ENGINE), "the engine itself is as it was");
+
+    // Two publishes of the same opening. Worker threads read the bank just as
+    // they do on the site. The small engine answers without advancing a turn.
+    const run = async (hit, { seed = 5, bytes = ENGINE, dir = cache } = {}) => {
+      const bank = { settings: { ms: 0 }, seeds: { [seed]: "a" } };
+      fs.writeFileSync(path.join(lane, "shim.js"), shim.replace("BANK = null", "BANK = " + JSON.stringify(bank)));
+      fs.writeFileSync(path.join(lane, "civvis.wasm"), bytes);
+      const log = [], result = await tool.publish(lane, { cache: dir, say: (line) => log.push(line) });
+      assert.equal(log.some((line) => line.includes("reusing opening function counts")), hit);
+      return { result, shim: read("shim.js"), parts: [result.table.first, result.table.second].map((url) => read(url.split("?")[0])) };
+    };
+    const cold = await run(false);
+    assert.deepEqual(await run(true), cold);
+    const [entry] = fs.readdirSync(cache), file = path.join(cache, entry), good = fs.readFileSync(file);
+    const changed = Buffer.from(good);
+    changed[changed.length - 1] ^= 1;
+    fs.writeFileSync(file, changed);
+    assert.deepEqual(await run(false), cold, "a flipped bit is a miss");
+    assert.deepEqual(fs.readFileSync(file), good);
+    await run(false, { seed: 6 });
+    await run(false, { bytes: other });
+    assert.equal(fs.readdirSync(cache).length, 3);
+    assert.deepEqual(await run(false, { dir: file }), cold, "unwritable storage still publishes");
+    fs.writeFileSync(path.join(lane, "worker.js"), "function wholeEngine() { return new Uint8Array(); }");
+    await assert.rejects(run(true), /worker.js does not make the engine/, "a hit still checks the worker");
+    fs.writeFileSync(path.join(lane, "worker.js"), WORKER);
     // A lane whose page or thread knows nothing of parts has none.
     fs.writeFileSync(path.join(lane, "shim.js"), "nothing of parts\n");
     assert.equal(await tool.publish(lane, { worlds: [world] }), null);

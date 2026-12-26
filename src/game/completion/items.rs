@@ -21,11 +21,20 @@ impl Game {
                 self.complete_unit(pid, cid, item, *unit, *formation)
             }
             Item::Building { building } => {
+                if !self.cities[&cid].buildings.contains(building) {
+                    self.pay_ramses_for_a_building(pid, item);
+                }
                 self.complete_building(pid, cid, *building);
                 true
             }
             Item::District { district, pos } => self.complete_district(pid, cid, *district, *pos),
-            Item::Wonder { wonder, pos } => self.complete_wonder(pid, cid, *wonder, *pos),
+            Item::Wonder { wonder, pos } => {
+                let finished = self.complete_wonder(pid, cid, *wonder, *pos);
+                if finished {
+                    self.pay_ramses_for_a_building(pid, item);
+                }
+                finished
+            }
             Item::Repair { repair, pos } => self.complete_repair(cid, *repair, *pos),
             Item::Project { project } => self.complete_project(pid, cid, item, *project),
             Item::Product { product } => self.complete_product(pid, cid, *product),
@@ -135,6 +144,9 @@ impl Game {
         if effect("reactor_accident_risk") > 0.0 {
             city.reactor_age = 0;
         }
+        if effect("coastal_city_housing") > 0.0 {
+            city.keepsakes.lighthouse_came_first = 0;
+        }
         self.drop_work_excluded_by(cid, building);
         self.note_dedicated_building(pid, &building, &spec);
         self.note_building_completed_moments(pid, &building);
@@ -232,7 +244,11 @@ impl Game {
         // City Center comes with the founding and never passes here.
         self.dedication_trigger(pid, "district", 1);
         if spec.specialty {
-            self.players[pid].districts_finished_now += 1;
+            let family = self.district_family(district);
+            self.players[pid]
+                .district_families_finished_now
+                .push(family);
+            self.compare_district_family(pid, family);
         }
         self.note_district_completed_moments(pid, &district, pos);
         self.launch_from_dockyard(pid, &district, pos);
@@ -260,7 +276,8 @@ impl Game {
         if effect("culture_bomb") > 0.0 || self.district_claims_land(pid, district) {
             self.culture_bomb(cid, pos, true);
         }
-        if self.congress_effect_active("border_control_treaty", "A", &pid.to_string()) {
+        let treaty = self.congress_side_on("border_control_treaty", pid);
+        if treaty.is_some_and(|side| side.culture_bombs) {
             self.culture_bomb(cid, pos, true);
         }
         if effect("free_heavy_cavalry") > 0.0 {
@@ -387,7 +404,7 @@ impl Game {
             }
             self.note_project_founded_moment(pid, &project);
         }
-        for (kind, points) in self.project_completion_gpp_awards(pid, cid, &project) {
+        for (kind, points) in self.project_completion_gpp_awards(pid, &project) {
             *self.players[pid].gpp.entry(kind).or_insert(0.0) += points;
         }
         for (name, amount) in &spec.effects {
@@ -414,6 +431,7 @@ impl Game {
                 player.diplomatic_favor += effect("diplomatic_favor");
             }
             "cothon_capital_move" => self.move_the_palace_to(cid),
+            "court_festival" => self.hold_a_court_festival(pid, &spec),
             "launch_earth_satellite" => self.show_the_world(pid),
             "launch_moon_landing" => self.moon_landing_inspires(pid),
             "exoplanet_expedition" => {

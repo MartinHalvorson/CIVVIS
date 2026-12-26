@@ -1,5 +1,8 @@
 use super::*;
 use crate::game::adjacency::PlanAssumption;
+use crate::name::Name;
+use crate::Pos;
+use std::sync::Arc;
 
 /// A plot of plains with six plains neighbours, owned by seat 0's city.
 fn ground(civ: &str) -> (Game, Pos, u32) {
@@ -193,12 +196,12 @@ fn a_founder_weighs_the_plot_by_the_same_rule() {
         let names = ["campus", "holy_site", "commercial_hub", "theater_square"];
         let standing = names.map(|district| paid(&g, district, site));
         g.map.tiles.get_mut(&site).unwrap().owner_city = None;
-        let assume = PlanAssumption {
+        let plan = PlanAssumption {
             city_center: None,
             foundations: true,
         };
         let planned = names.map(|district| {
-            g.district_adjacency_for_player(Name::new(district), site, Some(&assume), None, Some(0))
+            g.district_adjacency_for_settler(Name::new(district), site, plan, None, 0)
                 .total()
         });
         assert_eq!(standing, planned, "{civ}");
@@ -207,12 +210,25 @@ fn a_founder_weighs_the_plot_by_the_same_rule() {
 
 #[test]
 fn the_settling_scan_and_the_site_calculator_agree_for_every_leader() {
-    for civ in LEADER_ADJACENCY_CIVS.into_iter().chain(["Rome", "Gaul"]) {
-        for (districts, jungle, coast, river) in
-            [(3, 0, 0, false), (1, 2, 2, true), (0, 1, 3, true)]
-        {
+    for civ in [
+        "Brazil",
+        "Indonesia",
+        "Japan",
+        "Khmer",
+        "Netherlands",
+        "Poland",
+        "Rome",
+        "Gaul",
+    ] {
+        for (districts, pillaged, jungle, coast, river) in [
+            (3, 0, 0, 0, false),
+            (3, 2, 0, 0, false),
+            (1, 0, 2, 2, true),
+            (0, 0, 1, 3, true),
+        ] {
             let (mut g, site, home) = ground(civ);
             neighbours(&mut g, site, home, districts, jungle, coast);
+            pillage(&mut g, site, pillaged);
             let plot = g.map.tiles.get_mut(&site).unwrap();
             plot.river_edges[0] = river;
             plot.owner_city = None;
@@ -235,9 +251,143 @@ fn the_settling_scan_and_the_site_calculator_agree_for_every_leader() {
                 &[site],
                 &mut Default::default(),
             );
-            let case = format!("{civ} {districts} {jungle} {coast} {river}");
+            let case = format!("{civ} {districts} {pillaged} {jungle} {coast} {river}");
             assert_eq!(scanned.science, calculated("campus").science, "{case}");
             assert_eq!(scanned.faith, calculated("holy_site").faith, "{case}");
         }
     }
+}
+
+/// `improvement` on the first `whole + pillaged` neighbours, the last ones
+/// pillaged.
+fn improved(g: &mut Game, site: Pos, home: u32, improvement: &str, whole: usize, pillaged: usize) {
+    for (at, plot) in g.nbrs(site).into_iter().take(whole + pillaged).enumerate() {
+        let t = g.map.tiles.get_mut(&plot).unwrap();
+        t.improvement = Some(Name::new(improvement));
+        t.pillaged = at >= whole;
+        t.owner_city = Some(home);
+    }
+}
+
+fn pillage(g: &mut Game, site: Pos, count: usize) {
+    for plot in g.nbrs(site).into_iter().take(count) {
+        g.map.tiles.get_mut(&plot).unwrap().pillaged = true;
+    }
+}
+
+#[test]
+fn a_pillaged_improvement_pays_the_district_beside_it_nothing() {
+    // 420 logged games: an Industrial Zone beside a pillaged Mine, Quarry or
+    // Lumber Mill paid without it in 112 readings and with it in 15.
+    for (civ, district, improvement, whole, pillaged, want) in [
+        ("Rome", "industrial_zone", "mine", 2, 0, 1.0),
+        ("Rome", "industrial_zone", "mine", 1, 1, 0.0),
+        ("Rome", "industrial_zone", "mine", 2, 1, 1.0),
+        ("Rome", "industrial_zone", "lumber_mill", 1, 1, 0.0),
+        ("Rome", "industrial_zone", "quarry", 1, 0, 1.0),
+        ("Rome", "industrial_zone", "quarry", 1, 2, 1.0),
+        ("Maya", "observatory", "plantation", 1, 1, 2.0),
+        ("Maya", "observatory", "farm", 1, 1, 0.0),
+        ("Gaul", "oppidum", "quarry", 1, 1, 2.0),
+        // An ability's row does not ask: nine Gaulish districts with an even
+        // number of Mines kept their figure when one was pillaged.
+        ("Gaul", "campus", "mine", 1, 1, 1.0),
+        ("Gaul", "campus", "mine", 0, 4, 2.0),
+        ("Gaul", "oppidum", "mine", 1, 1, 1.0),
+    ] {
+        let (mut g, site, home) = ground(civ);
+        improved(&mut g, site, home, improvement, whole, pillaged);
+        assert_eq!(
+            paid(&g, district, site),
+            want,
+            "{civ} {district}: {whole} {improvement} and {pillaged} pillaged"
+        );
+    }
+}
+
+#[test]
+fn a_mine_pillaged_and_repaired_reaches_the_city_at_once() {
+    let (mut g, site, home) = ground("Rome");
+    let zone = crate::name!("industrial_zone");
+    improved(&mut g, site, home, "mine", 2, 0);
+    g.map.tiles.get_mut(&site).unwrap().district = Some(zone);
+    g.cities
+        .get_mut(&home)
+        .unwrap()
+        .districts
+        .insert(zone, site);
+    let mine = g.nbrs(site)[0];
+    let production = |g: &Game| g.city_yields(home).production;
+    let whole = production(&g);
+    g.map.tiles.get_mut(&mine).unwrap().pillaged = true;
+    let less = production(&g);
+    assert!(less < whole, "{less} is not under {whole}");
+    g.map.tiles.get_mut(&mine).unwrap().pillaged = false;
+    assert_eq!(production(&g), whole);
+}
+
+#[test]
+fn a_pillaged_district_still_pays_japan_and_jadwiga() {
+    // Jadwiga, civvis-t12-20261222T103440Z t71: Kraków's Holy Site beside the
+    // City Center and a pillaged Campus and Commercial Hub paid 3. Its Campus
+    // was repaired at t89 and pillaged again at t96, and it still paid 3.
+    for pillaged in 0..=3 {
+        let left = 3 - pillaged;
+        for (civ, district, want) in [
+            ("Poland", "holy_site", 3.0),
+            ("Japan", "campus", 3.0),
+            ("Japan", "industrial_zone", 3.0),
+            // The ordinary half point goes with the district.
+            ("Poland", "campus", (left as f64 * 0.5).trunc()),
+            ("Rome", "holy_site", (left as f64 * 0.5).trunc()),
+        ] {
+            let (mut g, site, home) = ground(civ);
+            neighbours(&mut g, site, home, 3, 0, 0);
+            pillage(&mut g, site, pillaged);
+            assert_eq!(
+                paid(&g, district, site),
+                want,
+                "{civ} {district} {pillaged}"
+            );
+        }
+    }
+    // A pillaged district of somebody else's is still somebody else's.
+    let (mut g, site, _) = ground("Japan");
+    let settler = g
+        .player_unit_ids(1)
+        .into_iter()
+        .find(|u| g.units[u].kind == "settler")
+        .unwrap();
+    let abroad = g.found_city_for(1, g.units[&settler].pos, None);
+    neighbours(&mut g, site, abroad, 2, 0, 0);
+    pillage(&mut g, site, 2);
+    assert_eq!(paid(&g, "campus", site), 0.0);
+}
+
+#[test]
+fn a_farm_pays_theodoras_holy_site_and_hippodrome_a_faith() {
+    // 219 of 231 readings of Hippodromes with a Farm beside them in Theodora's
+    // logged games paid 1 a Farm, and all 31 with a pillaged one among them.
+    let (mut g, site, home) = ground("Byzantium");
+    improved(&mut g, site, home, "farm", 2, 1);
+    assert_eq!(paid(&g, "holy_site", site), 0.0, "Basil has no such row");
+    Arc::make_mut(&mut g.observed_leader_types).insert(0, "LEADER_THEODORA".to_owned());
+    assert_eq!(paid(&g, "holy_site", site), 3.0);
+    assert_eq!(paid(&g, "campus", site), 0.0);
+    g.players[0].policies.insert(crate::name!("scripture"));
+    assert_eq!(paid(&g, "holy_site", site), 6.0, "a card doubles it");
+
+    let hippodrome = crate::name!("hippodrome");
+    let faith = |g: &Game| g.hippodrome_farm_faith(&g.cities[&home]);
+    assert_eq!(faith(&g), 0.0);
+    g.map.tiles.get_mut(&site).unwrap().district = Some(hippodrome);
+    g.cities
+        .get_mut(&home)
+        .unwrap()
+        .districts
+        .insert(hippodrome, site);
+    assert_eq!(faith(&g), 3.0);
+    let theodora = g.city_yields(home).faith;
+    Arc::make_mut(&mut g.observed_leader_types).insert(0, "LEADER_BASIL".to_owned());
+    assert!(g.city_yields(home).faith < theodora);
 }

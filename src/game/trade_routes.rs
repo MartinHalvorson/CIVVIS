@@ -38,7 +38,7 @@ struct TradeRouteNames {
 }
 
 #[inline]
-fn fmt_usize_stack(mut n: usize, buf: &mut [u8; 20]) -> &str {
+pub(super) fn fmt_usize_stack(mut n: usize, buf: &mut [u8; 20]) -> &str {
     let mut i = buf.len();
     loop {
         i -= 1;
@@ -282,9 +282,8 @@ impl Game {
         // civvis-20260816T200454Z (the model, skipping them, read +4/+5), and
         // the ledger fell back into step exactly as each was repaired.
         if !city.districts.is_empty() {
-            let by_table = super::city::BuildingYieldTable::get(&self.rules);
             for (d, _) in city.districts.iter() {
-                let fam = by_table.district_family_of(*d);
+                let fam = self.rules.district_family_of(*d);
                 if fam == names.campus {
                     if domestic {
                         ys.food += 1.0;
@@ -371,18 +370,19 @@ impl Game {
             // Keep this absent for host parity; Sovereignty A consequently has
             // no route-yield change in the installed game either.
             yields.gold += city.great_person_foreign_route_gold;
+            // The league's Trade Policy, which may take more than there is.
+            if let Some(policy) = self.congress_side_on("trade_policy", city.owner) {
+                yields.gold += policy.guest_route_gold;
+            }
+            if let Some(policy) = self.congress_side_on("trade_policy", owner) {
+                yields.gold += policy.own_route_gold;
+            }
             // A Feitoria belongs to the foreign destination rather than the
             // route's origin. Every Portuguese international route arriving
             // at that city receives its production-and-gold contract bonus.
             if player.civ == "Portugal" {
-                let feitorias = city
-                    .owned_tiles
-                    .iter()
-                    .filter(|position| {
-                        let tile = &self.map.tiles[position];
-                        tile.improvement == Some(names.feitoria) && !tile.pillaged
-                    })
-                    .count() as f64;
+                let feitorias = self
+                    .count_tiles_in_reach(city, |tile| tile.improvement == Some(names.feitoria));
                 let effects = &self.rules.improvements[names.feitoria].effects;
                 yields.gold +=
                     feitorias * effects.get("foreign_route_gold").copied().unwrap_or(0.0);
@@ -400,8 +400,7 @@ impl Game {
                 .copied()
                 .unwrap_or(0) as f64;
             if gp_strategic_gold != 0.0 {
-                yields.gold +=
-                    gp_strategic_gold * self.city_connected_strategic_resources(city) as f64;
+                yields.gold += gp_strategic_gold * self.route_resources(city, "strategic");
             }
             if domestic {
                 // Raja Todar Mal: half a Gold a specialty district there.
@@ -456,35 +455,9 @@ impl Game {
                 .unwrap_or(0.0)
     }
 
-    /// Improved strategic-resource copies controlled by one city. Great
-    /// Person trade effects count copies at the destination, not empire-wide
-    /// access or resources imported through diplomacy.
-    pub(super) fn city_connected_strategic_resources(&self, city: &City) -> usize {
-        let tiles = self.map.tiles.values().as_slice();
-        city.owned_tiles
-            .iter()
-            .filter(|&&position| {
-                let tile = self
-                    .map
-                    .tiles
-                    .index_of(position)
-                    .map(|i| &tiles[i])
-                    .unwrap_or_else(|| &self.map.tiles[&position]);
-                let Some(resource) = tile.resource else {
-                    return false;
-                };
-                let Some(spec) = self.rules.resources.get_interned(resource) else {
-                    return false;
-                };
-                spec.class == "strategic"
-                    && self.tile_connects_resource(tile, resource, position == city.pos)
-            })
-            .count()
-    }
-
     /// Whether `pid` may start a route between the two cities, and if not, why.
     /// `reaches` answers whether a Trader gets from the one to the other.
-    fn validate_trade_route(
+    pub(super) fn validate_trade_route(
         &self,
         pid: usize,
         origin: u32,
@@ -511,15 +484,11 @@ impl Game {
             return Err("host rejected that trade route");
         }
         if !self.active_congress_effects.is_empty() && self.trade_ban_covers(pid, dc.owner) {
-            let mut pid_buf = [0u8; 20];
-            let mut dest_buf = [0u8; 20];
-            if self.congress_effect_active("trade_policy", "B", fmt_usize_stack(pid, &mut pid_buf))
-                || self.congress_effect_active(
-                    "trade_policy",
-                    "B",
-                    fmt_usize_stack(dc.owner, &mut dest_buf),
-                )
-            {
+            let banned = |of| {
+                let policy = self.congress_side_on("trade_policy", of);
+                policy.is_some_and(|side| side.embargo)
+            };
+            if banned(pid) || banned(dc.owner) {
                 return Err("World Congress embargoes that trade route");
             }
         }

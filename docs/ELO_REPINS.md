@@ -3939,3 +3939,83 @@ The engine before this change measures **15,814 decisions /
 `0xdc59_a516_5639_cd44`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v143 (2026-12-25) — a resource improvement's Eureka is judged when it goes up
+
+A Farm, Quarry, Mine or Pasture brings Irrigation, Masonry, The Wheel or Horseback Riding,
+and Fishing Boats bring Celestial Navigation, only if the resource was in sight as the
+improvement went up. A Mine that turns out years later to stand on a resource brings
+nothing. The Eurekas for one named resource wait until it is revealed. The rules are in
+`FIDELITY.md`, "When a Mine brings a Eureka".
+
+The engine before this change measures **15,889 decisions /
+`0xdc59_a516_5639_cd44`**. The corrected engine measures **16,075 decisions /
+`0x4869_b978_5bf6_872d`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v144 (2026-12-25) — water under Sea Ice is no coast
+
+A city between Sea Ice and dry land has the Housing of a dry one and launches no ship
+without a Harbor. Seaside Resorts and Kilwa Kisiwani stand by the sea or by a Natural Wonder
+that is a lake, and such a lake makes a city coastal. The rules are in `FIDELITY.md`, "What
+a lake counts for".
+
+The engine before this change measures **16,075 decisions /
+`0x4869_b978_5bf6_872d`**. The corrected engine measures **15,759 decisions /
+`0xe29b_583d_305b_f82e`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v145 (2026-12-26) — a village's unit comes to the nearest city, and free units count
+
+A Builder, Trader or Scout from a village appears in the nearest city, and the Scout's reward
+is the strongest unit of its class. A Builder or Settler a city is given makes the next one
+dearer, as a trained one does. The rules are in `FIDELITY.md`, "Units nobody trained".
+
+The engine before this change measures **15,759 decisions /
+`0xe29b_583d_305b_f82e`**. The corrected engine measures **15,666 decisions /
+`0x8a0a_96be_63c3_9cce`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v146 (2026-12-26) — a tile added up in the game's order, and where disasters fall
+
+A City Center is raised to 2 Food and 1 Production before its city's bonuses come on top. A
+drought takes a City Center's Food too, starts on seven open plots away from rivers and the
+sea, and stops the building and repair of Farms. Meteors come off the one disaster roll a
+turn by the size of the map, and the largest storms start on two plots together. A Preserve
+pays every city of its empire, and Buttress and Flight count a Wonder's era as the game
+does. The rules are in `FIDELITY.md`, "one disaster roll a turn" and "What one plot pays".
+
+The engine before this change measures **15,666 decisions /
+`0x8a0a_96be_63c3_9cce`**. The corrected engine measures **15,544 decisions /
+`0x5c2f_74e3_522f_c2ac`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v147 (2026-12-26) — nothing new on a pillaged building
+
+A new building, Wonder or unit waits until the building it needs is repaired, and a Wonder
+needs a neighbouring district that is not pillaged. An order whose district or building is
+pillaged leaves the queue and keeps the Production paid into it; the city goes on with its
+next order. The rule is in `FIDELITY.md`, "Nothing new on a pillaged building".
+
+The engine before this change measures **15,544 decisions /
+`0x5c2f_74e3_522f_c2ac`**. The corrected engine measures **15,529 decisions /
+`0xff15_2078_3ebb_6ba0`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v148 (2026-12-26) — a tile that came free does not raise the price of the next
+
+A Wonder's two tiles, a Lavra's, an Envoy's and a liberated city's no longer count among the
+tiles a city's Culture has taken, so the next one costs less. A Lavra's tile goes to the
+largest city with a Lavra that still has land to take. The rule is in `FIDELITY.md`, "What a
+city's next tile costs in Culture".
+
+The engine before this change measures **15,529 decisions /
+`0xff15_2078_3ebb_6ba0`**. The corrected engine measures **15,490 decisions /
+`0xaa19_bd17_b73d_d714`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

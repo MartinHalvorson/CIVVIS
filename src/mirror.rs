@@ -66,6 +66,8 @@ mod great_people_used;
 mod host_deaths;
 mod laser_power;
 mod native_builder_denials;
+mod native_city_rules;
+use native_city_rules::NativeCityRules;
 mod previewed_cards;
 pub use great_people_used::UsedGreatPeople;
 pub use native_builder_denials::BuilderWorkVerb;
@@ -1717,6 +1719,7 @@ struct NativeBaseKey {
     height: i32,
     seed: u64,
     city_states: usize,
+    city_rules: NativeCityRules,
 }
 
 thread_local! {
@@ -1730,6 +1733,7 @@ thread_local! {
 /// as in the live games up to 2026-12-24.
 const FIRST_LIVE_ID: u32 = 50;
 
+#[cfg(test)]
 pub(crate) fn native_base_game(
     players: usize,
     width: i32,
@@ -1737,12 +1741,31 @@ pub(crate) fn native_base_game(
     seed: u64,
     city_states: usize,
 ) -> crate::game::Game {
+    native_base_game_with_rules(
+        players,
+        width,
+        height,
+        seed,
+        city_states,
+        NativeCityRules::Current,
+    )
+}
+
+fn native_base_game_with_rules(
+    players: usize,
+    width: i32,
+    height: i32,
+    seed: u64,
+    city_states: usize,
+    city_rules: NativeCityRules,
+) -> crate::game::Game {
     let key = NativeBaseKey {
         players: players.max(2),
         width: width.max(1),
         height: height.max(1),
         seed,
         city_states,
+        city_rules,
     };
     NATIVE_BASE_GAME.with(|cached| {
         let mut cached = cached.borrow_mut();
@@ -1759,7 +1782,9 @@ pub(crate) fn native_base_game(
             500,
             key.city_states,
         );
-        Arc::make_mut(&mut game.rules).enable_unknown_terrain();
+        let rules = game.edit_rules();
+        rules.enable_unknown_terrain();
+        key.city_rules.apply(rules);
         // This board plans and never plays. Every decision starts from this one
         // clone, so whatever the stream holds here is rolled again each time.
         // Up to 2026-12-24 that was what map making had left over: over ten
@@ -1811,7 +1836,30 @@ fn rebuild_game_with_city_states(
     seed: u64,
     city_states: usize,
 ) -> crate::game::Game {
-    let mut game = native_base_game(players, snapshot.width, snapshot.height, seed, city_states);
+    rebuild_game_with_rules(
+        snapshot,
+        players,
+        seed,
+        city_states,
+        NativeCityRules::Current,
+    )
+}
+
+fn rebuild_game_with_rules(
+    snapshot: &Snapshot,
+    players: usize,
+    seed: u64,
+    city_states: usize,
+    city_rules: NativeCityRules,
+) -> crate::game::Game {
+    let mut game = native_base_game_with_rules(
+        players,
+        snapshot.width,
+        snapshot.height,
+        seed,
+        city_states,
+        city_rules,
+    );
 
     apply_terrain(&mut game, snapshot);
     game
@@ -2665,6 +2713,9 @@ pub struct Seat {
     pub leader: String,
     #[serde(default)]
     pub difficulty: String,
+    /// The actual ruleset reported by the seat. Older logs may omit it.
+    #[serde(default)]
+    pub ruleset: Option<String>,
     /// A computer player's seat in a person's game (`tools/civ6_solo.py`): the host pays
     /// it the difficulty's bonuses. Every other seat we play is a person's.
     #[serde(default)]
@@ -3906,6 +3957,8 @@ fn apply_host_research(
         .map(|name| crate::name::Name::new(&name))
         .filter(|name| !player.civics.contains(name))
         .collect();
+    game.recall_resource_builds(0);
+    let player = &mut game.players[0];
     // GetCulturalProgress includes the Inspiration. Keep only outstanding
     // amounts for this seat and snapshot, even when refreshing an old save.
     player.banked_inspirations.clear();
@@ -6545,7 +6598,7 @@ fn civvis_production_item(
     }
     // Firaxis's repeatable district grants use implementation names while
     // CIVVIS keeps their player-facing names. The outbound bridge already
-    // translates these seven aliases; mirror the same vocabulary inbound so a
+    // translates these aliases; mirror the same vocabulary inbound so a
     // city actively running one never appears idle and gets its queue replaced.
     let project_alias = match civ6.to_ascii_uppercase().as_str() {
         "PROJECT_ENHANCE_DISTRICT_CAMPUS" => Some("campus_research_grants"),
@@ -6555,6 +6608,9 @@ fn civvis_production_item(
         "PROJECT_ENHANCE_DISTRICT_ENCAMPMENT" => Some("encampment_training"),
         "PROJECT_ENHANCE_DISTRICT_INDUSTRIAL_ZONE" => Some("industrial_zone_logistics"),
         "PROJECT_ENHANCE_DISTRICT_THEATER" => Some("theater_square_festival"),
+        // A Water Park runs these under rows of its own.
+        "PROJECT_WATER_BREAD_AND_CIRCUSES" => Some("bread_and_circuses"),
+        "PROJECT_WATER_CARNIVAL" => Some("carnival"),
         // The three space-race rows `civvis_orders` spells the other way; the
         // fourth, `PROJECT_TERRESTRIAL_LASER`, reaches its CIVVIS name through
         // the unique-prefix rule in `civvis_node_name`.
@@ -8190,7 +8246,7 @@ pub fn rebuild_from_state(
     max_turns: u32,
     frontier_depth: u32,
 ) -> Reconstruction {
-    let mut game = rebuild_game_with_city_states(
+    let mut game = rebuild_game_with_rules(
         snapshot,
         players.max(2),
         seed,
@@ -8201,6 +8257,7 @@ pub fn rebuild_from_state(
                 .filter(|minor| minor.is_city_state())
                 .count(),
         ),
+        NativeCityRules::for_seat(&state.seat),
     );
     // Keep the generated minor player slots, but none of their generated cities
     // or territory describes the Firaxis world being mirrored.

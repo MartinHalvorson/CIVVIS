@@ -93,6 +93,35 @@ fn a_founder_with_more_bonuses_is_met_early_at_three_and_more() {
     }
 }
 
+#[test]
+fn a_bench_seat_that_plays_as_a_live_one_does_not_meet_it_early() {
+    let g = board_with_a_stronger_founder(5);
+    let mut ai = seat(&g, true);
+    assert!(ai.meets_the_converter_early(&g, 0, 1));
+    ai.set_keeps_its_assignment();
+    ai.reads_the_table(&g, 0);
+    assert!(!ai.fights_the_converter());
+    assert!(!ai.meets_the_converter_early(&g, 0, 1));
+}
+
+#[test]
+fn a_discount_on_our_own_yields_makes_nobody_else_stronger() {
+    use crate::game::RivalYieldCurve;
+    let mut g = board(5);
+    g.difficulty = "prince".into();
+    // Seats 0 and 4 stand for simulated rivals here; the founder has no bonus.
+    g.handicap_exempt = (1..4).collect();
+    let mut curve = RivalYieldCurve::of_rhai();
+    curve.production = 0.5;
+    g.ai_yield_curve = Some(curve);
+    assert!(g.handicap_yield_pct(0).production < 0.0);
+    assert_eq!(g.handicap_yield_pct(1).production, 0.0);
+    let ai = seat(&g, true);
+    assert!(!ai.fights_the_converter());
+    assert!(!ai.meets_the_converter_early(&g, 0, 1));
+    assert!(!ai.culture_leader_bars_pact(&g, 0, 1));
+}
+
 /// Everybody on the same bonuses, at a high level.
 fn level_board(majors: usize) -> Game {
     let mut g = board(majors);

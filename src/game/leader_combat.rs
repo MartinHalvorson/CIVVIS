@@ -186,6 +186,7 @@ impl Game {
             + self.ability_ground_strength(u, ground)
             + self.wonder_ground_strength(u, ground)
             + self.home_ground_cards(u, ground)
+            + self.government_ground_strength(u, ground)
     }
 
     #[cold]
@@ -239,11 +240,7 @@ impl Game {
     pub(super) fn on_the_coast(&self, pos: Pos, tile: &Tile) -> bool {
         matches!(tile.terrain.as_str(), "coast" | "lake")
             || (!self.rules.is_water(tile)
-                && self
-                    .nbrs(pos)
-                    .into_iter()
-                    .filter_map(|pos| self.map.get(pos))
-                    .any(|tile| tile.terrain == "coast"))
+                && self.plot_borders(pos, |tile| self.makes_a_coast(tile)))
     }
 
     fn fighters_beside(&self, u: &Unit) -> usize {

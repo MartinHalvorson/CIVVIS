@@ -132,15 +132,17 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
     steps:
-      # Without the evidence archives, 1.8 GB that nothing here opens: 40 to
-      # 56 s of a job on these machines.
+      # The app ships its guide. Windows also tests the install line on
+      # the Battle page. Leave the other pages and reports out.
       - uses: actions/checkout@v4
         with:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /*
-            !/docs/eval/
-            !/docs/gene_screens/
+            !/beta/
+            /beta/battle.html
+            !/docs/
+            /docs/CIV6_HOTSEAT_RELEASE.md
       # The decider for a bundle check is the release profile without its
       # single-unit LTO pass, minutes instead of tens. One that is released is
       # built with the full profile, as Cargo.toml says it.
@@ -256,6 +258,45 @@ jobs:
           $zip = Get-Item target/hotseat-bundle/civvis-hotseat-*.zip
           Expand-Archive -Path $zip.FullName -DestinationPath $env:PLAYER
 
+      # Antivirus programs often take a program packed like this one for
+      # malware, and then a player's Windows removes it. To them every build is
+      # a new file, so every build is asked about. The harmless standard test
+      # file comes first (in two pieces here, so that nobody's copy of this
+      # repository is taken for it): a scanner that misses that says nothing of
+      # ours. Live protection stays off, which froze the ARM runner when it was
+      # switched on (2026-12-26).
+      - name: Microsoft Defender finds nothing in the download (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 8
+        env:
+          PLAYER: ${{ runner.temp }}/player
+        run: |
+          $ErrorActionPreference = 'Continue'; $PSNativeCommandUseErrorActionPreference = $false
+          $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
+          function Scan($path) { (& $mp -Scan -ScanType 3 -File (Get-Item $path).FullName -DisableRemediation 2>&1 | Out-String) }
+          Set-MpPreference -MAPSReporting Advanced -PUAProtection Enabled -SubmitSamplesConsent NeverSend
+          & $mp -SignatureUpdate | Select-String 'AntiVirus Signature Version|finished|fail'
+          $control = "$env:RUNNER_TEMP\defender-control.com"
+          Set-Content -NoNewline -Path $control -Value ('X5O!P%@AP[4\PZX54(P^)7CC)7}$' + 'EICAR-STANDARD-ANTIVIRUS-' + 'TEST-FILE!$H+H*')
+          $seen = Scan $control
+          Remove-Item -Force -ErrorAction SilentlyContinue $control
+          if ($seen -notmatch 'EICAR') {
+            Write-Host "::warning title=Defender was not asked::It did not find the standard test file on this runner, so this build has no antivirus answer."
+            Write-Host $seen; exit 0
+          }
+          $bad = $false
+          foreach ($what in @((Get-Item target/hotseat-bundle/civvis-hotseat-*.zip).FullName, $env:PLAYER)) {
+            $said = Scan $what; Write-Host $said
+            if ($said -notmatch 'found no threats') { $bad = $true }
+          }
+          if ($bad) {
+            Write-Host "::error title=Microsoft Defender objects to this build::A player's Windows would remove it. Do not publish it. docs/CIV6_HOTSEAT_RELEASE.md says what to do."
+            exit 1
+          }
+          Write-Host "Microsoft Defender finds nothing in the archive or the unpacked app."
+          exit 0
+
       - name: What a player downloads
         shell: bash
         working-directory: ${{ runner.temp }}/player
@@ -328,6 +369,19 @@ jobs:
         shell: bash
         working-directory: ${{ runner.temp }}/player
         run: ./${{ matrix.program }} selfcheck
+      # Civ VI drops an apostrophe from the path of the file it reads its orders
+      # from, and the player's games are in their home folder unless its name
+      # has one (`folder_civ_can_open`). The other letters need nothing.
+      - name: the same self-check for a player named Jürgen O'Neil 李雷
+        shell: bash
+        working-directory: ${{ runner.temp }}/player
+        run: |
+          home="$PWD/../Jürgen O'Neil 李雷"
+          mkdir -p "$home/tmp"
+          home="$(cd "$home" && pwd)"
+          if [ "$RUNNER_OS" = Windows ]; then home="$(cygpath -m "$home")"; fi
+          HOME="$home" USERPROFILE="$home" TMPDIR="$home/tmp" TEMP="$home/tmp" TMP="$home/tmp" \
+            ./${{ matrix.program }} selfcheck
       # The same program as a mod that starts it (docs/CIV6_ENGINE_ITEM.md), with a
       # stand-in for the game: Civ VI for Windows is an x86-64 program everywhere.
       - name: The CIVVIS Engine item, built and rehearsed (Windows)
@@ -467,9 +521,11 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
+      # The verified archives are all this job reads. Give gh the repository
+      # directly so it can publish without checking out the source again.
+      GH_REPO: ${{ github.repository }}
       TAG: hotseat
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           pattern: civvis-hotseat-*
@@ -521,9 +577,9 @@ jobs:
               echo "macOS: not signed with a Developer ID, so a browser download is stopped on first open (the guide says what to press, and the README has a terminal line that avoids it)."
             fi
             if [ "$WINDOWS_SIGNED" = "true" ]; then
-              echo "Windows: signed. With the game, so far only first turns on one Snapdragon laptop are tested, not yet an Intel or AMD computer."
+              echo "Windows: signed. With the game, so far tested to turn 57 on one Snapdragon laptop, not yet on an Intel or AMD computer."
             else
-              echo "Windows: not signed, so SmartScreen warns on first open. With the game, so far only first turns on one Snapdragon laptop are tested, not yet an Intel or AMD computer."
+              echo "Windows: not signed, so SmartScreen warns on first open. With the game, so far tested to turn 57 on one Snapdragon laptop, not yet on an Intel or AMD computer."
             fi
             if [ "$WINDOWS_ARM64" = "present" ]; then
               echo "Windows on ARM (Snapdragon): take civvis-hotseat-windows-arm64.zip, which runs natively; the x86-64 archive also works there, more slowly, under emulation."

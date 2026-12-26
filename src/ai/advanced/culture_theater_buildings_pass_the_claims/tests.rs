@@ -188,7 +188,7 @@ fn it_is_an_opt_in_off_by_default() {
 #[test]
 fn the_museum_goes_ahead_of_a_campus() {
     let (mut g, cid, _) = board(true, 20.0);
-    let museum = building("art_museum");
+    let museum = building("archaeological_museum");
     assert!(g.can_produce(0, cid, &museum));
     let mut ai = seat(VictoryTarget::Culture, true);
     assert_eq!(

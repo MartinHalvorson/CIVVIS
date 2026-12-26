@@ -75,16 +75,16 @@ fn retained_great_work_snapshots_do_not_hide_a_museum_lost_or_regained() {
         let _memo = game.query_memo();
         (game.housed_great_works(0), game.housed_great_work_pieces(0))
     };
-    assert!(game.query_memo.housed_works.borrow().is_none());
-    assert!(game.query_memo.housed_pieces.borrow().is_none());
+    assert!(!game.memo.housed_works.is_open());
+    assert!(!game.memo.housed_pieces.is_open());
     let museum = crate::name!("archaeological_museum");
     let standing = game.cities[&city].buildings.clone();
     let there = game.cities.get_mut(&city).unwrap();
     there.buildings.retain(|building| *building != museum);
     assert_eq!(game.housed_great_works(0)[&city].get("artifact"), None);
     assert_eq!(game.housed_great_work_pieces(0)[&city].len(), 1);
-    assert!(game.query_memo.housed_works.borrow().is_none());
-    assert!(game.query_memo.housed_pieces.borrow().is_none());
+    assert!(!game.memo.housed_works.is_open());
+    assert!(!game.memo.housed_pieces.is_open());
     assert_eq!(old_counts[&city].get("artifact"), Some(&2));
     assert_eq!(old_pieces[&city].len(), 3);
 
@@ -133,7 +133,6 @@ fn great_works_obey_typed_and_universal_slots() {
     assert!(game.can_house_additional_great_work(0, "writing"));
     assert!(!game.can_house_additional_great_work(0, "artifact"));
     game.players[0].counters.insert(artifacts, 4);
-    game.query_memo.housed_works.borrow_mut().take();
     assert_eq!(game.housed_great_works(0)[&city].get("artifact"), Some(&3));
     assert!(game.can_house_additional_great_work(0, "writing"));
 }

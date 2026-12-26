@@ -802,7 +802,7 @@ impl BasicAi {
         // A route to a city settles the choice. Only the other two
         // priorities need a map scan and the coverage of hostile sources.
         // Keep the movement check after choosing the first route.
-        let _memo = g.scoped_movement_query_memo();
+        let _memo = g.movement_query_memo();
         let cached_targets = {
             let stamp = g.healing_target_stamp();
             let slot = self.safe_healing_targets_cache.lock();
@@ -862,7 +862,7 @@ impl BasicAi {
             };
             return (env, None);
         }
-        let _memo = g.scoped_movement_query_memo();
+        let _memo = g.movement_query_memo();
         let cities = Self::healing_cities(g, pid);
         if !cities.is_empty() {
             if let Some(raw_step) = g.route_step_to_any(uid, &cities) {
@@ -2993,7 +2993,7 @@ impl BasicAi {
         // to shore distance 1 and never landing, which is the defect wearing
         // a different hat.
         let (home, any): (crate::fast_map::FastSet<Pos>, crate::fast_map::FastSet<Pos>) = {
-            let _memo = g.scoped_movement_query_memo();
+            let _memo = g.movement_query_memo();
             let landable: Vec<(Pos, bool)> = g
                 .map
                 .tiles

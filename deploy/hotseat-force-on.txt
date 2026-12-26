@@ -146,3 +146,13 @@ frontier-walls-read-the-massing
 # A coastal Religion founder with a rival still to meet researches Cartography first. The
 # filmed Religion seats learned it on turns 94 to 100 and met their last rivals after it.
 religion-founder-heads-for-the-ocean
+
+# A Settler three turns out goes straight to the best known site near our cities. Ten filmed
+# games to 2026-12-26: 293 Settlers founded, 11 were lost, and the weakest seats' Settlers
+# walked 16 to 22 turns beside open sites, turned back by one caution after another.
+settler-founds-close-to-home
+
+# Republican Legacy (+1 Amenity and +1 Housing in each city with a specialty district) takes
+# the seat of any card worth less. Ten filmed games to 2026-12-26: it was on offer on 3,137
+# seat turns and in the deck on 439, and worth 6.4% of a seat's output from turn 130.
+republican-legacy-claims-its-seat

@@ -61,11 +61,22 @@ impl Game {
     /// for planners and for the divergence instrument
     /// (`live_divergence::combat_pairs`) so that nothing outside the crate
     /// re-derives a melee exchange from two bare strengths.
+    /// `ADJUST_UNIT_IGNORE_RIVERS`: waives the +5 river-crossing defence bonus
+    /// granted to a melee defender across a river edge (Amphibious promotion or
+    /// any runtime `ignore_rivers` modifier).
+    #[inline]
+    fn unit_ignores_river_combat_penalty(&self, unit: &Unit) -> bool {
+        self.promotion_effect(unit, crate::name!("amphibious")) > 0.0
+            || self.promotion_effect(unit, crate::name!("ignore_rivers")) > 0.0
+            || self.unit_ignores_rivers_from_modifiers(unit)
+    }
+
     pub fn melee_exchange_strengths(&self, uid: u32, did: u32) -> Option<(f64, f64)> {
         let attacker = self.units.get(&uid)?;
         let defender = self.units.get(&did)?;
         let target = defender.pos;
         let unamphibious = self.promotion_effect(attacker, crate::name!("amphibious")) == 0.0;
+        let ignores_river = self.unit_ignores_river_combat_penalty(attacker);
         let mut att_base = self.unit_unembarked_strength(attacker)
             + self.matchup_bonus(uid, defender, true)
             + self.flanking_bonus(uid, target)
@@ -84,7 +95,7 @@ impl Game {
             + self.support_bonus(defender)
             + self.ability_struck_in_melee(defender)
             + self.vs_bonus(defender, attacker.owner);
-        if self.crosses_river(attacker.pos, target) && unamphibious {
+        if self.crosses_river(attacker.pos, target) && !ignores_river {
             def_base += 5.0;
         }
         Some((attack, effective_strength(def_base, defender.hp)))
@@ -566,6 +577,19 @@ impl Game {
         }
         self.ability_kill_yields(attacker, defeated.pos, strength);
         self.pay_leader_for_a_kill(attacker.owner, strength);
+        // Runtime contextual `player_units` attachments carrying
+        // `ADJUST_UNIT_POST_COMBAT_YIELD` keys (separate from static unit,
+        // promotion, policy, and leader trait sources so nothing double-counts).
+        let runtime_gold = self.unit_modifier_effect(attacker, "gold_on_kill_strength_pct");
+        if runtime_gold > 0.0 {
+            self.players[attacker.owner].gold +=
+                self.one_time_yield(strength * runtime_gold / 100.0);
+        }
+        let runtime_faith = self.unit_modifier_effect(attacker, "faith_on_kill_strength_pct");
+        if runtime_faith > 0.0 {
+            self.players[attacker.owner].faith +=
+                self.one_time_yield(strength * runtime_faith / 100.0);
+        }
     }
 
     /// The Combat Strength `ADJUST_POST_COMBAT_YIELD` takes its percentage of:
@@ -632,6 +656,8 @@ impl Game {
         if !self.flanking_support_unlocked(owner) {
             return 0.0;
         }
+        // Every percentage goes into one number on the unit (`cb4930`), so a
+        // promotion's, a Great Person's and a leader's add up.
         let multiplier =
             self.percent_multiplier(&self.units[&uid], crate::name!("flanking_multiplier"));
         // Horatio Nelson's ships and Georgy Zhukov's land units.
@@ -640,8 +666,8 @@ impl Game {
             Some("air") => 0.0,
             _ => self.great_person_bonus(owner, "great_person:land_flanking_bonus_pct"),
         };
-        let person_multiplier = 1.0 + taught / 100.0;
-        2.0 * additional as f64 * multiplier * person_multiplier
+        let more = (taught + self.leader_company_pct(owner)) / 100.0;
+        2.0 * additional as f64 * (multiplier + more)
     }
 
     pub(in crate::game) fn support_bonus(&self, defender: &Unit) -> f64 {
@@ -657,7 +683,8 @@ impl Game {
                 u.owner == defender.owner && self.rules.units[u.kind].class == "military"
             })
             .count();
-        let multiplier = self.percent_multiplier(defender, crate::name!("support_multiplier"));
+        let multiplier = self.percent_multiplier(defender, crate::name!("support_multiplier"))
+            + self.leader_company_pct(defender.owner) / 100.0;
         2.0 * adjacent as f64 * multiplier
     }
 
@@ -720,7 +747,7 @@ impl Game {
         }
         let mut defense = self.defending_district_strength(cid, target);
         if self.crosses_river(attacker.pos, target)
-            && self.promotion_effect(&attacker, crate::name!("amphibious")) == 0.0
+            && !self.unit_ignores_river_combat_penalty(&attacker)
         {
             defense += 5.0;
         }
@@ -748,6 +775,7 @@ impl Game {
         }
         if self.defending_district_state(cid, target).unwrap().hp <= 0 {
             self.award_initiated_combat_xp(uid, 10.0);
+            self.tally_kill_with(pid, attacker.kind.as_str());
             self.pillage_encampment(uid, cid, target);
         } else {
             self.award_initiated_combat_xp(uid, 3.0);
@@ -1103,6 +1131,7 @@ impl Game {
                         self.cities.get_mut(&cid).unwrap().hp = 1;
                     } else {
                         self.award_initiated_combat_xp(uid, 10.0);
+                        self.tally_kill_with(pid, attacker.kind.as_str());
                         self.capture_city(cid, pid);
                         self.apply_capture_formation_upgrade(pid, uid);
                         self.enter_tile(uid, target);
@@ -2414,12 +2443,13 @@ impl Game {
         let attacker = self.units.get(&uid)?;
         let city = self.cities.get(&cid)?;
         let unamphibious = self.promotion_effect(attacker, crate::name!("amphibious")) == 0.0;
+        let ignores_river = self.unit_ignores_river_combat_penalty(attacker);
         let mut attack = self.melee_strength_against_district(attacker, city.owner, city.pos);
         if self.is_embarked(attacker) && unamphibious {
             attack -= 10.0;
         }
         let defense = self.city_strength(cid)
-            + if self.crosses_river(attacker.pos, city.pos) && unamphibious {
+            + if self.crosses_river(attacker.pos, city.pos) && !ignores_river {
                 5.0
             } else {
                 0.0

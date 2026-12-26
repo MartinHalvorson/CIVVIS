@@ -144,24 +144,24 @@
       if (!x) return who + ": " + (r.kind === "agent" || r.kind === "level" ? "not rated there yet" : "plays no CIVVIS self-play");
       if (x.baseline) return who + ": the simulator’s stand-in for it, our agent with Prince’s handicap, held at 1000: the baseline every other figure is measured from" + at;
       if (x.stand) return who + ": " + figure(x) + interval(x) + "; the simulator’s stand-in for it, our agent with " + x.stand + "’s handicap" + at
-        + bounded(x, "never beaten there", "no win there yet");
+        + bounded(x, "never beaten there", "it has not won there yet");
       return who + ": " + figure(x) + (floored(x) ? "" : interval(x)) + "; won " + count(x.wins) + " of " + count(x.games) + " self-play tables" + at
-        + bounded(x, floored(x) ? "Lv 4 (Prince) won none there" : "never beaten there", "no win there yet");
+        + bounded(x, floored(x) ? "Lv 4 (Prince) won none there" : "never beaten there", "it has not won there yet");
     };
     const said = (r, key) => {
       if (state.play === "self") return selfSaid(r, key);
       const x = rated(r, key);
       const where = SAYS[key] || key;
       if (!x) return fullName(r) + " · " + where + ": no official game leads to Lv 4 (Prince) yet";
-      if (x.baseline) return fullName(r) + " · " + where + ": the baseline, held at 1000. Our seats won "
+      if (x.baseline) return fullName(r) + " · " + where + ": the baseline, held at 1000. CIVVIS won "
         + count(x.wins) + " of " + count(x.games) + " official games against it in the last " + days + " days";
       const games = r.kind === "level" || r.kind === "mod"
-        ? "our seats won " + count(x.wins) + " of " + count(x.games) + " official games against it"
+        ? "CIVVIS won " + count(x.wins) + " of " + count(x.games) + " official games against it"
         : x.cross
           ? "placed from " + count(x.wins) + " of " + count(x.games) + " official games in other setups against these rivals"
           : "won " + count(x.wins) + " of " + count(x.games) + " official games";
       return fullName(r) + " · " + where + ": " + figure(x)
-        + interval(x) + "; " + games + " in the last " + days + " days" + bounded(x, "never beaten there", "no win there yet");
+        + interval(x) + "; " + games + " in the last " + days + " days" + bounded(x, "never beaten there", "it has not won there yet");
     };
     // A column's name, as its button says it: the games it counts.
     const headSaid = (key) => {
@@ -227,7 +227,7 @@
         ["±", "95% margin of error, white if over " + UNSURE, shown.some((x) => x && !x.baseline && x.margin)],
         ["≥", (shown.some((x) => x && floored(x)) ? "Lv 4 (Prince) won no table there" : "unbeaten there") + HIGHER,
           shown.some((x) => x && x.bound === "lower")],
-        ["≤", "no win there yet" + LOWER, shown.some((x) => x && x.bound === "upper")],
+        ["≤", "has not won there yet" + LOWER, shown.some((x) => x && x.bound === "upper")],
         ["↗", "no games of this kind yet: placed from others", state.play !== "self" && shown.some((x) => x && x.cross)],
         ["–", "not rated there", shown.some((x) => !x)],
         ["★", "one step of AI bonuses; the Firaxis AI has " + stars(4) + " at Deity", listed.some((r) => r.cheat > 0)],
@@ -285,7 +285,9 @@
         if (level) who.append(make("span", "fair-elo-level", level), " ");
         // A name may take more lines on a phone, broken between its words
         // (MoonshotMaven's are two) and never inside a version's date.
-        for (const part of String(rest).split(/(\([^)]*\))|(?<=[a-z])(?=[A-Z])/)) {
+        const parts = String(rest).split(/(\([^)]*\))/).flatMap((part, at) =>
+          at % 2 ? part : part.replace(/([a-z])(?=[A-Z])/g, "$1\n").split("\n"));
+        for (const part of parts) {
           if (!part) continue;
           if (ai.firstChild && part[0] !== "(") ai.append(make("wbr"));
           ai.append(part[0] === "(" ? make("span", "", part) : part);

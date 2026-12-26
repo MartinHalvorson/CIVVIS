@@ -520,8 +520,7 @@
   "water": true,
   "effects": {
    "adjacent_fishing_boats_production": 1,
-   "adjacent_reef_culture": 1,
-   "adjacent_reef_tourism": 1
+   "adjacent_reef_culture": 1
   },
   "housing": 2
  },
@@ -1235,7 +1234,7 @@
    "adjacent_farm_food": 1,
    "faith_after_feudalism": 1,
    "food_after_professional_sports": 1,
-   "drought_food_protection": 1,
+   "drought_protection": 1,
    "housing_after_sanitation": 1
   }
  },

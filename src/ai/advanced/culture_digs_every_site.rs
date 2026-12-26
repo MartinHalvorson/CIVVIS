@@ -75,7 +75,7 @@ impl AdvancedAi {
     /// Whether the gene acts for this seat now: on, an active Culture target,
     /// and the lane still open.
     pub(super) fn dig_every_site_active(&self, g: &Game) -> bool {
-        self.culture_digs_every_site
+        (self.culture_digs_every_site || self.victory_planning)
             && !self.lane_lost
             && self.active_victory_target(g) == Some(VictoryTarget::Culture)
     }

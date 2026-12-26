@@ -151,7 +151,11 @@ impl BuildSpeed<'_> {
         let class = spec.promotion_class.as_str();
         let is_military = spec.class == "military";
         let is_naval = spec.domain.as_deref() == Some("sea");
-        self.add(game.gov_effects(pid).unit_production_pct);
+        let government = game.gov_effects(pid);
+        self.add(government.unit_production_pct);
+        if is_military && government.armed_city_unit_production_pct != 0.0 && self.is_armed_city() {
+            self.add(government.armed_city_unit_production_pct);
+        }
         // Flower Power's ADJUST_UNIT_PRODUCTION_MODIFIER (-100).
         self.add_cards(crate::name!("unit_production_pct"));
         if is_military {
@@ -183,6 +187,7 @@ impl BuildSpeed<'_> {
         if unit == "settler" {
             self.add_cards(crate::name!("settler_production_pct"));
             self.add_buildings_here(crate::name!("settler_production_pct"));
+            self.add(game.pantheon_effect(pid, crate::name!("settler_production_pct")));
         }
         if is_naval {
             // The naval cards' rows name three classes, not the Carrier's.
@@ -239,6 +244,30 @@ impl BuildSpeed<'_> {
         }
     }
 
+    /// A Harbor, an Encampment or an Aerodrome, for Corporate Libertarianism
+    /// in a league game.
+    fn is_armed_city(&self) -> bool {
+        [
+            crate::name!("harbor"),
+            crate::name!("encampment"),
+            crate::name!("aerodrome"),
+        ]
+        .into_iter()
+        .any(|family| self.game.city_has_active_district_family(self.city, family))
+    }
+
+    /// The districts the league's Synthetic Technocracy hurries, and what
+    /// stands in them.
+    fn add_government_works(&mut self, family: Name) {
+        if matches!(
+            family.as_str(),
+            "campus" | "harbor" | "industrial_zone" | "spaceport"
+        ) {
+            let read = |effects: &crate::rules::GovEffects| effects.works_production_pct;
+            self.add(self.game.government_sum(self.pid, read));
+        }
+    }
+
     /// `PLAYER_HAS_SMALL_MILITARY`: fewer than 10 military units.
     fn has_small_military(&self) -> bool {
         let units = &self.game.units;
@@ -272,12 +301,13 @@ impl BuildSpeed<'_> {
         if is_wall && self.player.is_city_state() {
             self.add(200.0);
         }
-        if game.congress_effect_active("urban_development_treaty", "A", family.as_str()) {
-            self.add(100.0);
+        if let Some(side) = game.congress_side("urban_development_treaty", family.as_str()) {
+            self.add(side.district_building_production_pct);
         }
         if is_wall {
             self.add_cards(crate::name!("wall_production_pct"));
         }
+        self.add_government_works(family);
         self.add_cards_of_a_base(family);
     }
 
@@ -298,6 +328,7 @@ impl BuildSpeed<'_> {
         self.bonus += game.ik_kil_production(pos);
         self.add_governor(crate::name!("district_production_pct"));
         self.add(game.gov_effects(pid).district_production_pct);
+        self.add_government_works(family);
         // City Patron Goddess: CITY_PATRON_GODDESS_DISTRICT_PRODUCTION_MODIFIER,
         // `EFFECT_ADJUST_ALL_DISTRICT_PRODUCTION_MODIFIER` Amount 25,
         // subject `CITY_HAS_0_SPECIALTY_DISTRICTS_REQUIREMENTS` — which
@@ -373,7 +404,11 @@ impl BuildSpeed<'_> {
         if is_space_race {
             self.bonus += game.station_production_bonus(pid);
         }
-        self.add(game.gov_effects(pid).project_production_pct);
+        let government = game.gov_effects(pid);
+        self.add(government.project_production_pct);
+        if is_space_race {
+            self.add(government.space_project_production_pct);
+        }
         if game.grants_city_state_unique_bonus(pid, "Hong Kong") {
             self.add(20.0);
         }

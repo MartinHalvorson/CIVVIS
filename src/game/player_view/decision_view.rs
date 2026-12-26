@@ -19,16 +19,11 @@ struct LockedResources<'a> {
 }
 
 impl<'a> LockedResources<'a> {
-    fn of(
-        game: &Game,
-        pid: usize,
-        table: &'a TerrainFlagsTable,
-        unlocks: Option<(u128, u128)>,
-    ) -> Self {
+    fn of(game: &Game, pid: usize, table: &'a TerrainFlagsTable) -> Self {
         let mut names = SmallList::new(ViewNames::get().unknown);
         let mut mask = 0u64;
         for &(name, tech, civic) in &table.gated_resources {
-            if !game.unlocked_with_bits(pid, unlocks, &tech, &civic) {
+            if !game.unlocked(pid, &tech, &civic) {
                 mask |= 1u64 << (name.id() & 63);
                 names.push(name);
             }
@@ -57,7 +52,6 @@ struct OwnCities {
     kept: Option<(KeptDerivations, u64)>,
     luxuries: Option<BTreeMap<u32, i64>>,
     stamps: Option<OwnerRatesStamp>,
-    sigs: Vec<(u32, u64)>,
 }
 
 /// What a player's strategic income depends on.
@@ -106,8 +100,7 @@ impl Game {
         let viewers = self.visibility_viewers(pid);
         let memory = SharedMemory::of(self, &viewers);
         let table = TerrainFlagsTable::get(&self.rules);
-        let unlocks = self.player_tech_civic_bits(pid);
-        let locked = LockedResources::of(self, pid, table, unlocks);
+        let locked = LockedResources::of(self, pid, table);
         let remembered = self.known_foreign_cities(pid, &viewers, visible);
 
         let mut view = self.clone_for_decision_view(pid, visible);
@@ -177,7 +170,6 @@ impl Game {
             &view,
             pid,
             &locked,
-            unlocks,
             visible_bits.is_some(),
             rates.as_deref(),
         );
@@ -222,7 +214,6 @@ impl Game {
             carry_yields,
             rates.as_deref(),
             own.stamps,
-            &own.sigs,
             tiles.view_tiles_delta.as_ref(),
         );
         let readings: Vec<((f64, f64), Option<String>)> = met_others
@@ -296,9 +287,8 @@ impl Game {
                 continue;
             };
             let name = self
-                .player_civ_and_pantheon_idx(player.id)
-                .and_then(|(_, idx)| idx)
-                .and_then(|idx| table.pantheon_names.get(idx).copied())
+                .player_pantheon_place(player.id)
+                .and_then(|place| table.pantheon_names.get(place).copied())
                 .unwrap_or_else(|| Name::new(pantheon));
             if !view.blocked_pantheons.contains(&name) {
                 taken.push(name);
@@ -386,13 +376,9 @@ impl Game {
         } else {
             (read(), None)
         };
-        let luxuries = kept_luxuries.clone().or_else(|| {
-            self.query_memo
-                .lux_alloc
-                .borrow()
-                .as_ref()
-                .and_then(|m| m.get(&pid).cloned())
-        });
+        let luxuries = kept_luxuries
+            .clone()
+            .or_else(|| self.memo.lux_alloc.get(&pid));
         // Owners can read their city's total loyalty rate even when the
         // population producing its pressure is outside their observations.
         let loyalty = self.resolve_observed_city_loyalty(pid, &ids, &yields, rates.is_some());
@@ -419,7 +405,6 @@ impl Game {
             kept,
             luxuries,
             stamps,
-            sigs,
         }
     }
 
@@ -673,7 +658,6 @@ impl Game {
         view: &Game,
         pid: usize,
         locked: &LockedResources,
-        unlocks: Option<(u128, u128)>,
         has_sight_bits: bool,
         rates: Option<&ViewRatesContext>,
     ) -> StrategicIncomeMap {
@@ -687,7 +671,7 @@ impl Game {
             let income = table.strategic_resources.iter().map(missed).collect();
             return Arc::new(BTreeMap::from([(pid, income)]));
         }
-        let fresh = || self.missed_strategic_income(view, pid, unlocks, table);
+        let fresh = || self.missed_strategic_income(view, pid, table);
         let checked = |kept: StrategicIncomeMap| {
             if public_rate_audit_enabled() {
                 assert_eq!(*kept, BTreeMap::from([(pid, fresh())]));
@@ -756,7 +740,6 @@ impl Game {
         &self,
         view: &Game,
         pid: usize,
-        unlocks: Option<(u128, u128)>,
         table: &TerrainFlagsTable,
     ) -> BTreeMap<Name, f64> {
         let resources = &table.strategic_resources;
@@ -764,7 +747,7 @@ impl Game {
         let mut unlocked = SmallList::<Name, 16>::new(ViewNames::get().unknown);
         for &resource in resources {
             if let Some(spec) = self.rules.resources.get_interned(resource) {
-                if self.unlocked_with_bits(pid, unlocks, &spec.tech, &spec.civic) {
+                if self.unlocked(pid, &spec.tech, &spec.civic) {
                     unlocked.push(resource);
                 }
             }

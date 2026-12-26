@@ -1395,7 +1395,7 @@ def _write_genome_cache(cache_path: Path, key: str, entry: dict) -> None:
         pass
 
 
-def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log) -> dict:
+def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log, *, roster: tuple[str, ...] = ()) -> dict:
     """What the CIVVIS seats are armed with, decided once per run, said in the
     log and kept in the run directory (`GENOME_RECORD`); `args.treatments` is
     then the `--with` list for every seat's worker and the mod's keys."""
@@ -1407,6 +1407,9 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log) -> d
                   "with": [], "forced": [], "dropped": [], "note": ""}
     else:
         wanted, source = live_treatments()
+        if roster:
+            wanted = list(dict.fromkeys([*wanted, *roster]))
+            source += " + Single Player roster"
         # The hotseat-only genes, after the ladder's, each once.
         extra = [tag for tag in hotseat_treatments() if tag not in wanted]
         if extra:
@@ -1532,7 +1535,7 @@ def kept_genome(args: argparse.Namespace, run_dir: Path) -> None:
 def brain_command(seat_dir: Path, orders_db: Path, binary: Path, victory: str,
                   treatments: list[str] | None = None, poll_s: float | None = None,
                   *, wake_stdin: bool = False, prewarm: bool = False,
-                  explain: bool = True) -> list[str]:
+                  explain: bool = True, workshop_agent: str | None = None) -> list[str]:
     """One jack seat's decision worker: the live seat's brain, pinned binary,
     with the live genes it is armed with (`--with`, as the ladder's
     `civ6_play.civvis_brain_command` passes them).
@@ -1541,9 +1544,15 @@ def brain_command(seat_dir: Path, orders_db: Path, binary: Path, victory: str,
     hand it, so it is asked to be the worker by name (`WORKER_COMMAND`).
     """
     worker = WORKER_COMMAND if FROZEN else str(HERE / "civ6_brain.py")
+    plan = ["--industry-first"] if victory == "production" else ["--victory", victory]
+    if workshop_agent is not None:
+        if treatments:
+            raise ValueError("a named Workshop planner already has its genome")
+        plan = ["--workshop-agent", workshop_agent]
     command = [sys.executable, worker,
                "--run-dir", str(seat_dir), "--orders-db", str(orders_db),
-               "--mode", "civvis", "--bin", str(binary), "--victory", victory,
+               "--mode", "civvis", "--bin", str(binary),
+               *plan,
                # One program for the whole game, and its heartbeat kept out of the
                # live lane's cache (`write_disabled_heartbeat`).
                "--github-refresh-seconds", "0",
@@ -1643,6 +1652,7 @@ class Brains:
         self.treatments = list(treatments or [])
         # Lane -> the genes a seat playing that lane adds (`lane_genome`).
         self.lane_treatments: dict[str, list[str]] = {}
+        self.workshop_agents: dict[int, str] = {}
         self.poll_s = poll_s
         self.wake_stdin = wake_stdin
         self.prewarm = prewarm
@@ -1673,7 +1683,7 @@ class Brains:
             brain_command(seat_dir, self.orders_db, self.binary, self.lane(seat),
                           seat_treatments(self.treatments, self.lane_treatments, self.lane(seat)),
                           self.poll_s, wake_stdin=self.wake_stdin, prewarm=self.prewarm,
-                          explain=self.explain),
+                          explain=self.explain, workshop_agent=self.workshop_agents.get(seat)),
             cwd=str(HERE.parent), stdin=stdin_pipe, stdout=out,
             stderr=subprocess.STDOUT, text=True, **worker_session())
         out.close()
@@ -1705,7 +1715,7 @@ class Brains:
                 continue
             self.start(seat)
         self.log(f"decision workers up for seats {self.seats} "
-                 f"(strategy {STRATEGY}, victory {self.victory}, bin {self.binary}, "
+                 f"(strategy {self.workshop_agents or STRATEGY}, victory {self.victory}, bin {self.binary}, "
                  f"{len(self.treatments)} live genes"
                  + "".join(f"; seat {seat} adds {len(self.lane_treatments[self.lane(seat)])} "
                            f"{self.lane(seat)}-lane genes" for seat in self.seats
@@ -4570,7 +4580,7 @@ def quick_table_words(table: dict) -> str:
     if any(v != base_diff for v in seat_diffs.values()):
         diff_phrase = f"mixed difficulties (base {diff})"
     else:
-        diff_phrase = f"every row at {diff}"
+        diff_phrase = f"{diff} difficulty"
     words = (f"{players} players on a {map_desc} map at {speed} speed, "
              f"{diff_phrase}, no game modes")
     if table.get("Leader"):

@@ -1040,7 +1040,7 @@
           CIVVIS&#8217;s capital&#8217;s build order: what it finished, in order. A step is a unit, building, district, wonder or project the capital&#8217;s production finished; one it put production into and dropped unfinished is not listed. The first steps are listed best win rate first; press one to list the steps after it, then the third, <span id="res-builds-depth">eight</span> steps deep.
           A row is CIVVIS&#8217;s win rate over the games whose build order opened with exactly the steps down to it and, in brackets, those games.
           An item bought with Gold or Faith, or handed over (a pantheon&#8217;s free Settler or Builder), is not a step.
-          Every finished game against the Deity AI on the run ledger counts, in a tournament or not: a win is a CIVVIS victory; a loss is a rival&#8217;s victory, our elimination, or a game conceded early.
+          Every finished game on record against the Deity AI counts, in a tournament or not: a win is a CIVVIS victory; a loss is a rival&#8217;s victory, our elimination, or a game conceded early.
           <span id="res-builds-left"></span>
           A build order only one game played is not opened further.
           <span id="res-builds-luck"></span>
@@ -1153,11 +1153,11 @@
           <div data-chart></div>
           <details class="fine">
             <summary>How it is counted</summary>
-            <p class="rank-note"><b>Order.</b> A tech counts on the first board after it was researched; techs of one turn share the middle of their places. A late tech is researched only in games that last.</p>
+            <p class="rank-note"><b>Order.</b> A tech counts from the turn after it was researched; techs of one turn share the middle of their places. A late tech is researched only in games that last.</p>
             <p class="rank-note"><b>Before the others.</b> How often it came ahead of another tech of the same game, a tie counting half.</p>
             <p class="rank-note"><b>Ahead of the tree.</b> How many places sooner it came than its cost puts it.</p>
             <p class="rank-note"><b>Edge when early.</b> How far above par the games that took it by its median place won, less how far the later ones did, with its 95% margin. A place and not a turn: a fast game has every tech early. The sentence over the table names only a tech that is clear with every tech compared at once.</p>
-            <p class="rank-note"><b>Par.</b> The win rate of the games that had the tech, begun the same week with the same victories on and the same one aimed for. Games invaded by the tech&#8217;s middle turn are told from the rest, as an attack brings the military techs forward.</p>
+            <p class="rank-note"><b>Par.</b> The win rate of the games that had the tech, begun the same week with the same victories on and the same one aimed for. Games invaded by the tech&#8217;s middle turn are compared only with each other, as an attack brings the military techs forward.</p>
           </details>
         </section>
         <!-- Operator 2026-12-03: "add a graph to civ analytics on policy
@@ -1241,14 +1241,14 @@
         <p class="rank-sub"><a href="../unreviewed-gen-ai-charts/#civ-victories">Its chart is on Unreviewed Gen AI Charts.</a></p>
         <details class="fine">
           <summary>How it is counted</summary>
-          <p class="rank-note"><b>A win.</b> Against the AI, a game counts once however many runs it took. A loss is a rival&#8217;s victory, our elimination, or a game conceded early.</p>
+          <p class="rank-note"><b>A win.</b> Against the AI, a game counts once, even if it was stopped and resumed. A loss is a rival&#8217;s victory, our elimination, or a game conceded early.</p>
           <p class="rank-note" id="civ-modded" hidden><b>AI mods</b> are those <a href="../elo-rankings/">ELO Rankings</a> rates: <span id="civ-modded-names"></span>. They are not equally strong, and par does not tell them apart.</p>
-          <p class="rank-note"><b>Par.</b> A game&#8217;s par is the win rate of the games begun the same week with the same victories on and the same one aimed for; a column&#8217;s is the mean of its games&#8217;. Weeks differ: CIVVIS won 1 of the 322 Deity games it began in the week of November 9, 2026 and 60 of 422 two weeks later. In self-play one seat in six wins, so par is 16.7%.</p>
+          <p class="rank-note"><b>Par.</b> A game&#8217;s par is the win rate of the games begun the same week with the same victories on and the same one aimed for; a column&#8217;s is the mean of its games&#8217;. Weeks differ: CIVVIS won 1 of the 322 Deity games it began in the week of November 9, 2026 and 60 of 422 two weeks later. In self-play one player in six wins, so par is 16.7%.</p>
           <p class="rank-note"><b>A column.</b> Its line is the 95% interval; one that fades out runs past the top of the chart. A figure over fewer than ten games is faint. A column says what went with winning, not what made the win: a game going well also founds more cities and keeps up in science.</p>
-          <p class="rank-note"><b>Cities and science.</b> A 2nd or 3rd city is one CIVVIS founded, not took. Cities at turns 50 and 100 and science at turn 100 are read on the first board of that turn, beside the most any rival it had met held; a game without that board is left out.</p>
+          <p class="rank-note"><b>Cities and science.</b> A 2nd or 3rd city is one CIVVIS founded, not captured. Cities at turns 50 and 100 and science at turn 100 are read at the start of that turn, beside the most held by any rival it had met; a game with no record of that turn is left out.</p>
           <p class="rank-note"><b>Religion.</b> The two beliefs chosen when it was founded, not those added later.</p>
           <p class="rank-note"><b>First invaded.</b> The first turn another civilization&#8217;s unit attacks a city or district of ours, or a unit of ours with either of them on our land. Barbarians and city-states do not count. Never means not before the game ended.</p>
-          <p class="rank-note"><b>Self-play.</b> A seat records only its cities, from November 20, 2026 on, and whether it founded a religion.</p>
+          <p class="rank-note"><b>Self-play.</b> Each player&#8217;s record has only its cities, from November 20, 2026 on, and whether it founded a religion.</p>
           <p class="rank-note"><span id="civ-left"></span></p>
         </details>
       </section>
@@ -1285,7 +1285,7 @@
           </section>
           <section class="res-section rank-card" id="rank-civs-self" hidden aria-labelledby="rank-civs-self-title">
             <h3 class="rank-title" id="rank-civs-self-title">CIVVIS self-play</h3>
-            <p class="rank-sub">Win rate as each civ<span data-rank-days></span>, every seat a CIVVIS AI agent. Par: 16.7%, one seat in six.</p>
+            <p class="rank-sub">Win rate as each civ<span data-rank-days></span>, every player a CIVVIS AI agent. Par: 16.7%, one player in six.</p>
             <ol class="rank-list"></ol>
             <button type="button" class="rank-more" hidden></button>
             <details class="fine">
@@ -1885,7 +1885,7 @@
         return out;
       };
 
-      const what = () => (pick.games === "self" ? ["seat", "seats"] : ["game", "games"]);
+      const what = () => (pick.games === "self" ? ["player", "players"] : ["game", "games"]);
       // What each chart of turns says: under its title, of a span in its tip,
       // under its axis, and when it has nothing to draw.
       const cityWords = (nth) => {
@@ -1895,7 +1895,7 @@
           when: ([lo, hi]) => (lo === 0 ? "No " + nth + " city" : hi === 250 ? City + " on turn " + lo + " or later" : City + " on turns " + lo + "\u2013" + hi),
           axis: "Turn the " + nth + " city was founded",
           none: (self) => (self
-            ? "No self-play batch in these days recorded its cities: a seat records them from 2026-11-20 on."
+            ? "No self-play batch in these days recorded its cities: they are on record from Nov 20 on."
             : "No game here has its cities on record."),
         };
       };
@@ -1905,7 +1905,7 @@
         axis: "Cities at turn " + turn,
         name: ([lo, hi]) => (hi === null ? "\u2265" + lo : hi > lo ? "\u2264" + hi : String(lo)),
         column: "Cities",
-        none: (self) => (self ? "A self-play seat does not record its cities at turn " + turn + "." : "No game here has its turn " + turn + " on record."),
+        none: (self) => (self ? "Self-play does not record a player\u2019s cities at turn " + turn + "." : "No game here has its turn " + turn + " on record."),
       });
       // What each chart answers: two ends of it, each a name and the counts
       // it takes in, set against each other in a sentence (`says`).
@@ -1941,7 +1941,7 @@
           sub: "Win rate by the turn of the first invasion",
           when: ([lo, hi]) => (lo === 0 ? "Never invaded" : hi === 250 ? "First invaded on turn " + lo + " or later" : "First invaded on turns " + lo + "\u2013" + hi),
           axis: "Turn another civ first invaded",
-          none: (self) => (self ? "A self-play seat does not record when it was invaded." : "No game here has its invasions on record."),
+          none: (self) => (self ? "Self-play does not record when a player was invaded." : "No game here has its invasions on record."),
         },
         // Three charts of a count, not a turn: each names its spans (`name`)
         // and its table's first column (`column`) itself.
@@ -1953,7 +1953,7 @@
           axis: "Science at turn 100, share of the best rival\u2019s",
           name: ([lo, hi]) => (hi === null ? "\u2265" + lo + "%" : lo === 0 ? "<" + (hi + 1) + "%" : lo + "\u2013" + hi + "%"),
           column: "Share",
-          none: (self) => (self ? "A self-play seat does not record its science at turn 100." : "No game here has its turn 100 on record."),
+          none: (self) => (self ? "Self-play does not record a player\u2019s science at turn 100." : "No game here has its turn 100 on record."),
         },
       };
       const parText = (rate, par) => " Par " + pct(par) + " (" + points(rate - par) + " points).";
@@ -1976,7 +1976,7 @@
         const answer = says(city, tally);
         sub.replaceChildren(...(answer ? [el("b", "civ-says", answer)] : []),
           words.sub + "." + (total ? " All " + plural(total, one, many) + ": " + pct(won / total) + ". Line: par, "
-            + (pick.games === "self" ? "one seat in six." : "what the same weeks\u2019 games won.") : ""));
+            + (pick.games === "self" ? "one player in six." : "what the same weeks\u2019 games won.") : ""));
         if (!total) {
           host.replaceChildren(el("p", "civ-none", words.none(pick.games === "self")));
           return;
@@ -2092,7 +2092,7 @@
         const answer = split.length > 1 ? split.map(([aim, say]) => against(say + ", ", c.aimed[aim + "/yes"], c.aimed[aim + "/no"])).filter(Boolean).join(" ")
           : against("", c.religion.yes, c.religion.no);
         document.getElementById("civ-religion-say").replaceChildren(...(answer ? [el("b", "civ-says", answer)] : []),
-          "Dot: win rate. Bar: its 95% range. Line: par, " + (pick.games === "self" ? "one seat in six." : "what the same weeks\u2019 games won."));
+          "Dot: win rate. Bar: its 95% range. Line: par, " + (pick.games === "self" ? "one player in six." : "what the same weeks\u2019 games won."));
         const rowsOf = (key) => split.map(([aim, , name]) => [name, ...(c.aimed[aim + "/" + key] || [0])]).filter((r) => r[1]);
         const top = reach([...rowsOf("yes"), ...rowsOf("no")]);
         document.getElementById("civ-religion").replaceChildren(...[["yes", "Founded a religion"], ["no", "No religion"]].map(([key, label]) => {
@@ -2128,7 +2128,7 @@
         const [, many] = what();
         const self = pick.games === "self";
         const s = c.stand, ours = median(s.cities), theirs = median(s.rivals), share = median(s.science);
-        const unsaid = (thing) => (self ? "A self-play seat does not record " + thing + "." : "No game here has it on record.");
+        const unsaid = (thing) => (self ? "Self-play does not record " + thing.replace(/^its /, "a player\u2019s ") + "." : "No game here has it on record.");
         document.getElementById("civ-cities50-stand").replaceChildren(
           tile("CIVVIS\u2019s cities at turn 50", ours === null ? "\u2014" : num(ours),
             ours === null ? unsaid("its cities at turn 50") : "median over " + plural(s.cities.length, "game", "games")
@@ -2276,7 +2276,7 @@
         if (!t || !t.cards || !t.cards.games) {
           sub.textContent = "";
           host.replaceChildren(el("p", "civ-none", pick.games === "self"
-            ? "A self-play seat does not record its policy cards." : "No game here has its policy cards on record."));
+            ? "Self-play does not record a player\u2019s policy cards." : "No game here has its policy cards on record."));
           return;
         }
         const C = t.cards;
@@ -2497,7 +2497,7 @@
         if (!t || !t.techs || !t.techs.games) {
           sub.textContent = "";
           host.replaceChildren(el("p", "civ-none", pick.games === "self"
-            ? "A self-play seat does not record its techs." : "No game here has its techs on record."));
+            ? "Self-play does not record a player\u2019s techs." : "No game here has its techs on record."));
           return;
         }
         const T = t.techs;
@@ -2635,7 +2635,7 @@
         const since = !modded && MODDED && c.to && FIRST + MODDED.newest[pick.games] > isoDay(c.to);
         const span = c.from && c.to ? " \u00b7 " + days(c) + (isBehind(c.to) ? ", none since" + (since ? " except against AI mods" : "") : "") : "";
         document.getElementById("civ-counted").textContent = pick.games === "self"
-          ? plural(c.games, "self-play seat", "self-play seats") + " in " + plural(Math.round(c.games / 6), "game", "games") + " sampled" + span + " \u00b7 par 16.7%, one seat in six"
+          ? plural(c.games, "self-play player", "self-play players") + " in " + plural(Math.round(c.games / 6), "game", "games") + " sampled" + span + " \u00b7 par 16.7%, one player in six"
           : plural(c.games, "game", "games") + " against " + levelName(Number(pick.games)) + (modded ? " AI mods" : " AI") + span
             + (ALLOWED[pick.diplo] ? " \u00b7 " + ALLOWED[pick.diplo] : "")
             + " \u00b7 CIVVIS won " + fmt(c.wins) + (c.games ? " (" + pct(c.wins / c.games) + ")" : "");
@@ -2649,7 +2649,7 @@
         techsChart();
         cardsChart();
         religion(c);
-        const noBeliefs = "A self-play seat records whether it founded a religion, not its pantheon or beliefs.";
+        const noBeliefs = "Self-play records whether a player founded a religion, not its pantheon or beliefs.";
         list(document.getElementById("civ-pantheons"), c.beliefs ? named(c.pantheon, "No pantheon") : [], c.beliefs ? "No game here founded a pantheon." : noBeliefs);
         // One follower belief is no choice to chart: CIVVIS took Work Ethic in
         // all 385 of its Deity religions to 23 December 2026, whose win rate
@@ -2790,7 +2790,7 @@
       card.querySelector(".rank-title").textContent = civs.level ? "Against " + levelName(civs.level) + " AI" : "Against Civilization VI\u2019s AI";
       const sub = card.querySelector(".rank-sub");
       sub.textContent = "Win rate as each civ" + (civs.since ? ", since " : "");
-      if (civs.since) sub.append(el("span", "rank-day", civs.since));
+      if (civs.since) sub.append(el("span", "rank-day", day(civs.since)));
       sub.append(".");
       // Two questions: do the civs differ, and is one of them the best?
       // (`research_page.spread`)
@@ -2831,7 +2831,7 @@
         most[0] + " wins most, " + pct(most[2] / most[1]) + "; " + least[0] + " least, " + pct(least[2] / least[1]) + "."));
       const rows = selfCivs.rows.map((row, i) => {
         const [name, seats, wins] = row;
-        const item = civRow(i, name, wins, seats - wins, name + ": " + plural(wins, "win", "wins") + " in " + plural(seats, "seat", "seats"));
+        const item = civRow(i, name, wins, seats - wins, name + ": " + plural(wins, "win", "wins") + " in " + plural(seats, "game", "games"));
         if (uneven && isGiven(row)) {
           item.title += ". The simulator gave it " + given[name] + " in every city; Civilization VI does not";
           const mark = el("span", "civ-given", "+");
@@ -2850,9 +2850,9 @@
         more.addEventListener("click", () => { listBox.append(...rows.slice(TOP)); more.hidden = true; });
       }
       addCivSearch(card, rows, listBox, more, TOP);
-      card.querySelector("[data-rank-note]").textContent = plural(selfCivs.seats, "seat", "seats") + " in "
+      card.querySelector("[data-rank-note]").textContent = plural(selfCivs.seats, "player", "players") + " in "
         + plural(Math.round(selfCivs.seats / 6), "game", "games") + " sampled" + (selfCivs.from && selfCivs.to ? ", " + days(selfCivs) : "")
-        + ". One seat in six wins, so a civ\u2019s par is 16.7%.";
+        + ". One player in six wins, so a civ\u2019s par is 16.7%.";
       card.hidden = false;
       // The newest week alone (`civs_page.recent_civs`).
       if (selfCivs.from && selfCivs.to) {

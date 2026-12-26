@@ -1786,6 +1786,37 @@ fn settlement_scores_follow_granary_affordability_without_a_tile_write() {
     assert_eq!(game.map.tiles.epoch(), epoch);
 }
 
+/// An Industrial Zone pays for iron beside it from the turn its technology is
+/// known. The atlas went on serving the value from before.
+#[test]
+fn a_kept_site_value_follows_a_deposit_coming_into_sight() {
+    let mut game = Game::new_full(1, 24, 16, 91_332_018, 250, 0, false);
+    let site = (11, 7);
+    for pos in game.wdisk(site, 3) {
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = crate::name!("plains");
+        (tile.feature, tile.resource) = (None, None);
+    }
+    let ring = game.wdisk(site, 2).into_iter();
+    let deposit = ring.max_by_key(|&pos| game.wdist(site, pos)).unwrap();
+    game.map.tiles.get_mut(&deposit).unwrap().resource = Some(crate::name!("iron"));
+    let mut ai = AdvancedAi::new();
+    ai.battlefront_frame = Some(BattlefrontFrame {
+        visible: game.player_vision_frame(0),
+        units: Default::default(),
+    });
+    let value = |g: &Game| {
+        let kept = ai.settlement_atlas_value(g, 0, site);
+        assert_eq!(kept, ai.settlement_static_value_uncached(g, 0, site));
+        kept
+    };
+    let epoch = game.map.tiles.epoch();
+    let unseen = value(&game);
+    game.players[0].techs.insert(crate::name!("bronze_working"));
+    assert!(value(&game) > unseen);
+    assert_eq!(game.map.tiles.epoch(), epoch);
+}
+
 #[test]
 fn settlement_scores_refresh_near_changed_exploration_and_keep_distant_sites() {
     let mut game = Game::new_full(1, 24, 16, 91_332_016, 250, 0, false);
@@ -3770,8 +3801,7 @@ fn defensive_recovery_force_gap_outranks_rear_city_great_person_project() {
     let project = Item::Project {
         project: crate::name!("theater_square_festival"),
     };
-    let award =
-        game.project_completion_gpp_awards(0, rear_city, "theater_square_festival")["writer"];
+    let award = game.project_completion_gpp_awards(0, "theater_square_festival")["writer"];
     let cost = game.gp_cost(0, "writer");
     game.players[0]
         .gpp

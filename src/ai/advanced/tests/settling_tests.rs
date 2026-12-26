@@ -3093,7 +3093,7 @@ fn campus_adjacency_threshold_2_credits_only_sites_with_a_threshold_plot() {
     let before_values: BTreeMap<Pos, f64> = before.iter().copied().collect();
     for (pos, value) in &after {
         let was = before_values[pos];
-        let near = AdvancedAi::campus_threshold_plot_near(&game, *pos);
+        let near = settling::StrongCampusPlots::new(&game).any_near(*pos);
         if near
             && before.iter().position(|(p, _)| p == pos).unwrap()
                 < CAMPUS_THRESHOLD_SETTLE_CANDIDATES
@@ -3897,10 +3897,12 @@ fn a_settler_that_will_not_move_still_stands_somewhere() {
     let (stand, target, staying) =
         standstill.expect("the ringed settler has a standstill the shipped rule will not break");
 
-    // Off: the guard rejects every neighbour and the settler stays put on a
-    // tile more dangerous than one it could reach.
+    // Off (`victory_planning = false`, opt-in field false): the guard rejects
+    // every neighbour and the settler stays put on a tile more dangerous than
+    // one it could reach.
     game.units.get_mut(&settler).unwrap().pos = stand;
-    let off = AdvancedAi::new();
+    let mut off = AdvancedAi::new();
+    off.victory_planning = false;
     assert!(!off.standing_still_is_a_risk);
     let moved = off.settler_step_toward_safe(&mut game, 0, settler, target);
     assert!(!moved, "off: the guard reports no move");
@@ -3909,12 +3911,29 @@ fn a_settler_that_will_not_move_still_stands_somewhere() {
         "off: the settler stands on its exposed tile"
     );
 
-    // On: it retreats to a tile strictly safer than the one it was standing on.
+    // Default victory-planning seat: retreats to strictly safer ground even
+    // with the opt-in field false.
+    let mut vp_game = game.clone();
+    vp_game.units.get_mut(&settler).unwrap().pos = stand;
+    vp_game.units.get_mut(&settler).unwrap().acted = false;
+    vp_game.units.get_mut(&settler).unwrap().moves_left =
+        vp_game.rules.units[vp_game.units[&settler].kind].moves;
+    let vp = AdvancedAi::new();
+    assert!(!vp.standing_still_is_a_risk);
+    let moved_vp = vp.settler_step_toward_safe(&mut vp_game, 0, settler, target);
+    let landed_vp = vp_game.units[&settler].pos;
+    assert!(moved_vp, "victory-planning: exposed standstill is answered");
+    assert_ne!(landed_vp, stand);
+    assert!(risk(&vp_game, landed_vp) < staying);
+
+    // Explicitly armed with `victory_planning = false`: retreats to strictly
+    // safer ground.
     game.units.get_mut(&settler).unwrap().pos = stand;
     game.units.get_mut(&settler).unwrap().acted = false;
     game.units.get_mut(&settler).unwrap().moves_left =
         game.rules.units[game.units[&settler].kind].moves;
     let mut on = AdvancedAi::new();
+    on.victory_planning = false;
     on.enable_standing_still_is_a_risk();
     let moved = on.settler_step_toward_safe(&mut game, 0, settler, target);
     let landed = game.units[&settler].pos;

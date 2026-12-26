@@ -112,7 +112,9 @@ class SetupPage(unittest.TestCase):
         for label in ("CIVVIS AI fix", "Steam Workshop", "Public beta", "Subscribe", "Single Player",
                       "Create Game", "Computer", "from Prince up", "Reports", "Global", "Connected"):
             self.assertIn(label, said(guide))
-        self.assertIn("default CIVVIS - Mixed AI Strategies", said(guide))
+        # The Workshop's version moves on its own (9 on 2026-12-26, with 12
+        # written here), so the steps hold for all of them.
+        self.assertNotIn("ersion", said(guide).replace("Civilization VI", ""))
         self.assertIn("Choose AI", said(guide))
         self.assertIn("below Game Modes", said(guide))
         self.assertIn("Gathering Storm", said(guide))
@@ -122,6 +124,15 @@ class SetupPage(unittest.TestCase):
         self.assertNotIn(RELEASE, guide)
         self.assertIn("Hot Seat", said(top[stop:]))
         self.assertNotIn("no Steam Workshop step", said(main))
+
+    def test_site_lineup_explains_which_opponents_use_the_app(self):
+        card = said(PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0])
+        engine = said(PAGE.split('id="full-engine"', 1)[1].split("</section>", 1)[0])
+        self.assertIn("keeps its strategy when you reload a save", card)
+        self.assertIn("leaves combat to the game", card)
+        self.assertIn("version 12 of the mod and the latest app", engine)
+        self.assertIn("same planners that play on civvis.ai", engine)
+        self.assertNotIn("default mix", engine)
 
     def test_workshop_help_names_the_menu_choices_and_fallback(self):
         card = PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0]
@@ -139,9 +150,13 @@ class SetupPage(unittest.TestCase):
         main, details = card.split('<details class="bt-ai-help">', 1)
         tips = said(details.split("</details>", 1)[0])
         for fact in ("five Computer opponents", "all victory types", "Local Hot Seat",
-                     "experimental", "Internet, LAN and Play by Cloud"):
+                     "experimental", "Internet, LAN and Play by Cloud", "Firaxis is the default",
+                     "the host can opt into", "version 10", "Version 9", "Ancient Era starts",
+                     "Advanced Setup → CIVVIS bonuses", "Lv 4 (Prince) - No bonuses", "Lv 8 (Deity)"):
             self.assertIn(fact, tips)
             self.assertNotIn(fact, said(main))
+        self.assertIn("Additional Content → Mods shows your version. From version 12 the default is CIVVIS - civvis.ai lineup. "
+                      "In earlier versions it is CIVVIS - Mixed AI Strategies.", tips)
 
     def test_windows_and_mac_are_tabs_at_the_top(self):
         main = PAGE[PAGE.index('<main class="shell" id="bt-setup">'):]
@@ -158,6 +173,14 @@ class SetupPage(unittest.TestCase):
             self.assertRegex(PAGE, rf'<section class="bt-panel" role="tabpanel" id="bt-{os}" aria-labelledby="bt-tab-{os}" hidden>')
         # Without a script every panel shows.
         self.assertIn("<noscript><style>.bt-panel[hidden] { display: block; }", PAGE)
+
+    def test_a_phone_is_told_what_can_be_done_from_it(self):
+        note = re.search(r'<div class="bt-phone" id="bt-phone" hidden>(.*?)</div>', PAGE, re.DOTALL)
+        self.assertIsNotNone(note, "the note is there, and a computer never sees it")
+        self.assertIn("subscribe on Steam from here", note.group(1))
+        self.assertIn("Send this page to my computer", note.group(1))
+        self.assertLess(note.start(), PAGE.index('id="steam-workshop"'))
+        self.assertIn('note.hidden = false;', PAGE)
 
     def test_there_is_no_linux_panel(self):
         self.assertNotIn('id="bt-linux"', PAGE)

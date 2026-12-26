@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import hashlib
 import pathlib
+import shutil
+import subprocess
 import tempfile
 import unittest
 
@@ -320,6 +323,112 @@ class ThePageAPointerRestsOnIsFetchedAhead(unittest.TestCase):
     def test_the_whole_lane_is_given_them_when_it_is_versioned(self):
         source = (pathlib.Path(__file__).resolve().parent / "cache_bust.py").read_text(encoding="utf-8")
         self.assertIn("    prefetch_engine(lane, wasm_version)\n    prefetch_pages(lane)\n", source)
+
+
+#: A page of a browser that keeps what it is told to: runs the script the
+#: pages carry, lets every fetch it asks for end well, and says what it asked
+#: for and what it noted.
+A_PAGE = r"""
+const notes = new Map(Object.entries(NOTES)), asked = [], waiting = [];
+globalThis.window = globalThis; globalThis.location = {href: "https://civvis.ai/test/home/"};
+Object.defineProperty(globalThis, "navigator", {value: {connection: LINE}, configurable: true});
+globalThis.localStorage = {getItem: (key) => notes.get(key) ?? null, setItem: (key, value) => notes.set(key, value)};
+globalThis.requestIdleCallback = (then) => then();
+globalThis.document = {readyState: "complete", createElement: () => ({}), head: {appendChild: (hint) => {
+  asked.push(hint.href.replace("https://civvis.ai/test/", "")); waiting.push(hint); }}};
+SCRIPT
+const began = asked.length;
+while (waiting.length) waiting.shift().onload();
+console.log(JSON.stringify({began, asked, notes: Object.fromEntries(notes)}));
+"""
+
+
+class APageNamesTheEnginesPartsWhereTheyAre(unittest.TestCase):
+    """The checks of a publish read every address a page writes from where the
+    page is. One written from the lane's root failed every publish."""
+
+    def test_the_publish_finds_each_part_from_the_page(self):
+        import cache_bust
+        import held_versions
+
+        with tempfile.TemporaryDirectory() as temporary:
+            lane = pathlib.Path(temporary)
+            (lane / "assets" / "engine-halves").mkdir(parents=True)
+            parts = []
+            for module in (b"first", b"second"):
+                version = hashlib.sha256(module).hexdigest()
+                parts.append(f"assets/engine-halves/{version[:16]}.wasm?v={version}")
+                (lane / parts[-1].split("?")[0]).write_bytes(module)
+            (lane / "civvis.wasm").write_bytes(b"whole")
+            (lane / "shim.js").write_text('x=1,ENGINE_HALVES={first:"%s",second:"%s"};' % tuple(parts), encoding="utf-8")
+            pages = [lane / "home" / "index.html", lane / "charts" / "general" / "index.html"]
+            for page in pages:
+                page.parent.mkdir(parents=True)
+                page.write_text("<html><body><p>x</p></body></html>", encoding="utf-8")
+            self.assertEqual(cache_bust.prefetch_engine(lane, hashlib.sha256(b"whole").hexdigest()), 2)
+            self.assertEqual(held_versions.strangers(lane, held_versions.held(lane)), [])
+            for page in pages:
+                text = page.read_text(encoding="utf-8")
+                self.assertEqual(text.count("engine-halves/"), 2)
+                # What verify.py takes for a picture beside the page.
+                self.assertEqual(re.findall(r"""["'](assets/[^"']+)["']""", text), [])
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class APlainPageFetchesTheEngineAhead(unittest.TestCase):
+    WHOLE = "https://civvis.ai/test/civvis.wasm?v=" + "a" * 64
+    PARTS = ["assets/engine-halves/1.wasm?v=1", "assets/engine-halves/2.wasm?v=2"]
+    NOTED = {"whole": WHOLE, "first": "https://civvis.ai/test/" + PARTS[0], "second": "https://civvis.ai/test/" + PARTS[1]}
+    SHIMS = {"as it is written": 'const ENGINE_HALVES = {"first":"%s","second":"%s","bytes":[1,2]};' % tuple(PARTS),
+             "minified": 'x=1,ENGINE_HALVES={first:"%s",second:"%s",bytes:[1,2]},y=2' % tuple(PARTS)}
+
+    def visit(self, shim: str = "", notes: dict | None = None, line: str = "null") -> dict:
+        import cache_bust
+
+        with tempfile.TemporaryDirectory() as temporary:
+            lane = pathlib.Path(temporary)
+            (lane / "home").mkdir()
+            (lane / "home" / "index.html").write_text("<html><body><p>x</p></body></html>", encoding="utf-8")
+            (lane / "shim.js").write_text(shim or "const ENGINE_HALVES = null;", encoding="utf-8")
+            self.assertEqual(cache_bust.prefetch_engine(lane, "a" * 64), 1)
+            page = (lane / "home" / "index.html").read_text(encoding="utf-8")
+        script = re.search(r"<script data-engine-prefetch>(.*?)</script>", page, re.S).group(1)
+        source = A_PAGE.replace("NOTES", json.dumps(notes or {})).replace("LINE", line).replace("SCRIPT", script)
+        done = subprocess.run(["node", "-"], input=source, capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)
+
+    def test_the_first_part_and_then_the_second_noted_as_the_shim_notes_them(self):
+        for how, shim in self.SHIMS.items():
+            with self.subTest(how):
+                got = self.visit(shim)
+                self.assertEqual((got["began"], got["asked"]), (1, self.PARTS))
+                self.assertEqual(list(got["notes"]), ["civvis-engine-parts"])
+                self.assertEqual(json.loads(got["notes"]["civvis-engine-parts"]), self.NOTED)
+
+    def test_the_engine_whole_from_a_lane_that_has_no_parts(self):
+        got = self.visit()
+        self.assertEqual(got["asked"], ["civvis.wasm?v=" + "a" * 64])
+        self.assertEqual(got["notes"], {"civvis-engine-seen": self.WHOLE})
+
+    def test_a_browser_that_has_this_engine_is_sent_no_other_form_of_it(self):
+        shim = self.SHIMS["minified"]
+        noted = json.dumps(self.NOTED)
+        self.assertEqual(self.visit(shim, {"civvis-engine-parts": noted})["asked"], [])
+        self.assertEqual(self.visit("", {"civvis-engine-parts": noted})["asked"], [])
+        # Whole: asked for as before, which its cache answers.
+        self.assertEqual(self.visit(shim, {"civvis-engine-seen": self.WHOLE})["asked"], ["civvis.wasm?v=" + "a" * 64])
+
+    def test_the_parts_of_another_build_are_not_this_ones(self):
+        for other in ({**self.NOTED, "whole": "https://civvis.ai/test/civvis.wasm?v=b"},
+                      {**self.NOTED, "first": "https://civvis.ai/test/assets/engine-halves/0.wasm?v=0"}):
+            got = self.visit(self.SHIMS["minified"], {"civvis-engine-parts": json.dumps(other)})
+            self.assertEqual(got["asked"], self.PARTS)
+
+    def test_nothing_on_a_line_that_asks_to_save_data(self):
+        for line in ("{saveData: true}", "{effectiveType: '3g'}"):
+            self.assertEqual(self.visit(self.SHIMS["minified"], line=line)["asked"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

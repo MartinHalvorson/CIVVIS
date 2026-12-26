@@ -67,22 +67,42 @@ class RivalsBuild(unittest.TestCase):
             if path.suffix == ".xml":
                 ET.parse(path)
         gameplay = (self.content / "CivvisRivals.lua").read_text(encoding="utf-8")
-        changes = re.findall(r"[:.]((?:Set|Change|Init|Create|Kill|Attach|Grant|Reveal|Restore|Finish|Trigger)\w*)\(", gameplay)
+        changes = re.findall(r"[:.]((?:Set|Change|Init|Create|Kill|Attach|Grant|Reveal|Restore|Finish|Trigger"
+                             r"|Add(?=\w)|Give|Found|Place|Move)\w*)\(", re.sub(r"--.*", "", gameplay))
         # Choosing what to research or progress is a move every player has.
         # Those are the only orders on it the script gives, each in one
         # place, and only for a technology or civic the game says this rival
-        # can take now. Everything else that changes a game (yields, units,
-        # technologies, civics, boosts) stays out.
-        self.assertEqual(set(changes), {"SetProperty", "SetResearchingTech", "SetProgressingCivic", "AttachModifierByID",
-                                        "SetFavoredYield"})
-        self.assertEqual(changes.count("SetResearchingTech"), 1)
-        self.assertEqual(changes.count("SetProgressingCivic"), 1)
+        # can take now. Everything else that changes a game (yields, technologies,
+        # civics, boosts) stays out.
+        # Civ VI ignores the interface's orders to a rival's units, purse and envoys,
+        # so Work.lua carries those out, each in one place, for what they cost a player.
+        once = {"SetResearchingTech", "SetProgressingCivic", "AttachModifierByID", "MoveUnit", "PlaceUnit", "ChangeMovesRemaining", "SetImprovementType", "Create", "FoundPantheon"}
+        self.assertEqual(set(changes), once | {"SetProperty", "SetFavoredYield", "FinishMoves", "Kill"})
+        self.assertEqual({name: changes.count(name) for name in once}, dict.fromkeys(once, 1))
+        for told in (
+            # A tile of a walk costs its moves, and what is left is what the unit had less that price.
+            "local due = math.max(0, had - cost) - unit:GetMovesRemaining()",
+            "unit:ChangeMovesRemaining(due)",
+            # An improvement only where the game lets this rival build it, for one charge of the Builder.
+            "if ImprovementBuilder.CanHaveImprovement(plot, job.build, player:GetTeam()) then ImprovementBuilder.SetImprovementType(plot, job.build, id) end",
+            "if unit:GetBuildCharges() > used then UnitManager.FinishMoves(unit) else UnitManager.Kill(unit) end",
+            # A city only where the game allows one, for the Settler.
+            "if cities:IsValidFoundLocation(goal:GetX(), goal:GetY()) then\n"
+            "                local before = cities:GetCount()\n"
+            "                cities:Create(goal:GetX(), goal:GetY())\n"
+            "                founded = cities:GetCount() > before\n"
+            "                if founded then UnitManager.Kill(unit) end",
+            # A pantheon once it has the Faith: the call takes the price itself.
+            "if own:GetPantheon() >= 0 or not own:CanCreatePantheon() then return end",
+            "if own:GetFaithBalance() < price then return end",
+            "beliefs:FoundPantheon(id, choice.Index)",
+        ):
+            self.assertEqual(gameplay.count(told), 1, told)
         # And the yield buttons of its own cities' panel, on and off (Focus.lua).
         self.assertEqual(re.findall(r"citizens:SetFavoredYield\(YieldTypes\.(\w+), \w+\)", gameplay), ["GOLD", "PRODUCTION"])
         self.assertEqual(changes.count("SetFavoredYield"), 2)
         # Its own opinion of a leader about to win, and no other modifier: the
         # rows it names (test_ruleset_filter...) change nothing but that opinion.
-        self.assertEqual(changes.count("AttachModifierByID"), 1)
         self.assertIn('local opinion = "CIVVIS_FEARS_" ..', gameplay)
         self.assertIn("player:AttachModifierByID(opinion)", gameplay)
         # And a war, of a kind the diplomacy screen's own check allows this rival.
@@ -124,7 +144,7 @@ class RivalsBuild(unittest.TestCase):
     SETUP_TABLES = """
                 CREATE TABLE Parameters(
                     ParameterId PRIMARY KEY, Name, Description, Domain, DefaultValue,
-                    ConfigurationGroup, ConfigurationId UNIQUE, GroupId, SortIndex,
+                    ConfigurationGroup, ConfigurationId, GroupId, SortIndex,
                     SupportsSinglePlayer DEFAULT 1, SupportsHotSeat DEFAULT 1,
                     SupportsLANMultiplayer DEFAULT 1, SupportsInternetMultiplayer DEFAULT 1,
                     SupportsPlayByCloud DEFAULT 1, Visible DEFAULT 1, ReadOnly DEFAULT 0);
@@ -157,13 +177,33 @@ class RivalsBuild(unittest.TestCase):
                   AND GroupId='BasicGameOptions' AND SupportsSinglePlayer AND SupportsHotSeat
                   AND NOT (SupportsLANMultiplayer OR SupportsInternetMultiplayer OR SupportsPlayByCloud)
             """)
-            self.assertEqual(choice[:4], ("CivvisLineup", "Choose AI", "CivvisLineups", "mixed"))
+            self.assertEqual(choice[:4], ("CivvisLineup", "Choose AI", "CivvisLineups", "site"))
             self.assertLess(choice[4], 50)
+            for flag in ("SupportsLANMultiplayer", "SupportsInternetMultiplayer", "SupportsPlayByCloud"):
+                self.assertEqual(list(db.execute(f"""
+                    SELECT ConfigurationId, GroupId, DefaultValue FROM Parameters
+                    WHERE ConfigurationId LIKE 'CIVVIS_%' AND {flag} ORDER BY SortIndex
+                """)), [("CIVVIS_LINEUP", "GameOptions", "firaxis"), ("CIVVIS_BONUSES", "GameOptions", "difficulty")])
             modes = list(db.execute("SELECT Value, Name FROM DomainValues WHERE Domain=? ORDER BY SortIndex",
                                     (choice[2],)))
-            self.assertEqual(modes[:3], [("mixed", "CIVVIS - Mixed AI Strategies"),
+            self.assertEqual(modes[:4], [("site", "CIVVIS - civvis.ai lineup"),
+                                        ("mixed", "CIVVIS - Mixed AI Strategies"),
                                         ("firaxis", "Firaxis (original AI)"), ("split", "CIVVIS + Firaxis")])
-            self.assertEqual({k for k, _ in modes[3:]}, {"strong", "jack", *rivals.SPECIALISTS})
+            # Check the picker against the source roster, including rows
+            # without a victory contract and any future deployment agents.
+            source = (rivals.DATA.parent / "src/strategies.rs").read_text(encoding="utf-8")
+            rows = re.findall(r"PlayerStrategy \{([^{}]*)\}", source)
+            deployed = dict(re.search(r'id: "(\w+)",\s+handle: "(\w+)"', row).groups()
+                            for row in rows if "chassis: Chassis::Deployment" in row)
+            self.assertTrue(deployed)
+            self.assertEqual(dict(modes[4:]), {"strong": "Strongest", **deployed})
+            self.assertEqual(set(install.AI_FIX_LINEUPS), {"mixed", "strong", "site", *deployed})
+            # Same order as the deployment roster at equal Elo. Jack
+            # and Forward share one seat in the watched table.
+            ratings = json.loads((rivals.DATA / "strategy_elo.json").read_text(encoding="utf-8"))["ratings"]
+            expected = sorted((k for k in deployed if k != "forward"), key=lambda k: -ratings[k]["elo"])
+            self.assertEqual(rivals.site_ranks(), expected)
+            self.assertIn("local siteRanks = " + install.lua_value(expected), payload["CivvisRivals.lua"])
             # A leader's votes hold for every computer player: only for all-CIVVIS games.
             votes, = [a for a in mod.findall("./InGameActions/UpdateDatabase") if a.findtext("File") == "CivvisVotes.sql"]
             rule, picked, opening = mod.findall("./ActionCriteria/Criteria")
@@ -184,11 +224,14 @@ class RivalsBuild(unittest.TestCase):
                               if a.get("criteria") == picked.get("id")}, {"CivvisBonuses.sql", "CivvisBonuses.lua"})
             level, = db.execute("""SELECT Domain, DefaultValue FROM Parameters WHERE ConfigurationId='CIVVIS_BONUSES'
                 AND SupportsSinglePlayer AND SupportsHotSeat
-                AND NOT (SupportsLANMultiplayer OR SupportsInternetMultiplayer OR SupportsPlayByCloud)""")
+                AND SupportsLANMultiplayer AND SupportsInternetMultiplayer AND SupportsPlayByCloud""")
             offered = dict(db.execute("SELECT Value, Name FROM DomainValues WHERE Domain=? ORDER BY SortIndex", level[:1]))
             self.assertEqual((level[1], list(offered)), ("difficulty", ["difficulty", *rivals.BONUS_LEVELS]))
-            self.assertEqual(list(offered.values())[1:], list(ai_bonuses.PICKER_NAMES))
-            self.assertIn(("CivvisBonuses", "Game", "GAME_START_ERA", "Equals", "ERA_ANCIENT"),
+            self.assertEqual(offered.pop("ai4"), "Prince with Firaxis bonuses")
+            names = list(ai_bonuses.PICKER_NAMES)
+            names[3] = "Lv 4 (Prince) - No bonuses"
+            self.assertEqual(list(offered.values())[1:], names)
+            self.assertIn(("CivvisBonuses", "Game", "GAME_START_ERA", "NotEquals", "ERA_FUTURE"),
                           list(db.execute("SELECT * FROM ParameterDependencies")))
             self.assertIn(("CivvisBonuses", "Game", "CIVVIS_LINEUP", "NotEquals", "firaxis"),
                           list(db.execute("SELECT * FROM ParameterDependencies")))
@@ -231,6 +274,8 @@ class RivalsBuild(unittest.TestCase):
                 # The exact opening has already detached the stock major AI effects.
                 db.execute("DELETE FROM TraitModifiers")
                 db.execute("INSERT INTO GlobalParameters VALUES ('CIVVIS_EXACT_OPENING','1')")
+                db.executemany("INSERT INTO GlobalParameters VALUES (?,?)",
+                               [("CIVVIS_OPENING_" + era, units[0]) for era, units in verify.START_ERAS.items()])
                 self.assertTrue(check(db, payload)["bonus_exact_opening"])
                 key = "CIVVIS_HANDICAP_RAISE_4_TO_6_HIGH_DIFFICULTY_SCIENCE_SCALING"
                 for damage, message in (
@@ -245,6 +290,8 @@ class RivalsBuild(unittest.TestCase):
                     ("INSERT INTO TraitModifiers VALUES ('TRAIT_LEADER_MAJOR_CIV', "
                      "'HIGH_DIFFICULTY_SCIENCE_SCALING')", "stock AI effects"),
                     ("INSERT INTO MajorStartingUnits VALUES (1,'ERA_ANCIENT')", "stock AI starting units"),
+                    ("INSERT INTO MajorStartingUnits VALUES (1,'ERA_ATOMIC')", "stock AI starting units"),
+                    ("DELETE FROM GlobalParameters WHERE Name='CIVVIS_OPENING_ERA_MODERN'", "ERA_MODERN"),
                 ):
                     with self.subTest(damage=damage):
                         db.execute("SAVEPOINT mutation")
@@ -254,9 +301,10 @@ class RivalsBuild(unittest.TestCase):
                         db.execute("ROLLBACK TO mutation")
                         db.execute("RELEASE mutation")
 
-    def test_exact_opening_moves_only_complete_stock_ancient_packages(self):
+    def test_exact_opening_moves_only_complete_stock_packages(self):
         script = rivals.files()["CivvisOpening.sql"]
-        for scenario in ("standard", "expansion", "custom_start", "custom_effect", "custom_tile", "extra_ai"):
+        for scenario in ("standard", "expansion", "custom_start", "custom_effect", "custom_tile", "extra_ai",
+                         "wrong_unit", "missing_era"):
             with self.subTest(scenario=scenario), closing(sqlite3.connect(":memory:")) as db:
                 db.executescript("""
                     CREATE TABLE MajorStartingUnits(Unit, Era, District, Quantity, NotStartTile, OnDistrictCreated,
@@ -266,13 +314,25 @@ class RivalsBuild(unittest.TestCase):
                     CREATE TABLE GlobalParameters(Name PRIMARY KEY, Value);
                     INSERT INTO MajorStartingUnits VALUES
                         ('UNIT_WARRIOR','ERA_ANCIENT','DISTRICT_CITY_CENTER',1,1,0,0,NULL,0),
-                        ('UNIT_WARRIOR','ERA_CLASSICAL','DISTRICT_CITY_CENTER',1,1,0,1,'DIFFICULTY_KING',1),
+                        ('UNIT_SETTLER','ERA_FUTURE','DISTRICT_CITY_CENTER',1,0,1,1,'DIFFICULTY_EMPEROR',0.5),
                         ('UNIT_WARRIOR','ERA_ANCIENT','DISTRICT_CITY_CENTER',1,1,0,1,'DIFFICULTY_KING',1),
                         ('UNIT_SETTLER','ERA_ANCIENT','DISTRICT_CITY_CENTER',1,0,1,1,'DIFFICULTY_EMPEROR',0.5),
                         ('UNIT_BUILDER','ERA_ANCIENT','DISTRICT_CITY_CENTER',1,0,1,1,'DIFFICULTY_KING',0.5);
                     INSERT INTO TraitModifiers VALUES ('TRAIT_LEADER_MAJOR_CIV','LOW_DIFFICULTY_COMBAT_SCALING'),
                         ('TRAIT_LEADER_MINOR_CIV','HIGH_DIFFICULTY_COMBAT_SCALING');
                 """)
+                openings = {era: units[-1 if scenario == "expansion" else 0]
+                            for era, units in verify.START_ERAS.items()}
+                for era, unit in openings.items():
+                    if era != "ERA_ANCIENT":
+                        db.execute("""INSERT INTO MajorStartingUnits
+                            SELECT CASE WHEN Unit='UNIT_WARRIOR' THEN ? ELSE Unit END, ?, District, Quantity,
+                                   NotStartTile, OnDistrictCreated, AiOnly, MinDifficulty, DifficultyDelta
+                            FROM MajorStartingUnits WHERE Era='ERA_ANCIENT' AND AiOnly=1""", (unit, era))
+                if scenario == "wrong_unit":
+                    db.execute("UPDATE MajorStartingUnits SET Unit='UNIT_SCOUT' WHERE Unit='UNIT_RANGER'")
+                if scenario == "missing_era":
+                    db.execute("DELETE FROM MajorStartingUnits WHERE Era='ERA_INFORMATION'")
                 names = [f"{key}_SCALING" for key in ("SCIENCE", "CULTURE", "FAITH", "GOLD", "PRODUCTION",
                                                       "UNIT_XP", "COMBAT")]
                 if scenario == "standard":
@@ -293,8 +353,9 @@ class RivalsBuild(unittest.TestCase):
                     db.execute("INSERT INTO Modifiers VALUES (?)", ("CIVVIS_HANDICAP_0_" + stock,))
                 db.executescript(script)
                 active = scenario in ("standard", "expansion")
-                self.assertEqual(list(db.execute("SELECT Name FROM GlobalParameters")),
-                                 [("CIVVIS_EXACT_OPENING",)] if active else [])
+                expected = {"CIVVIS_OPENING_" + era: unit for era, unit in openings.items()}
+                expected["CIVVIS_EXACT_OPENING"] = "1"
+                self.assertEqual(dict(db.execute("SELECT Name, Value FROM GlobalParameters")), expected if active else {})
                 self.assertEqual(list(db.execute("SELECT * FROM MajorStartingUnits")),
                                  starts[:2] if active else starts)
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM TraitModifiers").fetchone(),
@@ -415,6 +476,36 @@ class RivalsBuild(unittest.TestCase):
                        "1, 1, CIVVIS_CAMPUS, Forbidden\n1, 0, STRATEGY_NAVAL, Following\n")
         self.record = "8, 1, CIVVIS_CAMPUS, Following\n"
         self.ai.write_text(self.header + self.record, encoding="utf-8-sig")
+
+    def test_autoplay_must_have_used_the_build_being_verified(self):
+        self.log_fixture()
+        self.modding.write_text(self.mod + "\nApplying Component - CivvisControlAgentUI (AddUserInterfaces)")
+        log = self.stage / "Automation.log"
+        actual = (self.content / "CivvisRivals.lua").read_text().split('"')[1]
+
+        def receipt(build, **settings):
+            event = dict(kind="autoplay", ai_fix_build=build, **settings)
+            return "CIVVISJSON " + json.dumps(event) + "\n"
+
+        # A workshop download can take precedence over a different staged
+        # package with the same mod ID. Both can use the same strategy names.
+        wrong = "000000000000"
+        log.write_text(receipt(actual) + receipt(wrong))
+        with self.assertRaisesRegex(ValueError, f"Autoplay.*{wrong}.*{actual}"):
+            verify.verify(self.content, logs=self.stage)
+        log.write_text(receipt(wrong) + "unrelated line\n" + receipt(actual))
+        self.assertEqual(verify.verify(self.content, logs=self.stage)["autoplay_build"], actual)
+
+        # A separate trial copy reports its own stamp. A manual launch can
+        # also leave an earlier controller log on disk.
+        log.write_text(receipt(wrong, ai_fix_trial=True))
+        self.assertNotIn("autoplay_build", verify.verify(self.content, logs=self.stage))
+        log.write_text(receipt(wrong))
+        os.utime(log, (1, 1))
+        self.assertNotIn("autoplay_build", verify.verify(self.content, logs=self.stage))
+        log.write_text(receipt(wrong))
+        self.modding.write_text(self.mod)
+        self.assertNotIn("autoplay_build", verify.verify(self.content, logs=self.stage))
 
     def test_check_the_bonus_components_against_the_last_configured_game(self):
         self.log_fixture()
@@ -798,6 +889,7 @@ class NativeLists(unittest.TestCase):
         CREATE TABLE Modifiers(ModifierId PRIMARY KEY, ModifierType, SubjectRequirementSetId);
         CREATE TABLE ModifierArguments(ModifierId, Name, Value, PRIMARY KEY(ModifierId, Name));
         CREATE TABLE Notifications(NotificationType PRIMARY KEY, SeverityType, Icon);
+        CREATE TABLE Districts(DistrictType PRIMARY KEY);
         INSERT INTO Leaders VALUES ('LEADER_DEFAULT',NULL,NULL), ('LEADER_GANDHI',NULL,'LEADER_DEFAULT'),
             ('LEADER_PETER_GREAT',NULL,'LEADER_DEFAULT'), ('LEADER_MINOR_CIV_KABUL',NULL,'LEADER_MINOR_CIV_MILITARISTIC');
         INSERT INTO TriggeredBehaviorTrees VALUES ('TRIGGER_RELIGION_FOUNDED');
@@ -808,13 +900,35 @@ class NativeLists(unittest.TestCase):
         INSERT INTO AiFavoredItems(ListType, Item, Value) VALUES ('DefaultCitySettlement','SETTLEMENT_MIN_VALUE_NEEDED',30);
     """
 
-    def test_every_leader_votes_against_whoever_leads(self):
+    def test_what_no_rival_builds_without_a_plan(self):
+        """A list of a strategy cannot forbid Civ VI's AI a building, a list of every leader can, and a strategy gives a district back."""
         with closing(sqlite3.connect(":memory:")) as db:
             db.executescript(self.TABLES)
-            votes = rivals.files()["CivvisVotes.sql"]
+            db.executemany("INSERT INTO Districts VALUES (?)", [("DISTRICT_" + name,) for name in (
+                "ENCAMPMENT", "HOLY_SITE", "LAVRA", "THEATER", "ACROPOLIS", "CAMPUS")])
+            db.execute("INSERT INTO DistrictReplaces VALUES ('DISTRICT_ACROPOLIS','DISTRICT_THEATER')")
+            db.executescript(rivals.files()["CivvisVotes.sql"])
+            db.executescript(rivals.trial_files()["CivvisTrialVotes.sql"])
+            without = {"STAGES": ("TRAIT_LEADER_MAJOR_CIV", "Districts", ["DISTRICT_ACROPOLIS", "DISTRICT_THEATER"])}
+            for build in ("CIVVIS", "CIVTRY"):
+                for name, (leader, system, items) in without.items():
+                    self.assertEqual(db.execute("""
+                        SELECT LeaderType, System, Item, Favored FROM AiLists JOIN AiListTypes USING(ListType)
+                        JOIN AiFavoredItems USING(ListType) WHERE ListType = ? ORDER BY Item""", (f"{build}_LEADER_{name}",)).fetchall(),
+                        [(leader, system, item, 0) for item in items])
+        back = {name: priorities.PRIORITIES[name]["Districts"] for name in ("STAGES",)}
+        self.assertEqual(back, {"STAGES": ["THEATER"]})
+
+    def test_every_leader_votes_against_whoever_leads(self):
+        votes = rivals.files()["CivvisVotes.sql"]
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript(self.TABLES)
             db.executescript(votes)
-            for table in ("AiListTypes", "AiLists"):
-                self.assertEqual(db.execute(f"SELECT count(*) FROM {table}").fetchone(), (0,), "no World Congress, no list")
+            for table in ("AiListTypes", "AiLists", "AiFavoredItems"):
+                self.assertEqual(db.execute(f"SELECT count(*) FROM {table} WHERE ListType = 'CIVVIS_LEADER_VOTES'").fetchone(), (0,),
+                                 "no World Congress, no list")
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript(self.TABLES)
             db.executemany("INSERT INTO Types(Type) VALUES (?)",
                            [("WC_RES_DIPLOVICTORY",), ("WC_RES_WORLD_RELIGION",), ("WC_RES_LUXURY",)])
             db.executescript(votes)
@@ -945,11 +1059,21 @@ class NativeLists(unittest.TestCase):
             self.assertIn("DISTRICT_LAVRA", items)
             self.assertIn("BUILDING_PRASAT", items)
             self.assertIn("CITY_ASSAULT", items)
-            self.assertEqual((items["OP_SETTLE"], items["SETTLEMENT_MIN_VALUE_NEEDED"]), (1, -20))
+            settle = dict(db.execute("SELECT Item, Value FROM AiFavoredItems WHERE ListType GLOB 'CIVVIS_SETTLE_*'"))
+            self.assertEqual((settle["OP_SETTLE"], settle["SETTLEMENT_MIN_VALUE_NEEDED"]), (1, -20))
             self.assertNotIn("SETTLEMENT_DECAY_TURNS", items, "a ruleset without the native default")
-            against = db.execute("SELECT Item, Value FROM AiFavoredItems WHERE Favored = 0 AND ListType GLOB 'CIVVIS_*'").fetchall()
-            self.assertEqual(len(against), 8, "what a rival does not offer a leader about to win")
-            self.assertTrue(all(re.search("FRIENDSHIP|ALLIANCE", item) for item, _ in against), against)
+            against = {}
+            for plan, item in db.execute("""SELECT StrategyType, Item FROM AiFavoredItems JOIN Strategy_Priorities USING(ListType)
+                    WHERE Favored = 0 AND ListType GLOB 'CIVVIS_*'"""):
+                against.setdefault(plan[len("CIVVIS_"):], set()).add(item)
+            wary = against.pop("WARY")
+            self.assertEqual(len(wary), 8, "what a rival does not offer a leader about to win")
+            self.assertTrue(all(re.search("FRIENDSHIP|ALLIANCE", item) for item in wary), wary)
+            # The dedications that do nothing for its plan. A rival on the way of a religion keeps Civ VI's own choice.
+            self.assertTrue(against.keys().isdisjoint({"FOUND", "TEMPLE", "SPREAD"}))
+            self.assertEqual(set().union(*against.values()), {"COMMEMORATION_RELIGIOUS", "COMMEMORATION_INFRASTRUCTURE", "COMMEMORATION_EXPLORATION"})
+            for plan in against:
+                self.assertEqual(len(priorities.PRIORITIES[plan]["Commemorations"]), 5, plan)
             self.assertIn("TRIGGER_RELIGION_FOUNDED", items, "a founder launches an Inquisition")
             self.assertNotIn("TRIGGER_RELIGIOUS_CITY_CONVERTED", items, "a trigger this ruleset does not have")
             self.assertNotIn("PROJECT_LAUNCH_EXOPLANET_EXPEDITION", items)
