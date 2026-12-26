@@ -2,12 +2,31 @@
 <html lang="en">
 <head>
 <script data-lost-script>
+  // A browser told to keep nothing for a site refuses even a look at its
+  // store, and the first refusal stopped every script after it: a black page.
+  // Such a visit gets a store in memory, which ends with the page
+  // (beta/strict_settings_test.py).
+  window.CIVVIS_NOTHING_KEPT = false;
+  for (const name of ["localStorage", "sessionStorage"]) {
+    try { if (window[name]) continue; } catch (_) {}
+    window.CIVVIS_NOTHING_KEPT = true;
+    const held = new Map();
+    Object.defineProperty(window, name, { configurable: true, value: {
+      getItem: (key) => held.get(String(key)) ?? null,
+      setItem: (key, value) => { held.set(String(key), String(value)); },
+      removeItem: (key) => { held.delete(String(key)); },
+      key: (index) => [...held.keys()][index] ?? null,
+      get length() { return held.size; },
+    } });
+  }
   // One of the page's own scripts did not arrive: ask for the page once more,
   // or it stands there with no map. Only while it is still being read, so no
   // game is cut off, and once in half a minute (beta/lost_script_test.py).
+  // Where nothing is kept the once cannot be counted, so nothing is asked.
   addEventListener("error", (event) => {
     const src = event.target && event.target.tagName === "SCRIPT" && event.target.src;
     if (!src || document.readyState !== "loading" || new URL(src).origin !== location.origin) return;
+    if (window.CIVVIS_NOTHING_KEPT) return;
     try {
       if (Date.now() - sessionStorage.getItem("civvis-lost-script-v1") < 30000) return;
       sessionStorage.setItem("civvis-lost-script-v1", Date.now());
@@ -7364,6 +7383,7 @@
   // (`togglePanel`), and until that has arrived it lay over the whole screen.
   if (window.CIVVIS_PHONE) document.body.classList.add("sidebar-hidden");
 </script>
+<noscript><p style="position:fixed;z-index:9999;top:40%;left:50%;width:min(300px,80vw);transform:translateX(-50%);margin:0;padding:20px 24px;border:1px solid #b58b45;border-radius:12px;background:#081014;color:#e8cf97;font-size:20px;line-height:1.4;text-align:center">The game runs in your browser and needs JavaScript. Allow it for this site to watch or play.</p></noscript>
 <div id="moments" aria-live="polite"></div>
 <div id="frontdoor" role="dialog" aria-modal="true" aria-label="CIVVIS main menu" hidden>
   <section class="fd-menu" id="fd-menu">
