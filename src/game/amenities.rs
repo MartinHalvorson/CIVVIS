@@ -3689,7 +3689,7 @@ impl Game {
                     | (c.pos.1 as u32 as u64)
                     | (u64::from(c.encampment_pillaged) << 63)))
                 .key_mix();
-            oc = (oc ^ (c.original_owner as u64)).key_mix();
+            oc = (oc ^ (c.original_owner as u64) ^ (c.palace_key() << 32)).key_mix();
             let proj_id = match c.queue.first() {
                 Some(Item::Project { project }) => project.id(),
                 _ => u32::MAX,
@@ -4303,7 +4303,8 @@ impl Game {
         if is_capital && existing_palace.is_some() {
             return None;
         }
-        let is_palace = is_capital || existing_palace.is_none();
+        let is_palace =
+            is_capital || (existing_palace.is_none() && !self.palace_passes_by_a_new_city(pid));
         let leader_amenities = self.leader_amenities_once_founded(pid, site, is_palace)?;
         let site_idx = self.map.tiles.index_of(site)?;
         let tiles = self.map.tiles.values().as_slice();

@@ -1610,6 +1610,9 @@ pub struct PolicySlots {
 pub struct GovSpec {
     #[serde(default)]
     pub civic: Option<Name>,
+    /// Its bonuses, for a reader. The figures are `effects`'.
+    #[serde(default)]
+    pub note: String,
     #[serde(default)]
     pub influence_per_turn: f64,
     #[serde(default)]

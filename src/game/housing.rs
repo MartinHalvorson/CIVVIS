@@ -33,6 +33,7 @@ fn stored_city_matches_fields(stored: &City, city: &City) -> bool {
     stored.owner == city.owner
         && stored.pos == city.pos
         && stored.is_capital == city.is_capital
+        && stored.palace == city.palace
         && stored.encampment_pillaged == city.encampment_pillaged
         && stored.buildings == city.buildings
         && stored.pillaged_buildings == city.pillaged_buildings

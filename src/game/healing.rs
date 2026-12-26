@@ -125,7 +125,7 @@ impl Game {
         }
         let beside_a_holy_site = std::iter::once(pos).chain(self.nbrs(pos)).any(|position| {
             self.map.get(position).is_some_and(|tile| {
-                tile.district
+                tile.working_district()
                     .is_some_and(|district| self.district_is_family(district, names.holy_site))
                     && tile
                         .owner_city

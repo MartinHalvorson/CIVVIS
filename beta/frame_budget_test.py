@@ -2643,6 +2643,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         moments_out = run_stdin(
             "let titleCalls = 0, qsCalls = 0, tipWrites = 0, disconnected = 0;\n"
             "const titleCase = s => { titleCalls++; return s.replace(/_/g, ' '); };\n"
+            "const studyName = (tree, id) => titleCase(id);\n"
             "const escapeAttr = s => String(s), compactStat = v => String(v), pcol = () => '#f00';\n"
             "const isBattlefieldMapScript = () => false, SPEC = false, autoplaying = false, debuggerView = () => false;\n"
             "const RULES = { techs: { pottery: { unlocks: [{id: 'granary'}] }, writing: { unlocks: [{id: 'campus'}] } } };\n"

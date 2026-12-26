@@ -56,7 +56,7 @@ impl Game {
         let Some(capital) = self
             .player_city_ids(pid)
             .into_iter()
-            .find(|cid| self.cities[cid].is_capital)
+            .find(|cid| self.city_has_palace(&self.cities[cid]))
         else {
             return;
         };
