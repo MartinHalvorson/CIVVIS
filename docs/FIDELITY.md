@@ -550,8 +550,9 @@ Two gave us a Eureka on it, Rocketry and Nanotechnology; on the other 81 turns a
 three came. The other four gave nothing, and the logs do not say what those allies knew.
 No alliance in them reached the third level, so its percentage rests on the library alone.
 
-The Tourism share of a Cultural Alliance (`925a28`, 20% of the ally's cities' Tourism) is
-as we had it.
+The Tourism share of a Cultural Alliance (`925a28`) is 20% of the ally's cities' Tourism.
+CIVVIS multiplied it by the percentages toward each rival; it is added whole after them
+("Tourism, city by city").
 
 ## Online Space Race production
 
