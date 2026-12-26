@@ -5798,6 +5798,11 @@ pub struct AdvancedAi {
     /// garrison. See `advanced/defender_gold_outlasts_the_full_garrison.rs`.
     /// Off by default.
     defender_gold_outlasts_the_full_garrison: bool,
+    /// `duel-grows-first-then-guards`: a seat with one rival builds no Walls to
+    /// turn 60, gives one city the Colosseum from turn 85, and from turn 110
+    /// keeps its army close to the rival's. See
+    /// `advanced/duel_grows_first_then_guards.rs`. Off by default.
+    duel_grows_first_then_guards: bool,
     /// `duel-lead-holds-the-handed-lane`: a two-civilization Domination seat
     /// that has handed Expansion to its lane on a quarter's lead keeps the
     /// lane while it still leads by a tenth. See
@@ -9647,6 +9652,13 @@ mod settler_card_needs_a_settler;
 /// Settling: site choice, the walk there, escorts and guards, and the Settler
 /// step. See `advanced/settling.rs`.
 mod settling;
+/// Free what the settling sites of the last board were priced with. For a
+/// caller whose next board is a new one, as in the Workshop mod.
+#[cfg(feature = "embedded-orders")]
+pub fn forget_settling_boards() {
+    settling::forget_boards();
+    settlement_value::forget_boards();
+}
 /// The war's tactical layer: force groups, their objectives and moves, war
 /// staging and the air arm. See `advanced/tactics.rs`.
 mod tactics;
@@ -9933,6 +9945,10 @@ mod duel_capital_ring_holds_the_one_blow_tests;
 /// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
 /// `advanced/duel_lead_hands_over_the_lane.rs`.
 mod duel_lead_hands_over_the_lane;
+/// `duel-grows-first-then-guards`: no early Walls, the Colosseum in the
+/// middle game, then an army close to the rival's. One opt-in gene; see
+/// `advanced/duel_grows_first_then_guards.rs`.
+mod duel_grows_first_then_guards;
 /// `duel-lead-holds-the-handed-lane`: the duel hand-over to the lane
 /// holds while the lead stays above a tenth. One opt-in gene; see
 /// `advanced/duel_lead_holds_the_handed_lane.rs`.
@@ -19347,6 +19363,9 @@ impl AdvancedAi {
                 .or_default()
                 .insert(key.to_owned());
         }
+        // `duel-grows-first-then-guards`: a hint names no early Walls either.
+        // The board is thrown away, so nothing is given back.
+        let _ = preview.hold_the_early_walls(&mut board, pid);
         // The danger veto saw the unmodified preview board in the old path.
         // Snapshot it before clearing the queue or reserving new district sites.
         let in_reach_of_war = self.hint_city_in_reach_of_war(&board, pid, city);

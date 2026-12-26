@@ -112,6 +112,7 @@ local function deal(dir, a, b)
 				GetAmount = function() return item.amount end,
 				GetValueType = function() return item.value end,
 				GetSubType = function() return item.sub end,
+				GetParameterValue = function(_, key) return item[key] end,
 			}
 		end
 	end
@@ -124,6 +125,7 @@ local function deal(dir, a, b)
 			SetAmount = function(_, v) item.amount = v end,
 			SetValueType = function(_, v) item.value = v end,
 			SetSubType = function(_, v) item.sub = v end,
+			SetParameterValue = function(_, key, v) item[key] = v end,
 			GetMaxAmount = function() return (opts.max or {})[kind] or 999 end,
 			IsValid = function() return opts.itemValid ~= false end,
 			GetID = function() return item.id end,
@@ -633,6 +635,37 @@ trade.clearOldHaggles(player, 2, turn)
 check("a proposal to a CIVVIS seat is its own to answer", logged("send:"), 0)
 trade.seat.mine[1] = nil
 
+-- Copy an invitation to the other seat, preserving the cause as well as the target.
+do
+	local invitation = { kind = DealItemTypes.AGREEMENTS, from = 0, sub = DealAgreementTypes.JOINT_WAR,
+		duration = 30, value = 4, WarType = -7 }
+	local old = working.outgoing[0]
+	working.outgoing[0] = { [2] = { invitation } }
+	local id = idOf("outgoing", 0, 2, 2)
+	check("joint war copied", trade.seatMirror(2, 0, id) ~= nil, true)
+	check("war type", items("outgoing", 2, 0)[1].WarType, -7)
+	check("target", items("outgoing", 2, 0)[1].value, 4)
+	invitation.WarType = 14
+	check("changed war type", trade.seatMirror(2, 0, id), nil)
+	invitation.WarType = nil
+	check("missing war type", trade.seatMirror(2, 0, idOf("outgoing", 0, 2, 2)), nil)
+	local was = pending[0]
+	pending[0] = { [2] = true }
+	reset()
+	invitation.WarType, invitation.value = -7, 3
+	check("changed target", order("deal", 0, "ACCEPT", id), "deal_changed")
+	check("protected teammate", order("deal", 0, "ACCEPT", idOf("outgoing", 0, 2, 2)), "joint_war_unavailable")
+	invitation.value = 4
+	working.outgoing[0][2][2] = { kind = DealItemTypes.GOLD, from = 2, amount = 15 }
+	check("no payment", order("deal", 0, "ACCEPT", idOf("outgoing", 0, 2, 2)), "joint_war_unavailable")
+	working.outgoing[0][2][2] = nil
+	check("no unpriced acceptance", order("deal", 0, "ACCEPT"), "joint_war_unavailable")
+	check("nothing agreed", logged("send:ACCEPTED:2>0"), 0)
+	check("agreed with the original terms", order("deal", 0, "ACCEPT", id), "deal_accepted")
+	check("one acceptance", logged("send:ACCEPTED:2>0"), 1)
+	pending[0] = was
+	working.outgoing[0] = old
+end
 -- What is never accepted from an AI.
 turn = turn + 1
 aiDeal({ { kind = DealItemTypes.AGREEMENTS, from = 4, sub = DealAgreementTypes.JOINT_WAR, id = 1 } })

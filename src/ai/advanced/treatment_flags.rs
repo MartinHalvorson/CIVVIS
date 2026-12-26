@@ -414,6 +414,10 @@ impl AdvancedAi {
         /// Opt-in gene `defender-gold-outlasts-the-full-garrison`; see
         /// `advanced/defender_gold_outlasts_the_full_garrison.rs`.
         defender_gold_outlasts_the_full_garrison => enable_defender_gold_outlasts_the_full_garrison, disable_defender_gold_outlasts_the_full_garrison;
+        /// With one rival: no Walls to turn 60, the Colosseum from turn 85, and
+        /// from turn 110 an army close to the rival's. See
+        /// `advanced/duel_grows_first_then_guards.rs`.
+        duel_grows_first_then_guards => enable_duel_grows_first_then_guards, disable_duel_grows_first_then_guards;
         /// Opt-in gene `duel-lead-holds-the-handed-lane`; see
         /// `advanced/duel_lead_holds_the_handed_lane.rs`.
         duel_lead_holds_the_handed_lane => enable_duel_lead_holds_the_handed_lane, disable_duel_lead_holds_the_handed_lane;

@@ -76,7 +76,7 @@ fn building_credit(counts: &mut Counts, rules: &Rules, native: &str) {
 /// changes first seen in the boundary snapshot have ambiguous timing and do not
 /// inflate the preceding era. A reload's initial inventory is only a baseline.
 pub(super) fn through(raw: &str, turn: u32) -> Option<Counts> {
-    let rules = Rules::embedded();
+    let rules = Rules::shared();
     let mut previous: Option<Observation> = None;
     let mut current = Counts::new();
     let mut last = None;
