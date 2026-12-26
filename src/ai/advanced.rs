@@ -6790,6 +6790,12 @@ pub struct AdvancedAi {
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
+    /// `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
+    /// purchases while a standing land combat unit has a legal, resource-ready
+    /// upgrade within four turns of income, and run city-lifting upgrades
+    /// ahead of discretionary spending and unit movement. See
+    /// `advanced/obsolete_army_holds_its_upgrade_gold.rs`. Opt-in.
+    obsolete_army_holds_its_upgrade_gold: bool,
     /// `luxury-asks-twice-a-week`: the live bridge sends a second Gold round
     /// for a luxury three turns after the first. See
     /// `bin/civvis_orders/luxury_second_round.rs`. Off by default.
@@ -9283,12 +9289,6 @@ pub struct AdvancedAi {
     /// a Domination seat or at war with a major. See
     /// `advanced/wanted_deposit_outruns_the_near_job.rs`. Opt-in.
     wanted_deposit_outruns_the_near_job: bool,
-    /// `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
-    /// purchases while a standing land combat unit has a legal, resource-ready
-    /// upgrade within four turns of income, and run city-lifting upgrades
-    /// ahead of discretionary spending and unit movement. See
-    /// `advanced/obsolete_army_holds_its_upgrade_gold.rs`. Opt-in.
-    obsolete_army_holds_its_upgrade_gold: bool,
 }
 
 /// Science weight floor at the start of a game, and at its very end.

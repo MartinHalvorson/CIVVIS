@@ -579,6 +579,11 @@ impl AdvancedAi {
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
+        /// discretionary Gold purchases while a standing land combat unit has
+        /// a legal, resource-ready upgrade within four turns of income; see
+        /// `advanced/obsolete_army_holds_its_upgrade_gold.rs`.
+        obsolete_army_holds_its_upgrade_gold => enable_obsolete_army_holds_its_upgrade_gold, disable_obsolete_army_holds_its_upgrade_gold;
         /// Opt-in gene `luxury-asks-twice-a-week`: a second Gold round for a
         /// luxury three turns after the first; see
         /// `bin/civvis_orders/luxury_second_round.rs`.
@@ -1184,11 +1189,6 @@ impl AdvancedAi {
         /// option B World Congress targeting and peacetime heretic hunt; see
         /// `advanced/world_religion_condemns_2.rs`.
         world_religion_condemns_the_faith_2 => enable_world_religion_condemns_the_faith_2, disable_world_religion_condemns_the_faith_2;
-        /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
-        /// discretionary Gold purchases while a standing land combat unit has
-        /// a legal, resource-ready upgrade within four turns of income; see
-        /// `advanced/obsolete_army_holds_its_upgrade_gold.rs`.
-        obsolete_army_holds_its_upgrade_gold => enable_obsolete_army_holds_its_upgrade_gold, disable_obsolete_army_holds_its_upgrade_gold;
     }
 
     toggles! {

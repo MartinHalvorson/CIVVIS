@@ -122,7 +122,7 @@ impl AdvancedAi {
                     let Some(resources) = g.unit_upgrade_resource_price(pid, uid, target) else {
                         continue;
                     };
-                    let Some(to_spec) = g.rules.units.get(&target) else {
+                    let Some(to_spec) = g.rules.units.get(target) else {
                         continue;
                     };
                     // `unit_gold_upgrade_detail` checks Gold before strategic
@@ -141,7 +141,7 @@ impl AdvancedAi {
             if !price.is_finite() || price <= 0.0 || price > max_price {
                 continue;
             }
-            let Some(to) = g.rules.units.get(&target) else {
+            let Some(to) = g.rules.units.get(target) else {
                 continue;
             };
             if to.class != "military" {

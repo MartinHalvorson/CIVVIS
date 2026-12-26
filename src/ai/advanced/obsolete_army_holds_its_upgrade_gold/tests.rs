@@ -61,7 +61,7 @@ fn off_by_default_and_legacy_and_frozen_rival_hold_nothing() {
     assert_eq!(legacy.standing_army_upgrade_gold_held(&g, 0), 0.0);
 
     let mut frozen = AdvancedAi::targeting(VictoryTarget::Science);
-    frozen.set_rival_rules_frozen(true);
+    frozen.set_rival_rules_frozen();
     assert_eq!(frozen.standing_army_upgrade_gold_held(&g, 0), 0.0);
 }
 
