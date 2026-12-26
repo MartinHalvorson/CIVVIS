@@ -30936,6 +30936,9 @@ function empireReligion() {
   const held = (me.religion_beliefs || []).map(belief => empireCard({
     title: titleCase(belief), kind: "Held belief", note: noteFor(belief), cls: "filled",
   }));
+  const shared = (me.borrowed_beliefs || []).map(belief => empireCard({
+    title: titleCase(belief), kind: "Shared belief", note: noteFor(belief), cls: "filled",
+  }));
   const faith = `${Math.round(me.faith)} Faith · +${Math.round(me.yields.faith)} per turn`;
   let out = empireGroup("Faith", faith, empireGrid(
     (me.pantheon ? [empireCard({title: titleCase(me.pantheon), kind: "Pantheon",
@@ -30947,6 +30950,8 @@ function empireReligion() {
   if (found.length) out += empireGroup("Found a religion", "a Great Prophet is waiting", empireGrid(found, ""));
   if (evangelise.length) out += empireGroup("Evangelise a belief", "an Apostle's promotion", empireGrid(evangelise, ""));
   if (held.length) out += empireGroup("Beliefs", `${held.length} of 4`, empireGrid(held, ""));
+  if (shared.length) out += empireGroup("Shared beliefs",
+    "They pay you as a founder while most of your cities follow one religion", empireGrid(shared, ""));
   return out;
 }
 

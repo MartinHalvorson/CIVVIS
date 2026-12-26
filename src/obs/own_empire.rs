@@ -164,6 +164,7 @@ pub(super) fn own_empire(viewer: &Viewer) -> Value {
         "pantheon": p.pantheon,
         "religion": p.religion,
         "religion_beliefs": p.religion_beliefs,
+        "borrowed_beliefs": p.borrowed_beliefs,
         "prophet_pending": p.prophet_pending,
         "routes": g.routes.iter().filter(|r| r.owner == pid)
             .map(|r| json!({"origin": r.origin, "dest": r.dest, "ends": r.ends}))

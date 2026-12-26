@@ -740,9 +740,10 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-26: Communications Office pays for each title of a city's Governor.
     // 2026-12-26: a Garde Impériale's and a Hetairoi's kills earn Great General
     // points, a Malón Raider pillages for 1 Movement, a Jong shares its Movement.
+    // 2026-12-26, words only: Kongo's note says what its cities' religion gives it.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:1ab69d57852c3b7d"
+        "fnv1a64:81666a870f921494"
     );
 }
 
