@@ -1555,7 +1555,7 @@ def brain_command(seat_dir: Path, orders_db: Path, binary: Path, victory: str,
     if poll_s:
         command += ["--poll-seconds", f"{poll_s:g}"]
     if wake_stdin:
-        command.append("--wake-stdin")
+        command.extend(["--wake-stdin", "--exit-on-stdin-eof"])
     if prewarm:
         command.append("--prewarm")
     if not explain:
@@ -1678,8 +1678,7 @@ class Brains:
             stderr=subprocess.STDOUT, text=True, **worker_session())
         out.close()
         if self.wake_stdin:
-            # The worker trusts EOF only after receiving a line. Establish
-            # the pipe even for a rival still waiting for its first turn.
+            # Wake a restarted worker even if no fresh board is on the way.
             self.wake(seat)
         (seat_dir / "brain.pid").write_text(f"{self.procs[seat].pid}\n")
 
