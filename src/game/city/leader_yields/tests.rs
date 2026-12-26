@@ -244,10 +244,9 @@ fn menelik_turns_a_hills_citys_finished_faith_into_science_and_culture() {
     assert!(on_hills.faith > 0.0);
     // The league pays 10%, and on a resource he can see as well.
     let mut league = g.clone();
-    let mut rules = (*league.rules).clone();
-    rules.abilities.trait_faith_into_science_hills = 10.0;
-    rules.abilities.trait_faith_into_science_resource = 10.0;
-    league.rules = rules.into();
+    let abilities = &mut league.edit_rules().abilities;
+    abilities.trait_faith_into_science_hills = 10.0;
+    abilities.trait_faith_into_science_resource = 10.0;
     for (hills, resource, share) in [
         (true, None, 2.0),
         (false, Some("wheat"), 2.0),

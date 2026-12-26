@@ -19,7 +19,8 @@ fn unowned_mine() -> (Game, Pos) {
 }
 
 fn set_coefficients(game: &mut Game, coefficients: [f64; 4]) {
-    let effects = &mut Arc::make_mut(&mut game.rules)
+    let effects = &mut game
+        .edit_rules()
         .improvements
         .get_mut("mine")
         .unwrap()
