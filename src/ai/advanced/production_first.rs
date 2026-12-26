@@ -194,9 +194,10 @@ impl AdvancedAi {
 
     /// The victory ProdMaxxer plays for from turn 75 of a duel, beside its
     /// industry: the one a stalled conquest takes there
-    /// ([`AdvancedAi::stalled_duel_lane`]). At Prince it won 111 of 181 duels
-    /// this way, 97 of 177 when it gave the industry back on turn 75, and 18 of
-    /// 154 when it turned to Science on turn 120 (`docs/PRODUCTION_FIRST.md`).
+    /// ([`AdvancedAi::stalled_duel_lane`]). Against the other agents at
+    /// Prince it won 63 of 108 duels this way, 58 of 98 when it gave the industry
+    /// back on turn 75, and 9 of 87 when it turned to Science on turn 120
+    /// (`docs/PRODUCTION_FIRST.md`).
     fn industry_joins_a_duel(&self, g: &Game, pid: usize) -> Option<VictoryTarget> {
         if !self.plays_industry_first
             || !self

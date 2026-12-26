@@ -61,10 +61,10 @@ ordinary governor, so soldiers, wonders and projects are chosen as before.
 
 ## In a duel (2026-12-25)
 
-ProdMaxxer won 97 of 335 duels at Prince, the fewest of the seven named agents. It
-turned to Science on turn 120, when its rival was close to winning: 70 of its 122
-losses with Religion closed were to Culture, at a median of turn 150, and 62 of its
-116 losses with every victory open were to Diplomacy, at turn 182.
+ProdMaxxer won 40 of 221 duels at Prince against the other named agents. It turned to
+Science on turn 120, when its rival was close to winning: 70 of its 93 losses with
+Religion closed were to Culture, at a median of turn 150, and 60 of its 88 losses
+with every victory open were to Diplomacy, at turn 182.
 
 It now names the victory that decides a duel on turn 75, the one a stalled conquest
 takes there (`AdvancedAi::stalled_duel_lane`): Diplomacy with every victory open, and
@@ -75,13 +75,17 @@ civilizations):
 
 | Prince | Science at turn 120 | Turn 75, industry stays | Turn 75, industry given back | Turn 50, industry stays |
 | --- | ---: | ---: | ---: | ---: |
-| Every victory open | 15 of 77 | **62 of 93** | 43 of 88 | 50 of 82 |
-| Religion closed | 3 of 77 | **49 of 88** | 54 of 89 | 60 of 95 |
-| Both | 18 of 154 | **111 of 181** | 97 of 177 | 110 of 177 |
+| Every victory open | 8 of 44 | **35 of 55** | 25 of 45 | 26 of 44 |
+| Religion closed | 1 of 43 | **28 of 53** | 33 of 53 | 34 of 60 |
+| Both | 9 of 87 | **63 of 108** | 58 of 98 | 60 of 104 |
 
-Production at turn 150, in the games still going, was 174 under the rule and 163
-without it with every victory open, and 169 and 217 with Religion closed. Turn 50 won
-no more over both lobbies and leaves less of the game to industry.
+Only duels against another agent are counted. In the rest ProdMaxxer met itself
+playing another of the four ways, so what one won the other lost; there the rule won
+48 of 73 and the old play 9 of 67. The three new ways win alike. The rule is the one
+that leaves the most of the game to industry.
+
+Production at turn 150, over all the games still going, was 174 under the rule and
+163 without it with every victory open, and 169 and 217 with Religion closed.
 
 With only Diplomacy closed, on a live Civilization VI board, in teams and at larger
 tables it still names Science on turn 120.
