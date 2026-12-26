@@ -739,7 +739,11 @@ impl AdvancedAi {
             return Some("A:support".to_string());
         }
         // SCRATCH: the live control mod never votes on an Emergency that is a war.
-        if crate::scratch::nojoin() && g.handicap_exempt.contains(&pid) {
+        if crate::scratch::nojoin(
+            pid,
+            g.handicap_exempt.contains(&pid),
+            g.is_at_war(pid, proposal.target),
+        ) {
             return None;
         }
         if g.are_friends(pid, proposal.target) || g.are_allied(pid, proposal.target) {

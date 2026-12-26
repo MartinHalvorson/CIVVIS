@@ -205,9 +205,15 @@ pub fn warlog() -> bool {
     *ON.get_or_init(|| std::env::var("CIVVIS_WARLOG").is_ok())
 }
 
-/// `CIVVIS_NOJOIN`: our seat casts no vote on an Emergency that would put it at
-/// war, as the live control mod does.
-pub fn nojoin() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("CIVVIS_NOJOIN").is_ok())
+/// `CIVVIS_NOJOIN`: casts no vote on an Emergency that would put it at war. `even`
+/// or `odd`: those seats, unless they are at war with the target already (self-play).
+/// Any other word: our seat, always, as the live control mod does.
+pub fn nojoin(pid: usize, ours: bool, at_war: bool) -> bool {
+    static ON: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    match ON.get_or_init(|| std::env::var("CIVVIS_NOJOIN").ok()).as_deref() {
+        None => false,
+        Some("even") => pid % 2 == 0 && !at_war,
+        Some("odd") => pid % 2 == 1 && !at_war,
+        Some(_) => ours,
+    }
 }
