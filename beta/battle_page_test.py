@@ -112,7 +112,8 @@ class SetupPage(unittest.TestCase):
         for label in ("CIVVIS AI fix", "Steam Workshop", "Public beta", "Subscribe", "Single Player",
                       "Create Game", "Computer", "from Prince up", "Reports", "Global", "Connected"):
             self.assertIn(label, said(guide))
-        self.assertIn("default CIVVIS - Mixed AI Strategies", said(guide))
+        self.assertIn("Version 12 uses CIVVIS - civvis.ai lineup", said(guide))
+        self.assertIn("Earlier versions use CIVVIS - Mixed AI Strategies", said(guide))
         self.assertIn("Choose AI", said(guide))
         self.assertIn("below Game Modes", said(guide))
         self.assertIn("Gathering Storm", said(guide))
@@ -122,6 +123,15 @@ class SetupPage(unittest.TestCase):
         self.assertNotIn(RELEASE, guide)
         self.assertIn("Hot Seat", said(top[stop:]))
         self.assertNotIn("no Steam Workshop step", said(main))
+
+    def test_site_lineup_explains_which_opponents_use_the_app(self):
+        card = said(PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0])
+        engine = said(PAGE.split('id="full-engine"', 1)[1].split("</section>", 1)[0])
+        self.assertIn("keeps its strategy when you reload a save", card)
+        self.assertIn("leaves combat to the game", card)
+        self.assertIn("version 12 of the mod and the latest app", engine)
+        self.assertIn("same planners that play on civvis.ai", engine)
+        self.assertNotIn("default mix", engine)
 
     def test_workshop_help_names_the_menu_choices_and_fallback(self):
         card = PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0]

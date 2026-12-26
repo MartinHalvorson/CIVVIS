@@ -1715,7 +1715,7 @@ class Brains:
                 continue
             self.start(seat)
         self.log(f"decision workers up for seats {self.seats} "
-                 f"(strategy {STRATEGY}, victory {self.victory}, bin {self.binary}, "
+                 f"(strategy {self.workshop_agents or STRATEGY}, victory {self.victory}, bin {self.binary}, "
                  f"{len(self.treatments)} live genes"
                  + "".join(f"; seat {seat} adds {len(self.lane_treatments[self.lane(seat)])} "
                            f"{self.lane(seat)}-lane genes" for seat in self.seats
