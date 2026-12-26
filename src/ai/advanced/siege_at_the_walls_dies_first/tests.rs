@@ -94,6 +94,56 @@ fn a_taker_threatens_only_an_open_city() {
 }
 
 #[test]
+fn price_the_next_melee_blow_before_the_city_is_at_half_health() {
+    let (mut game, capital) = walls();
+    game.map.clear_rivers();
+    let cid = game.player_city_ids(0)[0];
+    let warrior = game.spawn_test_unit("warrior", 1, free_at(&game, capital, 1));
+    let tank = game.spawn_test_unit("tank", 1, free_at(&game, capital, 1));
+    let mut ai = AdvancedAi::new();
+    ai.enable_siege_at_the_walls_dies_first();
+    ai.enable_every_shooter_at_the_walls();
+    assert!(!ai.wall_threat(&game, 0, tank), "intact walls");
+    game.cities.get_mut(&cid).unwrap().wall_hp = 0;
+    let weak = ai.wall_threat_scale(&game, 0, warrior);
+    let strong = ai.wall_threat_scale(&game, 0, tank);
+    assert!(
+        weak > 0.0 && weak < strong && strong <= 3.0,
+        "{weak}, {strong}"
+    );
+    assert!(ai.wall_threat(&game, 0, tank));
+    assert!(
+        ai.wall_threat_premium(&game, 0, tank, 20.0, false)
+            > ai.wall_threat_premium(&game, 0, warrior, 20.0, false)
+    );
+    let mut old = AdvancedAi::new();
+    old.enable_siege_at_the_walls_dies_first();
+    assert!(!old.wall_threat(&game, 0, tank));
+    game.cities.get_mut(&cid).unwrap().hp = OPEN_CITY_HP;
+    assert!(ai.wall_threat_scale(&game, 0, warrior) >= 1.0);
+    assert_eq!(old.wall_threat_scale(&game, 0, warrior), 1.0);
+    game.at_war.clear();
+    assert!(!ai.wall_threat(&game, 0, tank));
+}
+
+#[test]
+fn a_taker_two_tiles_away_needs_a_path_and_movement_for_the_blow() {
+    let (mut game, capital) = walls();
+    game.map.clear_rivers();
+    let cid = game.player_city_ids(0)[0];
+    game.cities.get_mut(&cid).unwrap().wall_hp = 0;
+    let horse = game.spawn_test_unit("horseman", 1, free_at(&game, capital, 2));
+    let mut ai = AdvancedAi::new();
+    ai.enable_every_shooter_at_the_walls();
+    ai.enable_siege_at_the_walls_dies_first();
+    assert!(ai.wall_threat(&game, 0, horse), "open ground");
+    for pos in game.map.neighbors(capital) {
+        game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("mountain");
+    }
+    assert!(!ai.wall_threat(&game, 0, horse), "mountain ring");
+}
+
+#[test]
 fn the_gene_ships_off_and_gates_every_premium() {
     let (mut game, capital) = walls();
     let gun = game.spawn_test_unit("catapult", 1, free_at(&game, capital, 2));

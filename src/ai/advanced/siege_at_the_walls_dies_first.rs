@@ -95,6 +95,10 @@
 //! still outranks any wound. A soldier escorting a civilian may also shoot
 //! a wall threat from where it stands (`battle_planner.rs`); in the
 //! eliminated games an escort stood in reach of an unhit gun on 17 turns.
+//! Once the walls fall, price the next melee blow as well. A strong
+//! attacker can take a full city in two blows. Waiting for half health
+//! can leave only one turn to stop it. Keep the old premium for the
+//! last hit and for troops with a Ram or Tower.
 //! Off, the old siege-and-taker rule reads exactly as before.
 
 use super::*;
@@ -121,6 +125,54 @@ pub(super) const MIN_WALL_DAMAGE: f64 = 10.0;
 /// `every-shooter-at-the-walls`: the bounds of a threat's premium scale.
 const SCALE_FLOOR: f64 = 0.25;
 const SCALE_CEILING: f64 = 2.5;
+
+/// Price an approaching melee unit in units of one even-strength blow
+/// (30 HP). Its underlying strength measures the danger over the next
+/// two turns even if it heals or attacks from a different river bank.
+/// Use the largest threat when several unwalled cities are in reach.
+fn open_city_pressure(g: &Game, pid: usize, enemy: u32) -> f64 {
+    let Some(unit) = g.units.get(&enemy) else {
+        return 0.0;
+    };
+    let spec = &g.rules.units[unit.kind];
+    if unit.owner == pid
+        || !g.is_at_war(pid, unit.owner)
+        || g.players[unit.owner].is_barbarian
+        || g.players[unit.owner].is_free_city
+        || spec.class != "military"
+        || spec.domain.as_deref() == Some("air")
+        || !spec.is_melee_capable()
+        || spec.has_ranged_attack()
+        || g.is_embarked(unit)
+    {
+        return 0.0;
+    }
+    let mut reach = None;
+    let mut pressure = 0.0_f64;
+    for cid in g.player_city_ids(pid) {
+        let city = &g.cities[&cid];
+        if city.wall_hp > 0 {
+            continue;
+        }
+        let distance = g.wdist(unit.pos, city.pos);
+        // Only flood movement for an approach. At two tiles the attacker
+        // still needs a route with enough movement left for the attack.
+        let can_strike = match distance {
+            1 => g.unit_can_melee_target_domain(enemy, city.pos),
+            2 => reach
+                .get_or_insert_with(|| g.attack_reach(enemy))
+                .binary_search(&city.pos)
+                .is_ok(),
+            _ => false,
+        };
+        if !can_strike {
+            continue;
+        }
+        let blow = crate::game::expected_damage(g.unit_strength(unit, false), g.city_strength(cid));
+        pressure = pressure.max((blow / 30.0).clamp(0.5, 3.0));
+    }
+    pressure
+}
 
 /// `every-shooter-at-the-walls`: the walls-and-city hit points the next blow
 /// of hostile land shooter `enemy` would remove from the City Center of `pid`
@@ -200,7 +252,8 @@ impl AdvancedAi {
     /// `every-shooter-at-the-walls`, one for a siege gun or a taker
     /// (`threatens_our_walls`); with it, a shooter's
     /// [`shooter_wall_damage`] over [`REFERENCE_WALL_DAMAGE`] (none under
-    /// [`MIN_WALL_DAMAGE`]), and at least one for a taker.
+    /// [`MIN_WALL_DAMAGE`]), or a melee unit's [`open_city_pressure`],
+    /// with a floor of one for a taker already threatening capture.
     pub(super) fn wall_threat_scale(&self, g: &Game, pid: usize, enemy: u32) -> f64 {
         if !self.every_shooter_at_the_walls {
             return if threatens_our_walls(g, pid, enemy) {
@@ -220,6 +273,7 @@ impl AdvancedAi {
                 && !g.rules.units[unit.kind].has_ranged_attack()
                 && threatens_our_walls(g, pid, enemy)
         });
+        let scale = scale.max(open_city_pressure(g, pid, enemy));
         if taker {
             scale.max(1.0)
         } else {
