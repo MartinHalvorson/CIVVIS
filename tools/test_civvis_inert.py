@@ -148,6 +148,40 @@ class AuditNames(unittest.TestCase):
         self.assertEqual(inert.audit_names("x", {}, set(), {"gone": "y"}), ["gone"])
 
 
+class BothRulesets(unittest.TestCase):
+    """The game's rules and the league's changes to them ship together."""
+
+    def test_a_folder_is_read_without_its_manifest(self):
+        card = '{"siege": {"effects": {"siege_production_pct": 50}}}'
+        manifest = '{"effects": {"name": 1}}'
+        with tree({"league/policies.json": card, "league/mod.json": manifest}) as root:
+            keys = inert.effect_keys(Path(root) / "league")
+            self.assertEqual(keys, {"siege_production_pct": {"league/policies.json"}})
+            self.assertIn("siege", inert.data_strings(Path(root) / "league"))
+
+    def test_the_league_ships_effects_of_its_own(self):
+        game, league = (set(inert.effect_keys(root)) for root in inert.SHIPPED_RULES)
+        self.assertGreater(len(game), 500)
+        self.assertIn("siege_production_pct", league - game)
+
+    def test_a_prefix_in_a_constant_is_a_consumer(self):
+        source = '''
+            pub const BUILDING: &str = "building_yield:";
+            pub const DISTRICT: &str = "city_yield_with:";
+            pub const NOBODYS: &str = "nobody_reads:";
+            format!("{BUILDING}{building}:{kind}");
+            key.strip_prefix(crate::rules::DISTRICT)?;
+        '''
+        templates = inert.format_templates(source)
+        for key, read in (
+            ("building_yield:armory:science", True),
+            ("city_yield_with:campus:food", True),
+            ("nobody_reads:campus:food", False),
+            ("yield_with:campus:food", False),
+        ):
+            self.assertEqual(any(at.match(key) for at in templates), read, key)
+
+
 class TheRealTree(unittest.TestCase):
     """Floors: a scrape that broke would otherwise look like a clean tree."""
 
