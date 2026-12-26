@@ -829,7 +829,7 @@ impl Game {
     /// the Capital's, Top Secret every city's (`Visibilities_XP2`; docs/FIDELITY.md,
     /// "What Secret access shows").
     pub fn sees_inside_city(&self, pid: usize, city: &City) -> bool {
-        let level = if city.is_capital {
+        let level = if self.city_has_palace(city) {
             Self::SECRET
         } else {
             Self::TOP_SECRET
@@ -3001,6 +3001,9 @@ impl Game {
                 .vision
                 .borrow()
                 .unit_union(stamp, pid, tiles_len, owner_epoch)
+                // Never read, above, for a seat whose units a modifier lets see
+                // further: one kept from before the modifier is not wrong.
+                .filter(|_| !self.player_has_unit_sight_modifiers(pid))
                 .map(|s| Arc::clone(s.bits()));
             self.rebase_ray_cache(stamp);
             let names = VisibilityNames::get();
@@ -3292,6 +3295,7 @@ impl Game {
             pop: city.pop,
             hp: city.hp,
             is_capital: city.is_capital,
+            palace: city.palace,
             original_owner: city.original_owner,
             captured_from: city.captured_from,
             occupied_from: city.occupied_from,
@@ -3353,6 +3357,7 @@ impl Game {
             && previous.pop == city.pop
             && previous.hp == city.hp
             && previous.is_capital == city.is_capital
+            && previous.palace == city.palace
             && previous.original_owner == city.original_owner
             && previous.captured_from == city.captured_from
             && previous.occupied_from == city.occupied_from
@@ -3601,6 +3606,7 @@ impl Game {
                     | ((city.original_owner as u64) << 32)
                     | u64::from(city.wall_hp as u32),
             );
+            key = mix(key, city.palace_key());
             key = mix(key, city.captured_from.map_or(u64::MAX, |seat| seat as u64));
             key = mix(key, city.occupied_from.map_or(u64::MAX, |seat| seat as u64));
             key = mix(
@@ -6062,7 +6068,7 @@ impl Game {
         self.note_important(
             pid,
             "World",
-            "have been the whole way around the world: the two ends of the chart are the same ground",
+            "went the whole way around the world: the east and west ends of the map are the same place",
             None,
         );
     }

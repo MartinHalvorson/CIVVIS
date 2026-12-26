@@ -18,8 +18,10 @@ use crate::rules::PolicySpec;
 /// The per-item production effects `Game::item_prod_mult` reads. A card all
 /// of whose effects are in this list is a queue card: the production it adds
 /// to the items being built is the whole of what it does.
-const QUEUE_CARD_EFFECTS: [&str; 18] = [
+const QUEUE_CARD_EFFECTS: [&str; 22] = [
     "infantry_production_pct",
+    "recon_production_pct",
+    "siege_production_pct",
     "cavalry_production_pct",
     "naval_production_pct",
     "air_production_pct",
@@ -31,12 +33,14 @@ const QUEUE_CARD_EFFECTS: [&str; 18] = [
     "settler_production_pct",
     "wall_production_pct",
     "military_port_production_pct",
+    "aerodrome_production_pct",
     "wonder_production_pct",
     "classical_wonder_production_pct",
     "renaissance_wonder_production_pct",
     "project_production_pct",
     "space_project_production_pct",
     "nuclear_project_production_pct",
+    "nuclear_device_production_pct",
 ];
 
 #[derive(Clone, Copy)]
@@ -348,7 +352,7 @@ impl Game {
         }
     }
 
-    pub(super) fn policies_fit(&self, pid: usize, cards: &BTreeSet<Name>) -> bool {
+    pub(super) fn policies_fit(&self, pid: usize, cards: &NameSet) -> bool {
         let slots = self.gov_slots(pid);
         let (mut m, mut e, mut d, mut w) = (0i64, 0i64, 0i64, 0i64);
         for c in cards {

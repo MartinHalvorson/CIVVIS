@@ -125,7 +125,7 @@ impl Game {
         }
         let beside_a_holy_site = std::iter::once(pos).chain(self.nbrs(pos)).any(|position| {
             self.map.get(position).is_some_and(|tile| {
-                tile.district
+                tile.working_district()
                     .is_some_and(|district| self.district_is_family(district, names.holy_site))
                     && tile
                         .owner_city
@@ -375,7 +375,18 @@ impl Game {
         } else {
             0
         };
-        let support_heal = support_heal + physician;
+        // Battlefield Medicine, a card of the league's rules: its two rows name
+        // enemy and neutral ground, as a ship's promotions do.
+        let abroad = matches!(
+            location,
+            HealingLocation::EnemyTerritory | HealingLocation::NeutralTerritory
+        );
+        let field_medicine = if abroad {
+            self.policy_effect(owner, crate::name!("foreign_land_heal")) as i32
+        } else {
+            0
+        };
+        let support_heal = support_heal + physician + field_medicine;
         if naval_or_embarked {
             let friendly = owner_city.is_some_and(|city| self.heals_as_at_home(owner, city.owner));
             if friendly {

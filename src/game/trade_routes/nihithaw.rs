@@ -46,7 +46,8 @@ impl Game {
     /// `TRAIT_POTTERY_ADD_TRADER`. Asked when a technology completes and when
     /// a Settler founds, whichever of Pottery and the capital comes last.
     pub(in crate::game) fn grant_nihithaw_trader(&mut self, pid: usize) {
-        if self.nihithaw_trade_routes(pid) == 0
+        if self.rules.abilities.trait_pottery_add_trader < 1.0
+            || self.nihithaw_trade_routes(pid) == 0
             || self.host_runs(pid)
             || self.players[pid].counters.contains_key(TRADER_GRANTED)
         {
@@ -55,7 +56,7 @@ impl Game {
         let Some(capital) = self
             .player_city_ids(pid)
             .into_iter()
-            .find(|cid| self.cities[cid].is_capital)
+            .find(|cid| self.city_has_palace(&self.cities[cid]))
         else {
             return;
         };
@@ -90,7 +91,8 @@ impl Game {
         let Some((_, cid)) = nearest else {
             return;
         };
-        self.map.tiles.get_mut(&pos).unwrap().owner_city = Some(cid);
+        let claimed = self.map.tiles.get_mut(&pos).unwrap();
+        claimed.change_hands(Some(cid));
         self.cities.get_mut(&cid).unwrap().owned_tiles.push(pos);
         self.take_sites_inside(cid, &[pos]);
     }

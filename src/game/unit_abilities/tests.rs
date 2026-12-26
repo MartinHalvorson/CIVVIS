@@ -47,7 +47,16 @@ type Quotes = [f64; 4];
 /// has arranged around it, as the resolver has it and as `ai/advanced/
 /// fight_model` reads it.
 fn quotes(kind: &str, setup: &dyn Fn(&mut Game, u32, [u32; 2])) -> Quotes {
+    quotes_under(crate::rules::Rules::shared(), kind, setup)
+}
+
+fn quotes_under(
+    rules: std::sync::Arc<crate::rules::Rules>,
+    kind: &str,
+    setup: &dyn Fn(&mut Game, u32, [u32; 2]),
+) -> Quotes {
     let mut game = board();
+    game.rules = rules;
     let ours = game.spawn_test_unit(kind, 0, OURS);
     let theirs = game.spawn_test_unit("warrior", 1, THEIRS);
     let shooter = game.spawn_test_unit("archer", 1, SHOOTER);
@@ -122,6 +131,9 @@ const ROWS: &[(&str, &str, &str, Setup, Quotes)] = &[
     ("rough_rider", "cuirassier", "open", open, [0.0; 4]),
     ("redcoat", "line_infantry", "abroad", abroad, [10.0; 4]),
     ("redcoat", "line_infantry", "at home", at_home, [0.0; 4]),
+    // No continent holds the sea. Struck, it is on land.
+    ("redcoat", "line_infantry", "home, foes at sea", foes_at_sea, [10.0, 0.0, 0.0, 0.0]),
+    ("garde_imperiale", "line_infantry", "home, foes at sea", foes_at_sea, [0.0, 10.0, 10.0, 10.0]),
     // Nobody has said where home is.
     ("redcoat", "line_infantry", "unknown", open, [0.0; 4]),
     ("garde_imperiale", "line_infantry", "at home", at_home, [10.0; 4]),
@@ -141,7 +153,7 @@ const ROWS: &[(&str, &str, &str, Setup, Quotes)] = &[
     ("malon_raider", "cavalry", "own land four off", own_land_four_off, [5.0, 5.0, 5.0, 0.0]),
     ("malon_raider", "cavalry", "own land five off", own_land_five_off, [0.0; 4]),
     ("berserker", "man_at_arms", "anywhere", open, [10.0, -5.0, 0.0, 10.0]),
-    ("hulche", "archer", "wounded foes", wounded_foes, [5.0, 5.0, 5.0, 0.0]),
+    ("hulche", "archer", "wounded foes", wounded_foes, [5.0, 0.0, 0.0, 0.0]),
     ("hulche", "archer", "fresh foes", open, [0.0; 4]),
     ("sabum_kibittum", "warrior", "light cavalry", horseman, [17.0, 17.0, 0.0, 0.0]),
     ("sabum_kibittum", "warrior", "heavy cavalry", war_cart, [17.0, 17.0, 0.0, 0.0]),
@@ -179,6 +191,23 @@ const ROWS: &[(&str, &str, &str, Setup, Quotes)] = &[
     // Its aura is two tiles, the Hetairoi's own requirement one.
     ("hetairoi", "horseman", "Great General two off", general_two_off, [0.0; 4]),
     ("hetairoi", "horseman", "Comandante on it", comandante_on_it, [0.0; 4]),
+];
+
+/// What Better Balanced Game, the league's rules mod, makes of them.
+#[rustfmt::skip]
+const LEAGUE_ROWS: &[(&str, &str, &str, Setup, Quotes)] = &[
+    ("rough_rider", "cuirassier", "hills", hills, [5.0; 4]),
+    ("redcoat", "line_infantry", "abroad", abroad, [5.0; 4]),
+    ("garde_imperiale", "line_infantry", "at home", at_home, [5.0; 4]),
+    ("digger", "infantry", "inland, unowned", open, [3.0; 4]),
+    ("digger", "infantry", "coast, unowned", coast, [8.0; 4]),
+    ("berserker", "man_at_arms", "anywhere", open, [10.0, 0.0, 0.0, 10.0]),
+    ("hypaspist", "swordsman", "a city", open, [0.0, 0.0, 0.0, 10.0]),
+    ("dromon", "quadrireme", "units", open, [5.0, 5.0, 5.0, 0.0]),
+    ("conquistador", "musketman", "Missionary on it", missionary_on_it, [5.0; 4]),
+    ("black_army", "courser", "two levied beside", two_levied, [4.0; 4]),
+    // Untouched by the mod.
+    ("highlander", "ranger", "hills", hills, [5.0; 4]),
 ];
 
 fn open(_: &mut Game, _: u32, _: [u32; 2]) {}
@@ -227,6 +256,14 @@ fn abroad(game: &mut Game, _: u32, _: [u32; 2]) {
 
 fn at_home(game: &mut Game, _: u32, _: [u32; 2]) {
     on_continents(game, 1);
+}
+
+fn foes_at_sea(game: &mut Game, _: u32, _: [u32; 2]) {
+    on_continents(game, 1);
+    set(game, &[THEIRS, SHOOTER], |tile| {
+        tile.terrain = crate::name!("coast");
+        tile.continent = None;
+    });
 }
 
 /// Seat 0 owns a city and `land`, and nothing else.
@@ -448,6 +485,17 @@ fn a_unique_unit_has_its_ability_where_the_game_gives_it_and_nowhere_else() {
 }
 
 #[test]
+fn a_league_unit_has_the_leagues_amount() {
+    let league = crate::rules::Rules::better_balanced_game();
+    for &(kind, plain, place, setup, expected) in LEAGUE_ROWS {
+        let unique = quotes_under(league.clone(), kind, &setup);
+        let stock = quotes_under(league.clone(), plain, &setup);
+        let more: Quotes = std::array::from_fn(|i| unique[i] - stock[i]);
+        assert_eq!(more, expected, "{kind}: {place}");
+    }
+}
+
+#[test]
 fn every_ability_is_a_unit_of_the_rules_and_in_the_table() {
     let rules = crate::rules::Rules::shipped();
     let mut with: Vec<&str> = rules
@@ -460,6 +508,8 @@ fn every_ability_is_a_unit_of_the_rules_and_in_the_table() {
     let mut rows: Vec<&str> = ROWS.iter().map(|row| row.0).collect();
     // Only an air duel has it: `a_p51_is_better_against_fighters_only`.
     rows.push("p51_mustang");
+    // Only with a promotion: `tegh_is_for_a_nihang_that_is_flanked`.
+    rows.push("nihang");
     rows.sort_unstable();
     rows.dedup();
     assert_eq!(with, rows);
@@ -690,6 +740,9 @@ fn an_enemys_varu_and_toa_each_take_five_from_the_units_beside_them() {
     assert_eq!(penalty(&game), 5.0);
     game.spawn_test_unit("varu", 1, (4, 5));
     assert_eq!(penalty(&game), 10.0);
+    // The league's rules mod has 3 for each.
+    game.rules = crate::rules::Rules::better_balanced_game();
+    assert_eq!(penalty(&game), 6.0);
     game.at_war.remove(&(0, 1));
     assert_eq!(penalty(&game), 0.0);
 
@@ -703,6 +756,45 @@ fn an_enemys_varu_and_toa_each_take_five_from_the_units_beside_them() {
     let (without, with) = (weakened("Rome"), weakened("Maori"));
     let lost: Quotes = std::array::from_fn(|i| with[i] - without[i]);
     assert_eq!(lost, [-5.0; 4]);
+}
+
+/// `NIHANG_FLANKED_BONUS`: two fighting units of other players beside it, at
+/// war with it or not. Its own side's units beside its target are Flanking.
+#[test]
+fn tegh_is_for_a_nihang_that_is_flanked() {
+    let more = |beside: &'static [(&'static str, usize)]| {
+        let with = |promoted: bool| {
+            quotes("nihang", &move |game: &mut Game, ours, _| {
+                if promoted {
+                    let nihang = game.units.get_mut(&ours).unwrap();
+                    nihang.promotions.insert(crate::name!("tegh"));
+                }
+                let mut free = game.nbrs(OURS).into_iter().filter(|pos| *pos != THEIRS);
+                for (kind, owner) in beside {
+                    let pos = free.next().unwrap();
+                    game.spawn_test_unit(kind, *owner, pos);
+                }
+            })
+        };
+        let (tegh, none) = (with(true), with(false));
+        let more: Quotes = std::array::from_fn(|i| tegh[i] - none[i]);
+        more
+    };
+    // The foe on the next tile is one.
+    assert_eq!(more(&[]), [0.0; 4]);
+    assert_eq!(more(&[("warrior", 1)]), [7.0; 4]);
+    assert_eq!(more(&[("warrior", 1), ("archer", 1)]), [7.0; 4]);
+    assert_eq!(more(&[("builder", 1)]), [0.0; 4]);
+    assert_eq!(more(&[("warrior", 0), ("warrior", 0)]), [0.0; 4]);
+
+    let mut game = board();
+    let nihang = game.spawn_test_unit("nihang", 0, OURS);
+    let unit = game.units.get_mut(&nihang).unwrap();
+    unit.promotions.insert(crate::name!("tegh"));
+    game.spawn_test_unit("warrior", 1, THEIRS);
+    game.spawn_test_unit("warrior", 1, (3, 4));
+    game.at_war.remove(&(0, 1));
+    assert_eq!(game.ability_strength(&game.units[&nihang]), 7.0);
 }
 
 #[test]

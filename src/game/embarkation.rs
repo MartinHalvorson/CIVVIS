@@ -10,6 +10,7 @@
 
 use std::sync::OnceLock;
 
+use super::strength_reach::Reach;
 use super::*;
 
 #[derive(Clone, Copy)]
@@ -26,7 +27,7 @@ impl Default for EmbarkUnitMeta {
             base_strength: 1.0,
             maintenance_resource: None,
             promo_class: None,
-            flags: Self::LAND_UNIT | Self::EMBARKS_UNIT,
+            flags: Self::LAND_UNIT | Self::EMBARKS_UNIT | Self::CARDS_REACH,
         }
     }
 }
@@ -39,6 +40,8 @@ impl EmbarkUnitMeta {
     const MONGOLIAN_CAVALRY: u8 = 1 << 4;
     /// `SAMURAI_NO_REDUCTION_DAMAGE`: wounds take nothing off its strength.
     const NO_WOUNDED_PENALTY: u8 = 1 << 5;
+    /// `Reach::Card`, for the governments: Fascism and Digital Democracy.
+    const CARDS_REACH: u8 = 1 << 6;
 }
 
 type CivCombatSpecial = (Box<str>, u8, f64);
@@ -133,6 +136,9 @@ impl EmbarkUnitTables {
             }
             if religious_exempt {
                 flags |= EmbarkUnitMeta::RELIGIOUS_EXEMPT;
+            }
+            if Reach::Card.covers(name, spec) {
+                flags |= EmbarkUnitMeta::CARDS_REACH;
             }
             if matches!(
                 spec.promotion_class.as_str(),
@@ -490,7 +496,7 @@ impl EmbarkUnitTables {
     }
 
     #[inline]
-    fn policy_sum(cards: &[(Name, f64)], policies: &BTreeSet<Name>) -> f64 {
+    fn policy_sum(cards: &[(Name, f64)], policies: &NameSet) -> f64 {
         // Scanning `policies` compares interned `u16` IDs directly inside the
         // small BTree leaf without calling `Name::cmp` (which reads global text
         // slots) or indexing a sparse table.
@@ -672,6 +678,7 @@ impl Game {
         embarks
             && self.map.get(pos).is_some_and(|tile| {
                 tables.is_water_terrain(tile.terrain)
+                    && !tile.still_walked
                     && tile.wonder != Some(tables.golden_gate_bridge)
             })
     }
@@ -695,7 +702,9 @@ impl Game {
             }
             embarks
                 && tile.is_some_and(|tile| {
-                    tables.is_water_terrain(tile.terrain) && tile.wonder != Some(ggb)
+                    tables.is_water_terrain(tile.terrain)
+                        && !tile.still_walked
+                        && tile.wonder != Some(ggb)
                 })
         }
     }
@@ -987,10 +996,16 @@ impl Game {
             return 0.0;
         }
         let mut strength = 0.0;
-        if border != 0.0 && self.on_own_land_or_from_beside_it(u, ground) {
+        if border != 0.0
+            && self.reaches(Reach::Card, u)
+            && self.on_own_land_or_from_beside_it(u, ground)
+        {
             strength += border;
         }
-        if friendly != 0.0 && self.is_friendly_ground(u.owner, ground) {
+        if friendly != 0.0
+            && self.reaches(Reach::SurfaceCard, u)
+            && self.is_friendly_ground(u.owner, ground)
+        {
             strength += friendly;
         }
         strength
@@ -1010,10 +1025,10 @@ impl Game {
         let mut checked_tlatoani = false;
         if (flags & EmbarkUnitTables::CIV_TAXIS) != 0 {
             checked_taxis = true;
-            bonus += self.taxis_holy_city_strength(u.owner);
+            bonus += self.taxis_strength(u);
         } else if (flags & EmbarkUnitTables::CIV_TLATOANI) != 0 {
             checked_tlatoani = true;
-            bonus += self.empire_luxuries(u.owner) as f64;
+            bonus += self.tlatoani_strength(u);
         }
         bonus += cs;
         if (flags & EmbarkUnitTables::CIV_MONGOLIA) != 0
@@ -1051,7 +1066,7 @@ impl Game {
                 || !no_attached
                 || (owner_is_minor_or_barb && tables.has_taxis_effect))
         {
-            bonus += self.taxis_holy_city_strength(u.owner);
+            bonus += self.taxis_strength(u);
         }
         if !checked_tlatoani
             && (tables.grants_tlatoani
@@ -1062,9 +1077,8 @@ impl Game {
                         .player_civ_and_pantheon_idx(u.owner)
                         .and_then(|(c, _)| c)
                         .is_some()))
-            && self.has_ability(u.owner, "gifts_for_the_tlatoani")
         {
-            bonus += self.empire_luxuries(u.owner) as f64;
+            bonus += self.tlatoani_strength(u);
         }
         bonus
     }
@@ -1139,7 +1153,12 @@ impl Game {
                         .iter()
                         .find(|(name, _, _)| crate::specmap::same_bytes(name.as_bytes(), gov_bytes))
                     {
-                        if !is_oligarchy || (meta.flags & EmbarkUnitMeta::OLIGARCHY_APPLIES) != 0 {
+                        let reached = if is_oligarchy {
+                            EmbarkUnitMeta::OLIGARCHY_APPLIES
+                        } else {
+                            EmbarkUnitMeta::CARDS_REACH
+                        };
+                        if (meta.flags & reached) != 0 {
                             bonus
                         } else {
                             0.0
@@ -1154,7 +1173,7 @@ impl Game {
                 0.0
             }
             + self.oligarchic_legacy_strength(u)
-            + self.fascist_legacy_strength(u.owner)
+            + self.fascist_legacy_strength(u)
             + if u.formation > 0 {
                 self.unit_formation_bonus(u)
             } else {
@@ -1265,10 +1284,8 @@ impl Game {
         }
         s += self.leader_unit_strength(u) + self.commander_strength(u) + self.ability_strength(u);
         s += self.wonder_strength(u);
-        if !owner.strategic_resource_shortages.is_empty() {
-            if let Some(resource) = maintenance_resource {
-                s -= self.strategic_shortage_penalty(u.owner, resource) as f64;
-            }
+        if !owner.strategic_resource_shortages.is_empty() && maintenance_resource.is_some() {
+            s += self.unpaid_fuel_strength(u);
         }
         if u.hp < 100 || tracing_policies {
             s += self.wounded_combat_recovery_bonus(
@@ -1283,15 +1300,6 @@ impl Game {
             );
         }
         s
-    }
-
-    fn strategic_shortage_penalty(&self, pid: usize, resource: impl AsName) -> i32 {
-        self.players[pid]
-            .strategic_resource_shortages
-            .get(&resource.as_name())
-            .copied()
-            .unwrap_or(0)
-            .clamp(0, 20)
     }
 
     /// Harbors, coastal City Centers, and owned water plots remove the
