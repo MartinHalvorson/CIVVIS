@@ -1,7 +1,7 @@
 name: exp-world
 
 # An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
-# runner"): how soon a first visit draws its world from the lighter file
+# runner"): how soon a first visit draws its world from the lighter file, asked for as a browser asks
 
 on:
   pull_request:
@@ -38,7 +38,7 @@ jobs:
           r = sh(f"git sparse-checkout disable; git fetch -q --depth 1 origin {BRANCH} && git checkout -q FETCH_HEAD -- beta tools"); print("branch", r.returncode, r.stderr[-200:], flush=True)
           sys.path.insert(0, "beta"); import headless
           if not shutil.which("brotli"): sh("sudo apt-get install -y -q brotli")
-          def get(u, enc="identity"): return urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0", "Accept-Encoding": enc}), timeout=120)
+          def get(u, enc="identity"): return urllib.request.urlopen(urllib.request.Request(u + (("&" if "?" in u else "?") + "probe=exp" + os.environ.get("GITHUB_RUN_ID", "0") + enc[:2] if "/openings/" in u or enc == "identity" and "?v=" in u else ""), headers={"User-Agent": "Mozilla/5.0", "Accept-Encoding": enc}), timeout=120)
           page = get(SITE + "/test/").read().decode(); live = get(SITE + "/test/" + re.search(r"shim\.js\?v=\w+", page).group(0)).read().decode()
           def once(text, a, b): assert text.count(a) == 1, (text.count(a), a[:90]); return text.replace(a, b)
           def pack(b):
