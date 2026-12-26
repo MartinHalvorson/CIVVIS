@@ -37,6 +37,10 @@ DESCRIPTION = """Play against CIVVIS strategies in Civilization VI.
 
 Subscribe to CIVVIS AI fix, launch Civ VI and open Single Player → Create Game. Leave Choose AI on CIVVIS - Mixed AI Strategies, choose the game difficulty and start. Keep your opponents set to Computer. In Advanced Setup, CIVVIS bonuses lets you choose their difficulty separately.
 
+Choose Lv 4 (Prince) - No bonuses for the base AI or Lv 8 (Deity) for full Deity bonuses. Match game difficulty keeps the normal game rules, including the original Prince bonuses. You can choose a different AI level in any start era from Ancient through Information.
+
+For Hot Seat, leave at least one Computer slot. In a network game, the host must first change Choose AI from Firaxis to a CIVVIS lineup. Network play is experimental. Civ VI carries out the strategy and the desktop app stays off.
+
 Choose Firaxis (original AI) for a game without CIVVIS strategies or reports. CIVVIS + Firaxis alternates the two types of computer opponent.
 
 The default lineup deals different specialties to your rivals. Race HolyRoller to a Prophet, beat TouristTrap to the Great Works, or keep SiegeTheDay outside your capital. MoonshotMaven builds for the space race. SwingVote pursues a diplomatic victory in Gathering Storm.
@@ -107,8 +111,10 @@ def own_ai() -> dict[str, str]:
     return payload
 
 
-#: The setup screen lists the eight Firaxis difficulties, then two extensions.
-EXACT_LEVELS = tuple(f"ai{level}" for level in range(1, 9))
+# Keep the original Prince key for saved games and for comparisons with
+# the game's own AI. The unassisted opening is a separate choice.
+FIRAXIS_LEVELS = tuple(f"ai{level}" for level in range(1, 9))
+EXACT_LEVELS = (*FIRAXIS_LEVELS[:3], "fair4", *FIRAXIS_LEVELS[3:])
 BONUS_LEVELS = (*EXACT_LEVELS, "lv9", "lv10")
 # A save that was raised under the original system still has the native
 # starting rows. Preserve its effects and only the outstanding city grants.

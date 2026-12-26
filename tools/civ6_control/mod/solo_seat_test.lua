@@ -1136,6 +1136,11 @@ do
 	fire(h.hooks.loaded)
 	assert(h.hidden == false and h.X.CivvisSoloSeats[1], "the next look finds them")
 end
+g = game(0, { age = 1, lineup = "split", bonuses = "fair4" }); fire(g.hooks.loaded)
+assert(table.concat(g.log):find('"requested_difficulty":4,"fair_prince":true,', 1, true))
+g = game(0, { age = 1, lineup = "split", bonuses = "ai4" }); fire(g.hooks.loaded)
+assert(table.concat(g.log):find('"requested_difficulty":4,', 1, true))
+assert(not table.concat(g.log):find("fair_prince"))
 g = game(0, { age = 1, lineup = "split", bonuses = "ai1" }); fire(g.hooks.loaded)
 assert(table.concat(g.log):find('"requested_difficulty":1,', 1, true))
 assert(g.X.CivvisSoloSeats[1] and not g.X.CivvisSoloSeats[2] and g.X.CivvisSoloSeats[3] and g.X.CivvisAiFixRest == ",2,4,")

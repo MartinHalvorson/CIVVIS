@@ -272,7 +272,11 @@ def _needs_helper(item: Path) -> bool:
             raise ValueError("AI fix changed while checking it")
         if "CIVVIS_LINEUP" not in setup:
             raise ValueError("Missing Choose AI setting")
-        for key in rivals.BONUS_LEVELS:
+        # Version 9 has every native level, including assisted Prince.
+        # It needs no helper while Steam is still distributing version 10.
+        old = info.getroot().get("version") == "9"
+        available = tuple(k for k in rivals.BONUS_LEVELS if not (old and k == "fair4"))
+        for key in available:
             if f"'{key}'" not in setup:
                 raise ValueError(f"Missing bonus choice {key}")
         # The companion lets the player choose any level after it starts.
@@ -300,9 +304,11 @@ def _needs_helper(item: Path) -> bool:
                 raise ValueError(f"Missing InGame context for {name}")
             criterion = active[0].get("criteria")
             if name in ("CivvisBonuses.lua", "CivvisBonuses.sql", "CivvisOpening.sql"):
-                expected = rivals.EXACT_LEVELS if name == "CivvisOpening.sql" else rivals.BONUS_LEVELS
+                expected = set(rivals.EXACT_LEVELS if name == "CivvisOpening.sql" else available)
+                if old:
+                    expected.discard("fair4")
                 actual = levels.get(criterion, set())
-                if actual.intersection((*rivals.BONUS_LEVELS, "difficulty")) != set(expected):
+                if actual.intersection((*rivals.BONUS_LEVELS, "difficulty")) != expected:
                     raise ValueError(f"Incorrect difficulty choices for {name}")
             elif name == "CivvisVotes.sql":
                 if criterion not in rules:
@@ -378,7 +384,8 @@ class Status:
         self.errors.clear()
         self.pending.clear()
         self.alive(event.get("alive_seats", self.assigned), phase="playing", lineup=event.get("lineup"),
-                   turn=event.get("turn"), requested=event.get("requested_difficulty"), levels={})
+                   turn=event.get("turn"), requested=event.get("requested_difficulty"),
+                   fair_prince=event.get("fair_prince") is True, levels={})
 
     def warnings(self, seats: list[int]) -> dict:
         return dict(bonus_error=not self.errors.isdisjoint(seats),
@@ -409,7 +416,9 @@ class Status:
                 status, step = event.get("status"), event.get("level")
                 if status in ("applied", "carried") and type(step) is int and -3 <= step <= 6:
                     changes["levels"] = {**levels, str(seat): step + 4}
-                    if requested and step + 4 != requested:
+                    wrong_prince = requested == 4 and self.now.get("fair_prince", False) != (
+                        event.get("fair_prince") is True)
+                    if requested and (step + 4 != requested or wrong_prince):
                         self.errors.add(seat)
                 elif status in ("refused", "failed", "kept"):
                     self.errors.add(seat)

@@ -847,9 +847,10 @@ local function announce(list, lineup)
 	local bonuses = tostring((GameConfiguration.GetValue("CIVVIS_BONUSES")));
 	-- Announce the request separately. Each rival reports what the game
 	-- actually gave it when it takes its turn.
-	local requested = tonumber((bonuses:match("^ai([1-8])$") or bonuses:match("^lv(%d+)$")));
+	local requested = bonuses == "fair4" and 4 or tonumber((bonuses:match("^ai([1-8])$") or bonuses:match("^lv(%d+)$")));
 	if requested and requested >= 1 and requested <= 10 then
 		races = string.format(',"requested_difficulty":%d', requested);
+		if bonuses == "fair4" then races = races .. ',"fair_prince":true'; end
 	end
 	pcall(function()
 		local open, barred = {}, {};
