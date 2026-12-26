@@ -375,16 +375,30 @@ impl Game {
         let read = || -> Vec<crate::rules::Yields> {
             ids.iter().map(|id| self.city_yields(*id)).collect()
         };
-        let (yields, kept) = if carry_yields
-            && rates.is_some()
-            && !ids.is_empty()
+        let carry = carry_yields && rates.is_some() && !ids.is_empty();
+        let (yields, kept) = if carry
             && !self.query_memo.keeps_rival_yields.get()
             && !self.query_memo.keeps_own_yields.get()
         {
             let (yields, kept) = self.with_derivations_kept(read);
             (yields, Some(kept))
         } else {
-            (read(), None)
+            let yields = read();
+            // A spectated turn already keeps these plans on the board. The
+            // view can use them under the same tests as a one-off reading
+            // (matching tiles, routes, visibility and amenities). Check the
+            // epoch and the seat's settings even when the reading was a hit
+            // in the public rates table. The board keeps its own copy.
+            let kept = if carry && pid == self.current {
+                self.kept_derivations_for(pid).and_then(|cell| {
+                    let held = cell.borrow();
+                    (!held.plans.is_empty())
+                        .then(|| (held.clone(), self.query_memo.own_yields_stamp.get()))
+                })
+            } else {
+                None
+            };
+            (yields, kept)
         };
         let luxuries = kept_luxuries.clone().or_else(|| {
             self.query_memo
@@ -860,3 +874,6 @@ impl Game {
         }
     }
 }
+
+#[cfg(test)]
+mod kept_tests;
