@@ -1027,7 +1027,7 @@ pub fn turn_chance(g: &Game, rival: usize, target: usize, pct: u32, lift: f64) -
         ratio,
         g.turn >= g.standard_duration(LATE_STANDARD_TURN),
     ) + lift
-        + (pct as f64 / 100.0).ln();
+        + crate::math::ln(pct as f64 / 100.0);
     Some(per_turn(logit))
 }
 
@@ -1054,8 +1054,8 @@ pub fn rhai_turn_chance(
     let (_, soldiers, _) = reach(g, rival, target, true)?;
     let soldiers = soldiers as f64 / RHAI_SOLDIERS_SEEN;
     let logit = rhai_logit(nearest_seen_city(g, rival, target), soldiers, also, g.turn)
-        + (f64::from(pct) / RHAI_FITTED_PCT).ln();
-    Some(1.0 / (1.0 + (-logit).exp()))
+        + crate::math::ln(f64::from(pct) / RHAI_FITTED_PCT);
+    Some(1.0 / (1.0 + crate::math::exp(-logit)))
 }
 
 /// The fitted log-odds per turn that a live RHAI rival opens a war:
@@ -1148,7 +1148,8 @@ pub fn reach(
                 && (!seen_only || g.player_can_see(target, unit.pos))
         })
         .count();
-    let ratio = (g.military_power(rival).max(1.0) / g.military_power(target).max(1.0)).ln();
+    let ratio =
+        crate::math::ln(g.military_power(rival).max(1.0) / g.military_power(target).max(1.0));
     Some((nearest, soldiers, ratio))
 }
 
@@ -1200,8 +1201,8 @@ pub fn hazard_logit(
 
 /// The per-turn chance from a 10-turn logit.
 pub fn per_turn(logit: f64) -> f64 {
-    let window = 1.0 / (1.0 + (-logit).exp());
-    1.0 - (1.0 - window).powf(1.0 / WINDOW)
+    let window = 1.0 / (1.0 + crate::math::exp(-logit));
+    1.0 - crate::math::powf(1.0 - window, 1.0 / WINDOW)
 }
 
 /// A uniform draw in `[0, 1)` from the game's seed and this rival-target
@@ -1314,7 +1315,7 @@ mod tests {
     #[test]
     fn the_pace_scales_the_odds() {
         let base = hazard_logit(Some(6), 2, false, false, 0.5, false);
-        let doubled = per_turn(base + 2.0f64.ln());
+        let doubled = per_turn(base + crate::math::ln(2.0));
         let plain = per_turn(base);
         assert!(
             doubled > 1.8 * plain && doubled < 2.0 * plain,
@@ -1644,7 +1645,7 @@ mod tests {
         // soldier or more in sight near our cities on a quarter of them.
         let chance = |tiles, soldiers: f64, turn| {
             let logit = rhai_logit(tiles, soldiers, false, turn);
-            100.0 / (1.0 + (-logit).exp())
+            100.0 / (1.0 + crate::math::exp(-logit))
         };
         let far = chance(Some(30), 0.0, 40);
         let near = chance(Some(9), 0.0, 40);
@@ -1704,7 +1705,7 @@ mod tests {
         let soldiers = soldiers as f64 / RHAI_SOLDIERS_SEEN;
         let logit = rhai_logit(None, soldiers, false, g.turn);
         assert!(
-            (unseen - 1.0 / (1.0 + (-logit).exp())).abs() < 1e-12,
+            (unseen - 1.0 / (1.0 + crate::math::exp(-logit))).abs() < 1e-12,
             "{unseen}"
         );
         g.players[0].explored.insert(their_city);
@@ -1715,7 +1716,7 @@ mod tests {
         let half = rhai_turn_chance(&g, 1, 0, 280, false).expect("met and at peace");
         let logit = rhai_logit(nearest_seen_city(&g, 1, 0), soldiers, false, g.turn);
         assert!(
-            (full - 1.0 / (1.0 + (-logit).exp())).abs() < 1e-12,
+            (full - 1.0 / (1.0 + crate::math::exp(-logit))).abs() < 1e-12,
             "{full}"
         );
         assert!(
@@ -1777,11 +1778,11 @@ mod tests {
             g.turn,
         );
         assert!(
-            (after - 1.0 / (1.0 + (-logit).exp())).abs() < 1e-12,
+            (after - 1.0 / (1.0 + crate::math::exp(-logit))).abs() < 1e-12,
             "{after}"
         );
         let odds = |p: f64| p / (1.0 - p);
-        let step = (odds(after) / odds(before)).ln();
+        let step = crate::math::ln(odds(after) / odds(before));
         let want = RHAI_SOLDIERS * soldiers as f64 / RHAI_SOLDIERS_SEEN / SOLDIER_CAP as f64;
         assert!((step - want).abs() < 1e-9, "{step} against {want}");
     }

@@ -115,6 +115,20 @@ class Outcome(unittest.TestCase):
     JOB = {"ruleset": "RULESET_STANDARD", "lineup": "jack", "seats": [("L", "CIVILIZATION_ROME")], "seed": 4,
            "modes": ("GAMEMODE_HEROES",)}
 
+    def test_build_checks_share_the_requested_worker_limit(self) -> None:
+        with tempfile.TemporaryDirectory() as folder, patch.object(verify, "release", return_value={}), \
+             patch.object(play, "play", return_value={}) as run, patch.object(play, "same", return_value={}) as compare, \
+             patch("builtins.print"):
+            workshop.main(["verify", folder, "--play", "--after", "older", "--same", "other", "--jobs", "2"])
+            run.assert_called_once_with(Path(folder), before=Path("older"), workers=2)
+            compare.assert_called_once_with(Path(folder), Path("other"), workers=2)
+        with patch.object(play.os, "cpu_count", return_value=20):
+            self.assertEqual(play._workers(None), 10)
+            self.assertEqual(play._workers(1), 1)
+            self.assertEqual(play._workers(3), 3)
+            with self.assertRaises(ValueError):
+                play._workers(0)
+
     def outcome(self, *results: dict, others: dict | None = None, before: Path | None = None) -> dict:
         """The games of the base ruleset give `results`; one game of each other ruleset gives `others`, or every order once."""
         jobs = [self.JOB] * len(results) + [{**self.JOB, "ruleset": name} for name in play.RULESETS if name != self.JOB["ruleset"]]
@@ -186,6 +200,39 @@ class WholeGames(unittest.TestCase):
         compiler = patch("workshop_planner.certified", return_value=({"CivvisPlanner.lua": "-- UI"}, {}))
         compiler.start()
         self.addCleanup(compiler.stop)
+
+    def test_tile_index_agrees_with_a_fresh_scan_after_every_move(self) -> None:
+        # Check the fixture itself across spawns, moves, consumption, a reload
+        # and the human and barbarian appearances. Preserve stack order.
+        wrapper = """
+local indexed = standing
+standing = function(plot)
+    local found = indexed(plot)
+    local n = 0
+    local function check(list)
+        for _, unit in ipairs(list) do
+            if unit.x == plot.x and unit.y == plot.y then
+                n = n + 1
+                assert(found[n] == unit, "wrong unit on the plot")
+            end
+        end
+    end
+    for id = 0, 2 do if players[id] then check(players[id].units) end end
+    check(wild)
+    assert(#found == n, "extra unit on the plot")
+    return found
+end
+"""
+        with tempfile.TemporaryDirectory() as stage:
+            content = workshop.build_item(Path(stage) / "content")
+            script = Path(play.__file__).with_name("play.lua").read_text(encoding="utf-8")
+            at = script.index("local function way(unit, goal)")
+            (Path(stage) / "play.lua").write_text(script[:at] + wrapper + script[at:], encoding="utf-8")
+            job = {**play.games(env.assets_dir(), content)[0], "seed": 12, "reload": 41, "blind": False, "record": True}
+            with patch.object(play, "__file__", str(Path(stage) / "play.py")):
+                result = play._game(job)[1]
+            self.assertEqual(result["problems"], [])
+            self.assertTrue(result["orders"])
 
     def _setup_menu(self):
         """Civ VI's setup script reading the staged picker with a host and guest."""

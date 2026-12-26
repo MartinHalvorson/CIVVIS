@@ -221,7 +221,18 @@ struct SettlementWorkCache {
     entries: Vec<CachedWorkTile>,
 }
 
-const WORK_CACHE_POOL_CAP: usize = 8;
+/// See `BOARD_SETTLING_CACHE_CAP`.
+const WORK_CACHE_POOL_CAP: usize = if cfg!(feature = "embedded-orders") {
+    2
+} else {
+    8
+};
+
+/// See [`super::settling::forget_boards`].
+#[cfg(feature = "embedded-orders")]
+pub(super) fn forget_boards() {
+    WORK_CACHE_POOL.with_borrow_mut(|pool| *pool = Vec::new());
+}
 
 impl Default for SettlementWorkCache {
     fn default() -> Self {
