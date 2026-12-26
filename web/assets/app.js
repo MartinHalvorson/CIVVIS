@@ -7531,7 +7531,7 @@ function updateSpecPauseButtons() {
   // resumed. Every later paused position resumes in the ordinary sense.
   const atStart = state?.turn === 1 && state?.current === 0 && !gameFinished(state);
   const action = specPaused ? (atStart ? "Start" : "Resume") : "Pause";
-  const icon = specPaused ? "▶" : "⏸";
+  const icon = specPaused ? "▶" : "⏸\uFE0E";
   const main = document.getElementById("specpause");
   const collapsed = document.getElementById("collapsepause");
   // Asked on every turn, so a label that already reads so is left alone.
@@ -7750,7 +7750,7 @@ function paintLivePause() {
   const note = document.getElementById("livepause-note");
   const asked = livePause.requested;
   const ending = livePause.ending;
-  button.textContent = asked ? "▶ Resume game" : "⏸ Pause game";
+  button.textContent = asked ? "▶ Resume game" : "⏸\uFE0E Pause game";
   button.title = asked
     ? "Let the Civilization VI game carry on from where it stands"
     : "Hold the Civilization VI game where it stands, to look around it";
@@ -32522,7 +32522,7 @@ function drawUbar() {
   // asking, and the End Turn button stops counting it.
   const standing = unitOrder(u);
   if (standing !== "skip")
-    h += `<button title="Done for this turn (Space)" onclick='orderUnit("skip")'>⏭ Skip</button>`;
+    h += `<button title="Done for this turn (Space)" onclick='orderUnit("skip")'>⏭\uFE0E Skip</button>`;
   if (standing !== "sleep")
     h += `<button title="Rest until this unit is struck (Z)" onclick='orderUnit("sleep")'>☾ Sleep</button>`;
   // Civilization VI offers a unit only the orders it can carry out. Standing
@@ -39504,7 +39504,7 @@ async function autoplay(turns) {
       // no longer in it. Otherwise ask for the next turn now, so it is being
       // simulated while this one is on its way to the glass.
       inFlight = played > 0 && left > 0 && !autoplayStop ? autoplayBatch(1, strategy) : null;
-      button.textContent = `⏹ Stop · ${left} turn${left === 1 ? "" : "s"} left`;
+      button.textContent = `⏹\uFE0E Stop · ${left} turn${left === 1 ? "" : "s"} left`;
       sel = null;
       await autoplayFrame(next);
     }

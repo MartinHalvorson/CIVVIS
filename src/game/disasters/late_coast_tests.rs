@@ -92,3 +92,68 @@ fn a_lighthouse_older_than_the_coast_pays_as_it_did() {
     assert_eq!(paid(true), 1.0);
     assert_eq!(paid(false), 3.0);
 }
+
+/// 400 logged games: Oil and Amber were still there on all 738 readings in view of
+/// a plot the sea had taken, and every other resource was gone.
+#[test]
+fn oil_and_amber_outlast_the_land_they_lay_under() {
+    for (resource, left, work) in [
+        ("oil", Some("oil"), Some("offshore_oil_rig")),
+        ("amber", Some("amber"), Some("fishing_boats")),
+        ("iron", None, None),
+        ("antiquity_site", None, None),
+    ] {
+        let (mut game, _, plot) = inland("Rome");
+        let tile = game.map.tiles.get_mut(&plot).unwrap();
+        tile.resource = Some(Name::new(resource));
+        tile.continent = Some(0);
+        the_sea_comes(&mut game, plot);
+        let tile = &game.map.tiles[&plot];
+        assert_eq!(tile.resource.as_deref(), left, "{resource}");
+        assert_eq!(tile.continent, Some(0));
+        for tech in game.rules.techs.keys().copied().collect::<Vec<_>>() {
+            game.players[0].techs.insert(tech);
+        }
+        game.board_written();
+        let offered = game.valid_improvements(0, plot);
+        for boat in ["offshore_oil_rig", "fishing_boats"] {
+            let offers = offered.iter().any(|name| *name == boat);
+            assert_eq!(offers, work == Some(boat), "{resource}: {boat}");
+        }
+    }
+}
+
+/// `civvis-t12-20261212T150935Z`: the river by the city at (72, 35) ran past land
+/// that drowned on turn 175. Its Housing from water went from 5 to 3 that turn.
+#[test]
+fn the_river_goes_under_with_the_land_it_ran_past() {
+    let (mut game, city, plot) = inland("Rome");
+    let center = game.cities[&city].pos;
+    let further = (game.nbrs(center).into_iter())
+        .find(|at| game.wdist(*at, plot) > 1)
+        .unwrap();
+    let before = housing(&mut game, city);
+    assert!(game.map.set_river_edge(center, plot, true));
+    assert_eq!(housing(&mut game, city), before + 3.0);
+    let mut two = game.clone();
+    assert!(two.map.set_river_edge(center, further, true));
+    // A Commercial Hub on the other bank had 2 Gold of the river.
+    let bank = (game.nbrs(plot).into_iter())
+        .find(|at| *at != center && game.wdist(*at, center) == 1)
+        .unwrap();
+    assert!(game.map.set_river_edge(bank, plot, true));
+    let hub = |game: &Game| {
+        game.district_base_adjacency(crate::name!("commercial_hub"), bank)
+            .gold
+    };
+    let with_river = hub(&game);
+
+    the_sea_comes(&mut game, plot);
+    assert_eq!(hub(&game), with_river - 2.0);
+    assert!(!game.map.tiles[&plot].has_river() && !game.map.tiles[&center].has_river());
+    assert_eq!(housing(&mut game, city), before + 1.0);
+    // Another stretch of river by the city is still there.
+    the_sea_comes(&mut two, plot);
+    assert!(two.map.has_river_edge(center, further));
+    assert_eq!(housing(&mut two, city), before + 3.0);
+}

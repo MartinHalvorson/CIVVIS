@@ -619,7 +619,7 @@ function drawPhoneBar() {
   const mark = document.getElementById("phone-leader-mark"), colour = leader ? pcol(leader.id) : "transparent";
   if (mark.dataset.colour !== colour) { mark.dataset.colour = colour; mark.style.background = colour; }
   const pause = document.getElementById("phone-pause"), says = specPaused ? "Resume simulation" : "Pause simulation";
-  setTextIfChanged(pause, specPaused ? "▶" : "⏸");
+  setTextIfChanged(pause, specPaused ? "▶" : "⏸\uFE0E");
   if (pause.getAttribute("aria-label") !== says) pause.setAttribute("aria-label", says);
   if (pause.hidden === SPEC) pause.hidden = !SPEC;
 }

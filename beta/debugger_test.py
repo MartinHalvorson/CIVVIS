@@ -1344,7 +1344,7 @@ def check_the_bar(bar: Bar) -> None:
     bar.click('[data-dbg="autoplay"]')
     bar.until("debugRunning && debugPlayed >= 2", "auto-play is under way")
     sign, word, count = label()
-    assert (sign, word) == ("⏹", "Stop") and count.endswith("/5") and 2 <= int(count[:-2]) <= 5, label()
+    assert (sign, word) == ("⏹\ufe0e", "Stop") and count.endswith("/5") and 2 <= int(count[:-2]) <= 5, label()
     assert bar.ev(f"{turns}.disabled && document.getElementById('dbg-agent').disabled"), "the picks are held while it plays"
     assert bar.ev("document.querySelector('[data-dbg=\"autoplay\"]').classList.contains('on')")
     bar.ev("engine.wait = 0, true")
@@ -1588,7 +1588,7 @@ def check_breakpoints_and_a_run(bar: Bar) -> None:
     # its Stop, and the box says how far it got.
     bar.click('[data-dbg="autoplay"]')
     bar.until(f"debugRunning && state.turn > {era_at + 5}", "auto-play with no breakpoint keeps playing")
-    assert bar.ev("document.getElementById('dbg-run-sign').textContent") == "⏹"
+    assert bar.ev("document.getElementById('dbg-run-sign').textContent") == "⏹\ufe0e"
     assert bar.ev("document.getElementById('dbg-run-word').textContent") == "Stop"
     assert int(bar.ev("document.getElementById('dbg-run-count').textContent")) >= 5
     bar.click('[data-dbg="autoplay"]')
@@ -3531,9 +3531,12 @@ def check_windows_move_by_their_titles(bar: Bar) -> None:
                   " at = document.getElementById('dbg-ask').getBoundingClientRect(); return Math.round(at.top - from.bottom); })()") == 6
     # Moved over the map, it is still asked, and is answered where it stands.
     before = bar.ev(f"{box}('dbg-ask')")
-    drag("dbg-ask", 300, 200)
+    # To the side that has room: Branch stands under the open turn's marker,
+    # which is far along a timeline that is nearly played out.
+    across = 300 if before[0] + before[2] + 300 <= bar.ev("innerWidth") else -300
+    drag("dbg-ask", across, 200)
     after = bar.ev(f"{box}('dbg-ask')")
-    assert near(after[:2], [before[0] + 300, before[1] + 200]), (before, after, bar.ev("[innerWidth, innerHeight, debugWindowPlace]"))
+    assert near(after[:2], [before[0] + across, before[1] + 200]), (before, after, bar.ev("[innerWidth, innerHeight, debugWindowPlace]"))
     assert bar.ev("debugAsk") == {"kind": "branch"}
     bar.click('#dbg-ask [data-dbg-ask="seat"][value="stock"]')
     bar.until("debugSplit && debugSplit.panes.b.frame.contentWindow.eval('engine.seat') === 'stock'", "the branch is made from the moved question")
@@ -3746,7 +3749,7 @@ def check_autosearch(bar: Bar, address: str) -> None:
     bar.until("debugSearch.state === 'running' && debugSearch.futures > 0", "a slowed search is on its way", seconds=60)
     assert bar.ev("[document.querySelector('#dbg-search [data-dbg-search=\"go\"]').textContent,"
                   " document.getElementById('dbg-search-run').hidden, document.querySelectorAll('#dbg-search-heads i').length,"
-                  " document.getElementById('dbg-search-count').textContent !== '']") == ["⏹ Stop", False, asked, True]
+                  " document.getElementById('dbg-search-count').textContent !== '']") == ["⏹\ufe0e Stop", False, asked, True]
     # The panel put away, the search goes on and the button counts it.
     bar.ev("document.getElementById('dbg-search').dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})), true")
     assert bar.ev(f"[{shown}, debugSearch.live, document.querySelector('[data-dbg-search=\"open\"]').classList.contains('on')]") == [False, True, True]
@@ -4265,7 +4268,7 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
     offers = "[...document.querySelector('#strange-hud [data-strange=\"branch\"]').options]"
     bar.click('#strange-hud [data-strange="play"]')
     bar.ev(f"window.offersWere = {offers}, true")
-    assert bar.ev("document.querySelector('#strange-hud [data-strange=\"play\"]').textContent") == "⏸ Pause Time"
+    assert bar.ev("document.querySelector('#strange-hud [data-strange=\"play\"]').textContent") == "⏸\ufe0e Pause Time"
     bar.until("debugSplit.panes.a.turn >= 16", "Play Time plays on")
     bar.until("offersWere[0].isConnected && /^⑂ (1[4-9]|[2-9][0-9])-\\(player strategy\\)$/.test(offersWere[0].textContent) || strange.run === null",
               "the menu's face says the turn")
