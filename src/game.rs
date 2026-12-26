@@ -8701,7 +8701,7 @@ const RULE_HOT_GP_LIBRARY: u16 = 1 << 4;
 const RULE_HOT_GP_UNIVERSITY: u16 = 1 << 5;
 const RULE_HOT_GP_RESEARCH_LAB: u16 = 1 << 6;
 const RULE_HOT_GP_WORKSHOP: u16 = 1 << 7;
-/// Rockefeller and Raja Todar Mal, by what stands at a route's destination.
+/// Rockefeller, Raja Todar Mal and Ibn Fadlan, by where a route goes.
 const RULE_HOT_GP_ROUTE: u16 = 1 << 8;
 const RULE_HOT_EMERG_ROUTE: u16 = 1 << 9;
 const RULE_HOT_TRADING_POST: u16 = 1 << 10;
@@ -8749,13 +8749,14 @@ fn rule_hot_bit(key: &str) -> u16 {
                 RULE_HOT_GREAT_WORK
             } else if let Some(rest) = bytes.strip_prefix(b"great_person:") {
                 match rest {
-                    b"oil_per_turn" => RULE_HOT_GP_OIL,
+                    b"oil_per_turn" | b"reveals_oil" => RULE_HOT_GP_OIL,
                     b"library_science" => RULE_HOT_GP_LIBRARY,
                     b"university_science" => RULE_HOT_GP_UNIVERSITY,
                     b"research_lab_science" => RULE_HOT_GP_RESEARCH_LAB,
                     b"workshop_culture" => RULE_HOT_GP_WORKSHOP,
                     b"factory_production" => RULE_HOT_GP_FACTORY,
                     b"strategic_destination_trade_gold"
+                    | b"city_state_route_faith"
                     | b"domestic_route_gold_per_specialty_pct" => RULE_HOT_GP_ROUTE,
                     b"land_unit_heal" => RULE_HOT_GP_HEALER,
                     b"naval_ocean_access" | b"naval_sight" | b"naval_combat_strength" => {

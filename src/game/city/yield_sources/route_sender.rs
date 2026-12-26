@@ -379,13 +379,14 @@ impl<'a> RouteSender<'a> {
         let (game, city) = (self.game, self.city);
         let counters = &game.players[self.owner].counters;
         let emergency = counters.get("emergency_city_state_route_gold");
+        let fadlan = counters.get("great_person:city_state_route_faith");
         let mut adds = Yields {
             food: self.card(RouteCard::CityStateFood),
             production: self.card(RouteCard::CityStateProduction),
             gold: self.card(RouteCard::CityStateGold) + emergency.copied().unwrap_or(0) as f64,
             science: self.card(RouteCard::CityStateScience),
             culture: self.card(RouteCard::CityStateCulture),
-            faith: self.card(RouteCard::CityStateFaith),
+            faith: self.card(RouteCard::CityStateFaith) + fadlan.copied().unwrap_or(0) as f64,
         };
         if self.suzerain_of & CS_BONUS_KUMASI != 0 {
             let active = city.districts.iter().filter(|(district, position)| {

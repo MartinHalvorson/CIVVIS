@@ -244,6 +244,34 @@ local function active(id, threshold)
     return yes
 end
 
+-- The embedded controller asks once, before it reserves any turns. Use
+-- the same saved race and opening deal that the scripts themselves read.
+-- A disabled victory or a leader barred from founding gets the adaptive
+-- agent. No seat receives another player's board or a mutable plan table.
+local function workshopAgent(id)
+    if not civvisSeat(id) or not inTest(id) then return nil end
+    local config = getSettings()
+    local key = config.agents and config.agents[id] or config.mode
+    if key == "mixed" or key == "split" or key == "strong" then
+        local player = Players[id]
+        local saved = read(player, "GetProperty", "", memoryKey):match("^%a+|(%a+)|%d+|%d+$")
+        if saved and config.enabled[saved] then
+            key = saved
+        elseif player and player:IsAlive() then
+            key = assess(player, Game.GetCurrentGameTurn(), {}).opening
+        else
+            key = "jack"
+        end
+    end
+    if key == "jack" and lineup == "forward" then return "forward" end
+    if key == "foundry" or key == "forward" then return key end
+    if not config.enabled[key] or (key == "holy" and excluded(id)) then return "jack" end
+    return key
+end
+
+if ExposedMembers then
+    ExposedMembers.CivvisRivalsAgent = civvisGame and not GameConfiguration.IsAnyMultiplayer() and workshopAgent or nil
+end
 if civvisGame then
     if LuaEvents and LuaEvents.NewGameInitialized then
         LuaEvents.NewGameInitialized.Add(saveComputers)

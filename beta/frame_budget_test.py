@@ -2891,7 +2891,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             # 2. chronicleServer raw-key-first & two-generation rotation
             "let civTextCalls = 0, addedEvents = [];\n"
             "let seenServerEvents = new Set(), seenServerEventsPrev = new Set();\n"
-            "const SERVER_FOUNDING = /^.+ founded .+$/;\n"
+            "const WORLD_ERA = /^.+ entered the (.+ era)$/;\n"
             "const SERVER_EVENT_ICONS = {General:'*', Cities:'C'}, SERVER_EVENT_VALUES = {General:4, Cities:3};\n"
             "const eventViewKey = () => 'spec', eventViewPlayer = () => null;\n"
             "const civilizationEventText = t => { civTextCalls++; return t; };\n"

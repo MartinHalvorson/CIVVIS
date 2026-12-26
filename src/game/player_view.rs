@@ -2053,6 +2053,8 @@ impl Game {
                 (0x1007, "emergency_city_state_route_gold"),
                 (0x1008, "great_person:factory_production"),
                 (0x100b, "great_person:domestic_route_gold_per_specialty_pct"),
+                (0x100c, "great_person:city_state_route_faith"),
+                (0x100d, "great_person:reveals_oil"),
             ] {
                 if let Some(&v) = player.counters.get(key) {
                     h.u64(tag);

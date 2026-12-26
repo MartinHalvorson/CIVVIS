@@ -8860,7 +8860,7 @@ const SERVER_EVENT_ICONS = {
 // A detonation outranks everything: it is the one entry that must still be in
 // the panel when a viewer looks back at it, so it is never the one evicted.
 const SERVER_EVENT_VALUES = {
-  Nuclear: 6, General: 4, War: 3, Cities: 3, Faith: 3, People: 2, Diplomacy: 2,
+  Nuclear: 6, General: 4, War: 5, Cities: 3, Faith: 3, People: 2, Diplomacy: 2,
   Science: 1, Culture: 1,
 };
 let seenServerEvents = new Set(), seenServerEventsPrev = new Set();
@@ -8880,36 +8880,37 @@ function includeServerEventInGameLog(event, text) {
   if (event.category === "Diplomacy" && /\b(?:approves|disapproves) of\b/i.test(text)) return false;
   return true;
 }
-// A founding reaches the log down two paths: the engine notes it for the
-// observed seat, and the city diff below spots the new city for every seat.
-// Both fired, so the seat being watched saw its own cities founded twice, one
-// line apart, differing only by the full stop the diff writes. The diff is the
-// one that covers every civilization, so it owns a founding whenever there is
-// a previous state to diff against; on the first frame there is none, and the
-// engine's notes are what give a viewer who just arrived any history at all.
-const SERVER_FOUNDING = /^.+ founded .+$/;
-function chronicleServer(next, foundingsFromDiff = false) {
+// A city founded or changing hands reaches the log down two paths: the engine
+// notes it on the turn it happened, and the city diff below sees it a picture
+// later, which after a run of turns is the wrong turn and only the last of
+// several owners. The diff speaks for what the notes no longer hold.
+const cityNoted = (next, city) => (next.events || []).some(event =>
+  (event.category === "Cities" && event.text.endsWith(` founded ${city.name}`)) ||
+  (event.category === "War" && `${event.text} `.includes(` ${city.name} `)));
+// An era begins for every civilization at once: the whole world's log says it once.
+const WORLD_ERA = /^.+ entered the (.+ era)$/;
+function chronicleServer(next) {
   const events = Array.isArray(next.events) ? next.events : [];
-  const viewKey = eventViewKey(next);
+  const viewKey = eventViewKey(next), whole = (eventViewPlayer(next) ?? null) === null;
   for (const event of events) {
-    const rawKey = `${viewKey}|${event.turn}|${event.category}|${event.text}`;
+    const era = whole && WORLD_ERA.exec(event.text);
+    const said = era ? `The world entered the ${era[1]}` : event.text;
+    const rawKey = `${viewKey}|${event.turn}|${event.category}|${said}`;
     if (seenServerEvents.has(rawKey) || seenServerEventsPrev.has(rawKey)) continue;
     seenServerEvents.add(rawKey);
-    const text = civilizationEventText(event.text, next);
-    if (foundingsFromDiff && event.category === "Cities" && SERVER_FOUNDING.test(text))
-      continue;
+    const text = civilizationEventText(said, next);
     if (!includeServerEventInGameLog(event, text)) continue;
     // The engine marks the handful of events that must not scroll past, which
     // category alone cannot say: a detonation and a unit upgrade were both War.
     const important = !!event.important || event.category === "General";
     // The engine keeps one log per civilization and says whose each entry is.
-    // Reading it as "the seat being observed" instead would be wrong on the
-    // spectator's feed, which rotates through the seats between frames — the
-    // combined log's entries come from all of them.
+    // A war or a treaty names the other side too, and is about both.
+    const about = (next.players || []).filter(p => era ? !p.is_minor && !p.is_barbarian
+      : p.civ && text.includes(p.civ)).map(p => p.id);
     addEvent(SERVER_EVENT_ICONS[event.category] || "✦", text, event.turn,
       next, important, SERVER_EVENT_VALUES[event.category] ?? 2,
       event.category === "Nuclear" ? "nuclear" : "",
-      event.category, [event.player ?? eventViewPlayer(next)]);
+      event.category, [event.player ?? eventViewPlayer(next), ...about]);
   }
   if (seenServerEvents.size > 1200) {
     seenServerEventsPrev = seenServerEvents;
@@ -9018,22 +9019,24 @@ function chronicle(prev, next) {
     chronicleServer(next);
     return;
   }
-  const viewer = eventViewPlayer(next);
-  const playerView = viewer !== null && viewer !== undefined;
+  // First, since the notes are of turns up to this one and all below is stamped with it.
+  chronicleServer(next);
+  const viewer = eventViewPlayer(next) ?? null;
+  const playerView = viewer !== null;
   const oldCities = new Map(prev.cities.map(c => [c.id, c]));
   for (const city of next.cities) {
     const old = oldCities.get(city.id);
-    const civ = (next.players[city.owner] || {}).civ || "An unknown civilization";
-    if (!old && (viewer === null || city.owner === viewer))
-      addEvent("🏛", `${civ} founded ${city.name}.`, next.turn, next, false, 3,
-        "", "Cities", [city.owner]);
-    else if (playerView && old && old.owner !== city.owner &&
-             (viewer === null || city.owner === viewer || old.owner === viewer)) {
-      const former = (prev.players[old.owner] || {}).civ || "its former ruler";
-      addEvent("⚔", `${civ} captured ${city.name} from ${former}.`, next.turn, next, false, 5,
-        "", "War", [city.owner, old.owner]);
-    }
     oldCities.delete(city.id);
+    const fresh = !old && (viewer === null || city.owner === viewer);
+    const taken = playerView && old && old.owner !== city.owner &&
+      (city.owner === viewer || old.owner === viewer);
+    if (!(fresh || taken) || cityNoted(next, city)) continue;
+    const civ = (next.players[city.owner] || {}).civ || "An unknown civilization";
+    if (fresh) addEvent("🏛", `${civ} founded ${city.name}`, next.turn, next, false, 3,
+      "", "Cities", [city.owner]);
+    else addEvent("⚔", `${civ} took over ${city.name} from ` +
+      ((prev.players[old.owner] || {}).civ || "its former ruler"), next.turn, next, false, 5,
+      "", "War", [city.owner, old.owner]);
   }
   for (const city of oldCities.values()) {
     if (viewer === null || city.owner === viewer) {
@@ -9044,8 +9047,10 @@ function chronicle(prev, next) {
   }
   for (const p of next.players) {
     const old = prev.players.find(x => x.id === p.id);
-    if (old && old.alive && !p.alive && (viewer === null || p.id === viewer))
-      addEvent("☠", `${p.civ} has been defeated.`, next.turn, next, false, 5,
+    // The Free Cities come and go, and a city-state can join a civilization in peace.
+    if (old && old.alive && !p.alive && !p.is_free_city && (viewer === null || p.id === viewer))
+      addEvent("☠", p.is_minor ? `The city-state ${p.civ} lost its independence.`
+        : `${p.civ} has been defeated.`, next.turn, next, false, 5,
         "", "General", [p.id]);
     if (old && !p.is_minor && !p.is_barbarian && old.ai_strategy && p.ai_strategy &&
         old.ai_strategy !== p.ai_strategy && (viewer === null || p.id === viewer)) {
@@ -9067,7 +9072,6 @@ function chronicle(prev, next) {
     if (majors.length) lastLeaderByView.set(viewKey, majors[0].id);
     chronicleWorldEvents(next);
   }
-  chronicleServer(next, true);
 }
 
 function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false) {
@@ -28601,6 +28605,12 @@ function eloDeltaTitle(player) {
     : `Elo its position is worth against the rivals still in the game: ${signedEloDelta(delta)}`;
 }
 
+// Whom opinions, grievances and treaties are toward: the person playing, the
+// civilization a watcher looks through, or "" for the whole world's view.
+function opinionHolder() {
+  return SPEC ? (state.players?.[state.view_player] || {}).civ || "" : "you";
+}
+
 function anyVictoryEnabled() {
   return VICTORY_TRACKS.some(track => state?.victory_conditions?.[track.id] !== false);
 }
@@ -28617,7 +28627,8 @@ function oddsTitle(player) {
     `${Number.isFinite(standing) && standing !== 0
       ? ` · its position is worth ${standing > 0 ? "+" : ""}${standing} Elo against its rivals` : ""}` +
     `${oddsValue(player.odds_now) === 0
-      ? anyVictoryEnabled() ? " · out of the game" : " · no victory condition is enabled"
+      ? gameFinished() ? " · the game is over"
+        : anyVictoryEnabled() ? " · out of the game" : " · no victory condition is enabled"
       : ""}`;
 }
 
@@ -28849,7 +28860,7 @@ function drawPlayerHud() {
       applyHudWidgetMetrics("players", metrics);
   }
   const capitals = capitalIndex();
-  const known = amongMet();
+  const known = amongMet(), whom = opinionHolder();
   // Each column's highest value, Elo rightward (`playerHudColumnHighs`).
   const highestByStat = playerHudColumnHighs(scoreRankedMajors, p => [...statsByPlayer.get(p.id).map(([kind, , value]) => [kind, Number(value) || 0]),
     ...PLAYER_HUD_LEADER_FACTS.map(key => [key, playerHudSortValue(p, key, statsByPlayer.get(p.id), rankById)])]);
@@ -28893,6 +28904,7 @@ function drawPlayerHud() {
       const relation = !p.alive ? "Defeated"
         : atWar ? "At war"
         : p.id === acting ? "Acting civilization"
+        : !whom || p.id === state.view_player ? "At peace"
         : alliance ? `${titleCase(alliance.kind)} Alliance · Level ${alliance.level}`
         : p.friend ? "Declared Friend"
         : "Neutral standing";
@@ -28907,18 +28919,18 @@ function drawPlayerHud() {
       const opinion = +p.opinion_of_me || 0;
       const stance = opinion >= 15 ? "approves" : opinion <= -15 ? "disapproves" : "";
       // Nobody reports how they feel about themselves, so the seat you are
-      // playing wears no mark of its own.
-      const shownStance = p.id === acting && !SPEC ? "" : stance;
+      // playing or watching through wears no mark of its own.
+      const shownStance = !whom || p.id === (SPEC ? state.view_player : acting) ? "" : stance;
       // The glyph rides in the CIV cell before its name, and the empty span
       // holds that gutter open on the rows that have nothing to say.
       const agendaGlyph =
-        shownStance === "approves" ? `<span class="agenda-mark up" title="Approves of you">▲</span>`
-        : shownStance === "disapproves" ? `<span class="agenda-mark down" title="Disapproves of you">▼</span>`
+        shownStance === "approves" ? `<span class="agenda-mark up" title="Approves of ${whom}">▲</span>`
+        : shownStance === "disapproves" ? `<span class="agenda-mark down" title="Disapproves of ${whom}">▼</span>`
         : `<span class="agenda-mark" aria-hidden="true"></span>`;
       const agendaText = p.agenda
-        ? ` · ${p.agenda.name}${stance ? ` (${stance} of you)` : ""}: ${p.agenda.description}`
+        ? ` · ${p.agenda.name}${shownStance ? ` (${shownStance} of ${whom})` : ""}: ${p.agenda.description}`
         : "";
-      const civTitle = `${empireTitle}${shownStance ? ` · ${leader} ${shownStance} of you` : ""}`;
+      const civTitle = `${empireTitle}${shownStance ? ` · ${leader} ${shownStance} of ${whom}` : ""}`;
       const age = ["heroic", "golden", "normal", "dark"].includes(p.age) ? p.age : "";
       const ageLabel = age ? titleCase(age) : "—";
       const ageTitle = age ? `${ageLabel} Age` : "Age unavailable";
@@ -29793,22 +29805,23 @@ function civDossier(p, rank, relation) {
     }).join("");
 
   // --- how the rest of the world sees them
-  const wars = activeWarsFor(p.id);
+  const wars = activeWarsFor(p.id), whom = opinionHolder();
+  const toward = whom && p.id !== (SPEC ? state.view_player : 0);
   const borders = p.open_borders_to_me && p.my_open_borders_to_them ? "Mutual"
     : p.open_borders_to_me ? "They granted"
-    : p.my_open_borders_to_them ? "You granted"
+    : p.my_open_borders_to_them ? `${whom === "you" ? "You" : whom} granted`
     : "Closed";
   const opinion = +p.opinion_of_me || 0;
   const diplomacy =
     row("Government", p.government ? titleCase(p.government) : "None yet") +
     row("Standing", relation) +
     row("Agenda", p.agenda ? p.agenda.name : "Unrevealed", p.agenda ? p.agenda.description : "") +
-    row("Opinion of you", `${opinion > 0 ? "+" : ""}${exactStat(opinion)}`,
-      "Above +15 they approve of you, below -15 they disapprove") +
-    row("Grievances", `${exactStat(p.my_grievances)} ↔ ${exactStat(p.grievances_against_me)}`,
-      "Grievances you hold against them ↔ grievances they hold against you") +
-    row("Your envoys", p.my_envoys || 0) +
-    row("Open borders", borders) +
+    (!toward ? "" :
+      row(`Opinion of ${whom}`, `${opinion > 0 ? "+" : ""}${exactStat(opinion)}`,
+        `From +15 they approve of ${whom}, from -15 they disapprove`) +
+      row("Grievances", `${exactStat(p.my_grievances)} ↔ ${exactStat(p.grievances_against_me)}`,
+        `Grievances ${whom} ${whom === "you" ? "hold" : "holds"} against them ↔ grievances they hold against ${whom}`) +
+      row("Open borders", borders)) +
     (wars.length
       ? `<div class="dossier-note">${wars.slice(0, 3).map(war =>
           `<span class="force-chip engage" title="${war.aggressor ? "Declared war on" : "Was attacked by"} ${civName(war.enemy)} ${war.turns} turns ago · ` +
@@ -29824,8 +29837,8 @@ function civDossier(p, rank, relation) {
     row("Output", `${exactStat(y.production)}⚒ ${exactStat(y.science)}🔬 ${exactStat(y.culture)}🎭`,
       `Production ${exactStat(y.production)} · Science ${exactStat(y.science)} · Culture ${exactStat(y.culture)} · Food ${exactStat(y.food)} per turn`) +
     row("Military", exactStat(p.military), "Total strength of every unit in the field") +
-    row("Holdings", `${p.cities} cities · ${p.wonder_count} wonders`) +
-    row("Suzerainty", `${p.suzerain_count} city-states`) +
+    row("Holdings", `${p.cities} cit${+p.cities === 1 ? "y" : "ies"} · ${p.wonder_count} wonder${+p.wonder_count === 1 ? "" : "s"}`) +
+    row("Suzerainty", `${p.suzerain_count} city-state${+p.suzerain_count === 1 ? "" : "s"}`) +
     row("Tourism", `${compactStat(p.foreign_tourists)} visiting · ${compactStat(p.domestic_tourists)} domestic`,
       "Foreign tourists attracted, against the domestic tourists other civilizations must out-attract") +
     row("Space race", projects
@@ -32857,8 +32870,8 @@ function strategyPlanHtml(p) {
     (state.spectate ? row("Agent", siteAgentName(p), SITE_AGENT_STORY) : "") +
     (plan ? row("Victory aimed for", plan.victory_target ? titleCase(plan.victory_target) : "Whichever is going best",
       plan.victory_target
-        ? "The victory this AI was told to aim for. Every row below serves it"
-        : "No victory assigned. Each time it reassesses, it follows its own best chance of a victory, " +
+        ? "The victory this AI has settled on, by its orders or its own choice. Every row below serves it"
+        : "No victory settled on. Each time it reassesses, it follows its own best chance of a victory, " +
           "unless a threat at home, open land to settle, or a rival close to winning comes first") : "") +
     row("Current plan", strategy
       ? `<span class="ai-plan ${reasonEscape(strategy)}">${titleCase(strategy)}</span>` : "",

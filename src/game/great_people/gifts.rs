@@ -71,12 +71,7 @@ impl Game {
                 .or_insert(0) += titles;
         }
         self.complete_random_nodes(pid, effect("free_technologies") as usize, true);
-        for _ in 0..effect("naval_unit_promotion_level") as usize {
-            let Some(unit) = self.great_person_promotion_unit(pid, true) else {
-                break;
-            };
-            self.earn_next_promotion(unit);
-        }
+        self.promote_for_a_great_person(pid, spec, true);
         if effect("space_race_production") > 0.0 {
             if let Some(city) = self.space_race_city(pid) {
                 self.hurry_production(pid, city, effect("space_race_production"));
@@ -126,6 +121,9 @@ impl Game {
                 .find_map(|city| self.place_new_unit(&unit, pid, self.cities[&city].pos));
             if let Some(placed) = placed.filter(|_| gifts.unit_promoted) {
                 self.earn_next_promotion(placed);
+            }
+            if let Some(placed) = placed.filter(|_| gifts.unit_movement > 0.0) {
+                self.units.get_mut(&placed).unwrap().bonus_moves += gifts.unit_movement;
             }
         }
     }

@@ -10879,6 +10879,8 @@ mod foreign_district_parent_tests;
 mod defending_district_observation_tests;
 
 #[cfg(test)]
+mod grown_tiles_tests;
+#[cfg(test)]
 mod improvement_owner_tests;
 
 #[cfg(test)]

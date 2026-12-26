@@ -219,6 +219,11 @@ static ASSIGNED_LANES_STAY: std::sync::OnceLock<()> = std::sync::OnceLock::new()
 /// friend can declare no war.
 static MEASURED_PACTS_OFF: std::sync::OnceLock<()> = std::sync::OnceLock::new();
 
+/// `--barbarian-difficulty RUNG` (2026-12-26): the Barbarians' own rung, for a
+/// probe that stands for a table below Deity. Without the flag it is
+/// [`SCREEN_BARBARIAN_DIFFICULTY`]. See [`barbarian_rung`].
+static BARBARIAN_RUNG: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
 /// The seats whose World Congress ballots move onto the side the other cast
 /// votes carry, as the live host moves ours: the measured seats of a table
 /// with rival chairs, and nobody where all of them are ours.
@@ -334,8 +339,21 @@ const SCREEN_MAP: MapScript = MapScript::Continents;
 // Operator tournament policy, 2026-09-10; normal games retain their own default.
 const SCREEN_BARBARIAN_DIFFICULTY: &str = "deity";
 
-fn tournament_options(mut options: GameOptions) -> GameOptions {
-    options.barbarian_difficulty = SCREEN_BARBARIAN_DIFFICULTY.to_string();
+/// The rung this process's Barbarians play. At Deity's, by turn 151 of a Prince
+/// table a measured seat had lost 3.97 Builders to them, and at Prince's 2.70
+/// (80 maps); 30 filmed Prince seats lost 0.83 in a whole game.
+fn barbarian_rung() -> &'static str {
+    BARBARIAN_RUNG
+        .get()
+        .map_or(SCREEN_BARBARIAN_DIFFICULTY, String::as_str)
+}
+
+fn tournament_options(options: GameOptions) -> GameOptions {
+    with_barbarians(options, barbarian_rung())
+}
+
+fn with_barbarians(mut options: GameOptions, rung: &str) -> GameOptions {
+    options.barbarian_difficulty = rung.to_string();
     options
 }
 
@@ -6621,6 +6639,11 @@ fn shape_of(header: &Header) -> &'static str {
         && !header.rival_contests_diplomacy
         && header.rival_apostle_attacks.is_none()
         && !header.rival_no_era_boosts
+        // Files from before the field was written are Deity's or unrecorded.
+        && matches!(
+            header.barbarian_difficulty.as_str(),
+            "" | SCREEN_BARBARIAN_DIFFICULTY
+        )
         && header.seat_cheat_level.is_none()
         && header.native_competitions
             == (header.player_contract == civvis::ai::player::CONTRACT)
@@ -10682,6 +10705,28 @@ mod tests {
         );
         assert!(clock.keys().all(|tech| game.rules.techs.contains_key(tech)));
         assert!(clock.values().all(|turn| (1..=250).contains(turn)));
+    }
+
+    /// `--barbarian-difficulty` changes the Barbarians and nothing else, and a
+    /// batch played with it is a probe, never the standard screen.
+    #[test]
+    fn a_named_barbarian_rung_is_played_and_makes_the_batch_a_probe() {
+        let options = GameOptions::new(2, 12, 10, 42, 5, 0);
+        let seats = options.difficulty.clone();
+        let game = Game::new_with(with_barbarians(options, "prince"));
+        assert_eq!(game.barbarian_difficulty, "prince");
+        assert_eq!(game.difficulty, seats);
+        assert_eq!(barbarian_rung(), SCREEN_BARBARIAN_DIFFICULTY);
+
+        let mut header = screen_header(&["a"]);
+        for (rung, shape) in [
+            ("", "standard"),
+            ("deity", "standard"),
+            ("prince", "legacy"),
+        ] {
+            header.barbarian_difficulty = rung.into();
+            assert_eq!(shape_of(&header), shape, "{rung}");
+        }
     }
 
     #[test]

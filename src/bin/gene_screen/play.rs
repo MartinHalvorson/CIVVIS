@@ -283,7 +283,7 @@ impl Header {
                 .unwrap_or_default(),
             difficulty: when(rotation.is_none(), &profile.difficulty),
             difficulty_rotate: rotation.map(DifficultyRotation::id).unwrap_or_default(),
-            barbarian_difficulty: SCREEN_BARBARIAN_DIFFICULTY.to_string(),
+            barbarian_difficulty: barbarian_rung().to_string(),
             difficulty_games: rotation
                 .map(|rotation| rotation.games_by_rung(seed, games))
                 .unwrap_or_default(),

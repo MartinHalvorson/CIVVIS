@@ -33,7 +33,8 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	-- Wait for the same activation the shipped UnitPanel hears (UnitPanel.lua:4251).
 	-- Keep checking the core as well. It can move on before deactivation arrives.
 	function CivvisSolo.open()
-		return CivvisSolo.played == true and CivvisSolo.reserved();
+		return CivvisSolo.played == true and CivvisSolo.reserved()
+			and (not CivvisSolo.channel or CivvisSolo.channel.live());
 	end
 	-- Whose seat this copy answers for: its own while its turn is open, and
 	-- while it hears that turn end (the news arrives after the close).

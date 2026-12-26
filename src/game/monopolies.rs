@@ -584,12 +584,7 @@ impl Game {
         context.held[pid]
             .iter()
             .copied()
-            .filter(move |(resource, _, _)| {
-                self.rules
-                    .resources
-                    .get_interned(*resource)
-                    .is_some_and(|spec| self.unlocked(pid, &spec.tech, &spec.civic))
-            })
+            .filter(move |(resource, _, _)| self.resource_visible_to(pid, *resource))
     }
 
     fn monopoly_bonuses_with(&self, context: &MonopolyContext, pid: usize) -> (f64, f64) {

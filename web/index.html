@@ -3225,9 +3225,9 @@
      line since 2026-12-20 (operator: "Turn N (symbol) Player (Civ) (symbol)
      Victory type") and two since 2026-12-23 (operator: "maybe have turn|time
      on top. then player (civ) victory type"): the turn and the time the game
-     took, smaller, then the kind of win, the civilization and its player
-     (operator 2026-12-24: "victory type - Civ (small text: played by)
-     Player"). The bar between the
+     took, smaller, then the civilization, the kind of win and the player
+     (operator 2026-12-26: "swap win screen order to civ - victory type
+     (rather than the reverse)"). The bar between the
      turn and the time stands on the card's centre line, however long either
      is (operator 2026-12-23: "lets use | instead of dot on the turn and time
      line and have the | centered"): equal columns on its two sides. */
@@ -3236,7 +3236,7 @@
   .winner-title .winner-turn:has(.winner-bar) { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: .5em; }
   .winner-turn > :first-child { text-align: right; }
   .winner-turn > :last-child { text-align: left; }
-  .winner-who small { color: #cbd3ce; font-size: .58em; }
+  .winner-by small { color: #cbd3ce; font-size: .58em; white-space: nowrap; }
   .winner-title .winner-kind { color: #f3e5bd; }
   /* Under the title, the count to what happens next (watchedResultCount,
      app_standings.js). It keeps a running count's height when it reads "Game

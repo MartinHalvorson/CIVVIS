@@ -567,8 +567,8 @@ fn league_pantheons_pay_a_holy_site_for_other_ground() {
         let bare = unbelieving(&g);
         let of = |g: &Game| {
             (
-                g.district_amenity("holy_site", site),
-                g.district_housing("holy_site", site),
+                g.district_amenity(crate::name!("holy_site"), site),
+                g.district_housing(crate::name!("holy_site"), site),
             )
         };
         let (with, without) = (of(&g), of(&bare));

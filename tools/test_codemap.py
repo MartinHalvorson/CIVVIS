@@ -167,6 +167,27 @@ class TheRealTree(unittest.TestCase):
             self.assertTrue(codemap.self_play("bellows", repo).startswith("no effect shown: +0.10 points"))
             self.assertEqual(codemap.self_play("tongs", repo), "not dealt in the newest 20,000 games")
 
+    def test_a_gene_says_what_it_was_worth_at_deity(self):
+        with tempfile.TemporaryDirectory() as root:
+            repo = Path(root)
+            self.assertIn("not known here", codemap.at_deity("anvil", repo))
+            path = repo / codemap.DEITY
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps({"games": 6560, "played": "2026-12-26", "rules": {
+                "anvil": [5.9, 1.5, 5.0], "bellows": [-5.0, 1.5, -3.1], "clinker": [-7.0, 1.5, -4.6]}}))
+            self.assertEqual(codemap.at_deity("anvil", repo),
+                             "helps: +5.9 ± 1.5 points of win rate with it on (z +5.0, 4 needed), "
+                             "6,560 simulated games of 2026-12-26")
+            self.assertTrue(codemap.at_deity("bellows", repo).startswith("no effect shown: -5.0"))
+            self.assertTrue(codemap.at_deity("clinker", repo).startswith("hurts: -7.0"))
+            self.assertTrue(codemap.at_deity("tongs", repo).startswith("not measured"))
+
+    def test_the_deity_study_names_rules_this_build_has(self):
+        study = json.loads((codemap.REPO / codemap.DEITY).read_text(encoding="utf-8"))
+        known = set(codemap.gene_rows(codemap.REPO))
+        self.assertGreater(len(known & set(study["rules"])), 400)
+        self.assertTrue(all(len(row) == 3 and row[1] > 0 for row in study["rules"].values()))
+
     def test_a_turn_has_its_known_steps_in_order(self):
         steps = codemap.turn_order()
         names = [step.name for step in steps]
