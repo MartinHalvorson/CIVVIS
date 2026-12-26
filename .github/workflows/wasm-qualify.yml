@@ -1,24 +1,39 @@
 name: wasm-qualify
-# TEMPORARY, on this branch only: the site's game under callgrind.
+# TEMPORARY, on this branch only: the site's game under callgrind, one job a revision.
 on:
   workflow_dispatch:
     inputs:
       source_ref:
+        description: NAME=REVISION words
         required: true
         type: string
 permissions:
   contents: read
 jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      refs: ${{ steps.l.outputs.refs }}
+    steps:
+      - id: l
+        env:
+          REFS: ${{ inputs.source_ref }}
+        run: echo "refs=$(printf '%s\n' $REFS | jq -Rnc '[inputs|split("=")|{name:.[0],ref:.[1]}]')" >> "$GITHUB_OUTPUT"
   counts:
+    needs: list
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        build: ${{ fromJSON(needs.list.outputs.refs) }}
     env:
       CARGO_PROFILE_RELEASE_DEBUG: "1"
       CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_ref }}
+          ref: ${{ matrix.build.ref }}
           fetch-depth: 1
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -27,15 +42,13 @@ jobs:
             !/docs/gene_screens/
       - uses: dtolnay/rust-toolchain@stable
       - run: bash .github/scripts/install-apt-packages.sh valgrind || (sudo apt-get update -q && sudo apt-get install -y -q valgrind)
-      - run: cargo build --release --bin civvis && mkdir out && cp target/release/civvis out/
+      - run: cargo build --release --bin civvis && mkdir out
       - run: |
-          for s in 101 102 103; do
-            valgrind --tool=callgrind --callgrind-out-file=out/s$s.out ./target/release/civvis site-bench --seed $s --turns 100 > out/s$s.txt 2> out/s$s.err &
-          done
-          wait; grep -h Collected out/*.err || true; gzip out/*.out out/civvis; ls -l out
+          seq 101 106 | xargs -P 4 -I{} sh -c 'valgrind --tool=callgrind --callgrind-out-file=out/s{}.out ./target/release/civvis site-bench --seed {} --turns 100 > out/s{}.txt 2> out/s{}.err'
+          grep -h Collected out/*.err || true; gzip out/*.out; ls -l out
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: callgrind
+          name: cg-${{ matrix.build.name }}
           path: out
           retention-days: 7
