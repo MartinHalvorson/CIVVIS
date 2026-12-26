@@ -40,6 +40,8 @@ In a new LAN, Internet, cross-play or Play by Cloud game, the host changes [b]Ch
 [*]New local games draw from the civvis.ai rankings. The strongest distinct plans take the first places. One rival can try another rated plan, then the seats are shuffled. Larger tables repeat plans. Saves keep the draw.
 [*]Open the latest CIVVIS app for Gathering Storm Single Player to run the same planners as civvis.ai for this lineup or any named strategy. Without the app, the mod adapts those plans for Civ VI.
 [*]JackOfAllTrades and ForwardSettle now choose opening goals by table size, position and available victories.
+[*]Settlers and Builders no longer walk back and forth when Civ VI refuses a tile. At sea, Settlers keep away from enemy ships.
+[*]Rivals finish a victory that is one step away before they turn to the space race. Science leaders no longer stop their Spaceport to build a wonder.
 [/list]
 
 [h2]Also new since version 9[/h2]
