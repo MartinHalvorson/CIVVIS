@@ -25,7 +25,7 @@ impl Game {
         let center = if self.fallout_at(city.pos) {
             kind == crate::name!("builder")
         } else {
-            !city.center_pillaged && (!ship || self.city_is_coastal(city))
+            !city.center_pillaged && (!ship || self.city_center_is_a_port(city))
         };
         [district, center.then_some(city.pos)]
     }
@@ -39,7 +39,7 @@ impl Game {
     /// Whether `city` trains and buys ships: its City Center touches water, a lake's
     /// included, or it has a working Harbor however far inland the Center is.
     pub(in crate::game) fn city_launches_ships(&self, city: &City) -> bool {
-        (!city.center_pillaged && self.city_is_coastal(city))
+        (!city.center_pillaged && self.city_center_is_a_port(city))
             || self.has_training_place(city, crate::name!("galley"))
     }
 
@@ -77,7 +77,7 @@ impl Game {
         // A foreign Trader is travelling its route and holds no tile.
         let trader = crate::name!("trader");
         let ship = spec.domain.as_deref() == Some("sea");
-        let port = ship && city.is_some_and(|city| self.city_is_coastal(city));
+        let port = ship && city.is_some_and(|city| self.city_center_is_a_port(city));
         (port || self.rules.is_water(tile) == ship)
             && self.unit_ids_at(pos).iter().all(|other| {
                 let other = &self.units[other];
