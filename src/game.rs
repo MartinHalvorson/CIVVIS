@@ -15726,7 +15726,7 @@ impl Game {
             let envoys: i64 = self
                 .players
                 .iter()
-                .filter(|minor| minor.is_minor && !minor.is_barbarian && minor.alive)
+                .filter(|minor| minor.is_city_state() && minor.alive)
                 .map(|minor| self.envoys_at(pid, minor.id))
                 .sum();
             yields.gold += envoys as f64 * gold_per_envoy;
