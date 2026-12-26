@@ -457,16 +457,31 @@ local function firstTemple(player, taken, atWar)
     local faith = own >= 0 and GameInfo.Religions[own]
     if not faith or faith.Pantheon then return end
     local best, order, pace = nil, nil, -1
+    local damaged = false
     for _, city in player:GetCities():Members() do
         local queue, buildings = city:GetBuildQueue(), city:GetBuildings()
         local current = queue:GetCurrentProductionTypeHash()
+        local idle = not current or current == 0
         for _, choice in ipairs(cityChoices.BUILDING_TEMPLE or {}) do
             local row = choice.row
-            if current == row.Hash or read(buildings, "HasBuilding", false, row.Index) then return end
-            local free = not current or current == 0 or canWait(current, atWar)
-            local rate = read(city, "GetYield", 0, GameInfo.Yields.YIELD_PRODUCTION.Index)
-            if free and not taken[city:GetID()] and rate > pace and canMake(queue, row) then
-                best, order, pace = city, buildOrder(row, "BUILDING"), rate
+            if current == row.Hash then return end
+            if read(buildings, "HasBuilding", false, row.Index) then
+                if not read(buildings, "IsPillaged", false, row.Index) then return end
+                -- A damaged Temple rules out a new one. An idle city can
+                -- restore it in one turn. Its Apostles follow the city's
+                -- majority religion (ProductionPanel.lua:1284-1290, 2073).
+                if not damaged then best, order = nil, nil end
+                damaged = true
+                if idle and not taken[city:GetID()] and (not best or city:GetID() < best:GetID())
+                        and read(read(city, "GetReligion"), "GetMajorityReligion", -1) == own
+                        and canMake(queue, row) and read(queue, "GetTurnsLeft", 0, row.Hash) == 1 then
+                    best, order = city, buildOrder(row, "BUILDING")
+                end
+            elseif not damaged and not taken[city:GetID()] and (idle or canWait(current, atWar)) then
+                local rate = read(city, "GetYield", 0, GameInfo.Yields.YIELD_PRODUCTION.Index)
+                if rate > pace and canMake(queue, row) then
+                    best, order, pace = city, buildOrder(row, "BUILDING"), rate
+                end
             end
         end
     end

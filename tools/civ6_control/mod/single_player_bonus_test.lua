@@ -267,6 +267,18 @@ eq(reports[#reports].added, 1);
 eq(kept.count, 3);
 eq(#kept.mods, 0);
 eq(kept.properties.CivvisHandicapLevel, 4);
+-- Warlord has no step property. A legacy command must still recognize it.
+local low = seat(true);
+low.properties.CivvisHandicapDifficulty = 3;
+load({ HandicapSinglePlayer = true, HotseatAgentCheatNewGame = false,
+	HotseatAgentCheatLevels = { ["0"] = 4 } }, { [0] = low });
+activate(0);
+activate(0);
+eq(heard(0, "kept"), 1);
+eq(heard(0, "refused"), 0);
+eq(ExposedMembers.CivvisHandicapReports[2].saved, -1);
+eq(low.properties.CivvisHandicapLevel, nil);
+eq(#low.mods, 0);
 load({ HandicapSinglePlayer = true, HotseatAgentCheatNewGame = false, HotseatAgentCheatLevels = { ["0"] = 4 } });
 activate(0);
 eq(#Players[0].mods, 0);

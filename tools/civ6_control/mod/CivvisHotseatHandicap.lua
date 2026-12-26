@@ -419,7 +419,9 @@ local function turnStarted(pid, newGame)
 	end
 	local opening = newGame == true or Game.GetCurrentGameTurn() == GameConfiguration.GetStartTurn();
 	local saved = player:GetProperty(stock and stockKey or levelKey);
-	if (exact and not stock) or humanPick then
+	-- A low controller choice exists only in the difficulty property.
+	-- Read it even if this launch used the older --cheat-level scale.
+	if (exact and not stock) or (single and not firaxis and pid == 0) then
 		local difficulty = number(player, difficultyKey);
 		if difficulty then saved = difficulty - 4; end
 	end

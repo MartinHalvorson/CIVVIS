@@ -813,6 +813,27 @@ local function emit(kind, payload)
 	pcall(function() UI.DataError(line); end);
 end
 
+-- A Single Player rival has no diplomacy choice to close when another
+-- engine attacks it. Report the game's declaration only on the defender's
+-- own board, after it sees that war with a known major, once per attacker.
+function CivvisK.surpriseWars(pid, turn, rivals)
+	if cfg.SoloSeat ~= true then return; end
+	local open = ExposedMembers.CivvisSoloOpen;
+	if type(open) ~= "table" or open.seat ~= pid or open.turn ~= turn
+			or type(open.surprises) ~= "table" then return; end
+	for _, rival in ipairs(rivals) do
+		local from = rival.player;
+		if rival.at_war == true and open.surprises[from] == true then
+			CivvisK.warsHeard = CivvisK.warsHeard or {};
+			if CivvisK.warsHeard[from] ~= turn then
+				emit("solo_declaration", { from_player = from, to_player = pid,
+					turn = turn, statement = "DECLARE_SURPRISE_WAR" });
+				CivvisK.warsHeard[from] = turn;
+			end
+		end
+	end
+end
+
 -- ★ WHAT THE GUARDS SWALLOW. Everything below runs inside a guard, because a
 -- controller that dies mid-turn leaves the game at a prompt forever. The price
 -- is that a bug in a handler becomes a quietly missing decision, with nothing
@@ -1580,7 +1601,7 @@ local function enumMembers(getter)
 end
 
 local function survey()
-	if cfg.Survey == false then return; end
+	if cfg.Survey == false and not CivvisK.savedBonusError then return; end
 	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
 	local player = (pid ~= nil and pid >= 0) and Players[pid] or nil;
 
@@ -1592,6 +1613,7 @@ local function survey()
 	if type(body_sha) ~= "string" or #body_sha ~= 64 or not body_sha:match("^[0-9a-f]+$") then body_sha = nil; end
 	emit("seat", {
 		agent_body_sha256 = body_sha,
+		saved_bonus_error = CivvisK.savedBonusError,
 		-- Read the active settings back from each loaded seat, independently
 		-- of the launcher's configuration. Report only the native team IDs.
 		free_for_all = cfg.HotseatFreeForAll == true and cfg.HotseatSeatsNeverWar == false
@@ -12418,6 +12440,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 				end
 			end
 		end);
+	end
+	if eventKind == nil and cfg.SoloSeat == true then
+		CivvisK.surpriseWars(pid, turn, rivals);
 	end
 	if eventKind == nil then
 		emit("settlement_loyalty", CivvisSettlementLoyalty(pid, turn, frame, units));
@@ -36487,6 +36512,7 @@ end;
 
 local function tick()
 	if finished or inTick or cfg.Play == false then return; end
+	if cfg.CheckSavedController and not cfg.Hotseat and not CivvisK.savedControllerChecked then return; end
 	inTick = true;
 	CivvisQueue.controllerTicks = (CivvisQueue.controllerTicks or 0) + 1;
 	CivvisQueue.lastTickAt = CivvisClock.now();
@@ -38130,6 +38156,32 @@ end
 local started = false;
 local ticks = 0;
 
+-- The human controller replaces five human adjustments when it installs
+-- AI bonuses. If this launch disagrees with the save about that replacement,
+-- the database is already wrong. Stop before issuing orders. Two explicit
+-- choices use the same database and the gameplay hook keeps the saved level.
+function CivvisK.checkSavedController()
+	local player = Players[0];
+	local difficulty = player:GetProperty("CivvisHandicapDifficulty");
+	local steps = player:GetProperty("CivvisHandicapLevel");
+	if player:GetProperty("CivvisHandicapPartial") ~= nil then
+		return "Seat 0 has unfinished bonus effects. Load a save from before the interrupted grant.";
+	end
+	if (difficulty ~= nil and (type(difficulty) ~= "number" or difficulty < 1 or difficulty > 8 or difficulty % 1 ~= 0))
+		or (steps ~= nil and (type(steps) ~= "number" or steps < 0 or steps > 6 or steps % 1 ~= 0))
+		or (difficulty and steps and difficulty ~= steps + 4) then
+		return "Seat 0 has inconsistent saved bonuses. Check the original game settings.";
+	end
+	local saved = difficulty or (steps and steps + 4);
+	local requested = (cfg.HotseatAgentCheatLevels or {})["0"];
+	if saved and requested == nil then
+		local flag = saved <= 8 and ("--civvis-difficulty " .. saved) or ("--cheat-level " .. steps);
+		return "Seat 0 has level " .. saved .. " in this save. Reload with " .. flag .. ".";
+	elseif not saved and requested ~= nil then
+		return "Seat 0 has no AI bonuses in this save. Reload without --civvis-difficulty or --cheat-level.";
+	end
+end
+
 local function ensureStarted()
 	if started then return; end
 	-- Wait for a seat and a started game before doing anything. The game core
@@ -38149,6 +38201,17 @@ local function ensureStarted()
 	if turn == nil or turn < 1 then return; end
 	if ticks < (cfg.StartAfterTicks or 3) then return; end
 	started = true;
+	if cfg.CheckSavedController and not cfg.Hotseat then
+		CivvisK.savedBonusError = try(CivvisK.checkSavedController, "Could not read seat 0's saved bonuses.");
+		if CivvisK.savedBonusError then
+			finished = true;
+			CivvisK.guard(survey);
+			-- Automation.Log can hold the last record until the next write.
+			emit("saved_bonus_error_flush", {});
+			return;
+		end
+		CivvisK.savedControllerChecked = true;
+	end
 
 	CivvisK.guard(resolveActions);
 

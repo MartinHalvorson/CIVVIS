@@ -1292,7 +1292,7 @@ def check_world(file: pathlib.Path, seed: str, version: str, view: int | None) -
     if not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest()[:16] != version:
         raise Refused(f"the baked {file.name} is not the file the shim asks for")
     baked = json.loads(gzip.decompress(file.read_bytes()))
-    if not (all(isinstance(baked.get(part), dict) for part in ("state", "rules", "gene_program"))
+    if not (all(isinstance(baked.get(part), dict) for part in ("state", "rules"))
             and baked["state"].get("seed") == int(seed)
             and (view is None or baked["state"].get("view_player") == view)):
         raise Refused(f"the baked {file.name} is not what the shim reads")
