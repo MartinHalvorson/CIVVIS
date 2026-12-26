@@ -6494,7 +6494,7 @@ fn civvis_production_item(
     }
     // Firaxis's repeatable district grants use implementation names while
     // CIVVIS keeps their player-facing names. The outbound bridge already
-    // translates these seven aliases; mirror the same vocabulary inbound so a
+    // translates these aliases; mirror the same vocabulary inbound so a
     // city actively running one never appears idle and gets its queue replaced.
     let project_alias = match civ6.to_ascii_uppercase().as_str() {
         "PROJECT_ENHANCE_DISTRICT_CAMPUS" => Some("campus_research_grants"),
@@ -6504,6 +6504,9 @@ fn civvis_production_item(
         "PROJECT_ENHANCE_DISTRICT_ENCAMPMENT" => Some("encampment_training"),
         "PROJECT_ENHANCE_DISTRICT_INDUSTRIAL_ZONE" => Some("industrial_zone_logistics"),
         "PROJECT_ENHANCE_DISTRICT_THEATER" => Some("theater_square_festival"),
+        // A Water Park runs these under rows of its own.
+        "PROJECT_WATER_BREAD_AND_CIRCUSES" => Some("bread_and_circuses"),
+        "PROJECT_WATER_CARNIVAL" => Some("carnival"),
         // The three space-race rows `civvis_orders` spells the other way; the
         // fourth, `PROJECT_TERRESTRIAL_LASER`, reaches its CIVVIS name through
         // the unique-prefix rule in `civvis_node_name`.

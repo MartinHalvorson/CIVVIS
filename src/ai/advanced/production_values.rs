@@ -448,7 +448,7 @@ impl AdvancedAi {
         let mut value = self.yield_value(ongoing, plan.strategy) * horizon * 4.0
             + self.science_drive_production_bonus(g, pid, cid, &item);
 
-        let gpp_awards = g.project_completion_gpp_awards(pid, cid, project);
+        let gpp_awards = g.project_completion_gpp_awards(pid, project);
         let great_person_lane = self.great_person_lane(g, pid, plan);
         let repeatable_gpp_project = spec.repeatable && !spec.completion_gpp.is_empty();
         let named_race_exception = Self::early_project_race_exception(g, pid, &gpp_awards);
