@@ -130,15 +130,13 @@ end
 -- Limes doubles wall production, including the Tsikhe. Keep it when
 -- besieged, building walls, or unable to rule out a wall in the queue.
 -- Also report whether a Settler is already in production.
-local function wallsIdle(player, requireIntact)
+local function wallsIdle(player)
     local districts, found = read(player, "GetDistricts"), false
     local settler, training = GameInfo.Units and GameInfo.Units.UNIT_SETTLER, false
     for _, city in player:GetCities():Members() do
         local id = read(city, "GetDistrictID")
         local center = id and read(districts, "FindID", nil, id)
         if read(center, "IsUnderSiege") ~= false then return false end
-        if requireIntact and (not DefenseTypes or read(center, "GetDamage", nil, DefenseTypes.DISTRICT_GARRISON) ~= 0
-            or read(center, "GetDamage", nil, DefenseTypes.DISTRICT_OUTER) ~= 0) then return false end
         local queue = read(city, "GetBuildQueue")
         local size, hash = read(queue, "GetSize"), read(queue, "GetCurrentProductionTypeHash")
         if (size ~= 0 and size ~= 1) or type(hash) ~= "number" then return false end
@@ -210,48 +208,29 @@ end
 -- Use a vacancy first. For upkeep we can also give up idle Limes.
 -- If the yield pass filled the last wildcard, take back its smallest
 -- gain. Never take an incumbent card or the other military choice for it.
-local function militarySlot(player, slots, total, upkeep)
-    local empty, wild, limes, gain
+local function militarySlot(player, slots, total, limes)
+    local empty, wild, gain
     for i = 0, total - 1 do
         local slot = slots[i]
         if slot.kind == "SLOT_MILITARY" or slot.kind == "SLOT_WILDCARD" then
             if not slot.row then
                 if slot.kind == "SLOT_MILITARY" then empty = slot else wild = slot end
-            elseif upkeep and slot.row.PolicyType == "POLICY_LIMES" then limes = slot
             elseif slot.newYield and (not gain or slot.worth < gain.worth) then gain = slot end
         end
     end
     return empty or wild or (limes and wallsIdle(player) and limes) or gain
 end
 
--- Limes can still be in its slot fifty turns after the last wall.
--- Keep it during a war or repairs. At peace require more than the
--- default five-point value both from the bill and from individual units.
-local function peacetimeSaving(player, paid, discount)
-    if paid <= 5 or not (PlayerManager and PlayerManager.GetAliveMajors) then return false end
-    local id, diplo = read(player, "GetID"), read(player, "GetDiplomacy")
-    local majors = PlayerManager.GetAliveMajors()
-    if not id or not diplo or not majors or #majors == 0 then return false end
-    for _, other in ipairs(majors) do
-        if other:GetID() ~= id and read(diplo, "IsAtWarWith", nil, other:GetID()) ~= false then return false end
-    end
-    return wallsIdle(player, true) and unitDiscount(player, discount) > 5
-end
-
 -- Cut up to two Gold per unit with Levée en Masse, one with Conscription.
--- Outside an emergency the only eligible donor is an unused Limes.
 local function cutUpkeep(player, culture, slots, total, held, limes)
     if held.POLICY_CONSCRIPTION or held.POLICY_LEVEE_EN_MASSE then return false end
     local paid = read(read(player, "GetTreasury"), "GetUnitMaintenance")
     if not (type(paid) == "number" and paid > 0) then return false end
-    local target = limes or militarySlot(player, slots, total, true)
+    local target = militarySlot(player, slots, total, limes)
     if not target then return false end
     for _, name in ipairs({"POLICY_LEVEE_EN_MASSE", "POLICY_CONSCRIPTION"}) do
         local row = GameInfo.Policies[name]
         if canSlot(culture, row) and row.GovernmentSlotType == "SLOT_MILITARY" then
-            if limes and not peacetimeSaving(player, paid, name == "POLICY_LEVEE_EN_MASSE" and 2 or 1) then
-                return false
-            end
             target.row, target.newYield = row, nil
             return true
         end
@@ -380,9 +359,9 @@ local function betterCards(player, culture, job)
             slots[best].row, slots[best].worth, changed = card.row, card.worth, true
         end
     end
-    if short and cutUpkeep(player, culture, slots, total, held) then changed = true end
+    if short and cutUpkeep(player, culture, slots, total, held, limes) then changed = true end
     if defend and siege then
-        local target = militarySlot(player, slots, total, false)
+        local target = militarySlot(player, slots, total)
         if target then target.row, changed = bastions, true end
     end
     -- Only spend the idle wildcard if all other cards would stay in place.
@@ -390,8 +369,6 @@ local function betterCards(player, culture, job)
         local card = GameInfo.Policies.POLICY_COLONIZATION
         if canSlot(culture, card) then settlerSlot.row, changed = card, true end
     end
-    if not short and limes and limes.row.PolicyType == "POLICY_LIMES"
-        and cutUpkeep(player, culture, slots, total, held, limes) then changed = true end
     if not changed then return nil end
     local clear, add = {}, {}
     for i = 0, total - 1 do
