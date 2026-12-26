@@ -15,6 +15,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -26,7 +27,7 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from civ6_control import steam_workshop, steam_workshop_x64  # noqa: E402
+from civ6_control import gamelock, steam_workshop, steam_workshop_x64  # noqa: E402
 
 
 class Runner:
@@ -46,6 +47,49 @@ class DownloadTest(unittest.TestCase):
         native = mock.patch.object(steam_workshop_x64, "needed", return_value=False)
         native.start()
         self.addCleanup(native.stop)
+
+    def test_read_subscription_without_downloading_or_releasing_the_game_lock(self) -> None:
+        # 4 is an actual DownloadItem cache on the M5 Max. The game reported
+        # zero subscriptions and omitted the AI fix despite its installed files.
+        with mock.patch.object(steam_workshop, "_session") as session, \
+                mock.patch.object(gamelock, "_holder", return_value={"pid": os.getpid()}) as holder:
+            for state, expected in ((4, False), (5, True), (1, True), (13, True),
+                                    (0, None), ("4", None), (True, None), (None, None)):
+                session.return_value = {5: {"state": state}}
+                self.assertIs(steam_workshop.subscribed(5), expected, state)
+            self.assertIs(session.call_args.kwargs["lock"], contextlib.nullcontext)
+            self.assertTrue(session.call_args.kwargs["state_only"])
+            holder.return_value = {"pid": os.getpid() + 1}
+            session.side_effect = RuntimeError("reserved")
+            self.assertIsNone(steam_workshop.subscribed(5))
+            self.assertIs(session.call_args.kwargs["lock"], steam_workshop._GameLock)
+
+    def test_reading_the_state_without_a_game_install_cannot_exit_the_harness(self) -> None:
+        with mock.patch.object(steam_workshop.env, "install_dir", side_effect=SystemExit("no game")):
+            with self.assertRaisesRegex(RuntimeError, "no game"):
+                steam_workshop._session([5], game_pids=lambda: [], state_only=True)
+            self.assertIsNone(steam_workshop.subscribed(5))
+
+    def test_subscription_child_asks_for_state_only(self) -> None:
+        runner = Runner(json.dumps({"items": {"5": {"state": 4}}}))
+        got = steam_workshop._session([5], game_pids=lambda: [], runner=runner, library=self.library,
+                                      lock=contextlib.nullcontext, state_only=True)
+        self.assertEqual(got, {5: {"state": 4}})
+        argv = runner.calls[0]["argv"]
+        self.assertEqual(argv[-2:], ["--state-only", "5"])
+        lib = mock.Mock()
+        lib.SteamAPI_ISteamUGC_GetItemState.return_value = 4
+        with mock.patch("ctypes.CDLL", return_value=lib), contextlib.redirect_stdout(io.StringIO()) as out:
+            steam_workshop.main(argv[argv.index("_child"):])
+        self.assertEqual(json.loads(out.getvalue()), {"items": {"5": {"state": 4}}})
+        lib.SteamAPI_ISteamUGC_DownloadItem.assert_not_called()
+        lib.SteamAPI_Shutdown.assert_called_once()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            steam_workshop_x64.prepare(path, self.library, b"STEAMUGC_INTERFACE_VERSION012",
+                                       5, ["5"], state_only=True)
+            request = (path / steam_workshop_x64.REQUEST_NAME).read_text()
+            self.assertEqual(request.splitlines()[-2:], ["5", "state"])
 
     def test_a_windows_arm64_program_asks_an_x86_64_one(self) -> None:
         """Steam's library is x86-64 only. The request goes in a file: its path

@@ -663,12 +663,16 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // counts from beside the border too, the second on friendly land only.
     // 2026-12-25: `abilities.json`: 42 amounts of `ModifierArguments` move out of
     // the engine's code, at the same values.
+    // 2026-12-25: words only: the notes a player reads on policy cards and
+    // civilizations lose their code names, which move to `source`.
+    // 2026-12-25: Tegh, a Nihang's promotion, is for a Nihang that is flanked and
+    // not for one that flanks.
     //
     // Moved on 2026-12-25 by `colony_distance_from_capital`, 0 in the game: a
     // colony is a city on another continent. It is a distance in the league.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:8cd9f42b3cc8496c"
+        "fnv1a64:4f7b4d17281d7c12"
     );
 }
 

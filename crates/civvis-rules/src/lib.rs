@@ -16,4 +16,5 @@ pub mod mods;
 pub mod pedia;
 pub mod rules;
 pub mod setup;
+pub mod shown_names;
 pub mod validate;
