@@ -99,6 +99,8 @@ pub(super) const GROUPS: &[(&str, &[Flag])] = &[
             flag("--rival-no-era-boosts", "", "The chairs get no free Eurekas and Inspirations at a new era."),
             flag("--rival-war-pace", "PCT", "How readily the chairs declare war on a measured seat, against the live rate."),
             flag("--rival-peace-rate", "PERMILLE", "How often a chair accepts a measured seat's offer of peace."),
+            flag("--seat-gifts", "1-3", "SCRATCH: gifts at a meeting: 1 Gold, 2 Gold and our Open Borders."),
+            flag("--seat-secret", "0-1", "SCRATCH: the measured seats show no rival where they live."),
             flag("--rival-walls", "PCT", "The share of a chair's cities that may raise walls."),
             flag("--rival-host-tactics", "", "The chairs' land units near a measured seat fight as the live game's do."),
             flag("--chair-tactics-census", "", "Record how the chairs fight on each measured row."),

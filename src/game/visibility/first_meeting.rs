@@ -50,7 +50,19 @@ impl Game {
         {
             return;
         }
-        for (viewer, city) in self.shown_at_a_first_meeting(observer, other) {
+        let secret = crate::game::SEAT_SECRET.load(std::sync::atomic::Ordering::Relaxed);
+        let measured = |pid: usize| secret && self.is_handicap_exempt(pid);
+        let shown = self.shown_at_a_first_meeting(observer, other);
+        // Two rows are an exchange of capitals: declined, neither side sees one.
+        let exchange = shown.len() > 1;
+        let shown: Vec<(usize, u32)> = shown
+            .into_iter()
+            .filter(|(viewer, city)| {
+                let host = self.cities[city].owner;
+                !(measured(host) || exchange && measured(*viewer))
+            })
+            .collect();
+        for (viewer, city) in shown {
             self.show_city(viewer, city);
         }
     }

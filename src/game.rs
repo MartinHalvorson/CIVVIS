@@ -38,6 +38,9 @@ use crate::world::{
     DistrictFoundation, RememberedTile, SharedSight, Tile, TileBits, TileMemory, WorldMap,
 };
 use crate::{hex, mapgen, Pos};
+/// SCRATCH `--seat-secret`: the measured seats (off the handicap) show no rival
+/// where they live at a first meeting.
+pub static SEAT_SECRET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub use crate::leader_roster::LeaderPool;
 

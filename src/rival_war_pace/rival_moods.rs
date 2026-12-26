@@ -81,6 +81,18 @@ const DENOUNCED_TURNS: u32 = 20;
 /// Turns after a friendship lapsed in which an ask renews it.
 const RENEWAL_TURNS: u32 = 3;
 
+/// SCRATCH `--seat-gifts`: 1 the Gold gift the live bridge sends
+/// (`bin/civvis_orders/friend_price.rs`), 2 with our Open Borders in it, 3 the
+/// same with half of the grants refused.
+pub static SEAT_GIFTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// Gold a point, the most points Gold buys, how long they count, and the turns
+/// between two gifts to one rival.
+const GOLD_A_POINT: f64 = 30.0;
+const GOLD_POINTS: f64 = 3.0;
+const GOLD_COUNTS_TURNS: u32 = 10;
+const GIFT_EVERY: u32 = 30;
+const GIFT_SALT: u64 = 0x4D4F_4F44_4749_4654;
+
 /// What a chair is to a seat, in the host's words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mood {
@@ -344,6 +356,8 @@ pub struct Moods {
     mood: BTreeMap<usize, Mood>,
     /// The turn each lapsed friendship was last seen standing.
     friends_on: BTreeMap<usize, u32>,
+    /// SCRATCH: the last gift of each seat: its turn and the points its Gold bought.
+    gifts: BTreeMap<usize, (u32, f64)>,
 }
 
 impl Moods {
@@ -384,7 +398,8 @@ impl Moods {
                 continue;
             }
             let met = *self.met.entry(seat).or_insert(g.turn);
-            let opinion = opinion(g, seed, chair, seat, met);
+            self.take_gift(g, chair, seat, seed, met);
+            let opinion = opinion(g, seed, chair, seat, met) + self.gold_points(seat, g.turn);
             let (struck, refused) = self.answer(g, chair, seat, seed, opinion);
             answered.0 += struck;
             answered.1 += refused;
@@ -418,6 +433,70 @@ impl Moods {
             self.publish(g, chair, seat, mood);
         }
         answered
+    }
+
+    /// SCRATCH: the points a gift of Gold still counts for.
+    fn gold_points(&self, seat: usize, turn: u32) -> f64 {
+        self.gifts
+            .get(&seat)
+            .filter(|(on, _)| turn < on + GOLD_COUNTS_TURNS)
+            .map_or(0.0, |(_, points)| *points)
+    }
+
+    /// SCRATCH: the gift `friend_price::choose` would send this chair on this
+    /// board, taken before it makes up its mind. A closed window at contact
+    /// leaves no time for one, as for a Delegation.
+    fn take_gift(&mut self, g: &mut Game, chair: usize, seat: usize, seed: u64, met: u32) {
+        let mode = SEAT_GIFTS.load(std::sync::atomic::Ordering::Relaxed);
+        if mode == 0
+            || standing(g, chair, seat).is_some()
+            || self
+                .gifts
+                .get(&seat)
+                .is_some_and(|(on, _)| g.turn < on + GIFT_EVERY)
+            || g.military_power(chair) <= g.military_power(seat)
+        {
+            return;
+        }
+        let neutral = match self.toward(seat) {
+            Mood::Neutral => true,
+            Mood::Unfriendly => false,
+            _ => return,
+        };
+        if neutral && !self.judged.contains(&seat) && !window_open(g, seed, chair, seat, met) {
+            return;
+        }
+        let borders = mode >= 2
+            && g.players[seat].civics.contains("early_empire")
+            && !g.has_open_borders(chair, seat);
+        let total = opinion(g, seed, chair, seat, met);
+        let purse = g.players[seat].gold;
+        let aims: &[f64] = if neutral { &[1.0, -5.0] } else { &[10.0] };
+        let Some((gold, points)) = aims.iter().find_map(|aim| {
+            let short = aim - total;
+            let points = if borders { short - 3.0 } else { short };
+            let gold = if points <= 0.0 {
+                purse.clamp(0.0, 10.0)
+            } else {
+                (points.ceil() * GOLD_A_POINT * 8.0 / 7.0 / 10.0).ceil() * 10.0
+            };
+            (short > 0.0 && points <= GOLD_POINTS && gold >= 1.0 && gold <= purse)
+                .then_some((gold, points.max(0.0).ceil()))
+        }) else {
+            return;
+        };
+        if borders && mode == 3 && keyed_roll(seed, g.turn, chair, seat, GIFT_SALT) < 0.5 {
+            // Refused as a whole: nothing changes hands.
+            self.gifts.insert(seat, (g.turn, 0.0));
+            return;
+        }
+        g.players[seat].gold -= gold;
+        g.players[chair].gold += gold;
+        self.gifts.insert(seat, (g.turn, points));
+        if borders {
+            let until = g.turn + GIFT_EVERY;
+            g.players[seat].open_borders_until.insert(chair, until);
+        }
     }
 
     /// Denounce `seat` for as long as a live rival does. An engine that refuses
