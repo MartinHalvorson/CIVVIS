@@ -332,7 +332,7 @@ impl Game {
         bonus += self.leader_strength_against_unit(u, opponent, attacking)
             + self.ability_matchup(u, opponent, attacking);
         if attacking {
-            bonus += self.attack_card_strength(u);
+            bonus += self.attack_card_strength(u) + self.cyrus_attack_strength(u.owner);
         }
         bonus -= self.enemy_beside_penalty(u);
         // These promotions name an opponent and no side

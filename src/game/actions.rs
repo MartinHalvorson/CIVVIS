@@ -8324,6 +8324,11 @@ impl Game {
         let mut influence = (base_influence
             + economic_alliance_influence
             + self.policy_effect(pid, crate::name!("influence_per_turn"))
+            + self
+                .rules
+                .abilities
+                .bbg_sumer_influence_point_per_alliance_level
+                * self.gilgamesh_alliance_level(pid)
             + building_effect("influence_points"))
             * (1.0 + self.gov_effects(pid).influence_pct / 100.0);
         // Rogue State: ROGUESTATE_DISABLE_INFLUENCE — no points, no Envoys.
