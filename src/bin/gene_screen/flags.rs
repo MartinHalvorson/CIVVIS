@@ -86,6 +86,7 @@ pub(super) const GROUPS: &[(&str, &[Flag])] = &[
             flag("--handicap", "all | rivals", "Who plays with the rung's bonuses; `rivals` exempts the measured seats, as a live game does."),
             flag("--seat-civ", "CIV", "The civilization of every measured seat."),
             flag("--seat-pace", "", "The measured seats settle at the live seat's pace, which masks any gene that changes expansion."),
+            flag("--quick-roads", "WHO", "Experiment only: plan roads by turns, not tiles: 1 the measured seat, 2 everybody."),
             flag("--gift-contact", "TURN", "Experiment only: the measured seat meets everybody on this turn, with no map."),
             flag("--gift-map", "TURN", "Experiment only: show the measured seat the whole map on this turn."),
             flag("--gift-near", "", "Experiment only: the gift stands near home instead."),

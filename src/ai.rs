@@ -7337,6 +7337,22 @@ impl BasicAi {
         if g.wdist(cur, target) <= stop_range {
             return false;
         }
+        // Experiment only: the road that takes the fewest turns, and a wait for
+        // tomorrow where its next step costs more than is left today.
+        if g.plans_by_turns(pid) {
+            if let Some(next) = g.route_step(uid, target, stop_range) {
+                if g.step_movement_shortfall(uid, next).is_some() {
+                    return false;
+                }
+                let march = self.spreading_abroad(g, pid, uid, target, stop_range);
+                if (!march || !self.revisits_this_turn(g.turn, uid, next, true))
+                    && g.can_move(uid, next)
+                    && self.path_move(g, pid, uid, next)
+                {
+                    return true;
+                }
+            }
+        }
         // Replaying t152 of civvis-t11-20261206T010515Z plans two steps
         // from (69,19). The next frame finds the Missionary only one step
         // away at (69,18). Replanning sent it straight back to (69,19)

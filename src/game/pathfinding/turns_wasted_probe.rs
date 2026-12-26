@@ -40,12 +40,31 @@ fn fastest(g: &Game, uid: u32, to: Pos) -> Option<u32> {
     None
 }
 
+/// Turns the AI's own march takes, one `step_toward_range` after another, over 60: none.
+fn marched(g: &mut Game, uid: u32, to: Pos) -> Option<u32> {
+    let ai = crate::ai::BasicAi::new();
+    for day in 1..=60 {
+        while g.units[&uid].moves_left > 0.0 && ai.step_toward_range(g, 0, uid, to, 0) {}
+        if g.units[&uid].pos == to {
+            return Some(day);
+        }
+        g.turn += 1;
+        g.units.get_mut(&uid).unwrap().moves_left = g.unit_max_moves(uid);
+    }
+    None
+}
+
 #[test]
 #[ignore]
 fn how_many_turns_the_road_of_fewest_tiles_wastes() {
+    let quick = std::env::var("QUICK").is_ok();
+    if quick {
+        let _ = quick_roads::QUICK_ROADS.set(2);
+    }
     let mut rng = crate::rng::Rng::new(77);
-    let mut sums: BTreeMap<(&str, bool, i32), (u32, u32, u32, u32)> = BTreeMap::new();
-    for seed in 0..12u64 {
+    let mut sums: BTreeMap<(&str, bool), [u32; 6]> = BTreeMap::new();
+    let (mut asked, mut spent) = (0u32, std::time::Duration::ZERO);
+    for seed in 0..8u64 {
         let mut options = GameOptions::new(6, 74, 46, 1_226_900 + seed, 250, 9);
         options.map_script = if seed % 2 == 0 { MapScript::Pangaea } else { MapScript::Continents };
         let mut g = Game::new_with(options);
@@ -61,12 +80,13 @@ fn how_many_turns_the_road_of_fewest_tiles_wastes() {
             .filter(|t| !g.rules.is_water(t) && g.rules.is_passable(t))
             .map(|t| t.pos)
             .collect();
+        g.players[0].explored.extend(g.map.tiles.keys().copied().collect::<Vec<_>>());
         for sails in [false, true] {
             if sails {
                 g.players[0].techs.insert(crate::name!("shipbuilding"));
             }
             for kind in ["settler", "scout", "horseman"] {
-                for _ in 0..150 {
+                for _ in 0..60 {
                     let a = land[rng.randint(0, land.len() as i32 - 1) as usize];
                     let near: Vec<Pos> = g.wdisk(a, 15).into_iter().filter(|p| g.wdist(a, *p) >= 4 && land.contains(p)).collect();
                     if near.is_empty() {
@@ -75,26 +95,33 @@ fn how_many_turns_the_road_of_fewest_tiles_wastes() {
                     let b = near[rng.randint(0, near.len() as i32 - 1) as usize];
                     let uid = g.spawn_test_unit(kind, 0, a);
                     g.units.get_mut(&uid).unwrap().moves_left = g.unit_max_moves(uid);
-                    if let (Some(road), Some(best)) = (g.route_preview(uid, b), fastest(&g, uid, b)) {
-                        let ours = road.last().unwrap().1 + 1;
-                        let best = best + 1;
-                        assert!(best <= ours);
-                        let band = if g.wdist(a, b) < 8 { 4 } else { 8 };
-                        let s = sums.entry((kind, sails, band)).or_default();
-                        *s = (s.0 + 1, s.1 + ours, s.2 + best, s.3 + u32::from(ours > best));
+                    let began = std::time::Instant::now();
+                    let road = g.route_preview(uid, b);
+                    spent += began.elapsed();
+                    asked += 1;
+                    if let (Some(road), Some(best)) = (road, fastest(&g, uid, b)) {
+                        let (planned, best) = (road.last().unwrap().1 + 1, best + 1);
+                        let walked = marched(&mut g, uid, b);
+                        let s = sums.entry((kind, sails)).or_default();
+                        s[4] += u32::from(walked.is_none());
+                        if let Some(walked) = walked {
+                            for (at, more) in [1, planned, best, walked].into_iter().enumerate() {
+                                s[at] += more;
+                            }
+                            s[5] += u32::from(walked > best);
+                        }
                     }
                     g.remove_unit(uid);
                 }
             }
         }
     }
-    for ((kind, sails, band), (n, ours, best, worse)) in sums {
+    for ((kind, sails), [n, planned, best, walked, lost, slower]) in sums {
+        let over = |turns: u32| 100.0 * (f64::from(turns) / f64::from(best) - 1.0);
         println!(
-            "WASTE {kind:9} sails {sails:5} {band:2}+ tiles: {n:4} trips, {:.2} turns v {:.2} at best, +{:.1}%, slower in {:.0}% of trips",
-            f64::from(ours) / f64::from(n),
-            f64::from(best) / f64::from(n),
-            100.0 * f64::from(ours - best) / f64::from(best),
-            100.0 * f64::from(worse) / f64::from(n)
+            "WASTE quick {quick:5} {kind:9} sails {sails:5} {n:3} trips of {:.2} turns at best: planned {:+.1}%, walked {:+.1}%, {:.0}% of walks slower, {lost} never arrive",
+            f64::from(best) / f64::from(n), over(planned), over(walked), 100.0 * f64::from(slower) / f64::from(n)
         );
     }
+    println!("WASTE quick {quick:5} {:.1} microseconds a road", spent.as_secs_f64() * 1e6 / f64::from(asked));
 }

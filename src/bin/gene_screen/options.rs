@@ -94,6 +94,10 @@ pub(super) fn set_process_switches(args: &[String]) {
     if present(args, "--gift-map") {
         let _ = civvis::game::MAP_GIFT.set(number(args, "--gift-map", 45) as u32);
     }
+    // Experiment only: see `Game::quickest_road`.
+    if present(args, "--quick-roads") {
+        let _ = civvis::game::pathfinding::quick_roads::QUICK_ROADS.set(number(args, "--quick-roads", 1) as u8);
+    }
     if present(args, "--gift-contact") {
         let _ = civvis::game::CONTACT_GIFT.set(number(args, "--gift-contact", 45) as u32);
     }
