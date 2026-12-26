@@ -20,14 +20,14 @@ use super::*;
 mod tests;
 
 /// `ABILITY_COMMANDANTE_UNIT_STRENGTH_BUFF`.
-const PIAR: u8 = 1 << 5;
+const PIAR: u16 = 1 << 5;
 /// `ABILITY_COMMANDANTE_CAVALRY_BUFF` and `_MELEE_ANTICAV_BUFF`. No unit is of
 /// a class for both.
-const COMRADE: u8 = 1 << 6;
+const COMRADE: u16 = 1 << 6;
 /// `ABILITY_COMMANDANTE_UNIT_STR_VS_DISTRICTS`.
-const MONTILLA: u8 = 1 << 7;
+const MONTILLA: u16 = 1 << 7;
 /// Those that count whatever the unit fights.
-pub(super) const ANYWHERE: u8 = PIAR | COMRADE;
+pub(super) const ANYWHERE: u16 = PIAR | COMRADE;
 
 const PIAR_STRENGTH: f64 = 7.0;
 const COMRADE_STRENGTH: f64 = 4.0;
@@ -326,7 +326,7 @@ impl Game {
             .or_insert(0) += 1;
     }
 
-    fn teach(&mut self, pid: usize, deed: Deed, lore: u8, at: Pos) {
+    fn teach(&mut self, pid: usize, deed: Deed, lore: u16, at: Pos) {
         for id in self.within_reach(pid, deed, at) {
             self.units.get_mut(&id).unwrap().wonder_lore |= lore;
         }
@@ -356,7 +356,7 @@ impl Game {
 
     /// What Piar, Páez or Mariño left with `u`, whatever it fights.
     pub(super) fn comandante_strength(u: &Unit) -> f64 {
-        let has = |bit: u8, strength: f64| {
+        let has = |bit: u16, strength: f64| {
             if u.wonder_lore & bit != 0 {
                 strength
             } else {
