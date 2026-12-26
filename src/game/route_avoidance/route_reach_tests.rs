@@ -94,3 +94,45 @@ fn a_missing_unit_has_no_search() {
     let g = plain_game(40810014, crate::world::Topology::Rectangle);
     assert!(g.route_reach(987_654).is_none());
 }
+
+/// With cliffs along some of the shores a goal may be open from one side and
+/// shut from another, and the shared search still answers each goal exactly.
+#[test]
+fn a_goal_behind_a_cliff_is_reached_only_from_its_open_side() {
+    let (mut reached, mut refused, mut parted) = (0, 0, 0);
+    for seed in [40810021, 40810022, 40810023] {
+        let mut g = plain_game(seed, crate::world::Topology::Cylinder);
+        let positions: Vec<Pos> = g.map.tiles.keys().copied().collect();
+        let start = positions[positions.len() / 3];
+        for (index, pos) in positions.iter().enumerate() {
+            let tile = g.map.tiles.get_mut(pos).unwrap();
+            tile.cliff_edges = [false; 6];
+            if *pos != start && (index * 7919 + seed as usize) % 5 < 2 {
+                tile.terrain = crate::name!("coast");
+            }
+        }
+        for (index, pos) in positions.iter().enumerate() {
+            for (side, next) in g.nbrs(*pos).into_iter().enumerate() {
+                if *pos < next && (index * 31 + side * 17) % 4 != 0 {
+                    g.map.set_cliff_edge(*pos, next, true);
+                }
+            }
+        }
+        g.players[0].techs.insert(crate::name!("shipbuilding"));
+        let uid = g.spawn_unit("warrior", 0, start);
+        let mut reach = g.route_reach(uid).expect("the unit stands");
+        for index in 0..positions.len() {
+            // Every goal once, near and far mixed.
+            let goal = positions[(index * 7919) % positions.len()];
+            let expected = g.route_step_avoiding_when(uid, goal, |_| false).is_some();
+            let actual = reach.reaches(&g, goal, false, |_| false);
+            assert_eq!(actual, expected, "goal {goal:?}, seed {seed}");
+            reached += usize::from(expected);
+            refused += usize::from(!expected);
+            let shut = |pos: &Pos| !g.unit_can_cross_cliff(uid, *pos, goal);
+            parted += usize::from(expected && g.nbrs(goal).iter().any(shut));
+        }
+    }
+    assert!(reached > 100 && refused > 0, "{reached} and {refused}");
+    assert!(parted > 20, "goals with one side shut: {parted}");
+}
