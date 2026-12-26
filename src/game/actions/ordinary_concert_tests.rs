@@ -162,6 +162,9 @@ fn flower_power_pays_a_host_at_peace_half_as_much_again() {
         }
         let buildings = &mut game.cities.get_mut(&city).unwrap().buildings;
         buildings.push(crate::name!("amphitheater"));
+        // A copy keeps no memory of who was at war before.
+        let mut game = game.clone();
+        assert_eq!(game.at_war_with_a_major(1), at_war);
         game.apply(0, &Action::PerformConcert { unit: band })
             .unwrap();
         let sent = &game.players[0].targeted_tourism;
