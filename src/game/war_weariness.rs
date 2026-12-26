@@ -13,8 +13,10 @@
 //! * being attacked, killing, and fighting anyone but a civilization add
 //!   nothing;
 //! * every 400 points on one account take one Amenity from the empire, not
-//!   from each city: captured cities pay first, then the most populous, each
-//!   up to what it needs.
+//!   from each city: the cities taken from that enemy pay first, then other
+//!   captured ones, then our own, the most populous before the rest and each
+//!   up to what it needs;
+//! * an enemy that is gone wearies nobody.
 use super::*;
 
 #[cfg(test)]
@@ -41,6 +43,12 @@ const DECAY_AT_WAR: f64 = 50.0;
 const DECAY_AT_PEACE: f64 = 200.0;
 /// `WAR_WEARINESS_DECAY_PEACE_DECLARED`, on that of the enemy peace is made with.
 const DECAY_PEACE_DECLARED: f64 = 2_000.0;
+/// `WAR_WEARINESS_LOSS_OVER_REQ_AMENITIES_AT_WAR_CITY`: what a city can lose
+/// beyond the Amenities it needs while its first owner is an enemy.
+const OVER_REQUIRED_AT_WAR: i64 = 3;
+/// `WAR_WEARINESS_LOSS_OVER_REQ_AMENITIES_NONFOUNDED_CITY`. For one we founded it
+/// is 0.
+const OVER_REQUIRED_NOT_FOUNDED: i64 = 1;
 
 /// One blow about to be struck. Read it before the blow lands: that may leave
 /// no one to say who was fought, or on whose land.
@@ -211,66 +219,125 @@ impl Game {
         (1.0 - reduction / 100.0).max(0.0)
     }
 
-    /// Put on `pid` the weariness that takes `amenities` from its cities, as a
-    /// live game reports it. The report does not say which war it is from, so
-    /// it goes to the first enemy, or to `pid` itself in peace; nor how far it
-    /// is to the next Amenity, so it stands halfway.
-    pub(crate) fn observe_war_weariness(&mut self, pid: usize, amenities: i64) {
+    /// Put on `pid` the weariness its cities pay, `(city, Amenities)`, as a live
+    /// game reports it. The report does not say which war it is from. What cities
+    /// taken from a living enemy pay is of the war with that enemy; the rest goes
+    /// to an enemy we fight and hold no city of, or else to `pid` itself, which
+    /// counts as nobody's. Nor does it say how far it is to the next Amenity, so
+    /// each account stands halfway.
+    pub(crate) fn observe_war_weariness(&mut self, pid: usize, paid: &[(u32, i64)]) {
+        let mut accounts: BTreeMap<usize, i64> = BTreeMap::new();
+        for city in self.player_city_ids(pid) {
+            let from = self.cities[&city].original_owner;
+            if from != pid && self.is_a_living_major(from) {
+                accounts.insert(from, 0);
+            }
+        }
+        let unnamed = (0..self.players.len())
+            .find(|foe| {
+                !accounts.contains_key(foe)
+                    && self.is_a_living_major(*foe)
+                    && self.is_at_war(pid, *foe)
+            })
+            .unwrap_or(pid);
+        for &(city, amenities) in paid {
+            let from = self.cities.get(&city).map(|city| city.original_owner);
+            let from = from.filter(|from| accounts.contains_key(from));
+            *accounts.entry(from.unwrap_or(unnamed)).or_insert(0) += amenities;
+        }
+        let someone_pays = accounts.values().any(|amenities| *amenities > 0);
         self.players[pid].war_weariness_by_enemy.clear();
-        if amenities > 0 {
-            let foe = (0..self.players.len()).find(|foe| self.is_at_war(pid, *foe));
-            self.players[pid].war_weariness_by_enemy.insert(
-                foe.unwrap_or(pid),
-                (amenities as f64 + 0.5) * POINTS_PER_AMENITY,
-            );
+        for (foe, amenities) in accounts.into_iter().filter(|_| someone_pays) {
+            let points = (amenities as f64 + 0.5) * POINTS_PER_AMENITY;
+            let held = &mut self.players[pid].war_weariness_by_enemy;
+            held.insert(foe, points);
         }
     }
 
-    /// How many Amenities `pid`'s weariness takes from its cities together.
-    /// Each enemy's account is rounded down by itself.
-    pub fn war_weariness_amenity_loss(&self, pid: usize) -> i64 {
-        self.players[pid]
-            .war_weariness_by_enemy
-            .values()
-            .map(|points| (points / POINTS_PER_AMENITY).floor() as i64)
-            .sum()
+    fn is_a_living_major(&self, pid: usize) -> bool {
+        let player = self.players.get(pid);
+        player.is_some_and(|player| player.alive && player.is_major())
     }
 
-    /// What each city that pays anything loses.
+    /// What `pid` holds against each enemy, and the Amenities each account takes,
+    /// rounded down by itself. The library goes through the living civilizations,
+    /// so the day the last city of one falls its whole account is gone: from 16 to
+    /// 0, 14 to 0 and 13 to 4 in the logs.
+    fn weary_accounts(&self, pid: usize) -> impl Iterator<Item = (usize, f64, i64)> + '_ {
+        let held = &self.players[pid].war_weariness_by_enemy;
+        held.keys().filter_map(move |&foe| {
+            let points = held.get(&foe).copied().unwrap_or(0.0);
+            let counts = foe == pid || self.players.get(foe).is_some_and(|foe| foe.alive);
+            (counts && points >= 1.0)
+                .then(|| (foe, points, (points / POINTS_PER_AMENITY).floor() as i64))
+        })
+    }
+
+    /// How many Amenities `pid`'s weariness takes from its cities together.
+    pub fn war_weariness_amenity_loss(&self, pid: usize) -> i64 {
+        self.weary_accounts(pid).map(|(_, _, lost)| lost).sum()
+    }
+
+    /// What each of `cities`, all of `pid`'s, pays of
+    /// [`Game::war_weariness_amenity_loss`]: only those that pay, in the order
+    /// they do.
+    ///
+    /// The library (`91a7d8`) goes enemy by enemy, those at war first and the
+    /// heaviest account first. The cities taken from an enemy pay that account, up
+    /// to what they need and 3 more, or 1 more in peace. What is left of all of
+    /// them falls on cities taken from anybody else, up to 1 more than they need,
+    /// and then on our own. Among several the most populous pays first.
     pub(super) fn war_weariness_losses<'a>(
         &self,
         pid: usize,
         cities: impl Iterator<Item = &'a City>,
     ) -> Vec<(u32, i64)> {
-        let mut left = self.war_weariness_amenity_loss(pid);
-        if left <= 0 {
+        if self.war_weariness_amenity_loss(pid) <= 0 {
             return Vec::new();
         }
-        // `WAR_WEARINESS_LOSS_OVER_REQ_AMENITIES_*`: what a city can lose
-        // beyond the Amenities it needs, by how it came to be owned.
-        let mut order: Vec<(i64, i32, u32, i64)> = cities
-            .map(|city| {
-                let over = if city.original_owner == pid {
-                    0
-                } else if self.is_at_war(pid, city.original_owner) {
-                    3
-                } else {
-                    1
-                };
-                let most = Self::city_amenities_required(city) + over;
-                (-over, -city.pop, city.id, most)
-            })
-            .collect();
-        order.sort_unstable();
-        let mut losses = Vec::with_capacity(order.len());
-        for (_, _, cid, most) in order {
-            let loss = left.min(most);
-            losses.push((cid, loss));
-            left -= loss;
-            if left == 0 {
-                break;
+        let mut left = 0;
+        let mut enemies: Vec<(bool, f64, usize, i64)> = Vec::new();
+        for (foe, points, lost) in self.weary_accounts(pid) {
+            if foe == pid {
+                left += lost;
+            } else {
+                enemies.push((self.is_at_war(pid, foe), points, foe, lost));
             }
         }
+        enemies.sort_by_shared(|left, right| {
+            (right.0.cmp(&left.0))
+                .then(right.1.total_cmp(&left.1))
+                .then(left.2.cmp(&right.2))
+        });
+        let mut order: Vec<&City> = cities.collect();
+        order.sort_by_key_shared(|city| (-city.pop, city.id));
+        let mut losses = Vec::with_capacity(order.len());
+        let mut pay = |whose: &dyn Fn(usize) -> bool, over: i64, mut left: i64| {
+            for city in order.iter().filter(|city| whose(city.original_owner)) {
+                if left <= 0 {
+                    break;
+                }
+                let loss = left.min(Self::city_amenities_required(city) + over);
+                losses.push((city.id, loss));
+                left -= loss;
+            }
+            left
+        };
+        for &(at_war, _, foe, lost) in &enemies {
+            let over = if at_war {
+                OVER_REQUIRED_AT_WAR
+            } else {
+                OVER_REQUIRED_NOT_FOUNDED
+            };
+            left += pay(&|from| from == foe, over, lost);
+        }
+        let named = |from: usize| enemies.iter().any(|enemy| enemy.2 == from);
+        left = pay(
+            &|from| from != pid && !named(from),
+            OVER_REQUIRED_NOT_FOUNDED,
+            left,
+        );
+        pay(&|from| from == pid, 0, left);
         losses
     }
 

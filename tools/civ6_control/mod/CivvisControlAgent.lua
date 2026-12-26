@@ -9893,12 +9893,19 @@ local function exportState(player, pid, turn, frame, eventKind)
 	end
 	local function publicEmpireStats(subject, suzerainCounts)
 		local subjectId = try(function() return subject:GetID(); end, -1);
+		-- Food, Production, and total/military unit counts are private to the
+		-- local seat (`ReportScreen.lua:206-241` sums Food/Production for
+		-- `Game.GetLocalPlayer()` only; `DiplomacyRibbon.lua:519-540` shows
+		-- Military Strength, Science, Culture, Gold, and Faith for rivals,
+		-- never fogged Food/Production or total unit roster counts).
+		local isOwn = (pid ~= nil and subjectId >= 0 and subjectId == pid);
 		local stats = {
-			city_count = -1, population = -1, food = -1, production = -1,
+			city_count = -1, population = -1,
+			food = isOwn and -1 or nil, production = isOwn and -1 or nil,
 			wonder_count = -1,
 			suzerain_count = suzerainCounts ~= nil and (suzerainCounts[subjectId] or 0) or -1,
 			nuclear_devices = -1, thermonuclear_devices = -1,
-			unit_count = -1, military_unit_count = -1,
+			unit_count = isOwn and -1 or nil, military_unit_count = isOwn and -1 or nil,
 		};
 		local totals = try(function()
 			local subjectsCities = subject:GetCities();
@@ -9908,17 +9915,21 @@ local function exportState(player, pid, turn, frame, eventKind)
 			};
 			for _, city in subjectsCities:Members() do
 				local population = city:GetPopulation();
-				local food = city:GetYield(YieldTypes.FOOD);
-				local production = city:GetYield(YieldTypes.PRODUCTION);
 				local buildings = city:GetBuildings();
-				if type(population) ~= "number" or type(food) ~= "number"
-						or type(production) ~= "number" or buildings == nil then
+				if type(population) ~= "number" or buildings == nil then
 					return nil;
+				end
+				if isOwn then
+					local food = city:GetYield(YieldTypes.FOOD);
+					local production = city:GetYield(YieldTypes.PRODUCTION);
+					if type(food) ~= "number" or type(production) ~= "number" then
+						return nil;
+					end
+					tally.food = tally.food + food;
+					tally.production = tally.production + production;
 				end
 				tally.city_count = tally.city_count + 1;
 				tally.population = tally.population + population;
-				tally.food = tally.food + food;
-				tally.production = tally.production + production;
 				for _, buildingIndex in ipairs(wonderBuildingIndices) do
 					local built = buildings:HasBuilding(buildingIndex);
 					if built == nil then return nil; end
@@ -9930,8 +9941,10 @@ local function exportState(player, pid, turn, frame, eventKind)
 		if totals ~= nil then
 			stats.city_count = totals.city_count;
 			stats.population = totals.population;
-			stats.food = totals.food;
-			stats.production = totals.production;
+			if isOwn then
+				stats.food = totals.food;
+				stats.production = totals.production;
+			end
 			stats.wonder_count = totals.wonder_count;
 		end
 		local weapons = try(function() return subject:GetWMDs(); end, nil);
@@ -9947,15 +9960,11 @@ local function exportState(player, pid, turn, frame, eventKind)
 		end, nil);
 		if type(nuclear) == "number" then stats.nuclear_devices = nuclear; end
 		if type(thermonuclear) == "number" then stats.thermonuclear_devices = thermonuclear; end
-		-- Every unit on the subject's roster, and how many of them are an
-		-- army: the standings' UNIT column. `GetUnits():Members()` walks a
-		-- rival's whole roster whether or not this seat can see the unit
-		-- (which is why `rivals[].units` below has to gate each one on
-		-- visibility), so the count is true through fog while placing nothing
-		-- on the board. A unit is counted before anything is asked of it, and
-		-- its type is read under its own guard, so one that will not answer
-		-- is still a unit and costs only its own classification.
-		local roster = try(function()
+		-- Total and military unit counts are exported only for the local seat.
+		-- Walking a rival's whole `GetUnits():Members()` roster would disclose
+		-- hidden unit counts through fog; rival combat strength already crosses
+		-- via the public Diplomacy Ribbon `GetMilitaryStrength()`.
+		local roster = isOwn and try(function()
 			local tally = { unit_count = 0, military_unit_count = 0 };
 			for _, unit in subject:GetUnits():Members() do
 				tally.unit_count = tally.unit_count + 1;
@@ -9970,7 +9979,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 				end
 			end
 			return tally;
-		end, nil);
+		end, nil) or nil;
 		if roster ~= nil then
 			stats.unit_count = roster.unit_count;
 			stats.military_unit_count = roster.military_unit_count;

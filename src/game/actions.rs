@@ -2877,11 +2877,7 @@ impl Game {
                 })
                 .cloned();
             if let Some(building) = building {
-                self.cities
-                    .get_mut(&cid)
-                    .unwrap()
-                    .pillaged_buildings
-                    .insert(building);
+                self.pillage_buildings(cid, [building]);
                 (district, false)
             } else if !self.map.tiles[&pos].pillaged {
                 self.map.tiles.get_mut(&pos).unwrap().pillaged = true;
