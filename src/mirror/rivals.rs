@@ -134,6 +134,86 @@ pub(crate) fn apply_cheat_levels(
     }
 }
 
+/// Each player's own difficulty and its order on the ladder, by the host's
+/// player id ([`Seat::player_difficulties`]). `None` when every player has the
+/// same one, or when one is not known: the game's one value then stands.
+pub(super) fn player_levels(
+    game: &crate::game::Game,
+    state: &StateSnapshot,
+) -> Option<Vec<(String, usize)>> {
+    let levels: Vec<(String, usize)> = state
+        .seat
+        .player_difficulties
+        .iter()
+        .map(|row| {
+            let id = super::civvis_difficulty(row)?;
+            let order = game.rules.difficulties.get(&id)?.order;
+            Some((id, order))
+        })
+        .collect::<Option<_>>()?;
+    let first = levels.first()?.1;
+    levels
+        .iter()
+        .any(|&(_, order)| order != first)
+        .then_some(levels)
+}
+
+/// Set apart the players below the board's difficulty, which is the hardest at
+/// the table ([`player_levels`]): us, and the met rivals at a level of their own.
+///
+/// We play it without anyone's bonus or penalty, as a simulated game seats us
+/// beside handicapped rivals (`Game::handicap_exempt`). A person's seat at a
+/// lower level is paid nothing; a computer player is paid its own level. What
+/// the control mod says it handed out itself stands ([`apply_cheat_levels`]).
+pub(crate) fn apply_player_difficulties(
+    game: &mut crate::game::Game,
+    state: &StateSnapshot,
+    seat_of_host: &BTreeMap<usize, usize>,
+) {
+    let Some(levels) = player_levels(game, state) else {
+        return;
+    };
+    let hardest = levels.iter().map(|&(_, order)| order).max().unwrap_or(0);
+    let below = |player: usize| {
+        levels
+            .get(player)
+            .map(|&(_, order)| order)
+            .filter(|&order| order < hardest)
+    };
+    let ours = usize::try_from(state.seat.local_player).ok();
+    if !state.seat.computer && ours.and_then(below).is_some() {
+        game.handicap_exempt.insert(0);
+    }
+    let top = game.rules.top_cheat_level();
+    for rival in &state.rivals {
+        let (Some(order), Some(&seat)) = (below(rival.player), seat_of_host.get(&rival.player))
+        else {
+            continue;
+        };
+        if seat == 0
+            || seat >= game.players.len()
+            || rival.cheat_level.is_some()
+            || rival.bonus_difficulty.is_some()
+        {
+            continue;
+        }
+        // Whoever sits at our own level sits as we do: `--rival-difficulty` moves
+        // the computer players' rows alone, and a free-for-all table names no
+        // fellow seat.
+        let person = rival.person == Some(true)
+            || rival.fellow_seat == Some(true)
+            || (!state.seat.computer && Some(order) == ours.and_then(below));
+        let prince = game.rules.difficulties["prince"].order;
+        let steps = if person {
+            0
+        } else {
+            order.saturating_sub(prince)
+        };
+        game.players[seat].observed_bonus_difficulty = (!person).then_some(order + 1);
+        game.seat_cheat_levels.insert(seat, steps.min(top));
+    }
+}
+
 /// Mirror the met rivals another CIVVIS seat of this hotseat table plays
 /// into [`Game::observed_fellow_seats`].
 ///
