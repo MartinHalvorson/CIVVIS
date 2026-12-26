@@ -775,9 +775,33 @@ fits a whole point beside it. Every Khmer Holy Site on a river was paid exactly
 2 more (doubled under a card), and no dry one was.
 
 One table, `src/game/city/districts/leader_adjacency.rs`, serves the yields, the
-site calculator and the settling scan. Not modelled: Theodora's Farms and
-Ludwig's Wonders, because a player here is a civilization and not a leader, and
-the Food that Khmer Holy Sites mirror from their Faith.
+site calculator and the settling scan. Theodora's Farms are beside it, since "What
+a pillaged neighbour is worth to a district"; Ludwig's Wonders and the Food that
+Khmer Holy Sites mirror from their Faith are in `leader_yields.rs`.
+
+## What a pillaged neighbour is worth to a district (2026-12-25)
+
+The host adds up a district's adjacency twice, with two pieces of code. The
+ordinary rows (`Adjacency_YieldChanges`) leave a pillaged neighbour out. The rows
+an ability brings (`MODIFIER_PLAYER_CITIES_*_ADJACENCY`) never ask. We left out
+pillaged districts everywhere and pillaged improvements nowhere.
+
+| Row | A pillaged neighbour | In the live logs | We had |
+|---|---|---|---|
+| Ordinary, an improvement: a Mine, Quarry or Lumber Mill beside an Industrial Zone, a Quarry beside an Oppidum, a Farm or Plantation beside an Observatory | pays nothing | 420 games, Industrial Zones where it makes a difference: 112 readings without it, 15 with it, 53 fit neither | it paid |
+| Ordinary, a district | pays nothing | settled before, on Rome | the same |
+| Japan's and Jadwiga's whole point a district | pays | Kraków's Holy Site beside its City Center and a pillaged Campus and Commercial Hub was paid 3, before the Campus was repaired and after. In Japan's games 39 of 46 changes of a neighbour moved nothing, and 6 of the other 7 were an Aqueduct or a Harbor, which have ordinary rows by name | nothing |
+| Ludwig's 2 Culture to a Wonder for a district | pays | 189 of 195 readings in 62 games | nothing |
+| Gaul's point for two Mines | pays | 17 of 19 changes that would have moved a district moved nothing | the same |
+| Theodora's Faith for a Farm | pays | all 31 Hippodromes with a pillaged Farm beside them | no such row |
+
+**Theodora's Farms** pay a Holy Site or a Hippodrome 1 Faith each: 219 of 231
+readings of Hippodromes with a Farm beside them. The Holy Site's is adjacency, so
+Scripture doubles it and she is paid it again as Culture. The Hippodrome's is
+neither.
+
+🟡 The settling scan, which weighs land for a city not yet founded, still leaves a
+pillaged district out for Japan and Poland. No yield is read from it.
 
 ## When a Mine brings a Eureka (2026-12-25)
 
