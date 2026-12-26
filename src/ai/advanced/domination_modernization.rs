@@ -4,6 +4,12 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+/// The cards that cheapen an upgrade, the latest first. The middle one is the league's.
+const UPGRADE_CARDS: [&str; 3] = [
+    "force_modernization",
+    "military_standardization",
+    "professional_army",
+];
 const DUEL_EMERGENCY_UPGRADE_CITY_DAMAGE: i32 = 60;
 const DUEL_EMERGENCY_UPGRADE_CITY_RADIUS: i32 = 2;
 const DUEL_CAPITAL_COLUMN_UPGRADE_RADIUS: i32 = 3;
@@ -320,20 +326,18 @@ impl AdvancedAi {
         let held = g.players[pid]
             .policies
             .iter()
-            .any(|card| matches!(card.as_str(), "professional_army" | "force_modernization"));
+            .any(|card| UPGRADE_CARDS.contains(&card.as_str()));
         if need < 2 && !(held && need > 0) {
             return None;
         }
         let available = g.available_policies(pid);
-        ["force_modernization", "professional_army"]
-            .into_iter()
-            .find(|card| {
-                available.contains(&Name::new(card))
-                    || g.players[pid].policies.contains(&Name::new(card))
-            })
+        UPGRADE_CARDS.into_iter().find(|card| {
+            available.contains(&Name::new(card))
+                || g.players[pid].policies.contains(&Name::new(card))
+        })
     }
 
-    /// Upgrade discount card (`force_modernization` or `professional_army`)
+    /// Upgrade discount card (one of `UPGRADE_CARDS`)
     /// across every victory lane. Domination delegates directly to
     /// `domination_upgrade_policy`; other lanes slot the card whenever they
     /// have standing combat units ready to upgrade and the Gold to capture
@@ -347,12 +351,15 @@ impl AdvancedAi {
             return None;
         }
         let available = g.available_policies(pid);
-        let card = ["force_modernization", "professional_army"]
-            .into_iter()
-            .find(|c| {
-                let name = Name::new(c);
-                available.contains(&name) || g.players[pid].policies.contains(&name)
-            })?;
+        let card = UPGRADE_CARDS.into_iter().find(|c| {
+            let name = Name::new(c);
+            available.contains(&name) || g.players[pid].policies.contains(&name)
+        })?;
+        let discount = g.rules.policies[card]
+            .effects
+            .get("upgrade_gold_discount_pct")
+            .copied()
+            .unwrap_or(0.0);
         let held = g.players[pid].policies.contains(&Name::new(card));
         let is_force_mod = card == "force_modernization";
 
@@ -411,7 +418,7 @@ impl AdvancedAi {
             let (discounted_gold, gold_saving) = if held {
                 (current_gold, current_gold)
             } else {
-                let d = (current_gold * 0.5).max(5.0);
+                let d = (current_gold * (1.0 - discount / 100.0)).max(5.0);
                 (d, current_gold - d)
             };
             let res_saving = if is_force_mod && !held {

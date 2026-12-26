@@ -191,9 +191,12 @@ fn the_heritage_organization_names_one_type_of_art() {
             assert_eq!(game.great_work_tourism(0, "art"), 2.0);
         }
     }
-    // A Governor who doubles the flat rate has that doubled as well.
+    // The law's 100% is of the printed 2, and so is a Governor's, who loses his
+    // with the rest where the law ends the kind.
     game.active_congress_effects = vec![law(&game, "A", "landscape")];
-    assert_eq!(paid(&game, 100.0), 4.0);
+    assert_eq!(paid(&game, 100.0), 2.0);
+    game.active_congress_effects = vec![law(&game, "B", "landscape")];
+    assert_eq!(paid(&game, 100.0), -4.0);
 
     // Three sculptures by three artists are themed and pay 12.
     let (mut game, city) = museum_city();
