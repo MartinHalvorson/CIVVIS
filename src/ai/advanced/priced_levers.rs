@@ -38,6 +38,19 @@
 //!   and sites it finds against the rivals it meets, each of whom can
 //!   declare war from the turn it knows us.
 //!
+//! - `price-rival-pads-disrupted`: on turn [`PADS_FROM_TURN`] and every
+//!   [`PADS_EVERY`] turns after it, every standing Spaceport of a rival major
+//!   is pillaged, which is all the engine's Disrupt Rocketry does
+//!   (`Game::apply_spy_mission_effect`: a project stops with the district and
+//!   keeps its Production). What delaying the rivals' launch is worth. In the
+//!   pilot's 100 baseline games 17 were lost alive to a rival's Science
+//!   victory on turns 161 to 192 with our seat at 14 to 19 of the 20
+//!   Diplomatic points, and `science-threat-denial`'s row counters read a
+//!   spy posting in three games and nothing else.
+//! - `price-rival-pads-disrupted-often`: the same every
+//!   [`PADS_EVERY_OFTEN`] turns, about what one Spy a pad could do if every
+//!   mission succeeded.
+//!
 //! The nearest rival is the living major whose capital is nearest ours when
 //! a lever is first pulled, and stays the same one.
 //!
@@ -66,6 +79,17 @@ pub(super) const BLOCK_FROM_TURN: u32 = 15;
 /// The last turn of `price-neighbour-founds-nothing`.
 pub(super) const BLOCK_THROUGH_TURN: u32 = 60;
 
+/// The first turn the rivals' Spaceports are pillaged: the earliest rival
+/// launch in the pilot's lost games was turn 161 and a first project takes
+/// about thirty turns at the simulated rivals' cost.
+pub(super) const PADS_FROM_TURN: u32 = 130;
+
+/// Turns between two pulls of `price-rival-pads-disrupted`.
+pub(super) const PADS_EVERY: u32 = 20;
+
+/// Turns between two pulls of `price-rival-pads-disrupted-often`.
+pub(super) const PADS_EVERY_OFTEN: u32 = 10;
+
 /// What the levers have done in this game.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Pulled {
@@ -79,6 +103,10 @@ pub(super) struct Pulled {
     neighbour: Option<usize>,
     /// How many of its Settlers were removed.
     pub(super) settlers_removed: u32,
+    /// The last turn the rivals' Spaceports were pillaged.
+    pads_pulled_on: Option<u32>,
+    /// How many standing Spaceports were pillaged.
+    pub(super) pads_disrupted: u32,
 }
 
 impl AdvancedAi {
@@ -98,11 +126,14 @@ impl AdvancedAi {
             || self.price_free_builder
             || self.price_meets_every_rival
             || self.price_neighbour_loses_a_settler
-            || self.price_neighbour_founds_nothing)
+            || self.price_neighbour_founds_nothing
+            || self.price_rival_pads_disrupted
+            || self.price_rival_pads_disrupted_often)
             || !g.is_handicap_exempt(pid)
         {
             return;
         }
+        self.disrupt_the_rival_pads(g, pid);
         let Some(home) = capital_of(g, pid) else {
             return;
         };
@@ -154,6 +185,50 @@ impl AdvancedAi {
             g.remove_unit(uid);
             self.priced_levers.settlers_removed += 1;
         }
+    }
+
+    /// `price-rival-pads-disrupted` and its faster twin: pillage every
+    /// standing Spaceport of a rival major on the lever's turns.
+    fn disrupt_the_rival_pads(&mut self, g: &mut Game, pid: usize) {
+        let every = if self.price_rival_pads_disrupted_often {
+            PADS_EVERY_OFTEN
+        } else if self.price_rival_pads_disrupted {
+            PADS_EVERY
+        } else {
+            return;
+        };
+        if g.turn < PADS_FROM_TURN
+            || (g.turn - PADS_FROM_TURN) % every != 0
+            || self.priced_levers.pads_pulled_on == Some(g.turn)
+        {
+            return;
+        }
+        self.priced_levers.pads_pulled_on = Some(g.turn);
+        let pads: Vec<crate::Pos> = g
+            .cities
+            .values()
+            .filter(|city| city.owner != pid && g.players[city.owner].is_major())
+            .flat_map(|city| {
+                city.districts
+                    .iter()
+                    .filter(|(district, _)| g.district_family(**district) == "spaceport")
+                    .map(|(_, position)| *position)
+            })
+            .collect();
+        let mut disrupted = 0;
+        for pad in pads {
+            if let Some(tile) = g.map.tiles.get_mut(&pad) {
+                if !tile.pillaged && tile.district_foundation.is_none() {
+                    tile.pillaged = true;
+                    disrupted += 1;
+                }
+            }
+        }
+        self.priced_levers.pads_disrupted += disrupted;
+        *g.players[pid]
+            .counters
+            .entry("price:pads_disrupted".to_string())
+            .or_insert(0) += i64::from(disrupted);
     }
 }
 

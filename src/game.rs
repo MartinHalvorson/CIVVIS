@@ -8656,6 +8656,7 @@ pub fn is_agent_note(key: &str) -> bool {
                 | "one_war"
                 | "pad_raid"
                 | "player"
+                | "price"
                 | "raid_prize"
                 | "research_alliance"
                 | "siege-promotions"

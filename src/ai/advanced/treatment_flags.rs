@@ -2645,6 +2645,12 @@ impl AdvancedAi {
         /// Experiment lever `price-free-builder`; see
         /// `advanced/priced_levers.rs`.
         price_free_builder => enable_price_free_builder, disable_price_free_builder;
+        /// Experiment lever `price-rival-pads-disrupted`; see
+        /// `advanced/priced_levers.rs`.
+        price_rival_pads_disrupted => enable_price_rival_pads_disrupted, disable_price_rival_pads_disrupted;
+        /// Experiment lever `price-rival-pads-disrupted-often`; see
+        /// `advanced/priced_levers.rs`.
+        price_rival_pads_disrupted_often => enable_price_rival_pads_disrupted_often, disable_price_rival_pads_disrupted_often;
         /// Experiment lever `price-meets-every-rival`; see
         /// `advanced/priced_levers.rs`.
         price_meets_every_rival => enable_price_meets_every_rival, disable_price_meets_every_rival;

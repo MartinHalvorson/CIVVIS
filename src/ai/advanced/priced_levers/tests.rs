@@ -261,3 +261,70 @@ fn a_seat_that_plans_on_its_own_view_gets_its_settler_on_the_board() {
     assert!(given, "the lever was pulled");
     assert_eq!(with, without + 1, "the Settler stands on the played board");
 }
+
+/// A standing Spaceport on an owned tile of `owner`'s first city.
+fn give_pad(g: &mut Game, owner: usize) -> Pos {
+    let cid = g.player_city_ids(owner)[0];
+    let centre = g.cities[&cid].pos;
+    let pad = g.cities[&cid]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|pos| {
+            *pos != centre
+                && g.map
+                    .get(*pos)
+                    .is_some_and(|tile| tile.district.is_none() && !g.rules.is_water(tile))
+        })
+        .expect("the fixture city owns a free land tile");
+    let tile = g.map.tiles.get_mut(&pad).unwrap();
+    tile.owner_city = Some(cid);
+    tile.district = Some(crate::name!("spaceport"));
+    tile.pillaged = false;
+    tile.improvement = None;
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .districts
+        .insert(crate::name!("spaceport"), pad);
+    pad
+}
+
+/// The rivals' Spaceports are pillaged on turn 130 and every 20 turns after
+/// it, every 10 under the faster lever; ours is left standing.
+#[test]
+fn the_rival_pads_are_pillaged_on_the_levers_turns() {
+    let mut g = board();
+    let ours = give_pad(&mut g, 0);
+    let theirs = [give_pad(&mut g, 1), give_pad(&mut g, 2)];
+    let standing = |g: &Game, pad: Pos| !g.map.get(pad).unwrap().pillaged;
+    let mut slow = AdvancedAi::new();
+    slow.enable_price_rival_pads_disrupted();
+    g.turn = PADS_FROM_TURN - 1;
+    slow.pull_the_priced_levers(&mut g, 0);
+    assert!(theirs.iter().all(|pad| standing(&g, *pad)));
+    g.turn = PADS_FROM_TURN;
+    slow.pull_the_priced_levers(&mut g, 0);
+    assert!(theirs.iter().all(|pad| !standing(&g, *pad)));
+    assert!(standing(&g, ours));
+    assert_eq!(slow.priced_levers.pads_disrupted, 2);
+    assert_eq!(g.players[0].counters.get("price:pads_disrupted"), Some(&2));
+    // Repaired: the slower lever waits twenty turns, the faster one ten.
+    for pad in theirs {
+        g.map.tiles.get_mut(&pad).unwrap().pillaged = false;
+    }
+    g.turn = PADS_FROM_TURN + PADS_EVERY_OFTEN;
+    slow.pull_the_priced_levers(&mut g, 0);
+    assert!(theirs.iter().all(|pad| standing(&g, *pad)));
+    let mut often = AdvancedAi::new();
+    often.enable_price_rival_pads_disrupted_often();
+    often.pull_the_priced_levers(&mut g, 0);
+    assert!(theirs.iter().all(|pad| !standing(&g, *pad)));
+    for pad in theirs {
+        g.map.tiles.get_mut(&pad).unwrap().pillaged = false;
+    }
+    g.turn = PADS_FROM_TURN + PADS_EVERY;
+    slow.pull_the_priced_levers(&mut g, 0);
+    assert!(theirs.iter().all(|pad| !standing(&g, *pad)));
+    assert_eq!(slow.priced_levers.pads_disrupted, 4);
+}

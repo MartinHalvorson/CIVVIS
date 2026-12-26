@@ -2392,6 +2392,10 @@ struct Row {
     lone_settlers_seen_60: i64,
     #[serde(default)]
     lone_settler_turns: i64,
+    /// `price-rival-pads-disrupted` (#10664): the standing rival Spaceports
+    /// the lever pillaged.
+    #[serde(default)]
+    pads_disrupted: i64,
     /// ⭐ WHERE THIS SEAT STOOD IN THE TWO LANES THAT ACTUALLY BEAT US, and
     /// where the best rival stood.
     ///
@@ -3810,6 +3814,7 @@ fn row_for_seat(
         lone_settlers_seen: counter("lone_settler:seen"),
         lone_settlers_seen_60: counter("lone_settler:seen_60"),
         lone_settler_turns: counter("lone_settler:turns"),
+        pads_disrupted: counter("price:pads_disrupted"),
         commit_made: counter("commit:made"),
         commit_completed: counter("commit:completed"),
         commit_retargeted: counter("commit:retargeted"),
@@ -9003,6 +9008,7 @@ mod tests {
             lone_settlers_seen: 0,
             lone_settlers_seen_60: 0,
             lone_settler_turns: 0,
+            pads_disrupted: 0,
             commit_made: 0,
             commit_completed: 0,
             commit_retargeted: 0,

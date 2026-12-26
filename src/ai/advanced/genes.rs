@@ -3559,6 +3559,8 @@ pub const GENES: &[Gene] = &[
     // against 47. See `advanced/opportunistic_war/lone_settler.rs`.
     Gene { tag: "raid-takes-the-lone-settler", field: "raid_takes_the_lone_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_raid_takes_the_lone_settler, disable: AdvancedAi::disable_raid_takes_the_lone_settler },
     Gene { tag: "price-free-builder", field: "price_free_builder", kind: Kind::OptIn, enable: AdvancedAi::enable_price_free_builder, disable: AdvancedAi::disable_price_free_builder },
+    Gene { tag: "price-rival-pads-disrupted", field: "price_rival_pads_disrupted", kind: Kind::OptIn, enable: AdvancedAi::enable_price_rival_pads_disrupted, disable: AdvancedAi::disable_price_rival_pads_disrupted },
+    Gene { tag: "price-rival-pads-disrupted-often", field: "price_rival_pads_disrupted_often", kind: Kind::OptIn, enable: AdvancedAi::enable_price_rival_pads_disrupted_often, disable: AdvancedAi::disable_price_rival_pads_disrupted_often },
     Gene { tag: "price-meets-every-rival", field: "price_meets_every_rival", kind: Kind::OptIn, enable: AdvancedAi::enable_price_meets_every_rival, disable: AdvancedAi::disable_price_meets_every_rival },
     Gene { tag: "price-explorers-keep-near-home", field: "explorers_keep_near_home", kind: Kind::OptIn, enable: AdvancedAi::enable_price_explorers_keep_near_home, disable: AdvancedAi::disable_price_explorers_keep_near_home },
     // `advanced/spies_price_the_science_head.rs`: coordinate both Spy claims.

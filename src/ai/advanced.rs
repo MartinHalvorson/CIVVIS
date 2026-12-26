@@ -6857,6 +6857,13 @@ pub struct AdvancedAi {
     /// rival's Settlers are removed on turns 15 to 60. See
     /// `advanced/priced_levers.rs`. Off by default.
     price_neighbour_founds_nothing: bool,
+    /// `price-rival-pads-disrupted`: experiment lever, every rival Spaceport
+    /// is pillaged every 20 turns from turn 130. See
+    /// `advanced/priced_levers.rs`. Off by default.
+    price_rival_pads_disrupted: bool,
+    /// `price-rival-pads-disrupted-often`: the same every 10 turns. Off by
+    /// default.
+    price_rival_pads_disrupted_often: bool,
     /// What the `price-*` levers have done this game.
     priced_levers: priced_levers::Pulled,
     /// `outmatched-war-prices-the-army`: a missing land unit gains raw value
@@ -11811,6 +11818,8 @@ impl AdvancedAi {
             price_meets_every_rival: false,
             price_neighbour_loses_a_settler: false,
             price_neighbour_founds_nothing: false,
+            price_rival_pads_disrupted: false,
+            price_rival_pads_disrupted_often: false,
             priced_levers: priced_levers::Pulled::default(),
             outmatched_war_prices_the_army: false,
             opening_ranged_support: false,
