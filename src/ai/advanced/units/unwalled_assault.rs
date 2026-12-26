@@ -95,9 +95,11 @@ impl AdvancedAi {
             if !wins
                 && plan.target_city.is_some_and(|other| {
                     other != cid
-                        && g.cities
-                            .get(&other)
-                            .is_some_and(|c| c.wall_hp == 0 && c.hp <= 70)
+                        && g.cities.get(&other).is_some_and(|c| {
+                            self.air_assault_target_visible(g, pid, c.pos)
+                                && c.wall_hp == 0
+                                && c.hp <= 70
+                        })
                 })
             {
                 continue;
@@ -225,7 +227,7 @@ impl AdvancedAi {
         // Place units with the fewest options first. The movement previews
         // share their occupied tiles. Combat is priced from the forecast,
         // without ever playing through a damage roll to choose an order.
-        approaches.sort_unstable_by_key(|a| {
+        approaches.sort_unstable_by_key_shared(|a| {
             let u = &g.units[&a.uid];
             (
                 g.wdist(u.pos, target) != 1,
@@ -303,7 +305,7 @@ impl AdvancedAi {
                 });
             }
         }
-        placed.sort_unstable_by_key(|m| (m.reply - m.damage, Reverse(m.remaining), m.uid));
+        placed.sort_unstable_by_key_shared(|m| (m.reply - m.damage, Reverse(m.remaining), m.uid));
         for m in placed.iter().filter(|m| m.strikes) {
             orders.push(Action::Attack {
                 unit: m.uid,

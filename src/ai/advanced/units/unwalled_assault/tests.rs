@@ -133,6 +133,10 @@ fn leave_a_home_emergency_or_a_nearly_finished_siege_alone() {
     assert!(!ai.unwalled_assault(&mut g, 0, &plan));
     plan.strategy = GrandStrategy::Conquest;
     g.cities.get_mut(&capital).unwrap().hp = 40;
+    ai.observe_air_assault_frame(
+        BTreeSet::from([g.cities[&town].pos, g.cities[&capital].pos]),
+        0,
+    );
     assert!(!ai.unwalled_assault(&mut g, 0, &plan));
     g.cities.get_mut(&capital).unwrap().hp = 200;
     ai.forced_target_player = Some(1);
@@ -235,4 +239,23 @@ fn exposed_soldier_cannot_budget_two_attacks_under_concentrated_fire() {
     }
     assert!(ai.unwalled_assault(&mut g, 0, &plan));
     assert_eq!(g.cities[&town].owner, 0);
+}
+
+#[test]
+fn an_unseen_front_cannot_signal_when_to_cancel_the_visible_attack() {
+    let (g, ai, plan, town) = field();
+    let capital = plan.target_city.unwrap();
+    let mut orders = Vec::new();
+    for hp in [40, 200] {
+        let (mut g, mut ai) = (g.clone(), ai.clone());
+        g.cities.get_mut(&town).unwrap().hp = 20;
+        g.cities.get_mut(&capital).unwrap().hp = hp;
+        g.spawn_test_unit("infantry", 0, at(14, 10));
+        ai.observe_air_assault_frame(BTreeSet::from([g.cities[&town].pos]), 0);
+        let before = g.log.len();
+        assert!(ai.unwalled_assault(&mut g, 0, &plan));
+        assert_eq!(g.cities[&town].owner, 0);
+        orders.push(g.log.since(before).cloned().collect::<Vec<_>>());
+    }
+    assert_eq!(orders[0], orders[1]);
 }
