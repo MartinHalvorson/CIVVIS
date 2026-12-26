@@ -905,7 +905,7 @@
           <p class="rank-note" id="int-plans-note"></p>
           <p class="rank-note">
             One tournament batch of self-play: six players a game, a Continents map, Online speed, 250 turns.
-            A player aims for one of the six victories, either told which or left to choose.
+            A player aims for one of the six victories, told which or left to choose. Some are told to build up Production first and choose late.
             Six players share a game, so an even share of the wins is one in six.
           </p>
         </details>
@@ -1031,6 +1031,8 @@
       return node;
     };
     const fmt = (n) => Number(n).toLocaleString("en-US");
+    // "2026-11-05" is Nov 5.
+    const day = (iso) => { const [, m, d] = String(iso).split("-").map(Number); return "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[m - 1] + " " + d; };
     const pct = (x, digits) => (100 * x).toFixed(digits == null ? 1 : digits) + "%";
     const points = (x) => (x >= 0.005 ? "+" : x <= -0.005 ? "−" : "") + Math.abs(x).toFixed(2);
     // Bonferroni z-threshold for `n` simultaneous tests at alpha = 0.05 (Abramowitz & Stegun 26.2.23).
@@ -1264,7 +1266,7 @@
         else if (state.target === "production") line.append(" told to build industry first and name a victory late");
         else line.append(" told to aim for the " + AIM[state.target] + " victory" + (split && state.rule.split("+").includes(state.target) ? ", which these games do not allow" : ""));
         if (state.target !== "all") line.append(" · ", el("b", "", pct(rate(t))), " won (" + fmt(t.wins) + "); an even share is " + pct(1 / 6));
-        if (plans.began) line.append(" · snapshot " + plans.began);
+        if (plans.began) line.append(" · begun " + day(plans.began));
       };
 
       // What the turn is for: a column per span of turns, stacked to the
@@ -1467,7 +1469,7 @@
         return Math.max(range(t.wins, t.seats)[1], old ? rate(old) : 0);
       })))) / 20);
       const ringed = el("li");
-      if (past) ringed.append(el("i", "int-was-key"), "The batch of " + past.began);
+      if (past) ringed.append(el("i", "int-was-key"), "The games begun " + day(past.began));
       $("int-aims-key").append(ringed);
       for (const r of rules) {
         const button = el("button", "", RULES[r]);
@@ -1531,7 +1533,7 @@
               .map((v) => ({ colour: vcol(v), value: pct(t.won_by[v] / t.seats), name: "won by " + VICTORY[v], n: fmt(t.won_by[v]) }));
             const others = rules.filter((r) => r !== state.rule).map((r) => pct(rate(plans.rules[r].targets[a])) + " with " + ruled(r));
             showTip(event, AIM[a] + " · " + fmt(t.seats) + " players", parts, pct(rate(t)) + " won, 95% range " + between + ". An even share is " + pct(1 / 6) + "."
-              + (had(then, a) ? " In the batch of " + past.began + " it was " + pct(was(a)) + "." : "") + (others.length ? " It is " + listed(others) + "." : ""));
+              + (had(then, a) ? " In the games begun " + day(past.began) + " it was " + pct(was(a)) + "." : "") + (others.length ? " It is " + listed(others) + "." : ""));
           });
           row.addEventListener("pointerleave", hideTip);
           aimRows[a] = row;
@@ -1556,8 +1558,8 @@
         const turned = then ? apart(ends[top] || 0, games(ends), then.ends[top] || 0, games(then.ends)) : 0;
         const byRate = aims.slice().sort((a, b) => rate(now[b]) - rate(now[a]));
         const over = byRate.filter((a) => range(now[a].wins, now[a].seats)[0] > 1 / 6), under = byRate.filter((a) => range(now[a].wins, now[a].seats)[1] < 1 / 6);
-        const share = " an even share, one in six: ";
-        const beats = [over.length && "Above" + share + listed(over.map(aimed)) + ".", under.length && "Below" + (over.length ? ": " : share) + listed(under.map(aimed)) + "."].filter(Boolean);
+        const share = " than an even share, one in six: ";
+        const beats = [over.length && "Aims that win more" + share + listed(over.map(aimed)) + ".", under.length && "Aims that win less" + (over.length ? ": " : share) + listed(under.map(aimed)) + "."].filter(Boolean);
         const aimBar = clearOf(aims.length);
         const moved = then ? aims.filter((a) => had(then, a)).map((a) => [a, apart(now[a].wins, now[a].seats, then.targets[a].wins, then.targets[a].seats)])
           .filter(([, z]) => Math.abs(z) > aimBar).sort(([, y], [, z]) => Math.abs(z) - Math.abs(y)).slice(0, 3) : [];
@@ -1570,18 +1572,18 @@
         // From 2026-12-24 the votes stay put again, and the step is down.
         const why = held && (held.until ? big : top === "diplomatic") ? held : null;
         const did = why && big && (why.until || past.began < why.since);
-        const cause = !why ? "" : why.until ? "One change did it: self-play\u2019s World Congress votes stay where they are cast again. While every player moved them to the winning side, from " + why.since + ", "
-          + pct(why.moving[0] / why.moving[1], 0) + " of the same games ended in a Diplomatic victory. " : (did ? "One change did it: since " : "Since ") + why.since + " every player moves its World Congress votes to the winning side, as CIVVIS does in Civilization VI. Played without it, "
+        const cause = !why ? "" : why.until ? "One change did it: self-play\u2019s World Congress votes stay where they are cast again. While every player moved them to the winning side, from " + day(why.since) + ", "
+          + pct(why.moving[0] / why.moving[1], 0) + " of the same games ended in a Diplomatic victory. " : (did ? "One change did it: since " : "Since ") + day(why.since) + " every player moves its World Congress votes to the winning side, as CIVVIS does in Civilization VI. Played without it, "
           + pct(why.still[0] / why.still[1], 0) + " of the same games do. ";
         // With Diplomatic off a Diplomatic seat's wins are mostly Culture: a
         // seat with no victory to play for opens on it.
         const loose = plans.culture_since && state.rule !== "none" ? aims.filter((a) => a === "civvis" || state.rule.split("+").includes(a)) : [];
         const won = Object.fromEntries(VICTORIES.map((v) => [v, loose.reduce((sum, a) => sum + (Number((now[a].won_by || {})[v]) || 0), 0)]));
         const turnedTo = VICTORIES.every((v) => won[v] <= won.culture) && won.culture
-          ? "Since " + plans.culture_since + " a player with no victory to play for opens on Culture, not Science, and " + pct(won.culture / games(won), 0) + " of its wins are by Culture. " : "";
+          ? "Since " + day(plans.culture_since) + " a player with no victory of its own to aim for tries for Culture first, not Science, and " + pct(won.culture / games(won), 0) + " of its wins are by Culture. " : "";
         answer("int-aims-say", games(ends) > 0 && pct(ends[top] / games(ends), 0) + " of these games end in a " + VICTORY[top] + " victory"
-          + (big ? ", " + (turned > 0 ? "up" : "down") + " from " + pct(then.ends[top] / games(then.ends), 0) + " in the batch of " + past.began : "") + ".",
-        cause + turnedTo + beats.join(" ") + (!then || did ? "" : " Since " + (big ? "then" : past.began) + ", " + (moved.length
+          + (big ? ", " + (turned > 0 ? "up" : "down") + " from " + pct(then.ends[top] / games(then.ends), 0) + " in the games begun " + day(past.began) : "") + ".",
+        cause + turnedTo + beats.join(" ") + (!then || did ? "" : " Since " + (big ? "then" : day(past.began)) + ", " + (moved.length
           ? "by aim: " + listed(moved.map(([a, z]) => aimed(a) + (z > 0 ? " rose from " : " fell from ") + pct(was(a)) + " to " + pct(rate(now[a])))) + "."
           : "no aim has changed by more than chance.")));
       };
@@ -1731,19 +1733,19 @@
       });
       const COMMIT = /^[0-9a-f]{7,40}$/;
       const note = $("int-plans-note");
-      note.append("The players are those of the tournament batch begun " + plans.began + ", " + fmt(plans.games) + " games");
+      note.append("The players are those of the tournament batch begun " + day(plans.began) + ", " + fmt(plans.games) + " games");
       if (COMMIT.test(String(plans.commit))) {
-        const link = el("a", "", plans.commit);
+        const link = el("a", "", "the AI\u2019s code that day");
         link.href = "https://civvis.ai/github/commit/" + plans.commit;
         link.target = "_blank";
         link.rel = "noreferrer";
-        note.append(" of build ", link);
+        note.append(" (", link, ")");
       }
-      note.append(". A player has a posture from the turn it writes it down until it writes the next, and is counted until its game ends or it is out of it."
+      note.append(". A player keeps a posture from the turn it picks it until it picks the next, and is counted until its game ends or it is knocked out."
         + " By how far through the game, a game that ended on turn 110 and one that ended on turn 250 are both cut into 50 parts, and a player counts once in each part it played through."
         + " In a tournament each player also has its own random mix of rules, so these are the plans of many slightly different agents, not of one."
         + (rules.length > 1 ? " The batch's games take turns at which victories are allowed: " + listed(rules.map(ruled)) + ". " + (split ? "Each chart counts one set at a time." : "The other charts count them together.") : "")
-        + (past ? " The batch of " + past.began + " is " + fmt(past.games) + " games of build " + past.commit
+        + (past ? " The batch begun " + day(past.began) + " is " + fmt(past.games) + " games with the AI of that day"
           + "; it is compared only with games that allowed the same victories, and a change is told when it is clear of chance among all " + aims.length + " aims." : ""));
       $("int-plans").hidden = false;
       drawPlans = () => { drawPostures(); drawSmalls(); };
@@ -2046,7 +2048,7 @@
           $("int-apart-title").textContent = "The rules that depend on which victories are on";
           $("int-apart-say").append(el("b", "", "What " + fmt(depend.length) + " of " + counted(split.priced) + " " + (depend.length === 1 ? "is" : "are") + " worth depends on which victories are allowed."),
             both ? " " + fmt(both) + (both === 1 ? " helps" : " help") + " under one set of victories and " + (both === 1 ? "costs" : "cost") + " wins under another." : "");
-          $("int-apart-sub").textContent = "Win-rate points a rule adds, in the batches of " + split.from + " to " + split.to + ", each known to about " + margin(medianApartSe) + ". The charts above add all three kinds of game together.";
+          $("int-apart-sub").textContent = "Win-rate points a rule adds, in the batches of " + day(split.from) + " to " + day(split.to) + ", each known to about " + margin(medianApartSe) + ". The charts above add all three kinds of game together.";
           for (const [cls, text] of [
             ["", "All victories (" + fmt(split.games[0]) + " games)"],
             [" is-rel", "Diplomatic off, Religious on (" + fmt(split.games[1]) + " games)"],
@@ -2059,7 +2061,7 @@
         } else {
           $("int-apart-say").append(el("b", "", "What " + fmt(depend.length) + " of " + counted(split.priced) + " " + (depend.length === 1 ? "is" : "are") + " worth depends on whether a Diplomatic victory is allowed."),
             both ? " " + fmt(both) + (both === 1 ? " helps" : " help") + " in one kind of game and " + (both === 1 ? "costs" : "cost") + " wins in the other." : "");
-          $("int-apart-sub").textContent = "Win-rate points a rule adds, in the batches of " + split.from + " to " + split.to + ", each known to about " + margin(medianApartSe) + ". The charts above add both kinds of game together.";
+          $("int-apart-sub").textContent = "Win-rate points a rule adds, in the batches of " + day(split.from) + " to " + day(split.to) + ", each known to about " + margin(medianApartSe) + ". The charts above add both kinds of game together.";
           for (const [cls, text] of [["", "Diplomatic allowed (" + fmt(split.games[0]) + " games)"], [" is-off", "Diplomatic off (" + fmt(split.games[1]) + " games)"]]) {
             const item = el("li"), mark = el("i", "int-apart-key" + cls);
             item.append(mark, text);

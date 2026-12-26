@@ -56,17 +56,17 @@ PATTERN = "test_*.py"
 #: Start long files while other workers still have work. In 16 hosted runs
 #: on 2026-12-26 the ranker was among the two slowest every time, yet it
 #: started 306th of 315. Refresh from the individual file timings printed
-#: by run_all. These are the eight longest by median plus the web asset
-#: tests, which would otherwise start 313th of 315.
+#: by run_all. The recorder suite no longer needs a head start now that its
+#: pipe closes promptly. The web asset tests would otherwise start 313th.
 START_FIRST = (
     "test_train_decision_ranker.py",
     "test_mutate.py",
-    "test_ops_win_clips.py",
     "test_harness_share.py",
     "test_civvis_collab.py",
     "test_wasm_gene_prune.py",
     "test_silent_genes.py",
     "test_live_status.py",
+    "test_hotseat_release_gate.py",
     "test_web_assets.py",
 )
 
@@ -85,10 +85,8 @@ def files_at_a_time(cores: int | None, hosted: bool = True) -> int:
     that is doing something else too.
 
     ★ ONE FILE TO A CORE LEFT MORE THAN A CORE IDLE. Some of the longest files
-    wait on child processes and timers (`test_ops_win_clips.py` takes 31 s on
-    a hosted runner whatever runs beside it), and a place that is waiting is
-    a core doing nothing: four at a time on four cores used 2.6 to 2.7 of
-    them. Measured on 2026-12-13, every setting on each of three hosted
+    wait on child processes and timers. Four files at a time on four cores
+    used 2.6 to 2.7 of them. Measured on 2026-12-13 on each of three hosted
     runners (#7449), in seconds for the whole suite:
 
         at a time     runner A   runner B   runner C

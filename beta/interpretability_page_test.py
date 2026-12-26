@@ -141,6 +141,12 @@ def made_plans() -> dict:
     }
 
 
+def said_day(iso: str) -> str:
+    """"2026-11-05" as the page writes it: Nov 5."""
+    _, month, day = iso.split("-")
+    return f"{'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()[int(month) - 1]} {int(day)}"
+
+
 class OneTurn(unittest.TestCase):
     def test_a_step_is_sorted_by_what_its_name_says_it_does(self):
         for name, kind in (
@@ -1261,8 +1267,8 @@ class Drawn(unittest.TestCase):
         self.assertEqual(top, "diplomatic")
         self.assertTrue(aims.startswith(
             f"{100 * ends[top] / sum(ends.values()):.0f}% of these games end in a Diplomatic victory, up from "
-            f"{100 * held[top] / sum(held.values()):.0f}% in the batch of {self.plans['before']['began']}. "
-            f"Above an even share, one in six: {listed(above)}. Below: {listed(below)}. "), aims)
+            f"{100 * held[top] / sum(held.values()):.0f}% in the games begun {said_day(self.plans['before']['began'])}. "
+            f"Aims that win more than an even share, one in six: {listed(above)}. Aims that win less: {listed(below)}. "), aims)
         # The measure the kinds differ most in, at the last mark half the
         # seats of each still play: it read turn 225, where 8 in 100 did.
         marks = max(i for i in range(len(self.plans["marks"])) if all(2 * targets[aim]["at_marks"][i] >= targets[aim]["seats"] for aim in rate))
@@ -1357,7 +1363,7 @@ class Drawn(unittest.TestCase):
         said = self.read("document.getElementById('int-aims-say').textContent")
         since = said[said.index("Since then, by aim: "):]
         self.assertEqual(re.findall(r"(its own choice|[A-Z][a-z]+) (rose|fell) from", since), [(name, way) for _, name, way in sorted(moved, reverse=True)])
-        self.assertIn("The batch of " + before["began"], self.read("document.getElementById('int-aims-key').textContent"))
+        self.assertIn("The games begun " + said_day(before["began"]), self.read("document.getElementById('int-aims-key').textContent"))
 
     def test_a_kind_of_seat_the_batch_before_did_not_have_stands_alone(self):
         # ProdMaxxer's seats came to the tables on 2026-12-24. The batch before
@@ -1373,7 +1379,7 @@ class Drawn(unittest.TestCase):
         rows = json.loads(self.read("""JSON.stringify([...document.querySelectorAll("#int-aims .int-aim")].map((row) => {
             row.dispatchEvent(new PointerEvent("pointermove"));
             const tip = document.getElementById("int-tip").textContent;
-            return [row.querySelector(".int-aim-name").textContent, !!row.querySelector(".int-aim-was"), tip.includes("In the batch of 2026-11-01 it was ")]; }))"""))
+            return [row.querySelector(".int-aim-name").textContent, !!row.querySelector(".int-aim-was"), tip.includes("In the games begun Nov 1 it was ")]; }))"""))
         self.assertEqual(len(rows), 7)
         for name, ringed, told in rows:
             with self.subTest(name):
@@ -1388,13 +1394,13 @@ class Drawn(unittest.TestCase):
         # seat's World Congress votes began to move onto the winning side.
         page = self.stage / "votes.html"
         told = {"since": "2026-12-15", "moving": [140, 160], "still": [51, 160]}
-        for began, opens, moves in (("2026-12-11", "One change did it: since 2026-12-15 every player", False), ("2026-12-16", "Since 2026-12-15 every player", True)):
+        for began, opens, moves in (("2026-12-11", "One change did it: since Dec 15 every player", False), ("2026-12-16", "Since Dec 15 every player", True)):
             plans = {**self.plans, "began": "2026-12-23", "votes": told, "before": {**self.plans["before"], "began": began}}
             page.write_text(interpretability_page.fill(PAGE, {**self.record, "plans": plans}), encoding="utf-8")
             self.opened(1440, page.as_uri())
             said = self.read("document.getElementById('int-aims-say').textContent")
-            self.assertIn(f" in the batch of {began}. {opens} moves its World Congress votes to the winning side, as CIVVIS does in Civilization VI. "
-                          "Played without it, 32% of the same games do. Above an even share", said)
+            self.assertIn(f" in the games begun {said_day(began)}. {opens} moves its World Congress votes to the winning side, as CIVVIS does in Civilization VI. "
+                          "Played without it, 32% of the same games do. Aims that win more than an even share", said)
             # What each kind of seat gained or lost since is that change's
             # doing too, unless the batch before is from after it.
             self.assertEqual("by aim: " in said, moves, said)
@@ -1410,7 +1416,7 @@ class Drawn(unittest.TestCase):
         told = {"since": "2026-12-15", "until": "2026-12-25", "moving": [140, 160], "still": [51, 160]}
         ends = lambda diplomatic: {name: {"diplomatic": diplomatic, "science": 3000 - diplomatic}.get(name, 0) for name in self.plans["rules"]["none"]["ends"]}
         dealt = lambda rules, diplomatic: {**rules, "none": {**rules["none"], "ends": ends(diplomatic)}}
-        for was, cause in ((2700, "One change did it: self-play\u2019s World Congress votes stay where they are cast again. While every player moved them to the winning side, from 2026-12-15, "
+        for was, cause in ((2700, "One change did it: self-play\u2019s World Congress votes stay where they are cast again. While every player moved them to the winning side, from Dec 15, "
                                   "88% of the same games ended in a Diplomatic victory. "), (1000, "")):
             before = self.plans["before"]
             plans = {**self.plans, "began": "2026-12-25", "votes": told, "rules": dealt(self.plans["rules"], 990),
@@ -1418,7 +1424,7 @@ class Drawn(unittest.TestCase):
             page.write_text(interpretability_page.fill(PAGE, {**self.record, "plans": plans}), encoding="utf-8")
             self.opened(1440, page.as_uri())
             said = self.read("document.getElementById('int-aims-say').textContent")
-            self.assertTrue(said.startswith("67% of these games end in a Science victory" + (", up from 10% in the batch of 2026-12-18. " if cause else ". ") + cause), said)
+            self.assertTrue(said.startswith("67% of these games end in a Science victory" + (", up from 10% in the games begun Dec 18. " if cause else ". ") + cause), said)
             self.assertEqual("World Congress" in said, bool(cause), said)
             self.assertEqual("by aim: " in said, not cause, said)
 
@@ -1434,9 +1440,9 @@ class Drawn(unittest.TestCase):
                 kind["won_by"] = {"science": kind["wins"] - kind["wins"] * culture // 4, "culture": kind["wins"] * culture // 4}
             page.write_text(interpretability_page.fill(PAGE, {**self.record, "plans": plans}), encoding="utf-8")
             self.opened(1440, page.as_uri())
-            self.assertNotIn("opens on Culture", self.read(say))
+            self.assertNotIn("tries for Culture first", self.read(say))
             self.read(off)
-            self.assertEqual("Since 2026-12-23 a player with no victory to play for opens on Culture, not Science, and 75% of its wins are by Culture. " in self.read(say), told, self.read(say))
+            self.assertEqual("Since Dec 23 a player with no victory of its own to aim for tries for Culture first, not Science, and 75% of its wins are by Culture. " in self.read(say), told, self.read(say))
 
     def test_each_set_of_victories_is_drawn_and_compared_by_itself(self):
         # Over all the sets a Diplomatic seat fell from 33.8% to 19.1% when
@@ -1451,7 +1457,7 @@ class Drawn(unittest.TestCase):
             key: [...document.querySelectorAll("#int-aims-key li")].filter((li) => li.offsetWidth).map((li) => li.textContent).pop() })"""))
         every = read()
         self.assertEqual(every["sets"], [["Every victory", "true"], ["Diplomatic off", "false"]])
-        self.assertEqual((every["rings"], every["key"]), (7, "The batch of 2026-11-01"))
+        self.assertEqual((every["rings"], every["key"]), (7, "The games begun Nov 1"))
         self.read("document.querySelector('#int-rules [data-rule=\"diplomatic\"]').click()")
         off = read()
         self.assertEqual([pressed for _, pressed in off["sets"]], ["false", "true"])
@@ -1459,8 +1465,8 @@ class Drawn(unittest.TestCase):
         self.assertTrue(off["table"].startswith("Its own choice1,00017017.0%"), off["table"])
         # The batch before dealt no such games: nothing is set against it.
         self.assertEqual((off["rings"], off["body"], off["key"]), (0, 7, "95% range"))
-        self.assertEqual(off["say"], "77% of these games end in a Science victory. Above an even share, one in six: Science and Culture. "
-                                     "Below: Score and Religious.")
+        self.assertEqual(off["say"], "77% of these games end in a Science victory. Aims that win more than an even share, one in six: Science and Culture. "
+                                     "Aims that win less: Score and Religious.")
 
 
 class TheSiteList(unittest.TestCase):

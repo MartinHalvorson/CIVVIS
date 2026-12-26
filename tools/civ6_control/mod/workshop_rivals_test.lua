@@ -232,6 +232,27 @@ for _, id in ipairs({0,6,9}) do
 end
 assert(not h:active(1,"GUARD"))
 assert(not h.env.GameEvents.CivvisRivalsActive(1,999))
+do
+    -- The game asks about every strategy. A cached no needs no player
+    -- calls. A cached yes must still yield to the app or a human immediately.
+    local row, reads = world(), 0
+    assert(not row:active(1,"GUARD"))
+    local alive = row.p.IsAlive
+    row.p.IsAlive = function(...) reads = reads + 1 return alive(...) end
+    assert(not row:active(1,"GUARD") and reads == 0)
+    assert(row:active(1,"WORKS") and reads == 1)
+    row.env.ExposedMembers.CivvisAiFixRest = ",2,"
+    assert(not row:active(1,"WORKS"))
+    row:start(1)
+    assert(next(row.p.properties) == nil)
+    row.env.ExposedMembers.CivvisAiFixRest = nil
+    row.p.IsHuman = constant(true)
+    assert(not row:active(1,"WORKS"))
+    row.p.IsHuman = constant(false)
+    assert(row:active(1,"WORKS"))
+    row.turn, reads = row.turn + 1, 0
+    assert(not row:active(1,"GUARD") and reads > 0)
+end
 -- How a rival stands: none of these is an objective.
 local standing = {WORKS = true, PEACE = true, CALM = true, FULL = true, WARY = true, SHRINES = true, STAGES = true, CAMPS = true}
 local seen = {}
@@ -977,9 +998,15 @@ local function localDefense()
     row.info.Units[5]={UnitType="UNIT_SCOUT",Domain="DOMAIN_LAND",Combat=10,PromotionClass="PROMOTION_CLASS_RECON"}
     local directions={{1,0},{1,-1},{0,-1},{-1,0},{-1,1},{0,1}}
     local lookups, visible, detected, at, occupant = 0, false, false, {}, {}
+    local plots, coordinates = 0, 0
+    row.env.Map.GetPlot=function(x,y)
+        return {GetX=constant(x),GetY=constant(y),IsCoastalLand=constant(true)}
+    end
     row.env.Map.GetAdjacentPlot=function(x,y,i)
         local dir=directions[i+1]
-        return {GetX=constant(x+dir[1]),GetY=constant(y+dir[2])}
+        plots = plots + 1
+        return {GetX=function() coordinates = coordinates + 1 return x+dir[1] end,
+            GetY=function() coordinates = coordinates + 1 return y+dir[2] end}
     end
     row.env.PlayersVisibility={[1]={
         IsVisible=function(_,x,y) return visible and at[x..","..y] or false end,
@@ -1005,12 +1032,15 @@ local function localDefense()
     end
     place(3,1,3,4)
     assert(row:active(1,"SCREEN") and row:active(1,"CAMPUS") and lookups==0)
+    assert(plots > 0 and coordinates == plots * 2, "one coordinate pair per plot, including the third ring")
+    local first = plots
     visible=true
     row:next()
     assert(row:active(1,"SCREEN") and not row:active(1,"GUARD") and lookups==2)
     detected=true
     row:next()
     assert(row:active(1,"GUARD") and not row:active(1,"CAMPUS"), "threat before the breach")
+    assert(plots == first, "reuse the rings, never the visibility or the units")
     at={}
     row.turn=row.turn+4
     assert(row:active(1,"CAMPUS") and row:active(1,"SCREEN"), "a distant war cannot freeze research")

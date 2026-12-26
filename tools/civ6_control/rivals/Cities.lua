@@ -550,16 +550,18 @@ end
 -- Production into Science, for which the next launch often waits.
 local spaceEngineers = {GREAT_PERSON_INDIVIDUAL_ROBERT_GODDARD = true, GREAT_PERSON_INDIVIDUAL_SERGEI_KOROLEV = true,
     GREAT_PERSON_INDIVIDUAL_WERNHER_VON_BRAUN = true}
-local function peopleForSpace()
+local function peopleForSpace(scientist)
     local people = Game.GetGreatPeople and Game.GetGreatPeople()
-    local scientist, engineer = false, false
+    local engineer = false
     for _, entry in ipairs(people and read(people, "GetTimeline", {}) or {}) do
-        local person = entry.Individual and GameInfo.GreatPersonIndividuals[entry.Individual]
-        if person and (entry.Claimant == nil or entry.Claimant == -1) then
+        local person = (entry.Claimant == nil or entry.Claimant == -1)
+            and entry.Individual and GameInfo.GreatPersonIndividuals[entry.Individual]
+        if person then
             -- From the Atomic Era on the Scientists who help a launch are next in line.
-            if person.GreatPersonClassType == "GREAT_PERSON_CLASS_SCIENTIST" and GameInfo.Eras[person.EraType].ChronologyIndex
+            if not scientist and person.GreatPersonClassType == "GREAT_PERSON_CLASS_SCIENTIST" and GameInfo.Eras[person.EraType].ChronologyIndex
                 >= GameInfo.Eras.ERA_ATOMIC.ChronologyIndex then scientist = true end
             if spaceEngineers[person.GreatPersonIndividualType] then engineer = true end
+            if scientist and engineer then break end
         end
     end
     return scientist, engineer
@@ -1372,7 +1374,7 @@ end
 
 function directCities(id, lane, job, support, picked)
     local player = Players[id]
-    if not eligible(player) or not (CityManager and CityManager.RequestOperation) then return end
+    if not eligible(player, id) or not (CityManager and CityManager.RequestOperation) then return end
     cityTypes()
     spaceJob[id] = (job == "PORT" or job == "LAUNCH" or job == "RESEARCH" or job == "LASER") and job or nil
     local taken, ports = {}, {}
@@ -1381,7 +1383,8 @@ function directCities(id, lane, job, support, picked)
     if guard and job ~= "LASER" then strengthenStrikes(player, taken) end
     local diplo, atWar = player:GetDiplomacy(), false
     for _, other in ipairs(PlayerManager.GetAliveMajors()) do
-        if other:GetID() ~= id and read(diplo, "IsAtWarWith", false, other:GetID()) then atWar = true end
+        local rival = other:GetID()
+        if rival ~= id and read(diplo, "IsAtWarWith", false, rival) then atWar = true break end
     end
     -- ProdMaxxer asks for one profitable Builder before its Settler, including before four cities.
     if lane == "foundry" and not guard and job ~= "LASER" then sendBuilders(player, taken, atWar, nil, 40 * speedCost() / 100) end
@@ -1402,11 +1405,8 @@ function directCities(id, lane, job, support, picked)
         if lane ~= "foundry" then sendBuilders(player, taken, atWar, site) end
     end
     local campus, zone = GameInfo.Projects.PROJECT_ENHANCE_DISTRICT_CAMPUS, GameInfo.Projects.PROJECT_ENHANCE_DISTRICT_INDUSTRIAL_ZONE
-    local science, engineer = false, false
-    if lane == "moonshot" and job ~= "LASER" and not guard and campus and zone then
-        science, engineer = peopleForSpace()
-        science = science or job == "PORT" or job == "LAUNCH" or job == "RESEARCH"
-    end
+    local projects = lane == "moonshot" and job ~= "LASER" and not guard and campus and zone
+    local science, engineer, safe
     -- Civ VI applies these orders after the callback. Ask for a single
     -- Diplomatic Quarter even if several cities offer it on the same turn.
     local quarter = GameInfo.Districts.DISTRICT_DIPLOMATIC_QUARTER
@@ -1418,10 +1418,13 @@ function directCities(id, lane, job, support, picked)
     if picked then
         specialty = lane == "siege" and job == "AIR" and airPlan or job == "INDUSTRY" and lane == "moonshot" and cityPlans.foundry or cityPlans[lane]
     end
-    -- With a soldier for every city the next one can wait too.
-    local safe = (science or engineer) and soldiers(player) >= player:GetCities():GetCount()
-    -- With a soldier for every city the next one can wait too.
-    local plenty = soldiers(player) >= player:GetCities():GetCount()
+    -- Only count soldiers when a boost or a project might displace a
+    -- unit. The same coverage rule applies to both throughout this pass.
+    local function canSpare(current)
+        if not GameInfo.Units[current] then return true end
+        if safe == nil then safe = soldiers(player) >= player:GetCities():GetCount() end
+        return safe
+    end
     -- No city works for a boost on the defensive, and then no technology waits for one.
     earning[id] = nil
     local boosts = not guard and job ~= "LASER" and boostJobs(player, taken, lane, atWar) or {}
@@ -1456,9 +1459,14 @@ function directCities(id, lane, job, support, picked)
         if not order and not guard and not taken[city:GetID()] and (idle or others or canWait(current, atWar, picked and lane == "siege")) then order = plan() end
         local wonder = current and GameInfo.Buildings[current]
         if not order and not guard and not taken[city:GetID()] and not (wonder and wonder.IsWonder)
-            and (idle or canWait(current, atWar) and (plenty or not GameInfo.Units[current])) then order = boostOrder(player, city, queue, boosts) end
-        if not order and (science or engineer) and not taken[city:GetID()] and current ~= campus.Hash and current ~= zone.Hash
-            and (idle or canWait(current, atWar) and (safe or not GameInfo.Units[current])) then
+            and (idle or canWait(current, atWar) and canSpare(current)) then order = boostOrder(player, city, queue, boosts) end
+        if not order and projects and not taken[city:GetID()] and current ~= campus.Hash and current ~= zone.Hash
+            and (idle or canWait(current, atWar) and canSpare(current)) then
+            -- Only a city free to run a project needs the Great Person list.
+            -- Share it for this pass, never across another rival's turn.
+            if science == nil then
+                science, engineer = peopleForSpace(job == "PORT" or job == "LAUNCH" or job == "RESEARCH")
+            end
             if science and canMake(queue, campus) then order = buildOrder(campus, "PROJECT")
             elseif engineer and canMake(queue, zone) then order = buildOrder(zone, "PROJECT") end
         end

@@ -40,6 +40,7 @@ import argparse
 from dataclasses import dataclass
 import json
 import math
+from operator import mul
 from pathlib import Path
 import random
 import sys
@@ -629,6 +630,11 @@ def make_listwise_steps(
     return tuple(steps)
 
 
+def _dot(weights: Sequence[float], row: Sequence[float]) -> float:
+    # Keep the same products and summation order for reproducible training.
+    return sum(map(mul, weights, row))
+
+
 def _pairwise_loss_and_grad(
     weights: Sequence[float], pairs: Sequence[PairExample], l2: float
 ) -> tuple[float, list[float]]:
@@ -637,7 +643,7 @@ def _pairwise_loss_and_grad(
     loss = 0.0
     grad = [0.0] * dim
     for pair in pairs:
-        logit = sum(w * x for w, x in zip(weights, pair.diff))
+        logit = _dot(weights, pair.diff)
         prob = stable_sigmoid(logit)
         if logit >= 0.0:
             pair_loss = logit + math.log1p(math.exp(-logit)) - pair.label * logit
@@ -661,8 +667,17 @@ def _plackett_luce_loss_and_grad(
     total_w = sum(s.weight for s in steps)
     loss = 0.0
     grad = [0.0] * dim
+    previous_rows = ()
+    logits = []
     for step in steps:
-        logits = [sum(w * x for w, x in zip(weights, row)) for row in step.z_rows]
+        # make_listwise_steps removes the winner at each rank. The remaining
+        # rows keep their scores for this evaluation, even when the targets
+        # change. Check the rows themselves since one seed has many decisions.
+        if len(previous_rows) == len(step.z_rows) + 1 and previous_rows[1:] == step.z_rows:
+            logits = logits[1:]
+        else:
+            logits = [_dot(weights, row) for row in step.z_rows]
+        previous_rows = step.z_rows
         max_l = max(logits)
         exps = [0.0 if (l - max_l) < -700.0 else math.exp(l - max_l) for l in logits]
         sum_e = sum(exps)
@@ -864,7 +879,7 @@ def select_l2_and_temperature_pairwise(
         for tr_p, va_p in fold_cache:
             w = fit_pairwise_logistic(tr_p, l2=l2)
             for pair in va_p:
-                oof_logits.append(sum(wi * xi for wi, xi in zip(w, pair.diff)))
+                oof_logits.append(_dot(w, pair.diff))
                 oof_labels.append(pair.label)
         bce = 0.0
         for logit, y in zip(oof_logits, oof_labels):
@@ -932,9 +947,7 @@ def select_l2_and_temperature_listwise(
         for tr_steps, va_top1 in fold_cache:
             w = fit_plackett_luce(tr_steps, l2=l2)
             for step in va_top1:
-                logits = tuple(
-                    sum(wi * xi for wi, xi in zip(w, row)) for row in step.z_rows
-                )
+                logits = tuple(_dot(w, row) for row in step.z_rows)
                 oof_entries.append((logits, step.target_probs))
                 probs = stable_softmax(logits)
                 for p, q in zip(probs, step.target_probs):
@@ -1247,11 +1260,11 @@ def train_and_evaluate(
         )
 
     train_probs = [
-        stable_sigmoid(sum(w * x for w, x in zip(weights, p.diff)) / temperature)
+        stable_sigmoid(_dot(weights, p.diff) / temperature)
         for p in train_pairs
     ]
     val_probs = [
-        stable_sigmoid(sum(w * x for w, x in zip(weights, p.diff)) / temperature)
+        stable_sigmoid(_dot(weights, p.diff) / temperature)
         for p in val_pairs
     ]
     train_pair_metrics = evaluate_pairwise(train_probs, [p.label for p in train_pairs])
