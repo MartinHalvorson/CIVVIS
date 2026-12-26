@@ -956,6 +956,9 @@ ALIASES = {
     "enhance_district_holy_site": "holy_site_prayers",
     "enhance_district_industrial_zone": "industrial_zone_logistics",
     "enhance_district_theater": "theater_square_festival",
+    # A Water Park runs the same project under a row of its own.
+    "water_bread_and_circuses": "bread_and_circuses",
+    "water_carnival": "carnival",
     "launch_exoplanet_expedition": "exoplanet_expedition",
     "launch_mars_base": "launch_mars_colony",
     "orbital_laser": "lagrange_laser_station",
@@ -2676,6 +2679,11 @@ def project_projects(database: Database) -> dict[str, dict]:
             entry["completion_gpp"] = gpp[name]
         if conversions.get(name):
             entry["ongoing_yields"] = conversions[name]
+        # Two rows may be one project of ours, open in either of two districts.
+        first = projected.get(name)
+        if first:
+            entry["alternate_districts"] = {entry["district"]}
+            entry["district"] = first["district"]
         projected[name] = entry
     return projected
 
@@ -3394,6 +3402,8 @@ def ours_projects() -> dict[str, dict]:
         for key in ("district", "tech", "completion_gpp", "ongoing_yields"):
             if entry.get(key):
                 row[key] = entry[key]
+        if entry.get("alternate_districts"):
+            row["alternate_districts"] = set(entry["alternate_districts"])
         out[name] = row
     return out
 
