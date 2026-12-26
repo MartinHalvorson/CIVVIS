@@ -162,6 +162,7 @@ use crate::reasoning::Journal;
 
 pub mod rival_army;
 pub mod rival_moods;
+pub mod rival_wonders;
 
 use self::rival_moods::Moods;
 
@@ -688,6 +689,7 @@ impl Ai for PacedSeat {
             }
             if pace.live_army {
                 rival_army::keep(g, pid, pace.seed);
+                rival_wonders::keep(g, pid);
             }
             // The war footing ends on its clock or at peace with every seat
             // the knob declared on; the drawn lane returns.
