@@ -20,6 +20,8 @@ mod great_library;
 #[cfg(test)]
 mod market_price_tests;
 #[cfg(test)]
+mod point_percent_tests;
+#[cfg(test)]
 mod space_race;
 
 pub(super) const GP_KIND_NAMES: [&str; 9] = [
@@ -1263,6 +1265,24 @@ impl Game {
                 }
             }
         }
+        // Collectivism's -50% is a row of each city's, as the Governor's +100%
+        // is (`EFFECT_ADJUST_CITY_GREAT_PERSON_POINTS_MODIFIER`): both scale
+        // what the city itself earns and nothing the empire adds.
+        let policy_pct = if let Some(pct) = fast_policy_pct {
+            pct
+        } else if has_policies {
+            self.policy_effect(pid, great_people_pct_name)
+        } else {
+            0.0
+        };
+        let city_percent = |cid: u32| {
+            let governor = if has_governors {
+                self.governor_effect(pid, cid, great_people_pct_name)
+            } else {
+                0.0
+            };
+            1.0 + (governor + policy_pct) / 100.0
+        };
         self.cities.with_ids_for_owner(pid, |cids| {
             for &cid in cids {
                 let c = &self.cities[&cid];
@@ -1562,11 +1582,7 @@ impl Game {
                 if !any_city_gpp {
                     continue;
                 }
-                let city_multiplier = if has_governors {
-                    1.0 + self.governor_effect(pid, c.id, great_people_pct_name) / 100.0
-                } else {
-                    1.0
-                };
+                let city_multiplier = city_percent(c.id);
                 for slot in 0..9 {
                     if city_present[slot] {
                         earn_present[slot] = true;
@@ -1661,8 +1677,8 @@ impl Game {
                             // The Prophet's row is the Holy Site's, so the
                             // Governor multiplies it; the other two are the
                             // empire's.
-                            let city_multiplier = if has_governors && building.is_none() {
-                                1.0 + self.governor_effect(pid, c.id, great_people_pct_name) / 100.0
+                            let city_multiplier = if building.is_none() {
+                                city_percent(c.id)
                             } else {
                                 1.0
                             };
@@ -1672,42 +1688,30 @@ impl Game {
                 }
             });
         }
-        let policy_pct = if let Some(pct) = fast_policy_pct {
-            pct
-        } else if has_policies {
-            self.policy_effect(pid, great_people_pct_name)
-        } else {
-            0.0
-        };
-        let mult = 1.0 + (self.gov_effects(pid).great_people_pct + policy_pct) / 100.0;
+        // The empire's percentages are one kind of row and add up: Classical
+        // Republic's 15, a leader's 50 and the 100 of the Patronage resolution
+        // (`docs/FIDELITY.md`, "Great Person bonuses add up").
+        let empire_pct = self.gov_effects(pid).great_people_pct;
         let has_congress = !self.active_congress_effects.is_empty();
+        let empire_multiplier = |kind: &str| {
+            let congress_pct = if !has_congress {
+                0.0
+            } else if self.congress_effect_active("patronage", "A", kind) {
+                100.0
+            } else if self.congress_effect_active("patronage", "B", kind) {
+                return 0.0;
+            } else {
+                0.0
+            };
+            1.0 + (empire_pct + self.leader_great_person_pct(pid, kind) + congress_pct) / 100.0
+        };
         for slot in 0..9 {
             if earn_present[slot] {
-                let kind = GP_KIND_NAMES[slot];
-                let congress_mult = if !has_congress {
-                    1.0
-                } else if self.congress_effect_active("patronage", "A", kind) {
-                    2.0
-                } else if self.congress_effect_active("patronage", "B", kind) {
-                    0.0
-                } else {
-                    1.0
-                };
-                let leader_mult = mult + self.leader_great_person_pct(pid, kind) / 100.0;
-                earn_slots[slot] *= leader_mult * congress_mult;
+                earn_slots[slot] *= empire_multiplier(GP_KIND_NAMES[slot]);
             }
         }
-        for (t, amt) in earn_extra.iter_mut() {
-            let congress_mult = if !has_congress {
-                1.0
-            } else if self.congress_effect_active("patronage", "A", t) {
-                2.0
-            } else if self.congress_effect_active("patronage", "B", t) {
-                0.0
-            } else {
-                1.0
-            };
-            *amt *= mult * congress_mult;
+        for (kind, amount) in earn_extra.iter_mut() {
+            *amount *= empire_multiplier(kind);
         }
         (earn_slots, earn_present, earn_extra)
     }

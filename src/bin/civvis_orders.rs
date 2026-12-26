@@ -4461,7 +4461,7 @@ fn append_next_production_hints(
             None => ai.preview_live_production_after_end_turn(planned_game, 0, cid),
         };
         let Some(item) = item else { continue };
-        let Some(name) = civ6_live_build_name(&item, planned_game) else {
+        let Some(name) = civ6_live_build_name(&item, planned_game, cid) else {
             continue;
         };
         // The hint is a CIVVIS choice that the host has not consumed yet.  Keep
