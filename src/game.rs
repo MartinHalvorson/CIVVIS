@@ -44,6 +44,8 @@ pub static SEAT_SECRET: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 /// SCRATCH `--seat-sight`: 0 off, 1 and 2 when the measured seats go for Printing,
 /// 3 they are given its level of sight from the chairs' median turn.
 pub static SEAT_SIGHT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// SCRATCH `--seat-arms`: see `Game::militia_or_garrison_strength`; 0 is off.
+pub static SEAT_ARMS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 /// SCRATCH `--rival-sight`: the chairs have Printing's level of sight from the
 /// turns RHAI v5 learns it.
 pub static RIVAL_SIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

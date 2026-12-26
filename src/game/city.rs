@@ -2559,6 +2559,14 @@ impl Game {
                 .then(|| spec.strength + self.unit_formation_bonus(u) - wounded_penalty(u.hp))
             })
             .fold(0.0, f64::max);
+        // SCRATCH `--seat-arms T`: from turn T the measured seat's cities count
+        // one unit of 36 as built (a Horseman or a Swordsman), for nothing.
+        let from = crate::game::SEAT_ARMS.load(std::sync::atomic::Ordering::Relaxed);
+        let strongest_built = if from > 0 && self.turn >= from && self.is_handicap_exempt(owner) {
+            strongest_built.max(36.0)
+        } else {
+            strongest_built
+        };
         (strongest_built - 10.0).max(garrison).max(10.0)
     }
 
