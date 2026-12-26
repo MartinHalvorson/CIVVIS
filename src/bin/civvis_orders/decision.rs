@@ -20,6 +20,9 @@ use super::*;
 /// experimental gene from growing the already busy turn-decider signature.
 #[derive(Clone, Copy)]
 pub(super) struct DecisionArm<'a> {
+    /// A named roster already carries its complete genome. Reapplying
+    /// the live ledger here can erase a row's own switches on every turn.
+    pub(super) roster_plan: bool,
     pub(super) war_from_plan: bool,
     pub(super) forced_on: &'a [&'a str],
     pub(super) withheld: &'a [String],
@@ -51,9 +54,11 @@ pub(super) fn decide(
     // measurement arms play the controller the bridge deploys. The names were
     // checked before the first board was read; a registry that has drifted since must
     // not turn a treatment arm into the deployment arm in the middle of a game.
-    if let Err(why) = configure_live_bridge(ai, arm.forced_on, arm.withheld) {
-        eprintln!("civvis-orders: {why}");
-        std::process::exit(2);
+    if !arm.roster_plan {
+        if let Err(why) = configure_live_bridge(ai, arm.forced_on, arm.withheld) {
+            eprintln!("civvis-orders: {why}");
+            std::process::exit(2);
+        }
     }
     ai.observe_native_duel_aluminum_offer(state);
     ai.observe_native_embrasure(state);
