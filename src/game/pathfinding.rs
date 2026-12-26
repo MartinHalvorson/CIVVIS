@@ -128,7 +128,7 @@ impl TravRuleFlags {
             if id >= feature_impassable.len() {
                 feature_impassable.resize(id + 1, false);
             }
-            feature_impassable[id] = spec.impassable;
+            feature_impassable[id] = spec.impassable || wonder_visits::closed_to_routes(name);
         }
         let mut district_naval_passage = Vec::new();
         let mut district_defensible = Vec::new();
