@@ -497,6 +497,17 @@ impl<T> FromIterator<(String, T)> for SpecMap<T> {
     }
 }
 
+impl<T> FromIterator<(Name, T)> for SpecMap<T> {
+    /// A table of what was worked out about some of the ruleset's names.
+    fn from_iter<I: IntoIterator<Item = (Name, T)>>(iter: I) -> Self {
+        let ordered: BTreeMap<Name, T> = iter.into_iter().collect();
+        let mut map = SpecMap::default();
+        (map.keys, map.values) = ordered.into_iter().unzip();
+        map.reindex();
+        map
+    }
+}
+
 impl<T> Extend<(String, T)> for SpecMap<T> {
     fn extend<I: IntoIterator<Item = (String, T)>>(&mut self, iter: I) {
         for (key, value) in iter {
@@ -554,6 +565,22 @@ mod tests {
         let keys: Vec<&str> = map.keys().map(|name| name.as_str()).collect();
         assert_eq!(keys, ["archer", "slinger", "warrior"]);
         assert_eq!(map.values().copied().collect::<Vec<_>>(), [2, 3, 1]);
+    }
+
+    #[test]
+    fn a_table_of_rows_is_asked_by_name() {
+        let [archer, slinger, warrior] = ["archer", "slinger", "warrior"].map(Name::new);
+        let rows: SpecMap<i32> = [(warrior, 1), (archer, 2)].into_iter().collect();
+        assert_eq!(rows.get_interned(archer), Some(&2));
+        assert_eq!(rows.get_interned(warrior), Some(&1));
+        assert_eq!(rows.get_interned(slinger), None);
+        assert!(rows.keys().eq([&archer, &warrior]));
+        assert_eq!((rows["archer"], rows.len()), (2, 2));
+        // Of two rows for one name the later stands, as in any map.
+        let rows: SpecMap<i32> = [(archer, 1), (archer, 2)].into_iter().collect();
+        assert_eq!((rows[archer], rows.len()), (2, 1));
+        let none: SpecMap<i32> = std::iter::empty::<(Name, i32)>().collect();
+        assert_eq!(none.get_interned(archer), None);
     }
 
     #[test]
