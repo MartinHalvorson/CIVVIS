@@ -23564,7 +23564,9 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			end
 			if verb == "MOVE_TO" and row._civvis_stationary_exact == true then
 				-- Never arm the route tail from a newly capped partial move.
-				if not CivvisQueue.pathLandsThisTurn(unit, x, y) then return false, "move_waypoint_quote_changed"; end
+				if not CivvisQueue.pathLandsThisTurn(unit, x, y, row._civvis_transit) then
+					return false, "move_waypoint_quote_changed";
+				end
 			elseif verb == "MOVE_TO" and cfg.CapMovesToReach ~= false then
 				local capped, why = CivvisBoard.capToTurn(unit, x, y);
 				if capped == false then
@@ -28917,7 +28919,7 @@ CivvisQueue.WALK_STALL_TICKS = 10;
 -- 62 replan boards and added 0.013, 0.002 and 0.036 s a turn; all 11, 7 and
 -- 120 late walks landed inside it.
 CivvisQueue.WATCH_LAND_TICKS = 3;
-CivvisQueue.pathLandsThisTurn = function(unit, x, y)
+CivvisQueue.pathLandsThisTurn = function(unit, x, y, expected)
 	return try(function()
 		local destination = Map.GetPlotIndex(x, y);
 		local path = UnitManager.GetMoveToPathEx(unit, destination);
@@ -28925,9 +28927,61 @@ CivvisQueue.pathLandsThisTurn = function(unit, x, y)
 		local n = 0;
 		for _ in pairs(path.plots) do n = n + 1; end
 		if n < 2 or path.plots[n] ~= destination then return false; end
+		if expected ~= nil then
+			if n ~= #expected then return false; end
+			for i, plot in ipairs(expected) do
+				if path.plots[i] ~= plot then return false; end
+				local t = tonumber(path.turns[i]);
+				if i > 1 and (t == nil or not (t >= 0 and t <= 1)) then return false; end
+			end
+		end
 		local last = tonumber(path.turns[n]);
 		return last ~= nil and last <= 1;
 	end, false) == true;
+end;
+-- civvis-20261223T170821Z t70: the 53 HP Chariot died at (42,32).
+-- The plan crossed two Archers to (42,35). The first Archer's plot
+-- cannot be a destination. Ask for the final plot only if the game
+-- quotes exactly those steps in one move, including the occupied ones.
+CivvisQueue.throughColumn = function(player, pid, turn, rows, index, unit, ordered)
+	if unit:GetDamage() <= 0 then return nil; end
+	local subject = unit:GetID();
+	local x, y = unit:GetX(), unit:GetY();
+	local expected = { Map.GetPlotIndex(x, y) };
+	local hostile = CivvisBoard.hostilePlots(pid);
+	local last = index - 1;
+	for i = index, #rows do
+		local row = rows[i];
+		if row.kind == "unit" and tonumber(row.subject) == subject then
+			if i ~= last + 1 or row.verb ~= "MOVE_TO" or ordered[i] or row._civvis_escort_shadow == true
+					or CivvisBoard.civilianHoldReason(row) or CivvisQueue.warPending(player, pid, row, turn) then
+				return nil;
+			end
+			local dx, dy = tonumber(row.x), tonumber(row.y);
+			if dx == nil or dy == nil or Map.GetPlotDistance(x, y, dx, dy) ~= 1 then return nil; end
+			local target = Map.GetPlotIndex(dx, dy);
+			local plot = Map.GetPlotByIndex(target);
+			if plot == nil or plot:IsWater() ~= false or plot:IsImpassable() ~= false
+					or PlayersVisibility[pid]:IsVisible(dx, dy) ~= true or hostile[dx .. "," .. dy] then return nil; end
+			expected[#expected + 1] = target;
+			x, y, last = dx, dy, i;
+		end
+	end
+	if last <= index then return nil; end
+	for _, holder in ipairs(CivvisQueue.holdersAt(player, x, y) or {}) do
+		if holder.class ~= "FORMATION_CLASS_CIVILIAN" then return nil; end
+	end
+	for prior = 1, index - 1 do
+		local sent = rows[prior];
+		if sent.kind == "unit" and sent.verb == "MOVE_TO" and CivvisQueue.departing[tonumber(sent.subject)]
+				and tonumber(sent.x) == x and tonumber(sent.y) == y then return nil; end
+	end
+	local params = { [UnitOperationTypes.PARAM_X] = x, [UnitOperationTypes.PARAM_Y] = y };
+	if not CivvisQueue.pathLandsThisTurn(unit, x, y, expected)
+			or CivvisLedger.warStarters(unit, x, y) ~= nil
+			or not canOperate(unit, OP["UNITOPERATION_MOVE_TO"], params) then return nil; end
+	rows[last]._civvis_transit = expected;
+	return last;
 end;
 -- Native T9 Gilgamesh t57: a 35-HP War-Cart's first destination held our
 -- Slinger, whose actual order was UPGRADE, not a departure. The refused first
@@ -28938,9 +28992,13 @@ end;
 -- the native host actually quotes a complete route to in this turn.
 CivvisQueue.aroundStationaryStack = function(player, pid, turn, rows, index, subject, ordered)
 	if cfg.CivvisDecides ~= true or cfg.Hotseat == true or cfg.CapMovesToReach == false
-			or cfg.Difficulty ~= "DIFFICULTY_DEITY" or cfg.MapScript ~= "Pangaea.lua"
-			or cfg.MapSize ~= "MAPSIZE_DUEL" or cfg.GameSpeed ~= "GAMESPEED_ONLINE"
-			or type(cfg.RunTag) ~= "string" or not cfg.RunTag:match("^civvis%-t9%-") then return nil; end
+			or cfg.Difficulty ~= "DIFFICULTY_DEITY" or cfg.GameSpeed ~= "GAMESPEED_ONLINE"
+			or type(cfg.RunTag) ~= "string" then return nil; end
+	local duel = cfg.MapScript == "Pangaea.lua" and cfg.MapSize == "MAPSIZE_DUEL"
+			and cfg.RunTag:match("^civvis%-t9%-");
+	local column = cfg.MapScript == "Continents.lua" and cfg.MapSize == "MAPSIZE_SMALL"
+			and cfg.RunTag:match("^civvis%-");
+	if not duel and not column then return nil; end
 	local row, nextRow = rows[index], rows[index + 1];
 	if row.verb ~= "MOVE_TO" or row._civvis_escort_shadow == true
 			or nextRow == nil or nextRow.kind ~= "unit"
@@ -28975,6 +29033,12 @@ CivvisQueue.aroundStationaryStack = function(player, pid, turn, rows, index, sub
 			end
 		end
 		if not stationary then return nil; end
+		if column then
+			if #PlayerManager.GetAliveMajorIDs() ~= 6 then return nil; end
+			local cap, why = CivvisBoard.capToTurn(unit, x, y);
+			if cap ~= false or why ~= "no_path" then return nil; end
+			return CivvisQueue.throughColumn(player, pid, turn, rows, index, unit, ordered);
+		end
 		if #PlayerManager.GetAliveMajorIDs() ~= 2
 				or Game.IsVictoryEnabled("VICTORY_CONQUEST") ~= true
 				or Game.IsVictoryEnabled("VICTORY_SCORE") ~= true
