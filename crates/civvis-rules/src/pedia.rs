@@ -205,7 +205,10 @@ fn difficulty_facts(spec: &DifficultySpec, levels: usize) -> Vec<(String, String
             })
             .collect();
         listed.sort();
-        say("AI's extra units at the start", listed.join(", "));
+        say(
+            "AI starts with",
+            format!("{} more than you", listed.join(", ")),
+        );
     }
     for building in &spec.starting_buildings {
         if building.minor_only {
@@ -226,9 +229,9 @@ fn difficulty_facts(spec: &DifficultySpec, levels: usize) -> Vec<(String, String
     }
     if spec.human_camp_gold != 0.0 {
         say(
-            "Your Barbarian Outposts",
+            "Barbarian Outposts",
             format!(
-                "{} Gold {} for each one you clear",
+                "{} Gold {} to you for each one you clear",
                 number(spec.human_camp_gold.abs()),
                 if spec.human_camp_gold > 0.0 {
                     "more"
