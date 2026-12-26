@@ -146,8 +146,6 @@ pub(in crate::game) struct AmenityRuleTables {
     pub(super) buildings: SpecMap<BuildingAmenities>,
     pub(in crate::game) building_housing: SpecMap<BuildingHousing>,
     pub(super) regional_buildings: SpecMap<RegionalBuilding>,
-    /// The buildings that bear on how an empire's luxuries are shared out.
-    pub(super) luxury_buildings: SpecMap<()>,
     pub(super) resources: SpecMap<ResourceEntry>,
     pub(in crate::game) districts: SpecMap<DistrictEntry>,
     pub(in crate::game) wonders: SpecMap<WonderEntry>,
@@ -221,7 +219,6 @@ impl AmenityRuleTables {
             buildings: buildings(rules),
             building_housing: building_housing(rules),
             regional_buildings: regional_buildings(rules),
-            luxury_buildings: luxury_buildings(rules),
             resources: resources(rules),
             districts: districts(rules),
             wonders: wonders(rules),
@@ -380,25 +377,6 @@ fn regional_buildings(rules: &Rules) -> SpecMap<RegionalBuilding> {
         (building, row)
     });
     rows.collect()
-}
-
-fn luxury_buildings(rules: &Rules) -> SpecMap<()> {
-    let bears_on_amenities = |effect: &String| {
-        ["amenit", "regional", "power", "luxury"]
-            .iter()
-            .any(|part| effect.contains(part))
-    };
-    let rows = rules.buildings.iter().filter(|(&building, spec)| {
-        spec.amenity != 0.0
-            || spec.regional_range > 0
-            || !spec.regional_group.is_empty()
-            || spec.power != 0.0
-            || spec.worship_belief.is_some()
-            || spec.district == Some(crate::name!("government_plaza"))
-            || building == AmenityNames::get().stadium
-            || spec.effects.keys().any(bears_on_amenities)
-    });
-    rows.map(|(&building, _)| (building, ())).collect()
 }
 
 fn resources(rules: &Rules) -> SpecMap<ResourceEntry> {
