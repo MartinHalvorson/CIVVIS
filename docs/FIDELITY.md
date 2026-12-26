@@ -10047,8 +10047,8 @@ of the rows differ between the two expansions. One paid too little:
 - **City Park.** `CITY_PARK_GOVERNOR_CULTURE` adjusts the plot's yield by 3 while Liang
   has Parks and Recreation in the city. That comes on top of the Park's own 1
   (`Improvement_YieldChanges`), so it is 4 in all. The simulator took 3 for the whole.
-  No Park stood in 350 logged games, so this rests on the row and on the Fishery's, which
-  has the same form.
+  The logs agree: three rivals built one, on two Hills and a Snow Hill, and each tile went
+  from 0 Culture to 4 (350 games; only a city with Liang's promotion can build a Park).
 
 One was in doubt and is right:
 
@@ -11119,10 +11119,13 @@ of a unit's fortify turns was followed:
 - A religious unit that attacks loses it too.
 - A unit that marches with its partner gives up its own.
 
-The logs bear out the first point. On such a tile 355 soldiers that had just walked
-there read 2, and still did a turn later. Of 66 that had fought from one, 58 read 0
-before the turn passed and 0 after it, and so did 127 that had not. 🟡 Why those 127
-stood at 0 is not known. The other two points rest on the library alone.
+The logs bear out the first point. In 350 games 525 soldiers that had just walked onto
+such a tile read 2, and still did a turn later. Of 41 that had fought from one, 36 read 0
+before the turn passed and 0 after it. The Wonders have to be finished: on our own Mont
+St. Michel and Alhambra, 80 of 82 soldiers that had not fought read 2 once the Wonder
+stood, and 15 of 16 read 0 while it was being built. (An earlier count here looked for the
+improvements in the wrong field of the log and saw only the Wonders.) The other two
+points rest on the library alone.
 
 The computer players were written while an idle soldier dug in by itself. At the end of
 its turn each now orders Fortify for the soldiers it gave nothing to do
