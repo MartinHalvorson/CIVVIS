@@ -4937,10 +4937,10 @@ fn a_positive_tie_pays_both_leaders_and_still_spends_the_lockout() {
     for player in &game.players {
         let winner = player.id < 2;
         assert_eq!(player.dvp, dvp[player.id] + i64::from(winner));
-        assert_eq!(
-            player.diplomatic_favor,
-            favor[player.id] + if winner { 50.0 } else { 0.0 }
-        );
+        // The second of two leaders is in the bottom band, whose prize at the
+        // World's Fair has no Favor.
+        let paid = if player.id == 0 { 50.0 } else { 0.0 };
+        assert_eq!(player.diplomatic_favor, favor[player.id] + paid);
     }
     assert!(
         game.competition_lockout_until["EMERGENCY_WORLDS_FAIR"] > game.turn,
