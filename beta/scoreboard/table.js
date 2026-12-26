@@ -285,7 +285,9 @@
         if (level) who.append(make("span", "fair-elo-level", level), " ");
         // A name may take more lines on a phone, broken between its words
         // (MoonshotMaven's are two) and never inside a version's date.
-        for (const part of String(rest).split(/(\([^)]*\))|(?<=[a-z])(?=[A-Z])/)) {
+        const parts = String(rest).split(/(\([^)]*\))/).flatMap((part, at) =>
+          at % 2 ? part : part.replace(/([a-z])(?=[A-Z])/g, "$1\n").split("\n"));
+        for (const part of parts) {
           if (!part) continue;
           if (ai.firstChild && part[0] !== "(") ai.append(make("wbr"));
           ai.append(part[0] === "(" ? make("span", "", part) : part);

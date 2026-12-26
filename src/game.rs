@@ -700,6 +700,7 @@ mod governor_posts;
 mod healing;
 /// Housing: a city's housing, its sources, and its effect on growth. See
 /// `game/housing.rs`.
+mod holdings;
 mod housing;
 /// Loyalty: city loyalty, its pressures and effects, and Free Cities. See
 /// `game/loyalty.rs`.
@@ -3844,15 +3845,6 @@ struct PlannedRoute {
     /// stopping tile. Looking up the unit's live position makes repeated
     /// calls before a move harmless and advances naturally after one.
     path: Vec<Pos>,
-}
-
-/// Everything a player's luxury access is counted from, taken once rather
-/// than once per luxury: their own connected resources, those of the
-/// city-states they are suzerain of, and those of an Amani host.
-struct LuxuryHoldings {
-    own: crate::fast_map::FastMap<Name, i32>,
-    clients: Vec<crate::fast_map::FastMap<Name, i32>>,
-    amani: Option<crate::fast_map::FastMap<Name, i32>>,
 }
 
 /// Everything one Loyalty tick needs to apply atomically. Free Cities keep
@@ -13001,7 +12993,8 @@ impl Game {
 
     /// Announce agenda stances that have changed since last turn. A leader
     /// says nothing while merely indifferent, which keeps the log to the
-    /// moments a relationship actually turned.
+    /// moments a relationship actually turned, and nothing to a civilization
+    /// it has not met: what it makes of them is told when they meet.
     fn process_agendas(&mut self) {
         const THRESHOLD: f64 = 15.0;
         let majors: Vec<usize> = self
@@ -13056,7 +13049,7 @@ impl Game {
                 1.0
             };
             for subject in majors.iter().copied() {
-                if subject == observer {
+                if subject == observer || !self.has_met(observer, subject) {
                     continue;
                 }
                 let raw = match measure.as_str() {
@@ -13091,7 +13084,14 @@ impl Game {
                 let message = match stance {
                     1 => format!("{observer_civ} approves of {subject_civ} ({agenda_name})"),
                     -1 => format!("{observer_civ} disapproves of {subject_civ} ({agenda_name})"),
-                    _ => format!("{observer_civ}'s view of {subject_civ} has cooled"),
+                    _ if previous < 0 => {
+                        format!(
+                            "{observer_civ} no longer disapproves of {subject_civ} ({agenda_name})"
+                        )
+                    }
+                    _ => format!(
+                        "{observer_civ} no longer approves of {subject_civ} ({agenda_name})"
+                    ),
                 };
                 self.note(subject, "Diplomacy", message.clone(), None);
                 self.note(observer, "Diplomacy", message, None);
@@ -14996,6 +14996,10 @@ impl Game {
     /// works it out once rather than re-deciding every city-state's patron for
     /// each luxury in the ruleset.
     fn suzerained_minors(&self, pid: usize) -> Vec<usize> {
+        let player = &self.players[pid];
+        if player.envoys.is_empty() && player.governor_roster.is_empty() {
+            return Vec::new();
+        }
         self.players
             .iter()
             .filter(|player| player.is_city_state() && self.suzerain_of(player.id) == Some(pid))
