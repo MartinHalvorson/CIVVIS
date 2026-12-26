@@ -384,16 +384,17 @@ def game_pids(timeout_s: float = GAME_PIDS_TIMEOUT_S) -> list[int]:
 
     On Windows there is no `ps`; the process table is read in-process
     (`windows_processes`) and matched on the executable names in
-    `WINDOWS_GAME_EXES`, which are the Steam depot's and unmeasured.
+    `WINDOWS_GAME_EXES`, which are the Steam depot's and unmeasured. There an
+    `OSError` is Windows short of memory, so UNKNOWN again: the last listing.
     """
     global _LAST_GAME_PIDS
     if on_windows():
         try:
             _LAST_GAME_PIDS = [pid for pid, name in windows_processes()
                                if name.lower() in {exe.lower() for exe in WINDOWS_GAME_EXES}]
-            return list(_LAST_GAME_PIDS)
         except OSError:
-            return []
+            pass
+        return list(_LAST_GAME_PIDS)
     # Use zero-fork libproc on macOS unless a test mocked `subprocess.run`.
     if sys.platform == "darwin" and subprocess.run is _REAL_SUBPROCESS_RUN:
         fast = _macos_game_pids_libproc()

@@ -113,9 +113,7 @@ impl<'a> UnitReadback<'a> {
             "ENTER_FORMATION" => {
                 self.still_ours(|unit| Verdict::of(unit.formation_count > 1, "not_in_formation"))
             }
-            "EXIT_FORMATION" => {
-                self.still_ours(|unit| Verdict::of(unit.formation_count <= 1, "still_in_formation"))
-            }
+            "EXIT_FORMATION" => self.exit_formation(),
 
             "REPAIR" => {
                 verify_builder_repair(turn, before.frame, self.id, order.pos, tiles, evidence)
@@ -352,6 +350,35 @@ impl<'a> UnitReadback<'a> {
             };
             why.to_string()
         }))
+    }
+
+    fn exit_formation(&self) -> Verdict {
+        let all = self.all;
+        if self.events("order_refused").any(|event| {
+            event["ctx"] == "agent"
+                && event["verb"] == self.op
+                && event["frame"].as_u64() == Some(u64::from(all.before.frame))
+        }) {
+            return Verdict::failed("host_refused_exit_formation");
+        }
+        // The computer can pair a Settler and its guard again between turns.
+        // A later board of the issuing turn can show the split even if the
+        // next turn opens with the pair linked again, or the Settler spent.
+        if let Some(was) = self.was.filter(|unit| unit.formation_count > 1) {
+            let separated = |state: &civvis::mirror::StateSnapshot| {
+                state.turn == all.turn
+                    && state.frame > all.before.frame
+                    && own_unit(state, self.id).is_some_and(|unit| {
+                        unit.kind == was.kind
+                            && unit.player == was.player
+                            && unit.formation_count == 1
+                    })
+            };
+            if all.later.states.iter().any(separated) {
+                return Verdict::Verified;
+            }
+        }
+        self.still_ours(|unit| Verdict::of(unit.formation_count <= 1, "still_in_formation"))
     }
 
     fn fortify(&self) -> Verdict {

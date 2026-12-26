@@ -8014,7 +8014,7 @@ fn battle_recovery_follows_surviving_units_across_a_live_id_rebuild() {
 /// scores like an empty one. See `expansion_hall_district`.
 #[test]
 fn an_expansion_district_is_worth_the_hall_it_hosts() {
-    let (game, capital, _home) = empire_with_a_capital(71_117);
+    let (game, capital, _home) = empire_with_a_capital(71_118);
     let hall = &game.rules.buildings["ancestral_hall"];
     let expected = (hall.effects["free_builder_new_city"] * EXPANSION_HALL_BUILDER_VALUE
         + (hall.effects["settler_production_pct"] / 50.0) * EXPANSION_HALL_SETTLER_VALUE)

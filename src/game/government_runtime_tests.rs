@@ -751,9 +751,9 @@ fn corporate_libertarianism_gates_production_and_rewards_improved_resources() {
     install_test_district(&mut game, city, "encampment");
     let baseline = without_government(&game);
     assert!(
-        (game.city_yields(city).production - baseline.city_yields(city).production * 1.10).abs()
+        (game.city_yields(city).production - baseline.city_yields(city).production * 1.20).abs()
             < 1e-9,
-        "the two eligible districts grant one city modifier, not two"
+        "the Encampment has a row of its own"
     );
     game.map.tiles.get_mut(&commercial_hub).unwrap().pillaged = true;
     let encampment = game.cities[&city]
@@ -874,7 +874,8 @@ fn synthetic_technocracy_powers_cities_boosts_projects_and_reduces_tourism() {
         .wonders
         .insert(crate::name!("pyramids"), city_position);
     let baseline = without_government(&game);
-    assert!((game.tourism_per_turn(0) - baseline.tourism_per_turn(0) * 0.90).abs() < 1e-9);
+    let whole = (baseline.tourism_per_turn(0) * 0.90).trunc();
+    assert_eq!(game.tourism_per_turn(0), whole);
 }
 
 /// `GovernmentTierRequirement` (`Expansion1_Buildings.xml`): the Plaza's

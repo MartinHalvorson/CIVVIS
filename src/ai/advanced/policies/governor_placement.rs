@@ -224,8 +224,8 @@ impl AdvancedAi {
             .filter_map(|state| state.city)
             .collect();
         self.relocate_amani_for_suzerain_flip(g, pid, plan.strategy, &mut occupied);
-        self.relocate_curator_pingala(g, pid, &mut occupied);
-        self.relocate_vertical_integration_magnus(g, pid, &mut occupied);
+        self.relocate_curator_pingala(g, pid, plan, &mut occupied);
+        self.relocate_vertical_integration_magnus(g, pid, plan, &mut occupied);
     }
 
     fn relocate_amani_for_suzerain_flip(
@@ -242,7 +242,7 @@ impl AdvancedAi {
             return;
         };
         if state.disabled_until > g.turn
-            || g.turn < state.assigned_turn.saturating_add(10)
+            || !self.governor_can_move_after(g, pid, "amani", 10)
             || !g.cities.get(&cur_city).is_some_and(|c| c.owner != pid)
         {
             return;
@@ -254,10 +254,30 @@ impl AdvancedAi {
         if (!suz_without && suz_with) || (suz_without && raw <= best_rival + 1) {
             return;
         }
+        // advanced_envoys has already spent on the disposable live board.
+        // The bridge may defer or withhold that order. Wait for a host read
+        // before relying on the lead at either end of Amani's move.
+        let mut pending = BTreeSet::new();
+        if self.live_governor_assignment_adapter {
+            for (seat, action) in g.log.iter().rev() {
+                match action {
+                    Action::EndTurn => break,
+                    Action::SendEnvoy { player } if *seat == pid => {
+                        pending.insert(*player);
+                    }
+                    _ => {}
+                }
+            }
+            if pending.contains(&cur_minor) {
+                return;
+            }
+        }
         let best_flip = g
             .players
             .iter()
-            .filter(|p| p.alive && p.is_city_state() && p.id != cur_minor)
+            .filter(|p| {
+                p.alive && p.is_city_state() && p.id != cur_minor && !pending.contains(&p.id)
+            })
             .flat_map(|p| g.player_city_ids(p.id))
             .filter(|cid| {
                 !occupied.contains(cid) && g.may_post_governor(pid, crate::name!("amani"), *cid)
@@ -294,20 +314,31 @@ impl AdvancedAi {
         }
     }
 
-    fn relocate_curator_pingala(&self, g: &mut Game, pid: usize, occupied: &mut BTreeSet<u32>) {
+    fn relocate_curator_pingala(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        occupied: &mut BTreeSet<u32>,
+    ) {
         let Some(state) = g.players[pid].governor_roster.get("pingala").cloned() else {
             return;
         };
         let Some(cur_city) = state.city else {
             return;
         };
+        let Some(old) = g.cities.get(&cur_city) else {
+            return;
+        };
         if state.disabled_until > g.turn
-            || g.turn < state.assigned_turn.saturating_add(12)
+            || old.owner != pid
+            || !self.governor_can_move_after(g, pid, "pingala", 12)
             || !state.promotions.contains("curator")
-            || !g
-                .cities
-                .get(&cur_city)
-                .is_some_and(|c| c.owner == pid && c.loyalty >= 85.0)
+            || !self.governor_dividend_safe_city(g, pid, cur_city, plan)
+            // Curator and Space Initiative can both be active. Do not
+            // trade an established launch bonus for a larger collection.
+            || (state.promotions.contains("space_initiative")
+                && old.districts.keys().any(|d| g.district_family(*d) == "spaceport"))
         {
             return;
         }
@@ -323,6 +354,7 @@ impl AdvancedAi {
             })
             .map(|cid| (cid, Self::city_curator_great_works(Some(&housed), cid)))
             .filter(|(_, gw)| *gw >= cur_gw + 3 && *gw >= 3)
+            .filter(|(cid, _)| self.governor_dividend_safe_city(g, pid, *cid, plan))
             .max_by_key(|&(cid, gw)| (gw, std::cmp::Reverse(cid)))
             .map(|(cid, _)| cid);
         if let Some(target_city) = best {
@@ -345,6 +377,7 @@ impl AdvancedAi {
         &self,
         g: &mut Game,
         pid: usize,
+        plan: &StrategicPlan,
         occupied: &mut BTreeSet<u32>,
     ) {
         let Some(state) = g.players[pid].governor_roster.get("magnus").cloned() else {
@@ -354,11 +387,11 @@ impl AdvancedAi {
             return;
         };
         if state.disabled_until > g.turn
-            || g.turn < state.assigned_turn.saturating_add(12)
+            || !self.governor_can_move_after(g, pid, "magnus", 12)
             || !state.promotions.contains("vertical_integration")
+            || !self.governor_dividend_safe_city(g, pid, cur_city, plan)
             || !g.cities.get(&cur_city).is_some_and(|c| {
                 c.owner == pid
-                    && c.loyalty >= 85.0
                     && !matches!(c.queue.first(), Some(Item::Unit { unit }) if unit == "settler")
             })
         {
@@ -376,6 +409,7 @@ impl AdvancedAi {
                         .keys()
                         .any(|d| g.district_family(*d) == "spaceport")
                     && g.may_post_governor(pid, crate::name!("magnus"), *cid)
+                    && self.governor_dividend_safe_city(g, pid, *cid, plan)
             })
             .map(|cid| (cid, Self::regional_iz_sources_in_range(g, pid, cid)))
             .filter(|(_, iz)| *iz >= cur_iz + 2 && *iz >= 2)

@@ -1,6 +1,6 @@
 //! Connect nearby strategic deposits for the committed bomber wing.
 
-use super::{AdvancedAi, VictoryTarget};
+use super::AdvancedAi;
 use crate::game::{Action, Game};
 use crate::world::TileBits;
 use crate::Pos;
@@ -14,9 +14,7 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
-        if !self.air_surge_enabled()
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
-        {
+        if !self.air_surge_enabled() || !self.surge_plays_domination(g) {
             return None;
         }
         let builder = g.units.get(&uid)?;

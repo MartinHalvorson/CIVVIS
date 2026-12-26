@@ -89,7 +89,7 @@ impl AdvancedAi {
 
     fn air_resource_wing_reserved(&self, g: &Game, pid: usize) -> bool {
         if !self.air_surge_enabled()
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || !self.surge_plays_domination(g)
             || !g.players[pid]
                 .techs
                 .contains(&Name::new(air_surge::AIR_SURGE_GOAL_TECH))
