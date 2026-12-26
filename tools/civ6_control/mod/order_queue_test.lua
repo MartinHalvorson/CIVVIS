@@ -607,6 +607,94 @@ check("late move callback releases the attack", ops(144),
 check("late arrival drains the queue", queue.pendingCount(), 0)
 check("late arrival lands the queued strike", field(lastEvent("orders_queue"), "strikes_landed"), 1)
 
+-- The computer seat gets a completion event while the accepted move is
+-- still on its origin. The host refuses a second walk without saying why.
+do
+	local config
+	for i = 1, 60 do
+		local name, value = debug.getupvalue(applyOrders, i)
+		if name == "cfg" then config = value; break end
+	end
+	local solo, grace = rawget(config, "SoloSeat"), rawget(config, "OrderQueueGraceTicks")
+	local oldPath, oldCan, oldBusy = UnitManager.GetMoveToPathEx, UnitManager.CanStartOperation, UI.IsGameCoreBusy
+	local oldResults, oldTypes = rawget(_G, "UnitOperationResults"), rawget(_G, "OperationResultsTypes")
+	local oldLocale = rawget(_G, "Locale")
+	Locale = { Lookup = tostring }
+	UnitOperationResults, OperationResultsTypes = { FAILURE_REASONS = "failure" }, { ALL = 1 }
+	UI.IsGameCoreBusy = function() return false end
+	local reads
+	local function start(single, activity, reason, verb, skipFrame, pathSize)
+		reset()
+		LOG = {}
+		rawset(config, "SoloSeat", single)
+		rawset(config, "OrderQueueGraceTicks", 13)
+		UnitManager.GetMoveToPathEx, UnitManager.CanStartOperation = oldPath, oldCan
+		host.units[156] = { id = 156, kind = "UNIT_ARCHER", x = 4, y = 3, moves = 2, activity = activity }
+		local opening = row(156, "MOVE_TO", 5, 3)
+		if not skipFrame then opening.frame = 0 end
+		applyOrders(player, PID, 7, { opening, row(156, verb or "RANGE_ATTACK", 7, 3) })
+		for _ = 1, 4 do queue.drain(player, PID, 7) end
+		reads = 0
+		UnitManager.GetMoveToPathEx = function()
+			reads = reads + 1
+			return { plots = pathSize == 1 and {1} or {}, turns = {} }
+		end
+		UnitManager.CanStartOperation = function()
+			if reason then return false, {failure = {reason}} end
+			return false
+		end
+		queue.noteUnitEvent(PID, PID, 156)
+		for _ = 5, 8 do queue.drain(player, PID, 7) end
+	end
+	start(true, "awake")
+	check("a Solo walk with no refusal reason still has its shot", queue.pendingCount(), 1)
+	check("no shot before the Archer arrives", ops(156), "UNITOPERATION_MOVE_TO")
+	check("the in-flight walk has no refusal", lastEvent("move_noop"), nil)
+	local atEight = reads
+	for _ = 9, 11 do queue.drain(player, PID, 7) end
+	check("no repeated path queries while waiting for the callback", reads, atEight)
+	host.arrive(156)
+	UnitManager.CanStartOperation = oldCan
+	queue.drain(player, PID, 7)
+	queue.drain(player, PID, 7)
+	check("one shot from the intended tile", ops(156), "UNITOPERATION_MOVE_TO,UNITOPERATION_RANGE_ATTACK")
+	check("the Solo shot drains", queue.pendingCount(), 0)
+	start(true, "hold", nil, "ATTACK")
+	for _ = 9, 12 do queue.drain(player, PID, 7) end
+	check("a held walk can still arrive", queue.pendingCount(), 1)
+	queue.drain(player, PID, 7)
+	check("the configured grace still ends an absent move", queue.pendingCount(), 0)
+	check("the refusal is logged at expiry", field(lastEvent("queue_follow_up_unlanded"), "tick"), 13)
+	check("no attack from the old tile after expiry", ops(156), "UNITOPERATION_MOVE_TO")
+	start(false, "awake")
+	check("other seats retain the three-tick confirmation", queue.pendingCount(), 0)
+	start(true, "awake", "route closed")
+	check("an explicit refusal keeps the quick release", queue.pendingCount(), 0)
+	start(true, "sentry")
+	check("an unrelated activity keeps the quick release", queue.pendingCount(), 0)
+	start(true, "awake", nil, nil, true)
+	check("the accepted walk must have an issuing frame", queue.pendingCount(), 0)
+	start(true, "awake", nil, nil, false, 1)
+	check("a nonempty path keeps the usual confirmation", queue.pendingCount(), 0)
+	start(true, "awake")
+	host.units[156].x = 6
+	UnitManager.CanStartOperation = oldCan
+	for _ = 9, 14 do queue.drain(player, PID, 7) end
+	check("reaching another plot drains without firing", queue.pendingCount(), 0)
+	check("another plot never substitutes for the firing tile", ops(156), "UNITOPERATION_MOVE_TO")
+	start(true, "awake")
+	host.arrive(156)
+	host.units[156].moves = 0
+	UnitManager.CanStartOperation = oldCan
+	queue.drain(player, PID, 7)
+	check("arrival without movement cannot release a shot", ops(156), "UNITOPERATION_MOVE_TO")
+	UnitManager.GetMoveToPathEx, UnitManager.CanStartOperation, UI.IsGameCoreBusy = oldPath, oldCan, oldBusy
+	UnitOperationResults, OperationResultsTypes = oldResults, oldTypes
+	Locale = oldLocale
+	rawset(config, "SoloSeat", solo)
+	rawset(config, "OrderQueueGraceTicks", grace)
+end
+
 -- A walk the host has NAMED a no-op holds its follow-up three more ticks, not
 -- the whole grace. The hold is what saved the tank above (its move arrived a
 -- tick after the operation-ended event); its length was the cost:
