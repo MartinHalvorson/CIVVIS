@@ -1515,6 +1515,120 @@ fn shared_exploration_keeps_the_newest_memory_without_copying_units() {
     );
 }
 
+/// Members end up knowing what the plain way gives them: pool everything any
+/// of them knows, then hand all of it to each.
+#[test]
+fn pooled_maps_hold_what_everyone_knows_newest_first() {
+    let improvements = ["farm", "mine", "camp"];
+    let mut rng = crate::rng::Rng::new(20_261_225);
+    let mut pick = |upto: usize| rng.randint(0, upto as i32 - 1) as usize;
+    let (mut restamped, mut told) = (0, 0);
+    for round in 0..40u64 {
+        let mut game = Game::new_full(4, 26, 16, 91_100 + round, 250, 0, false);
+        let tiles: Vec<Tile> = game.map.tiles.values().cloned().collect();
+        let mut sites = tiles.iter().filter(|tile| {
+            let terrain = &game.rules.terrains[&tile.terrain];
+            !terrain.water && terrain.passable
+        });
+        let sites: Vec<Pos> = (0..3)
+            .filter_map(|_| sites.nth(25))
+            .map(|t| t.pos)
+            .collect();
+        let cities: Vec<u32> = sites
+            .iter()
+            .map(|&pos| game.found_city_for(3, pos, None))
+            .collect();
+        for seat in 0..3 {
+            let everything = game.player_visibility(seat);
+            for city in &cities {
+                if pick(3) > 0 {
+                    let mut seen =
+                        game.remember_city_for_viewer(&game.cities[city], seat, &everything);
+                    seen.seen_turn = pick(4) as u32;
+                    seen.pop = pick(9) as i32;
+                    game.players[seat].remembered_cities.insert(*city, seen);
+                }
+            }
+            for tile in &tiles {
+                if pick(3) == 0 {
+                    continue;
+                }
+                let mut tile = *tile;
+                if pick(4) == 0 {
+                    tile.improvement = Some(Name::new(improvements[pick(3)]));
+                }
+                let seen = pick(5) as u32;
+                let memory = RememberedTile {
+                    tile,
+                    owner: (pick(8) == 0).then(|| pick(4)),
+                    seen_turn: seen,
+                };
+                let player = &mut game.players[seat];
+                player.explored.insert(tile.pos);
+                player.remembered_tiles.remember(tile.pos, memory, seen);
+            }
+        }
+        let members: &[usize] = [&[0, 1][..], &[1, 0], &[0, 1, 2], &[2, 0, 1]][round as usize % 4];
+        let mut pooled: BTreeMap<Pos, (RememberedTile, u32)> = BTreeMap::new();
+        let mut towns: BTreeMap<u32, RememberedCity> = BTreeMap::new();
+        let mut explored: BTreeSet<Pos> = BTreeSet::new();
+        for &member in members {
+            let seat = &game.players[member];
+            explored.extend(seat.explored.iter());
+            for (pos, tile) in seat.remembered_tiles.iter() {
+                let seen = seat.remembered_tiles.seen_turn(pos);
+                if pooled.get(pos).is_none_or(|(_, old)| seen > *old) {
+                    pooled.insert(*pos, (*tile, seen));
+                }
+            }
+            for (id, town) in &seat.remembered_cities {
+                if towns
+                    .get(id)
+                    .is_none_or(|old| town.seen_turn > old.seen_turn)
+                {
+                    towns.insert(*id, town.clone());
+                }
+            }
+        }
+        let before = game.clone();
+        game.share_visibility_memories(members);
+        for (seat, was) in before.players.iter().enumerate() {
+            let now = &game.players[seat];
+            if !members.contains(&seat) {
+                assert!(now.remembered_tiles == was.remembered_tiles);
+                assert_eq!(now.explored, was.explored);
+                continue;
+            }
+            assert_eq!(now.explored.to_btree(), explored, "round {round}");
+            assert_eq!(now.remembered_tiles.len(), pooled.len());
+            for (pos, (tile, seen)) in &pooled {
+                // Its own sighting stands against one no newer.
+                let own = was.remembered_tiles.get(pos);
+                let own_seen = was.remembered_tiles.seen_turn(pos);
+                let keeps = own.filter(|_| own_seen >= *seen);
+                let (tile, seen) = keeps.map_or((tile, *seen), |own| (own, own_seen));
+                let known = &now.remembered_tiles[pos];
+                assert_eq!(known.owner, tile.owner, "round {round}, {pos:?}");
+                assert!(known.tile == tile.tile, "round {round}, {pos:?}");
+                assert_eq!(now.remembered_tiles.seen_turn(pos), seen);
+                if keeps.is_none() {
+                    let same =
+                        own.is_some_and(|own| own.tile == tile.tile && own.owner == tile.owner);
+                    restamped += usize::from(same);
+                    told += usize::from(!same);
+                }
+            }
+            for (id, town) in &towns {
+                let own = was.remembered_cities.get(id);
+                let kept = own.filter(|own| own.seen_turn >= town.seen_turn);
+                assert!(now.remembered_cities[id] == *kept.unwrap_or(town));
+            }
+            assert_eq!(now.remembered_cities.len(), towns.len());
+        }
+    }
+    assert!(restamped > 1_000 && told > 1_000, "{restamped} {told}");
+}
+
 #[test]
 fn fog_uses_last_seen_tiles_and_cities_and_never_remembers_units() {
     let (mut game, origin) = controlled_game(91_003);

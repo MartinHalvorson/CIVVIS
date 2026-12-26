@@ -6494,8 +6494,7 @@ impl Game {
         for city in &news.cities {
             player.remembered_cities.insert(city.id, city.clone());
         }
-        let changed =
-            !(news.ground.is_empty() && news.tiles.is_empty() && news.cities.is_empty());
+        let changed = !(news.ground.is_empty() && news.tiles.is_empty() && news.cities.is_empty());
         if let Some(slot) = self.remembered_under.get_mut(pid).filter(|_| changed) {
             Self::forget_last_snapshot(slot);
         }
