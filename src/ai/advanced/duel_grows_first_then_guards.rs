@@ -207,7 +207,7 @@ impl AdvancedAi {
                     .map(|item| g.item_cost_for_city(pid, cid, item))
                     .sum();
                 let turns = cost / g.city_yields(cid).production.max(0.1);
-                (turns <= most).then(|| (reach as f64 * COLOSSEUM_CITY_TURNS - turns, cid, item))
+                (turns <= most).then_some((reach as f64 * COLOSSEUM_CITY_TURNS - turns, cid, item))
             })
             .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
             .map(|(_, cid, item)| (cid, item))
