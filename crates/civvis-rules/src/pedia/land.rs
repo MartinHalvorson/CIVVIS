@@ -28,7 +28,7 @@ const DISTRICTS: Words = &[
         "drought_protection",
         "The city loses no Food in a drought",
     ),
-    ("flood_protection", "Floods on this river do no damage"),
+    ("flood_protection", "Floods on this river do no damage, but enrich the land half as often"),
     (
         "envoy_if_adjacent_city_center",
         "+{} Envoy{s} if it is beside the City Center",

@@ -664,8 +664,7 @@ impl Game {
             }
         }
         let Some(ctx) = *tls_ctx_val else {
-            return self
-                .district_yields_for_city_site(city, dname, dpos, idx, nan_madol, map_tiles);
+            return self.district_yields_for_city_site(city, dname, idx, nan_madol, map_tiles);
         };
         let key = DistrictYieldKey {
             dname,
@@ -755,8 +754,8 @@ impl Game {
         });
         if let Some(hit) = tls_hit {
             if audit {
-                let fresh = self
-                    .district_yields_for_city_site(city, dname, dpos, idx, nan_madol, map_tiles);
+                let fresh =
+                    self.district_yields_for_city_site(city, dname, idx, nan_madol, map_tiles);
                 let bits = |y: Yields| {
                     [
                         y.food.to_bits(),
@@ -776,8 +775,7 @@ impl Game {
             }
             return hit;
         }
-        let fresh =
-            self.district_yields_for_city_site(city, dname, dpos, idx, nan_madol, map_tiles);
+        let fresh = self.district_yields_for_city_site(city, dname, idx, nan_madol, map_tiles);
         DISTRICT_YIELD_CACHE.with(|cell| {
             let mut sets = cell.borrow_mut();
             let set = &mut sets[set_idx];

@@ -18333,6 +18333,9 @@ function planetInkTiles() {
 let planetFrameCellStamp = 0;
 function planetFrameCellIndex(cells, project = null, projectCenter = null, projectInradius = null) {
   const stamp = ++planetFrameCellStamp;
+  // Each entry already has its own cell and projected center. Share the
+  // frame's camera calculation instead of closing over every occupied tile.
+  function inradius() { return projectInradius(this.cell, this.center); }
   for (const entry of cells) { entry.cell.frameStamp = stamp; entry.cell.frameEntry = entry; }
   return {
     get(tileKey) {
@@ -18362,7 +18365,7 @@ function planetFrameCellIndex(cells, project = null, projectCenter = null, proje
       const entry = cell.centerEntry || (cell.centerEntry = {cell, tile:null, center:null, inradius:undefined, _stamp:0, _calc:null});
       if (entry._stamp !== stamp) {
         entry._stamp = stamp; entry.tile = tile; entry.center = center; entry.inradius = undefined;
-        entry._calc = projectInradius ? () => projectInradius(cell, center) : null;
+        entry._calc = projectInradius ? inradius : null;
       }
       return entry;
     },
@@ -34695,22 +34698,21 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 function pediaShow(key) { pediaKey = key; pediaVisit(key); drawPedia(); }
 function drawPedia() {
-  const needle = (document.getElementById("pediaq").value || "").trim().toLowerCase();
-  const shown = (PEDIA || []).filter(e => !needle ||
-    e.name.toLowerCase().includes(needle) || e.category.includes(needle) ||
-    e.summary.toLowerCase().includes(needle));
+  const {named, mentioned, best} = pediaFind(document.getElementById("pediaq").value);
   const list = document.getElementById("pedialist");
   let category = null, html = "";
-  for (const entry of shown) {
+  const button = entry => `<button class="${entry.key === pediaKey ? "on" : ""}" ` +
+    `onclick='pediaShow(${JSON.stringify(entry.key)})'>${entry.name}</button>`;
+  for (const entry of named) {
     if (entry.category !== category) {
       category = entry.category;
       html += `<div class="pedia-cat">${titleCase(category)}</div>`;
     }
-    html += `<button class="${entry.key === pediaKey ? "on" : ""}" ` +
-      `onclick='pediaShow(${JSON.stringify(entry.key)})'>${entry.name}</button>`;
+    html += button(entry);
   }
+  if (mentioned.length) html += `<div class="pedia-cat">Mentioned on</div>` + mentioned.map(button).join("");
   list.innerHTML = html || `<div class="empty-state">Nothing matches.</div>`;
-  const entry = (PEDIA || []).find(e => e.key === pediaKey) || shown[0];
+  const entry = (PEDIA || []).find(e => e.key === pediaKey) || best;
   const detail = document.getElementById("pediadetail");
   if (!entry) { detail.innerHTML = `<div class="empty-state">Nothing matches.</div>`; return; }
   const byKey = new Map((PEDIA || []).map(e => [e.key, e]));
@@ -38420,7 +38422,7 @@ function standingNotices() {
       label: "A Great Prophet awaits", detail: "Found a religion with them."});
   if (empire && me.governor_titles_available > 0)
     out.push({kind: "governor", icon: "♜", tone: "good", topic: "governor",
-      label: "A Governor title is unspent",
+      label: "A Governor Title is unspent",
       detail: `${me.governor_titles_available} title${me.governor_titles_available === 1 ? "" : "s"} available.`});
   if (empire && me.envoys_free > 0)
     out.push({kind: "envoy", icon: "◈", tone: "good", topic: "envoy",
