@@ -146,7 +146,7 @@
 //! **And its odds follow the distance live RHAI keeps (2026-12-26).** The logit
 //! at the top is Firaxis' own AI at Immortal: a city within 7 tiles is worth
 //! +1.53 and one 8 to 10 tiles away +0.24, odds x3.6 across that line. Live
-//! RHAI v5 has no such line. In 37 six-player Deity games (12-20..25; 7,961
+//! RHAI v5 has no such line. In 36 six-player Deity games (12-20..25; 7,957
 //! rival-turns met and at peace, 108 wars opened on our seat) a rival opened
 //! 2.47 wars per 100 turns with a city of its own that we had seen within 7
 //! tiles of one of ours, 2.86 at 8 to 10 tiles, 1.64 at 11 to 15 and 0.36
@@ -164,6 +164,8 @@
 //! in 933 turns, and the engine refuses that war anyway. `--rival-war-pace
 //! 560`, the number every profile and saved command line carries, plays the fit
 //! as it stands ([`RHAI_FITTED_PCT`]); other numbers scale the odds from there.
+//! `python3 tools/rhai_war_fit.py` reads the ledger again, prints these tables
+//! and puts the fit beside the constants here.
 //!
 //! **And it fights the other chairs (2026-12-24).** Live, a rival our seat had
 //! met was at war with another major on 21% of its turns in turns 46-59, on 50%
@@ -295,29 +297,30 @@ const JOINS: f64 = 0.08;
 /// it has met, with no city of its own within [`RHAI_NEAR_TILES`] of the seat's
 /// that the seat has seen, no soldier in the seat's sight near its cities, no
 /// other war on the seat, before raw turn 76 or after 150 (standard error
-/// 0.40). Fitted with the terms below on 108 wars in 7,028 live rival-turns
-/// (37 six-player Deity games against RHAI v5, declared friends left out);
-/// errors are clustered by game. See the module.
-const RHAI_BIAS: f64 = -5.19;
+/// 0.36). Fitted with the terms below on 108 wars in 7,024 live rival-turns
+/// (36 six-player Deity games against RHAI v5, declared friends left out);
+/// errors are clustered by game. `tools/rhai_war_fit.py` fits them again from
+/// the ledger and reads these constants by name. See the module.
+const RHAI_BIAS: f64 = -5.15;
 /// Tiles between the rival's nearest city the seat has seen and one of the
 /// seat's within which the odds are [`RHAI_NEAR`]. Live they are level out to
 /// here (5 and under +1.45, 6 to 10 +1.31, 11 to 15 +1.34) and drop beyond.
 pub const RHAI_NEAR_TILES: i32 = 15;
-/// See [`RHAI_NEAR_TILES`] (standard error 0.35).
-const RHAI_NEAR: f64 = 1.37;
-/// The seat has seen no city of the rival's (standard error 0.40): a third of
+/// See [`RHAI_NEAR_TILES`] (standard error 0.36).
+const RHAI_NEAR: f64 = 1.35;
+/// The seat has seen no city of the rival's (standard error 0.41): a third of
 /// the live wars to turn 75 came from such rivals.
-const RHAI_UNSEEN: f64 = 0.61;
+const RHAI_UNSEEN: f64 = 0.60;
 /// Four or more of the rival's soldiers in the seat's sight within
 /// [`SOLDIER_TILES`] of its cities; fewer count in proportion (standard error
-/// 0.25).
+/// 0.26).
 const RHAI_SOLDIERS: f64 = 1.84;
-/// Another major is at war with the seat (standard error 0.23).
-const RHAI_ALSO: f64 = 0.37;
+/// Another major is at war with the seat (standard error 0.22).
+const RHAI_ALSO: f64 = 0.38;
 /// From raw turn [`RHAI_MIDDLE_TURNS`]`.0` through `.1` (standard error 0.21).
 /// After it the live odds are the early ones again (+0.08, standard error
 /// 0.23, on 424 rival-turns).
-const RHAI_MIDDLE: f64 = -0.89;
+const RHAI_MIDDLE: f64 = -0.90;
 const RHAI_MIDDLE_TURNS: (u32, u32) = (76, 150);
 /// The `--rival-war-pace` at which a [`Pace::live_army`] chair plays
 /// [`rhai_logit`] as it stands. 560 is what the old shape needed, and what

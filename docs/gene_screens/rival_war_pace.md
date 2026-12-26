@@ -52,6 +52,52 @@ states agree. A declaration is a plain `Action::DeclareWar`, which the engine
 may refuse (for example while a peace treaty runs). After that the rival
 chair's own AI prosecutes the war.
 
+## The RHAI chairs roll their own fit (2026-12-26)
+
+With `--rival-mod rhai-5-live` the chairs do not roll the model above. It was
+fitted on Firaxis' own AI at Immortal, and RHAI v5 at Deity keeps another
+distance: a city within 7 tiles is nothing special to it.
+
+| Nearest city of the rival's that our seat has seen, in tiles from one of ours | Live rival-turns at peace | Wars opened | Wars per 100 turns |
+|---|---:|---:|---:|
+| 5 and under | 1,392 | 42 | 3.02 |
+| 6 to 7 | 792 | 12 | 1.52 |
+| 8 to 10 | 524 | 15 | 2.86 |
+| 11 to 15 | 610 | 10 | 1.64 |
+| over 15 | 1,959 | 7 | 0.36 |
+| none seen | 2,680 | 22 | 0.82 |
+
+36 six-player Deity games against RHAI v5 of 12-20 to 12-25, 108 wars on our
+seat. The old model gave odds x3.6 across the line between 7 and 8 tiles; the
+live games give x0.9. The higher count at 5 tiles and under belongs to the
+rival's soldiers, which stand near our cities there: with them in the fit the
+step is +0.13 (error 0.30).
+
+The chairs roll this instead, once a turn (`rhai_logit` in
+`src/rival_war_pace.rs`):
+
+```text
+logit = −5.15
+      + 1.35 · [a city of its that we have seen within 15 tiles of one of ours]
+      + 0.60 · [we have seen no city of its]
+      + 1.84 · min(n, 4) / 4    n = its land soldiers in our sight within 4 tiles of our cities
+      + 0.38 · [another major is at war with us]
+      − 0.90 · [raw turn 76 to 150]
+      + ln(PCT / 560)
+p(turn) = sigmoid(logit)
+```
+
+Each term counts what the live log can count, so the chairs read the same
+things: a rival's city from the turn our seat has revealed its tile, a soldier
+while our seat sees it. A declared friend opens no war (none in 933 live turns)
+and the engine refuses it. The army ratio added +0.01 (error 0.13) and is left
+out. `python3 tools/rhai_war_fit.py` reads the ledger again, prints these tables
+and puts the fit beside the constants; run it after more live games against
+RHAI are in.
+
+**`--rival-war-pace 560` plays the fit as it stands.** It is the number every
+profile and saved command line already carried, so none of them changes.
+
 ## Peace at the live rate: `--rival-peace-rate PERMILLE` (2026-12-24)
 
 Without it a rival chair answers a peace offer with its own AI. Since #9344 that
