@@ -9939,6 +9939,28 @@ In `civvis-t12-20261222T202908Z`, 52 turns with a robot, `live_divergence` had t
 wrong on all 580 readings by 30 to 50 and now has all 580 right. Of 612 readings of the
 defence it had 16 right and now has 439; 171 of the others are 10 too low.
 
+## A unit upgraded at sea (2026-12-26)
+
+**A land unit can upgrade while it is embarked.** The host asks for friendly land or
+water, Gold, material and Movement left, and nothing about the sea (the installed library,
+`0xbf1c58`). In 110 logged games 268 of 2,903 upgrades were of embarked units. CIVVIS
+refused them in simulated games; a live board already took the host's word.
+
+**It lends the cities its embarked strength, not its own.** The game records a new unit's
+Strength as it stands, and a land unit at sea stands at its era's embarked strength: 15 in
+the Medieval era, 50 in the Modern. A Man-at-Arms upgraded at sea therefore leaves every
+city where it was, for good. The same upgrade ashore would have raised them. A ranged unit
+upgraded at sea still lends its full shot, by the library's code alone 🟡.
+
+| Upgrade that made a new strongest unit | Cities rose to 10 below it | They did not |
+|---|---|---|
+| on land | 823 | 0 |
+| at sea | 6 | 47 |
+
+`Game::strength_an_upgrade_lends` holds the rule, and the AI's own forecast of what an
+upgrade lends its cities asks it. 🟡 The six at sea that did reach it are not explained one
+by one.
+
 ## Promotions of Apostles, Spies and Rock Bands come from a deck (2026-12-25)
 
 Civ VI offers these units three promotions. CIVVIS drew the three evenly each time (a
