@@ -42,7 +42,15 @@ def _chunks(m: Module):
             yield f'M.init({pos+i},"{s}")\n'
     for i, j in m.table.items():
         yield f"D.targets[{i}]={j}\nD.signatures[{i}]={m.type_ids[m.signatures[j]]}\n"
-    for i in range(len(m.code)):
+    # Rust emits many identical helpers. A body refers to functions by
+    # absolute index and receives the seat's memory as its first argument.
+    # Share its Lua closure while retaining every index for indirect calls.
+    definitions = {}
+    for i, body in enumerate(m.code):
+        first = definitions.setdefault((m.type_ids[m.signatures[i]], body), i)
+        if first != i:
+            yield f"F[{i}]=F[{first}]\n"
+            continue
         try:
             # Only rewrite emitted code. The initialized heap can contain
             # arbitrary strings, including exact copies of helper calls.
