@@ -3623,6 +3623,20 @@ impl Game {
             return None;
         }
         let effect = |name: &str| band.map_or(0.0, |unit| self.promotion_effect(unit, name));
+        // `effect` of `prefix` and `place` together. A band looks at every
+        // farm and mine abroad and has a handful of effects, so they are
+        // compared as they stand and no key is written out to look up.
+        let effect_on = |prefix: &str, place: &str| -> f64 {
+            band.map_or(0.0, |unit| {
+                unit.promotions
+                    .iter()
+                    .filter_map(|&held| self.rules.promotions.get_interned(held))
+                    .flat_map(|spec| spec.effects.iter())
+                    .filter(|(key, _)| key.strip_prefix(prefix) == Some(place))
+                    .map(|(_, &value)| value)
+                    .sum()
+            })
+        };
         // ★ A band plays a venue once. Resolve whether the tile is even a valid
         // venue before checking the seat's per-venue counter: most foreign city
         // tiles hold no wonder, resort, park, or concert district at all, so
@@ -3632,7 +3646,7 @@ impl Game {
         let venue = if tile.wonder.is_some() {
             (
                 1_000.0,
-                effect(&crate::rules::rock_band_level_district_effect_key("wonder")) as i32,
+                effect_on(crate::rules::ROCK_BAND_LEVEL_DISTRICT_PREFIX, "wonder") as i32,
                 city.id,
             )
         } else {
@@ -3646,14 +3660,15 @@ impl Game {
                 .improvement
                 .filter(|_| !tile.pillaged)
                 .and_then(|improvement| {
-                    let imp_bomb = effect(&crate::rules::tourism_bomb_improvement_effect_key(
+                    let imp_bomb = effect_on(
+                        crate::rules::TOURISM_BOMB_IMPROVEMENT_PREFIX,
                         improvement.as_str(),
-                    ));
+                    );
                     (imp_bomb > 0.0).then(|| {
-                        let imp_levels =
-                            effect(&crate::rules::rock_band_level_improvement_effect_key(
-                                improvement.as_str(),
-                            )) as i32;
+                        let imp_levels = effect_on(
+                            crate::rules::ROCK_BAND_LEVEL_IMPROVEMENT_PREFIX,
+                            improvement.as_str(),
+                        ) as i32;
                         (imp_bomb, imp_levels, city.id)
                     })
                 });
@@ -3698,16 +3713,16 @@ impl Game {
                 // (e.g. Entertainment Complex, Street Carnival, Hippodrome), so
                 // read the exact district first and fall back to its family
                 // only when the exact key is absent.
-                let district_bonus = |key_fn: fn(&str) -> String| {
-                    let exact = effect(&key_fn(district.as_str()));
+                let district_bonus = |prefix: &str| {
+                    let exact = effect_on(prefix, district.as_str());
                     if exact != 0.0 || district == family {
                         exact
                     } else {
-                        effect(&key_fn(family.as_str()))
+                        effect_on(prefix, family.as_str())
                     }
                 };
-                let bomb_bonus = district_bonus(crate::rules::tourism_bomb_district_effect_key);
-                let level_bonus = district_bonus(crate::rules::rock_band_level_district_effect_key);
+                let bomb_bonus = district_bonus(crate::rules::TOURISM_BOMB_DISTRICT_PREFIX);
+                let level_bonus = district_bonus(crate::rules::ROCK_BAND_LEVEL_DISTRICT_PREFIX);
                 let (base, level_bonus) = if bomb_bonus > 0.0 {
                     (bomb_bonus + building_tourism, level_bonus)
                 } else {
@@ -5169,22 +5184,11 @@ impl Game {
         let item = Item::Building {
             building: Name::new(building),
         };
-        let spec = self
-            .rules
-            .buildings
-            .get(building)
-            .cloned()
-            .ok_or_else(|| "no such building".to_string())?;
-        let congress_district = spec
-            .district
-            .map(|district| self.district_family(district))
-            .unwrap_or(crate::name!("city_center"));
-        if self.congress_effect_active("urban_development_treaty", "B", congress_district.as_str())
-        {
-            return Err("World Congress prohibits buildings in that district".into());
+        if !self.rules.buildings.contains_key(building) {
+            return Err("no such building".into());
         }
-        if self.congress_effect_active("global_energy_treaty", "A", building) {
-            return Err("World Congress prohibits that power plant".into());
+        if self.congress_forbids_building(Name::new(building)) {
+            return Err("World Congress prohibits that building".into());
         }
         if self.cities[&cid]
             .buildings
@@ -7676,6 +7680,17 @@ impl Game {
         offer: &DealItems,
         request: &DealItems,
     ) -> Result<(f64, f64), String> {
+        // Recheck even a stored price. A fogged planning board may have
+        // received that quote before the planner chose its payment terms.
+        if self.league_trade_limits(from)
+            && [offer, request].iter().any(|side| {
+                side.gold_per_turn > 0.0
+                    || !side.cities.is_empty()
+                    || (self.turn < 20 && side.great_works.contains_key("relic"))
+            })
+        {
+            return Err("trade outside league team terms".into());
+        }
         if let Some(quoted) = self.quoted_trade_utilities(from, to, offer, request) {
             // The view cannot check the rival's side of the exchange; the
             // board that quoted it has.
@@ -7909,13 +7924,24 @@ impl Game {
                 *unit,
             )
         });
-        for unit_id in units {
+        for &unit_id in &units {
             if let Some(destination) = self.peaceful_city_transfer_destination(unit_id, city_id) {
                 self.relocate(unit_id, destination);
             } else {
                 // A malformed scenario with no legal remaining base must not
                 // hand the seller's unit to the buyer.
                 self.remove_unit(unit_id);
+            }
+        }
+        // Each goes to the nearest tile that takes it, which need not be the
+        // same one for a soldier and the unit linked to it.
+        for unit_id in units {
+            let parted = self.units.get(&unit_id).is_some_and(|unit| {
+                let peer = unit.linked_to.and_then(|peer| self.units.get(&peer));
+                peer.is_some_and(|peer| peer.pos != unit.pos)
+            });
+            if parted {
+                self.unlink(unit_id);
             }
         }
     }
@@ -8152,7 +8178,10 @@ impl Game {
     /// buyer's whole spendable treasury and this empire's whole uncommitted
     /// income. Execute one, then ask again.
     pub fn war_eve_deals(&self, viewer: usize, target: usize) -> Vec<QuickDeal> {
+        // These sales deliberately count on a declaration cancelling the
+        // goods and future payments. Use the ordinary market in league play.
         if viewer >= self.players.len()
+            || self.league_trade_limits(viewer)
             || target >= self.players.len()
             || viewer == target
             || !self.players[viewer].alive
@@ -8284,6 +8313,11 @@ impl Game {
         let mut influence = (base_influence
             + economic_alliance_influence
             + self.policy_effect(pid, crate::name!("influence_per_turn"))
+            + self
+                .rules
+                .abilities
+                .bbg_sumer_influence_point_per_alliance_level
+                * self.gilgamesh_alliance_level(pid)
             + building_effect("influence_points"))
             * (1.0 + self.gov_effects(pid).influence_pct / 100.0);
         // Rogue State: ROGUESTATE_DISABLE_INFLUENCE — no points, no Envoys.

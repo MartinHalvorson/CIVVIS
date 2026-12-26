@@ -151,6 +151,8 @@ fn indonesia_plays_by_the_sea() {
         .unwrap();
     tile(&mut game, shore).terrain = crate::name!("coast");
     assert_eq!(edge(&game, id), (0.0, 1));
+    tile(&mut game, shore).terrain = crate::name!("lake");
+    assert_eq!(edge(&game, id), (0.0, 1), "a lake is a coast here");
 }
 
 #[test]

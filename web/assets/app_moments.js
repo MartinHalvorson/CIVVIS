@@ -752,3 +752,54 @@ function congressLaws() {
     title: titleCase(law.resolution), turns: law.expires - state.turn,
     words: congressWords(law.resolution, law.outcome, law.target)}));
 }
+// Civ 6's names for a Spy's four levels. The engine counts them from 0.
+const SPY_RANKS = ["Recruit", "Agent", "Secret Agent", "Master Spy"];
+function spyRank(spy) {
+  const level = Math.min(Math.max(Number(spy.level) || 0, 0), 3);
+  return `Level ${level + 1} of 4 · ${SPY_RANKS[level]}`;
+}
+// What a mission does when it succeeds (src/game/espionage.rs, `apply_spy_mission_effect`).
+const SPY_MISSIONS = {
+  gain_sources: "Makes your later missions in this city likelier to succeed, for a time.",
+  listening_post: "Shows you more of what this player is doing while it runs.",
+  counterspy: "Guards this district and the ones beside it from enemy Spies.",
+  fabricate_scandal: "The rival with the most Envoys here loses 2, and 1 more for each level above the first.",
+  siphon_funds: "Steals the Gold this city earns while the mission runs.",
+  steal_tech_boost: "Takes a Eureka for a technology they have and you do not.",
+  great_work_heist: "Steals a Great Work from this city.",
+  sabotage_production: "Pillages every building in the Industrial Zone.",
+  recruit_partisans: "Rebels appear around this city and attack it.",
+  foment_unrest: "This city loses 15 Loyalty, and 5 more for each level above the first.",
+  neutralize_governor: "Its Governor has to leave and cannot serve for a few turns.",
+  disrupt_rocketry: "Pillages the Spaceport.",
+  breach_dam: "Pillages the Dam and floods the river below it.",
+};
+// One mission on offer: its button, its length and odds, and what it does. A
+// Counterspy is offered once for each district, so its button names the one.
+function spyMissionRow(offer) {
+  const tile = offer.mission === "counterspy" && TMAP.get(key(offer.target));
+  const where = tile ? `: ${titleCase(tile.district || "city_center")}` : "";
+  const terms = [
+    typeof offer.odds === "number" ? `${Math.round(offer.odds * 100)}% to succeed` : "",
+    offer.turns ? `${offer.turns} turn${offer.turns === 1 ? "" : "s"}` : "",
+  ].filter(Boolean).join(" · ");
+  return `<div class="spy-mission">${empireAct(offer, `⚙ ${titleCase(offer.mission)}${where}`, "primary")}` +
+    `<span>${terms ? `<b>${terms}.</b> ` : ""}${SPY_MISSIONS[offer.mission] || ""}</span></div>`;
+}
+
+// The Civilopedia's prices are Standard speed's, and most games here run faster.
+function pediaSpeedNote(entry) {
+  const percent = gameSpeedPercent();
+  if (percent === 100 || !state || !entry.facts.some(([label, value]) => label === "Cost" && /\d/.test(value))) return "";
+  return `<div class="pedia-note">Costs are for Standard speed. This game runs at ${titleCase(state.game_speed)} speed, where they are ${percent}% of that.</div>`;
+}
+
+// What a city-state brings at 1, 3 and 6 Envoys and to its Suzerain, in the
+// Civilopedia's own words, with a tick on what the player already has.
+function cityStateGains(player, mine) {
+  const rows = (RULES.city_state_words || {})[player.civ] || [];
+  return rows.filter(([label]) => /^\d|^As /.test(label)).map(([label, words]) => {
+    const has = /^\d/.test(label) ? mine >= parseInt(label, 10) : player.suzerain === 0;
+    return `<div class="cs-gain${has ? " has" : ""}"><b>${has ? "✓ " : ""}${label}:</b> ${escapeAttr(words)}</div>`;
+  }).join("");
+}

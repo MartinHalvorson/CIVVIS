@@ -2680,6 +2680,8 @@
   .empire-card-note { color: #c1cfc9; font-size: var(--type-secondary); line-height: 1.5; }
   .empire-card-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: auto; padding-top: 4px; }
   .empire-card-actions button { margin: 0; padding: 6px 9px; font-size: var(--type-secondary); }
+  .spy-mission { flex: 1 0 100%; display: grid; gap: 3px; justify-items: start; padding-top: 4px; }
+  .spy-mission span { color: #c1cfc9; font-size: var(--type-secondary); line-height: 1.4; }
   .empire-slot-military { --slot: #eb807b; }
   .empire-slot-economic { --slot: #d7b66a; }
   .empire-slot-diplomatic { --slot: #76cde4; }
@@ -2687,6 +2689,8 @@
   .empire-card[class*="empire-slot-"] { border-left: 3px solid var(--slot); }
   .empire-meter { display: flex; align-items: center; gap: 8px; font-size: var(--type-secondary); color: var(--muted); }
   .empire-meter b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .cs-gain { color: var(--muted); }
+  .cs-gain.has { color: #c1cfc9; }
   .save-row { display: flex; gap: 5px; margin-top: 7px; }
   .save-row input { flex: 1; min-width: 0; padding: 7px 9px; border-radius: 8px;
     color: var(--text); background: #0d1816; border: 1px solid #385149; outline: none; font-size: var(--type-control); }
@@ -4360,8 +4364,10 @@
   #pedia.open { display: flex; animation: rise .18s ease-out; }
   #pediahead { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
   #pediahead b { font-size: 15px; letter-spacing: .04em; }
+  #pediahead button { flex: none; }
+  /* An input keeps a width of its own and would push Close off a phone. */
   #pediaq {
-    flex: 1; padding: 6px 10px; border: 1px solid #3d5850; border-radius: 8px;
+    flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid #3d5850; border-radius: 8px;
     background: #0b1a16; color: inherit; font: inherit;
   }
   #pediabody { display: grid; flex: 1; grid-template-columns: minmax(180px, 1fr) 2fr; gap: 14px; min-height: 0; }
@@ -4379,6 +4385,7 @@
   #pediadetail .pedia-summary { margin-bottom: 12px; color: var(--muted); }
   #pediadetail .pedia-fact { display: flex; gap: 10px; padding: 3px 0; border-top: 1px solid #ffffff0d; }
   #pediadetail .pedia-fact span:first-child { min-width: 150px; color: #82968f; }
+  #pediadetail .pedia-note { margin-top: 10px; color: var(--muted); font-size: var(--type-small); }
   #pediadetail .pedia-links { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 6px; }
   #pediadetail .pedia-links button {
     padding: 3px 9px; border: 1px solid #3d5850; border-radius: 999px;
@@ -4490,7 +4497,7 @@
   .tn-chip.k-policy.slot-economic { background: #7a6324; }
   .tn-chip.k-policy.slot-diplomatic { background: #285a7a; }
   .tn-chip.k-policy.slot-wildcard { background: #5b3f7a; }
-  .tn-chip.k-ability { color: #c9d6d0; background: none; border-style: dashed; border-color: #ffffff2e; font-weight: 600; }
+  .tn-chip.k-ability { color: #c9d6d0; background: none; border-style: dashed; border-color: #ffffff2e; font-weight: 600; white-space: normal; }
   .tn-chip .pw-mark:empty { display: none; }
   .tn-chip .pw-icon { width: 1.2em; height: 1.2em; margin-left: 3px; vertical-align: -.25em; border-width: 0; box-shadow: none; }
 
@@ -4639,6 +4646,12 @@
     #empire, #diplomacy, #cityscreen, #tree, #pedia, #trade { border-radius: 14px; }
     .empire-head, .diplo-head, .city-head, .trade-head { gap: 10px; padding: 12px 13px 10px; }
     .empire-body, .diplo-body { padding: 12px 13px 15px; }
+    /* Twelve tabs stacked beside the title left no room for the screen under
+       them: here they are one row of their own, and it slides. */
+    .empire-head { flex-wrap: wrap; }
+    .empire-title { flex: 1; }
+    .empire-tabs { order: 3; flex: 1 0 100%; min-width: 0; flex-wrap: nowrap; overflow-x: auto; }
+    .empire-tabs button { flex: none; }
     /* A stage this narrow has no edge to dock against: the two panels stack
        into one sheet over the map, the city above what it can build. */
     #cityscreen.open {
@@ -4656,7 +4669,9 @@
     .city-build { flex: 1; min-height: 0; }
     .city-yields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .diplo-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-    #pediabody { grid-template-columns: minmax(118px, .72fr) minmax(0, 1fr); gap: 8px; }
+    #pediabody { grid-template-columns: minmax(104px, .5fr) minmax(0, 1fr); gap: 8px; }
+    #pediadetail .pedia-fact { flex-direction: column; gap: 1px; }
+    #pediadetail .pedia-fact span:empty { display: none; }
     #tree { padding: 13px; }
     #treehead { margin-bottom: 11px; }
     #treecols { gap: 32px; }
@@ -7590,7 +7605,7 @@
   <div id="pedia" role="dialog" aria-modal="true" aria-labelledby="pediatitle">
     <div id="pediahead">
       <b id="pediatitle">Civilopedia</b>
-      <input id="pediaq" type="search" placeholder="Search the ruleset…" autocomplete="off">
+      <input id="pediaq" type="search" placeholder="Search…" autocomplete="off">
       <button class="ghost" onclick='closePedia()'>✕ Close</button>
     </div>
     <div id="pediabody">

@@ -581,6 +581,15 @@ impl Game {
         current
     }
 
+    /// The kind of district the building stands in: the City Center where its row names
+    /// none.
+    pub(in crate::game) fn district_family_of_building(&self, building: Name) -> Name {
+        let district = self.rules.buildings[building].district;
+        district.map_or(crate::name!("city_center"), |district| {
+            self.district_family(district)
+        })
+    }
+
     #[inline]
     pub(in crate::game) fn district_is_family(
         &self,
@@ -938,19 +947,20 @@ impl Game {
             return spec.housing + river_goddess;
         };
         let appeal = self.tile_appeal(position);
+        // `AppealHousingChanges.MinimumValue`: 4, 2, -1 and -3.
         let dynamic: f64 = if maximum >= 6.0 {
             match appeal {
                 4.. => 6.0,
                 2..=3 => 5.0,
-                0..=1 => 4.0,
-                -2..=-1 => 3.0,
+                -1..=1 => 4.0,
+                -3..=-2 => 3.0,
                 _ => 2.0,
             }
         } else {
             match appeal {
                 4.. => 3.0,
                 2..=3 => 2.0,
-                0..=1 => 1.0,
+                -1..=1 => 1.0,
                 _ => 0.0,
             }
         };
@@ -1052,7 +1062,7 @@ impl Game {
         })
     }
 
-    pub(super) fn district_yields_for_city(
+    pub(in crate::game) fn district_yields_for_city(
         &self,
         city: &City,
         dname: Name,

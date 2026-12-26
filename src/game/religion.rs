@@ -240,45 +240,6 @@ impl Game {
         Some((own, total))
     }
 
-    /// God of Healing: `GOD_OF_HEALING_UNIT_HEALING_MODIFIER`,
-    /// `MODIFIER_PLAYER_UNITS_ADJUST_HEAL_PER_TURN` with `Amount 30` and
-    /// `Type ALL`, over `PLOT_ADJACENT_INCLUDE_HOLY_SITE`
-    /// (`REQUIREMENT_PLOT_ADJACENT_DISTRICT_TYPE_MATCHES`, `DISTRICT_HOLY_SITE`,
-    /// `MinRange 0`) — so the Holy Site's own plot counts as well as the ring
-    /// around it, and every class heals, religious units included.
-    ///
-    /// ⚠ The requirement set names no owner; the shipped text does — "in YOUR
-    /// Holy Site district, or any adjacent tiles" — so a rival's Holy Site does
-    /// not heal this army. No id in this belief appears in
-    /// `Expansion2_RemoveData.xml`.
-    pub(super) fn pantheon_holy_site_heal(&self, unit: &Unit) -> i32 {
-        static NAMES: std::sync::OnceLock<(Name, Name)> = std::sync::OnceLock::new();
-        let &(holy_site_heal, holy_site) =
-            NAMES.get_or_init(|| (crate::name!("holy_site_heal"), crate::name!("holy_site")));
-        let amount = self.pantheon_effect(unit.owner, holy_site_heal);
-        if amount == 0.0 {
-            return 0;
-        }
-        let beside_a_holy_site =
-            std::iter::once(unit.pos)
-                .chain(self.nbrs(unit.pos))
-                .any(|position| {
-                    self.map.get(position).is_some_and(|tile| {
-                        tile.working_district()
-                            .is_some_and(|district| self.district_is_family(district, holy_site))
-                            && tile
-                                .owner_city
-                                .and_then(|city_id| self.cities.get(&city_id))
-                                .is_some_and(|city| city.owner == unit.owner)
-                    })
-                });
-        if beside_a_holy_site {
-            amount.round() as i32
-        } else {
-            0
-        }
-    }
-
     pub fn religions_founded(&self) -> usize {
         self.players.iter().filter(|p| p.religion.is_some()).count()
     }
@@ -729,6 +690,25 @@ impl Game {
         let mut paid = self.beliefs_pay_founder(pid);
         paid.science += self.last_prophet_science(pid);
         paid
+    }
+
+    /// `ALLIANCE_YIELDS_FROM_FOLLOWING_ALLY_RELIGION`: at Level 3 of a Religious
+    /// Alliance, 1 Faith for each citizen of `pid`'s cities who follows the
+    /// religion the ally founded. The library pays it to the player
+    /// (`LOC_PLAYER_YIELD_FAITH_FROM_ALLIANCES`, 0x925d04), so no percentage of a
+    /// city touches it.
+    pub(super) fn faith_from_an_allys_religion(&self, pid: usize) -> f64 {
+        if self.players[pid].alliances.is_empty() {
+            return 0.0;
+        }
+        self.alliance_partner(pid, "religious", 3)
+            .and_then(|partner| self.players[partner].religion.as_deref())
+            .map_or(0.0, |religion| {
+                self.player_city_ids(pid)
+                    .iter()
+                    .map(|city| self.religious_followers_in_city(&self.cities[city], religion))
+                    .sum()
+            })
     }
 
     fn beliefs_pay_founder(&self, pid: usize) -> Yields {

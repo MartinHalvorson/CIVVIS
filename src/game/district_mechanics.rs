@@ -621,6 +621,28 @@ fn neighborhood_and_preserve_housing_follow_tile_appeal() {
     game.map.tiles.get_mut(&ring[0]).unwrap().pillaged = true;
     assert_eq!(game.tile_appeal(position), 3);
     assert_eq!(game.district_housing("neighborhood", position), 5.0);
+
+    // Each step down, from Average (to -1) and Uninviting (to -3).
+    for neighbor in &ring {
+        let tile = game.map.tiles.get_mut(neighbor).unwrap();
+        tile.pillaged = false;
+        tile.feature = None;
+    }
+    assert_eq!(game.tile_appeal(position), 0);
+    for (at, neighbor) in ring.iter().enumerate() {
+        let tile = game.map.tiles.get_mut(neighbor).unwrap();
+        tile.improvement = Some(crate::name!("mine"));
+        let mines = at as i32 + 1;
+        assert_eq!(game.tile_appeal(position), -mines);
+        let housing = |district| game.district_housing(district, position);
+        let (homes, preserve) = match mines {
+            1 => (4.0, 1.0),
+            2 | 3 => (3.0, 0.0),
+            _ => (2.0, 0.0),
+        };
+        assert_eq!(housing("neighborhood"), homes, "{mines} mines");
+        assert_eq!(housing("preserve"), preserve, "{mines} mines");
+    }
 }
 
 /// The Water Mill names three resources and asks nothing of the tile
@@ -3766,35 +3788,14 @@ fn governments_generate_stock_influence_envoys_and_favor_by_tier() {
 }
 
 #[test]
-fn research_alliance_shares_eurekas_and_level_three_science() {
+fn a_level_three_research_alliance_raises_ones_own_science() {
     let mut game = emergency_game_with_capitals(2, 88_103, 300);
     let city = game.player_city_ids(0)[0];
     game.turn = 30;
     game.players[1].techs.insert(crate::name!("writing"));
-    install_alliance(&mut game, 0, 1, "research", 2, 80.0);
-    game.process_diplomacy(0);
-    assert!(game.players[0]
-        .boosted_techs
-        .contains(&crate::name!("writing")));
-
-    // ALLIANCE_SCIENCE_SHARING_FROM_ALLY is MODIFIER_ALLIANCE_PLAYERS_
-    // SCIENCE_FROM_ALLY at 10, a tenth of what the ALLY makes and not a tenth
-    // added to your own cities. Unlike the Cultural tier's two, its effect has
-    // a condition of its own, which only the text names (tested below).
-    let copied = game
-        .player_city_ids(1)
-        .into_iter()
-        .map(|city| game.city_yields(city).science)
-        .sum::<f64>()
-        * 0.10;
-    assert!(copied > 0.0);
-    // Level is re-derived from points every turn, so raise both: the
-    // shipped ALLIANCE_LEVEL_THREE_XP is 960, which is 240 of these.
-    for (holder, partner) in [(0usize, 1usize), (1, 0)] {
-        let alliance = game.players[holder].alliances.get_mut(&partner).unwrap();
-        alliance.level = 3;
-        alliance.points = 240.0;
-    }
+    // Level is re-derived from points every turn: the shipped
+    // ALLIANCE_LEVEL_THREE_XP is 960, which is 240 of these.
+    install_alliance(&mut game, 0, 1, "research", 3, 240.0);
     // "When you or your ally are researching a tech that the other has
     // completed, or are researching the same tech."
     let mut apart = game.clone();
@@ -3803,26 +3804,36 @@ fn research_alliance_shares_eurekas_and_level_three_science() {
     apart.players[0].research = Some("mining".to_string());
     apart.players[1].research = Some("pottery".to_string());
     assert!(!apart.allies_share_a_study(0, 1));
+    assert_eq!(apart.research_alliance_percent(0), 0.0);
     apart.players[1].research = Some("mining".to_string());
     assert!(apart.allies_share_a_study(0, 1), "the same tech");
     let mut baseline = game.clone();
     baseline.players[0].alliances.clear();
     baseline.players[1].alliances.clear();
 
-    // The ally's Science does not touch the allied player's own cities.
+    // A percentage of the player's Science, on no city's ledger.
     assert_eq!(
         game.city_yields(city).science,
         baseline.city_yields(city).science
     );
 
-    game.begin_turn(0);
-    baseline.begin_turn(0);
-    let gained = game.players[0].research_progress + game.players[0].research_overflow;
-    let without = baseline.players[0].research_progress + baseline.players[0].research_overflow;
-    assert!(
-        (gained - without - copied).abs() < 1e-9,
-        "{gained} - {without} != {copied}"
-    );
+    let mut rich_ally = game.clone();
+    let theirs = rich_ally.player_city_ids(1)[0];
+    rich_ally.cities.get_mut(&theirs).unwrap().pop += 10;
+    let paid = |game: &mut Game| {
+        let held =
+            |game: &Game| game.players[0].research_progress + game.players[0].research_overflow;
+        let before = held(game);
+        game.begin_turn(0);
+        held(game) - before
+    };
+    let without = paid(&mut baseline);
+    assert!(without > 0.0);
+    // `GameCore_XP2.dll` 0xa391dc: 10% of one's own, whatever the ally makes.
+    for game in [&mut game, &mut rich_ally] {
+        let with = paid(game);
+        assert!((with - without * 1.1).abs() < 1e-9, "{with} v {without}");
+    }
 }
 
 #[test]
@@ -4009,15 +4020,14 @@ fn cultural_religious_and_economic_alliance_levels_execute() {
     let mut religious_baseline = religion.clone();
     religious_baseline.players[0].alliances.clear();
     religious_baseline.players[1].alliances.clear();
-    // A difference of two sums, so the last bit of the mantissa depends on
-    // what else the city happens to be producing. Compare the number, not
-    // its representation.
-    let allied_faith =
-        religion.city_yields(own_city).faith - religious_baseline.city_yields(own_city).faith;
-    assert!(
-        (allied_faith - 3.2).abs() < 1e-9,
-        "four allied-religion followers pass through the city's 80% yield modifier, got {allied_faith}"
+    // Four followers of the ally's religion pay the player 4: the city's 80%
+    // of its yields does not touch it.
+    assert_eq!(
+        religion.city_yields(own_city).faith,
+        religious_baseline.city_yields(own_city).faith
     );
+    let extras = |game: &Game| game.player_yield_extras(0).faith;
+    assert_eq!(extras(&religion) - extras(&religious_baseline), 4.0);
     religion.routes.push(TradeRoute {
         origin: own_city,
         dest: allied_city,

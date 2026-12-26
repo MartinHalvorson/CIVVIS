@@ -557,6 +557,7 @@ impl Game {
         gold += founder_yields.gold;
         faith += founder_yields.faith;
         faith += self.leader_peaceful_founder_faith(pid);
+        faith += self.faith_from_an_allys_religion(pid);
         // Policy income paid to the player, not to a city — see
         // `player_policy_yields`.
         let policy_yields = self.player_policy_yields(pid);
@@ -572,17 +573,8 @@ impl Game {
             None
         };
         if let Some(partner) = cultural_alliance_partner {
-            cul += self.cached_owner_city_science_culture_sums(partner).1 * 0.10;
-        }
-        // ALLIANCE_SCIENCE_SHARING_FROM_ALLY is the Research tier's twin of the
-        // Cultural one above, at the same Level 3 and the same 10 percent, but
-        // only on turns when the two can help each other.
-        if has_alliances {
-            if let Some(partner) = self.alliance_partner(pid, "research", 3) {
-                if self.allies_share_a_study(pid, partner) {
-                    sci += self.cached_owner_city_science_culture_sums(partner).0 * 0.10;
-                }
-            }
+            let shared = self.cached_owner_city_science_culture_sums(partner).1 * 0.10;
+            cul += self.culture_shared_by_an_ally(pid, shared);
         }
         // An arena is granted its economy rather than earning it. Both sides
         // receive the same flat Gold and the same Science pace whatever they
@@ -609,19 +601,12 @@ impl Game {
             faith = 0.0;
         }
         if !self.players[pid].is_minor {
-            let (mut tourism, film_studio_tourism) = self.tourism_components_per_turn(pid);
-            if let Some(partner) = cultural_alliance_partner {
-                tourism += self.tourism_components_per_turn(partner).0 * 0.20;
-            }
-            let (religious_tourism, film_studio_religious) =
-                self.religious_tourism_components_per_turn(pid);
-            self.add_passive_tourism(
-                pid,
-                tourism,
-                religious_tourism,
-                film_studio_tourism,
-                film_studio_religious,
-            );
+            let cities = self.city_tourism(pid);
+            let from_ally = cultural_alliance_partner.map_or(0.0, |partner| {
+                let theirs = self.city_tourism(partner);
+                theirs.iter().map(|city| city.total()).sum::<f64>() * 0.20
+            });
+            self.add_passive_tourism(pid, &cities, from_ally);
         }
         if !anarchy {
             gold += self.monopoly_bonuses(pid).0;

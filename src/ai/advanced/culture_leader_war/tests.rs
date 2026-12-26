@@ -1,0 +1,131 @@
+use super::*;
+use std::sync::Arc;
+
+/// A board of `majors` civilizations that have all met us, where the second
+/// plays King's bonuses and nobody else's.
+fn board(majors: usize) -> Game {
+    let mut g = Game::new_full(majors, 48, 24, 581144, 250, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+    }
+    for pid in 0..majors {
+        g.found_city_for(pid, (4 + pid as i32 * 7, 8), None);
+        if pid > 0 {
+            g.record_contact(0, pid);
+        }
+    }
+    g.turn = 90;
+    g.difficulty = "king".into();
+    g.handicap_exempt = (0..majors).filter(|&pid| pid != 1).collect();
+    g
+}
+
+/// The rival's visitors, and the most any other civilization has at home.
+fn tourists(g: &mut Game, visiting: usize, at_home: usize) {
+    let seats = g.players.len();
+    let stats = Arc::make_mut(&mut g.observed_public_empire_stats);
+    for pid in 0..seats {
+        let row = stats.entry(pid).or_default();
+        row.foreign_tourists = Some(if pid == 1 { visiting } else { 0 });
+        row.domestic_tourists = Some(at_home);
+    }
+    g.board_written();
+}
+
+fn seat() -> AdvancedAi {
+    let mut ai = AdvancedAi::new();
+    ai.enable_adaptive_early_victory();
+    ai
+}
+
+#[test]
+fn a_quarter_of_the_race_is_war_and_the_first_visitor_ends_friendship() {
+    let mut g = board(4);
+    let ai = seat();
+    for (visiting, bars_pact, race) in [
+        (0, false, None),
+        (2, true, None),
+        (9, true, None),
+        (10, true, Some(25)),
+        (30, true, Some(75)),
+    ] {
+        tourists(&mut g, visiting, 40);
+        assert_eq!(
+            ai.culture_leader_bars_pact(&g, 0, 1),
+            bars_pact,
+            "{visiting}"
+        );
+        assert_eq!(ai.culture_leader_race(&g, 0, 1), race, "{visiting}");
+        assert_eq!(ai.culture_leader_race(&g, 0, 2), None, "no bonuses");
+    }
+    // A handful of visitors is no race, whatever the percentage.
+    tourists(&mut g, 2, 4);
+    assert_eq!(ai.culture_leader_race(&g, 0, 1), None);
+}
+
+#[test]
+fn it_is_fought_only_where_it_can_win_and_we_are_not_alone() {
+    let reads = |g: &Game| seat().culture_leader_race(g, 0, 1).is_some();
+    for majors in 2..=6 {
+        let mut g = board(majors);
+        tourists(&mut g, 20, 40);
+        assert_eq!(reads(&g), majors > 2, "{majors} civilizations");
+    }
+    let mut g = board(4);
+    tourists(&mut g, 20, 40);
+    let mut off = seat();
+    off.disable_adaptive_early_victory();
+    assert_eq!(off.culture_leader_race(&g, 0, 1), None, "the gene is off");
+
+    let mut level = g.clone();
+    level.handicap_exempt.clear();
+    assert!(!reads(&level), "everybody has the bonuses");
+    let mut alone = g.clone();
+    alone.handicap_exempt = [0].into();
+    assert!(!reads(&alone), "nobody else would cut it off");
+    let mut closed = g.clone();
+    closed.victory_conditions.culture = false;
+    assert!(!reads(&closed), "it cannot win by Culture");
+    let mut teams = g.clone();
+    for (pid, player) in teams.players.iter_mut().take(4).enumerate() {
+        player.team = Some(pid % 2);
+    }
+    assert!(!reads(&teams));
+    Arc::make_mut(&mut g.host_observed).insert((4, 8));
+    assert!(!reads(&g), "a live seat keeps the genes it was given");
+}
+
+#[test]
+fn the_war_is_opened_kept_and_forgotten() {
+    let mut g = board(4);
+    tourists(&mut g, 20, 40);
+    let mut ai = seat();
+    // The host may ask for a denouncement and five turns first.
+    for _ in 0..12 {
+        g.current = 0;
+        if g.is_at_war(0, 1) || !ai.culture_leader_war_opening(&mut g, 0) {
+            break;
+        }
+        g.turn += 5;
+    }
+    assert!(g.is_at_war(0, 1));
+    assert!(!g.is_at_war(0, 2) && !g.is_at_war(0, 3));
+    assert!(ai.culture_leader_war_is_kept(&g, 0, 1));
+    assert!(ai.no_front_rivals(&g, 0).contains(&1), "no siege is sent");
+
+    tourists(&mut g, 4, 40);
+    assert!(
+        !ai.culture_leader_war_is_kept(&g, 0, 1),
+        "its race fell back"
+    );
+    assert_eq!(ai.culture_leader_at_war(&g, 0), Some(1));
+
+    g.at_war.clear();
+    g.board_written();
+    ai.culture_leader_war_track(&g, 0);
+    assert_eq!(ai.culture_leader_war, None);
+}

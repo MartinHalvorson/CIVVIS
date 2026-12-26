@@ -22,7 +22,7 @@ which one actually drove the game.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
@@ -118,13 +118,13 @@ class LiveRuntime:
     brain: Path
 
 
-#: Per journal path: the offset `read_event_lines` last returned and the file's
+#: Per journal path: the offset `read_event_lines` last reached and the file's
 #: size taken just before that read. See `read_event_lines`.
 _JOURNAL_SEEN: dict[str, tuple[int, int]] = {}
 
 
-def read_event_lines(events: Path, offset: int) -> tuple[list[str], int]:
-    """Consume only newline-terminated records from the append-only journal.
+def read_event_lines(events: Path, offset: int) -> Iterator[tuple[str, int]]:
+    """Yield each complete record and the byte offset immediately after it.
 
     A poll can race a large board write. Leave its unfinished tail at the
     previous byte offset, including any split UTF-8 character, for the next
@@ -140,20 +140,19 @@ def read_event_lines(events: Path, offset: int) -> tuple[list[str], int]:
     key = str(events)
     size = events.stat().st_size
     if _JOURNAL_SEEN.get(key) == (offset, size):
-        return [], offset
-    with events.open("r", encoding="utf-8", errors="replace") as handle:
+        return
+    with events.open("rb") as handle:
         handle.seek(offset)
-        fresh = handle.readlines()
-        if fresh and not fresh[-1].endswith("\n"):
-            fresh.pop()
-            # Only the write-race path needs a second pass. TextIO's seek
-            # cookie keeps byte offsets correct even for split UTF-8 or CRLF.
-            handle.seek(offset)
-            for _ in fresh:
-                handle.readline()
-        consumed = handle.tell()
-    _JOURNAL_SEEN[key] = (consumed, size)
-    return fresh, consumed
+        # A reconnect can span hundreds of MB. Keep just the current line
+        # and leave appends during replay for the next, live poll.
+        while offset < size:
+            line = handle.readline(size - offset)
+            if not line.endswith(b"\n"):
+                break  # including the first half of a Windows CRLF
+            offset += len(line)
+            yield line.decode("utf-8", "replace").replace("\r\n", "\n"), offset
+    # A retry can stop peeking early. Only a fully drained poll is idle.
+    _JOURNAL_SEEN[key] = (offset, size)
 
 
 def board_age_seconds(event: dict, now: datetime | None = None) -> float | None:
@@ -646,19 +645,20 @@ def seat_civ(run_dir: Path) -> str | None:
     events = run_dir / "events.jsonl"
     if not events.exists():
         return None
-    for line in events.read_text(errors="replace").splitlines():
-        if '"seat"' not in line:
-            continue
-        try:
-            event = json.loads(line)
-        except ValueError:
-            continue
-        if event.get("kind") != "seat":
-            continue
-        civ = event.get("civ") or ""
-        if civ.startswith("CIVILIZATION_"):
-            return civ[len("CIVILIZATION_"):].title()
-        return civ or None
+    with events.open(encoding="utf-8", errors="replace") as journal:
+        for line in journal:
+            if '"seat"' not in line:
+                continue
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(event, dict) or event.get("kind") != "seat":
+                continue
+            civ = event.get("civ") or ""
+            if civ.startswith("CIVILIZATION_"):
+                return civ[len("CIVILIZATION_"):].title()
+            return civ or None
     return None
 
 
@@ -678,9 +678,10 @@ class Decider:
     combination — fresh board, persistent agent — is the only one of the four that
     both works and carries a plan.
 
-    ⚠ If the process dies the brain falls back to one invocation per turn, so a crash
-    costs plan continuity rather than the run. `orders_source` still reads `civvis`
-    either way, so the note records which mode answered.
+    A dead pipe costs plan continuity. The live loop can ask one new process
+    for the opening board while the host still needs that exact frame.
+    A replan needs the original server's memory of this turn's orders.
+    A real reply, even an empty one, is final.
     """
 
     #: Maximum seconds to wait for one `--serve` turn reply before treating the
@@ -718,6 +719,7 @@ class Decider:
         self.capture_directory: Path | None = None
         self.civ: str | None = None
         self.proc: subprocess.Popen | None = None
+        self.last_request_turn: int | None = None
         self.why = None
         self._lines: queue.Queue[str | None] | None = None
         self._lines_stream = None
@@ -808,14 +810,17 @@ class Decider:
               f"strategy={self.strategy or 'stock'} civ={self.civ or 'unknown'}, "
               f"{detail})", flush=True)
 
-    def _readline(self) -> tuple[str | None, bool]:
+    def _readline(self, deadline: float) -> tuple[str | None, bool]:
         """Read one stdout line with a bounded timeout when started via `start()`.
         Returns `(line, timed_out)` (`line is None` on EOF when not timed out)."""
         sink = getattr(self, "_lines", None)
         if (sink is not None and self.proc is not None
                 and self.proc.stdout is getattr(self, "_lines_stream", None)):
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return None, True
             try:
-                line = sink.get(timeout=self.ask_timeout_s)
+                line = sink.get(timeout=left)
             except queue.Empty:
                 return None, True
             return line, False
@@ -823,38 +828,55 @@ class Decider:
         raw = self.proc.stdout.readline()
         return (raw if raw else None), False
 
-    def ask(self, turn: int) -> tuple[list[tuple], str]:
+    def ask(self, turn: int, *, frame: int | None = None,
+            still_needed: Callable[[], bool] | None = None) -> tuple[list[tuple], str] | None:
+        """Send once per process. A moved-on host needs no ready marker."""
+        deadline = time.monotonic() + self.ask_timeout_s
+        answer = self._ask_once(turn, frame, deadline)
+        # A successful read keeps its server, even with no orders. Never use
+        # the order count or the decider's free-form note as a failure signal.
+        if self.proc is not None or still_needed is None:
+            return answer
+        if not still_needed():
+            return None
+        if frame != 0 or time.monotonic() >= deadline:
+            return answer
+        rows, note = self._ask_once(turn, frame, deadline)
+        if not still_needed():
+            return None
+        return rows, f"restarted after {answer[1]}; {note}"
+
+    def _interrupted(self, turn: int, reason: str) -> tuple[list, str]:
+        # Closing stdout does not mean the process exited. Reap it before
+        # replacing the reader, including on a broken stdin or a bad reply.
+        self.stop(force=True)
+        if self.capture_inputs:
+            record_input_capture(self.run_dir, self.binary, turn, self.capture_directory, {}, reason)
+        print(f"[brain] turn {turn}: {reason}", flush=True)
+        return [], reason
+
+    def _ask_once(self, turn: int, frame: int | None, deadline: float) -> tuple[list[tuple], str]:
         if self.proc is None or self.proc.poll() is not None:
+            if frame and self.last_request_turn == turn:
+                return self._interrupted(turn, "decider lost between frames")
             self.start()
+        self.last_request_turn = turn
         assert self.proc is not None and self.proc.stdin and self.proc.stdout
         try:
             self.proc.stdin.write(f"{turn}\n")
             self.proc.stdin.flush()
             while True:
-                line, timed_out = self._readline()
+                line, timed_out = self._readline(deadline)
                 if timed_out:
-                    if getattr(self, "capture_inputs", False):
-                        record_input_capture(self.run_dir, self.binary, turn,
-                                             self.capture_directory, {}, "decider timed out")
-                    print(f"[brain] decider timed out after {self.ask_timeout_s:g}s on turn "
-                          f"{turn}; restarting", flush=True)
-                    self.stop(force=True)
-                    return [], "decider timed out"
+                    return self._interrupted(turn, "decider timed out")
                 if not line:
-                    if getattr(self, "capture_inputs", False):
-                        record_input_capture(self.run_dir, self.binary, turn,
-                                             self.capture_directory, {}, "decider closed")
-                    print("[brain] decider closed its output", flush=True)
-                    self.proc = None
-                    self._lines = None
-                    return [], "decider closed"
+                    return self._interrupted(turn, "decider closed")
                 try:
                     payload = json.loads(line)
                 except ValueError:
-                    if getattr(self, "capture_inputs", False):
-                        record_input_capture(self.run_dir, self.binary, turn,
-                                             self.capture_directory, {}, "stdout not JSON")
-                    return [], f"unparseable: {line.strip()[:120]}"
+                    return self._interrupted(turn, f"unparseable: {line.strip()[:120]}")
+                if not isinstance(payload, dict):
+                    return self._interrupted(turn, "invalid decider reply")
                 if "orders" in payload:
                     break
                 # A notice is not an empty answer. Keep reading this request's
@@ -863,13 +885,19 @@ class Decider:
                 print(f"[brain] IGNORING non-response line on the decider's stdout: "
                       f"{line.strip()[:160]}", flush=True)
         except (OSError, ValueError) as exc:
-            if getattr(self, "capture_inputs", False):
-                record_input_capture(self.run_dir, self.binary, turn,
-                                     self.capture_directory, {}, str(exc))
             print(f"[brain] decider died mid-turn: {exc}", flush=True)
-            self.proc = None
-            self._lines = None
-            return [], "decider died"
+            return self._interrupted(turn, "decider died")
+        if not isinstance(payload["orders"], list) or any(not isinstance(o, dict) for o in payload["orders"]):
+            return self._interrupted(turn, "invalid decider orders")
+        # Older servers have no trace. Check the identities they do supply
+        # before recording a decision or attaching it to the waiting board.
+        if payload.get("turn", turn) != turn:
+            return self._interrupted(turn, "wrong decider turn")
+        if "decision" in payload:
+            decision = payload["decision"]
+            if (not isinstance(decision, dict) or decision.get("turn") != turn
+                    or (frame is not None and decision.get("frame") != frame)):
+                return self._interrupted(turn, "wrong decider board")
         traced = payload
         if getattr(self, "capture_inputs", False):
             assert self.capture_directory is not None
@@ -895,6 +923,9 @@ class Decider:
             try:
                 if self.proc.stdin:
                     self.proc.stdin.close()
+            except (OSError, ValueError):
+                force = True
+            try:
                 if force:
                     self.proc.kill()
                     self.proc.wait(timeout=5)
@@ -903,7 +934,8 @@ class Decider:
             except (subprocess.SubprocessError, OSError):
                 try:
                     self.proc.kill()
-                except OSError:
+                    self.proc.wait(timeout=5)
+                except (subprocess.SubprocessError, OSError):
                     pass
         self.proc = None
         self._lines = None
@@ -963,7 +995,7 @@ def final_scoreboard_for(event: dict, run: str) -> bool:
             and event.get("run") == run and event.get("terminal_snapshot") is True)
 
 
-def pending_frame_needed(raw_events: list[str], run: str, turn: int, frame: int) -> bool:
+def pending_frame_needed(raw_events: Iterable[str], run: str, turn: int, frame: int) -> bool:
     """An unanswered board is retryable only while it is still the host's board."""
     for raw in raw_events:
         try:
@@ -1487,6 +1519,8 @@ def main() -> int:
                     help="start the persistent decider eagerly before Turn 1's first board")
     ap.add_argument("--wake-stdin", action="store_true", default=False,
                     help="wait on stdin wake lines from the harness instead of polling while idle")
+    ap.add_argument("--exit-on-stdin-eof", action="store_true",
+                    help="with --wake-stdin, stop when the companion closes its pipe even before the first wake")
     ap.add_argument(
         "--replay-turn", action="append", type=int, default=[], metavar="TURN",
         help="serve this opening turn again even if the append-only game journal "
@@ -1602,12 +1636,15 @@ def main() -> int:
                 for _line in sys.stdin or ():
                     heard = True
                     wake_event.set()
+                # The companion provides a dedicated pipe. EOF proves it went
+                # away even if Windows refused its first write. A missing stdin
+                # or an error while reading is not evidence of EOF.
+                if args.exit_on_stdin_eof and sys.stdin is not None:
+                    stop_requested = True
             except (OSError, ValueError):
                 pass
-            # The pipe closes when the program at its other end is gone, however it went.
-            # Nobody is left to relay a board or stop this worker, which would otherwise
-            # sit there with its engine for `--seconds`, two weeks. A worker that never
-            # heard a wake line may have had no pipe to begin with: it polls on.
+            # Standalone --wake-stdin may have no pipe. Keep polling unless
+            # at least one line established that a sender was there.
             stop_requested = stop_requested or heard
             wake_event.set()
 
@@ -1635,14 +1672,14 @@ def main() -> int:
             else:
                 time.sleep(0.5)
             continue
-        fresh, offset = read_event_lines(events, offset)
-        if fresh:
-            active_at = time.monotonic()
+        start = offset
         boards: list[tuple[dict, int, int]] = []
-        for raw in fresh:
+        for raw, offset in read_event_lines(events, start):
             try:
                 event = json.loads(raw)
             except ValueError:
+                continue
+            if not isinstance(event, dict):
                 continue
             if clock.note(event.get("kind"), time.time()):
                 continue
@@ -1698,6 +1735,8 @@ def main() -> int:
             elif not ledger.answered(turn, frame):
                 ledger.mark(turn, frame)
                 boards.append((event, turn, frame))
+        if offset != start:
+            active_at = time.monotonic()
         if replaying:
             replaying = False
             if ledger.turn >= 0:
@@ -1728,7 +1767,10 @@ def main() -> int:
             for _, turn, frame in boards:
                 ledger.mark(turn, frame)
         for index, (event, turn, frame) in enumerate(boards):
-            runtime = updater.take_ready() if updater is not None else None
+            # A new process mid-turn forgets what the opening batch spent
+            # and can issue the same purchases again. Leave the verified
+            # update queued until the next opening board.
+            runtime = updater.take_ready() if updater is not None and frame == 0 else None
             if runtime is not None:
                 previous = runtime_revision
                 record_runtime_event(
@@ -1760,11 +1802,23 @@ def main() -> int:
                     if decider is not None:
                         decider.use_runtime(binary)
                     updater.start()
+            def still_needed() -> bool:
+                if (stop_requested or index + 1 < len(boards) or not clock.running(time.time())
+                        or not events.exists()):
+                    return False
+                # Peek without consuming rows needed for reload and turn tracking.
+                recent = (line for line, _ in read_event_lines(events, offset))
+                return pending_frame_needed(recent, run_tag, turn, frame)
+
             started = time.time()
             if args.mode == "stub":
                 rows = stub_orders(event)
             elif decider is not None:
-                rows, note = decider.ask(turn)
+                answer = decider.ask(turn, frame=frame, still_needed=still_needed)
+                if answer is None:
+                    print(f"[brain] host left turn {turn} frame {frame} during decider recovery", flush=True)
+                    continue
+                rows, note = answer
                 if note:
                     print(f"[brain] civvis: {note[:220]}", flush=True)
                     # ★★★★ WRITE IT DOWN. This note is the richest diagnostic in the
@@ -1795,15 +1849,6 @@ def main() -> int:
             if len(rows) != before:
                 print(f"[brain] turn {turn}: bisect dropped {before - len(rows)} "
                       f"of {before} orders", flush=True)
-            def still_needed() -> bool:
-                if (index + 1 < len(boards) or not clock.running(time.time())
-                        or not events.exists()):
-                    return False
-                # Peek at host progress without consuming these journal rows.
-                # The normal loop still needs them for reload/turn tracking.
-                recent, _ = read_event_lines(events, offset)
-                return pending_frame_needed(recent, run_tag, turn, frame)
-
             count = write_turn_with_retry(conn, run_tag, turn, rows, frame, still_needed)
             if count is None:
                 continue

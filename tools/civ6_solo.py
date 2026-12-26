@@ -29,6 +29,7 @@ the mod's half is `civ6_control/solo.py`.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import gzip
 import json
 import os
@@ -36,11 +37,11 @@ import random
 import re
 import shutil
 import signal
-import sqlite3
 import subprocess
 import sys
 import threading
 import time
+import traceback
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
@@ -70,6 +71,12 @@ OWN_NAME = re.compile(r"(?:single|hotseat)-\d{8}T\d{6}Z")
 SESSIONS_KEPT = 5
 #: Between two looks at the process table.
 GAME_LOOK_S = 3.0
+#: How long CIVVIS keeps trying what the computer refuses it before it hands the rivals
+#: back to the game's own AI. With 4 GB of memory a shortage lasted about a minute.
+PATIENCE_S = 120.0
+AGAIN_S = 0.25
+#: The log names what was refused at most this often.
+TOLD_S = 60.0
 #: The game's names of the victories a rival can race for -> their lanes.
 RACES = {"diplomatic": "diplomatic", "religious": "religious", "culture": "culture",
          "technology": "science", "conquest": "domination"}
@@ -319,18 +326,20 @@ class Status:
     def __init__(self, run_dir: Path):
         self.path = run_dir / STATUS
         self.now: dict = {}
+        self.written = True
         self.assigned: list[int] = []
         self.errors: set[int] = set()
         self.pending: set[tuple[int, int]] = set()
 
     def say(self, **said) -> None:
         now = {**self.now, **said}
-        if now == self.now:
+        if now == self.now and self.written:
             return
-        self.now = now
+        self.now, self.written = now, False
         draft = self.path.with_suffix(".tmp")
         draft.write_text(json.dumps(now), encoding="utf-8")
         draft.replace(self.path)
+        self.written = True
 
     def load(self, event: dict) -> None:
         """Drop the last game's levels immediately, including on an in-process reload."""
@@ -424,8 +433,21 @@ class Table:
                 seed = int(event.get("seed", 0))
             except (TypeError, ValueError):
                 seed = 0
-            return {seat: "culture" if (i + seed) % 5 == 0 else "science"
-                    for i, seat in enumerate(sorted(seats))}
+            rivals = sorted(seats)
+            goals = {seat: "culture" if (i + seed) % 5 == 0 else "science"
+                     for i, seat in enumerate(rivals)}
+            # With the full engine, five rivals and every race open, a founder
+            # beat a fourth Science seat on 360 paired maps (CIV6_WORKSHOP.md).
+            # Older seat scripts can omit both the races and Prophet exclusions.
+            barred = event.get("no_religion")
+            if len(rivals) == 5 and "open" in event and enabled == set(RACES.values()) and isinstance(barred, list):
+                culture = (-seed) % 5
+                for offset in range(1, 5):
+                    seat = rivals[(culture + offset) % 5]
+                    if seat not in barred:
+                        goals[seat] = "religious"
+                        break
+            return goals
         return share_out(seats, event)
 
     def seat(self, event: dict, relay, *, loaded: set[int] | None = None, count: int = 1) -> list[int]:
@@ -461,6 +483,8 @@ class Table:
 class SoloRelay(watch.HotseatLogDemux):
     """Seat the new game before waking workers, even on a backlog of several games."""
 
+    retry_errors = True
+
     def __init__(self, table: Table, status: Status, *, log_path: Path | None = None):
         self.table, self.status = table, status
         self.seat_of = {install.hotseat_seat_tag(table.tag, seat): seat for seat in solo.SEATS}
@@ -487,20 +511,58 @@ class SoloRelay(watch.HotseatLogDemux):
 
     def pump(self) -> int:
         # The demultiplexer writes the whole batch before running its callbacks.
-        # Reset here, outside their exception handlers, before the next read.
-        self.wakes.clear()
-        copied = super().pump()
+        # Reset here, outside their exception handlers, before the next read. What is
+        # refused (`keep_going`) stays in `games` or `wakes` for the next pump.
+        # Before the game starts, the file need not exist yet. After a game
+        # announces itself, a broken log must reach the session retry loop.
+        copied = super().pump(require_log=bool(self.table.games or self.games))
         if self.games:
             event, loaded = self.games[-1]
             # The batch may end between the next game's agent scripts and
             # its announcement. Preserve those markers for the next read.
             self.table.seat(event, self, loaded=loaded | self.loaded, count=len(self.games))
             self.games.clear()
-        elif self.table.brains is not None:
-            for run in self.wakes:
-                if run in self.seat_of:
-                    self.table.brains.wake(self.seat_of[run])
+            self.wakes.clear()
+        for run in list(self.wakes):
+            if self.table.brains is not None and run in self.seat_of:
+                self.table.brains.wake(self.seat_of[run])
+            self.wakes.discard(run)
         return copied
+
+
+def keep_going(one_pass, stopped: threading.Event, log, *, clock=time.monotonic) -> tuple[int, str]:
+    """`one_pass` again and again until it says why the session is over: (exit status, why).
+
+    A computer short of memory refuses single calls, and the next one works. On 2026-12-25
+    one refusal (WinError 1450) in turn 31 ended a session, and the game's own AI played
+    all five rivals from there on. Only what fails for `PATIENCE_S` without a break ends it."""
+    since = told = None  # when it began to fail, and when the log last said so
+    while not stopped.is_set():
+        try:
+            over = one_pass()
+            if over is not None:
+                return 0, over
+            if since is not None:
+                if told >= since:
+                    log(f"CIVVIS goes on after {clock() - since:.1f} s")
+                since = None
+        except Exception as error:  # noqa: BLE001 - whatever it was, the game is still there
+            now = clock()
+            since = now if since is None else since
+            what = str(error) or type(error).__name__
+            if now - since >= PATIENCE_S:
+                reason = f"CIVVIS could not prepare the rivals' turns. {what}"
+                log(reason)
+                return 1, reason
+            try:
+                if told is None or now - told >= TOLD_S:
+                    told = now
+                    at = traceback.extract_tb(error.__traceback__)[-1]
+                    log(f"trying again: {what} ({at.name}, {Path(at.filename).name}:{at.lineno})")
+                time.sleep(AGAIN_S)
+            except OSError:
+                pass  # refused as well
+    return 0, "stopped"
 
 
 def persons_own(settings: dict) -> dict:
@@ -585,43 +647,56 @@ def _play_person(args: argparse.Namespace, tag: str, run_dir: Path, log: hotseat
         settings = persons_own(settings)
         import civ6_brain  # noqa: PLC0415 - only a playing run pays for it
         civ6_brain.connect(orders_db).close()
-        beat.beat()
-        _folder, changed = mod_in_place(log)
+        folder, changed = mod_in_place(log)
         config = dict(settings, RunTag=tag, HarnessRun=tag, OrdersDb=hotseat.mod_path(orders_db),
                       HarnessFreshSeconds=hotseat.HARNESS_FRESH_S,
-                      AgentBodySha256=solo.body_sha256())
-        solo.publish(config, settings)
+                      AgentBodySha256=solo.body_sha256(folder))
         table = Table(run_dir, tag, orders_db, binary, genes, lanes, log, args.victory)
         relay = SoloRelay(table, status)
-        (run_dir / "config.json").write_text(json.dumps(config, indent=1, default=str), encoding="utf-8")
-        hotseat.write_current({"tag": tag, "pid": os.getpid(), "run_dir": str(run_dir), "mode": "single-player"})
         # A game that was open when its mod folder changed has not read it.
         blind = set(env.game_pids()) if changed else set()
-        status.say(phase="restart" if blind else "ready", seats=[], lineup=None, turn=None)
-        log("ready: start or load a Single Player game in Civ VI" if not blind else
-            "quit Civ VI and start it again, so that it sees the mod")
+        ready = False
         # Started by the game, it ends with that game, whether or not its mod folder is new.
         seen, looked = args.from_game and bool(env.game_pids()), 0.0
-        while not stopped.is_set() and not (run_dir / "stop.json").is_file():
-            beat.beat()
-            try:
-                watch.relay_for([relay], 0.5, READ_S)
-            except (sqlite3.Error, OSError) as error:
-                reason = f"CIVVIS could not prepare the rivals' turns. {error}"
-                log(reason)
-                return 1
-            if table.brains is not None:
-                table.brains.keep_alive()
+
+        def one_pass() -> str | None:
+            nonlocal blind, seen, looked, ready
+            if (run_dir / "stop.json").is_file():
+                return "stopped"
             if time.monotonic() - looked >= GAME_LOOK_S:
                 looked = time.monotonic()
                 pids = set(env.game_pids())
                 if blind and not blind & pids:
                     blind = set()
-                    status.say(phase="ready")
+                    if ready:
+                        status.say(phase="ready")
                 if args.with_game and seen and not pids:
-                    reason = "Civ VI closed"
-                    break
+                    return "Civ VI closed"
                 seen = seen or bool(pids - blind)
+            # The scripts hand back the rivals if this row expires. Only
+            # advertise the session once Civ VI can see its first heartbeat.
+            if not beat.beat():
+                raise OSError("Could not update the Single Player heartbeat in orders.sqlite")
+            if not ready:
+                solo.publish(config, settings)
+                hotseat.write_current({"tag": tag, "pid": os.getpid(), "run_dir": str(run_dir), "mode": "single-player"})
+                status.say(phase="restart" if blind else "ready", seats=[], lineup=None, turn=None)
+                # The window launches Civ VI as soon as it sees config.json.
+                draft = run_dir / "config.tmp"
+                draft.write_text(json.dumps(config, indent=1, default=str), encoding="utf-8")
+                draft.replace(run_dir / "config.json")
+                log("ready: start or load a Single Player game in Civ VI" if not blind else
+                    "quit Civ VI and start it again, so that it sees the mod")
+                ready = True
+            watch.relay_for([relay], 0.5, READ_S)
+            if table.brains is not None:
+                table.brains.keep_alive()
+            with contextlib.suppress(OSError):
+                status.say()  # again, if the window's file was refused
+            return None
+
+        exit_status, reason = keep_going(one_pass, stopped, log)
+        return exit_status
     finally:
         # The mod reads the missing beat within seconds and stands down.
         beat.clear()
@@ -635,7 +710,6 @@ def _play_person(args: argparse.Namespace, tag: str, run_dir: Path, log: hotseat
             hotseat.CURRENT.unlink(missing_ok=True)
         status.say(phase="ended", reason=reason)
         log("stopped: Civ VI plays its computer players itself from here")
-    return 0
 
 
 def engine_readback(run_dir: Path, offsets: dict[int, int], difficulty: int) -> dict:

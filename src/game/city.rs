@@ -4442,11 +4442,13 @@ impl Game {
                 if (tables.feature_flag(tile.feature) & WYT_F_FLOODPLAIN) != 0 {
                     yields.culture += effects.get("floodplains_culture").copied().unwrap_or(0.0);
                 }
-                if self
-                    .nbrs(pos)
-                    .iter()
-                    .any(|neighbor| self.map.tiles[neighbor].wonder.is_some())
-                {
+                // `REQUIREMENT_PLOT_ADJACENT_TO_WONDER`: one its own player holds.
+                let holder = |tile: &Tile| self.cities.get(&tile.owner_city?).map(|c| c.owner);
+                let ours = holder(tile);
+                if self.nbrs(pos).iter().any(|neighbor| {
+                    let beside = &self.map.tiles[neighbor];
+                    beside.wonder.is_some() && holder(beside) == ours
+                }) {
                     yields.faith += effects.get("adjacent_wonder_faith").copied().unwrap_or(0.0);
                 }
             }
@@ -4901,26 +4903,24 @@ impl Game {
                         .get("adjacent_tundra_snow_culture")
                         .copied()
                         .unwrap_or(0.0);
-                let stadiums = self
-                    .nbrs(pos)
-                    .iter()
-                    .filter(|neighbor| {
-                        let adjacent = &self.map.tiles[neighbor];
-                        adjacent.working_district().is_some_and(|district| {
-                            self.district_is_family(district, crate::name!("entertainment_complex"))
-                        }) && adjacent
-                            .owner_city
-                            .and_then(|city_id| self.cities.get(&city_id))
-                            .is_some_and(|city| {
-                                self.city_has_active_building_family(city, crate::name!("stadium"))
-                            })
-                    })
-                    .count() as f64;
-                yields.culture += stadiums
-                    * effects
+                // One Stadium or more: the bonus is paid once.
+                let stadium = self.nbrs(pos).iter().any(|neighbor| {
+                    let adjacent = &self.map.tiles[neighbor];
+                    adjacent.working_district().is_some_and(|district| {
+                        self.district_is_family(district, crate::name!("entertainment_complex"))
+                    }) && adjacent
+                        .owner_city
+                        .and_then(|city_id| self.cities.get(&city_id))
+                        .is_some_and(|city| {
+                            self.city_has_active_building_family(city, crate::name!("stadium"))
+                        })
+                });
+                if stadium {
+                    yields.culture += effects
                         .get("adjacent_stadium_culture")
                         .copied()
                         .unwrap_or(0.0);
+                }
                 if self.players[pid]
                     .civics
                     .contains(&crate::name!("professional_sports"))
@@ -5103,19 +5103,23 @@ impl Game {
             }
             ImpYieldKind::Stepwell => {
                 let effects = &self.rules.improvements["stepwell"].effects;
-                for neighbor in self.nbrs(pos) {
-                    let adjacent = &self.map.tiles[&neighbor];
-                    if adjacent.working_district().is_some_and(|district| {
+                // Each asks whether there is one beside it, and pays once.
+                let neighbors = self.nbrs(pos);
+                let beside = |test: &dyn Fn(&Tile) -> bool| {
+                    neighbors.iter().any(|at| test(&self.map.tiles[at]))
+                };
+                if beside(&|tile| {
+                    tile.working_district().is_some_and(|district| {
                         self.district_is_family(district, crate::name!("holy_site"))
-                    }) {
-                        yields.faith += effects
-                            .get("adjacent_holy_site_faith")
-                            .copied()
-                            .unwrap_or(0.0);
-                    }
-                    if adjacent.improvement == Some(farm_name) && !adjacent.pillaged {
-                        yields.food += effects.get("adjacent_farm_food").copied().unwrap_or(0.0);
-                    }
+                    })
+                }) {
+                    yields.faith += effects
+                        .get("adjacent_holy_site_faith")
+                        .copied()
+                        .unwrap_or(0.0);
+                }
+                if beside(&|tile| tile.improvement == Some(farm_name) && !tile.pillaged) {
+                    yields.food += effects.get("adjacent_farm_food").copied().unwrap_or(0.0);
                 }
                 if self.players[pid]
                     .civics
@@ -7804,14 +7808,16 @@ impl Game {
         let mut science_pct = self.empire_wonder_effect(city.owner, names.empire_science_pct);
         let mut production_pct = self.empire_wonder_effect(city.owner, names.empire_production_pct);
         if science_pct != 0.0 || production_pct != 0.0 {
-            // `AMUNDSEN_SNOW_*`: doubled in a city with five Snow plots about
-            // it, wherever the station stands. Snow Hills count.
+            // `AMUNDSEN_SNOW_*`: doubled in a city with Snow plots about it,
+            // wherever the station stands. Snow Hills count. The row asks for
+            // five, but `REQUIREMENT_CITY_HAS_X_TERRAIN_TYPE` starts its count
+            // at one, so four are enough.
             let required = self.rules.wonders[names.amundsen_scott_research_station]
                 .effects
                 .get_name(names.snow_condition_double)
                 .unwrap_or(0.0) as usize;
             if required > 0
-                && self.held_plots_about(city, |tile| tile.terrain == names.snow) >= required
+                && self.held_plots_about(city, |tile| tile.terrain == names.snow) + 1 >= required
             {
                 science_pct *= 2.0;
                 production_pct *= 2.0;
@@ -7878,7 +7884,10 @@ impl Game {
         }
         if (cs_mask & CS_BONUS_TARUGA) != 0 {
             // +5% Science per *different* improved Strategic resource the
-            // city has, so two Iron mines are one resource, not two.
+            // city has, so two Iron mines are one resource, not two. Any
+            // improvement will do, as for Hattusa
+            // (`REQUIREMENT_CITY_HAS_RESOURCE_TYPE_IMPROVED`), on a resource its
+            // player can see.
             let mut seen = SmallList::<Name, 8>::new(names.mine);
             let map_tiles = self.map.tiles.values().as_slice();
             let res_classes = &tables.resource_class;
@@ -7887,7 +7896,7 @@ impl Game {
                     continue;
                 };
                 let tile = &map_tiles[idx];
-                if tile.pillaged {
+                if tile.improvement.is_none() || tile.pillaged {
                     continue;
                 }
                 let Some(resource) = tile.resource else {
@@ -7901,25 +7910,7 @@ impl Game {
                 {
                     continue;
                 }
-                if seen.contains(&resource) {
-                    continue;
-                }
-                let Some(spec) = self.rules.resources.get_interned(resource) else {
-                    continue;
-                };
-                let improved = tile.improvement.is_some_and(|improvement| {
-                    spec.improvement == improvement.as_str()
-                        || self
-                            .rules
-                            .improvements
-                            .get_interned(improvement)
-                            .is_some_and(|have| {
-                                have.resources
-                                    .iter()
-                                    .any(|listed| listed == resource.as_str())
-                            })
-                });
-                if improved {
+                if !seen.contains(&resource) && self.resource_visible_to(city.owner, resource) {
                     seen.push(resource);
                 }
             }
@@ -8141,13 +8132,6 @@ impl Game {
         {
             self.add_religion_belief_city_yields(city, tables, names, &mut ys);
         }
-        if !player.alliances.is_empty() {
-            if let Some(partner) = self.alliance_partner(city.owner, "religious", 3) {
-                if let Some(religion) = self.players[partner].religion.as_deref() {
-                    ys.faith += self.religious_followers_in_city(city, religion);
-                }
-            }
-        }
         if !city.districts.is_empty()
             && !player.dedications.is_empty()
             && matches!(player.age.as_str(), "golden" | "heroic")
@@ -8192,15 +8176,17 @@ impl Game {
                 &mut ys,
             );
         }
-        let district_production_pct = if eff.commercial_encampment_production_pct != 0.0
-            && !city.districts.is_empty()
-            && (self.city_has_active_district_family(city, names.commercial_hub)
-                || self.city_has_active_district_family(city, names.encampment))
-        {
-            eff.commercial_encampment_production_pct
-        } else {
-            0.0
-        };
+        // `CORPORATE_LIBERTARIANISM_COMMERCIAL_HUB_PRODUCTION` and
+        // `_ENCAMPMENT_PRODUCTION`: two rows, and a city with both has both.
+        let district_production_pct =
+            if eff.commercial_encampment_production_pct != 0.0 && !city.districts.is_empty() {
+                let holds = [names.commercial_hub, names.encampment]
+                    .into_iter()
+                    .filter(|family| self.city_has_active_district_family(city, *family));
+                eff.commercial_encampment_production_pct * holds.count() as f64
+            } else {
+                0.0
+            };
         // ★★★★ PERCENTAGE MODIFIERS SUM; THEY DO NOT CHAIN.
         let mut pct = Yields::default();
         pct.production += eff.production_pct + district_production_pct;

@@ -30,60 +30,12 @@ fn polar_rows_percent(script: MapScript) -> i32 {
     }
 }
 
-/// How often the game takes a site over a bare one, in tenths, for each thing
-/// it has going for it. They multiply.
-///
-/// `StartPositioner.GetPlotFertility`, which puts a region's plots in order,
-/// is compiled. These are read off 455 recorded starts on 2026-12-24, each set
-/// against the plots within four of it that pass the same tests: the odds of
-/// a conditional choice, whose exponents are 1.30 for Hills, 1.13 for a river,
-/// 1.10 for a Mountain, 0.78 for Woods and 0.82 for Rainforest, give or take
-/// 0.12 to 0.23. That is near one for each point of the plot's own yield, and
-/// for the shipped `RIVER_FERTILITY` and `MOUNTAIN_ADJACENT_FERTILITY` of 1.
-/// Plains or Grassland, Floodplains, the coast and every yield in the rings
-/// around it came out at nothing.
-const HILLS_APPEAL: u64 = 37;
-const RIVER_APPEAL: u64 = 31;
-const MOUNTAIN_APPEAL: u64 = 30;
-const WOODS_APPEAL: u64 = 22;
-
-/// The weight a site is drawn with, by the ground it stands on.
-pub(super) fn appeal(wm: &WorldMap, pos: Pos) -> u64 {
-    let tile = &wm.tiles[&pos];
-    let beside_a_mountain = || {
-        wm.neighbors(pos)
-            .into_iter()
-            .filter_map(|neighbor| wm.get(neighbor))
-            .any(|tile| tile.terrain == "mountain")
-    };
-    let wooded = matches!(tile.feature.as_deref(), Some("forest" | "jungle"));
-    [
-        (tile.hills, HILLS_APPEAL),
-        (tile.has_river(), RIVER_APPEAL),
-        (beside_a_mountain(), MOUNTAIN_APPEAL),
-        (wooded, WOODS_APPEAL),
-    ]
-    .into_iter()
-    .map(|(has, odds)| if has { odds } else { 10 })
-    .product()
-}
-
-/// One of `sites`, each as likely as its [`appeal`].
-pub(super) fn draw_by_appeal(wm: &WorldMap, sites: &[Pos], rng: &mut Rng) -> Option<Pos> {
-    let weights: Vec<u64> = sites.iter().map(|site| appeal(wm, *site)).collect();
-    let whole = weights.iter().sum::<u64>();
-    if whole == 0 {
-        return None;
-    }
-    // Not `below`: a `usize` is 32 bits in the browser.
-    let mut left = rng.next_u64() % whole;
-    for (site, weight) in sites.iter().zip(weights) {
-        if left < weight {
-            return Some(*site);
-        }
-        left -= weight;
-    }
-    None
+/// The script's `WATER` argument.
+pub(super) fn is_a_water_map(script: MapScript) -> bool {
+    matches!(
+        script,
+        MapScript::SmallContinents | MapScript::Islands | MapScript::Fjords | MapScript::WaterWorld
+    )
 }
 
 /// What stands on a site and the plots around it.
@@ -100,7 +52,7 @@ pub(super) struct SiteTests<'a> {
     wm: &'a WorldMap,
     rows: Rows,
     polar_rows_percent: i32,
-    /// The script's `WATER` argument, which lets more of the ring be sea.
+    /// [`is_a_water_map`], which lets more of the ring be sea.
     water_map: bool,
     /// The Start Position setting, which only a major's tests read.
     position: StartPosition,
@@ -126,13 +78,7 @@ impl<'a> SiteTests<'a> {
             rows,
             polar_rows_percent: polar_rows_percent(script),
             position,
-            water_map: matches!(
-                script,
-                MapScript::SmallContinents
-                    | MapScript::Islands
-                    | MapScript::Fjords
-                    | MapScript::WaterWorld
-            ),
+            water_map: is_a_water_map(script),
             // `math.ceil(major * 1.25) + math.floor(major * 1.5)`.
             wants_luxury: (made_for * 5).div_ceil(4) + made_for * 3 / 2 > majors + minors,
         }

@@ -2814,17 +2814,19 @@ assert.equal(titleCase("bronze_working"), "Bronze Working");
 assert.equal(titleCase("constructor"), "Constructor");
 assert.equal(studyName("civics", "digital_democracy"), "Distributed Sovereignty");
 assert.equal(titleCase("digital_democracy"), "Digital Democracy");
-// Every Governor effect in the ruleset has its words.
-for (const governor of Object.values(RULES.governors))
-  for (const spec of [governor, ...Object.values(governor.promotions)])
-    for (const effect of Object.keys(spec.effects)) assert.ok(GOVERNOR_EFFECTS[effect], effect);
-assert.deepEqual(governorEffects({harvest_pct: 50}), ["+50% yields from harvests and removed features"]);
-// A city-state's card has the quest it set.
+// A Governor's words are the server's (crates/civvis-rules/src/pedia/people.rs
+// has the test that every effect in the ruleset has some).
+assert.equal(governorWords("amani/emissary"), "One · Two");
+assert.equal(governorWords("nobody"), "");
+// A city-state's card has the quest it set, and what Envoys bring, with a tick
+// on what the player has.
 const metPlayer = () => true, legalFor = () => [];
 Object.assign(state, {me: {envoys: [[1, 1]], envoys_free: 1, city_state_quests:
   [{city_state: 1, description: "Train an Archer."}]}});
 state.players.push({id: 1, civ: "Zanzibar", is_minor: true, alive: true, cs_type: "trade", suzerain: null});
 assert.match(empireCityStates(), /1 envoy unspent[^]*Quest, for an Envoy: Train an Archer\./);
+assert.match(empireCityStates(), /cs-gain has[^]*✓ 1 Envoy:[^]*\+2 Gold[^]*>3 Envoys:[^]*>As Suzerain:/);
+assert.doesNotMatch(empireCityStates(), /✓ 3 Envoys|✓ As Suzerain|How to be Suzerain/);
 // With every slot full, the cards in hand are not said to be slotted.
 const gameFinished = () => over, currentPolicyLedger = () => null, emptyPolicySlots = () => 0;
 const policySlotOf = () => "military", policySpec = () => ({}), policyWorthHtml = () => "";
@@ -2846,7 +2848,7 @@ class PlayerScreens(unittest.TestCase):
     """The empire screens draw, and say what the game says (2026-12-25)."""
 
     def test_the_works_the_names_and_the_governors(self):
-        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        source = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_moments.js"))
 
         def block(start):
             text = source[source.index(start):]
@@ -2855,14 +2857,17 @@ class PlayerScreens(unittest.TestCase):
         def rules(table):
             return json.loads((REPO / "data" / (table + ".json")).read_text(encoding="utf-8"))
 
-        catalog = {table: rules(table) for table in ("buildings", "wonders", "governors")}
+        catalog = {table: rules(table) for table in ("buildings", "wonders")}
         catalog["names"] = {"code_of_laws": "Code of Laws",
                             "civics/digital_democracy": "Distributed Sovereignty"}
-        title_case = next(line for line in source.splitlines() if line.startswith("function titleCase("))
-        effects = source[source.index("const GOVERNOR_EFFECTS = {"):]
-        code = "\n".join([title_case, block("function studyName("), effects[:effects.index("\n};\n") + 4],
-                          block("function governorEffects("), block("function empireGreatWorks("),
-                          block("function empireCityStates("), block("function empireGovernment(")])
+        catalog["governor_words"] = {"amani/emissary": ["One", "Two"]}
+        catalog["city_state_words"] = {"Zanzibar": [
+            ["1 Envoy", "+2 Gold"], ["3 Envoys", "+4 Gold"], ["6 Envoys", "+6 Gold"],
+            ["As Suzerain", "Cinnamon and Cloves"], ["How to be Suzerain", "Have 3 Envoys"]]}
+        lines = [next(line for line in source.splitlines() if line.startswith(start))
+                 for start in ("function titleCase(", "const governorWords = ")]
+        code = "\n".join(lines + [block("function " + name + "(") for name in (
+            "studyName", "empireGreatWorks", "empireCityStates", "cityStateGains", "empireGovernment")])
         script = (PLAYER_SCREEN_SCENARIOS.replace("__RULES__", json.dumps(catalog))
                   .replace("__CODE__", code))
         done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
@@ -2886,7 +2891,8 @@ class PlayerScreens(unittest.TestCase):
         code = "\n".join([line("function titleCase("), block("function escapeAttr("), block("function boostArticle("),
                           block("function dealWords("), line("const congressTarget"), block("function congressWords("),
                           line("const congressPicks"), block("function pickBallot("), block("function congressBallots("),
-                          block("function congressLaws("), block("function dedicationWords(")])
+                          block("function congressLaws("), block("function dedicationWords("),
+                          source[source.index("const SPY_RANKS"):]])
         done = subprocess.run([NODE, "-e", CHOICE_SCENARIOS.replace(
             "__RULES__", json.dumps({"congress_words": table, "dedications": dedications, "names": {}}))
             .replace("__CODE__", code)], capture_output=True, text=True, timeout=60)
@@ -2910,12 +2916,22 @@ const state = {turn: 61, me: {id: 0, age: "heroic"}, players: [{civ: "Rome"}, {c
       ["A:support", "B:oppose"].map(c => vote("emergency:7", c, 3, 30)))};
 const legalFor = type => state.legal_actions.filter(action => action.type === type);
 const PROMISE_WORDS = {};
+const key = pos => pos.join(","), TMAP = new Map([["3,4", {district: "campus"}], ["3,5", {}]]);
+const empireAct = (action, label) => `<button>${label}</button>`;
 __CODE__
 const eq = (actual, wanted, note) => {
   if (JSON.stringify(actual) !== JSON.stringify(wanted))
     throw new Error(`${note}: got ${JSON.stringify(actual)}, wanted ${JSON.stringify(wanted)}`);
 };
 const has = (text, part) => { if (!text.includes(part)) throw new Error(`missing ${part} in ${text}`); };
+// The engine counts a Spy's level from 0, the game from 1.
+eq(spyRank({level: 0}), "Level 1 of 4 · Recruit", "a new Spy");
+eq(spyRank({level: 1}), "Level 2 of 4 · Agent", "a Spy with one success");
+// A mission says its odds, its length and what it does; a Counterspy says where.
+const siphon = spyMissionRow({mission: "siphon_funds", target: [3, 5], turns: 4, odds: .7234});
+has(siphon, "72% to succeed · 4 turns."); has(siphon, "Steals the Gold");
+has(spyMissionRow({mission: "counterspy", target: [3, 4], turns: 8, odds: null}), "Counterspy: Campus</button>");
+has(spyMissionRow({mission: "counterspy", target: [3, 5], turns: 8, odds: null}), "<b>8 turns.</b>");
 // Who pays whom, from this seat, whoever wrote the offer.
 eq(dealWords({give_gold: 50}), "you pay them 50 Gold", "our offer");
 eq(dealWords({give_gold: 50}, true), "they pay you 50 Gold", "a rival's offer");
