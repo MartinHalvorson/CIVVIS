@@ -478,6 +478,7 @@ impl Game {
         unit.attacks_left = 0;
         unit.fortified = false;
         unit.fortify_turns = 0;
+        self.share_beliefs_with_new_unit(uid);
         self.shelter_units_at(pos);
         // A Corps or Army that upgrades counts with its bonus: 10 or 17 more on
         // every city's Strength. Joining units, or training a Fleet, does not

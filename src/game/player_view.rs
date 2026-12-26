@@ -4812,6 +4812,15 @@ impl Game {
         for &b in &p.religion_beliefs {
             h.u64(u64::from(b.id()));
         }
+        // What borrowed beliefs pay follows the majority of the day.
+        h.usize(p.borrowed_beliefs.len());
+        if !p.borrowed_beliefs.is_empty() {
+            for &b in &p.borrowed_beliefs {
+                h.u64(u64::from(b.id()));
+            }
+            let faith = view.majority_religion_of(other).unwrap_or_default();
+            h.bytes(faith.as_bytes());
+        }
         h.usize(p.envoys.len());
         for &(m, cnt) in &p.envoys {
             h.usize(m);
@@ -4958,9 +4967,7 @@ impl Game {
         let mut missed_rivals: Vec<(usize, usize, u64)> = Vec::new();
         for &other in met_others {
             if !has_view_city[other] {
-                let rate = if view.players[other].religion.is_some()
-                    && view.founder_belief_has_science_or_culture(other)
-                {
+                let rate = if view.founder_belief_has_science_or_culture(other) {
                     let extras = view.founder_belief_yields(other);
                     view.with_empire_percent(other, extras.science, extras.culture)
                 } else {
@@ -4998,9 +5005,7 @@ impl Game {
                         // so `player_income_yields` can only be non-zero for
                         // Science/Culture when `other` has a founder belief paying
                         // Science or Culture, or is Kupe with no city in sight.
-                        let rate = if view.players[other].religion.is_some()
-                            && view.founder_belief_has_science_or_culture(other)
-                        {
+                        let rate = if view.founder_belief_has_science_or_culture(other) {
                             let extras = view.founder_belief_yields(other);
                             let voyage = view.kupes_voyage_yield(other);
                             let mut science = extras.science + voyage;
@@ -5060,9 +5065,7 @@ impl Game {
         if !missed_rivals.is_empty() {
             let _memo = view.query_memo();
             for (out_idx, other, r_stamp) in missed_rivals {
-                let (rate, city_rates) = if view.players[other].religion.is_some()
-                    && view.founder_belief_has_science_or_culture(other)
-                {
+                let (rate, city_rates) = if view.founder_belief_has_science_or_culture(other) {
                     let extras = view.founder_belief_yields(other);
                     let (mut science, mut culture) = (extras.science, extras.culture);
                     let mut city_rates: Vec<(f64, f64)> = Vec::new();

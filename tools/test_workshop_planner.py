@@ -731,8 +731,8 @@ class Differential(unittest.TestCase):
             get(3), byte(get(2)) + get(1) + i32(255) + b"\x71\x46\x04\x40" + hit + b"\x0b")
             + get(0) + i32(0) + access(0x36, 2))
         # memcmp(a, b, length); two unused locals keep the counter at 4
-        differ = byte(get(0)) + byte(get(1)) + b"\x47\x04\x40" + i32(-1) + i32(1)
-        differ += byte(get(0)) + byte(get(1)) + b"\x49\x1b\x0f\x0b"
+        differ = byte(get(0)) + byte(get(1)) + b"\x47\x04\x40"
+        differ += byte(get(0)) + byte(get(1)) + b"\x6b\x0f\x0b"
         memcmp = module.add((I32,) * 3, I32, [I32, I32], loop(get(2), differ) + i32(0))
         # skip_to_escape(slice, strict): slice = start, length, index
         at = get(0) + access(0x28, 2) + get(0) + access(0x28, 2, 8) + b"\x6a" + access(0x2D, 0) + tee(2)

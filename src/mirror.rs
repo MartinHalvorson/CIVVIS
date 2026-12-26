@@ -76,6 +76,7 @@ mod laser_power;
 mod native_builder_denials;
 mod native_city_rules;
 use native_city_rules::NativeCityRules;
+mod plot_index;
 mod previewed_cards;
 pub use great_people_used::UsedGreatPeople;
 pub use native_builder_denials::BuilderWorkVerb;
@@ -458,7 +459,7 @@ pub struct Snapshot {
     pub turn: u32,
     pub width: i32,
     pub height: i32,
-    revealed: BTreeMap<(i32, i32), Plot>,
+    revealed: plot_index::PlotIndex,
     /// The turn and frame each plot's record was written. `revealed` accumulates and
     /// never forgets, so a plot last exported forty turns ago still sits in it
     /// looking exactly like one exported this turn — fine for terrain, which

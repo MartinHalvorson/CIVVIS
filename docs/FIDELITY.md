@@ -10680,8 +10680,6 @@ press on it harder than any other civilization's, her Great Works not counted.
 A city-state still becomes a Free City first. A kill by a city's or an
 Encampment's strike does not shake the city it fell in.
 
-**Not modelled:** Mvemba's use of the beliefs of his cities' religion.
-
 ## What Mvemba and the Maori never have (2026-12-24)
 
 `ExcludedDistricts` has one row and `ExcludedGreatPersonClasses` two, and CIVVIS
@@ -10700,13 +10698,62 @@ each is a Faith.
 A Kongo led by Nzinga Mbande is bound by neither, but a simulated Kongo is always
 Mvemba's.
 
-**His founder beliefs pay nothing.** The text gives him the beliefs of a religion
-that a majority of his cities follows
-(`TRAIT_GAINS_FOUNDER_BELIEF_MAJORITY_RELIGION`). In that game six of his ten
-cities followed Buddhism from t119 to the end at t131. Its founder belief was
-Pilgrimage, 2 Faith for each city that follows it: the founder's own Faith reads
-"+76 from Beliefs" for 38 cities at t119, and Mvemba's has no such line on any
-turn. So the engine pays him nothing either.
+**His founder beliefs** are in the next section.
+
+## Mvemba shares a belief if his cities were there first (2026-12-26)
+
+The text gives Mvemba "all Beliefs of any Religion that has established itself in
+a majority of his cities" (`TRAIT_GAINS_FOUNDER_BELIEF_MAJORITY_RELIGION`). These
+notes said the engine pays him nothing, from one game in which it did not. It pays
+him in others, and the difference is when his cities converted.
+
+What a belief gives the founder alone hangs on one test
+(`REQUIREMENT_PLAYER_IS_RELIGION_FOUNDER`). In the installed library Mvemba passes
+it for the religion that more than half of his cities follow (0xd00300), and the
+test listens to no event: it is asked once and the answer kept.
+
+| Asked of | When | What hangs on it |
+|---|---|---|
+| a player | the day the religion takes the belief on | the yields of Founder beliefs, Holy Order, Missionary Zeal |
+| a unit | that day, or the day the unit is made if later | Just War, Defender of the Faith |
+
+What he is paid is counted over the religion most of his cities have **now**
+(0xa2d8f8 and its five neighbours), and stops while they have none.
+
+Pilgrimage shows it best, since its Faith is a line of its own ("from Beliefs").
+These are all the logged games in which we were Mvemba and most of our cities
+followed the religion that had it, now or later:
+
+| Pilgrimage came | Games | Paid |
+|---|---|---|
+| while most of our cities followed that religion | 3 | from that turn on: 34, 24 and 32 Faith |
+| before they did | 3 | never, with up to 15 of 15 cities following later |
+
+The game these notes had read, with a rival Mvemba, is a fourth of the second kind:
+his cities turned Buddhist at t119.
+
+In one of the three (`civvis-20261103T115249Z`) Taoism's Pilgrimage paid until our
+majority was gone (t107), and again from t122, when most of our cities had become
+Protestant: 14 Faith, which is seven cities' worth.
+
+For units, one game (`civvis-20261119T173500Z`) had Defender of the Faith adopted on
+the turn our cities had converted: 21 of 21 blows struck by our soldiers from the
+land of our faithful cities carry the +5, and none of the five by an Apostle.
+
+So in CIVVIS a belief is shared on the day it is adopted
+(`game/borrowed_beliefs.rs`), and each unit keeps its own answer. A soldier trained
+after the conversion fights by Just War even if the belief is older and pays
+Mvemba nothing. An upgraded unit is asked anew, since the game makes a new one.
+
+**From the library alone:** that a unit made after the conversion has an older
+belief, and that Holy Order and Missionary Zeal stay when the majority is gone.
+
+**Not shared:** what the religion gives without that test. Religious Unity, Papal
+Primacy, Itinerant Preachers, Scripture, Monastic Isolation and Religious
+Colonization stay the founder's or the city's.
+
+**Not modelled:** a board read from a live game does not know when a belief was
+adopted, so it shares no yields with him.
 
 ## Five leaders only a live game meets (2026-12-26)
 
