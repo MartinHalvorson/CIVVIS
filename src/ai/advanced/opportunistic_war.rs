@@ -581,13 +581,14 @@ impl AdvancedAi {
         // unguarded Settler a soldier takes this turn opens it, whatever the
         // army ratio. `None` with the gene off. See
         // `opportunistic_war/lone_settler.rs`.
-        let (opportunity, lone_settler) = match self.raid_opportunity(g, pid) {
-            Some(opportunity) => (opportunity, false),
-            None => match self.lone_settler_raid(g, pid) {
-                Some(opportunity) => (opportunity, true),
+        let (opportunity, lone_striker) = match self.raid_opportunity(g, pid) {
+            Some(opportunity) => (opportunity, None),
+            None => match self.lone_settler_plan(g, pid) {
+                Some((opportunity, striker)) => (opportunity, Some(striker)),
                 None => return false,
             },
         };
+        let lone_settler = lone_striker.is_some();
         let opening = if lone_settler {
             self.lone_settler_opening(g, pid, opportunity.target)
         } else {
@@ -668,6 +669,9 @@ impl AdvancedAi {
             pillage_tiles,
         });
         self.major_war_since = Some(g.turn);
+        if let Some(striker) = lone_striker {
+            self.take_the_lone_settler(g, pid, striker, &opportunity);
+        }
         true
     }
 

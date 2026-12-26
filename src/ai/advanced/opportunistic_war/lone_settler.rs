@@ -35,14 +35,18 @@
 //!   seat handed a second Settler on turn 20 founded with both;
 //! - no soldier of that rival in our sight within [`LONE_SETTLER_CLEAR_TILES`]
 //!   tiles of the Settler: the escort that is two steps behind retakes it;
-//! - a soldier of ours stands on a tile from which it takes the Settler this
-//!   turn, read on the board as it will be after the declaration;
+//! - a soldier of ours walks onto the Settler this turn: the walk is played
+//!   on a copy of the board as the declaration leaves it, with the moves the
+//!   real turn then sends;
 //! - the raid's standing rules: one war at a time, not before
 //!   [`super::RAID_MIN_TURN`], not inside a stand-down, a declaration the
 //!   game allows.
 //!
-//! The declaration, the walk onto the prize, the bounded war and the peace
-//! offer are the raid's own (`opportunistic_war.rs`).
+//! The declaration, the bounded war and the peace offer are the raid's own
+//! (`opportunistic_war.rs`). The capture is this rule's: the same diplomacy
+//! pass that declares sends the soldier onto the Settler
+//! ([`AdvancedAi::take_the_lone_settler`]), ahead of the unit loop, where a
+//! soldier's post, healing and scouting all come before a capture.
 //!
 //! ## How the screen answers it
 //!
@@ -54,10 +58,13 @@
 use super::{RaidOpportunity, RaidPrize, RAID_MIN_TURN, RAID_SETTLER_HOME_RADIUS, SETTLER_PRIZE};
 use crate::ai::advanced::AdvancedAi;
 use crate::game::{Action, ActionFamilies, Game};
+use crate::think;
 use crate::Pos;
 
 /// No soldier of the raided rival in our sight this close to the Settler.
 pub(crate) const LONE_SETTLER_CLEAR_TILES: i32 = 3;
+/// The most steps one turn's walk onto the Settler takes.
+const LONE_SETTLER_WALK_STEPS: usize = 8;
 
 impl AdvancedAi {
     /// Whether any rule of the raid family is on: the raid's bookkeeping, its
@@ -67,8 +74,14 @@ impl AdvancedAi {
     }
 
     /// The rival whose unguarded Settler a soldier of ours takes this turn,
-    /// with that Settler as the raid's prize. See the module.
+    /// with that Settler as the raid's one prize. See the module.
+    #[cfg(test)]
     pub(crate) fn lone_settler_raid(&self, g: &Game, pid: usize) -> Option<RaidOpportunity> {
+        self.lone_settler_plan(g, pid).map(|(raid, _)| raid)
+    }
+
+    /// [`Self::lone_settler_raid`] with the soldier that takes the Settler.
+    pub(crate) fn lone_settler_plan(&self, g: &Game, pid: usize) -> Option<(RaidOpportunity, u32)> {
         if !self.raid_takes_the_lone_settler
             || self.raid_war.is_some()
             || g.turn < g.standard_duration(RAID_MIN_TURN)
@@ -83,14 +96,15 @@ impl AdvancedAi {
         {
             return None;
         }
-        let strikers = self.raid_strikers(g, pid);
-        if strikers.is_empty() {
-            return None;
-        }
         // A Settler is a prize when there is land of ours to put it on. One of
         // our own on the road does not unmake it: a seat handed a second
         // Settler on turn 20 founded with both (#10664).
         if !self.base.has_practical_settle_site(g, pid) {
+            return None;
+        }
+        // Nearest first; a city's only soldier leaves it last.
+        let strikers = self.raid_strikers(g, pid);
+        if strikers.is_empty() {
             return None;
         }
         let visible = self.battlefront_visibility(g, pid);
@@ -99,7 +113,6 @@ impl AdvancedAi {
             .into_iter()
             .map(|cid| g.cities[&cid].pos)
             .collect();
-        let mut best: Option<RaidOpportunity> = None;
         for action in g.legal_actions_within(pid, ActionFamilies::DIPLOMACY) {
             let Action::DeclareWar { player: target } = action else {
                 continue;
@@ -112,12 +125,13 @@ impl AdvancedAi {
             {
                 continue;
             }
-            let mut prizes = self.lone_settlers_of(g, pid, target, &visible, &homes);
+            let prizes = self.lone_settlers_of(g, pid, target, &visible, &homes);
             if prizes.is_empty() {
                 continue;
             }
-            // Borders open with the war, and so does the Settler's tile: read
-            // the walk on the board as the declaration leaves it.
+            // Borders open with the war, and so does the Settler's tile: walk
+            // it on the board as the declaration leaves it, with the moves
+            // the real turn will send.
             let mut at_war = g.speculative_clone();
             if at_war
                 .apply(pid, &Action::DeclareWar { player: target })
@@ -125,25 +139,106 @@ impl AdvancedAi {
             {
                 continue;
             }
-            prizes.retain(|prize| {
-                strikers.iter().any(|striker| {
-                    at_war.can_move(striker.uid, prize.pos())
-                        || at_war.reachable(striker.uid).contains(&prize.pos())
-                })
-            });
-            if prizes.is_empty() {
-                continue;
-            }
-            let value: f64 = prizes.iter().map(|prize| prize.value()).sum();
-            if best.as_ref().is_none_or(|current| value > current.value) {
-                best = Some(RaidOpportunity {
-                    target,
-                    value,
-                    prizes,
-                });
+            for prize in prizes {
+                let goal = prize.pos();
+                let mut near: Vec<(bool, i32, u32)> = strikers
+                    .iter()
+                    .filter_map(|striker| {
+                        let gap = g.wdist(striker.pos, goal);
+                        let stride = (g.unit_max_moves(striker.uid).floor() as i32).max(1);
+                        (gap <= stride).then_some((striker.lone_garrison, gap, striker.uid))
+                    })
+                    .collect();
+                near.sort_unstable();
+                for (_, _, uid) in near {
+                    let mut walked = at_war.speculative_clone();
+                    if Self::walks_onto(&mut walked, pid, uid, goal) {
+                        let value = prize.value();
+                        return Some((
+                            RaidOpportunity {
+                                target,
+                                value,
+                                prizes: vec![prize],
+                            },
+                            uid,
+                        ));
+                    }
+                }
             }
         }
-        best
+        None
+    }
+
+    /// The capture itself, in the diplomacy pass that declared the war and
+    /// ahead of the unit loop. A soldier's own turn reaches a capture only
+    /// after its post, its healing and its scouting (`units/military_turn.rs`),
+    /// and a war declared for one Settler does not leave that Settler to the
+    /// order of the unit loop.
+    pub(crate) fn take_the_lone_settler(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        striker: u32,
+        raid: &RaidOpportunity,
+    ) -> bool {
+        let Some(goal) = raid.prizes.first().map(|prize| prize.pos()) else {
+            return false;
+        };
+        if !g.is_at_war(pid, raid.target) {
+            // The host has the declaration and has not answered: the raid's
+            // own walk (`raid_prize_step`) follows when it does.
+            return false;
+        }
+        let taken = Self::walks_onto(g, pid, striker, goal);
+        let kind = g
+            .units
+            .get(&striker)
+            .map_or("soldier", |unit| unit.kind.as_str());
+        think!(self.journal(), Military, Decision,
+               "{kind} {striker} takes the lone Settler of {}", g.players[raid.target].civ;
+               "the war was declared for it this turn: {}",
+               if taken { "taken" } else { "the walk was refused, the raid's pursuit follows" };
+               goal);
+        taken
+    }
+
+    /// Walk `uid` onto `goal` with this turn's movement. True when it stands
+    /// there: at war, entering an enemy Settler's tile is the capture.
+    fn walks_onto(g: &mut Game, pid: usize, uid: u32, goal: Pos) -> bool {
+        // A soldier's turn is a few steps; the bound only ends a walk the
+        // engine keeps accepting without progress.
+        for _ in 0..LONE_SETTLER_WALK_STEPS {
+            let Some(unit) = g.units.get(&uid) else {
+                return false;
+            };
+            if unit.pos == goal {
+                return true;
+            }
+            if unit.moves_left <= 0.0 {
+                return false;
+            }
+            let next = if g.wdist(unit.pos, goal) == 1 {
+                goal
+            } else {
+                match g.route_step(uid, goal, 0) {
+                    Some(next) => next,
+                    None => return false,
+                }
+            };
+            if !g.can_move(uid, next)
+                || g.apply(
+                    pid,
+                    &Action::Move {
+                        unit: uid,
+                        to: next,
+                    },
+                )
+                .is_err()
+            {
+                return false;
+            }
+        }
+        g.units.get(&uid).is_some_and(|unit| unit.pos == goal)
     }
 
     /// The Settlers of `target` this rule may take: in our sight, outside a

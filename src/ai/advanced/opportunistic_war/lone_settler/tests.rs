@@ -233,17 +233,34 @@ fn the_raids_standing_rules_hold() {
 /// every measured seat does.
 #[test]
 fn the_turn_declares_and_takes_the_settler() {
-    let (mut game, _, settler) = lone_settler(1);
-    let mut ai = science_seat();
-    ai.set_fog_honest(true);
-    ai.take_turn(&mut game, 0);
-    assert!(game.is_at_war(0, 1), "the surprise war was declared");
-    assert!(
-        game.units.get(&settler).is_none_or(|unit| unit.owner == 0),
-        "the Settler is ours, or already a city of ours"
-    );
-    let counter = |key: &str| game.players[0].counters.get(key).copied().unwrap_or(0);
-    assert_eq!(counter("lone_settler_raids"), 1);
-    assert_eq!(counter("raid_wars"), 1);
-    assert_eq!(counter("captured:settler"), 1);
+    for gap in [1, 2] {
+        let (mut game, _, settler) = lone_settler(gap);
+        let mut ai = science_seat();
+        ai.set_fog_honest(true);
+        ai.take_turn(&mut game, 0);
+        assert!(game.is_at_war(0, 1), "the surprise war was declared");
+        assert!(
+            game.units.get(&settler).is_none_or(|unit| unit.owner == 0),
+            "the Settler {gap} tiles away is ours, or already a city of ours"
+        );
+        let counter = |key: &str| game.players[0].counters.get(key).copied().unwrap_or(0);
+        assert_eq!(counter("lone_settler_raids"), 1);
+        assert_eq!(counter("raid_wars"), 1);
+        assert_eq!(counter("captured:settler"), 1);
+    }
+}
+
+/// The capture is the diplomacy pass's own: a soldier whose turn would hold
+/// a post still takes the Settler, because it is sent before the unit loop.
+#[test]
+fn the_capture_is_sent_with_the_declaration() {
+    let (mut game, warrior, settler) = lone_settler(2);
+    let ai = science_seat();
+    let (raid, striker) = ai.lone_settler_plan(&game, 0).expect("a plan");
+    assert_eq!(striker, warrior);
+    game.apply(0, &crate::game::Action::DeclareWar { player: 1 })
+        .expect("the declaration is legal");
+    assert!(ai.take_the_lone_settler(&mut game, 0, striker, &raid));
+    assert_eq!(game.units[&settler].owner, 0);
+    assert_eq!(game.units[&warrior].pos, game.units[&settler].pos);
 }
