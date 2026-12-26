@@ -7837,6 +7837,10 @@ pub struct City {
     /// The civilization that gave this city back to its present owner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub freed_by: Option<usize>,
+    /// Its place in its owner's list of cities. A new city takes the place left
+    /// empty last ([`Player::empty_roster_places`]), or the next one.
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
+    pub roster_place: u16,
     /// Loyalty brought this city to its owner, who has not said yet whether to
     /// keep it. Ending the turn keeps it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -9934,6 +9938,10 @@ pub struct Player {
     /// `None` on a board that has completed neither since it was set up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub district_tally: Option<DistrictTally>,
+    /// The places in the list of cities ([`City::roster_place`]) that a city lost or
+    /// razed has left empty, the last one last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub empty_roster_places: Vec<u16>,
     /// Districts finished in the turn processing under way.
     #[serde(default, skip_serializing_if = "is_zero_u16")]
     pub districts_finished_now: u16,
@@ -10205,6 +10213,7 @@ impl Player {
             secret_society: None,
             prophet_pending: false,
             district_tally: None,
+            empty_roster_places: Vec::new(),
             districts_finished_now: 0,
             era_score: 0,
             era_score_baseline: 0,
@@ -12949,6 +12958,9 @@ impl Game {
             .cities
             .get(&cid)
             .is_some_and(|city| city.owner != owner);
+        if changed {
+            self.move_to_the_list_of(cid, owner);
+        }
         if let Some(city) = self.cities.get_mut(&cid) {
             city.owner = owner;
         }
@@ -12963,6 +12975,9 @@ impl Game {
         let Some(city) = self.cities.remove(&cid) else {
             return;
         };
+        self.players[city.owner]
+            .empty_roster_places
+            .push(city.roster_place);
         self.invalidate_routing_paths();
         let mut infrastructure: BTreeSet<Pos> = city
             .districts

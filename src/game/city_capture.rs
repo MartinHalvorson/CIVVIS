@@ -411,6 +411,9 @@ impl Game {
         // a unique World Wonder cannot be constructed for a second time.
         self.city_by_pos.remove(&self.map.tiles, city.pos);
         self.cities.remove(&cid);
+        self.players[city.owner]
+            .empty_roster_places
+            .push(city.roster_place);
         // The ship that took the city cannot stay where its harbour was.
         for uid in self.units_at(city.pos) {
             let ship = self

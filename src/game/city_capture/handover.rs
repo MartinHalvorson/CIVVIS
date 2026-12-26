@@ -115,6 +115,7 @@ impl Game {
         // What the new owner's Great People have given their Universities and
         // the like never comes to this one.
         let missed = self.great_person_building_yields(owner);
+        self.move_to_the_list_of(cid, owner);
         let city = self.cities.get_mut(&cid).unwrap();
         city.owner = owner;
         city.keepsakes.missed = missed;

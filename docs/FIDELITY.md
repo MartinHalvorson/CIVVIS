@@ -1921,7 +1921,7 @@ Two rules that belong to no civilization were wrong as well:
 
 What the comparison found right already: the Food a citizen costs, what Housing
 and happiness do to growth, the Amenities a city needs, and how luxuries are
-split (each to the four neediest cities, one luxury at a time; six for Montezuma).
+split (each to the four neediest cities, one luxury at a time; six for Montezuma's own).
 
 Still open: Housing of a city whose center is pillaged (61 of 5,509 city-turns),
 and a coast tile that gives the host's city no Housing (9).
@@ -9530,9 +9530,7 @@ over 330 games:
 
 All Amenity sources count toward a city's need, war weariness included.
 
-Not known: why the other 271 settled turns differ. One likely cause is that the
-game's list goes by when a city joined the empire, and ours by when it was founded,
-which is not the same for a captured city.
+Why the other 271 differed is settled in "Whose luxuries, and in what order".
 
 `deal_luxuries` in `src/game/amenities.rs`, and
 `luxuries_go_where_the_recorded_games_sent_them` has six of the recorded splits.
@@ -10912,6 +10910,55 @@ them, each checked here on 330 of our own logged games before anything changed:
 The first state after a founding often still shows the old prices (82 of 138), so
 those are left out of the last row. The other rules on the list: aircraft and robots
 in a city's Strength are done (#9952), and the rest is being checked.
+
+## Whose luxuries, and in what order (2026-12-26)
+
+"Luxuries go down one queue" left 271 settled turns unexplained, and the World
+Congress and Montezuma unmeasured. The installed game's own function was read
+(`Player::Resources`, `m_aLuxuryAllocations`), then each point tested on the logs.
+
+**The order of the list is by the city's place in it.** The low half of a city's id in
+the log is that place. A city lost leaves its place empty, and the next one, founded or
+taken, has the place left last (160 of 162 times a place was empty) or else the next
+number (2,544 of 2,544). On 875 settled turns when that is not the order they joined in,
+it gives the whole split on 874; the order they joined in gives it on 787. CIVVIS went by
+when a city was founded, by anybody. A city now keeps its place (`City::roster_place`).
+
+**A luxury whose copies the World Congress counts is one helping, not several.** With
+Luxury Policy's option A every copy gives its Amenities. The game adds them up and goes
+down the queue once, starting again at its head when it runs out, and only then sorts
+it. CIVVIS dealt each copy by itself and sorted between them:
+
+| Settled turns with the resolution in force | Turns | The game's way | Ours |
+|---|---:|---:|---:|
+| Option A, and we hold two copies or more | 175 | 167 | 26 |
+| Option A, one copy or none | 887 | 863 | 863 |
+| Option B, and we hold the luxury | 340 | 317 | 317 |
+
+**Montezuma's own luxuries, not every one he has.** "Luxury resources in his territory
+provide an Amenity to 2 extra cities." In 46 logged games of his, on settled turns with
+eight cities or more, no such resolution, and nothing from Buenos Aires:
+
+| Where the luxury comes from | Boards | The two extra cities |
+|---|---:|---|
+| his own land | 246 | 246 of 246 |
+| a Great Merchant | 11 | 11 of 11 |
+| a city-state he leads | 47 | none on 44; on 3, in one game, yes (not explained) |
+| Zanzibar's Cinnamon and Cloves | 14 | none |
+| a deal, or not known | 84 | none on 72; 12 fit neither |
+
+They are added once for a kind, however many copies the Congress counts, and to six for
+a luxury that serves six. A kind he trades away the last copy of has none.
+
+**His attacks count the same luxuries.** The preview prints "Per Luxury Attack Bonus".
+Where he had others too it was the number of his own on 4,405 of 4,485 readings, and the
+number of them all on 31. CIVVIS counted them all. The Great Merchants' are his own here
+as well (1,170 of 1,174).
+
+🟡 With more than 32 cities the game's sort may move level cities about; ours never does.
+
+`deal_luxuries`, `Game::helping` and `Game::luxuries_of_their_own` in
+`src/game/amenities.rs`; `Game::move_to_the_list_of` in `src/game/city/founding.rs`.
 
 ## The first ten turns of a leader's war (2026-12-24)
 
