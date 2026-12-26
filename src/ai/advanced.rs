@@ -4874,9 +4874,14 @@ pub struct AdvancedAi {
     culture_and_religion_build_the_statue: bool,
     /// `culture-and-religion-race-the-congress`: a Culture or Religious
     /// seat's Diplomatic Victory ballot runs the racer too. Live only, like
-    /// `science_seat_races_the_congress`: the simulator never reads it.
+    /// `science_seat_races_the_congress`.
     #[allow(dead_code)]
     culture_and_religion_race_the_congress: bool,
+    /// `domination-and-adaptive-race-the-congress`: the racer's ballot for a
+    /// Domination seat and for one that chooses its own victory. Live only,
+    /// like `science_seat_races_the_congress`.
+    #[allow(dead_code)]
+    domination_and_adaptive_race_the_congress: bool,
     /// `domination-seat-appoints-pingala-first`: a Domination target spends
     /// its first Governor titles on Pingala in its largest city and her
     /// Researcher promotion instead of the opening's Magnus, and keeps her
@@ -8118,8 +8123,9 @@ pub struct AdvancedAi {
     science_seat_builds_the_statue: bool,
     /// `science-seat-races-the-congress`: a Science seat's Diplomatic Victory
     /// ballot runs the racer. Live only: `tools/civ6_play.py` reads the armed
-    /// tag and the agent's `CivvisCongressRacer` casts the ballot, so the
-    /// simulator never reads this field.
+    /// tag and the agent's `CivvisCongressRacer` casts the ballot, so no
+    /// tournament game reads this field. A bench seat that plays as a live one
+    /// does (`diplomacy/live_world_leader.rs`).
     #[allow(dead_code)]
     science_seat_races_the_congress: bool,
     /// `settler-shelters-from-the-war-2`: version two, which shelters only
@@ -11778,6 +11784,7 @@ impl AdvancedAi {
             diplomacy_taken: false,
             culture_and_religion_build_the_statue: false,
             culture_and_religion_race_the_congress: false,
+            domination_and_adaptive_race_the_congress: false,
             duel_capital_calls_the_garrisons: false,
             duel_capital_ring_holds_the_one_blow: false,
             diplomacy_lane_outlasts_the_denial: false,

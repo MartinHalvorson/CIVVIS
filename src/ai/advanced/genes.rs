@@ -3755,6 +3755,13 @@ pub const GENES: &[Gene] = &[
     // 16+ on the Science seats that race; Religious seats cast no join vote
     // and left a median 8 first-place points uncontested. Live only.
     Gene { tag: "culture-and-religion-race-the-congress", field: "culture_and_religion_race_the_congress", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_and_religion_race_the_congress, disable: AdvancedAi::disable_culture_and_religion_race_the_congress },
+    // `domination-and-adaptive-race-the-congress`: a Domination seat and one
+    // that chooses its own victory run the same racer's ballot. In the filmed
+    // games against RHAI (2026-12-24 to 12-26, Prince) four of their eight World
+    // Leader ballots put three votes against the leader with 169 to 325 Favor
+    // in the bank, and none claimed the points for themselves. Live only; a bench seat that plays as a live
+    // one reads it too (`advanced/diplomacy/live_world_leader.rs`).
+    Gene { tag: "domination-and-adaptive-race-the-congress", field: "domination_and_adaptive_race_the_congress", kind: Kind::OptIn, enable: AdvancedAi::enable_domination_and_adaptive_race_the_congress, disable: AdvancedAi::disable_domination_and_adaptive_race_the_congress },
     // Live 11-09/10: 68 of 74 religious units rival Apostles killed were at
     // 60 hit points or less. See `advanced/apostle_army.rs`.
     Gene { tag: "corps-comes-home-alive", field: "corps_comes_home_alive", kind: Kind::OptIn, enable: AdvancedAi::enable_corps_comes_home_alive, disable: AdvancedAi::disable_corps_comes_home_alive },
