@@ -5612,7 +5612,11 @@ window.addEventListener("resize", () => paintMapOnceAfter(() => {
 // small local preference, just as the overlay layout does.
 const SIDEBAR_MIN_WIDTH = 220;
 const SIDEBAR_COMPACT_WIDTH = 720;
-const PLAYER_HUD_COMPACT_WIDTH = 1100;
+// The widest map that has its instruments stacked across the top. A window of
+// 1280, which is a small laptop's, leaves the map 1050: beside the globe the
+// victory tracker takes width nothing else wants, and over it a third of the
+// globe's height (238 pixels against 374 in a window 585 high).
+const PLAYER_HUD_COMPACT_WIDTH = 1040;
 let sidebarWidth = null;
 let sidebarResizeGesture = null;
 let sidebarGeometryFrame = 0;
@@ -5692,7 +5696,8 @@ function syncSidebarGeometry() {
   sidebarDeckLaid = sidebarDeckSize();
   const inset = playerHudSidebarInset();
   area.style.setProperty("--player-hud-left", `${inset}px`);
-  area.classList.toggle("player-hud-compact", width <= PLAYER_HUD_COMPACT_WIDTH);
+  // In a window up to 1100 the stylesheet stacks them whatever the map has.
+  area.classList.toggle("player-hud-compact", width <= PLAYER_HUD_COMPACT_WIDTH || window.innerWidth <= 1100);
   area.classList.toggle("player-hud-narrow", width <= SIDEBAR_COMPACT_WIDTH);
   area.classList.toggle("player-hud-tiny", width <= 620);
   updateSidebarResizeHandle();

@@ -68,8 +68,15 @@ pub(super) fn tile_fortification(rules: &Rules, tile: &crate::world::Tile) -> i3
 }
 
 impl Player {
-    /// Remember a unit its cities defend and strike with, if it is one.
-    pub(super) fn arm_cities(&mut self, spec: &crate::rules::UnitSpec, formation: f64) {
+    /// Remember a unit its cities defend and strike with, if it is one:
+    /// `strength` for the defence, and its own ranged strength with the
+    /// `formation` bonus for the strike.
+    pub(super) fn arm_cities(
+        &mut self,
+        spec: &crate::rules::UnitSpec,
+        strength: f64,
+        formation: f64,
+    ) {
         if !spec.arms_cities() {
             return;
         }
@@ -77,7 +84,7 @@ impl Player {
             let best = self.counters.entry(counter.to_string()).or_insert(0);
             *best = (*best).max(strength.round() as i64);
         };
-        remember("strongest_unit_built", spec.strength + formation);
+        remember("strongest_unit_built", strength);
         if spec.ranged_strength > 0.0 {
             remember("strongest_ranged_built", spec.ranged_strength + formation);
         }
@@ -119,7 +126,7 @@ impl Game {
     /// `relocate` was widened for it. Nothing outside the crate can reach it.
     pub fn spawn_unit(&mut self, kind: &str, owner: usize, pos: Pos) -> u32 {
         let spec = &self.rules.units[kind];
-        self.players[owner].arm_cities(spec, 0.0);
+        self.players[owner].arm_cities(spec, spec.strength, 0.0);
         let mut charges = if kind == "builder" {
             self.builder_charges(owner)
         } else {
