@@ -1416,6 +1416,12 @@
       const c = (p + z2 / (2 * games)) / d, r = (z * Math.sqrt((p * (1 - p) + z2 / (4 * games)) / games)) / d;
       return [Math.round(100 * Math.max(0, c - r)), Math.round(100 * Math.min(1, c + r))];
     };
+    // A column's day, `11-24` in the record, in words: half the readers of
+    // `11-05` take it for 11 May.
+    const dayWord = (day) => {
+      const m = /(\d{2})-(\d{2})$/.exec(String(day || ""));
+      return m ? ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m[1] - 1] + " " + +m[2] : String(day || "");
+    };
     const isDayGap = (prev, curr) => {
       const parse = (s) => {
         const m = /^(?:(\d{4})-)?(\d{2})-(\d{2})$/.exec(String(s || ""));
@@ -1439,8 +1445,8 @@
       const head = el("tr");
       head.append(el("th", "", "Level"), el("th", "", "All games"));
       days.forEach((day, idx) => {
-        const th = el("th", gaps[idx] ? "is-gap" : "", day);
-        if (gaps[idx]) th.title = "Non-consecutive UTC day after " + days[idx - 1];
+        const th = el("th", gaps[idx] ? "is-gap" : "", dayWord(day));
+        if (gaps[idx]) th.title = "No games between " + dayWord(days[idx - 1]) + " and this day (UTC)";
         head.append(th);
       });
       const thead = el("thead");
