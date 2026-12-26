@@ -6711,13 +6711,8 @@ impl Game {
             .max(0.0)
             .min(self.players[viewer].gold.max(0.0));
         let mut deals = Vec::new();
-        // `resource_access_count` walks every tile of every city, and sweeping
-        // the whole luxury table with it is the exact pattern
-        // `connected_resource_census` exists to avoid. `empire_luxury_names` is
-        // that one pass, memoized, and it is already the set of Luxuries this
-        // empire has of its own — including a Suzerain's and Amani's, and
-        // excluding copies it merely leases in, which price out as a last copy
-        // anyway.
+        // The Luxuries this empire enjoys, its Suzerain's and Amani's among
+        // them. A copy it merely leases in prices out as a last copy anyway.
         for resource in self.empire_luxury_names(viewer) {
             if !self.resource_visible_to(viewer, &resource)
                 || !self.resource_visible_to(target, &resource)
