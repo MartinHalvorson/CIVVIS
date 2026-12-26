@@ -82,8 +82,8 @@ fn a_card_speeds_the_builds_it_names_and_no_others() {
         (
             "strategic_air_force",
             50,
-            vec![unit("aircraft_carrier"), unit("bomber")],
-            unit("destroyer"),
+            vec![unit("aircraft_carrier"), unit("jet_bomber")],
+            unit("bomber"),
         ),
         ("machiavellianism", 50, vec![unit("spy")], unit("trader")),
         (
@@ -201,6 +201,8 @@ fn a_city_state_trains_builders_and_its_first_ten_soldiers_faster() {
 fn a_building_congress_forbids_cannot_be_begun_worked_on_or_bought() {
     let (mut g, cid, _) = board();
     let monument = building("monument");
+    // Rome's cities come with one.
+    g.cities.get_mut(&cid).unwrap().buildings.clear();
     g.players[0].gold = 10_000.0;
     let treaty = |target: &str| CongressEffect {
         resolution: "urban_development_treaty".into(),
