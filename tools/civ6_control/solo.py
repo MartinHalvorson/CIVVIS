@@ -189,6 +189,7 @@ def payload(*, embedded: bool = False) -> dict[str, str]:
     planner = ""
     if embedded:
         planner = (f"CivvisControlConfig.SoloDeploymentLanes = {install.lua_value(planner_lanes())};\n"
+                   + "CivvisControlConfig.SoloSplitInvite = true;\n"
                    + _source("CivvisSoloEmbedded.lua"))
     settings = _embedded_settings() if embedded else None
     context = (install.MOD_SOURCE / f"{install.SOLO_MARK}.xml").read_text(encoding="utf-8")
@@ -221,11 +222,21 @@ def payload(*, embedded: bool = False) -> dict[str, str]:
                        + f'include("{BODY}");\n'
                        + 'if planner and type(CivvisSettleTurn) == "function" then CivvisSolo.channel.loaded(); end\n'
                        + "end\n"
-                       + "if CivvisControlConfig.HarnessRun ~= nil and CivvisSoloLive() then loadSeat(nil); return; end\n"
+                       + "local app = CivvisControlConfig.HarnessRun ~= nil and CivvisSoloLive();\n"
+                       + 'if app and GameConfiguration.GetValue("CIVVIS_LINEUP") ~= "split" then loadSeat(nil); return; end\n'
                        + "local waiting = true;\n"
                        + "local function ready()\n"
                        + "    if not waiting then return; end\n"
+                       + "    local wanted = ExposedMembers.CivvisSoloSplitWanted;\n"
+                       + "    if app and not wanted then return; end\n"
                        + "    waiting = false;\n"
+                       + "    if app then\n"
+                       + f"        if wanted[{seat}] and CivvisSoloLive() then\n"
+                       + "            loadSeat(nil);\n"
+                       + f'            if type(CivvisSettleTurn) == "function" then wanted[{seat}] = nil; end\n'
+                       + "        end\n"
+                       + "        return;\n"
+                       + "    end\n"
                        + "    local planner = ExposedMembers.CivvisSoloPlanner;\n"
                        + f"    if planner and planner.wants({seat}) then loadSeat(planner); end\n"
                        + "end\n"
