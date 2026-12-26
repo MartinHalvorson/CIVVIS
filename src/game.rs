@@ -1130,30 +1130,6 @@ pub const TOURISM_PER_VISITOR: f64 = 200.0;
 /// here for the whole project.
 pub const PANTHEON_FAITH_STANDARD: f64 = 25.0;
 
-/// The pantheons that pay a Holy Site for the ground around it: the effect, the
-/// plot each row is paid for, and whether it asks for Hills or for flat land.
-///
-/// Every row is the same shipped modifier — `DISTRICT_HOLY_SITE`,
-/// `YIELD_FAITH`, `Amount 1`, subject `CITY_FOLLOWS_PANTHEON_REQUIREMENTS` —
-/// differing only in its `TerrainType`/`FeatureType`, which is why the engine
-/// carries one predicate and a table rather than a branch each. The plot
-/// name is matched against a terrain OR a feature so both shipped modifier
-/// types (`MODIFIER_ALL_CITIES_TERRAIN_ADJACENCY` and
-/// `MODIFIER_ALL_CITIES_FEATURE_ADJACENCY`) read the same way.
-const PANTHEON_HOLY_SITE_ADJACENCY: [(&str, &str, Option<bool>); 6] = [
-    // DESERT_FOLKLORE_FAITHDESERT{,HILLS}ADJACENCY
-    ("holy_site_desert_faith", "desert", None),
-    // DANCE_OF_THE_AURORA_FAITHTUNDRAADJACENCY, and its HILLS row, which the
-    // league's rules leave out.
-    ("holy_site_tundra_faith", "tundra", Some(false)),
-    ("holy_site_tundra_hills_faith", "tundra", Some(true)),
-    // SACRED_PATH_FAITHFEATUREADJACENCY, FEATURE_JUNGLE
-    ("holy_site_jungle_faith", "jungle", None),
-    // BBG_SACRED_PATH_{WOODS,MARSHES}_FAITH_ADJACENCY, the league's.
-    ("holy_site_forest_faith", "forest", None),
-    ("holy_site_marsh_faith", "marsh", None),
-];
-
 /// How far from a Holy Site a kill still pays God of War.
 /// `PLOT_EIGHT_INCLUDE_HOLY_SITE`: `REQUIREMENT_PLOT_ADJACENT_DISTRICT_TYPE_MATCHES`
 /// with `MinRange 0` and `MaxRange 8`, and the shipped text says the same —
@@ -7824,6 +7800,10 @@ pub struct City {
     /// The civilization that gave this city back to its present owner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub freed_by: Option<usize>,
+    /// Its place in its owner's list of cities. A new city takes the place left
+    /// empty last ([`Player::empty_roster_places`]), or the next one.
+    #[serde(default)]
+    pub roster_place: u16,
     /// Loyalty brought this city to its owner, who has not said yet whether to
     /// keep it. Ending the turn keeps it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -9926,6 +9906,10 @@ pub struct Player {
     /// in the order they finished.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub district_families_finished_now: Vec<Name>,
+    /// The places in the list of cities ([`City::roster_place`]) that a city lost or
+    /// razed has left empty, the last one last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub empty_roster_places: Vec<u16>,
     #[serde(default)]
     pub era_score: i64,
     #[serde(default)]
@@ -10195,6 +10179,7 @@ impl Player {
             prophet_pending: false,
             underbuilt_districts: None,
             district_families_finished_now: Vec::new(),
+            empty_roster_places: Vec::new(),
             era_score: 0,
             era_score_baseline: 0,
             normal_age_threshold: 12,
@@ -12938,6 +12923,9 @@ impl Game {
             .cities
             .get(&cid)
             .is_some_and(|city| city.owner != owner);
+        if changed {
+            self.move_to_the_list_of(cid, owner);
+        }
         if let Some(city) = self.cities.get_mut(&cid) {
             city.owner = owner;
         }
@@ -12952,6 +12940,9 @@ impl Game {
         let Some(city) = self.cities.remove(&cid) else {
             return;
         };
+        self.players[city.owner]
+            .empty_roster_places
+            .push(city.roster_place);
         self.invalidate_routing_paths();
         let mut infrastructure: BTreeSet<Pos> = city
             .districts

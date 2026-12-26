@@ -17,7 +17,9 @@ fn ranked_allocations(game: &Game, pid: usize) -> BTreeMap<u32, i64> {
             )
         })
         .collect();
-    let mut supplied_luxuries = Vec::new();
+    // How many Amenities each has to give, and whether it goes round again.
+    let mut helpings: Vec<(usize, bool)> = Vec::new();
+    let aztec = game.has_ability(pid, "gifts_for_the_tlatoani");
     for luxury in game.amenity_kinds(pid) {
         if game.congress_effect_active("luxury_policy", "B", &luxury) {
             continue;
@@ -27,33 +29,26 @@ fn ranked_allocations(game: &Game, pid: usize) -> BTreeMap<u32, i64> {
         } else {
             1_usize
         };
-        supplied_luxuries.extend(std::iter::repeat_n(luxury, copies));
+        let each = if game.is_bonus(luxury) {
+            1
+        } else if matches!(luxury.as_str(), "cinnamon" | "cloves") {
+            6
+        } else {
+            4
+        };
+        // The Aztecs' own serve two more, however many copies count.
+        let own = aztec && game.connected_resource_census(pid).contains_key(&luxury);
+        helpings.push((each * copies + if own { 2 } else { 0 }, copies > 1));
     }
-    // Cinnamon and Cloves each provide six Amenities. The Aztec
-    // ability independently raises every ordinary Luxury to the same
-    // six-city reach.
-    let mut reaches: Vec<usize> = supplied_luxuries
-        .iter()
-        .map(|luxury| {
-            let wide = matches!(luxury.as_str(), "cinnamon" | "cloves")
-                || game.has_ability(pid, "gifts_for_the_tlatoani");
-            if game.is_bonus(*luxury) {
-                1
-            } else if wide {
-                6
-            } else {
-                4
-            }
-        })
-        .collect();
     // The widest go first, down one queue that each luxury sorts again: cities
     // level with each other stay as the last one left them.
-    reaches.sort_by_key(|reach| std::cmp::Reverse(*reach));
+    helpings.sort_by_key(|(give, _)| std::cmp::Reverse(*give));
     let mut queue: Vec<u32> = cities.iter().map(|city| city.id).collect();
-    queue.sort();
-    for reach in reaches {
+    queue.sort_by_key(|cid| game.cities[cid].roster_place);
+    for (give, again) in helpings {
         queue.sort_by_key(|cid| surplus[cid]);
-        for cid in queue.iter().take(reach) {
+        let rounds = if again { give } else { give.min(queue.len()) };
+        for cid in queue.iter().cycle().take(rounds) {
             *allocations.get_mut(cid).unwrap() += 1;
             *surplus.get_mut(cid).unwrap() += 1;
         }

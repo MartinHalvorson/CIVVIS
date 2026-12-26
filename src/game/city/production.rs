@@ -17,6 +17,7 @@
 //! `pub(in crate::game)`, the same reach; the code is otherwise unchanged.
 
 use super::*;
+use crate::game::adjacency::AdjacencyFamily;
 use crate::shared_sort::SharedSort;
 use std::cell::RefCell;
 use std::sync::OnceLock;
@@ -875,18 +876,12 @@ impl ProductionRuleTables {
                 resource_base_costs_len[s] = u8::MAX;
             }
         }
-        let adj_names = crate::game::adjacency::AdjacencyNames::get();
-        let prod_policy_keys = [
+        let mut prod_policy_keys = vec![
             names.no_settling,
             crate::name!("strategic_unit_cost_discount_pct"),
             crate::name!("player_corps_army_discount_pct"),
-            adj_names.campus_adj_pct,
-            adj_names.holy_site_adj_pct,
-            adj_names.commercial_hub_adj_pct,
-            adj_names.harbor_adj_pct,
-            adj_names.theater_square_adj_pct,
-            adj_names.industrial_zone_adj_pct,
         ];
+        prod_policy_keys.extend(AdjacencyFamily::ALL.map(AdjacencyFamily::card_effect));
         let mut policy_affects_producible: Vec<bool> = Vec::new();
         let mut any_policy_strategic_discount = false;
         let mut any_policy_corps_discount = false;

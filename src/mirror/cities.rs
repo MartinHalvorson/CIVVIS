@@ -1036,6 +1036,10 @@ pub(super) fn apply_observed_city_facts(game: &mut crate::game::Game, state: &St
         if observed.pop > 0 {
             game.cities.get_mut(&cid).unwrap().pop = observed.pop;
         }
+        // The low half of the host's id is the city's place in its owner's list.
+        if observed.id > 0 {
+            game.cities.get_mut(&cid).unwrap().roster_place = (observed.id & 0xffff) as u16;
+        }
         // The foreign-city exporter marks a successful majority read of a
         // revealed city, fogged or not (the Religion lens shows a human the
         // same), including a confirmed lack of majority. A missing or failed

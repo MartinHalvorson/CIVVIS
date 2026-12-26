@@ -133,6 +133,18 @@ fn catherine_celebrates_her_spare_luxuries() {
         tile.improvement = Some(crate::name!("plantation"));
     }
     assert_eq!(g.spare_luxuries(0), 3);
+    let mut banned = g.clone();
+    banned.active_congress_effects.push(CongressEffect {
+        resolution: "luxury_policy".to_string(),
+        outcome: "B".to_string(),
+        target: "wine".to_string(),
+        expires: g.turn + 10,
+    });
+    assert_eq!(
+        banned.spare_luxuries(0),
+        1,
+        "no Wine, by the World Congress"
+    );
 
     let festival = g.rules.projects[crate::name!("court_festival")].clone();
     let before = g.players[0].clone();
