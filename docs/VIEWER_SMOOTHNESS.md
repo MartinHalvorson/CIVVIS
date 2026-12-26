@@ -5296,3 +5296,30 @@ attributes a turn writes, cost nothing that could be measured. Nor does sealing 
 of the standings (`contain: strict`) save any layout.
 
 Not measured: the whole site with and without this, and a computer that is not lean.
+
+## The unknown's drawings and the engine (2026-12-25)
+
+Moneyball, Edge of Tomorrow and Doctor Strange open on a world that was drawn ahead, while the 4 MB
+engine that will play it is still on its way. The chart of that world has blank reaches, so its first
+drawing asked for the 190 KB of sea monsters and tales that stand on them, and the two shared the line.
+They are painted at a fifth of full strength, and on Moneyball the board covers the whole map.
+
+First visits to the published pages through one line that every file shares, with the drawings let
+through and with them refused, by turns, two visits each (`windows-11-arm` runner). The line is this
+bench's own and sends without priorities; a server that honours them may have lost less.
+
+| | engine there | Moneyball's first figure |
+|---|---:|---:|
+| Moneyball, phone, 1.6 Mbit/s | 28.2 -> 26.6 s | 29.9 -> 28.3 s |
+| Edge of Tomorrow, phone, 1.6 Mbit/s | 28.7 -> 27.3 s | |
+| Moneyball, laptop, 5 Mbit/s | 11.0 -> 10.5 s | 12.8 -> 11.6 s |
+
+`hiddenMapMonstersReady` now asks when the engine has answered (`civvis-engine-ready`). A chart whose
+engine is already there asks at once, as before, and so does a fast line, where the engine comes first.
+The front page never asks: a world watched whole has no blank reaches.
+
+Seen on the way and not changed here: these three pages move their map down once while they load (.25
+to .53 in the browser's measure of movement). In Doctor Strange, and in Moneyball on a phone, it
+happens under the opening card. In Moneyball on a laptop the card is gone too soon: an empty map and a
+bare menu are seen for about a third of a second, then the menu moves down by 295 pixels and the board
+comes. Edge of Tomorrow was not looked at.
