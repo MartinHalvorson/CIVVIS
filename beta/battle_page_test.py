@@ -112,8 +112,9 @@ class SetupPage(unittest.TestCase):
         for label in ("CIVVIS AI fix", "Steam Workshop", "Public beta", "Subscribe", "Single Player",
                       "Create Game", "Computer", "from Prince up", "Reports", "Global", "Connected"):
             self.assertIn(label, said(guide))
-        self.assertIn("Version 12 uses CIVVIS - civvis.ai lineup", said(guide))
-        self.assertIn("Earlier versions use CIVVIS - Mixed AI Strategies", said(guide))
+        # The Workshop's version moves on its own (9 on 2026-12-26, with 12
+        # written here), so the steps hold for all of them.
+        self.assertNotIn("ersion", said(guide).replace("Civilization VI", ""))
         self.assertIn("Choose AI", said(guide))
         self.assertIn("below Game Modes", said(guide))
         self.assertIn("Gathering Storm", said(guide))
@@ -154,6 +155,8 @@ class SetupPage(unittest.TestCase):
                      "Advanced Setup → CIVVIS bonuses", "Lv 4 (Prince) - No bonuses", "Lv 8 (Deity)"):
             self.assertIn(fact, tips)
             self.assertNotIn(fact, said(main))
+        self.assertIn("Additional Content → Mods shows your version. From version 12 the default is CIVVIS - civvis.ai lineup. "
+                      "In earlier versions it is CIVVIS - Mixed AI Strategies.", tips)
 
     def test_windows_and_mac_are_tabs_at_the_top(self):
         main = PAGE[PAGE.index('<main class="shell" id="bt-setup">'):]

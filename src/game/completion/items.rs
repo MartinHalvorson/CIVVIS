@@ -232,7 +232,11 @@ impl Game {
         // City Center comes with the founding and never passes here.
         self.dedication_trigger(pid, "district", 1);
         if spec.specialty {
-            self.players[pid].districts_finished_now += 1;
+            let family = self.district_family(district);
+            self.players[pid]
+                .district_families_finished_now
+                .push(family);
+            self.compare_district_family(pid, family);
         }
         self.note_district_completed_moments(pid, &district, pos);
         self.launch_from_dockyard(pid, &district, pos);

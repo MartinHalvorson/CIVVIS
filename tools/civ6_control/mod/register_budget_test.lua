@@ -15,11 +15,15 @@
 -- with many items at top level, spends that headroom.
 --
 -- The two scripts of the AI fix are joined from many files and are read as built.
--- CivvisReport.lua grew from 91 registers in beta 7 to 111 within a day.
+-- CivvisReport.lua grew from 91 registers in beta 7 to 111 within a day, and stood at 196
+-- in version 11. Several agents edit these files at once, and two branches that each fit
+-- can be too much together, so the AI fix keeps ten registers free. A task of its own goes
+-- into a block (`local name do ... end`), as in Cities.lua.
 --
 -- Run from the repository root: lua5.1 tools/civ6_control/mod/register_budget_test.lua
 local here = arg[0]:match("(.*)/[^/]*$") or "."
 local REGISTER_CAP = 200
+local LOWER_CAPS = { ["CivvisRivals.lua"] = 190, ["CivvisReport.lua"] = 190 }
 local SCRIPTS = {
 	"CivvisControlAgent.lua", "CivvisControlAutoClose.lua", "CivvisControlHeartbeat.lua",
 	"CivvisControlMapView.lua", "CivvisControlSetup.lua",
@@ -103,13 +107,14 @@ for _, name in ipairs(order) do
 	local protos = prototypes(string.dump(chunk))
 	local worst, main = protos[1], protos[1].maxstack
 	for _, p in ipairs(protos) do if p.maxstack > worst.maxstack then worst = p end end
-	if worst.maxstack >= REGISTER_CAP then
+	local cap = LOWER_CAPS[name] or REGISTER_CAP
+	if worst.maxstack >= cap then
 		failures = failures + 1
 		print(string.format("FAIL %s: a function at installed line %d needs %d registers (cap %d)",
-			name, worst.line, worst.maxstack, REGISTER_CAP))
+			name, worst.line, worst.maxstack, cap))
 	else
 		print(string.format("ok   %s: main chunk %d, worst function %d registers of %d",
-			name, main, worst.maxstack, REGISTER_CAP))
+			name, main, worst.maxstack, cap))
 	end
 end
 

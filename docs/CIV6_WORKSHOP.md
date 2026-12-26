@@ -501,6 +501,27 @@ merge. It plays every one of those games with both builds and stops at the first
 do not share: which technology, civic, government, cards, war, city focus or production, and
 on which tile. It reads the scripts only. `not_compared` names the other files that differ.
 
+### Compare the three builds before publishing
+
+Use Node.js and Lua 5.1 on the release machine. Supply the website's
+[`civvis.wasm`](https://www.civvis.ai/civvis.wasm), the `civvis_orders`
+executable from the companion download for that machine, and the staged
+`content` directory. Use trusted local copies. The check runs the executable
+and the lineup part of the Lua script. It needs neither a game nor a Steam login.
+
+```sh
+node tools/workshop_parity.mjs civvis.wasm CIVVIS.app/Contents/Resources/civvis_orders ~/AI-fix-stage/content
+```
+
+The check compares the picker with the website's named players, reads
+the enabled settings from every companion planner and deals the same
+seeds through the website and the Workshop script. It stops on a mismatch.
+Keep the JSON with the release checksums. Matching names, settings and
+deals still leave the two game engines free to resolve orders differently.
+Check game results separately.
+
+### Publish the existing item
+
 1. On a Mac whose Steam is signed in to the publishing account, with Civ VI closed:
 
    ```sh

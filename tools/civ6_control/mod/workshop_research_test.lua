@@ -716,6 +716,24 @@ seaTier2.has[ID.CYBERNETICS], seaTier2.now, seaTier2H.turn = true, ID.FUTURE_TEC
 seaTier2H:start(1)
 assert(seaTier2.now == ID.SEASTEADS, "swing then takes newly unlocked Seasteads")
 
+-- Case 4b: at the end of the Information Era the interface shows nothing past Mars yet: both goals lie in the second column of
+-- the last era. The first column is then what leads there. The rival used to be left without an order for the rest of the game.
+local twoColumns = {
+    [ID.ADVANCED_AI] = {ID.ROBOTICS}, [ID.CYBERNETICS] = {ID.NANOTECHNOLOGY}, [ID.PREDICTIVE_SYSTEMS] = {ID.NUCLEAR_FUSION},
+    [ID.SEASTEADS] = {ID.ADVANCED_AI}, [ID.SMART_MATERIALS] = {ID.CYBERNETICS}, [ID.ADVANCED_POWER_CELLS] = {ID.PREDICTIVE_SYSTEMS},
+    [ID.OFFWORLD_MISSION] = {ID.SMART_MATERIALS}, [ID.FUTURE_TECH] = {ID.TELECOMMUNICATIONS},
+}
+local informed = {}
+for i = 1, #specs do if specs[i][3] ~= "ERA_FUTURE" then informed[i] = true end end
+local farSea, farSeaH = turnGS(ID.FUTURE_TECH, informed, {mode = "swing", dvp = 12, interface = true, futurePrereqs = twoColumns})
+for _ = 1, 4 do
+    if farSea.has[ID.SEASTEADS] then break end
+    assert(farSea.now ~= ID.FUTURE_TECH and specs[farSea.now][3] == "ERA_FUTURE", "it looks for Seasteads: " .. tostring(NAME[farSea.now]))
+    farSea.has[farSea.now], farSea.now, farSeaH.turn = true, ID.FUTURE_TECH, farSeaH.turn + 1
+    farSeaH:start(1)
+end
+assert(farSea.has[ID.SEASTEADS], "and comes to it")
+
 -- Case 5: Seasteads hidden and interface absent or empty -> nothing ordered; Base/XP1 -> stops at Computers.
 assert(turnGS(ID.ROCKETRY, swingAtComp, {mode = "swing",
     futurePrereqs = {[ID.SEASTEADS] = {ID.TELECOMMUNICATIONS}}}).orders == 0,
@@ -750,6 +768,14 @@ for _, lane in ipairs({"swing", "holy"}) do
     assert(turnGS(ID.EDUCATION, ready, {mode=lane, founded=true, coast=true, science=999}).now == ID.CARTOGRAPHY)
     assert(turnGS(ID.EDUCATION, ready, {mode=lane, founded=true, coast=true, allMet=true, science=999}).now == ID.EDUCATION)
     assert(turnGS(ID.EDUCATION, ready, {mode=lane, founded=true, science=999}).now == ID.EDUCATION)
+    -- One that is behind learns Education before it looks for them. It used to get no order at all from Shipbuilding on, for
+    -- ships came first by one rule and schools by the other.
+    local sails = {ID.SHIPBUILDING, ID.WRITING, ID.MASONRY, ID.ARCHERY, ID.ASTROLOGY}
+    local got = traceLane(lane, closure(sails), {founded=true, coast=true})
+    local place = indexMap(got)
+    assert(place.EDUCATION and place.CARTOGRAPHY and place.EDUCATION < place.CARTOGRAPHY, lane .. " behind, on the coast: " .. table.concat(got, " "))
+    assert(turnGS(ID.EDUCATION, closure({ID.BUTTRESS, ID.ASTROLOGY, ID.WRITING, ID.MASONRY, ID.ARCHERY}), {mode=lane, founded=true, coast=true, full=true}).now == ID.CARTOGRAPHY,
+        "with no land left ships still come first")
 end
 -- Full holy progression after Astrology:
 local holyStart = closure({ID.ASTROLOGY, ID.SAILING, ID.WRITING, ID.ARCHERY, ID.MASONRY, ID.BRONZE_WORKING, ID.THE_WHEEL})
