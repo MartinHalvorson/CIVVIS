@@ -84,6 +84,23 @@ local function game(mode)
     return h
 end
 
+-- A strike reserve explicitly released for a fresh plan is neither
+-- an accepted host request nor a refusal. Its count resets next turn.
+do
+    local h = game()
+    local agent = h.agent(1)
+    assert(h.scheduler.start({1}))
+    h.open(1, 7)
+    agent.send("strike_reserve_released", {turn=7, rows=2})
+    agent.send("orders_queue", {turn=7, queued=3, applied=1, refused=0})
+    h.open(1, 8)
+    agent.send("orders_queue", {turn=8, queued=1, applied=0, refused=1})
+    local result = table.concat(h.log)
+    assert(result:find("queue seat=1 turn=7 queued=3 applied=1 refused=0 released=2",1,true))
+    assert(result:find("queue seat=1 turn=8 queued=1 applied=0 refused=1 released=0",1,true))
+    assert(h.X.CivvisRivalsEngine == "ready")
+end
+
 -- Skip the include altogether while the desktop app is in charge.
 for _, mode in ipairs({"app", "multiplayer", "firaxis", "missing", "old", "no_threads"}) do
     local g = game(mode)
@@ -132,11 +149,22 @@ assert(rows[2].seq == 1 and rows[2].subject == nil and rows[2].run == "embedded-
 -- Yield by elapsed time. The same seat's next request contains only the
 -- new receipt, map delta and combat frame, with its own sequence range.
 assert(g.X.CivvisRivalsEngine == "ready", "computing alone does not confirm dispatch")
-a.send("orders", {turn=10, frame=0, source="civvis", seen=2, applied=2})
+-- A watch does not itself issue a request. Only one of these two
+-- pending entries has a follow-up, settled after the immediate receipt.
+a.CivvisQueue.reset(10)
+a.CivvisQueue.push(131073, {kind="unit", verb="ATTACK"})
+a.CivvisQueue.watch(196608)
+assert(a.CivvisQueue.pendingCount() == 2)
+a.send("orders", {turn=10, frame=0, source="civvis", seen=2, applied=1, queued=2})
+a.CivvisQueue.stats.applied = 1
+a.CivvisQueue.report(10, "drained")
+a.CivvisQueue.pending, a.CivvisQueue.order = {}, {}
+a.CivvisQueue.count, a.CivvisQueue.watching = 0, 0
 assert(g.X.CivvisRivalsEngine == "active")
 local recorded = table.concat(g.log)
 assert(recorded:find("CIVVIS_SOLO module "..string.rep("a",64).."\n",1,true))
-assert(recorded:find("CIVVIS_SOLO decided seat=1 turn=10 frame=0 seen=2 applied=2 refused=0\n",1,true))
+assert(recorded:find("CIVVIS_SOLO decided seat=1 turn=10 frame=0 seen=2 applied=1 refused=0 queued=1\n",1,true))
+assert(recorded:find("CIVVIS_SOLO queue seat=1 turn=10 queued=1 applied=1 refused=0 released=0\n",1,true))
 assert(not recorded:find("moonshot") and not recorded:find("Dido") and not recorded:find("MOVE_TO"))
 a.send("order", {turn=10, applied=true})
 a.send("tiles_delta", {turn=10, frame=1})
@@ -153,6 +181,7 @@ rows = a.CivvisFetchOrders(10,1)
 assert(rows[1].seq == 10000 and rows[1].verb == "C" and rows[2].y == -1)
 assert(g.inputs[2].n == 2 and g.inputs[2].input:match('"kind":"order".-"kind":"tiles_delta".-"kind":"state"'))
 assert(not g.inputs[2].input:match("Dido"))
+assert(g.inputs[2].input:match('"queued":2') and g.inputs[2].input:match('"kind":"orders_queue"'))
 first.close = "agent"
 assert(not a.CivvisOrdersReady(10,1))
 -- An empty production prompt can arrive after this very seat
