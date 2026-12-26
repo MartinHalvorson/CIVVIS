@@ -13,6 +13,16 @@ VALUES
   ('CivvisOpenBook', 'CIVVIS open playbooks', 'See how rivals you have met change plans in Reports. Leave off to keep their decisions secret.',
    'bool', 0, 'Game', 'CIVVIS_OPEN_BOOK', 'GameOptions', 216, 0, 0, 0);
 
+-- Only Single Player runs the planner inside Civ VI. A missing setting
+-- on an older save keeps every opportunity to reconsider a move.
+INSERT INTO Parameters
+  (ParameterId, Name, Description, Domain, DefaultValue, ConfigurationGroup,
+   ConfigurationId, GroupId, SortIndex, SupportsHotSeat, SupportsLANMultiplayer,
+   SupportsInternetMultiplayer, SupportsPlayByCloud)
+VALUES
+  ('CivvisQuickTurns', 'Faster CIVVIS turns', 'On long turns the built-in AI can skip a third look at newly explored land. Leave off for full planning. Attacks can still trigger another look. The desktop app always uses full planning.',
+   'bool', 0, 'Game', 'CIVVIS_QUICK_TURNS', 'GameOptions', 217, 0, 0, 0, 0);
+
 -- Like GameSpeeds in SetupParameters.xml, two mutually exclusive rows
 -- write the same game setting. A network host opts in. In the staging
 -- room the regular GameOptions section is available on every platform.
@@ -32,7 +42,9 @@ VALUES
   ('CivvisNetworkLineup', 'Game', 'WORLD_BUILDER', 'NotEquals', 1),
   ('CivvisNetworkLineup', 'Game', 'RULESET', 'Exists', 'RULESET_STANDARD,RULESET_EXPANSION_1,RULESET_EXPANSION_2'),
   ('CivvisOpenBook', 'Game', 'WORLD_BUILDER', 'NotEquals', 1),
-  ('CivvisOpenBook', 'Game', 'CIVVIS_LINEUP', 'NotEquals', 'firaxis');
+  ('CivvisOpenBook', 'Game', 'CIVVIS_LINEUP', 'NotEquals', 'firaxis'),
+  ('CivvisQuickTurns', 'Game', 'WORLD_BUILDER', 'NotEquals', 1),
+  ('CivvisQuickTurns', 'Game', 'CIVVIS_LINEUP', 'NotEquals', 'firaxis');
 
 INSERT INTO DomainValues (Domain, Value, Name, Description, SortIndex) VALUES
   ('CivvisLineups', 'mixed',    'CIVVIS - Mixed AI Strategies', 'Computer opponents start with different top-rated CIVVIS strategies and adapt to the victories available.', 10),

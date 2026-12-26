@@ -30,7 +30,8 @@ end
 --   3. revealed ground + a unit with movement opens a `replan_frame` with
 --      reason `revealed`, re-arms the queue's tick budget and restarts the
 --      counters; the cap holds after `ReplanFrames` frames;
---   4. revealed ground with NO movement left opens nothing;
+--   4. revealed ground with NO movement left opens nothing, nor does it a
+--      third time in a turn the planner inside the game thought about long;
 --   5. a strike still opens a `combat_frame` under `ReplanFrames` alone;
 --   6. with `ReplanFrames` unset, `observe` is inert and a reveal opens nothing;
 --   7. a mission to a Neutral rival opens one more frame, past the cap too,
@@ -287,6 +288,42 @@ revealed[key(2, 1)] = true
 frames.observe(player, PID, 12)
 check("no movement left: revealed but not wanted", frames.revealed > 0 and not frames.wanted(), true)
 host.units[5].moves = 2
+
+-- 4b. The planner inside the game answers while the player waits. Once a
+-- turn's looks took long, revealed ground opens no third one; the second look
+-- and every other reason stay, and so does the app's planner.
+do
+	local cfg, long, asked = CivvisControlConfig, true, {}
+	CivvisSolo = { channel = {
+		emit = function(_, _, line) LOG[#LOG + 1] = line end,
+		costly = function(turn) asked[#asked + 1] = turn; return long end,
+	} }
+	local function look(current, embedded)
+		cfg.SoloEmbedded = embedded
+		frames.reset()
+		frames.current = current
+		owner[key(0, 0)] = owner[key(0, 0)] + 1 -- a plot that changed hands is news
+		frames.observe(player, PID, 12)
+		return frames.revealed > 0 and frames.why()
+	end
+	check("a second look comes whatever the first took", look(0, true), "revealed")
+	check("...and asks no price", #asked, 0)
+	check("no third look at a long turn", look(1, true), nil)
+	check("...of this very turn", asked[1], 12)
+	frames.noteStrike()
+	check("...but for a strike", frames.why(), "strike")
+	frames.strikes, frames.requested = 0, true
+	check("...or an air assault", frames.why(), "air_assault")
+	long = false
+	check("a third look while thinking is short", look(1, true), "revealed")
+	long = true
+	check("the app's planner keeps its third look", look(1, nil), "revealed")
+	check("...without asking", #asked, 2)
+	frames.costly = true
+	frames.reset()
+	check("a new turn starts afresh", frames.costly, false)
+	cfg.SoloEmbedded, CivvisSolo = nil, nil
+end
 
 -- 5. A strike still opens a combat frame under ReplanFrames alone.
 frames.reset()
