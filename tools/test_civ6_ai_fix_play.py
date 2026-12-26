@@ -378,7 +378,7 @@ end)
                     ("CivvisRivals.lua", "else now[#now+1] = job.plot end", "end"),
                     ("CivvisRivals.lua", "if not founded then now[#now+1] = job.goal end", ""),
                     # A Settler that founds one city after the other.
-                    ("CivvisRivals.lua", "if cities:GetCount() > before then UnitManager.Kill(unit) end", ""),
+                    ("CivvisRivals.lua", "if founded then UnitManager.Kill(unit) end", ""),
                     ("CivvisRivals.lua", "techs:SetResearchingTech(order)", "techs:SetResearchingTech(order + 1)")):
                 text = (content / name).read_text(encoding="utf-8")
                 self.assertEqual(text.count(right), 1, (name, right))
