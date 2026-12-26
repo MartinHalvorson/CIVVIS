@@ -262,6 +262,43 @@ class Instance:
         return value
 
 
+# Speak Instance's little-endian framing to the actual staged pages. A
+# release check must never regenerate the planner from the local checkout.
+LUA_RUNNER = r"""
+function include(name) dofile(name..".lua") end
+include("CivvisPlanner")
+local function word(n)
+    return string.char(n%256, math.floor(n/256)%256,
+                       math.floor(n/65536)%256, math.floor(n/16777216)%256)
+end
+local seat
+while true do
+    local head = io.read(4)
+    if not head then break end
+    local a,b,c,d = string.byte(head,1,4)
+    local n = a + 256*b + 65536*c + 16777216*d
+    if n == 0 then
+        seat = nil
+        collectgarbage("collect")
+    else
+        seat = seat or CivvisPlanner.new(0)
+        local request = assert(io.read(n))
+        assert(#request == n)
+        local answer = seat:decide(request)
+        io.write(word(#answer), word(seat.memory.size*65536), answer)
+        io.flush()
+    end
+end
+"""
+
+
+class PackagedPlanner(Instance):
+    def __enter__(self):
+        self.proc = subprocess.Popen(["lua5.1", "-e", LUA_RUNNER], cwd=self.path,
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        return self
+
+
 def frames(source: Path, limit: int):
     """Pass each decision only the events published by its state line."""
     pending = bytearray()
@@ -311,12 +348,17 @@ def tsv_orders(text: bytes, header: dict) -> list[dict]:
 
 
 def verify(wasm: Path, native: Path, events: Path, plans: list[str], limit: int, output: str) -> dict:
+    with Instance(wasm) as instance:
+        return verify_worker(instance, native, events, plans, limit, output)
+
+
+def verify_worker(instance: Instance, native: Path, events: Path, plans: list[str], limit: int, output: str) -> dict:
     import civ6_brain
     import civ6_hotseat
     import civ6_solo
     results = {}
     native = native.resolve()
-    with Instance(wasm) as instance, tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
         run = Path(tmp)
         if not plans:
             plans = ["workshop:" + name for name in instance.roster()]
@@ -348,7 +390,7 @@ def verify(wasm: Path, native: Path, events: Path, plans: list[str], limit: int,
                         proc.stdin.write(f"{stamp['turn']}\n".encode())
                         proc.stdin.flush()
                         reply = json.loads(proc.stdout.readline())
-                        if reply.get("decision", {}).get("frame") != stamp["frame"]:
+                        if reply.get("turn") != stamp["turn"] or reply.get("decision", {}).get("frame") != stamp["frame"]:
                             raise ValueError(f"native did not answer {stamp}")
                         value = instance.ask(header, prefix)
                         actual = (tsv_orders(value, stamp) if output == "tsv" else json.loads(value)["orders"])
@@ -357,7 +399,7 @@ def verify(wasm: Path, native: Path, events: Path, plans: list[str], limit: int,
                                                if pair[0] != pair[1]), min(len(reply["orders"]), len(actual)))
                             raise ValueError(f"order mismatch at row {mismatched} of {header}: "
                                              f"native {reply['orders'][mismatched:mismatched + 1]}, "
-                                             f"wasm {actual[mismatched:mismatched + 1]}")
+                                             f"embedded {actual[mismatched:mismatched + 1]}")
                         count += len(actual)
                         requests += 1
                         replans += int(stamp["frame"] > 0)
@@ -374,6 +416,18 @@ def verify(wasm: Path, native: Path, events: Path, plans: list[str], limit: int,
     return results
 
 
+def replay_packaged(content: Path, native: Path, names: list[str]) -> dict:
+    """Use the same full recordings and coverage rules as the build certificate."""
+    from workshop_planner import EVENTS, validate_replay
+    with PackagedPlanner(content) as instance:
+        if not names or sorted(names) != sorted(instance.roster()):
+            raise ValueError("release replay needs every deployed strategy exactly once")
+        plans = ["workshop:" + name for name in names]
+        replay = {event.name: verify_worker(instance, native, event, plans, 0, "tsv") for event in EVENTS}
+    validate_replay({"replay": replay}, plans)
+    return replay
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="command", required=True)
@@ -388,9 +442,15 @@ def main(argv=None) -> None:
     check.add_argument("--frames", type=int, default=0)
     check.add_argument("--plan", action="append", default=[])
     check.add_argument("--format", choices=("tsv", "json"), default="tsv")
+    release = sub.add_parser("replay-packaged", help="compare the supplied companion and installed Lua pages")
+    release.add_argument("content", type=Path)
+    release.add_argument("native", type=Path)
+    release.add_argument("names", nargs="+")
     args = ap.parse_args(argv)
     if args.command == "build":
         build(args.wasm, args.jobs, symbols=args.symbols)
+    elif args.command == "replay-packaged":
+        print(json.dumps(replay_packaged(args.content, args.native, args.names), indent=2))
     else:
         print(json.dumps(verify(args.wasm, args.native, args.events, args.plan, args.frames, args.format), indent=2))
 
