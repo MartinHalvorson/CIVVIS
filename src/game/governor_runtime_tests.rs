@@ -763,10 +763,14 @@ fn moksha_executes_pressure_combat_healing_faith_patronage_and_districts() {
             .unwrap_or(0.0),
         foreign_before
     );
-    let missionary = game.spawn_test_unit("missionary", 1, center);
-    let spread_before = game.cities[&city].pressure.clone();
-    game.do_spread(1, missionary).unwrap();
-    assert_eq!(game.cities[&city].pressure, spread_before);
+    // It keeps pressure out, not Missionaries.
+    let mut visited = game.clone();
+    let missionary = visited.spawn_test_unit("missionary", 1, center);
+    visited.do_spread(1, missionary).unwrap();
+    assert_eq!(
+        visited.cities[&city].pressure["Other Faith"],
+        foreign_before + 200.0
+    );
 
     let campus = game.cities[&city]
         .owned_tiles
