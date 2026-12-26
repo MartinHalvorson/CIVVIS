@@ -14,6 +14,8 @@ mod future_technology;
 mod parameters;
 pub use abilities::Abilities;
 pub use parameters::{HappinessBand, Parameters};
+mod world_congress;
+pub use world_congress::{Resolution, ResolutionSide};
 
 fn default_true() -> bool {
     true
