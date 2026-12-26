@@ -9142,6 +9142,12 @@ the city's menu and the ledger both ask:
 | a Defensive Pact, a Suzerain's, an Emergency's | a Formal War's, and nothing for a city the taker founded and keeps |
 | every other | its own row, also for a city the taker founded |
 
+In 700 logged games 193 cities were taken from their founders in a war with no other city
+changing hands that turn. In 179 of them (93%) the balance moved by exactly 75, 50, 37 or 12
+less that share, or twice as much under Public Relations. The average is known to within 1
+or 2 only, as we do not see every city, and the same moves dealt out to the cities at
+random fit 39%.
+
 CIVVIS let every founder take a city back for nothing, charged nothing for any
 city in a Reconquest War and 300 for razing in a Liberation War. The charge falls short
 of the full one by the city's share below the average population, in whole numbers. The
