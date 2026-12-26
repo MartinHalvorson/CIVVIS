@@ -15,7 +15,7 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -147,23 +147,33 @@ class HotseatConfigTest(unittest.TestCase):
                              "a started worker is given it")
 
     def test_losing_the_companion_before_the_first_board_ends_the_worker(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            brains = hotseat.Brains(root, "hs", [1], root / "orders.sqlite", root / "unused",
-                                    "civvis", lambda *_: None, wake_stdin=True, prewarm=True)
-            # Exercise the actual launcher, pipe and worker without starting a game.
-            cmd = [sys.executable, str(hotseat.HERE / "civ6_brain.py"), "--mode", "stub",
-                   "--run-dir", str(brains.seat_dir(1)), "--orders-db", str(brains.orders_db),
-                   "--wake-stdin", "--seconds", "90"]
-            with patch.object(hotseat, "brain_command", return_value=cmd):
-                brains.start(1)
-            try:
-                worker = brains.procs[1]
-                worker.stdin.close()
-                self.assertEqual(worker.wait(timeout=15), 0)
-                self.assertEqual((brains.seat_dir(1) / "events.jsonl").read_bytes(), b"")
-            finally:
-                brains.stop()
+        popen = subprocess.Popen
+        for refuse in (False, True):
+            with self.subTest(refuse=refuse), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                brains = hotseat.Brains(root, "hs", [1], root / "orders.sqlite", root / "unused",
+                                        "civvis", lambda *_: None, wake_stdin=True, prewarm=True)
+
+                def launch(cmd, **kwargs):
+                    # Keep the launcher's real pipe options, but never start a decider.
+                    cmd[cmd.index("--mode") + 1] = "stub"
+                    cmd[cmd.index("--seconds") + 1] = "90"
+                    proc = popen(cmd, **kwargs)
+                    if refuse:
+                        proc.stdin.write = Mock(side_effect=OSError(1450, "first wake refused"))
+                    return proc
+
+                try:
+                    with patch.object(hotseat.subprocess, "Popen", side_effect=launch):
+                        brains.start(1)
+                    worker = brains.procs[1]
+                    if refuse:
+                        worker.stdin.write.assert_called_once_with("\n")
+                    worker.stdin.close()
+                    self.assertEqual(worker.wait(timeout=15), 0)
+                    self.assertEqual((brains.seat_dir(1) / "events.jsonl").read_bytes(), b"")
+                finally:
+                    brains.stop()
 
     def test_an_explicit_binary_must_exist(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -136,9 +136,15 @@ def body() -> str:
     return _source("CivvisControlAgent.lua")
 
 
-def body_sha256() -> str:
-    """Names the agent these tools were written with, in every seat's record."""
-    return hashlib.sha256(body().encode("utf-8")).hexdigest()
+def body_sha256(folder: Path) -> str | None:
+    """Fingerprint the selected agent. Steam and the app can update separately."""
+    name = _helper_name(BODY) if folder == own_folder() else BODY
+    try:
+        source = (folder / f"{name}.lua").read_bytes()
+    except OSError:
+        return None  # a missing fingerprint must not prevent play or name another build
+    # As with the rendered agent, the same script on Windows has the same ID.
+    return hashlib.sha256(source.replace(b"\r\n", b"\n")).hexdigest() if source else None
 
 
 def payload() -> dict[str, str]:

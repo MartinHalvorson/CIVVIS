@@ -528,6 +528,31 @@ the expansions replaced; no such action is in the table.
 `research_agreements` is gone from `data/tree_effects.json`, and with it the wait
 for Scientific Theory in `research-alliance-first`.
 
+## What a Research Alliance pays (2026-12-25)
+
+The rows hold a 30 for the second level and a 10 for the third. What the numbers do is
+in the installed `GameCore_XP2.dll`.
+
+| Rule | Shipped | CIVVIS before |
+|---|---|---|
+| When the second level shares a Eureka | 30 turns (20 on Online) after the alliance was signed or renewed (`58f6c8`). It runs that long, so the Eureka comes once, on its last turn, if level 2 is reached by then | on turns 20, 40, 60 of the game |
+| Which technology | of those the ally knows or has a Eureka for, and we have neither of: the last in the order of the `Technologies` rows, those marked `Critical` before all others, and never Future Tech (`a3d0e8`) | the oldest and cheapest |
+| What the Eureka is worth | what any Eureka is, so the whole technology for Babylon (`a3b250`) | it was marked, and paid nothing |
+| The third level's 10% | of one's own Science, added to the percentages of city-states and Great People (`a391dc`, "+10% Science") | a tenth of the ally's cities' Science |
+| The Cultural Alliance's 10% | a tenth of the ally's cities' Culture, turned into a percentage of our finished total and added to the other percentages (`8ddeb4`), so with 30% from Antananarivo it is worth 1/1.3 of itself | the tenth, whole |
+
+Refining and Buttress are rows of Gathering Storm, behind all of the older game's, so
+they are shared before anything that is not `Critical`. `Critical` are Rocketry, Nuclear
+Fission, Lasers, Stealth Technology, Nuclear Fusion and the Future era's seven.
+
+In the newest 330 games six Research Alliances of level 2 were seen on their last turn.
+Two gave us a Eureka on it, Rocketry and Nanotechnology; on the other 81 turns at level 2
+three came. The other four gave nothing, and the logs do not say what those allies knew.
+No alliance in them reached the third level, so its percentage rests on the library alone.
+
+The Tourism share of a Cultural Alliance (`925a28`, 20% of the ally's cities' Tourism) is
+as we had it.
+
 ## Online Space Race production
 
 The installed Gathering Storm database sets `GameSpeeds.CostMultiplier` to
@@ -1237,7 +1262,14 @@ What was wrong:
 - **Diplomatic Visibility is between major civilizations**: named in none of
   2,292 strikes on barbarians, Free Cities and city-states.
 - **An Emergency takes strength from its target's units against a member's
-  units** (2, or 3 for a Betrayal) and gives its members none.
+  units** (2, or 3 for a Betrayal) and gives its members none. Attacking and
+  defending: `*_COMBAT_STRENGTH_ATTACK` and `_DEFEND` are a pair of rows with
+  the sides exchanged. Previews name it on the target's attacks (780 of 784
+  while one ran against us). No log can name it on the target's defense: we
+  never joined one, and **the game previews our own attacks only** (none of the
+  189,231 logged attacks by anyone else has one, so a bonus not named there is no
+  evidence). A live board has it from `state.emergencies`
+  (`src/mirror/emergencies.rs`), against us and against a rival.
 - **City-states' units have nothing for the suzerain's Envoys.** The city's own
   strength still does; no preview of one names it either way.
 - **The AI's bonus is 1, 2 and 3 at King, Emperor and Immortal**, not 0, 1 and
@@ -8691,12 +8723,10 @@ order given.
 `DIPLO_STATE_DECLARED_FRIEND` alone): all 78 of ours were signed by one, 3 of them on the
 turn of the friendship itself. One offer may still ask for both.
 
-**The third level of a Research Alliance** pays a tenth of the ally's Science "when you
+**The third level of a Research Alliance** pays "when you
 or your ally are researching a tech that the other has completed, or are researching the
-same tech" (`LOC_ALLIANCE_LV3_RESEARCH_EFFECT_1`); we paid it always. 🟡 From the
-text alone: the row holds only the 10, the logs do not carry an Alliance's level, and
-whose Science the tenth is taken from is read off the modifier's name
-(`SCIENCE_FROM_ALLY`).
+same tech" (`LOC_ALLIANCE_LV3_RESEARCH_EFFECT_1`); we paid it always. What it pays is
+under "What a Research Alliance pays" below.
 
 The controllers do not yet count the allies who would answer when they choose a war.
 
@@ -11427,3 +11457,50 @@ not the fuel. A city's own shot at one follows the same rule here, which no prev
 
 **Not measured:** fights between aircraft, which still have none of these but the two
 cards.
+
+## A wounded aircraft pays for its wounds twice (2026-12-25)
+
+A unit loses a tenth of a point of Strength for each hit point it lacks. An aircraft on a
+strike loses that **twice**: once for the wounds it took off with, and once more for the
+wounds it has over the target, after anti-air guns have fired at it. When nobody fired,
+those are the same wounds.
+
+The preview names the first as "Damaged unit" and the second as "due to damage from
+anti-air", and prints that line only if there is anti-air fire. Without any, its total is
+lower than all it names. Over the 888 logged games:
+
+| Strikes by our aircraft | The total is what this says |
+|---|---|
+| wounded, no anti-air fire | 684 of 693: at 85 hit points -1 is named and 3 are gone, at 20 it is -8 and 16 |
+| anti-air fire on the way | 156 of 170 (the other 14 also miss a promotion or the -17 against land units) |
+| unwounded, no anti-air fire | nothing to lose |
+
+Land and sea units pay once: of 2,373 wounded attackers in 40 games none lost more than
+its preview names.
+
+**The blow is struck with it.** Damage done, against what the game's own totals say it
+should be with one penalty and with both (natural logarithm, unit targets that lived):
+
+| Hit points | Strikes | One penalty | Both |
+|---|---|---|---|
+| 100 | 516 | +0.013 +- 0.013 | the same |
+| 80 to 99 | 56 | -0.017 +- 0.040 | +0.035 +- 0.040 |
+| 60 to 79 | 26 | -0.059 +- 0.053 | +0.059 +- 0.051 |
+| under 60 | 35 | -0.171 +- 0.067 | +0.051 +- 0.060 |
+
+By regression 0.95 +- 0.33 of the second penalty reaches the damage. A Bomber at half
+health therefore strikes at -10, not -5: a third of its damage gone instead of a sixth.
+
+Not known: what a wounded aircraft has in a fight with another aircraft or against the
+guns themselves. Neither is ever previewed; both keep the single penalty.
+
+In the engine: `air_strike_strength` (`src/game/actions/combat.rs`), read by the strike and
+by every forecast through `ranged_strike_strengths`, `ranged_city_strengths` and
+`shot_strength`.
+
+**Marauding and Urban Warfare count against a city.** Their rows ask that the player
+attacks (or, for Urban Warfare, fights in melee) and that the tile fought over has a
+district (`REQUIREMENT_PLOT_HAS_ANY_DISTRICT`). A City Center and an Encampment are
+districts. The previews name Marauding on 61 attacks on cities; in the 26 of them compared
+with the engine it was the whole +7 that was missing. Urban Warfare is in no log and is
+read the same way.
