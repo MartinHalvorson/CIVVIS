@@ -5157,13 +5157,17 @@ impl Game {
             && second != target
             && self.major_diplomatic_counterpart(first, second)
             && self.major_diplomatic_counterpart(first, target)
-            && self.major_diplomatic_counterpart(second, target)
             && self.players[first]
                 .civics
                 .contains(&crate::name!("foreign_trade"))
-            && self.players[second]
-                .civics
-                .contains(&crate::name!("foreign_trade"))
+            && self
+                .host_joint_war(first, second, target)
+                .unwrap_or_else(|| {
+                    self.major_diplomatic_counterpart(second, target)
+                        && self.players[second]
+                            .civics
+                            .contains(&crate::name!("foreign_trade"))
+                })
             && !self.is_at_war(first, second)
             && !self.denounced_active(first, second)
             && !self.denounced_active(second, first)

@@ -2052,30 +2052,32 @@ impl Game {
 
     /// Kenzo Tange, `EFFECT_ADJUST_DISTRICT_TOURISM_ADJACENCY_YIELD_MODIFIER`:
     /// Tourism equal to the Science, Culture and Production a district has
-    /// from what it stands beside, and to half the Gold and Faith.
-    fn district_adjacency_tourism(&self, city: &City, district: Name, pos: Pos) -> f64 {
+    /// from what it stands beside, and to half the Gold and Faith. With the
+    /// Mausoleum at Halicarnassus he has two charges, and in a city that got
+    /// both the percentages add up: twice the first, and the whole of the others.
+    fn district_adjacency_tourism(&self, city: &City, district: Name, pos: Pos, uses: i16) -> f64 {
         if !self.district_is_active(city, district, pos) {
             return 0.0;
         }
-        // The cards that double an adjacency double this as well, and each
-        // yield pays in whole numbers (0x4e50cc).
+        // The cards that double an adjacency double this as well. Each yield is
+        // a whole number before the percentage and after it (0x4e50cc).
         let beside = self.district_yields_for_city(city, district, pos, None);
         [
-            beside.science,
-            beside.culture,
-            beside.production,
-            beside.gold / 2.0,
-            beside.faith / 2.0,
+            (beside.science, 1.0),
+            (beside.culture, 1.0),
+            (beside.production, 1.0),
+            (beside.gold, 0.5),
+            (beside.faith, 0.5),
         ]
         .into_iter()
-        .map(f64::trunc)
+        .map(|(amount, share)| (amount.trunc() * share * f64::from(uses)).trunc())
         .sum()
     }
 
     pub(super) fn city_adjacency_tourism(&self, city: &City) -> f64 {
         city.districts
             .iter()
-            .map(|(district, &pos)| self.district_adjacency_tourism(city, *district, pos))
+            .map(|(district, &pos)| self.district_adjacency_tourism(city, *district, pos, 1))
             .sum()
     }
 

@@ -47,21 +47,70 @@ fn position_for(
     position
 }
 
+#[derive(Default)]
+pub(super) struct Replies {
+    pub orders: Vec<super::Order>,
+    pub notes: Vec<String>,
+    pub invitation: bool,
+}
+
 /// The supported `deal` replies on `state`'s board, at most one per
 /// proposer, and a journal note for each. Nothing off the opening frame, and
 /// nothing on a board with no readable `deals`.
-pub(super) fn answer_orders(
+pub(super) fn answer_orders_with_invitations(
     state: &civvis::mirror::StateSnapshot,
     lane: Option<civvis::ai::VictoryTarget>,
-) -> (Vec<super::Order>, Vec<String>) {
-    let mut orders = Vec::new();
-    let mut notes = Vec::new();
+    price_trades: bool,
+    welcomes: impl Fn(usize, usize) -> bool,
+) -> Replies {
+    let mut replies = Replies::default();
     if state.frame != 0 {
-        return (orders, notes);
+        return replies;
     }
-    let Some(board) = state.deals.as_ref().and_then(DealBoard::from_json) else {
-        return (orders, notes);
+    let Some(raw) = state.deals.as_ref() else {
+        return replies;
     };
+    // Most frames have no proposal. Avoid parsing the whole market to
+    // discover that, especially when only a war invitation can get an answer.
+    if !raw["incoming"].as_array().is_some_and(|incoming| {
+        incoming
+            .iter()
+            .any(|offer| price_trades || offer["get"][0]["name"] == "JOINT_WAR")
+    }) {
+        return replies;
+    }
+    let Some(board) = DealBoard::from_json(raw) else {
+        return replies;
+    };
+    // One bare strategic invitation uses this frame's diplomacy session.
+    // No barter valuation, second reply or fresh proposal can share it.
+    for deal in &board.incoming {
+        let Some(target) = super::joint_war::invited_target(state, deal) else {
+            continue;
+        };
+        let Ok(id) = i32::try_from(deal.id) else {
+            continue;
+        };
+        let verb = if welcomes(deal.from, target) {
+            "ACCEPT"
+        } else {
+            "REJECT"
+        };
+        replies
+            .notes
+            .push(format!("joint_war_offer={}:{}:{verb}", deal.from, target));
+        replies.orders.push(super::Order {
+            kind: "deal",
+            subject: Some(deal.from as i64),
+            verb: Some(verb.to_owned()),
+            pos: Some((id, 0)),
+        });
+        replies.invitation = true;
+        return replies;
+    }
+    if !price_trades {
+        return replies;
+    }
     let position = position_for(state, &board, lane);
     let works = own_works(state);
     let turn = i64::from(state.turn);
@@ -71,14 +120,16 @@ pub(super) fn answer_orders(
             continue;
         }
         let Ok(id) = i32::try_from(deal.id) else {
-            notes.push(format!("own_price_deal={}:id_out_of_range", deal.from));
+            replies
+                .notes
+                .push(format!("own_price_deal={}:id_out_of_range", deal.from));
             continue;
         };
         // In Hot Seat, Firaxis's DealManager sometimes returns a one-sided
         // AI counter giving small Gold for nothing (`give: []`). Ignore those
         // glitch offers instead of farming free Gold from computer players.
         if deal.from_kind == "ai" && deal.terms.give.is_empty() {
-            notes.push(format!(
+            replies.notes.push(format!(
                 "own_price_deal={}:ai_one_sided_gift_ignored",
                 deal.from
             ));
@@ -116,7 +167,9 @@ pub(super) fn answer_orders(
             answer::answer(position, deal, partner, &works, &exchange)
         };
         let Some(answered) = answered else {
-            notes.push(format!("own_price_deal={}:unpriced", deal.from));
+            replies
+                .notes
+                .push(format!("own_price_deal={}:unpriced", deal.from));
             continue;
         };
         let verb = match &answered {
@@ -137,24 +190,24 @@ pub(super) fn answer_orders(
         // offer pending. A later turn can still find it worth taking.
         let action = verb.split(';').next().unwrap_or("");
         if deal.from_kind == "ai" && !matches!(answered, Answer::Accept) {
-            notes.push(format!(
+            replies.notes.push(format!(
                 "own_price_deal={}:ai_accept_only:{action}{why}:net={net:.0}",
                 deal.from
             ));
             continue;
         }
-        notes.push(format!(
+        replies.notes.push(format!(
             "own_price_deal={}:{action}{why}:net={net:.0}",
             deal.from
         ));
-        orders.push(super::Order {
+        replies.orders.push(super::Order {
             kind: "deal",
             subject: Some(deal.from as i64),
             verb: Some(verb),
             pos: Some((id, 0)),
         });
     }
-    (orders, notes)
+    replies
 }
 
 /// Our luxuries the host lately refused to put into an opening proposal, each
@@ -505,6 +558,16 @@ pub(super) fn pact_welcome(
 mod tests {
     use super::*;
 
+    fn answer_orders(
+        state: &civvis::mirror::StateSnapshot,
+        lane: Option<civvis::ai::VictoryTarget>,
+    ) -> (Vec<super::super::Order>, Vec<String>) {
+        let reply = answer_orders_with_invitations(state, lane, true, |_, _| {
+            panic!("unexpected invitation")
+        });
+        (reply.orders, reply.notes)
+    }
+
     /// Seat p3 (Canada) of the owner's game `hotseat-20261128T045523Z` on
     /// turn 32, as `civvis::trade_decider`'s tests read it, with a `deals`
     /// board of the contract's shape: the Ottomans ask for 10 Horses for
@@ -646,6 +709,70 @@ mod tests {
         assert_eq!(said(&state, false).as_deref(), Some("FROM="));
         state.frame = 1;
         assert!(said(&state, true).is_none(), "once a turn");
+    }
+
+    #[test]
+    fn joint_war_prices_only_one_exact_invitation_from_a_known_partner() {
+        let mut state = canada_with_deals(0);
+        let ask = serde_json::json!({
+            "from":1,"from_kind":"civvis","id":7,"give":[],
+            "get":[{"type":"AGREEMENT","name":"JOINT_WAR","duration":30,"target":0,"war_type":-72}]
+        });
+        let offers = |s: &mut civvis::mirror::StateSnapshot, rows: serde_json::Value| {
+            s.deals.as_mut().unwrap()["incoming"] = rows;
+        };
+        assert!(
+            answer_orders_with_invitations(&state, None, false, |_, _| unreachable!())
+                .orders
+                .is_empty()
+        );
+        offers(&mut state, serde_json::json!([ask]));
+        for approved in [false, true] {
+            let reply = answer_orders_with_invitations(&state, None, false, |from, rival| {
+                assert_eq!((from, rival), (1, 0));
+                approved
+            });
+            let with_trades = answer_orders_with_invitations(&state, None, true, |_, _| approved);
+            assert!(reply.invitation && with_trades.invitation);
+            let orders = reply.orders;
+            assert_eq!(rendered(&orders), rendered(&with_trades.orders));
+            assert_eq!(orders.len(), 1);
+            assert_eq!(orders[0].subject, Some(1));
+            assert_eq!(orders[0].pos, Some((7, 0)));
+            assert_eq!(
+                orders[0].verb.as_deref(),
+                Some(if approved { "ACCEPT" } else { "REJECT" })
+            );
+        }
+        for path in ["/get/0/target", "/get/0/war_type", "/get/0/duration"] {
+            let mut bad = ask.clone();
+            *bad.pointer_mut(path).unwrap() = serde_json::Value::Null;
+            offers(&mut state, serde_json::json!([bad]));
+            assert!(answer_orders(&state, None)
+                .0
+                .iter()
+                .all(|r| r.verb.as_deref() != Some("ACCEPT")));
+        }
+        for change in [
+            serde_json::json!({"from_kind":"ai"}),
+            serde_json::json!({"counter_of":3}),
+            serde_json::json!({"give":[{"type":"GOLD","amount":1}]}),
+        ] {
+            let mut bad = ask.clone();
+            bad.as_object_mut()
+                .unwrap()
+                .extend(change.as_object().unwrap().clone());
+            offers(&mut state, serde_json::json!([bad]));
+            assert!(answer_orders(&state, None)
+                .0
+                .iter()
+                .all(|r| r.verb.as_deref() != Some("ACCEPT")));
+        }
+        offers(&mut state, serde_json::json!([ask, ask]));
+        assert!(answer_orders(&state, None)
+            .0
+            .iter()
+            .all(|r| r.verb.as_deref() != Some("ACCEPT")));
     }
 
     #[test]

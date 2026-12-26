@@ -13,6 +13,7 @@ pub mod fast_map;
 pub mod fractal;
 pub mod hex;
 pub mod idmap;
+pub mod math;
 pub mod name;
 pub mod name_set;
 pub mod reasoning;

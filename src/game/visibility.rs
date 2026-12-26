@@ -18,6 +18,7 @@ use super::*;
 mod first_meeting;
 pub(super) mod strangers;
 use crate::shared_sort::SharedSort;
+use crate::sphere::trig;
 
 type TurnVisStamp = (u64, u64, u64, u32, u8, bool);
 
@@ -1240,8 +1241,8 @@ impl Game {
             .zip(end)
             .map(|(a, b)| a * b)
             .sum::<f64>()
-            .clamp(-1.0, 1.0)
-            .acos();
+            .clamp(-1.0, 1.0);
+        let angle = trig::acos(angle);
         let mut arc = crate::sphere::ShortSightArc {
             positions: [(0, 0); 4],
             len: 0,
@@ -1253,8 +1254,8 @@ impl Game {
                 (1.0 - t, t)
             } else {
                 (
-                    ((1.0 - t) * angle).sin() / angle.sin(),
-                    (t * angle).sin() / angle.sin(),
+                    trig::sin((1.0 - t) * angle) / trig::sin(angle),
+                    trig::sin(t * angle) / trig::sin(angle),
                 )
             };
             let sample = [
@@ -1294,8 +1295,8 @@ impl Game {
             .zip(end)
             .map(|(a, b)| a * b)
             .sum::<f64>()
-            .clamp(-1.0, 1.0)
-            .acos();
+            .clamp(-1.0, 1.0);
+        let angle = trig::acos(angle);
         let mut previous: Option<Pos> = None;
         let mut at = from;
         let mut distinct = 0usize;
@@ -1307,8 +1308,8 @@ impl Game {
                 (1.0 - t, t)
             } else {
                 (
-                    ((1.0 - t) * angle).sin() / angle.sin(),
-                    (t * angle).sin() / angle.sin(),
+                    trig::sin((1.0 - t) * angle) / trig::sin(angle),
+                    trig::sin(t * angle) / trig::sin(angle),
                 )
             };
             let sample = [

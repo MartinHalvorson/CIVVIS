@@ -107,3 +107,42 @@ fn the_hosts_offer_never_overrides_our_own_laws_or_a_war() {
     let game = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0).game;
     assert!(!offered(&game, 3, "research"));
 }
+
+#[test]
+fn joint_war_uses_the_actors_current_menu_and_never_starts_a_war_by_itself() {
+    let (snapshot, mut state) = board();
+    state.civics.push("CIVIC_FOREIGN_TRADE".into());
+    state.rivals[1].diplomatic_state = Some("DIPLO_STATE_NEUTRAL".into());
+    // Host 1 is acting, 3 is the partner. Only host 0 is a met third party.
+    state.rivals[0].joint_war_targets = vec![0, 1, 2, 3, 62];
+    let mut live = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    assert!(live.game.players[3].civics.is_empty());
+    for target in 0..4 {
+        assert_eq!(live.game.host_joint_war(0, 3, target), Some(target == 1));
+    }
+    assert_eq!(live.game.host_joint_war(3, 0, 1), None);
+    assert!(offered(&live.game, 3, "research"));
+    let invite = Action::ProposeJointWar {
+        player: 3,
+        target: 1,
+    };
+    let mut copy = live.game.clone();
+    copy.apply(0, &invite).unwrap();
+    let ask = copy.pending_deals.last().unwrap();
+    assert_eq!((ask.from, ask.to, ask.joint_war_target), (0, 3, Some(1)));
+    assert!(!copy.is_at_war(0, 1) && !copy.is_at_war(3, 1));
+    live.game.turn += 1;
+    assert!(live.game.apply(0, &invite).is_err());
+    state.frame += 1;
+    state.rivals[0].joint_war_targets.clear();
+    live.sync(&snapshot, &state, 0);
+    assert!(live.game.apply(0, &invite).is_err());
+    state.rivals[0].joint_war_targets.push(0);
+    state.rivals[1].at_war = true;
+    live.sync(&snapshot, &state, 0);
+    assert!(live.game.apply(0, &invite).is_err());
+    state.rivals[1].at_war = false;
+    state.civics.clear();
+    let mut live = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    assert!(live.game.apply(0, &invite).is_err());
+}

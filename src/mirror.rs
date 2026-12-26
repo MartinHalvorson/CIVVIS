@@ -1857,27 +1857,35 @@ fn native_base_game_with_rules(
                 return game.clone_for_native_rebuild();
             }
         }
+        let change = |rules: &mut crate::rules::RuleSheet| {
+            rules.enable_unknown_terrain();
+            key.city_rules.apply(rules);
+        };
         #[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
-        let mut game = crate::game::Game::new(
-            key.players,
-            key.width,
-            key.height,
-            key.seed,
-            500,
-            key.city_states,
-        );
+        let mut game = {
+            let mut game = crate::game::Game::new(
+                key.players,
+                key.width,
+                key.height,
+                key.seed,
+                500,
+                key.city_states,
+            );
+            change(game.edit_rules());
+            game
+        };
         #[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
-        let mut game = crate::game::Game::empty_mirror(crate::game::GameOptions::new(
-            key.players,
-            key.width,
-            key.height,
-            key.seed,
-            500,
-            key.city_states,
-        ));
-        let rules = game.edit_rules();
-        rules.enable_unknown_terrain();
-        key.city_rules.apply(rules);
+        let mut game = crate::game::Game::empty_mirror(
+            crate::game::GameOptions::new(
+                key.players,
+                key.width,
+                key.height,
+                key.seed,
+                500,
+                key.city_states,
+            ),
+            change,
+        );
         // This board plans and never plays. Every decision starts from this one
         // clone, so whatever the stream holds here is rolled again each time.
         // Up to 2026-12-24 that was what map making had left over: over ten
@@ -3356,6 +3364,7 @@ const RIVAL_KEYS: &[&str] = &[
     "grievances_against_us",
     "grievance_change_per_turn",
     "alliance_offers",
+    "joint_war_targets",
     "alliance_type",
     "alliance_level",
     "alliance_turns_left",
@@ -8206,7 +8215,7 @@ fn step_host_envoys(ctx: &mut HostStepCtx<'_>) {
 /// And whom the control mod gave AI bonuses: see [`apply_cheat_levels`].
 fn step_rival_wars(ctx: &mut HostStepCtx<'_>) {
     apply_rival_wars(ctx.game, ctx.state, ctx.seat_of_host);
-    apply_host_alliances(ctx.game, ctx.state, ctx.seat_of_host);
+    apply_host_treaties(ctx.game, ctx.state, ctx.seat_of_host);
     apply_person_rivals(ctx.game, ctx.state, ctx.seat_of_host);
     apply_fellow_seats(ctx.game, ctx.state, ctx.seat_of_host);
     apply_cheat_levels(ctx.game, ctx.state, ctx.seat_of_host);
