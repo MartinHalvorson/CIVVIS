@@ -325,14 +325,7 @@ impl AdvancedAi {
         if gov_titles != 0.0 || abroad_pct != 0.0 {
             *direct += gov_titles * STRATEGIC_WONDER_POLICY_SLOT;
             if abroad_pct != 0.0 && !g.players[pid].governor_roster.is_empty() {
-                let home_continent = g.player_city_ids(pid).into_iter().find_map(|other_cid| {
-                    let other = &g.cities[&other_cid];
-                    other
-                        .is_capital
-                        .then(|| g.map.get(other.pos).and_then(|t| t.continent))
-                        .flatten()
-                });
-                if let Some(home) = home_continent {
+                if let Some(home) = g.home_continent(pid) {
                     for other_cid in g.player_city_ids(pid) {
                         let other = &g.cities[&other_cid];
                         let foreign = g

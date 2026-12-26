@@ -2643,6 +2643,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         moments_out = run_stdin(
             "let titleCalls = 0, qsCalls = 0, tipWrites = 0, disconnected = 0;\n"
             "const titleCase = s => { titleCalls++; return s.replace(/_/g, ' '); };\n"
+            "const studyName = (tree, id) => titleCase(id);\n"
             "const escapeAttr = s => String(s), compactStat = v => String(v), pcol = () => '#f00';\n"
             "const isBattlefieldMapScript = () => false, SPEC = false, autoplaying = false, debuggerView = () => false;\n"
             "const RULES = { techs: { pottery: { unlocks: [{id: 'granary'}] }, writing: { unlocks: [{id: 'campus'}] } } };\n"
@@ -2857,7 +2858,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const warEl = makeBox(() => { warWrites++; }), warScope = makeBox(() => {});\n"
             "const reasonEl = makeBox(() => { reasonWrites++; }), reasonScope = makeBox(() => {}), reasonCtx = makeBox(() => {}), reasonMore = makeBox(() => {});\n"
             "const evEl = makeBox(() => { eventWrites++; }), evScope = makeBox(() => {});\n"
-            "const els = { worldpolitics: polList, politicsscope: polScope, politicskey: polKey, politicscaveat: polCav,\n"
+            "const congressLaws = () => [];\n"
+            "const els = { worldpolitics: polList, politicsscope: polScope, politicskey: polKey, politicscaveat: polCav, politicslaws: {},\n"
             "  wars: warEl, warscope: warScope, reasoning: reasonEl, reasoningscope: reasonScope, reasoningcontext: reasonCtx,\n"
             "  reasonmore: reasonMore, events: evEl, eventscope: evScope };\n"
             "const document = { getElementById: id => els[id] || null };\n"

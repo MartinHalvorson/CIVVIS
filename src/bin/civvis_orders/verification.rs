@@ -142,7 +142,11 @@ fn judge_frame(
             .unwrap_or_else(|| verdict(order)),
         order: order.clone(),
     };
-    frame.orders.iter().map(judge).collect()
+    let mut checks: Vec<_> = frame.orders.iter().map(judge).collect();
+    answer
+        .arrivals
+        .credit_raids(frame, same_turn_orders, &mut checks);
+    checks
 }
 
 /// What the later frames of a turn did to the orders of an earlier one.
@@ -340,6 +344,9 @@ pub(super) fn settle_pending_orders_with_moves(
         |order: &IssuedOrder| order.kind == "unit" && order.verb.as_deref() == Some("REPAIR");
     let needs = ReceiptNeeds {
         repairs: orders.clone().any(repairs),
+        pillages: orders
+            .clone()
+            .any(|order| order.kind == "unit" && order.verb.as_deref() == Some("PILLAGE")),
         levies: orders.any(|order| order.kind == "levy"),
         detours: native_settler_detour::needs_quotes(&answered, after),
     };

@@ -649,7 +649,7 @@ impl Game {
         self.cities
             .values()
             .filter(|city| city.owner == pid)
-            .min_by_key(|city| (!self.city_capital_flag(city), city.id))
+            .min_by_key(|city| (!self.city_has_palace(city), city.id))
             .map(|city| city.id)
     }
 

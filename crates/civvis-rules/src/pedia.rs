@@ -13,6 +13,7 @@
 use crate::shared_sort::SharedSort;
 use serde::Serialize;
 
+use crate::great_person_words::great_person_words;
 use crate::name::Name;
 use crate::rules::{Rules, UnitSpec, Yields, ERA_NAMES};
 use crate::shown_names::shown_name;
@@ -56,6 +57,12 @@ pub fn title_in(category: &str, id: &str) -> String {
 }
 
 /// "a Campus", "an Aqueduct": the names here are said as they are spelled.
+/// "an Archer", "a Campus": an id's name with its article.
+pub fn with_article(id: &str) -> String {
+    let name = title(id);
+    format!("{} {name}", article(&name))
+}
+
 fn article(name: &str) -> &'static str {
     if name.starts_with(['A', 'E', 'I', 'O', 'U']) {
         "an"
@@ -64,7 +71,7 @@ fn article(name: &str) -> &'static str {
     }
 }
 
-fn number(value: f64) -> String {
+pub(crate) fn number(value: f64) -> String {
     if (value - value.round()).abs() < 1e-9 {
         format!("{}", value.round() as i64)
     } else {
@@ -348,8 +355,7 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
             placement.push("beside a mountain".to_string());
         }
         if let Some(district) = &spec.adjacent_district {
-            let name = title(district);
-            placement.push(format!("beside {} {name}", article(&name)));
+            placement.push(format!("beside {}", with_article(district)));
         }
         if !spec.terrain.is_empty() {
             placement.push(format!(
@@ -549,7 +555,25 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
                 facts.push(("Policy slots".to_string(), listed.join(", ")));
             }
         }
-        b.push("governments", id, "Government", facts, links);
+        facts.push((
+            "Influence".to_string(),
+            format!(
+                "+{} a turn, and {} for every {}",
+                number(spec.influence_per_turn),
+                match spec.envoys_per_threshold {
+                    1 => "1 Envoy".to_string(),
+                    more => format!("{more} Envoys"),
+                },
+                number(spec.influence_threshold)
+            ),
+        ));
+        if spec.diplomatic_favor_per_turn != 0.0 {
+            facts.push((
+                "Diplomatic Favor".to_string(),
+                format!("+{} a turn", number(spec.diplomatic_favor_per_turn)),
+            ));
+        }
+        b.push("governments", id, spec.note.clone(), facts, links);
     }
 
     for (id, spec) in &rules.improvements {
@@ -651,9 +675,14 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
         b.push(
             "great_people",
             id,
-            format!("{} of the {} era", title(&spec.kind), era_name(spec.era)),
+            format!(
+                "Great {} of the {} era. {}.",
+                title(&spec.kind),
+                era_name(spec.era),
+                great_person_words(spec).join(". ")
+            ),
             vec![
-                ("Class".to_string(), title(&spec.kind)),
+                ("Class".to_string(), format!("Great {}", title(&spec.kind))),
                 ("Era".to_string(), era_name(spec.era)),
                 ("Cost".to_string(), format!("{} points", number(spec.cost))),
                 ("Charges".to_string(), spec.charges.to_string()),

@@ -3896,3 +3896,17 @@ The engine before this change measures **16,191 decisions /
 `0xda48_41ea_acc7_cd8b`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
+
+## v140 (2026-12-25) — a lost Capital's Palace goes to the largest city
+
+The Palace went to the oldest city left and came back with the first Capital. The
+game gives it to the most populous city that is not occupied, and leaves it there. So
+the yields, Loyalty and combat rules that ask for "the Capital" ask another city once a
+Capital has fallen, and the home continent no longer follows it. The rules are in
+`FIDELITY.md`, "Where the Palace goes when a Capital falls".
+
+The engine before this change measures **16,068 decisions /
+`0xda48_41ea_acc7_cd8b`**. The corrected engine measures **15,838 decisions /
+`0x5c9a_7baa_63e6_8ceb`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
