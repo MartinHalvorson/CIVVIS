@@ -17,8 +17,19 @@ local function isLocalGame()
 end
 
 local localGame = isLocalGame()
-local lineup = localGame and GameConfiguration.GetValue("CIVVIS_LINEUP")
-local civvisGame = localGame and lineup ~= "firaxis"
+local lineup = GameConfiguration.GetValue("CIVVIS_LINEUP")
+-- SetupParameters.xml, QueryId="Rulesets": Internet, LAN, cross-play
+-- (also returned unsigned) and Play by Cloud. A pre-picker network save
+-- has no lineup and keeps the game's own AI.
+local function networkLineup()
+    local mode = GameConfiguration.GetValue("GAME_MODE")
+    return (mode == 1161765858 or mode == 20463770 or mode == -413661464
+        or mode == 3881305832 or mode == 285185446)
+        and (lineup == "mixed" or lineup == "split" or lineup == "strong" or lineup == "jack"
+            or lineup == "forward" or lineup == "foundry"
+            or lineup == "holy" or lineup == "tourist" or lineup == "moonshot" or lineup == "siege" or lineup == "swing")
+end
+local civvisGame = lineup ~= "firaxis" and (localGame or networkLineup())
 
 -- Assign the two AIs by original computer order. Never alternate by turn,
 -- current rank or surviving opponents. The report uses the same assignment.
@@ -33,8 +44,11 @@ local function originalMajors()
     return result
 end
 
-local assigned
-local function civvisSeat(id)
+-- Autoplay and a disconnect can both turn a person into a computer.
+-- Keep the original computer order in the save for all three contexts.
+local rosterKey = "CivvisRivalsComputers1"
+local assigned, computers
+local function assignSeats()
     if not assigned then
         -- The Single Player app temporarily marks its computers as human.
         -- Count them in the original order. The eligibility check below
@@ -42,28 +56,55 @@ local function civvisSeat(id)
         local single = not GameConfiguration.IsAnyMultiplayer()
         local solo = single and ExposedMembers and ExposedMembers.CivvisSoloSeats
         local order, people = {}, 0
-        for _, player in ipairs(originalMajors()) do
-            local seat = player:GetID()
-            if not player:IsHuman() or (type(solo) == "table" and solo[seat] == true) then
-                order[#order+1] = seat
-            else
-                people = people + 1
+        local saved = read(Game, "GetProperty", nil, rosterKey)
+        if type(saved) == "string" then
+            for seat in saved:gmatch("%d+") do order[#order+1] = tonumber(seat) end
+        else
+            for _, player in ipairs(originalMajors()) do
+                local seat = player:GetID()
+                if not player:IsHuman() or (type(solo) == "table" and solo[seat] == true) then
+                    order[#order+1] = seat
+                else
+                    people = people + 1
+                end
             end
         end
         -- A save can load with a mark still on. Wait for the interface
         -- to clear it before caching the split or dealing the openings.
-        if #order == 0 or (single and people > 1) then return false end
+        if (localGame and #order == 0) or (single and people > 1) then return end
         table.sort(order)
+        computers = order
         assigned = {}
-        local step = lineup == "split" and 2 or 1
-        for i = 1, #order, step do assigned[order[i]] = true end
+        -- False is an original Firaxis computer. Nil is a person.
+        for i, seat in ipairs(order) do assigned[seat] = lineup ~= "split" or i%2 == 1 end
     end
-    return assigned[id] == true
+end
+
+-- Take the same roster as the opening grants. Autoplay can take the
+-- human seat before the first strategy query and reverse a split.
+-- Loaded saves and contexts without the new-game hook still assign
+-- on demand, once any temporary human marks have cleared.
+if civvisGame and not GameConfiguration.IsAnyMultiplayer() and LuaEvents and LuaEvents.NewGameInitialized then
+    LuaEvents.NewGameInitialized.Add(assignSeats)
+end
+
+local function civvisSeat(id)
+    if not assigned then assignSeats() end
+    return assigned ~= nil and assigned[id] == true
+end
+
+-- Gameplay events only. A strategy poll or a report must never write.
+local function saveComputers()
+    assignSeats()
+    if computers and Game.SetProperty and not Game:GetProperty(rosterKey) then
+        Game:SetProperty(rosterKey, table.concat(computers, ","))
+    end
 end
 
 -- Only the strength test (tools/civ6_ai_fix_bench.py) assigns a subset of
 -- the seats to each build. It can arrive after the scripts have loaded.
 local function inTest(id)
+    if not localGame then return true end
     local only = ExposedMembers and ExposedMembers.CivvisAiFixOnly
     return type(only) ~= "string" or string.find(only, "," .. id .. ",", 1, true) ~= nil
 end
@@ -79,6 +120,7 @@ end
 -- away when the app stops. Never play a turn that is still marked.
 local function eligible(player)
     if not inLineup(player) or player:IsHuman() then return false end
+    if not localGame then return true end
     local rest = ExposedMembers and ExposedMembers.CivvisAiFixRest
     return type(rest) ~= "string" or string.find(rest, "," .. player:GetID() .. ",", 1, true) ~= nil
 end

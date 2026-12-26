@@ -2383,11 +2383,18 @@ const PLANET_MINI_LOOK_WAIT_MS = 50;
 function planetMiniLookSoon(index, projection, width, height) {
   if (index.lookFor) { index.lookFor = [projection, width, height]; return; }
   index.lookFor = [projection, width, height];
+  if (typeof workerGroundBakeRequestMiniLook === "function" && workerGroundBakeRequestMiniLook(index)) return;
   const drawnUp = planetMiniLookMap(index);
   const ask = () => typeof requestIdleCallback === "function"
     ? requestIdleCallback(some, {timeout:PLANET_MINI_LOOK_WAIT_MS}) : setTimeout(some, PLANET_MINI_LOOK_WAIT_MS);
   const some = () => {
     if (PLANET_MINI_INDEX !== index) return;                // of a world that has gone
+    if (index.look) {
+      if (!PLANET_MINI_LOOK && index.lookFor) PLANET_MINI_LOOK = planetMiniLookStage(...index.lookFor);
+      return;
+    }
+    if (index.lookWorkerGen && typeof WORKER_GROUND_BAKE !== "undefined" &&
+        WORKER_GROUND_BAKE.miniLookPending && WORKER_GROUND_BAKE.miniLookPending.index === index) return;
     const until = performance.now() + PLANET_MINI_LOOK_SLICE_MS;
     while (!index.look && performance.now() < until) drawnUp.next();
     if (index.look) PLANET_MINI_LOOK = planetMiniLookStage(...index.lookFor); else ask();
@@ -7272,6 +7279,8 @@ var WORKER_GROUND_BAKE = {
   syncedPlanet: null,
   syncedSeed: null,
   syncedTiles: null,
+  syncedCellCount: 0,
+  syncedFirstCell: null,
   queuedTileDeltas: [],
   syncedRules: null,
   rulesVersion: 0,
@@ -7280,6 +7289,8 @@ var WORKER_GROUND_BAKE = {
   pending: null,
   ready: null,
   declined: null,
+  miniLookGen: -1,
+  miniLookPending: null,
   stats: {
     dispatched: 0,
     completed: 0,
@@ -7290,6 +7301,9 @@ var WORKER_GROUND_BAKE = {
     wholeBakes: 0,
     closeBakes: 0,
     markKeyCommits: 0,
+    miniLookDispatched: 0,
+    miniLookCompleted: 0,
+    miniLookDropped: 0,
   },
 };
 
@@ -7325,21 +7339,65 @@ function workerGroundBakeDropReady() {
 
 function workerGroundBakeCancelPending() {
   const pending = WORKER_GROUND_BAKE.pending;
-  if (!pending) return;
-  if (pending.timer) clearTimeout(pending.timer);
-  WORKER_GROUND_BAKE.pending = null;
-  WORKER_GROUND_BAKE.bakeSeq++;
+  if (pending) {
+    if (pending.timer) clearTimeout(pending.timer);
+    WORKER_GROUND_BAKE.pending = null;
+    WORKER_GROUND_BAKE.bakeSeq++;
+  }
+  workerGroundBakeDropReady();
+}
+
+function workerGroundBakeMiniLookFallback() {
+  const wb = WORKER_GROUND_BAKE;
+  const held = wb.miniLookPending;
+  wb.miniLookPending = null;
+  wb.miniLookGen = -1;
+  if (!held || !held.index) return;
+  const index = held.index;
+  index.lookWorkerGen = 0;
+  if (!index.look && typeof PLANET_MINI_INDEX !== "undefined" && PLANET_MINI_INDEX === index &&
+      index.lookFor && typeof planetMiniLookSoon === "function") {
+    const args = index.lookFor;
+    index.lookFor = null;
+    planetMiniLookSoon(index, ...args);
+  }
+}
+
+function workerGroundBakeRequestMiniLook(index) {
+  if (!index || index.look || !workerGroundBakeEnabled()) return false;
+  const wb = WORKER_GROUND_BAKE;
+  if (!wb.worker || wb.syncedWorldGen !== wb.worldGen || wb.syncedPlanet !== index.planet) return false;
+  if (wb.miniLookGen === wb.worldGen) return Boolean(wb.miniLookPending && wb.miniLookPending.index === index);
+  const count = index.entries ? index.entries.length : 0;
+  if (!count || count > PLANET_MINI_LOOK_MOST || count !== wb.syncedCellCount) return false;
+  if (index.entries[0]?.cell !== wb.syncedFirstCell) return false;
+  const worldGen = wb.worldGen;
+  wb.miniLookGen = worldGen;
+  wb.miniLookPending = {worldGen, index};
+  index.lookWorkerGen = worldGen;
+  wb.stats.miniLookDispatched++;
+  try {
+    wb.worker.postMessage({type: "buildMiniLook", worldGen, side: PLANET_MINI_LOOK_SIDE});
+    return true;
+  } catch (err) {
+    workerGroundBakeFail(err && err.message ? err.message : err);
+    return false;
+  }
 }
 
 function workerGroundBakeReset() {
   const wb = WORKER_GROUND_BAKE;
   workerGroundBakeCancelPending();
   workerGroundBakeDropReady();
+  wb.miniLookPending = null;
+  wb.miniLookGen = -1;
   wb.worldGen++;
   wb.syncedWorldGen = -1;
   wb.syncedPlanet = null;
   wb.syncedSeed = null;
   wb.syncedTiles = null;
+  wb.syncedCellCount = 0;
+  wb.syncedFirstCell = null;
   wb.queuedTileDeltas = [];
   wb.syncedRules = null;
   wb.rulesVersion = 0;
@@ -7368,11 +7426,14 @@ function workerGroundBakeFail(reason) {
   wb.syncedPlanet = null;
   wb.syncedSeed = null;
   wb.syncedTiles = null;
+  wb.syncedCellCount = 0;
+  wb.syncedFirstCell = null;
   wb.queuedTileDeltas = [];
   wb.syncedRules = null;
   wb.rulesVersion = 0;
   wb.markEpoch = 0;
-  if (held && held.onto === state) specPending = held.st;   // the page paints this one itself
+  workerGroundBakeMiniLookFallback();
+  if (held && held.onto === state && !specPending) specPending = held.st;   // the page paints this one itself
 }
 
 function workerGroundBakeResolveUrl(assetPath) {
@@ -7421,6 +7482,28 @@ function workerGroundBakeOnMessage(event) {
     workerGroundBakeFail(msg.message || "worker paint error");
     return;
   }
+  if (msg.type === "miniLookReady") {
+    const held = wb.miniLookPending;
+    wb.miniLookPending = null;
+    const index = held && held.index;
+    if (!held || msg.worldGen !== wb.worldGen || held.worldGen !== msg.worldGen ||
+        !index || index.look ||
+        (typeof PLANET_MINI_INDEX !== "undefined" && PLANET_MINI_INDEX !== index) ||
+        !index.entries || index.entries.length !== msg.cellCount ||
+        !(msg.look instanceof Uint16Array)) {
+      if (index) index.lookWorkerGen = 0;
+      wb.stats.miniLookDropped++;
+      return;
+    }
+    index.look = msg.look;
+    index.lookWorkerGen = 0;
+    wb.stats.miniLookCompleted++;
+    return;
+  }
+  if (msg.type === "miniLookStale") {
+    workerGroundBakeMiniLookFallback();
+    return;
+  }
   if (msg.type !== "baked") return;
   const pending = wb.pending;
   if (!pending || msg.worldGen !== wb.worldGen || msg.bakeSeq !== pending.bakeSeq) {
@@ -7431,8 +7514,14 @@ function workerGroundBakeOnMessage(event) {
   if (pending.timer) clearTimeout(pending.timer);
   wb.pending = null;
   wb.stats.completed++;
-  // Something else was drawn meanwhile: another view, say. That is newer.
-  if (pending.onto !== state) { workerGroundBakeCloseBitmaps(msg.bitmaps); return; }
+  // Something else was drawn meanwhile (another view, say) or a newer state is
+  // already queued for `specFrame`. Never clobber newer work or leak bitmaps.
+  if (pending.onto !== state || (specPending && specPending !== pending.st)) {
+    workerGroundBakeCloseBitmaps(msg.bitmaps);
+    wb.stats.droppedStale++;
+    return;
+  }
+  workerGroundBakeDropReady();
   wb.ready = {
     st: pending.st,
     worldGen: msg.worldGen,
@@ -8229,6 +8318,8 @@ function workerGroundBakeHold(st) {
     wb.syncedPlanet = PLANET;
     wb.syncedSeed = st.seed;
     wb.syncedTiles = st.map.tiles;
+    wb.syncedCellCount = map.cells.length;
+    wb.syncedFirstCell = map.cells[0] || null;
     wb.queuedTileDeltas = [];
     wb.syncedRules = curRules;
     wb.markEpoch = 0;
@@ -8297,6 +8388,9 @@ function workerGroundBakeHold(st) {
       patches: plan.patches,
       markRequest: plan.markRequest || null,
     });
+    if (typeof PLANET_MINI_INDEX !== "undefined" && PLANET_MINI_INDEX && !PLANET_MINI_INDEX.look) {
+      workerGroundBakeRequestMiniLook(PLANET_MINI_INDEX);
+    }
   } catch (err) {
     workerGroundBakeFail(err && err.message ? err.message : err);
     return false;

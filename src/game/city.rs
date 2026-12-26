@@ -7578,15 +7578,7 @@ impl Game {
             }
         }
         if has_pen {
-            let mut active = 0usize;
-            for &(district, ref positions) in &city.districts.0 {
-                for &position in positions {
-                    if self.district_is_active(city, district, position) {
-                        active += 1;
-                    }
-                }
-            }
-            ys.culture += active as f64;
+            ys.culture += self.working_specialty_districts(city) as f64;
         }
         if has_free_inquiry {
             let commercial_hub = names.commercial_hub;
@@ -7643,18 +7635,7 @@ impl Game {
     ) {
         let specialty_faith = gov.specialty_district_faith;
         if specialty_faith != 0.0 {
-            let mut active_specialty_districts = 0usize;
-            for &(district, ref positions) in &city.districts.0 {
-                if !self.rules.districts[&district].specialty {
-                    continue;
-                }
-                for &position in positions {
-                    if self.district_is_active(city, district, position) {
-                        active_specialty_districts += 1;
-                    }
-                }
-            }
-            ys.faith += specialty_faith * active_specialty_districts as f64;
+            ys.faith += specialty_faith * self.working_specialty_districts(city) as f64;
         }
         let power_plant_prod = gov.power_plant_production;
         if power_plant_prod != 0.0 {
@@ -8162,11 +8143,8 @@ impl Game {
             if let Some(gov) = est_gov {
                 iys.gold += incoming_foreign_routes * gov.incoming_foreign_trade_gold;
             }
-            // World Congress Trade Policy A.
-            if !self.active_congress_effects.is_empty()
-                && self.congress_effect_active("trade_policy", "A", &city.owner.to_string())
-            {
-                iys.gold += 4.0 * incoming_foreign_routes;
+            if let Some(policy) = self.congress_side_on("trade_policy", city.owner) {
+                iys.gold += policy.host_route_gold * incoming_foreign_routes;
             }
         }
         ys.add(iys);
@@ -8200,8 +8178,7 @@ impl Game {
         ys.production += eff.production_per_pop * city.pop as f64;
         ys.faith += eff.faith_per_pop * city.pop as f64;
         if eff.culture_per_district != 0.0 {
-            ys.culture +=
-                eff.culture_per_district * self.city_specialty_district_count(city) as f64;
+            ys.culture += eff.culture_per_district * self.working_specialty_districts(city) as f64;
         }
         if let Some(gov) = est_gov {
             // Theocracy and Communism pay for a Governor once established,

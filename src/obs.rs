@@ -277,7 +277,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
     } = MapTiles::known_to(&viewer, page_request);
     let units = units_and_cities::units(&viewer, for_the_page);
     let (cities, city_metrics) = units_and_cities::cities(&viewer, for_the_page);
-    let players = Standings::new(&viewer, city_metrics).rows();
+    let players = Standings::new(g, pid, omniscient, city_metrics).rows();
 
     let mut observation = world(&viewer);
     // Moved in, not written in the literal of `world`: `json!` copies whatever
@@ -1726,6 +1726,7 @@ mod viewer;
 mod world;
 use map_tiles::MapTiles;
 use own_empire::own_empire;
+pub(crate) use player_rows::SpectatorRows;
 use player_rows::Standings;
 use viewer::Viewer;
 use world::world;

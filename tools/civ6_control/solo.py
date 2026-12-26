@@ -319,6 +319,8 @@ def seat_sets(config: dict, settings: dict) -> dict[int, dict]:
     base = {key: config.get(key) for key in ("RunTag", "HarnessRun", "OrdersDb", "HarnessFreshSeconds")}
     # An older app would silently deal the mixed roster for the new options.
     base["SoloRoster"] = config.get("SoloRoster", False)
+    # Older Workshop versions ignore this. New ones identify each load.
+    base["SoloLoadCheck"] = True
     sets = {workshop.BASE_SEAT: {**base, "RequireHarness": True}}
     for seat in SEATS:
         own = install.solo_seat_config(dict(config, SoloSeats=list(SEATS)), seat, settings)

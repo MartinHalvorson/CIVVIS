@@ -528,7 +528,7 @@ pub(crate) use city::{BuildingYieldTable, CITY_WORK_RANGE};
 /// The World Congress: resolutions, emergencies, votes and favor. See
 /// `game/congress.rs`.
 mod congress;
-pub use congress::CONGRESS_WORDS;
+pub use congress::congress_words;
 mod defending_district;
 mod pos_map;
 pub use defending_district::DefendingDistrict;
@@ -1943,27 +1943,13 @@ struct VisionFrameCache {
     /// Per seat: the sight it has from everything but its units, under the
     /// key of what that reads (`Game::standing_sight`).
     standing: std::cell::RefCell<Vec<Option<StandingSight>>>,
-    /// Per seat: branch-local memo of tiles already checked for unmet contacts
-    /// while no foreign unit or border moved (`Game::record_contacts_in_sight_bounded`).
-    contacts: std::cell::RefCell<Vec<Option<ContactsMemo>>>,
+    /// Per seat: where it can be met (`Game::meet_everyone_in`).
+    whereabouts: std::cell::RefCell<Vec<visibility::strangers::Whereabouts>>,
     /// Memoized content hash of the diplomatic/suzerainty/alliance fields
     /// visibility actually reads, keyed on `(players.epoch_beyond_sight, turn,
     /// cities.location_stamp)` so unrelated gold/faith/tech/counter writes do
     /// not flush `input_stamps`, `viewers`, or `suzerain_map`.
     diplomacy_content: std::cell::RefCell<Option<(u64, u32, u64, u64)>>,
-}
-
-/// One seat's contact-scan coverage while all unmet units and borders stay put.
-#[derive(Default)]
-struct ContactsMemo {
-    unmet_mask: u64,
-    unmet_units_epoch: u64,
-    land_gen: u64,
-    map_len: usize,
-    slot_ptr: usize,
-    full_frame_stamp: Option<u64>,
-    checked_sight: TileBits,
-    unmet_land: Vec<(u8, u32)>,
 }
 
 /// One seat's kept standing sight: the key it was drawn under, and the bits.
@@ -2063,7 +2049,7 @@ impl Clone for VisionFrameCache {
             // Keyed by the content it was drawn from, so a branch may read
             // its parent's until something it reads moves.
             standing: std::cell::RefCell::new(self.standing.borrow().clone()),
-            contacts: std::cell::RefCell::new(Vec::new()),
+            whereabouts: std::cell::RefCell::new(Vec::new()),
             diplomacy_content: std::cell::RefCell::new(*self.diplomacy_content.borrow()),
         }
     }
@@ -14320,9 +14306,10 @@ impl Game {
         let progressed = base * (1.0 + 4.0 * self.game_progress_ratio(pid));
         let speed_scaled = self.game_speed.scale(progressed);
         let rounded = (speed_scaled / 5.0 + 1e-9).floor() * 5.0;
-        let discount = self
-            .policy_effect(pid, crate::name!("tile_purchase_discount_pct"))
-            .clamp(0.0, 100.0);
+        let discount = self.policy_effect(pid, crate::name!("tile_purchase_discount_pct"));
+        let treaty = self.congress_side_on("border_control_treaty", pid);
+        let discount =
+            (discount - treaty.map_or(0.0, |side| side.tile_price_pct)).clamp(0.0, 100.0);
         rounded * (1.0 - discount / 100.0)
     }
 

@@ -4,6 +4,7 @@ local memoryKey = "CivvisRivalsMemory1"
 local historyKey = "CivvisRivalsHistory1"
 local statueKey = "CivvisRivalsLiberty1"
 local faultKey = "CivvisRivalsFault1"
+local governorKey = "CivvisRivalsGovernor1"
 local warnedKey = "CivvisRivalsWarned1"
 local cache, exclusions = {}, {}
 local settings
@@ -48,7 +49,7 @@ local function getSettings()
         end
     end
     local seats, order, duel = 0, {}
-    if mode == "strong" and (enabled.moonshot or enabled.tourist) then
+    if not localGame or (mode == "strong" and (enabled.moonshot or enabled.tourist)) then
         -- The app can hand back a game after a rival has fallen. Count
         -- its place in the Science and Culture rotation, as the app did.
         local roster = originalMajors()
@@ -154,7 +155,7 @@ local function assess(player, turn, entry)
     local religion, canFound, raceOpen
     if config.enabled.holy then religion, canFound, raceOpen = founding(id, config) end
     local s
-    if ExposedMembers and ExposedMembers.CivvisRivalsObserve then
+    if localGame and ExposedMembers and ExposedMembers.CivvisRivalsObserve then
         local ok, result = pcall(ExposedMembers.CivvisRivalsObserve, id, religion)
         if ok then s = result else entry.fault = {"observe from the interface", result} end
     end
@@ -210,6 +211,9 @@ local function active(id, threshold)
 end
 
 if civvisGame then
+    if LuaEvents and LuaEvents.NewGameInitialized then
+        LuaEvents.NewGameInitialized.Add(saveComputers)
+    end
     if ExposedMembers then
         -- Never expose a seat ID, the number of opponents or their decisions.
         ExposedMembers.CivvisRivalsStatus = function()
@@ -228,6 +232,17 @@ if civvisGame then
         end
     end
     GameEvents.PlayerTurnStartComplete.Add(function(id)
+        if not localGame then
+            -- Strategy polls can arrive at different times on different
+            -- peers. Only this gameplay event can write a network plan.
+            -- Each client uses the game state here, never UI observations,
+            -- local orders, warnings or a companion's seat assignments.
+            saveComputers()
+            cache[id] = nil
+            local choice = current(id)
+            if choice then remember(Players[id], Game.GetCurrentGameTurn(), choice) end
+            return
+        end
         local choice, player, turn = current(id), Players[id], Game.GetCurrentGameTurn()
         if not choice and player and player:IsHuman() and player:IsMajor() and player:IsAlive() and not civvisSeat(id) then
             order(player, turn, "warn", warn, player)
@@ -249,6 +264,10 @@ if civvisGame then
         -- card swaps on this tick so Cards.lua does not write against stale slot types.
         local ui = ExposedMembers or {}
         local govPending = order(player, turn, "choose government", ui.CivvisRivalsGovernments or function() end, id, choice.lane)
+        local govAct = order(player, turn, "manage governors", ui.CivvisRivalsGovernors or function() end, id, choice.lane, choice.support)
+        if type(govAct) == "string" and govAct ~= "" then
+            player:SetProperty(governorKey, tostring(turn) .. ":" .. govAct)
+        end
         if not govPending then
             order(player, turn, "choose cards", ui.CivvisRivalsCards or function() end, id, choice.job, turn)
         end
