@@ -577,6 +577,11 @@ impl AdvancedAi {
         if let Some(point) = self.diplo_match_point_tech(g, pid) {
             return Some(point);
         }
+        // SCRATCH `--seat-sight`: 1 Printing once a rival sees us better than
+        // we see it, 2 the same at war with that rival only.
+        if self.sight_technology(g, pid) {
+            return Some("printing");
+        }
         // `prophet-builds-its-site`: a Prophet held or two turns away
         // founds only on a Holy Site, and one cheap Ancient node opens
         // it. Behind every city defence above. See `advanced/prophet_site.rs`.
@@ -597,6 +602,33 @@ impl AdvancedAi {
         (self.faith_veto_due(g, pid)
             && self.prophet_race_enterable_for(g, pid, self.victory_target))
         .then_some("astrology")
+    }
+
+    /// SCRATCH: see `early_unlock_technology`. No path longer than
+    /// [`SIGHT_PATH_TURNS`] turns of our Science is begun.
+    fn sight_technology(&self, g: &Game, pid: usize) -> bool {
+        const SIGHT_PATH_TURNS: f64 = 30.0;
+        let mode = crate::game::SEAT_SIGHT.load(std::sync::atomic::Ordering::Relaxed);
+        let printing = crate::name!("printing");
+        if !(1..=2).contains(&mode)
+            || !g.is_handicap_exempt(pid)
+            || g.turn < 40
+            || g.players[pid].techs.contains(&printing)
+        {
+            return false;
+        }
+        let outseen = g.players.iter().any(|other| {
+            other.id != pid
+                && other.alive
+                && other.is_major()
+                && g.has_met(pid, other.id)
+                && !g.are_friends(pid, other.id)
+                && (mode == 1 || g.is_at_war(pid, other.id))
+                && g.diplomatic_visibility(other.id, pid) > g.diplomatic_visibility(pid, other.id)
+        });
+        outseen
+            && Self::war_remaining_research_cost(g, pid, printing)
+                <= SIGHT_PATH_TURNS * Self::war_science_per_turn(g, pid).max(1.0)
     }
 
     /// What the war needs, what a launch under way needs, and the unlocks

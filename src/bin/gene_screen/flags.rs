@@ -100,6 +100,8 @@ pub(super) const GROUPS: &[(&str, &[Flag])] = &[
             flag("--rival-war-pace", "PCT", "How readily the chairs declare war on a measured seat, against the live rate."),
             flag("--rival-peace-rate", "PERMILLE", "How often a chair accepts a measured seat's offer of peace."),
             flag("--seat-gifts", "1-3", "SCRATCH: gifts at a meeting: 1 Gold, 2 Gold and our Open Borders."),
+            flag("--seat-sight", "1-3", "SCRATCH: Printing once a rival sees us better: 1 always, 2 at war, 3 its sight for free."),
+            flag("--rival-sight", "0-1", "SCRATCH: the chairs have the sight of Printing from the real rivals' turns."),
             flag("--seat-secret", "0-1", "SCRATCH: the measured seats show no rival where they live."),
             flag("--rival-walls", "PCT", "The share of a chair's cities that may raise walls."),
             flag("--rival-host-tactics", "", "The chairs' land units near a measured seat fight as the live game's do."),

@@ -453,6 +453,8 @@ impl Profile {
         self.rival_walls = knob(args, "--rival-walls", 100, 0..=100);
         use std::sync::atomic::Ordering::Relaxed;
         rival_moods::SEAT_GIFTS.store(knob(args, "--seat-gifts", 0, 0..=3).unwrap_or(0), Relaxed);
+        civvis::game::SEAT_SIGHT.store(knob(args, "--seat-sight", 0, 0..=3).unwrap_or(0), Relaxed);
+        civvis::game::RIVAL_SIGHT.store(knob(args, "--rival-sight", 0, 0..=1) == Some(1), Relaxed);
         civvis::game::SEAT_SECRET.store(knob(args, "--seat-secret", 0, 0..=1) == Some(1), Relaxed);
         self.rival_host_tactics = present(args, "--rival-host-tactics");
         self.chair_tactics_census = present(args, "--chair-tactics-census");

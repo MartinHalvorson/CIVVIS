@@ -41,6 +41,12 @@ use crate::{hex, mapgen, Pos};
 /// SCRATCH `--seat-secret`: the measured seats (off the handicap) show no rival
 /// where they live at a first meeting.
 pub static SEAT_SECRET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// SCRATCH `--seat-sight`: 0 off, 1 and 2 when the measured seats go for Printing,
+/// 3 they are given its level of sight from the chairs' median turn.
+pub static SEAT_SIGHT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// SCRATCH `--rival-sight`: the chairs have Printing's level of sight from the
+/// turns RHAI v5 learns it.
+pub static RIVAL_SIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub use crate::leader_roster::LeaderPool;
 

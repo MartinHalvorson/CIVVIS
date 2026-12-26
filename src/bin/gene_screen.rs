@@ -1669,6 +1669,12 @@ struct TraceSample {
     near_housing: usize,
     #[serde(default)]
     near_housing_fed: usize,
+    /// SCRATCH: whether it knows Printing, and the levels by which the enemies
+    /// it is at war with see it better than it sees them, at worst.
+    #[serde(default)]
+    printing: bool,
+    #[serde(default)]
+    outseen: f64,
     /// ⭐ The seat's unit ledger at the mark (`game/combat_ledger.rs`), the
     /// row's end-of-game columns of the same names read mid-game. Absent in
     /// older batches.
@@ -1787,6 +1793,16 @@ impl TraceSample {
             walled,
             near_housing,
             near_housing_fed,
+            printing: g.players[pid].techs.contains(&civvis::name!("printing")),
+            outseen: (0..g.players.len())
+                .filter(|&foe| {
+                    foe != pid
+                        && g.players[foe].alive
+                        && g.players[foe].is_major()
+                        && g.is_at_war(pid, foe)
+                })
+                .map(|foe| g.diplomatic_visibility(foe, pid) - g.diplomatic_visibility(pid, foe))
+                .fold(0.0, f64::max),
             units_killed: Some(g.combat_ledger(pid).units_killed),
             units_lost: Some(g.combat_ledger(pid).units_lost),
             units_lost_to_majors: Some(g.combat_ledger(pid).units_lost_to_majors),
@@ -11051,6 +11067,8 @@ mod tests {
             walled: 0,
             near_housing: 0,
             near_housing_fed: 0,
+            printing: false,
+            outseen: 0.0,
             units_killed: Some(3),
             units_lost: Some(5),
             units_lost_to_majors: Some(4),

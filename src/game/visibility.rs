@@ -801,6 +801,7 @@ impl Game {
                         .is_some_and(|city| city.owner == target)
             }) as u8 as f64
             + self.trading_post_visibility(source, target)
+            + self.scratch_sight(source)
             // `UNIQUE_LEADER_ADD_VISIBILITY`: Catherine starts one level up.
             + (self.has_flying_squadron(source) && self.has_met(source, target)) as u8 as f64
             // One Listening Post counts, however many there are, and an ally's
@@ -819,6 +820,23 @@ impl Game {
                 })
                 .fold(self.are_allied(source, target) as u8 as f64, f64::max);
         level.min(Self::TOP_SECRET)
+    }
+
+    /// SCRATCH: a level of sight given without its technology. Real rivals met
+    /// by turn 45 knew Printing at turn 46, 52, 59, 75 and 122 (deciles 1 and
+    /// 9, quartiles; 68 rivals).
+    fn scratch_sight(&self, source: usize) -> f64 {
+        use std::sync::atomic::Ordering::Relaxed;
+        let player = &self.players[source];
+        if !player.is_major() || player.techs.contains(&crate::name!("printing")) {
+            return 0.0;
+        }
+        let given = if self.is_handicap_exempt(source) {
+            crate::game::SEAT_SIGHT.load(Relaxed) == 3 && self.turn >= 59
+        } else {
+            crate::game::RIVAL_SIGHT.load(Relaxed) && self.turn >= [46, 52, 59, 75, 122][source % 5]
+        };
+        given as u8 as f64
     }
 
     /// The last two of the five `Visibilities`, counted from none.
