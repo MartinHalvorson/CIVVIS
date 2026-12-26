@@ -9272,8 +9272,8 @@ pub struct Player {
     pub empty_roster_places: Vec<u16>,
     /// The plots of other players' land this player's Builders have improved,
     /// which a Suzerain may do in its city-state. The Amenity of a Mound or a
-    /// Ski Resort there goes to the builder's Capital
-    /// (`Game::amenities_built_abroad`). A plot stays listed; whether it still
+    /// Ski Resort there goes to the builder's Capital, and so does the Housing
+    /// an improvement gained later (`Game::works_abroad`). A plot stays listed; whether it still
     /// counts is asked of the plot.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub improved_abroad: Vec<Pos>,

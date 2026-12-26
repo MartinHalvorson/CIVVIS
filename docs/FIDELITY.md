@@ -2067,6 +2067,7 @@ apart for many turns was one of these:
 | An upgrade asks for the difference of two **whole** Production costs at the game's speed (the installed library, `0xaf3e14`) | Horseman to Black Army (80 to 205) 125 Gold on Online in 16 of 16 quotes and 60 with Professional Army in 11 of 11; Scout to Warak'aq (30 to 165) 135 in 6 of 6. The 23,532 other quotes do not tell the two apart | 130, 65 and 140 |
 | Japan's Electronics Factory leaves its 4 Culture behind when it is pillaged, and the repair adds 4 more (`ELECTRONICSFACTORY_CULTURE` is `Permanent`) | Fukuoka 4, 8, 12, then 16 after three repairs; all 9 factories ever pillaged did as told. Pillaged before Electricity, nothing is left; while pillaged, nothing is paid | always 4 |
 | A Maya Farm is 1.5 Housing: 1 from Mayab beside the 0.5 of every Farm | 40 games: a city with two Farms has 3 Housing of them on 5,433 of 5,452 readings, with four 6 on 864 of 878, with a Farm and a Plantation 2 on 10,917 of 10,941 | 1 |
+| The 1 Housing an improvement gains later ([the six](#improvements-that-house-more-later-2026-12-25)), and a Maya Farm's 1, count at any distance from the city that has the plot. On a city-state's land they go to the builder's Capital. An improvement's own Housing counts within 3 tiles, for the city that has the plot | 35,067 of 35,067 readings of Indonesia with a Kampung (2,471 with one farther off or abroad), 37,516 of 37,519 of the Cree with a Mekewap (740). Farms the Maya made abroad count on 669 readings; 🟡 331 with one hidden or since lost do not fit | nothing beyond 3 tiles, or abroad |
 | Ludwig's Wonders pay "even if not finished", Culture and with Castles Tourism | 40 games: 3,455 of 3,697 readings with an unfinished one fit, and none fits the finished ones alone. Tourism rose on 13 of 13 turns on which one first paid | only the finished ones |
 | Vilnius' 50% for each level of Alliance is cut to a whole number with what the cards add | 300 games: a Theater Square of 1 pays 1 at level 1 (57), and 2 with a card that doubles it (89) | 1.5 and 2.5 |
 | A river edge between land and sea is no river | 200 games: all 26 land tiles whose only river edge faces the sea read `IsRiver` false and have no fresh water. Kabasa's Commercial Hub earned nothing from one | 2 Gold, on a live board. Our own maps have no such edge |
@@ -2074,6 +2075,10 @@ apart for many turns was one of these:
 A city that changes hands starts over with its factory. 🟡 A live board cannot know how
 often a factory was pillaged before we looked, so a rebuilt Japan pays 4. It does not
 mark the ground of an unfinished Wonder either, so a rebuilt Ludwig is still paid late.
+
+The comparison itself (`live_divergence`) forgot which cities we held when a Great
+Person was used, so it gave captured cities Newton's and Einstein's Science. A live
+board has always been told.
 
 A Mosque's extra spread is `Permanent` too and does not add up: 4 after one to five
 repairs. 🟡 Whether a Hangar's and an Airport's slots do is not seen.
@@ -4340,8 +4345,8 @@ and nothing else changed there: 646 lost 1, 37 nothing. Of 257 districts 202 los
 neighbours alone. A resort's Tourism went down by 1 in 6 of 14 such turns and by 2 or 3
 in 3.
 
-**An improvement that draws by its Culture** pays what the plot has with it less what the
-plot would have without it (`2de630`). `Improvement_Tourism` names sixteen such
+**An improvement that draws by its Culture** pays all the Culture its plot has beyond the
+bare land's (`2de630`). `Improvement_Tourism` names sixteen such
 improvements, and CIVVIS guessed them from their effects:
 
 | Improvement | The game | CIVVIS had |
@@ -4354,6 +4359,20 @@ A Pasture has Culture with God of the Open Sky. In five logged games that had it
 nothing else new, Tourism rose with Flight by the Culture of the Pastures and of the
 unique improvements together: 6 (4 and 2), 7 (4 and 3), 4, 3 and 2. In 175 of 179 turns
 when Sweden finished a museum before Flight, Tourism rose by its Culture or more.
+
+The bare land (`af53b4` with its last argument set) is terrain, feature, a resource we can
+see, the soil of a disaster and a Natural Wonder beside. No modifier is in it, so what a
+Wonder, a building, a leader or a pantheon adds to the tile draws visitors through the
+improvement on it. CIVVIS took such yields off again, as the tile has them without the
+improvement too (2026-12-26). With Flight, Tourism rose from 75 to 77 for one Plantation on
+Rainforest in the city with Chichen Itza (`civvis-t12-20261215T174136Z`), from 47 to 53 for
+three (`civvis-t11-20261215T172910Z`) and from 58 to 60 for the Pasture Roosevelt gives 2
+Culture (`civvis-t12-20261217T004857Z`), each 0 before in CIVVIS. Of 32 leaders' games with
+such an improvement and no Kampung or Kurgan, Tourism rose with Flight by exactly this in
+22; counting the land's own Culture as well fits 12. In seven of the other ten it rose by
+more, with other sources on the same turn, and in three by 1 or 2 less, 🟡 unexplained. A
+Kampung draws by its Food in the same way, a Lighthouse's included, and a Kurgan by its
+Faith.
 
 **Sweden's Open-Air Museum** has 2 Culture for each kind of ground (Snow, Tundra, Desert,
 Plains, Grassland) that her cities stand on, the same in every city. CIVVIS counted the
@@ -7913,12 +7932,26 @@ does not scale with game speed.
 results are added. On turns when two accounts together held 400 more than they did
 apart, the host charged by the account: all eight such turns, over three seats.
 
-**Which cities pay.** The empire loses those Amenities, not each city. Captured
-cities pay first, those whose first owner is still an enemy before the rest; then
-the most populous. Each pays up to the Amenities it needs, and captured ones 1
-more, or 3 while their first owner is an enemy (`LOSS_OVER_REQ_AMENITIES_*`). That
-gave every city's figure on 13,024 of 13,961 turns (93%). Most of the turns shown
-to miss had the right cities and a different order between two of them.
+**An enemy that is gone wearies nobody** (2026-12-26). On the turn the last city of an
+enemy civilization fell, its whole account went: from 16 to 0, 14 to 0, 10 to 0 and,
+with other wars on, 13 to 4, in 12 of 12 cases in the last 420 long games without RHAI.
+CIVVIS kept the account and took 50 a turn off it, an Amenity in eight turns, for a
+war that was over.
+
+**Which cities pay.** The empire loses those Amenities, not each city. The library
+(`91a7d8`) goes enemy by enemy: those at war before those at peace, the heaviest
+account first. Cities taken from that enemy pay it, each up to the Amenities it needs
+and 3 more, or 1 more in peace (`LOSS_OVER_REQ_AMENITIES_*`). What is left of all the
+accounts falls on cities whose first owner has none, dead civilizations and
+city-states among them, up to 1 more than they need, and then on our own. The most
+populous pays first. CIVVIS put all accounts together, and a city whose dead founder
+had been an enemy paid up to 3 more.
+
+In those 420 games, on 1,955 turns with a captured city, this gives every city's figure
+on 1,892, and the older rule on 1,769, all among them. On 3,952 turns with cities of our own
+only both give 3,769. The misses have the right cities and two of them the other way
+round, as the host counts citizens before the turn's growth. A log does not name the
+accounts, so what a captured city pays is taken for its first owner's.
 
 Not settled: five Protectorate Wars fit 0.75 or more where the shipped percentage
 is 0, and no log holds a nuclear strike. The engine uses the shipped values.
@@ -10312,7 +10345,7 @@ Luxury Policy and Buenos Aires.
 - **War weariness and bankruptcy are on the board too**
   (`Game::observe_war_weariness`): the game reports what they take from each city, and
   the Luxuries go to whoever that leaves short. The report does not say which war it
-  comes from.
+  comes from; what a captured city pays is put down to its first owner.
 - **A bonus resource of Buenos Aires' Suzerain gives one Amenity, in one city.** The
   modifier is `MODIFIER_PLAYER_OWNED_BONUS_RESOURCE_EXTRA_AMENITIES`, `Amount` 1.
   CIVVIS dealt each kind to four cities like a Luxury, and counted it as one for
