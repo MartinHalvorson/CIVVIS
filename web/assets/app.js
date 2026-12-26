@@ -374,7 +374,7 @@ const ARTIFACT_RESOURCES = new Set(["antiquity_site", "shipwreck"]);
 // army from what it is protecting. Religious civilians still use theological
 // health; the two capture-only civilian types are named separately below.
 const CIVILIAN_UNITS = new Set(["settler", "builder", "trader", "naturalist",
-  "archaeologist", "rock_band", "great_general", "great_admiral", "spy",
+  "archaeologist", "rock_band", "great_general", "great_admiral", "comandante_general", "spy",
   "missionary", "apostle", "guru", "inquisitor"]);
 // A hostile melee unit captures these by entering their tile. They never take
 // combat damage, so presenting an HP total would imply a fight that cannot
@@ -400,7 +400,7 @@ const CIV6_UNIT_ICON_TYPES = [
   "artillery", "at_crew", "barbarian_horse_archer", "barbarian_horseman",
   "barbary_corsair", "battering_ram", "battleship", "berserker", "biplane",
   "bireme", "black_army", "bombard", "bomber", "builder", "caravel", "carolean",
-  "catapult", "cavalry", "conquistador", "cossack", "courser", "crossbowman",
+  "catapult", "cavalry", "comandante_general", "conquistador", "cossack", "courser", "crossbowman",
   "crouching_tiger", "cuirassier", "de_zeven_provincien", "destroyer", "digger",
   "domrey", "dromon", "drone", "eagle_warrior", "field_cannon", "fighter",
   "frigate", "gaesatae", "galley", "garde_imperiale", "giant_death_robot",
@@ -577,7 +577,7 @@ const UNIT_PICTOGRAM = {
   // civilians & specialists
   settler:"camp", builder:"hammer", trader:"caravan", naturalist:"leaf",
   archaeologist:"trowel", rock_band:"guitar", spy:"keyhole",
-  great_general:"medal", great_admiral:"medal",
+  great_general:"medal", great_admiral:"medal", comandante_general:"medal",
   // religious
   missionary:"pilgrim_staff", apostle:"sun_staff", guru:"lotus",
   inquisitor:"flame", warrior_monk:"fist",
