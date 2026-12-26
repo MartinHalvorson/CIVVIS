@@ -144,6 +144,10 @@ local function city(id, spec)
         GetYield = function(_, index) assert(index == 13) return spec.pace or 10 end,
         GetBuildQueue = constant({GetCurrentProductionTypeHash = constant(spec.now and find(spec.now).Hash or 0),
             GetBuildingCost = constant(spec.cost or 300), GetBuildingProgress = function(_, index) return done(index, info.Buildings) end,
+            GetTurnsLeft = spec.wallTurns and function(_, name)
+                assert(name == "BUILDING_WALLS")
+                return spec.wallTurns
+            end,
             GetProjectCost = constant(100), GetDistrictCost = constant(200), HasBeenPlaced = constant(spec.placed or false),
             GetProjectProgress = function(_, index) return done(index, info.Projects) end,
             GetDistrictProgress = function(_, index) return done(index, info.Districts) end,
@@ -310,9 +314,37 @@ for _, now in ipairs({"UNIT_SETTLER", "BUILDING_GRANARY", "BUILDING_TEMPLE", "DI
     "BUILDING_STATUE_LIBERTY"}) do
     gets({now = now, can = {LIBRARY}}, nil, nil)
 end
--- In a war with a major power soldiers come first, walls still wait.
+-- A major war keeps a soldier or the last three turns of a first wall.
 gets({now = "UNIT_WARRIOR", can = {LIBRARY}}, {war = 2}, nil)
 gets({now = WALLS, can = {LIBRARY}}, {war = 2}, LIBRARY)
+-- Mbamba on turn 33 and Larak on turn 99. The school priority returns
+-- in peace and in a city which would be building for longer.
+local function buildingWalls(made, pace)
+    return {now = WALLS, can = {LIBRARY}, cost = 40, done = {[WALLS] = made}, pace = pace}
+end
+for _, wall in ipairs({buildingWalls(16, 8), buildingWalls(26.6, 9.5)}) do
+    gets(wall, {war = 2}, nil)
+    wall.tiles, wall.can = {1}, {CAMPUS}
+    gets(wall, {war = 2, support = "FLEET"}, nil)
+    gets(wall, {war = 2, job = "PORT"}, nil)
+    gets(wall, nil, CAMPUS .. " 1")
+end
+gets(buildingWalls(16, 8), nil, LIBRARY)
+gets(buildingWalls(15, 8), {war = 2}, LIBRARY)
+gets(buildingWalls(0, 20), {war = 2}, LIBRARY)
+gets(buildingWalls(40, 8), {war = 2}, LIBRARY)
+gets(buildingWalls(39, 0), {war = 2}, LIBRARY)
+-- A wall bonus can shorten the forecast. Trust the city's estimate
+-- in either direction. Work has to be under way.
+local bonus = buildingWalls(18, 4.5)
+bonus.wallTurns = 3
+gets(bonus, {war = 2}, nil)
+bonus.wallTurns, bonus.pace = 4, 12
+gets(bonus, {war = 2}, LIBRARY)
+bonus.wallTurns = 0
+gets(bonus, {war = 2}, LIBRARY)
+bonus.wallTurns, bonus.done[WALLS] = 2, 0
+gets(bonus, {war = 2}, LIBRARY)
 
 -- A rival that must defend itself, and any seat that is not a rival, is left alone.
 gets({can = {LIBRARY}}, {support = "GUARD"}, nil)
@@ -690,6 +722,10 @@ gets({can = {GRANTS, WORKS}}, {}, nil)
 for _, job in ipairs({"PORT", "LAUNCH", "RESEARCH"}) do gets({can = {GRANTS, WORKS}}, {job = job}, GRANTS) end
 gets({can = {GRANTS}}, {job = "INDUSTRY"}, nil)
 gets({can = {GRANTS}}, {job = "INDUSTRY", people = late}, GRANTS)
+local nearly = buildingWalls(31, 3)
+nearly.can = {GRANTS}
+gets(nearly, {people = late, war = 2}, nil)
+gets(nearly, {people = late}, GRANTS)
 -- Not for another plan, not while it must defend itself, not once laser stations count.
 gets({can = {GRANTS}}, {people = late, lane = "tourist"}, nil)
 gets({can = {GRANTS}}, {people = late, support = "GUARD"}, nil)
