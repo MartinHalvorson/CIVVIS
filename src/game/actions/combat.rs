@@ -246,8 +246,8 @@ impl Game {
             && self.nbrs(u.pos).into_iter().any(|p| {
                 self.unit_ids_at(p).iter().any(|id| {
                     *id != uid
-                        && self.units[id].owner == u.owner
                         && self.units[id].kind == "hoplite"
+                        && self.is_friendly_player(u.owner, self.units[id].owner)
                 })
             })
         {
@@ -316,8 +316,7 @@ impl Game {
                 if opponent.hp < 100 {
                     bonus += self.promotion_effect(u, crate::name!("vs_damaged"));
                 }
-                let tile = &self.map.tiles[&opponent.pos];
-                if self.city_at(opponent.pos).is_some() || tile.district.is_some() {
+                if self.is_urban_ground(opponent.pos) {
                     bonus += self.promotion_effect(u, crate::name!("vs_unit_in_district"));
                     bonus += self.promotion_effect(u, crate::name!("district_melee"));
                 }
@@ -333,8 +332,7 @@ impl Game {
                 }
                 // Urban Warfare is for melee, and a unit that can shoot only shoots.
                 let shot = other.ranged_strength > 0.0 || other.bombard_strength > 0.0;
-                let tile = &self.map.tiles[&u.pos];
-                if !shot && (self.city_at(u.pos).is_some() || tile.district.is_some()) {
+                if !shot && self.is_urban_ground(u.pos) {
                     bonus += self.promotion_effect(u, crate::name!("district_melee"));
                 }
             }
