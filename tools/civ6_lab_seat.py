@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""Play a pinned CIVVIS seat against five original Deity AIs in the Mac lab.
+
+    python3 tools/civ6_lab_seat.py d1 --bin target/release/civvis_orders --label base
+    python3 tools/civ6_lab_seat.py d1 --bin /tmp/other/civvis_orders --label change
+
+Both games start on turn one. See docs/CIV6_LAB.md. These are private experiments.
+"""
+
+from __future__ import annotations
+
+import argparse
+import gzip
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import civ6_brain as brain
+import civ6_lab as lab
+import civ6_play as play
+import lane_force
+from _common import sha256_file
+from civ6_control import watch
+
+
+def name(text: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,48}", text):
+        raise argparse.ArgumentTypeError("use letters, digits, underscores and hyphens, starting with a letter or digit")
+    return text
+
+
+def stop_worker(worker: subprocess.Popen) -> None:
+    """Even a worker we never woke must reap its prewarmed decider."""
+    worker.stdin.close()
+    try:
+        worker.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        worker.terminate()
+        try:
+            worker.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            worker.kill()
+            worker.wait()
+
+
+class Boards(watch.HotseatLogDemux):
+    """Send every frame of the requested turn, then stop before the next board.
+
+    The game announces a turn before it finishes replanning. By the time
+    Player_Stats.csv advances the next board can already be in the same read.
+    """
+
+    def __init__(self, targets, until: int, **options):
+        super().__init__(targets, **options)
+        self.until = until
+        self.finished = False
+
+    def _extract_raw(self, line: str):
+        if self.finished:
+            return None, None, None
+        tag, raw, decoded = super()._extract_raw(line)
+        if tag and self.until < 250 and ('"kind":"state"' in raw or '"kind": "state"' in raw):
+            board = decoded or json.loads(raw)
+            if board["turn"] > self.until:
+                self.finished = True
+                return None, None, None
+        return tag, raw, decoded
+
+
+class Seat(lab.Game):
+    def __init__(self, args: argparse.Namespace, binary: Path):
+        game = lab.job(args.home, f"+{args.start} - UNTIL={args.until} Difficulty=DIFFICULTY_DEITY")
+        out = lab.LAB / "out" / "seats" / args.start / args.label
+        super().__init__(args.home, out, None, args.until, start=args.start, setup=game.setup)
+        self.label = f"CIVVIS {args.label}"
+        self.binary = binary
+        self.db = self.out.absolute() / "orders.sqlite"
+        self.next_check = 0.0
+        self.played: set[int] = set()
+        self.batches: set[tuple[int, int]] = set()
+        self.args = play.build_parser().parse_args([
+            "--tag", self.out.name, "--leader", args.leader, "--difficulty", self.setup["Difficulty"],
+            "--civvis-decides", "--civvis-bin", str(binary), "--civvis-victory", args.victory,
+            "--civvis-refresh-seconds", "0", "--orders-db", str(self.db), "--export-state",
+            "--max-turns", "250", "--tile-export-every", "4", "--combat-frames", "0",
+            "--settler-escort-cap-sync", "--announcement-seconds", "0.05", "--era-announcement-seconds", "0.05",
+        ])
+        self.args.civvis_with = lane_force.live_genome([], args.victory)
+        # The menu skips the size picker. Its handler sets this explicitly
+        # (Base/Assets/UI/FrontEnd/GameSetupLogic.lua:791-815).
+        self.majors, self.minors = play.MAP_SIZE_DEFAULTS[self.args.map_size]
+        self.setup["GameValues"] = {"CITY_STATE_COUNT": self.minors}
+        self.report = dict(start=args.start, label=args.label, leader=args.leader, victory=args.victory, until=args.until,
+                           checkout=brain.local_revision(lab.HERE.parent), binary_sha256=sha256_file(binary),
+                           forced=self.args.civvis_with, setup=self.setup, seat=None, outcome=None, turns=0, applied=0,
+                           verified=0, failed=0, verified_by_kind={}, failed_by_kind={}, valid=False)
+        self.fault = None
+
+    def controller_config(self) -> dict:
+        self.report["arms"] = play.apply_tree_mod_arms(self.args)
+        self.report["shipped_mod_genes"] = play.apply_shipped_mod_genes(self.args)
+        return {**play.build_config(self.args), **self.setup}
+
+    def event(self, tag: str, event: dict) -> None:
+        # The demultiplexer keeps large state and map rows on disk. Only the
+        # game's own acknowledgements count, never the worker's intentions.
+        kind = event.get("kind")
+        if kind == "seat":
+            self.report["seat"] = event
+            # The normal ladder can record an unexpected Workshop opponent.
+            # A paired stock game needs affirmative confirmation of no rivals.
+            wanted = dict(local_player=0, is_human=True, players=self.majors, city_states=self.minors, rival_mods=[],
+                          leader=self.args.leader, max_turns=self.args.max_turns, order_queue=True,
+                          victories={v.removeprefix("VICTORY_").lower(): True for v in play.VICTORY_TYPES},
+                          map_seed=self.setup["MapSeed"], game_seed=self.setup["GameSeed"])
+            drift = [f"{key}={event.get(key)} (asked for {value})" for key, value in wanted.items()
+                     if event.get(key) != value]
+            if drift or play.seat_matches_requested(event, self.args) != (True, True, True):
+                self.fault = "wrong seat, check seat.json" + (f": {', '.join(drift)}" if drift else "")
+        elif kind == "turn":
+            self.played.add(event.get("turn"))
+            self.report["turns"] = len(self.played)
+            if event.get("orders_source") != "civvis":
+                self.fault = f"turn {event.get('turn')} used {event.get('orders_source')} orders"
+        elif kind == "orders":
+            if event.get("source") != "civvis":
+                self.fault = f"orders from {event.get('source')} on turn {event.get('turn')}"
+            self.batches.add((event.get("turn"), event.get("frame", 0)))
+            self.report["applied"] += event.get("applied") or 0
+        elif kind in ("order_verified", "order_failed"):
+            status = kind.removeprefix("order_")
+            self.report[status] += 1
+            by_kind = self.report[status + "_by_kind"]
+            order = event.get("order_kind") or "unknown"
+            by_kind[order] = by_kind.get(order, 0) + 1
+        elif play.is_terminal_result(event) and not self.report["outcome"]:
+            self.report["outcome"] = event
+
+    def verify(self, ending: str) -> None:
+        if self.fault:
+            raise RuntimeError(self.fault)
+        outcome = self.report["outcome"]
+        if not outcome and (not ending.startswith("turn ") or self.until == 250):
+            raise RuntimeError(f"{ending} without a result")
+        if not self.report["seat"] or not self.played or not self.report["applied"]:
+            raise RuntimeError("no evidence of a CIVVIS seat playing")
+        # A result can arrive before our turn begins. Earlier turns need
+        # both a host acknowledgement and a recorded decision.
+        last = outcome["turn"] - 1 if outcome else self.until
+        missed = set(range(1, last + 1)) - self.played
+        if missed:
+            raise RuntimeError(f"no host acknowledgement on turn {min(missed)}")
+        answered = set()
+        with (self.out / "decisions.jsonl").open() as trace:
+            for line in trace:
+                reply = json.loads(line)
+                if reply["binary_on_disk_sha256"] != self.report["binary_sha256"] or reply["run"] != self.args.tag:
+                    raise RuntimeError("decision came from a different build or run")
+                answer = reply["decision"]
+                if answer["turn"] > self.until:
+                    raise RuntimeError(f"decision past the cutoff on turn {answer['turn']}")
+                answered.add((answer["turn"], answer["frame"]))
+        # A late replan can be interrupted by a victory. On a completed
+        # turn every reply, including frame zero, must reach the host.
+        expected = {(t, 0) for t in range(1, last + 1)}
+        expected.update((t, f) for t, f in answered if t <= last)
+        if unheard := expected - self.batches:
+            raise RuntimeError(f"missing host batch for {min(unheard)}")
+        # A dead decider can leave an empty SQLite batch with source
+        # 'civvis'. A deliberately empty answer has a trace of its own.
+        missing = self.batches - answered
+        if missing or self.played - {turn for turn, _ in answered}:
+            raise RuntimeError(f"missing decision for {min(missing) if missing else 'a completed turn'}")
+        self.report["batches"] = len(self.batches)
+
+    def wait(self, seconds: float) -> None:
+        watch.relay_for([self.bridge], seconds)
+        if self.worker.poll() is not None:
+            raise RuntimeError(f"decision worker exited ({self.worker.returncode}), check brain.log")
+        if self.fault:
+            raise RuntimeError(self.fault)
+        if lab.gamelock.operator_halt_description():
+            raise RuntimeError("operator halt")
+        if time.monotonic() >= self.next_check:
+            self.next_check = time.monotonic() + 8
+            if None in lab.open_games().values() or lab.hold_seat():
+                raise RuntimeError("another game needs the seat")
+
+    def result(self, turn: int) -> str | None:
+        outcome = self.report["outcome"]
+        if outcome:
+            return f"{outcome['kind']} on turn {outcome.get('turn', turn)}"
+        return None
+
+    def turn(self) -> int:
+        # Stop before the controller falls back while waiting for an answer
+        # to the first board beyond the cutoff.
+        return self.until + 1 if self.bridge.finished else super().turn()
+
+    def collect(self) -> None:
+        # The relay has already written this seat's events. Leave the full
+        # Automation.log in the scratch home instead of reading it into RAM.
+        for path in self.logs.glob("*.csv"):
+            shutil.copy2(path, self.out / path.name)
+
+    def _play(self, place) -> str:
+        brain.connect(self.db).close()
+        command = play.supervised_brain_command(self.args, self.out, self.db, self.binary)
+        command += ["--prewarm", "--wake-stdin", "--exit-on-stdin-eof"]
+        with (self.out / "brain.log").open("w") as log:
+            self.worker = subprocess.Popen(command, stdin=subprocess.PIPE, bufsize=0, stdout=log,
+                                           stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            self.bridge = Boards({self.args.tag: self.out}, self.until, log_path=self.logs / "Automation.log",
+                                 on_wake=lambda _: self.worker.stdin.write(b"\n"), on_event=self.event)
+            try:
+                ending = super()._play(place)
+                self.bridge.pump()
+            finally:
+                self.bridge.close()
+        finally:
+            stop_worker(self.worker)
+        if self.worker.returncode or self.fault:
+            raise RuntimeError(self.fault or "decision worker failed, check brain.log")
+        return ending
+
+    def run(self) -> None:
+        genes = self.args.civvis_with
+        accepted, notes = lane_force.armed(self.binary, [], [], genes)
+        if accepted != genes:
+            raise RuntimeError(f"the binary cannot play this checkout's genes: {' '.join(notes)}")
+        self.out.mkdir(parents=True)
+        report = self.out / "seat.json"
+        report.write_text(json.dumps(self.report, indent=1))
+        try:
+            ending = self.play()
+            self.report["ending"] = ending
+            self.verify(ending)
+            self.report["valid"] = True
+        except (Exception, KeyboardInterrupt) as error:
+            self.report["error"] = str(error) or type(error).__name__
+            raise
+        finally:
+            self.stop()
+            report.write_text(json.dumps(self.report, indent=1))
+            events = self.out / "events.jsonl"
+            if events.exists():
+                with events.open("rb") as src, gzip.open(events.with_suffix(".jsonl.gz"), "wb", compresslevel=2) as dst:
+                    shutil.copyfileobj(src, dst)
+                events.unlink()
+        print(f"{self.out}: {self.report['applied']} applied, {self.report['verified']} verified, "
+              f"{self.report['failed']} failed", flush=True)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("start", type=name, help="map name, also sets both seeds")
+    ap.add_argument("--bin", required=True, type=Path, help="civvis_orders executable")
+    ap.add_argument("--label", required=True, type=name, help="one result directory per build and start")
+    ap.add_argument("--leader", default=play.ROMAN_LEADER)
+    ap.add_argument("--victory", choices=play.VICTORY_LANES, default="civvis")
+    ap.add_argument("--until", type=int, default=250)
+    ap.add_argument("--home", type=int, default=1)
+    args = ap.parse_args(argv)
+    if sys.platform != "darwin":
+        ap.error("the lab starts the macOS build of the game")
+    if args.home < 1 or not 1 <= args.until <= 250:
+        ap.error("choose a positive home and a turn from 1 to 250")
+    if not args.bin.is_file() or not os.access(args.bin, os.X_OK):
+        ap.error("--bin needs an executable file")
+    lab.require_notice(Path.home() / lab.OPTIONS)
+    if halt := lab.gamelock.operator_halt_description():
+        ap.error(halt)
+    if args.home in lab.open_games().values():
+        ap.error("this home has an open game, choose another --home")
+    home = lab.claim_home(args.home)
+    if home is None:
+        ap.error("this home belongs to another run, choose another --home")
+    signal.signal(signal.SIGTERM, lab.interrupt)
+    try:
+        with home, tempfile.TemporaryDirectory() as folder:
+            pinned = Path(folder) / "civvis_orders"
+            shutil.copy2(args.bin, pinned)
+            Seat(args, pinned).run()
+    finally:
+        lab.leave_seat()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
