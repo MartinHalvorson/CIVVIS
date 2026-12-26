@@ -199,12 +199,14 @@ def version_lane(lane: pathlib.Path) -> None:
 #: fetches; once it is in the cache the simulator is drawn in well under a
 #: second. Its arrival is noted where the simulator's shim reads it
 #: (`civvis-engine-seen`), so the simulator then opens on a world of its own
-#: rather than a baked one.
+#: rather than a baked one. A browser that has this engine in its two parts
+#: (`civvis-engine-parts`, beta/engine_halves.mjs) has it, and fetches nothing.
 ENGINE_PREFETCH = """<script data-engine-prefetch>
 (() => {
   const line = navigator.connection;
   if (line && (line.saveData || /2g|3g/.test(line.effectiveType || ""))) return;
   const url = new URL("%(up)scivvis.wasm?v=%(version)s", location.href).href;
+  try { if (JSON.parse(localStorage.getItem("civvis-engine-parts")).whole === url) return; } catch (_) {}
   const fetchAhead = () => {
     const hint = document.createElement("link");
     hint.rel = "prefetch";

@@ -60,6 +60,13 @@ Online speed, Gathering Storm. The defaults are Trajan and the adaptive
 Use `--until 60` to stop after turn 60 without shortening the game's clock.
 Use `--home 2` if another lab job already has the first scratch home.
 
+The lab takes deal sessions, trade and voting switches from the launching
+checkout's `deploy/live-policy.txt`. It ignores environment and host overrides
+for these switches. Launch both workers from the same checkout to compare
+binaries. In `seat.json`, compare `policy` (requested) with `policy_loaded`
+(what the game's controller read). The lab rejects a missing or different
+report.
+
 The worker runs a private copy of the executable and stays on it throughout
 the game. The lab checks the requested seat and seeds against the game's
 report, including an empty list of active rival AI mods. A missing or

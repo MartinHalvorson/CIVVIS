@@ -106,3 +106,47 @@ fn the_favor_charge_is_against_the_average_that_rivals_raise() {
     assert_eq!(charge(None), 11.0);
     assert_eq!(charge(Some(120.0)), 4.0);
 }
+
+/// `civvis-t12-20261220T220542Z`: the level went to 32 on turn 193 and to -39 on
+/// turn 234, and a Flood Barrier's price stayed that of the highest sea.
+#[test]
+fn the_sea_stays_where_the_highest_level_left_it() {
+    let at = |turn: u32, level: i64, total: f64| {
+        serde_json::json!({
+            "kind": "state",
+            "turn": turn,
+            "climate": {"co2_ours": 1.0, "co2_total": total, "level": level},
+        })
+        .to_string()
+    };
+    let log = [
+        at(140, 6, 1_547.0),
+        at(141, 5, 1_300.0),
+        at(142, 4, 1_100.0),
+        at(143, -2, -400.0),
+        at(144, 7, 1_800.0),
+        at(145, 9, 2_322.0),
+        at(146, -39, -9_677.0),
+    ];
+    let phase = |at: usize| {
+        let mut game = Game::new_full(2, 60, 38, 880_146, 250, 0, false);
+        super::super::apply_host_climate(&mut game, &read(&log, at));
+        game.climate_phase
+    };
+    assert_eq!([0, 1, 2, 3, 4, 5, 6].map(phase), [5, 5, 5, 5, 6, 7, 7]);
+
+    // A total below zero crosses as it is, and is not read as ours alone.
+    let mut game = Game::new_full(2, 60, 38, 880_147, 250, 0, false);
+    super::super::apply_host_climate(&mut game, &read(&log, 6));
+    assert_eq!(game.global_co2_emissions(), -9_677.0 * Game::CO2_PER_POINT);
+}
+
+#[test]
+fn a_level_is_read_off_a_line_with_and_without_spaces() {
+    assert_eq!(
+        level_of(r#"{"a": 1, "climate": {"flood_pct": -8, "level": -27, "x": 2}}"#),
+        Some(-27)
+    );
+    assert_eq!(level_of(r#"{"climate":{"level":12}}"#), Some(12));
+    assert_eq!(level_of(r#"{"climate":null,"turn":3}"#), None);
+}

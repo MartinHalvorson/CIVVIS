@@ -1606,6 +1606,13 @@ do
 			GetMovementCost = function() return cost end,
 		}
 	end
+	local function peak(x, y, improvement)
+		ground(x, y, 1)
+		local plot = terrainPlots[plotIndex(x, y)]
+		plot.IsImpassable = function() return true end
+		plot.IsMountain = function() return true end
+		plot.GetImprovementType = function() return improvement end
+	end
 	local function leg(kind, change)
 		reset()
 		host.cities[1] = { x = 6, y = 7 }
@@ -1643,6 +1650,32 @@ do
 		cross("unseen destination", function() host.hidden["7:7"] = true end)
 		cross("missing movement cost", function() ground(8,7,nil) end)
 		cross("impassable with an unknown shortcut", function() terrainPlots[708].IsImpassable = function() return true end end)
+		cross("bare mountain blocks the only approach", function() peak(8,7,-1) end, true)
+		cross("mountain beside a cheap approach", function(u)
+			u.x, u.y = 8, 8; peak(8,7,-1)
+		end)
+		cross("mountain beside a hill", function(u)
+			u.x, u.y = 8, 8; peak(8,7,-1); ground(7,8,2)
+		end, true)
+		cross("two bare mountains", function(u)
+			u.x, u.y = 8, 8; peak(8,7,-1); peak(7,8,-1)
+		end, true)
+		cross("mountain tunnel", function() peak(8,7,0) end)
+		cross("unknown mountain improvement", function() peak(8,7,nil) end)
+		cross("missing improvement API", function() peak(8,7,-1); terrainPlots[708].GetImprovementType = nil end)
+		cross("unconfirmed impassability", function() peak(8,7,-1); terrainPlots[708].IsImpassable = function() return nil end end)
+		cross("mountain at destination", function() peak(7,7,-1) end)
+		cross("unknown route at the peak", function() peak(8,7,-1); terrainPlots[708].GetRouteType = nil end)
+		cross("unseen mountain", function() peak(8,7,-1); host.hidden["8:7"] = true end)
+		cross("road on the mountain", function() peak(8,7,-1); terrainPlots[708].GetRouteType = function() return 1 end end)
+		cross("host path across the mountain still wins", function()
+			peak(8,7,-1)
+			host.paths["106:707"] = { plots = {709,708,707}, turns = {0,1,1} }
+		end)
+		cross("another raider on our side of the mountain", function()
+			peak(8,7,-1)
+			host.barbarians[107] = { id = 107, kind = "UNIT_WARRIOR", x = 7, y = 8, moves = 0 }
+		end)
 		local east = DirectionTypes.DIRECTION_EAST
 		cross("incomplete neighbours", function() DirectionTypes.DIRECTION_EAST = nil end)
 		DirectionTypes.DIRECTION_EAST = east
