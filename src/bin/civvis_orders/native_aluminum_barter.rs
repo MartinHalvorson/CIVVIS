@@ -33,6 +33,16 @@ pub(super) struct AluminumBarterHistory {
 
 impl AluminumBarterHistory {
     pub(super) fn refresh(&mut self, events: &Path) {
+        #[cfg(target_arch = "wasm32")]
+        if super::host_log::indexed_events(
+            self,
+            events,
+            &["barter_short"],
+            |ledger| &mut ledger.offset,
+            Self::read,
+        ) {
+            return;
+        }
         let Ok((mut file, length)) = super::host_log::open_events(events) else {
             return;
         };
