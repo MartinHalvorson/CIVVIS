@@ -474,7 +474,8 @@ fn journal_events(path: &str, seat: usize) -> (Vec<(u32, String)>, Stages) {
 
 /// The Legion trains and upgrades with no Iron on this world.
 fn waive_legion_iron(g: &mut Game) {
-    let spec = std::sync::Arc::make_mut(&mut g.rules)
+    let spec = g
+        .edit_rules()
         .units
         .get_mut(EDGE_UNIT)
         .expect("the Legion row");

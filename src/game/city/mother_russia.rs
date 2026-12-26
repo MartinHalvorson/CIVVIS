@@ -24,8 +24,10 @@
 
 use super::*;
 
-/// `StartingTilesForCity` 6, and `TRAIT_INCREASED_TILES` 5.
-const FOUNDING_TILES: usize = 11;
+/// `StartingTilesForCity`.
+const FOUNDING_TILES: usize = 6;
+/// `TRAIT_INCREASED_TILES`.
+const RUSSIAN_TILES: usize = 5;
 
 impl Game {
     pub(super) fn has_mother_russia(&self, pid: usize) -> bool {
@@ -51,19 +53,24 @@ impl Game {
         yields.faith += 1.0;
     }
 
-    /// The second-ring tiles a new Russian city opens with. Nothing for any
-    /// other civilization. Ties go to the lower position: the stock draw is
+    /// The second-ring tiles a new city opens with: five for Russia, and two for
+    /// the league's Religious Settlements, by the same kind of row
+    /// (`BBG_RELIGIOUS_SETTLEMENT_TILE_GRAB_MODIFIER`). Ties go to the lower position: the stock draw is
     /// random, and a turn planned on a copy of the board has to find the same
     /// land when it is played.
-    pub(in crate::game) fn claim_mother_russia_tiles(&mut self, cid: u32) {
+    pub(in crate::game) fn claim_opening_tiles(&mut self, cid: u32) {
         let Some(city) = self.cities.get(&cid) else {
             return;
         };
-        if !self.has_mother_russia(city.owner) {
+        let (center, owner) = (city.pos, city.owner);
+        let mut extra = self.pantheon_effect(owner, crate::name!("new_city_tiles")) as usize;
+        if self.has_mother_russia(owner) {
+            extra += RUSSIAN_TILES;
+        }
+        if extra == 0 {
             return;
         }
-        let (center, owner) = (city.pos, city.owner);
-        while self.cities[&cid].owned_tiles.len() <= FOUNDING_TILES {
+        while self.cities[&cid].owned_tiles.len() <= FOUNDING_TILES + extra {
             let cheapest = self
                 .map
                 .disk(center, 2)

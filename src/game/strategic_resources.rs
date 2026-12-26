@@ -411,6 +411,7 @@ impl Game {
             + cold * base
             + government_bonus
             + governor_accumulation
+            + improved * self.pantheon_effect(pid, accumulation_effect)
             + spaceport
             + wonder
             + building
@@ -790,6 +791,7 @@ impl Game {
                 + cold[i] * base[i]
                 + government_bonus
                 + governor_accumulation[i]
+                + improved[i] * self.pantheon_effect(pid, accumulation_effect)
                 + spaceport
                 + wonder
                 + building[i]

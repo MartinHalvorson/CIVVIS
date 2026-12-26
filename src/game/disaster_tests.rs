@@ -63,7 +63,8 @@ fn volcano_and_ring(game: &Game) -> (Pos, Vec<Pos>) {
 }
 
 fn arm_certain_eruption(game: &mut Game, volcano: Pos, ring: &[Pos]) {
-    let spec = std::sync::Arc::make_mut(&mut game.rules)
+    let spec = game
+        .edit_rules()
         .disasters
         .get_mut("volcanic_eruption")
         .unwrap();
@@ -426,7 +427,7 @@ fn an_eruption_damages_the_ring_and_leaves_volcanic_soil() {
 
     // The soil lands where the ash enriched the ground; make that certain,
     // since the ring may be a single tile.
-    std::sync::Arc::make_mut(&mut game.rules)
+    game.edit_rules()
         .disasters
         .get_mut("volcanic_eruption")
         .unwrap()
@@ -542,7 +543,8 @@ fn an_eruption_leaves_production_fertility_and_not_only_food() {
     let (volcano, ring) = volcano_and_ring(&game);
     arm_certain_eruption(&mut game, volcano, &ring);
     {
-        let spec = std::sync::Arc::make_mut(&mut game.rules)
+        let spec = game
+            .edit_rules()
             .disasters
             .get_mut("volcanic_eruption")
             .unwrap();
@@ -579,7 +581,8 @@ fn production_fertility_is_rolled_apart_from_food_fertility() {
     let (volcano, ring) = volcano_and_ring(&game);
     arm_certain_eruption(&mut game, volcano, &ring);
     {
-        let spec = std::sync::Arc::make_mut(&mut game.rules)
+        let spec = game
+            .edit_rules()
             .disasters
             .get_mut("volcanic_eruption")
             .unwrap();
