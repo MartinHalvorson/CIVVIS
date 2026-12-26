@@ -33,7 +33,9 @@
 //!      needed, or 1 free vote when rivals already carry the block).
 //!    - If we are the DVP leader (`Some(pid) == congress_diplomatic_leader`):
 //!      vote `A:{pid}` with enough votes to beat rival `B:{pid}` opposition
-//!      when affordable (`+3 DVP` = `+2` award + `+1` prediction); otherwise
+//!      when affordable (`+3 DVP` = `+2` award + `+1` prediction), and with all
+//!      we can spare where the session can finish the race
+//!      ([`AdvancedAi::leader_outbids`]); otherwise
 //!      cast **1 free vote on `B:{pid}`** (the self-vote gambit: net `-1 DVP`
 //!      instead of `-2 DVP` at 0 Favor cost, saving 100% of Favor to sweep the
 //!      other resolutions for `+2 DVP` -> net `+1 DVP`).
@@ -47,6 +49,14 @@
 //!    otherwise), capped at `living_rivals + 1` (minimum 4) so surplus Favor is
 //!    banked instead of overpaying on one resolution. Preserves
 //!    `world-religion-condemns-the-faith-2` overrides on `world_religion`.
+//!
+//! **The leader outbids (2026-12-26).** From 14 points on a leader expected five
+//! votes more against it than it saw, gave the vote up and voted against itself,
+//! with 800 to 2,000 Favor unspent; its rivals had cast one vote each. In 9 of 26
+//! such votes that cost it four points and mostly 20 turns. Nothing is lost by a
+//! bid that fails, so it now bids what it can, before it stops a rival that is
+//! behind. `docs/VICTORY_GENES.md`, section
+//! 12, has the tables.
 //!
 //! Fog-honest: reads only public DVP, our own Diplomatic Favor, living major
 //! counts, and ballots already cast in the session. Exact no-op when off.
@@ -67,6 +77,10 @@ const MAX_PRE_MATCH_WORLD_LEADER_VOTES: u32 = 8;
 /// Extra opposition buffer assumed when rivals enter their own Diplomatic
 /// match-point veto range (`ours + possible >= 20`).
 const MATCH_POINT_RIVAL_VETO_BUFFER: u32 = 5;
+
+/// What winning `A:{self}` on `world_leader` pays: the award and the point for
+/// having predicted it.
+const WORLD_LEADER_WORTH: i64 = 3;
 
 /// Convert a Favor `budget` into the maximum votes it can pay for under the
 /// host's quadratic Congress curve (`Game::congress_affordable_votes`).
@@ -164,6 +178,15 @@ impl AdvancedAi {
         let own_b = format!("B:{pid}");
         let has_choice = |choice: &str| world.choices.iter().any(|c| c == choice);
 
+        // 0. Finish our own race before stopping anybody else's.
+        let leader = Self::congress_diplomatic_leader(g);
+        let bid = (leader == Some(pid) && has_choice(&own_a))
+            .then(|| self.leader_outbids(g, pid, session, world))
+            .flatten();
+        if let Some((votes, true)) = bid {
+            return Some((own_a, votes));
+        }
+
         // 1. Stop a rival Diplomatic match point first so a rival never closes
         //    at 20 DVP ahead of us.
         let rival_threat = rivals
@@ -195,12 +218,14 @@ impl AdvancedAi {
             }
         }
 
-        let leader = Self::congress_diplomatic_leader(g);
         let obs_b_total = observed_outcome_votes(world, "B");
         let obs_a_total = observed_outcome_votes(world, "A");
 
         // 2. When we are the Diplomatic leader, rivals gang up on `B:pid`.
         if leader == Some(pid) {
+            if let Some((votes, _)) = bid {
+                return Some((own_a, votes));
+            }
             let rival_veto_active = ours + possible >= DIPLOMATIC_VICTORY_POINTS;
             let expected_b =
                 obs_b_total
@@ -270,6 +295,59 @@ impl AdvancedAi {
             return Some((own_a, votes));
         }
         None
+    }
+
+    /// The votes with which the Diplomatic leader carries `A:{pid}` and whether
+    /// that can finish its race, or `None` where it cannot carry it: enough to beat what is cast against it and one vote of
+    /// every rival still to vote. Where the session can finish the race it
+    /// spends all it has, less what the other resolutions need while the finish
+    /// needs them too; before that, half of it at most. A losing bid is refunded.
+    fn leader_outbids(
+        &self,
+        g: &Game,
+        pid: usize,
+        session: &CongressSession,
+        world: &CongressResolution,
+    ) -> Option<(u32, bool)> {
+        if self.plays_as_a_live_seat(g, pid) {
+            return None;
+        }
+        let rivals = living_major_rivals(g, pid);
+        let to_vote = rivals
+            .iter()
+            .filter(|id| !world.ballots.contains_key(id))
+            .count() as u32;
+        // Votes on a competition or an Emergency predict nothing.
+        let others = session
+            .resolutions
+            .iter()
+            .filter(|r| {
+                r.id != world.id
+                    && Game::competition_voted_on(&r.id).is_none()
+                    && g.emergency_proposal_for_resolution(&r.id).is_none()
+            })
+            .count() as i64;
+        let with_the_leadership = g.players[pid].dvp + WORLD_LEADER_WORTH;
+        let finishes = with_the_leadership + others >= DIPLOMATIC_VICTORY_POINTS;
+        let kept = if with_the_leadership >= DIPLOMATIC_VICTORY_POINTS {
+            0.0
+        } else {
+            others as f64 * favor_cost_of_votes(g, rivals.len() as u32 + 1)
+        };
+        let spare = (g.players[pid].diplomatic_favor - kept).max(0.0);
+        let most = votes_for_favor_budget(g, if finishes { spare } else { spare / 2.0 });
+        let needed = (observed_outcome_votes(world, "B") + to_vote + 1)
+            .saturating_sub(observed_outcome_votes(world, "A"))
+            .max(1);
+        if most < needed {
+            return None;
+        }
+        let votes = if finishes {
+            most
+        } else {
+            most.min(needed + 2 * to_vote)
+        };
+        Some((votes, finishes))
     }
 
     /// Execute the budgeted Congress voting pass for a Diplomatic seat.
