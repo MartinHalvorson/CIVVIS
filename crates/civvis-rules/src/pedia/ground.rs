@@ -7,7 +7,7 @@
 
 use super::land::{adjacency_gain, adjacency_source};
 use super::{number, signed, title, title_in, wonders_of_nature, yields_summary, Builder};
-use crate::rules::{FeatureSpec, Rules, TerrainSpec};
+use crate::rules::{FeatureSpec, Rules, TerrainSpec, Yields};
 
 type Facts = Vec<(String, String)>;
 
@@ -15,14 +15,18 @@ type Facts = Vec<(String, String)>;
 /// comet: no game of ours has one.
 const NOT_IN_PLAY: &[&str] = &["impact_zone"];
 
-/// What lies beside a tile of `source` earns a district, by district. A unique
+/// What a tile earns the districts beside it, by district. The rules pay it
+/// under each of the names in `sources`, one on top of the other. A unique
 /// district is named only where it earns something else than the one it
-/// replaces. `also` is a second name the rules pay the tile under.
-fn beside(rules: &Rules, source: &str, also: Option<&str>) -> Option<String> {
+/// replaces.
+fn beside(rules: &Rules, sources: &[&str]) -> Option<String> {
     let gain = |district: &str| {
         let row = &rules.districts.get(district)?.adjacency;
-        let paid = row.get(source).or_else(|| row.get(also?));
-        paid.and_then(|yields| adjacency_gain(*yields))
+        let mut sum = Yields::default();
+        for paid in sources.iter().filter_map(|source| row.get(*source)) {
+            sum.add(*paid);
+        }
+        adjacency_gain(sum)
     };
     let gains: Vec<String> = rules
         .districts
@@ -73,7 +77,7 @@ fn terrain_facts(rules: &Rules, id: &str, spec: &TerrainSpec) -> Facts {
     if id == "lake" {
         say("Fresh water", "For cities beside it".to_string());
     }
-    if let Some(gains) = beside(rules, id, None) {
+    if let Some(gains) = beside(rules, &[id]) {
         say("To districts beside it", gains);
     }
     if matches!(id, "coast" | "lake" | "mountain") {
@@ -158,16 +162,17 @@ fn feature_facts(rules: &Rules, id: &str, spec: &FeatureSpec) -> Facts {
     if let Some(adjacent) = yields_summary(spec.adjacent_yields) {
         say("To adjacent tiles", adjacent);
     }
-    let also = match id {
-        "great_barrier_reef" => Some("reef"),
-        _ => None,
-    };
-    let own = beside(rules, adjacency_source(id), also);
-    let wonder = spec.natural_wonder && id != "pamukkale";
-    let wonder = wonder.then(|| beside(rules, "natural_wonder", None));
-    let gains: Vec<String> = own.into_iter().chain(wonder.flatten()).collect();
-    if !gains.is_empty() {
-        say("To districts beside it", gains.join("; "));
+    // The Great Barrier Reef is a Reef too, and every natural wonder pays as one
+    // besides what it pays under its own name.
+    let mut sources = vec![adjacency_source(id)];
+    if id == "great_barrier_reef" {
+        sources.push("reef");
+    }
+    if spec.natural_wonder {
+        sources.push("natural_wonder");
+    }
+    if let Some(gains) = beside(rules, &sources) {
+        say("To districts beside it", gains);
     }
     if spec.appeal != 0.0 {
         say("Appeal beside it", signed(spec.appeal));
@@ -272,7 +277,8 @@ mod tests {
             districts("mountain"),
             "Campus +1 Science; Holy Site +1 Faith"
         );
-        assert!(districts("pamukkale").contains("Holy Site +1 Faith"));
+        // Its own 1 Faith, and 2 as the natural wonder it is.
+        assert!(districts("pamukkale").contains("Holy Site +3 Faith"));
     }
 
     #[test]
