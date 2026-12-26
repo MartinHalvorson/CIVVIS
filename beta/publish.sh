@@ -149,8 +149,8 @@ fi
 # ordinary decisions (a call within so many instructions of the threshold)
 # are the same, and the fixed bonus covers that factor less code. A phase
 # called once stays a function of its own. `CIVVIS_WASM_INLINE_SCALE=1` is
-# LLVM's own inliner. Only the engine's own crate and only this wasm build;
-# the native binary is built as before.
+# LLVM's own inliner. Only this wasm build; the native binary is built as
+# before.
 #
 # 12, measured on one runner against 1 (2026-12-07, pull request #6790, play
 # to turn 120 in Node): the largest function 331 -> 98 KB, the largest
@@ -195,9 +195,12 @@ if [ "$inline_scale" != 1 ]; then
   done
 fi
 
-engine_build=(cargo rustc --lib
-  --target wasm32-unknown-unknown --release --crate-type cdylib
-  ${inline_args[@]+-- "${inline_args[@]}"})
+engine_build=(cargo rustc --lib --target wasm32-unknown-unknown --release --crate-type cdylib)
+# The flags go to every crate the engine is made of. After the command's `--`
+# they would reach only the last one, and since 2026-12 the engine is five
+# (docs/VIEWER_SMOOTHNESS.md, "The record covers every crate").
+engine_flags() { local IFS=$'\x1f'; printf '%s' "$*"; }
+export CARGO_ENCODED_RUSTFLAGS="$(engine_flags ${inline_args[@]+"${inline_args[@]}"})"
 
 # Which code a game runs, and how often, from two games played in an engine
 # that counts (tools/engine_profile.py). Told that, the compiler makes an
@@ -239,8 +242,8 @@ if [ -n "$engine_cache" ] && [ -n "$commit_ref" ]; then
 else
   (
     cd "$engine_tree"
-    CIVVIS_COMMIT="$commit" CIVVIS_COMMIT_TIME="$commit_time" CIVVIS_BUILT_AT="" "${engine_build[@]}" \
-      ${guide_args[@]+"${guide_args[@]}"}
+    CARGO_ENCODED_RUSTFLAGS="$(engine_flags ${inline_args[@]+"${inline_args[@]}"} ${guide_args[@]+"${guide_args[@]}"})" \
+      CIVVIS_COMMIT="$commit" CIVVIS_COMMIT_TIME="$commit_time" CIVVIS_BUILT_AT="" "${engine_build[@]}"
   )
 fi
 [ -f "$raw_wasm" ] || { echo "the wasm build produced nothing at $raw_wasm" >&2; exit 1; }
@@ -288,12 +291,18 @@ if command -v wasm-opt >/dev/null; then
   # unchanged (-0.00/-0.06/+0.03% on seeds 7/11/23), CPU fully compiled
   # -3.4% and compile time -13%, every game identical (watched, played and
   # save/load answer hashes).
+  #
+  # `--low-memory-unused` lets a constant added to an address go into the load
+  # or store itself. It holds of this module: its first 1,024 bytes are the far
+  # end of the stack, a megabyte deep. Without it Binaryen must allow for an
+  # address that wraps round to them.
+  shrink=(wasm-opt -O3 -ocimfs=0 --low-memory-unused "$raw_wasm")
   if [ -n "$symbols_out" ]; then
     # The printing pass leaves the optimized module byte-for-byte unchanged.
     # Its indexes name the final functions, after inlining and reordering.
-    wasm-opt -O3 -ocimfs=0 "$raw_wasm" --symbolmap -o "$out/civvis.wasm" > "$symbols_out/functions.map"
+    "${shrink[@]}" --symbolmap -o "$out/civvis.wasm" > "$symbols_out/functions.map"
   else
-    wasm-opt -O3 -ocimfs=0 "$raw_wasm" -o "$out/civvis.wasm"
+    "${shrink[@]}" -o "$out/civvis.wasm"
   fi
 else
   echo "==> wasm-opt is not installed; publishing the unshrunk module" >&2
