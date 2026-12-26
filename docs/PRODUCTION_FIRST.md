@@ -25,7 +25,7 @@ about 14%. It won 14.4% of them; seats assigned Science won 14.7% and Domination
 **Since 2026-12-24 the plan is ProdMaxxer's own** (`AdvancedAi::play_industry_first`,
 `industry_first` on its roster row): it opens on no race, grows its industry, and
 names its victory when the opening closes, Science if the lobby has it, else
-Culture, Diplomacy or Score. `jack` is unchanged. Tournament seats are dealt the
+Culture, Diplomacy or Score. In a duel it names one at turn 75; see "In a duel" below. `jack` is unchanged. Tournament seats are dealt the
 plan as often as each lane, one in eight (`production` in `--target-mix`), and
 `docs/ELO.md`, "The watched table", says how it gets its seat there. Everywhere below, `jack` is the
 deployment genome as it was before, without the gene.
@@ -43,7 +43,8 @@ deployment genome as it was before, without the gene.
 | Victory | On turn 120 a seat with no assigned lane turns to Science, unless it opened on Religion, Culture or Diplomacy (`docs/VICTORY_GENES.md`, section 12) | 48% of the clock |
 
 Builders, research and citizens go back to the shared controller on turn 120.
-Queues go back too in a seat assigned a lane other than Science.
+Queues go back too in a seat assigned a lane other than Science. In a duel ProdMaxxer
+keeps the queues and the citizens to the end.
 
 A seat assigned Diplomacy does not play any of this; see "At Deity" below.
 
@@ -57,6 +58,33 @@ Lighthouse with its trade route. Amenities are priced by the yields a happier
 city frees. Settlers are asked for before any of this, by the claims every
 deployment agent has, and a city with nothing inside the limit falls to the
 ordinary governor, so soldiers, wonders and projects are chosen as before.
+
+## In a duel (2026-12-25)
+
+ProdMaxxer won 97 of 335 duels at Prince, the fewest of the seven named agents. It
+turned to Science on turn 120, when its rival was close to winning: 70 of its 122
+losses with Religion closed were to Culture, at a median of turn 150, and 62 of its
+116 losses with every victory open were to Diplomacy, at turn 182.
+
+It now names the victory that decides a duel on turn 75, the one a stalled conquest
+takes there (`AdvancedAi::stalled_duel_lane`): Diplomacy with every victory open, and
+Culture with Religion closed. The industry goes on beside it: the opening to turn 120,
+the queues and the citizens to the end of the game. Four ways to play were dealt at
+random among its seats, 800 duels (Pangaea 44x26, three city-states, random
+civilizations):
+
+| Prince | Science at turn 120 | Turn 75, industry stays | Turn 75, industry given back | Turn 50, industry stays |
+| --- | ---: | ---: | ---: | ---: |
+| Every victory open | 15 of 77 | **62 of 93** | 43 of 88 | 50 of 82 |
+| Religion closed | 3 of 77 | **49 of 88** | 54 of 89 | 60 of 95 |
+| Both | 18 of 154 | **111 of 181** | 97 of 177 | 110 of 177 |
+
+Production at turn 150, in the games still going, was 174 under the rule and 163
+without it with every victory open, and 169 and 217 with Religion closed. Turn 50 won
+no more over both lobbies and leaves less of the game to industry.
+
+With only Diplomacy closed, on a live Civilization VI board, in teams and at larger
+tables it still names Science on turn 120.
 
 ## How it is measured
 
