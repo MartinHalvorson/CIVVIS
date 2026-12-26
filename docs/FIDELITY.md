@@ -4285,6 +4285,24 @@ a promotion, and in four each had one the other lacked: the result had all of
 them. Experience and level are the higher of the two. The engine does the same
 (`do_combine_units`).
 
+## Diplomatic Favor a turn, source by source (2026-12-26)
+
+The host's own list of what earns Favor (`favor_sources`), read against the rules
+on every turn of 160 logged games (300 for the last row, 34 for America). None ran
+a mod that changes the rules. All of it was already right here:
+
+| Source, as the host names it | Rule | Fits |
+|---|---|---|
+| from Government | `Governments_XP2.Favor`: 0 to 4 by government | 21,621 of 22,296 turns; the other 675 are America's |
+| the same, America | 1 more for each Wildcard slot, the Diplomatic slots it turns into one and the Potala Palace's among them | every turn with a slot count: 3 in a Classical Republic, 5 in a Monarchy, 6 with the Palace |
+| from Suzerain | 1 for each city-state, 2 with the Országház | 22,294 of 22,296 |
+| from Alliances | the level of each | 22,296 of 22,296 |
+| from Tourism | Canada alone | 22,296 of 22,296 |
+| extra Diplomatic Favor | 1 a Pagoda, 3 for the Foreign Ministry, and in a Monarchy 2 for each city with a Star Fort or Georgia's Tsikhe | 2,048 of 2,048, two repairs in |
+
+A Foreign Ministry whose Government Plaza is pillaged pays nothing. It still pays
+nothing once the Plaza is repaired, until the building is repaired too (four games).
+
 ## Measured: England, Workshop of the World (2026-12-23)
 
 From the rows of `TRAIT_CIVILIZATION_INDUSTRIAL_REVOLUTION`, read against one
@@ -7722,6 +7740,23 @@ carry one, so a Grove or a Sanctuary beside a park, a Shipyard and Reyna's
 Forestry Management took park land for improved. They no longer do. 🟡 That the
 game pays them there is read from their rows, which ask for no improvement; no
 log has a park beside a Preserve.
+
+The same holds for everything else that asks for an improvement (2026-12-26). In
+903 logged games 6,993 park tiles were read 78,420 times: none ever named an
+improvement and none was ever pillaged, through 40 floods, 48 tiles that caught
+fire and 33 that took Volcanic Soil. So here too:
+
+| | A tile of a National Park |
+|---|---|
+| Storm, flood, eruption, fire | nothing to pillage or destroy; the ground still burns, floods and gains its soil. We pillaged parks and could destroy them |
+| Its resource | not improved: no copy for the Grand Bazaar, Taruga, Johannesburg, Hattusa or Ethiopia. England as Suzerain of Johannesburg (`civvis-t12-20261222T181724Z`) read 2 Production less than ours in Portsmouth from the turn a park took its Copper |
+| Eurekas and Inspirations that count improved tiles | not counted |
+| Antiquity Sites | can lie there: 36 came up on park tiles |
+| A pantheon that pays improved Floodplains | pays nothing |
+
+A park stays when its city changes hands (177 tiles) and goes when the city is
+razed (12 tiles, three parks). 🟡 No log has a park tile the sea took, so what
+becomes of the other three is not known. Ours are no park any more.
 
 ## Appeal for Australia and Brazil (2026-12-23)
 

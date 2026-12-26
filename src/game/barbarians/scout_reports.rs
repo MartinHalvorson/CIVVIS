@@ -4,6 +4,7 @@
 //! library (docs/FIDELITY.md, "What a Barbarian camp does with a report").
 
 use super::*;
+use crate::game::city::parks::is_unimproved;
 
 /// `BARBARIAN_MAX_THROTTLE_PER_RAID`: the turns for which a civilization once
 /// reported is not reported again, on the lowest difficulty.
@@ -27,7 +28,7 @@ impl Game {
     fn worked_land(&self, at: Pos) -> Option<(Pos, usize)> {
         let tile = self.map.get(at)?;
         let city = self.cities.get(&tile.owner_city?)?;
-        let news = tile.improvement.is_some()
+        let news = !is_unimproved(tile)
             || tile.district.is_some()
             || tile.district_foundation.is_some()
             || tile.wonder.is_some()

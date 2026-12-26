@@ -8,6 +8,7 @@
 //!
 
 use super::*;
+use crate::game::city::parks::is_unimproved;
 use crate::small_list::SmallList;
 
 #[derive(Clone)]
@@ -485,7 +486,7 @@ impl BoostTurnCache {
                         if tile.pillaged {
                             continue;
                         }
-                        if let Some(imp) = tile.improvement {
+                        if let Some(imp) = tile.improvement.filter(|_| !is_unimproved(tile)) {
                             self.improved_tiles += 1;
                             bump_name_count(&mut self.imp_counts, imp);
                             if let Some(res) = tile.resource {
@@ -1753,7 +1754,7 @@ impl Game {
             ParsedBoostTrigger::Tech(t) => flag(p.techs.contains(t)),
             ParsedBoostTrigger::Civic(c) => flag(p.civics.contains(c)),
             ParsedBoostTrigger::ImprovedTiles => (
-                self.boost_owned_tiles_where(pid, |tile| tile.improvement.is_some()),
+                self.boost_owned_tiles_where(pid, |tile| !is_unimproved(tile)),
                 n,
             ),
             ParsedBoostTrigger::Improvement(imp_name) => (
