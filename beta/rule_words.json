@@ -1360,7 +1360,7 @@
     "naval-recon-3": "With no ships, it gets one to explore unseen water, after any missing land scout.",
     "naval-threat-triage": "Barbarian ships too weak to do real harm are ignored, though its ranged units may still shoot them.",
     "near-done-work-finishes": "Work within two turns of done is finished before anything new pushes it aside.",
-    "near-home-walk-keeps-out-of-reach": "A Settler walking to a site near home takes no step onto a tile an enemy in sight could reach next turn, unless it founds its city there at once.",
+    "near-home-walk-keeps-out-of-reach": "A Settler walking to a site near home steps on no tile a seen enemy could reach next turn, unless it founds there at once.",
     "near-rival-deterrence": "From turn 30 to 80, land units are trained while a neighbour at peace has the stronger army.",
     "near-rival-deterrence-opens-early": "From turn 10, land units are trained while a neighbour at peace has the stronger army.",
     "nearly-built-keeps-its-queue": "Work a few turns from done is not interrupted for a Settler or a guard.",

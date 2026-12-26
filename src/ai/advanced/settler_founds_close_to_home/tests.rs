@@ -185,84 +185,105 @@ fn a_held_site_follows_its_settler_to_a_new_number() {
     assert_eq!(ai.settler_home_sites.len(), 1);
 }
 
-/// A Settler with one step of movement, the tile its walk takes next, and a
-/// barbarian Warrior two tiles beyond that tile: not beside it, and able to
-/// walk onto it. Returns the board, the rule's agent, the Settler, that tile
-/// and the site.
-fn raider_two_tiles_beyond_the_next_step() -> (Game, AdvancedAi, u32, Pos, Pos) {
-    let (mut game, _, settler) = board();
-    let ai = waiting(&game, settler, patience(&game));
-    let site = site_of(&ai, &game, settler).expect("open ground near home");
-    let start = game.units[&settler].pos;
-    assert!(game.wdist(start, site) >= 2, "a walk of two tiles or more");
-    let step = game.route_step(settler, site, 0).expect("a first step");
-    let barbarians = game.barb_pid.expect("a barbarian seat");
-    let raider = game
-        .wring(step, 2)
-        .into_iter()
-        .filter(|pos| game.wdist(*pos, start) == 3 && game.wdist(*pos, site) > 1)
-        .filter(|pos| game.unit_ids_at(*pos).is_empty() && game.city_at(*pos).is_none())
-        .min()
-        .expect("a tile for the raider");
-    game.spawn_test_unit("warrior", barbarians, raider);
-    game.units.get_mut(&settler).unwrap().moves_left = 1.0;
-    (game, ai, settler, step, site)
+/// Makes the rival seat the barbarians, as the boards of `civilian_safety`
+/// do: the reach a simulated seat reads counts barbarian soldiers.
+fn the_rival_seat_is_the_barbarians(game: &mut Game) {
+    game.players[1].is_barbarian = true;
+    game.barb_pid = Some(1);
+    game.at_war.insert((1, 0));
 }
 
 fn in_reach(ai: &AdvancedAi, game: &Game, pos: Pos) -> bool {
-    ai.barbarian_reach(game, 0, pos, super::REACH_SCAN_RADIUS)
+    ai.barbarian_reach(game, 0, pos, REACH_SCAN_RADIUS)
         .covers(game, pos)
+}
+
+/// Stands a barbarian Warrior two tiles from `target` and two from `seen_from`
+/// (a unit of ours sees two tiles), where the seat reads `target` as inside
+/// its reach. It stands beside neither, and not beside `clear`.
+fn raider_reaching(game: &mut Game, ai: &AdvancedAi, target: Pos, seen_from: Pos, clear: Pos) {
+    let tiles: Vec<Pos> = game
+        .wring(target, 2)
+        .into_iter()
+        .filter(|pos| game.wdist(*pos, seen_from) == 2 && game.wdist(*pos, clear) > 1)
+        .filter(|pos| game.unit_ids_at(*pos).is_empty() && game.city_at(*pos).is_none())
+        .collect();
+    for tile in tiles {
+        let raider = game.spawn_test_unit("warrior", 1, tile);
+        if in_reach(ai, game, target) {
+            return;
+        }
+        game.remove_unit(raider);
+    }
+    panic!("no tile from which a seen raider reaches {target:?}");
+}
+
+/// A Settler with one step of movement, the tile its walk takes next, and a
+/// barbarian Warrior in sight two tiles from that tile: not beside it, and
+/// able to walk onto it. Returns the board, the rule's agent, the Settler and
+/// that tile.
+fn raider_two_tiles_from_the_next_step() -> (Game, AdvancedAi, u32, Pos) {
+    let (mut game, _, settler) = board();
+    the_rival_seat_is_the_barbarians(&mut game);
+    let mut ai = waiting(&game, settler, patience(&game));
+    let site = site_of(&ai, &game, settler).expect("open ground near home");
+    ai.settler_home_sites.insert(settler, site);
+    let start = game.units[&settler].pos;
+    assert!(game.wdist(start, site) >= 2, "a walk of two tiles or more");
+    let step = game.route_step(settler, site, 0).expect("a first step");
+    assert!(game.step_cost_for(settler, start, step) <= 1.0);
+    raider_reaching(&mut game, &ai, step, start, site);
+    game.units.get_mut(&settler).unwrap().moves_left = 1.0;
+    (game, ai, settler, step)
 }
 
 /// The rule as it merged: a raider two tiles off the next tile does not
 /// stop the step, and the Settler ends its turn where the raider can take it.
 #[test]
 fn the_walk_as_merged_ends_its_turn_in_a_raiders_reach() {
-    let (mut game, mut ai, settler, step, _) = raider_two_tiles_beyond_the_next_step();
-    assert!(in_reach(&ai, &game, step), "the raider is seen and reaches");
+    let (mut game, mut ai, settler, step) = raider_two_tiles_from_the_next_step();
     assert_eq!(
         ai.settler_founds_close_to_home_step(&mut game, 0, settler),
         Some(true)
     );
     assert_eq!(game.units[&settler].pos, step);
+    assert!(in_reach(&ai, &game, step));
 }
 
 #[test]
 fn the_walk_keeps_out_of_a_raiders_reach() {
-    let (mut game, mut ai, settler, step, _) = raider_two_tiles_beyond_the_next_step();
+    let (mut game, mut ai, settler, step) = raider_two_tiles_from_the_next_step();
     ai.enable_near_home_walk_keeps_out_of_reach();
     let start = game.units[&settler].pos;
-    ai.settler_founds_close_to_home_step(&mut game, 0, settler);
+    let acted = ai.settler_founds_close_to_home_step(&mut game, 0, settler);
     let end = game.units[&settler].pos;
     assert_ne!(end, step, "the tile the raider can take");
     assert!(
         end == start || !in_reach(&ai, &game, end),
         "it holds or sidesteps to open ground, and ended at {end:?}"
     );
+    assert_eq!(
+        acted.is_none(),
+        end == start,
+        "a held turn is the routine's"
+    );
 }
 
 /// A Settler that arrives with movement left founds before the raider moves.
 #[test]
 fn the_walk_still_founds_inside_a_raiders_reach() {
-    let (mut game, _, settler) = board();
-    let ai = waiting(&game, settler, patience(&game));
-    let site = site_of(&ai, &game, settler).expect("open ground near home");
-    game.remove_unit(settler);
-    let beside = tile_near(&game, site, 1, site);
+    let (mut game, home, first) = board();
+    the_rival_seat_is_the_barbarians(&mut game);
+    let site = site_of(&waiting(&game, first, patience(&game)), &game, first)
+        .expect("open ground near home");
+    game.remove_unit(first);
+    let beside = tile_near(&game, site, 1, home);
     let settler = game.spawn_test_unit("settler", 0, beside);
+    assert!(game.step_cost_for(settler, beside, site) <= 1.0);
     let mut ai = waiting(&game, settler, patience(&game));
     ai.enable_near_home_walk_keeps_out_of_reach();
     ai.settler_home_sites.insert(settler, site);
-    let barbarians = game.barb_pid.expect("a barbarian seat");
-    let raider = game
-        .wring(site, 2)
-        .into_iter()
-        .filter(|pos| game.wdist(*pos, beside) >= 2)
-        .filter(|pos| game.unit_ids_at(*pos).is_empty() && game.city_at(*pos).is_none())
-        .min()
-        .expect("a tile for the raider");
-    game.spawn_test_unit("warrior", barbarians, raider);
-    assert!(in_reach(&ai, &game, site), "the raider is seen and reaches");
+    raider_reaching(&mut game, &ai, site, beside, beside);
     assert_eq!(
         ai.settler_founds_close_to_home_step(&mut game, 0, settler),
         Some(true)
