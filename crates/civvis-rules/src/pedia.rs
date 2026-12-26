@@ -23,6 +23,7 @@ use crate::shown_names::shown_name;
 mod effects;
 mod land;
 mod people;
+mod policies;
 mod units;
 mod wonders_of_nature;
 mod work;
@@ -798,15 +799,20 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
     for (id, spec) in &rules.policies {
         let (mut facts, mut links) = gates(&None, &spec.civic);
         facts.insert(0, ("Slot".to_string(), title(&spec.slot)));
+        policies::terms(spec, &mut facts, &mut links);
         for replaced in &spec.replaces {
             facts.push(("Replaces".to_string(), title(replaced)));
             links.push(format!("policies/{replaced}"));
         }
+        policies::successors(rules, *id, &mut facts, &mut links);
         b.push("policies", id, spec.note.clone(), facts, links);
     }
 
     for (id, spec) in &rules.governments {
         let (mut facts, links) = gates(&None, &spec.civic);
+        if let Some(tier) = crate::rules::government_tier(id) {
+            facts.push(("Tier".to_string(), format!("{tier} of 4")));
+        }
         let slots = serde_json::to_value(spec.slots).unwrap_or_default();
         if let Some(map) = slots.as_object() {
             let mut listed: Vec<String> = map
@@ -898,9 +904,12 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
     }
 
     for (id, spec) in &rules.terrains {
-        let mut facts = vec![("Movement cost".to_string(), number(spec.move_cost))];
+        let mut facts = Vec::new();
         if let Some(yields) = yields_summary(spec.yields) {
-            facts.insert(0, ("Yields".to_string(), yields));
+            facts.push(("Yields".to_string(), yields));
+        }
+        if spec.passable {
+            facts.push(("Movement cost".to_string(), number(spec.move_cost)));
         }
         let summary = if spec.unknown {
             "Unknown terrain"
@@ -1062,7 +1071,7 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
             vec![
                 (
                     "Costs".to_string(),
-                    format!("{}% of standard", number(spec.cost_pct)),
+                    format!("{}% of those at Standard speed", number(spec.cost_pct)),
                 ),
                 ("Length".to_string(), format!("{} turns", spec.turns)),
             ],
@@ -1219,6 +1228,23 @@ mod tests {
             "Digital Democracy"
         );
         assert_eq!(entry("policies/gov_autocracy").name, "Autocratic Legacy");
+        // A Legacy card is earned by a building, not by leaving the government.
+        assert_eq!(
+            fact("policies/gov_monarchy", "Unlocked by"),
+            "Finishing a Government Plaza building that asks for a tier 2 \
+             government, with Monarchy your latest of that tier"
+        );
+        assert_eq!(fact("policies/gov_monarchy", "Never under"), "Monarchy");
+        assert_eq!(fact("governments/monarchy", "Tier"), "2 of 4");
+        assert_eq!(fact("policies/new_deal", "Only under"), "Democracy");
+        assert_eq!(
+            fact("policies/medina_quarter", "Replaced by"),
+            "New Deal, once you have Suffrage"
+        );
+        assert_eq!(
+            fact("policies/strategos", "Offered"),
+            "While a Great General is still to be earned"
+        );
         assert_eq!(
             entry("great_people/edgar_allen_poe").name,
             "Edgar Allan Poe"

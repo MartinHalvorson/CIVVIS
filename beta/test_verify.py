@@ -17,6 +17,7 @@ import unittest
 import urllib.request
 from unittest import mock
 
+import cache_bust
 import verify
 
 
@@ -558,6 +559,35 @@ class LaneTests(unittest.TestCase):
         self.assertTrue(lane.holds_picture(a) and lane.holds_picture(b, "home/"))
         for asked in (b, a[:-1] + "x", "assets/a.webp", a.replace("a.webp", "gone.webp")):
             self.assertFalse(lane.holds_picture(asked), asked)
+
+    def test_home_prefetches_the_lanes_engine_but_still_needs_its_own_photographs(self):
+        def version(name, data):
+            return name + "?v=" + hashlib.sha256(data.encode()).hexdigest()
+
+        files = {"assets/a.webp": "atlas", "home/assets/b.webp": "photo"}
+        photo = version("assets/b.webp", "photo")
+        files["home/index.html"] = f'<img src="{photo}">'
+        parts = {}
+        for part in ("first", "second"):
+            data = "\0asm" + part
+            name = f"assets/engine-halves/{hashlib.sha256(data.encode()).hexdigest()[:16]}.wasm"
+            files[name] = data
+            parts[part] = version(name, data)
+        parts["bytes"] = [9, 10]
+        shim = files["shim.js"] = f"const ENGINE_HALVES = {json.dumps(parts)};"
+        lane = self.lane(page=f'"{version("assets/a.webp", "atlas")}"', shim=shim, pages=["home"], files=files)
+        self.assertEqual(cache_bust.prefetch_engine(lane.folder, "a" * 64), 1)
+        verify.check_engine_halves(lane)
+        verify.check_pictures(lane)
+
+        home = lane.folder / "home/index.html"
+        published = home.read_text(encoding="utf-8")
+        self.assertIn(parts["first"], published)
+        home.write_text(published.replace(parts["first"], parts["second"]), encoding="utf-8")
+        self.assertIn("engine", self.refused(verify.check_pictures, lane)[0])
+        for broken in ("assets/b.webp", version("assets/b.webp", "stale"), parts["first"]):
+            home.write_text(published.replace(photo, broken), encoding="utf-8")
+            self.assertIn("photograph", self.refused(verify.check_pictures, lane)[0])
 
     def test_a_table_the_shim_does_not_state_once_is_refused(self):
         self.assertEqual(self.lane(shim="const T = {a: 1};").shim_table("T", "no table"), {"a": 1})
