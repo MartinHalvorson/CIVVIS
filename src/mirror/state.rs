@@ -1589,6 +1589,9 @@ pub struct StateRival {
     /// now. No menu on an older export gives no permission.
     #[serde(default)]
     pub alliance_offers: Vec<String>,
+    /// Host player IDs from this seat's Joint War picker for this partner.
+    #[serde(default)]
+    pub joint_war_targets: Vec<usize>,
     /// `GetAllianceType` as `GameInfo.Alliances[i].AllianceType`
     /// (`ALLIANCE_MILITARY`, …), absent when the host answers `-1`; the level
     /// and the turns until expiry from the shipped Alliance tab.

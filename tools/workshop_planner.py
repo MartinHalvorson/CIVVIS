@@ -142,12 +142,30 @@ def compile_and_test(jobs: int, directory: Path) -> tuple[dict, dict]:
         # The translator needs the Rust names and signatures to recognize
         # library searches. The named module stays in this temporary directory.
         worker.build(wasm, jobs, symbols=True)
-    subprocess.run(["cargo", "build", "--locked", "--release", "--bin", worker.BINARY, "--jobs", str(jobs),
-                    "--target-dir", str(ROOT / "target")], cwd=ROOT, check=True)
     with worker.Instance(wasm) as instance:
         roster = instance.roster()
     names = plans(roster, (rivals.SOURCE / "CivvisSetup.sql").read_text(encoding="utf-8"), solo.planner_lanes())
-    print(f"Generating {len(names)} strategies in Lua", file=sys.stderr, flush=True)
+    # Separate Lua processes have separate heaps. Limit parallelism even
+    # on large build hosts, and still test more than one match per image.
+    slots = max(1, min(jobs, 4, len(names) // 2))
+    with ThreadPoolExecutor(max_workers=slots) as pool:
+        # Translating needs only the finished Wasm. Cargo may be waiting
+        # for the website build to release its lock on target/. Use one
+        # slot for Lua while it waits and join both before any replay.
+        translating = pool.submit(_translate, wasm, directory, roster) if jobs > 1 else None
+        subprocess.run(["cargo", "build", "--locked", "--release", "--bin", worker.BINARY,
+                        "--jobs", str(max(1, jobs - 1)), "--target-dir", str(ROOT / "target")],
+                       cwd=ROOT, check=True)
+        pages, receipt = translating.result() if translating else _translate(wasm, directory, roster)
+        for events in EVENTS:
+            print(f"Comparing native, Wasm and packaged Lua on {events.name}", file=sys.stderr, flush=True)
+            checks = [pool.submit(replay, directory, wasm, events, names[i::slots]) for i in range(slots)]
+            receipt["replay"][events.name] = {k: v for check in checks for k, v in check.result().items()}
+    return pages, receipt
+
+
+def _translate(wasm: Path, directory: Path, roster: dict[str, str]) -> tuple[dict, dict]:
+    print(f"Generating {len(roster)} strategies in Lua", file=sys.stderr, flush=True)
     pages = planner.render(wasm.read_bytes())
     shared = workshop_sources.local()
     pages["CivvisPlanner.lua"] += f'CivvisPlanner.shared="{shared}"\n'
@@ -155,14 +173,6 @@ def compile_and_test(jobs: int, directory: Path) -> tuple[dict, dict]:
                "search_helpers": search_helpers(pages)}
     for name, source in pages.items():
         (directory / name).write_bytes(source.encode())
-    # Separate Lua processes have separate heaps. Limit parallelism even
-    # on large build hosts, and still test more than one match per image.
-    slots = max(1, min(jobs, 4, len(names) // 2))
-    with ThreadPoolExecutor(max_workers=slots) as pool:
-        for events in EVENTS:
-            print(f"Comparing native, Wasm and packaged Lua on {events.name}", file=sys.stderr, flush=True)
-            checks = [pool.submit(replay, directory, wasm, events, names[i::slots]) for i in range(slots)]
-            receipt["replay"][events.name] = {k: v for check in checks for k, v in check.result().items()}
     return pages, receipt
 
 
