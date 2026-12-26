@@ -4510,8 +4510,8 @@ Read against the shipped rows on 2026-11-09.
 | Preslav | the expansions' `RemoveData` deletes `MINOR_CIV_PRESLAV_UNIQUE_INFLUENCE_BONUS`. Its Suzerain gets +2 Loyalty per turn in a city with a Barracks or Stable, +2 for an Armory and +2 for a Military Academy | the deleted Base kit, cavalry +5 on hills |
 | Foreign Ministry | "City State units gain +4 Combat Strength if you are the City State's Suzerain (including Leveraged Units)", two rows | levied units only |
 
-Still to verify from this audit: the levy price, Jerusalem's Holy Sites, Tamar's
-and Hammurabi's Envoys, and Cardiff's Power.
+Still to verify from this audit: Jerusalem's Holy Sites, Tamar's and Hammurabi's
+Envoys, and Cardiff's Power.
 
 ## What a Suzerain is paid, measured (2026-12-26)
 
@@ -4532,6 +4532,13 @@ before and the turn after our seat gained or lost the city-state.
 | Venice | Gold abroad only | nothing at home in 153 | the same |
 | Chinguetti | Faith at home and abroad | Faith alone in 166 of the 176 that changed | the same |
 
+- **The levy price.** The sum of what the units cost at the game's speed, a Corps or Army
+  as one unit: 1,803 of the 1,815 quotes in 120 games where we saw any of the army. In
+  8 of the rest part of it was out of sight, and 4 are Sumeria's. Each discount is taken off what the
+  last one left (`0x9a8ec4`), and the total is cut to a whole number once (32 of 32
+  quotes where that shows). CIVVIS added the discounts, so Sumeria or the Varangian
+  Harald with a Foreign Ministry levied an army for nothing. They pay a quarter and an
+  eighth.
 - The rest of the Bandar Brunei and Kumasi rows fall on turns when something else
   about the route changed too.
 - 🟡 A Great Person has no place on the map in a simulated game, so the largest city

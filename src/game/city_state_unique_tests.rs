@@ -2811,3 +2811,31 @@ fn vatican_city_spreads_the_faith_of_most_of_the_empire() {
     assert_close(held(&split, near[0], "Ours"), 1_000.0);
     assert_close(held(&split, cities[0], "Theirs"), 1_000.0);
 }
+
+#[test]
+fn two_half_prices_for_a_levy_leave_a_quarter() {
+    let (mut game, cities) = game_with_capitals(2, 89_126);
+    game.game_speed = GameSpeed::Online;
+    game.players[0].civ = "Greece".to_string();
+    let minor = add_city_state(&mut game, "Geneva");
+    make_suzerain(&mut game, 0, minor);
+    let site = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|pos| game.city_at(*pos).is_none() && game.unit_ids_at(*pos).is_empty())
+        .unwrap();
+    // 250 at Standard speed, 125 on Online.
+    let hired = game.spawn_unit("pike_and_shot", minor, site);
+    assert_eq!(game.levy_cost(0, minor), Some(125.0));
+    game.units.get_mut(&hired).unwrap().formation = 1;
+    assert_eq!(game.levy_cost(0, minor), Some(125.0), "a Corps is one unit");
+
+    game.players[0].civ = "Sumeria".to_string();
+    assert_eq!(game.levy_cost(0, minor), Some(62.0));
+    install_district(&mut game, cities[0], "government_plaza");
+    let home = game.cities.get_mut(&cities[0]).unwrap();
+    home.buildings.push(crate::name!("foreign_ministry"));
+    assert_eq!(game.levy_cost(0, minor), Some(31.0));
+}

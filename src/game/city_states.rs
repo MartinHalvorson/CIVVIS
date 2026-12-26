@@ -926,7 +926,9 @@ impl Game {
 
     /// Gold required to control all currently available military units of a
     /// city-state for the standard 30-turn levy. Civ VI prices a levy at the
-    /// units' combined Production costs; Foreign Ministry halves that price.
+    /// units' combined Production costs, a Corps or Army as one unit (1,803 of
+    /// 1,815 logged quotes; units out of sight explain 8 of the rest, Sumeria's
+    /// half price 4). Foreign Ministry halves that price.
     /// `None` while an earlier levy of the same army still runs.
     pub fn levy_cost(&self, pid: usize, minor: usize) -> Option<f64> {
         if !self
@@ -972,11 +974,14 @@ impl Game {
             return Some(price);
         }
         let disc_buildings = &CachedCityStateTypes::get(&self.rules).levy_discount_buildings;
-        let building_discount = if disc_buildings.is_empty() {
-            0.0
+        // Each discount is taken off what the ones before it left (`0x9a8ec4`):
+        // Sumeria with a Foreign Ministry pays a quarter and not nothing.
+        let left_by = |percent: f64| 1.0 - percent.min(100.0) / 100.0;
+        let left_by_buildings = if disc_buildings.is_empty() {
+            1.0
         } else {
             self.cities.with_ids_for_owner(pid, |cids| {
-                let mut total = 0.0;
+                let mut left = 1.0;
                 for &cid in cids {
                     let c = &self.cities[&cid];
                     if c.buildings.is_empty() {
@@ -988,18 +993,20 @@ impl Game {
                             if !(has_pillaged && c.pillaged_buildings.contains(&b))
                                 && self.building_district_is_active(c, b)
                             {
-                                total += value;
+                                left *= left_by(value);
                             }
                         }
                     }
                 }
-                total
+                left
             })
         };
-        let discount = building_discount
-            + self.civ_effect(pid, crate::name!("levy_discount_pct"))
-            + self.leader_levy_discount_pct(pid);
-        Some(base * (1.0 - discount / 100.0).max(0.0))
+        let left = left_by_buildings
+            * left_by(self.civ_effect(pid, crate::name!("levy_discount_pct")))
+            * left_by(self.leader_levy_discount_pct(pid));
+        // The whole army's price is cut to a whole number once: 62 for a 125 Gold
+        // unit at half price, and so in all 32 quotes where that shows.
+        Some((base * left).floor())
     }
 
     pub(super) fn do_levy_military(&mut self, pid: usize, minor: usize) -> Result<(), String> {
