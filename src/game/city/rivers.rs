@@ -51,10 +51,10 @@ impl Game {
         position: Pos,
         effect: Name,
     ) -> f64 {
-        if self.district_family(district) != crate::name!("holy_site") {
+        if !crate::mutant(51) && self.district_family(district) != crate::name!("holy_site") {
             return 0.0;
         }
-        let tile = self.map.get(position).filter(|tile| tile.has_river());
+        let tile = self.map.get(position).filter(|tile| crate::mutant(52) || tile.has_river());
         let city = tile.and_then(|tile| self.cities.get(&tile.owner_city?));
         city.map_or(0.0, |city| self.pantheon_effect(city.owner, effect))
     }

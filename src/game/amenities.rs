@@ -17,6 +17,7 @@ use local::EmpireAmenities;
 mod abroad;
 mod local;
 pub(super) mod tables;
+pub(in crate::game) mod trials;
 use tables::{amenity_rule_tables, AmenityRuleTables, FeatureAmenities};
 
 #[cfg(test)]

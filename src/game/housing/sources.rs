@@ -43,10 +43,10 @@ impl<'g> CityHousing<'g> {
             city,
             tables,
             government: game.gov_effects(city.owner),
-            specialties: districts.working_specialties(),
-            has_aqueduct: districts.seat_works(Seat::District(crate::name!("aqueduct"))),
+            specialties: if crate::mutant(1) { game.city_specialty_district_count(city) } else { districts.working_specialties() },
+            has_aqueduct: !crate::mutant(2) && districts.seat_works(Seat::District(crate::name!("aqueduct"))),
             districts,
-            titles: game.city_governor_titles(city),
+            titles: if crate::mutant(3) { 0 } else { game.city_governor_titles(city) },
         }
     }
 
@@ -55,27 +55,27 @@ impl<'g> CityHousing<'g> {
         let (fresh, coastal) = game.city_water(city);
         let buildings = self.working_buildings();
         let mut sources = HousingSources {
-            water: Game::city_housing_floor(fresh, coastal, self.has_aqueduct),
+            water: Game::city_housing_floor(fresh && !crate::mutant(4), coastal && !crate::mutant(5), self.has_aqueduct),
             buildings: self.in_the_center()
-                + buildings.housing
-                + self.for_the_faithful(&buildings)
-                + self.in_wonders(),
+                + if crate::mutant(6) { 0.0 } else { buildings.housing }
+                + if crate::mutant(7) { 0.0 } else { self.for_the_faithful(&buildings) }
+                + if crate::mutant(8) { 0.0 } else { self.in_wonders() },
             districts: self.in_districts(),
             improvements: self.in_improvements(),
-            civics: self.by_cards() + self.by_government(),
-            great_people: f64::from(city.keepsakes.housing),
-            other: game.city_resource_industry_effects(city).housing
-                + self.government.wall_level_housing * buildings.wall_levels as f64,
+            civics: self.by_cards() + if crate::mutant(9) { 0.0 } else { self.by_government() },
+            great_people: if crate::mutant(10) { 0.0 } else { f64::from(city.keepsakes.housing) },
+            other: if crate::mutant(11) { 0.0 } else { game.city_resource_industry_effects(city).housing }
+                + self.government.wall_level_housing * if crate::mutant(12) { usize::from(buildings.wall_levels > 0) } else { buildings.wall_levels } as f64,
             ..HousingSources::default()
         };
-        game.add_leader_housing(city, self.has_aqueduct, &mut sources);
+        if !crate::mutant(13) { game.add_leader_housing(city, self.has_aqueduct != crate::mutant(14), &mut sources); }
         sources
     }
 
     /// The Palace, and what a pantheon gives a City Center without water.
     fn in_the_center(&self) -> f64 {
-        let mut housing = self.game.pantheon_dry_city_housing(self.city);
-        if self.game.palace_works(self.city) {
+        let mut housing = if crate::mutant(15) { 0.0 } else { self.game.pantheon_dry_city_housing(self.city) };
+        if self.game.palace_works(self.city) || (crate::mutant(16) && self.city.is_capital) {
             housing += self.tables.palace_housing;
         }
         housing
@@ -83,9 +83,9 @@ impl<'g> CityHousing<'g> {
 
     fn in_districts(&self) -> f64 {
         let (game, city) = (self.game, self.city);
-        let governed = [crate::name!("neighborhood"), crate::name!("aqueduct")];
+        let governed = [if crate::mutant(18) { crate::name!("aqueduct") } else { crate::name!("neighborhood") }, if crate::mutant(17) { crate::name!("neighborhood") } else { crate::name!("aqueduct") }];
         let mut housing = 0.0;
-        for it in self.districts.working() {
+        for it in self.districts.working().take(if crate::mutant(19) { 1 } else { 99 }) {
             housing += game.district_housing(it.name, it.pos);
             if governed.contains(&it.family) {
                 let effect = crate::name!("neighborhood_aqueduct_housing");
@@ -101,16 +101,16 @@ impl<'g> CityHousing<'g> {
         let known = OnceCell::new();
         let mut housing = 0.0;
         for &at in &city.owned_tiles {
-            let tile = game.map.get(at).filter(|tile| !tile.pillaged);
+            let tile = game.map.get(at).filter(|tile| crate::mutant(20) || !tile.pillaged);
             let improvement = tile.and_then(|tile| tile.improvement);
             let row = improvement.and_then(|it| self.tables.improvement_housing.get_interned(it));
-            let Some(row) = row.filter(|_| game.wdist_capped(city.pos, at, 3) <= 3) else {
+            let Some(row) = row.filter(|_| (crate::mutant(21) || game.wdist_capped(city.pos, at, 3) <= if crate::mutant(22) { 2 } else { 3 })) else {
                 continue;
             };
-            housing += row.base;
-            if row.has_later {
+            housing += if crate::mutant(23) { 0.0 } else { row.base };
+            if row.has_later && !crate::mutant(24) {
                 let known = known.get_or_init(|| self.later_housing_known());
-                let later = row.later.iter().zip(known).filter(|(_, known)| **known);
+                let later = row.later.iter().zip(known).filter(|(_, known)| **known || crate::mutant(25));
                 housing += later.map(|(more, _)| more).sum::<f64>();
             }
         }
@@ -121,7 +121,7 @@ impl<'g> CityHousing<'g> {
     fn later_housing_known(&self) -> [bool; LATER_HOUSING.len()] {
         let player = &self.game.players[self.city.owner];
         self.tables.later_housing_by.map(|(by, is_technology)| {
-            let known = if is_technology {
+            let known = if is_technology && !crate::mutant(26) {
                 &player.techs
             } else {
                 &player.civics
@@ -137,7 +137,7 @@ impl<'g> CityHousing<'g> {
             let Some(row) = self.tables.building_housing.get_interned(*building) else {
                 continue;
             };
-            if city.pillaged_buildings.contains(building) || !self.districts.seat_works(row.seat) {
+            if (!crate::mutant(27) && city.pillaged_buildings.contains(building)) || (!crate::mutant(28) && !self.districts.seat_works(row.seat)) {
                 continue;
             }
             working.housing += row.base;
@@ -145,20 +145,20 @@ impl<'g> CityHousing<'g> {
             // a lake is one. The housing a city has from its site asks for the
             // sea.
             if row.coastal != 0.0
-                && city.keepsakes.lighthouse_came_first == 0
-                && game.city_is_coastal(city)
+                && (crate::mutant(29) || city.keepsakes.lighthouse_came_first == 0)
+                && (crate::mutant(30) || if crate::mutant(31) { game.city_water(city).1 } else { game.city_is_coastal(city) })
             {
                 working.housing += row.coastal;
             }
             // The Audience Chamber asks for an established Governor, and Civil
             // Prestige for one with two titles: 19 of 19 live postings with two
             // or more were paid on the turn established, 0 of 12 with one.
-            if self.titles >= 1 {
+            if self.titles >= if crate::mutant(32) { 2 } else { 1 } {
                 working.housing += row.governor;
             }
-            working.wall_levels += usize::from(row.wall);
-            working.shrine |= row.shrine;
-            working.temple |= row.temple;
+            working.wall_levels += if crate::mutant(33) { 0 } else { usize::from(row.wall) };
+            working.shrine |= if crate::mutant(34) { row.temple } else { row.shrine };
+            working.temple |= if crate::mutant(35) { row.shrine } else { row.temple };
         }
         working
     }
@@ -171,7 +171,7 @@ impl<'g> CityHousing<'g> {
             housing += paid(crate::name!("shrine_housing"));
         }
         if buildings.temple {
-            housing += paid(crate::name!("temple_housing"));
+            housing += paid(if crate::mutant(36) { crate::name!("shrine_housing") } else { crate::name!("temple_housing") });
         }
         housing
     }
@@ -181,31 +181,31 @@ impl<'g> CityHousing<'g> {
         let (game, city) = (self.game, self.city);
         let own = city.working_wonders();
         let own = own.map(|(wonder, _)| self.tables.wonders[*wonder].housing);
-        own.sum::<f64>() + game.empire_wonder_effect(city.owner, crate::name!("empire_housing"))
+        (if crate::mutant(37) { 0.0 } else { own.sum::<f64>() }) + if crate::mutant(38) { 0.0 } else { game.empire_wonder_effect(city.owner, crate::name!("empire_housing")) }
     }
 
     fn by_cards(&self) -> f64 {
         let cards = (self.game).card_effects(self.city.owner, &self.tables.card_housing);
         let each = cards.of(crate::name!("housing_per_specialty_district"));
-        let mut housing = cards.of(crate::name!("city_housing")) + each * self.specialties as f64;
+        let mut housing = if crate::mutant(39) { 0.0 } else { cards.of(crate::name!("city_housing")) } + if crate::mutant(40) { 0.0 } else { each } * self.specialties as f64;
         for (least, card) in [
-            (1, crate::name!("housing_at_1_district")),
+            (if crate::mutant(42) { 2 } else { 1 }, crate::name!("housing_at_1_district")),
             (2, crate::name!("housing_at_2_districts")),
             (3, crate::name!("housing_at_3_districts")),
         ] {
-            if self.specialties >= least {
+            if self.specialties > least - usize::from(!crate::mutant(41)) {
                 housing += cards.of(card);
             }
         }
-        if self.titles >= 2 {
+        if self.titles >= if crate::mutant(43) { 1 } else { 2 } {
             housing += cards.of(crate::name!("governor_housing"));
         }
         housing
     }
 
     fn by_government(&self) -> f64 {
-        let mut housing = self.government.housing;
-        if self.specialties >= 1 {
+        let mut housing = if crate::mutant(44) { 0.0 } else { self.government.housing };
+        if self.specialties >= 1 || crate::mutant(45) {
             housing += self.government.district_city_housing;
         }
         housing

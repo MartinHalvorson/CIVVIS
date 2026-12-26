@@ -180,7 +180,7 @@ impl Game {
     /// would pay here. The one, two and three district bonuses require
     /// functioning districts, including the city's unique replacements.
     pub(crate) fn city_has_active_specialty_districts(&self, city: &City, minimum: usize) -> bool {
-        self.working_specialty_districts(city) >= minimum
+        self.working_specialty_districts(city) + usize::from(crate::mutant(46)) >= minimum
     }
 
     pub(in crate::game) fn city_foundation_count(
@@ -364,7 +364,7 @@ impl Game {
         let spec = &self.rules.districts[district];
         let river_goddess = crate::name!("river_holy_site_housing");
         let housing =
-            spec.housing + self.pantheon_river_holy_site(district, position, river_goddess);
+            if crate::mutant(47) { 0.0 } else { spec.housing } + self.pantheon_river_holy_site(district, position, river_goddess);
         let maximum = spec.effects.get("appeal_housing_max").copied();
         let Some(maximum) = maximum else {
             return housing;
@@ -387,7 +387,7 @@ impl Game {
                 _ => 0.0,
             }
         };
-        housing + dynamic.min(maximum)
+        housing + if crate::mutant(48) { dynamic } else { dynamic.min(maximum) }
     }
 
     /// What a district pays at `position`, whether or not it stands there.
@@ -397,9 +397,9 @@ impl Game {
         let mut amenity =
             spec.amenity + self.pantheon_river_holy_site(district, position, river_goddess);
         let geothermal = spec.effects.get("geothermal_amenity").copied();
-        if let Some(geothermal) = geothermal.filter(|&more| more > 0.0) {
+        if let Some(geothermal) = geothermal.filter(|&more| more > 0.0 && !crate::mutant(49)) {
             let fissure = Some(crate::name!("geothermal_fissure"));
-            if self.plot_borders(position, |tile| tile.feature == fissure) {
+            if self.plot_borders(position, |tile| (tile.feature == fissure || crate::mutant(50))) {
                 amenity += geothermal;
             }
         }
