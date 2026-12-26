@@ -294,3 +294,60 @@ fn the_keeps_its_settler_gene_is_opt_in() {
         ai.near_home_walk_keeps_its_settler
     });
 }
+
+/// The whole Settler turn. Our own Builders stand on every tile nearer to
+/// the site, so the walk has no step and nothing threatens the Settler.
+/// Without the gene the ordinary routine takes the turn and moves it; with
+/// the gene it waits where it stands.
+#[test]
+fn a_walk_with_no_step_goes_to_the_routine_without_the_gene_and_waits_with_it() {
+    for gene in [false, true] {
+        let (mut game, _, settler) = board();
+        let mut ai = waiting(&game, settler, patience(&game));
+        if gene {
+            ai.enable_near_home_walk_keeps_its_settler();
+        }
+        let site = site_of(&ai, &game, settler).unwrap();
+        let start = game.units[&settler].pos;
+        let left = game.wdist(start, site);
+        assert!(left >= 2, "the site is {left} tiles off");
+        for step in game.nbrs(start) {
+            if game.wdist(step, site) < left {
+                game.spawn_test_unit("builder", 0, step);
+            }
+        }
+        ai.settler_home_sites.insert(settler, site);
+        let mut probe = game.clone();
+        let mut probe_ai = waiting(&game, settler, patience(&game));
+        probe_ai.settler_home_sites.insert(settler, site);
+        let walk = probe_ai.settler_founds_close_to_home_step(&mut probe, 0, settler);
+        eprintln!(
+            "DBG gene {gene} start {start:?} site {site:?} left {left} walk {walk:?} pos {:?} home {:?}",
+            probe.units.get(&settler).map(|unit| unit.pos),
+            probe_ai.settler_home_sites.get(&settler),
+        );
+        let acted = ai.advanced_settler_step(&mut game, 0, settler);
+        eprintln!(
+            "DBG after: acted {acted} pos {:?} moves {:?} home {:?} holds {:?} target {:?}",
+            game.units.get(&settler).map(|unit| unit.pos),
+            game.units.get(&settler).map(|unit| unit.moves_left),
+            ai.settler_home_sites.get(&settler),
+            ai.settler_home_holds.get(&settler),
+            ai.settler_targets.get(&settler),
+        );
+        let stayed = game
+            .units
+            .get(&settler)
+            .is_some_and(|unit| unit.pos == start);
+        assert_eq!(stayed, gene, "gene {gene}: acted {acted}");
+        assert_eq!(
+            ai.settler_home_sites.get(&settler),
+            Some(&site),
+            "gene {gene}"
+        );
+        if gene {
+            assert!(!acted);
+            assert_eq!(ai.settler_home_holds[&settler].idle_since, Some(game.turn));
+        }
+    }
+}
