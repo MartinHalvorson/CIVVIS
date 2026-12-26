@@ -4200,6 +4200,10 @@ pub const GENES: &[Gene] = &[
     // `advanced/charge_spent_at_the_gate.rs`.
     Gene { tag: "charge-spent-at-the-gate", field: "charge_spent_at_the_gate", kind: Kind::OptIn, enable: AdvancedAi::enable_charge_spent_at_the_gate, disable: AdvancedAi::disable_charge_spent_at_the_gate },
     // ---- append: e-f ------------------------------------------------
+    // Two-title Pingala opening (appoint + Researcher) across non-Culture
+    // lanes before returning to the lane's own roster. Opt-in; see
+    // `advanced/culture_pingala_first.rs`.
+    Gene { tag: "every-lane-appoints-pingala-first", field: "every_lane_appoints_pingala_first", kind: Kind::OptIn, enable: AdvancedAi::enable_every_lane_appoints_pingala_first, disable: AdvancedAi::disable_every_lane_appoints_pingala_first },
     // Live 6P RHAI v5, 2026-12-20..22 (98 games): a Neutral rival at +1 or
     // better turned Friendly on 303 of 328 turns, one met by turn 40 at -5 to
     // 0 on 2 of 24, and an Unfriendly one at +4 to +9 on none of 124 by turn 60.

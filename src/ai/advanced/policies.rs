@@ -812,11 +812,13 @@ impl AdvancedAi {
             let primary_name = g.players[pid]
                 .governor_roster
                 .iter()
-                // `domination-seat-appoints-pingala-first`: Researcher
-                // completes Pingala's foundation on a Domination seat.
+                // `domination-seat-appoints-pingala-first` and
+                // `every-lane-appoints-pingala-first`: Researcher completes
+                // Pingala's two-title foundation.
                 .filter(|(name, state)| {
                     state.promotions.len() < 2
                         && !self.domination_pingala_founded(g, pid, name.as_str(), plan.strategy)
+                        && !self.every_lane_pingala_founded(g, pid, name.as_str())
                 })
                 .min_by_key(|(name, state)| (state.assigned_turn, name.as_str()))
                 .map(|(name, _)| *name)

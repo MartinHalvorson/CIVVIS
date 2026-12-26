@@ -459,6 +459,10 @@ impl AdvancedAi {
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `every-lane-appoints-pingala-first`: two-title Pingala
+        /// (Researcher) opening across non-Culture lanes; see
+        /// `advanced/culture_pingala_first.rs`.
+        every_lane_appoints_pingala_first => enable_every_lane_appoints_pingala_first, disable_every_lane_appoints_pingala_first;
         /// Opt-in gene `friend-gift-grants-borders`: the gift that warms a
         /// cold rival grants our Open Borders too; see
         /// `bin/civvis_orders/friend_price.rs`.

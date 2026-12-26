@@ -79,6 +79,21 @@
 //! Two other seats were tried and left out. Religion seats (160 maps) gained
 //! 20% Science at t100 and won 65 games against 68; Diplomacy seats against
 //! RHAI v5 (111 maps) gained 10% and won 70 against 67.
+//!
+//! ## `every-lane-appoints-pingala-first`
+//!
+//! A tighter two-title Pingala opening across every non-Culture lane that is
+//! not already covered by `domination-seat-appoints-pingala-first` or
+//! `science-seat-appoints-pingala-first`:
+//! - outside a Recovery plan, the first two titles appoint Pingala and take
+//!   Researcher (+1 Science per citizen in her city), then return immediately
+//!   to the lane's own governor roster (so Magnus or the lane's primary arrives
+//!   one full title earlier than a three-title opening);
+//! - Pingala's promotions follow the Science order (Researcher before
+//!   Connoisseur); and
+//! - a seated Pingala stays home as under `culture-keeps-pingala-home`.
+//!
+//! Opt-in; off by default.
 
 use super::{AdvancedAi, GrandStrategy, VictoryTarget};
 use crate::game::Game;
@@ -102,6 +117,28 @@ impl AdvancedAi {
             && self.active_victory_target(g) == Some(VictoryTarget::Science)
     }
 
+    /// `every-lane-appoints-pingala-first`: the gene is on and the seat is not
+    /// already handled by the dedicated Culture, Domination or Science Pingala
+    /// openings.
+    fn every_lane_titles_pingala_first(&self, g: &Game) -> bool {
+        self.every_lane_appoints_pingala_first
+            && self.active_victory_target(g) != Some(VictoryTarget::Culture)
+            && !self.domination_seat_titles_pingala_first(g)
+            && !self.science_seat_titles_pingala_first(g)
+    }
+
+    /// `every-lane-appoints-pingala-first`: Researcher completes Pingala's
+    /// two-title foundation, so the third title returns to the lane's own
+    /// governor roster instead of taking a second Pingala promotion first.
+    pub(super) fn every_lane_pingala_founded(&self, g: &Game, pid: usize, governor: &str) -> bool {
+        governor == "pingala"
+            && self.every_lane_titles_pingala_first(g)
+            && g.players[pid]
+                .governor_roster
+                .get("pingala")
+                .is_some_and(|state| state.promotions.contains("researcher"))
+    }
+
     /// `culture-keeps-pingala-home`: the Governor the Loyalty pass spares and
     /// the runway inside which it still goes. `None` with the gene off or for
     /// another target.
@@ -111,7 +148,8 @@ impl AdvancedAi {
         ((self.culture_keeps_pingala_home
             && self.active_victory_target(g) == Some(VictoryTarget::Culture))
             || self.domination_seat_titles_pingala_first(g)
-            || self.science_seat_titles_pingala_first(g))
+            || self.science_seat_titles_pingala_first(g)
+            || self.every_lane_titles_pingala_first(g))
         .then(|| {
             (
                 "pingala",
@@ -135,9 +173,15 @@ impl AdvancedAi {
                 .governor_roster
                 .get("pingala")
                 .is_none_or(|state| state.promotions.len() < 2);
+        let every_lane_opening = strategy != GrandStrategy::Recovery
+            && self.every_lane_titles_pingala_first(g)
+            && !g.players[pid]
+                .governor_roster
+                .get("pingala")
+                .is_some_and(|state| state.promotions.contains("researcher"));
         if culture_opening || science_opening {
             GrandStrategy::Culture
-        } else if self.domination_titles_follow_science(g, pid, strategy) {
+        } else if every_lane_opening || self.domination_titles_follow_science(g, pid, strategy) {
             // `domination-seat-appoints-pingala-first`: see
             // `advanced/domination_governors.rs`.
             GrandStrategy::Science
@@ -161,11 +205,11 @@ impl AdvancedAi {
         {
             GrandStrategy::Culture
         } else if governor == "pingala"
-            && strategy == GrandStrategy::Culture
-            && self.domination_seat_titles_pingala_first(g)
+            && (self.every_lane_titles_pingala_first(g)
+                || (strategy == GrandStrategy::Culture
+                    && self.domination_seat_titles_pingala_first(g)))
         {
-            // `domination-seat-appoints-pingala-first`: Researcher before
-            // Connoisseur under any plan.
+            // Researcher before Connoisseur under any plan.
             GrandStrategy::Science
         } else {
             strategy

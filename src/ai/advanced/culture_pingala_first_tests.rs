@@ -271,3 +271,87 @@ fn a_holding_or_slow_city_keeps_pingala_home_with_the_rate_gene() {
     assert!(!ai.base.reassign_governor_for_loyalty(&mut g, 0));
     assert_eq!(g.players[0].governor_roster["pingala"].city, Some(capital));
 }
+
+#[test]
+fn every_lane_appoints_pingala_first_is_reversible_and_off_in_both_controllers() {
+    crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
+        "every-lane-appoints-pingala-first",
+        |ai| ai.every_lane_appoints_pingala_first,
+    );
+}
+
+#[test]
+fn every_lane_opens_pingala_researcher_then_returns_to_its_own_roster() {
+    for target in [
+        VictoryTarget::Science,
+        VictoryTarget::Religion,
+        VictoryTarget::Diplomacy,
+        VictoryTarget::Score,
+    ] {
+        let mut game = Game::new_full(2, 32, 20, 366_911, 500, 0, false);
+        for unit in game.units.keys().copied().collect::<Vec<_>>() {
+            game.remove_unit(unit);
+        }
+        game.found_city_for(0, (6, 8), None);
+        game.found_city_for(0, (12, 8), None);
+        let opening = plan(&game, GrandStrategy::Expansion);
+        let mut ai = AdvancedAi::targeting(target);
+        ai.enable_every_lane_appoints_pingala_first();
+        // Title 1: Pingala; title 2: Researcher; title 3: back to Expansion's Magnus.
+        for granted in [1, 2, 3] {
+            game.players[0]
+                .counters
+                .insert("district_governor_titles".to_string(), granted);
+            ai.strategic_governors(&mut game, 0, &opening);
+            if granted == 1 {
+                assert_eq!(roster(&game), ["pingala"], "{target:?}");
+            } else if granted == 2 {
+                let pingala = &game.players[0].governor_roster["pingala"];
+                assert!(
+                    pingala.promotions.contains("researcher")
+                        && !pingala.promotions.contains("connoisseur"),
+                    "{target:?}: {:?}",
+                    pingala.promotions
+                );
+            } else {
+                assert_eq!(
+                    game.players[0].governor_roster["pingala"].promotions.len(),
+                    1,
+                    "{target:?}"
+                );
+                assert_eq!(roster(&game), ["magnus", "pingala"], "{target:?}");
+            }
+        }
+        assert!(ai.culture_pingala_stays_home(&game).is_some(), "{target:?}");
+    }
+    let mut recovery_game = board(9_112);
+    let recovery = plan(&recovery_game, GrandStrategy::Recovery);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_every_lane_appoints_pingala_first();
+    ai.strategic_governors(&mut recovery_game, 0, &recovery);
+    assert_eq!(roster(&recovery_game), ["victor"]);
+}
+
+#[test]
+fn every_lane_pingala_leaves_culture_and_frozen_or_off_seats_alone() {
+    let mut culture_game = board(9_113);
+    culture_game.players[0]
+        .civics
+        .insert(crate::name!("early_empire"));
+    let opening = plan(&culture_game, GrandStrategy::Expansion);
+    let mut culture = AdvancedAi::targeting(VictoryTarget::Culture);
+    culture.enable_culture_seat_appoints_pingala_first();
+    culture.enable_every_lane_appoints_pingala_first();
+    culture.strategic_governors(&mut culture_game, 0, &opening);
+    let pingala = &culture_game.players[0].governor_roster["pingala"];
+    assert!(pingala.promotions.contains("connoisseur"));
+
+    let mut off_game = board(9_114);
+    let off_opening = plan(&off_game, GrandStrategy::Expansion);
+    AdvancedAi::targeting(VictoryTarget::Science).strategic_governors(
+        &mut off_game,
+        0,
+        &off_opening,
+    );
+    assert_eq!(roster(&off_game), ["magnus"]);
+}
