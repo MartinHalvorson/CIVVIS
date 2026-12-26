@@ -193,6 +193,33 @@ for _, after in ipairs({ false, true }) do
 	eq(p:GetProperty("CivvisHandicapWaitingCities"), nil);
 end
 
+-- The app and controller remember any failure in the session. A refusal
+-- during setup is provisional until the first turn hook tries again.
+for _, failure in ipairs({ "once", "always", "throws" }) do
+	turn = 1;
+	load({ HandicapSinglePlayer = true, HotseatAgentCheatNewGame = true,
+		HotseatAgentCheatLevels = { ["0"] = 4 } });
+	local p = Players[0];
+	local attach, attempts = p.AttachModifierByID, 0;
+	function p:AttachModifierByID(id)
+		attempts = attempts + 1;
+		if #self.mods == 3 then
+			if failure == "throws" then error("interrupted"); end
+			if failure == "always" or attempts == 4 then return false; end
+		end
+		attach(self, id);
+	end
+	begin();
+	eq(#p.mods, 3);
+	eq(heard(0, "applied"), 0);
+	eq(heard(0, "failed"), failure == "throws" and 1 or 0);
+	activate(0);
+	eq(heard(0, "failed"), failure == "once" and 0 or 1);
+	eq(heard(0, "applied"), failure == "once" and 1 or 0);
+	eq(#p.mods, failure == "once" and 7 or 3);
+	eq(p.count, failure == "once" and 6 or 2);
+end
+
 -- A no-bonus choice cannot validate a partial higher grant.
 turn = 1;
 local partial = seat(true);
