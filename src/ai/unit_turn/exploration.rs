@@ -812,6 +812,7 @@ mod tests {
                 charted: None,
                 bearings: FailedBearings::of(&fog),
                 rivals: Some(RivalFrontierContext::new(&g, 0, scout, Some(home), rows)),
+                shore: None,
             };
             let goals = fog.nearest(EXPLORE_COMMIT_LOOKAHEAD).tiles;
             assert!(goals.len() > 20, "seed {seed}: {} goals", goals.len());

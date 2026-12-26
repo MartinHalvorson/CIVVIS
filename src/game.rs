@@ -1541,6 +1541,8 @@ fn pair(a: usize, b: usize) -> (usize, usize) {
 pub static FAR_CITY_GIFT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
 /// Turn on which the measured seat is shown the whole map. Experiment only.
 pub static MAP_GIFT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+/// Experiment only: the turn on which the measured seat meets everybody, with no map.
+pub static CONTACT_GIFT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
 /// The gift stands on charted ground of our own land within 10 tiles of our cities.
 pub static FAR_CITY_NEAR: std::sync::OnceLock<()> = std::sync::OnceLock::new();
 
@@ -13185,6 +13187,21 @@ impl Game {
         self.note_crossings(pid);
         if MAP_GIFT.get() == Some(&self.turn) && self.is_handicap_exempt(pid) {
             self.show_the_world(pid);
+        }
+        if CONTACT_GIFT.get() == Some(&self.turn) && self.is_handicap_exempt(pid) && self.players[pid].alive {
+            for other in 0..self.players.len() {
+                let there = &self.players[other];
+                if other != pid && there.alive && !there.is_barbarian && !there.is_free_city && !self.has_met(pid, other) {
+                    self.record_contact_in_sight(pid, other);
+                }
+            }
+        }
+        if [30, 45, 60, 80, 100].contains(&self.turn) && self.is_handicap_exempt(pid) && self.players[pid].alive {
+            let met = |minor: bool| self.players.iter().filter(|p| p.id != pid && p.alive && p.is_minor == minor && !p.is_barbarian && !p.is_free_city && self.has_met(pid, p.id)).count() as i64;
+            let facts = [("majors", met(false)), ("minors", met(true))];
+            for (who, count) in facts {
+                self.players[pid].counters.insert(format!("met:{who}:{}", self.turn), count);
+            }
         }
         if FAR_CITY_GIFT.get() != Some(&self.turn)
             || !self.is_handicap_exempt(pid)
