@@ -1757,7 +1757,19 @@ Three limits, each played:
   0.6 fewer cities: they fought each other over faith. A Religion seat with no
   bonus over ours wins 3 of 67 as it is.
 - **Not in duels.** At King our seat won 18 of 100 with it and 20 of 100 without.
-- **Not at five or more players**, which was not played.
+- **Not alone.** One default seat among three King rivals held 7.6 cities with it
+  and 9.2 without, and won 22 of 105 games against 31 of 113. So a third
+  civilization without the bonuses must be there. The first version did not ask
+  for one; asking brought that seat from 27 to 45 of 150 games.
+
+At five or more players it was left out at first, and one King rival on Religion
+still converted everybody. There a founder with more bonuses is now answered the
+same way, and nobody else's faith is:
+
+| Players | Games | Before | Now | Lost to Religion, before | Now |
+|---|---:|---:|---:|---:|---:|
+| 5 | 110 | 56 | **102** | 51 | 0 |
+| 6 | 50 | 35 | **48** | 14 | 0 |
 
 Against a King rival on another plan it changes little: our seats won 60 of 80
 before and 56 after when it played for Diplomacy, 25 and 32 when it played for
