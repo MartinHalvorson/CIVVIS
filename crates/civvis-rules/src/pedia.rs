@@ -24,6 +24,7 @@ mod effects;
 mod land;
 mod people;
 mod policies;
+mod promotions;
 mod units;
 mod wonders_of_nature;
 mod work;
@@ -288,7 +289,7 @@ fn wonder_placement(spec: &WonderSpec) -> Vec<String> {
         placement.push("beside the Coast".to_string());
     }
     if spec.adjacent_mountain {
-        placement.push("beside a mountain".to_string());
+        placement.push("beside a Mountain".to_string());
     }
     if let Some(district) = &spec.adjacent_district {
         let buildings = if spec.requires_any_buildings.is_empty() {
@@ -777,22 +778,7 @@ pub fn entries(rules: &Rules) -> Vec<Entry> {
     }
 
     for (id, spec) in &rules.promotions {
-        let mut facts = vec![
-            ("Class".to_string(), title(&spec.class)),
-            ("Tier".to_string(), spec.tier.to_string()),
-        ];
-        let mut links = Vec::new();
-        if !spec.requires.is_empty() {
-            facts.push((
-                "Requires".to_string(),
-                spec.requires
-                    .iter()
-                    .map(|r| title(r))
-                    .collect::<Vec<_>>()
-                    .join(", "),
-            ));
-            links.extend(spec.requires.iter().map(|r| format!("promotions/{r}")));
-        }
+        let (facts, links) = promotions::facts(rules, spec);
         b.push("promotions", id, spec.note.clone(), facts, links);
     }
 
@@ -1256,6 +1242,17 @@ mod tests {
             "400 Faith, and 30 more for each one you have had"
         );
         assert_eq!(fact("units/warrior", "Cost"), "40 Production");
+        // Any one of the promotions before it opens a promotion.
+        assert_eq!(
+            fact("promotions/convoy", "Requires"),
+            "Rutter or Reinforced Hull"
+        );
+        assert_eq!(fact("promotions/convoy", "Tier"), "3 of 4");
+        assert_eq!(
+            fact("promotions/ranger", "Units"),
+            "Scout, Skirmisher, Ranger, Spec Ops, and the unique units of this class"
+        );
+        assert_eq!(fact("promotions/linguist", "Units"), "Spy");
         // Either building will do, and no city can have both.
         assert_eq!(fact("buildings/armory", "Requires"), "Barracks or Stable");
         assert_eq!(fact("buildings/alchemical_society", "Requires"), "Library");

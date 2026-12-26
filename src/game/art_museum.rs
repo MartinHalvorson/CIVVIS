@@ -56,7 +56,7 @@ fn doubles_tourism(person: &str) -> bool {
     )
 }
 
-/// One spelling for "Kamal ud-Din Behzad" and the host's
+/// One spelling for "Kamāl ud-Dīn Behzād" and the host's
 /// `LOC_GREAT_PERSON_INDIVIDUAL_KAMAL_UD_DIN_BEHZAD_NAME`.
 fn person_key(creator: &str) -> String {
     let name = creator
@@ -68,7 +68,12 @@ fn person_key(creator: &str) -> String {
             if c.is_ascii_alphanumeric() {
                 c.to_ascii_lowercase()
             } else {
-                '_'
+                match c {
+                    'ā' => 'a',
+                    'ī' => 'i',
+                    'ō' => 'o',
+                    _ => '_',
+                }
             }
         })
         .collect()
