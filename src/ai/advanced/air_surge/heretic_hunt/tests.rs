@@ -1,5 +1,4 @@
 use super::super::super::*;
-use super::*;
 
 fn fixture() -> (Game, AdvancedAi) {
     let mut g = Game::new_full(2, 40, 24, 936302, 650, 0, false);
