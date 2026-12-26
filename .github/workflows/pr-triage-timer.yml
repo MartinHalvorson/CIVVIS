@@ -20,6 +20,16 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The queue reads pull requests from GitHub. Keep the helpers
+          # that remove personal names from their titles before posting.
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/pr_triage_timer.py
+            /tools/_common.py
+            /tools/impersonal.py
+            /tools/test_no_personal_information.py
       - name: Update the pull request triage queue
         env:
           GH_TOKEN: ${{ github.token }}
