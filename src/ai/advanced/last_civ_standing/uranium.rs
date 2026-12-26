@@ -44,7 +44,9 @@ impl AdvancedAi {
                     && g.strategic_stockpile(pid, uranium()) < 5.0
                     && Self::final_war_devices(g, pid) == 0;
         }
-        if spec.requires_resource.as_deref() != Some("uranium") {
+        if spec.requires_resource.as_deref() != Some("uranium")
+            || *unit == "giant_death_robot" && Self::final_war_wants_a_robot(g, pid)
+        {
             return false;
         }
         let burned: f64 = g
@@ -87,6 +89,13 @@ impl AdvancedAi {
             .collect();
         robots.sort_by_shared(|left, right| left.0.cmp(&right.0).then(left.1.cmp(&right.1)));
         let mut burned: f64 = robots.iter().map(|(_, _, burn)| burn).sum();
+        // The best of them has a city to jump to.
+        let best = robots
+            .iter()
+            .rposition(|(_, uid, _)| g.units[uid].kind == "giant_death_robot");
+        if let Some(best) = best.filter(|_| !Self::final_war_sealed_cities(g, pid).is_empty()) {
+            robots.remove(best);
+        }
         for (_, uid, burn) in robots {
             if income - burned >= URANIUM_FOR_DEVICES {
                 break;

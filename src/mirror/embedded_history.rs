@@ -250,6 +250,14 @@ impl EventsRead {
             true
         });
         self.history.through = shifted(through, &edits);
+        // The boards keep their climate, and no blow is ever taken out.
+        self.deaths.seen = shifted(self.deaths.seen, &edits);
+        self.climate.seen = shifted(self.climate.seen, &edits);
+        // Who was really used is known by now, and the cut rows no longer say.
+        if let Some(people) = &mut self.people {
+            people.read.rows = shifted(people.read.rows, &edits);
+            people.read.states = shifted(people.read.states, &edits);
+        }
         self.requested_state = None;
         self.turn_hints.retain(|k, _| k.0 < start);
         self.combat_hints.retain(|k, _| k.0 < start);

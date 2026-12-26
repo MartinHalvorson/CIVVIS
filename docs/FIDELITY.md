@@ -400,8 +400,20 @@ venues, Wonders, Great Works and known empire multipliers. The predicted
 change matched 35 times. Mean absolute error was 1.21 Tourism, compared
 with 9.63 for zero change. Other sources can change on the same turn.
 Only one qualifying lower-tier result had a venue. The venue rates come
-from the database. For repeated medals the simulation keeps the strongest
-award. These observations do not establish whether repeated prizes stack.
+from the database.
+
+**A second prize pays again** (2026-12-26). The library adds the `Amount` to what the
+district draws already (`c98788`), and the Space Station's to every space project's
+Production (`cac998`). Of 857 logged games of 225 turns and more one won the World Games
+twice: 4 Campuses took its Tourism from 8 to 16 on turn 153, and 6 took it from 20 to 32
+on turn 233. CIVVIS kept the best prize of each kind. 🟡 For the Space Station this rests on
+the library alone.
+
+**A live board remembers them.** The host shows a competition for one more turn after its
+end. `mirror::competition_prizes` finds that row in the log, with everybody's score, and
+the board has the World Games' Tourism and the Station's Production and speed from then
+on. The bands that decide who is paid what agree with the medals the host shows for every
+member in all 373 competitions that ended in 300 logged games.
 
 ### Regular ballots in tournament games
 
@@ -2609,6 +2621,9 @@ Nine rows, and neither group should be added as it stands.
   `earns_xp: false`, so all four would be unreachable the day they landed.
   They need a `granted_by_tech` surface first, and the GDR's `promotion_class`
   would have to move from `melee` to its own class.
+  *Since then:* the technologies grant them (`contextual_modifiers` in
+  `data/techs.json`), the Robot has its own class, and it jumps ("The Giant Death
+  Robot jumps").
 - **Five Nihang promotions.** These are already modelled, under CIVVIS' own
   Punjabi names: `tegh` is `NIHANG_FLANKED_BONUS`, `trehsool_mukh` is
   `_FAITH_FOR_VICTORIES`, `jangi_mojeh` is `_MOVEMENT_BONUS`, `sanjo` is
@@ -9689,6 +9704,31 @@ some movement left, as before, and no zone of control stops it.
 - 🟡 An embarked Spec Ops does not drop here. Nothing shipped says either way.
 - No computer player uses either yet, and the live bridge has no verb for them.
 
+## The Giant Death Robot jumps (2026-12-26)
+
+Cybernetics gives the Robot Enhanced Mobility: "+3 Movement. Can perform a Jump action to
+cross over mountain terrain." We had the movement and not the jump. It is an order of its
+own now, `Action::Jump` in `src/game/airborne.rs`.
+
+| Rule | Shipped | Before |
+|---|---|---|
+| Who | `PROMOTION_GDR_BONUS_MOVEMENT`, `GDR_JUMP_ABILITY` | nobody |
+| Range | `Range` 5, counted straight across whatever lies between | |
+| What it needs | all its movement, and no enemy zone of control over the tile | |
+| Where it lands | a tile in sight that the Robot may enter, with no foreign unit, city or Encampment on it and its own place in the stack free | |
+| After it | no movement left | |
+
+The name, the text and the range are in the shipped files. The rest is read from the game's
+own library in the Steam install, which is older than the last patch, so take it with medium
+confidence 🟡: `Jump::CanStart` asks for less than the paradrop's test. It has no word on
+whose land the jump starts from, asks for no mountain between, and does not refuse water,
+which a Robot wades through.
+
+It matters where no soldier gets in. Of 100 worlds played on until one civilization owned
+every city, two came down to a city shut in by mountains and cliffs, one of them with an
+Encampment in its only pass. It was bombed to its last health every turn for hundreds of
+turns. Computer players jump there and only there. The live bridge has no verb for it.
+
 ## A city starts afresh with each owner (2026-12-26)
 
 The game makes a new city, with a new id, for whoever takes one over. The hand-over in the
@@ -11452,6 +11492,17 @@ What is left is mostly in the reading:
   such as Isaac Newton with 2 Science on each University.
 - Kilwa Kisiwani's 15% toward the item in production is inside the game's
   Production figure. We apply it to the item.
+- **Not copied: Kilwa Kisiwani's bonus wears away in the game.** The library keeps
+  the 15% in 256ths and cuts downward both when it gives the bonus (38) and when
+  it takes it back (39), so each time the owner loses and regains the suzerainty
+  one 256th stays missing. In nine of 330 logged games the city's text shows it: 15
+  at first, later 14, 13 or 11 while the bonus is held, and -1 to -5 while it is
+  not. We give 15% and nothing.
+- **Not copied: a ship on no plot.** In 350 logged games three new ships (two
+  Missile Cruisers, one Aircraft Carrier) are listed at (-9999, -9999) until the
+  log ends. They can do nothing, and the game still charges their upkeep. We leave
+  them off the board, so Hammurabi's unit upkeep reads 6 to 12 Gold low from turn
+  227.
 - **Not modelled: overflow in a district project.** The game pays a project's rate
   on all the Production banked that turn, what the last item left over included,
   and shows it a turn later. Solikamsk banked 20 of Holy Site Prayers with 14
@@ -11666,6 +11717,15 @@ What changed in between:
   a Water Mill for 65 of 80.
 - **An upgraded Corps or Army counts with its 10 or 17** in the strongest unit that sets
   every city's Strength. Joining units does not count, and neither does training a Fleet.
+- **Elite Forces is a discount of -2 for every unit that costs Gold** (2026-12-26). The
+  library goes type by type (`a5504c`): it leaves out a type of less than 1 Gold, prices
+  a Corps or an Army, takes the discount off each unit and stops at zero. So a Spy and a
+  Battering Ram pay 2 more, a Scout and a Warrior stay free, and Conscription beside it
+  leaves 1. We charged every military unit, free ones too, and no other. In 900 logged
+  games that gives the bill on 178 of 210 turns with a discount below zero, where the
+  last turn without one was priced to the Gold; our rule gave 46. The 32 others are in
+  four games, and in three of them the gap is still there when the card is gone, so it
+  is not the card's. `Game::upkeep_after` is the one place that says so.
 - **Aircraft do not count toward a city's Strength.** On 367 city-turns in 4 games an
   aircraft was stronger than every other unit. Counting it matched none of them and
   leaving it out matches 163. Nearly all the others read 4 to 10 more than ours, as an

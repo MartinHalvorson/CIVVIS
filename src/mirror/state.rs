@@ -2600,6 +2600,10 @@ pub struct StateSnapshot {
     /// a city taken after Newton was used never gets his Science.
     #[serde(default)]
     pub great_people_missed: Vec<(crate::Pos, std::collections::BTreeSet<String>)>,
+    /// The scored competitions that are over and leave a lasting prize, from the
+    /// run's state rows. Merged in by [`state_from_events`].
+    #[serde(default)]
+    pub competition_results: Vec<crate::game::HostResult>,
     /// The policy cards a preview last showed each host player to hold, under
     /// the government it still has, from the run's `preview` events. Merged in
     /// by [`state_from_events`].

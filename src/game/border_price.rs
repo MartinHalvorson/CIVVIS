@@ -24,7 +24,10 @@ impl Game {
     /// Culture a city pays for its next tile once its Culture has already
     /// taken `grown` of them.
     pub(super) fn border_tile_price(&self, grown: u32) -> f64 {
-        let later = (LATER_PLOT_MULTIPLIER * f64::from(grown)).powf(LATER_PLOT_EXPONENT);
+        let later = crate::math::powf(
+            LATER_PLOT_MULTIPLIER * f64::from(grown),
+            LATER_PLOT_EXPONENT,
+        );
         self.game_speed.scale(FIRST_PLOT + later).floor()
     }
 }
