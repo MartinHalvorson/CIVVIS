@@ -17,7 +17,7 @@ impl AdvancedAi {
         // `recovery-holds-the-muster`: under Recovery (or within a few turns
         // of it) a siege the train has not invested raises no row. False
         // with the gene off. See `advanced/recovery_holds_the_muster.rs`.
-        let recovery_hold = self.recovery_muster_held(g, plan);
+        let recovery_hold = self.recovery_muster_held(g, pid, plan);
         cities.retain(|cid| {
             g.cities
                 .get(cid)
