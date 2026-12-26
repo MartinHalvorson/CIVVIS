@@ -236,6 +236,7 @@ fn a_seen_or_remembered_capital_is_not_hunted() {
         pop: 8,
         hp: 200,
         is_capital: true,
+        palace: None,
         original_owner: 1,
         captured_from: None,
         occupied_from: None,

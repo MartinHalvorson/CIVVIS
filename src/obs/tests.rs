@@ -302,7 +302,7 @@ fn map_search_finds_rival_buildings_only_on_revealed_ground_of_met_empires() {
     ] {
         let access = &mut game.players[0].observed_visibility;
         access.insert(1, level);
-        game.cities.get_mut(&rival).unwrap().is_capital = capital;
+        game.cities.get_mut(&rival).unwrap().palace = Some(capital);
         // How its owner has told the Citizens to work stays with the owner.
         assert_eq!(
             details(&game),

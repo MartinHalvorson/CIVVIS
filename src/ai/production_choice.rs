@@ -545,7 +545,9 @@ impl BasicAi {
                 spec.repeatable
                     && !matches!(
                         project.as_str(),
-                        "lagrange_laser_station" | "terrestrial_laser_station"
+                        "lagrange_laser_station"
+                            | "terrestrial_laser_station"
+                            | "cothon_capital_move"
                     )
             })
             .filter(|(project, _)| !self.nuclear_project_barred(project.as_str()))
@@ -726,7 +728,9 @@ impl BasicAi {
                 spec.repeatable
                     && !matches!(
                         project.as_str(),
-                        "lagrange_laser_station" | "terrestrial_laser_station"
+                        "lagrange_laser_station"
+                            | "terrestrial_laser_station"
+                            | "cothon_capital_move"
                     )
             })
             .filter(|(project, _)| !self.nuclear_project_barred(project.as_str()))
