@@ -27,17 +27,15 @@ For local multiplayer, choose Multiplayer → Hot Seat and leave at least one pl
 
 No app or configuration files are needed. Keep CIVVIS AI fix enabled when continuing a save. Use one major AI overhaul at a time.
 
-[h2]What changed in version 9[/h2]
+[h2]What changed in version 10[/h2]
 [list]
-[*]New: the full CIVVIS engine can play your opponents. Open the free CIVVIS app for Windows or Mac beside the game and choose Single Player (see below).
-[*]With the engine and the default mix, each opponent chases a victory of its own: with five of them, one each plays for Culture, Religion, Science, Diplomacy and Domination. Who plays for what changes from game to game.
-[*]With the engine, opponents trade, form friendships and alliances, denounce each other and go to war. They also offer you trades and their friendship, on the leader screen at the start of your turn.
-[*]With the engine, an opponent with idle soldiers can denounce you and come for a city you leave without walls. Build them, keep an army or make friends.
-[*]Without the app, opponents choose their policy cards more often again, build a Government Plaza, and prepare a launch city's power plant before Rocketry. In the space race they use the Aerospace Contractors card.
-[*]New in Advanced Setup, for a new Ancient Era game: CIVVIS bonuses. Keep your own difficulty and give the CIVVIS opponents the bonuses of any level from 1 to 10. Levels 9 and 10 go beyond Deity.
-[*]Cities put a Campus and its Library first again, as in version 7. In most of our test games that brought opponents more science.
+[*]Choose ProdMaxxer for an opponent that builds up industry before committing to a victory. It can train a Builder early when the improvements will pay off.
+[*]ForwardSettle joins JackOfAllTrades in the picker. Both use the same adaptive strategy. A rival can train another Settler even after reaching its initial city target.
+[*]A named specialist stays with its chosen victory when a different race looks more attractive. A closed race or a chance to finish the game can still change its plans.
+[*]Look out for SiegeTheDay near your original capital. It can declare war when it sees an opening and has the troops nearby.
+[*]TouristTrap pursues tourism civics, HolyRoller can reach Theology sooner, and SwingVote prepares for the Statue of Liberty.
 [/list]
-Existing games keep their opening strategies. Start a new game to change the AI lineup.
+Keep the mod enabled when you load an existing save. Start a new game to change the AI lineup.
 
 [h2]Want tougher opponents? Add the full engine[/h2]
 The CIVVIS engine plans every city, unit and deal of each opponent, every turn. It is a program, and Civ VI mods cannot start programs, so it runs in the free CIVVIS app beside the game.
