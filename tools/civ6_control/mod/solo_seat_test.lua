@@ -257,6 +257,7 @@ local function game(refuse, set, X0)
 	end }) end
 	if set and set.embedded then
 		shared.embedded = true
+		shared.CivvisControlConfig.SoloDeploymentLanes = {jack="civvis"}
 		shared.include = function(name)
 			assert(name == "CivvisPlanner")
 			shared.CivvisPlanner = {version=1, new=function()

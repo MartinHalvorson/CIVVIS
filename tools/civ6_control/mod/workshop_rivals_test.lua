@@ -155,7 +155,7 @@ do
     assert(not world("site", true, true).env.ExposedMembers.CivvisRivalsAgent)
     assert(not world("firaxis").env.ExposedMembers.CivvisRivalsAgent)
     local split = world("split")
-    assert(split.env.ExposedMembers.CivvisRivalsAgent(1) and not split.env.ExposedMembers.CivvisRivalsAgent(2))
+    assert(split.env.ExposedMembers.CivvisRivalsAgent(1, {1,3,5}) and not split.env.ExposedMembers.CivvisRivalsAgent(2))
     local mix = world("mixed")
     mix.p.properties.CivvisRivalsMemory1 = "tourist|moonshot|48|2"
     assert(mix.env.ExposedMembers.CivvisRivalsAgent(1) == "moonshot")
@@ -165,6 +165,48 @@ do
     local off = world("swing")
     off.off.VICTORY_DIPLOMATIC = true
     assert(off.env.ExposedMembers.CivvisRivalsAgent(1) == "jack")
+end
+
+-- The embedded worker keeps the full-engine constraints even where
+-- Firaxis, using Workshop priorities on its own, would play differently.
+do
+    local function deal(row, order)
+        local pick, counts, agents = row.env.ExposedMembers.CivvisRivalsAgent, {}, {}
+        for _, seat in ipairs(order) do
+            local name, save = pick(seat, order)
+            assert(name and save)
+            counts[name] = 1 + (counts[name] or 0)
+            agents[seat] = name
+        end
+        return counts, agents
+    end
+    local all = {1,2,3,4,5}
+    local one = deal(world("mixed"), {1})
+    assert(one.jack == 1)
+    local split = deal(world("split"), {1,3,5})
+    assert(split.tourist == 1 and split.moonshot == 1 and split.swing == 1 and not split.holy)
+    local mixed = deal(world("mixed"), all)
+    assert(mixed.tourist == 1 and mixed.holy == 1 and mixed.moonshot == 1 and mixed.swing == 1 and mixed.siege == 1)
+    local strong, seats = deal(world("strong"), all)
+    assert(strong.moonshot == 3 and strong.tourist == 1 and strong.holy == 1)
+    assert(seats[1] == "tourist" and seats[2] == "holy")
+    local disabled = world("strong")
+    disabled.off.VICTORY_DIPLOMATIC = true
+    local counts = deal(disabled, all)
+    assert(counts.tourist == 1 and counts.moonshot == 4)
+    local barred = world("mixed")
+    barred.blocked[1] = {TraitType="BLOCK", GreatPersonClassType="GREAT_PERSON_CLASS_PROPHET"}
+    counts, seats = deal(barred, {1,2})
+    assert(seats[2] == "holy" and seats[1] == "tourist")
+    local saved = world("strong")
+    saved.players[2].IsAlive, saved.players[2].WasEverAlive = constant(false), constant(true)
+    saved.players[2].properties.CivvisRivalsMemory1 = "holy|siege|48|2"
+    saved.players[4].properties.CivvisRivalsMemory1 = "tourist|moonshot|38|0"
+    counts, seats = deal(saved, {5,1,2,3,4})
+    assert(seats[1] == "tourist" and seats[2] == "siege" and seats[4] == "moonshot")
+    local only = world("split")
+    only.players[1].properties.CivvisRivalsMemory1 = "siege|holy|45|3"
+    assert(only.env.ExposedMembers.CivvisRivalsAgent(1, {1}) == "holy", "existing religion survives a reload")
 end
 
 local h = world()
@@ -2168,7 +2210,7 @@ local function appReport(mode, prefix)
     shared.CivvisAiFixRest = mode == "split" and ",2,4," or ","
     row.open, row.players[0].met[1] = true, true
     row.players[1].IsHuman = constant(true) -- first query during the app's turn
-    local buttons, controls = reportUI(row)
+    local buttons, controls, _, _, _, hooks = reportUI(row)
     local function expect(label)
         buttons.RivalsButton()
         assert(controls.Connection.text == label, controls.Connection.text)
@@ -2180,6 +2222,25 @@ local function appReport(mode, prefix)
         assert(controls.Connection.tip:find("close") and controls.Connection.tip:find("AI fix"))
         assert(controls.Page.text == "1  /  6", "no old decisions for a rival the app plays")
     end
+    for _, state in ipairs({"ready", "active"}) do
+        shared.CivvisRivalsEngine = state
+        hooks.PartialScreenHooks_OpenReportsList()
+        assert(controls.RivalsButton.text == "CIVVIS "..state)
+        expect("CIVVIS "..state)
+        assert(controls.Connection.tip:find(prefix,1,true) and controls.Connection.tip:find("built%-in"))
+    end
+    local rest = shared.CivvisAiFixRest
+    shared.CivvisAiFixRest = nil
+    for _, reason in ipairs({"unavailable", "time limit", "missing seat", "invalid decision", "wrong seat"}) do
+        shared.CivvisRivalsEngine = reason
+        hooks.PartialScreenHooks_OpenReportsList()
+        assert(controls.RivalsButton.text == "CIVVIS stopped")
+        expect("CIVVIS stopped")
+        assert(controls.Connection.tip:find("Reload") and controls.Connection.tip:find("Civ VI chooses moves"))
+    end
+    shared.CivvisAiFixRest, shared.CivvisRivalsEngine = rest, nil
+    hooks.PartialScreenHooks_OpenReportsList()
+    assert(controls.RivalsButton.text == "CIVVIS AI fix")
     shared.CivvisAiFixOnly = ",,"
     expect(mode == "split" and "No CIVVIS opponents" or "No computer opponents")
     shared.CivvisAiFixOnly = nil
@@ -2203,9 +2264,10 @@ do
     local row = world("mixed", true, true)
     row.env.ExposedMembers.CivvisSoloSeats = {[1]=true}
     row.env.ExposedMembers.CivvisAiFixRest = ","
+    row.env.ExposedMembers.CivvisRivalsEngine = "active"
     local buttons, controls = reportUI(row)
     buttons.RivalsButton()
-    assert(not controls.Connection.text:find("CIVVIS app"))
+    assert(not controls.Connection.text:find("CIVVIS app") and not controls.Connection.text:find("CIVVIS active"))
 end
 
 -- Two humans have met different opponents. Neither the screen nor a read of

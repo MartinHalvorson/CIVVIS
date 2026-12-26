@@ -271,6 +271,32 @@ local function showBonuses()
     Controls.Title:SetTruncateWidth(label == "" and 475 or 292)
 end
 
+-- Report the controller's own acknowledgements. A loaded script alone
+-- cannot confirm the game has received orders. Show only the operating
+-- mode and a safe failure message, never a seat, plan, map or order.
+local function engineStatus()
+    local state = ExposedMembers and ExposedMembers.CivvisRivalsEngine
+    if not state or GameConfiguration.IsAnyMultiplayer() then return end
+    if state == "ready" or state == "active" then
+        if type(ExposedMembers.CivvisAiFixRest) ~= "string" then return end
+        if state == "ready" then
+            return "CIVVIS ready", "The built-in engine is ready for a CIVVIS opponent's first turn."
+        end
+        return "CIVVIS active", "The built-in engine has sent orders for a CIVVIS opponent in this game."
+    end
+    local reasons = {
+        unavailable = "The built-in engine could not load.",
+        ["missing seat"] = "An opponent's controller could not load.",
+        ["missing plan"] = "An opponent's strategy could not be read.",
+        ["time limit"] = "The engine reached the time limit for this turn.",
+        ["board limit"] = "The game state exceeded the engine's memory limit.",
+        ["invalid decision"] = "The engine could not finish a valid decision."
+    }
+    local reason = reasons[state] or "The engine could not confirm the current turn."
+    return "CIVVIS stopped", reason .. " AI fix still sets priorities and Civ VI chooses moves."
+        .. " Reload your save to retry. If this continues, let Steam finish updating and restart Civ VI."
+end
+
 local function connection()
     local badge = Controls.Connection
     local status = ExposedMembers and ExposedMembers.CivvisRivalsStatus
@@ -290,6 +316,12 @@ local function connection()
         local id = player:GetID()
         if solo and seats[id] == true and id ~= Game.GetLocalPlayer() and inLineup(player)
             and not string.find(rest, "," .. id .. ",", 1, true) then app = true end
+    end
+    local engine, tip = engineStatus()
+    if engine and (computer or app) then
+        badge:SetText(engine)
+        badge:SetToolTipString(label .. "[NEWLINE]" .. tip)
+        return
     end
     if not computer and app then
         badge:SetText(label .. " / CIVVIS app")
@@ -445,6 +477,11 @@ local function open()
 end
 
 local function attach()
+    -- Refresh every time the Reports list opens, including after a
+    -- previously healthy engine handed the game back to Civ VI.
+    local engine, tip = engineStatus()
+    Controls.RivalsButton:SetText(engine or "CIVVIS AI fix")
+    Controls.RivalsButton:SetToolTipString(tip or "")
     if not Controls.RivalsButton:IsHidden() then return end
     local stack = ContextPtr:LookUpControl("/InGame/ReportsList/GlobalReportsStack")
     if stack then

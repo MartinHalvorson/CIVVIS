@@ -5,9 +5,11 @@
 -- context never runs a planner, and the planner never receives game objects.
 do
 	local X = ExposedMembers;
-	X.CivvisSoloPlanner = nil;
+	X.CivvisRivalsAppLane = nil;
+	X.CivvisSoloPlanner, X.CivvisRivalsEngine = nil, nil;
 
 	local function diagnostic(reason)
+		X.CivvisRivalsEngine = reason;
 		-- Keep board data and errors that might quote it off the player's log.
 		pcall(function() Automation.Log("CIVVIS_SOLO embedded " .. reason .. "\n"); end);
 	end
@@ -48,8 +50,24 @@ do
 	end
 
 	local function setup()
-		if GameConfiguration.IsAnyMultiplayer() or GameConfiguration.GetValue("CIVVIS_LINEUP") == "firaxis"
-				or CivvisSoloLive() then return; end
+		if GameConfiguration.IsAnyMultiplayer() or GameConfiguration.GetValue("CIVVIS_LINEUP") == "firaxis" then return; end
+		local plans = CivvisControlConfig.SoloDeploymentLanes;
+		assert(type(plans) == "table");
+		if CivvisSoloLive() then
+			-- The app determines Mixed, Split and Strong. Use only its
+			-- assignment for this load. For fixed strategies and the Site
+			-- table the game has the exact same name it announced to the app.
+			if CivvisControlConfig.SoloNamed == true then
+				X.CivvisRivalsAppLane = function(id)
+					if X.CivvisSoloPlans then return plans[X.CivvisSoloPlans[id]] or "civvis"; end
+					local mode = GameConfiguration.GetValue("CIVVIS_LINEUP");
+					if mode == "mixed" or mode == "split" or mode == "strong" then return; end
+					local name, assigned = X.CivvisRivalsAgent(id);
+					if not assigned then return plans[name]; end
+				end
+			end
+			return;
+		end
 		-- The game uses its own Lua build. Confirm a thread really can
 		-- yield and resume before allowing it to hold anyone's turn.
 		local co = coroutine;
@@ -63,9 +81,6 @@ do
 		local code = CivvisPlanner;
 		assert(type(code) == "table" and code.version == 1 and type(code.new) == "function");
 
-		local plans = { jack = "civvis", forward = "civvis", foundry = "production",
-			holy = "religious", moonshot = "science", swing = "diplomatic",
-			siege = "domination", tourist = "culture" };
 		local workers, bridge, alive, started = {}, {}, true, false;
 		local pending, watched, idle, working, frames = nil, nil, 0, 0, 0;
 		local function live()
@@ -94,7 +109,7 @@ do
 		local clock = (UI and UI.GetElapsedTime) or (os and os.clock) or function() return 0; end;
 		-- Even when the clock only advances between callbacks, slow
 		-- frames shorten the next slice. Keep a hard cap in either case.
-		local slice, limit, charged = 0.024, 512, nil;
+		local slice, limit, charged, draw = 0.024, 512, nil, 0;
 		local budget, deadline;
 		local function checkpoint()
 			budget = budget - 1;
@@ -113,16 +128,25 @@ do
 				stop("turn changed while deciding");
 				return;
 			end
-			if not open then watched, charged = nil, nil; return; end
+			-- The harness may speed up the UI clock. The same scaling
+			-- applies to frame deltas, unlike the cost of a planner step.
+			local scale = tonumber(X.CivvisTimeScale) or 1;
+			if scale < 1 or scale > 4 then scale = 1; end
+			dt = math.max(0, dt or 0) / scale;
+			if not open then
+				watched, charged = nil, nil;
+				draw = math.min(dt, 1 / 60);
+				return;
+			end
 			if open ~= watched then watched, idle, working, frames, charged = open, 0, 0, 0, nil; end
 			if open.close then return; end
-			dt = math.max(0, dt or 0);
 			frames = frames + 1;
 			if charged then
-				local cost = math.max(charged, dt);
-				if cost > 0 then
-					limit = math.max(16, math.min(1536, math.floor(limit * (1 + slice / cost) / 2)));
-				end
+				-- With a frame-resolution clock, estimate script time from
+				-- the frame following a yield, excluding the normal UI draw.
+				-- A slow refresh rate alone must not starve every later seat.
+				local cost = charged > 0 and charged or math.max(0.001, dt - draw);
+				limit = math.max(64, math.min(1536, math.floor(limit * (1 + slice / cost) / 2)));
 				charged = nil;
 			end
 			-- A live decision can take more than the turn's idle budget,
@@ -133,7 +157,7 @@ do
 			if working > 120 or idle > 40 or frames > 15000 then stop("time limit"); return; end
 			if not request then return; end
 			local begin = clock();
-			budget, deadline = limit, begin + slice;
+			budget, deadline = limit, begin + slice * scale;
 			local resumed, result = co.resume(request.thread, request);
 			if not resumed then stop("invalid decision"); return; end
 			if co.status(request.thread) == "dead" then
@@ -142,7 +166,7 @@ do
 				request.thread, request.rows = nil, result;
 				request.owner.answer = request;
 			else
-				charged = clock() - begin;
+				charged = (clock() - begin) / scale;
 			end
 			return true;
 		end
@@ -156,8 +180,18 @@ do
 			workers[seat] = w;
 			local port = { live = live };
 			function port.loaded() w.loaded = true; end
+			function port.closing(turn)
+				local open = X.CivvisSoloOpen;
+				return open and open.seat == seat and open.turn == turn and open.close == "agent";
+			end
 			function port.emit(kind, payload, line)
 				if not live() or kind == "await" or payload.terminal_snapshot then return; end
+				-- A late queue notification cannot reopen a seat that has
+				-- already requested handoff. Keep receipts for the next turn.
+				if kind == "state" and port.closing(payload.turn) then return; end
+				if kind == "orders" and payload.source == "civvis" and w.answer
+						and w.answer.turn == payload.turn and w.answer.frame == (payload.frame or 0)
+						and X.CivvisRivalsEngine == "ready" then diagnostic("active"); end
 				if kind == "seat" and payload.local_player ~= seat then stop("wrong seat"); return; end
 				w.bytes = w.bytes + #line;
 				if w.bytes > 24 * 1024 * 1024 then stop("board limit"); return; end
@@ -210,10 +244,10 @@ do
 			for _, id in ipairs(list) do
 				local w = workers[id];
 				if not w or not w.loaded then stop("missing seat"); return false; end
-				local ok, name = pcall(X.CivvisRivalsAgent, id);
+				local ok, name, save = pcall(X.CivvisRivalsAgent, id, list);
 				if not ok or not plans[name] then stop("missing plan"); return false; end
 				w.plan, w.config.VictoryLane = name, plans[name];
-				if plans[name] ~= "civvis" and plans[name] ~= "production" then assigned[id] = name; end
+				if save and plans[name] ~= "civvis" then assigned[id] = name; end
 			end
 			X.CivvisSoloPlans, started = assigned, true;
 			diagnostic("ready");
@@ -227,7 +261,10 @@ do
 				return progressed;
 			end,
 			shutdown = function()
-				if X.CivvisSoloPlanner == bridge then stop(); X.CivvisSoloPlanner = nil; end
+				if X.CivvisSoloPlanner == bridge then
+					stop();
+					X.CivvisSoloPlanner, X.CivvisRivalsEngine = nil, nil;
+				end
 			end,
 		};
 		X.CivvisSoloPlanner = bridge;
